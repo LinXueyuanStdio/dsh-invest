@@ -1,0 +1,191 @@
+/**
+ * dsh-invest —— host 半(预览版)。
+ *
+ * 职责(release 0.1.0 只做这两件,都是只读的):
+ *  1. 持有「投资全生命周期」的阶段模型 —— 单一真源在 `src/shared/stages.ts`,
+ *     浏览器半 import 同一份,所以两半不可能漂移;
+ *  2. 在共享 webServer 上注册 /dsh-invest/* 只读路由(只允许 loopback),
+ *     返回阶段模型 JSON,给后续接入真实持仓/行情/研究数据留出稳定的接缝。
+ *
+ * 浏览器半(exports "./client")由 client-modules 依据 package.json 的
+ * `dsh.client` 声明加载,注册官方右侧栏 tab。
+ *
+ * 为什么 0.1.0 是静态的:本包当前的目标是**确立 npm 包名 `dsh-invest`**
+ * 并验证双半插件的装载链路,而不是交付投资能力。所以:
+ *  · 界面不读数据(host 路由挂了也不影响右侧栏渲染);
+ *  · 不写任何用户数据、不碰凭据、不执行外部命令;
+ *  · `apply` 里所有宿主服务都是**可选注入**(`ctx.inject`),缺了只少一条路由,
+ *    不会让插件 pending —— 硬 inject 等待会挡住整条启动链。
+ * @module dsh-invest
+ */
+
+import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
+
+/** 插件名(loader 诊断用)。 */
+export const name = 'dsh-invest';
+
+/** 路由前缀。 */
+export const ROUTE_PREFIX = '/dsh-invest';
+
+/** 构建时间戳(由 scripts/build.mjs 通过 esbuild define 注入)。 */
+declare const __BUILD_STAMP__: string | undefined;
+
+/** 本产物的构建时间;未注入时回退为「未知」。 */
+const BUILD_STAMP: string = typeof __BUILD_STAMP__ === 'string' ? __BUILD_STAMP__ : '未知';
+
+/** 宿主 webServer 的最小结构切面(只用到 register)。 */
+interface WebServerLike {
+  register(route: {
+    kind: 'prefix' | 'exact';
+    path: string;
+    handler: (req: HttpRequestLike, res: HttpResponseLike) => void;
+  }): () => void;
+}
+
+/** 请求对象最小切面(不引 @types/node,类型在构建期被 esbuild 擦除)。 */
+interface HttpRequestLike {
+  url?: string;
+  method?: string;
+  socket?: { remoteAddress?: string };
+}
+
+/** 响应对象最小切面。 */
+interface HttpResponseLike {
+  statusCode: number;
+  setHeader(name: string, value: string): void;
+  end(body?: string): void;
+}
+
+/** 宿主 ctx 的最小结构切面(只用到 effect / inject)。 */
+interface HostCtx {
+  effect(fn: () => (() => void) | void, label?: string): void;
+  inject?(
+    deps: readonly string[],
+    fn: (injected: { get(name: string): unknown }) => (() => void) | void,
+  ): { dispose?: () => void } | void;
+}
+
+/** 写一个 JSON 响应。 */
+function sendJson(res: HttpResponseLike, status: number, body: unknown): void {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  // 只读诊断接口:明确禁止缓存,免得界面看到过期的阶段表。
+  res.setHeader('cache-control', 'no-store');
+  res.end(JSON.stringify(body, null, 2));
+}
+
+/**
+ * 判断请求是否来自本机。
+ *
+ * 与 dsh-git 同一条规矩:这层是安全边界。0.1.0 的路由只回静态阶段表(没有秘密),
+ * 但接缝的形状现在就要对 —— 将来接上持仓/账户数据时,门必须已经在这里了。
+ * 地址读不到时(`remoteAddress` 为 undefined,某些代理/测试环境)**拒绝**,
+ * 不做「读不到就放行」的降级。
+ */
+function isLoopback(req: HttpRequestLike): boolean {
+  const address = req.socket?.remoteAddress ?? '';
+  return address === '127.0.0.1'
+    || address === '::1'
+    || address === '::ffff:127.0.0.1'
+    || address === '::ffff:7f00:1';
+}
+
+/**
+ * /dsh-invest/* 的处理器。
+ *
+ * 路由表(release 0.1.0):
+ *  · GET|HEAD /dsh-invest/health → 存活 + 构建时间戳 + 阶段数;
+ *  · GET|HEAD /dsh-invest/stages → 完整阶段模型;
+ *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
+ */
+export function createInvestHandler(): (req: HttpRequestLike, res: HttpResponseLike) => void {
+  return (req, res) => {
+    if (!isLoopback(req)) {
+      sendJson(res, 403, { error: { code: 'forbidden', message: 'dsh-invest 路由只允许本机访问。' } });
+      return;
+    }
+    const method = (req.method ?? 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      sendJson(res, 405, { error: { code: 'method-not-allowed', message: `不支持 ${method}。` } });
+      return;
+    }
+    // req.url 通常是路由前缀之后的相对路径(宿主已按前缀派发),但两种形态都容错:
+    // 有的载体给全路径,有的带 query。
+    const raw = req.url ?? '/';
+    const path = (raw.startsWith(ROUTE_PREFIX) ? raw.slice(ROUTE_PREFIX.length) : raw).split('?')[0];
+    const route = path === '' ? '/' : path;
+    if (route === '/' || route === '/health') {
+      sendJson(res, 200, {
+        ok: true,
+        name: INVEST_IDENTITY.name,
+        version: INVEST_IDENTITY.version,
+        build: BUILD_STAMP,
+        stages: LIFECYCLE_STAGES.length,
+        note: '预览版本:只提供静态阶段模型,未接入任何真实投资数据。',
+      });
+      return;
+    }
+    if (route === '/stages') {
+      sendJson(res, 200, { ok: true, value: LIFECYCLE_STAGES });
+      return;
+    }
+    sendJson(res, 404, {
+      error: {
+        code: 'not-found',
+        message: `没有这条路由:${raw}`,
+        routes: [`${ROUTE_PREFIX}/health`, `${ROUTE_PREFIX}/stages`],
+      },
+    });
+  };
+}
+
+/**
+ * 插件入口。
+ *
+ * `webServer` 走**可选注入**(不是静态 `inject` 数组):拿不到也只是没有 HTTP 接缝,
+ * 右侧栏界面照常渲染。静态 inject 的等待会挡住本插件激活,那是更坏的失败形态。
+ */
+export function apply(ctx: HostCtx): void {
+  if (typeof ctx.inject !== 'function') {
+    console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
+    return;
+  }
+  const disposers: Array<() => void> = [];
+  try {
+    const fiber = ctx.inject(['webServer'], (injected) => {
+      const webServer = injected.get('webServer') as WebServerLike | undefined;
+      if (webServer === undefined || typeof webServer.register !== 'function') {
+        console.info('[dsh-invest] webServer 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
+        return;
+      }
+      const dispose = webServer.register({
+        kind: 'prefix',
+        path: ROUTE_PREFIX,
+        handler: createInvestHandler(),
+      });
+      if (typeof dispose === 'function') {
+        disposers.push(dispose);
+      }
+      console.info(
+        `[dsh-invest] 已注册 ${ROUTE_PREFIX}/* (build ${BUILD_STAMP} UTC;`
+        + `阶段 ${LIFECYCLE_STAGES.length} 个;预览版本,只读静态数据)`,
+      );
+    });
+    // 子 fiber 的回调返回值即 disposer;把它一并登记进本插件的清理链。
+    if (fiber !== undefined && typeof fiber.dispose === 'function') {
+      disposers.push(() => fiber.dispose?.());
+    }
+  } catch (error) {
+    console.warn(`[dsh-invest] 路由接线失败(右侧栏界面不受影响):${String(error)}`);
+  }
+  ctx.effect(() => () => {
+    for (const dispose of disposers.reverse()) {
+      try {
+        dispose();
+      } catch {
+        /* 已清理 */
+      }
+    }
+    disposers.length = 0;
+  }, 'dsh-invest: routes');
+}
