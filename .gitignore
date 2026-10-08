@@ -218,3 +218,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---- Node / DSH 插件 ----
+# 依赖目录:任何情况下都不进版本库。
+node_modules/
+# 构建产物 lib/ 已由本文件上方的 Python 段(lib/)忽略 —— 与 dsh-git 一致:
+# 它由 `npm run build` 生成,发布时由 package.json 的 files 清单带上,
+# 不进版本库是为了避免「产物比源码新」这种无法 review 的提交。
+# 本地调试用的 sourcemap(不进 npm 包,files 里没有 *.map)。
+*.map
+.DS_Store

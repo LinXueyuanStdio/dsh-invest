@@ -1,0 +1,65 @@
+name: 功能建议
+description: 想让 invest 页签多做点什么（接数据、加阶段、改流程…）
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        本插件目前是 **0.1.0 预览**：只有静态界面与只读阶段模型，没有接任何真实数据。
+        所以「把某个数据接进来」这类建议非常有价值 —— 但请顺便说清**数据从哪来**，
+        因为下一步的设计几乎完全取决于这一点。
+
+        也请看一眼 [README 的状态表](https://github.com/LinXueyuanStdio/dsh-invest#%E7%8A%B6%E6%80%81010)
+        「刻意不做」那两行：预览版不写用户数据、不碰凭据。要改这条边界，请单独说明理由。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到的问题
+      description: 先说问题，再说方案。你现在是怎么绕过它的？
+      placeholder: 例：我把持仓记在别的地方，每天都得手工对照右侧栏的阶段清单，容易漏。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你想要的形态
+      description: 界面长什么样、在哪个阶段、要显示什么、能做什么动作。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 这件事属于哪一类
+      options:
+        - 阶段模型本身（增删阶段、改产出物/常见错误）
+        - 接入数据（行情 / 持仓 / 交易记录 / 笔记）
+        - 交互（筛选、排序、导出、批量操作）
+        - 与宿主的其它能力联动（会话、任务板、工作区…）
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: data-source
+    attributes:
+      label: 数据从哪来（涉及数据时必填）
+      description: |
+        例：券商导出的 CSV 放在工作区某个目录；某个 HTTP API（要不要密钥？）；
+        由 DSH 模型从剪贴板/对话里抽取；手工在界面里录入。
+        **这决定了它是「只读展示」还是「要持久化 + 可能要凭据」**，也决定了它能不能
+        留在预览版那条「不碰用户数据」的边界之内。
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索过已有 issue，没有重复
+          required: true
