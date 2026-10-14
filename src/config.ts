@@ -1,0 +1,124 @@
+/**
+ * host 半的入口配置:loader 行的 `config:` 块,同时是 Plugins 页那张表单的真源。
+ *
+ * ## 为什么一份 schema 能管两件事
+ *
+ * `Config` 被**两个消费者**读同一份:
+ *  1. cordis 在 `apply` 之前用它的 Standard Schema 面校验 loader 行的 `config:`;
+ *  2. harness 的 Config-form 生成器从同一份 schema 派生出 Plugins 页的实时表单。
+ *
+ * 所以「界面上能改什么」与「宿主会接受什么」不可能漂移 —— 它们本来就是同一个对象。
+ *
+ * ## `.volatile()` 与 `.loose()`
+ *
+ *  · `.volatile()` 标记**可在线上改**:偏好提交时不需要重挂插件(而 `config:` 里的
+ *    普通字段在改动时会重挂 entry,因为 fold 在 `apply` 时就读了它们)。本插件的
+ *    字段全是偏好,所以全是 volatile。
+ *  · `.loose()` 让一个**过期的持久化值降级为默认值**而不是让整个 entry 校验失败。
+ *    用户上一次存的 `density: 'roomy'` 不该让插件加载不起来。
+ *
+ * 两个修饰符都是**特征探测**后再调(见 {@link volatileField}):这样同一份产物
+ * 也能装在一个还没有 `.volatile()` 的 schemastery 上 —— 偏好退化为不可在线编辑,
+ * 但插件照常加载。
+ *
+ * ## volatile 字段解析出来不是普通值
+ *
+ * 这是最容易踩的一点:`.volatile()` 字段解析后是一个 **cosmokit `Volatile` 引用**
+ * (接口只有一个 `get()`),不是 `'show'` 这样的字符串。想读它的当前值必须
+ * `get()` —— 直接读会得到 `{}`,而 `.loose()` 又会把它当成不认识的值降级成默认,
+ * 于是「配置明明写了 hide,界面却还是 show」。
+ * 见 {@link currentValue} 与 `tests/host/config.spec.ts`。
+ * @module dsh-invest/config
+ */
+
+import z from '@deepseek-ai/schemastery';
+import {
+  DENSITIES,
+  DEFAULT_PREFS,
+  PREF_FIELDS,
+  SHOW_HIDE,
+  type InvestPrefs,
+} from './shared/prefs.ts';
+
+export type { Density, InvestPrefs, SettingsField, ShowHide } from './shared/prefs.ts';
+
+/**
+ * 在宿主真的提供 `.volatile()` 时标上它,否则原样返回。
+ *
+ * harness 的 Config-form 生成器只服务 volatile 字段;一个更老的 schemastery 没有
+ * 这个修饰符,那时字段仍然能被 `config:` 校验,只是不出现在表单里。
+ * @param field - 待标记的字段 schema。
+ * @returns 标好(或原样)的字段 schema。
+ */
+export function volatileField<S extends z>(field: S): S {
+  const volatile = (field as unknown as { volatile?: () => S }).volatile;
+  return typeof volatile === 'function' ? volatile.call(field) : field;
+}
+
+/**
+ * 入口配置 schema。
+ *
+ * 字段名只能逐个写出来(schemastery 要一个字面量字典),所以「与
+ * {@link PREF_FIELDS} 一致」这件事靠**测试**守,而不是靠眼睛:
+ * `tests/host/config.spec.ts` 逐项比对字段名与顺序。改名时漏改一边,测试当场红。
+ */
+export const Config = z.object({
+  // `.loose()` 在 `.default()` 之后:先有默认值,再允许过期值降级到它。
+  showArtifacts: volatileField(z.union(SHOW_HIDE).default(DEFAULT_PREFS.showArtifacts).loose()),
+  showPitfalls: volatileField(z.union(SHOW_HIDE).default(DEFAULT_PREFS.showPitfalls).loose()),
+  density: volatileField(z.union(DENSITIES).default(DEFAULT_PREFS.density).loose()),
+});
+
+/**
+ * loader 行 `config:` 块传入的形状。
+ *
+ * 字段声明为 `unknown` 而不是 `ShowHide`:`.volatile()` 字段解析出来是
+ * `Volatile` 引用,不是字符串 —— 由 {@link currentValue} 统一取当前值。
+ */
+export type ConfigInput = Partial<Record<keyof InvestPrefs, unknown>>;
+
+/**
+ * 从 host 侧配置里读出一项偏好的**当前值**。
+ *
+ * `.volatile()` 字段解析出来是一个 **cosmokit 的 `Volatile` 引用**。这是刻意的:
+ * 偏好可以在线改而不重挂插件,所以持有者拿到的是一条**稳定引用**,harness 把新值
+ * `updateVolatile` 进去。于是每次 `get()` 都读到现在生效的值 —— 这正是健康检查
+ * 想要的东西(它也顺带证明了线上改动能被 Host 侧看到)。
+ *
+ * 特征探测(而不是 `instanceof`):一个还没有 `.volatile()` 的 schemastery 会把
+ * 字段解析成普通值,那时直接返回它。两条路径都通向「当前值」,所以
+ * {@link volatileField} 的开关不会改变这里的语义。
+ * @param field - 配置字段(可能是 `Volatile` 引用,也可能是普通值)。
+ * @returns 当前值;引用读不出来时返回 undefined。
+ */
+function currentValue(field: unknown): unknown {
+  if (typeof field !== 'object' || field === null) return field;
+  const get = (field as { get?: unknown }).get;
+  if (typeof get !== 'function') return field;
+  try {
+    return (get as () => unknown).call(field);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 把任意入口配置解析成一份可用的偏好。
+ *
+ * 判据写在**我们自己的代码里**而不是依赖 schema 的推导类型:schema 已经被
+ * {@link Config} 校验过一遍,这里再按「认识的值就用、不认识就退回默认」收窄一次。
+ * 两次收窄不是重复 —— 前一次(`.loose()`)保证 entry 不会因为坏值加载失败,
+ * 后一次保证 {@link DEFAULT_PREFS} 是唯一的兜底来源。
+ * @param config - 入口配置(可能为空)。
+ * @returns 解析后的偏好。
+ */
+export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
+  const density = currentValue(config?.density);
+  const showArtifacts = currentValue(config?.showArtifacts);
+  const showPitfalls = currentValue(config?.showPitfalls);
+  return {
+    showArtifacts: showArtifacts === 'hide' ? 'hide' : DEFAULT_PREFS.showArtifacts,
+    showPitfalls: showPitfalls === 'hide' ? 'hide' : DEFAULT_PREFS.showPitfalls,
+    density: density === 'compact' ? 'compact' : DEFAULT_PREFS.density,
+  };
+}

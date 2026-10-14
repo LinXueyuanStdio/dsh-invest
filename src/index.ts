@@ -1,10 +1,12 @@
 /**
  * dsh-invest —— host 半(预览版)。
  *
- * 职责(release 0.1.0 只做这两件,都是只读的):
+ * 职责(release 0.1.0 只做这几件,都是只读的):
  *  1. 持有「投资全生命周期」的阶段模型 —— 单一真源在 `src/shared/stages.ts`,
  *     浏览器半 import 同一份,所以两半不可能漂移;
- *  2. 在共享 webServer 上注册 /dsh-invest/* 只读路由(只允许 loopback),
+ *  2. 导出入口配置 schema(`src/config.ts`),它同时驱动 cordis 的校验与
+ *     Plugins 页的偏好表单;
+ *  3. 在共享 webServer 上注册 /dsh-invest/* 只读路由(只允许 loopback),
  *     返回阶段模型 JSON,给后续接入真实持仓/行情/研究数据留出稳定的接缝。
  *
  * 浏览器半(exports "./client")由 client-modules 依据 package.json 的
@@ -16,9 +18,23 @@
  *  · 不写任何用户数据、不碰凭据、不执行外部命令;
  *  · `apply` 里所有宿主服务都是**可选注入**(`ctx.inject`),缺了只少一条路由,
  *    不会让插件 pending —— 硬 inject 等待会挡住整条启动链。
+ *
+ * ## 阶段表的 locale 协议(这是一个**决定**,不是默认行为)
+ *
+ * `GET /dsh-invest/stages` 返回的文案是**双语**的(`{zh, en}` 两个字段都在),
+ * 响应因此与语言无关:
+ *  · 消费者不需要协商语言,也不需要发 `Accept-Language`;
+ *  · 同一份响应能被不同语言的浏览器/进程共享缓存;
+ *  · 加一种语言是**纯增量**改动,不会改已有字段的类型(把 `title: '发现'`
+ *    改成按语言变化的值则会改)。
+ *
+ * 代价是响应体大一点(每种语言各一份),对一张 4 阶段、几十条文案的表可以忽略。
+ * 响应里的 `locales` 声明了可用的语言集合,消费者按它选字段。
  * @module dsh-invest
  */
 
+import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
 
 /** 插件名(loader 诊断用)。 */
@@ -26,6 +42,14 @@ export const name = 'dsh-invest';
 
 /** 路由前缀。 */
 export const ROUTE_PREFIX = '/dsh-invest';
+
+/**
+ * 入口配置 schema。
+ *
+ * 这个导出是**宿主契约的一部分**:harness 从插件模块上读 `Config` 来校验
+ * loader 行的 `config:` 并派生 Plugins 页的表单。改名或去掉它,配置面就消失。
+ */
+export { Config } from './config.ts';
 
 /** 构建时间戳(由 scripts/build.mjs 通过 esbuild define 注入)。 */
 declare const __BUILD_STAMP__: string | undefined;
@@ -94,11 +118,16 @@ function isLoopback(req: HttpRequestLike): boolean {
  * /dsh-invest/* 的处理器。
  *
  * 路由表(release 0.1.0):
- *  · GET|HEAD /dsh-invest/health → 存活 + 构建时间戳 + 阶段数;
- *  · GET|HEAD /dsh-invest/stages → 完整阶段模型;
+ *  · GET|HEAD /dsh-invest/health → 存活 + 构建时间戳 + 阶段数 + 生效偏好;
+ *  · GET|HEAD /dsh-invest/stages → 完整阶段模型(双语,见文件头的 locale 协议);
  *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
+ * @param prefs - 解析后的入口偏好(健康检查里回报**生效值**,便于诊断
+ *   「我在设置里改了,到底有没有生效」)。
+ * @returns 路由处理器。
  */
-export function createInvestHandler(): (req: HttpRequestLike, res: HttpResponseLike) => void {
+export function createInvestHandler(
+  prefs: InvestPrefs,
+): (req: HttpRequestLike, res: HttpResponseLike) => void {
   return (req, res) => {
     if (!isLoopback(req)) {
       sendJson(res, 403, { error: { code: 'forbidden', message: 'dsh-invest 路由只允许本机访问。' } });
@@ -121,12 +150,20 @@ export function createInvestHandler(): (req: HttpRequestLike, res: HttpResponseL
         version: INVEST_IDENTITY.version,
         build: BUILD_STAMP,
         stages: LIFECYCLE_STAGES.length,
+        locales: SUPPORTED_LOCALES,
+        prefs,
         note: '预览版本:只提供静态阶段模型,未接入任何真实投资数据。',
       });
       return;
     }
     if (route === '/stages') {
-      sendJson(res, 200, { ok: true, value: LIFECYCLE_STAGES });
+      sendJson(res, 200, {
+        ok: true,
+        // 响应与语言无关:默认语言一并声明,消费者据此选字段(见文件头)。
+        defaultLocale: DEFAULT_LOCALE,
+        locales: SUPPORTED_LOCALES,
+        value: LIFECYCLE_STAGES,
+      });
       return;
     }
     sendJson(res, 404, {
@@ -144,8 +181,11 @@ export function createInvestHandler(): (req: HttpRequestLike, res: HttpResponseL
  *
  * `webServer` 走**可选注入**(不是静态 `inject` 数组):拿不到也只是没有 HTTP 接缝,
  * 右侧栏界面照常渲染。静态 inject 的等待会挡住本插件激活,那是更坏的失败形态。
+ * @param ctx - 宿主插件上下文。
+ * @param config - loader 行 `config:` 块(已由 {@link Config} 校验)。
  */
-export function apply(ctx: HostCtx): void {
+export function apply(ctx: HostCtx, config?: ConfigInput): void {
+  const prefs = resolvePrefs(config);
   if (typeof ctx.inject !== 'function') {
     console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
@@ -161,7 +201,7 @@ export function apply(ctx: HostCtx): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
-        handler: createInvestHandler(),
+        handler: createInvestHandler(prefs),
       });
       if (typeof dispose === 'function') {
         disposers.push(dispose);

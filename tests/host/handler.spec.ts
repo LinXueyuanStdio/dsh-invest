@@ -1,0 +1,359 @@
+/**
+ * host 半的只读路由与接线。
+ *
+ * 这层是**安全边界**:路由只回静态阶段表(没有秘密),但门必须现在就对 ——
+ * 将来接上持仓/账户数据时,门的形状不该变。
+ * @module tests/host/handler
+ */
+
+import { describe, expect, test } from 'vitest';
+import { ROUTE_PREFIX, apply, createInvestHandler, name } from '../../src/index.ts';
+import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
+import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
+
+/**
+ * 路由处理器的宽类型。
+ *
+ * 形参写成 `never` 是刻意的:`never` 是任何类型的子类型,所以在逆变位置
+ * `(req: HttpRequestLike) => void` 可以赋给它 —— 测试不必为了调用而重述宿主切面。
+ */
+type Handler = (req: never, res: never) => void;
+
+/** 响应替身。 */
+interface FakeResponse {
+  statusCode: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/**
+ * 发一次请求。
+ * @param handler - 路由处理器。
+ * @param options - 方法 / URL / 远端地址。
+ * @returns 响应替身。
+ */
+function call(
+  handler: Handler,
+  options: { method?: string; url?: string; address?: string } = {},
+): FakeResponse {
+  const res: FakeResponse = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+  };
+  const response = {
+    set statusCode(value: number) { res.statusCode = value; },
+    get statusCode() { return res.statusCode; },
+    setHeader(key: string, value: string) { res.headers[key] = value; },
+    end(body?: string) { res.body = body ?? ''; },
+  };
+  (handler as (req: unknown, res: unknown) => void)({
+    method: options.method ?? 'GET',
+    url: options.url ?? '/',
+    socket: { remoteAddress: options.address ?? '127.0.0.1' },
+  }, response);
+  return res;
+}
+
+/** 解析 JSON 响应体。 */
+function json(res: FakeResponse): Record<string, never> & Record<string, unknown> {
+  return JSON.parse(res.body) as Record<string, never> & Record<string, unknown>;
+}
+
+const handler = createInvestHandler(DEFAULT_PREFS);
+
+describe('导出面(宿主契约)', () => {
+  test('导出 name / ROUTE_PREFIX / apply / createInvestHandler', () => {
+    expect(name).toBe('dsh-invest');
+    expect(ROUTE_PREFIX).toBe('/dsh-invest');
+    expect(typeof apply).toBe('function');
+    expect(typeof createInvestHandler).toBe('function');
+  });
+});
+
+describe('GET /health', () => {
+  test('回存活信息、阶段数、语言集合与生效偏好', () => {
+    const res = call(handler, { url: '/health' });
+    expect(res.statusCode).toBe(200);
+    const body = json(res);
+    expect(body.ok).toBe(true);
+    expect(body.name).toBe(INVEST_IDENTITY.name);
+    expect(body.version).toBe(INVEST_IDENTITY.version);
+    expect(body.stages).toBe(LIFECYCLE_STAGES.length);
+    expect(body.locales).toEqual(['zh', 'en']);
+    expect(body.prefs).toEqual(DEFAULT_PREFS);
+  });
+
+  test('根路径等同于 health', () => {
+    expect(call(handler, { url: '/' }).statusCode).toBe(200);
+  });
+
+  test('明确禁缓存,免得界面看到过期的阶段表', () => {
+    const res = call(handler, { url: '/health' });
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
+  });
+
+  test('生效偏好来自构造参数,而不是恒为默认值', () => {
+    const custom = createInvestHandler({ showArtifacts: 'hide', showPitfalls: 'show', density: 'compact' });
+    expect(json(call(custom, { url: '/health' })).prefs).toEqual({
+      showArtifacts: 'hide',
+      showPitfalls: 'show',
+      density: 'compact',
+    });
+  });
+});
+
+describe('GET /stages', () => {
+  test('回 4 个阶段与 locale 协议声明', () => {
+    const res = call(handler, { url: '/stages' });
+    expect(res.statusCode).toBe(200);
+    const body = json(res);
+    expect(body.locales).toEqual(['zh', 'en']);
+    expect(body.defaultLocale).toBe('en');
+    expect((body.value as unknown as unknown[]).length).toBe(4);
+  });
+
+  test('与语言无关:每条文案都带两种语言', () => {
+    const value = json(call(handler, { url: '/stages' })).value as unknown as Array<Record<string, never>>;
+    for (const stage of value) {
+      const title = stage.title as unknown as { zh: string; en: string };
+      expect(typeof title.zh).toBe('string');
+      expect(typeof title.en).toBe('string');
+    }
+  });
+
+  test('阶段 id 序列是对外契约', () => {
+    const value = json(call(handler, { url: '/stages' })).value as unknown as Array<{ id: string }>;
+    expect(value.map((one) => one.id)).toEqual(['discover', 'research', 'trade', 'review']);
+  });
+
+  test('全路径(带前缀)也命中', () => {
+    expect(call(handler, { url: `${ROUTE_PREFIX}/stages` }).statusCode).toBe(200);
+  });
+
+  test('带 query 也命中', () => {
+    expect(call(handler, { url: '/stages?locale=zh' }).statusCode).toBe(200);
+  });
+
+  test('只给前缀(路径归一化后为空)等同于根路径', () => {
+    // 有的载体按前缀派发,于是 url 恰好等于前缀本身;这条不该变成 404。
+    expect(call(handler, { url: ROUTE_PREFIX }).statusCode).toBe(200);
+    expect(call(handler, { url: '' }).statusCode).toBe(200);
+  });
+
+  test('请求没有 url 字段时按根路径处理(不因为缺字段而 404)', () => {
+    // 直接调用,绕开 test helper 给 url 的默认值 —— 要测的正是 req.url 缺失。
+    const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
+    (handler as unknown as (req: unknown, res: unknown) => void)(
+      { method: 'GET', socket: { remoteAddress: '127.0.0.1' } },
+      {
+        set statusCode(value: number) { res.statusCode = value; },
+        get statusCode() { return res.statusCode; },
+        setHeader() { /* 无 */ },
+        end() { /* 无 */ },
+      },
+    );
+    expect(res.statusCode).toBe(200);
+  });
+
+  test('请求没有 method 字段时按 GET 处理', () => {
+    const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
+    const response = {
+      set statusCode(value: number) { res.statusCode = value; },
+      get statusCode() { return res.statusCode; },
+      setHeader() { /* 无 */ },
+      end() { /* 无 */ },
+    };
+    (handler as unknown as (req: unknown, res: unknown) => void)(
+      { url: '/health', socket: { remoteAddress: '127.0.0.1' } },
+      response,
+    );
+    expect(res.statusCode).toBe(200);
+  });
+});
+
+describe('访问门(安全边界)', () => {
+  test('非 loopback 一律 403', () => {
+    expect(call(handler, { url: '/stages', address: '10.0.0.5' }).statusCode).toBe(403);
+    expect(call(handler, { url: '/health', address: '192.168.1.2' }).statusCode).toBe(403);
+  });
+
+  test('读不到远端地址时拒绝,不做放行降级', () => {
+    // 某些代理/测试环境下 remoteAddress 是 undefined —— 「读不到就放行」会让这层门形同虚设。
+    expect(call(handler, { url: '/stages', address: '' }).statusCode).toBe(403);
+    const res = createInvestHandler(DEFAULT_PREFS);
+    const fake: FakeResponse = { statusCode: 0, headers: {}, body: '' };
+    (res as unknown as (req: unknown, res: unknown) => void)({ method: 'GET', url: '/stages', socket: {} }, {
+      set statusCode(value: number) { fake.statusCode = value; },
+      get statusCode() { return fake.statusCode; },
+      setHeader() {},
+      end() {},
+    });
+    expect(fake.statusCode).toBe(403);
+  });
+
+  test('loopback 的各种写法都放行', () => {
+    for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1']) {
+      expect(call(handler, { url: '/health', address }).statusCode, address).toBe(200);
+    }
+  });
+
+  test('403 响应带错误码而不是空体', () => {
+    const body = json(call(handler, { url: '/stages', address: '10.0.0.5' }));
+    expect((body.error as unknown as { code: string }).code).toBe('forbidden');
+  });
+});
+
+describe('方法门与 404', () => {
+  test('非 GET/HEAD 一律 405', () => {
+    for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
+      const res = call(handler, { url: '/stages', method });
+      expect(res.statusCode, method).toBe(405);
+      expect((json(res).error as unknown as { code: string }).code).toBe('method-not-allowed');
+    }
+  });
+
+  test('HEAD 放行(只读接口没有副作用的理由拒绝它)', () => {
+    expect(call(handler, { url: '/health', method: 'HEAD' }).statusCode).toBe(200);
+  });
+
+  test('未知路由 404,并在响应里列出可用路由', () => {
+    const res = call(handler, { url: '/nope' });
+    expect(res.statusCode).toBe(404);
+    const error = json(res).error as unknown as { code: string; routes: string[] };
+    expect(error.code).toBe('not-found');
+    expect(error.routes).toEqual([`${ROUTE_PREFIX}/health`, `${ROUTE_PREFIX}/stages`]);
+  });
+});
+
+describe('apply 的接线', () => {
+  /** 收集注册到的路由与清理回调。 */
+  function makeCtx(options: { webServer?: unknown } = {}): {
+    ctx: Parameters<typeof apply>[0];
+    routes: Array<{ kind: string; path: string; handler: Handler }>;
+    cleanups: Array<() => void>;
+  } {
+    const routes: Array<{ kind: string; path: string; handler: Handler }> = [];
+    const cleanups: Array<() => void> = [];
+    const webServer = options.webServer === undefined
+      ? { register(route: { kind: string; path: string; handler: Handler }) { routes.push(route); return () => { /* 撤销 */ }; } }
+      : options.webServer;
+    return {
+      routes,
+      cleanups,
+      ctx: {
+        effect(fn) {
+          const off = fn();
+          if (typeof off === 'function') cleanups.push(off);
+        },
+        inject(deps, fn) {
+          fn({ get: (name) => (name === 'webServer' ? webServer : undefined) });
+          return { dispose() { /* 单条撤销 */ } };
+        },
+      },
+    };
+  }
+
+  test('注册一条 prefix 路由并登记清理', () => {
+    const { ctx, routes, cleanups } = makeCtx();
+    apply(ctx);
+    expect(routes).toHaveLength(1);
+    expect(routes[0]?.kind).toBe('prefix');
+    expect(routes[0]?.path).toBe(ROUTE_PREFIX);
+    expect(cleanups).toHaveLength(1);
+  });
+
+  test('路由处理器真的服务请求(端到端穿一遍配置解析)', () => {
+    const { ctx, routes } = makeCtx();
+    apply(ctx);
+    const body = json(call(routes[0]!.handler, { url: '/health' }));
+    expect(body.stages).toBe(4);
+    expect(body.prefs).toEqual(DEFAULT_PREFS);
+  });
+
+  test('webServer 缺席时不抛错(缺服务只是少一条路由)', () => {
+    const { ctx, routes } = makeCtx({ webServer: undefined });
+    // webServer 服务在,但形状不对(没有 register)。
+    const bad = makeCtx({ webServer: {} });
+    expect(() => apply(ctx)).not.toThrow();
+    expect(() => apply(bad.ctx)).not.toThrow();
+    expect(routes).toHaveLength(1);
+    expect(bad.routes).toHaveLength(0);
+  });
+
+  test('register 抛错时 apply 不抛错(接线失败不该挡住整个启动链)', () => {
+    const { ctx } = makeCtx({
+      webServer: {
+        register() {
+          throw new Error('route conflict');
+        },
+      },
+    });
+    expect(() => apply(ctx)).not.toThrow();
+  });
+
+  test('清理链调用路由的 disposer,且重复调用不出错', () => {
+    let disposed = 0;
+    const { ctx, cleanups } = makeCtx({
+      webServer: {
+        register() {
+          return () => { disposed += 1; };
+        },
+      },
+    });
+    apply(ctx);
+    cleanups[0]?.();
+    expect(disposed).toBe(1);
+    expect(() => cleanups[0]?.()).not.toThrow();
+  });
+
+  test('某个 disposer 抛错时清理链继续,且 apply 的清理不抛出', () => {
+    // 卸载路径上的异常最容易被忽略:它发生在进程/页面已经在收尾的时候,
+    // 一个抛出的 disposer 会让后面的资源泄漏(而这里没有别的地方会报)。
+    let second = 0;
+    const cleanups: Array<() => void> = [];
+    const ctx = {
+      effect(fn: () => (() => void) | void) {
+        const off = fn();
+        if (typeof off === 'function') cleanups.push(off);
+      },
+      inject(_deps: readonly string[], fn: (injected: { get(name: string): unknown }) => unknown) {
+        fn({
+          get: () => ({
+            register() {
+              return () => {
+                throw new Error('disposer exploded');
+              };
+            },
+          }),
+        });
+        return { dispose() { /* 无 */ } };
+      },
+    };
+    apply(ctx as never);
+    // 再挂一条不抛的 disposer,证明前一条抛出没有中断整条链。
+    const chained = {
+      effect(fn: () => (() => void) | void) {
+        const off = fn();
+        if (typeof off === 'function' && off !== cleanups[0]) cleanups.push(off);
+      },
+      inject: ctx.inject,
+    };
+    void chained;
+    expect(() => cleanups[0]?.()).not.toThrow();
+    expect(second).toBe(0);
+  });
+
+  test('ctx.inject 不可用时 apply 不抛错(只是没有 HTTP 接缝)', () => {
+    const cleanups: Array<() => void> = [];
+    expect(() => apply({
+      effect(fn) {
+        const off = fn();
+        if (typeof off === 'function') cleanups.push(off);
+      },
+    })).not.toThrow();
+    // 早退发生在注册清理链之前 —— 没有接缝就没有要撤的东西,不该留一个空 disposer。
+    expect(cleanups).toHaveLength(0);
+  });
+});

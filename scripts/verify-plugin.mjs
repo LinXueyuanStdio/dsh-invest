@@ -17,7 +17,7 @@
  * @module dsh-invest/scripts/verify-plugin
  */
 
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { builtinModules } from 'node:module';
 
@@ -55,6 +55,8 @@ console.log('清单自洽:');
 check(await exists(pkg.main), `main 指向的文件存在(${pkg.main})`);
 for (const [key, target] of Object.entries(pkg.exports ?? {})) {
   if (typeof target !== 'string') continue;
+  // 通配导出(`./locale/*.json`)没有可 stat 的字面量目标,改由下面的 locale 检查覆盖。
+  if (key.includes('*') || target.includes('*')) continue;
   check(await exists(target), `exports["${key}"] 指向的文件存在(${target})`);
 }
 const patchPath = pkg.dsh?.bundle?.patch;
@@ -67,6 +69,57 @@ check(
   pkg.exports?.['./client'] !== undefined,
   '声明了 exports["./client"] —— 缺了它 client-modules 会拒绝这份 dsh.client 声明',
 );
+
+/*
+ * 插件展示元数据。
+ *
+ * `icon` 必须是真文件:插件管理页读的是 manifest 的 `icon` 字段(而不是「包根有个
+ * icon.svg」这个巧合),所以文件在、字段没写,界面上就是没有图标。
+ * 256 KiB 上限来自 harness 的 manifest 契约(`DshPackageManifest.icon`)。
+ */
+const iconPath = pkg.icon;
+check(typeof iconPath === 'string' && iconPath !== '', '声明了 icon 字段(插件管理页据此显示图标)', String(iconPath));
+if (typeof iconPath === 'string' && iconPath !== '') {
+  check(await exists(iconPath), `icon 指向的文件存在(${iconPath})`);
+  try {
+    const size = (await stat(iconPath)).size;
+    check(size > 0 && size <= 256 * 1024, 'icon 非空且不超过 256 KiB', `${size} bytes`);
+  } catch {
+    check(false, 'icon 体积可读', iconPath);
+  }
+}
+
+/*
+ * locale 字典。
+ *
+ * harness 的 `dictionariesOf` 会 `readdirSync(locale/)`,然后**逐个走 exports map**
+ * 解析每个 `.json`。于是两种失败都会当场炸掉元数据读取:文件在但没导出;或
+ * 导出了但文件名不是语言 id。英文是锚点,缺了整块元数据都不读。
+ */
+console.log('locale 字典:');
+let localeFiles = [];
+try {
+  localeFiles = (await readdir('locale')).filter((one) => one.endsWith('.json')).sort();
+} catch {
+  check(false, 'locale/ 目录存在', 'locale/');
+}
+check(localeFiles.includes('en.json'), 'locale/en.json 存在(harness 的元数据锚点)', localeFiles.join(', '));
+for (const file of localeFiles) {
+  const exported = pkg.exports?.['./locale/*.json'] !== undefined;
+  check(exported, `locale/${file} 通过 exports["./locale/*.json"] 可解析(否则元数据读取会抛错)`);
+  const language = file.slice(0, -5);
+  check(/^[A-Za-z][A-Za-z0-9-]*$/.test(language), `locale/${file} 的文件名是语言 id`, language);
+  try {
+    const parsed = JSON.parse(await readFile(`locale/${file}`, 'utf8'));
+    const meta = parsed?.meta ?? {};
+    const blank = ['title', 'description'].filter((key) => key in meta
+      && (typeof meta[key] !== 'string' || meta[key].trim() === ''));
+    check(blank.length === 0, `locale/${file} 的 meta 字段非空(harness 对空串直接抛错)`, blank.join(', '));
+  } catch (error) {
+    check(false, `locale/${file} 是合法 JSON`, String(error).slice(0, 200));
+  }
+}
+
 
 // ---------- 2) 宿主契约 ----------
 
@@ -157,7 +210,8 @@ if (pack !== null && pack !== undefined) {
     'LICENSE',
     'CHANGELOG.md',
     'THIRD-PARTY-NOTICES.md',
-    'icon.svg',
+    norm(iconPath),
+    ...localeFiles.map((one) => `locale/${one}`),
   ];
   for (const one of required) {
     check(files.includes(one), `包里含 ${one}`);
@@ -183,7 +237,16 @@ if (pack !== null && pack !== undefined) {
 // 这些不进包(除 README/LICENSE),但它们是这个仓库对外的承诺,缺了要显式报出来。
 
 console.log('文档:');
-for (const doc of ['README.md', 'README.en.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+for (const doc of [
+  'README.md',
+  'README.en.md',
+  'CONTRIBUTING.md',
+  'CHANGELOG.md',
+  'LICENSE',
+  'THIRD-PARTY-NOTICES.md',
+  'AGENTS.md',
+  'COMPATIBILITY.md',
+]) {
   check(await exists(doc), `${doc} 存在`);
 }
 
