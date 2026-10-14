@@ -1,6 +1,11 @@
 /**
- * 浏览器半的宿主类型最小重述:不 value-import 任何 @deepseek-ai/* 包,
- * 只声明用到的席位注册面(与 dsh-client-ui-sidebar-right 的公开契约一致)。
+ * 浏览器半的宿主类型最小重述:不 value-import 任何 `@deepseek-ai/*` 包,
+ * 只声明**我们真的用到**的那几个面(与各宿主包的公开契约一致)。
+ *
+ * 为什么不用宿主的类型包:它们是 external 依赖,为了几个接口去建立一条运行时
+ * 拓扑约束(以及它在模块图里的顺序要求)不划算。代价是这些声明会随宿主演进而
+ * 失真 —— 所以**每个面在使用点都要再证一次形状**(见 `services.ts`),而不是
+ * 声明完就当它是真的。
  * @module dsh-invest/client/types
  */
 
@@ -32,6 +37,47 @@ export interface SidebarRightTabsLike {
 export interface SlotsLike {
   inject(name: string, fn: () => (() => void) | void): () => void;
   register(spec: Record<string, unknown>, component: unknown): () => void;
+  /**
+   * 席位账本的原始条目视图。二次挂载守卫要读它 —— 见 `services.ts` 的
+   * `entrySeated`。**可选**:旧面没有它,守卫就退化为「放行」。
+   */
+  entries?(name: string): unknown;
+}
+
+/** 语言快照(只声明我们用到的字段)。 */
+export interface LocaleSnapshot {
+  /** 当前活动语言 id,例如 `'zh'`。 */
+  active: string;
+  /** 每次字典注册或语言切换都自增;用于外部 store 的身份判定。 */
+  revision?: number;
+}
+
+/** 语言服务面(`ctx.locale`)。 */
+export interface LocaleFace {
+  register(namespace: string, dicts: Record<string, Record<string, string>>): () => void;
+  bind(namespace: string): (key: string, params?: Record<string, string | number>) => string;
+  getSnapshot(): LocaleSnapshot;
+  subscribe(listener: () => void): () => void;
+}
+
+/** 一个设置命名空间的同步快照(只声明我们用到的字段)。 */
+export interface SettingsSnapshot {
+  status: 'loading' | 'ready' | 'unavailable';
+  value: unknown;
+  writable: boolean;
+}
+
+/** 绑定到某个设置命名空间的表单。 */
+export interface SettingsScopeLike {
+  getSnapshot(): SettingsSnapshot;
+  subscribe(listener: () => void): () => void;
+  set(field: string, value: unknown): Promise<unknown>;
+}
+
+/** `ctx.configForms` 服务面。 */
+export interface ConfigFormsFace {
+  get(namespace: string): SettingsScopeLike;
+  whileServed(namespaces: readonly string[], register: () => () => void): () => void;
 }
 
 /** 客户端 cordis context 的最小切面。 */
@@ -48,5 +94,6 @@ export interface ClientCtx {
     fn: (injected: { get(name: string): unknown }) => (() => void) | void,
   ): { dispose?: () => void } | void;
   slots?: SlotsLike;
+  locale?: LocaleFace;
   sidebarRightTabs?: SidebarRightTabsLike;
 }

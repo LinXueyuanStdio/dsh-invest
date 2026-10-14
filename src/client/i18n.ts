@@ -1,0 +1,59 @@
+/**
+ * 字典注册表与本地回退翻译。
+ *
+ * 值取不到的 key 会沿 harness 的语言回退链落到英文,再落到 key 本身
+ * (active → en → common → key)。这个模块只做汇总与**离线回退**。
+ * @module dsh-invest/client/i18n
+ */
+
+import { DEFAULT_LOCALE, type LocaleId } from '../shared/locale.ts';
+import { DICT_EN } from './i18nEn.ts';
+import { DICT_ZH } from './i18nZh.ts';
+
+export { DICT_ZH, type DictKey } from './i18nZh.ts';
+export { DICT_EN } from './i18nEn.ts';
+
+/**
+ * 翻译函数。
+ *
+ * key 刻意声明为 `string` 而不是 `DictKey` 联合:`ctx.locale.bind()` 返回的就是
+ * 这个签名,把这里收紧只会让每个调用点都需要一次断言,而收益是零(key 的完整性
+ * 已经由两份字典之间的 `satisfies` 关系守住了)。
+ */
+export type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** 按语言 id 索引的字典。 */
+const DICTS: Record<LocaleId, Record<string, string>> = { zh: DICT_ZH, en: DICT_EN };
+
+/**
+ * 按 `{name}` 语法插值。
+ *
+ * ⚠️ 这套占位符语法是**照 harness 抄的**(`ctx.locale` 的 translate 用同一套),
+ * 因为我们只在自己没有语言服务时才用它 —— 两条路径必须对同一份字典给出同一个
+ * 结果,否则「装没装 locale 插件」会改变文案的渲染结果。`tests/client/i18n.spec.ts`
+ * 断言两份字典的占位符集合一致,把这条约束钉在数据上。
+ * @param template - 模板字符串。
+ * @param params - 占位符的值;缺的占位符原样保留(便于一眼看出漏传)。
+ * @returns 插值后的字符串。
+ */
+export function interpolate(template: string, params?: Record<string, string | number>): string {
+  if (params === undefined) return template;
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    (Object.hasOwn(params, name) ? String(params[name]) : match));
+}
+
+/**
+ * 没有语言服务时的翻译:走默认语言字典,并保留同一套插值语法。
+ *
+ * 为什么要有它:语言服务走延迟注入(见 `index.ts`),一个没有装
+ * `@deepseek-ai/dsh-client-locale` 的部署仍然应该看到**英文界面**,而不是
+ * 一堆 `settings.showArtifacts` 这样的 key。
+ * @param key - 字典 key。
+ * @param params - 插值参数。
+ * @returns 默认语言下的字符串;key 不存在时返回 key 本身。
+ */
+export function fallbackTranslate(key: string, params?: Record<string, string | number>): string {
+  // 用 DEFAULT_LOCALE 索引而不是写死 DICT_EN:默认语言改了这里自动跟上。
+  const template = DICTS[DEFAULT_LOCALE][key] ?? key;
+  return interpolate(template, params);
+}

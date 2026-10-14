@@ -1,0 +1,49 @@
+/**
+ * 中文(简体)字典 —— **key 集合的真源**。
+ *
+ * 其他语言的字典以 `satisfies Record<DictKey, string>` 声明(`./i18nEn.ts`),
+ * 所以「少翻一条」与「多出一条废弃 key」都是编译错误,不需要测试来守。
+ * 值的插值占位符写作 `{name}`。
+ * @module dsh-invest/client/i18nZh
+ */
+
+export const DICT_ZH = {
+  'tab.invest': '投资',
+  'sidebar.guideDescription': '查看投资全生命周期的四个阶段。',
+
+  'page.intro':
+    '一笔投资从线索到复盘要走完四个阶段。每个阶段都该有明确的产出物,'
+    + '也有它最容易犯的错 —— 缺了产出,流程会退化成仪式;忘了错误,同类亏损会重复发生。',
+  'page.banner':
+    '四个阶段的模型已就绪;行情、持仓与交易记录尚未接入,'
+    + '所以下面的产出物与常见错误是这套流程的检查清单,不是你的账户数据。',
+  'page.artifacts': '产出',
+  'page.pitfalls': '常见错误',
+  'page.chip': 'v{v} · 静态数据',
+  'page.footer':
+    '{name} · v{v} · 行情、持仓与交易记录尚未接入;后续在这里把它们接到这张阶段表上。',
+
+  'settings.title': '投资工作台',
+  'settings.hint': '这些偏好只决定界面怎么画,不改动阶段模型本身。',
+  'settings.groupDisplay': '显示',
+  'settings.showArtifacts': '产出物',
+  'settings.showArtifactsHint': '每个阶段下方列出该产出什么。',
+  'settings.showPitfalls': '常见错误',
+  'settings.showPitfallsHint': '每个阶段下方列出最容易错在哪。',
+  'settings.density': '密度',
+  'settings.densityHint': '紧凑模式收窄行距,一屏能看到更多阶段。',
+  'settings.densityComfortable': '宽松',
+  'settings.densityCompact': '紧凑',
+  'settings.show': '显示',
+  'settings.hide': '隐藏',
+  'settings.loading': '正在读取当前设置…',
+  'settings.unavailable': '这套设置当前不可写(Host 未提供 dsh-invest 命名空间,或连接是只读的)。',
+  'settings.open': '打开设置',
+
+  'error.title': '这一块没能画出来',
+  'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
+  'error.retry': '重试',
+} satisfies Record<string, string>;
+
+/** 字典的 key 联合。 */
+export type DictKey = keyof typeof DICT_ZH;

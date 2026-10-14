@@ -5,12 +5,26 @@
  * 一个由 `__ModuleLoader__` 物化的 CJS factory,没有打包器提供的 CSS 入口。
  * 宿主自己的客户端插件也是这么做的(自建 <style> 标签)。
  *
- * 两条硬规矩:
- *  1. **每条规则都必须套在 `.dsh-invest-root` 之下** —— 这是宿主界面里的一个面板,
- *     裸选择器会污染整个 DSH(例如给 body 加样式)。
- *  2. 主题令牌必须是宿主**真的声明过**的名字(已逐个核对 DSH 2.0.17 的声明),
- *     并且都带 fallback —— 令牌缺失时 `var()` 用 fallback 求值,整条声明不会
- *     按 invalid-at-computed-value-time 丢掉。
+ * ## 三条硬规矩
+ *
+ *  1. **每个顶层选择器都必须以一个 `.dsh-invest-*` 类开头**(扁平命名空间)。
+ *     这是宿主界面里的一个面板:裸元素选择器(`body`、`p`)或与宿主撞名的类
+ *     都会污染整个 DSH。构建期的类名覆盖检查与 `tests/client/styles.spec.ts`
+ *     都盯着这条。
+ *  2. 主题令牌必须是宿主**真的声明过**的名字(已逐个核对,见 DSH 的主题包与
+ *     native-ui 资产),并且都带 fallback —— 令牌缺失时 `var()` 用 fallback 求值,
+ *     整条声明不会按 invalid-at-computed-value-time 丢掉。
+ *  3. **响应式一律走容器查询,不用视口 media query**(见下)。
+ *
+ * ## 为什么是容器查询
+ *
+ * 这个面板是右侧栏的一列,不是视口 —— 它的宽度跟着侧栏折叠与拖拽变化,而视口
+ * 宽度在这个过程中**一动不动**。用 media query 的后果是:用户把侧栏拖到很窄时
+ * 布局纹丝不动,英文文案被挤成一条竖线。容器查询问的才是真问题(「我现在有多宽」)。
+ *
+ * 尺寸containment 的副作用要知道:开了 `container-type` 的元素会成为其
+ * `position: fixed` 后代的包含块。本样式表没有任何 fixed/absolute 覆盖层,
+ * 所以这条副作用目前不适用;将来加全屏模态时必须改为 portal 到 body。
  * @module dsh-invest/client/styles
  */
 
@@ -22,6 +36,8 @@
  */
 const CSS = `
 .dsh-invest-root {
+  /* 查询容器:容器查询只能作用于**后代**,所以下面的规则都不写 .dsh-invest-root 自己。 */
+  container: dsh-invest / inline-size;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -104,6 +120,7 @@ const CSS = `
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .dsh-invest-stage-index {
@@ -151,6 +168,13 @@ const CSS = `
   color: var(--dsw-alias-label-caption, inherit);
 }
 
+.dsh-invest-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
 .dsh-invest-tag {
   padding: 1px 7px;
   border-radius: 5px;
@@ -166,6 +190,7 @@ const CSS = `
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 11.5px;
 }
@@ -182,6 +207,183 @@ const CSS = `
   border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
   color: var(--dsw-alias-label-caption, var(--dsw-alias-label-tertiary, inherit));
   font-size: 11.5px;
+}
+
+/* ---------- 密度 ---------- */
+
+.dsh-invest-root[data-density='compact'] {
+  gap: 10px;
+  padding: 12px 11px 20px;
+}
+
+.dsh-invest-root[data-density='compact'] .dsh-invest-stage {
+  padding: 8px 10px;
+}
+
+.dsh-invest-root[data-density='compact'] .dsh-invest-stages {
+  gap: 7px;
+}
+
+.dsh-invest-root[data-density='compact'] .dsh-invest-row {
+  margin-top: 5px;
+}
+
+/* ---------- 错误边界 ---------- */
+
+.dsh-invest-error-body {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-error-detail {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-state-error-secondary, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-state-error-primary, inherit);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dsh-invest-retry {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, currentColor));
+  color: var(--dsw-alias-label-primary-foreground, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-retry:hover {
+  background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-brand-primary, currentColor));
+}
+
+.dsh-invest-retry:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, currentColor);
+  outline-offset: 2px;
+}
+
+/* ---------- Plugins 页里的偏好卡片 ---------- */
+
+.dsh-invest-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-invest-settings-lede {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+}
+
+.dsh-invest-settings-note {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-state-warn-secondary, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 7px;
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-secondary, inherit));
+  font-size: 11.5px;
+}
+
+.dsh-invest-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 10px 10px;
+  border: 1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 9px;
+  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1, transparent));
+}
+
+.dsh-invest-settings-group-label {
+  padding: 6px 0 2px;
+  color: var(--dsw-alias-label-caption, inherit);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 7px 0;
+}
+
+.dsh-invest-settings-label {
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.dsh-invest-settings-select {
+  padding: 3px 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  max-width: 100%;
+}
+
+.dsh-invest-settings-select:hover:enabled {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2, transparent));
+}
+
+.dsh-invest-settings-select:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, currentColor);
+  outline-offset: 1px;
+}
+
+.dsh-invest-settings-select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 说明文字占满整行,永远压在标签与控件下方 —— 它比两者都长,和它们抢同一行只会被挤断。 */
+.dsh-invest-settings-hint {
+  grid-column: 1 / -1;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11px;
+}
+
+/* ---------- 容器查询:折叠,而不是压碎 ---------- */
+
+/*
+ * 窄面板(右侧栏被拖窄,或英文文案把每一行撑长)。slug 是纯技术信息
+ * (discover / research / …),与它上面的标题重复,所以它是第一个该让步的。
+ */
+@container dsh-invest (max-width: 340px) {
+  .dsh-invest-stage-slug {
+    display: none;
+  }
+
+  .dsh-invest-row {
+    flex-direction: column;
+    gap: 3px;
+    align-items: stretch;
+  }
+}
+
+/*
+ * 更窄:偏好行改为单列 —— 两列网格在窄面板上会把标签压成一条竖线,
+ * 而单列只是把控件换到下一行,信息一条没少。
+ */
+@container dsh-invest (max-width: 300px) {
+  .dsh-invest-settings-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dsh-invest-banner {
+    padding: 8px 9px;
+  }
 }
 `;
 

@@ -1,0 +1,87 @@
+/**
+ * 样式表的注入路径(三种宿主环境)。
+ * @module tests/client/styles
+ */
+
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { STYLE_TEXT, ensureStyles } from '../../src/client/styles.ts';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('STYLE_TEXT', () => {
+  test('每个顶层选择器都落在 dsh-invest- 类命名空间里(不污染宿主界面)', () => {
+    /*
+     * 判据是**扁平命名空间**而不是字面上的嵌套:效果等价(不会有裸元素选择器,
+     * 也不会与宿主或别的插件撞名),而且能用一条正则可判。
+     * 嵌套(缩进)的规则由外层的命名空间约束,不需要各自再判一次。
+     */
+    const topLevel = STYLE_TEXT
+      .split('\n')
+      .filter((line) => line.includes('{') && !/^\s/.test(line))
+      .map((line) => line.slice(0, line.indexOf('{')).trim())
+      .filter((selector) => selector !== '' && !selector.startsWith('@') && !selector.startsWith('/*'));
+    expect(topLevel.length).toBeGreaterThan(0);
+    for (const selector of topLevel) {
+      // 逗号分隔的选择器组里每一项都要合规。
+      for (const one of selector.split(',')) {
+        expect(one.trim(), one).toMatch(/^\.dsh-invest-[a-z0-9-]+/);
+      }
+    }
+    // 反向夹具:证明这条判据真的会拒绝违规写法,而不是恒真。
+    expect('body').not.toMatch(/^\.dsh-invest-[a-z0-9-]+/);
+    expect('.lc-rogue').not.toMatch(/^\.dsh-invest-[a-z0-9-]+/);
+  });
+
+  test('响应式走容器查询而不是视口 media query', () => {
+    // 面板宽度跟随侧栏折叠/拖拽,而视口宽度在这个过程中不动 —— media query 会漏掉它。
+    expect(STYLE_TEXT).toContain('@container dsh-invest');
+    expect(STYLE_TEXT).not.toContain('@media');
+  });
+
+  test('根元素是查询容器', () => {
+    expect(STYLE_TEXT).toContain('container: dsh-invest / inline-size');
+  });
+
+  test('模板里没有游离反引号(会让模板提前结束)', () => {
+    expect(STYLE_TEXT).not.toContain('`');
+  });
+});
+
+describe('ensureStyles', () => {
+  test('浏览器环境注入一个 style 标签', () => {
+    ensureStyles();
+    const tag = document.getElementById('dsh-invest-styles');
+    expect(tag).not.toBeNull();
+    expect(tag?.textContent).toBe(STYLE_TEXT);
+  });
+
+  test('重复调用是幂等的(按 id 去重)', () => {
+    ensureStyles();
+    ensureStyles();
+    expect(document.querySelectorAll('#dsh-invest-styles')).toHaveLength(1);
+  });
+
+  test('非 DOM 环境静默跳过,不抛错(宿主侧误加载也不该炸)', () => {
+    vi.stubGlobal('document', undefined);
+    expect(() => ensureStyles()).not.toThrow();
+  });
+
+  test('注入失败只告警,不抛错(界面没有样式仍然是可读的文本)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    vi.stubGlobal('document', {
+      getElementById: () => null,
+      createElement: () => ({ id: '', textContent: '' }),
+      head: {
+        appendChild() {
+          throw new Error('head is frozen');
+        },
+      },
+    });
+    expect(() => ensureStyles()).not.toThrow();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0]?.[0])).toContain('样式注入失败');
+  });
+});

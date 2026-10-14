@@ -1,12 +1,14 @@
 {
   "name": "dsh-invest",
   "description": "DSH 插件:在官方右侧栏提供「dsh-invest」投资全生命周期工作台(发现·研究·交易·复盘) | DSH plugin: an investment-life-cycle workbench preview tab in the official right sidebar.",
+  "icon": "icon.svg",
   "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "author": {
@@ -28,12 +30,16 @@
     },
     "client": {
       "platform": "web",
-      "inject": []
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   },
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "locale/*.json",
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
@@ -59,14 +65,21 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
     "verify": "node scripts/verify.mjs",
     "verify:plugin": "node scripts/verify-plugin.mjs",
     "check": "node --check lib/index.js && node --check lib/client.js",
-    "check:all": "npm run build && npm run typecheck && npm run check && npm run verify && npm run verify:plugin",
+    "dev:watch": "node scripts/watch.mjs",
+    "dev:web": "node scripts/web.mjs",
+    "dev:register": "node scripts/register.mjs",
+    "check:all": "npm run build && npm run typecheck && npm run check && npm run verify && npm run verify:plugin && npm run coverage",
     "prepublishOnly": "npm run check:all"
   },
   "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -79,8 +92,15 @@
     }
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@deepseek-ai/schemastery": "^3.18.4",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitest/coverage-v8": "^3.2.4",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "jsdom": "^26.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.4"
   }
 }

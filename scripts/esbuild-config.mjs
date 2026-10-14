@@ -1,0 +1,84 @@
+/**
+ * 两半的 esbuild 配置与共享标记。
+ *
+ * 单独成模块是为了让**一次性构建**(`build.mjs`)与**监听构建**(`watch.mjs`)用
+ * 同一份配置:如果 watch 复制一份 esbuild 选项,两者迟早会在 banner / external /
+ * charset 上分叉,而分叉的表现是「监听构建出来的产物装不上」——最难查的一类问题。
+ * @module dsh-invest/scripts/esbuild-config
+ */
+
+import { readFile } from 'node:fs/promises';
+
+/** 包清单(banner id 与日志都要用)。 */
+export const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+
+/**
+ * 构建时间戳:写进 host 注册日志与客户端控制台。
+ *
+ * 加它的直接原因:host 半不参与热重载 —— 刷新页面只换前端,于是「界面是新的、
+ * host 是旧的」极难发现。把时间戳打进两边,一眼就能对照。
+ */
+export const BUILD_STAMP = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+/** 注入到两半里的 define。 */
+export const define = { __BUILD_STAMP__: JSON.stringify(BUILD_STAMP) };
+
+/** browser 半必须保持 external 的模块:由宿主 loader 的 require 解析。 */
+export const CLIENT_EXTERNAL = ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*'];
+
+/** 浏览器半的 banner/footer:把产物包成宿主 __ModuleLoader__ 认的 CJS factory。 */
+export const banner = [
+  `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => {`,
+  'var module = { exports: {} };',
+  'var exports = module.exports;',
+].join('\n');
+
+/** banner 的收尾。 */
+export const footer = '\nreturn module.exports;\n}});';
+
+/** host 半:node 20 ESM,只留静态路由与配置 schema。 */
+export const HOST_BUILD = {
+  entryPoints: ['src/index.ts'],
+  outfile: 'lib/index.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  sourcemap: true,
+  // 宿主提供的服务类型/工具一律不打包(schemastery 由宿主 node_modules 解析)。
+  external: ['@deepseek-ai/*'],
+  // 默认(ascii)会把每个中文字符转成 \uXXXX 转义:产物更大、日志里读不出中文,
+  // 而且产物自检按字面找阶段名会找不到。UTF-8 是这两半都安全的选择。
+  charset: 'utf8',
+  define,
+};
+
+/** 浏览器半:CJS factory,react 与 @deepseek-ai/* 由宿主模块表解析。 */
+export const CLIENT_BUILD = {
+  entryPoints: ['src/client/index.ts'],
+  outfile: 'lib/client.js',
+  bundle: true,
+  format: 'cjs',
+  platform: 'browser',
+  target: ['es2022'],
+  jsx: 'automatic',
+  // react / react-dom / react/jsx-runtime 是浏览器半的**平台种子模块**
+  // (DSH 自己的客户端产物里就有 require("react-dom")),必须标 external。
+  // @deepseek-ai/* 同理:由宿主 loader 的模块表解析。
+  external: CLIENT_EXTERNAL,
+  // 必须优先 CJS 入口:react 系在浏览器端由宿主以 CJS 形态种子化。
+  mainFields: ['browser', 'main'],
+  charset: 'utf8',
+  define,
+  banner: { js: banner },
+  footer: { js: footer },
+  /*
+   * 浏览器半也带 sourcemap,而且它不只是一个本地文件:DSH 的 client-modules
+   * 原生支持客户端 sourcemap(它会读 `${clientPath}.map` 并把 sourceMappingURL
+   * 追加到产物上;文件不存在时视为可选、不报错)。所以浏览器 devtools 能直接
+   * 看到我们的 TS 源码。
+   *
+   * ⚠️ map 不进 npm 包:package.json 的 files 是显式清单,里面没有 *.map。
+   */
+  sourcemap: true,
+};

@@ -16,28 +16,19 @@
 import { build } from 'esbuild';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import {
+  BUILD_STAMP,
+  CLIENT_BUILD,
+  CLIENT_EXTERNAL,
+  HOST_BUILD,
+  footer,
+  pkg,
+} from './esbuild-config.mjs';
 
-const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-
-/**
- * 构建时间戳:写进 host 注册日志与客户端控制台。
- *
- * 加它的直接原因:host 半不参与热重载 —— 刷新页面只换前端,于是「界面是新的、
- * host 是旧的」极难发现。把时间戳打进两边,一眼就能对照。
+/*
+ * esbuild 的两份配置住在 `esbuild-config.mjs`,与 `watch.mjs` 共用 ——
+ * 复制一份选项迟早会让「监听构建出来的产物」和「一次性构建出来的产物」不一样。
  */
-const BUILD_STAMP = new Date().toISOString().replace('T', ' ').slice(0, 19);
-const define = { __BUILD_STAMP__: JSON.stringify(BUILD_STAMP) };
-
-/** browser 半必须保持 external 的模块:由宿主 loader 的 require 解析。 */
-const CLIENT_EXTERNAL = ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*'];
-
-/** 浏览器半的 banner/footer:把产物包成宿主 __ModuleLoader__ 认的 CJS factory。 */
-const banner = [
-  `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => {`,
-  'var module = { exports: {} };',
-  'var exports = module.exports;',
-].join('\n');
-const footer = '\nreturn module.exports;\n}});';
 
 /** DSH 安装根(主题令牌的真源);可用 DSH_APP_ROOT 覆盖。 */
 const DSH_APP_ROOT = process.env.DSH_APP_ROOT
@@ -265,50 +256,8 @@ await checkThemeTokens();
 await rm('lib', { recursive: true, force: true });
 await mkdir('lib', { recursive: true });
 
-await build({
-  entryPoints: ['src/index.ts'],
-  outfile: 'lib/index.js',
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  target: 'node20',
-  sourcemap: true,
-  // 宿主提供的服务类型/工具一律不打包(我们只用它们的类型,产物里没有对应 import)。
-  external: ['@deepseek-ai/*'],
-  // 默认(ascii)会把每个中文字符转成 \\uXXXX 转义:产物更大、日志里读不出中文,
-  // 而且下面的产物自检按字面找阶段名会找不到。UTF-8 是这两半都安全的选择。
-  charset: 'utf8',
-  define,
-});
-
-await build({
-  entryPoints: ['src/client/index.ts'],
-  outfile: 'lib/client.js',
-  bundle: true,
-  format: 'cjs',
-  platform: 'browser',
-  target: ['es2022'],
-  jsx: 'automatic',
-  // react / react-dom / react/jsx-runtime 是浏览器半的**平台种子模块**
-  // (DSH 自己的客户端产物里就有 require("react-dom")),必须标 external。
-  // @deepseek-ai/* 同理:由宿主 loader 的模块表解析。
-  external: CLIENT_EXTERNAL,
-  // 必须优先 CJS 入口:react 系在浏览器端由宿主以 CJS 形态种子化。
-  mainFields: ['browser', 'main'],
-  charset: 'utf8',
-  define,
-  banner: { js: banner },
-  footer: { js: footer },
-  /*
-   * 浏览器半也带 sourcemap,而且它不只是一个本地文件:DSH 的 client-modules
-   * 原生支持客户端 sourcemap(它会读 `${clientPath}.map` 并把 sourceMappingURL
-   * 追加到产物上;文件不存在时视为可选、不报错)。所以浏览器 devtools 能直接
-   * 看到我们的 TS 源码。
-   *
-   * ⚠️ map 不进 npm 包:package.json 的 files 是显式清单,里面没有 *.map。
-   */
-  sourcemap: true,
-});
+await build(HOST_BUILD);
+await build(CLIENT_BUILD);
 
 // ---------- 产物自检 ----------
 
@@ -329,10 +278,13 @@ if (!clientJs.includes(footer.trim())) {
 
 /*
  * 两半都必须真的带上共享阶段模型:host 少了 ⇒ /dsh-invest/stages 回空;
- * 浏览器半少了 ⇒ 界面渲染成空白。用阶段名做标记(它们只在阶段表里出现)。
+ * 浏览器半少了 ⇒ 界面渲染成空白。
+ *
+ * 标记**两种语言各取一个**:只查中文时,一次「把英文文案漏在外面」的重构会让
+ * 界面在英文下变成空白,而构建照样绿。中英都查,才证明双语载荷真的进了产物。
  */
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
-  for (const marker of ['复盘', '交易']) {
+  for (const marker of ['复盘', '交易', 'Screening rules', 'Attribution notes']) {
     if (!text.includes(marker)) problems.push(`${file} 里缺少阶段模型标记「${marker}」`);
   }
 }
