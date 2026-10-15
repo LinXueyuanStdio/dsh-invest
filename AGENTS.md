@@ -5,16 +5,66 @@
 
 ## 这是什么
 
-[Dsh(DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness) 的**双半插件**:
+[Dsh(DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness) 的**插件族**:
 
-- **host 半**(`src/index.ts`,导出 `"."`):在共享 `webServer` 上注册 `/dsh-invest/*`
-  只读路由;导出 schemastery 的 `Config` schema。
-- **浏览器半**(`src/client/index.ts`,导出 `"./client"`):在官方右侧栏注册 `invest` tab。
+- **核心**([`packages/dsh-invest`](./packages/dsh-invest)):双半插件。
+  - **host 半**(`src/index.ts`,导出 `"."`):在共享 `webServer` 上注册 `/dsh-invest/*`
+    只读路由;导出 schemastery 的 `Config` schema。
+  - **浏览器半**(`src/client/index.ts`,导出 `"./client"`):在官方右侧栏注册 `invest` tab。
+- **子插件**(`packages/dsh-invest-*`,尚未落地):建立在核心的服务面
+  (`ctx.invest`,host = 数据 / client = 工作空间)之上。
 
-当前是 **0.1.0 预览版**:界面**不发任何请求**、不写用户数据、不碰凭据、不执行外部命令。
-目标是把双半装载链路与配置/语言两条接缝做到可验证,而不是交付投资能力。
+**生命周期与层级**已定清:**发现 → 研究 → 交易**(三段;回测/模拟盘/实盘都是交易环节的
+执行方式),插件层级三级(核心 → 回测引擎 → AI 交易引擎)—— 见
+[`docs/architecture/11-layering.md`](docs/architecture/11-layering.md),**冲突时以它为准**。
 
-## 布局
+界面目前**仍然不发任何请求**、不写用户数据、不碰凭据、不执行外部命令。但**这不是"刻意不做"**:
+数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,缺的是**把它接进插件**
+(`apply` 目前既不 import `host/providers/**` 也不 import `host/service/**`)与
+**给 provider 一个 IO 端口**(HTTP 出站 + 本地文件读的围栏)。
+⚠️ **存储路线已改（2026-10，见 [15](docs/architecture/15-cache-and-architecture.md) D-17）**：
+原先"接进 `apply` 的 `storageDomain`"那条路**已退役** —— 用户数据改存
+**工作区文件夹 + 全局文件夹下的本地文件**（权威是文件，不引入 cache 层、不用宿主 domain）。
+所以现在**存储与出站 wire schema 都还没接**：`/health` 仍回报三态，但它将来回报的是
+**文件存储**的状态（目录不存在／不可写／格式不认），不是 domain 的状态。
+而 IO 端口**不受任何决定阻塞**(没有哪个 `U-xx` 提到它),`HTTP 面`的承载才卡在
+[09 U-07](docs/architecture/09-decisions.md)。
+
+## 仓库结构(M0 起)
+
+```
+package.json               workspace 根(private):脚本一律**转发**到核心包
+pnpm-workspace.yaml        workspace 成员声明(唯一事实源;根 package.json 里没有
+                           `workspaces` 字段)+ pnpm 的供应链策略(allowBuilds /
+                           minimumReleaseAgeExclude)
+pnpm-lock.yaml             唯一的锁文件(npm 的 package-lock.json 已删)
+docs/architecture/         架构文档 —— **动手前先读 09-decisions 与 08-engineering**
+AGENTS.md / COMPATIBILITY.md / CONTRIBUTING.md
+                           仓库级文档,不进 npm 包
+packages/dsh-invest/       ★ 核心包(npm 包名仍是 dsh-invest)
+  ├─ src/ tests/ scripts/ locale/ cordis.patch.yml icon.svg
+  ├─ tsconfig*.json vitest.config.ts package.json
+  └─ README*.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md   ← 这些随包发布
+references/                8 个参照项目的 symlink(只读)
+```
+
+**包管理器是 pnpm**(版本由根 `package.json` 的 `packageManager: pnpm@11.8.0` 钉住,
+CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差别:
+
+- **根目录没有 `node_modules` 的 hoist**:pnpm 用 isolated linker,每个包只看得见
+  自己声明过的依赖。所以在某个包里的 import,必须在**那个包的** package.json 里有
+  对应声明 —— 哪怕根目录"恰好也有"。
+- **依赖的安装脚本默认不执行**(供应链保护)。需要跑脚本的依赖要显式列进
+  `pnpm-workspace.yaml` 的 `allowBuilds`(现在只有 esbuild)。
+
+两条**不要碰**的约束:
+
+1. **npm 包名 `dsh-invest` 不变**。它同时是客户端模块加载器 id、host 路由前缀、
+   profile 行 id、locale 命名空间——改它会让已装用户静默失效。搬目录不影响它。
+2. **核心包内的构建工具链暂不上提**到根目录。等第二个子插件落地时再抽并参数化;
+   现在提前抽只会得到一份没有第二个消费者的抽象。
+
+## 布局(核心包内)
 
 ```
 src/index.ts              host 半入口:只读路由 + apply
@@ -36,16 +86,26 @@ src/client/components/    界面组件
 locale/*.json             插件展示元数据(插件管理页读它)
 scripts/                  构建、产物验证、打包验证、开发脚本
 tests/                    vitest:host(node)/ client(jsdom)两个项目
+
+# ── M0–M2 新增:数据基础架构与窗口管理器 ──────────────────────────────
+src/shared/market/        契约层:标识模型 / 时间轴 / 读取结果 / 覆盖判定 / wire 类型
+src/shared/registry.ts    通用注册表(同 id 抛错 / disposer 身份检查 / 通知逐 listener 隔离)
+src/shared/errors.ts      describeError(此前被复制了四份)
+src/host/storage/         存储:声明与校验 / 门面三态 / 记录键编码 / 加载期往返自检
+src/host/providers/       数据源:provider 契约 / 严格 CSV / user-file / 注册表
+src/host/service/         服务层:选源 + as-of 缓存 + 单飞 + 回声校验
+src/client/invest/        插件宿主(scope / service / geometry / window-layer)
+src/client/frame-batch.ts 每帧批处理原语(拖动与缩放共用;调度器必须注入)
 ```
 
 ## 三条验证链的分工(别把断言放错层)
 
 | 层 | 跑什么 | 回答的问题 |
 |---|---|---|
-| `npm run test` | vitest + jsdom,import `src/**` | **行为对不对**:钩子、服务到达时序、双语、偏好、错误边界 |
-| `npm run verify` | `scripts/verify.mjs`,替身宿主跑 `lib/**` | **产物接对没有**:banner id、席位 key、`apply` 的清理、路由与访问门 |
-| `npm run verify:plugin` | `scripts/verify-plugin.mjs`,`npm pack` | **用户装得上吗**:清单自洽、外部依赖已声明、包内容完整 |
-| `npm run build` | esbuild + 四条预构建自检 | **会不会静默破相**:游离反引号、重复选择器、不存在的主题令牌、未覆盖类名 |
+| `pnpm run test` | vitest + jsdom,import `src/**` | **行为对不对**:钩子、服务到达时序、双语、偏好、错误边界 |
+| `pnpm run verify` | `scripts/verify.mjs`,替身宿主跑 `lib/**` | **产物接对没有**:banner id、席位 key、`apply` 的清理、路由与访问门 |
+| `pnpm run verify:plugin` | `scripts/verify-plugin.mjs`,`pnpm pack` | **用户装得上吗**:清单自洽、外部依赖已声明、包内容完整 |
+| `pnpm run build` | esbuild + 五条预构建自检 | **会不会静默破相**:游离反引号、重复选择器、未覆盖类名、未定义的 JSX 标识符、不存在的主题令牌 |
 
 `verify.mjs` **刻意不装 React 渲染器**(它的替身只提供 `createElement`/`Component`),
 所以**不要**在那里断言渲染结果 —— 那些属于 `tests/client/`。
@@ -62,6 +122,16 @@ cordis 的静态 `inject` 只有「必需」一种语义:声明了就**必须等
 - **动态 `ctx.inject(deps, cb)`**:`sidebarRightTabs`、`locale`、`configForms`。
   它们在回调里**再证一次形状**(`src/client/services.ts`),证不过就当没有这个能力。
 
+⚠️ **两个同名但无关的 `inject`,别混**(2026-10 核实):
+`package.json` 的 `dsh.client.inject` 是**包名依赖边**,而且**只是信息性的** ——
+上游类型注释逐字写着 *"Informational package-name dependencies, **not Cordis service
+injection**"*(`packages/util/package-manifest/src/types.ts:84`)。它只影响 factory 预取、
+prune 保留与 HMR 摘要,匹配方式是 `graphRows.get(包名)` **精确查表**,匹配不到**静默跳过**
+(上游测试名就叫 `absent optional inject rows`)。**服务注入只看源码的 `export const inject`。**
+所以清单里加一个 `"slots"` 是纯噪音(它不是包名),不加也毫无影响 —— 反过来,
+把 `slots` 从源码的 `inject` 里删掉会让整页**响亮地**起不来
+(`cannot get property "slots" without inject` → boot 抛出并列出那一行),不是静默失效。
+
 三种写法的取舍:静态 inject 太硬;`ctx.get()` 采样一次太早(服务晚到就永远不接,且不报错);
 `ctx.inject([...], cb)` 正好。
 
@@ -72,10 +142,11 @@ cordis 的静态 `inject` 只有「必需」一种语义:声明了就**必须等
 client-plugin runner 会为**每一次**注册强制分配新的 shadowing priority,于是席位注册表
 自带的「同 id 去重」在**跨两次挂载**时永远不触发 —— 每个席位会被画两遍。
 `entrySeated`(`src/client/services.ts`)读**原始账本**(`slots.entries(name)`)来判断,
-`options.id` 或 `options.key` 命中都算。它在两处调用:
+`options.id` 或 `options.key` 命中都算。它在**三处**调用:
 
 1. `apply` 开头(挡住同页重复挂载);
-2. `sidebarRightTabs` 的注入回调**内部**(挡住「apply 时账本还空、之后别的挂载先注册了」的竞态窗口)。
+2. `shell.overlay` 的注入回调**内部**(窗口层,席位 `dsh-invest.windows`);
+3. `sidebarRightTabs` 的注入回调**内部**(挡住「apply 时账本还空、之后别的挂载先注册了」的竞态窗口)。
 
 **失败开放**:探测失误只该导致重复注册,绝不该导致不注册。
 
@@ -149,26 +220,52 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
 - 中文,与现有文件一致。**注释里不能出现游离反引号**:`src/client/styles.ts` 的 CSS 在
   模板字符串里,一个反引号会让它提前结束。
 
+## 引用参照项目的纪律（**因两次同类错误而立**）
+
+`references/` 下的八个项目是我们的设计依据。**但"依据"必须能被追溯**，否则它会变成一种
+看起来很权威的虚构。我连续犯过两次同一类错误，所以把它写成规矩：
+
+| # | 错误 | 真相 |
+|---|---|---|
+| 1 | 我列了"dsh-quant 值得借鉴的 9 项"，其中 **5 项在它的代码里根本不存在** | 我读的是它的 `log/` 与 `README` 的**愿景**，不是代码 |
+| 2 | 我写"实盘必须**先写日志再发单**（nautilus 的做法）" | 本地复核（v2.0.0rc7）：**它并没有解决这条**。Cache 写入是 `tx.send` 入队（`redis/cache.rs:1237-1248`）；event store 是**有界** `sync_channel`（默认容量 10_000、停写阈值 250ms，`writer/mod.rs:211-213`、`:48-55`），`submit` 返回 `Ok` 只表示**已入队**。设计文档逐字 *"Capture is **asynchronous**, not an acceptance gate on dispatch."*（`event_sourcing.md:102`）⚠️ **而同一 crate 的代码注释反过来声称** *"durably submitted **before** a subscriber observes it"*（`capture/adapter.rs:21`）—— **自相矛盾，采信实现与设计文档**。它的答案是 fail-stop 而非屏障：*"Fail-stop does not interrupt the run… No runtime component polls the halt signal"* |
+
+**四条规矩**：
+
+1. **每一句"某个参照项目有 X"都必须能给出 `路径:行号` + 逐字原文。**
+   写不出行号，就只能写"**它声称**有 X"，不能写"它有 X"。
+2. **引用必须写明版本。** nautilus 的 v1/v2 差异已经推翻过我们两处结论
+   （"Cache 是唯一真源"是旧口径；`Environment` 的位置也变了）。不写版本的引用**半年后就是错的**。
+3. **证据优先级：代码 > 该版本的文档 > `README` / `log` / 愿景文档。**
+   最后三者长得最像"设计依据"，而它们最常是**意图**而不是**实现**。
+4. **区分"它声称做了"与"它做到了"。** 前者可以证明动机，后者才证明可行性 ——
+   而我们要抄的永远是可行性。
+
+**自检**：一段"值得借鉴"的结论如果拿不出行号，它就该被降格或删掉，而不是留在文档里
+等着三个月后被当成事实引用。
+
 ## 提交前
 
 ```bash
-npm run check:all   # build → typecheck(src+tests) → 产物语法 → verify → verify:plugin → coverage
+pnpm run check:all   # build → typecheck(src+tests) → 产物语法 → verify → verify:plugin → coverage
 ```
 
 `check:all` 是 `prepublishOnly` 与 CI 用的同一条链。单独迭代时:
 
 ```bash
-npx vitest run tests/client/apply.spec.tsx      # 单个测试文件
-npx vitest run -t "服务到达时序"                  # 按用例名筛
-npm run coverage                                # 覆盖率(棘轮:100% 语句/行)
+# 从根跑单测要指名包:pnpm 的 isolated node_modules 让根目录**看不到** vitest,
+# 直接 `npx vitest` 会去 registry 现装一个 —— 跑的不是这个仓库的测试。
+pnpm --filter dsh-invest exec vitest run tests/client/apply.spec.tsx   # 单个测试文件
+pnpm --filter dsh-invest exec vitest run -t "服务到达时序"                # 按用例名筛
+pnpm run coverage                                                      # 覆盖率(棘轮:100% 语句/行)
 ```
 
 ## 开发闭环
 
 ```bash
-npm run dev:watch      # esbuild 监听两半;会说明「该重启 dsh」还是「刷新页面」
-npm run dev:web        # 重启 dsh web(先杀旧实例),打印带 token 的 URL
-npm run dev:register   # 把本目录注册到 profile(默认 web,可用 DSH_PROFILE 覆盖)
+pnpm dev:watch      # esbuild 监听两半;会说明「该重启 dsh」还是「刷新页面」
+pnpm dev:web        # 重启 dsh web(先杀旧实例),打印带 token 的 URL
+pnpm dev:register   # 把本目录注册到 profile(默认 web,可用 DSH_PROFILE 覆盖)
 ```
 
 **host 半改动必须重启 dsh**(Node 模块不参与页面刷新);浏览器半刷新页面即可。

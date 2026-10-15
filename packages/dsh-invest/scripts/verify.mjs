@@ -1,0 +1,607 @@
+/**
+ * 产物行为验证(发布前必跑)。
+ *
+ * 这个脚本**不碰宿主、不装插件**:它把 `lib/index.js` 与 `lib/client.js` 当作
+ * 纯产物,用替身构造宿主契约,逐条断言两侧真的按约定工作。
+ *
+ * 为什么需要它:esbuild 只保证「能打包」,不保证「接对了」——
+ * banner id 写错、席位 key 写错、`apply` 不导出、handler 形状不对,
+ * 全都能构建通过而在真实宿主里静默失效(或整条客户端启动链 pending)。
+ * 静态检查抓不到这些,只有真的调用一次才行。
+ *
+ * ⚠️ **这里刻意不装 React 渲染器**:替身模块表只提供 `createElement` / `Fragment` /
+ * `Component`(后者是必需的,产物里的错误边界在模块求值时就 `extends` 它)。
+ * 所以**不要在本脚本里断言渲染结果** —— 手写调用函数组件得不到钩子、reconciliation
+ * 与 DOM 相关的任何保证,那种断言是恒真的假绿灯。渲染断言属于 `tests/client/`
+ * (vitest + jsdom + 真 React),分工见 AGENTS.md。
+ * @module dsh-invest/scripts/verify
+ */
+
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+
+/** 断言失败即退出码 1(收集全部失败再报,不要第一个错就停)。 */
+const failures = [];
+
+/**
+ * 记录一条断言结果。
+ * @param ok - 是否通过。
+ * @param label - 断言的可读描述。
+ * @param detail - 失败时附带的现场。
+ */
+function check(ok, label, detail = '') {
+  if (ok) {
+    console.log(`  ✓ ${label}`);
+    return;
+  }
+  console.error(`  ✗ ${label}${detail === '' ? '' : ` —— ${detail}`}`);
+  failures.push(label);
+}
+
+/** 把响应替身收集成可断言的结构。 */
+function makeRes() {
+  const res = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
+    end(body) {
+      this.body = body ?? '';
+    },
+  };
+  return res;
+}
+
+/** 发一次请求给 handler,返回响应替身。 */
+function call(handler, { method = 'GET', url = '/', address = '127.0.0.1' }) {
+  const res = makeRes();
+  handler({ method, url, socket: { remoteAddress: address } }, res);
+  return res;
+}
+
+/** JSON 解析响应体(解析失败返回 null,由调用方断言)。 */
+function json(res) {
+  try {
+    return JSON.parse(res.body);
+  } catch {
+    return null;
+  }
+}
+
+// ---------- host 半 ----------
+
+console.log('host 半 (lib/index.js):');
+const host = await import('../lib/index.js');
+check(host.name === 'dsh-invest', '导出 name === dsh-invest', String(host.name));
+check(typeof host.apply === 'function', '导出 apply 函数');
+check(host.ROUTE_PREFIX === '/dsh-invest', '导出 ROUTE_PREFIX', String(host.ROUTE_PREFIX));
+check(typeof host.createInvestHandler === 'function', '导出 createInvestHandler');
+/*
+ * Config 是 schemastery 的 schema 实例 —— 它是**可调用的**(`Config(value)` 返回
+ * 解析后的配置),所以 typeof 是 'function' 而不是 'object'。
+ * 这里同时钉住设置机制真正消费的那三样元数据:默认值、volatile 标记、loose 标记。
+ * 少了 volatile,Plugins 页不会出现这张卡片;少了 loose,一个过期值会让 entry 加载失败。
+ */
+check(typeof host.Config === 'function', '导出 Config(宿主据此校验 config: 并派生设置表单)', typeof host.Config);
+check(host.Config?.type === 'object', 'Config 是对象 schema', String(host.Config?.type));
+const configFields = host.Config?.dict ?? {};
+check(
+  JSON.stringify(Object.keys(configFields)) === JSON.stringify(['showArtifacts', 'showPitfalls', 'density']),
+  'Config 字段与客户端 SettingsField 一一对应',
+  JSON.stringify(Object.keys(configFields)),
+);
+check(
+  Object.values(configFields).every((one) => one?.meta?.volatile === true),
+  'Config 每个字段都标了 volatile(可在线上改而不重挂 entry)',
+);
+check(
+  Object.values(configFields).every((one) => one?.meta?.loose === true),
+  'Config 每个字段都标了 loose(过期值降级为默认,而不是让 entry 加载失败)',
+);
+check(
+  Object.values(configFields).every((one) => one?.meta?.default !== undefined),
+  'Config 每个字段都有默认值',
+);
+
+// 路由表:handler 自身的行为。
+// 偏好由 apply 从 config 解析后传进来,这里直接给一份固定值 —— 它只影响 /health 的回显。
+const TEST_PREFS = { showArtifacts: 'hide', showPitfalls: 'show', density: 'compact' };
+const handler = host.createInvestHandler(TEST_PREFS);
+const health = call(handler, { url: '/health' });
+const healthBody = json(health);
+check(health.statusCode === 200, 'GET /health → 200', String(health.statusCode));
+check(healthBody?.ok === true, 'GET /health 回 ok:true');
+check(healthBody?.stages === 3, 'GET /health 报阶段数 3', String(healthBody?.stages));
+check(
+  JSON.stringify(healthBody?.prefs) === JSON.stringify(TEST_PREFS),
+  'GET /health 回显生效偏好(诊断「设置到底有没有生效」)',
+  JSON.stringify(healthBody?.prefs),
+);
+check(health.headers['cache-control'] === 'no-store', 'health 明确禁缓存');
+check(
+  health.headers['content-type'] === 'application/json; charset=utf-8',
+  'health 的 content-type 是 JSON',
+  String(health.headers['content-type']),
+);
+
+const stages = call(handler, { url: '/stages' });
+const stagesBody = json(stages);
+check(stages.statusCode === 200, 'GET /stages → 200', String(stages.statusCode));
+check(stagesBody?.value?.length === 3, 'GET /stages 回 3 个阶段', String(stagesBody?.value?.length));
+// locale 协议:响应与语言无关,自带两种语言并声明可用集合。
+check(
+  JSON.stringify(stagesBody?.locales) === JSON.stringify(['zh', 'en']),
+  'GET /stages 声明 locales = [zh, en]',
+  JSON.stringify(stagesBody?.locales),
+);
+check(stagesBody?.defaultLocale === 'en', 'GET /stages 声明 defaultLocale = en', String(stagesBody?.defaultLocale));
+check(
+  stagesBody?.value?.every((one) => typeof one.title?.zh === 'string' && typeof one.title?.en === 'string'),
+  '每个阶段的 title 都是双语对象(响应与语言无关)',
+);
+
+/*
+ * 阶段 id 序列是**对外契约**(界面、路由与将来的持久化都按 id 引用),
+ * 所以这里逐项钉住,而不是只查首尾 —— 只查首尾时,中间插错/漏掉一个 id 不会被发现。
+ * 「决策 / 建仓 / 持有」三者合并成「交易」的那次改动,正是靠这条断言证明合并生效;
+ * 同理,按 09 D-14 收回第四段 `review`(复盘不是一个可进入的阶段)也由它证明。
+ */
+const stageIds = stagesBody?.value?.map((one) => one.id);
+check(
+  JSON.stringify(stageIds) === JSON.stringify(['discover', 'research', 'trade']),
+  '阶段 id 序列是 discover → research → trade',
+  JSON.stringify(stageIds),
+);
+check(!stageIds?.includes('review'), '已收回的第四段 id「review」不再出现');
+for (const gone of ['decide', 'entry', 'hold']) {
+  check(!stageIds?.includes(gone), `已合并的阶段 id「${gone}」不再出现`);
+}
+
+// 合并不能把内容丢掉:交易阶段必须同时带着原来三段的关键产出与错误。
+// 文案是双语对象,所以按**中文**那一侧比对(英文侧的完整性由 vitest 的阶段表测试守)。
+const tradeStage = stagesBody?.value?.find((one) => one.id === 'trade');
+check(tradeStage?.title?.zh === '交易', '交易阶段的中文标题是「交易」', String(tradeStage?.title?.zh));
+check(tradeStage?.title?.en === 'Trading', '交易阶段的英文标题是 Trading', String(tradeStage?.title?.en));
+check(tradeStage?.slug === 'trade', '交易阶段的 slug 是 trade', String(tradeStage?.slug));
+const zhOf = (list) => (list ?? []).map((one) => one?.zh);
+for (const artifact of ['买入理由与失效条件', '分批计划', '成交记录与持仓成本', '跟踪清单']) {
+  check(zhOf(tradeStage?.artifacts).includes(artifact), `交易阶段保留产出物「${artifact}」`);
+}
+for (const pitfall of ['一次性满仓', '计划外的追高', '把波动当逻辑变化']) {
+  check(zhOf(tradeStage?.pitfalls).includes(pitfall), `交易阶段保留常见错误「${pitfall}」`);
+}
+check(
+  (tradeStage?.artifacts?.length ?? 0) > 3 && (tradeStage?.pitfalls?.length ?? 0) > 2,
+  '交易阶段因合并而比其余阶段更厚(产出与错误都不止两条)',
+);
+
+check(
+  stagesBody?.value?.every((one) => Array.isArray(one.artifacts) && one.artifacts.length > 0),
+  '每个阶段都有产出物',
+);
+
+// 全路径形式也要容错(有的载体给 /dsh-invest/stages 而不是 /stages)
+const fullPath = call(handler, { url: '/dsh-invest/stages' });
+check(fullPath.statusCode === 200, '全路径 /dsh-invest/stages 也命中', String(fullPath.statusCode));
+
+// 访问门:非本机一律 403(这是安全边界,不是提示)
+const remote = call(handler, { url: '/stages', address: '10.0.0.5' });
+check(remote.statusCode === 403, '非 loopback 请求 → 403', String(remote.statusCode));
+const noAddress = call(handler, { url: '/stages', address: '' });
+check(noAddress.statusCode === 403, '读不到远端地址 → 拒绝(不做放行降级)', String(noAddress.statusCode));
+
+// 方法门与 404
+const post = call(handler, { url: '/stages', method: 'POST' });
+check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
+const missing = call(handler, { url: '/nope' });
+check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
+check(
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 2,
+  '404 响应里列出可用路由',
+);
+
+// apply 的接线:两条可选注入(webServer / storageDomain)+ 注册 + 清理
+{
+  const requested = [];
+  const registered = [];
+  const cleanups = [];
+  let disposeCalls = 0;
+  const webServer = {
+    register(route) {
+      registered.push(route);
+      return () => { disposeCalls += 1; };
+    },
+  };
+  /*
+   * 替身只在**依赖都在**时才跑 inject 回调 —— 这是 cordis 的语义,不是便利。
+   * 之前这里无条件调用 fn,于是"服务缺席"这条路从来没被走过;storageDomain 加进来
+   * 之后那个替身立刻说了假话(它把 storage 回调也跑了)。
+   */
+  const ctx = {
+    effect(fn) {
+      cleanups.push(fn());
+    },
+    inject(deps, fn) {
+      requested.push(...deps);
+      check(typeof fn === 'function', 'apply 的 inject 回调是函数');
+      const services = { webServer };
+      if (deps.every((dep) => services[dep] !== undefined)) fn({ get: (name) => services[name] });
+      return { dispose() {} };
+    },
+  };
+  /*
+   * 端到端走一遍**真的 schema**:`Config({...})` 产出的是 Volatile 引用而不是字符串,
+   * 而 resolvePrefs 必须穿过引用读到值。这条断言就是在真实产物上验证这层穿透 ——
+   * 把配置读成 `{}` 的那次事故正是这里抓住的。
+   */
+  host.apply(ctx, host.Config({ showArtifacts: 'hide', density: 'compact' }));
+  check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
+  check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
+  check(registered.length === 1, 'apply 注册了 1 条路由', String(registered.length));
+  check(registered[0]?.kind === 'prefix', '注册的是 prefix 路由', String(registered[0]?.kind));
+  check(registered[0]?.path === '/dsh-invest', '路由前缀是 /dsh-invest', String(registered[0]?.path));
+  check(typeof registered[0]?.handler === 'function', '路由带 handler');
+  const appliedHealth = json(call(registered[0].handler, { url: '/health' }));
+  check(
+    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({
+      showArtifacts: 'hide', showPitfalls: 'show', density: 'compact',
+    }),
+    'apply 从真 config(Volatile 引用)解析出生效偏好',
+    JSON.stringify(appliedHealth?.prefs),
+  );
+  // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
+  // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
+  check(cleanups.length === 1 && typeof cleanups[0] === 'function', 'apply 登记了清理函数(只有路由那条)',
+    String(cleanups.length));
+  check(appliedHealth?.storage?.state === 'uninitialized',
+    'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
+    JSON.stringify(appliedHealth?.storage));
+  cleanups[0]?.();
+  check(disposeCalls === 1, '清理时调用了路由 disposer', String(disposeCalls));
+}
+
+// storageDomain 在时:打开与关闭都接在 effect 上,health 里如实回报状态
+{
+  const cleanups = [];
+  const registered = [];
+  let closed = 0;
+  const domain = {
+    name: 'dsh_invest',
+    table() {
+      return {
+        get: () => undefined,
+        entries: () => new Map().entries(),
+        put: async () => {},
+        delete: async () => true,
+      };
+    },
+    close: async () => { closed += 1; },
+  };
+  const services = {
+    webServer: { register(route) { registered.push(route); return () => {}; } },
+    storageDomain: { open: async () => domain },
+  };
+  host.apply({
+    effect(fn) { cleanups.push(fn()); },
+    inject(deps, fn) {
+      if (deps.every((dep) => services[dep] !== undefined)) fn({ get: (name) => services[name] });
+      return { dispose() {} };
+    },
+  });
+  check(cleanups.length === 2, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // 打开是异步的:等一个宏任务,让 open 落定。
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  const health = json(call(registered[0].handler, { url: '/health' }));
+  check(health?.storage?.state === 'ready', 'health 里出现 storage 状态(ready)',
+    JSON.stringify(health?.storage));
+  check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
+    JSON.stringify(health?.storage));
+  cleanups[0]?.();
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  check(closed === 1, '清理时关闭了 storage domain', String(closed));
+}
+
+// 坏配置不能让路由接线失败:loose() 把不认识的值降级成默认值。
+{
+  const registered = [];
+  host.apply({
+    effect() {},
+    inject(_deps, fn) {
+      fn({ get: () => ({ register(route) { registered.push(route); return () => {}; } }) });
+      return { dispose() {} };
+    },
+  }, host.Config({ density: 'roomy', showArtifacts: 'bogus' }));
+  const badHealth = json(call(registered[0].handler, { url: '/health' }));
+  check(
+    JSON.stringify(badHealth?.prefs) === JSON.stringify({
+      showArtifacts: 'show', showPitfalls: 'show', density: 'comfortable',
+    }),
+    '过期/非法配置值降级为默认值(loose 生效)',
+    JSON.stringify(badHealth?.prefs),
+  );
+}
+
+
+// webServer 缺席时不能抛错(缺服务只是少一条路由)
+{
+  let threw = null;
+  try {
+    host.apply({
+      effect() {},
+      inject(_deps, fn) { fn({ get: () => undefined }); return { dispose() {} }; },
+    });
+  } catch (error) {
+    threw = error;
+  }
+  check(threw === null, 'webServer 缺席时 apply 不抛错', String(threw));
+}
+
+// ---------- 浏览器半 ----------
+
+console.log('浏览器半 (lib/client.js):');
+const clientCode = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+
+// 产物是给 __ModuleLoader__ 的 CJS factory,不是模块:在替身 window 上执行它。
+let registration = null;
+const win = {
+  __ModuleLoader__: {
+    load(def) {
+      registration = def;
+    },
+  },
+};
+// eslint-disable-next-line no-new-func
+new Function('window', clientCode)(win);
+check(registration !== null, '产物调用了 window.__ModuleLoader__.load');
+check(registration?.id === 'dsh-invest', 'factory id 与包名一致', String(registration?.id));
+check(typeof registration?.factory === 'function', 'load 拿到 factory 函数');
+
+// 替身模块表:react 系与宿主 UI 原语都是平台侧提供的模块,必须由宿主 require 提供。
+const createElement = (type, props, ...children) => ({
+  kind: 'element', type, props: props ?? {}, children,
+});
+const jsx = (type, props) => ({ kind: 'jsx', type, props: props ?? {} });
+const Fragment = Symbol('Fragment');
+/*
+ * `Component` 必须是**真的构造函数**:产物里 `class InvestErrorBoundary extends Component`
+ * 在模块求值时就执行,拿到 undefined 会当场 TypeError。
+ * 这里只需要它能被 extends(以及 setState 存在),不需要真的渲染 ——
+ * 真渲染归 vitest 的 jsdom 用例(见 tests/client/)。
+ */
+class Component {
+  constructor(props) {
+    this.props = props ?? {};
+    this.state = {};
+  }
+
+  setState(next) {
+    this.state = { ...this.state, ...(typeof next === 'function' ? next(this.state) : next) };
+  }
+}
+const fakeRequire = createRequire(import.meta.url);
+const platformModules = {
+  react: {
+    createElement,
+    Fragment,
+    Component,
+    default: { createElement, Fragment, Component },
+  },
+  'react/jsx-runtime': { jsx, jsxs: jsx, Fragment, default: { jsx, jsxs: jsx } },
+  'react-dom': {},
+  'react-dom/client': {},
+  /*
+   * 宿主 UI 原语:产品代码对它做**真实 value import**(窗口的关闭图标),所以产物里
+   * 有一条顶层 require,这一层必须顶上 —— 这里是"宿主提供了这个模块名"的唯一替身处。
+   *
+   * 真身在这里用不了,而且**不是**因为版本:发布出来的 `0.2.0-rc.2` 没有声明任何
+   * `dependencies`,入口 `lib/index.js` 却静态 import 了 clsx / shiki / simple-icons /
+   * mdast-util-* —— 那些由宿主自己的打包保证,在 pnpm 的 isolated linker 下一个都
+   * 解析不到(实测:换成真身直接 `Cannot find package 'clsx'` 退出)。
+   * jsdom 侧同一原因、同一个形状的替身见 `tests/client/helpers/primitives-stub.tsx`
+   * (那份是 React 组件,这份只需要"导出名对得上" —— 本脚本刻意不装渲染器)。
+   */
+  '@deepseek-ai/dsh-client-ui-primitives': {
+    IconCloseOutlineRegular: (props) => ({
+      kind: 'icon', type: 'IconCloseOutlineRegular', props: props ?? {},
+    }),
+  },
+};
+const requireShim = (spec) => {
+  if (Object.prototype.hasOwnProperty.call(platformModules, spec)) return platformModules[spec];
+  // 其余(相对路径/未提供的 @deepseek-ai/*)照常抛错 —— 抛错说明 externals 漂了。
+  return fakeRequire(spec);
+};
+
+const clientMod = registration.factory(requireShim);
+check(clientMod.name === 'dsh-invest', '客户端半导出 name', String(clientMod.name));
+check(typeof clientMod.apply === 'function', '客户端半导出 apply');
+check(
+  Array.isArray(clientMod.inject) && clientMod.inject.includes('slots'),
+  '静态 inject 里有 slots',
+  JSON.stringify(clientMod.inject),
+);
+check(
+  JSON.stringify(clientMod.inject) === JSON.stringify(['slots']),
+  '静态 inject **只有** slots(其余服务一律延迟注入,晚到不会挡住启动链)',
+  JSON.stringify(clientMod.inject),
+);
+
+// 替身 DOM + 席位
+const styleTags = [];
+const doc = {
+  getElementById(id) {
+    return styleTags.find((one) => one.id === id) ?? null;
+  },
+  createElement() {
+    return { id: '', textContent: '' };
+  },
+  head: {
+    appendChild(node) {
+      styleTags.push(node);
+    },
+  },
+};
+const seats = {};
+const tabTypes = [];
+/** 席位账本:按席位名存 `{component, options}` —— 守卫读的就是这个视图。 */
+const ledger = new Map();
+let titleDisposed = 0;
+let bodyDisposed = 0;
+let typeDisposed = 0;
+const tabs = {
+  register(def) {
+    tabTypes.push(def);
+    return () => { typeDisposed += 1; };
+  },
+};
+const slots = {
+  inject(_name, fn) {
+    return fn();
+  },
+  register(spec, component) {
+    seats[spec.name] = { spec, component };
+    const entries = ledger.get(spec.name) ?? [];
+    entries.push({ component, options: { ...spec } });
+    ledger.set(spec.name, entries);
+    return () => {
+      if (spec.name === 'sidebar.right.pane.tab') bodyDisposed += 1;
+      else titleDisposed += 1;
+    };
+  },
+  entries(name) {
+    return ledger.get(name) ?? [];
+  },
+};
+/** 每次 `ctx.inject(deps, fn)` 的调用记录,供断言「哪些服务走了延迟注入」。 */
+const injectCalls = [];
+const clientCtx = {
+  effect() {},
+  inject(deps, fn) {
+    injectCalls.push([...deps]);
+    const served = {
+      sidebarRightTabs: tabs,
+      // locale / configForms 缺席:验证「没有这两个插件包」的部署照常出界面。
+    };
+    fn({ get: (name) => served[name] });
+    return { dispose() {} };
+  },
+  slots,
+};
+
+
+// ensureStyles 需要 document;临时挂到全局,跑完还回去。
+const hadDocument = 'document' in globalThis;
+const previousDocument = globalThis.document;
+globalThis.document = doc;
+let applyThrew = null;
+try {
+  clientMod.apply(clientCtx);
+} catch (error) {
+  applyThrew = error;
+} finally {
+  if (hadDocument) globalThis.document = previousDocument;
+  else delete globalThis.document;
+}
+check(applyThrew === null, 'client apply 不抛错', String(applyThrew));
+check(styleTags.length === 1, '注入了 1 个 <style> 标签', String(styleTags.length));
+check(styleTags[0]?.id === 'dsh-invest-styles', 'style 标签 id 正确', String(styleTags[0]?.id));
+check(
+  typeof styleTags[0]?.textContent === 'string' && styleTags[0].textContent.includes('.dsh-invest-root'),
+  'style 内容含 .dsh-invest-root 作用域',
+);
+check(
+  typeof styleTags[0]?.textContent === 'string' && !/(^|\n)\s*body\s*\{/.test(styleTags[0].textContent),
+  'style 里没有裸 body 选择器(不会污染宿主)',
+);
+
+for (const dep of ['sidebarRightTabs', 'locale', 'configForms']) {
+  check(
+    injectCalls.some((deps) => deps.includes(dep)),
+    `通过 ctx.inject 延迟注入 ${dep}`,
+  );
+}
+
+// 第一次 apply 之后应当**恰好**注册一个 tab 类型。这一条要在下面的幂等复跑之前取,
+// 否则会把自己复跑出来的第二次注册算进来(这一版就踩过)。
+const tabTypesAfterFirstApply = tabTypes.length;
+
+// 幂等:再注入一次不应该多一个 style,也不应该多注册一个 tab(二次挂载守卫)。
+{
+  const before = styleTags.length;
+  const had = 'document' in globalThis;
+  const prev = globalThis.document;
+  globalThis.document = doc;
+  clientMod.apply(clientCtx);
+  if (had) globalThis.document = prev;
+  else delete globalThis.document;
+  check(styleTags.length === before, 'styles 注入是幂等的', `${before} → ${styleTags.length}`);
+  check(
+    tabTypes.length === tabTypesAfterFirstApply,
+    '二次挂载守卫生效:重复 apply 不再注册 tab(席位账本里已经坐着)',
+    `tab 类型 ${tabTypesAfterFirstApply} → ${tabTypes.length}`,
+  );
+}
+
+check(tabTypesAfterFirstApply === 1, '注册了 1 个 tab 类型', String(tabTypesAfterFirstApply));
+check(tabTypes[0]?.id === 'dsh-invest', 'tab id 是 dsh-invest', String(tabTypes[0]?.id));
+check(tabTypes[0]?.kind === 'dsh-invest', 'tab kind 是 dsh-invest', String(tabTypes[0]?.kind));
+check(tabTypes[0]?.priority === 'extension', 'tab priority 是 extension');
+// 没有 locale 服务时走本地回退字典(默认语言 en),而不是显示原始 key。
+check(tabTypes[0]?.title?.() === 'Invest', 'tab 显示名回退到默认语言字典(Invest)', String(tabTypes[0]?.title?.()));
+check(
+  tabTypes[0]?.guide?.[0]?.description?.().length > 0,
+  'guide 描述在无 locale 服务时也非空(本地回退字典)',
+  String(tabTypes[0]?.guide?.[0]?.description?.()),
+);
+check(Array.isArray(tabTypes[0]?.guide) && tabTypes[0].guide.length === 1, 'guide 有 1 条');
+
+// guide 里的图标必须真的能渲染(写错就是胶囊上一个空位)
+const icon = tabTypes[0]?.guide?.[0]?.icon;
+let iconEl = null;
+try {
+  iconEl = icon?.({ size: 16 });
+} catch (error) {
+  iconEl = error;
+}
+check(iconEl?.type === 'svg', 'guide 图标返回 svg 元素', String(iconEl?.type ?? iconEl));
+
+// 正文席位 + 标题席位
+check(
+  seats['sidebar.right.pane.tab']?.spec?.key === 'dsh-invest',
+  '正文席位 key 是 dsh-invest',
+  String(seats['sidebar.right.pane.tab']?.spec?.key),
+);
+check(
+  seats['sidebar.right.pane.tab']?.spec?.locale === 'dsh-invest',
+  '正文席位声明了字典命名空间(框架据此合成 t 席位)',
+  String(seats['sidebar.right.pane.tab']?.spec?.locale),
+);
+check(
+  seats['sidebar.right.pane.tab.title']?.spec?.key === 'dsh-invest',
+  '标题席位 key 是 dsh-invest',
+  String(seats['sidebar.right.pane.tab.title']?.spec?.key),
+);
+
+/*
+ * 正文/标题组件只做**结构**检查:它们调用 React hooks,必须由真的渲染器执行
+ * (钩子在真实渲染之外调用会抛错,而那正是这一层替身环境的结构性限制)。
+ * 真渲染、语言切换、偏好开关、错误边界全部由 vitest 的 jsdom 用例覆盖 —— 见 tests/client/。
+ */
+for (const [seat, label] of [['sidebar.right.pane.tab', '正文'], ['sidebar.right.pane.tab.title', '标题']]) {
+  check(typeof seats[seat]?.component === 'function', `${label}席位拿到的是组件函数`);
+}
+check(
+  seats['sidebar.right.pane.tab']?.component !== seats['sidebar.right.pane.tab.title']?.component,
+  '正文与标题是两个不同的组件',
+);
+
+
+// ---------- 结论 ----------
+
+if (failures.length > 0) {
+  console.error(`\ndsh-invest: 验证失败 ${failures.length} 项。`);
+  process.exit(1);
+}
+console.log('\ndsh-invest: 两侧产物行为验证全部通过。');

@@ -1,0 +1,220 @@
+# dsh-invest
+
+**简体中文** | [English](./README.en.md)
+
+[![CI](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg)](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](./LICENSE)
+
+> DSH 插件：面向**投资全生命周期**的右侧栏工作台。
+> **当前是 0.1.0 预览版** —— 静态界面 + 只读阶段模型，尚未接入真实投资数据。
+
+[DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的双半插件：
+node 半在 host 进程注册只读 HTTP 路由，浏览器半在官方右侧栏注册一个 `invest` tab。
+
+## 这是什么
+
+一笔投资从线索到交易要走完三个阶段。本插件把这三个阶段做成右侧栏里的一页：
+
+| # | 阶段 | 要回答的问题 | 产出物 |
+|---|---|---|---|
+| 1 | 发现 `discover` | 哪些标的值得进入观察范围？ | 观察池、线索来源、初筛规则 |
+| 2 | 研究 `research` | 它的生意是什么，值多少钱？ | 基本面笔记、行业对比、估值区间 |
+| 3 | 交易 `trade` | 买不买、买多少、什么价格买，买入之后什么时候认错？ | 买入理由与失效条件、目标仓位、分批计划、成交记录与持仓成本、跟踪清单、再平衡记录 |
+
+**没有「复盘」这一段，是刻意的**（[11 §1](../../docs/architecture/11-layering.md)、09 的 D-14）：
+复盘不是一个能被「进入」的阶段，而是用户自己的一类任务 —— 要复盘时用的仍是这三段的
+动作与产出物。回测 / 模拟盘 / 实盘也都只是**交易环节的执行方式**，不是并列的阶段。
+（0.1.0 预览版曾把 `review` 作为第四段发出去，现已收回。）
+
+每个阶段同时列出**产出物**与**常见错误**：缺了产出，流程会退化成仪式；忘了错误，
+同类亏损会重复发生。阶段模型的单一真源是 [`src/shared/stages.ts`](src/shared/stages.ts)，
+host 半与浏览器半 import 同一份，所以两侧不可能漂移。
+
+「交易」一段刻意比其余三段厚：**决策、建仓、持有是同一个动作的三个时点**——
+下判断、把判断变成仓位、看着仓位走。拆成三段会让人以为换了一个阶段就可以重新决定一次，
+而「计划外的追高」正是从这种错觉里来的。合并后的 `trade` 必须在一段之内同时交代
+买入理由、失效条件与跟踪清单，被合并两段的内容一条都没丢。
+
+## 状态（0.1.0）
+
+| 能力 | 状态 |
+|---|---|
+| 右侧栏 tab + 静态界面 | ✅ |
+| 阶段模型（host 路由 + 界面共享） | ✅ |
+| 中文 / 英文界面（跟随 DSH 语言设置） | ✅ |
+| Plugins 页里的偏好设置（产出物 / 常见错误 / 密度） | ✅ |
+| 行情 / 持仓 / 交易记录 | ❌ 未接入 |
+| 持久化 / 凭据 / 外部命令 | ❌ 刻意不做（预览版不碰用户数据） |
+
+这一版的首要目标是**确立 npm 包名 `dsh-invest`**，并把双半插件的装载链路、
+语言与配置两条接缝打通到可验证的程度。它不写用户数据、不碰凭据、不执行任何外部命令。
+
+界面上没有数据可读，所以也不存在 loading / error 分支：host 路由没注册时，
+右侧栏照常渲染完整界面（拿不到数据就不显示数据，而不是白屏）。
+
+## 安装
+
+```bash
+# 从 npm 安装（npm 包名就是无 scope 的 dsh-invest）
+dsh plugin --profile <profile> add dsh-invest
+
+# 从本地目录安装（开发态；desktop profile 请用应用内的插件管理器，见下）
+dsh plugin --profile <profile> add /path/to/dsh-invest
+```
+
+安装后重启 DSH 并硬刷新页面（host 半是 Node 模块，不随页面刷新重新加载）。
+右侧栏会出现名为 `invest` 的 tab；未自动打开时从右侧栏的 tab 胶囊里选它。
+
+> **DSH Desktop 用户注意**：`desktop` profile 由 Electron 应用独占管理，
+> `dsh plugin --profile desktop …` 会被拒绝（`profile "desktop" is managed
+> exclusively by the Electron application`）。请改用应用内的 **插件** 页：
+> **添加插件** → 填包名 `dsh-invest` 或本地绝对路径 → **安装** → **立即启用**。
+
+## 宿主版本要求
+
+**本插件要求 DSH ≥ 0.2.0-rc.2**（两个宿主 UI peer
+`@deepseek-ai/dsh-client-ui-primitives` / `@deepseek-ai/dsh-client-ui-dockkit` 的范围下界）。
+
+**更低版本的宿主上本插件会静默不加载**：本插件以 bundle 形式发布，peer 不满足时宿主
+把它整个跳过（`skippedBundles`）—— patch 层永不加载，本插件的代码一次都不运行，
+界面上也不会出现任何提示。这是**宿主 bundle 路径的行为，不是本插件能补救的降级**。
+两个范围都写成**无上界的 `>=`**（不是 `^`）：caret 会被下一个 minor 挡住，表现为
+宿主升一版插件就静默消失。理由、证据与残余风险见
+[COMPATIBILITY.md §1](../../COMPATIBILITY.md)。
+
+## 语言与设置
+
+**界面语言跟随 DSH 的语言设置**（`设置 → 通用 → 语言`），中英双语随包发布，
+不需要额外安装任何东西。切换语言后面板立即重渲染，不用刷新页面。
+
+**偏好**在 `设置 → 插件 → dsh-invest` 那张卡片里：
+
+| 偏好 | 作用 |
+|---|---|
+| 产出物 | 每个阶段下方是否列出该产出什么 |
+| 常见错误 | 每个阶段下方是否列出最容易错在哪 |
+| 密度 | 宽松 / 紧凑（紧凑收窄行距，一屏看到更多阶段） |
+
+这些偏好是**宿主持久化**的（不是本插件的私库存），所以在哪个浏览器打开都一样；
+只读连接（远程浏览器等）上控件会禁用并给出说明，而不是让你点了没反应。
+
+**降级行为**：没有装语言插件时界面走英文；没有设置面板时用默认偏好。
+两者都不会让 tab 消失。
+
+## HTTP 接缝（可选能力）
+
+host 半在共享 webServer 上注册两条**只读**路由，**只允许 loopback**（非本机一律 403）：
+
+```bash
+curl http://127.0.0.1:<port>/dsh-invest/health   # 存活 + 构建时间戳 + 阶段数
+curl http://127.0.0.1:<port>/dsh-invest/stages   # 完整阶段模型 JSON
+```
+
+界面**不依赖**这两条路由：路由没注册时右侧栏照常渲染（拿不到数据就不显示数据，
+而不是白屏）。这条接缝是给后续接入真实数据留的位置。
+
+## 开发
+
+```bash
+pnpm install
+pnpm run build          # lib/index.js(host, esm) + lib/client.js(browser, ModuleLoader 包装)
+pnpm run test           # vitest：host 走 node、浏览器半走 jsdom + 真 React 渲染器
+pnpm run coverage       # 同上，并检查覆盖率棘轮（语句/行 100%）
+pnpm run typecheck      # tsc --noEmit（src + tests；esbuild 只打包、不做类型检查）
+pnpm run verify         # 用替身宿主验证两半**产物**的接线（发布前必跑）
+pnpm run verify:plugin  # 包可用性（清单 / ModuleLoader id / 外部依赖 / 打包内容）
+pnpm run check          # 产物语法检查（node --check）
+pnpm run check:all      # 一条命令跑齐上面全部（prepublishOnly 与 CI 用的就是它）
+
+pnpm run dev:watch      # esbuild 监听两半，并说明「该重启 dsh」还是「刷新页面」
+pnpm run dev:web        # 重启 dsh web（先杀旧实例），打印带 token 的 URL
+pnpm run dev:register   # 把本目录注册到 profile（默认 web，DSH_PROFILE 可覆盖）
+```
+
+详见 [CONTRIBUTING.md](../../CONTRIBUTING.md) 与 [AGENTS.md](../../AGENTS.md)。
+
+### 三条验证链的分工
+
+| 命令 | 跑什么 | 回答的问题 |
+|---|---|---|
+| `pnpm run test` | vitest + jsdom，import `src/**` | **行为对不对**：真渲染、服务到达时序、双语、偏好、错误边界 |
+| `pnpm run verify` | 替身宿主跑 `lib/**` | **产物接对没有**：banner id、席位 key、`apply` 的清理、路由与访问门 |
+| `pnpm run verify:plugin` | `pnpm pack` | **用户装得上吗**：清单自洽、外部依赖已声明、包内容完整 |
+
+`verify` 那层的替身**刻意不装 React 渲染器**（只提供 `createElement`/`Component`），
+所以渲染断言只在 `test` 那层 —— 在替身环境里写渲染断言只会得到恒真的假绿灯。
+
+`pnpm run build` 里带着四条**预构建自检**，拦下的都是「esbuild 能打包、运行时才炸或
+静默破相」的错误：
+
+1. CSS 模板里有游离反引号（会让 esbuild 把 CSS 当 TS 解析并报出指不到病根的语法错）；
+2. 重复的顶层选择器（后写的静默覆盖前者）；
+3. 引用了宿主**不存在**的主题令牌（`var()` 求值失败，整条声明被丢掉，界面悄悄退化）；
+4. TSX 里用了但样式表里没有的类名（结构在、样式缺）。
+
+`pnpm run verify` 把两半产物当纯产物、用替身契约真的调用一次：host 的路由与访问门、
+`apply` 的注册与清理、`Config` schema 的设置元数据（默认值 / volatile / loose）、
+客户端 `__ModuleLoader__` factory、三个席位的注册、阶段 id 序列
+（`discover → research → trade → review`，合并生效的判据）、以及**二次挂载守卫真的生效**。
+静态检查抓不到「banner id 写错」「席位 key 写错」这类问题，只有调用一次才行。
+
+`pnpm run test` 补的是替身环境结构上抓不到的那一层：真 React 渲染、服务晚到时已渲染的
+界面重渲染、偏好开关、错误边界与重试、以及命名空间未被服务时不画设置卡片。
+
+发布时 `prepublishOnly` 会先跑整条 `check:all`（构建 → 类型 → 产物语法 → 产物行为 →
+行为测试 + 覆盖率 → 包可用性），所以 npm 上的产物一定是新鲜且验过的。
+
+### 目录
+
+```
+src/index.ts                  host 半：只读路由 + apply
+src/config.ts                入口配置 schema（Plugins 页表单的真源）
+src/shared/prefs.ts          偏好的运行时单一真源（字段名 / 取值 / 默认值）
+src/shared/stages.ts         阶段模型（双语，双半共享的单一真源）
+src/shared/locale.ts         语言 id 与双语文案类型
+src/client/index.ts          浏览器半：注册 tab + 接语言与设置
+src/client/components/       界面组件（面板 / tab 根 / 设置卡片 / 错误边界）
+src/client/settings.ts       偏好 store（同步、乐观回显、回滚）
+src/client/styles.ts         作用域化样式表（容器查询）
+src/client/types.ts          宿主契约的最小结构重述
+locale/{zh,en}.json          插件展示元数据（插件管理页读它）
+scripts/build.mjs            双入口构建 + 四条预构建自检 + 产物自检
+scripts/esbuild-config.mjs   两半的 esbuild 配置（build 与 watch 共用）
+scripts/verify.mjs           两半产物的接线验证
+scripts/verify-plugin.mjs    包可用性验证
+scripts/{watch,web,register}.mjs  开发闭环
+tests/                       vitest（host / client 两个项目）
+cordis.patch.yml             在 profile 里插入插件行的 bundle patch
+```
+
+## 设计取舍
+
+- **`sidebarRightTabs` 走动态 `ctx.inject`，不写进静态 `inject`。** cordis 的静态
+  `inject` 只有「必需」一种语义：声明了就必须等到位，而等待会挡住整条客户端启动链
+  （表现是整个 Web UI 起不来）。右侧栏服务真会来，只是比 `apply` 晚 ——
+  `ctx.get()` 采样一次会漏（服务晚到就永远不注册且不报错），动态注入才同时对。
+  `slots` 是外壳核心服务，留在静态 `inject` 里，这样 `ctx.slots` 是合法的属性访问。
+- **样式表每个顶层选择器都是 `.dsh-invest-*` 类。** 这是宿主界面里的一个面板，
+  裸元素选择器或与宿主撞名的类会污染整个 DSH。响应式走**容器查询**而不是视口
+  media query：面板是侧栏里的一列，宽度跟随折叠与拖拽，而视口在这个过程中一动不动。
+- **依赖两个宿主 UI peer，范围 `>=0.2.0-rc.2`。** 声明它们就等于让 harness 的插件兼容
+  预检开始审查本插件，这也是唯一能表达「低于 0.2.0-rc.2 不装」的方式；代价是低版本宿主上
+  **静默不加载**（见「宿主版本要求」一节）。服务面仍然全走可选接缝、在使用点再证形状；
+  原语只在真的用得上时才 value-import（目前是窗口的关闭图标），而且**必须**是真 import ——
+  只声明 peer 而不使用，等于让预检开始读我们却换不到任何东西。`dockkit`（`DockSurface`）
+  是下一个使用者，它对宿主行为的验证清单见架构文档 04 §2.6.9。
+- **`ctx.inject` 不会为一个可选能力停下。** `sidebarRightTabs`、`locale`、`configForms`
+  全是延迟注入，用之前再证形状；缺了只是降级（没有 tab / 界面走英文 / 用默认偏好），
+  而不是让 fiber 一直 pending。
+- **界面不发请求。** 后端还没就绪的阶段不给自己造 loading/error 分支，
+  也不会因为路由没挂而白屏。错误边界已经就位，所以接数据时不需要补这一层。
+- **两侧共享一份阶段模型，且它是双语的。** 各写一份的代价不是多打几行字，而是它们会
+  漂移，且漂移只在界面上看得见、在代码里看不见。领域文案留在模型里（不进界面字典），
+  因为那份模型同时是 HTTP 契约 —— 见 [COMPATIBILITY.md](../../COMPATIBILITY.md) 的 locale 协议。
+- **静态 inject 之外的每个服务都要能在缺席时工作。** 新增能力时先问「没有它界面还能用吗」；
+  能，就走动态注入 + 降级 + 一条测降级路径的用例。
+
+## License
+
+[MIT](./LICENSE)

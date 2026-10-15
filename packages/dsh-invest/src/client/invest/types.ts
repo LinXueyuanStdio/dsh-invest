@@ -1,0 +1,262 @@
+/**
+ * 子插件契约的**类型面**(纯类型,无运行期代码)。
+ *
+ * 与实现(`service.ts`)分开存放,理由与 `shared/market/series.ts` 相同:
+ * 契约变了与实现变了在 diff 里必须一眼可分。覆盖率配置据此把它排除
+ * (纯类型声明没有可插桩的运行时面)。
+ *
+ * 字段与取舍的完整论证在 [`docs/architecture/06-plugin-contract.md`](../../../../docs/architecture/06-plugin-contract.md)。
+ * @module dsh-invest/client/invest/types
+ */
+
+import type { ReactNode } from 'react';
+import type { DataError, DataResult } from '../../shared/market/result.ts';
+import type { InstrumentScope } from '../../shared/market/coverage.ts';
+import type { InstrumentId } from '../../shared/market/ids.ts';
+import type { AsOf, Resolution } from '../../shared/market/time.ts';
+import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
+import type { ClientCtx } from '../types.ts';
+import type { InvestScope, InvestScopeKind } from './scope.ts';
+
+/** 窗口几何。坐标是**帧坐标**(相对宿主 frame),不是视口坐标。 */
+export interface WindowGeometry {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** 窗口的首选落点。`float` 之外的值目前只是**默认停靠意向**,不改变承载面。 */
+export type WindowHome = 'float' | 'dock-left' | 'dock-right' | 'dock-bottom' | 'canvas';
+
+/** 窗口的呈现状态。 */
+export type WindowState = 'normal' | 'minimized' | 'maximized';
+
+/** 窗口的能力上限。 */
+export interface WindowCaps {
+  readonly minW?: number;
+  readonly minH?: number;
+  readonly resizable?: boolean;
+  readonly closable?: boolean;
+  readonly pinnable?: boolean;
+}
+
+/** 描述符的公共字段。 */
+export interface DescriptorBase {
+  /** **必须带命名空间前缀**:`<插件短名>:<局部 id>`,例如 `canvas:kline`。 */
+  readonly id: string;
+  /** 标题。写成 thunk 才会跟随语言。 */
+  readonly title: string | (() => string);
+  /** 一句话说明。 */
+  readonly description?: string | (() => string);
+  /** 图标。 */
+  readonly icon?: ReactNode | ((size: number) => ReactNode);
+  /** 缺省作用域。`'session'` 表示跟随当前会话。 */
+  readonly scope?: InvestScopeKind;
+  /** 要求核心具备的能力;不满足则注册被拒(在 `features` 探测之外的第二道防护)。 */
+  readonly requires?: readonly string[];
+}
+
+/** 打开一个窗口时的种子。 */
+export interface WindowSeed {
+  /** 窗口类型的 id(必须已注册)。 */
+  readonly typeId: string;
+  /** 覆盖标题。 */
+  readonly title?: string;
+  /** 覆盖几何(部分字段)。 */
+  readonly geometry?: Partial<WindowGeometry>;
+  /** 初始标的。缺省时取当前作用域的活动标的。 */
+  readonly instrumentId?: InstrumentId;
+  /** 实例私有状态,原样交给类型插件。 */
+  readonly meta?: unknown;
+}
+
+/** 一个已打开的窗口(快照里的只读视图)。 */
+export interface InvestWindow {
+  /** 实例 id。 */
+  readonly id: string;
+  /** 类型 id。 */
+  readonly typeId: string;
+  /** 当前标题。 */
+  readonly title: string;
+  /** 当前几何。 */
+  readonly geometry: WindowGeometry;
+  /** 呈现状态。 */
+  readonly state: WindowState;
+  /** 首选落点。 */
+  readonly home: WindowHome;
+  /** 层内序号(越大越靠上)。 */
+  readonly z: number;
+  /** 是否跟随作用域的活动标的。 */
+  readonly link: boolean;
+  /** 本窗口的标的;`null` 表示未绑定(此时跟随活动标的)。 */
+  readonly instrumentId: InstrumentId | null;
+  /** 实例私有状态。 */
+  readonly meta: unknown;
+  /**
+   * 是否可见。**性能门**:不可见时插件必须暂停轮询与动画。
+   *
+   * 目前只有"最小化 ⇒ 不可见"这一条,刻意**不建模遮挡**:遮挡判定需要完整的
+   * 布局几何与层序求交,而那是窗口管理器的实现细节,不该进入契约的语义。
+   */
+  readonly visible: boolean;
+}
+
+/** 一次窗口状态更新(只改给出的字段)。 */
+export interface WindowPatch {
+  readonly title?: string;
+  readonly geometry?: Partial<WindowGeometry>;
+  readonly state?: WindowState;
+  readonly link?: boolean;
+  /** 显式传 `null` 表示解绑(此后跟随活动标的)。 */
+  readonly instrumentId?: InstrumentId | null;
+  readonly meta?: unknown;
+}
+
+/** 一个作用域的完整快照。 */
+export interface WorkbenchSnapshot {
+  /** 属于哪个作用域。 */
+  readonly scope: InvestScope;
+  /** 窗口,按层序(数组序 = 层叠序,末位最上)。 */
+  readonly windows: readonly InvestWindow[];
+  /** 当前活动标的。 */
+  readonly activeInstrumentId: InstrumentId | null;
+  /** 每次变更自增。供 memo 比较器与"内容换了没有"的判断用。 */
+  readonly version: number;
+}
+
+/** 窗口组件收到的 props。 */
+export interface WindowComponentProps {
+  /** 浏览器半的 cordis 上下文。 */
+  readonly ctx: ClientCtx;
+  /** 服务面(不用再 `get()`)。 */
+  readonly invest: InvestWorkbenchServiceLike;
+  /** 本窗口。 */
+  readonly win: InvestWindow;
+  /** 本窗口所属作用域。 */
+  readonly scope: InvestScope;
+  /** 语义化小 API:只改标题,不暴露 `updateWindow`。 */
+  setTitle(title: string): void;
+}
+
+/** widget 组件收到的 props。 */
+export interface WidgetComponentProps {
+  /** 浏览器半的 cordis 上下文。 */
+  readonly ctx: ClientCtx;
+  /** 服务面。 */
+  readonly invest: InvestWorkbenchServiceLike;
+  /** 所在作用域。 */
+  readonly scope: InvestScope;
+  /** 当前活动标的(联动位:widget 自己决定要不要跟随)。 */
+  readonly activeInstrumentId: InstrumentId | null;
+  /** 是否可见。 */
+  readonly visible: boolean;
+}
+
+/** 数据视图在构造请求时能看到的上下文。 */
+export interface DataViewState {
+  /** 本视图绑定的标的(`null` 时用活动标的)。 */
+  readonly instrumentId: InstrumentId | null;
+  /** 当前活动标的。 */
+  readonly activeInstrumentId: InstrumentId | null;
+  /** 频率。 */
+  readonly resolution: Resolution;
+}
+
+/**
+ * 一次数据读取的声明。
+ *
+ * 它是"我要什么",不是"怎么拿" —— 取数、缓存、单飞、扇出、as-of 裁剪、错误态与重试
+ * 全部由核心负责。理由见 06 §3:每个插件各自实现 loading/error 分支的结局一定是有人漏了
+ * 某一个,而漏掉的那一个会变成"永恒转圈"。
+ */
+export type DataRequest =
+  | { readonly kind: 'series'; readonly request: SeriesRequest; readonly scope: InstrumentScope }
+  | { readonly kind: 'panel'; readonly request: PanelRequest };
+
+/** 数据视图组件收到的 props。三态与宿主 `configForms` 快照同形。 */
+export interface DataViewProps<T> {
+  /** 三态。 */
+  readonly status: 'loading' | 'ready' | 'unavailable';
+  /** 数据(`status === 'ready'` 时在)。 */
+  readonly data?: DataResult<T>;
+  /** 失败说明。 */
+  readonly error?: DataError;
+  /** 重试。**重试点跟着失败点走**,不要指望用户刷新页面。 */
+  retry(): void;
+  /** 主动刷新(重新取一次,绕过缓存)。 */
+  refresh(): void;
+  /** 陈旧信息:这份数据是什么时候、在哪个 as-of 上取到的。 */
+  readonly stale?: { readonly asOf: AsOf; readonly fetchedAt: number };
+}
+
+/** 一个可放进窗口的内容块。 */
+export interface WidgetDescriptor extends DescriptorBase {
+  /** 渲染。 */
+  component(props: WidgetComponentProps): ReactNode;
+}
+
+/** 一个带数据声明的视图块。**默认应该用它**。 */
+export interface DataViewDescriptor<T = unknown> extends DescriptorBase {
+  /** 声明要什么。**纯函数**,不许有副作用。 */
+  request(state: DataViewState): DataRequest;
+  /** as-of 语义。缺省 `latest`(盯盘);复盘/回测要传固定时间戳。 */
+  asOf?(state: DataViewState): AsOf;
+  /** 渲染。 */
+  component(props: DataViewProps<T>): ReactNode;
+}
+
+/** 一种窗口。 */
+export interface WindowTypeDescriptor extends DescriptorBase {
+  /** `true` = 同类窗口只存在一个(`openWindow` 变成聚焦)。缺省 `false`。 */
+  readonly singleton?: boolean;
+  /** 默认几何(部分字段,缺的走核心默认值)。 */
+  readonly geometry?: Partial<WindowGeometry>;
+  /** 首选落点。 */
+  readonly home?: WindowHome;
+  /** 能力上限。 */
+  readonly caps?: WindowCaps;
+  /**
+   * 是否显示标的徽标与联动开关。
+   *
+   * 缺省 `true`;日历、任务栏、全局 dashboard 这类设成 `false` ——
+   * 没有这条白名单的表现是"每一格都挂一个毫无意义的 600519"
+   * (见 [04 §2.4](../../../../docs/architecture/04-window-manager.md))。
+   */
+  readonly instrumentAware?: boolean;
+  /** 渲染。 */
+  component(props: WindowComponentProps): ReactNode;
+}
+
+/**
+ * 服务面的**结构切面**。
+ *
+ * 单独抽出来是为了打断循环:`types.ts` 需要引用服务面类型来做 props,
+ * 而服务面又需要描述符类型。用一个只含方法签名的切面,两边都不必 import 对方的具体实现。
+ */
+export interface InvestWorkbenchServiceLike {
+  /** 版本(诊断用;能力探测请用 `features`)。 */
+  readonly version: string;
+  /** **单调不减**的能力清单。子插件按它探测,不比较版本号。 */
+  readonly features: readonly string[];
+  /** 注册一种窗口。 */
+  registerWindowType(descriptor: WindowTypeDescriptor): () => void;
+  /** 注册一种 widget。 */
+  registerWidget(descriptor: WidgetDescriptor): () => void;
+  /** 注册一种数据视图。 */
+  registerDataView<T>(descriptor: DataViewDescriptor<T>): () => void;
+  /** 打开一个窗口,返回实例 id。 */
+  openWindow(seed: WindowSeed, scope: InvestScope): string;
+  /** 关闭一个窗口,返回是否真的关掉了。 */
+  closeWindow(windowId: string, scope: InvestScope): boolean;
+  /** 聚焦一个窗口(提到最上),返回是否找到。 */
+  focusWindow(windowId: string, scope: InvestScope): boolean;
+  /** 改一个窗口的若干字段,返回是否找到。 */
+  updateWindow(windowId: string, patch: WindowPatch, scope: InvestScope): boolean;
+  /** 设置作用域的活动标的。 */
+  setActiveInstrument(instrumentId: InstrumentId | null, scope: InvestScope): void;
+  /** 取快照。**同一作用域在两次变更之间返回同一个对象**(喂 `useSyncExternalStore`)。 */
+  getSnapshot(scope: InvestScope): WorkbenchSnapshot;
+  /** 订阅任何作用域的变化。 */
+  subscribe(listener: () => void): () => void;
+}

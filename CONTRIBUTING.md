@@ -6,31 +6,42 @@
 ## 环境
 
 - **Node**：`engines` 要求 `^22.19.0 || >=24.0.0`（与宿主 DSH 自己的声明一致）。
-- **npm**：任何 10+ 都可以；只有发布相关的事才需要更新版本。
-- `npm install` 之后即可开发。唯一的运行期第三方库是 **react**，它是
+- **pnpm**：版本被根 `package.json` 的 `packageManager` 钉在 `pnpm@11.8.0`
+  （`corepack enable` 之后 `pnpm -v` 应当就是它）。npm 只在发布时的账号侧操作里用到。
+- `pnpm install` 之后即可开发。唯一的运行期第三方库是 **react**，它是
   `peerDependencies`（可选），由宿主 DSH 的平台模块表在浏览器里提供 ——
-  见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
+  见 [packages/dsh-invest/THIRD-PARTY-NOTICES.md](./packages/dsh-invest/THIRD-PARTY-NOTICES.md)。
+
+> **这是 pnpm workspace**：在**仓库根**执行一次 `pnpm install`；workspace 成员在
+> [`pnpm-workspace.yaml`](./pnpm-workspace.yaml) 里声明，锁文件是 `pnpm-lock.yaml`
+> （唯一的）。下面所有命令也都在根目录执行，根脚本会转发到核心包
+> [`packages/dsh-invest`](./packages/dsh-invest)。文中出现的 `src/...`、`scripts/...`、
+> `lib/...` 路径一律相对**该包目录**。
+>
+> pnpm 用 isolated linker：**依赖不 hoist 到根**，每个包只看得见自己声明过的依赖。
+> 所以在那之外 import 一个没写进 `package.json` 的模块，在你机器上就会先炸 ——
+> 这是特性（它把"用户机器上找不到模块"提前到了开发期），不是要绕过的障碍。
 
 ## 常用命令
 
 ```bash
-npm install
-npm run build          # lib/index.js(host, esm) + lib/client.js(browser, ModuleLoader 包装)
-npm run typecheck      # tsc --noEmit（src + tests；esbuild 只打包、不做类型检查，这条补上）
-npm run test           # vitest：host 走 node、浏览器半走 jsdom + 真 React 渲染器
-npm run coverage       # 同上，并检查覆盖率棘轮（语句/行 100%）
-npm run check          # 产物语法检查（node --check）
-npm run verify         # 用替身宿主逐条验证两半**产物**的接线
-npm run verify:plugin  # 包可用性（清单 / ModuleLoader id / 外部依赖 / 打包内容）
-npm run check:all      # 一条命令跑齐上面全部（prepublishOnly 与 CI 用的就是它）
+pnpm install
+pnpm run build         # lib/index.js(host, esm) + lib/client.js(browser, ModuleLoader 包装)
+pnpm run typecheck     # tsc --noEmit（src + tests；esbuild 只打包、不做类型检查，这条补上）
+pnpm run test          # vitest：host 走 node、浏览器半走 jsdom + 真 React 渲染器
+pnpm run coverage      # 同上，并检查覆盖率棘轮（语句/行 100%）
+pnpm run check         # 产物语法检查（node --check）
+pnpm run verify        # 用替身宿主逐条验证两半**产物**的接线
+pnpm run verify:plugin # 包可用性（清单 / ModuleLoader id / 外部依赖 / 打包内容）
+pnpm run check:all     # 一条命令跑齐上面全部（prepublishOnly 与 CI 用的就是它）
 ```
 
-**改动任何源码之后，至少跑一遍 `npm run build && npm run typecheck && npm run test`。**
+**改动任何源码之后，至少跑一遍 `pnpm run build && pnpm run typecheck && pnpm run test`。**
 只跑 `build` 不够：esbuild **不做类型检查**（所以类型错只有 `typecheck` 能拦），
 也证明不了「接对了」—— 而本项目失效的方式大多是**静默**的（banner id 写错、
-席位 key 写错、路由形状不对都会构建通过）。要发版就跑 `npm run check:all`。
+席位 key 写错、路由形状不对都会构建通过）。要发版就跑 `pnpm run check:all`。
 
-改动界面行为时**还要**跑 `npm run verify` 与 `npm run verify:plugin`：前者的替身宿主
+改动界面行为时**还要**跑 `pnpm run verify` 与 `pnpm run verify:plugin`：前者的替身宿主
 刻意不装 React 渲染器，所以渲染断言只在 `test` 那一层（三层分工见
 [AGENTS.md](./AGENTS.md)）。
 
@@ -40,11 +51,12 @@ npm run check:all      # 一条命令跑齐上面全部（prepublishOnly 与 CI 
 
 `lib/` 在 `.gitignore` 里。所以：
 
-- **克隆下来先 `npm run build`**，否则 `npm run check` 会因为产物不存在而失败；
+- **克隆下来先 `pnpm run build`**，否则 `pnpm run check` 会因为产物不存在而失败；
 - 提交前**不要**用 `git add -A`（工作区里可能同时有别的改动），
   **不要**用 `git add -f` 强行提交被忽略的目录；
 - 发布走 `prepublishOnly`（已配好 `build` + `verify` + `check`），所以只要你用
-  `npm publish`，装进包里的就是刚刚重新构建并验过的产物 —— **不要**手工拼 tarball。
+  `pnpm -C packages/dsh-invest publish`，装进包里的就是刚刚重新构建并验过的产物 ——
+  **不要**手工拼 tarball。
 
 ### 2. 阶段模型是双半共享的单一真源，改它要三处同步
 
@@ -52,7 +64,7 @@ npm run check:all      # 一条命令跑齐上面全部（prepublishOnly 与 CI 
 与浏览器半（右侧栏界面）同时 import。**这是刻意的**：各写一份的代价不是多打几行字，
 而是它们会漂移，且漂移只在界面上看得见、在代码里看不见。
 
-改阶段模型时，下面几处**必须一起改**，`npm run verify` 会替你把其中大部分拦下来：
+改阶段模型时，下面几处**必须一起改**，`pnpm run verify` 会替你把其中大部分拦下来：
 
 | 位置 | 为什么 |
 |---|---|
@@ -80,7 +92,7 @@ npm run check:all      # 一条命令跑齐上面全部（prepublishOnly 与 CI 
 - `tests/client/styles.spec.ts` 逐条检查顶层选择器，并断言样式里**没有** `@media`
   （响应式一律走容器查询：面板宽度跟随侧栏折叠与拖拽，而视口宽度不动）；
 - `scripts/verify.mjs` 在**产物**上断言没有裸 `body` 选择器；
-- `npm run build` 的类名覆盖检查：TSX 里用的每个 `dsh-invest-*` 类都要有对应规则。
+- `pnpm run build` 的类名覆盖检查：TSX 里用的每个 `dsh-invest-*` 类都要有对应规则。
 
 引用主题令牌时只能用宿主**真的声明过**的名字，`build` 会拿 DSH 安装树里的声明逐个核对。
 路径不是默认值时用 `DSH_APP_ROOT` 指过去。
@@ -89,26 +101,26 @@ npm run check:all      # 一条命令跑齐上面全部（prepublishOnly 与 CI 
 
 | 命令 | 退出码 | 含义 |
 |---|---|---|
-| `npm run build` | `0` / `1` | `1` = 预构建自检或产物自检有缺陷（会在 stderr 列出**全部**问题） |
-| `npm run typecheck` | `0` / `1` | `1` = `tsc` 报类型错。**esbuild 会放过这些错**，所以这条不能省 |
-| `npm run test` | `0` / `1` | `1` = 有用例失败（逐条用例名与位置） |
-| `npm run coverage` | `0` / `1` | 同 `test`，外加覆盖率棘轮：语句/行 100%，分支/函数 95%。**棘轮只许往上调** |
-| `npm run verify` | `0` / `1` | `1` = 有断言失败；输出是逐条 `✓` / `✗`，**不早停**，末尾报总数 |
-| `npm run verify:plugin` | `0` / `1` | `1` = 包装缺陷（清单指向不存在的文件、外部依赖没声明、包里混进 sourcemap/源码…） |
-| `npm run check` | `0` / `1` | `node --check` 的语法错 |
+| `pnpm run build` | `0` / `1` | `1` = 预构建自检或产物自检有缺陷（会在 stderr 列出**全部**问题） |
+| `pnpm run typecheck` | `0` / `1` | `1` = `tsc` 报类型错。**esbuild 会放过这些错**，所以这条不能省 |
+| `pnpm run test` | `0` / `1` | `1` = 有用例失败（逐条用例名与位置） |
+| `pnpm run coverage` | `0` / `1` | 同 `test`，外加覆盖率棘轮：语句/行 100%，分支/函数 95%。**棘轮只许往上调** |
+| `pnpm run verify` | `0` / `1` | `1` = 有断言失败；输出是逐条 `✓` / `✗`，**不早停**，末尾报总数 |
+| `pnpm run verify:plugin` | `0` / `1` | `1` = 包装缺陷（清单指向不存在的文件、外部依赖没声明、包里混进 sourcemap/源码…） |
+| `pnpm run check` | `0` / `1` | `node --check` 的语法错 |
 
 两组 `verify` 的分工，**不要把它们合成一条**：
 
 - `verify`（行为）回答「代码接对了没有」—— 用替身宿主把两半真的调用一次；
-- `verify:plugin`（包装）回答「用户 `npm i` 之后装得上、加载得起来吗」—— 只读产物与
-  `npm pack` 清单。
+- `verify:plugin`（包装）回答「用户从 registry 装上之后能装上、加载得起来吗」—— 只读产物与
+  `pnpm pack` 清单。
 
 行为全对但 `files` 漏了入口，用户装到的是一个加载不了的包；反过来，包完整但席位 key
 写错，用户装到的是一个不出现的页签。两种都要拦。
 
 **新增的失败项要修，不要靠往断言里加例外绕过去。** 如果某个断言确实不再成立，
 改断言时要写清**为什么现在它不再成立**，而不是把期望值直接改成实际值。
-`verify:plugin` 第一版就在这条上栽过一次：它把 `npm pack` 清单里的路径直接与
+`verify:plugin` 第一版就在这条上栽过一次：它把打包清单里的路径直接与
 `package.json` 的 `./x` 比，于是报出「包里缺 `./cordis.patch.yml`」这种**假缺陷** ——
 而假缺陷比没有检查更糟，它会教人忽略这条闸门。
 
@@ -137,19 +149,24 @@ npm run check:all      # 一条命令跑齐上面全部（prepublishOnly 与 CI 
 
 ## 发布
 
-1. 改 `package.json` 的 `version`，并在 `CHANGELOG.md` 顶部加同一版本的一节；
-2. `npm run check:all`（`npm publish` 通过 `prepublishOnly` 会自动跑同一条链）；
-3. `npm publish`（`publishConfig.registry` 已指向 `https://registry.npmjs.org/`，
-   所以本机 `~/.npmrc` 里的镜像源不会影响发布）；
-4. 打 tag 并推：
+1. 改 `packages/dsh-invest/package.json` 的 `version`，并在 `CHANGELOG.md` 顶部加同一版本的一节；
+2. `pnpm run check:all`（`pnpm publish` 通过 `prepublishOnly` 会自动跑同一条链）；
+3. 打 tag 并推（tag 必须与包版本一致）：
 
 ```bash
 git tag v0.1.0 && git push origin main --tags
 ```
 
-打 tag 会触发 [`.github/workflows/release.yml`](./.github/workflows/release.yml)；
-该流程需要仓库里配好 `secrets.NPM_TOKEN`。**本地已经发过就别再推 tag**，
-否则会撞「版本已存在」。
+4. 到 Actions 页面手动跑 [`.github/workflows/release.yml`](./.github/workflows/release.yml)
+   （它**不监听 tag push**，理由写在该文件头部），也可以在本地直接发：
+
+```bash
+pnpm -C packages/dsh-invest publish
+```
+
+`publishConfig.registry` 已指向 `https://registry.npmjs.org/`，所以本机 `~/.npmrc` 里的
+镜像源不会影响发布。CI 那条路需要仓库里配好 `secrets.NPM_TOKEN`。同一个版本**已经发过
+就别再发** —— `pnpm publish` 会撞「版本已存在」而不是安静地跳过。
 
 > 注意：profile 安装的插件**不支持自动更新**，升级要先卸载再安装新版。
 
@@ -157,5 +174,5 @@ git tag v0.1.0 && git push origin main --tags
 
 - 一个提交做一件事；改动跨了「双半」两侧时，说清哪一半是主因。
 - 提交信息用中文或英文都可以，但要说**为什么**，不要只写「更新 X」。
-- PR 里请附上 `npm run build && npm run verify` 的输出。
+- PR 里请附上 `pnpm run build && pnpm run verify` 的输出。
 - 涉及界面改动时，附一张右侧栏的截图会省掉很多来回。

@@ -1,0 +1,343 @@
+# CHANGELOG
+
+本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
+版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+### Added
+
+- **把 client 半真的挂进宿主**(`src/client/index.ts`)—— 在此之前窗口层只是"写好了、测过了",
+  但**没有任何东西会渲染它**:
+  - **`ctx.invest` 服务面**:`ctx.provide('invest', …)` 把工作空间服务交给子插件。
+    提供不出去**不阻塞本插件**(界面照常,只是没有子插件能挂上来),所以它不抛、只报一句 ——
+    一个 `provide` 失败就把整个 tab 干掉是不成比例的。为此在 `ClientCtx` 上补了可选的 `provide`。
+  - **窗口层挂进 `shell.overlay`**:宿主唯一的**帧级浮层**(`position: absolute; inset: 0;
+    z-index: 20; pointer-events: none`)。席位 id `dsh-invest.windows` 带命名空间前缀 ——
+    那一席是**列表槽**,别的插件(例如 dsh-git 的提示条)也往上放东西。
+  - **作用域分工写清楚了**:这一层画的是**全局**窗口(跨会话常驻的盯盘类);
+    会话作用域的窗口由会话作用域的承载面画(右侧栏 tab 正文,那里有 `sessionId`)——
+    同一个组件、两个作用域,不是两套渲染。
+  - 六条新用例覆盖:服务面交出的**就是**那个对象(替身没有回读 `provide` 的访问器,
+    所以在提供的那一刻记下来)、`provide` 缺席/被拒都只报警不抛、席位 id 与 name、
+    **组件工厂体真的能跑**(渲染出 `data-dsh-invest-window-layer="global"`)、
+    二次挂载守卫、以及子插件的坏订阅者只被隔离并记一句而不冒到宿主。
+
+- **窗口层**(`src/client/invest/window-layer.tsx`,真 React + jsdom 覆盖):把工作空间里的
+  窗口画出来,并处理拖动与缩放。
+  - 参照项目为此返工过三处,最后固化成**四段**模式,缺一段就退化:
+    **ref + 直写 DOM**(否则每帧 `setState` ⇒ 每帧重渲染所有窗口)→
+    **每帧一次**(否则每次指针移动写一次 DOM) → **松手提交**(否则拖动期间每帧一次全工作台通知)→
+    **abort 路径**(否则拖拽状态永久卡住,窗口停在半路且没提交)。
+  - **拖动用 window 级监听,不在元素上 capture** —— 在容器上 capture 会重定向派生的 click
+    并杀死窗口内部的按钮(参照项目注释里逐字记下的一条)。
+  - **量不到帧就不夹**:帧尺寸来自本层自己的 `clientWidth/Height`,量到 0 时若照样夹取,
+    每个窗口都会被甩到角上。
+  - **最小化 = 收成一条标题栏,而不是消失** —— 没有任务栏时消失就再也拿不回来
+    (真正的任务栏是 09 U-09 的待决项)。
+  - **每个窗口一个错误边界**:一个子插件的渲染异常只弄坏它自己那一格。
+  - 调度器是**必填 prop**(与 `frame-batch.ts` 同一条理由:默认值会把"每帧最多写一次"
+    这条性质从单元测试里搬走)。
+- **注册表变化现在会让快照换新**(`service.ts`)。这是写窗口层时被测试逼出来的一个**真缺口**:
+  注销一个窗口类型原本**不会**通知状态订阅者,于是那个窗口会一直按旧描述符渲染,
+  或者停在旧内容上而用户不知道发生了什么。参照项目为此专门给 memo 加了 `registryVersion`;
+  这里并进快照的 `version` —— 少一个需要被记住的字段。
+
+### Fixed
+
+- **标题栏上的关闭按钮会顺便开始一次拖动**(由新用例 `点标题栏上的关闭按钮不会顺便把窗口拖走` 抓到)。
+  事件从按钮冒泡到标题栏,move 拖动照常启动 —— 表现是"点关闭时窗口先动了一下"。
+  修法是让标题栏上的交互元素**自己吃掉 `pointerdown`**;这与"别在容器上 capture"是同一个坑的两面。
+
+- **窗口管理器的几何数学**(`src/client/invest/geometry.ts`,纯函数、零 DOM、100% 覆盖):
+  - `clampToFrame` —— **帧坐标**(不是视口)夹取,规则是"装得下就整个留在框内;
+    装不下至少保住 `KEEP_ON_SCREEN = 48` 像素"(标题栏能拖回来 + 右下角缩放点能改回来)。
+    这条来自参照项目的真机事故:窗口挂到屏幕底边外,连自己的缩放角都看不见。
+    比帧还大的窗口**不被压窄** —— 压窄会改掉用户的布局意图。
+  - `resizeWindow` —— 八个把手落在**四条规则**上(把手名字含 `w`/`e`/`n`/`s` 就动那一侧),
+    而不是八份会互相漂移的代码。缩到最小尺寸时**保持对侧不动**,否则到达下限那一刻
+    窗口会整体跳一下。位移语义是"跟着指针走"(北/西把手的正位移是缩小)。
+  - `cascadeGeometry` —— 级联偏移**循环**(第 20 个窗口不该被推到框外)。
+  - `service.ts` 不再自己算级联:布局数学归 `geometry.ts`,服务只决定**什么时候**用它。
+- **每帧批处理**(`src/client/frame-batch.ts`,100% 覆盖):把高频 `pointermove` 压成
+  "每帧最多写一次 DOM"。这是参照项目返工三处(分隔线、面板高度、中列跟踪)后固化下来的
+  模式里的那一段。三个方法的语义各不相同且都容易写错:
+  `schedule` **覆盖**待提交值(连调十次只提交最后一次);`flush` **立刻**提交并取消已排的帧
+  (否则松手后窗口会再挪一下);`cancel` **丢掉且不提交**(中断路径上"用户想要的最后位置"
+  根本不存在)。调度器**必须注入、没有默认值** —— 默认值会让"每帧一次"这条性质只能在
+  真浏览器里被验证,而它是这个模块存在的全部理由。
+
+- **核心的 client 半:插件宿主**(`src/client/invest/**`)—— 在此之前它**是 0 行**:
+  - `scope.ts` —— 作用域(会话 / 全局)与稳定键。单独成模块是为了让 `types.ts` 保持
+    **纯类型**(可以整体排除出覆盖率),而这里的一切都被测到。
+  - `types.ts` —— 子插件契约的类型面:窗口类型 / widget / 数据视图三种描述符,
+    以及 `WindowComponentProps` / `DataViewProps` 等 props 形状。
+  - `service.ts` —— 三个注册表(复用 `shared/registry.ts`:同 id 抛错、disposer 身份检查、
+    通知逐 listener 隔离)+ 每个作用域一份窗口状态。四条纪律:
+    ① **窗口"显示哪个标的"是派生值,不是字段**(`displayedInstrument`)——把标的复制进每个
+    窗口会让"点哪只票所有图跟着走"失效,而没有 `link` 开关又会让"这一格钉死"做不到;
+    ② **快照对象只在变更时换新**(否则 `useSyncExternalStore` 会无限重渲染);
+    ③ **无操作不提交**(重复聚焦已置顶的窗口、把活动标的设成同一个值,都不自增版本 ——
+    否则一次点击会让整个工作台重渲染);
+    ④ 描述符可声明 `requires`,由核心在注册时兜底拒绝 —— 在 `features` 探测之外的第二道防护。
+  - 联动位的语义直接照搬 OpenTerminal 的 `useWidgetSymbol`(见 [10 §1](</Users/lxy/Documents/GitHub/LinXueyuanStdio/dsh-invest/docs/architecture/10-reference-review.md>)):
+    `link ? 活动标的 : 自己绑定的 ?? 活动标的`。
+  - `InstrumentScope` 从 host 服务层**上提到契约层**(`shared/market/coverage.ts`):
+    两半都要用它(host 选源、client 构造 `DataRequest`)。
+
+- **服务层**(`src/host/service/market-data.ts`):选源 → 缓存 → 调用 → **校验回声** → 回填。
+  四条不变量,每条对应一类**不会报错的错误**:
+  - **失败是返回值,不是异常** —— provider 抛出的任何东西(含**同步**抛出)都折成
+    `upstream-error` 的 `DataResult`。一个写坏的 provider 不该把服务打穿,否则
+    "某一只票取不到数"会变成"整个工作台白屏"。
+  - **失败不进缓存** —— 缓存失败等于把一次临时故障固化成一小时的错误,用户点"重试"
+    时打不到上游(表现是"重试按钮是假的")。
+  - **缓存键必须含 `asOf` 与区间** —— 不含 `asOf` 会让一次回测读到另一代数据(只在
+    数据被修订后才显形);不含区间会让"最近 5 根"与"最近 250 根"互相覆盖。
+  - **上游结果必须回声正确** —— 标的或频率对不上就是 provider 实现有误,那类错误不报错、
+    只是数字属于另一只票;在这里拦下,并且**不缓存**。
+  另加单飞(in-flight 共享):清理用 `.then` 而不是 `.finally` —— `then` 的回调**总在
+  微任务里**跑,所以即使 provider 同步抛错、`work` 一上来就落定,清理也发生在
+  `inFlight.set` **之后**;用 `finally` 会留下一条永不消失的在飞记录,后续同样的请求
+  永远拿到那个旧结果(单飞最经典的坑,有专门的用例钉住)。
+- **provider 注册表**(`src/host/providers/registry.ts`):`register` / `list` / `descriptors` /
+  `plan`(给声明)/ **`select`(给可调用的运行时对象)** / `subscribe`。
+  分成 `plan` 与 `select` 而不是让调用方自己按 id 二次查找:那次查找会多出一个
+  "理论上不可达"的分支 —— 要么覆盖率永远到不了,要么它真的可达(那就说明选源与查找
+  用了两份不同的判据)。为此在契约层抽出 `providerCovers` 与 `notCoveredError`
+  (后者的理由是:"没有源"有两个产地,两处给出不同文案会让用户以为是两个问题)。
+- **`describeError` 抽成 `src/shared/errors.ts`** —— 它此前被复制了四份,而"四份各自
+  维护的 `instanceof Error` 判断"迟早会有一份忘了处理非 `Error` 抛出,表现是日志里
+  一串 `undefined`,而那恰恰是最需要看清原因的时刻。
+
+- **数据源层**(`src/host/providers/**`)与**双半共享的注册表原语**(`src/shared/registry.ts`):
+  - `types.ts` —— provider 的运行期契约。它**不直接 `fetch` / 读文件**,而是拿到一个
+    `ProviderPorts`(核心递进来的 IO)。这不是洁癖:红线"子插件不许绕过服务面自己取数"
+    因此从文档变成了**类型约束** —— 拿不到 `fetch` 就没法绕过;顺带超时/限量/路径围栏
+    这些义务只需在核心侧实施一次,而不是每个 provider 各写一遍(各写一遍总会有人忘)。
+  - `csv.ts` —— 用户自建 CSV 的**严格**解析器:未知列**报错不忽略**(否则"我明明写了
+    amount 却一直是空的"会被归咎于界面);不支持**半套** CSV 引号转义(那比不支持更糟,
+    会让人以为这是通用 CSV 读器);`eventTime` 只接受 epoch 毫秒或 UTC 的
+    `YYYY-MM-DD`/ISO-8601(接受本地时间会让同一份文件在不同机器上解析出不同的历史);
+    行序无关(结果按时间升序,因为 `SeriesResult` 就是这么承诺的);重复时刻报错。
+  - `user-file.ts` —— 第一种载体(C 类数据源)。**一个实例 = 一个标的 + 一个频率**,
+    每次读取都重新读文件(文件是用户随时会改的东西,"改完界面没反应"是最难解释的问题;
+    真正的缓存属于服务层的 as-of + revision)。
+  - `registry.ts` —— 通用注册表,把 better-sidebar 用真实事故换来的三条纪律固化成
+    不可能写错的原语:同 id 重复注册**必须抛**(静默覆盖会让两个注册方都以为成功了);
+    disposer 做**身份检查**(否则旧实例的清理会删掉新实例);通知**逐个 listener 隔离**
+    (一个坏订阅者抛错曾把整个侧栏换成一条错误条)。
+- **契约层补一个关键维度:标的身**。`DataNeed` 现在带 `instrumentId`,
+  `ProviderDescriptor` 可声明 `instruments`,选源时据此过滤。修的是一个**不报错的错误**:
+  一份用户手写的 CSV 描述符若不声明"我只服务这一只票",同一个文件就会去回答**任何**
+  标的的查询 —— 数字看着都对,只是属于另一只票。
+- **新增失败码 `malformed-source`**:数据源本身坏了(CSV 少一列、日期写不成日期)。
+  与 `upstream-error` **刻意分开** —— 它重试一万次也一样,要等人去改文件;合成一个码的
+  后果是界面给出一个永远点不好的"重试"按钮,而那正是这份分类存在的理由。
+
+- **存储门面 `InvestStore`**(`src/host/storage/store.ts` + `face.ts`):打开 domain、
+  读写四张表、把状态如实回报出来。三条纪律都来自参照项目的真实事故:
+  - **打开失败不抛**,降级为内存态(数据仍可读可写,只是"重启后会丢"—— 而这句话
+    必须**说得出来**);
+  - **状态是三个字段不是一个是非**:`storageError`(打开/读失败)、`lastWriteError`
+    (打开成功但写不进去)、`persistent`(两个失败面合一)。合并成一个 `error` 的后果是
+    health 撒谎:"打得开"被当成"存得住";
+  - **每个写方法返回 `PersistOutcome`** 而不是 `void`:`persisted` 与 `changed` 分开
+    (删一个不存在的键是 `changed: false, persisted: true`),于是调用点能区分
+    "写成功了"与"写失败了"—— 而路由层恰恰需要区分(磁盘满时不能回 `ok:true`)。
+  写失败**不回滚内存**:本次运行里数据仍在,下一次写自然重试;代价由 `PersistOutcome`
+  如实暴露。读走内存镜像但**仍过一遍校验器**(另一个版本写的记录不许静默放过)。
+  关闭时把状态改回 `unavailable` 并记下原因 —— 否则调用点会拿到
+  `persisted: false, error: null` 这种无法排查的组合。
+- **接进 `apply`**:存储走**独立的**一条可选注入(`ctx.inject(['storageDomain'])`),
+  与 `webServer` 那条互不牵连:存储断了路由照常服务,反之亦然。
+  `/dsh-invest/health` 新增 `storage` 字段(三态自己表达区别,消费方不需要
+  "字段在不在"这种分支)。打开是异步的而 inject 回调是同步的,所以**不等它** ——
+  等它会把整条激活链变成一个会 pending 的异步边界,而"打开失败"本来就是一条正常路径。
+- **两个替身宿主说了假话,一并修好**:`scripts/verify.mjs` 与 `tests/host/handler.spec.ts`
+  的 `ctx.inject` 原本**无条件**跑回调,而 cordis 的语义是**依赖齐了才跑**。
+  第二条可选注入加进来时它立刻暴露(把 storage 那条 effect 也挂了,于是"抛错的 disposer
+  不再是清理链里的第一个",一条断言悄悄失效)。修好之后替身才开始真的走"服务缺席"这条路。
+
+- **数据基础架构第 ② 层:存储声明与校验**(`src/host/storage/**`,纯逻辑、无宿主服务、100% 覆盖):
+  - `validate.ts` —— 极小的校验器组合子(`str` / `num` / `int` / `bool` / `epoch` / `oneOf` /
+    `optionalOf` / `listOf` / `record`)+ 结构化深比较。**不引入 zod**:宿主对记录 schema 的
+    唯一交互是 `valueSchema.parse(raw)`,所以需要的运行期面只有一个 `parse` —— 这与
+    本仓库既有的"结构化重述 + 使用点再证形状"是同一条教条(风险与边界写进 COMPATIBILITY.md §7.9)。
+    两个细节:`record` **不把 `undefined` 写进结果**(可选字段"缺席"必须保持缺席,
+    否则"解析一遍"会改变对象形状);错误消息**带字段名**(那个消息的读者只有排查的人)。
+  - `shape.ts` —— 宿主 `DomainSpec` / `DomainTableSpec` 的结构化重述 + 我们自己的
+    `defineInvestDomain`(比宿主更严:至少一张表、**每张表必须声明 probe**)。
+    外加 `selfCheckDomain` / `assertDomainSpec`:用 probe 做校验器往返比对,
+    在**模块加载期**抓"TS 接口加了字段、校验器忘了加"这类**静默丢数据**
+    (dsh-git 用一段悔过注释换来的教训)。
+  - `records.ts` —— 四类用户数据:`watchlist`(自选)、`fills`(成交流水)、
+    `holdings`(持仓)、`providers`(数据源配置)。**`holdings` 是从 `fills` 物化出来的缓存,
+    不是独立真相** —— 因为 storage domain 没有跨表事务,"改一笔成交"与"改一行持仓"之间
+    必然有一个可能崩溃的窗口;把持仓定义成派生物,那个窗口就退化成"缓存略旧"(重算即自愈),
+    而不是"账实不符"。金额类记录一律带 `currency`;`credentialsRef` 是**引用**不是凭据。
+  - `domains.ts` —— 一个 domain(`dsh_invest`)、四张表、`layout: 'per-record'`、**没有 `global`**
+    (偏好归 `Config`,顺带绕开宿主"global schema 必须拒绝 null"的哨兵陷阱)。
+    记录键一律经 `toRecordKey` **单射编码**成 `[0-9a-f]`:把非法字符直接替换不是单射,
+    `a@b` 与 `a-b` 会撞进同一个键,而撞键的表现是**两条记录互相覆盖**。
+
+- **数据基础架构第 ① 层:契约层**(`src/shared/market/**`,纯函数、零宿主依赖、100% 覆盖):
+  - `ids.ts` —— **`Instrument` ≠ `Listing`**:身份是内部生成的稳定 id,代码只是挂牌上的
+    一个字段(代码会复用、会变更、A+H 两地不同、期货合约会到期)。`listingAt` 按期时点
+    查挂牌,区间半开。`AssetClass` 是**封闭**集合,因为类别决定归一化规则;
+  - `time.ts` —— 频率(大小写敏感:`1m` ≠ `1M`)+ **`AsOf` 必填**(`latest` / `at(t)`):
+    全局开关的表现是"忘了传就默认读最新",而那个默认值在回测里恰好最坏。
+    月/季/年**不给**固定毫秒数(依赖日历,乘法会让时间窗月末偏移一格);
+  - `result.ts` —— **失败是返回值,不是异常**:`DataResult` 带机器可读 code,`retryable`
+    由 code 推导(`not-covered` / `no-provider` 刻意不可重试 —— 自动重试只会把真正的故障
+    埋进日志)。`requestKey` 不含 as-of 就是最隐蔽的一类错误,所以它必填且字段先排序;
+  - `coverage.ts` —— **「全覆盖」的可执行形式**:`cellCovers` 要求市场/品种相等、
+    频率与字段**全包含**(少一个字段就不是这次读取的数据源);`planProvider` 把
+    "没有源"变成一条 `not-covered` 说明,而不是 `undefined` 或抛错。新增一个市场 =
+    新增一格能力,而不是修改任何分支;
+  - `series.ts` —— wire 契约(纯类型,与实现面分开存放)。**`Bar` 上刻意没有
+    `knowledgeTime`**:一个响应要么整份来自同一代数据、要么整份不算数,知识时间放在
+    信封上(`asOf` + `revision`)。
+  - `vitest.config.ts` 把 `src/shared/market/series.ts` 加进覆盖率排除(纯类型,无可插桩面)。
+
+### Changed
+
+- **仓库改为 npm workspaces，核心包搬到 `packages/dsh-invest`（M0）**：
+  - 包名、`dsh` 清单、`cordis.patch.yml`、`locale` 命名空间、host 路由前缀**全部不变** ——
+    这几个身份一起构成"已装用户能不能升级"，搬目录不许碰它们；
+  - 根目录只剩 workspace 清单、锁文件、仓库级文档（`AGENTS.md` / `COMPATIBILITY.md` /
+    `CONTRIBUTING.md`）与**转发脚本**；`npm run check:all` 仍然在根目录一条命令跑完整条链；
+  - 构建工具链（`scripts/`）**暂不上提**，随包走；等第二个子插件落地时再抽到根并参数化；
+  - `verify-plugin.mjs` 的文档断言按归属拆成两组：包内文档（随 `npm pack` 出去）
+    与仓库根文档（不进包）—— 这三份文档**没有**被搬进包里凑绿灯；
+  - `release.yml` 的版本号真源改读 `packages/dsh-invest/package.json`，
+    发布改用 `npm publish -w dsh-invest`（在根上发布会打到 private 的 workspace 根）。
+- **架构文档落地**（`docs/architecture/`）：覆盖模型（全市场 / 全生命周期 / 时空全覆盖）、
+  仓库与包边界、核心插件双半与服务面、窗口管理器、数据基础架构、子插件契约、
+  信任与路线图、工程约定与宿主接缝勘误、决策台账。
+  `.gitignore` 不再忽略 `/docs` —— 进不了版本库的设计文档等于不存在。
+
+补齐对照同类插件（`dsh-context`）识别出的基础设施缺口：国际化、设置面板、
+响应式布局、二次挂载守卫、错误边界、真渲染测试、开发闭环与兼容性决定文档。
+**不新增任何投资能力**，界面仍然不发请求。
+
+### Added
+
+- **国际化**：
+  - `src/shared/locale.ts` —— 语言 id、双语文本类型与解析，默认语言为英文；
+  - `src/shared/stages.ts` 的阶段文案改为**双语**（两种语言都必填，是编译期不变量），
+    因为这份模型同时是 HTTP 契约；
+  - `src/client/i18nZh.ts` / `i18nEn.ts` —— 界面字典，英文那份以
+    `satisfies Record<DictKey, string>` 声明，少翻一条或多留一条废弃 key 都是编译错误；
+  - `src/client/viewkit.ts` + `src/client/locale-source.ts` —— 语言面走延迟注入，
+    晚到也能让**已经渲染**的面板重渲染；没有语言插件时回退到本地字典（界面出英文），
+    而不是显示原始 key；
+  - `locale/{zh,en}.json` —— 插件展示元数据（插件管理页读它）；
+  - `package.json` 补 `icon` 字段（`icon.svg` 之前随包发布但没被声明，所以插件页没有图标）。
+- **设置面板**（`设置 → 插件 → dsh-invest`）：
+  - `src/config.ts` —— schemastery `Config`，同时驱动 cordis 的校验与 Plugins 页的表单；
+    每个字段 `.volatile()`（在线改不重挂 entry）+ `.loose()`（过期值降级为默认）；
+  - `src/shared/prefs.ts` —— 偏好字段名 / 取值集合 / 默认值的运行时单一真源；
+  - `src/client/settings.ts` —— 可观察 store，写入走「本地回显 → 受围栏的写 → 被拒则回滚」；
+  - 三个偏好：显示产出物、显示常见错误、行密度；
+  - 命名空间未被服务时不出现这张卡片（`configForms.whileServed`）。
+- **响应式布局**：样式表改为**容器查询**（面板宽度跟随侧栏折叠与拖拽，视口宽度不变），
+  窄面板下折行而不是压碎。
+- **二次挂载守卫**（`entrySeated`）：client-plugin runner 会为每次注册强制分配新的
+  shadowing priority，导致席位注册表自带的同 id 去重在跨挂载时永不生效，每个席位会被
+  画两遍。守卫读原始账本，在 `apply` 开头与注入回调**内部**各判一次（后者挡竞态窗口）。
+- **错误边界**（`InvestErrorBoundary`）：宿主自己的边界只留空占位，这个边界给出说明与
+  可用的重试；正文席位已经接上它。
+- **数据态约定**（`AGENTS.md`）与它的第一条活路径：
+  - **展示面**（面板）**fail open 到默认值**并把完整界面画出来 —— 为了一个尚未到达的
+    偏好把整页压成空白，会让打开过程看起来像坏了；
+  - **编辑面**（设置卡片）在 Host 分段到达前**不画值行**，只说「正在读取」——
+    把默认值画成"当前设置"是在告诉用户一个尚未读到的答案；
+  - 两条都有对应用例钉住（`tests/client/invest-page.spec.tsx`、`tests/client/apply.spec.tsx`）；
+  - 行情/持仓的 loading / 空 / 陈旧三态**仍是契约而非代码**，理由见 COMPATIBILITY.md。
+- **测试**（vitest，`host` 走 node / `client` 走 jsdom + 真 React 渲染器，共 180+ 用例）：
+  - `tests/client/helpers/harness.ts` —— 忠实实现 cordis 语义的替身（挂起注入在服务到达时
+    重放、服务替换时重挂依赖它的回调、effect 按 LIFO 清理），以及带原始账本的席位替身；
+  - 覆盖服务缺失 / 晚到 / 替换、命名空间未被服务、二次挂载与竞态、错误边界与重试、
+    双语切换、偏好开关与回滚；
+  - 覆盖率棘轮：语句与行 100%，分支与函数 95%。
+- **开发闭环**：`npm run dev:watch`（esbuild 监听，并说明「该重启 dsh」还是「刷新页面」）、
+  `dev:web`（重启 dsh web）、`dev:register`（注册到 profile）。
+- **文档**：`AGENTS.md`（改动者约定与三层验证链的分工）、`COMPATIBILITY.md`
+  （兼容性决定、locale 协议、已接受的限制与覆盖缺口）。
+
+### Changed
+
+- **`npm run verify` 不再假装渲染 React 树**：替身环境只提供 `createElement`/`Component`
+  （新增 `Component` 是必需的 —— 产物里的错误边界在模块求值时就 `extends` 它），
+  渲染断言全部移到 vitest 那一层。原先「手写调用函数组件」的做法在结构上抓不到钩子、
+  reconciliation 与 DOM 相关的问题，属于假绿灯。
+- `npm run typecheck` 同时检查 `src` 与 `tests`（新增 `tsconfig.tests.json`）。
+- `npm run check:all` 与 CI 增加行为测试 + 覆盖率棘轮。
+- `src/shared/stages.ts` 的 `title` / `question` / `artifacts` / `pitfalls` 从字符串改为
+  双语对象；`GET /dsh-invest/stages` 的响应因此与语言无关（新增 `locales` 与
+  `defaultLocale` 字段）。`GET /dsh-invest/health` 新增 `locales` 与 `prefs`
+  （回报**生效**的偏好，便于诊断「设置到底有没有生效」）。
+- 样式表的真规矩被澄清：不是「套在 `.dsh-invest-root` 之下」，而是**每个顶层选择器都是
+  `.dsh-invest-*` 类**（扁平命名空间，效果等价且可断言）。
+- `@types/react` / `@types/react-dom` 对齐到 18（与 peer 范围一致，之前是 19）。
+
+### Notes
+
+- **本包仍然不依赖任何 `@deepseek-ai/dsh-*` 包**，因此 harness 的插件兼容预检对它
+  **没有意见**，也仍然能在任何 dsh 版本上加载。唯一的 `@deepseek-ai/*` 依赖是
+  `schemastery`（设置 schema 必需），而它不在预检审查的那两族 peer 里。
+  这是一个**知情的取舍**，理由与「要加门禁时该怎么做」写在
+  [COMPATIBILITY.md](./COMPATIBILITY.md)。
+- 刻意**不做**：跳转设置的 DOM 驱动、更新提示、兼容矩阵测试、类型产物、投影单元。
+  逐条理由见 COMPATIBILITY.md 的「已接受的限制」。
+
+## [0.1.0] - 2026-10-08
+
+首个版本，**预览版**：目标是确立 npm 包名 `dsh-invest`，并把双半插件的装载链路
+打通到可验证的程度，而不是交付投资能力。
+
+### Added
+
+- **host 半**（`lib/index.js`）：
+  - 投资全生命周期阶段模型（发现 / 研究 / 交易 / 复盘），
+    单一真源在 `src/shared/stages.ts`，两半共享；
+  - 只读 HTTP 路由 `GET /dsh-invest/health` 与 `GET /dsh-invest/stages`，
+    只允许 loopback（非本机一律 403）。
+- **浏览器半**（`lib/client.js`）：
+  - 在官方右侧栏注册 `invest` tab（类型 + 正文 + 标题三个席位）；
+  - 静态界面：四个阶段卡片，每个阶段给出核心问题、产出物与常见错误；
+  - 作用域化样式表（每条规则都套在 `.dsh-invest-root` 之下，不污染宿主）。
+- **工程**：
+  - `npm run build` —— esbuild 双入口，含四条预构建自检（CSS 游离反引号、
+    重复选择器、宿主不存在的主题令牌、TSX 里用了但样式表没有的类名）；
+  - `npm run typecheck` —— `tsc --noEmit`。esbuild 不做类型检查，未定义的标识符与
+    类型不匹配会一路进产物直到运行时才炸，这条补上那一层；
+  - `npm run verify` —— 用替身宿主逐条验证两半的运行时行为（阶段 id 序列、路由
+    与访问门、席位注册、正文真的渲染出四个阶段）；
+  - `npm run verify:plugin` —— 包可用性（清单自洽、ModuleLoader id == 包名、
+    产物外部依赖已声明、`npm pack` 内容完整且不含 sourcemap 与源码）；
+  - `npm run check:all` —— 一条命令跑齐上面全部，也是 `prepublishOnly` 与
+    CI / Release 用的同一条链。
+- **仓库配套**：`.github/workflows/ci.yml`（构建 + 语法 + 类型 + 行为 + 包可用性）、
+  `.github/workflows/release.yml`（手动触发，先校验 tag 与版本一致再带 provenance 发布）、
+  issue 表单、`.gitattributes`。
+- **文档**：`README.md`（中文）、`README.en.md`（英文）、`CONTRIBUTING.md`、
+  `THIRD-PARTY-NOTICES.md`、本文件。
+
+### Changed
+
+- 阶段模型从六个收敛为四个：**决策 / 建仓 / 持有合并为「交易」**（`trade`）。
+  它们是同一个动作的三个时点（下判断、把判断变成仓位、看着仓位走），拆开会让人以为
+  换一个阶段就可以重新决定一次，而「计划外的追高」正是从这种错觉里来的。
+  合并后的 `trade` 在一段之内必须同时交代买入理由、失效条件与跟踪清单，
+  被合并两段的产出物与常见错误一条都没丢（`npm run verify` 有对应断言）。
+
+### Notes
+
+- 尚未接入行情、持仓与交易记录。
+- 不写用户数据、不碰凭据、不执行外部命令。
+- `sidebarRightTabs` 走动态 `ctx.inject` 而非静态 `inject`：服务晚到时只少一个 tab，
+  不会挡住整条客户端启动链。
+- 本包**不打包任何第三方代码**（react 系是 external，由宿主的平台模块表提供），
+  理由见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。

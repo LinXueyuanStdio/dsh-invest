@@ -1,106 +1,23 @@
 {
-  "name": "dsh-invest",
-  "description": "DSH 插件:在官方右侧栏提供「dsh-invest」投资全生命周期工作台(发现·研究·交易·复盘) | DSH plugin: an investment-life-cycle workbench preview tab in the official right sidebar.",
-  "icon": "icon.svg",
-  "version": "0.1.0",
-  "type": "module",
-  "main": "lib/index.js",
-  "exports": {
-    ".": "./lib/index.js",
-    "./client": "./lib/client.js",
-    "./locale/*.json": "./locale/*.json",
-    "./package.json": "./package.json"
-  },
-  "author": {
-    "name": "兮尘",
-    "url": "https://github.com/LinXueyuanStdio"
-  },
-  "keywords": [
-    "dsh",
-    "dsh-plugin",
-    "deepseek-harness",
-    "invest",
-    "investment",
-    "portfolio",
-    "sidebar"
-  ],
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-settings"
-      ]
-    }
-  },
-  "files": [
-    "lib/index.js",
-    "lib/client.js",
-    "locale/*.json",
-    "cordis.patch.yml",
-    "icon.svg",
-    "README.md",
-    "CHANGELOG.md",
-    "THIRD-PARTY-NOTICES.md",
-    "LICENSE"
-  ],
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git"
-  },
-  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest#readme",
-  "bugs": {
-    "url": "https://github.com/LinXueyuanStdio/dsh-invest/issues"
+  "name": "dsh-invest-workspace",
+  "private": true,
+  "description": "dsh-invest monorepo —— 核心插件 packages/dsh-invest 与建立在它之上的子插件",
+  "//": "包管理器是 pnpm(与 references/DSH-better-sidebar 同款)。workspace 成员在 pnpm-workspace.yaml 里声明,这里**不能**再写 workspaces 字段。根脚本一律转发到核心包:根是 private 的聚合层,不自己构建任何东西。",
+  "packageManager": "pnpm@11.8.0",
+  "scripts": {
+    "build": "pnpm --filter dsh-invest run build",
+    "check": "pnpm --filter dsh-invest run check",
+    "typecheck": "pnpm --filter dsh-invest run typecheck",
+    "test": "pnpm --filter dsh-invest run test",
+    "coverage": "pnpm --filter dsh-invest run coverage",
+    "verify": "pnpm --filter dsh-invest run verify",
+    "verify:plugin": "pnpm --filter dsh-invest run verify:plugin",
+    "check:all": "pnpm --filter dsh-invest run check:all",
+    "dev:watch": "pnpm --filter dsh-invest run dev:watch",
+    "dev:web": "pnpm --filter dsh-invest run dev:web",
+    "dev:register": "pnpm --filter dsh-invest run dev:register"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
-  },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "coverage": "vitest run --coverage",
-    "verify": "node scripts/verify.mjs",
-    "verify:plugin": "node scripts/verify-plugin.mjs",
-    "check": "node --check lib/index.js && node --check lib/client.js",
-    "dev:watch": "node scripts/watch.mjs",
-    "dev:web": "node scripts/web.mjs",
-    "dev:register": "node scripts/register.mjs",
-    "check:all": "npm run build && npm run typecheck && npm run check && npm run verify && npm run verify:plugin && npm run coverage",
-    "prepublishOnly": "npm run check:all"
-  },
-  "peerDependencies": {
-    "@deepseek-ai/schemastery": "^3.18.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    },
-    "react-dom": {
-      "optional": true
-    }
-  },
-  "devDependencies": {
-    "@deepseek-ai/schemastery": "^3.18.4",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
-    "@vitest/coverage-v8": "^3.2.4",
-    "esbuild": "^0.28.2",
-    "jsdom": "^26.1.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "typescript": "^7.0.2",
-    "vitest": "^3.2.4"
   }
 }

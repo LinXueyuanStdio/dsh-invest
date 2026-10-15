@@ -1,0 +1,657 @@
+/**
+ * 浏览器半的端到端接线。
+ *
+ * 这是整套测试里最重要的一支:它用**忠实实现 cordis 语义**的替身跑完整的
+ * `apply`,于是「服务晚到」「服务缺失」「同页第二次挂载」「命名空间未被服务」
+ * 这四条最微妙的行为都有断言。
+ *
+ * 覆盖的场景:
+ *  1. 服务都没到时什么都不注册,也不 pending 整条链;
+ *  2. `sidebarRightTabs` 到达 → tab 类型 + 正文席位 + 标题席位;
+ *  3. 没有语言插件时界面出英文(本地回退字典),而不是一堆 key;
+ *  4. 语言服务晚到 → 已注册的标题席位与已渲染的正文都跟随语言;
+ *  5. `configForms` 到达但命名空间未被服务 → 不画设置卡片;
+ *  6. 命名空间被服务 → 卡片注册,控件可写;
+ *  7. 二次挂载守卫:账本里已坐着就不再注册;
+ *  8. 卸载按 LIFO 撤回一切(席位、字典、语言面)。
+ * @module tests/client/apply
+ */
+
+import { createElement, type ReactElement } from 'react';
+import { describe, expect, test, vi } from 'vitest';
+import { apply, inject, name } from '../../src/client/index.ts';
+import { InvestTab } from '../../src/client/components/invest-tab.tsx';
+import { NAMESPACE, TAB_ID } from '../../src/client/constants.ts';
+import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
+import { LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
+import type { TabTypeDefinition } from '../../src/client/types.ts';
+import { TestConfigForms, TestCtx, TestLocale } from './helpers/harness.ts';
+import { flush, mount } from './helpers/kit.ts';
+
+/** `sidebarRightTabs` 服务替身。 */
+interface TabsStub {
+  types: TabTypeDefinition[];
+  register(type: TabTypeDefinition): () => void;
+}
+
+/**
+ * 造一个 tab 类型注册表替身。
+ * @returns 注册表与它收到的类型。
+ */
+function makeTabs(): TabsStub {
+  const types: TabTypeDefinition[] = [];
+  return {
+    types,
+    register(type: TabTypeDefinition) {
+      types.push(type);
+      return () => {
+        const index = types.indexOf(type);
+        if (index >= 0) types.splice(index, 1);
+      };
+    },
+  };
+}
+
+/** 把某个席位上的组件挂进 jsdom。 */
+function renderSeat(ctx: TestCtx, slot: string): ReturnType<typeof mount> | undefined {
+  const component = ctx.slots.componentOf<() => ReactElement>(slot);
+  if (component === undefined) return undefined;
+  return mount(createElement(component));
+}
+
+describe('模块导出面', () => {
+  test('静态 inject 只有 slots', () => {
+    expect(name).toBe('dsh-invest');
+    // 其余服务一律延迟注入:静态 inject 声明了就**必须等到位**,而等待会挡住启动链。
+    expect(inject).toEqual(['slots']);
+  });
+
+  test('命名空间与 tab id 与包名一致(席位 key、字典 ns、Host entry id 同一个字符串)', () => {
+    expect(NAMESPACE).toBe('dsh-invest');
+    expect(TAB_ID).toBe('dsh-invest');
+  });
+});
+
+describe('服务到达时序', () => {
+  test('服务都没到时什么都不注册,也不抛错', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(0);
+    // 三个延迟注入都还挂着。
+    expect(ctx.pendingCount()).toBe(3);
+  });
+
+  test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {
+    const registered: string[] = [];
+    const bare = {
+      effect() { /* 无 */ },
+      slots: {
+        inject: (name: string) => { registered.push(name); return () => { /* 无 */ }; },
+        register: () => () => { /* 无 */ },
+      },
+    };
+    expect(() => apply(bare as never)).not.toThrow();
+    expect(registered).toEqual([]);
+  });
+
+  test('sidebarRightTabs 到达后注册 tab 类型与两个席位', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+
+    expect(tabs.types).toHaveLength(1);
+    expect(tabs.types[0]?.id).toBe(TAB_ID);
+    expect(tabs.types[0]?.kind).toBe(TAB_ID);
+    expect(tabs.types[0]?.priority).toBe('extension');
+    expect(tabs.types[0]?.guide).toHaveLength(1);
+    expect(tabs.types[0]?.guide?.[0]?.order).toBe(60);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
+  });
+
+  test('正文席位声明了 key 与 locale(框架据此合成 t 席位)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const options = ctx.slots.optionsOf('sidebar.right.pane.tab');
+    expect(options?.key).toBe(TAB_ID);
+    expect(options?.locale).toBe(NAMESPACE);
+  });
+
+  test('guide 图标真的产出 svg(写错就是胶囊上一个空位)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    const icon = tabs.types[0]?.guide?.[0]?.icon as ((props: { size?: number }) => ReactElement) | undefined;
+    const element = icon?.({ size: 16 });
+    expect(element?.type).toBe('svg');
+    // 不给 size 时也有默认值(宿主不保证传)。
+    expect(icon?.({})?.props?.width).toBe(16);
+  });
+
+  test('sidebarRightTabs 形状不符时跳过注册,不抛错', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    expect(() => ctx.provide('sidebarRightTabs', {})).not.toThrow();
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(0);
+  });
+
+  test('slots 形状不符时 apply 直接返回(连延迟注入都不登记)', () => {
+    // 这里必须用**裸 ctx**:TestCtx.slots 是替身自己的实例,换不掉。
+    const calls: string[][] = [];
+    const badCtx = {
+      effect() { /* 不该被调用到 */ },
+      slots: { inject: 'not a function' },
+      inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => unknown) {
+        calls.push([...deps]);
+        fn({ get: () => undefined });
+        return { dispose() { /* 无 */ } };
+      },
+    };
+    expect(() => apply(badCtx as never)).not.toThrow();
+    // 早退在注册任何延迟注入之前 —— 没有席位系统就没有可接的东西。
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('没有语言插件时的界面', () => {
+  test('出英文(本地回退字典),而不是一堆 key', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+
+    expect(tabs.types[0]?.title?.()).toBe(DICT_EN['tab.invest']);
+    expect(tabs.types[0]?.guide?.[0]?.title?.()).toBe(DICT_EN['tab.invest']);
+    expect(tabs.types[0]?.guide?.[0]?.description?.()).toBe(DICT_EN['sidebar.guideDescription']);
+  });
+
+  test('正文仍然渲染出三个阶段(领域文案自带两种语言)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+
+    const view = renderSeat(ctx, 'sidebar.right.pane.tab');
+    expect(view).toBeDefined();
+    expect(view?.queryAll('.dsh-invest-stage')).toHaveLength(LIFECYCLE_STAGES.length);
+    expect(view?.text()).toContain(LIFECYCLE_STAGES[0]!.title.en);
+    view?.unmount();
+  });
+
+  test('样式表按 id 幂等注入,且不污染宿主', () => {
+    const injected: Array<{ id: string; textContent: string }> = [];
+    const doc = {
+      getElementById: (id: string) => injected.find((one) => one.id === id) ?? null,
+      createElement: () => ({ id: '', textContent: '' }),
+      head: { appendChild: (node: { id: string; textContent: string }) => { injected.push(node); } },
+    };
+    const had = 'document' in globalThis;
+    const previous = globalThis.document;
+    // @ts-expect-error 测试里用最小替身替换 jsdom 的 document
+    globalThis.document = doc;
+    try {
+      const ctx = new TestCtx();
+      apply(ctx);
+      apply(ctx);
+      expect(injected).toHaveLength(1);
+      expect(injected[0]?.id).toBe('dsh-invest-styles');
+      expect(injected[0]?.textContent).toContain('.dsh-invest-root');
+      expect(/(^|\n)\s*body\s*\{/.test(injected[0]?.textContent ?? '')).toBe(false);
+      // 容器查询是响应式的实现方式(面板宽度跟随侧栏,视口宽度不变)。
+      expect(injected[0]?.textContent).toContain('@container dsh-invest');
+      expect(injected[0]?.textContent).not.toContain('@media');
+    } finally {
+      if (had) globalThis.document = previous;
+      else Reflect.deleteProperty(globalThis, 'document');
+    }
+  });
+});
+
+describe('语言服务晚到', () => {
+  test('字典注册进命名空间,且已注册的标题席位跟随语言', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    expect(tabs.types[0]?.title?.()).toBe(DICT_EN['tab.invest']);
+
+    const locale = new TestLocale();
+    await flush(() => { ctx.provide('locale', locale); });
+
+    // provide 触发的重放里注册了字典。
+    expect(locale.hasDict(NAMESPACE, 'zh')).toBe(true);
+    expect(locale.hasDict(NAMESPACE, 'en')).toBe(true);
+
+    await flush(() => { locale.setActive('zh'); });
+    expect(tabs.types[0]?.title?.()).toBe(DICT_ZH['tab.invest']);
+  });
+
+  test('已经渲染的正文也跟随语言切换', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const locale = new TestLocale();
+    ctx.provide('sidebarRightTabs', makeTabs());
+    await flush(() => { ctx.provide('locale', locale); });
+
+    const view = renderSeat(ctx, 'sidebar.right.pane.tab');
+    expect(view?.text()).toContain('Artifacts');
+
+    await flush(() => { locale.setActive('zh'); });
+    expect(view?.text()).toContain('产出');
+    expect(view?.text()).toContain(LIFECYCLE_STAGES[0]!.title.zh);
+
+    await flush(() => { locale.setActive('en'); });
+    expect(view?.text()).toContain('Artifacts');
+    view?.unmount();
+  });
+
+  test('标题席位渲染出图标 + 名字', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const locale = new TestLocale();
+    ctx.provide('sidebarRightTabs', makeTabs());
+    await flush(() => { ctx.provide('locale', locale); });
+    await flush(() => { locale.setActive('zh'); });
+
+    const view = renderSeat(ctx, 'sidebar.right.pane.tab.title');
+    expect(view?.query('svg')).not.toBeNull();
+    expect(view?.text()).toBe(DICT_ZH['tab.invest']);
+    view?.unmount();
+  });
+
+  test('命名空间被抢注且不含我们的 key 时,标题退到本地字典而不是显示原始 key', async () => {
+    // 这是「服务在了、但本插件的字典没注册成功」的组合 —— 没有兜底就会漏出 `tab.invest`。
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    const locale = new TestLocale();
+    locale.register(NAMESPACE, { en: { 'someone.else': 'x' } });
+    await flush(() => { ctx.provide('locale', locale); });
+    expect(tabs.types[0]?.title?.()).toBe(DICT_EN['tab.invest']);
+  });
+
+  test('语言面形状不符时界面回退到默认语言(服务面要被再证)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    expect(() => ctx.provide('locale', { register: 'not a function' })).not.toThrow();
+    expect(tabs.types[0]?.title?.()).toBe(DICT_EN['tab.invest']);
+  });
+
+  test('字典命名空间被占用时不抛错,界面仍然可用', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    const locale = new TestLocale();
+    // 抢先占住命名空间,模拟同页残留的注册。
+    locale.register(NAMESPACE, { en: { 'tab.invest': '占位' } });
+    await flush(() => { ctx.provide('locale', locale); });
+    // 注册被拒:抢注的那份字典里有同名 key,所以标题按它显示(服务面优先)。
+    expect(tabs.types[0]?.title?.()).toBe('占位');
+    // 卸载时不该去撤一份从未注册成功的字典(那会误删别人占住的那份)。
+    expect(() => ctx.disposeAll()).not.toThrow();
+    expect(locale.hasDict(NAMESPACE, 'en')).toBe(true);
+  });
+});
+
+describe('设置卡片', () => {
+  test('configForms 到了但命名空间未被服务时不画卡片', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
+  });
+
+  test('命名空间被服务后卡片注册在 plugins.bundle.config 上', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(1);
+    expect(ctx.slots.optionsOf('plugins.bundle.config')?.key).toBe(NAMESPACE);
+  });
+
+  test('宿主停止服务后卡片被撤掉', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(1);
+    forms.unserve(NAMESPACE);
+    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
+  });
+
+  test('卡片渲染出三个下拉,并能把选择写回宿主', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    forms.get(NAMESPACE).accept({});
+
+    const view = renderSeat(ctx, 'plugins.bundle.config');
+    const selects = view?.queryAll('select') ?? [];
+    expect(selects).toHaveLength(3);
+    expect(view?.text()).toContain(DICT_EN['settings.hint']);
+
+    const density = selects[2] as HTMLSelectElement;
+    expect(density.value).toBe('comfortable');
+    await flush(() => {
+      density.value = 'compact';
+      density.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(forms.get(NAMESPACE).writes).toEqual([{ field: 'density', value: 'compact' }]);
+    view?.unmount();
+  });
+
+  test('Host 分段还没到时只说"正在读取",不把默认值画成当前设置', () => {
+    /*
+     * 这是数据态约定在**编辑面**上的判据:没读到就不展示值。
+     * 展示默认值的后果不是「不好看」—— 用户会据此判断自己的配置有没有生效。
+     */
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    // 不调用 accept:scope 停在 loading。
+
+    const view = renderSeat(ctx, 'plugins.bundle.config');
+    expect(view?.text()).toContain(DICT_EN['settings.loading']);
+    // 值行整块不出现 —— 没有下拉,也就没有任何"当前设置"的暗示。
+    expect(view?.queryAll('select')).toHaveLength(0);
+    expect(view?.text()).not.toContain(DICT_EN['settings.showPitfalls']);
+    view?.unmount();
+  });
+
+  test('Host 分段到达后值行才出现(loading → ready 切换)', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+
+    const view = renderSeat(ctx, 'plugins.bundle.config');
+    expect(view?.queryAll('select')).toHaveLength(0);
+
+    await flush(() => { forms.get(NAMESPACE).accept({ density: 'compact' }); });
+    expect(view?.queryAll('select')).toHaveLength(3);
+    expect(view?.text()).not.toContain(DICT_EN['settings.loading']);
+    expect((view?.queryAll('select')[2] as HTMLSelectElement).value).toBe('compact');
+    view?.unmount();
+  });
+
+  test('只读连接上控件被禁用并给出说明', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    forms.get(NAMESPACE).accept({}, 'ready', false);
+
+    const view = renderSeat(ctx, 'plugins.bundle.config');
+    expect(view?.queryAll('select').every((one) => (one as HTMLSelectElement).disabled)).toBe(true);
+    expect(view?.text()).toContain(DICT_EN['settings.unavailable']);
+    view?.unmount();
+  });
+
+  test('命名空间不可用时卡片渲染为 null', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    forms.get(NAMESPACE).accept(undefined, 'unavailable', false);
+
+    const view = renderSeat(ctx, 'plugins.bundle.config');
+    // 组件返回 null ⇒ 容器是空的。
+    expect(view?.text()).toBe('');
+    view?.unmount();
+  });
+
+  test('configForms 形状不符时跳过(偏好停在默认值)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    expect(() => ctx.provide('configForms', { get: 'nope' })).not.toThrow();
+    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
+  });
+});
+
+describe('二次挂载守卫', () => {
+  test('账本里已经坐着正文席位时,apply 直接返回', () => {
+    const ctx = new TestCtx();
+    // 模拟上一次挂载的残留。
+    ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, () => null);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    apply(ctx);
+    expect(tabs.types).toHaveLength(0);
+    expect(ctx.pendingCount()).toBe(0);
+  });
+
+  test('同页第二次 apply 不再注册(否则每个席位会被画两遍)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    expect(tabs.types).toHaveLength(1);
+
+    apply(ctx);
+    expect(tabs.types).toHaveLength(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
+  });
+
+  test('sidebarRightTabs 被替换时旧注册先撤、新注册只加一次(不留重复席位)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const first = makeTabs();
+    ctx.provide('sidebarRightTabs', first);
+    expect(first.types).toHaveLength(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+
+    // cordis 在服务被重新提供时会重挂依赖它的回调:先跑旧 disposer,再跑一次。
+    const second = makeTabs();
+    ctx.replace('sidebarRightTabs', second);
+    expect(first.types).toHaveLength(0);
+    expect(second.types).toHaveLength(1);
+    // 关键:席位不会因为重挂而变成两份。
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
+  });
+
+  test('服务到达前被别的挂载抢先注册了正文席位 → 回调内部的守卫拦住', () => {
+    /*
+     * 这是外层守卫(at apply 那一次)覆盖不到的**竞态窗口**:apply 时账本还是空的,
+     * 之后另一个挂载先注册了正文席位,本插件的延迟注入才等到服务 —— 于是必须在
+     * 注册之前再读一次账本。
+     */
+    const ctx = new TestCtx();
+    apply(ctx);
+    // 模拟另一次挂载抢先在同一个席位上注册。
+    ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, () => null);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    expect(tabs.types).toHaveLength(0);
+    // 抢先进来的那一份原样保留,没有被撤掉。
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+  });
+});
+
+describe('卸载', () => {
+  test('撤掉席位、tab 类型与字典', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    const locale = new TestLocale();
+    ctx.provide('locale', locale);
+    expect(locale.hasDict(NAMESPACE, 'zh')).toBe(true);
+
+    ctx.disposeAll();
+
+    expect(tabs.types).toHaveLength(0);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(0);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(0);
+    expect(locale.hasDict(NAMESPACE, 'zh')).toBe(false);
+    expect(locale.hasDict(NAMESPACE, 'en')).toBe(false);
+  });
+
+  test('语言面撤走后标题回退到本地字典(不残留死引用)', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    const locale = new TestLocale();
+    await flush(() => { ctx.provide('locale', locale); });
+    await flush(() => { locale.setActive('zh'); });
+    expect(tabs.types[0]?.title?.()).toBe(DICT_ZH['tab.invest']);
+
+    ctx.disposeAll();
+    // tab 类型已被撤掉,但即便再问一次也不该崩 —— 用守卫之前的实例验证回退链。
+    expect(tabs.types).toHaveLength(0);
+  });
+});
+
+describe('正文席位的组件形态', () => {
+  test('席位渲染的是 tab 根,并把语言面与偏好都传下去', () => {
+    /*
+     * 这一层断言的是**接线**:席位 → `InvestTab`(带 localeSource + settings)。
+     * 「面板被错误边界包住」由 tests/client/error-boundary.spec.tsx 里对
+     * `InvestTab` 直接渲染并触发异常的那条用例证明 —— 两处合起来才是一条完整链,
+     * 单看任何一处都不足以说明「面板出问题时会显示兜底界面」。
+     */
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+
+    const component = ctx.slots.componentOf<() => ReactElement>('sidebar.right.pane.tab');
+    const outer = component!();
+    expect(outer.type).toBe(InvestTab);
+    const props = outer.props as { localeSource: unknown; settings: unknown };
+    expect(props.localeSource).toBeDefined();
+    expect(typeof (props.settings as { getSnapshot?: unknown }).getSnapshot).toBe('function');
+  });
+
+  test('真实渲染出的正文正常显示(没有异常时边界不产生额外 DOM)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const view = renderSeat(ctx, 'sidebar.right.pane.tab');
+    expect(view?.query('.dsh-invest-root')).not.toBeNull();
+    expect(view?.query('.dsh-invest-error')).toBeNull();
+    view?.unmount();
+  });
+});
+
+describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
+  test('把工作空间服务面提供成 ctx.invest(子插件靠它挂上来)', () => {
+    // 替身没有"回读已提供的服务"的访问器,所以**在提供的那一刻**记下来 ——
+    // 这样断言的正是"到底交出的是什么",而不是"之后还能不能查到"。
+    const provided = new Map<string, unknown>();
+    const ctx = new TestCtx();
+    const original = ctx.provide.bind(ctx);
+    ctx.provide = (serviceName: string, value: unknown): void => {
+      provided.set(serviceName, value);
+      original(serviceName, value);
+    };
+    apply(ctx);
+    const invest = provided.get('invest') as { features?: readonly string[]; registrations?: unknown };
+    expect(invest).toBeDefined();
+    // 能力清单是子插件探测**唯一**该用的东西(不许比较版本号)。
+    expect(invest.features).toContain('windowType');
+    expect(invest.features).toContain('dataView');
+    expect(typeof invest.registrations).toBe('function');
+  });
+
+  test('ctx.provide 不可用时只报警,不抛(界面不受影响)', () => {
+    const ctx = new TestCtx();
+    // 把 provide 拆掉:精简过的部署可能没有这个面。
+    const without = Object.assign(Object.create(Object.getPrototypeOf(ctx)) as TestCtx, ctx, {
+      provide: undefined,
+    });
+    expect(() => apply(without)).not.toThrow();
+  });
+
+  test('ctx.invest 注册被拒时只报警,不抛', () => {
+    const ctx = new TestCtx();
+    ctx.provide = () => { throw new Error('命名空间被占了'); };
+    expect(() => apply(ctx)).not.toThrow();
+    // 窗口层照常注册 —— 提供不出去只意味着没有子插件能挂上来。
+    expect(ctx.slots.countOf('shell.overlay')).toBe(1);
+  });
+
+  test('窗口层注册在 shell.overlay 上(宿主唯一的帧级浮层)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const entries = ctx.slots.entries('shell.overlay') as Array<{ options: { id?: string; name?: string } }>;
+    expect(entries).toHaveLength(1);
+    // id 带命名空间前缀:那一席是**列表槽**,别的插件也往上放东西。
+    expect(entries[0]?.options.id).toBe('dsh-invest.windows');
+    expect(entries[0]?.options.name).toBe('shell.overlay');
+  });
+
+  test('窗口层的组件能被渲染出来(组件工厂体必须真的能跑)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const view = renderSeat(ctx, 'shell.overlay');
+    expect(view?.query('[data-dsh-invest-window-layer]')).not.toBeNull();
+    // 全局作用域:这一层画的是跨会话常驻的窗口。
+    expect(view?.query('[data-dsh-invest-window-layer]')?.getAttribute('data-dsh-invest-window-layer'))
+      .toBe('global');
+    view?.unmount();
+  });
+
+  test('子插件的坏订阅者只被隔离并记一句,不会冒到宿主', () => {
+    const provided = new Map<string, unknown>();
+    const warnings: string[] = [];
+    const ctx = new TestCtx();
+    const original = ctx.provide.bind(ctx);
+    ctx.provide = (serviceName: string, value: unknown): void => {
+      provided.set(serviceName, value);
+      original(serviceName, value);
+    };
+    const spy = vi.spyOn(console, 'warn').mockImplementation((message?: unknown) => {
+      warnings.push(String(message));
+    });
+    try {
+      apply(ctx);
+      const invest = provided.get('invest') as {
+        subscribe(listener: () => void): () => void;
+        setActiveInstrument(id: null, scope: { kind: 'global'; sessionId: null }): void;
+      };
+      invest.subscribe(() => { throw new Error('子插件读错字段'); });
+      // 必须传一个**变化**的值:设成同一个值是无操作,也就不会通知(见 service.ts)。
+      invest.setActiveInstrument('inst-1' as never, { kind: 'global', sessionId: null });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(warnings.some((line) => line.includes('订阅者抛错'))).toBe(true);
+  });
+
+  test('二次挂载守卫挡住 shell.overlay 的重复注册', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    expect(ctx.slots.countOf('shell.overlay')).toBe(1);
+    // 同一个 ctx 再 apply 一次:整个 apply 会在开头早退(那是另一条守卫)。
+    apply(ctx);
+    expect(ctx.slots.countOf('shell.overlay')).toBe(1);
+  });
+});

@@ -5,52 +5,90 @@
 
 最后核对:**2026-10-14**,目标宿主 `@deepseek-ai/dsh` `0.2.0-rc.2`、`@deepseek-ai/schemastery` `3.18.4`。
 
+> **路径约定(M0 起)**:核心包住在 [`packages/dsh-invest/`](./packages/dsh-invest),
+> 所以本文里的 `src/...`、`scripts/...`、`lib/...`、`package.json` 一律相对**该目录**;
+> workspace 清单、锁文件与本文这类仓库级文档在**仓库根**。
+
 ---
 
-## 1 · 宿主兼容声明:本插件**没有**准入门禁
+## 1 · 宿主兼容声明:本插件**有**准入门禁(2026-10 起)
 
-这是本文件最要紧的一条,因为它是**刻意**的,而看起来像遗漏。
+这是本文件最要紧的一条。**它的结论在 2026-10 翻转了一次**，所以先读表、再读后面那段"为什么"。
 
 harness 的插件兼容预检只审查 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*` 这两族
 `peerDependencies`(证据:`packages/boot/app-boot/src/plugin-compatibility.ts`,semver +
-`includePrerelease`)。本插件的 `peerDependencies` 是:
+`includePrerelease`)。它**只读版本范围** —— 不扫 import、不查包是否存在、
+`dependencies` 与 `peerDependenciesMeta` 一个都不读。本插件的 `peerDependencies` 是:
 
 | 依赖 | 是否被预检审查 | 为什么 |
 |---|---|---|
-| `@deepseek-ai/schemastery` | **否**(不匹配 `dsh-*` 两族) | 提供 `Config` schema。同一实例要求 → 必须是 peer,而不是 dependency |
+| `@deepseek-ai/dsh-client-ui-primitives` | **是** | 关闭图标的**真实 value import**(`src/client/invest/window-layer.tsx`)。范围 `>=0.2.0-rc.2`、`optional` |
+| `@deepseek-ai/dsh-client-ui-dockkit` | **是** | 窗口停靠。范围 `>=0.2.0-rc.2`、`optional` |
+| `@deepseek-ai/schemastery` | 否(不匹配 `dsh-*` 两族) | 提供 `Config` schema。同一实例要求 → 必须是 peer,而不是 dependency |
 | `react` / `react-dom` | 否 | 浏览器半的平台种子模块,由宿主 loader 提供 |
 
-于是**本插件在任何 dsh 版本上都会被放行**。这是与代码结构一致的选择:本插件不
-value-import 任何 `@deepseek-ai/dsh-*` 包,而是把用到的每个服务面**结构性地重述**
-在 `src/client/types.ts` 里,并在使用点再证一次形状(`src/client/services.ts`)。
-形状不符 = 当作没有这个能力,降级运行。
+**门禁的后果比"被审查"严重得多，这才是这一节真正要讲的事**：我们是 **bundle**
+（`dsh.bundle.patch` + profile 的 `bundles` 列表里有 `dsh-invest`），所以 peer 不满足时
+宿主走的是 `skippedBundles` —— **patch 层永不加载 ⇒ tab / 路由 / 设置卡片全没，
+而文档原文说这种跳过 "nothing is printed"**。
 
-**代价(知情的)**:没有「低于某版本就不装」的表达能力。一个把
-`sidebar.right.pane.tab` 席位改名/改形状的 dsh 版本不会拒绝本插件,只会让 tab
-不出现。缓解手段是形状再证 + `console.warn`,不是版本门。
+⚠️ **因此"探不到原语就给升级提示"这种降级在结构上做不到**：那时候还没有任何我们的代码在运行。
+能做的只有三件：① 范围下界选成"确实有这些原语的第一个版本"（`>=0.2.0-rc.2`）；
+② 在这里与 README 里**写明**"低于该版本的宿主上本插件会静默不加载"（是宿主的行为，不是我们的）；
+③ 巡检宿主发布，把范围维护当成例行事项。**用无上界的 `>=`，不要用 caret** ——
+参照项目 `DSH-better-sidebar` 的 12 个 `^0.2.0-rc.2` 在下一列（`0.3.0-rc.1`）实测全为 false。
 
-**`engines.dsh` 没有用**:它在 manifest 类型里存在
+> **在这之前**（0.1.0 的前半程）本插件**没有任何 `dsh-*` 族的 peer**，所以预检无事可判、在任何
+> dsh 版本上都放行。那次选择的理由是"不 value-import 任何 `dsh-*` 包、服务面全靠结构性重述"；
+> 它被 2026-10 的取证推翻了（[09 · U-11](docs/architecture/09-decisions.md)）——
+> 我们**确实**有一个真实 value import，而"不声明 peer"并不能让那个 import 消失，
+> 只会让它在宿主升版后静默失效。
+
+> **⚠️ 一个上游打包缺陷（2026-10 实测，决定了我们的测试替身是必需的而不是偷懒）**：
+> 发布到 registry 的 `@deepseek-ai/dsh-client-ui-primitives@0.2.0-rc.2` **没有声明任何
+> `dependencies`**（只有 peer `@deepseek-ai/cordis`），但它的入口 `lib/index.js`
+> **静态 import** 了 `clsx` / `shiki` / `simple-icons` / `mdast-util-*`。
+> ⇒ 这个包**只能在 DSH 应用内部被加载**（那些依赖恰好在应用里被 hoist 到位），
+> 任何独立进程直接 `import` 它都会 `ERR_MODULE_NOT_FOUND: clsx` —— vitest 在**收集阶段**
+> 就红（736ms、0 用例），`scripts/verify.mjs` 的替身模块表同理。
+> 这正是参照项目要维护证明替身（216 行）与手抄类型面（426 行）的**根因**，不是它们的洁癖。
+> 我们的处境好一些：只用一个图标，所以替身 **59 行**、类型面靠 `skipLibCheck` + 真身的
+> `.d.ts` 就够。但**"jsdom 走替身、生产走宿主模块表"这条分工是环境逼出来的，要写清楚**，
+> 免得后人以为可以删掉替身。
+
+**仍然成立的一半**：除了上面那两个 UI 包与 `schemastery`，其余宿主服务面**不** value-import，
+而是把用到的每个面**结构性地重述**在 `src/client/types.ts` 里，并在使用点再证一次形状
+（`src/client/services.ts`）。形状不符 = 当作没有这个能力，降级运行。
+**所以门禁管的是"能不能装上"，形状再证管的是"装上了能不能用" —— 两件事，别互相替代。**
+
+**`engines.dsh` 仍然没有用**：它在 manifest 类型里存在
 (`packages/util/package-manifest/src/types.ts` 的 `DshEnginesManifest.dsh`),
 但当前 dsh 树里**没有任何读者** —— 类型注释自己说 "DSH compatibility is declarative
 until a reader enforces it"。所以本插件不声明它:声明一个没人读的字段只会让人
 以为存在一扇门。
 
-**要改成有门禁时**:加上任意 `@deepseek-ai/dsh-*` 的 `peerDependencies` 范围即可
-(例如 `@deepseek-ai/dsh-client-ui-slots: ">=0.1.7-rc.2"`)。那时本节的结论作废,
-并且必须补一个低于基线时的降级路径(空面板 + 升级提示),否则用户在旧宿主上
-看到的是**未解释的空白**。
+**要改这个范围时**：改 `package.json` 里那两条 `>=` 即可（**保持无上界**，
+理由见上）。⚠️ 别再退回"用 caret 更严谨"的直觉 —— 实测 caret 在下一列就全 false，
+而 false 的后果不是报错，是**整份插件静默消失**。
 
 ## 2 · 客户端模块依赖声明
 
 `package.json` 的 `dsh.client.inject` 列出 `@deepseek-ai/dsh-client-locale` 与
 `@deepseek-ai/dsh-client-ui-settings`。
 
-该字段的语义是**包级到达顺序**(客户端模块图里「这些包的 factory 必须先到」),
-**不是** cordis 服务注入 —— 两者别混。它同时是「本插件会用到这两个包」的声明,
-供部署诊断用。两个包都是 DSH 客户端基线的一部分。
+该字段的语义是**包级到达顺序**,而且**只是信息性的**(上游类型注释逐字写着
+"Informational package-name dependencies, **not Cordis service injection**",
+`packages/util/package-manifest/src/types.ts:84`)。它只影响 factory 预取、prune 保留与
+HMR 摘要;匹配方式是 `graphRows.get(包名)` **精确查表**,匹配不到**静默跳过**。
+**服务注入只看源码的 `export const inject`** —— 两者别混。
 
-**但没有它们本插件也完整可用**:两个服务都走延迟 `ctx.inject`,缺席时界面退化为
-英文 + 默认偏好(证据:`src/client/index.ts` 的三处 `ctx.inject`;测试
+⚠️ **所以列在里面的门槛是"值得预取",不是"用到了"**:两个包都是 DSH 客户端基线的一部分
+(本来就会被加载),因此按 2026-10 的决定**不**为了"用到"而往这里加东西 ——
+`@deepseek-ai/dsh-client-ui-sidebar-right`(提供我们用到的 `sidebarRightTabs`)
+甚至那两个 UI 包都**不列**,加进去是噪音([09 · U-11](docs/architecture/09-decisions.md))。
+
+**但没有 locale / configForms 这两个服务时本插件也完整可用**:两者都走延迟 `ctx.inject`,
+缺席时界面退化为英文 + 默认偏好(证据:`src/client/index.ts` 的三处 `ctx.inject`;测试
 `tests/client/apply.spec.tsx` 的「没有语言插件时的界面」一节)。
 
 ## 3 · 语言
@@ -136,6 +174,18 @@ until a reader enforces it"。所以本插件不声明它:声明一个没人读�
    编辑面未读到就不画值行,约定与参考实现见 AGENTS.md 的「数据态约定」)。
    **行情/持仓的 loading / 空 / 陈旧三态还没有任何实现** —— 它们是写下来的契约,
    不是已验证的代码;接数据时按同一套办,并补上对应的可断言文本。
+9. **存储 domain 的契约也是结构化重述的**(`src/host/storage/shape.ts`):我们不
+   `import { defineDomain }`,而是重述 `DomainSpec` / `DomainTableSpec` 的形状并自己校验。
+   两个理由:① 静态 import 失败会让**整个 host 插件加载不了**(dsh-git 的实测结论);
+   ② 声明 `@deepseek-ai/dsh-storage-domain` 会让 harness 的兼容预检开始审查本插件,
+   而那条门一旦跨过去就回不来(见 §1)。
+   - **风险与它的边界**:宿主对记录 schema 的唯一交互是
+     `tableSpec.valueSchema.parse(raw)`(`storage-domain/src/index.ts` 的 `parseRecord`),
+     所以需要的运行期面只有 `parse` 一个方法。这条是**当前 checkout 的实测事实**,
+     不是承诺 —— 若宿主改成 `safeParse` 或做 `instanceof` 判定,本层会失效。
+   - **缓解**:`selfCheckDomain` 在模块加载期做往返自检(probe 全字段过一遍校验器并深比较),
+     它抓的是"类型加了字段、校验器忘了加"这类**静默丢数据**,而不是宿主接口漂移。
+     接口漂移的探测点只有一个:`open()` 之后的第一次读写。这是**已知且接受**的缺口。
 
 ## 8 · 已接受的覆盖缺口
 
@@ -146,8 +196,9 @@ until a reader enforces it"。所以本插件不声明它:声明一个没人读�
 |---|---|---|
 | `src/index.ts` | `typeof __BUILD_STAMP__ === 'string'` 的真分支 | 该标识符由 esbuild 的 `define` 注入。vitest 直接跑 `src/**`,标识符不存在,所以只有回退分支可达;反过来在 vitest 里注入 define 就只会覆盖到另一支 |
 | `src/client/index.ts` | 同上 | 同上 |
+| `src/client/invest/window-layer.tsx` | 若干**防御性可选链**的早退分支:`event.preventDefault?.()`、`event.stopPropagation?.()`、`applyGeometry` 的 `element === null` | 这些分支只在"宿主/测试环境没实现某个 DOM 方法"或"ref 尚未挂上"时可达。**为它们造测试等于在测试里模拟一个残缺的浏览器**,而那条路径的真实价值恰恰是"残缺环境下不抛错"——用一个替身去证明它,证明的是替身 |
 
-两支都只是「有没有注入构建时间戳」,不影响任何行为分支。要真正覆盖需要跑一次
+前三者之外的每一行都是真会被走到的分支。要真正覆盖构建时间戳那两支需要跑一次
 构建产物(那是 `scripts/verify.mjs` 的职责,而它在产物里看到的正是注入后的字符串)。
 
 ## 9 · 手动核对记录
