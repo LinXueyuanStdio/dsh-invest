@@ -12,11 +12,11 @@ name: CI
 #     错误边界、二次挂载守卫）—— 那些全是「用户会遇到」的失效。
 # 两者都属于本 workflow 的判据范围。
 #
-# 渲染相关的断言**只在 vitest 那一层**：`npm run verify` 的替身刻意不装 React
+# 渲染相关的断言**只在 vitest 那一层**：`pnpm verify` 的替身刻意不装 React
 # 渲染器（见 AGENTS.md 的三层分工），在那里写渲染断言只会得到恒真的假绿灯。
 #
 # 链：构建 → 产物语法 → 类型 → 产物行为 → 行为测试（含覆盖率棘轮）→ 包可用性。
-# 顺序与 `npm run check:all` 一致；**发版用的是同一条链**（见 release.yml）。
+# 顺序与 `pnpm check:all` 一致；**发版用的是同一条链**（见 release.yml）。
 on:
   push:
     branches: [master, main]
@@ -37,48 +37,54 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # 包管理器是 **npm**（package-lock.json 是唯一事实源）；Node 22 与
-      # engines 声明的 `^22.19.0 || >=24.0.0` 下限对齐。
-      - uses: actions/setup-node@v4
+      # pnpm 的版本**不在 workflow 里写**：它由 package.json 的 `packageManager`
+      # （pnpm@11.8.0）钉住，action 从那里读。两处都写会让 action-setup 主动报
+      # ERR_PNPM_BAD_PM_VERSION —— 这是它刻意设计的，为的就是不让"CI 上跑的那个
+      # pnpm"与"开发者本机 corepack 启用的那个"漂移。
+      - uses: pnpm/action-setup@v6
+
+      # Node 22 与 engines 声明的 `^22.19.0 || >=24.0.0` 下限对齐；
+      # `cache: pnpm` 缓存 pnpm store（key 由 pnpm-lock.yaml 的哈希决定）。
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
 
-      # 用 `npm ci` 而不是 `npm install`：lockfile 与 package.json 不一致时
-      # 必须**红**，而不是悄悄改 lockfile 把 CI 弄绿。
+      # `--frozen-lockfile`：lockfile 与 package.json 不一致时必须**红**，
+      # 而不是悄悄改 lockfile 把 CI 弄绿。
       - name: 安装依赖
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       # 构建**自包含**：唯一的开发依赖是 esbuild，不依赖本机已装的 DSH。
       # （主题令牌检查读不到 DSH 安装时会跳过并打印一行说明，不阻塞构建。）
       - name: 构建（esbuild：lib/index.js + lib/client.js）
-        run: npm run build
+        run: pnpm run build
 
       - name: 产物语法检查
-        run: npm run check
+        run: pnpm run check
 
       # esbuild **不做类型检查** —— 未定义的标识符、类型不匹配都会一路进产物，
       # 直到运行时才炸。这条补上那一层。
       - name: 类型闸门（tsc --noEmit）
-        run: npm run typecheck
+        run: pnpm run typecheck
 
       # 行为验证：把两半产物当纯产物、用替身宿主真的调用一次。
       # 这条路抓的是「banner id 写错」「席位 key 写错」这类构建期看不出来的失效。
       # ⚠️ 它**不装 React 渲染器**（替身只提供 createElement/Component），所以渲染
       # 相关的断言在下一条里 —— 两层别搞混，否则会在这一层写出恒真的假断言。
       - name: 产物行为验证（替身宿主）
-        run: npm run verify
+        run: pnpm run verify
 
       # 行为测试：vitest，host 走 node、浏览器半走 jsdom + 真 React 渲染器。
       # 覆盖语言晚到、偏好开关、错误边界、二次挂载守卫这些替身环境测不到的路径，
       # 并带覆盖率棘轮（语句/行 100%）。它 import src/**，所以必须排在构建之后
       # 只是为了让失败信息里同时有产物与源码两层结论，不是依赖 lib/。
       - name: 行为测试（vitest + jsdom，含覆盖率棘轮）
-        run: npm run coverage
+        run: pnpm run coverage
 
       # 包装验证：清单指向的文件真的在、ModuleLoader id == 包名、产物的外部依赖
-      # 都已声明、`npm pack` 的内容完整且不含 sourcemap 与源码。
+      # 都已声明、`pnpm pack` 的内容完整且不含 sourcemap 与源码。
       - name: 包可用性（清单 / 宿主契约 / 依赖声明 / 打包内容）
-        run: npm run verify:plugin
+        run: pnpm run verify:plugin

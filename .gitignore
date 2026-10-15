@@ -223,7 +223,7 @@ __marimo__/
 # 依赖目录:任何情况下都不进版本库。
 node_modules/
 # 构建产物 lib/ 已由本文件上方的 Python 段(lib/)忽略 —— 与 dsh-git 一致:
-# 它由 `npm run build` 生成,发布时由 package.json 的 files 清单带上,
+# 它由 `pnpm run build` 生成,发布时由 package.json 的 files 清单带上,
 # 不进版本库是为了避免「产物比源码新」这种无法 review 的提交。
 # 本地调试用的 sourcemap(不进 npm 包,files 里没有 *.map)。
 *.map
@@ -232,7 +232,8 @@ node_modules/
 
 /references/
 /.claude
-/docs
+# 注:这里曾经忽略 `/docs`。架构文档从 M0 起是**交付物**而非本地笔记 ——
+# 一份进不了版本库的设计文档等于不存在,所以这一行被删掉了。
 
 # 开发态临时文件:watch 的 pid、需要人工看的日志、覆盖率原始数据。
 # 这些都不该进仓库 —— 它们的内容取决于「谁最后一次跑了什么」。
