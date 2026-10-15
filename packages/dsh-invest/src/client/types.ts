@@ -1,0 +1,107 @@
+/**
+ * 浏览器半的宿主类型最小重述:不 value-import 任何 `@deepseek-ai/*` 包,
+ * 只声明**我们真的用到**的那几个面(与各宿主包的公开契约一致)。
+ *
+ * 为什么不用宿主的类型包:它们是 external 依赖,为了几个接口去建立一条运行时
+ * 拓扑约束(以及它在模块图里的顺序要求)不划算。代价是这些声明会随宿主演进而
+ * 失真 —— 所以**每个面在使用点都要再证一次形状**(见 `services.ts`),而不是
+ * 声明完就当它是真的。
+ * @module dsh-invest/client/types
+ */
+
+/** tab 类型注册定义(公开契约的子集)。 */
+export interface TabTypeDefinition {
+  id: string;
+  kind: string;
+  priority?: 'extension' | 'builtin' | 'fallback';
+  title: (address?: string) => string;
+  patterns?: readonly string[];
+  canOpen?: (address: string) => boolean;
+  guide?: readonly {
+    id?: string;
+    order: number;
+    title: () => string;
+    description?: () => string;
+    icon?: unknown;
+  }[];
+  keepMounted?: boolean;
+}
+
+/** 右侧栏 tab 注册表。 */
+export interface SidebarRightTabsLike {
+  register(definition: TabTypeDefinition): () => void;
+  openTab?(kind: string, options?: Record<string, unknown>): void;
+}
+
+/** 席位系统。 */
+export interface SlotsLike {
+  inject(name: string, fn: () => (() => void) | void): () => void;
+  register(spec: Record<string, unknown>, component: unknown): () => void;
+  /**
+   * 席位账本的原始条目视图。二次挂载守卫要读它 —— 见 `services.ts` 的
+   * `entrySeated`。**可选**:旧面没有它,守卫就退化为「放行」。
+   */
+  entries?(name: string): unknown;
+}
+
+/** 语言快照(只声明我们用到的字段)。 */
+export interface LocaleSnapshot {
+  /** 当前活动语言 id,例如 `'zh'`。 */
+  active: string;
+  /** 每次字典注册或语言切换都自增;用于外部 store 的身份判定。 */
+  revision?: number;
+}
+
+/** 语言服务面(`ctx.locale`)。 */
+export interface LocaleFace {
+  register(namespace: string, dicts: Record<string, Record<string, string>>): () => void;
+  bind(namespace: string): (key: string, params?: Record<string, string | number>) => string;
+  getSnapshot(): LocaleSnapshot;
+  subscribe(listener: () => void): () => void;
+}
+
+/** 一个设置命名空间的同步快照(只声明我们用到的字段)。 */
+export interface SettingsSnapshot {
+  status: 'loading' | 'ready' | 'unavailable';
+  value: unknown;
+  writable: boolean;
+}
+
+/** 绑定到某个设置命名空间的表单。 */
+export interface SettingsScopeLike {
+  getSnapshot(): SettingsSnapshot;
+  subscribe(listener: () => void): () => void;
+  set(field: string, value: unknown): Promise<unknown>;
+}
+
+/** `ctx.configForms` 服务面。 */
+export interface ConfigFormsFace {
+  get(namespace: string): SettingsScopeLike;
+  whileServed(namespaces: readonly string[], register: () => () => void): () => void;
+}
+
+/** 客户端 cordis context 的最小切面。 */
+export interface ClientCtx {
+  effect(fn: () => (() => void) | void, label?: string): void;
+  /**
+   * 可选服务访问。cordis 会拒绝访问未在 inject 里声明的服务属性,
+   * 可选服务必须走 get()。
+   */
+  get?(name: string): unknown;
+  /**
+   * 对外提供一个服务面(子插件靠它拿到 `ctx.invest`)。
+   *
+   * **可选**,而且失败也不该挡住本插件:提供不出去只意味着没有子插件能挂上来,
+   * 界面照常。与它同族的 `set` / `on-provide` 我们不用,所以不声明 ——
+   * 少一处会随宿主漂移的表面。
+   */
+  provide?(name: string, value: unknown): void;
+  on?(event: string, listener: (...args: unknown[]) => void): () => void;
+  inject?(
+    deps: readonly string[],
+    fn: (injected: { get(name: string): unknown }) => (() => void) | void,
+  ): { dispose?: () => void } | void;
+  slots?: SlotsLike;
+  locale?: LocaleFace;
+  sidebarRightTabs?: SidebarRightTabsLike;
+}

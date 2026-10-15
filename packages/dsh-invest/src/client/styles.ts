@@ -1,0 +1,560 @@
+/**
+ * 右侧栏界面的样式表 —— 以字符串常量形式随浏览器产物一起发布。
+ *
+ * 为什么是「字符串 + 运行期注入 <style>」而不是 `.css` 文件:浏览器半的产物是
+ * 一个由 `__ModuleLoader__` 物化的 CJS factory,没有打包器提供的 CSS 入口。
+ * 宿主自己的客户端插件也是这么做的(自建 <style> 标签)。
+ *
+ * ## 三条硬规矩
+ *
+ *  1. **每个顶层选择器都必须以一个 `.dsh-invest-*` 类开头**(扁平命名空间)。
+ *     这是宿主界面里的一个面板:裸元素选择器(`body`、`p`)或与宿主撞名的类
+ *     都会污染整个 DSH。构建期的类名覆盖检查与 `tests/client/styles.spec.ts`
+ *     都盯着这条。
+ *  2. 主题令牌必须是宿主**真的声明过**的名字(已逐个核对,见 DSH 的主题包与
+ *     native-ui 资产),并且都带 fallback —— 令牌缺失时 `var()` 用 fallback 求值,
+ *     整条声明不会按 invalid-at-computed-value-time 丢掉。
+ *  3. **响应式一律走容器查询,不用视口 media query**(见下)。
+ *
+ * ## 为什么是容器查询
+ *
+ * 这个面板是右侧栏的一列,不是视口 —— 它的宽度跟着侧栏折叠与拖拽变化,而视口
+ * 宽度在这个过程中**一动不动**。用 media query 的后果是:用户把侧栏拖到很窄时
+ * 布局纹丝不动,英文文案被挤成一条竖线。容器查询问的才是真问题(「我现在有多宽」)。
+ *
+ * 尺寸containment 的副作用要知道:开了 `container-type` 的元素会成为其
+ * `position: fixed` 后代的包含块。本样式表没有任何 fixed/absolute 覆盖层,
+ * 所以这条副作用目前不适用;将来加全屏模态时必须改为 portal 到 body。
+ * @module dsh-invest/client/styles
+ */
+
+/**
+ * 样式表内容。
+ *
+ * ⚠️ 模板里**不能出现游离反引号**(注释里也不行):模板字符串会提前结束,
+ * esbuild 随后把 CSS 当 TS 解析并报出指不到病根的语法错。
+ */
+const CSS = `
+.dsh-invest-root {
+  /* 查询容器:容器查询只能作用于**后代**,所以下面的规则都不写 .dsh-invest-root 自己。 */
+  container: dsh-invest / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 16px 14px 28px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.dsh-invest-chip {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-intro {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-banner {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 9px 11px;
+  border: 1px solid var(--dsw-alias-state-warn-secondary, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+}
+
+.dsh-invest-banner-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-warn-primary, currentColor);
+}
+
+.dsh-invest-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-stage {
+  padding: 11px 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-stage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-stage-index {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary, inherit));
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-stage-title {
+  font-weight: 600;
+}
+
+.dsh-invest-stage-slug {
+  margin-left: auto;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-stage-question {
+  margin: 7px 0 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-top: 8px;
+}
+
+.dsh-invest-row-label {
+  flex: none;
+  font-size: 11px;
+  color: var(--dsw-alias-label-caption, inherit);
+}
+
+.dsh-invest-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dsh-invest-tag {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2, transparent));
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11.5px;
+}
+
+.dsh-invest-pitfalls {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11.5px;
+}
+
+.dsh-invest-pitfalls li::before {
+  content: '×';
+  margin-right: 5px;
+  color: var(--dsw-alias-state-warn-primary, currentColor);
+}
+
+.dsh-invest-footer {
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+  color: var(--dsw-alias-label-caption, var(--dsw-alias-label-tertiary, inherit));
+  font-size: 11.5px;
+}
+
+/* ---------- 密度 ---------- */
+
+.dsh-invest-root[data-density='compact'] {
+  gap: 10px;
+  padding: 12px 11px 20px;
+}
+
+.dsh-invest-root[data-density='compact'] .dsh-invest-stage {
+  padding: 8px 10px;
+}
+
+.dsh-invest-root[data-density='compact'] .dsh-invest-stages {
+  gap: 7px;
+}
+
+.dsh-invest-root[data-density='compact'] .dsh-invest-row {
+  margin-top: 5px;
+}
+
+/* ---------- 错误边界 ---------- */
+
+.dsh-invest-error-body {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-error-detail {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-state-error-secondary, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-state-error-primary, inherit);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dsh-invest-retry {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, currentColor));
+  color: var(--dsw-alias-label-primary-foreground, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-retry:hover {
+  background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-brand-primary, currentColor));
+}
+
+.dsh-invest-retry:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, currentColor);
+  outline-offset: 2px;
+}
+
+/* ---------- Plugins 页里的偏好卡片 ---------- */
+
+.dsh-invest-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-invest-settings-lede {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+}
+
+.dsh-invest-settings-note {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-state-warn-secondary, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 7px;
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-secondary, inherit));
+  font-size: 11.5px;
+}
+
+.dsh-invest-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 10px 10px;
+  border: 1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 9px;
+  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1, transparent));
+}
+
+.dsh-invest-settings-group-label {
+  padding: 6px 0 2px;
+  color: var(--dsw-alias-label-caption, inherit);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 7px 0;
+}
+
+.dsh-invest-settings-label {
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.dsh-invest-settings-select {
+  padding: 3px 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  max-width: 100%;
+}
+
+.dsh-invest-settings-select:hover:enabled {
+  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2, transparent));
+}
+
+.dsh-invest-settings-select:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, currentColor);
+  outline-offset: 1px;
+}
+
+.dsh-invest-settings-select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 说明文字占满整行,永远压在标签与控件下方 —— 它比两者都长,和它们抢同一行只会被挤断。 */
+.dsh-invest-settings-hint {
+  grid-column: 1 / -1;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11px;
+}
+
+/* ---------- 容器查询:折叠,而不是压碎 ---------- */
+
+/*
+ * 窄面板(右侧栏被拖窄,或英文文案把每一行撑长)。slug 是纯技术信息
+ * (discover / research / …),与它上面的标题重复,所以它是第一个该让步的。
+ */
+@container dsh-invest (max-width: 340px) {
+  .dsh-invest-stage-slug {
+    display: none;
+  }
+
+  .dsh-invest-row {
+    flex-direction: column;
+    gap: 3px;
+    align-items: stretch;
+  }
+}
+
+/*
+ * 更窄:偏好行改为单列 —— 两列网格在窄面板上会把标签压成一条竖线,
+ * 而单列只是把控件换到下一行,信息一条没少。
+ */
+@container dsh-invest (max-width: 300px) {
+  .dsh-invest-settings-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dsh-invest-banner {
+    padding: 8px 9px;
+  }
+}
+
+/* ── 窗口管理器 ─────────────────────────────────────────────────────────────
+ * 位置与尺寸一律走 inline style:它们每帧都可能变,走样式表会与"每帧最多写一次
+ * DOM"的目标打架。这里只放不随指针变化的东西。
+ *
+ * 层叠顺序刻意不用 z-index:数组序即层叠序,而渲染顺序就是数组序,
+ * 所以 DOM 顺序已经把顺序表达完了。逐窗口分配 z-index 会在第 10 个窗口开始循环出错
+ * (那正是参照项目踩过的坑)。
+ *
+ * 指针事件的取舍:层本身 pointer-events: none(它是宿主的 click-through 浮层,
+ * 空白处不该吃事件),窗口自己 auto;拖动则一律用 window 级监听而不是在元素上
+ * capture —— 在容器上 capture 会重定向派生的 click 并杀死窗口内部的按钮。
+ */
+.dsh-invest-window-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dsh-invest-window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.16));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+.dsh-invest-window-collapsed {
+  /* 最小化的窗口收成一条标题栏(而不是消失 —— 没有任务栏时消失就再也拿不回来)。 */
+  height: auto !important;
+}
+.dsh-invest-window-title {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
+  background: var(--dsw-alias-bg-layer-2, #f6f6f7);
+  cursor: grab;
+  user-select: none;
+}
+.dsh-invest-window-title:active {
+  cursor: grabbing;
+}
+.dsh-invest-window-title-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, #1a1a1a);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-window-close {
+  flex: none;
+  /* 内容是宿主图标(svg)而不是 × 文本,所以要自己居中,否则按钮高度跟着字形走。 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #8a8a8a);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+}
+.dsh-invest-window-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, #1a1a1a);
+}
+.dsh-invest-window-close:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+.dsh-invest-window-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  color: var(--dsw-alias-label-secondary, #4a4a4a);
+}
+.dsh-invest-window-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+}
+.dsh-invest-window-handle[data-handle="n"] {
+  top: -5px;
+  right: 10px;
+  left: 10px;
+  width: auto;
+  cursor: ns-resize;
+}
+.dsh-invest-window-handle[data-handle="s"] {
+  right: 10px;
+  bottom: -5px;
+  left: 10px;
+  width: auto;
+  cursor: ns-resize;
+}
+.dsh-invest-window-handle[data-handle="w"] {
+  top: 10px;
+  bottom: 10px;
+  left: -5px;
+  height: auto;
+  cursor: ew-resize;
+}
+.dsh-invest-window-handle[data-handle="e"] {
+  top: 10px;
+  right: -5px;
+  bottom: 10px;
+  height: auto;
+  cursor: ew-resize;
+}
+.dsh-invest-window-handle[data-handle="nw"] {
+  top: -5px;
+  left: -5px;
+  cursor: nwse-resize;
+}
+.dsh-invest-window-handle[data-handle="ne"] {
+  top: -5px;
+  right: -5px;
+  cursor: nesw-resize;
+}
+.dsh-invest-window-handle[data-handle="sw"] {
+  bottom: -5px;
+  left: -5px;
+  cursor: nesw-resize;
+}
+.dsh-invest-window-handle[data-handle="se"] {
+  right: -5px;
+  bottom: -5px;
+  cursor: nwse-resize;
+}
+`;
+
+/** 本样式表的 <style> 元素 id(避免重复注入)。 */
+const STYLE_ID = 'dsh-invest-styles';
+
+/**
+ * 幂等注入样式表。
+ *
+ * 三种宿主环境都要能跑:
+ *  · 浏览器面板 —— `document` 存在,正常注入;
+ *  · 提前调用/重复调用 —— 按 id 去重,不重复插;
+ *  · 非 DOM 环境(宿主侧误加载、测试) —— 静默跳过,不抛错。
+ *
+ * 注入失败**不**让插件抛错:界面没有样式仍然是可读的文本(见 invest-page.tsx 的
+ * 结构 + 少量行内样式兜底),而抛错会让整个 tab 打不开。
+ */
+export function ensureStyles(): void {
+  if (typeof document === 'undefined') {
+    return;
+  }
+  if (document.getElementById(STYLE_ID) !== null) {
+    return;
+  }
+  try {
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = CSS;
+    document.head.appendChild(style);
+  } catch (error) {
+    console.warn(`[dsh-invest] 样式注入失败(界面仍可读):${String(error)}`);
+  }
+}
+
+/** 供测试/探针读取样式表原文(不注入 DOM)。 */
+export const STYLE_TEXT = CSS;

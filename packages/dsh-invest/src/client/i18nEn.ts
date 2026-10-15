@@ -1,0 +1,53 @@
+/**
+ * English dictionary.
+ *
+ * `satisfies Record<DictKey, string>` makes key-set parity with the Chinese
+ * dictionary a **compile-time** invariant: a missing translation and a stale
+ * extra key both fail the typecheck.
+ * @module dsh-invest/client/i18nEn
+ */
+
+import type { DictKey } from './i18nZh.ts';
+
+export const DICT_EN = {
+  'tab.invest': 'Invest',
+  'sidebar.guideDescription': 'See the three stages of the investment lifecycle.',
+
+  'page.intro':
+    'An investment walks three stages from lead to trade. Each stage has artifacts it must '
+    + 'produce and mistakes it is prone to — drop the artifacts and the process decays into '
+    + 'ritual; forget the mistakes and the same losses come back.',
+  'page.banner':
+    'The three-stage model is in place. Quotes, positions and trade records are not connected '
+    + 'yet, so the artifacts and pitfalls below are this process’s checklist, not your account data.',
+  'page.artifacts': 'Artifacts',
+  'page.pitfalls': 'Common mistakes',
+  'page.chip': 'v{v} · static data',
+  'page.footer':
+    '{name} · v{v} · Quotes, positions and trade records are not connected yet; '
+    + 'they will attach to this stage table here.',
+
+  'settings.title': 'Invest workbench',
+  'settings.hint': 'These preferences only change how the panel is drawn; they never change the stage model itself.',
+  'settings.groupDisplay': 'Display',
+  'settings.showArtifacts': 'Artifacts',
+  'settings.showArtifactsHint': 'List what each stage must produce.',
+  'settings.showPitfalls': 'Common mistakes',
+  'settings.showPitfallsHint': 'List what each stage most often gets wrong.',
+  'settings.density': 'Density',
+  'settings.densityHint': 'Compact tightens the spacing so more stages fit on one screen.',
+  'settings.densityComfortable': 'Comfortable',
+  'settings.densityCompact': 'Compact',
+  'settings.show': 'Show',
+  'settings.hide': 'Hide',
+  'settings.loading': 'Reading the current settings…',
+  'settings.unavailable': 'These settings are not writable right now (the Host serves no dsh-invest namespace, or the connection is read-only).',
+  'settings.open': 'Open settings',
+
+  'error.title': 'This panel failed to render',
+  'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
+  'error.retry': 'Retry',
+
+  'window.close': 'Close window',
+  'window.orphan': 'This window type has been unregistered. The window is kept — its state is still here, so move it aside or close it.',
+} satisfies Record<DictKey, string>;

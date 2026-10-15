@@ -1,0 +1,329 @@
+/**
+ * 插件宿主:三个注册表 + 每个作用域一份窗口状态。
+ *
+ * ## 这个文件要守住的东西
+ *
+ * 1. **注册表的一切交给共享原语**(`shared/registry.ts`):同 id 抛错、disposer 身份检查、
+ *    通知逐 listener 隔离。三条都是参照项目用真实事故换来的,不该在这里重写一遍。
+ * 2. **窗口的"显示哪个标的"是派生值,不是字段。** 见 {@link displayedInstrument} ——
+ *    这是窗口管理器最容易做错的一处(做错的表现是"改了一个图其它图不跟",或者反过来
+ *    "改了一个图全跟了")。
+ * 3. **快照对象只在变更时换新**。`useSyncExternalStore` 靠引用相等判断"有没有变",
+ *    每次读都新建一个对象会让 React 永远认为在变(无限重渲染)。
+ * 4. **无操作不提交**。重复聚焦已经置顶的窗口、把活动标的设成同一个值,都不该自增版本 ——
+ *    否则一次点击会引发全工作台重渲染。
+ *
+ * @module dsh-invest/client/invest/service
+ */
+
+import { describeError } from '../../shared/errors.ts';
+import { createRegistry, type Registry } from '../../shared/registry.ts';
+import type { InstrumentId } from '../../shared/market/ids.ts';
+import { cascadeGeometry } from './geometry.ts';
+import { scopeKey, type InvestScope } from './scope.ts';
+import type {
+  DataViewDescriptor,
+  InvestWindow,
+  InvestWorkbenchServiceLike,
+  WindowGeometry,
+  WindowPatch,
+  WindowSeed,
+  WindowTypeDescriptor,
+  WidgetDescriptor,
+  WorkbenchSnapshot,
+} from './types.ts';
+
+/**
+ * 服务面版本。
+ *
+ * ⚠️ 它**只用于诊断**。子插件探测能力一律用 `features`,不许比较版本号 ——
+ * 版本号比较在"只增不减"的能力面上下场是错的(见 06 §4)。
+ */
+export const INVEST_SERVICE_VERSION = '0.1.0';
+
+/**
+ * 单调不减的能力清单。
+ *
+ * 契约:只增不减。真要删一个能力,必须同时在注释与迁移文档里写明
+ * "不要再 gate 它了"(参照项目里唯一一次删除就是这么做并留下记录的)。
+ */
+export const INVEST_FEATURES = [
+  /** `registerWindowType`。 */
+  'windowType',
+  /** `registerWidget`。 */
+  'widget',
+  /** `registerDataView`。 */
+  'dataView',
+  /** 窗口几何可读写(`updateWindow` 的 `geometry`)。 */
+  'windowGeometry',
+  /** 联动位(活动标的 + 每窗口 `link`)。 */
+  'linkInstrument',
+  /** 全局作用域(`scope.kind === 'global'`)。 */
+  'scopeGlobal',
+] as const;
+
+/** 窗口的默认几何。 */
+const DEFAULT_GEOMETRY: WindowGeometry = { x: 48, y: 48, w: 560, h: 380 };
+
+/** 一个作用域的运行时状态。 */
+interface ScopeState {
+  activeInstrumentId: InstrumentId | null;
+  /** 数组序 = 层叠序(末位最上)。 */
+  windows: readonly InvestWindow[];
+  snapshot: WorkbenchSnapshot;
+  /** 下一个窗口实例序号。 */
+  nextId: number;
+  /** 下一个层序号。 */
+  nextZ: number;
+}
+
+/** 构造参数。 */
+export interface InvestWorkbenchOptions {
+  /** 诊断出口。 */
+  readonly warn: (message: string) => void;
+  /** 覆盖服务面版本(测试用)。 */
+  readonly version?: string;
+}
+
+/** 注册表的内容总览(命令面板、诊断、测试用)。 */
+export interface Registrations {
+  readonly windowTypes: readonly WindowTypeDescriptor[];
+  readonly widgets: readonly WidgetDescriptor[];
+  readonly dataViews: readonly DataViewDescriptor[];
+}
+
+/** 完整的服务面。 */
+export interface InvestWorkbenchService extends InvestWorkbenchServiceLike {
+  /** 看当前注册了什么。 */
+  registrations(): Registrations;
+}
+
+/** 取标题的当前字符串(描述符允许写成 thunk 以跟随语言)。 */
+function titleOf(title: string | (() => string)): string {
+  return typeof title === 'function' ? title() : title;
+}
+
+/**
+ * 一个窗口**当前显示哪个标的**。
+ *
+ * 语义直接照搬 [`同类实现`](../../../../设计稿) 的
+ * `useWidgetSymbol`,因为它是这个问题的最小正解:
+ *
+ * - `link === true`  ⇒ 跟随作用域的活动标的(**不看自己那个**);
+ * - `link === false` ⇒ 有自己绑定的就用它,否则退回活动标的。
+ *
+ * 两种错法都值得记住:**把标的复制进每个窗口**会让"我点哪只票所有图跟着走"失效;
+ * **没有 `link` 开关**会让"这一格钉死在 600519"做不到。
+ * @param win - 窗口。
+ * @param activeInstrumentId - 作用域的活动标的。
+ * @returns 该窗口此刻显示的标的;两者都没有时为 `null`。
+ */
+export function displayedInstrument(
+  win: InvestWindow,
+  activeInstrumentId: InstrumentId | null,
+): InstrumentId | null {
+  return win.link ? activeInstrumentId : win.instrumentId ?? activeInstrumentId;
+}
+
+/**
+ * 造一个工作空间服务。
+ * @param options - 构造参数。
+ * @returns 服务面。
+ */
+export function createInvestWorkbenchService(
+  options: InvestWorkbenchOptions,
+): InvestWorkbenchService {
+  const { warn } = options;
+  const windowTypes: Registry<WindowTypeDescriptor> = createRegistry('窗口类型', warn);
+  const widgets: Registry<WidgetDescriptor> = createRegistry('widget', warn);
+  const dataViews: Registry<DataViewDescriptor> = createRegistry('数据视图', warn);
+  const listeners = new Set<() => void>();
+  const scopes = new Map<string, ScopeState>();
+
+  const notify = (): void => {
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch (error) {
+        warn(`工作空间: 订阅者抛错,已隔离(${describeError(error)})`);
+      }
+    }
+  };
+
+  /** 取(必要时建立)作用域状态。**读一个还没碰过的作用域是合法的** —— 它就是一个空工作台。 */
+  const stateOf = (scope: InvestScope): ScopeState => {
+    const key = scopeKey(scope);
+    const existing = scopes.get(key);
+    if (existing !== undefined) return existing;
+    const created: ScopeState = {
+      activeInstrumentId: null,
+      windows: [],
+      snapshot: { scope, windows: [], activeInstrumentId: null, version: 0 },
+      nextId: 1,
+      nextZ: 1,
+    };
+    scopes.set(key, created);
+    return created;
+  };
+
+  /** 提交一次变更:重建快照(新引用)、版本 +1、通知。 */
+  const commit = (state: ScopeState): void => {
+    const scope = state.snapshot.scope;
+    state.snapshot = {
+      scope,
+      windows: [...state.windows],
+      activeInstrumentId: state.activeInstrumentId,
+      version: state.snapshot.version + 1,
+    };
+    notify();
+  };
+
+  /**
+   * 注册表变了 ⇒ 所有作用域的快照换新。
+   *
+   * 为什么必须有:**注销一个窗口类型**也要让界面重画 —— 否则那个窗口会一直按旧的
+   * 描述符渲染,或者(更糟)在 memo 比较器眼里"什么都没变"而停在旧内容上。
+   * 参照项目为此专门给 memo 加了一个 `registryVersion`;这里用同一招,
+   * 但把它并进快照的 `version` —— 少一个需要被记住的字段。
+   */
+  const onRegistryChange = (): void => {
+    for (const state of scopes.values()) commit(state);
+  };
+  windowTypes.subscribe(onRegistryChange);
+  widgets.subscribe(onRegistryChange);
+  dataViews.subscribe(onRegistryChange);
+
+  const indexOf = (state: ScopeState, windowId: string): number => state.windows
+    .findIndex((win) => win.id === windowId);
+
+  /** 计算新窗口的几何:描述符默认 → 种子覆盖 → 否则级联。 */
+  const geometryFor = (
+    descriptor: WindowTypeDescriptor,
+    seed: WindowSeed,
+    count: number,
+  ): WindowGeometry => {
+    const base: WindowGeometry = { ...DEFAULT_GEOMETRY, ...descriptor.geometry };
+    // 级联的数学在 `geometry.ts`(纯函数、可单独钉住);这里只决定什么时候用它。
+    return seed.geometry === undefined
+      ? cascadeGeometry(base, count)
+      : { ...base, ...seed.geometry };
+  };
+
+  /** 描述符要求的、当前不具备的能力。 */
+  const missingFeatures = (requires: readonly string[] | undefined): readonly string[] => {
+    const available = INVEST_FEATURES as readonly string[];
+    return (requires ?? []).filter((feature) => !available.includes(feature));
+  };
+
+  const applyPatch = (win: InvestWindow, patch: WindowPatch): InvestWindow => {    const state = patch.state ?? win.state;
+    return {
+      ...win,
+      title: patch.title ?? win.title,
+      geometry: patch.geometry === undefined ? win.geometry : { ...win.geometry, ...patch.geometry },
+      state,
+      link: patch.link ?? win.link,
+      instrumentId: patch.instrumentId === undefined ? win.instrumentId : patch.instrumentId,
+      meta: patch.meta === undefined ? win.meta : patch.meta,
+      // 可见性目前只由呈现状态决定。刻意**不建模遮挡**:遮挡判定需要完整布局几何与
+      // 层序求交,那是窗口管理器的实现细节,不该进入契约语义(见 types.ts 的 visible)。
+      visible: state !== 'minimized',
+    };
+  };
+
+  const focusWindow = (windowId: string, scope: InvestScope): boolean => {    const state = stateOf(scope);
+    const index = indexOf(state, windowId);
+    if (index < 0) return false;
+    // 已经在最上层:无操作,**也不提交** —— 否则一次点击会让整个工作台重渲染。
+    if (index === state.windows.length - 1) return true;
+    const target = state.windows[index] as InvestWindow;
+    state.windows = [
+      ...state.windows.filter((win) => win.id !== windowId),
+      { ...target, z: state.nextZ },
+    ];
+    state.nextZ += 1;
+    commit(state);
+    return true;
+  };
+
+  const openWindow = (seed: WindowSeed, scope: InvestScope): string => {
+    const descriptor = windowTypes.get(seed.typeId);
+    if (descriptor === undefined) {
+      throw new Error(`窗口类型 '${seed.typeId}' 还没注册(先调用 registerWindowType)`);
+    }
+    const missing = missingFeatures(descriptor.requires);
+    if (missing.length > 0) {
+      throw new Error(`窗口类型 '${seed.typeId}' 需要核心能力 ${missing.join(',')},当前没有`);
+    }
+    const state = stateOf(scope);
+    if (descriptor.singleton === true) {
+      const existing = state.windows.find((win) => win.typeId === seed.typeId);
+      if (existing !== undefined) {
+        focusWindow(existing.id, scope);
+        return existing.id;
+      }
+    }
+    const id = `win:${state.nextId}`;
+    state.nextId += 1;
+    const win: InvestWindow = {
+      id,
+      typeId: seed.typeId,
+      title: seed.title ?? titleOf(descriptor.title),
+      geometry: geometryFor(descriptor, seed, state.windows.length),
+      state: 'normal',
+      home: descriptor.home ?? 'float',
+      z: state.nextZ,
+      // 默认联动:盯盘是主场景,"点哪只票所有图跟着走"是用户第一次打开时的预期。
+      link: true,
+      instrumentId: seed.instrumentId ?? state.activeInstrumentId,
+      meta: seed.meta ?? null,
+      visible: true,
+    };
+    state.nextZ += 1;
+    state.windows = [...state.windows, win];
+    commit(state);
+    return id;
+  };
+
+  return {
+    version: options.version ?? INVEST_SERVICE_VERSION,
+    features: INVEST_FEATURES,
+    registerWindowType: (descriptor) => windowTypes.register(descriptor),
+    registerWidget: (descriptor) => widgets.register(descriptor),
+    registerDataView: (descriptor) => dataViews.register(descriptor),
+    registrations: () => ({
+      windowTypes: windowTypes.list(),
+      widgets: widgets.list(),
+      dataViews: dataViews.list(),
+    }),
+    openWindow,
+    closeWindow: (windowId, scope) => {
+      const state = stateOf(scope);
+      if (indexOf(state, windowId) < 0) return false;
+      state.windows = state.windows.filter((win) => win.id !== windowId);
+      commit(state);
+      return true;
+    },
+    focusWindow,
+    updateWindow: (windowId, patch, scope) => {
+      const state = stateOf(scope);
+      const index = indexOf(state, windowId);
+      if (index < 0) return false;
+      state.windows = state.windows.map((win, at) => (at === index ? applyPatch(win, patch) : win));
+      commit(state);
+      return true;
+    },
+    setActiveInstrument: (instrumentId, scope) => {
+      const state = stateOf(scope);
+      if (state.activeInstrumentId === instrumentId) return;
+      state.activeInstrumentId = instrumentId;
+      commit(state);
+    },
+    getSnapshot: (scope) => stateOf(scope).snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
