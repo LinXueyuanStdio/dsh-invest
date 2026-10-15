@@ -27,26 +27,30 @@ jobs:
     timeout-minutes: 20
     steps:
       # fetch-depth: 0 —— GitHub Release 的自动 release notes 要与上一个 tag 比对。
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
+      # pnpm 版本由 package.json 的 `packageManager` 钉住，这里不再写一遍
+      # （两处都写会让 action-setup 报 ERR_PNPM_BAD_PM_VERSION）。
+      - uses: pnpm/action-setup@v6
+
       # registry-url 让 setup-node 写出一份带 `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}`
       # 的临时 .npmrc —— 这一步是必需的：本包发布到公开源，而开发机与 runner 的
-      # 默认源都可能指向镜像。
-      - uses: actions/setup-node@v4
+      # 默认源都可能指向镜像。pnpm 读同一份 .npmrc。
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           registry-url: 'https://registry.npmjs.org'
-          cache: npm
+          cache: pnpm
 
       - name: 安装依赖
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       # 发布前跑**和 CI 完全相同**的那条链：没构建过、没验过的树不许发出去。
       # `check:all` = 构建 + 类型 + 语法 + 行为 + 包可用性。
       - name: 发布物检查（构建 + 语法 + 类型 + 行为 + 包可用性）
-        run: npm run check:all
+        run: pnpm run check:all
 
       # tag 与 package.json 不一致是最容易犯的发布错：它会安静地发错版本号。
       # 手动触发时两个来源都接受：输入框里的 tag，或当前 ref（在 tag 上手动运行）。
@@ -60,7 +64,8 @@ jobs:
             *) echo "::error::'$tag' 不是 v* 形式的 tag —— 请选一个 vX.Y.Z tag，或在 tag 输入框里填它"; exit 1 ;;
           esac
           want="${tag#v}"
-          pkg="$(node -p "require('./package.json').version")"
+          # 版本号的真源是**核心包**的清单,不是 workspace 根(根是 private,没有版本)。
+          pkg="$(node -p "require('./packages/dsh-invest/package.json').version")"
           if [ "$want" != "$pkg" ]; then
             echo "::error::tag v${want} 与 package.json 的 ${pkg} 不一致 —— 先对齐版本号再发布"
             exit 1
@@ -68,14 +73,26 @@ jobs:
           echo "tag v${want} 与 package.json 一致，继续。"
 
       # `--provenance` 需要上面的 id-token: write 与**公开**仓库。
-      # 本包没有 scope，所以不加 `--access public`（那条只对 scoped 包有意义）。
+      # 本包没有 scope，`--access public` 在语义上是多余的 —— 但对 pnpm + provenance
+      # 不是：它内部会走 libnpmpublish 的一条检查
+      # （`provenance === true && access !== 'public'` ⇒ 去 registry 查 visibility，
+      # 查不到就抛 "Can't generate provenance for new or private package"）。
+      # 显式写上，就把「这个包在 registry 上恰好已经可见」这个前提去掉了。
       #
       # ⚠️ 如果 npm 把这次发布转成**暂存发布**（账号侧要求 proof-of-presence 时会发生），
       # 这一步会成功但版本不会立刻对外可见 —— 需要本机用 npm 12 批准：
       #     npm stage list dsh-invest
       #     npm stage approve <stage-id>      # 会提示 2FA
+      #
+      # ⚠️ 用 `-C <包目录>` 而**不是** `--filter`：pnpm 的 `--filter` 会走
+      # "递归发布"那条路，它把"这个版本已经发过了"当作**无事可做**（打一行
+      # "There are no new packages that should be published" 然后退出 0）。
+      # 那正好把"版本号撞车"从一个红灯变成一次假绿灯 —— 而撞车是这个 workflow
+      # 最想拦住的事。`-C` 走的是普通 publish 路径，撞车与 npm 一样报错。
+      # `--no-git-checks`：CI 里 checkout 出来的是 detached HEAD 且工作区可能有
+      # 构建产物，pnpm 的洁净度检查在这里没有判别力（`files` 白名单才是）。
       - name: 发布到 npm
-        run: npm publish --provenance
+        run: pnpm -C packages/dsh-invest publish --provenance --access public --no-git-checks
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
