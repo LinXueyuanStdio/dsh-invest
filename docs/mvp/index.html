@@ -1181,7 +1181,7 @@ pre .t{color:#8fd0ff}
   <a href="#s4"><span>04</span>全景：一个插件，两个执行侧</a>
   <a href="#s5"><span>05</span>执行侧与数据面</a>
   <a href="#s6"><span>06</span>插件系统：四个注册表</a>
-  <a href="#s7"><span>07</span>生命周期：装载、就绪、接管、卸载</a>
+  <a href="#s7"><span>07</span>生命周期：装载、接管与卸载</a>
   <a class="part" href="#p2"><span>第三部分</span>契约</a>
   <a href="#s8"><span>08</span>动作契约：invest_action</a>
   <a href="#s9"><span>09</span>图表文档：chart.json</a>
@@ -2021,7 +2021,7 @@ pre .t{color:#8fd0ff}
   核心通过可选 peer 声明它，装不上就降级 —— 画布与画线照常，脚本动作回 <code>engine-missing</code>。
 </div>
 
-<h2 id="s7"><span class="doc-num">07</span>生命周期：装载、就绪、接管、卸载</h2>
+<h2 id="s7"><span class="doc-num">07</span>生命周期：装载、接管与卸载</h2>
 <figure class="doc-figure" data-diagram="04">
   <div class="doc-figure-inner"><svg viewBox="0 0 1080 620" role="img" lang="zh-CN" aria-labelledby="d4-archify-diagram-title d4-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
         <title id="d4-archify-diagram-title">热重载：cordis 自动换掉策略插件</title>
@@ -2276,6 +2276,13 @@ pre .t{color:#8fd0ff}
 </table></div>
 
 <div class="doc-part" id="p2"><b>第三部分</b><span>契约</span><p>三个契约：动作、文档、引擎。它们定了，剩下都是实现；它们变了，上面所有图都要重画。</p></div>
+<div class="doc-note">
+  <b>这一章讲的是宿主侧插件的生命周期。</b>客户端那一侧有它自己的三个状态 ——
+  <b>就绪</b>（页面挂载完并回报 ready）、<b>接管</b>（后连上的标签页顶掉旧的）、<b>掉线</b>（页面关闭后客户端动作全部不可用），
+  分别在 <a href="#s11">11</a> 与 <a href="#s12">12.3</a>。两边不共享同一套状态机：宿主的换代是毫秒级的热替换，
+  客户端的接管是分钟级的人机交互。
+</div>
+
 <h2 id="s8"><span class="doc-num">08</span>动作契约：invest_action</h2>
 <p>
 这一节是全文最需要被逐字实现的部分。原则只有一条：<b>面向 agent 的接口永远只有一个</b>。
