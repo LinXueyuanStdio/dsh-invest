@@ -20,24 +20,42 @@ import type { ActionRegistry } from './registry.ts';
 /**
  * 代理眼里的「客户端」。
  *
- * 刻意做成一个薄接口而不是直接依赖通道实现:代理不该知道传输是 WebSocket 还是别的,
- * 而通道那一侧(Task 3)只需要实现这四个方法。
+ * 刻意做成一个薄接口而不是直接依赖通道实现:代理不该知道传输是 WebSocket 还是别的。
+ * 这几个方法分成两组,对应两种问题:
+ *  · `connected`/`paths`/`readyPath` 回答「现在能不能执行、要去哪」;
+ *  · `request`/`navigate`/`waitReady` 是动作本身。
+ *
+ * `connected()` 是「有 socket」而不是「页面已就绪」—— 前者决定导航能否成立,后者
+ * 决定请求能否下发。把两者合成一个布尔会让「页面开着但停在别的路径」无处表达。
  */
 export interface ClientFace {
-  /** 现在有没有页面连着。 */
+  /** 现在有没有页面连着(有 socket,不代表已就绪)。 */
   connected(): boolean;
   /** 客户端 self-report 的可用路径。 */
   paths(): readonly string[];
+  /** 活动页面当前停在哪;没有就绪页面时 undefined。 */
+  readyPath(): string | undefined;
+  /** 活动页面 self-report 的动作清单。 */
+  actions(): readonly InvestActionInfo[];
+  /** 活动页面 self-report 的引擎清单。 */
+  engines(): readonly EngineInfo[];
   /** 发一条命令并等回复。 */
   request(action: string, args: unknown, timeoutMs?: number): Promise<ActionResult>;
   /** 让客户端导航到某个路径;宿主不等待响应,ready 由 `waitReady` 轮询。 */
   navigate(path: string): void;
+  /** 等页面停在某个路径;超时返回 false,由调用方翻译成 `ui-not-ready`。 */
+  waitReady(path: string, timeoutMs?: number): Promise<boolean>;
 }
 
 /** 一次调用的清单。 */
 export interface ActionManifest {
   readonly actions: readonly InvestActionInfo[];
-  readonly client: { readonly connected: boolean; readonly paths: readonly string[] };
+  readonly client: {
+    readonly connected: boolean;
+    readonly paths: readonly string[];
+    /** 活动页面当前路径;没有就绪页面时字段缺席(而不是 null)。 */
+    readonly path?: string;
+  };
   readonly engines: readonly EngineInfo[];
 }
 
@@ -47,6 +65,12 @@ export interface Broker {
   manifest(): ActionManifest;
   /** 按名字执行一次动作。 */
   dispatch(name: string, args: unknown): Promise<ActionResult>;
+  /**
+   * 只导航、不执行。`list_actions` 的起手式用它:发现调用没有客户端也必须成功。
+   * @param path - 目标路径。
+   * @returns 成功(含 no-op)或 `unknown-path`。
+   */
+  openPath(path: string): ActionResult;
 }
 
 /** 代理的依赖。 */
@@ -67,17 +91,23 @@ export interface BrokerDeps {
  * @returns 代理。
  */
 export function createBroker(deps: BrokerDeps): Broker {
+  const client = deps.client;
+
   return {
     manifest() {
+      const readyPath = client?.readyPath();
       return {
         actions: [...deps.hostActions.list(), ...deps.clientActions()],
         // 没有客户端面时如实说「没有」,而不是伪造一个永远连不上的替身 ——
         // 少一个对象就少一段没人走到的代码。
         client: {
-          connected: deps.client?.connected() ?? false,
-          paths: [...(deps.client?.paths() ?? [])],
+          connected: client?.connected() ?? false,
+          paths: [...(client?.paths() ?? [])],
+          ...(readyPath === undefined ? {} : { path: readyPath }),
         },
-        engines: [...(deps.engines?.() ?? [])],
+        // 宿主引擎在左、客户端上报在右:同一语言两边都注册时,清单里两条都在,
+        // 由调用方按 side 选,而不是在这里偷偷去重。
+        engines: [...(deps.engines?.() ?? []), ...(client?.engines() ?? [])],
       };
     },
 
@@ -99,10 +129,82 @@ export function createBroker(deps: BrokerDeps): Broker {
         return failure('bad-args', `${name}:${invalid}`);
       }
       if (host !== undefined) return runHost(host, value);
-      // 客户端动作的路由属于 Task 4;这里先如实说「还没接上」,而不是假装成功。
-      return failure('not-implemented', `客户端动作的路由尚未接入:${name}`);
+      // `action` 非空且不是宿主动作,只剩客户端动作这一种可能。
+      return runClient(action as InvestActionInfo, value, client);
+    },
+
+    openPath(path) {
+      if (client === undefined || !client.connected()) {
+        // 发现调用(列清单)在没有页面时也必须工作:这里不是失败,只是没有可执行体。
+        return { ok: true, result: null };
+      }
+      const missing = missingPath(client, path);
+      if (missing !== undefined) return failure('unknown-path', missing);
+      client.navigate(path);
+      return { ok: true, result: null };
     },
   };
+}
+
+/** 客户端动作的默认超时(设计 §18.5)。 */
+const DEFAULT_CLIENT_TIMEOUT_MS = 20_000;
+/** 请客户端开窗并等 ready 的上限(设计 §7:1 000 ms × 10)。 */
+const OPEN_TIMEOUT_MS = 10_000;
+
+/**
+ * 目标路径是否「确定不存在」。
+ *
+ * `paths()` 为空表示客户端没有报(或还没 ready),那是一种**不知道**,不能当成
+ * 「不存在」—— 否则第一个动作会在页面刚连上时被误判成 `unknown-path`。
+ * @param client - 客户端面。
+ * @param path - 目标路径。
+ * @returns 一句带可用路径的说明;不存在时 undefined。
+ */
+function missingPath(client: ClientFace, path: string): string | undefined {
+  const known = client.paths();
+  if (known.length === 0 || known.includes(path)) return undefined;
+  return `客户端没有路径 ${path}(可用:${known.join(', ')})`;
+}
+
+/**
+ * 把一个客户端动作送进浏览器。
+ *
+ * 顺序是合同的一部分:先判「有没有 socket」,再判「路径是否确定不存在」,然后才是
+ * 导航 + 等 ready。反过来的话,一个没有执行体的宿主会在 `navigate` 上静默丢掉请求,
+ * agent 只会看到一个迟到的超时。
+ * @param action - 客户端动作的元数据。
+ * @param args - 已验证的参数。
+ * @param client - 客户端面。
+ * @returns 动作结果。
+ */
+async function runClient(
+  action: InvestActionInfo,
+  args: unknown,
+  client: ClientFace | undefined,
+): Promise<ActionResult> {
+  if (client === undefined || !client.connected()) {
+    return failure('client-unavailable', `${action.name}:没有客户端页面连接(先打开 dsh-invest 面板)`);
+  }
+  if (action.autoOpen !== undefined) {
+    const missing = missingPath(client, action.autoOpen);
+    if (missing !== undefined) return failure('unknown-path', `${action.name}:${missing}`);
+    if (client.readyPath() !== action.autoOpen) {
+      client.navigate(action.autoOpen);
+      const ready = await client.waitReady(action.autoOpen, OPEN_TIMEOUT_MS);
+      if (!ready) {
+        return failure(
+          'ui-not-ready',
+          `${action.name}:已请求打开 ${action.autoOpen},但页面未在 ${OPEN_TIMEOUT_MS / 1000}s 内就绪`,
+        );
+      }
+      // ready 之后再查一次:页面可能开起来了,但它报的路径清单里没有这个目的地。
+      const after = missingPath(client, action.autoOpen);
+      if (after !== undefined) return failure('unknown-path', `${action.name}:${after}`);
+    }
+  } else if (client.readyPath() === undefined) {
+    return failure('ui-not-ready', `${action.name}:页面还没就绪`);
+  }
+  return client.request(action.name, args, action.timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS);
 }
 
 /**
