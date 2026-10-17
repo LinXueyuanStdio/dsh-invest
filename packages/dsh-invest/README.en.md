@@ -70,8 +70,9 @@ rather than a blank panel).
 dsh plugin --profile <profile> add dsh-invest
 
 # From a local directory (development; for the desktop profile use the in-app
-# plugin manager instead, see below)
-dsh plugin --profile <profile> add /path/to/dsh-invest
+# plugin manager instead, see below). This is the *package* directory, not the
+# repository root:
+dsh plugin --profile <profile> add /path/to/dsh-invest/packages/dsh-invest
 ```
 
 Restart DSH and hard-refresh the page afterwards (the host half is a Node module and does
@@ -81,7 +82,17 @@ open by itself, pick it from the sidebar tab pills.
 > **DSH Desktop users**: the `desktop` profile is owned exclusively by the Electron app, so
 > `dsh plugin --profile desktop …` is refused (`profile "desktop" is managed exclusively by
 > the Electron application`). Use the in-app **Plugins** page instead: **Add plugin** →
-> paste the package name `dsh-invest` or a local absolute path → **Install** → **Enable now**.
+> paste the package name `dsh-invest` or the absolute path of the **package directory** →
+> **Install** → **Enable now**.
+
+> **Never install the repository root locally.** This repo is a pnpm workspace; the
+> publishable package lives in `packages/dsh-invest`, while the root only holds a private
+> aggregate manifest **without any `dsh` metadata**. If the host reads the root as the
+> dependency target it reports
+> `profile bundle "dsh-invest" declares no dsh.bundle in its package.json` and **skips the
+> entire bundle**: no routes, no sidebar tab — indistinguishable from "not installed". If
+> you already installed it that way, repoint the profile dependency at
+> `packages/dsh-invest` and restart (or remove and reinstall from the package directory).
 
 ## Host version requirement
 

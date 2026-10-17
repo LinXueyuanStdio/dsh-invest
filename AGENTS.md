@@ -275,13 +275,19 @@ pnpm 的 `minimumReleaseAge` 默认 24h,而 DSH 的 runtime shim 给每次 pnpm 
 ```bash
 pnpm dev:watch      # esbuild 监听两半;会说明「该重启 dsh」还是「刷新页面」
 pnpm dev:web        # 重启 dsh web(先杀旧实例),打印带 token 的 URL
-pnpm dev:register   # 把本目录注册到 profile(默认 web,可用 DSH_PROFILE 覆盖)
+pnpm dev:register   # 把包目录 packages/dsh-invest 注册到 profile(默认 web,可用 DSH_PROFILE 覆盖)
 ```
 
 **host 半改动必须重启 dsh**(Node 模块不参与页面刷新);浏览器半刷新页面即可。
 `dev:watch` 每次重建后都会把这句话再说一遍 —— 因为这是唯一会触发重建的地方。
 
-`desktop` profile 由 Electron 应用独占管理,命令行改不了:用应用内的「插件」页。
+`desktop` profile 由 Electron 应用独占管理,命令行改不了:用应用内的「插件」页,
+填 **`packages/dsh-invest` 的绝对路径**。
+
+⚠️ **注册/安装的目标永远是包目录,不是仓库根。** 仓库根没有 `dsh` 元数据;宿主读到它
+会 `declares no dsh.bundle in its package.json` 并**跳过整个 bundle** —— 路由不注册、
+右侧栏不出现,表现和「没装」一样。旧版本按 `link:<仓库根>` 注册过的 profile 会一直
+留着那条依赖,`dev:register` 现在会在出口回读依赖 spec 并把这种错指认出来。
 
 ## 临时文件
 

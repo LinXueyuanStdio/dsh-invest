@@ -271,8 +271,9 @@ To opt out, set `minimumReleaseAge: 0` in `pnpm-workspace.yaml`"
 
 **现状。** [`package.json`](../packages/dsh-invest/package.json) 的 `files` 白名单
 **不含 `scripts/`**，所以没有任何安装脚本会随包发出去。唯一的注册脚本
-[`scripts/register.mjs`](../packages/dsh-invest/scripts/register.mjs)(65 行) 是**开发态**的
-（`dsh plugin --profile web remove/add .`），而且明确拒绝 `desktop` profile
+[`scripts/register.mjs`](../packages/dsh-invest/scripts/register.mjs) 是**开发态**的
+（`dsh plugin --profile web remove/add <包目录>`，并把「注册到的是仓库根」当成失败），
+而且明确拒绝 `desktop` profile
 （"desktop profile 由 Electron 应用独占管理，命令行改不了它"）。用户面唯一的入口是
 [`README.md`](../packages/dsh-invest/README.md) 的一行安装命令加几段说明。
 

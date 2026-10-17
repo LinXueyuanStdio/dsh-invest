@@ -60,7 +60,8 @@ host 半与浏览器半 import 同一份，所以两侧不可能漂移。
 dsh plugin --profile <profile> add dsh-invest
 
 # 从本地目录安装（开发态；desktop profile 请用应用内的插件管理器，见下）
-dsh plugin --profile <profile> add /path/to/dsh-invest
+# 注意是**包目录**，不是仓库根：
+dsh plugin --profile <profile> add /path/to/dsh-invest/packages/dsh-invest
 ```
 
 安装后重启 DSH 并硬刷新页面（host 半是 Node 模块，不随页面刷新重新加载）。
@@ -69,7 +70,16 @@ dsh plugin --profile <profile> add /path/to/dsh-invest
 > **DSH Desktop 用户注意**：`desktop` profile 由 Electron 应用独占管理，
 > `dsh plugin --profile desktop …` 会被拒绝（`profile "desktop" is managed
 > exclusively by the Electron application`）。请改用应用内的 **插件** 页：
-> **添加插件** → 填包名 `dsh-invest` 或本地绝对路径 → **安装** → **立即启用**。
+> **添加插件** → 填包名 `dsh-invest` 或本**包目录**的绝对路径 →
+> **安装** → **立即启用**。
+
+> **本地安装不要填仓库根。** 本仓库是 pnpm workspace，可发布的包在
+> `packages/dsh-invest`；仓库根只有一份 private 的聚合清单，**没有 `dsh` 元数据**。
+> 宿主按依赖名读到的若是仓库根，会报
+> `profile bundle "dsh-invest" declares no dsh.bundle in its package.json` 并
+> **跳过整个 bundle**：路由不注册、右侧栏不出现，看起来就像「装了但没生效」。
+> 已经装错的，把 profile 的依赖改指 `packages/dsh-invest` 后重启（或在应用内移除后
+> 用上面的包目录重装）。
 
 ## 宿主版本要求
 
@@ -129,7 +139,7 @@ pnpm run check:all      # 一条命令跑齐上面全部（prepublishOnly 与 CI
 
 pnpm run dev:watch      # esbuild 监听两半，并说明「该重启 dsh」还是「刷新页面」
 pnpm run dev:web        # 重启 dsh web（先杀旧实例），打印带 token 的 URL
-pnpm run dev:register   # 把本目录注册到 profile（默认 web，DSH_PROFILE 可覆盖）
+pnpm run dev:register   # 把本包目录（packages/dsh-invest）注册到 profile（默认 web，DSH_PROFILE 可覆盖）
 ```
 
 详见 [CONTRIBUTING.md](../../CONTRIBUTING.md) 与 [AGENTS.md](../../AGENTS.md)。
