@@ -90,6 +90,8 @@ export async function invoke(broker: Broker, raw: unknown): Promise<ActionResult
   if (input.name === 'list_actions') {
     // 起手式:发现清单的同时可以请客户端打开某个页面。导航失败不该让发现失败,
     // 所以 `openPath` 的结果不参与返回值 —— 清单本身就是这次调用的答案。
+    // 注意清单返回的是**导航之前**的状态(`manifest.client.path` 不会同步变化):
+    // 导航是异步的,页面会在之后用 ready 回报。
     const autoOpenPath = args?.auto_open_path;
     if (typeof autoOpenPath === 'string') broker.openPath(autoOpenPath);
     return { ok: true, result: broker.manifest() };

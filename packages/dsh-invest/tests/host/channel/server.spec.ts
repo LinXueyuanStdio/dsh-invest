@@ -47,6 +47,7 @@ class FakeSocket implements ChannelSocket {
   broken = false;
   private messageListeners: Array<(data: unknown) => void> = [];
   private closeListeners: Array<() => void> = [];
+  private errorListeners: Array<(error: unknown) => void> = [];
 
   send(data: string): void {
     if (this.broken) throw new Error('socket is closed');
@@ -60,8 +61,10 @@ class FakeSocket implements ChannelSocket {
 
   on(event: 'message', listener: (data: unknown) => void): void;
   on(event: 'close', listener: () => void): void;
+  on(event: 'error', listener: (error: unknown) => void): void;
   on(event: string, listener: ((data: unknown) => void) | (() => void)): void {
     if (event === 'message') this.messageListeners.push(listener as (data: unknown) => void);
+    else if (event === 'error') this.errorListeners.push(listener as (error: unknown) => void);
     else this.closeListeners.push(listener as () => void);
   }
 
@@ -82,6 +85,11 @@ class FakeSocket implements ChannelSocket {
   /** 模拟连接断开。 */
   emitClose(): void {
     for (const listener of this.closeListeners) listener();
+  }
+
+  /** 模拟 ws 的 error 事件(Node 对无监听者的 error 会直接抛)。 */
+  emitError(error: unknown): void {
+    for (const listener of this.errorListeners) listener(error);
   }
 
   /** 收到的帧(按 JSON 解析)。 */
@@ -561,9 +569,61 @@ describe('畸形帧', () => {
     expect(channel.malformedFrames()).toBe(2);
     channel.dispose();
   });
+
+  test('畸形的 ready 帧每条连接只警告一次(不刷日志)', () => {
+    const warn = vi.fn();
+    const channel = createChannel({ warn });
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    channel.attach(first);
+    channel.attach(second);
+
+    first.receive('{"ch":"evt", "topic": "ready", "path": ""}');
+    first.receive('{"ch":"evt", "topic": "ready", "path": ""}');
+    second.receive('{"ch":"evt", "topic": "ready", "path": ""}');
+
+    expect(channel.malformedFrames()).toBe(3);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0]?.[0]).toContain('ready');
+    channel.dispose();
+  });
 });
 
 describe('attach/dispose 的生命周期', () => {
+  test('同一 socket 二次 attach 返回 no-op detach,只算一条连接', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    const first = channel.attach(socket);
+    const second = channel.attach(socket);
+
+    expect(channel.clients()).toBe(1);
+    second();
+    expect(channel.clients()).toBe(1);
+    first();
+    expect(channel.clients()).toBe(0);
+    channel.dispose();
+  });
+
+  test('dispose 之后 attach 是 no-op(dispose 是终态)', () => {
+    const channel = createChannel();
+    channel.dispose();
+    const detach = channel.attach(new FakeSocket());
+    expect(channel.clients()).toBe(0);
+    expect(() => detach()).not.toThrow();
+  });
+
+  test('重复 dispose 不会二次 close socket', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    const close = vi.fn();
+    socket.close = close;
+    channel.attach(socket);
+
+    channel.dispose();
+    channel.dispose();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   test('detach 幂等,重复调用不影响其它 socket', () => {
     const channel = createChannel();
     const first = new FakeSocket();
@@ -633,36 +693,198 @@ describe('attach/dispose 的生命周期', () => {
     // 二次 dispose 不出错。
     expect(() => channel.dispose()).not.toThrow();
   });
+
+  test('dispose 让 waitReady 的等待者立刻拿到 false,不留定时器', async () => {
+    vi.useFakeTimers();
+    const channel = createChannel();
+    channel.attach(new FakeSocket());
+    const tracked = track(channel.waitReady('chart', 5000));
+
+    channel.dispose();
+    await Promise.resolve();
+    expect(tracked.settled()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe('upgrade 接线', () => {
-  test('非 loopback 直接 destroy,不进入升级', () => {
-    const handleUpgrade = vi.fn();
-    const server: UpgradeServerLike = { handleUpgrade, close() {} };
-    const channel = createChannel();
-    const handler = createUpgradeHandler({ channel, server, isLoopback });
-    const destroy = vi.fn();
+  /** 造一对「通道 + 假升级服务器」,并记录 handleUpgrade 的结果。 */
+  function setup(warn?: (message: string) => void): {
+    channel: ReturnType<typeof createChannel>;
+    attached: FakeSocket;
+    destroyed: ReturnType<typeof vi.fn>;
+    handleUpgrade: ReturnType<typeof vi.fn>;
+    handler: ReturnType<typeof createUpgradeHandler>;
+    emitServerError: (error: unknown) => void;
+  } {
+    const attached = new FakeSocket();
+    const destroyed = vi.fn();
+    const handleUpgrade = vi.fn(
+      (_req: unknown, _socket: unknown, _head: unknown, onSocket: (socket: ChannelSocket) => void) => {
+        onSocket(attached);
+      },
+    );
+    let serverErrorListener: ((error: unknown) => void) | undefined;
+    const server: UpgradeServerLike = {
+      handleUpgrade,
+      close() {},
+      on(event, listener) {
+        if (event === 'error') serverErrorListener = listener;
+      },
+    };
+    const channel = createChannel(warn === undefined ? {} : { warn });
+    const handler = createUpgradeHandler({
+      channel,
+      server,
+      isLoopback,
+      ...(warn === undefined ? {} : { warn }),
+    });
+    return {
+      channel,
+      attached,
+      destroyed,
+      handleUpgrade,
+      handler,
+      emitServerError: (error) => serverErrorListener?.(error),
+    };
+  }
 
-    handler({ socket: { remoteAddress: '10.1.2.3' } }, { destroy }, Buffer.alloc(0));
-    expect(destroy).toHaveBeenCalledTimes(1);
+  /** 一次 loopback 升级请求(带给定 headers)。 */
+  function request(headers?: Record<string, string>): {
+    socket: { remoteAddress: string };
+    headers?: Record<string, string>;
+  } {
+    return {
+      socket: { remoteAddress: '127.0.0.1' },
+      ...(headers === undefined ? {} : { headers }),
+    };
+  }
+
+  test('非 loopback 直接 destroy,不进入升级', () => {
+    const { channel, destroyed, handleUpgrade, handler } = setup();
+    handler({ socket: { remoteAddress: '10.1.2.3' } }, { destroy: destroyed }, Buffer.alloc(0));
+    expect(destroyed).toHaveBeenCalledTimes(1);
     expect(handleUpgrade).not.toHaveBeenCalled();
     channel.dispose();
   });
 
   test('loopback 交给 WebSocketServer,attach 后 clients 增加', () => {
-    const attached = new FakeSocket();
-    const server: UpgradeServerLike = {
-      handleUpgrade(_req, _socket, _head, onSocket) {
-        onSocket(attached);
+    const { channel, destroyed, handleUpgrade, handler } = setup();
+    handler(request(), { destroy: destroyed }, Buffer.alloc(0));
+    expect(destroyed).not.toHaveBeenCalled();
+    expect(handleUpgrade).toHaveBeenCalledTimes(1);
+    expect(channel.clients()).toBe(1);
+    channel.dispose();
+  });
+
+  test('同源 Origin 放行(大小写不敏感、容忍尾斜杠)', () => {
+    const { channel, handleUpgrade, handler } = setup();
+    handler(
+      request({ host: 'localhost:5173', origin: 'HTTP://LOCALHOST:5173/' }),
+      { destroy: vi.fn() },
+      Buffer.alloc(0),
+    );
+    expect(handleUpgrade).toHaveBeenCalledTimes(1);
+    channel.dispose();
+  });
+
+  test('跨源 Origin 在握手前 destroy', () => {
+    const { channel, destroyed, handleUpgrade, handler } = setup();
+    handler(
+      request({ host: 'localhost:5173', origin: 'http://evil.example:5173' }),
+      { destroy: destroyed },
+      Buffer.alloc(0),
+    );
+    expect(destroyed).toHaveBeenCalledTimes(1);
+    expect(handleUpgrade).not.toHaveBeenCalled();
+    channel.dispose();
+  });
+
+  test('Origin: null 拒绝', () => {
+    const { channel, destroyed, handleUpgrade, handler } = setup();
+    handler(request({ host: 'localhost:5173', origin: 'null' }), { destroy: destroyed }, Buffer.alloc(0));
+    expect(destroyed).toHaveBeenCalledTimes(1);
+    expect(handleUpgrade).not.toHaveBeenCalled();
+    channel.dispose();
+  });
+
+  test('Origin 不是合法 URL 时拒绝', () => {
+    const { channel, destroyed, handleUpgrade, handler } = setup();
+    handler(request({ host: 'localhost:5173', origin: 'not a url' }), { destroy: destroyed }, Buffer.alloc(0));
+    expect(destroyed).toHaveBeenCalledTimes(1);
+    expect(handleUpgrade).not.toHaveBeenCalled();
+    channel.dispose();
+  });
+
+  test('Origin 在但 Host 缺失:拒绝(无法证明同源)', () => {
+    const { channel, destroyed, handleUpgrade, handler } = setup();
+    handler(request({ origin: 'http://localhost:5173' }), { destroy: destroyed }, Buffer.alloc(0));
+    expect(destroyed).toHaveBeenCalledTimes(1);
+    expect(handleUpgrade).not.toHaveBeenCalled();
+    channel.dispose();
+  });
+
+  test('Origin 缺席时放行(非浏览器本地客户端),headers 缺席也放行', () => {
+    const first = setup();
+    first.handler(request({ host: 'localhost:5173' }), { destroy: vi.fn() }, Buffer.alloc(0));
+    expect(first.handleUpgrade).toHaveBeenCalledTimes(1);
+    first.channel.dispose();
+
+    const second = setup();
+    second.handler(request(), { destroy: vi.fn() }, Buffer.alloc(0));
+    expect(second.handleUpgrade).toHaveBeenCalledTimes(1);
+    second.channel.dispose();
+  });
+
+  test('headers 值是数组时也按第一个值比较', () => {
+    const { channel, handleUpgrade, handler } = setup();
+    handler(
+      {
+        socket: { remoteAddress: '127.0.0.1' },
+        headers: { host: ['localhost:5173'], origin: ['http://localhost:5173'] },
       },
+      { destroy: vi.fn() },
+      Buffer.alloc(0),
+    );
+    expect(handleUpgrade).toHaveBeenCalledTimes(1);
+    channel.dispose();
+  });
+
+  test('WebSocketServer 的 error 也被接住(wss 自身也会 emit error)', () => {
+    const warn = vi.fn();
+    const { channel, emitServerError } = setup(warn);
+    expect(() => emitServerError(new Error('wss boom'))).not.toThrow();
+    expect(warn.mock.calls[0]?.[0]).toContain('wss boom');
+    channel.dispose();
+  });
+
+  test('没有 warn 出口时连接/服务器 error 都不抛出', () => {
+    const { channel, attached, handler, emitServerError } = setup();
+    handler(request(), { destroy: vi.fn() }, Buffer.alloc(0));
+    expect(() => attached.emitError('plain string')).not.toThrow();
+    expect(() => emitServerError('plain string')).not.toThrow();
+    expect(channel.clients()).toBe(1);
+    channel.dispose();
+  });
+
+  test('服务器没有 on 方法时 createUpgradeHandler 也不抛错', () => {
+    const channel = createChannel();
+    const server: UpgradeServerLike = {
+      handleUpgrade() {},
       close() {},
     };
-    const channel = createChannel();
-    const handler = createUpgradeHandler({ channel, server, isLoopback });
-    const socket = { destroy: vi.fn() };
+    expect(() => createUpgradeHandler({ channel, server, isLoopback })).not.toThrow();
+    channel.dispose();
+  });
 
-    handler({ socket: { remoteAddress: '127.0.0.1' } }, socket, Buffer.alloc(0));
-    expect(socket.destroy).not.toHaveBeenCalled();
+  test('upgrade 回调先挂 error 监听:ws 的 error 不会打死进程,通道继续工作', () => {
+    const warn = vi.fn();
+    const { channel, attached, handler } = setup(warn);
+    handler(request(), { destroy: vi.fn() }, Buffer.alloc(0));
+
+    expect(() => attached.emitError(new Error('boom'))).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('boom');
     expect(channel.clients()).toBe(1);
     channel.dispose();
   });

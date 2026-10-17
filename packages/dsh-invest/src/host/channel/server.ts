@@ -34,6 +34,12 @@ export interface ChannelSocket {
   close(): void;
   on(event: 'message', listener: (data: unknown) => void): void;
   on(event: 'close', listener: () => void): void;
+  /**
+   * `error` 必须有监听者:Node 的 EventEmitter 在没有任何 error 监听者时会把
+   * `'error'` 直接抛出,而 ws 内部在连接层出错时会 emit 它。少这条监听 = 一个
+   * 断线能打死整个宿主进程。
+   */
+  on(event: 'error', listener: (error: unknown) => void): void;
 }
 
 /** 通道的构造选项(测试用来压缩等待时间)。 */
@@ -61,6 +67,8 @@ interface ReadyInfo {
 interface Entry {
   socket: ChannelSocket;
   ready?: ReadyInfo;
+  /** 畸形的 ready 只警告一次:一条坏连接不该把日志刷爆。 */
+  warnedMalformedReady?: boolean;
 }
 
 /** 一条在途请求。`entry` 用来在连接断开时只结算它自己那一份。 */
@@ -103,6 +111,14 @@ export interface Channel {
   dispose(): void;
 }
 
+/** 看起来像 ready 的原始文本(用于「畸形 ready」的一次性诊断)。 */
+const READY_TOPIC = /"topic"\s*:\s*"ready"/;
+
+/** 让定时器不要单独吊住进程;假定时器实现没有 unref,所以要做特征探测。 */
+function unref(timer: ReturnType<typeof setTimeout>): void {
+  (timer as { unref?: () => void }).unref?.();
+}
+
 /** 把 socket 载荷解成文本;ws 在服务端把文本帧也交成 Buffer。 */
 const decoder = new TextDecoder();
 function decodePayload(data: unknown): string | undefined {
@@ -123,13 +139,17 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   const readyWaitMs = options.readyWaitMs ?? 10_000;
   const readyPollMs = options.readyPollMs ?? 1_000;
 
-  const entries = new Set<Entry>();
+  // Map 而不是 Set:attach 要按 socket 去重,二次 attach 必须是 no-op。
+  const entries = new Map<ChannelSocket, Entry>();
   const pending = new Map<string, PendingRequest>();
+  /** waitReady 的未决 finish;dispose 时统一 resolve(false)。 */
+  const waiters = new Set<(value: boolean) => void>();
   let active: Entry | undefined;
   let activeEpoch: number | undefined;
   let sequence = 0;
   let late = 0;
   let malformed = 0;
+  let disposed = false;
 
   /** 发一帧;失败只 warn,不把异常抛回调用方。 */
   function send(entry: Entry, frame: HostFrame): boolean {
@@ -152,9 +172,15 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     }
   }
 
-  /** 摘掉一条连接;活动状态与它在途请求一并收尾。 */
+  /**
+   * 摘掉一条连接;活动状态与它在途请求一并收尾。
+   *
+   * 在途请求按 `timeout` 结算而不是新造一个码:断线时「动作是否已生效」无法得知,
+   * 而 timeout 的语义正是状态未知;消息里必须把这句话说出来(见 failure 文案)。
+   */
   function detach(entry: Entry): void {
-    if (!entries.delete(entry)) return;
+    if (entries.get(entry.socket) !== entry) return;
+    entries.delete(entry.socket);
     if (active === entry) {
       active = undefined;
       activeEpoch = undefined;
@@ -216,6 +242,10 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     const frame = parseClientFrame(text);
     if (frame === undefined) {
       malformed += 1;
+      if (entry.warnedMalformedReady !== true && READY_TOPIC.test(text)) {
+        entry.warnedMalformedReady = true;
+        warn?.('收到畸形的 ready 帧,已忽略;这条连接的同类警告不再重复');
+      }
       return;
     }
     if (frame.ch === 'res') {
@@ -227,13 +257,15 @@ export function createChannel(options: ChannelOptions = {}): Channel {
 
   /** 向所有连接广播;不经过 `this`,方法被解构后仍然工作。 */
   function broadcastFrame(frame: HostFrame): void {
-    for (const entry of entries) send(entry, frame);
+    for (const entry of entries.values()) send(entry, frame);
   }
 
   return {
     attach(socket) {
+      // dispose 是终态;同一 socket 的二次 attach 也只该有一条连接与一份监听。
+      if (disposed || entries.has(socket)) return () => {};
       const entry: Entry = { socket };
-      entries.add(entry);
+      entries.set(socket, entry);
       socket.on('message', (data) => handleMessage(entry, data));
       socket.on('close', () => detach(entry));
       return () => detach(entry);
@@ -254,6 +286,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
           pending.delete(id);
           resolve(failure('timeout', `${action}:超时(${timeout}ms),动作状态未知`));
         }, timeout);
+        unref(timer);
         pending.set(id, { action, entry, resolve, timer });
         if (!send(entry, { ch: 'req', id, action, args, deadlineMs: timeout })) {
           // 连发送都失败,就一定不会有回包;立刻按「状态未知」收尾,而不是等满超时。
@@ -304,19 +337,24 @@ export function createChannel(options: ChannelOptions = {}): Channel {
         let poll: ReturnType<typeof setTimeout> | undefined;
         let deadline: ReturnType<typeof setTimeout> | undefined;
         const finish = (value: boolean): void => {
+          waiters.delete(finish);
           clearTimeout(deadline);
           if (poll !== undefined) clearTimeout(poll);
           resolve(value);
         };
+        waiters.add(finish);
         deadline = setTimeout(() => finish(false), limit);
+        unref(deadline);
         const tick = (): void => {
           if (isThere()) {
             finish(true);
             return;
           }
           poll = setTimeout(tick, readyPollMs);
+          unref(poll);
         };
         poll = setTimeout(tick, readyPollMs);
+        unref(poll);
       });
     },
 
@@ -329,8 +367,10 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     },
 
     dispose() {
-      for (const entry of [...entries]) {
-        entries.delete(entry);
+      if (disposed) return;
+      disposed = true;
+      for (const entry of [...entries.values()]) {
+        entries.delete(entry.socket);
         try {
           entry.socket.close();
         } catch {
@@ -339,15 +379,18 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       }
       active = undefined;
       activeEpoch = undefined;
+      for (const finish of [...waiters]) finish(false);
       failPending(() => true, '通道已释放,动作状态未知');
       entries.clear();
     },
   };
 }
 
-/** 升级请求的最小切面(只读 remoteAddress)。 */
+/** 升级请求的最小切面(remoteAddress 用于 loopback 门,headers 用于同源门)。 */
 export interface UpgradeRequestLike {
   socket?: { remoteAddress?: string };
+  /** Node 已把 header 名字小写;这里按小写键读取。 */
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 /** 升级 socket 的最小切面(拒绝时唯一要做的动作)。 */
@@ -355,30 +398,82 @@ export interface UpgradeSocketLike {
   destroy(): void;
 }
 
-/** WebSocketServer 在 `noServer` 模式下被用到的那两个方法。 */
+/** WebSocketServer 在 `noServer` 模式下被用到的方法(只有 error 监听是可选的)。 */
 export interface UpgradeServerLike {
   handleUpgrade(req: unknown, socket: unknown, head: unknown, onSocket: (socket: ChannelSocket) => void): void;
   close(): void;
+  on?(event: 'error', listener: (error: unknown) => void): void;
+}
+
+/** 取 header 的第一个值;Node 的 `set-cookie` 之类才可能是数组。 */
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/** host 比较前统一大小写与尾斜杠。 */
+function normalizeHost(value: string): string {
+  return value.replace(/\/+$/, '').toLowerCase();
 }
 
 /**
- * 造 upgrade 处理器:先过 loopback 门,再把握手交给 WebSocketServer。
+ * Origin 门。
  *
- * 门在 `handleUpgrade` **之前**:WebSocket 握手一旦被接管,响应就不再经过 HTTP
- * 那一层的 loopback 检查,所以这条判断必须是升级路径上自己的第一件事。
- * @param options - 通道、升级服务器与 loopback 判定(判定由入口注入,不在这里放松)。
+ * 浏览器会给 WebSocket 带上 `Origin`,而 loopback 门只证明「请求来自本机」——
+ * 一个任意网页都能从本机发起连接。所以有 Origin 时必须证明它与 Host 同源,
+ * 否则升级请求会把执行体交给一个 drive-by 页面。
+ *
+ * Origin 缺席时放行:非浏览器客户端(curl/脚本/测试)不会带它,而它们已经过了
+ * loopback 门。`Origin: null` 明确拒绝。
+ * @param req - 升级请求。
+ * @returns 是否可以继续握手。
+ */
+function sameOrigin(req: UpgradeRequestLike): boolean {
+  const origin = firstHeader(req.headers?.origin);
+  if (origin === undefined) return true;
+  const host = firstHeader(req.headers?.host);
+  if (host === undefined || origin === 'null') return false;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  return normalizeHost(originHost) === normalizeHost(host);
+}
+
+/**
+ * 造 upgrade 处理器:先过 loopback 门与同源门,再把握手交给 WebSocketServer。
+ *
+ * 两道门都在 `handleUpgrade` **之前**:WebSocket 握手一旦被接管,响应就不再经过
+ * HTTP 那一层的接口检查,所以判断必须是升级路径上自己的第一件事。
+ * @param options - 通道、升级服务器、loopback 判定与 warn 出口。
  * @returns upgrade 处理器。
  */
 export function createUpgradeHandler(options: {
   readonly channel: Pick<Channel, 'attach'>;
   readonly server: UpgradeServerLike;
   readonly isLoopback: (req: UpgradeRequestLike) => boolean;
+  readonly warn?: (message: string) => void;
 }): (req: UpgradeRequestLike, socket: UpgradeSocketLike, head: unknown) => void {
+  // WebSocketServer 自身也会 emit 'error';没有监听者时同样会变成进程级异常。
+  options.server.on?.('error', (error) => {
+    options.warn?.(`WebSocketServer 出错:${error instanceof Error ? error.message : String(error)}`);
+  });
   return (req, socket, head) => {
     if (!options.isLoopback(req)) {
       socket.destroy();
       return;
     }
-    options.server.handleUpgrade(req, socket, head, (client) => options.channel.attach(client));
+    if (!sameOrigin(req)) {
+      socket.destroy();
+      return;
+    }
+    options.server.handleUpgrade(req, socket, head, (client) => {
+      // 必须在 attach 之前:ws 的 'error' 没有监听者时,Node 会把事件变成进程级异常。
+      client.on('error', (error) => {
+        options.warn?.(`WebSocket 连接出错:${error instanceof Error ? error.message : String(error)}`);
+      });
+      options.channel.attach(client);
+    });
   };
 }

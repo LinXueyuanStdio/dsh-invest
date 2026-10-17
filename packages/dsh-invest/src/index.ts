@@ -247,7 +247,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         const server = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
         const disposeUpgrade = webServer.registerUpgrade({
           path: `${ROUTE_PREFIX}/ws`,
-          handler: createUpgradeHandler({ channel, server, isLoopback }),
+          handler: createUpgradeHandler({
+            channel,
+            server,
+            isLoopback,
+            warn: (message) => console.warn(`[dsh-invest] ${message}`),
+          }),
         });
         if (typeof disposeUpgrade === 'function') {
           disposers.push(disposeUpgrade);
@@ -325,7 +330,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   } catch (error) {
     console.warn(`[dsh-invest] invest_action 接线失败(路由与界面不受影响):${String(error)}`);
   }
-  // 通道最后登记、最先清理:先断开客户端并结算在途请求,再撤路由。
+  // channel.dispose 最后登记;清理循环倒序执行,所以它最先跑:先断开客户端并
+  // 结算在途请求,再撤路由与 WebSocketServer。
   disposers.push(() => channel.dispose());
   ctx.effect(() => () => {
     for (const dispose of disposers.reverse()) {
