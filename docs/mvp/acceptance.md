@@ -26,7 +26,9 @@
 | 窄屏(≤420px)告警不被 CSS 隐藏 | `first-paint.spec.tsx`「窄屏也会换行显示告警…」;`tests/client/styles.spec.ts` |
 | 主题跟随 `document.body[data-ds-dark-theme]` | `tests/client/chart/mount.spec.tsx` 主题用例 |
 | 公共数据源 → 「直连」;`.HOST:` → 「宿主缓存」+ asOf | `tests/client/chart/page.spec.tsx` 四条例 |
-| 用户在 Vela 工具栏换市场会被持久化;重试的合成事件不会覆盖真文档 | `first-paint.spec.tsx`「market:changed → 提交…」「页面自己重试补发的同市场事件不写文档…」 |
+| 用户在 Vela 工具栏换市场会被持久化(失败重试一次 + 告警);重试的合成事件不会覆盖真文档 | `first-paint.spec.tsx`「market:changed → 提交…」「页面自己重试补发的同市场事件不写文档…」 |
+| 文档读失败时**不启动画线同步**,不会用默认文档覆盖磁盘上的画线 | `first-paint.spec.tsx`「第一次读失败 → 拖动画线不产生任何提交…」 |
+| `/chart` GET/POST 有 10s 超时;挂住的读取降级而不是永久转圈 | `tests/client/shell.spec.tsx`「每次读/写都带超时信号…」;`first-paint.spec.tsx`「文档 GET 挂住 → 超时后按读失败降级…」 |
 
 **诚实边界**:真实浏览器里的 Vela 重载(`retry`)需要 WebGL/Canvas/ResizeObserver,
 jsdom 只能钉住控制器发出的 `setMarket({data: []})` 契约;真实网络下的三家交易所也没有
@@ -39,11 +41,11 @@ jsdom 只能钉住控制器发出的 `setMarket({data: []})` 契约;真实网络
 
 | 断言 | 证据 |
 |---|---|
-| 工具面只有 `invest_action`,动作表含 `chart.apply_script`/`list_actions` 等 6 个 | `tests/host/actions/tool.spec.ts`;`tests/shared/actions.spec.ts` |
+| 工具面只有 `invest_action`;注册表是 6 个动作(5 个 `chart.*` + `backtest.run`),`list_actions` 是工具级伪动作 | `tests/host/actions/tool.spec.ts`;`tests/host/actions/registry.spec.ts` |
 | 客户端不可用 → `client-unavailable`;socket 在但页面没 ready → 先导航再等 10×1s → `ui-not-ready` | `tests/host/actions/routing.spec.ts`;`tests/host/channel/server.spec.ts` |
-| 成功:文档只提交一次、`studies` +1、revision +1、随后 `addStudy` | `first-paint.spec.tsx`「成功:提交一次、studies 多一条…」;`tests/client/chart/actions.spec.ts` |
+| 成功:文档只提交一次、`studies` +1、revision +1、随后 `addStudy` | `first-paint.spec.tsx`「成功:提交一次…」;`tests/client/chart/actions.spec.ts`;**全栈**:`tests/client/scenarios/apply-ema.spec.ts`(工具→broker→真 WS→壳→真动作→真 HTTP→真临时 `chart.json`,只假 Vela 端口) |
 | 编译失败:文档一个字节不动 | `first-paint.spec.tsx`「失败(引擎抛错):文档一个字节不动」 |
-| `addStudy` 失败仍是 success,但 `displayed:false` + warning | `tests/client/chart/actions.spec.ts` |
+| `addStudy` 失败仍是 success,但 `displayed:false` + warning(端口/引擎契约;真 Vela 的 `addIndicator` 不抛,见诚实边界) | `tests/client/chart/actions.spec.ts` |
 | 过期 revision / 引擎被顶掉 → `stale-revision`/`superseded`,不提交 | `tests/client/chart/actions.spec.ts`;`tests/host/actions/routing.spec.ts` |
 | 刷新后指标从 `chart.json` 恢复 | `first-paint.spec.tsx`「卸载再挂载:重新读文档,画线与指标都铺回去」 |
 | `chart.json` 原子写、CAS、`.bak` 非破坏性回退、非 UTF-8 备份逐字节保真 | `tests/host/document/*.spec.ts` |
@@ -64,8 +66,9 @@ jsdom 只能钉住控制器发出的 `setMarket({data: []})` 契约;真实网络
 | 坐标往返(Vela ↔ 文档)不丢 `id/type/points/style/label` | `tests/client/chart/drawings.spec.ts`;`tests/client/chart/mount.spec.tsx` |
 | 卸载/切页前先 `flush()` 再 `stop()`,最多 1 秒的编辑不丢 | `first-paint.spec.tsx`「卸载时先 flush 再 stop/destroy…」;`[提交永不结算时,1 秒后仍然 stop + destroy]` |
 | 提交失败只上报,不炸页面,也不把画线回滚掉 | `first-paint.spec.tsx`「提交失败只上报…」 |
+| 首读失败(降级启动)时画线不提交,避免整块替换掉已有画线 | `first-paint.spec.tsx`「第一次读失败 → 拖动画线不产生任何提交…」 |
 | 刷新后画线铺回图上 | `first-paint.spec.tsx`「卸载再挂载…」 |
-| `chart.get_state` 返回当前 symbol/timeframe/bars/drawings | `tests/client/chart/actions.spec.ts` |
+| `chart.get_state` 返回当前**文档**(含坐标/画线)+ revision + source/sourceKind;控制器的 `getState` 另有 symbol/timeframe/bars/drawings | `tests/client/chart/actions.spec.ts` |
 
 **诚实边界**:Vela 的真实鼠标手势(拖锚点/删线)没有在 jsdom 里模拟;测试从
 `ChartController` 端口注入画线事件。真实交互是手工项。
@@ -99,15 +102,15 @@ pnpm pack --filter dsh-invest && tar -tzf dsh-invest-*.tgz
 pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
 ```
 
-当前结果(HEAD `16164d3`):
+当前结果(HEAD `00e6ab5`):
 
-- 核心:1078 条测试,语句/行 100%,`lib/index.js` + `lib/client.js`(Vela 及其 MIT 依赖打包),
+- 核心:1090 条测试,语句/行 100%,`lib/index.js` + `lib/client.js`(Vela 及其 MIT 依赖打包),
   tarball 12 项、无 `.map`、含 LICENSE/README/THIRD-PARTY-NOTICES(含 `@zag-js/*`)。
 - pine:61 条测试(51 个字面 it + 参数化展开),语句/行 100%,`lib/index.js` + `lib/client.js`(pinets + Vela
   plugin 打包),tarball 7 项、无 `.map`、含 AGPL LICENSE/README/NOTICES/patch(含 acorn/astring)。
 - 跨包:`verify.mjs` 断言核心 `require("react")`、核心不依赖 pine/pinets、
-  pine 产物不含核心客户端的 7 个标记(`dsh-invest-chart-canvas`、`chart.status.loading`、
-  `sidebar.right.pane.tab`、`dsh-invest.windows`、`/dsh-invest/health` 等),两个包的
+  pine 产物不含核心客户端的标记(`dsh-invest-chart-canvas`、`chart.status.loading`、
+  `sidebar.right.pane.tab`、`dsh-invest.windows`、`dsh-invest-root` 与两个 core specifier),两个包的
   `files` 都在磁盘上;pine 的 `verify:pack` 也检查打包内容。
 - CI:`.github/workflows/ci.yml` 在干净 runner 上按同一顺序跑;GitHub 上没有执行过
   (本地链等价),这是本轮唯一没有 CI 运行日志的证据。
