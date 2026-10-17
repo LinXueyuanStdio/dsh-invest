@@ -409,7 +409,14 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         warn('sidebarRight 到了但形状不符(没有 openTab),无法打开 invest tab。');
         return;
       }
-      sidebarOpenTab = openTab as (kind: string) => void;
+      /*
+       * 必须用 `call(service, ...)`:真实实现是类方法,内部还要用 this。
+       * 拆成裸函数保存再调用会让 this 变成 undefined —— 测试里的箭头替身看不出来,
+       * 但宿主里 openTab 会抛错,于是 navigate 永远打不开 tab。
+       */
+      sidebarOpenTab = (kind: string) => {
+        (openTab as (this: unknown, kind: string) => void).call(service, kind);
+      };
       flushPendingOpen();
     });
     if (injection !== undefined && typeof injection.dispose === 'function') {

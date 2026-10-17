@@ -449,6 +449,23 @@ describe('导航', () => {
     view.unmount();
   });
 
+  test('openTab 以服务对象为 this 调用(真实实现是类方法)', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    class Sidebar {
+      opened: string[] = [];
+      openTab(kind: string): void {
+        this.opened.push(kind);
+      }
+    }
+    const sidebar = new Sidebar();
+    ctx.provide('sidebarRight', sidebar);
+
+    shell.navigate('chart');
+
+    expect(sidebar.opened).toEqual([TAB_ID]);
+  });
+
   test('未命中路径被忽略(切路径与开 tab 都不做)', () => {
     const ctx = new TestCtx();
     const shell = mountTestShell(ctx);
