@@ -90,8 +90,10 @@ describe('package.json', () => {
   it('README 第一行声明许可证边界', async () => {
     const text = await readFile(new URL('../README.md', import.meta.url), 'utf8');
     const firstLine = text.split('\n')[0] ?? '';
-    expect(firstLine).toContain('AGPL-3.0-only');
-    expect(firstLine).toMatch(/MIT/);
+    // 钉住**配对**:AGPL 是本包,MIT 是核心;只查两个字面量时把两者对调也会通过。
+    expect(firstLine).toContain('本包是 **AGPL-3.0-only**');
+    expect(firstLine).toContain('与 MIT 许可的核心');
+    expect(firstLine).toContain('分开分发');
   });
 
   it('THIRD-PARTY-NOTICES 逐个列出打包的第三方', async () => {
@@ -101,6 +103,13 @@ describe('package.json', () => {
     expect(text).toContain('@luxalgo/vela');
     expect(text).toContain('AGPL-3.0-only');
     expect(text).toContain('Apache-2.0');
+    // pinets 的 MIT 转译器依赖随它的浏览器构建一起进产物,不能漏报。
+    for (const pkg of ['acorn', 'acorn-walk', 'astring']) {
+      expect(text).toContain(`\`${pkg}\``);
+    }
+    expect(text).toContain('Copyright (C) 2012-2022 by various contributors');
+    expect(text).toContain('Copyright (C) 2012-2020 by various contributors');
+    expect(text).toContain('Copyright (c) 2015, David Bonnet');
   });
 });
 
@@ -125,10 +134,20 @@ describe('许可证边界', () => {
   it('根 README 有「许可证边界」一节,讲清两个包分开分发', async () => {
     const readme = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
     expect(readme).toContain('## 许可证边界');
-    expect(readme).toContain('MIT');
-    expect(readme).toContain('AGPL-3.0-only');
+    /*
+     * 逐行钉住「包 → 许可证」的**配对**,而不是只查 MIT / AGPL 两个字面量:
+     * 两个词都在页面上时,把两行对调(核心 AGPL、pine MIT)同样会通过。
+     */
+    expect(readme).toMatch(/\|\s*\[`packages\/dsh-invest`\]\([^)]*\)\(核心\)\s*\|\s*MIT\s*\|/);
+    expect(readme).toMatch(
+      /\|\s*\[`packages\/dsh-invest-pine`\]\([^)]*\)\(Pine 引擎\)\s*\|\s*AGPL-3\.0-only\s*\|/,
+    );
     // 连接方式是**服务面**,不是代码依赖 —— 这句话是「核心不认识 Pine」的对外说法。
     expect(readme).toContain('investEngines');
     expect(readme).toContain('dsh-invest-pine');
+    // 第三方清单补全后,README 不能再说「只有 Vela」:MIT 依赖也要点名。
+    expect(readme).toContain('@zag-js/*');
+    expect(readme).toContain('acorn');
+    expect(readme).toMatch(/MIT \/ Apache-2\.0/);
   });
 });

@@ -289,9 +289,15 @@ for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJ
   }
 }
 
-// react 必须是 external(否则整份 react-dom 被打进产物,体积与版本都会失控)。
-if (!clientJs.includes('require("react")')) {
-  problems.push('lib/client.js 里没有 require("react") —— react 没有被标为 external?');
+/*
+ * 平台种子模块必须保持 external。逐个查**实际被 value-import** 的那几个:
+ * `react` 漏了会打进第二份 React;`react/jsx-runtime` 漏了会把运行时也打进来;
+ * `@deepseek-ai/*` 漏了会把宿主 UI 原语及其传递依赖(`@zag-js/*` 等)整包吞进来。
+ */
+for (const external of ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives']) {
+  if (!clientJs.includes(`require(${JSON.stringify(external)})`)) {
+    problems.push(`lib/client.js 里没有 require(${JSON.stringify(external)}) —— 共享 external 没有生效?`);
+  }
 }
 
 if (problems.length > 0) {
