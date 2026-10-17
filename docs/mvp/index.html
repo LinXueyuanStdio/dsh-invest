@@ -1133,6 +1133,14 @@ pre .t{color:#8fd0ff}
 .doc-legend i.host{background:var(--doc-blue)}
 .doc-legend i.data{background:#a78bfa}
 @media (max-width:760px){.doc-node{flex:1 1 100%;max-width:none}}
+/* 分部分隔与目录 */
+.doc-part{margin:66px 0 10px;padding:14px 20px;border-left:4px solid var(--doc-accent);background:var(--doc-accent-soft);border-radius:0 12px 12px 0}
+.doc-part b{display:block;font-size:12px;letter-spacing:.1em;color:var(--doc-accent);margin-bottom:2px}
+.doc-part span{font-size:19px;font-weight:650}
+.doc-part p{margin:6px 0 0;font-size:14px;color:var(--doc-muted)}
+.doc-toc a.part{font-weight:650;color:var(--doc-accent);border-top:1px solid var(--doc-line);padding-top:7px;margin-top:6px}
+.doc-toc a.part span{color:var(--doc-accent)}
+
 </style>
 </head>
 <body>
@@ -1146,44 +1154,130 @@ pre .t{color:#8fd0ff}
 
 <main class="doc-main">
 
-<h1>dsh-invest：引擎、插件与画布</h1>
-<p class="doc-lede"><code>dsh-invest</code> 是一个插件，分两个半边：<b>host 半</b>里跑交易引擎（连接、RPC、注册表、落盘、注入门），<b>client 半</b>在浏览器里既是<b>画布</b>也是<b>执行体</b> —— K 线、画线、Pine 脚本都在那一侧，因为数据在那一侧。数据源、策略、脚本引擎与 agent 动作由<b>应用层插件</b>以「声明 + 纯逻辑」注册进来——它们就是普通 cordis 插件，装载、卸载与热重载全部由框架自动完成。本文给出：两个执行侧的拓扑、动作契约、图表文档、扩展点与热重载、连接与 RPC、持久化、失败处理与上线清单。</p>
+<h1>dsh-invest 开发者文档</h1>
+<p class="doc-lede">
+一块能画线、能跑 Pine、能被 agent 驱动的画布 —— 这是第一版要交付的东西。
+这份文档从「系统相信什么」讲到「四个场景怎么跑通」，再到宿主引擎与工程细节；
+所有图都由 archify 生成，源在 <code>specs/</code> 下。
+</p>
 
 <div class="doc-tldr">
-  <h2>结论速览</h2>
+  <h2>读前三分钟</h2>
   <ol>
-    <li><b>一个插件，两个执行侧。</b>host 半有引擎；client 半在浏览器里既是画布也是执行体。<b>动作声明自己在哪里执行</b>，路由只看这一个字段 —— 而不是「引擎必须在宿主」或「引擎必须在浏览器」。</li>
-    <li><b>面向 agent 只有一个工具：</b><code>invest_action(name, args)</code>。能力靠 <code>list_actions</code> 在运行期发现；加能力不等于加接口。</li>
-    <li><b>人和 agent 共享一份文档：</b>工作区里的 <code>chart.json</code>。单落盘者 + revision CAS；同一字段冲突时人赢，靠「不自动重试」实现。</li>
-    <li><b>I/O 与状态归引擎，应用层插件只交纯逻辑与声明。</b>连接、订阅表、RPC 关联表、文件句柄、订单状态全部由引擎持有；插件提供 codec、能力清单与 <code>onEvent</code> 纯函数。这一条是热重载在实盘里安全的前提。</li>
-    <li><b>扩展面是扁平的注册表服务。</b>host 侧 <code>investSources</code> / <code>investStrategies</code> / <code>investActions</code> / <code>investEngines</code>，client 侧 <code>investActions</code> / <code>investEngines</code>；各自一个 <code>register()</code>，注册即 effect，清理免费。</li>
-    <li><b>热重载的时序是「旧的被 dispose、新的被 apply」。</b>不需要自建加载器；要做的是让两次注册之间的<b>无策略窗口</b>安全：继续连接、继续落盘、暂停注入。</li>
-    <li><b>HTTP 是 WebSocket 的入口。</b>上游每个方法都能经 <code>POST /v1/sources/{id}/call</code> 变成带 <code>id</code> 的 WS 帧发出；反向（宿主 → 客户端）沿用同一套帧格式，超时一律标记 <code>unknown</code>，先查再重。</li>
-    <li><b>client 半不再是纯投影。</b>它跑脚本、持 bar、执行动作；不回传的只有凭据与下单 —— 那两样仍然只在 host 半。</li>
+    <li><b>两个执行侧。</b>交易引擎在宿主；看盘、画线、跑 Pine 在浏览器 —— 因为 K 线在浏览器。<b>动作声明自己在哪一侧</b>，路由只看这一个字段。</li>
+    <li><b>一个工具。</b>agent 只有 <code>invest_action(name, args)</code>；能力靠 <code>list_actions</code> 在运行期发现，加能力不等于加接口。</li>
+    <li><b>一份文档。</b>工作区里的 <code>chart.json</code>：标的、周期、脚本、画线。单落盘者 + revision CAS；同一字段冲突时人赢。</li>
+    <li><b>一条铁律。</b>一份数据只能有一个真相；一份状态只能有一个写者；一次失败必须落到可重试的说明，而不是永恒的转圈。</li>
+    <li><b>第一版的验收是这一分钟：</b>你说「加一条 EMA20」，不点任何按钮，线出现；你画一条线，agent 能引用；刷新都还在。</li>
   </ol>
 </div>
 
 <nav class="doc-toc">
-  <a href="#s1"><span>01</span>拓扑：一个插件，两个执行侧</a>
-  <a href="#s2"><span>02</span>扩展面：扁平的注册表服务</a>
-  <a href="#s3"><span>03</span>动作契约：invest_action</a>
-  <a href="#s4"><span>04</span>图表文档：chart.json</a>
-  <a href="#s5"><span>05</span>脚本与引擎</a>
-  <a href="#s6"><span>06</span>热重载：框架与引擎的分工</a>
-  <a href="#s7"><span>07</span>WebSocket 连接管理</a>
-  <a href="#s8"><span>08</span>HTTP 打进 WebSocket：RPC</a>
-  <a href="#s9"><span>09</span>HTTP API 面</a>
-  <a href="#s10"><span>10</span>CLI：独立交付物</a>
-  <a href="#s11"><span>11</span>client 半：从 UI 到执行体</a>
-  <a href="#s12"><span>12</span>提示词路由：意图与准入</a>
-  <a href="#s13"><span>13</span>落盘与文件缓存</a>
-  <a href="#s14"><span>14</span>时序：数据面、控制面、图表与回测</a>
-  <a href="#s15"><span>15</span>失败模式与防护</a>
-  <a href="#s16"><span>16</span>参数、上线清单与待定决策</a>
+  <a class="part" href="#p0"><span>第一部分</span>认识</a>
+  <a href="#s1"><span>01</span>怎么读这份文档</a>
+  <a href="#s2"><span>02</span>愿景与边界</a>
+  <a href="#s3"><span>03</span>概念与术语</a>
+  <a class="part" href="#p1"><span>第二部分</span>架构</a>
+  <a href="#s4"><span>04</span>全景：一个插件，两个执行侧</a>
+  <a href="#s5"><span>05</span>执行侧与数据面</a>
+  <a href="#s6"><span>06</span>插件系统：四个注册表</a>
+  <a href="#s7"><span>07</span>生命周期：装载、就绪、接管、卸载</a>
+  <a class="part" href="#p2"><span>第三部分</span>契约</a>
+  <a href="#s8"><span>08</span>动作契约：invest_action</a>
+  <a href="#s9"><span>09</span>图表文档：chart.json</a>
+  <a href="#s10"><span>10</span>脚本与引擎</a>
+  <a class="part" href="#p3"><span>第四部分</span>客户端半</a>
+  <a href="#s11"><span>11</span>页面、路径与 ready</a>
+  <a href="#s12"><span>12</span>画布与观测面</a>
+  <a class="part" href="#p4"><span>第五部分</span>MVP 场景</a>
+  <a href="#s13"><span>13</span>场景一：打开就看见</a>
+  <a href="#s14"><span>14</span>场景二：让 agent 加一条均线</a>
+  <a href="#s15"><span>15</span>场景三：你画线，agent 读</a>
+  <a href="#s16"><span>16</span>场景四：跑一次回测</a>
+  <a class="part" href="#p5"><span>第六部分</span>宿主半</a>
+  <a href="#s17"><span>17</span>连接管理</a>
+  <a href="#s18"><span>18</span>RPC 与反向通道</a>
+  <a href="#s19"><span>19</span>HTTP API 面</a>
+  <a href="#s20"><span>20</span>CLI：独立交付物</a>
+  <a href="#s21"><span>21</span>落盘与文件缓存</a>
+  <a href="#s22"><span>22</span>提示词路由：意图与准入</a>
+  <a class="part" href="#p6"><span>第七部分</span>工程</a>
+  <a href="#s23"><span>23</span>失败模式与防护</a>
+  <a href="#s24"><span>24</span>参数与上线清单</a>
+  <a href="#s25"><span>25</span>待定决策</a>
 </nav>
+<div class="doc-part" id="p0"><b>第一部分</b><span>认识</span><p>先建立共识：这个系统相信什么、由哪些词组成。读完这三章，后面的每一节都不该再出现新概念。</p></div>
+<h2 id="s1"><span class="doc-num">01</span>怎么读这份文档</h2>
+<p>
+这不是一份「架构说明」，是一份<b>能照着做</b>的开发者文档：它先讲清这个系统相信什么、由哪些东西组成，
+再逐个给出契约与实现，最后用四个 MVP 场景把它们串起来。
+</p>
 
-<h2 id="s1"><span class="doc-num">01</span>拓扑：一个插件，两个执行侧</h2>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>你是</th><th>从这里开始</th><th>为什么</th></tr></thead>
+  <tbody>
+    <tr><td>想用起来</td><td><a href="#s13">第五部分 · MVP 场景</a></td><td>四个场景就是第一版要跑通的东西</td></tr>
+    <tr><td>要改代码</td><td><a href="#s8">第三部分 · 契约</a></td><td>动作、文档、引擎三个契约定了，其余都是实现</td></tr>
+    <tr><td>要接交易所 / 上实盘</td><td><a href="#s17">第六部分 · 宿主半</a></td><td>连接、RPC、落盘、注入门都在那里</td></tr>
+  </tbody>
+</table></div>
 
+<h3>三个约定</h3>
+<ul>
+  <li><b>代码块是草图，不是最终签名。</b>它们的用途是表达形状与约束；真正的类型以仓库里的 <code>src/**</code> 为准。</li>
+  <li><b>凡是「某个参照项目这么做」或「宿主有这个语义」，都给 <code>路径:行号</code>。</b>写不出行号的，只能写「它声称」。</li>
+  <li><b>图 1–8 按出现顺序编号。</b>每张图都能在 <code>specs/</code> 下找到可重新生成的源。</li>
+</ul>
+
+<h2 id="s2"><span class="doc-num">02</span>愿景与边界</h2>
+<p>
+<b>一句话：</b>把看盘、研究、交易这三件事接进 agent 会话 —— agent 不只是在旁边聊天，
+它能在你的图上动手、能读懂你画的东西，而它做的每一件事你都看得见、能回退。
+</p>
+
+<h3>三个真实时刻</h3>
+<div class="doc-flow">
+  <div class="doc-flow-step"><b>看盘</b><em>你</em>打开右侧栏的 invest tab，看到一块专业 K 线画布</div>
+  <div class="doc-flow-step"><b>研究</b><em>你</em>「加一条 EMA20，再标出最近三次金叉」—— agent 写 Pine，线自己出现</div>
+  <div class="doc-flow-step"><b>交易</b><em>你</em>把结论写进回测，跑完再决定要不要进模拟盘</div>
+</div>
+
+<h3>三条边界</h3>
+<ul>
+  <li><b>不替人做交易判断。</b>系统能算、能画、能回测，但「买不买」永远是人或人写的策略说了算。</li>
+  <li><b>不在界面里算交易逻辑。</b>UI 只呈现事实；任何「这个信号看起来不错」都属于策略插件。</li>
+  <li><b>凭据只在必须持有它的那一侧。</b>浏览器永远拿不到交易所密钥；可视化组件永远不下单。</li>
+</ul>
+
+<div class="doc-key">
+  <b>成功的定义只有一条：</b>你说「加一条 EMA20」，<b>不用点任何按钮</b>，线出现在图上；
+  你拉一条支撑位，agent 下一次就能引用它；刷新页面，两样都还在。
+  这一分钟跑通了，架构才算成立 —— 其余每一章都是为了让这一分钟可靠。<a href="#s13">场景二</a>就是这个验收。
+</div>
+
+<h2 id="s3"><span class="doc-num">03</span>概念与术语</h2>
+<p>
+全文只用这十个词。它们在这里定义一次，后面不再重新解释；如果某一章用了别的说法，那是文档的 bug。
+</p>
+
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>术语</th><th>一句话定义</th><th>细节</th></tr></thead>
+  <tbody>
+    <tr><td><b>动作</b> Action</td><td>agent 能做的一件事：名字 + 参数 schema + 执行函数 + <code>side</code></td><td><a href="#s8">08</a></td></tr>
+    <tr><td><b>执行侧</b> side</td><td>动作在哪里执行：<code>client</code>（浏览器）或 <code>host</code>（宿主进程）</td><td><a href="#s5">05</a></td></tr>
+    <tr><td><b>注册表</b></td><td>一个扁平的 <code>ctx</code> 服务，<code>register()</code> 返回幂等 disposer</td><td><a href="#s6">06</a></td></tr>
+    <tr><td><b>引擎</b> Engine</td><td>把脚本和 bar 变成输出的东西：<code>run(script, bars) → plots</code></td><td><a href="#s10">10</a></td></tr>
+    <tr><td><b>图表文档</b></td><td>工作区里的 <code>chart.json</code>：标的、周期、脚本、画线。人机共享的唯一状态</td><td><a href="#s9">09</a></td></tr>
+    <tr><td><b>revision</b></td><td>文档的版本号，写入时做 CAS；撞车回 <code>stale-revision</code></td><td><a href="#s9">09</a></td></tr>
+    <tr><td><b>目的地路径</b> path</td><td>界面里的一个页面：<code>chart</code>、<code>backtest/&lt;id&gt;</code>…；<code>auto_open_path</code> 指向它</td><td><a href="#s11">11</a></td></tr>
+    <tr><td><b>代际</b> generation</td><td>插件每一次装载的编号；引擎只投喂最新代际</td><td><a href="#s7">07</a></td></tr>
+    <tr><td><b>宿主引擎</b></td><td>host 半里持有连接、落盘、注入门的那一套</td><td><a href="#s17">17</a></td></tr>
+    <tr><td><b>客户端执行体</b></td><td>浏览器里那个正在执行的页面：画布 + 动作执行 + 文档提交</td><td><a href="#s12">12</a></td></tr>
+  </tbody>
+</table></div>
+
+<div class="doc-part" id="p1"><b>第二部分</b><span>架构</span><p>全景、数据、插件、生命周期。读完这部分，你应该能在白板上画出这个系统，并说清每个箭头为什么存在。</p></div>
+<h2 id="s4"><span class="doc-num">04</span>全景：一个插件，两个执行侧</h2>
 <p>
 一个插件、两个半边，这是 v1 就定下的形状。合并后的架构在它上面只加了一条：
 <b>「哪一侧」不是插件的身份，而是动作的字段</b>。交易引擎仍然在 host 半；
@@ -1331,8 +1425,8 @@ pre .t{color:#8fd0ff}
         <text data-detail="context" x="360" y="605" class="t-muted" font-size="9" text-anchor="middle">分片 + catalog</text>
         </g>
 
-        <g id="d1-node-client" data-node-id="d1-client" data-node-label="client 半 · UI" tabindex="0" role="button" aria-label="聚焦client 半 · UI，dsh-invest client 半, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="dsh-invest client 半" data-node-context="架构组件">
-          <title>client 半 · UI · dsh-invest client 半 · 架构组件</title>
+        <g id="d1-node-client" data-node-id="d1-client" data-node-label="client 半" tabindex="0" role="button" aria-label="聚焦client 半，画布 · 执行体, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="画布 · 执行体" data-node-context="架构组件">
+          <title>client 半 · 画布 · 执行体 · 架构组件</title>
           <rect x="1030" y="50" width="160" height="70" rx="6" class="c-mask"/>
           <rect x="1030" y="50" width="160" height="70" rx="6" class="c-frontend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1036 56) scale(0.6875)">
@@ -1341,8 +1435,8 @@ pre .t{color:#8fd0ff}
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1110" y="83" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">client 半 · UI</text>
-        <text data-detail="context" x="1110" y="99" class="t-muted" font-size="9" text-anchor="middle">dsh-invest client 半</text>
+          <text data-node-label="" data-detail-anchor="" x="1110" y="83" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">client 半</text>
+        <text data-detail="context" x="1110" y="99" class="t-muted" font-size="9" text-anchor="middle">画布 · 执行体</text>
         </g>
 
         <!-- Connection labels -->
@@ -1605,8 +1699,34 @@ pre .t{color:#8fd0ff}
   <b>一条贯穿全文的原则：</b>凡是「有状态、有副作用的 I/O」都放在引擎里，凡是「能写成纯函数的决策逻辑」都放在插件里。这条线画清楚之后，热加载就从一件危险的事变成一次函数替换。
 </div>
 
-<h2 id="s2"><span class="doc-num">02</span>扩展面：扁平的注册表服务</h2>
+<h2 id="s5"><span class="doc-num">05</span>执行侧与数据面</h2>
+<p>
+上一章说「动作声明自己在哪里执行」。同样的自由度还有一个：<b>数据来自哪一侧</b>。
+把这两个轴分开，才能解释为什么「看盘时 client 半很厚」和「回测时 client 半很薄」并不矛盾 —— 它们是两个不同的动作。
+</p>
 
+<h3>三条数据路径</h3>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>路径</th><th>谁发起</th><th>数据在哪</th><th>可观测性</th><th>典型用途</th></tr></thead>
+  <tbody>
+    <tr><td><b>浏览器直连</b><br><code>BINANCE:BTCUSDT</code></td><td>浏览器</td><td>Vela 自己的 bar 数组</td><td>宿主看不见</td><td>看盘，快、零往返</td></tr>
+    <tr><td><b>宿主数据源</b><br><code>BINANCE.HOST:BTCUSDT</code></td><td>宿主</td><td>宿主内存缓存（第一版不落盘）</td><td>可缓存、可限速、可审计</td><td>需要宿主知道你在看什么</td></tr>
+    <tr><td><b>工作区文件</b><br><code>backtest/&lt;name&gt;/data</code></td><td>宿主</td><td>磁盘</td><td>可 diff、可重放</td><td>回测</td></tr>
+  </tbody>
+</table></div>
+
+<p>
+前两条路径覆盖同样的三个 venue，用<b>标的前缀</b>区分。Vela 的符号文法本来就允许一个 venue 有多个变体
+（它自己的例子是 <code>BINANCE.US:BTCUSDT</code>），所以 <code>BINANCE.HOST:</code> 不是我们发明的语法。
+</p>
+
+<div class="doc-key">
+  <b>只有一条铁律：一份数据只能有一个真相。</b>同一个标的、同一个周期，不要同时从两条路取数来「互相校验」——
+  那会得到两条略有差异的曲线，而差异没有报错、只有分歧。画布的状态行必须显示<b>当前走的是哪条路</b>，
+  否则用户会把宿主缓存当成实时行情。
+</div>
+
+<h2 id="s6"><span class="doc-num">06</span>插件系统：四个注册表</h2>
 <p><code>dsh-invest</code> 是宿主里的一个 cordis 插件，分 client 半与 host 半。扩展它的<b>数据源插件</b>与<b>策略插件</b>同样是 cordis 插件——它们是 <code>dsh-invest</code> 的<b>应用层</b>，与宿主里任何其他插件同权限、同生命周期、同一套装载与卸载机制。所以 <code>dsh-invest</code> 不需要发明插件系统，它只需要<b>提供几个扁平服务</b>，每个服务就是一个注册表。</p>
 
 <div class="doc-tablewrap"><table>
@@ -1631,7 +1751,7 @@ pre .t{color:#8fd0ff}
 
 <p>不在 <code>ctx.invest</code> 下面挂两个子注册表，有三个具体代价：<code>inject</code> 粒度会退化成「要么全要要么全不要」；<code>ctx.isolate</code> 与 loader 的 isolate 以<b>服务名</b>为单位，嵌套注册表无法分别隔离；<code>ctx.invest</code> 读起来像领域服务，而不是注册表容器。</p>
 
-<h3>2.1 两个服务定义（草图）</h3>
+<h3>6.1 两个服务定义（草图）</h3>
 <div class="doc-code-label">TypeScript · dsh-invest host 半提供</div>
 <pre><code><span class="k">interface</span> <span class="t">InvestSourcesService</span> {
   <span class="c">// 注册面：返回幂等 disposer</span>
@@ -1667,7 +1787,7 @@ pre .t{color:#8fd0ff}
 }</code></pre>
 <p>参考插件用了同样的手法：<code>exports</code> 里单列 <code>./client/service</code> 与 <code>./client/api</code>，消费方按需引用（<code>dsh-better-sidebar/package.json</code>）。</p>
 
-<h3>2.2 谁提供、谁消费</h3>
+<h3>6.2 谁提供、谁消费</h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>角色</th><th>是谁</th><th>怎么用</th></tr></thead>
   <tbody>
@@ -1700,10 +1820,12 @@ pre .t{color:#8fd0ff}
 }</code></pre>
 
 <div class="doc-note">
-  <b>两个服务都在 host 半。</b>client 半是浏览器里跑的，拿不到宿主服务，所以 UI 不 <code>inject</code> 这两个服务——它通过 <code>dsh-invest</code> 自己的远程面读状态。如果以后要让第三方往 UI 里加面板，再按参考插件的做法，在 client 半另提供一个浏览器侧的门面服务（<code>betterSidebar</code> 就是 client-only 的），把 tab 类型注册进 <code>ctx.slots</code> 与 <code>ctx.sidebarRightTabs</code>。
+  <b><code>investSources</code> 与 <code>investStrategies</code> 在 host 半。</b>client 半是浏览器里跑的，拿不到这两个服务：它通过 <code>dsh-invest</code> 自己的远程面读状态。
+  但 client 半<b>也有</b>注册表 —— <code>investActions</code> 与 <code>investEngines</code> 在两侧各有一份实现（<a href="#s8">08</a>、<a href="#s10">10</a>）；
+  四个服务共同的服务化形状见上一节的表。要让第三方往 UI 里加面板，按参考插件的做法注册 tab 类型（<code>ctx.slots</code> 与 <code>ctx.sidebarRightTabs</code>）即可。
 </div>
 
-<h3>2.3 注册的四条约定</h3>
+<h3>6.3 注册的四条约定</h3>
 <ol>
   <li><b><code>register(def): () => void</code> 返回幂等 disposer，调用点包在 <code>ctx.effect(..., 'label')</code> 里。</b>于是热重载的清理是免费的：插件被卸载或热重载时框架自动释放。反过来是一条纪律——<b>任何绕过注册表 new 出来的长生命周期对象都不会被释放</b>，重载后就是残留。</li>
   <li><b>注册表只收元数据，不收渲染体。</b>策略状态要出现在右侧栏，走 DSH 的槽位：descriptor 用策略 <code>id</code> 做 key 注册进 <code>ctx.slots.register({ name, key }, Component)</code>，需要独立页面时再往 <code>ctx.sidebarRightTabs.register({ id, kind: id, ... })</code> 注册一个 tab 类型——参考插件正是这么把 <code>registerTab</code> 适配到这两处的（<code>src/client/native/index.ts:293-329</code>）。<b>不要把 React 组件塞进策略注册表。</b></li>
@@ -1711,11 +1833,11 @@ pre .t{color:#8fd0ff}
   <li><b>内置数据源与内置策略走同一条公开路径注册。</b>参考插件明确写着 builtins register themselves too（<code>src/client/service.ts:167</code>），本仓一方也是这么做的。内置走捷径、外部走接口，接口会在第一周就腐烂。</li>
 </ol>
 
-<h3>2.4 职责分工</h3>
+<h3>6.4 职责分工</h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>角色</th><th>持有</th><th>不持有</th></tr></thead>
   <tbody>
-    <tr><td><b>引擎</b>（host 半）</td><td>上游连接、订阅表、RPC 关联表、两个注册表、策略代际、文件句柄、订单状态</td><td>不下单决策；只执行被意图驱动的动作</td></tr>
+    <tr><td><b>引擎</b>（host 半）</td><td>上游连接、订阅表、RPC 关联表、四个注册表、策略代际、文件句柄、订单状态</td><td>不下单决策；只执行被意图驱动的动作</td></tr>
     <tr><td><b>注入门</b>（host 半）</td><td>Agent 会话句柄、准入门、审计流水</td><td>不碰上游连接；不改写路由意图</td></tr>
     <tr><td><b>数据源插件</b>（应用层）</td><td>协议 codec、能力清单、握手描述、凭据引用</td><td>不自行开 socket、不持定时器、不写缓存目录</td></tr>
     <tr><td><b>策略插件</b>（应用层）</td><td><code>onEvent</code> 纯函数、订阅声明、参数</td><td>不直接下单、不直接注入、不持任何 IO</td></tr>
@@ -1724,7 +1846,7 @@ pre .t{color:#8fd0ff}
 </table></div>
 <p>由于应用层插件被完全信任，上表的「不持有」是<b>工程约定而不是安全边界</b>：违反它不会导致权限问题，但会让热重载变得不安全——引擎持有的东西能跨越代际，插件持有的东西不能。这条区别值得在插件模板里写死。</p>
 
-<h3>2.5 命名与版本</h3>
+<h3>6.5 命名与版本</h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>维度</th><th>约定</th><th>为什么</th></tr></thead>
   <tbody>
@@ -1737,7 +1859,7 @@ pre .t{color:#8fd0ff}
   </tbody>
 </table></div>
 
-<h3>2.6 模块：包与依赖</h3>
+<h3>6.6 模块：包与依赖</h3>
 
 <p>
 插件族按「一个能力一个包」切，包名统一 <code>dsh-invest-&lt;kind&gt;-&lt;id&gt;</code>；
@@ -1898,332 +2020,7 @@ pre .t{color:#8fd0ff}
   核心通过可选 peer 声明它，装不上就降级 —— 画布与画线照常，脚本动作回 <code>engine-missing</code>。
 </div>
 
-<h2 id="s3"><span class="doc-num">03</span>动作契约：invest_action</h2>
-
-<p>
-这一节是全文最需要被逐字实现的部分。原则只有一条：<b>面向 agent 的接口永远只有一个</b>。
-加一个能力，就是加一个动作，不是加一个接口。这条之所以重要，是因为 agent 的工具表是有限的上下文，
-每加一个工具，模型就要重新学会它；而动作是运行期发现的，加一百个也不占一寸提示词。
-</p>
-
-<h3>3.1 一个工具</h3>
-
-<pre><code>invest_action(name, args)  <span class="c">// 唯一工具</span>
-  → { ok: true,  result, revision? }
-  → { ok: false, code, message, retryable, hint? }</code></pre>
-
-<p>
-工具描述里写死一句话：<b>动手之前先 <code>list_actions</code></b>。它既是能力发现，也是导航动作 ——
-目标页面没打开时，宿主自己开不了窗，只能请客户端代劳（见 3.4）。
-</p>
-
-<div class="doc-note">
-  <b>实现细节（已核）：</b><code>ctx.tools.register()</code> 要求工具声明
-  <code>output: { schema, render, presentationMeta? }</code>
-  （<code>packages/core/tools/src/index.ts:1071-1079</code>）—— <b>渲染函数是工具的一部分</b>，
-  它决定会话里那条结果行长什么样。所以失败码要能被 <code>render</code> 直接画出来
-  （「这个动作超时了，状态未知」），而不是让用户去翻日志。
-</div>
-
-<h3>3.2 动作的形状</h3>
-
-<pre><code>interface <span class="t">InvestAction</span> {
-  <span class="c">/** 全局唯一，建议 '域.动词'，例：'chart.run_script'。重复注册抛错。 */</span>
-  name: string
-  <span class="c">/** 在哪一侧执行。路由只看这一个字段。 */</span>
-  side: 'client' | 'host'
-  <span class="c">/** 一句话说明，进 list_actions 与工具描述。 */</span>
-  title: string
-  <span class="c">/** 参数 schema（JSON Schema 子集）。agent 靠它自检，宿主靠它预校验。 */</span>
-  args: <span class="t">JsonSchema</span>
-  <span class="c">/** 目的地路径。省略 = 任意页面都能执行；给出 = 需要那个页面在场（缺了就导航过去）。 */</span>
-  autoOpen?: string
-  <span class="c">/** pure 可任意重试；mutable 成功后推进 revision，撞车即 stale-revision。 */</span>
-  idempotency: 'pure' | 'mutable'
-  <span class="c">/** 超过这个时间就是 unknown，不是失败（见 3.5）。 */</span>
-  timeoutMs?: number
-  run(ctx: <span class="t">ActionContext</span>, args: unknown): Promise&lt;unknown&gt;
-}</code></pre>
-
-<h3>3.3 list_actions：能力清单</h3>
-
-<p>
-<code>list_actions</code> 本身也是一个动作，因此它同样能带 <code>autoOpen</code>。典型起手式：
-</p>
-
-<pre><code>invest_action("list_actions", { auto_open_path: "invest" })</code></pre>
-
-<p>
-它返回<b>两侧合并</b>后的清单，以及客户端此刻的状态：
-</p>
-
-<pre><code>{
-  "actions": [
-    { "name": "chart.run_script", "side": "client", "autoOpen": "chart",
-      "idempotency": "pure", "timeoutMs": 20000,
-      "args": { "type": "object", "required": ["source"],
-                "properties": { "source": { "type": "string" },
-                                "last": { "type": "integer", "maximum": 500 } } } },
-    { "name": "chart.apply_script", "side": "client", "idempotency": "mutable" },
-    { "name": "backtest.run", "side": "host", "idempotency": "mutable" }
-  ],
-  "client": { "connected": true, "workspace": "/Users/…/dsh-invest", "revision": 42,
-              "path": "chart", "paths": ["chart"] },
-  "engines": [{ "language": "pine", "side": "client", "incremental": true }]
-}</code></pre>
-
-<p>
-清单里带 <code>client.connected</code> 与 <code>revision</code>，是为了让 agent 在动手<b>之前</b>
-就知道「界面开着没有」「我看到的是哪一版」。少这两个字段，它就只能靠调一次试试来发现状态 ——
-那是把一次查询变成一次失败。
-</p>
-
-<div class="doc-key">
-  <b><code>auto_open_path</code> 是导航目的地，不是「打开图表」。</b>
-  它指向界面里的一个<b>页面</b>，而页面是会长的：第一版只有 <code>chart</code>（看盘），
-  之后会有回测列表、单次回测报告、模拟盘、实盘。契约里<b>不写死任何一个页面名</b> ——
-  动作只声明「我要去哪个路径」，页面自己负责在那个路径上挂载并注册它的动作。
-  于是加一个页面不需要动动作契约，只需要在清单的 <code>paths</code> 里多一项。
-</div>
-
-<h3>3.4 路由与开窗</h3>
-
-<pre><code>agent ──invest_action(name, args)──▶ 宿主工具
-                                      │
-                        ┌─────────────┴─────────────┐
-                        │ side === 'host'           │ side === 'client'
-                        ▼                           ▼
-                 宿主侧执行体                   有客户端吗？
-                 （回测 / 下单 / …）           ├─ 没有 → 有 autoOpen 吗？
-                        │                      │         ├─ 是 → 请客户端开 tab，等 ready
-                        │                      │         └─ 否 → client-unavailable
-                        │                      └─ 有 → WS 下发 cmd(id) → 等 res
-                        └──────────────┬───────────────┘
-                                       ▼
-                            { ok, result }  |  { ok:false, code }</code></pre>
-
-<p>
-「有客户端」不是「tab 开着」，而是<b>页面里的插件运行时已经启动</b>。这条区分决定了导航能不能成立：
-</p>
-
-<div class="doc-tablewrap">
-<table>
-  <thead><tr><th>页面</th><th>invest tab</th><th>能做什么</th></tr></thead>
-  <tbody>
-    <tr><td>开着</td><td>开着，且正停在目标路径</td><td>全部客户端动作</td></tr>
-    <tr><td>开着</td><td>没开，或停在别的路径</td><td><b>能</b>：宿主下发 navigate → 客户端 <code>ctx.sidebarRight.openTab(kind)</code> + 路由到 <code>autoOpen</code> → 页面挂载并回报 ready</td></tr>
-    <tr><td>没开</td><td>—</td><td><b>不能</b>：<code>client-unavailable</code>，只能请人打开</td></tr>
-  </tbody>
-</table>
-</div>
-
-<p>第一版只有一个目的地，但契约按「会有很多个」来写：</p>
-
-<div class="doc-tablewrap">
-<table>
-  <thead><tr><th>path</th><th>页面</th><th>典型动作</th><th>第一版</th></tr></thead>
-  <tbody>
-    <tr><td><code>chart</code></td><td>看盘</td><td><code>chart.run_script</code> / <code>chart.apply_script</code> / <code>chart.get_state</code></td><td>✓</td></tr>
-    <tr><td><code>backtest</code></td><td>回测列表</td><td><code>backtest.list</code> / <code>backtest.run</code>（列表页只负责显示进度）</td><td>后续</td></tr>
-    <tr><td><code>backtest/&lt;id&gt;</code></td><td>单次回测报告</td><td><code>backtest.report</code>（只读）</td><td>后续</td></tr>
-    <tr><td><code>paper</code></td><td>模拟盘</td><td>持仓、挂单、成交的只读视图</td><td>后续</td></tr>
-    <tr><td><code>live</code></td><td>实盘</td><td>同上 + 强确认的人工操作</td><td>后续</td></tr>
-  </tbody>
-</table>
-</div>
-
-<div class="doc-note">
-  <b>为什么页面的存在与否不影响契约：</b><code>list_actions</code> 的 <code>paths</code> 是<b>本次部署真的有的页面</b>。
-  agent 拿到的是一份「这一台机器上现在能去哪儿」的清单 —— 不是一份写死在文档里的路线图。
-  请求一个不存在的路径回 <code>unknown-path</code>，并附上当前 <code>paths</code>。
-</div>
-
-<p>
-所以连接必须建在<b>页面级</b>的 <code>apply</code> 里，而不是 tab 的组件里 ——
-否则「tab 没开」就等于「没有客户端」，自动开窗永远不可达。客户端连上时报出它代表的工作区与当前 revision；
-宿主只把动作转发给<b>声明了同一工作区</b>的页面，不跨工作区借用执行体。
-</p>
-
-<div class="doc-note">
-  <b>一条不变量：</b>同一时刻一个工作区最多只有一个客户端执行体。多标签页时<b>后连上的接管</b>，
-  旧的那个收到 <code>superseded</code> 并转只读。没有这条，两个页面各自写文档会让 revision 打架。
-</div>
-
-<h3>3.5 失败语义</h3>
-
-<p>
-沿用全文的硬规则：<b>失败是带 code 的返回值，不是异常</b>；而且 <b><code>unknown</code> 不等于失败</b>。
-每个码自带 <code>retryable</code>，由码推导，不允许调用方自己填。
-</p>
-
-<div class="doc-tablewrap">
-<table>
-  <thead><tr><th>code</th><th>含义</th><th>agent 该做什么</th></tr></thead>
-  <tbody>
-    <tr><td><code>bad-args</code></td><td>参数过不了 schema</td><td>改参数重试，不要换个说法硬试</td></tr>
-    <tr><td><code>action-unknown</code></td><td>没有这个动作</td><td>调一次 <code>list_actions</code></td></tr>
-    <tr><td><code>client-unavailable</code></td><td>需要画布，但没有页面</td><td>请人打开，或改走 host 侧动作</td></tr>
-    <tr><td><code>ui-not-ready</code></td><td>已请求导航，目标页面还没挂载完</td><td><b>可重试</b>：1 秒一次，上限 10 次</td></tr>
-    <tr><td><code>unknown-path</code></td><td>这个部署里没有该路径</td><td>读 <code>paths</code>，改去存在的页面</td></tr>
-    <tr><td><code>timeout</code></td><td>超过 <code>timeoutMs</code> 没回包；<b>状态未知</b></td><td><b>先查后重</b>：读 revision 确认是否已生效</td></tr>
-    <tr><td><code>engine-missing</code></td><td>没注册该语言的引擎</td><td>装包，或换别的路径</td></tr>
-    <tr><td><code>script-error</code></td><td>Pine 编译/运行失败，<b>带行号</b></td><td>改脚本，不要原样重试</td></tr>
-    <tr><td><code>stale-revision</code></td><td>要改的文档已不是最新</td><td>重读，在新版本上重做</td></tr>
-    <tr><td><code>superseded</code></td><td>本客户端已被另一个标签页接管</td><td>由人处理；agent 只报告</td></tr>
-    <tr><td><code>not-implemented</code></td><td>契约有、实现没有</td><td>不要重试</td></tr>
-  </tbody>
-</table>
-</div>
-
-<h2 id="s4"><span class="doc-num">04</span>图表文档：chart.json</h2>
-
-<p>
-图上的一切 —— 标的、周期、跑着的脚本、你画的线 —— 必须有一份<b>画布之外</b>的表示。
-不然 agent 看不见你在做什么，刷新一次就全没了。
-</p>
-
-<h3>4.1 为什么是文件</h3>
-
-<p>
-它是工作区里的一个文件：<code>&lt;workspace&gt;/.dsh-invest/chart.json</code>。三个具体的理由：
-agent 用<b>普通文件工具</b>就能读，不必非得走 <code>invest_action</code>；<code>git diff</code> 看得见画线的变化；
-备份与迁移不需要任何工具。第一版<b>不</b>复用它已经退役的 domain 存储层，而是一个小而专的原子写
-（临时文件 → fsync → rename）。
-</p>
-
-<h3>4.2 形状</h3>
-
-<pre><code>{
-  "schemaVersion": 1,
-  "revision": 42,
-  "symbol": "BINANCE:BTCUSDT",
-  "timeframe": "60",
-  "view": { "from": 1730000000000, "to": 1732600000000 },
-  "studies": [
-    { "id": "s_ema20", "language": "pine", "visible": true, "title": "EMA 20",
-      "source": "//@version=6\nindicator(\"EMA 20\", overlay=true)\nplot(ta.ema(close, 20))" }
-  ],
-  "drawings": [
-    { "id": "d_1", "type": "trendline", "style": { "color": "#e11d48" },
-      "points": [{ "time": 1731200000000, "price": 41200 }, { "time": 1732400000000, "price": 43650 }],
-      "label": "压力位" }
-  ],
-  "reports": []
-}</code></pre>
-
-<div class="doc-tablewrap">
-<table>
-  <thead><tr><th>字段</th><th>权威是谁</th><th>为什么</th></tr></thead>
-  <tbody>
-    <tr><td><code>symbol</code> / <code>timeframe</code> / <code>view</code></td><td>浏览器</td><td>它知道你现在看的是什么</td></tr>
-    <tr><td><code>drawings</code></td><td>浏览器</td><td>人画的线在屏幕上；Vela 的画线模型本来就能整份导出 JSON</td></tr>
-    <tr><td><code>studies</code></td><td>两侧都可改</td><td>agent 用 <code>apply_script</code> 加，人在界面上删</td></tr>
-    <tr><td><code>reports</code></td><td>宿主</td><td>回测结果由宿主产生，浏览器只读</td></tr>
-  </tbody>
-</table>
-</div>
-
-<h3>4.3 谁写，怎么不打架</h3>
-
-<p>
-<b>落盘者只有一个</b>：宿主的 <code>investDocuments</code>。提交方可以是两侧，但都走同一个入口：
-</p>
-
-<pre><code>commit(patch, baseRevision) → { revision } | { code: 'stale-revision', revision }</code></pre>
-
-<ul>
-  <li><b>revision 是 CAS。</b>提交时带上你读到的版本，宿主发现过期就拒绝，而不是合并 ——
-  合并会把两个作者的意图揉成第三个谁也没写过的状态。</li>
-  <li><b>字段级不冲突。</b>浏览器写画布字段，宿主写 <code>reports</code>，天然不重叠。</li>
-  <li><b>同一字段冲突时人赢 —— 靠「不自动重试」实现，不靠合并。</b>人的操作直接发生在屏幕上，
-  它是「你现在看到什么」的唯一权威。所以 agent 的 <code>mutable</code> 动作撞上 <code>stale-revision</code> 时，
-  工具<b>不替它重放</b>：把错误交回去，让它自己重读、自己决定。否则你刚删掉的脚本会被它悄悄加回来。</li>
-</ul>
-
-<div class="doc-warn">
-  <b>一个刻意的取舍：文档里不存 K 线。</b>存了就要回答「存多少、什么时候过期、和交易所对不上怎么办」，
-  而这些问题第一版都没有真实需求。坐标用<b>时间 + 价格</b>锚定，所以换周期、重新加载数据之后，
-  画线仍然钉在正确的位置上。
-</div>
-
-<h2 id="s5"><span class="doc-num">05</span>脚本与引擎</h2>
-
-<p>
-引擎的契约只有一件事：<b>给定脚本和 bar，返回输出</b>。两侧各有一个适配器，实现同一个接口。
-</p>
-
-<h3>5.1 契约</h3>
-
-<pre><code>interface <span class="t">InvestEngine</span> {
-  language: string        <span class="c">// 'pine'</span>
-  side: 'client' | 'host'
-  <span class="c">/** 增量重算 / 可见区间 / request.security —— 只有图表适配器有 */</span>
-  capabilities: { incremental: boolean; visibleRange: boolean; inputs: boolean }
-  run(script: string, bars: readonly <span class="t">Bar</span>[],
-      opts?: { inputs?: Record&lt;string, unknown&gt;; signal?: AbortSignal }): Promise&lt;<span class="t">EngineOutput</span>&gt;
-}
-
-interface <span class="t">EngineOutput</span> {
-  plots: { title: string; color?: string; values: (number | null)[] }[]
-  markers?: { time: number; price: number; kind: 'buy' | 'sell' | 'signal'; text?: string }[]
-  warnings?: { line?: number; message: string }[]
-}</code></pre>
-
-<h3>5.2 两个适配器</h3>
-
-<div class="doc-tablewrap">
-<table>
-  <thead><tr><th>适配器</th><th>底层</th><th>数据</th><th>用途</th><th>包</th></tr></thead>
-  <tbody>
-    <tr><td>图表</td><td>Vela 的 <code>ScriptingEngine</code> 端口，<code>PineEngine</code> / <code>PineWorkerEngine</code></td><td>Vela 自己的 bar</td><td>画在图上、随缩放重算</td><td><code>dsh-invest-pine</code></td></tr>
-    <tr><td>批量</td><td><code>pinets</code> 直接调用</td><td>工作区文件的 bar</td><td>回测</td><td><code>dsh-invest-pine</code></td></tr>
-  </tbody>
-</table>
-</div>
-
-<p>
-不自己写一个 Pine 到 Vela 的桥，是因为 <code>@luxalgo/vela-pinets</code> 已经做了，
-而且走的是 Vela <b>公开</b>的 <code>ScriptingEngine</code> 端口 —— 它不是私有接缝。
-<code>strategy()</code> 的成交标记还已经映射到 Vela 的 trade markers 上。
-</p>
-
-<div class="doc-warn">
-  <b>许可证是结构决策。</b><code>@luxalgo/vela-pinets</code> 是 <b>AGPL-3.0-only</b>，
-  其 peer <code>pinets</code> 是 AGPL-3.0 / 商业双授权；Vela 本体是 Apache-2.0（可进 MIT 产物）。
-  所以 Pine 的两个适配器合成<b>一个 AGPL 包</b> <code>dsh-invest-pine</code>，边界只划一次；
-  核心通过可选 peer 声明它，装不上就降级 —— 画布与画线照常可用，只有脚本动作回 <code>engine-missing</code>。
-  MIT 的包永远不 bundle AGPL 代码：<code>dsh-invest-backtest</code> 通过 <code>investEngines</code> 注册表<b>取用</b>它，两者各自发布。
-</div>
-
-<h3>5.3 输出给 agent 的形状</h3>
-
-<p>
-<code>chart.run_script</code> 默认<b>不返回整条序列</b>。一根 4 小时线跑 500 根、三个 plot 就是 1500 个数 ——
-那是烧上下文，不是让 agent 看见什么。
-</p>
-
-<pre><code>{
-  "series": [
-    { "title": "EMA 20", "last": 43210.5, "min": 41180.2, "max": 44050.9,
-      "changePct": 3.42, "bars": 500, "tail": [43210.5, 43190.0, 43155.4] }
-  ],
-  "crossings": [{ "time": 1732400000000, "kind": "up", "titles": ["EMA 20", "EMA 60"] }],
-  "warnings": []
-}</code></pre>
-
-<p>
-<code>tail</code> 默认 3 根，<code>last</code> 可放大到 500。要让 agent 看全序列，它应该先拿统计量、
-<b>再决定看哪几根</b>。这条和 CLI 的 <code>--limit</code>、<code>--fields</code> 是同一件事：<b>默认有界，投影优先</b>。
-</p>
-
-<div class="doc-note">
-  <b>两个引擎的数值一致性：</b>同一个脚本在两处跑，结果<b>本来就可能不一样</b> ——
-  图上是实时 bar，回测是文件里的历史 bar。这不是 bug，是信息。所以回测结果必须带上数据来源与范围，
-  界面也要显示它：「这条曲线是用哪份数据算的」不能靠记。
-</div>
-
-<h2 id="s6"><span class="doc-num">06</span>热重载：框架负责装载，dsh-invest 负责安全</h2>
-
+<h2 id="s7"><span class="doc-num">07</span>生命周期：装载、就绪、接管、卸载</h2>
 <figure class="doc-figure" data-diagram="04">
   <div class="doc-figure-inner"><svg viewBox="0 0 1080 620" role="img" lang="zh-CN" aria-labelledby="d4-archify-diagram-title d4-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
         <title id="d4-archify-diagram-title">热重载：cordis 自动换掉策略插件</title>
@@ -2434,7 +2231,7 @@ interface <span class="t">EngineOutput</span> {
   <figcaption>图 4：cordis 卸载旧 fiber、装载新 fiber；引擎在两者之间保持连接与落盘，并在新实例注册后接管投喂。</figcaption>
 </figure>
 
-<h3>6.1 框架已经负责的部分</h3>
+<h3>7.1 框架已经负责的部分</h3>
 <p>应用层插件是 cordis 插件，<b>装载、卸载与热重载都由框架完成</b>，<code>dsh-invest</code> 不需要自己实现加载器，也不需要发明 standby 协议。可以直接依赖的语义：</p>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>语义</th><th>依据</th></tr></thead>
@@ -2451,7 +2248,7 @@ interface <span class="t">EngineOutput</span> {
   <b>因此热重载的时序不是「五步换血」，而是「旧的被 dispose、新的被 apply」。</b>框架在 <code>apply</code> 失败时会自动回滚到没有这个插件注册的状态，所以真正需要 <code>dsh-invest</code> 设计的，是<b>两次注册之间那段空档里引擎该怎么表现</b>。
 </div>
 
-<h3>6.2 dsh-invest 必须做的四件事</h3>
+<h3>7.2 dsh-invest 必须做的四件事</h3>
 <ol>
   <li><b>I/O 与状态不放在插件里。</b>socket、订阅表、RPC 关联表、文件句柄都在引擎，所以重载不重连、不丢在途请求、不影响落盘。这是「插件只交纯逻辑」这条设计规则真正的收益。</li>
   <li><b>注册即 effect，且插件不保存跨代际状态。</b>注册返回 disposer 交给 fiber；插件内部任何缓存、游标、累积量都属于本代际，代际结束即失效。需要跨代际的记忆（例如历史波动率）由引擎保管并作为 <code>EngineEvent</code> 的一部分传入。</li>
@@ -2463,7 +2260,7 @@ interface <span class="t">EngineOutput</span> {
   <b>单消费者不变量：任意时刻，同一 topic 只有一个代际在消费。</b>热重载会比手工换代更频繁（改一次代码就触发一次），所以这条不变量更要紧：意图必须带 <code>generation</code>，引擎对落后代际一律拒绝，而不是"尽力处理"。
 </div>
 
-<h3>6.3 参数优先走 volatile 配置</h3>
+<h3>7.3 参数优先走 volatile 配置</h3>
 <p>并不是所有调整都需要重载。把阈值、窗口、权重这类参数声明成 volatile 配置字段，改它们时框架会原地提交新配置、<b>不重启 fiber</b>，因此没有无策略窗口、不重连、不丢在途请求。这是最便宜的一档，也应该是最常用的一档：<b>把可调参数都设计成 volatile，把必须改代码的情况降到最少。</b></p>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>调整对象</th><th>机制</th><th>代价</th></tr></thead>
@@ -2477,206 +2274,330 @@ interface <span class="t">EngineOutput</span> {
   </tbody>
 </table></div>
 
-<h2 id="s7"><span class="doc-num">07</span>WebSocket 连接管理</h2>
+<div class="doc-part" id="p2"><b>第三部分</b><span>契约</span><p>三个契约：动作、文档、引擎。它们定了，剩下都是实现；它们变了，上面所有图都要重画。</p></div>
+<h2 id="s8"><span class="doc-num">08</span>动作契约：invest_action</h2>
+<p>
+这一节是全文最需要被逐字实现的部分。原则只有一条：<b>面向 agent 的接口永远只有一个</b>。
+加一个能力，就是加一个动作，不是加一个接口。这条之所以重要，是因为 agent 的工具表是有限的上下文，
+每加一个工具，模型就要重新学会它；而动作是运行期发现的，加一百个也不占一寸提示词。
+</p>
 
-<p>引擎的第一个职责是把「连上一堆交易所」做成一件无聊的、可观测的、能自愈的事。应用层插件只提供 codec 与握手描述，<b>拨号、心跳、重连、订阅恢复、限速与队列全部在引擎里</b>——所以插件热重载不会导致重连。</p>
+<h3>8.1 一个工具</h3>
 
-<h3>7.1 每源一个连接 actor</h3>
-<pre><code>idle → dialing → handshaking → ready ⇄ degraded
-                     ↑                    │
-                     └──── reconnecting ←──┘   (指数退避 + 抖动)</code></pre>
-<ul>
-  <li><b>握手与鉴权</b>：签名、时间戳同步、订阅配额检查；失败按可重试 / 不可重试分类（凭据错误不重试）。</li>
-  <li><b>心跳与半开检测</b>：优先协议层 <code>ping/pong</code>；上游不支持时用应用层心跳，并检测「心跳正常但数据静默」的假活。</li>
-  <li><b>订阅恢复</b>：进入 <code>ready</code> 后按订阅表重放 <code>subscribe</code>。订阅表是连接状态，不是调用方的临时意图。</li>
-  <li><b>序号缺口</b>：出现缺口就拉快照重建，并把该窗口标记为不可信——不要装作没事继续消费。</li>
-  <li><b>限速</b>：连接级与方法级两层令牌桶；上游限流时进入冷却而不是立刻重试。</li>
-</ul>
+<pre><code>invest_action(name, args)  <span class="c">// 唯一工具</span>
+  → { ok: true,  result, revision? }
+  → { ok: false, code, message, retryable, hint? }</code></pre>
 
-<h3>7.2 背压与丢弃策略</h3>
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>数据类别</th><th>例子</th><th>丢弃策略</th><th>理由</th></tr></thead>
-  <tbody>
-    <tr><td>行情快照类</td><td>盘口、最新价、资金费率</td><td>可丢旧，只保留最新</td><td>下游要的是当前状态</td></tr>
-    <tr><td>行情事件类</td><td>逐笔成交</td><td>可批量丢（抽样保留）</td><td>指标聚合对少量丢样不敏感</td></tr>
-    <tr><td>账户与订单类</td><td>订单回报、成交、余额</td><td><b>不可丢</b>：排队 + 重连后对账</td><td>丢一条就对不上账</td></tr>
-    <tr><td>控制类</td><td>撤单确认、错误通知</td><td><b>不可丢</b>，优先处理</td><td>直接影响资金安全</td></tr>
-  </tbody>
-</table></div>
+<p>
+工具描述里写死一句话：<b>动手之前先 <code>list_actions</code></b>。它既是能力发现，也是导航动作 ——
+目标页面没打开时，宿主自己开不了窗，只能请客户端代劳（见 3.4）。
+</p>
 
-<h3>7.3 能力清单（capabilities）</h3>
-<pre><code><span class="c">// GET /v1/sources</span>
-{
-  <span class="s">"sources"</span>: [{
-    <span class="s">"id"</span>: <span class="s">"exchange-futures"</span>, <span class="s">"state"</span>: <span class="s">"ready"</span>, <span class="s">"plugin"</span>: <span class="s">"dsh-invest-source-exchange"</span>,
-    <span class="s">"generation"</span>: 7,
-    <span class="s">"methods"</span>: [
-      { <span class="s">"name"</span>: <span class="s">"market.bars"</span>,  <span class="s">"transport"</span>: <span class="s">"ws"</span>,   <span class="s">"scope"</span>: <span class="s">"read"</span>,  <span class="s">"idempotent"</span>: <span class="k">true</span>, <span class="s">"rateLimit"</span>: <span class="s">"10/s"</span> },
-      { <span class="s">"name"</span>: <span class="s">"order.place"</span>,  <span class="s">"transport"</span>: <span class="s">"rest"</span>, <span class="s">"scope"</span>: <span class="s">"trade"</span>, <span class="s">"idempotent"</span>: <span class="k">false</span>, <span class="s">"idempotencyField"</span>: <span class="s">"clientOrderId"</span> }
-    ]
-  }]
+<div class="doc-note">
+  <b>实现细节（已核）：</b><code>ctx.tools.register()</code> 要求工具声明
+  <code>output: { schema, render, presentationMeta? }</code>
+  （<code>packages/core/tools/src/index.ts:1071-1079</code>）—— <b>渲染函数是工具的一部分</b>，
+  它决定会话里那条结果行长什么样。所以失败码要能被 <code>render</code> 直接画出来
+  （「这个动作超时了，状态未知」），而不是让用户去翻日志。
+</div>
+
+<h3>8.2 动作的形状</h3>
+
+<pre><code>interface <span class="t">InvestAction</span> {
+  <span class="c">/** 全局唯一，建议 '域.动词'，例：'chart.run_script'。重复注册抛错。 */</span>
+  name: string
+  <span class="c">/** 在哪一侧执行。路由只看这一个字段。 */</span>
+  side: 'client' | 'host'
+  <span class="c">/** 一句话说明，进 list_actions 与工具描述。 */</span>
+  title: string
+  <span class="c">/** 参数 schema（JSON Schema 子集）。agent 靠它自检，宿主靠它预校验。 */</span>
+  args: <span class="t">JsonSchema</span>
+  <span class="c">/** 目的地路径。省略 = 任意页面都能执行；给出 = 需要那个页面在场（缺了就导航过去）。 */</span>
+  autoOpen?: string
+  <span class="c">/** pure 可任意重试；mutable 成功后推进 revision，撞车即 stale-revision。 */</span>
+  idempotency: 'pure' | 'mutable'
+  <span class="c">/** 超过这个时间就是 unknown，不是失败（见 3.5）。 */</span>
+  timeoutMs?: number
+  run(ctx: <span class="t">ActionContext</span>, args: unknown): Promise&lt;unknown&gt;
 }</code></pre>
-<p><code>scope</code> 是通用透传的安全阀：token 决定能看见与调用哪些方法。没有这一步，一个通用 RPC 面等于把交易所完整权限交给模型。</p>
 
-<h2 id="s8"><span class="doc-num">08</span>HTTP 打进 WebSocket：RPC</h2>
+<h3>8.3 list_actions：能力清单</h3>
 
-<h3>8.1 帧格式</h3>
-<pre><code>{ <span class="s">"ch"</span>: <span class="s">"req"</span>, <span class="s">"id"</span>: <span class="s">"r-8f2a"</span>, <span class="s">"method"</span>: <span class="s">"market.bars"</span>,
-  <span class="s">"params"</span>: { <span class="s">"symbol"</span>: <span class="s">"BTCUSDT"</span>, <span class="s">"tf"</span>: <span class="s">"1m"</span>, <span class="s">"limit"</span>: 120 }, <span class="s">"deadlineMs"</span>: 5000 }
-{ <span class="s">"ch"</span>: <span class="s">"res"</span>, <span class="s">"id"</span>: <span class="s">"r-8f2a"</span>, <span class="s">"ok"</span>: <span class="k">true</span>, <span class="s">"result"</span>: { <span class="s">"bars"</span>: [<span class="s">"..."</span>] } }
-{ <span class="s">"ch"</span>: <span class="s">"evt"</span>, <span class="s">"topic"</span>: <span class="s">"trade"</span>, <span class="s">"symbol"</span>: <span class="s">"BTCUSDT"</span>, <span class="s">"seq"</span>: 1028704, <span class="s">"data"</span>: { <span class="s">"..."</span> } }</code></pre>
+<p>
+<code>list_actions</code> 本身也是一个动作，因此它同样能带 <code>autoOpen</code>。典型起手式：
+</p>
+
+<pre><code>invest_action("list_actions", { auto_open_path: "invest" })</code></pre>
+
+<p>
+它返回<b>两侧合并</b>后的清单，以及客户端此刻的状态：
+</p>
+
+<pre><code>{
+  "actions": [
+    { "name": "chart.run_script", "side": "client", "autoOpen": "chart",
+      "idempotency": "pure", "timeoutMs": 20000,
+      "args": { "type": "object", "required": ["source"],
+                "properties": { "source": { "type": "string" },
+                                "last": { "type": "integer", "maximum": 500 } } } },
+    { "name": "chart.apply_script", "side": "client", "idempotency": "mutable" },
+    { "name": "backtest.run", "side": "host", "idempotency": "mutable" }
+  ],
+  "client": { "connected": true, "workspace": "/Users/…/dsh-invest", "revision": 42,
+              "path": "chart", "paths": ["chart"] },
+  "engines": [{ "language": "pine", "side": "client", "incremental": true }]
+}</code></pre>
+
+<p>
+清单里带 <code>client.connected</code> 与 <code>revision</code>，是为了让 agent 在动手<b>之前</b>
+就知道「界面开着没有」「我看到的是哪一版」。少这两个字段，它就只能靠调一次试试来发现状态 ——
+那是把一次查询变成一次失败。
+</p>
+
+<div class="doc-key">
+  <b><code>auto_open_path</code> 是导航目的地，不是「打开图表」。</b>
+  它指向界面里的一个<b>页面</b>，而页面是会长的：第一版只有 <code>chart</code>（看盘），
+  之后会有回测列表、单次回测报告、模拟盘、实盘。契约里<b>不写死任何一个页面名</b> ——
+  动作只声明「我要去哪个路径」，页面自己负责在那个路径上挂载并注册它的动作。
+  于是加一个页面不需要动动作契约，只需要在清单的 <code>paths</code> 里多一项。
+</div>
+
+<h3>8.4 路由与开窗</h3>
+
+<pre><code>agent ──invest_action(name, args)──▶ 宿主工具
+                                      │
+                        ┌─────────────┴─────────────┐
+                        │ side === 'host'           │ side === 'client'
+                        ▼                           ▼
+                 宿主侧执行体                   有客户端吗？
+                 （回测 / 下单 / …）           ├─ 没有 → 有 autoOpen 吗？
+                        │                      │         ├─ 是 → 请客户端开 tab，等 ready
+                        │                      │         └─ 否 → client-unavailable
+                        │                      └─ 有 → WS 下发 cmd(id) → 等 res
+                        └──────────────┬───────────────┘
+                                       ▼
+                            { ok, result }  |  { ok:false, code }</code></pre>
+
+<p>
+「有客户端」不是「tab 开着」，而是<b>页面里的插件运行时已经启动</b>。这条区分决定了导航能不能成立：
+</p>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>页面</th><th>invest tab</th><th>能做什么</th></tr></thead>
+  <tbody>
+    <tr><td>开着</td><td>开着，且正停在目标路径</td><td>全部客户端动作</td></tr>
+    <tr><td>开着</td><td>没开，或停在别的路径</td><td><b>能</b>：宿主下发 navigate → 客户端 <code>ctx.sidebarRight.openTab(kind)</code> + 路由到 <code>autoOpen</code> → 页面挂载并回报 ready</td></tr>
+    <tr><td>没开</td><td>—</td><td><b>不能</b>：<code>client-unavailable</code>，只能请人打开</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>第一版只有一个目的地，但契约按「会有很多个」来写：</p>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>path</th><th>页面</th><th>典型动作</th><th>第一版</th></tr></thead>
+  <tbody>
+    <tr><td><code>chart</code></td><td>看盘</td><td><code>chart.run_script</code> / <code>chart.apply_script</code> / <code>chart.get_state</code></td><td>✓</td></tr>
+    <tr><td><code>backtest</code></td><td>回测列表</td><td><code>backtest.list</code> / <code>backtest.run</code>（列表页只负责显示进度）</td><td>后续</td></tr>
+    <tr><td><code>backtest/&lt;id&gt;</code></td><td>单次回测报告</td><td><code>backtest.report</code>（只读）</td><td>后续</td></tr>
+    <tr><td><code>paper</code></td><td>模拟盘</td><td>持仓、挂单、成交的只读视图</td><td>后续</td></tr>
+    <tr><td><code>live</code></td><td>实盘</td><td>同上 + 强确认的人工操作</td><td>后续</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="doc-note">
+  <b>为什么页面的存在与否不影响契约：</b><code>list_actions</code> 的 <code>paths</code> 是<b>本次部署真的有的页面</b>。
+  agent 拿到的是一份「这一台机器上现在能去哪儿」的清单 —— 不是一份写死在文档里的路线图。
+  请求一个不存在的路径回 <code>unknown-path</code>，并附上当前 <code>paths</code>。
+</div>
+
+<p>
+所以连接必须建在<b>页面级</b>的 <code>apply</code> 里，而不是 tab 的组件里 ——
+否则「tab 没开」就等于「没有客户端」，自动开窗永远不可达。客户端连上时报出它代表的工作区与当前 revision；
+宿主只把动作转发给<b>声明了同一工作区</b>的页面，不跨工作区借用执行体。
+</p>
+
+<div class="doc-note">
+  <b>一条不变量：</b>同一时刻一个工作区最多只有一个客户端执行体。多标签页时<b>后连上的接管</b>，
+  旧的那个收到 <code>superseded</code> 并转只读。没有这条，两个页面各自写文档会让 revision 打架。
+</div>
+
+<h3>8.5 失败语义</h3>
+
+<p>
+沿用全文的硬规则：<b>失败是带 code 的返回值，不是异常</b>；而且 <b><code>unknown</code> 不等于失败</b>。
+每个码自带 <code>retryable</code>，由码推导，不允许调用方自己填。
+</p>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>code</th><th>含义</th><th>agent 该做什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>bad-args</code></td><td>参数过不了 schema</td><td>改参数重试，不要换个说法硬试</td></tr>
+    <tr><td><code>action-unknown</code></td><td>没有这个动作</td><td>调一次 <code>list_actions</code></td></tr>
+    <tr><td><code>client-unavailable</code></td><td>需要画布，但没有页面</td><td>请人打开，或改走 host 侧动作</td></tr>
+    <tr><td><code>ui-not-ready</code></td><td>已请求导航，目标页面还没挂载完</td><td><b>可重试</b>：1 秒一次，上限 10 次</td></tr>
+    <tr><td><code>unknown-path</code></td><td>这个部署里没有该路径</td><td>读 <code>paths</code>，改去存在的页面</td></tr>
+    <tr><td><code>timeout</code></td><td>超过 <code>timeoutMs</code> 没回包；<b>状态未知</b></td><td><b>先查后重</b>：读 revision 确认是否已生效</td></tr>
+    <tr><td><code>engine-missing</code></td><td>没注册该语言的引擎</td><td>装包，或换别的路径</td></tr>
+    <tr><td><code>script-error</code></td><td>Pine 编译/运行失败，<b>带行号</b></td><td>改脚本，不要原样重试</td></tr>
+    <tr><td><code>stale-revision</code></td><td>要改的文档已不是最新</td><td>重读，在新版本上重做</td></tr>
+    <tr><td><code>superseded</code></td><td>本客户端已被另一个标签页接管</td><td>由人处理；agent 只报告</td></tr>
+    <tr><td><code>not-implemented</code></td><td>契约有、实现没有</td><td>不要重试</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="s9"><span class="doc-num">09</span>图表文档：chart.json</h2>
+<p>
+图上的一切 —— 标的、周期、跑着的脚本、你画的线 —— 必须有一份<b>画布之外</b>的表示。
+不然 agent 看不见你在做什么，刷新一次就全没了。
+</p>
+
+<h3>9.1 为什么是文件</h3>
+
+<p>
+它是工作区里的一个文件：<code>&lt;workspace&gt;/.dsh-invest/chart.json</code>。三个具体的理由：
+agent 用<b>普通文件工具</b>就能读，不必非得走 <code>invest_action</code>；<code>git diff</code> 看得见画线的变化；
+备份与迁移不需要任何工具。第一版<b>不</b>复用它已经退役的 domain 存储层，而是一个小而专的原子写
+（临时文件 → fsync → rename）。
+</p>
+
+<h3>9.2 形状</h3>
+
+<pre><code>{
+  "schemaVersion": 1,
+  "revision": 42,
+  "symbol": "BINANCE:BTCUSDT",
+  "timeframe": "60",
+  "view": { "from": 1730000000000, "to": 1732600000000 },
+  "studies": [
+    { "id": "s_ema20", "language": "pine", "visible": true, "title": "EMA 20",
+      "source": "//@version=6\nindicator(\"EMA 20\", overlay=true)\nplot(ta.ema(close, 20))" }
+  ],
+  "drawings": [
+    { "id": "d_1", "type": "trendline", "style": { "color": "#e11d48" },
+      "points": [{ "time": 1731200000000, "price": 41200 }, { "time": 1732400000000, "price": 43650 }],
+      "label": "压力位" }
+  ],
+  "reports": []
+}</code></pre>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>字段</th><th>权威是谁</th><th>为什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>symbol</code> / <code>timeframe</code> / <code>view</code></td><td>浏览器</td><td>它知道你现在看的是什么</td></tr>
+    <tr><td><code>drawings</code></td><td>浏览器</td><td>人画的线在屏幕上；Vela 的画线模型本来就能整份导出 JSON</td></tr>
+    <tr><td><code>studies</code></td><td>两侧都可改</td><td>agent 用 <code>apply_script</code> 加，人在界面上删</td></tr>
+    <tr><td><code>reports</code></td><td>宿主</td><td>回测结果由宿主产生，浏览器只读</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>9.3 谁写，怎么不打架</h3>
+
+<p>
+<b>落盘者只有一个</b>：宿主的 <code>investDocuments</code>。提交方可以是两侧，但都走同一个入口：
+</p>
+
+<pre><code>commit(patch, baseRevision) → { revision } | { code: 'stale-revision', revision }</code></pre>
+
 <ul>
-  <li><b>关联表</b> <code>id → { caller, deadline, abort }</code>：一条连接上几百个在途请求靠 <code>id</code> 多路复用。</li>
-  <li><b>超时</b>：到 <code>deadlineMs</code> 未回包 → 摘除并返回 <code>504</code>，按方法是否幂等决定后续动作。</li>
-  <li><b>断链</b>：表内在途请求一次性标记 <code>unknown</code>，进对账队列，重连后统一处理。</li>
-  <li><b>有界</b>：在途上限，超过回 <code>429 backpressure</code>，不排队堆积。</li>
+  <li><b>revision 是 CAS。</b>提交时带上你读到的版本，宿主发现过期就拒绝，而不是合并 ——
+  合并会把两个作者的意图揉成第三个谁也没写过的状态。</li>
+  <li><b>字段级不冲突。</b>浏览器写画布字段，宿主写 <code>reports</code>，天然不重叠。</li>
+  <li><b>同一字段冲突时人赢 —— 靠「不自动重试」实现，不靠合并。</b>人的操作直接发生在屏幕上，
+  它是「你现在看到什么」的唯一权威。所以 agent 的 <code>mutable</code> 动作撞上 <code>stale-revision</code> 时，
+  工具<b>不替它重放</b>：把错误交回去，让它自己重读、自己决定。否则你刚删掉的脚本会被它悄悄加回来。</li>
 </ul>
 
-<h3>8.2 幂等、对账与 <code>unknown</code></h3>
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>方法类型</th><th>示例</th><th>超时 / 断链后</th></tr></thead>
-  <tbody>
-    <tr><td>幂等查询</td><td><code>market.bars</code>、<code>account.balance</code></td><td>可直接重试</td></tr>
-    <tr><td>可幂等写</td><td><code>order.cancel</code>、<code>order.replace</code></td><td>用同一业务键重试</td></tr>
-    <tr><td>非幂等写</td><td><code>order.place</code></td><td><b>先查询，不重发。</b>用 <code>clientOrderId</code> 查该订单是否已存在；存在就认领，不存在才重发，且复用同一键</td></tr>
-  </tbody>
-</table></div>
 <div class="doc-warn">
-  <b>「超时 = 失败」是这套系统里最贵的误解。</b>一次下单请求超时，订单可能已经进入交易所。正确序列永远是：标记 <code>unknown</code> → 用业务幂等键查询 → 决定认领还是重发。重发<strong>必须复用同一个幂等键</strong>。
+  <b>一个刻意的取舍：文档里不存 K 线。</b>存了就要回答「存多少、什么时候过期、和交易所对不上怎么办」，
+  而这些问题第一版都没有真实需求。坐标用<b>时间 + 价格</b>锚定，所以换周期、重新加载数据之后，
+  画线仍然钉在正确的位置上。
 </div>
 
-<h3>8.3 不是每个方法都走 WebSocket</h3>
-<p>查询常常可以走 WS，下单多数只有 REST。适配器为每个方法声明 <code>transport</code>；对调用方而言没有区别：<code>POST /v1/sources/{id}/call</code> 是唯一入口。这条规则让「给 Agent 开一个新能力」不会变成「给 Agent 开一个新接口」。</p>
+<h2 id="s10"><span class="doc-num">10</span>脚本与引擎</h2>
+<p>
+引擎的契约只有一件事：<b>给定脚本和 bar，返回输出</b>。两侧各有一个适配器，实现同一个接口。
+</p>
 
-<h2 id="s9"><span class="doc-num">09</span>HTTP API 面</h2>
+<h3>10.1 契约</h3>
 
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>方法 / 路径</th><th>调用方</th><th>说明</th></tr></thead>
+<pre><code>interface <span class="t">InvestEngine</span> {
+  language: string        <span class="c">// 'pine'</span>
+  side: 'client' | 'host'
+  <span class="c">/** 增量重算 / 可见区间 / request.security —— 只有图表适配器有 */</span>
+  capabilities: { incremental: boolean; visibleRange: boolean; inputs: boolean }
+  run(script: string, bars: readonly <span class="t">Bar</span>[],
+      opts?: { inputs?: Record&lt;string, unknown&gt;; signal?: AbortSignal }): Promise&lt;<span class="t">EngineOutput</span>&gt;
+}
+
+interface <span class="t">EngineOutput</span> {
+  plots: { title: string; color?: string; values: (number | null)[] }[]
+  markers?: { time: number; price: number; kind: 'buy' | 'sell' | 'signal'; text?: string }[]
+  warnings?: { line?: number; message: string }[]
+}</code></pre>
+
+<h3>10.2 两个适配器</h3>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>适配器</th><th>底层</th><th>数据</th><th>用途</th><th>包</th></tr></thead>
   <tbody>
-    <tr><td><code>GET /v1/sources</code></td><td>Agent · UI</td><td>能力清单：源状态、方法、scope、限速、承载方式、所属插件与代际</td></tr>
-    <tr><td><code>POST /v1/sources/{id}/call</code></td><td>Agent · UI</td><td><b>通用透传</b>：<code>{method, params, timeoutMs}</code> → RPC → WS / REST</td></tr>
-    <tr><td><code>GET /v1/sources/{id}/state</code></td><td>Agent · UI</td><td>连接状态、订阅表、队列深度、最后一条消息时间</td></tr>
-    
-    <tr><td><code>GET /v1/plugins</code> · <code>POST /v1/plugins/{id}/reload</code></td><td>运维（UI）</td><td>查看已装载的应用层插件与代际；触发一次重载并返回新的代际与校验结果</td></tr>
-    <tr><td><code>POST /v1/plugins/{id}/rollback</code></td><td>运维（UI）</td><td>回退到上一代际</td></tr>
-    <tr><td><code>POST /v1/prompts</code></td><td>引擎 · 运维</td><td>提交带 <code>route</code> / <code>ttl</code> / <code>fallback</code> 的注入指令</td></tr>
-    <tr><td><code>GET /v1/agent/status</code></td><td>引擎</td><td>会话是否空闲、当前回合、队列深度、预算余量</td></tr>
-    <tr><td><code>GET /v1/market/bars</code> · <code>/snapshot</code></td><td>Agent</td><td>领域包装：内部就是一次 <code>sources/*/call</code>，外加限额与字段投影</td></tr>
-    <tr><td><code>POST /v1/orders</code></td><td>Agent</td><td>薄封装：加幂等键、风控校验、审计，再交给引擎执行</td></tr>
-    <tr><td><code>GET /v1/orders/{id}</code> · <code>POST /v1/orders/{id}/cancel</code></td><td>Agent</td><td>查询（可长轮询）与撤单</td></tr>
-    <tr><td><code>GET /v1/health</code> · <code>/v1/metrics</code> · <code>/v1/openapi.json</code></td><td>双方</td><td>健康、指标与自描述</td></tr>
+    <tr><td>图表</td><td>Vela 的 <code>ScriptingEngine</code> 端口，<code>PineEngine</code> / <code>PineWorkerEngine</code></td><td>Vela 自己的 bar</td><td>画在图上、随缩放重算</td><td><code>dsh-invest-pine</code></td></tr>
+    <tr><td>批量</td><td><code>pinets</code> 直接调用</td><td>工作区文件的 bar</td><td>回测</td><td><code>dsh-invest-pine</code></td></tr>
   </tbody>
-</table></div>
+</table>
+</div>
+
+<p>
+不自己写一个 Pine 到 Vela 的桥，是因为 <code>@luxalgo/vela-pinets</code> 已经做了，
+而且走的是 Vela <b>公开</b>的 <code>ScriptingEngine</code> 端口 —— 它不是私有接缝。
+<code>strategy()</code> 的成交标记还已经映射到 Vela 的 trade markers 上。
+</p>
+
+<div class="doc-warn">
+  <b>许可证是结构决策。</b><code>@luxalgo/vela-pinets</code> 是 <b>AGPL-3.0-only</b>，
+  其 peer <code>pinets</code> 是 AGPL-3.0 / 商业双授权；Vela 本体是 Apache-2.0（可进 MIT 产物）。
+  所以 Pine 的两个适配器合成<b>一个 AGPL 包</b> <code>dsh-invest-pine</code>，边界只划一次；
+  核心通过可选 peer 声明它，装不上就降级 —— 画布与画线照常可用，只有脚本动作回 <code>engine-missing</code>。
+  MIT 的包永远不 bundle AGPL 代码：<code>dsh-invest-backtest</code> 通过 <code>investEngines</code> 注册表<b>取用</b>它，两者各自发布。
+</div>
+
+<h3>10.3 输出给 agent 的形状</h3>
+
+<p>
+<code>chart.run_script</code> 默认<b>不返回整条序列</b>。一根 4 小时线跑 500 根、三个 plot 就是 1500 个数 ——
+那是烧上下文，不是让 agent 看见什么。
+</p>
+
+<pre><code>{
+  "series": [
+    { "title": "EMA 20", "last": 43210.5, "min": 41180.2, "max": 44050.9,
+      "changePct": 3.42, "bars": 500, "tail": [43210.5, 43190.0, 43155.4] }
+  ],
+  "crossings": [{ "time": 1732400000000, "kind": "up", "titles": ["EMA 20", "EMA 60"] }],
+  "warnings": []
+}</code></pre>
+
+<p>
+<code>tail</code> 默认 3 根，<code>last</code> 可放大到 500。要让 agent 看全序列，它应该先拿统计量、
+<b>再决定看哪几根</b>。这条和 CLI 的 <code>--limit</code>、<code>--fields</code> 是同一件事：<b>默认有界，投影优先</b>。
+</p>
 
 <div class="doc-note">
-  <b>不要自己起一个 HTTP 服务器。</b>宿主已经把 HTTP 面做成了服务：<code>packages/host/webserver</code> 提供 <code>ctx.webServer</code>，插件用 <code>export const inject = ['webServer']</code> 加 <code>ctx.effect(() =&gt; ctx.webServer.register({ kind: 'prefix', path: '/invest', handler }))</code> 挂上自己的路由（<code>packages/host/webserver/src/index.ts:47</code>、<code>:366</code>）。参考插件正是这么挂 <code>/sidebar/*</code> 的（<code>dsh-better-sidebar/src/index.ts:113</code>）。把路由交给宿主换来四件事：监听地址与端口由部署决定、TLS 与压缩统一、前缀冲突在注册时就报错、Agent 拿到的地址与其他宿主面一致。所以下表里的路径应当理解为 <code>/invest</code> 前缀下的子路由。
+  <b>两个引擎的数值一致性：</b>同一个脚本在两处跑，结果<b>本来就可能不一样</b> ——
+  图上是实时 bar，回测是文件里的历史 bar。这不是 bug，是信息。所以回测结果必须带上数据来源与范围，
+  界面也要显示它：「这条曲线是用哪份数据算的」不能靠记。
 </div>
 
-<h3>9.1 鉴权与凭据分层</h3>
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>主体</th><th>凭据</th><th>可见范围</th></tr></thead>
-  <tbody>
-    <tr><td>Agent（CLI / python）</td><td>短期 token，<code>scope: read</code>（默认）或 <code>read+trade</code></td><td>只能调用 scope 允许的方法；token 不进提示词、不落会话日志</td></tr>
-    <tr><td>引擎</td><td>交易所 API Key / Secret</td><td>完整；只由引擎经凭据服务读取，不写进配置文件与仓库</td></tr>
-    <tr><td>应用层插件</td><td>只拿到 <code>credentialsRef</code> 的解析结果，且仅限自己声明的源</td><td>插件之间互不可见</td></tr>
-    <tr><td>运维 / UI</td><td>本地管理员 token</td><td>重载、回退、改限额、kill switch</td></tr>
-  </tbody>
-</table></div>
-
-<h3>9.2 CLI 与脚本</h3>
-<p>命令行是<b>独立交付物</b>：它只依赖本节的 HTTP 契约，不 import 引擎内部模块。<code>dsh-invest</code> 这个命令的名字、命令面、输出约定、退出码、配置与测试策略，全部放在下一节单独设计。</p>
-
-<h2 id="s10"><span class="doc-num">10</span>CLI：独立交付物</h2>
-
-<p>命令行叫 <code>dsh-invest</code>，但它是<b>独立的一件东西</b>：独立包、独立版本节奏、只依赖 <code>dsh-invest</code> 对外暴露的 HTTP 契约，不 import 引擎内部模块。宿主、引擎、注册表怎么演进，CLI 只关心一件事——<code>GET /v1/openapi.json</code> 说了什么。</p>
-
-<div class="doc-note">
-  <b>为什么要把 CLI 拆出去。</b>① <b>版本解耦</b>：CLI 跟契约走，插件跟引擎走，二者可以各自发版；② <b>可复用</b>：人、Agent、运维脚本、CI、外部系统用的是同一套命令；③ <b>安全面更小</b>：CLI 只持 token，不含引擎代码、不碰凭据、不连交易所，可以装在没有宿主进程的机器上；④ <b>可测试</b>：契约测试与金样输出测试都不需要把宿主跑起来。
-</div>
-
-<h3>10.1 契约驱动，而不是手工对齐</h3>
-<ul>
-  <li><code>GET /v1/openapi.json</code> 是唯一真源。CLI 的请求/响应类型由它生成，或至少由<b>契约测试</b>锁定：每个子命令都必须能在 OpenAPI 里找到对应端点，否则测试失败。</li>
-  <li><code>dsh-invest schema</code> 打印契约，<code>dsh-invest schema --list</code> 打印命令清单。Agent 因此可以<b>自发现</b>能力，而不需要把命令表塞进提示词。</li>
-  <li>启动时做一次 <code>apiVersion</code> 校验：宿主的主版本不认识就<b>直接失败</b>（退出码 7），而不是带着半懂的状态继续跑。</li>
-</ul>
-
-<h3>10.2 命令面</h3>
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>分组</th><th>命令</th><th>对应端点</th></tr></thead>
-  <tbody>
-    <tr><td>源与能力</td><td><code>dsh-invest sources</code> · <code>call &lt;src&gt; &lt;method&gt;</code> · <code>source state &lt;id&gt;</code></td><td><code>GET /v1/sources</code> · <code>POST /v1/sources/{id}/call</code> · <code>GET /v1/sources/{id}/state</code></td></tr>
-    <tr><td>行情</td><td><code>bars</code> · <code>snapshot</code> · <code>ticks</code></td><td><code>GET /v1/market/*</code></td></tr>
-    <tr><td>账户</td><td><code>account</code> · <code>positions</code> · <code>fills</code></td><td><code>GET /v1/account</code> · <code>/v1/positions</code> · <code>/v1/fills</code></td></tr>
-    <tr><td>订单</td><td><code>order submit</code> · <code>order status</code> · <code>order wait</code> · <code>order cancel</code></td><td><code>POST /v1/orders</code> · <code>GET /v1/orders/{id}</code> · <code>POST /v1/orders/{id}/cancel</code></td></tr>
-    <tr><td>插件与代际</td><td><code>plugins</code> · <code>plugins reload &lt;id&gt;</code> · <code>plugins rollback &lt;id&gt;</code></td><td><code>GET /v1/plugins</code> · <code>POST /v1/plugins/{id}/reload</code> · <code>/rollback</code></td></tr>
-    <tr><td>注入</td><td><code>prompt submit</code></td><td><code>POST /v1/prompts</code></td></tr>
-    <tr><td>诊断</td><td><code>health</code> · <code>metrics</code> · <code>version</code> · <code>schema</code></td><td><code>GET /v1/health</code> · <code>/v1/metrics</code> · <code>/v1/openapi.json</code></td></tr>
-  </tbody>
-</table></div>
-
-<h3>10.3 输出与退出码</h3>
-<pre><code>dsh-invest sources --json                                   <span class="c"># 有哪些源、哪些方法、是否 ready</span>
-dsh-invest call exchange-futures market.bars \
-  --param symbol=BTCUSDT --param tf=1m --param limit=120 --json
-dsh-invest bars BTCUSDT 1m --limit 120 --fields ts,o,h,l,c,v --json
-dsh-invest plugins --json                                   <span class="c"># 插件代际与健康</span>
-dsh-invest order submit --symbol BTCUSDT --side buy --qty 0.01 \
-  --type limit --price 61000 --signal sig-001 --dry-run --json
-dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>退出码</th><th>含义</th><th>调用侧动作</th></tr></thead>
-  <tbody>
-    <tr><td><code>0</code></td><td>成功</td><td>读 stdout 的 JSON</td></tr>
-    <tr><td><code>2</code></td><td>参数错</td><td>修命令，不要重试</td></tr>
-    <tr><td><code>3</code></td><td>被风控拒绝</td><td>读 <code>reason</code>，不要重试</td></tr>
-    <tr><td><code>4</code></td><td>超时，状态未知</td><td><b>先查询，不重发</b>；重发复用同一幂等键</td></tr>
-    <tr><td><code>5</code></td><td>服务不可达</td><td>退避重试</td></tr>
-    <tr><td><code>6</code></td><td>认证失败</td><td>检查 token 与 scope</td></tr>
-    <tr><td><code>7</code></td><td>契约版本不兼容</td><td>升级 CLI 或宿主，不要绕过</td></tr>
-  </tbody>
-</table></div>
-
-<h3>10.4 面向 Agent 的约定</h3>
-<ul>
-  <li><b>默认就是 JSON</b>，人工可读的表格用 <code>--table</code> 显式打开；<b>stdout 只放结果，日志与审计行进 stderr</b>。</li>
-  <li><b>默认有界</b>：列表命令都有默认 <code>--limit</code> 与上限，超限返回结构化错误而不是把数据倒出来；<code>--fields</code> 做投影，直接压低上下文占用。</li>
-  <li><b><code>--dry-run</code> 真实执行服务端风控校验</b>，返回「会通过 / 会被拒 + 原因」，让模型在下单前自检。</li>
-  <li><b>幂等键可见</b>：<code>--idempotency-key</code> 可显式指定；不指定时由命令与关键参数派生，并<b>打印在结果里</b>，这样超时后重试能复用同一个键。</li>
-  <li><b>异步优先</b>：提交类返回 <code>202</code> 与 <code>order_id</code>；<code>status</code> 与 <code>wait</code> 是两个动作，<code>wait</code> 必须有 <code>--timeout</code> 上限。</li>
-  <li><b>冷启动要快</b>：Agent 用 shell 调 CLI，每次多一次进程启动，控制在百毫秒量级，否则会挤占回合时间预算。</li>
-</ul>
-
-<h3>10.5 配置与凭据</h3>
-<ul>
-  <li>地址与令牌：<code>--url</code> / <code>--token</code>，或环境变量 <code>DSH_INVEST_URL</code> / <code>DSH_INVEST_TOKEN</code>（由宿主在启动 Agent 时注入），或配置文件 <code>~/.config/dsh-invest/config.json</code>。</li>
-  <li><b><code>--token</code> 不推荐</b>：会出现在进程列表与 shell 历史里；需要管道时用 <code>--token-stdin</code>。</li>
-  <li><b>多环境用 profile</b>：<code>--profile paper|live</code>，把地址与凭据引用分开，避免"对着实盘跑测试命令"这类事故。</li>
-  <li>CLI 只持 Agent 的 scope 令牌，拿不到交易所密钥；<b>写方法的 scope 由服务端判定</b>，不是 CLI 自己决定。</li>
-</ul>
-
-<h3>10.6 CLI 不该做的事</h3>
-<ul>
-  <li><b>不做业务判断</b>：不算指标、不做风控、不决定路由；这些都在引擎与策略里。</li>
-  <li><b>不直连交易所</b>，也不持有任何上流连接。</li>
-  <li><b>不隐藏失败</b>：未知就是未知（退出码 4），不要用重试把它伪装成成功。</li>
-  <li><b>不缓存权威状态</b>：本地只允许缓存 catalog 这类只读元数据，并且必须能 <code>--refresh</code> 强刷。</li>
-</ul>
-
-<h3>10.7 交付与测试</h3>
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>事项</th><th>做法</th></tr></thead>
-  <tbody>
-    <tr><td>包与入口</td><td>独立包（例如 <code>@…/dsh-invest-cli</code>），<code>bin: { "dsh-invest": "./bin/dsh-invest.js" }</code>；不依赖引擎内部模块</td></tr>
-    <tr><td>安装</td><td>随插件 bundle 一起装，或单独全局安装；两者版本独立</td></tr>
-    <tr><td>契约测试</td><td>遍历命令表，断言每个命令都有对应的 OpenAPI 端点，且参数名与 query/body 字段一致</td></tr>
-    <tr><td>金样输出</td><td>对固定响应打桩，断言 stdout 的 JSON 与退出码；包含 <code>--dry-run</code> 被拒、超时 unknown 两条失败路径</td></tr>
-    <tr><td>兼容性</td><td>启动校验 <code>apiVersion</code>；不兼容即退出码 7，并在 stderr 给出可执行的建议</td></tr>
-  </tbody>
-</table></div>
-
-<h2 id="s11"><span class="doc-num">11</span>client 半：从 UI 到执行体</h2>
-
+<div class="doc-part" id="p3"><b>第四部分</b><span>客户端半</span><p>第一版唯一要写的半边：页面怎么被叫起来、画布怎么拿数据、执行体怎么回话。</p></div>
+<h2 id="s11"><span class="doc-num">11</span>页面、路径与 ready</h2>
 <p>
 client 半有两个身份，合并之后必须分开看：<b>页面</b>（让人看见、让人确认）与<b>执行体</b>（让 agent 调得动）。
 v1 只有前者；现在看盘、画线、跑 Pine 都需要 K 线在手上，所以后者也落在了这一侧。
@@ -2703,6 +2624,8 @@ ready 之前到达的动作<b>不排队、直接回 <code>ui-not-ready</code></b
 排队看起来更友好，但它会让「动作到底执行了几次」变得不可推断 —— 而这是幂等与审计的前提。
 </p>
 
+<h2 id="s12"><span class="doc-num">12</span>画布与观测面</h2>
+<h3>12.1 观测面板</h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>面板</th><th>展示什么</th><th>允许的操作</th></tr></thead>
   <tbody>
@@ -2715,12 +2638,13 @@ ready 之前到达的动作<b>不排队、直接回 <code>ui-not-ready</code></b
   </tbody>
 </table></div>
 
-<h3>三条 UI 纪律</h3>
+<h3>12.2 三条 UI 纪律</h3>
 <ul>
   <li><b>不在 UI 里算交易逻辑。</b>任何"这个信号看起来不错"的判断都属于策略插件；UI 只呈现引擎给出的事实。</li>
   <li><b>不用 UI 状态驱动引擎。</b>面板里的筛选、排序、展开都是本地视图状态；引擎状态一律从 host 半读取。</li>
   <li><b>如实显示降级。</b>换代中、数据不可信、插件 degraded 这些状态必须显式呈现，而不是让界面看起来一切正常。</li>
 </ul>
+<h3>12.3 掉线影响什么</h3>
 <div class="doc-note">
   <b>掉线影响什么。</b>宿主引擎不受影响：连接、落盘、策略与注入都在进程里继续跑。
   受影响的是<b>客户端动作</b> —— 页面一关，<code>side: 'client'</code> 的动作全部变成 <code>client-unavailable</code>，
@@ -2728,70 +2652,690 @@ ready 之前到达的动作<b>不排队、直接回 <code>ui-not-ready</code></b
   而不是一句「看情况」。
 </div>
 
-<h2 id="s12"><span class="doc-num">12</span>提示词路由：意图与准入</h2>
+<div class="doc-part" id="p4"><b>第五部分</b><span>MVP 场景</span><p>四个场景，把前面的契约从头到尾跑一遍。第一版交付的就是这四段。</p></div>
+<h2 id="s13"><span class="doc-num">13</span>场景一：打开就看见</h2>
+<p>
+<b>目标：</b>点开右侧栏的 invest tab，<b>三秒内</b>看到 K 线。这一场没有任何 agent 参与，但它决定了后面三场的地基。
+</p>
 
-<p>策略插件产出<b>意图</b>，引擎补齐幂等键与限流，注入门只做准入与执行。<b>决策与准入分离</b>这一点在插件化之后更重要：应用层策略不直接写会话，一切注入都经过准入门。</p>
+<h3>13.1 步骤</h3>
+<div class="doc-flow">
+  <div class="doc-flow-step"><b>1 挂载</b><em>客户端</em>tab 打开 → 页面执行 <code>apply</code>，建立 WS 连接</div>
+  <div class="doc-flow-step"><b>2 读文档</b><em>客户端</em>HTTP GET <code>/invest/chart</code> 拿到 <code>chart.json</code>；没有就建一份默认的</div>
+  <div class="doc-flow-step"><b>3 解析</b><em>客户端</em>把 <code>BINANCE:BTCUSDT</code> 拆成 provider 与 ticker，选路由</div>
+  <div class="doc-flow-step"><b>4 拉历史</b><em>Vela</em>调 provider 的 <code>getBars</code>，分页补齐窗口</div>
+  <div class="doc-flow-step"><b>5 出图</b><em>Vela</em>画 K 线与已有 studies/drawings，状态行显示数据来源</div>
+</div>
 
-<h3>12.1 三个入口在不同会话状态下的真实行为</h3>
-<p>来自 DeepSeek Harness 的服务定义与实现（<code>packages/core/agent/src/runtime-types.ts:209-241</code>、<code>packages/core/agent-loop/src/agent.ts:154-181</code>）：</p>
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>会话状态</th><th><code>next-turn</code>（followup）</th><th><code>next-step</code>（steer）</th><th><code>context-only</code>（inject）</th></tr></thead>
-  <tbody>
-    <tr><td><b>空闲</b></td><td>立刻开一个新回合</td><td><b>也会立刻开一个新回合</b></td><td>挂起，直到被唤醒；必须配 TTL 或 fallback</td></tr>
-    <tr><td><b>运行中</b></td><td>排队，当前回合结束后作为独立回合执行</td><td>在<b>下一个步骤边界</b>被消费</td><td>在下一个步骤边界被消费，<b>不唤醒</b>；已取走的批次可能错过</td></tr>
-    <tr><td><b>取消 / 处置中</b></td><td>排队，待收敛后执行</td><td>可能被丢弃（<code>cancel</code> 默认清空待处理队列）</td><td>同上</td></tr>
-  </tbody>
-</table></div>
+<h3>13.2 数据结构</h3>
+<p>
+首屏只需要文档里的三个字段和一份 bar；<b>不落盘</b>，也不写文档：
+</p>
+<pre><code><span class="c">// 读:chart.json 的前四个字段就够画出第一屏</span>
+{ "symbol": "BINANCE:BTCUSDT", "timeframe": "60",
+  "view": { "from": 0, "to": 0 },        <span class="c">// 全 0 = 用最近 N 根</span>
+  "studies": [], "drawings": [] }
 
-<h3>12.2 注入指令与回执</h3>
-<pre><code>{ <span class="s">"type"</span>: <span class="s">"prompt.submit"</span>, <span class="s">"sessionId"</span>: <span class="s">"sess-btc-momentum"</span>,
-  <span class="s">"route"</span>: <span class="s">"next-step"</span>, <span class="s">"priority"</span>: <span class="s">"high"</span>, <span class="s">"ttlMs"</span>: 3000,
-  <span class="s">"fallback"</span>: <span class="s">"context-only"</span>, <span class="s">"coalesceKey"</span>: <span class="s">"risk:BTCUSDT"</span>,
-  <span class="s">"idempotencyKey"</span>: <span class="s">"sig-20261016-0001"</span>, <span class="s">"strategy"</span>: <span class="s">"momentum-v3@17"</span>,
-  <span class="s">"pointer"</span>: { <span class="s">"symbol"</span>: <span class="s">"BTCUSDT"</span>, <span class="s">"fromSeq"</span>: 1028600, <span class="s">"toSeq"</span>: 1028704 },
-  <span class="s">"digest"</span>: <span class="s">"BTCUSDT 1m 下跌 2.1%，成交量为 20 分钟均值的 3.4 倍"</span> }
+<span class="c">// 每根 bar(浏览器内存,不进文档)</span>
+{ "time": 1732400000000, "open": 43100.5, "high": 43320.0, "low": 42980.2, "close": 43210.5, "volume": 812.4 }</code></pre>
 
-{ <span class="s">"type"</span>: <span class="s">"prompt.ack"</span>, <span class="s">"accepted"</span>: <span class="k">true</span>,
-  <span class="s">"requestedRoute"</span>: <span class="s">"next-step"</span>, <span class="s">"effectiveRoute"</span>: <span class="s">"context-only"</span>,
-  <span class="s">"delivery"</span>: <span class="s">"queued"</span>, <span class="s">"reason"</span>: <span class="s">"agent_idle_fallback"</span>,
-  <span class="s">"agentPhase"</span>: <span class="s">"idle"</span>, <span class="s">"budget"</span>: { <span class="s">"used"</span>: 7, <span class="s">"limit"</span>: 20 } }</code></pre>
-<p>意图里带 <code>strategy@generation</code> 的意义在于审计：事后能回答「这条注入是哪个版本的策略、在什么时候产生的」。</p>
+<h3>13.3 算法：冷启动的顺序</h3>
+<ol>
+  <li><b>文档优先于网络。</b>先读 <code>chart.json</code>：它告诉你画什么、画谁。文档读失败 → 用默认值画空画布，
+  并在界面上说「文档损坏，已用默认值」，而不是卡在加载中。</li>
+  <li><b>先画框架，再等数据。</b>坐标轴、画线工具栏、状态行在 bar 到达之前就能画出来 —— 它们不依赖数据。</li>
+  <li><b>分页补齐，而不是一次拉满。</b>先拉最近 300 根出图，再向后补历史；补的过程中图是可用的。</li>
+  <li><b>失败落到可重试的说明。</b>provider 不可用 → 状态行给「数据源不可用 · 重试」，<b>不是</b>一块白屏。</li>
+</ol>
 
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>原因码</th><th>触发条件</th><th>调用侧应当怎么做</th></tr></thead>
-  <tbody>
-    <tr><td><code>session_not_found</code></td><td>会话不存在或已关闭</td><td>重建会话或停止注入，仅保留落盘</td></tr>
-    <tr><td><code>agent_idle_fallback</code></td><td>请求 <code>next-step</code> 但会话空闲</td><td>按 <code>effectiveRoute</code> 记账，调整后续策略</td></tr>
-    <tr><td><code>context_parked</code></td><td>请求 <code>context-only</code> 但无唤醒源</td><td>补一条 <code>next-turn</code>，或依赖 TTL 清理</td></tr>
-    <tr><td><code>stale_generation</code></td><td>意图来自已被替换的代际</td><td>丢弃；说明换代期间旧实例还在产出，属于异常，要排查</td></tr>
-    <tr><td><code>ttl_expired</code> · <code>budget_exceeded</code> · <code>rate_limited</code> · <code>duplicate</code> · <code>backpressure</code> · <code>payload_too_large</code></td><td>准入与限流类拒绝</td><td>丢弃、合并或降频，详见失败模式表</td></tr>
-  </tbody>
-</table></div>
-
-<h2 id="s13"><span class="doc-num">13</span>行情落盘与文件缓存</h2>
-
-<p>落盘是历史的唯一真源，由引擎独占写入。硬要求：<b>写入绝不能同步阻塞事件循环</b>——否则每次轮转都会让 Agent 回合卡顿。</p>
-
-<pre><code>data/
-  README.md                      <span class="c"># 目录约定与查询示例：给 Agent 看</span>
-  catalog.json                   <span class="c"># 源 → 标的 → 数据集 → 时间范围 / 行数 / 文件</span>
-  LATEST                         <span class="c"># 指向最新分片目录（原子替换的软链）</span>
-  raw/2026-10-16/BTCUSDT.jsonl   <span class="c"># 逐笔追加，单写者</span>
-  bars/2026-10-16/BTCUSDT-1m.parquet
-  signals/2026-10-16.jsonl       <span class="c"># 策略意图流水（带 strategy@generation）</span>
-  orders/2026-10-16.jsonl        <span class="c"># 意图 → 受理 → 成交 的审计流水</span></code></pre>
-
+<h3>13.4 验收</h3>
 <ul>
-  <li><b>批量 + 异步。</b>内存聚合到 N 条或 T ms 再写；绝不 <code>fs.writeFileSync</code>。</li>
-  <li><b>原子替换。</b>catalog、快照、软链一律「临时文件 → <code>fsync</code> → <code>rename</code>」。</li>
-  <li><b>单写者。</b>只有引擎写；Agent 与插件都只读，永不持锁。插件要写研究产物请用独立的 <code>workspace/</code> 目录。</li>
-  <li><b>序号贯穿。</b>每条记录带全局单调 <code>seq</code>；注入意图里的指针引用同一套序号，两侧可对账。</li>
-  <li><b>读取侧：</b>先读 catalog 再读分片；永远带窗口与上限；大文件用 python/DuckDB 聚合后只打印结果；容忍坏尾行。</li>
+  <li>从点击 tab 到出现第一根 K 线 &lt; 3 秒（本地交易所网络）。</li>
+  <li>断网打开 tab：画布仍然画出坐标轴与工具栏，状态行写明「数据源不可用」，点重试能恢复。</li>
+  <li>文档被删：自动建默认文档，并记住你上次看的标的（存在文档里，不是 localStorage）。</li>
 </ul>
 
-<h2 id="s14"><span class="doc-num">14</span>时序：数据面、控制面、图表与回测</h2>
+<h2 id="s14"><span class="doc-num">14</span>场景二：让 agent 加一条均线</h2>
+<p>
+<b>目标：</b>你说「加一条 EMA20」，<b>不点任何按钮</b>，线出现在图上；agent 回话里带着当前值。
+这是整个 MVP 的验收场景，也是「动作契约 + 图表文档 + 脚本引擎」三者的汇合点。
+</p>
 
-<h3>14.1 数据面：推送 → 落盘 → 策略 → 注入</h3>
+<h3>14.1 时序：一次 apply 的全过程</h3>
+<figure class="doc-figure">
+  <div class="doc-figure-inner"><svg viewBox="0 0 1020 690" role="img" lang="zh-CN" aria-labelledby="d6-archify-diagram-title d6-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
+        <title id="d6-archify-diagram-title">图表闭环：agent 写脚本，画布把它画出来</title>
+        <desc id="d6-archify-diagram-description">由 Archify 生成的时序图。</desc>
+        <!-- Definitions -->
+        <defs>
+          <marker id="d6-arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
+          </marker>
+          <marker id="d6-arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
+          </marker>
+          <marker id="d6-arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
+          </marker>
+          <marker id="d6-arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
+          </marker>
+          <pattern id="d6-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>
+          </pattern>
+        </defs>
+
+        <!-- Background Grid -->
+        <rect width="100%" height="100%" fill="url(#d6-grid)" />
+
+        <!-- Time Segments -->
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="d6-0" x="48" y="160" width="924" height="180" rx="10" class="c-lane" stroke-width="1"/>
+
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="d6-1" x="48" y="350" width="924" height="160" rx="10" class="c-lane" stroke-width="1"/>
+
+        <!-- Lifelines -->
+        <path d="M 124.5 142 L 124.5 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 283.1 142 L 283.1 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 441.7 142 L 441.7 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 600.3 142 L 600.3 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 758.9 142 L 758.9 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 917.5 142 L 917.5 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+
+        <!-- Activations -->
+        <rect x="119.5" y="175" width="10" height="325" rx="3" class="c-mask"/>
+        <rect x="119.5" y="175" width="10" height="325" rx="3" class="c-backend" stroke-width="1"/>
+        <rect x="278.1" y="180" width="10" height="310" rx="3" class="c-mask"/>
+        <rect x="278.1" y="180" width="10" height="310" rx="3" class="c-backend" stroke-width="1"/>
+        <rect x="436.7" y="220" width="10" height="240" rx="3" class="c-mask"/>
+        <rect x="436.7" y="220" width="10" height="240" rx="3" class="c-backend" stroke-width="1"/>
+        <rect x="595.3" y="260" width="10" height="190" rx="3" class="c-mask"/>
+        <rect x="595.3" y="260" width="10" height="190" rx="3" class="c-frontend" stroke-width="1"/>
+        <rect x="753.9" y="300" width="10" height="40" rx="3" class="c-mask"/>
+        <rect x="753.9" y="300" width="10" height="40" rx="3" class="c-frontend" stroke-width="1"/>
+        <rect x="912.5" y="375" width="10" height="40" rx="3" class="c-mask"/>
+        <rect x="912.5" y="375" width="10" height="40" rx="3" class="c-database" stroke-width="1"/>
+
+        <!-- Messages -->
+        <g data-edge-from="agent" data-edge-to="tool" data-edge-label="invest_action(&quot;chart.apply_script&quot;, …)" data-edge-key="0" data-edge-id="d6-call">
+          <path data-composition-edge-from="agent" data-composition-edge-to="tool" data-composition-edge-id="d6-call" data-composition-points="131.5,180;276.1,180" d="M 131.5 180 L 276.1 180" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
+        <g data-detail="context">
+          <rect x="99.00000000000001" y="160" width="209.6" height="16" rx="3" class="c-mask"/>
+          <text x="203.8" y="170" class="t-backend" font-size="9" text-anchor="middle">invest_action(&quot;chart.apply_script&quot;, …)</text>
+        </g>
+        </g>
+
+        <g data-edge-from="tool" data-edge-to="broker" data-edge-label="side = client" data-edge-key="1" data-edge-id="d6-route">
+          <path data-composition-edge-from="tool" data-composition-edge-to="broker" data-composition-edge-id="d6-route" data-composition-points="290.1,220;434.7,220" d="M 290.1 220 L 434.7 220" class="a-default" stroke-width="1.4" marker-end="url(#d6-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="322.59999999999997" y="200" width="79.60000000000001" height="16" rx="3" class="c-mask"/>
+          <text x="362.4" y="210" class="t-backend" font-size="9" text-anchor="middle">side = client</text>
+        </g>
+        </g>
+
+        <g data-edge-from="broker" data-edge-to="client" data-edge-label="WS req(id, deadlineMs)" data-edge-key="2" data-edge-id="d6-ws">
+          <path data-composition-edge-from="broker" data-composition-edge-to="client" data-composition-edge-id="d6-ws" data-composition-points="448.7,260;593.3,260" d="M 448.7 260 L 593.3 260" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
+        <g data-detail="context">
+          <rect x="457.8" y="240" width="126.4" height="16" rx="3" class="c-mask"/>
+          <text x="521" y="250" class="t-backend" font-size="9" text-anchor="middle">WS req(id, deadlineMs)</text>
+        </g>
+        </g>
+
+        <g data-edge-from="client" data-edge-to="vela" data-edge-label="run(script, bars)" data-edge-key="3" data-edge-id="d6-run">
+          <path data-composition-edge-from="client" data-composition-edge-to="vela" data-composition-edge-id="d6-run" data-composition-points="607.3,300;751.9,300" d="M 607.3 300 L 751.9 300" class="a-default" stroke-width="1.4" marker-end="url(#d6-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="629.3999999999999" y="280" width="100.4" height="16" rx="3" class="c-mask"/>
+          <text x="679.5999999999999" y="290" class="t-backend" font-size="9" text-anchor="middle">run(script, bars)</text>
+        </g>
+        </g>
+
+        <g data-edge-from="vela" data-edge-to="client" data-edge-label="plots / markers" data-edge-key="4" data-edge-id="d6-plots">
+          <path data-composition-edge-from="vela" data-composition-edge-to="client" data-composition-edge-id="d6-plots" data-composition-points="751.9,335;607.3,335" d="M 751.9 335 L 607.3 335" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d6-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="634.5999999999999" y="315" width="90" height="16" rx="3" class="c-mask"/>
+          <text x="679.5999999999999" y="325" class="t-muted" font-size="9" text-anchor="middle">plots / markers</text>
+        </g>
+        </g>
+
+        <g data-edge-from="client" data-edge-to="doc" data-edge-label="commit(patch, rev)" data-edge-key="5" data-edge-id="d6-commit">
+          <path data-composition-edge-from="client" data-composition-edge-to="doc" data-composition-edge-id="d6-commit" data-composition-points="607.3,375;910.5,375" d="M 607.3 375 L 910.5 375" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
+        <g data-detail="context">
+          <rect x="706.1" y="355" width="105.60000000000001" height="16" rx="3" class="c-mask"/>
+          <text x="758.9" y="365" class="t-backend" font-size="9" text-anchor="middle">commit(patch, rev)</text>
+        </g>
+        </g>
+
+        <g data-edge-from="doc" data-edge-to="client" data-edge-label="revision + 1" data-edge-key="6" data-edge-id="d6-rev">
+          <path data-composition-edge-from="doc" data-composition-edge-to="client" data-composition-edge-id="d6-rev" data-composition-points="910.5,410;607.3,410" d="M 910.5 410 L 607.3 410" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d6-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="721.6999999999999" y="390" width="74.4" height="16" rx="3" class="c-mask"/>
+          <text x="758.9" y="400" class="t-muted" font-size="9" text-anchor="middle">revision + 1</text>
+        </g>
+        </g>
+
+        <g data-edge-from="client" data-edge-to="broker" data-edge-label="res(id, ok, revision)" data-edge-key="7" data-edge-id="d6-res">
+          <path data-composition-edge-from="client" data-composition-edge-to="broker" data-composition-edge-id="d6-res" data-composition-points="593.3,450;448.7,450" d="M 593.3 450 L 448.7 450" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
+        <g data-detail="context">
+          <rect x="460.4" y="430" width="121.2" height="16" rx="3" class="c-mask"/>
+          <text x="521" y="440" class="t-backend" font-size="9" text-anchor="middle">res(id, ok, revision)</text>
+        </g>
+        </g>
+
+        <g data-edge-from="broker" data-edge-to="agent" data-edge-label="{ ok, revision, tail }" data-edge-key="8" data-edge-id="d6-done">
+          <path data-composition-edge-from="broker" data-composition-edge-to="agent" data-composition-edge-id="d6-done" data-composition-points="434.7,490;131.5,490" d="M 434.7 490 L 131.5 490" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d6-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="219.90000000000003" y="470" width="126.4" height="16" rx="3" class="c-mask"/>
+          <text x="283.1" y="480" class="t-muted" font-size="9" text-anchor="middle">{ ok, revision, tail }</text>
+        </g>
+        </g>
+
+        <!-- Segment Labels -->
+        <g data-graph-role="segment-label" data-segment-id="d6-0">
+          <rect x="56" y="138" width="86.8" height="18" rx="3" class="c-mask"/>
+          <text x="62" y="151" class="t-dim" font-size="9" font-weight="600">一、下发与执行</text>
+        </g>
+        <g data-graph-role="segment-label" data-segment-id="d6-1">
+          <rect x="56" y="328" width="86.8" height="18" rx="3" class="c-mask"/>
+          <text x="62" y="341" class="t-dim" font-size="9" font-weight="600">二、落盘与回话</text>
+        </g>
+
+        <!-- Participants -->
+        <g id="d6-node-agent" data-node-id="d6-agent" data-node-label="Agent 会话" tabindex="0" role="button" aria-label="聚焦Agent 会话，回合 · 工具, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="回合 · 工具" data-node-context="时序参与者">
+          <title>Agent 会话 · 回合 · 工具 · 时序参与者</title>
+          <rect x="62" y="72" width="125" height="54" rx="6" class="c-mask"/>
+          <rect x="62" y="72" width="125" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(68 78) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="124.5" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Agent 会话</text>
+          <text data-detail="context" x="124.5" y="111" class="t-muted" font-size="7" text-anchor="middle">回合 · 工具</text>
+        </g>
+
+        <g id="d6-node-tool" data-node-id="d6-tool" data-node-label="invest_action" tabindex="0" role="button" aria-label="聚焦invest_action，唯一工具, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="唯一工具" data-node-context="时序参与者">
+          <title>invest_action · 唯一工具 · 时序参与者</title>
+          <rect x="220.60000000000002" y="72" width="125" height="54" rx="6" class="c-mask"/>
+          <rect x="220.60000000000002" y="72" width="125" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(226.60000000000002 78) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="283.1" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">invest_action</text>
+          <text data-detail="context" x="283.1" y="111" class="t-muted" font-size="7" text-anchor="middle">唯一工具</text>
+        </g>
+
+        <g id="d6-node-broker" data-node-id="d6-broker" data-node-label="动作代理" tabindex="0" role="button" aria-label="聚焦动作代理，宿主 · 路由, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="宿主 · 路由" data-node-context="时序参与者">
+          <title>动作代理 · 宿主 · 路由 · 时序参与者</title>
+          <rect x="379.2" y="72" width="125" height="54" rx="6" class="c-mask"/>
+          <rect x="379.2" y="72" width="125" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(385.2 78) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="441.7" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">动作代理</text>
+          <text data-detail="context" x="441.7" y="111" class="t-muted" font-size="7" text-anchor="middle">宿主 · 路由</text>
+        </g>
+
+        <g id="d6-node-client" data-node-id="d6-client" data-node-label="客户端执行体" tabindex="0" role="button" aria-label="聚焦客户端执行体，浏览器, 时序参与者" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="浏览器" data-node-context="时序参与者">
+          <title>客户端执行体 · 浏览器 · 时序参与者</title>
+          <rect x="537.8" y="72" width="125" height="54" rx="6" class="c-mask"/>
+          <rect x="537.8" y="72" width="125" height="54" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(543.8 78) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="600.3" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">客户端执行体</text>
+          <text data-detail="context" x="600.3" y="111" class="t-muted" font-size="7" text-anchor="middle">浏览器</text>
+        </g>
+
+        <g id="d6-node-vela" data-node-id="d6-vela" data-node-label="Vela 画布" tabindex="0" role="button" aria-label="聚焦Vela 画布，持有 bar, 时序参与者" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="持有 bar" data-node-context="时序参与者">
+          <title>Vela 画布 · 持有 bar · 时序参与者</title>
+          <rect x="696.4" y="72" width="125" height="54" rx="6" class="c-mask"/>
+          <rect x="696.4" y="72" width="125" height="54" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(702.4 78) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="758.9" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Vela 画布</text>
+          <text data-detail="context" x="758.9" y="111" class="t-muted" font-size="7" text-anchor="middle">持有 bar</text>
+        </g>
+
+        <g id="d6-node-doc" data-node-id="d6-doc" data-node-label="chart.json" tabindex="0" role="button" aria-label="聚焦chart.json，工作区文件, 时序参与者" aria-pressed="false" data-node-kind="database" data-node-sublabel="工作区文件" data-node-context="时序参与者">
+          <title>chart.json · 工作区文件 · 时序参与者</title>
+          <rect x="855" y="72" width="125" height="54" rx="6" class="c-mask"/>
+          <rect x="855" y="72" width="125" height="54" rx="6" class="c-database" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(861 78) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="917.5" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">chart.json</text>
+          <text data-detail="context" x="917.5" y="111" class="t-muted" font-size="7" text-anchor="middle">工作区文件</text>
+        </g>
+
+        <!-- Legend -->
+        <g data-legend="">
+          <text x="40" y="616" class="t-primary" font-size="12" font-weight="650">图例</text>
+          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="636" data-legend-width="63">
+            <path d="M 40 633 L 74 633" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
+            <text x="83" y="636" class="t-muted" font-size="10" font-weight="500">请求</text>
+          </g>
+          <g data-legend-semantic-kind="return" data-legend-x="125" data-legend-baseline="636" data-legend-width="63">
+            <path d="M 125 633 L 159 633" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d6-arrowhead)"/>
+            <text x="168" y="636" class="t-muted" font-size="10" font-weight="500">返回</text>
+          </g>
+          <g data-legend-semantic-kind="default" data-legend-x="210" data-legend-baseline="636" data-legend-width="83">
+            <path d="M 210 633 L 244 633" class="a-default" stroke-width="1.4" marker-end="url(#d6-arrowhead)"/>
+            <text x="253" y="636" class="t-muted" font-size="10" font-weight="500">默认消息</text>
+          </g>
+        </g>
+      </svg></div>
+  <figcaption>图 5：图表闭环。动作在浏览器执行，结果带回 revision；失败不写文档。</figcaption>
+</figure>
+
+
+
+<p>
+<b>人画线</b>走的是同一条路的后半段：Vela 的 <code>drawings</code> 变化 → 防抖 1 秒 → 一次 patch → 宿主落盘并广播。
+agent 下一次读文档（或调 <code>chart.get_state</code>）就能看见那条线。
+</p>
+
+
+
+<h3>14.2 数据结构</h3>
+<p>
+图上多出来的是文档里的<b>一个 study</b>；脚本原文也在里面，所以刷新之后还能重跑：
+</p>
+<pre><code>{ "id": "s_ema20", "language": "pine", "visible": true, "title": "EMA 20",
+  "source": "//@version=6\nindicator(\"EMA 20\", overlay=true)\nplot(ta.ema(close, 20))",
+  "inputs": {} }        <span class="c">// 脚本里 input() 的当前值;空 = 用脚本默认值</span></code></pre>
+
+<h3>14.3 算法：一次 apply 做对四件事</h3>
+<ol>
+  <li><b>先编译，后落盘。</b>脚本先交给引擎编译；编译失败直接回 <code>script-error</code> + 行号，
+  <b>不写文档、不推进 revision</b> —— 半个坏掉的 study 比没有 study 更糟。</li>
+  <li><b>跑在画布自己的 bar 上。</b>不另取一份数据；引擎拿到的就是屏幕上那份 bar 数组。</li>
+  <li><b>投影输出，不回传整条序列。</b>默认给 <code>last / min / max / changePct / tail(3)</code>；
+  要更多由 agent 用 <code>last</code> 参数要，上限 500。</li>
+  <li><b>CAS 落盘。</b>把 study 追加进 <code>studies[]</code>，带读到的 revision 提交；
+  撞车就回 <code>stale-revision</code>，<b>不自动重放</b>（人可能刚删了它）。</li>
+</ol>
+
+<h3>14.4 失败分支</h3>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>失败</th><th>返回</th><th>文档受影响吗</th></tr></thead>
+  <tbody>
+    <tr><td>Pine 语法错</td><td><code>script-error</code> + 行号</td><td>不写、不推进 revision</td></tr>
+    <tr><td>没有装 <code>dsh-invest-pine</code></td><td><code>engine-missing</code> + 装哪个包</td><td>不写</td></tr>
+    <tr><td>你说完就关了页面</td><td><code>client-unavailable</code></td><td>不写（执行体没了）</td></tr>
+    <tr><td>页面正在切换标的</td><td><code>ui-not-ready</code>（可重试）</td><td>不写</td></tr>
+    <tr><td>你同时删掉了 study</td><td><code>stale-revision</code></td><td>已是最新版本，不覆盖</td></tr>
+  </tbody>
+</table></div>
+
+<h3>14.5 验收断言</h3>
+<ul>
+  <li>动作返回 <code>ok</code> 时，<code>revision</code> 一定比调用前大 1，且图上的线与返回值一致。</li>
+  <li>任何失败路径下，<code>chart.json</code> 的字节不变。</li>
+  <li>刷新页面后线仍在；再问一次「EMA20 现在多少」，返回值与刷新前相同（同一份 bar 的前提下）。</li>
+</ul>
+
+<h2 id="s15"><span class="doc-num">15</span>场景三：你画线，agent 读</h2>
+<p>
+<b>目标：</b>你在图上拉一条支撑位并标成「42,800」，然后问「我刚才画的支撑位在哪」，
+agent 答得出 42,800。<b>反方向也必须通</b>，否则共享文档只是个装饰。
+</p>
+
+<h3>15.1 步骤</h3>
+<div class="doc-flow">
+  <div class="doc-flow-step"><b>1 画</b><em>你</em>选趋势线工具，点两个锚点，标注文字</div>
+  <div class="doc-flow-step"><b>2 防抖</b><em>客户端</em>drawings 变化 → 1 秒后合批</div>
+  <div class="doc-flow-step"><b>3 提交</b><em>客户端 → 宿主</em><code>commit(patch, rev)</code></div>
+  <div class="doc-flow-step"><b>4 落盘</b><em>宿主</em>原子写 + revision+1 + 广播</div>
+  <div class="doc-flow-step"><b>5 读</b><em>agent</em>下一次 <code>chart.get_state</code> 或直接读文件就看见</div>
+</div>
+
+<h3>15.2 数据结构</h3>
+<pre><code>{ "id": "d_1", "type": "trendline",
+  "points": [ { "time": 1731200000000, "price": 41200 },
+              { "time": 1732400000000, "price": 43650 } ],
+  "label": "压力位", "style": { "color": "#e11d48" } }</code></pre>
+<p>
+锚点是<b>时间 + 价格</b>，不是像素。所以换周期、重新拉历史、换个屏幕宽度，线都钉在原地。
+</p>
+
+<h3>15.3 算法：为什么是防抖 + 合批 + CAS</h3>
+<ol>
+  <li><b>防抖 1 秒。</b>拖动一条线会产生几百次坐标更新；每次写文件既慢又没意义。</li>
+  <li><b>整块替换 <code>drawings[]</code>，不做逐条 diff。</b>画线是人的连续操作，
+  逐条 diff 会在「拖动中」产生大量中间态；整块替换的语义是「这就是现在的图」。</li>
+  <li><b>CAS 防止覆盖 agent 的写入。</b>提交带 baseRevision；宿主发现过期就拒，客户端重读后重提。</li>
+  <li><b>人赢。</b>agent 的 <code>mutable</code> 动作撞上 <code>stale-revision</code> 时不自动重放 ——
+  否则你刚删掉的线会被它加回来。</li>
+</ol>
+
+<h3>15.4 验收</h3>
+<ul>
+  <li>松开鼠标后 1.2 秒内，<code>chart.json</code> 里出现那条线。</li>
+  <li>agent 读到的坐标与你画的一致（时间戳取整到 bar 边界，价格保留两位）。</li>
+  <li>拖一条线连续 10 秒，文件写入次数 &lt; 15 次。</li>
+</ul>
+
+<h2 id="s16"><span class="doc-num">16</span>场景四：跑一次回测</h2>
+<p>
+<b>目标：</b>agent 用<b>工作区里的本地文件</b>跑一次回测，给你一份报告 —— 而这期间浏览器可以关着。
+这一场是「client 半是薄的」这句话的全部含义。
+</p>
+
+<h3>16.1 时序：一次回测的全过程</h3>
+<figure class="doc-figure">
+  <div class="doc-figure-inner"><svg viewBox="0 0 1000 660" role="img" lang="zh-CN" aria-labelledby="d7-archify-diagram-title d7-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
+        <title id="d7-archify-diagram-title">回测闭环：文件进，报告出，不需要浏览器</title>
+        <desc id="d7-archify-diagram-description">由 Archify 生成的时序图。</desc>
+        <!-- Definitions -->
+        <defs>
+          <marker id="d7-arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
+          </marker>
+          <marker id="d7-arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
+          </marker>
+          <marker id="d7-arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
+          </marker>
+          <marker id="d7-arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
+          </marker>
+          <pattern id="d7-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>
+          </pattern>
+        </defs>
+
+        <!-- Background Grid -->
+        <rect width="100%" height="100%" fill="url(#d7-grid)" />
+
+        <!-- Time Segments -->
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="d7-0" x="48" y="160" width="904" height="160" rx="10" class="c-lane" stroke-width="1"/>
+
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="d7-1" x="48" y="330" width="904" height="150" rx="10" class="c-lane" stroke-width="1"/>
+
+        <!-- Lifelines -->
+        <path d="M 123 142 L 123 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 278.2 142 L 278.2 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 433.4 142 L 433.4 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 588.5999999999999 142 L 588.5999999999999 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 743.8 142 L 743.8 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 899 142 L 899 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+
+        <!-- Activations -->
+        <rect x="118" y="175" width="10" height="300" rx="3" class="c-mask"/>
+        <rect x="118" y="175" width="10" height="300" rx="3" class="c-backend" stroke-width="1"/>
+        <rect x="273.2" y="180" width="10" height="285" rx="3" class="c-mask"/>
+        <rect x="273.2" y="180" width="10" height="285" rx="3" class="c-backend" stroke-width="1"/>
+        <rect x="428.4" y="220" width="10" height="210" rx="3" class="c-mask"/>
+        <rect x="428.4" y="220" width="10" height="210" rx="3" class="c-backend" stroke-width="1"/>
+        <rect x="583.5999999999999" y="260" width="10" height="45" rx="3" class="c-mask"/>
+        <rect x="583.5999999999999" y="260" width="10" height="45" rx="3" class="c-database" stroke-width="1"/>
+        <rect x="738.8" y="345" width="10" height="45" rx="3" class="c-mask"/>
+        <rect x="738.8" y="345" width="10" height="45" rx="3" class="c-database" stroke-width="1"/>
+        <rect x="894" y="385" width="10" height="20" rx="3" class="c-mask"/>
+        <rect x="894" y="385" width="10" height="20" rx="3" class="c-frontend" stroke-width="1"/>
+
+        <!-- Messages -->
+        <g data-edge-from="agent" data-edge-to="tool" data-edge-label="backtest.run(name, from, to)" data-edge-key="0" data-edge-id="d7-call">
+          <path data-composition-edge-from="agent" data-composition-edge-to="tool" data-composition-edge-id="d7-call" data-composition-points="130,180;271.2,180" d="M 130 180 L 271.2 180" class="a-emphasis" stroke-width="1.8" marker-end="url(#d7-arrowhead-emphasis)"/>
+        <g data-detail="context">
+          <rect x="121.8" y="160" width="157.6" height="16" rx="3" class="c-mask"/>
+          <text x="200.6" y="170" class="t-backend" font-size="9" text-anchor="middle">backtest.run(name, from, to)</text>
+        </g>
+        </g>
+
+        <g data-edge-from="tool" data-edge-to="host" data-edge-label="side = host（不需要页面）" data-edge-key="1" data-edge-id="d7-route">
+          <path data-composition-edge-from="tool" data-composition-edge-to="host" data-composition-edge-id="d7-route" data-composition-points="285.2,220;426.4,220" d="M 285.2 220 L 426.4 220" class="a-default" stroke-width="1.4" marker-end="url(#d7-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="284.79999999999995" y="200" width="142" height="16" rx="3" class="c-mask"/>
+          <text x="355.79999999999995" y="210" class="t-backend" font-size="9" text-anchor="middle">side = host（不需要页面）</text>
+        </g>
+        </g>
+
+        <g data-edge-from="host" data-edge-to="files" data-edge-label="读 backtest/&lt;name&gt;/data" data-edge-key="2" data-edge-id="d7-read">
+          <path data-composition-edge-from="host" data-composition-edge-to="files" data-composition-edge-id="d7-read" data-composition-points="440.4,260;581.5999999999999,260" d="M 440.4 260 L 581.5999999999999 260" class="a-emphasis" stroke-width="1.8" marker-end="url(#d7-arrowhead-emphasis)"/>
+        <g data-detail="context">
+          <rect x="445.19999999999993" y="240" width="131.60000000000002" height="16" rx="3" class="c-mask"/>
+          <text x="510.99999999999994" y="250" class="t-backend" font-size="9" text-anchor="middle">读 backtest/&lt;name&gt;/data</text>
+        </g>
+        </g>
+
+        <g data-edge-from="files" data-edge-to="host" data-edge-label="OHLCV" data-edge-key="3" data-edge-id="d7-bars">
+          <path data-composition-edge-from="files" data-composition-edge-to="host" data-composition-edge-id="d7-bars" data-composition-points="581.5999999999999,300;440.4,300" d="M 581.5999999999999 300 L 440.4 300" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d7-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="491.99999999999994" y="280" width="38" height="16" rx="3" class="c-mask"/>
+          <text x="510.99999999999994" y="290" class="t-muted" font-size="9" text-anchor="middle">OHLCV</text>
+        </g>
+        </g>
+
+        <g data-edge-from="host" data-edge-to="doc" data-edge-label="append reports[]" data-edge-key="4" data-edge-id="d7-append">
+          <path data-composition-edge-from="host" data-composition-edge-to="doc" data-composition-edge-id="d7-append" data-composition-points="440.4,345;736.8,345" d="M 440.4 345 L 736.8 345" class="a-emphasis" stroke-width="1.8" marker-end="url(#d7-arrowhead-emphasis)"/>
+        <g data-detail="context">
+          <rect x="540.9999999999999" y="325" width="95.2" height="16" rx="3" class="c-mask"/>
+          <text x="588.5999999999999" y="335" class="t-backend" font-size="9" text-anchor="middle">append reports[]</text>
+        </g>
+        </g>
+
+        <g data-edge-from="doc" data-edge-to="client" data-edge-label="WS evt(revision)" data-edge-key="5" data-edge-id="d7-evt">
+          <path data-composition-edge-from="doc" data-composition-edge-to="client" data-composition-edge-id="d7-evt" data-composition-points="750.8,385;892,385" d="M 750.8 385 L 892 385" class="a-dashed" stroke-width="1.4" marker-end="url(#d7-arrowhead-dashed)"/>
+        <g data-detail="context">
+          <rect x="773.8" y="365" width="95.2" height="16" rx="3" class="c-mask"/>
+          <text x="821.4" y="375" class="t-messagebus" font-size="9" text-anchor="middle">WS evt(revision)</text>
+        </g>
+        </g>
+
+        <g data-edge-from="host" data-edge-to="tool" data-edge-label="metrics / report" data-edge-key="6" data-edge-id="d7-metrics">
+          <path data-composition-edge-from="host" data-composition-edge-to="tool" data-composition-edge-id="d7-metrics" data-composition-points="426.4,425;285.2,425" d="M 426.4 425 L 285.2 425" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d7-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="308.19999999999993" y="405" width="95.2" height="16" rx="3" class="c-mask"/>
+          <text x="355.79999999999995" y="415" class="t-muted" font-size="9" text-anchor="middle">metrics / report</text>
+        </g>
+        </g>
+
+        <g data-edge-from="tool" data-edge-to="agent" data-edge-label="{ ok, report }" data-edge-key="7" data-edge-id="d7-done">
+          <path data-composition-edge-from="tool" data-composition-edge-to="agent" data-composition-edge-id="d7-done" data-composition-points="271.2,465;130,465" d="M 271.2 465 L 130 465" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d7-arrowhead)"/>
+        <g data-detail="context">
+          <rect x="158.2" y="445" width="84.8" height="16" rx="3" class="c-mask"/>
+          <text x="200.6" y="455" class="t-muted" font-size="9" text-anchor="middle">{ ok, report }</text>
+        </g>
+        </g>
+
+        <!-- Segment Labels -->
+        <g data-graph-role="segment-label" data-segment-id="d7-0">
+          <rect x="56" y="138" width="97.2" height="18" rx="3" class="c-mask"/>
+          <text x="62" y="151" class="t-dim" font-size="9" font-weight="600">一、读文件与计算</text>
+        </g>
+        <g data-graph-role="segment-label" data-segment-id="d7-1">
+          <rect x="56" y="308" width="97.2" height="18" rx="3" class="c-mask"/>
+          <text x="62" y="321" class="t-dim" font-size="9" font-weight="600">二、出报告与回话</text>
+        </g>
+
+        <!-- Participants -->
+        <g id="d7-node-agent" data-node-id="d7-agent" data-node-label="Agent 会话" tabindex="0" role="button" aria-label="聚焦Agent 会话，回合 · 工具, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="回合 · 工具" data-node-context="时序参与者">
+          <title>Agent 会话 · 回合 · 工具 · 时序参与者</title>
+          <rect x="62" y="72" width="122" height="54" rx="6" class="c-mask"/>
+          <rect x="62" y="72" width="122" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(68 78) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="123" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Agent 会话</text>
+          <text data-detail="context" x="123" y="111" class="t-muted" font-size="7" text-anchor="middle">回合 · 工具</text>
+        </g>
+
+        <g id="d7-node-tool" data-node-id="d7-tool" data-node-label="invest_action" tabindex="0" role="button" aria-label="聚焦invest_action，唯一工具, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="唯一工具" data-node-context="时序参与者">
+          <title>invest_action · 唯一工具 · 时序参与者</title>
+          <rect x="217.2" y="72" width="122" height="54" rx="6" class="c-mask"/>
+          <rect x="217.2" y="72" width="122" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(223.2 78) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="278.2" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">invest_action</text>
+          <text data-detail="context" x="278.2" y="111" class="t-muted" font-size="7" text-anchor="middle">唯一工具</text>
+        </g>
+
+        <g id="d7-node-host" data-node-id="d7-host" data-node-label="宿主执行体" tabindex="0" role="button" aria-label="聚焦宿主执行体，回测 · 批量引擎, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="回测 · 批量引擎" data-node-context="时序参与者">
+          <title>宿主执行体 · 回测 · 批量引擎 · 时序参与者</title>
+          <rect x="372.4" y="72" width="122" height="54" rx="6" class="c-mask"/>
+          <rect x="372.4" y="72" width="122" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(378.4 78) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="433.4" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">宿主执行体</text>
+          <text data-detail="context" x="433.4" y="111" class="t-muted" font-size="7" text-anchor="middle">回测 · 批量引擎</text>
+        </g>
+
+        <g id="d7-node-files" data-node-id="d7-files" data-node-label="工作区文件" tabindex="0" role="button" aria-label="聚焦工作区文件，backtest/&lt;name&gt;/data, 时序参与者" aria-pressed="false" data-node-kind="database" data-node-sublabel="backtest/&lt;name&gt;/data" data-node-context="时序参与者">
+          <title>工作区文件 · backtest/&lt;name&gt;/data · 时序参与者</title>
+          <rect x="527.5999999999999" y="72" width="122" height="54" rx="6" class="c-mask"/>
+          <rect x="527.5999999999999" y="72" width="122" height="54" rx="6" class="c-database" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(533.5999999999999 78) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="588.5999999999999" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">工作区文件</text>
+          <text data-detail="context" x="588.5999999999999" y="111" class="t-muted" font-size="7" text-anchor="middle">backtest/&lt;name&gt;/data</text>
+        </g>
+
+        <g id="d7-node-doc" data-node-id="d7-doc" data-node-label="chart.json" tabindex="0" role="button" aria-label="聚焦chart.json，reports[], 时序参与者" aria-pressed="false" data-node-kind="database" data-node-sublabel="reports[]" data-node-context="时序参与者">
+          <title>chart.json · reports[] · 时序参与者</title>
+          <rect x="682.8" y="72" width="122" height="54" rx="6" class="c-mask"/>
+          <rect x="682.8" y="72" width="122" height="54" rx="6" class="c-database" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(688.8 78) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="743.8" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">chart.json</text>
+          <text data-detail="context" x="743.8" y="111" class="t-muted" font-size="7" text-anchor="middle">reports[]</text>
+        </g>
+
+        <g id="d7-node-client" data-node-id="d7-client" data-node-label="客户端" tabindex="0" role="button" aria-label="聚焦客户端，开着就显示，关着也行, 时序参与者" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="开着就显示，关着也行" data-node-context="时序参与者">
+          <title>客户端 · 开着就显示，关着也行 · 时序参与者</title>
+          <rect x="838" y="72" width="122" height="54" rx="6" class="c-mask"/>
+          <rect x="838" y="72" width="122" height="54" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(844 78) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="899" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">客户端</text>
+          <text data-detail="context" x="899" y="111" class="t-muted" font-size="7" text-anchor="middle">开着就显示，关着也行</text>
+        </g>
+
+        <!-- Legend -->
+        <g data-legend="">
+          <text x="40" y="586" class="t-primary" font-size="12" font-weight="650">图例</text>
+          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="606" data-legend-width="63">
+            <path d="M 40 603 L 74 603" class="a-emphasis" stroke-width="1.8" marker-end="url(#d7-arrowhead-emphasis)"/>
+            <text x="83" y="606" class="t-muted" font-size="10" font-weight="500">请求</text>
+          </g>
+          <g data-legend-semantic-kind="return" data-legend-x="125" data-legend-baseline="606" data-legend-width="63">
+            <path d="M 125 603 L 159 603" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d7-arrowhead)"/>
+            <text x="168" y="606" class="t-muted" font-size="10" font-weight="500">返回</text>
+          </g>
+          <g data-legend-semantic-kind="dashed" data-legend-x="210" data-legend-baseline="606" data-legend-width="83">
+            <path d="M 210 603 L 244 603" class="a-dashed" stroke-width="1.4" marker-end="url(#d7-arrowhead-dashed)"/>
+            <text x="253" y="606" class="t-muted" font-size="10" font-weight="500">异步追踪</text>
+          </g>
+          <g data-legend-semantic-kind="default" data-legend-x="315" data-legend-baseline="606" data-legend-width="83">
+            <path d="M 315 603 L 349 603" class="a-default" stroke-width="1.4" marker-end="url(#d7-arrowhead)"/>
+            <text x="358" y="606" class="t-muted" font-size="10" font-weight="500">默认消息</text>
+          </g>
+        </g>
+      </svg></div>
+  <figcaption>图 6：回测闭环。输入是工作区文件，输出是报告 —— 不需要浏览器在场。</figcaption>
+</figure>
+
+
+
+<div class="doc-note">
+  <b>两条闭环的差别只有两点：</b>动作的 <code>side</code> 不同，以及<b>需不需要界面在场</b>。
+  前者决定谁来执行，后者决定关掉浏览器还能不能干活 —— 回测能，看盘不能。这正是「client 半是薄的」这句话的准确含义。
+</div>
+
+
+
+<h3>16.2 数据结构</h3>
+<pre><code>backtest/&lt;name&gt;/
+  data/            <span class="c">// 输入:CSV 或 JSONL,列 = time,open,high,low,close,volume</span>
+  spec.json        <span class="c">// { "source": "pine 脚本原文", "from": …, "to": …, "cash": 100000 }</span>
+  result.json      <span class="c">// 输出:净值曲线、成交、指标</span></code></pre>
+
+<h3>16.3 算法：批量执行</h3>
+<ol>
+  <li><b>先校验文件，再开始算。</b>缺列、日期解析失败 → <code>malformed-source</code>，重试无用（要人去改文件）。</li>
+  <li><b>分块喂给引擎。</b>一次把几万根 bar 塞进 <code>run()</code> 会撑爆内存；按 5000 根分块，块间保留滚动状态。</li>
+  <li><b>指标在结果侧算，不在脚本里算。</b>收益、回撤、夏普是<b>对净值曲线</b>的运算，属于宿主；
+  脚本只负责产出信号与成交。</li>
+  <li><b>报告必须带数据来源与范围。</b>同一份脚本在图上和在回测里结果本就可能不同（实时 bar vs 历史文件），
+  这不是 bug，是信息 —— 但必须写清楚用的是哪份数据。</li>
+</ol>
+
+<h3>16.4 失败分支</h3>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>失败</th><th>返回</th><th>重试有用吗</th></tr></thead>
+  <tbody>
+    <tr><td>缺列 / 日期坏</td><td><code>malformed-source</code></td><td>没用，要改文件</td></tr>
+    <tr><td>脚本编译失败</td><td><code>script-error</code> + 行号</td><td>没用，要改脚本</td></tr>
+    <tr><td>数据范围为空（<code>from &gt; to</code>）</td><td><code>bad-args</code></td><td>没用</td></tr>
+    <tr><td>算到一半宿主重启</td><td>无返回（调用方看超时）</td><td>有：输入是文件，重跑即可</td></tr>
+  </tbody>
+</table></div>
+
+<h3>16.5 验收</h3>
+<ul>
+  <li>浏览器全程关闭，回测仍然跑完并写出 <code>result.json</code>。</li>
+  <li>同一份输入跑两次，<code>result.json</code> 的指标逐字节相同（可重放）。</li>
+  <li>报告里能读到数据来源、范围、脚本哈希。</li>
+</ul>
+
+<div class="doc-part" id="p5"><b>第六部分</b><span>宿主半</span><p>连接、RPC、HTTP、CLI、落盘、注入门。大部分属于后续阶段 —— 但架构位已经留好，接口不再变。</p></div>
+<h2 id="s17"><span class="doc-num">17</span>连接管理</h2>
+<p>引擎的第一个职责是把「连上一堆交易所」做成一件无聊的、可观测的、能自愈的事。应用层插件只提供 codec 与握手描述，<b>拨号、心跳、重连、订阅恢复、限速与队列全部在引擎里</b>——所以插件热重载不会导致重连。</p>
+
+<h3>17.1 每源一个连接 actor</h3>
+<pre><code>idle → dialing → handshaking → ready ⇄ degraded
+                     ↑                    │
+                     └──── reconnecting ←──┘   (指数退避 + 抖动)</code></pre>
+<ul>
+  <li><b>握手与鉴权</b>：签名、时间戳同步、订阅配额检查；失败按可重试 / 不可重试分类（凭据错误不重试）。</li>
+  <li><b>心跳与半开检测</b>：优先协议层 <code>ping/pong</code>；上游不支持时用应用层心跳，并检测「心跳正常但数据静默」的假活。</li>
+  <li><b>订阅恢复</b>：进入 <code>ready</code> 后按订阅表重放 <code>subscribe</code>。订阅表是连接状态，不是调用方的临时意图。</li>
+  <li><b>序号缺口</b>：出现缺口就拉快照重建，并把该窗口标记为不可信——不要装作没事继续消费。</li>
+  <li><b>限速</b>：连接级与方法级两层令牌桶；上游限流时进入冷却而不是立刻重试。</li>
+</ul>
+
+<h3>17.2 背压与丢弃策略</h3>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>数据类别</th><th>例子</th><th>丢弃策略</th><th>理由</th></tr></thead>
+  <tbody>
+    <tr><td>行情快照类</td><td>盘口、最新价、资金费率</td><td>可丢旧，只保留最新</td><td>下游要的是当前状态</td></tr>
+    <tr><td>行情事件类</td><td>逐笔成交</td><td>可批量丢（抽样保留）</td><td>指标聚合对少量丢样不敏感</td></tr>
+    <tr><td>账户与订单类</td><td>订单回报、成交、余额</td><td><b>不可丢</b>：排队 + 重连后对账</td><td>丢一条就对不上账</td></tr>
+    <tr><td>控制类</td><td>撤单确认、错误通知</td><td><b>不可丢</b>，优先处理</td><td>直接影响资金安全</td></tr>
+  </tbody>
+</table></div>
+
+<h3>17.3 能力清单（capabilities）</h3>
+<pre><code><span class="c">// GET /v1/sources</span>
+{
+  <span class="s">"sources"</span>: [{
+    <span class="s">"id"</span>: <span class="s">"exchange-futures"</span>, <span class="s">"state"</span>: <span class="s">"ready"</span>, <span class="s">"plugin"</span>: <span class="s">"dsh-invest-source-exchange"</span>,
+    <span class="s">"generation"</span>: 7,
+    <span class="s">"methods"</span>: [
+      { <span class="s">"name"</span>: <span class="s">"market.bars"</span>,  <span class="s">"transport"</span>: <span class="s">"ws"</span>,   <span class="s">"scope"</span>: <span class="s">"read"</span>,  <span class="s">"idempotent"</span>: <span class="k">true</span>, <span class="s">"rateLimit"</span>: <span class="s">"10/s"</span> },
+      { <span class="s">"name"</span>: <span class="s">"order.place"</span>,  <span class="s">"transport"</span>: <span class="s">"rest"</span>, <span class="s">"scope"</span>: <span class="s">"trade"</span>, <span class="s">"idempotent"</span>: <span class="k">false</span>, <span class="s">"idempotencyField"</span>: <span class="s">"clientOrderId"</span> }
+    ]
+  }]
+}</code></pre>
+<p><code>scope</code> 是通用透传的安全阀：token 决定能看见与调用哪些方法。没有这一步，一个通用 RPC 面等于把交易所完整权限交给模型。</p>
+
+<h3>17.4 数据面：推送 → 落盘 → 策略 → 注入</h3>
 <figure class="doc-figure" data-diagram="02">
   <div class="doc-figure-inner"><svg viewBox="0 0 1080 660" role="img" lang="zh-CN" aria-labelledby="d2-archify-diagram-title d2-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
         <title id="d2-archify-diagram-title">数据面：推送、落盘、策略与注入</title>
@@ -3059,10 +3603,39 @@ ready 之前到达的动作<b>不排队、直接回 <code>ui-not-ready</code></b
           </g>
         </g>
       </svg></div>
-  <figcaption>图 5：引擎持有连接与落盘，策略插件只接收事件、产出意图；缺口与断链作为降级事件显式传播。</figcaption>
+  <figcaption>图 7：引擎持有连接与落盘，策略插件只接收事件、产出意图；缺口与断链作为降级事件显式传播。</figcaption>
 </figure>
 
-<h3>14.2 控制面：HTTP 打进 WebSocket</h3>
+<h2 id="s18"><span class="doc-num">18</span>RPC 与反向通道</h2>
+<h3>18.1 帧格式</h3>
+<pre><code>{ <span class="s">"ch"</span>: <span class="s">"req"</span>, <span class="s">"id"</span>: <span class="s">"r-8f2a"</span>, <span class="s">"method"</span>: <span class="s">"market.bars"</span>,
+  <span class="s">"params"</span>: { <span class="s">"symbol"</span>: <span class="s">"BTCUSDT"</span>, <span class="s">"tf"</span>: <span class="s">"1m"</span>, <span class="s">"limit"</span>: 120 }, <span class="s">"deadlineMs"</span>: 5000 }
+{ <span class="s">"ch"</span>: <span class="s">"res"</span>, <span class="s">"id"</span>: <span class="s">"r-8f2a"</span>, <span class="s">"ok"</span>: <span class="k">true</span>, <span class="s">"result"</span>: { <span class="s">"bars"</span>: [<span class="s">"..."</span>] } }
+{ <span class="s">"ch"</span>: <span class="s">"evt"</span>, <span class="s">"topic"</span>: <span class="s">"trade"</span>, <span class="s">"symbol"</span>: <span class="s">"BTCUSDT"</span>, <span class="s">"seq"</span>: 1028704, <span class="s">"data"</span>: { <span class="s">"..."</span> } }</code></pre>
+<ul>
+  <li><b>关联表</b> <code>id → { caller, deadline, abort }</code>：一条连接上几百个在途请求靠 <code>id</code> 多路复用。</li>
+  <li><b>超时</b>：到 <code>deadlineMs</code> 未回包 → 摘除并返回 <code>504</code>，按方法是否幂等决定后续动作。</li>
+  <li><b>断链</b>：表内在途请求一次性标记 <code>unknown</code>，进对账队列，重连后统一处理。</li>
+  <li><b>有界</b>：在途上限，超过回 <code>429 backpressure</code>，不排队堆积。</li>
+</ul>
+
+<h3>18.2 幂等、对账与 <code>unknown</code></h3>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>方法类型</th><th>示例</th><th>超时 / 断链后</th></tr></thead>
+  <tbody>
+    <tr><td>幂等查询</td><td><code>market.bars</code>、<code>account.balance</code></td><td>可直接重试</td></tr>
+    <tr><td>可幂等写</td><td><code>order.cancel</code>、<code>order.replace</code></td><td>用同一业务键重试</td></tr>
+    <tr><td>非幂等写</td><td><code>order.place</code></td><td><b>先查询，不重发。</b>用 <code>clientOrderId</code> 查该订单是否已存在；存在就认领，不存在才重发，且复用同一键</td></tr>
+  </tbody>
+</table></div>
+<div class="doc-warn">
+  <b>「超时 = 失败」是这套系统里最贵的误解。</b>一次下单请求超时，订单可能已经进入交易所。正确序列永远是：标记 <code>unknown</code> → 用业务幂等键查询 → 决定认领还是重发。重发<strong>必须复用同一个幂等键</strong>。
+</div>
+
+<h3>18.3 不是每个方法都走 WebSocket</h3>
+<p>查询常常可以走 WS，下单多数只有 REST。适配器为每个方法声明 <code>transport</code>；对调用方而言没有区别：<code>POST /v1/sources/{id}/call</code> 是唯一入口。这条规则让「给 Agent 开一个新能力」不会变成「给 Agent 开一个新接口」。</p>
+
+<h3>18.4 控制面：HTTP 打进 WebSocket</h3>
 <figure class="doc-figure" data-diagram="03">
   <div class="doc-figure-inner"><svg viewBox="0 0 1080 680" role="img" lang="zh-CN" aria-labelledby="d3-archify-diagram-title d3-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
         <title id="d3-archify-diagram-title">控制面：HTTP 调用打进 WebSocket</title>
@@ -3301,482 +3874,196 @@ ready 之前到达的动作<b>不排队、直接回 <code>ui-not-ready</code></b
           </g>
         </g>
       </svg></div>
-  <figcaption>图 6：HTTP → 关联帧 → WebSocket → 回包 → HTTP；失败分支标记 unknown，异步回报按 route 决定是否唤醒。</figcaption>
+  <figcaption>图 8：HTTP → 关联帧 → WebSocket → 回包 → HTTP；失败分支标记 unknown，异步回报按 route 决定是否唤醒。</figcaption>
 </figure>
 <p>三个容易混淆的点：<b>第一</b>，Agent 调的是 shell，shell 再发 HTTP，中间多一次进程启动，CLI 冷启动必须快。<b>第二</b>，<code>200</code> / <code>202</code> 只代表这次调用有结果，不代表成交——成交通过订阅流回来。<b>第三</b>，是否因成交唤醒 Agent，由引擎按 <code>route</code> 决定，多数情况下落盘与审计就够了。</p>
 
-<h3>14.3 图表闭环（client 侧动作）</h3>
-<figure class="doc-figure">
-  <div class="doc-figure-inner"><svg viewBox="0 0 1020 690" role="img" lang="zh-CN" aria-labelledby="d6-archify-diagram-title d6-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
-        <title id="d6-archify-diagram-title">图表闭环：agent 写脚本，画布把它画出来</title>
-        <desc id="d6-archify-diagram-description">由 Archify 生成的时序图。</desc>
-        <!-- Definitions -->
-        <defs>
-          <marker id="d6-arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
-          </marker>
-          <marker id="d6-arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
-          </marker>
-          <marker id="d6-arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
-          </marker>
-          <marker id="d6-arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
-          </marker>
-          <pattern id="d6-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>
-          </pattern>
-        </defs>
-
-        <!-- Background Grid -->
-        <rect width="100%" height="100%" fill="url(#d6-grid)" />
-
-        <!-- Time Segments -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="d6-0" x="48" y="160" width="924" height="180" rx="10" class="c-lane" stroke-width="1"/>
-
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="d6-1" x="48" y="350" width="924" height="160" rx="10" class="c-lane" stroke-width="1"/>
-
-        <!-- Lifelines -->
-        <path d="M 124.5 142 L 124.5 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 283.1 142 L 283.1 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 441.7 142 L 441.7 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 600.3 142 L 600.3 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 758.9 142 L 758.9 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 917.5 142 L 917.5 625" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-
-        <!-- Activations -->
-        <rect x="119.5" y="175" width="10" height="325" rx="3" class="c-mask"/>
-        <rect x="119.5" y="175" width="10" height="325" rx="3" class="c-backend" stroke-width="1"/>
-        <rect x="278.1" y="180" width="10" height="310" rx="3" class="c-mask"/>
-        <rect x="278.1" y="180" width="10" height="310" rx="3" class="c-backend" stroke-width="1"/>
-        <rect x="436.7" y="220" width="10" height="240" rx="3" class="c-mask"/>
-        <rect x="436.7" y="220" width="10" height="240" rx="3" class="c-backend" stroke-width="1"/>
-        <rect x="595.3" y="260" width="10" height="190" rx="3" class="c-mask"/>
-        <rect x="595.3" y="260" width="10" height="190" rx="3" class="c-frontend" stroke-width="1"/>
-        <rect x="753.9" y="300" width="10" height="40" rx="3" class="c-mask"/>
-        <rect x="753.9" y="300" width="10" height="40" rx="3" class="c-frontend" stroke-width="1"/>
-        <rect x="912.5" y="375" width="10" height="40" rx="3" class="c-mask"/>
-        <rect x="912.5" y="375" width="10" height="40" rx="3" class="c-database" stroke-width="1"/>
-
-        <!-- Messages -->
-        <g data-edge-from="agent" data-edge-to="tool" data-edge-label="invest_action(&quot;chart.apply_script&quot;, …)" data-edge-key="0" data-edge-id="d6-call">
-          <path data-composition-edge-from="agent" data-composition-edge-to="tool" data-composition-edge-id="d6-call" data-composition-points="131.5,180;276.1,180" d="M 131.5 180 L 276.1 180" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
-        <g data-detail="context">
-          <rect x="99.00000000000001" y="160" width="209.6" height="16" rx="3" class="c-mask"/>
-          <text x="203.8" y="170" class="t-backend" font-size="9" text-anchor="middle">invest_action(&quot;chart.apply_script&quot;, …)</text>
-        </g>
-        </g>
-
-        <g data-edge-from="tool" data-edge-to="broker" data-edge-label="side = client" data-edge-key="1" data-edge-id="d6-route">
-          <path data-composition-edge-from="tool" data-composition-edge-to="broker" data-composition-edge-id="d6-route" data-composition-points="290.1,220;434.7,220" d="M 290.1 220 L 434.7 220" class="a-default" stroke-width="1.4" marker-end="url(#d6-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="322.59999999999997" y="200" width="79.60000000000001" height="16" rx="3" class="c-mask"/>
-          <text x="362.4" y="210" class="t-backend" font-size="9" text-anchor="middle">side = client</text>
-        </g>
-        </g>
-
-        <g data-edge-from="broker" data-edge-to="client" data-edge-label="WS req(id, deadlineMs)" data-edge-key="2" data-edge-id="d6-ws">
-          <path data-composition-edge-from="broker" data-composition-edge-to="client" data-composition-edge-id="d6-ws" data-composition-points="448.7,260;593.3,260" d="M 448.7 260 L 593.3 260" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
-        <g data-detail="context">
-          <rect x="457.8" y="240" width="126.4" height="16" rx="3" class="c-mask"/>
-          <text x="521" y="250" class="t-backend" font-size="9" text-anchor="middle">WS req(id, deadlineMs)</text>
-        </g>
-        </g>
-
-        <g data-edge-from="client" data-edge-to="vela" data-edge-label="run(script, bars)" data-edge-key="3" data-edge-id="d6-run">
-          <path data-composition-edge-from="client" data-composition-edge-to="vela" data-composition-edge-id="d6-run" data-composition-points="607.3,300;751.9,300" d="M 607.3 300 L 751.9 300" class="a-default" stroke-width="1.4" marker-end="url(#d6-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="629.3999999999999" y="280" width="100.4" height="16" rx="3" class="c-mask"/>
-          <text x="679.5999999999999" y="290" class="t-backend" font-size="9" text-anchor="middle">run(script, bars)</text>
-        </g>
-        </g>
-
-        <g data-edge-from="vela" data-edge-to="client" data-edge-label="plots / markers" data-edge-key="4" data-edge-id="d6-plots">
-          <path data-composition-edge-from="vela" data-composition-edge-to="client" data-composition-edge-id="d6-plots" data-composition-points="751.9,335;607.3,335" d="M 751.9 335 L 607.3 335" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d6-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="634.5999999999999" y="315" width="90" height="16" rx="3" class="c-mask"/>
-          <text x="679.5999999999999" y="325" class="t-muted" font-size="9" text-anchor="middle">plots / markers</text>
-        </g>
-        </g>
-
-        <g data-edge-from="client" data-edge-to="doc" data-edge-label="commit(patch, rev)" data-edge-key="5" data-edge-id="d6-commit">
-          <path data-composition-edge-from="client" data-composition-edge-to="doc" data-composition-edge-id="d6-commit" data-composition-points="607.3,375;910.5,375" d="M 607.3 375 L 910.5 375" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
-        <g data-detail="context">
-          <rect x="706.1" y="355" width="105.60000000000001" height="16" rx="3" class="c-mask"/>
-          <text x="758.9" y="365" class="t-backend" font-size="9" text-anchor="middle">commit(patch, rev)</text>
-        </g>
-        </g>
-
-        <g data-edge-from="doc" data-edge-to="client" data-edge-label="revision + 1" data-edge-key="6" data-edge-id="d6-rev">
-          <path data-composition-edge-from="doc" data-composition-edge-to="client" data-composition-edge-id="d6-rev" data-composition-points="910.5,410;607.3,410" d="M 910.5 410 L 607.3 410" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d6-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="721.6999999999999" y="390" width="74.4" height="16" rx="3" class="c-mask"/>
-          <text x="758.9" y="400" class="t-muted" font-size="9" text-anchor="middle">revision + 1</text>
-        </g>
-        </g>
-
-        <g data-edge-from="client" data-edge-to="broker" data-edge-label="res(id, ok, revision)" data-edge-key="7" data-edge-id="d6-res">
-          <path data-composition-edge-from="client" data-composition-edge-to="broker" data-composition-edge-id="d6-res" data-composition-points="593.3,450;448.7,450" d="M 593.3 450 L 448.7 450" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
-        <g data-detail="context">
-          <rect x="460.4" y="430" width="121.2" height="16" rx="3" class="c-mask"/>
-          <text x="521" y="440" class="t-backend" font-size="9" text-anchor="middle">res(id, ok, revision)</text>
-        </g>
-        </g>
-
-        <g data-edge-from="broker" data-edge-to="agent" data-edge-label="{ ok, revision, tail }" data-edge-key="8" data-edge-id="d6-done">
-          <path data-composition-edge-from="broker" data-composition-edge-to="agent" data-composition-edge-id="d6-done" data-composition-points="434.7,490;131.5,490" d="M 434.7 490 L 131.5 490" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d6-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="219.90000000000003" y="470" width="126.4" height="16" rx="3" class="c-mask"/>
-          <text x="283.1" y="480" class="t-muted" font-size="9" text-anchor="middle">{ ok, revision, tail }</text>
-        </g>
-        </g>
-
-        <!-- Segment Labels -->
-        <g data-graph-role="segment-label" data-segment-id="d6-0">
-          <rect x="56" y="138" width="86.8" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="151" class="t-dim" font-size="9" font-weight="600">一、下发与执行</text>
-        </g>
-        <g data-graph-role="segment-label" data-segment-id="d6-1">
-          <rect x="56" y="328" width="86.8" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="341" class="t-dim" font-size="9" font-weight="600">二、落盘与回话</text>
-        </g>
-
-        <!-- Participants -->
-        <g id="d6-node-agent" data-node-id="d6-agent" data-node-label="Agent 会话" tabindex="0" role="button" aria-label="聚焦Agent 会话，回合 · 工具, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="回合 · 工具" data-node-context="时序参与者">
-          <title>Agent 会话 · 回合 · 工具 · 时序参与者</title>
-          <rect x="62" y="72" width="125" height="54" rx="6" class="c-mask"/>
-          <rect x="62" y="72" width="125" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(68 78) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="124.5" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Agent 会话</text>
-          <text data-detail="context" x="124.5" y="111" class="t-muted" font-size="7" text-anchor="middle">回合 · 工具</text>
-        </g>
-
-        <g id="d6-node-tool" data-node-id="d6-tool" data-node-label="invest_action" tabindex="0" role="button" aria-label="聚焦invest_action，唯一工具, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="唯一工具" data-node-context="时序参与者">
-          <title>invest_action · 唯一工具 · 时序参与者</title>
-          <rect x="220.60000000000002" y="72" width="125" height="54" rx="6" class="c-mask"/>
-          <rect x="220.60000000000002" y="72" width="125" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(226.60000000000002 78) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="283.1" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">invest_action</text>
-          <text data-detail="context" x="283.1" y="111" class="t-muted" font-size="7" text-anchor="middle">唯一工具</text>
-        </g>
-
-        <g id="d6-node-broker" data-node-id="d6-broker" data-node-label="动作代理" tabindex="0" role="button" aria-label="聚焦动作代理，宿主 · 路由, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="宿主 · 路由" data-node-context="时序参与者">
-          <title>动作代理 · 宿主 · 路由 · 时序参与者</title>
-          <rect x="379.2" y="72" width="125" height="54" rx="6" class="c-mask"/>
-          <rect x="379.2" y="72" width="125" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(385.2 78) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="441.7" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">动作代理</text>
-          <text data-detail="context" x="441.7" y="111" class="t-muted" font-size="7" text-anchor="middle">宿主 · 路由</text>
-        </g>
-
-        <g id="d6-node-client" data-node-id="d6-client" data-node-label="客户端执行体" tabindex="0" role="button" aria-label="聚焦客户端执行体，浏览器, 时序参与者" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="浏览器" data-node-context="时序参与者">
-          <title>客户端执行体 · 浏览器 · 时序参与者</title>
-          <rect x="537.8" y="72" width="125" height="54" rx="6" class="c-mask"/>
-          <rect x="537.8" y="72" width="125" height="54" rx="6" class="c-frontend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(543.8 78) scale(0.6875)">
-            <rect x="2" y="3" width="12" height="10" rx="2"/>
-            <path d="M2 6.5h12"/>
-            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
-            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="600.3" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">客户端执行体</text>
-          <text data-detail="context" x="600.3" y="111" class="t-muted" font-size="7" text-anchor="middle">浏览器</text>
-        </g>
-
-        <g id="d6-node-vela" data-node-id="d6-vela" data-node-label="Vela 画布" tabindex="0" role="button" aria-label="聚焦Vela 画布，持有 bar, 时序参与者" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="持有 bar" data-node-context="时序参与者">
-          <title>Vela 画布 · 持有 bar · 时序参与者</title>
-          <rect x="696.4" y="72" width="125" height="54" rx="6" class="c-mask"/>
-          <rect x="696.4" y="72" width="125" height="54" rx="6" class="c-frontend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(702.4 78) scale(0.6875)">
-            <rect x="2" y="3" width="12" height="10" rx="2"/>
-            <path d="M2 6.5h12"/>
-            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
-            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="758.9" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Vela 画布</text>
-          <text data-detail="context" x="758.9" y="111" class="t-muted" font-size="7" text-anchor="middle">持有 bar</text>
-        </g>
-
-        <g id="d6-node-doc" data-node-id="d6-doc" data-node-label="chart.json" tabindex="0" role="button" aria-label="聚焦chart.json，工作区文件, 时序参与者" aria-pressed="false" data-node-kind="database" data-node-sublabel="工作区文件" data-node-context="时序参与者">
-          <title>chart.json · 工作区文件 · 时序参与者</title>
-          <rect x="855" y="72" width="125" height="54" rx="6" class="c-mask"/>
-          <rect x="855" y="72" width="125" height="54" rx="6" class="c-database" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(861 78) scale(0.6875)">
-            <ellipse cx="8" cy="4" rx="5" ry="2"/>
-            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="917.5" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">chart.json</text>
-          <text data-detail="context" x="917.5" y="111" class="t-muted" font-size="7" text-anchor="middle">工作区文件</text>
-        </g>
-
-        <!-- Legend -->
-        <g data-legend="">
-          <text x="40" y="616" class="t-primary" font-size="12" font-weight="650">图例</text>
-          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="636" data-legend-width="63">
-            <path d="M 40 633 L 74 633" class="a-emphasis" stroke-width="1.8" marker-end="url(#d6-arrowhead-emphasis)"/>
-            <text x="83" y="636" class="t-muted" font-size="10" font-weight="500">请求</text>
-          </g>
-          <g data-legend-semantic-kind="return" data-legend-x="125" data-legend-baseline="636" data-legend-width="63">
-            <path d="M 125 633 L 159 633" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d6-arrowhead)"/>
-            <text x="168" y="636" class="t-muted" font-size="10" font-weight="500">返回</text>
-          </g>
-          <g data-legend-semantic-kind="default" data-legend-x="210" data-legend-baseline="636" data-legend-width="83">
-            <path d="M 210 633 L 244 633" class="a-default" stroke-width="1.4" marker-end="url(#d6-arrowhead)"/>
-            <text x="253" y="636" class="t-muted" font-size="10" font-weight="500">默认消息</text>
-          </g>
-        </g>
-      </svg></div>
-  <figcaption>图 7：图表闭环。动作在浏览器执行，结果带回 revision；失败不写文档。</figcaption>
-</figure>
-
-
-
-<p>
-<b>人画线</b>走的是同一条路的后半段：Vela 的 <code>drawings</code> 变化 → 防抖 1 秒 → 一次 patch → 宿主落盘并广播。
-agent 下一次读文档（或调 <code>chart.get_state</code>）就能看见那条线。
-</p>
-
-<h3>14.4 回测闭环（host 侧动作）</h3>
-<figure class="doc-figure">
-  <div class="doc-figure-inner"><svg viewBox="0 0 1000 660" role="img" lang="zh-CN" aria-labelledby="d7-archify-diagram-title d7-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
-        <title id="d7-archify-diagram-title">回测闭环：文件进，报告出，不需要浏览器</title>
-        <desc id="d7-archify-diagram-description">由 Archify 生成的时序图。</desc>
-        <!-- Definitions -->
-        <defs>
-          <marker id="d7-arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
-          </marker>
-          <marker id="d7-arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
-          </marker>
-          <marker id="d7-arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
-          </marker>
-          <marker id="d7-arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
-          </marker>
-          <pattern id="d7-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>
-          </pattern>
-        </defs>
-
-        <!-- Background Grid -->
-        <rect width="100%" height="100%" fill="url(#d7-grid)" />
-
-        <!-- Time Segments -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="d7-0" x="48" y="160" width="904" height="160" rx="10" class="c-lane" stroke-width="1"/>
-
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="d7-1" x="48" y="330" width="904" height="150" rx="10" class="c-lane" stroke-width="1"/>
-
-        <!-- Lifelines -->
-        <path d="M 123 142 L 123 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 278.2 142 L 278.2 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 433.4 142 L 433.4 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 588.5999999999999 142 L 588.5999999999999 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 743.8 142 L 743.8 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 899 142 L 899 595" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-
-        <!-- Activations -->
-        <rect x="118" y="175" width="10" height="300" rx="3" class="c-mask"/>
-        <rect x="118" y="175" width="10" height="300" rx="3" class="c-backend" stroke-width="1"/>
-        <rect x="273.2" y="180" width="10" height="285" rx="3" class="c-mask"/>
-        <rect x="273.2" y="180" width="10" height="285" rx="3" class="c-backend" stroke-width="1"/>
-        <rect x="428.4" y="220" width="10" height="210" rx="3" class="c-mask"/>
-        <rect x="428.4" y="220" width="10" height="210" rx="3" class="c-backend" stroke-width="1"/>
-        <rect x="583.5999999999999" y="260" width="10" height="45" rx="3" class="c-mask"/>
-        <rect x="583.5999999999999" y="260" width="10" height="45" rx="3" class="c-database" stroke-width="1"/>
-        <rect x="738.8" y="345" width="10" height="45" rx="3" class="c-mask"/>
-        <rect x="738.8" y="345" width="10" height="45" rx="3" class="c-database" stroke-width="1"/>
-        <rect x="894" y="385" width="10" height="20" rx="3" class="c-mask"/>
-        <rect x="894" y="385" width="10" height="20" rx="3" class="c-frontend" stroke-width="1"/>
-
-        <!-- Messages -->
-        <g data-edge-from="agent" data-edge-to="tool" data-edge-label="backtest.run(name, from, to)" data-edge-key="0" data-edge-id="d7-call">
-          <path data-composition-edge-from="agent" data-composition-edge-to="tool" data-composition-edge-id="d7-call" data-composition-points="130,180;271.2,180" d="M 130 180 L 271.2 180" class="a-emphasis" stroke-width="1.8" marker-end="url(#d7-arrowhead-emphasis)"/>
-        <g data-detail="context">
-          <rect x="121.8" y="160" width="157.6" height="16" rx="3" class="c-mask"/>
-          <text x="200.6" y="170" class="t-backend" font-size="9" text-anchor="middle">backtest.run(name, from, to)</text>
-        </g>
-        </g>
-
-        <g data-edge-from="tool" data-edge-to="host" data-edge-label="side = host（不需要页面）" data-edge-key="1" data-edge-id="d7-route">
-          <path data-composition-edge-from="tool" data-composition-edge-to="host" data-composition-edge-id="d7-route" data-composition-points="285.2,220;426.4,220" d="M 285.2 220 L 426.4 220" class="a-default" stroke-width="1.4" marker-end="url(#d7-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="284.79999999999995" y="200" width="142" height="16" rx="3" class="c-mask"/>
-          <text x="355.79999999999995" y="210" class="t-backend" font-size="9" text-anchor="middle">side = host（不需要页面）</text>
-        </g>
-        </g>
-
-        <g data-edge-from="host" data-edge-to="files" data-edge-label="读 backtest/&lt;name&gt;/data" data-edge-key="2" data-edge-id="d7-read">
-          <path data-composition-edge-from="host" data-composition-edge-to="files" data-composition-edge-id="d7-read" data-composition-points="440.4,260;581.5999999999999,260" d="M 440.4 260 L 581.5999999999999 260" class="a-emphasis" stroke-width="1.8" marker-end="url(#d7-arrowhead-emphasis)"/>
-        <g data-detail="context">
-          <rect x="445.19999999999993" y="240" width="131.60000000000002" height="16" rx="3" class="c-mask"/>
-          <text x="510.99999999999994" y="250" class="t-backend" font-size="9" text-anchor="middle">读 backtest/&lt;name&gt;/data</text>
-        </g>
-        </g>
-
-        <g data-edge-from="files" data-edge-to="host" data-edge-label="OHLCV" data-edge-key="3" data-edge-id="d7-bars">
-          <path data-composition-edge-from="files" data-composition-edge-to="host" data-composition-edge-id="d7-bars" data-composition-points="581.5999999999999,300;440.4,300" d="M 581.5999999999999 300 L 440.4 300" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d7-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="491.99999999999994" y="280" width="38" height="16" rx="3" class="c-mask"/>
-          <text x="510.99999999999994" y="290" class="t-muted" font-size="9" text-anchor="middle">OHLCV</text>
-        </g>
-        </g>
-
-        <g data-edge-from="host" data-edge-to="doc" data-edge-label="append reports[]" data-edge-key="4" data-edge-id="d7-append">
-          <path data-composition-edge-from="host" data-composition-edge-to="doc" data-composition-edge-id="d7-append" data-composition-points="440.4,345;736.8,345" d="M 440.4 345 L 736.8 345" class="a-emphasis" stroke-width="1.8" marker-end="url(#d7-arrowhead-emphasis)"/>
-        <g data-detail="context">
-          <rect x="540.9999999999999" y="325" width="95.2" height="16" rx="3" class="c-mask"/>
-          <text x="588.5999999999999" y="335" class="t-backend" font-size="9" text-anchor="middle">append reports[]</text>
-        </g>
-        </g>
-
-        <g data-edge-from="doc" data-edge-to="client" data-edge-label="WS evt(revision)" data-edge-key="5" data-edge-id="d7-evt">
-          <path data-composition-edge-from="doc" data-composition-edge-to="client" data-composition-edge-id="d7-evt" data-composition-points="750.8,385;892,385" d="M 750.8 385 L 892 385" class="a-dashed" stroke-width="1.4" marker-end="url(#d7-arrowhead-dashed)"/>
-        <g data-detail="context">
-          <rect x="773.8" y="365" width="95.2" height="16" rx="3" class="c-mask"/>
-          <text x="821.4" y="375" class="t-messagebus" font-size="9" text-anchor="middle">WS evt(revision)</text>
-        </g>
-        </g>
-
-        <g data-edge-from="host" data-edge-to="tool" data-edge-label="metrics / report" data-edge-key="6" data-edge-id="d7-metrics">
-          <path data-composition-edge-from="host" data-composition-edge-to="tool" data-composition-edge-id="d7-metrics" data-composition-points="426.4,425;285.2,425" d="M 426.4 425 L 285.2 425" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d7-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="308.19999999999993" y="405" width="95.2" height="16" rx="3" class="c-mask"/>
-          <text x="355.79999999999995" y="415" class="t-muted" font-size="9" text-anchor="middle">metrics / report</text>
-        </g>
-        </g>
-
-        <g data-edge-from="tool" data-edge-to="agent" data-edge-label="{ ok, report }" data-edge-key="7" data-edge-id="d7-done">
-          <path data-composition-edge-from="tool" data-composition-edge-to="agent" data-composition-edge-id="d7-done" data-composition-points="271.2,465;130,465" d="M 271.2 465 L 130 465" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d7-arrowhead)"/>
-        <g data-detail="context">
-          <rect x="158.2" y="445" width="84.8" height="16" rx="3" class="c-mask"/>
-          <text x="200.6" y="455" class="t-muted" font-size="9" text-anchor="middle">{ ok, report }</text>
-        </g>
-        </g>
-
-        <!-- Segment Labels -->
-        <g data-graph-role="segment-label" data-segment-id="d7-0">
-          <rect x="56" y="138" width="97.2" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="151" class="t-dim" font-size="9" font-weight="600">一、读文件与计算</text>
-        </g>
-        <g data-graph-role="segment-label" data-segment-id="d7-1">
-          <rect x="56" y="308" width="97.2" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="321" class="t-dim" font-size="9" font-weight="600">二、出报告与回话</text>
-        </g>
-
-        <!-- Participants -->
-        <g id="d7-node-agent" data-node-id="d7-agent" data-node-label="Agent 会话" tabindex="0" role="button" aria-label="聚焦Agent 会话，回合 · 工具, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="回合 · 工具" data-node-context="时序参与者">
-          <title>Agent 会话 · 回合 · 工具 · 时序参与者</title>
-          <rect x="62" y="72" width="122" height="54" rx="6" class="c-mask"/>
-          <rect x="62" y="72" width="122" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(68 78) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="123" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Agent 会话</text>
-          <text data-detail="context" x="123" y="111" class="t-muted" font-size="7" text-anchor="middle">回合 · 工具</text>
-        </g>
-
-        <g id="d7-node-tool" data-node-id="d7-tool" data-node-label="invest_action" tabindex="0" role="button" aria-label="聚焦invest_action，唯一工具, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="唯一工具" data-node-context="时序参与者">
-          <title>invest_action · 唯一工具 · 时序参与者</title>
-          <rect x="217.2" y="72" width="122" height="54" rx="6" class="c-mask"/>
-          <rect x="217.2" y="72" width="122" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(223.2 78) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="278.2" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">invest_action</text>
-          <text data-detail="context" x="278.2" y="111" class="t-muted" font-size="7" text-anchor="middle">唯一工具</text>
-        </g>
-
-        <g id="d7-node-host" data-node-id="d7-host" data-node-label="宿主执行体" tabindex="0" role="button" aria-label="聚焦宿主执行体，回测 · 批量引擎, 时序参与者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="回测 · 批量引擎" data-node-context="时序参与者">
-          <title>宿主执行体 · 回测 · 批量引擎 · 时序参与者</title>
-          <rect x="372.4" y="72" width="122" height="54" rx="6" class="c-mask"/>
-          <rect x="372.4" y="72" width="122" height="54" rx="6" class="c-backend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(378.4 78) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="433.4" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">宿主执行体</text>
-          <text data-detail="context" x="433.4" y="111" class="t-muted" font-size="7" text-anchor="middle">回测 · 批量引擎</text>
-        </g>
-
-        <g id="d7-node-files" data-node-id="d7-files" data-node-label="工作区文件" tabindex="0" role="button" aria-label="聚焦工作区文件，backtest/&lt;name&gt;/data, 时序参与者" aria-pressed="false" data-node-kind="database" data-node-sublabel="backtest/&lt;name&gt;/data" data-node-context="时序参与者">
-          <title>工作区文件 · backtest/&lt;name&gt;/data · 时序参与者</title>
-          <rect x="527.5999999999999" y="72" width="122" height="54" rx="6" class="c-mask"/>
-          <rect x="527.5999999999999" y="72" width="122" height="54" rx="6" class="c-database" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(533.5999999999999 78) scale(0.6875)">
-            <ellipse cx="8" cy="4" rx="5" ry="2"/>
-            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="588.5999999999999" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">工作区文件</text>
-          <text data-detail="context" x="588.5999999999999" y="111" class="t-muted" font-size="7" text-anchor="middle">backtest/&lt;name&gt;/data</text>
-        </g>
-
-        <g id="d7-node-doc" data-node-id="d7-doc" data-node-label="chart.json" tabindex="0" role="button" aria-label="聚焦chart.json，reports[], 时序参与者" aria-pressed="false" data-node-kind="database" data-node-sublabel="reports[]" data-node-context="时序参与者">
-          <title>chart.json · reports[] · 时序参与者</title>
-          <rect x="682.8" y="72" width="122" height="54" rx="6" class="c-mask"/>
-          <rect x="682.8" y="72" width="122" height="54" rx="6" class="c-database" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(688.8 78) scale(0.6875)">
-            <ellipse cx="8" cy="4" rx="5" ry="2"/>
-            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="743.8" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">chart.json</text>
-          <text data-detail="context" x="743.8" y="111" class="t-muted" font-size="7" text-anchor="middle">reports[]</text>
-        </g>
-
-        <g id="d7-node-client" data-node-id="d7-client" data-node-label="客户端" tabindex="0" role="button" aria-label="聚焦客户端，开着就显示，关着也行, 时序参与者" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="开着就显示，关着也行" data-node-context="时序参与者">
-          <title>客户端 · 开着就显示，关着也行 · 时序参与者</title>
-          <rect x="838" y="72" width="122" height="54" rx="6" class="c-mask"/>
-          <rect x="838" y="72" width="122" height="54" rx="6" class="c-frontend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(844 78) scale(0.6875)">
-            <rect x="2" y="3" width="12" height="10" rx="2"/>
-            <path d="M2 6.5h12"/>
-            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
-            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="899" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">客户端</text>
-          <text data-detail="context" x="899" y="111" class="t-muted" font-size="7" text-anchor="middle">开着就显示，关着也行</text>
-        </g>
-
-        <!-- Legend -->
-        <g data-legend="">
-          <text x="40" y="586" class="t-primary" font-size="12" font-weight="650">图例</text>
-          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="606" data-legend-width="63">
-            <path d="M 40 603 L 74 603" class="a-emphasis" stroke-width="1.8" marker-end="url(#d7-arrowhead-emphasis)"/>
-            <text x="83" y="606" class="t-muted" font-size="10" font-weight="500">请求</text>
-          </g>
-          <g data-legend-semantic-kind="return" data-legend-x="125" data-legend-baseline="606" data-legend-width="63">
-            <path d="M 125 603 L 159 603" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#d7-arrowhead)"/>
-            <text x="168" y="606" class="t-muted" font-size="10" font-weight="500">返回</text>
-          </g>
-          <g data-legend-semantic-kind="dashed" data-legend-x="210" data-legend-baseline="606" data-legend-width="83">
-            <path d="M 210 603 L 244 603" class="a-dashed" stroke-width="1.4" marker-end="url(#d7-arrowhead-dashed)"/>
-            <text x="253" y="606" class="t-muted" font-size="10" font-weight="500">异步追踪</text>
-          </g>
-          <g data-legend-semantic-kind="default" data-legend-x="315" data-legend-baseline="606" data-legend-width="83">
-            <path d="M 315 603 L 349 603" class="a-default" stroke-width="1.4" marker-end="url(#d7-arrowhead)"/>
-            <text x="358" y="606" class="t-muted" font-size="10" font-weight="500">默认消息</text>
-          </g>
-        </g>
-      </svg></div>
-  <figcaption>图 8：回测闭环。输入是工作区文件，输出是报告 —— 不需要浏览器在场。</figcaption>
-</figure>
-
-
+<h2 id="s19"><span class="doc-num">19</span>HTTP API 面</h2>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>方法 / 路径</th><th>调用方</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><code>GET /v1/sources</code></td><td>Agent · UI</td><td>能力清单：源状态、方法、scope、限速、承载方式、所属插件与代际</td></tr>
+    <tr><td><code>POST /v1/sources/{id}/call</code></td><td>Agent · UI</td><td><b>通用透传</b>：<code>{method, params, timeoutMs}</code> → RPC → WS / REST</td></tr>
+    <tr><td><code>GET /v1/sources/{id}/state</code></td><td>Agent · UI</td><td>连接状态、订阅表、队列深度、最后一条消息时间</td></tr>
+    
+    <tr><td><code>GET /v1/plugins</code> · <code>POST /v1/plugins/{id}/reload</code></td><td>运维（UI）</td><td>查看已装载的应用层插件与代际；触发一次重载并返回新的代际与校验结果</td></tr>
+    <tr><td><code>POST /v1/plugins/{id}/rollback</code></td><td>运维（UI）</td><td>回退到上一代际</td></tr>
+    <tr><td><code>POST /v1/prompts</code></td><td>引擎 · 运维</td><td>提交带 <code>route</code> / <code>ttl</code> / <code>fallback</code> 的注入指令</td></tr>
+    <tr><td><code>GET /v1/agent/status</code></td><td>引擎</td><td>会话是否空闲、当前回合、队列深度、预算余量</td></tr>
+    <tr><td><code>GET /v1/market/bars</code> · <code>/snapshot</code></td><td>Agent</td><td>领域包装：内部就是一次 <code>sources/*/call</code>，外加限额与字段投影</td></tr>
+    <tr><td><code>POST /v1/orders</code></td><td>Agent</td><td>薄封装：加幂等键、风控校验、审计，再交给引擎执行</td></tr>
+    <tr><td><code>GET /v1/orders/{id}</code> · <code>POST /v1/orders/{id}/cancel</code></td><td>Agent</td><td>查询（可长轮询）与撤单</td></tr>
+    <tr><td><code>GET /v1/health</code> · <code>/v1/metrics</code> · <code>/v1/openapi.json</code></td><td>双方</td><td>健康、指标与自描述</td></tr>
+  </tbody>
+</table></div>
 
 <div class="doc-note">
-  <b>两条闭环的差别只有两点：</b>动作的 <code>side</code> 不同，以及<b>需不需要界面在场</b>。
-  前者决定谁来执行，后者决定关掉浏览器还能不能干活 —— 回测能，看盘不能。这正是「client 半是薄的」这句话的准确含义。
+  <b>不要自己起一个 HTTP 服务器。</b>宿主已经把 HTTP 面做成了服务：<code>packages/host/webserver</code> 提供 <code>ctx.webServer</code>，插件用 <code>export const inject = ['webServer']</code> 加 <code>ctx.effect(() =&gt; ctx.webServer.register({ kind: 'prefix', path: '/invest', handler }))</code> 挂上自己的路由（<code>packages/host/webserver/src/index.ts:47</code>、<code>:366</code>）。参考插件正是这么挂 <code>/sidebar/*</code> 的（<code>dsh-better-sidebar/src/index.ts:113</code>）。把路由交给宿主换来四件事：监听地址与端口由部署决定、TLS 与压缩统一、前缀冲突在注册时就报错、Agent 拿到的地址与其他宿主面一致。所以下表里的路径应当理解为 <code>/invest</code> 前缀下的子路由。
 </div>
 
-<h2 id="s15"><span class="doc-num">15</span>失败模式与防护</h2>
+<h3>19.1 鉴权与凭据分层</h3>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>主体</th><th>凭据</th><th>可见范围</th></tr></thead>
+  <tbody>
+    <tr><td>Agent（CLI / python）</td><td>短期 token，<code>scope: read</code>（默认）或 <code>read+trade</code></td><td>只能调用 scope 允许的方法；token 不进提示词、不落会话日志</td></tr>
+    <tr><td>引擎</td><td>交易所 API Key / Secret</td><td>完整；只由引擎经凭据服务读取，不写进配置文件与仓库</td></tr>
+    <tr><td>应用层插件</td><td>只拿到 <code>credentialsRef</code> 的解析结果，且仅限自己声明的源</td><td>插件之间互不可见</td></tr>
+    <tr><td>运维 / UI</td><td>本地管理员 token</td><td>重载、回退、改限额、kill switch</td></tr>
+  </tbody>
+</table></div>
 
+<h3>19.2 CLI 与脚本</h3>
+<p>命令行是<b>独立交付物</b>：它只依赖本节的 HTTP 契约，不 import 引擎内部模块。<code>dsh-invest</code> 这个命令的名字、命令面、输出约定、退出码、配置与测试策略，全部放在下一节单独设计。</p>
+
+<h2 id="s20"><span class="doc-num">20</span>CLI：独立交付物</h2>
+<p>命令行叫 <code>dsh-invest</code>，但它是<b>独立的一件东西</b>：独立包、独立版本节奏、只依赖 <code>dsh-invest</code> 对外暴露的 HTTP 契约，不 import 引擎内部模块。宿主、引擎、注册表怎么演进，CLI 只关心一件事——<code>GET /v1/openapi.json</code> 说了什么。</p>
+
+<div class="doc-note">
+  <b>为什么要把 CLI 拆出去。</b>① <b>版本解耦</b>：CLI 跟契约走，插件跟引擎走，二者可以各自发版；② <b>可复用</b>：人、Agent、运维脚本、CI、外部系统用的是同一套命令；③ <b>安全面更小</b>：CLI 只持 token，不含引擎代码、不碰凭据、不连交易所，可以装在没有宿主进程的机器上；④ <b>可测试</b>：契约测试与金样输出测试都不需要把宿主跑起来。
+</div>
+
+<h3>20.1 契约驱动，而不是手工对齐</h3>
+<ul>
+  <li><code>GET /v1/openapi.json</code> 是唯一真源。CLI 的请求/响应类型由它生成，或至少由<b>契约测试</b>锁定：每个子命令都必须能在 OpenAPI 里找到对应端点，否则测试失败。</li>
+  <li><code>dsh-invest schema</code> 打印契约，<code>dsh-invest schema --list</code> 打印命令清单。Agent 因此可以<b>自发现</b>能力，而不需要把命令表塞进提示词。</li>
+  <li>启动时做一次 <code>apiVersion</code> 校验：宿主的主版本不认识就<b>直接失败</b>（退出码 7），而不是带着半懂的状态继续跑。</li>
+</ul>
+
+<h3>20.2 命令面</h3>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>分组</th><th>命令</th><th>对应端点</th></tr></thead>
+  <tbody>
+    <tr><td>源与能力</td><td><code>dsh-invest sources</code> · <code>call &lt;src&gt; &lt;method&gt;</code> · <code>source state &lt;id&gt;</code></td><td><code>GET /v1/sources</code> · <code>POST /v1/sources/{id}/call</code> · <code>GET /v1/sources/{id}/state</code></td></tr>
+    <tr><td>行情</td><td><code>bars</code> · <code>snapshot</code> · <code>ticks</code></td><td><code>GET /v1/market/*</code></td></tr>
+    <tr><td>账户</td><td><code>account</code> · <code>positions</code> · <code>fills</code></td><td><code>GET /v1/account</code> · <code>/v1/positions</code> · <code>/v1/fills</code></td></tr>
+    <tr><td>订单</td><td><code>order submit</code> · <code>order status</code> · <code>order wait</code> · <code>order cancel</code></td><td><code>POST /v1/orders</code> · <code>GET /v1/orders/{id}</code> · <code>POST /v1/orders/{id}/cancel</code></td></tr>
+    <tr><td>插件与代际</td><td><code>plugins</code> · <code>plugins reload &lt;id&gt;</code> · <code>plugins rollback &lt;id&gt;</code></td><td><code>GET /v1/plugins</code> · <code>POST /v1/plugins/{id}/reload</code> · <code>/rollback</code></td></tr>
+    <tr><td>注入</td><td><code>prompt submit</code></td><td><code>POST /v1/prompts</code></td></tr>
+    <tr><td>诊断</td><td><code>health</code> · <code>metrics</code> · <code>version</code> · <code>schema</code></td><td><code>GET /v1/health</code> · <code>/v1/metrics</code> · <code>/v1/openapi.json</code></td></tr>
+  </tbody>
+</table></div>
+
+<h3>20.3 输出与退出码</h3>
+<pre><code>dsh-invest sources --json                                   <span class="c"># 有哪些源、哪些方法、是否 ready</span>
+dsh-invest call exchange-futures market.bars \
+  --param symbol=BTCUSDT --param tf=1m --param limit=120 --json
+dsh-invest bars BTCUSDT 1m --limit 120 --fields ts,o,h,l,c,v --json
+dsh-invest plugins --json                                   <span class="c"># 插件代际与健康</span>
+dsh-invest order submit --symbol BTCUSDT --side buy --qty 0.01 \
+  --type limit --price 61000 --signal sig-001 --dry-run --json
+dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>退出码</th><th>含义</th><th>调用侧动作</th></tr></thead>
+  <tbody>
+    <tr><td><code>0</code></td><td>成功</td><td>读 stdout 的 JSON</td></tr>
+    <tr><td><code>2</code></td><td>参数错</td><td>修命令，不要重试</td></tr>
+    <tr><td><code>3</code></td><td>被风控拒绝</td><td>读 <code>reason</code>，不要重试</td></tr>
+    <tr><td><code>4</code></td><td>超时，状态未知</td><td><b>先查询，不重发</b>；重发复用同一幂等键</td></tr>
+    <tr><td><code>5</code></td><td>服务不可达</td><td>退避重试</td></tr>
+    <tr><td><code>6</code></td><td>认证失败</td><td>检查 token 与 scope</td></tr>
+    <tr><td><code>7</code></td><td>契约版本不兼容</td><td>升级 CLI 或宿主，不要绕过</td></tr>
+  </tbody>
+</table></div>
+
+<h3>20.4 面向 Agent 的约定</h3>
+<ul>
+  <li><b>默认就是 JSON</b>，人工可读的表格用 <code>--table</code> 显式打开；<b>stdout 只放结果，日志与审计行进 stderr</b>。</li>
+  <li><b>默认有界</b>：列表命令都有默认 <code>--limit</code> 与上限，超限返回结构化错误而不是把数据倒出来；<code>--fields</code> 做投影，直接压低上下文占用。</li>
+  <li><b><code>--dry-run</code> 真实执行服务端风控校验</b>，返回「会通过 / 会被拒 + 原因」，让模型在下单前自检。</li>
+  <li><b>幂等键可见</b>：<code>--idempotency-key</code> 可显式指定；不指定时由命令与关键参数派生，并<b>打印在结果里</b>，这样超时后重试能复用同一个键。</li>
+  <li><b>异步优先</b>：提交类返回 <code>202</code> 与 <code>order_id</code>；<code>status</code> 与 <code>wait</code> 是两个动作，<code>wait</code> 必须有 <code>--timeout</code> 上限。</li>
+  <li><b>冷启动要快</b>：Agent 用 shell 调 CLI，每次多一次进程启动，控制在百毫秒量级，否则会挤占回合时间预算。</li>
+</ul>
+
+<h3>20.5 配置与凭据</h3>
+<ul>
+  <li>地址与令牌：<code>--url</code> / <code>--token</code>，或环境变量 <code>DSH_INVEST_URL</code> / <code>DSH_INVEST_TOKEN</code>（由宿主在启动 Agent 时注入），或配置文件 <code>~/.config/dsh-invest/config.json</code>。</li>
+  <li><b><code>--token</code> 不推荐</b>：会出现在进程列表与 shell 历史里；需要管道时用 <code>--token-stdin</code>。</li>
+  <li><b>多环境用 profile</b>：<code>--profile paper|live</code>，把地址与凭据引用分开，避免"对着实盘跑测试命令"这类事故。</li>
+  <li>CLI 只持 Agent 的 scope 令牌，拿不到交易所密钥；<b>写方法的 scope 由服务端判定</b>，不是 CLI 自己决定。</li>
+</ul>
+
+<h3>20.6 CLI 不该做的事</h3>
+<ul>
+  <li><b>不做业务判断</b>：不算指标、不做风控、不决定路由；这些都在引擎与策略里。</li>
+  <li><b>不直连交易所</b>，也不持有任何上流连接。</li>
+  <li><b>不隐藏失败</b>：未知就是未知（退出码 4），不要用重试把它伪装成成功。</li>
+  <li><b>不缓存权威状态</b>：本地只允许缓存 catalog 这类只读元数据，并且必须能 <code>--refresh</code> 强刷。</li>
+</ul>
+
+<h3>20.7 交付与测试</h3>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>事项</th><th>做法</th></tr></thead>
+  <tbody>
+    <tr><td>包与入口</td><td>独立包（例如 <code>@…/dsh-invest-cli</code>），<code>bin: { "dsh-invest": "./bin/dsh-invest.js" }</code>；不依赖引擎内部模块</td></tr>
+    <tr><td>安装</td><td>随插件 bundle 一起装，或单独全局安装；两者版本独立</td></tr>
+    <tr><td>契约测试</td><td>遍历命令表，断言每个命令都有对应的 OpenAPI 端点，且参数名与 query/body 字段一致</td></tr>
+    <tr><td>金样输出</td><td>对固定响应打桩，断言 stdout 的 JSON 与退出码；包含 <code>--dry-run</code> 被拒、超时 unknown 两条失败路径</td></tr>
+    <tr><td>兼容性</td><td>启动校验 <code>apiVersion</code>；不兼容即退出码 7，并在 stderr 给出可执行的建议</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="s21"><span class="doc-num">21</span>落盘与文件缓存</h2>
+<p>落盘是历史的唯一真源，由引擎独占写入。硬要求：<b>写入绝不能同步阻塞事件循环</b>——否则每次轮转都会让 Agent 回合卡顿。</p>
+
+<pre><code>data/
+  README.md                      <span class="c"># 目录约定与查询示例：给 Agent 看</span>
+  catalog.json                   <span class="c"># 源 → 标的 → 数据集 → 时间范围 / 行数 / 文件</span>
+  LATEST                         <span class="c"># 指向最新分片目录（原子替换的软链）</span>
+  raw/2026-10-16/BTCUSDT.jsonl   <span class="c"># 逐笔追加，单写者</span>
+  bars/2026-10-16/BTCUSDT-1m.parquet
+  signals/2026-10-16.jsonl       <span class="c"># 策略意图流水（带 strategy@generation）</span>
+  orders/2026-10-16.jsonl        <span class="c"># 意图 → 受理 → 成交 的审计流水</span></code></pre>
+
+<ul>
+  <li><b>批量 + 异步。</b>内存聚合到 N 条或 T ms 再写；绝不 <code>fs.writeFileSync</code>。</li>
+  <li><b>原子替换。</b>catalog、快照、软链一律「临时文件 → <code>fsync</code> → <code>rename</code>」。</li>
+  <li><b>单写者。</b>只有引擎写；Agent 与插件都只读，永不持锁。插件要写研究产物请用独立的 <code>workspace/</code> 目录。</li>
+  <li><b>序号贯穿。</b>每条记录带全局单调 <code>seq</code>；注入意图里的指针引用同一套序号，两侧可对账。</li>
+  <li><b>读取侧：</b>先读 catalog 再读分片；永远带窗口与上限；大文件用 python/DuckDB 聚合后只打印结果；容忍坏尾行。</li>
+</ul>
+
+<h2 id="s22"><span class="doc-num">22</span>提示词路由：意图与准入</h2>
+<p>策略插件产出<b>意图</b>，引擎补齐幂等键与限流，注入门只做准入与执行。<b>决策与准入分离</b>这一点在插件化之后更重要：应用层策略不直接写会话，一切注入都经过准入门。</p>
+
+<h3>22.1 三个入口在不同会话状态下的真实行为</h3>
+<p>来自 DeepSeek Harness 的服务定义与实现（<code>packages/core/agent/src/runtime-types.ts:209-241</code>、<code>packages/core/agent-loop/src/agent.ts:154-181</code>）：</p>
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>会话状态</th><th><code>next-turn</code>（followup）</th><th><code>next-step</code>（steer）</th><th><code>context-only</code>（inject）</th></tr></thead>
+  <tbody>
+    <tr><td><b>空闲</b></td><td>立刻开一个新回合</td><td><b>也会立刻开一个新回合</b></td><td>挂起，直到被唤醒；必须配 TTL 或 fallback</td></tr>
+    <tr><td><b>运行中</b></td><td>排队，当前回合结束后作为独立回合执行</td><td>在<b>下一个步骤边界</b>被消费</td><td>在下一个步骤边界被消费，<b>不唤醒</b>；已取走的批次可能错过</td></tr>
+    <tr><td><b>取消 / 处置中</b></td><td>排队，待收敛后执行</td><td>可能被丢弃（<code>cancel</code> 默认清空待处理队列）</td><td>同上</td></tr>
+  </tbody>
+</table></div>
+
+<h3>22.2 注入指令与回执</h3>
+<pre><code>{ <span class="s">"type"</span>: <span class="s">"prompt.submit"</span>, <span class="s">"sessionId"</span>: <span class="s">"sess-btc-momentum"</span>,
+  <span class="s">"route"</span>: <span class="s">"next-step"</span>, <span class="s">"priority"</span>: <span class="s">"high"</span>, <span class="s">"ttlMs"</span>: 3000,
+  <span class="s">"fallback"</span>: <span class="s">"context-only"</span>, <span class="s">"coalesceKey"</span>: <span class="s">"risk:BTCUSDT"</span>,
+  <span class="s">"idempotencyKey"</span>: <span class="s">"sig-20261016-0001"</span>, <span class="s">"strategy"</span>: <span class="s">"momentum-v3@17"</span>,
+  <span class="s">"pointer"</span>: { <span class="s">"symbol"</span>: <span class="s">"BTCUSDT"</span>, <span class="s">"fromSeq"</span>: 1028600, <span class="s">"toSeq"</span>: 1028704 },
+  <span class="s">"digest"</span>: <span class="s">"BTCUSDT 1m 下跌 2.1%，成交量为 20 分钟均值的 3.4 倍"</span> }
+
+{ <span class="s">"type"</span>: <span class="s">"prompt.ack"</span>, <span class="s">"accepted"</span>: <span class="k">true</span>,
+  <span class="s">"requestedRoute"</span>: <span class="s">"next-step"</span>, <span class="s">"effectiveRoute"</span>: <span class="s">"context-only"</span>,
+  <span class="s">"delivery"</span>: <span class="s">"queued"</span>, <span class="s">"reason"</span>: <span class="s">"agent_idle_fallback"</span>,
+  <span class="s">"agentPhase"</span>: <span class="s">"idle"</span>, <span class="s">"budget"</span>: { <span class="s">"used"</span>: 7, <span class="s">"limit"</span>: 20 } }</code></pre>
+<p>意图里带 <code>strategy@generation</code> 的意义在于审计：事后能回答「这条注入是哪个版本的策略、在什么时候产生的」。</p>
+
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>原因码</th><th>触发条件</th><th>调用侧应当怎么做</th></tr></thead>
+  <tbody>
+    <tr><td><code>session_not_found</code></td><td>会话不存在或已关闭</td><td>重建会话或停止注入，仅保留落盘</td></tr>
+    <tr><td><code>agent_idle_fallback</code></td><td>请求 <code>next-step</code> 但会话空闲</td><td>按 <code>effectiveRoute</code> 记账，调整后续策略</td></tr>
+    <tr><td><code>context_parked</code></td><td>请求 <code>context-only</code> 但无唤醒源</td><td>补一条 <code>next-turn</code>，或依赖 TTL 清理</td></tr>
+    <tr><td><code>stale_generation</code></td><td>意图来自已被替换的代际</td><td>丢弃；说明换代期间旧实例还在产出，属于异常，要排查</td></tr>
+    <tr><td><code>ttl_expired</code> · <code>budget_exceeded</code> · <code>rate_limited</code> · <code>duplicate</code> · <code>backpressure</code> · <code>payload_too_large</code></td><td>准入与限流类拒绝</td><td>丢弃、合并或降频，详见失败模式表</td></tr>
+  </tbody>
+</table></div>
+
+<div class="doc-part" id="p6"><b>第七部分</b><span>工程</span><p>失败怎么处理、参数怎么定、哪些还没决定。</p></div>
+<h2 id="s23"><span class="doc-num">23</span>失败模式与防护</h2>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>类别</th><th>失败</th><th>症状</th><th>防护</th></tr></thead>
   <tbody>
@@ -3811,8 +4098,7 @@ agent 下一次读文档（或调 <code>chart.get_state</code>）就能看见那
   </tbody>
 </table></div>
 
-<h2 id="s16"><span class="doc-num">16</span>参数、上线清单与待定决策</h2>
-
+<h2 id="s24"><span class="doc-num">24</span>参数与上线清单</h2>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>参数</th><th>起点值</th><th>说明</th></tr></thead>
   <tbody>
@@ -3835,7 +4121,7 @@ agent 下一次读文档（或调 <code>chart.get_state</code>）就能看见那
   </tbody>
 </table></div>
 
-<h3>上线清单</h3>
+<h3>24.2 上线清单</h3>
 <ol>
   <li><b>先把引擎做扎实：</b>连接管理、能力清单、落盘、RPC 关联表、审计。此阶段不开放应用层插件。</li>
   <li><b>再开只读 HTTP 面：</b>Agent 只能查询（<code>scope: read</code>），观察一周调用分布、限流与超时率。</li>
@@ -3845,17 +4131,34 @@ agent 下一次读文档（或调 <code>chart.get_state</code>）就能看见那
   <li><b>把降级演练做一遍：</b>拔网线、杀上游、磁盘写满、插件抛错、换代失败——确认每种情况的行为都是事先设计过的。</li>
 </ol>
 
-<h3>待定决策（需要你确认）</h3>
-<ol>
-  <li><b>引擎是否需要进程隔离？</b>默认与 Agent 同进程；若要「策略崩溃不拖垮会话」，把引擎放 worker 或子进程，插件接口不变，只换传输。</li>
-  <li><b>无策略窗口期间引擎该做什么？</b>默认选择是「暂停注入、继续连接与落盘」。另一种做法是让引擎保留上一代的参数，在窗口内以保守规则继续产出低优先级意图——需要一个明确的取舍。</li>
-  <li><b>策略是否需要「观察期」？</b>建议新代际先以 shadow 模式跑一段（只记录意图、不注入），对比新旧差异后再真正切换。</li>
-  <li><b>通用透传对 Agent 开放到什么程度？</b>默认只开 <code>read</code>；写方法走领域包装并单独授权。</li>
-  <li><b>Agent 是否允许撤单 / 平仓？</b>建议第一版只给开仓意图与查询，撤单与平仓留给策略逻辑与人工入口。</li>
-</ol>
+<h2 id="s25"><span class="doc-num">25</span>待定决策</h2>
+<p>
+标为「待定」的，是<b>还没有证据决定</b>的事。每一条都给出当前默认值，以及「换一个答案会改变什么」。
+</p>
 
-<div class="doc-key">
-  <b>一句话总结：</b>把有状态的 I/O 全部收进引擎，把决策逻辑做成插件的纯函数，用两个注册表把它们接起来；换代时新实例先就位、旧实例先排空，失败就停在旧版本。于是「线上交易过程中动态更新策略」变成一次有审计、可回滚的函数替换，而不是一次冒险的重启。
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>#</th><th>决策</th><th>当前默认</th><th>换一个答案会改变什么</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>引擎是否需要进程隔离</td><td>与 Agent 同进程</td><td>放 worker/子进程：插件接口不变，只换传输</td></tr>
+    <tr><td>2</td><td>无策略窗口期间引擎做什么</td><td>暂停注入，继续连接与落盘</td><td>保留上一代参数继续产出低优先级意图</td></tr>
+    <tr><td>3</td><td>新代际是否需要观察期</td><td>不需要（第一版无策略）</td><td>shadow 模式：只记录不注入，对比后再切</td></tr>
+    <tr><td>4</td><td>通用透传对 Agent 开放到什么程度</td><td>只开 <code>read</code></td><td>写方法走领域包装并单独授权</td></tr>
+    <tr><td>5</td><td>Agent 能否撤单 / 平仓</td><td>不能（只给开仓意图与查询）</td><td>要人机回环与审计</td></tr>
+    <tr><td>D-01</td><td>文档 patch 的粒度</td><td>字段级：<code>drawings</code>/<code>studies</code> 整块，其余逐字段</td><td>整份覆盖更简单，但会把并发写变成互相覆盖</td></tr>
+    <tr><td>D-02</td><td>什么时候引入人工审批</td><td>只对不可逆动作（下单/撤单）；图表动作永不审批</td><td>给图表加审批会直接毁掉「一分钟闭环」</td></tr>
+    <tr><td>D-03</td><td>一个工作区一份文档，还是多个 chart</td><td>一份</td><td>网格要多 chart：文档结构、路径、路由都要改</td></tr>
+    <tr><td>D-04</td><td>agent 能不能「看屏幕」</td><td>不能；读文档就够</td><td>截图需要另一条通道与另一套隐私考量</td></tr>
+    <tr><td>D-05</td><td>Pine 用 <code>PineEngine</code> 还是 <code>PineWorkerEngine</code></td><td><b>Worker</b>：重脚本不卡画布</td><td>CSP 挡 <code>blob:</code> 时退回主线程</td></tr>
+    <tr><td>D-06</td><td>旧的 <code>docs/architecture</code>（17 篇）怎么处置</td><td>本文为唯一事实源；旧的移入 <code>docs/archive/</code></td><td>留着不动会让两套文档互相矛盾</td></tr>
+    <tr><td>D-07</td><td>Vela（12.8 MB）怎么进客户端产物</td><td>先直接打进 <code>lib/client.js</code></td><td>体积成为问题后：宿主提供静态资源 + 动态 <code>import()</code></td></tr>
+    <tr><td>D-08</td><td>界面语言：用 Vela 自带的英文壳，还是自建中文壳</td><td>用完整壳（英文）</td><td>自建壳是换壳，动作与文档都不动</td></tr>
+    <tr><td>D-09</td><td><code>chart.json</code> 损坏后是否自动用备份</td><td>提示后用，不静默</td><td>静默恢复会让人以为「我的线怎么少了一条」</td></tr>
+  </tbody>
+</table></div>
+
+<div class="doc-note">
+  <b>怎么用这张表：</b>它不是待办清单，是<b>可回退点的清单</b>。
+  每一条都写明了默认值与代价，所以真要改的时候，讨论的是「换不换」，而不是「当初为什么这么定」。
 </div>
 
 <div class="doc-foot">

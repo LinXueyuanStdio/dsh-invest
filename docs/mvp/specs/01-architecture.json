@@ -129,8 +129,8 @@
     {
       "id": "client",
       "type": "frontend",
-      "label": "client 半 · UI",
-      "sublabel": "dsh-invest client 半",
+      "label": "client 半",
+      "sublabel": "画布 · 执行体",
       "pos": [
         1030,
         50
@@ -314,11 +314,11 @@
     },
     {
       "dot": "rose",
-      "title": "client 半只做 UI",
+      "title": "client 半有两个身份",
       "items": [
-        "通过 host.call 调 host 半，不直接持有引擎",
-        "面板以只读为主，危险操作需二次确认",
-        "交易逻辑一律不在 UI 侧，避免两处真相"
+        "页面：让人看见与确认，观测引擎状态",
+        "执行体：跑脚本、持 bar、执行客户端动作",
+        "两样都不碰凭据与下单"
       ]
     }
   ]
