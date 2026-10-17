@@ -40,8 +40,8 @@ import { createBroker } from './host/actions/broker.ts';
 import { createActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
 import { createBacktest } from './host/backtest/index.ts';
+import { acquireSharedChannel } from './host/channel/shared.ts';
 import {
-  createChannel,
   createUpgradeHandler,
   type UpgradeServerLike,
   type UpgradeSocketLike,
@@ -597,8 +597,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   // 动作注册表先建好:后续计划(回测/数据源/交易)往这里注册宿主侧动作,
   // 而工具侧的 broker 只认注册表,不需要每次加动作都改入口。
   const hostActions = createActionRegistry((message) => console.warn(`[dsh-invest] ${message}`));
-  // 通道一次 apply 只建一个:它是「同一 workspace 里哪个页面是活动页面」的唯一账本。
-  const channel = createChannel({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
+  /*
+   * 通道是**进程级**的单例,不是 apply 级:它回答「同一 workspace 里哪个页面是活动
+   * 页面」,而同一进程里 apply 可能跑不止一次(会话切换/重载)。每次 apply 各建一个
+   * 会让「页面把 ready 发给通道 B、agent 的工具属于通道 A」——于是 list_actions 永远
+   * 看到空清单,chart.* 永远 ui-not-ready,而页面明明开着。引用计数保证最后一个
+   * apply 清理时才销毁。
+   */
+  const channelLease = acquireSharedChannel((message) => console.warn(`[dsh-invest] ${message}`));
+  const channel = channelLease.channel;
   /*
    * 文档存储:第一次 `/chart` 请求才建。
    *
@@ -752,9 +759,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   } catch (error) {
     console.warn(`[dsh-invest] invest_action 接线失败(路由与界面不受影响):${String(error)}`);
   }
-  // channel.dispose 最后登记;清理循环倒序执行,所以它最先跑:先断开客户端并
-  // 结算在途请求,再撤路由与 WebSocketServer。
-  disposers.push(() => channel.dispose());
+  // 租约最后释放(清理循环倒序,所以 unshift 让它最后一个跑):先撤路由/工具,
+  // 再断开客户端并结算在途请求。
+  disposers.unshift(() => channelLease.release());
   ctx.effect(() => () => {
     for (const dispose of disposers.reverse()) {
       try {
