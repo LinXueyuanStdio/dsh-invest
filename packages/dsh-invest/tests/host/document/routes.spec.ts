@@ -547,6 +547,7 @@ describe('404 路由清单', () => {
       `GET ${ROUTE_PREFIX}/stages`,
       `GET ${ROUTE_PREFIX}/chart`,
       `POST ${ROUTE_PREFIX}/chart`,
+      `GET ${ROUTE_PREFIX}/data/:venue/bars`,
     ]);
   });
 });

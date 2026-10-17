@@ -9,9 +9,10 @@
  * 1. **失败不进缓存。** 否则一次 429 会被固化到进程结束,用户点重试也打不到上游。
  * 2. **同 key 并发只打一次上游。** 画布 + 状态行 + 指标引擎可能同时要同一根序列,
  *    各自打一次就是三次限速风险。
- * 3. **缓存键不含窗口,但缓存值记住窗口。** 键含 `from/to` 会让「每次请求带不同
- *    时间戳」的调用方永远命中不了;值记住窗口则是为了不把一次更窄的响应当成
- *    另一个窗口的答案。
+ * 3. **缓存键不含窗口,但缓存值记住「生效窗口」。** 键含 `from/to` 会让「每次
+ *    请求带不同时间戳」的调用方永远命中不了;而窗口必须按周期取整 —— Vela 轮询
+ *    `getBars(..., {limit:2})` 时不带 from/to,用原始 query 做键会让每次轮询都
+ *    命中第一根 bar,图就冻在打开那一刻。
  * 4. **错误是类型化的 `FeedError`,不是字符串。** 路由据此映射状态码,界面据此
  *    区分「这个源没有这只票」与「上游暂时挂了」——两者的重试对象不同。
  *
@@ -69,16 +70,33 @@ export class FeedError extends Error {
 }
 
 /** `fetch` 请求的最小面。 */
+export interface FetchJsonInit {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+/** `fetch` 的可注入面(比 {@link FetchJson} 多一个 signal)。 */
 export type FetchImpl = (
   input: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string },
+  init?: FetchJsonInit & { signal?: AbortSignal },
 ) => Promise<{ readonly status: number; json(): Promise<unknown> }>;
 
 /** 上游 JSON 读取面。注入而不是直接用 `fetch`,于是单测不碰网络。 */
 export type FetchJson = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string },
+  init?: FetchJsonInit,
 ) => Promise<{ status: number; body: unknown }>;
+
+/** 缺省的上游超时:挂住的 socket 不能让路由/单飞永远 pending。 */
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** 结构性判断 abort(DOMException 不一定是 `Error` 的实例)。 */
+function isAbortError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const name = (error as { name?: unknown }).name;
+  return name === 'AbortError' || name === 'TimeoutError';
+}
 
 /**
  * 用 `fetch` 造一个 {@link FetchJson}。
@@ -86,21 +104,38 @@ export type FetchJson = (
  * body 解析失败时给 `undefined` 而不是抛:上游在 5xx 时常常回 HTML 错误页,
  * 那既不是网络错误也不是我们认得的 JSON —— 让 venue 的 `parse` 去报「响应解析
  * 失败」比在 HTTP 层说「请求失败」更接近真相。
+ *
+ * 每次调用都带 `AbortSignal.timeout(timeoutMs)`:一个挂住的上游 socket 不能把
+ * 路由与单飞永远留在 pending。abort 折成一句带时长的说明,由 HostFeed 统一映射
+ * 成 `upstream-error`。
  * @param doFetch - 注入的 fetch(测试);缺省是全局 `fetch`。
+ * @param timeoutMs - 超时毫秒数(测试注入短值);缺省 10 秒。
  * @returns 读取面。
  */
 export function createFetchJson(
   doFetch: FetchImpl = (input, init) => fetch(input, init),
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 ): FetchJson {
   return async (url, init) => {
-    const response = await doFetch(url, init);
-    let body: unknown;
+    const signal = AbortSignal.timeout(timeoutMs);
     try {
-      body = await response.json();
-    } catch {
-      body = undefined;
+      const response = await doFetch(url, { ...init, signal });
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch (error) {
+        // 读 body 时也可能被同一个 signal 打断 —— 那同样要说「超时」,
+        // 而不是被当成坏 JSON 降级成 undefined。
+        if (isAbortError(error)) throw error;
+        body = undefined;
+      }
+      return { status: response.status, body };
+    } catch (error) {
+      if (isAbortError(error)) {
+        throw new Error(`上游请求超时(${timeoutMs}ms),请稍后重试。`);
+      }
+      throw error;
     }
-    return { status: response.status, body };
   };
 }
 
@@ -142,13 +177,28 @@ function timeframeMs(timeframe: string): number {
   return unit ?? (Number.isFinite(Number(timeframe)) ? Number(timeframe) * 60_000 : 60_000);
 }
 
-/** 校验并夹紧 `limit`。 */
-function normalizeLimit(limit: number | undefined): number {
-  if (limit === undefined) return DEFAULT_LIMIT;
+/** 校验并夹紧 `limit`;上限取传输层与 venue 两者更小的那个。 */
+function normalizeLimit(limit: number | undefined, venue: Venue): number {
+  if (limit === undefined) return Math.min(DEFAULT_LIMIT, venue.maxLimit);
   if (!Number.isFinite(limit)) {
     throw new FeedError('bad-args', 'limit 必须是有限数。');
   }
-  return Math.min(MAX_LIMIT, Math.max(1, Math.floor(limit)));
+  return Math.min(MAX_LIMIT, venue.maxLimit, Math.max(1, Math.floor(limit)));
+}
+
+/**
+ * 把时刻对齐到它所在 bar 的开盘时间。
+ *
+ * 只对**调用方没给**的窗口用:显式 from/to 原样透传(调用方说了算),而缺省窗口
+ * 必须按周期取整,否则每一毫秒的 `now()` 都是新键,缓存永远命中不了 —— 反过来
+ * 用原始 query(空窗口)做键,则永远命中第一根 bar。取整后同一根 bar 内共享缓存,
+ * 跨到下一根自然重拉。
+ * @param time - 时刻(epoch ms)。
+ * @param barMs - 一根 bar 的毫秒数。
+ * @returns bar 开盘时间。
+ */
+function bucketOf(time: number, barMs: number): number {
+  return Math.floor(time / barMs) * barMs;
 }
 
 /** 校验后的请求,内部用。 */
@@ -180,14 +230,20 @@ function normalizeQuery(
   if (typeof query.timeframe !== 'string' || !venue.timeframes.includes(query.timeframe)) {
     throw new FeedError('not-covered', `${venue.id} 不支持周期 ${String(query.timeframe)}。`);
   }
-  const limit = normalizeLimit(query.limit);
-  const to = query.to ?? now();
+  const limit = normalizeLimit(query.limit, venue);
+  const barMs = timeframeMs(query.timeframe);
+  const to = query.to ?? bucketOf(now(), barMs);
   if (!Number.isFinite(to)) {
     throw new FeedError('bad-args', 'to 必须是有限数。');
   }
-  const from = query.from ?? to - limit * timeframeMs(query.timeframe);
+  const from = query.from ?? to - limit * barMs;
   if (!Number.isFinite(from)) {
     throw new FeedError('bad-args', 'from 必须是有限数。');
+  }
+  if (from > to) {
+    // 反过来的窗口到了 Binance 会变成一个 400,而 400 已被映射成
+    // not-covered(未知标的)—— 那会把「参数写反」误报成「没有这只票」。
+    throw new FeedError('bad-args', 'from 不能晚于 to。');
   }
   return {
     venue,
@@ -198,9 +254,15 @@ function normalizeQuery(
     limit,
     // 缓存键:**不含窗口**。窗口记在缓存值上(见文件头不变量 3)。
     cacheKey: [venue.id, ticker, query.timeframe].join('\u0000'),
-    // 用调用方**原样**给的窗口,而不是算出来的默认窗口 —— 后者每次都在变。
-    windowKey: `${String(query.from ?? '')}:${String(query.to ?? '')}:${String(limit)}`,
+    // 键用**生效窗口**:缺省窗口已按 bar 取整,显式窗口原样。limit 也进键,
+    // 所以「只改 limit」同样会重拉,而不是把宽窗口的答案当窄窗口的。
+    windowKey: `${from}:${to}:${limit}`,
   };
+}
+
+/** 复制 bar 数组与每个 bar:调用方改了返回值也不能污染缓存。 */
+function cloneBars(bars: readonly FeedBar[]): FeedBar[] {
+  return bars.map((bar) => ({ ...bar }));
 }
 
 /** 缓存条目。`windowKey` 让「同 key 不同窗口」能被识别出来。 */
@@ -216,15 +278,17 @@ async function fetchBars(
   fetchJson: FetchJson,
   now: () => number,
 ): Promise<FeedResult> {
-  const upstream = request.venue.request({
-    ticker: request.ticker,
-    timeframe: request.timeframe,
-    from: request.from,
-    to: request.to,
-    limit: request.limit,
-  });
   let response: { status: number; body: unknown };
   try {
+    // 构造请求也算这一步:超大日期会让 `Date#toISOString` 抛 RangeError,
+    // 那同样是上游层失败,不该以裸异常冒到路由。
+    const upstream = request.venue.request({
+      ticker: request.ticker,
+      timeframe: request.timeframe,
+      from: request.from,
+      to: request.to,
+      limit: request.limit,
+    });
     response = await fetchJson(upstream.url, upstream.init);
   } catch (error) {
     throw new FeedError(
@@ -234,6 +298,13 @@ async function fetchBars(
   }
   if (response.status === 429) {
     throw new FeedError('rate-limited', `${request.venue.id} 上游限速(HTTP 429),请稍后再试。`);
+  }
+  if (request.venue.notCoveredStatus.includes(response.status)) {
+    // 参数已经校验过,所以这里的 4xx 只可能是「上游不认识这个标的」。
+    throw new FeedError(
+      'not-covered',
+      `${request.venue.id} 没有这个标的(symbol=${request.ticker},HTTP ${response.status})。`,
+    );
   }
   if (response.status < 200 || response.status >= 300) {
     throw new FeedError(
@@ -270,14 +341,19 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       const request = normalizeQuery(query, venues, now);
       const cached = cache.get(request.cacheKey);
       if (cached !== undefined && cached.windowKey === request.windowKey) {
-        return { bars: cached.bars, asOf: cached.asOf };
+        return { bars: cloneBars(cached.bars), asOf: cached.asOf };
       }
       const flightKey = `${request.cacheKey}\u0000${request.windowKey}`;
       const existing = flights.get(flightKey);
       if (existing !== undefined) return existing;
       const flight = fetchBars(request, fetchJson, now)
         .then((result) => {
-          cache.set(request.cacheKey, { ...result, windowKey: request.windowKey });
+          // 存副本:调用方拿到的数组与缓存里的是两份,改哪一份都不影响另一份。
+          cache.set(request.cacheKey, {
+            bars: cloneBars(result.bars),
+            asOf: result.asOf,
+            windowKey: request.windowKey,
+          });
           return result;
         })
         .finally(() => {

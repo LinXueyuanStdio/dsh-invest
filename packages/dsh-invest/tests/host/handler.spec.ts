@@ -229,6 +229,7 @@ describe('方法门与 404', () => {
       `GET ${ROUTE_PREFIX}/stages`,
       `GET ${ROUTE_PREFIX}/chart`,
       `POST ${ROUTE_PREFIX}/chart`,
+      `GET ${ROUTE_PREFIX}/data/:venue/bars`,
     ]);
   });
 });

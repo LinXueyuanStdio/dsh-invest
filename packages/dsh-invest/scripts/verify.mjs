@@ -213,14 +213,19 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 4,
-  '404 响应里列出可用路由(含 /chart 的两种方法)',
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 5,
+  '404 响应里列出可用路由(含 /chart 的两种方法与行情路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
   json(missing)?.error?.routes?.includes('GET /dsh-invest/chart')
     && json(missing)?.error?.routes?.includes('POST /dsh-invest/chart'),
   '路由清单里点名 GET/POST /dsh-invest/chart',
+  JSON.stringify(json(missing)?.error?.routes),
+);
+check(
+  json(missing)?.error?.routes?.includes('GET /dsh-invest/data/:venue/bars'),
+  '路由清单里点名行情路由',
   JSON.stringify(json(missing)?.error?.routes),
 );
 

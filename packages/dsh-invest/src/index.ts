@@ -442,8 +442,9 @@ function sendError(
  *  · GET|HEAD /dsh-invest/data/:venue/bars → `{ bars, asOf }`(接上 feed 时);
  *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
  *
- * 只有 `/chart` 是异步的(它要等磁盘)。其余路径在任何 `await` 之前就 `end()`,
- * 所以同步调用它的既有代码(用例、`scripts/verify.mjs`)不需要改。
+ * `/chart`(等磁盘)与 `/data/...`(等上游)是异步的;其余路径在任何 `await`
+ * 之前就 `end()`。行情分派里的 `await` 只对 `/data/` 路径执行,所以同步调用本
+ * 处理器的既有代码(用例、`scripts/verify.mjs`)看到的行为不变。
  * @param prefs - 解析后的入口偏好(健康检查里回报**生效值**,便于诊断
  *   「我在设置里改了,到底有没有生效」)。
  * @param storageStatus - 存储状态读取面(可选)。
@@ -501,7 +502,7 @@ export function createInvestHandler(
         //   · `ready`         —— 打开了。
         // 消费方因此不需要"字段在不在"这种分支,而那正是最容易写错的一种分支。
         ...(storageStatus === undefined ? {} : { storage: storageStatus() }),
-        note: '预览版本:只提供静态阶段模型,未接入任何行情数据。',
+        note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
       });
       return;
     }
@@ -526,6 +527,7 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/stages`,
           `GET ${ROUTE_PREFIX}/chart`,
           `POST ${ROUTE_PREFIX}/chart`,
+          `GET ${ROUTE_PREFIX}/data/:venue/bars`,
         ],
       },
     });

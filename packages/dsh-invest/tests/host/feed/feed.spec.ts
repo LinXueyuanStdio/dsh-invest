@@ -31,7 +31,7 @@ interface Call {
 function makeFeed(options: {
   readonly handler?: (url: string, init?: Call['init']) => Promise<{ status: number; body: unknown }>;
   readonly capacity?: number;
-  readonly now?: number;
+  readonly now?: number | (() => number);
 } = {}): { feed: ReturnType<typeof createHostFeed>; calls: Call[] } {
   const calls: Call[] = [];
   const fetchJson: FetchJson = async (url, init) => {
@@ -41,10 +41,11 @@ function makeFeed(options: {
     }
     return options.handler(url, init);
   };
+  const clock = options.now;
   const feed = createHostFeed({
     fetchJson,
     ...(options.capacity === undefined ? {} : { capacity: options.capacity }),
-    now: () => options.now ?? 1_700_000_000_000,
+    now: () => (typeof clock === 'function' ? clock() : (clock ?? 1_700_000_000_000)),
   });
   return { feed, calls };
 }
@@ -187,6 +188,12 @@ describe('venue 解析', () => {
     expect(() => HYPERLIQUID.parse([[]])).toThrow();
     expect(() => COINBASE.parse([['t', 1, 2, 0.5, 1.5, 100]])).toThrow();
   });
+
+  it('null / 空串 / 布尔 / 数组字段抛错,不把 0 当价格', () => {
+    for (const bad of [null, '', false, []]) {
+      expect(() => BINANCE.parse([[1, bad, '2', '0.5', '1.5', '100']]), String(bad)).toThrow();
+    }
+  });
 });
 
 describe('createHostFeed:缓存与单飞', () => {
@@ -220,6 +227,60 @@ describe('createHostFeed:缓存与单飞', () => {
     await feed.bars(query({ ticker: 'BTCUSDT' }));
     await feed.bars(query({ ticker: 'ETHUSDT' }));
     expect(calls).toHaveLength(2);
+  });
+
+  it('只给 limit 的轮询:同一根 bar 内共享缓存,跨到下一根重拉', async () => {
+    let now = 1_700_000_000_000;
+    const { feed, calls } = makeFeed({ now: () => now });
+    const poll: FeedQuery = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', limit: 2 };
+    await feed.bars(poll);
+    await feed.bars(poll);
+    expect(calls).toHaveLength(1);
+    // now 前进一个周期:生效窗口换了,必须重拉(asOf 才会前进)。
+    now += 3_600_000;
+    await feed.bars(poll);
+    expect(calls).toHaveLength(2);
+    // 同一根 bar 内再轮询一次:命中第二次的结果。
+    await feed.bars(poll);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('显式 from/to 原样做键;只改 limit 也会重拉', async () => {
+    const { feed, calls } = makeFeed();
+    await feed.bars(query());
+    await feed.bars(query());
+    expect(calls).toHaveLength(1);
+    await feed.bars(query({ limit: 200 }));
+    expect(calls).toHaveLength(2);
+    // 回到原 limit:键与缓存里那条不同,同样重拉。
+    await feed.bars(query());
+    expect(calls).toHaveLength(3);
+  });
+
+  it('缓存返回副本:调用方改 bars 不会污染缓存', async () => {
+    const { feed, calls } = makeFeed();
+    const first = await feed.bars(query());
+    first.bars[0]!.close = 999;
+    const second = await feed.bars(query());
+    expect(calls).toHaveLength(1);
+    expect(second.bars[0]?.close).toBe(1.5);
+    second.bars[0]!.close = 777;
+    const third = await feed.bars(query());
+    expect(third.bars[0]?.close).toBe(1.5);
+  });
+
+  it('缺省容量 256:第 257 条序列淘汰第一条', async () => {
+    const { feed, calls } = makeFeed();
+    for (let index = 0; index < 257; index += 1) {
+      await feed.bars(query({ ticker: `T${index}` }));
+    }
+    expect(calls).toHaveLength(257);
+    // 容量窗口里还留着的序列仍然命中。
+    await feed.bars(query({ ticker: 'T1' }));
+    expect(calls).toHaveLength(257);
+    // 最早插入的 T0 已被淘汰:重拉。
+    await feed.bars(query({ ticker: 'T0' }));
+    expect(calls).toHaveLength(258);
   });
 
   it('不同窗口会重新拉取并替换缓存,而不是返回更窄的旧窗口', async () => {
@@ -283,6 +344,28 @@ describe('createHostFeed:错误映射', () => {
     await expect(feed.bars(query())).rejects.toMatchObject({ code: 'upstream-error' });
   });
 
+  it('venue 判定为「没有这个标的」的 4xx → not-covered', async () => {
+    for (const [venue, ticker, status] of [
+      ['binance', 'NOPE', 400],
+      ['coinbase', 'NOPE', 404],
+    ] as const) {
+      const { feed } = makeFeed({ handler: async () => ({ status, body: {} }) });
+      await expect(feed.bars(query({ venue, ticker })))
+        .rejects.toMatchObject({ code: 'not-covered' });
+    }
+  });
+
+  it('venue 构造请求时抛错(超大日期)也折成 upstream-error', async () => {
+    const { feed, calls } = makeFeed();
+    await expect(feed.bars(query({
+      venue: 'coinbase',
+      ticker: 'BTC-USD',
+      from: 8_640_000_000_000_001,
+      to: 8_640_000_000_000_002,
+    }))).rejects.toMatchObject({ code: 'upstream-error' });
+    expect(calls).toHaveLength(0);
+  });
+
   it('网络错误 → upstream-error', async () => {
     const { feed } = makeFeed({ handler: async () => { throw new Error('ECONNRESET'); } });
     await expect(feed.bars(query())).rejects.toMatchObject({ code: 'upstream-error' });
@@ -314,26 +397,62 @@ describe('createHostFeed:参数校验与窗口', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('limit 缺省 300,夹在 1..5000', async () => {
+  it('from 晚于 to → bad-args,且不打上游', async () => {
+    const { feed, calls } = makeFeed();
+    await expect(feed.bars(query({ from: 2_000, to: 1_000 })))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('limit 缺省 300,夹在 1..MAX_LIMIT', async () => {
     const { feed, calls } = makeFeed();
     await feed.bars(query({ ticker: 'DEFAULT', limit: undefined }));
     await feed.bars(query({ ticker: 'LOW', limit: 0 }));
     await feed.bars(query({ ticker: 'HIGH', limit: 99_999 }));
     expect(paramsOf(calls[0]?.url ?? '').get('limit')).toBe('300');
     expect(paramsOf(calls[1]?.url ?? '').get('limit')).toBe('1');
-    expect(paramsOf(calls[2]?.url ?? '').get('limit')).toBe('5000');
+    // Binance 自己的上限更小(1000),见下一条用例。
+    expect(paramsOf(calls[2]?.url ?? '').get('limit')).toBe('1000');
   });
 
-  it('缺省窗口按周期长度算出,不会从 1970 年开始数', async () => {
+  it('limit 夹到 venue 自己的上限:Binance 1000 / Coinbase 300 / Hyperliquid 5000', async () => {
+    const { feed, calls } = makeFeed();
+    await feed.bars(query({ limit: 1001 }));
+    expect(paramsOf(calls[0]?.url ?? '').get('limit')).toBe('1000');
+
+    // Coinbase 的端点没有 limit 参数,夹紧体现在默认窗口的起点上。
+    const to = 1_700_000_000_000;
+    await feed.bars({ venue: 'coinbase', ticker: 'BTC-USD', timeframe: '60', to, limit: 5000 });
+    const coinbaseStart = new Date(paramsOf(calls[1]?.url ?? '').get('start') ?? 0).getTime();
+    expect(coinbaseStart).toBe(to - 300 * 3_600_000);
+
+    // Hyperliquid 的解析器要对象形状,所以这一条单独造一个 feed。
+    const hl = makeFeed({
+      handler: async () => ({
+        status: 200,
+        body: [{ t: 1_600_000_000_000, o: '1', h: '2', l: '0.5', c: '1.5', v: '100' }],
+      }),
+    });
+    await hl.feed.bars({ venue: 'hyperliquid', ticker: 'BTC', timeframe: '60', to, limit: 5000 });
+    const body = JSON.parse(hl.calls[0]?.init?.body ?? '{}') as { req: { startTime: number } };
+    expect(body.req.startTime).toBe(to - 5000 * 3_600_000);
+  });
+
+  it('缺省窗口按周期取整后反推,不会从 1970 年开始数', async () => {
     const now = 1_700_000_000_000;
     const { feed, calls } = makeFeed({ now });
     await feed.bars({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' });
-    // 60 分钟 × 300 根。
-    expect(paramsOf(calls[0]?.url ?? '').get('startTime')).toBe(String(now - 300 * 60 * 60_000));
-    expect(paramsOf(calls[0]?.url ?? '').get('endTime')).toBe(String(now));
+    // 60 分钟 × 300 根;`to` 对齐到当前 bar 的开盘时间。
+    const hour = 3_600_000;
+    const hourTo = Math.floor(now / hour) * hour;
+    expect(paramsOf(calls[0]?.url ?? '').get('startTime')).toBe(String(hourTo - 300 * hour));
+    expect(paramsOf(calls[0]?.url ?? '').get('endTime')).toBe(String(hourTo));
 
     await feed.bars({ venue: 'binance', ticker: 'ETHUSDT', timeframe: 'D' });
-    expect(paramsOf(calls[1]?.url ?? '').get('startTime')).toBe(String(now - 300 * 86_400_000));
+    const day = 86_400_000;
+    const dayTo = Math.floor(now / day) * day;
+    expect(paramsOf(calls[1]?.url ?? '').get('startTime')).toBe(String(dayTo - 300 * day));
+    expect(paramsOf(calls[1]?.url ?? '').get('endTime')).toBe(String(dayTo));
   });
 
   it('可注入自定义 venue 集合', async () => {
@@ -342,6 +461,8 @@ describe('createHostFeed:参数校验与窗口', () => {
       id: 'custom',
       provider: 'custom',
       timeframes: ['60'],
+      maxLimit: 5000,
+      notCoveredStatus: [],
       request: () => ({ url: 'https://example.test/bars' }),
       parse: (payload: unknown) => payload as FeedResult['bars'],
     };
@@ -361,10 +482,12 @@ describe('createHostFeed:参数校验与窗口', () => {
 });
 
 describe('createFetchJson', () => {
-  it('把 fetch 的响应收成 {status, body}', async () => {
+  it('把 fetch 的响应收成 {status, body},并带上超时 signal', async () => {
     const calls: string[] = [];
-    const fetchJson = createFetchJson(async (url) => {
+    let sawSignal = false;
+    const fetchJson = createFetchJson(async (url, init) => {
       calls.push(url);
+      sawSignal = init?.signal instanceof AbortSignal;
       return { status: 201, json: async () => ({ ok: true }) };
     });
     await expect(fetchJson('https://example.test/bars')).resolves.toEqual({
@@ -372,6 +495,40 @@ describe('createFetchJson', () => {
       body: { ok: true },
     });
     expect(calls).toEqual(['https://example.test/bars']);
+    expect(sawSignal).toBe(true);
+  });
+
+  it('普通网络错误原样抛出,不冒充超时', async () => {
+    const fetchJson = createFetchJson(async () => { throw new Error('offline'); });
+    await expect(fetchJson('https://example.test/bars')).rejects.toThrow('offline');
+  });
+
+  it('AbortError 折成可读的超时说明', async () => {
+    const abort = new Error('aborted');
+    abort.name = 'AbortError';
+    const fetchJson = createFetchJson(async () => { throw abort; });
+    await expect(fetchJson('https://example.test/bars')).rejects.toThrow(/超时/);
+  });
+
+  it('读 body 时被 abort 也说超时', async () => {
+    const abort = new Error('aborted');
+    abort.name = 'TimeoutError';
+    const fetchJson = createFetchJson(async () => ({
+      status: 200,
+      json: async () => { throw abort; },
+    }));
+    await expect(fetchJson('https://example.test/bars')).rejects.toThrow(/超时/);
+  });
+
+  it('挂住的 fetch 在超时后 reject,不会永久 pending', async () => {
+    const fetchJson = createFetchJson((_url, init) => new Promise<never>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        const abort = new Error('aborted');
+        abort.name = 'AbortError';
+        reject(abort);
+      });
+    }), 5);
+    await expect(fetchJson('https://example.test/bars')).rejects.toThrow(/超时/);
   });
 
   it('非 JSON 响应体不抛:body 留给 venue 的 parse 报错', async () => {

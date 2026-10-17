@@ -140,8 +140,11 @@ export function createHostProvider(venueId: string, fetchImpl?: FetchLike): Host
       if (typeof asOf !== 'number' || !Number.isFinite(asOf)) {
         throw new Error('宿主行情响应形状不符:asOf 不是有限数。');
       }
+      // 先映射再记录 asOf:一根坏 bar 会让整次读取失败,失败的响应不该推进
+      // 「宿主缓存 · asOf」—— 否则状态行会把一次坏响应说成新鲜数据。
+      const mapped = bars.map((bar, index) => barOf(bar, index));
       last = asOf;
-      return bars.map((bar, index) => barOf(bar, index));
+      return mapped;
     },
 
     info() {

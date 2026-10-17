@@ -38,6 +38,16 @@ export interface Venue {
   readonly provider: string;
   /** 支持的 Vela 规范周期。 */
   readonly timeframes: readonly string[];
+  /**
+   * 单次上游请求的根数上限。HostFeed 把 `limit` 夹到
+   * `min(MAX_LIMIT, maxLimit)`:路由的 5000 是**传输层**上限,不是交易所的。
+   */
+  readonly maxLimit: number;
+  /**
+   * 这些 HTTP 状态说明**上游没有这个标的**(而不是它暂时坏了)。
+   * 参数已由 HostFeed 校验过,所以 400 只可能是 symbol/interval 不被认识。
+   */
+  readonly notCoveredStatus: readonly number[];
   /** 构造上游请求。参数由 HostFeed 校验过。 */
   request(query: VenueQuery): { url: string; init?: VenueInit };
   /** 解析上游 JSON 成升序、去重的 K 线。 */
@@ -55,11 +65,14 @@ export interface Venue {
  * @returns 有限数。
  */
 export function numberOf(value: unknown, where: string): number {
-  const parsed = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(parsed)) {
-    throw new Error(`${where} 不是数字:${String(value)}`);
+  // 只认**数**或非空数字字符串。`Number(null)`/`Number('')`/`Number(false)` 都是
+  // 0,照单全收会把「上游漏了一列」画成一根价格为 0 的 K 线。
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
   }
-  return parsed;
+  throw new Error(`${where} 不是数字:${String(value)}`);
 }
 
 /** 上游响应必须是一个数组(一页 K 线)。 */
@@ -140,6 +153,9 @@ export const BINANCE: Venue = {
   id: 'binance',
   provider: 'binance',
   timeframes: Object.keys(BINANCE_INTERVALS),
+  maxLimit: 1000,
+  // 参数已校验;Binance 对不认识的 symbol 回 400。
+  notCoveredStatus: [400],
 
   request(query) {
     const params = new URLSearchParams({
@@ -172,6 +188,9 @@ export const COINBASE: Venue = {
   id: 'coinbase',
   provider: 'coinbase',
   timeframes: Object.keys(COINBASE_GRANULARITY),
+  maxLimit: 300,
+  // 未知 product 回 404。
+  notCoveredStatus: [404],
 
   request(query) {
     const params = new URLSearchParams({
@@ -205,6 +224,9 @@ export const HYPERLIQUID: Venue = {
   id: 'hyperliquid',
   provider: 'hyperliquid',
   timeframes: Object.keys(HYPERLIQUID_INTERVALS),
+  maxLimit: 5000,
+  // Hyperliquid 对未知 coin 回 200 + 空数组,没有可判定的 4xx。
+  notCoveredStatus: [],
 
   request(query) {
     return {
