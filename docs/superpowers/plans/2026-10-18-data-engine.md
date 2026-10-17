@@ -1,5 +1,14 @@
 # M4 数据引擎与只读契约 Implementation Plan
 
+> **2026-10-18 更正（必读）**：本计划的 Workspace 部分已被
+> [`docs/mvp/phase2-full-duplex.md`](../../mvp/phase2-full-duplex.md) §2.1 取代。
+> 工作区根是**当前 agent session 的 workspace**（工具用
+> `exec.agent.session.header.cwd`，客户端用 `useSession()`，HTTP 用
+> `x-dsh-invest-session`），**不是** `workspaceRegistry.list()[0]`。执行本计划
+> Task 1 时按 phase2 §2.1 实现，不要把 registry 的第一个项目当成当前会话。
+> 其余 Task 2–8 仍可作为 P1 数据面的任务级参考。
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把 MVP 的三源 REST 轮询升级成 `investSources` 数据引擎：每源一个 in-process actor、连接状态可观测、行情用 JSONL 落盘、只读 `/v1` 契约可被 curl/CLI 使用；不碰凭据、不下单。
