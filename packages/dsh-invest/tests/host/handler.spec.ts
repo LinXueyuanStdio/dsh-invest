@@ -223,7 +223,13 @@ describe('方法门与 404', () => {
     expect(res.statusCode).toBe(404);
     const error = json(res).error as unknown as { code: string; routes: string[] };
     expect(error.code).toBe('not-found');
-    expect(error.routes).toEqual([`${ROUTE_PREFIX}/health`, `${ROUTE_PREFIX}/stages`]);
+    // `/chart` 有 GET 与 POST 两个入口,所以清单从这里开始带方法名。
+    expect(error.routes).toEqual([
+      `GET ${ROUTE_PREFIX}/health`,
+      `GET ${ROUTE_PREFIX}/stages`,
+      `GET ${ROUTE_PREFIX}/chart`,
+      `POST ${ROUTE_PREFIX}/chart`,
+    ]);
   });
 });
 

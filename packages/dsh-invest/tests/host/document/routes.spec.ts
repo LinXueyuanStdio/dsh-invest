@@ -1,0 +1,509 @@
+/**
+ * `/dsh-invest/chart` 的两条路由。
+ *
+ * 钉的是**边界**:访问门先于一切(非 loopback 一律 403,POST 也一样)、请求体有硬上限
+ * (1 MB,超了就断开而不是读完)、失败码能区分"你过期了"(409)和"你发错了"(400)——
+ * 界面据此决定是重读还是修参数。IO 错误没有专属失败码(闭集合里没有 io-error),
+ * 所以它走 500 `not-implemented` 并**写日志**:响应看不出是哪一类 IO 问题。
+ * @module tests/host/document/routes
+ */
+
+import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { ROUTE_PREFIX, apply, createInvestHandler, resolveWorkspaceRoot } from '../../../src/index.ts';
+import { createDocumentStore, type DocumentStore } from '../../../src/host/document/index.ts';
+import type { CommitResult, LoadResult } from '../../../src/host/document/store.ts';
+import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
+import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
+
+/** 处理器宽类型(形参 `never` 见 handler.spec 的说明)。 */
+type Handler = (req: never, res: never) => void | Promise<void>;
+
+/** 响应替身。 */
+interface FakeResponse {
+  statusCode: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/** 请求替身:它同时是 EventEmitter(POST 的 body 从它上面流出来)。 */
+interface FakeRequest {
+  url: string;
+  method: string;
+  socket: { remoteAddress: string };
+  destroyed?: number;
+  on?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+  destroy?: () => void;
+}
+
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'dsh-invest-routes-'));
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** 权威文件路径(父目录先不存在)。 */
+function chartFile(): string {
+  return join(dir, '.dsh-invest', 'chart.json');
+}
+
+/** 读成 JSON。 */
+async function readJson(path: string): Promise<unknown> {
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+interface InvokeOptions {
+  method?: string;
+  url?: string;
+  address?: string;
+  /** 请求体分片(省略 = 没有事件流,模拟"没有 body 的 POST")。 */
+  chunks?: Array<string | Uint8Array>;
+  /** 流结束的方式。 */
+  ending?: 'end' | 'error' | 'aborted';
+}
+
+/**
+ * 发一次请求。
+ *
+ * POST 的 body 必须在 handler **注册监听之后**才 emit —— 所以先调用 handler(它同步
+ * 注册监听并返回一个 pending promise),再灌数据。
+ */
+async function invoke(handler: Handler, options: InvokeOptions = {}): Promise<FakeResponse> {
+  const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
+  const response = {
+    set statusCode(value: number) { res.statusCode = value; },
+    get statusCode() { return res.statusCode; },
+    setHeader(key: string, value: string) { res.headers[key] = value; },
+    end(body?: string) { res.body = body ?? ''; },
+  };
+  const req: FakeRequest = {
+    method: options.method ?? 'GET',
+    url: options.url ?? '/',
+    socket: { remoteAddress: options.address ?? '127.0.0.1' },
+  };
+  let emitter: EventEmitter | undefined;
+  if (options.chunks !== undefined) {
+    emitter = new EventEmitter();
+    req.on = (event, listener) => { emitter!.on(event, listener); return req; };
+    req.destroy = () => { req.destroyed = (req.destroyed ?? 0) + 1; };
+  }
+  const outcome = (handler as unknown as (req: unknown, res: unknown) => void | Promise<void>)(
+    req,
+    response,
+  );
+  if (emitter !== undefined) {
+    for (const chunk of options.chunks ?? []) emitter.emit('data', chunk);
+    emitter.emit(options.ending ?? 'end');
+  }
+  if (outcome !== undefined) await outcome;
+  return res;
+}
+
+/** 解析 JSON 响应体。 */
+function json(res: FakeResponse): Record<string, unknown> {
+  return JSON.parse(res.body) as Record<string, unknown>;
+}
+
+/** 处理器带一个真实文档存储(临时目录里)。 */
+function handlerWithStore(): { handler: Handler; file: string } {
+  const file = chartFile();
+  const store = createDocumentStore({ file });
+  return {
+    file,
+    handler: createInvestHandler(DEFAULT_PREFS, undefined, { documents: () => store }),
+  };
+}
+
+/** 一个可替换其中一两条方法的存储替身。 */
+function stubStore(overrides: Partial<DocumentStore>): DocumentStore {
+  return {
+    load: async (): Promise<LoadResult> => ({
+      ok: true,
+      doc: DEFAULT_CHART_DOCUMENT,
+      source: 'default',
+    }),
+    commit: async (): Promise<CommitResult> => ({ ok: true, revision: 1 }),
+    ...overrides,
+  };
+}
+
+/** POST 的一次提交。 */
+function commitBody(patch: Record<string, unknown>, baseRevision: number): string {
+  return JSON.stringify({ patch, baseRevision });
+}
+
+describe('GET /chart', () => {
+  test('首次读取:200 + 默认文档,并把文件建出来', async () => {
+    const { handler, file } = handlerWithStore();
+    const res = await invoke(handler, { url: '/chart' });
+    expect(res.statusCode).toBe(200);
+    const body = json(res);
+    expect(body.document).toEqual(DEFAULT_CHART_DOCUMENT);
+    expect(body.revision).toBe(0);
+    expect(body.source).toBe('default');
+    expect(await readJson(file)).toEqual(DEFAULT_CHART_DOCUMENT);
+  });
+
+  test('带前缀的全路径也命中', async () => {
+    const { handler } = handlerWithStore();
+    expect((await invoke(handler, { url: `${ROUTE_PREFIX}/chart` })).statusCode).toBe(200);
+  });
+
+  test('HEAD 与 GET 同样放行', async () => {
+    const { handler } = handlerWithStore();
+    expect((await invoke(handler, { url: '/chart', method: 'HEAD' })).statusCode).toBe(200);
+  });
+
+  test('没有文档存储 → 503 not-implemented(不是 500:这不是坏掉,是没接上)', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS);
+    const res = await invoke(handler, { url: '/chart' });
+    expect(res.statusCode).toBe(503);
+    expect(json(res)).toMatchObject({ code: 'not-implemented' });
+  });
+
+  test('版本不认识 → 500,并把码原样带出来', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({
+        load: async () => ({ ok: false, code: 'not-implemented', message: 'schemaVersion 99' }),
+      }),
+    });
+    const res = await invoke(handler, { url: '/chart' });
+    expect(res.statusCode).toBe(500);
+    expect(json(res)).toMatchObject({ code: 'not-implemented', message: 'schemaVersion 99' });
+  });
+
+  test('读取抛错(权限/磁盘)→ 500,并留下日志', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    });
+    try {
+      const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+        documents: () => stubStore({
+          load: async () => { throw new Error('EACCES'); },
+        }),
+      });
+      const res = await invoke(handler, { url: '/chart' });
+      expect(res.statusCode).toBe(500);
+      expect(json(res)).toMatchObject({ code: 'not-implemented' });
+      expect(lines.join('\n')).toContain('EACCES');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('POST /chart', () => {
+  test('成功:200 + revision,再 GET 能看到新值', async () => {
+    const { handler } = handlerWithStore();
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: [commitBody({ symbol: 'BINANCE:ETHUSDT' }, 0)],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toEqual({ revision: 1 });
+
+    const read = await invoke(handler, { url: '/chart' });
+    const body = json(read);
+    expect(body.revision).toBe(1);
+    expect((body.document as { symbol: string }).symbol).toBe('BINANCE:ETHUSDT');
+    expect(body.source).toBe('file');
+  });
+
+  test('请求体分片且跨多字节字符边界也能拼回来', async () => {
+    const { handler } = handlerWithStore();
+    const text = commitBody({
+      drawings: [{
+        id: 'd1',
+        type: 'hline',
+        points: [{ time: 1, price: 2 }],
+        label: '压力线',
+      }],
+    }, 0);
+    // 切成两片,并且刻意切在一个汉字的字节中间。
+    const bytes = new TextEncoder().encode(text);
+    const split = bytes.indexOf(0xe5) + 1;
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: [bytes.slice(0, split), bytes.slice(split)],
+    });
+    expect(res.statusCode).toBe(200);
+    const read = json(await invoke(handler, { url: '/chart' }));
+    const drawings = (read.document as { drawings: Array<{ label: string }> }).drawings;
+    expect(drawings[0]?.label).toBe('压力线');
+  });
+
+  test('过期 revision → 409 stale-revision,带当前 revision', async () => {
+    const { handler } = handlerWithStore();
+    await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: [commitBody({ timeframe: '1D' }, 0)],
+    });
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: [commitBody({ timeframe: '5' }, 0)],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(json(res)).toEqual({ code: 'stale-revision', revision: 1 });
+  });
+
+  test('非法 JSON → 400 bad-args', async () => {
+    const { handler } = handlerWithStore();
+    const res = await invoke(handler, { method: 'POST', url: '/chart', chunks: ['{ not json'] });
+    expect(res.statusCode).toBe(400);
+    expect(json(res)).toMatchObject({ code: 'bad-args' });
+  });
+
+  test('没有请求体事件流(POST 没有 body)→ 400', async () => {
+    const { handler } = handlerWithStore();
+    const res = await invoke(handler, { method: 'POST', url: '/chart' });
+    expect(res.statusCode).toBe(400);
+    expect(json(res)).toMatchObject({ code: 'bad-args' });
+  });
+
+  test.each([
+    ['缺 patch', JSON.stringify({ baseRevision: 0 })],
+    ['patch 不是对象', JSON.stringify({ patch: 1, baseRevision: 0 })],
+    ['patch 是数组', JSON.stringify({ patch: [], baseRevision: 0 })],
+    ['patch 是 null', JSON.stringify({ patch: null, baseRevision: 0 })],
+    ['缺 baseRevision', JSON.stringify({ patch: {} })],
+    ['baseRevision 是字符串', JSON.stringify({ patch: {}, baseRevision: '0' })],
+    ['baseRevision 负数', JSON.stringify({ patch: {}, baseRevision: -1 })],
+    ['baseRevision 小数', JSON.stringify({ patch: {}, baseRevision: 0.5 })],
+    ['顶层不是对象', '[]'],
+  ])('%s → 400 bad-args', async (_label, body) => {
+    const { handler } = handlerWithStore();
+    const res = await invoke(handler, { method: 'POST', url: '/chart', chunks: [body] });
+    expect(res.statusCode).toBe(400);
+    expect(json(res)).toMatchObject({ code: 'bad-args' });
+  });
+
+  test('请求体超过 1 MB → 413,并断开请求流', async () => {
+    const { handler } = handlerWithStore();
+    const big = 'x'.repeat(1024 * 1024 + 1);
+    const req: FakeRequest = {
+      method: 'POST',
+      url: '/chart',
+      socket: { remoteAddress: '127.0.0.1' },
+    };
+    const emitter = new EventEmitter();
+    let destroyed = 0;
+    req.on = (event, listener) => { emitter.on(event, listener); return req; };
+    req.destroy = () => { destroyed += 1; };
+    const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
+    const response = {
+      set statusCode(value: number) { res.statusCode = value; },
+      get statusCode() { return res.statusCode; },
+      setHeader(key: string, value: string) { res.headers[key] = value; },
+      end(body?: string) { res.body = body ?? ''; },
+    };
+    const outcome = (handler as unknown as (req: unknown, res: unknown) => void | Promise<void>)(
+      req,
+      response,
+    );
+    emitter.emit('data', 'x'.repeat(1024));
+    emitter.emit('data', big);
+    emitter.emit('end');
+    await outcome;
+    expect(res.statusCode).toBe(413);
+    expect(json(res)).toMatchObject({ code: 'payload-too-large' });
+    // 超限之后不再读完:流被断开,已经收到的丢掉。
+    expect(destroyed).toBe(1);
+  });
+
+  test('请求流报错 → 400(不是 500:客户端还没把话说全)', async () => {
+    const { handler } = handlerWithStore();
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: ['{'],
+      ending: 'error',
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  test('请求被中断 → 400', async () => {
+    const { handler } = handlerWithStore();
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: ['{'],
+      ending: 'aborted',
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  test('提交报版本不认识 → 500', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({
+        commit: async () => ({ ok: false, code: 'not-implemented', message: '版本太新' }),
+      }),
+    });
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: [commitBody({}, 0)],
+    });
+    expect(res.statusCode).toBe(500);
+    expect(json(res)).toMatchObject({ code: 'not-implemented' });
+  });
+
+  test('提交报 bad-args → 400', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({
+        commit: async () => ({ ok: false, code: 'bad-args', message: 'symbol 不能为空' }),
+      }),
+    });
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: [commitBody({ symbol: '' }, 0)],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(json(res)).toMatchObject({ code: 'bad-args', message: 'symbol 不能为空' });
+  });
+
+  test('落盘抛错(磁盘满/权限)→ 500 并写日志(闭集合里没有 io-error)', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    });
+    try {
+      const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+        documents: () => stubStore({
+          commit: async () => { throw new Error('ENOSPC'); },
+        }),
+      });
+      const res = await invoke(handler, {
+        method: 'POST',
+        url: '/chart',
+        chunks: [commitBody({}, 0)],
+      });
+      expect(res.statusCode).toBe(500);
+      expect(json(res)).toMatchObject({ code: 'not-implemented' });
+      expect(lines.join('\n')).toContain('ENOSPC');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('没有文档存储 → 503', async () => {
+    const res = await invoke(createInvestHandler(DEFAULT_PREFS), {
+      method: 'POST',
+      url: '/chart',
+      chunks: [commitBody({}, 0)],
+    });
+    expect(res.statusCode).toBe(503);
+  });
+});
+
+describe('访问门与方法门对 /chart 同样有效', () => {
+  test('非 loopback 的 GET 与 POST 都是 403(门先于一切)', async () => {
+    const { handler } = handlerWithStore();
+    const get = await invoke(handler, { url: '/chart', address: '10.0.0.5' });
+    expect(get.statusCode).toBe(403);
+    const post = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      address: '10.0.0.5',
+      chunks: [commitBody({}, 0)],
+    });
+    expect(post.statusCode).toBe(403);
+    // 被门挡住时不该有副作用:文件都没建。
+    await expect(readFile(chartFile(), 'utf8')).rejects.toThrow();
+  });
+
+  test('PUT / DELETE / PATCH → 405', async () => {
+    const { handler } = handlerWithStore();
+    for (const method of ['PUT', 'DELETE', 'PATCH']) {
+      const res = await invoke(handler, { method, url: '/chart' });
+      expect(res.statusCode, method).toBe(405);
+    }
+  });
+});
+
+describe('404 路由清单', () => {
+  test('清单里现在有 GET/POST /chart(免得下一个人靠猜)', async () => {
+    const res = await invoke(createInvestHandler(DEFAULT_PREFS), { url: '/nope' });
+    expect(res.statusCode).toBe(404);
+    const error = json(res).error as { routes: string[] };
+    expect(error.routes).toEqual([
+      `GET ${ROUTE_PREFIX}/health`,
+      `GET ${ROUTE_PREFIX}/stages`,
+      `GET ${ROUTE_PREFIX}/chart`,
+      `POST ${ROUTE_PREFIX}/chart`,
+    ]);
+  });
+});
+
+describe('apply 的接线', () => {
+  /** 收集路由的替身 ctx;provide 只是被调用,不参与断言。 */
+  function makeCtx(routes: Array<{ handler: Handler }>): Parameters<typeof apply>[0] {
+    return {
+      effect(fn) { fn(); },
+      provide() { /* 服务面不是这条用例的对象 */ },
+      inject(deps, fn) {
+        if (deps.includes('webServer')) {
+          fn({
+            get: () => ({
+              register(route: { handler: Handler }) {
+                routes.push(route);
+                return () => { /* 撤销 */ };
+              },
+            }),
+          });
+        }
+        return { dispose() { /* 单条撤销 */ } };
+      },
+    };
+  }
+
+  test('GET /chart 穿过 apply 的接线:懒建存储、把默认文档写进工作区', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-ws-'));
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    process.env.DSH_INVEST_WORKSPACE = workspace;
+    try {
+      const routes: Array<{ handler: Handler }> = [];
+      apply(makeCtx(routes));
+      const first = await invoke(routes[0]!.handler, { url: '/chart' });
+      expect(first.statusCode).toBe(200);
+      expect(json(first)).toMatchObject({ revision: 0, source: 'default' });
+      // 落盘发生在**第一次请求**,不是 apply 期间。
+      expect(await readJson(join(workspace, '.dsh-invest', 'chart.json')))
+        .toEqual(DEFAULT_CHART_DOCUMENT);
+      // 第二次复用同一个存储(于是 source 变成 file)。
+      const second = await invoke(routes[0]!.handler, { url: '/chart' });
+      expect(json(second)).toMatchObject({ revision: 0, source: 'file' });
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolveWorkspaceRoot', () => {
+  test('环境变量优先,否则进程 cwd', () => {
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    try {
+      process.env.DSH_INVEST_WORKSPACE = '/tmp/some-workspace';
+      expect(resolveWorkspaceRoot()).toBe('/tmp/some-workspace');
+      delete process.env.DSH_INVEST_WORKSPACE;
+      expect(resolveWorkspaceRoot()).toBe(process.cwd());
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+    }
+  });
+});
