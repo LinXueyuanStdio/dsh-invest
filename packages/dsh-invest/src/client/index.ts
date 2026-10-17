@@ -47,7 +47,7 @@ import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './service
 import { createInvestSettings } from './settings.ts';
 import { mountShell } from './shell.ts';
 import { ensureStyles } from './styles.ts';
-import type { ClientCtx, SidebarRightTabsLike } from './types.ts';
+import type { ClientCtx, SidebarRightTabsLike, TabSessionProps } from './types.ts';
 import { translateWith } from './viewkit.ts';
 
 /** Cordis 插件名。 */
@@ -244,9 +244,19 @@ export function apply(ctx: ClientCtx): void {
       }],
     });
 
+    /*
+     * 正文组件收下宿主的会话标准 props(`sessionId` / `useSession`)并原样传给
+     * `InvestTab` —— 它据此把会话 id 放进请求头,Host 才能选中这个会话的工作区。
+     * props 在测试/旧宿主里可能整个缺席,所以参数是可选的。
+     */
     const disposeBody = slots.inject(BODY_SLOT, () => slots.register(
       { name: BODY_SLOT, key: TAB_ID, locale: NAMESPACE },
-      () => createElement(InvestTab, { localeSource, settings }),
+      (props?: TabSessionProps) => createElement(InvestTab, {
+        localeSource,
+        settings,
+        sessionId: props?.sessionId,
+        useSession: props?.useSession,
+      }),
     ));
 
     /*

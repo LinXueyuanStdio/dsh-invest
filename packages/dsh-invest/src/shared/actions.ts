@@ -35,6 +35,18 @@ export type ActionErrorCode =
 /** 参数 schema。刻意不引入 JSON Schema 依赖:第一版只需要形状,由消费方解释。 */
 export type ActionArgsSchema = Record<string, unknown>;
 
+/**
+ * 一次动作调用的运行上下文。
+ *
+ * `cwd` 是**调用方会话**的工作区(工具来自 `exec.agent.session.header.cwd`),
+ * 不是进程 cwd。宿主动作靠它把文件写到正确的工作区;客户端动作忽略它(执行体
+ * 在浏览器,工作区由页面自己声明)。
+ */
+export interface ActionRunContext {
+  /** 绝对路径;缺省表示调用方没有会话信息,由动作自己决定回退。 */
+  readonly cwd?: string;
+}
+
 /** 动作的元数据面 —— 也就是 `list_actions` 返回的那一份。 */
 export interface InvestActionInfo {
   /** 全局唯一,建议 `域.动词`(例:`chart.run_script`)。 */
@@ -55,8 +67,12 @@ export interface InvestActionInfo {
 
 /** 动作 = 元数据 + 执行体。 */
 export interface InvestAction extends InvestActionInfo {
-  /** 真正执行。失败**抛**错(由代理翻译成码),成功直接返回结果。 */
-  run(args: unknown): Promise<unknown>;
+  /**
+   * 真正执行。失败**抛**错(由代理翻译成码),成功直接返回结果。
+   * @param args - 已预校验的参数。
+   * @param context - 本次调用的工作区上下文(见 {@link ActionRunContext})。
+   */
+  run(args: unknown, context?: ActionRunContext): Promise<unknown>;
 }
 
 /** 一次动作调用的结果。失败是返回值,不是异常。 */

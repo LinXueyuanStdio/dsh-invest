@@ -24,14 +24,22 @@ import {
 import { NAMESPACE } from '../constants.ts';
 import type { Translate } from '../i18n.ts';
 import type { LocaleSource } from '../locale-source.ts';
+import { setSessionId } from '../session.ts';
 import type { InvestSettingsStore } from '../settings.ts';
 import { getShell, type Shell } from '../shell.ts';
+import type { SessionSelectorLike, TabSessionProps } from '../types.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { InvestErrorBoundary } from './error-boundary.tsx';
 import { InvestPage } from './invest-page.tsx';
 
-/** tab 正文根的入参。 */
-export interface InvestTabProps {
+/**
+ * tab 正文根的入参。
+ *
+ * 除本插件自己的两样依赖外,其余是 `sidebar.right.pane.tab` 的标准会话面:
+ * 宿主给 `sessionId`(直接值)与 `useSession`(选择器 hook)。两者都缺也能渲染 ——
+ * 只是请求不带会话头,Host 会回退到环境变量/cwd。
+ */
+export interface InvestTabProps extends TabSessionProps {
   /** 语言面持有者(语言服务可能晚到)。 */
   localeSource: LocaleSource;
   /** 偏好 store。 */
@@ -39,11 +47,40 @@ export interface InvestTabProps {
 }
 
 /**
+ * 从选择器 hook 读会话 id。
+ *
+ * 只在 tab 正文组件里调用:它是宿主的**标准 prop**,不是普通函数 —— 必须遵守 hook
+ * 的调用秩序,所以调用点固定在组件函数体内、且不随渲染变化。
+ * @param useSession - 宿主给的会话选择器 hook。
+ * @returns 会话 id,或 undefined。
+ */
+function selectedSessionId(useSession: SessionSelectorLike | undefined): string | undefined {
+  if (useSession === undefined) return undefined;
+  const value = useSession((snapshot) => snapshot.sessionId);
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/**
  * tab 正文根。
  * @param props - 见 {@link InvestTabProps}。
  * @returns 受保护的面板。
  */
-export function InvestTab({ localeSource, settings }: InvestTabProps): ReactElement {
+export function InvestTab({
+  localeSource,
+  settings,
+  sessionId,
+  useSession,
+}: InvestTabProps): ReactElement {
+  /*
+   * 会话 id 在**渲染期**写进持有者,不能等 useEffect:子组件的 effect(图表页读
+   * 文档、行情适配器取 bars)先于父组件运行,放晚了第一次请求就没有会话头。
+   * `sessionId` 优先;选择器只作兜底(某些部署只给 hook)。
+   */
+  const direct = typeof sessionId === 'string' && sessionId !== '' ? sessionId : undefined;
+  // 选择器每次渲染都调(只要宿主给了它):hook 的调用秩序不能随 `sessionId`
+  // 有没有值而变。
+  const fromSelector = selectedSessionId(useSession);
+  setSessionId(direct ?? fromSelector);
   const kit = useInvestKit(localeSource, NAMESPACE);
   const shell = getShell();
   return (

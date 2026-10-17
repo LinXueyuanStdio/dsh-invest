@@ -18,6 +18,7 @@
  */
 
 import type { BarRange, DataProvider, OHLCV, ProviderInfo } from '@luxalgo/vela';
+import { withSessionHeader } from '../session.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -124,7 +125,9 @@ export function createHostProvider(venueId: string, fetchImpl?: FetchLike): Host
       params.set('limit', String(range.limit ?? DEFAULT_LIMIT));
       const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${params.toString()}`;
 
-      const response = await doFetch(url, { method: 'GET' });
+      // provider 是模块级单例,会话 id 只能在这里(请求时)读;写成构造参数会让
+      // 页面切换会话后旧 id 一直用下去。
+      const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
       const body = await bodyOf(response);
       if (!response.ok) {
         throw new Error(errorText(body, response.status));

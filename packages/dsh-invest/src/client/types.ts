@@ -27,6 +27,32 @@ export interface TabTypeDefinition {
   keepMounted?: boolean;
 }
 
+/**
+ * 会话快照里我们用到的字段。
+ *
+ * `sidebar.right.pane.tab` 的标准 prop `useSession` 是一个选择器 hook;本插件只需要
+ * 会话 id —— 工作区由 Host 依据它去 `ctx.sessions` 里取,客户端不该自己猜 cwd。
+ */
+export interface SessionSnapshotLike {
+  readonly sessionId?: unknown;
+}
+
+/** `useSession(selector)` 的结构类型。 */
+export type SessionSelectorLike = (
+  selector: (snapshot: SessionSnapshotLike) => unknown,
+) => unknown;
+
+/**
+ * `sidebar.right.pane.tab` 正文组件收到的会话面。
+ *
+ * 宿主同时给 `sessionId`(直接值)与 `useSession`(选择器 hook);前者优先,后者只作
+ * 兜底。两者都缺时请求不带会话头,Host 回退到环境变量/cwd 并告警。
+ */
+export interface TabSessionProps {
+  readonly sessionId?: unknown;
+  readonly useSession?: SessionSelectorLike;
+}
+
 /** 右侧栏 tab 注册表。 */
 export interface SidebarRightTabsLike {
   register(definition: TabTypeDefinition): () => void;

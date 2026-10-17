@@ -12,6 +12,7 @@ import {
   isActionErrorCode,
   type ActionResult,
   type ActionErrorCode,
+  type ActionRunContext,
   type InvestAction,
   type InvestActionInfo,
 } from '../../shared/actions.ts';
@@ -65,8 +66,14 @@ export interface ActionManifest {
 export interface Broker {
   /** 合并两侧的清单。 */
   manifest(): ActionManifest;
-  /** 按名字执行一次动作。 */
-  dispatch(name: string, args: unknown): Promise<ActionResult>;
+  /**
+   * 按名字执行一次动作。
+   * @param name - 动作名。
+   * @param args - 参数(省略视为空对象)。
+   * @param context - 调用方的工作区上下文;宿主动作拿它决定文件落在哪。
+   * @returns 结果。
+   */
+  dispatch(name: string, args: unknown, context?: ActionRunContext): Promise<ActionResult>;
   /**
    * 只导航、不执行。`list_actions` 的起手式用它:发现调用没有客户端也必须成功。
    * @param path - 目标路径。
@@ -113,7 +120,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       };
     },
 
-    async dispatch(name, args) {
+    async dispatch(name, args, context) {
       const host = deps.hostActions.get(name);
       const remote = host === undefined
         ? deps.clientActions().find((action) => action.name === name)
@@ -145,7 +152,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       if (invalid !== undefined) {
         return failure('bad-args', `${name}:${invalid}`);
       }
-      if (host !== undefined) return runHost(host, value);
+      if (host !== undefined) return runHost(host, value, context ?? {});
       // `action` 非空且不是宿主动作,只剩客户端动作这一种可能。
       return runClient(action as InvestActionInfo, value, client);
     },
@@ -275,11 +282,16 @@ function thrownCode(error: unknown): ActionErrorCode | undefined {
  * 那代表「运行时炸了」,而把带码的失败也改写成它会让 agent 丢掉那条能据以决策的信息。
  * @param action - 动作。
  * @param args - 参数。
+ * @param context - 调用方的工作区上下文。
  * @returns 结果。
  */
-async function runHost(action: InvestAction, args: unknown): Promise<ActionResult> {
+async function runHost(
+  action: InvestAction,
+  args: unknown,
+  context: ActionRunContext,
+): Promise<ActionResult> {
   try {
-    return { ok: true, result: await action.run(args) };
+    return { ok: true, result: await action.run(args, context) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const code = thrownCode(error) ?? 'script-error';

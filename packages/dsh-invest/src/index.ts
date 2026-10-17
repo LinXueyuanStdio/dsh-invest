@@ -39,7 +39,7 @@ import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
 import { createBroker } from './host/actions/broker.ts';
 import { createActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
-import { createBacktest } from './host/backtest/index.ts';
+import { createBacktest, type Backtest } from './host/backtest/index.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
 import {
   createUpgradeHandler,
@@ -56,9 +56,18 @@ import { createEngineRegistry } from './host/engines/registry.ts';
 import { createFetchJson, createHostFeed, type HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
+import {
+  createWorkspaceResolver,
+  sessionsOf,
+  workspaceRegistryOf,
+  type SessionsLike,
+  type WorkspaceHints,
+  type WorkspaceRegistryLike,
+} from './host/workspace.ts';
 import type { ChartDocument } from './shared/document.ts';
 import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
+import { SESSION_HEADER } from './shared/session.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
 
 /** 插件名(loader 诊断用)。 */
@@ -198,6 +207,21 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
 }
 
 /**
+ * 从请求头取出工作区线索。
+ *
+ * 头缺席(旧客户端/curl)不是错误:解析器会回退到环境变量/cwd 并告警。空串按
+ * 缺席处理 —— 一个空会话 id 永远查不到会话,不该让解析器去查一次再告警。
+ * @param req - 请求面。
+ * @returns 只含本次真的声明了的字段。
+ */
+function sessionHintOf(req: HttpRequestLike): WorkspaceHints {
+  const value = firstHeader(req.headers?.[SESSION_HEADER]);
+  if (typeof value !== 'string') return {};
+  const sessionId = value.trim();
+  return sessionId === '' ? {} : { sessionId };
+}
+
+/**
  * 读请求体,带硬上限。
  *
  * 超限时立刻结算并**不再读**:继续读一个我们不会接受的 body,等于把内存交给请求方
@@ -267,10 +291,15 @@ function readCommitArgs(
 /** 处理器需要的额外依赖。全部可选:缺席时对应路由降级,而不是让插件装不上。 */
 export interface InvestHandlerExtras {
   /**
-   * 文档存储的懒获取。**懒**是刻意的:apply 期间不碰磁盘,第一次 `/chart` 请求才建
-   * 目录与文件 —— 插件加载不该因为一个只读目录变成会抛错的启动步骤。
+   * 文档存储的按工作区懒获取。
+   *
+   * 入参是本次请求的工作区线索(`x-dsh-invest-session`)。**懒**是刻意的:apply
+   * 期间不碰磁盘,第一次 `/chart` 请求才建目录与文件 —— 插件加载不该因为一个只读
+   * 目录变成会抛错的启动步骤。返回 undefined 表示本部署没有文档存储。
    */
-  documents?: () => DocumentStore | undefined;
+  documents?: (
+    hints: WorkspaceHints,
+  ) => DocumentStore | undefined | Promise<DocumentStore | undefined>;
   /**
    * epoch 判定。宿主通道在活动页面上提供它;没有(或没接)时写请求不做 epoch 门,
    * 行为与之前一致。
@@ -284,8 +313,12 @@ export interface InvestHandlerExtras {
 }
 
 /** GET|HEAD /chart。 */
-async function serveChart(res: HttpResponseLike, extras?: InvestHandlerExtras): Promise<void> {
-  const store = extras?.documents?.();
+async function serveChart(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  const store = await extras?.documents?.(sessionHintOf(req));
   if (store === undefined) {
     sendJson(res, 503, {
       code: 'not-implemented',
@@ -343,7 +376,16 @@ async function commitChart(
       return;
     }
   }
-  const store = extras?.documents?.();
+  /*
+   * 请求体监听**先注册**,再解析工作区存储。
+   *
+   * 工作区解析要等 `ctx.sessions` / `ctx.workspaceRegistry`(可能还有 realpath),
+   * 是异步的;而 `IncomingMessage` 的 `data` 事件由事件循环驱动,不会等我们的
+   * 微任务。先 await 再 `readBody` 会丢掉那些早到的分片 —— 表现为 POST 永远等不到
+   * body(测试里同步灌数据时一测就中)。
+   */
+  const bodyPromise = readBody(req);
+  const store = await extras?.documents?.(sessionHintOf(req));
   if (store === undefined) {
     sendJson(res, 503, {
       code: 'not-implemented',
@@ -351,7 +393,7 @@ async function commitChart(
     });
     return;
   }
-  const body = await readBody(req);
+  const body = await bodyPromise;
   if (body.status === 'too-large') {
     // 先回 413,**再**断开:反过来客户端只看到连接被断,读不到 413 ——
     // 超限就变成了一次无法解释的网络错误。
@@ -479,7 +521,7 @@ export function createInvestHandler(
     }
     // `/chart` 是唯一有写方法的路由,所以方法门在它这里单独判。
     if (route === '/chart') {
-      if (method === 'GET' || method === 'HEAD') return serveChart(res, extras);
+      if (method === 'GET' || method === 'HEAD') return serveChart(req, res, extras);
       if (method === 'POST') return commitChart(req, res, extras);
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
@@ -557,18 +599,6 @@ function provideEngines(ctx: HostCtx, engines: ReturnType<typeof createEngineReg
 }
 
 /**
- * 工作区根目录。
- *
- * `DSH_INVEST_WORKSPACE` 优先,否则进程 cwd(集成契约 §3)。文档在
- * `<root>/.dsh-invest/chart.json`。刻意不新增 Config 字段:工作区由部署决定,
- * 不是用户偏好,而且偏好是 volatile 的(它会跟着界面刷新变,而文件路径不该)。
- * @returns 绝对路径基准。
- */
-export function resolveWorkspaceRoot(): string {
-  return process.env.DSH_INVEST_WORKSPACE ?? process.cwd();
-}
-
-/**
  * 插件入口。
  *
  * `webServer` 走**可选注入**(不是静态 `inject` 数组):拿不到也只是没有 HTTP 接缝,
@@ -606,29 +636,89 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const channelLease = acquireSharedChannel((message) => console.warn(`[dsh-invest] ${message}`));
   const channel = channelLease.channel;
+  const disposers: Array<() => void> = [];
   /*
-   * 文档存储:第一次 `/chart` 请求才建。
+   * 会话服务:工作区的**唯一**真源。
    *
-   * apply 期间**不碰磁盘** —— 插件加载不该因为一个只读的工作区目录变成一个会抛错的
-   * 启动步骤,而"用户从没打开过图表"是最常见的状态。路径在这里定下来,是因为
-   * `process.cwd()` 在进程内基本不变,而请求期再解析会让同一个 store 的语义变得可疑。
+   * 两个服务都可能比 apply 晚到,所以解析器读的是闭包里的变量,不是建解析器那一刻
+   * 的快照。缺席不是错误:请求会退回环境变量/cwd,并在解析时告警。
    */
-  const documentFile = join(resolveWorkspaceRoot(), '.dsh-invest', 'chart.json');
-  let documentsStore: DocumentStore | undefined;
-  const documents = (): DocumentStore => {
-    documentsStore ??= createDocumentStore({ file: documentFile });
-    return documentsStore;
-  };
+  let sessionsService: SessionsLike | undefined;
+  try {
+    const fiber = ctx.inject(['sessions'], (injected) => {
+      sessionsService = sessionsOf(injected.get('sessions'));
+      if (sessionsService === undefined) {
+        console.warn('[dsh-invest] sessions 到了但形状不符,请求按无会话处理(回退到 env/cwd)。');
+      }
+      return () => { sessionsService = undefined; };
+    });
+    if (fiber !== undefined && typeof fiber.dispose === 'function') {
+      disposers.push(() => fiber.dispose?.());
+    }
+  } catch (error) {
+    console.warn(`[dsh-invest] sessions 接线失败(按无会话降级):${String(error)}`);
+  }
   /*
-   * 回测是宿主侧动作:它不依赖 webServer、tools 或客户端页面,所以注册在 apply 里、
-   * 由 ctx.effect 挂着 —— 关掉浏览器它照常能跑(设计 §16 的验收条件)。
-   * 文档存储在回测里是**懒**获取的:只有真正跑完、要追加报告时才碰 chart.json。
+   * 工作区注册表:只用于把路径**规范化**(符号链接/大小写),不是「当前是哪个
+   * 会话」的替身。`resolveByPath` 失败时保留会话自己给的路径。
    */
-  const backtest = createBacktest({
-    root: resolveWorkspaceRoot(),
-    engines: hostEngines,
-    documents: () => documents(),
+  let workspacesService: WorkspaceRegistryLike | undefined;
+  try {
+    const fiber = ctx.inject(['workspaceRegistry'], (injected) => {
+      workspacesService = workspaceRegistryOf(injected.get('workspaceRegistry'));
+      if (workspacesService === undefined) {
+        console.warn('[dsh-invest] workspaceRegistry 到了但形状不符,工作区路径不做规范化。');
+      }
+      return () => { workspacesService = undefined; };
+    });
+    if (fiber !== undefined && typeof fiber.dispose === 'function') {
+      disposers.push(() => fiber.dispose?.());
+    }
+  } catch (error) {
+    console.warn(`[dsh-invest] workspaceRegistry 接线失败(路径不做规范化):${String(error)}`);
+  }
+  const resolveWorkspace = createWorkspaceResolver({
+    sessions: () => sessionsService,
+    workspaces: () => workspacesService,
+    warn: (message) => console.warn(message),
   });
+  /*
+   * 文档存储**按工作区**缓存:第一次 `/chart` 请求才建,apply 期间不碰磁盘 ——
+   * 插件加载不该因为一个只读的工作区目录变成一个会抛错的启动步骤。
+   *
+   * 缓存键是解析后的根:两个会话即使同时开着,也各读写自己的
+   * `<root>/.dsh-invest/chart.json`。用 Map 而不是每次新建,是因为同一个根上的
+   * 内存文档、队列与 CAS 必须落在同一个实例上。
+   */
+  const documentsByRoot = new Map<string, DocumentStore>();
+  const documentStoreFor = (root: string): DocumentStore => {
+    let documents = documentsByRoot.get(root);
+    if (documents === undefined) {
+      documents = createDocumentStore({ file: join(root, '.dsh-invest', 'chart.json') });
+      documentsByRoot.set(root, documents);
+    }
+    return documents;
+  };
+  const documents = async (hints: WorkspaceHints = {}): Promise<DocumentStore> =>
+    documentStoreFor(await resolveWorkspace.resolve(hints));
+  /*
+   * 回测同样是宿主侧动作:它不依赖 webServer、tools 或客户端页面,所以注册在 apply
+   * 里、由 ctx.effect 挂着 —— 关掉浏览器它照常能跑(设计 §16 的验收条件)。
+   * 按根缓存执行体与文档存储:同一工作区共享 chart.json,不同工作区互不可见。
+   */
+  const backtests = new Map<string, Backtest>();
+  const backtestFor = (root: string): Backtest => {
+    let backtest = backtests.get(root);
+    if (backtest === undefined) {
+      backtest = createBacktest({
+        root,
+        engines: hostEngines,
+        documents: () => documentStoreFor(root),
+      });
+      backtests.set(root, backtest);
+    }
+    return backtest;
+  };
   ctx.effect(() => hostActions.register({
     name: 'backtest.run',
     side: 'host',
@@ -643,9 +733,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
     },
     idempotency: 'mutable',
-    run: (args) => backtest.run(args),
+    // `context.cwd` 来自工具执行上下文里的 `exec.agent.session.header.cwd`。
+    run: async (args, context) => backtestFor(
+      await resolveWorkspace.resolve({ cwd: context?.cwd }),
+    ).run(args),
   }), 'dsh-invest: backtest');
-  const disposers: Array<() => void> = [];
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {
       const webServer = injected.get('webServer') as WebServerLike | undefined;
@@ -657,7 +749,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         kind: 'prefix',
         path: ROUTE_PREFIX,
         handler: createInvestHandler(prefs, () => store.status, {
-          documents: () => documents(),
+          documents,
           isCurrentEpoch: (epoch) => channel.isCurrentEpoch(epoch),
           feed: hostFeed,
         }),
@@ -747,9 +839,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         // 追加在右侧,同一语言两边都有时两条都在(由调用方按 side 选)。
         engines: () => hostEngines.list(),
       });
-      const dispose = registerInvestActionTool(tools, broker, {
-        screenshotDir: join(resolveWorkspaceRoot(), '.dsh-invest', 'screenshots'),
-      });
+      /*
+       * 截图目录不再在 apply 时定死:它跟着**每次工具调用**的会话 cwd 走
+       * (`<cwd>/.dsh-invest/screenshots`),否则所有会话的截图会落进同一个目录。
+       */
+      const dispose = registerInvestActionTool(tools, broker);
       if (typeof dispose === 'function') {
         disposers.push(dispose);
       }
