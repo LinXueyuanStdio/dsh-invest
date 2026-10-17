@@ -102,9 +102,9 @@ pnpm pack --filter dsh-invest && tar -tzf dsh-invest-*.tgz
 pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
 ```
 
-当前结果(代码提交 `00e6ab5` 的产物;本轮最终提交在此基础上只改文档与测试标题):
+当前结果(HEAD `ae113a2`):
 
-- 核心:1090 条测试,语句/行 100%,`lib/index.js` + `lib/client.js`(Vela 及其 MIT 依赖打包),
+- 核心:1092 条测试,语句/行 100%,`lib/index.js` + `lib/client.js`(Vela 及其 MIT 依赖打包),
   tarball 12 项、无 `.map`、含 LICENSE/README/THIRD-PARTY-NOTICES(含 `@zag-js/*`)。
 - pine:61 条测试(51 个字面 it + 参数化展开),语句/行 100%,`lib/index.js` + `lib/client.js`(pinets + Vela
   plugin 打包),tarball 7 项、无 `.map`、含 AGPL LICENSE/README/NOTICES/patch(含 acorn/astring)。
