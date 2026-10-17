@@ -285,6 +285,19 @@ describe('commit:原子写与备份', () => {
     expect(await readFile(backupFile(), 'utf8')).toBe(corrupt);
   });
 
+  test('主文件是非法 UTF-8:坏字节**逐字节**进 .bak(不许被 U+FFFD 替换)', async () => {
+    // 按文本读再写回会做一次有损转码:"给现场做备份"就变成"给现场做一次转码",
+    // 而且损坏恰好发生在我们承诺保留现场的时候。比较 Buffer,不比较字符串。
+    await seed(custom());
+    const junk = Uint8Array.from([0x7b, 0xff, 0xfe, 0x7d, 0x80]);
+    await writeFile(chartFile(), junk);
+    const store = createDocumentStore({ file: chartFile() });
+    expect(await store.load()).toMatchObject({ ok: true, source: 'default' });
+    expect(await store.commit({ timeframe: '1D' }, 0)).toEqual({ ok: true, revision: 1 });
+    const backupBytes = await readFile(backupFile());
+    expect(Buffer.compare(backupBytes, Buffer.from(junk))).toBe(0);
+  });
+
   test('备份这一步失败:reject、清掉 .bak.tmp、主文件不变', async () => {
     await seed(custom());
     // 用目录占住 .bak 的路径:rename 到它会失败,而它发生在"替换主文件"之前。
