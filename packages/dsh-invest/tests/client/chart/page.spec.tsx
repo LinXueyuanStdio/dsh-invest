@@ -14,112 +14,11 @@
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** 工厂替身造出来的控制器账本(`vi.hoisted`:mock 工厂早于文件里的声明执行)。 */
-const fake = vi.hoisted(() => ({
-  created: [] as unknown[],
-  /** `hostProviders.binance.lastAsOf()` 的返回值。 */
-  asOf: undefined as number | undefined,
-}));
-
-vi.mock('../../../src/client/chart/vela-controller.ts', () => {
-  /** 端口的最小替身:记调用 + 允许用例推状态/画线。 */
-  class FakeController {
-    readonly element: HTMLElement;
-    readonly options: Record<string, unknown>;
-    readonly calls = {
-      mount: 0,
-      destroy: 0,
-      retry: 0,
-      setDrawings: [] as unknown[],
-      addStudy: [] as unknown[],
-    };
-
-    private statusListeners = new Set<(status: unknown) => void>();
-    private drawingListeners = new Set<(drawings: unknown[]) => void>();
-
-    constructor(element: HTMLElement, options: Record<string, unknown>) {
-      this.element = element;
-      this.options = options;
-    }
-
-    mount(element: HTMLElement): void {
-      this.calls.mount += 1;
-      this.element.ownerDocument.defaultView?.queueMicrotask(() => {
-        this.element.dispatchEvent(new Event('fake-mounted'));
-      });
-      void element;
-    }
-
-    destroy(): void {
-      this.calls.destroy += 1;
-    }
-
-    getState(): unknown {
-      return { symbol: 'BINANCE:BTCUSDT', timeframe: '60', bars: [], drawings: [] };
-    }
-
-    async setSymbol(): Promise<void> {
-      /* 页面不直接调它 */
-    }
-
-    async setTimeframe(): Promise<void> {
-      /* 页面不直接调它 */
-    }
-
-    async runScript(): Promise<unknown> {
-      return { plots: [] };
-    }
-
-    async addStudy(study: unknown): Promise<void> {
-      this.calls.addStudy.push(study);
-    }
-
-    onDrawingsChange(callback: (drawings: unknown[]) => void): () => void {
-      this.drawingListeners.add(callback);
-      return () => { this.drawingListeners.delete(callback); };
-    }
-
-    drawings(): unknown[] {
-      return [];
-    }
-
-    setDrawings(drawings: unknown[]): void {
-      this.calls.setDrawings.push(drawings);
-    }
-
-    onStatus(callback: (status: unknown) => void): () => void {
-      this.statusListeners.add(callback);
-      return () => { this.statusListeners.delete(callback); };
-    }
-
-    retry(): void {
-      this.calls.retry += 1;
-    }
-
-    emitStatus(status: unknown): void {
-      for (const listener of [...this.statusListeners]) listener(status);
-    }
-
-    emitDrawings(drawings: unknown[]): void {
-      for (const listener of [...this.drawingListeners]) listener(drawings);
-    }
-  }
-
-  return {
-    createVelaController: (element: HTMLElement, options: Record<string, unknown>) => {
-      const controller = new FakeController(element, options);
-      fake.created.push(controller);
-      return controller;
-    },
-    createVelaProviders: () => ({ binance: () => ({}) }),
-    hostProviders: {
-      binance: { lastAsOf: () => fake.asOf },
-      coinbase: { lastAsOf: () => fake.asOf },
-      hyperliquid: { lastAsOf: () => fake.asOf },
-    },
-    readDocumentTheme: () => 'light',
-  };
-});
+/*
+ * 真 Vela 不进 jsdom:整份 `vela-controller.ts` 换成端口替身(共享账本见
+ * `./fake-vela.ts`)。页面自己的行为才是这一层的断言对象。
+ */
+vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
 import { ChartPage } from '../../../src/client/components/chart-page.tsx';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
@@ -129,6 +28,7 @@ import { getShell, mountShell, type FetchLike, type FetchResponseLike, type Shel
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
+import { fake, lastController } from './fake-vela.ts';
 
 /** 中文翻译:用例断言的是可见文案,不是 key。 */
 const t = (key: string, params?: Record<string, string | number>): string =>
@@ -185,24 +85,9 @@ function mountTestShell(responses: FetchResponseLike[]): {
   };
 }
 
-/** 一个已经挂好的控制器替身。 */
-interface FakeControllerLike {
-  element: HTMLElement;
-  options: Record<string, unknown>;
-  calls: {
-    mount: number;
-    destroy: number;
-    retry: number;
-    setDrawings: unknown[];
-    addStudy: unknown[];
-  };
-  emitStatus(status: unknown): void;
-  emitDrawings(drawings: unknown[]): void;
-}
-
 /** 最近造出来的控制器。 */
-function controller(): FakeControllerLike {
-  return fake.created.at(-1) as FakeControllerLike;
+function controller(): ReturnType<typeof lastController> {
+  return lastController();
 }
 
 /** 等到页面把文档读完、控制器挂上。 */
@@ -215,8 +100,7 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(() => {
-  fake.created.length = 0;
-  fake.asOf = undefined;
+  fake.reset();
 });
 
 afterEach(() => {
@@ -259,15 +143,14 @@ describe('首帧:框架先出来', () => {
     expect(fake.created).toHaveLength(1);
     const created = controller();
     expect(created.element).toBe(view.query('.dsh-invest-chart-canvas'));
-    expect(created.calls.mount).toBe(1);
+    expect(created.calls.mount).toHaveLength(1);
     expect(created.options['symbol']).toBe('COINBASE:BTC-USD');
     expect(created.options['timeframe']).toBe('D');
     expect(created.options['theme']).toBe('light');
-    expect((created.options['drawings'] as unknown[]).length).toBe(1);
-    expect((created.options['studies'] as unknown[]).length).toBe(1);
-    // 文档是权威:控制器自己不再重放一遍 setDrawings/addStudy。
-    expect(created.calls.setDrawings).toHaveLength(0);
-    expect(created.calls.addStudy).toHaveLength(0);
+    // 画线与指标走端口铺回(不是靠工厂选项):失败点因此落在页面能接住的地方。
+    expect(created.calls.setDrawings).toHaveLength(1);
+    expect((created.calls.setDrawings[0] as unknown[]).length).toBe(1);
+    expect(created.calls.addStudy).toHaveLength(1);
 
     view.unmount();
   });
@@ -499,6 +382,8 @@ describe('卸载', () => {
     await settle();
     expect(fake.created).toHaveLength(1);
     first.unmount();
+    // 清理是异步的(先 flush 再 stop/destroy),所以等一轮微任务再断言。
+    await settle();
     expect(controller().calls.destroy).toBe(1);
 
     const second = mount(createElement(ChartPage, { t }));

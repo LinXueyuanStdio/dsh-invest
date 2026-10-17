@@ -1,0 +1,188 @@
+/**
+ * `vela-controller.ts` 的共享替身。
+ *
+ * 两个地方需要它:`chart-page` 的单元用例与首屏场景用例。它们都**不能**让真 Vela
+ * 进 jsdom(2MB 的图表库、WebGL、尺寸测量),而页面要观察的东西全在端口上 ——
+ * 于是替身只需要是一个**可观测的端口实现**:记调用、可手动推状态/画线、按需让
+ * `addStudy` 失败。
+ *
+ * 用 `vi.mock('…/vela-controller.ts', () => import('./fake-vela.ts'))` 挂上去;
+ * 模块级账本(`fake`)在用例之间用 `reset()` 清空。
+ *
+ * @module tests/client/chart/fake-vela
+ */
+
+import type {
+  ChartController,
+  ChartState,
+  ChartStatus,
+} from '../../../src/client/chart/controller.ts';
+import type { Drawing, Study } from '../../../src/shared/document.ts';
+import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
+
+/** 替身记下来的调用。 */
+export interface FakeVelaCalls {
+  readonly mount: HTMLElement[];
+  destroy: number;
+  retry: number;
+  readonly setDrawings: Drawing[][];
+  readonly addStudy: Study[];
+}
+
+/** 页面用例能读到的替身。 */
+export interface FakeVelaController extends ChartController {
+  readonly calls: FakeVelaCalls;
+  readonly element: HTMLElement;
+  readonly options: Record<string, unknown>;
+  emitStatus(status: ChartStatus): void;
+  emitDrawings(drawings: Drawing[]): void;
+}
+
+/** 跨模块账本(mock 工厂与用例看到的是同一份)。 */
+export const fake = {
+  /** 造出来的控制器。 */
+  created: [] as FakeVelaController[],
+  /** `hostProviders.*.lastAsOf()` 的返回值。 */
+  asOf: undefined as number | undefined,
+  /** `getState().bars` 的返回值;`run_script`/`apply_script` 需要非空。 */
+  bars: [] as EngineBar[],
+  /** 让 `addStudy` 拒绝:验证"图上的内容没恢复"不会把整页弄挂。 */
+  failAddStudy: false,
+  /** 让工厂本身抛错:模拟 WebGL/Canvas 不可用或 CSP 拒绝。 */
+  failCreate: false,
+  /** 清空(`beforeEach` 用)。 */
+  reset(): void {
+    fake.created.length = 0;
+    fake.asOf = undefined;
+    fake.bars = [];
+    fake.failAddStudy = false;
+    fake.failCreate = false;
+  },
+};
+
+/** 最近的控制器。 */
+export function lastController(): FakeVelaController {
+  return fake.created.at(-1)!;
+}
+
+/** 造一个替身控制器。 */
+function makeController(
+  element: HTMLElement,
+  options: Record<string, unknown>,
+): FakeVelaController {
+  const calls: FakeVelaCalls = {
+    mount: [],
+    destroy: 0,
+    retry: 0,
+    setDrawings: [],
+    addStudy: [],
+  };
+  const statusListeners = new Set<(status: ChartStatus) => void>();
+  const drawingListeners = new Set<(drawings: Drawing[]) => void>();
+  const state: ChartState = {
+    symbol: String(options['symbol'] ?? 'BINANCE:BTCUSDT'),
+    timeframe: String(options['timeframe'] ?? '60'),
+    bars: fake.bars,
+    drawings: [],
+  };
+
+  const controller: FakeVelaController = {
+    element,
+    options,
+    calls,
+
+    mount(target) {
+      calls.mount.push(target);
+    },
+
+    destroy() {
+      calls.destroy += 1;
+      statusListeners.clear();
+      drawingListeners.clear();
+    },
+
+    getState: () => ({ ...state, bars: fake.bars }),
+
+    async setSymbol(symbol) {
+      state.symbol = symbol;
+    },
+
+    async setTimeframe(timeframe) {
+      state.timeframe = timeframe;
+    },
+
+    async runScript(): Promise<EngineOutput> {
+      return { plots: [] };
+    },
+
+    async addStudy(study) {
+      if (fake.failAddStudy) throw new Error('画布拒绝了这条指标');
+      calls.addStudy.push(study);
+    },
+
+    onDrawingsChange(callback) {
+      drawingListeners.add(callback);
+      return () => { drawingListeners.delete(callback); };
+    },
+
+    drawings: () => state.drawings,
+
+    setDrawings(drawings) {
+      calls.setDrawings.push(drawings);
+      state.drawings = drawings;
+    },
+
+    onStatus(callback) {
+      statusListeners.add(callback);
+      return () => { statusListeners.delete(callback); };
+    },
+
+    retry() {
+      calls.retry += 1;
+    },
+
+    emitStatus(status) {
+      for (const listener of [...statusListeners]) listener(status);
+    },
+
+    emitDrawings(drawings) {
+      state.drawings = drawings;
+      for (const listener of [...drawingListeners]) listener(drawings);
+    },
+  };
+
+  return controller;
+}
+
+/**
+ * 替身工厂:与真 `createVelaController` 同签名。
+ * @param element - 画布容器。
+ * @param options - 页面传下来的选项。
+ * @returns 替身控制器。
+ */
+export function createVelaController(
+  element: HTMLElement,
+  options: Record<string, unknown>,
+): FakeVelaController {
+  if (fake.failCreate) throw new Error('WebGL 不可用');
+  const controller = makeController(element, options);
+  fake.created.push(controller);
+  return controller;
+}
+
+/** 替身的 provider 表(页面只把它原样转交,不解释)。 */
+export function createVelaProviders(): Record<string, () => unknown> {
+  return { binance: () => ({}) };
+}
+
+/** 替身的宿主 provider(状态行读 `lastAsOf`)。 */
+export const hostProviders = {
+  binance: { lastAsOf: () => fake.asOf },
+  coinbase: { lastAsOf: () => fake.asOf },
+  hyperliquid: { lastAsOf: () => fake.asOf },
+};
+
+/** 替身主题(页面只把它转交给工厂)。 */
+export function readDocumentTheme(): 'dark' | 'light' {
+  return 'light';
+}
