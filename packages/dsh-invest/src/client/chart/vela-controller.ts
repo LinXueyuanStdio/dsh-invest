@@ -18,12 +18,18 @@
  * 键是 `(provider, ticker, timeframe)`。`getState()` 读它,于是「跑脚本用的数据」
  * 与「屏幕上的数据」不可能分叉。
  *
- * ⚠️ Vela 0.8.4 **没有导出**拼键的那两个内部函数(它们在
- * `src/data/ProviderRegistry.ts` 与 `src/data/BarStore.ts` 里),所以这里按它们
- * **逐字**重写一份:{@link parseSymbol} + {@link cacheKey}。差一位都不行,而拼错了
- * 不会报错,只会读到 `undefined` —— 表现为「图上有数据、脚本却拿到空 bars」。
- * 尤其注意 provider 段缺席时是**空串**而不是图表默认数据源的名字:`ETHUSDT` 的键
- * 是 `|ETHUSDT|60`,把它写成 `binance|ETHUSDT|60` 会让缓存永远不命中。
+ * ⚠️ 这个键里的 provider/ticker **不是**从原始标的字符串拆出来的:
+ * `VelaWorkspace` 装的是 `MultiProviderFeed`,它的 `load()` 先做符号解析,再把
+ * `provider:TICKER` 规范化后交给 `CachingDataFeed` —— 后者的 `cacheKey` 才拼出
+ * 缓存键(references/Vela: `src/data/MultiProviderFeed.ts` 的 `load`/`canonical`
+ * 与 `src/data/CachingDataFeed.ts` 的 `cacheKey`)。所以裸标的 `ETHUSDT` 在默认
+ * 数据源上写的是 `binance|ETHUSDT|60`,不是 `|ETHUSDT|60`。这就是为什么这里用
+ * `chart.data.resolve()` 的结果拼键:`DataControl.resolve` 走的正是
+ * `MultiProviderFeed.resolveSymbol`(同一个 `registry.resolve`),它与 `load`
+ * 用同一份默认 provider、同一套 ticker 归一化。
+ *
+ * 拼错了不会报错,只会读到 `undefined` —— 表现为「图上有数据、脚本却拿到空 bars」。
+ * `resolve() === null`(provider 前缀根本没人认领)时才承认「没有数据」,不去猜键。
  *
  * @module dsh-invest/client/chart/vela-controller
  */
@@ -98,41 +104,16 @@ export function createVelaProviders(): Record<string, () => DataProvider> {
 /**
  * 共享 bar 缓存的键。
  *
- * 与 Vela 内部的 `seriesKey` 同格式(见文件头):`provider|ticker|timeframe`,
- * 非默认交易时段才会追加第四段(今天没有 session,所以不追加)。
- * @param provider - 已解析的 provider 名(小写;缺席时是空串)。
- * @param ticker - provider 的 ticker(原样,不做大小写归一化)。
+ * 与 Vela 内部的 `seriesKey` 同格式:`provider|ticker|timeframe`,非默认交易时段
+ * 才会追加第四段(今天没有 session,所以不追加)。三个参数都必须来自
+ * `chart.data.resolve()` 的结果 —— 见文件头:workspace 已经先把标的规范化过。
+ * @param provider - `resolve()` 给的 provider(小写)。
+ * @param ticker - `resolve()` 给的 ticker(大小写以解析结果为准)。
  * @param timeframe - 周期。
  * @returns 缓存键。
  */
 export function seriesKey(provider: string, ticker: string, timeframe: string): string {
   return `${provider}|${ticker}|${timeframe}`;
-}
-
-/**
- * 按 Vela 0.8.4 的 `parseSymbol` **逐字**解析标的(见文件头)。
- *
- * 正则与归一化都不能改:`provider` 段只在存在时小写化,ticker 原样保留 ——
- * Vela 自己不在这里做大写化,我们多做一次就会读到另一个键。
- * @param raw - 标的,例如 `BINANCE:BTCUSDT` 或 `ETHUSDT`。
- * @returns provider(缺席时 `''`)与 ticker。
- */
-export function parseSymbol(raw: string): { provider: string; ticker: string } {
-  const s = raw.trim();
-  const m = /^(?:([A-Za-z0-9_.]+):)?(.+)$/.exec(s);
-  if (m === null) return { provider: '', ticker: s };
-  return { provider: m[1] ? m[1].toLowerCase() : '', ticker: m[2] ?? s };
-}
-
-/**
- * 共享 bar 缓存的键,与 Vela 的 `CachingDataFeed.cacheKey` 同形。
- * @param symbol - 标的(可带 provider 段)。
- * @param timeframe - 周期。
- * @returns 缓存键。
- */
-export function cacheKey(symbol: string, timeframe: string): string {
-  const { provider, ticker } = parseSymbol(symbol);
-  return seriesKey(provider, ticker, timeframe);
 }
 
 /**
@@ -372,14 +353,14 @@ export function createVelaController(
 
     getState(): ChartState {
       const active = currentCell();
-      // 缓存键只由标的与周期决定(不取 resolve 的 provider):Vela 写缓存时用的
-      // 就是 parseSymbol —— 拿默认数据源的名字去拼,裸标的总也命中不了。
-      const key = cacheKey(active.symbol, active.timeframe);
-      // resolve 只用来判「这个标的根本没人认领」:provider 段未知时它返回 null,
-      // 那时去读缓存只会读到别人的数据。裸标的会解析成默认数据源,不算未解析。
       const resolved = active.chart.data.resolve(active.symbol);
+      // 用 resolve 的结果拼键:workspace 的 MultiProviderFeed 也是先解析、再规范化
+      // 交给缓存的(见文件头)。自己按原始标的重拼会得到另一个键。
+      const key = resolved === null
+        ? undefined
+        : seriesKey(resolved.provider, resolved.ticker, active.timeframe);
       let bars: EngineBar[] = [];
-      if (resolved !== null) {
+      if (key !== undefined) {
         const cached = sharedBarStore.get(key);
         // 拷贝一层:快照交出去之后调用方改一根 bar,不该改到缓存里的下一次运行。
         if (cached !== undefined) bars = cached.map((bar) => ({ ...bar }));
@@ -404,9 +385,10 @@ export function createVelaController(
       const active = currentCell();
       // 空 bars 上跑脚本得到的是"所有线都是 null":那会把「数据还没到」伪装成一次
       // 成功的运行,而正确响应是等数据(ui-not-ready 可重试)。
-      const key = cacheKey(active.symbol, active.timeframe);
       const resolved = active.chart.data.resolve(active.symbol);
-      const cached = resolved === null ? undefined : sharedBarStore.get(key);
+      const cached = resolved === null
+        ? undefined
+        : sharedBarStore.get(seriesKey(resolved.provider, resolved.ticker, active.timeframe));
       const bars: EngineBar[] = cached === undefined ? [] : cached.map((bar) => ({ ...bar }));
       if (options.engine === undefined) {
         throw actionError('engine-missing', '没有可用的脚本引擎(安装 pine 引擎插件后重试)。');

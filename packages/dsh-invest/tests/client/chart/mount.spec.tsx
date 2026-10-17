@@ -159,12 +159,10 @@ vi.mock('@luxalgo/vela/providers/hyperliquid', () => ({
 }));
 
 import {
-  cacheKey,
   createVelaController,
   createVelaProviders,
   fromVela,
   hostProviders,
-  parseSymbol,
   readDocumentTheme,
   seriesKey,
   toVela,
@@ -336,25 +334,41 @@ describe('providers', () => {
 });
 
 describe('getState', () => {
-  it('缓存键与 Vela 的 parseSymbol/cacheKey 同形(裸标的的 provider 段是空串)', () => {
-    // Vela 0.8.4 的 `CachingDataFeed.cacheKey` 用 `parseSymbol(cfg.symbol)`,
-    // provider 缺席时是空串 —— 不是图表默认数据源的名字。
-    expect(parseSymbol('ETHUSDT')).toEqual({ provider: '', ticker: 'ETHUSDT' });
-    expect(parseSymbol('BINANCE:BTCUSDT')).toEqual({ provider: 'binance', ticker: 'BTCUSDT' });
-    expect(parseSymbol('BINANCE.HOST:BTCUSDT')).toEqual({
-      provider: 'binance.host',
-      ticker: 'BTCUSDT',
-    });
-    // ticker 不做大小写归一化:parseSymbol 原样返回,拼错了就读不到缓存。
-    expect(parseSymbol('coinbase:btc-usd')).toEqual({ provider: 'coinbase', ticker: 'btc-usd' });
-    expect(parseSymbol('   ')).toEqual({ provider: '', ticker: '' });
+  it('缓存键是 resolve() 给的 (provider, ticker),不是原始标的字符串', () => {
+    /*
+     * `VelaWorkspace` 装的是 `MultiProviderFeed`:它在 `load` 里先解析标的,再把
+     * `provider:TICKER` 规范化后交给 `CachingDataFeed` 拼键。所以裸标的的键里带
+     * **默认数据源**,而 ticker 的大小写以解析结果为准 —— 自己再 parse 原始字符串
+     * 就会拼出另一个永远读不到的键。
+     */
+    const cases: Array<[string, { provider: string; ticker: string }, string]> = [
+      ['ETHUSDT', { provider: 'binance', ticker: 'ETHUSDT' }, 'binance|ETHUSDT|60'],
+      ['BINANCE:BTCUSDT', { provider: 'binance', ticker: 'BTCUSDT' }, 'binance|BTCUSDT|60'],
+      [
+        'BINANCE.HOST:BTCUSDT',
+        { provider: 'binance.host', ticker: 'BTCUSDT' },
+        'binance.host|BTCUSDT|60',
+      ],
+      ['binance:btcusdt', { provider: 'binance', ticker: 'BTCUSDT' }, 'binance|BTCUSDT|60'],
+    ];
+    for (const [symbol, resolved, key] of cases) {
+      vela.resolve = () => resolved;
+      const { controller } = mounted({
+        theme: 'light',
+        providers: createVelaProviders(),
+        engines: {},
+        symbol,
+        timeframe: '60',
+      });
+      vela.storeGet.mockReturnValue(BARS);
 
-    expect(cacheKey('ETHUSDT', '60')).toBe('|ETHUSDT|60');
-    expect(cacheKey('BINANCE:BTCUSDT', '60')).toBe('binance|BTCUSDT|60');
-    expect(cacheKey('BINANCE.HOST:BTCUSDT', '60')).toBe('binance.host|BTCUSDT|60');
+      expect(controller.getState().bars, symbol).toEqual(BARS);
+      expect(vela.storeGet, symbol).toHaveBeenCalledWith(key);
+      controller.destroy();
+    }
   });
 
-  it('没有 provider 段的标的:读的正是 Vela 写的裸键,bars 能回来', () => {
+  it('裸标的:默认 provider 由 resolve 给出,bars 从 binance|ETHUSDT|60 回来', () => {
     const { controller } = mounted({
       theme: 'light',
       providers: createVelaProviders(),
@@ -365,7 +379,8 @@ describe('getState', () => {
     vela.storeGet.mockReturnValue(BARS);
 
     const state = controller.getState();
-    expect(vela.storeGet).toHaveBeenCalledWith('|ETHUSDT|60');
+    // 这里的 provider 来自 `vela.resolve`(默认 binance),不是"没有前缀所以空串"。
+    expect(vela.storeGet).toHaveBeenCalledWith('binance|ETHUSDT|60');
     expect(state.symbol).toBe('ETHUSDT');
     expect(state.bars).toEqual(BARS);
     controller.destroy();
@@ -458,7 +473,7 @@ describe('runScript', () => {
     controller.destroy();
   });
 
-  it('没有 provider 段的标的:runScript 同样用裸键读 bars', async () => {
+  it('裸标的:runScript 也从默认 provider 的规范化键读 bars', async () => {
     vela.storeGet.mockReturnValue(BARS);
     const { controller } = mounted({
       theme: 'light',
@@ -470,7 +485,7 @@ describe('runScript', () => {
     });
 
     await expect(controller.runScript('plot(close)')).resolves.toEqual({ plots: [] });
-    expect(vela.storeGet).toHaveBeenCalledWith('|ETHUSDT|60');
+    expect(vela.storeGet).toHaveBeenCalledWith('binance|ETHUSDT|60');
     controller.destroy();
   });
 

@@ -366,7 +366,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
     view.unmount();
   });
 
-  it('降级启动 + 保存前重读也失败:不冒未处理拒绝(画线版的 failReadsAfter:1)', async () => {
+  it('降级启动 + 反复读失败:仍然不保存,也不冒未处理拒绝', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const server = mountServer({ failReadsAfter: 0 });
