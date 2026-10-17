@@ -266,6 +266,17 @@ describe('数据来源徽标', () => {
     view.unmount();
   });
 
+  it('小写的 .host: 也认(大小写由文档/用户决定)', async () => {
+    fake.asOf = 42;
+    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'binance.host:BTCUSDT' })]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    expect(view.text()).toContain(DICT_ZH['chart.source.host']);
+    expect(view.text()).toContain('asOf');
+    view.unmount();
+  });
+
   it('未知 venue 的 .HOST: 标的 → 宿主缓存,但不瞎猜 asOf', async () => {
     fake.asOf = 1;
     mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'KRAKEN.HOST:BTCUSD' })]);

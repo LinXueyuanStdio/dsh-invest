@@ -80,6 +80,10 @@ function mountServer(options: {
   document?: ChartDocument;
   source?: 'file' | 'backup' | 'default';
   failCommit?: boolean;
+  /** 提交永远不结算:验卸载有上限,不会被一次挂住的 POST 钉住。 */
+  hangCommit?: boolean;
+  /** 第 N 次之后的 GET 失败:验"保存前重读"失败也有兜底。 */
+  failReadsAfter?: number;
 } = {}): Server {
   const document = options.document ?? DEFAULT_CHART_DOCUMENT;
   const state: Server = {
@@ -99,8 +103,12 @@ function mountServer(options: {
   const fetchImpl: FetchLike = async (_input, init) => {
     if ((init?.method ?? 'GET') === 'GET') {
       state.reads += 1;
+      if (options.failReadsAfter !== undefined && state.reads > options.failReadsAfter) {
+        return { ok: false, status: 500, json: async () => ({ message: '磁盘不可读' }) };
+      }
       return ok({ document: state.document, revision: state.revision, source: options.source ?? 'file' });
     }
+    if (options.hangCommit === true) return new Promise<FetchResponseLike>(() => {});
     if (options.failCommit === true) {
       return { ok: false, status: 500, json: async () => ({ message: '磁盘满' }) };
     }
@@ -340,9 +348,26 @@ describe('失败面:不留在永恒的转圈', () => {
     await settle();
 
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
-    expect(view.query('.dsh-invest-chart-retry')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain('图表未能初始化');
+    // 没有控制器时"重试"没有对象:按钮必须缺席,而不是给一个点了没反应的死按钮。
+    expect(view.query('.dsh-invest-chart-retry')).toBeNull();
+    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain(
+      DICT_ZH['chart.notice.initFailed'].replace('{reason}', ''),
+    );
     expect(fake.created).toHaveLength(0);
+    view.unmount();
+    await microtasks();
+  });
+
+  it('mount 抛错:半成品控制器被拆掉,状态不可用', async () => {
+    fake.failMount = true;
+    mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    expect(fake.created).toHaveLength(1);
+    expect(controller().calls.destroy).toBe(1);
+    expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
+    expect(view.query('.dsh-invest-chart-retry')).toBeNull();
     view.unmount();
     await microtasks();
   });
@@ -355,6 +380,107 @@ describe('失败面:不留在永恒的转圈', () => {
 
     expect(view.query('.dsh-invest-chart-note')?.textContent).toContain('未能恢复');
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+});
+
+describe('卸载有上限:挂住的提交不能钉住 Vela', () => {
+  it('提交永不结算时,1 秒后仍然 stop + destroy', async () => {
+    vi.useFakeTimers();
+    mountServer({ hangCommit: true });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
+    view.unmount();
+    // flush 的 POST 永远不回来;上限到点后必须已经拆掉控制器。
+    await vi.advanceTimersByTimeAsync(1000);
+    await microtasks();
+
+    expect(controller().calls.destroy).toBe(1);
+  });
+});
+
+describe('顶栏换市场要落盘', () => {
+  it('market:changed → 提交 {symbol, timeframe};文档已经是新值时不重复提交', async () => {
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
+    await microtasks();
+
+    expect(server.commits).toHaveLength(1);
+    expect(server.commits[0]?.patch).toEqual({ symbol: 'COINBASE:BTC-USD', timeframe: 'D' });
+    expect(server.document.symbol).toBe('COINBASE:BTC-USD');
+
+    // 动作路径是"先提交再动画布"的:文档已经是新值,页面不该再提交一遍。
+    await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
+    await microtasks();
+    expect(server.commits).toHaveLength(1);
+    view.unmount();
+    await microtasks();
+  });
+
+  it('保存前的重读失败也只告警(不冒未处理拒绝)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    mountServer({ failReadsAfter: 1 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
+    await microtasks();
+
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    view.unmount();
+    await microtasks();
+  });
+
+  it('保存失败只告警(画布已经是新市场,下一次读取会纠正文档)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    const server = mountServer({ failCommit: true });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
+    await microtasks();
+
+    expect(server.commits).toHaveLength(0);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    view.unmount();
+    await microtasks();
+  });
+});
+
+describe('告警的生命周期', () => {
+  it('一次成功装载之后,上一条"没保存"的告警被清掉', async () => {
+    vi.useFakeTimers();
+    mountServer({ failCommit: true });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
+    await flush(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain(
+      DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''),
+    );
+
+    await flush(() => { controller().emitStatus({ kind: 'ready', bars: 3 }); });
+    expect(view.query('.dsh-invest-chart-note')).toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+
+  it('窄屏也会换行显示告警(CSS 不再隐藏它)', async () => {
+    // 行为判据在 styles.spec.ts;这里只钉住"页面确实把这行文字放在 DOM 里"。
+    mountServer({ source: 'default' });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    const note = view.query('.dsh-invest-chart-note');
+    expect(note?.textContent).toBe(DICT_ZH['chart.document.default']);
     view.unmount();
     await microtasks();
   });

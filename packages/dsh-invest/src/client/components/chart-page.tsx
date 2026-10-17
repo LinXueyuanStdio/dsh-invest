@@ -62,12 +62,23 @@ const INITIAL_DOCUMENT: PageDocument = {
 const HOST_MARK = '.HOST:';
 
 /**
+ * 卸载时等画线落盘的上限。
+ *
+ * `flush()` 是一次真实的 POST:磁盘慢/网络挂住时它可能永远不 resolve,而卸载路径
+ * 里还排着 `stop()` 与 `destroy()` —— 不能为了最多 1 秒的编辑把整棵 Vela 留在
+ * 内存里(它的 ResizeObserver/事件订阅会一直活着)。
+ */
+const FLUSH_TIMEOUT_MS = 1000;
+
+/**
  * 从标的里取宿主 venue(`BINANCE.HOST:BTCUSDT` → `binance`)。
  * @param symbol - 文档里的标的。
  * @returns venue;不是宿主标的(或认不出 venue)时 undefined。
  */
 export function hostVenueOf(symbol: string): HostVenue | undefined {
-  if (!symbol.includes(HOST_MARK)) return undefined;
+  // provider 段的大小写由用户/文档决定(`BINANCE.HOST:` 与 `binance.host:` 都合法),
+  // 所以先归一化再判;Vela 的 provider 解析本身也是大小写不敏感的。
+  if (!symbol.toUpperCase().includes(HOST_MARK)) return undefined;
   // `:` 之前的段是 provider 名,`BINANCE.HOST` 的主段是 venue。
   const venue = symbol.slice(0, symbol.indexOf('.')).toLowerCase();
   // 认不出的 venue 仍算"宿主缓存"(后缀就是承诺),只是没有 lastAsOf 可读。
@@ -133,8 +144,12 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [hostProviders, setHostProviders] = useState<Record<HostVenue, HostProvider> | undefined>(
     undefined,
   );
-  /** 一次性的告警文本(初始化失败、画线没保存、恢复失败);比文档来源更该被看见。 */
+  /** 一次性的告警文本(画线没保存、内容没恢复);比文档来源更该被看见。 */
   const [notice, setNotice] = useState<string | undefined>(undefined);
+  /** 初始化失败的**翻译后**明细;技术原因留在 `status.message` 里,不直接上屏。 */
+  const [detail, setDetail] = useState<string | undefined>(undefined);
+  /** 控制器真的挂上了没有:没有控制器时"重试"是个死按钮,不该画出来。 */
+  const [canRetry, setCanRetry] = useState(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
 
@@ -142,6 +157,13 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     const shell = getShell();
     // 没有壳(组件被单独挂载,或壳已卸载)时只画框架:这不是可重试的错误。
     if (shell === undefined) return undefined;
+    /*
+     * 先把三个面取出来:嵌套函数(restore/persistMarket)里 TypeScript 不再沿用
+     * `shell !== undefined` 的窄化,而这三个 const 在声明处就已经是确定形状。
+     */
+    const actions = shell.actions;
+    const engines = shell.engines;
+    const documents = shell.documents;
 
     let disposed = false;
     let controller: ChartController | undefined;
@@ -154,10 +176,10 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
      * `action-unknown`,而那是"这个插件没有这个能力"的意思。
      */
     const disposeActions = registerChartActions({
-      actions: shell.actions,
-      engines: shell.engines,
+      actions,
+      engines,
       controller: () => controllerRef.current,
-      documents: shell.documents,
+      documents,
     });
 
     /** 把文档里的画线/指标铺回图上;失败只上报,不推翻已经画出来的图。 */
@@ -170,8 +192,26 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         target.setDrawings(drawings);
         for (const study of studies) await target.addStudy(study);
       } catch (error) {
-        // 画布能画但画不回文档内容:这不是"页面挂了",只该是一条告警。
-        setNotice(`图上的画线/指标未能恢复:${describeError(error)}`);
+        setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
+      }
+    }
+
+    /**
+     * 用户在 **Vela 自己的工具栏**里换了市场:文档要跟上,否则刷新一次就丢。
+     *
+     * 先读文档比较一次:动作(`chart.set_symbol`)是**先提交再动画布**的,所以由动作
+     * 驱动的市场变化在这里读到的文档已经是新值,不该再提交一遍(那会凭空多一个版本)。
+     */
+    async function persistMarket(symbol: string, timeframe: string): Promise<void> {
+      try {
+        const current = await documents.read();
+        if (current.document.symbol === symbol && current.document.timeframe === timeframe) return;
+        const result = await documents.commit({ symbol, timeframe }, current.revision);
+        if (result.ok) return;
+        console.warn(`[dsh-invest] 图表市场变更未能保存:${result.code}`);
+      } catch (error) {
+        // 保存失败不是画布故障:图已经是新市场,下一次读取会把它纠正回来。
+        console.warn(`[dsh-invest] 图表市场变更未能保存:${describeError(error)}`);
       }
     }
 
@@ -179,7 +219,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       let read: ReadResult;
       let degraded = false;
       try {
-        read = await shell.documents.read();
+        read = await documents.read();
       } catch {
         // 读失败不是错误页:默认文档 + 降级标记(见文件头)。
         degraded = true;
@@ -187,7 +227,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       }
 
       const document = read.document;
-      let created: ChartController;
+      let created: ChartController | undefined;
       try {
         const vela = await import('../chart/vela-controller.ts');
         if (disposed) return;
@@ -204,26 +244,48 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
           providers: vela.createVelaProviders(),
-          engines: engineFactories(shell.engines),
+          engines: engineFactories(engines),
           symbol: document.symbol,
           timeframe: document.timeframe,
-          engine: shell.engines.get('pine'),
+          engine: engines.get('pine'),
+          onMarketChange: (symbol, timeframe) => {
+            setDocumentState((previous) => ({ ...previous, symbol, timeframe }));
+            void persistMarket(symbol, timeframe);
+          },
         });
+        /*
+         * 先挂引用再 `mount`:mount 可能抛(WebGL/Canvas 被禁用、CSP)。那时控制器
+         * 内部已经造了一半的 workspace,必须能从引用上拆掉 —— 否则每次重开页面都
+         * 泄漏一棵 Vela(它的 ResizeObserver 与事件订阅会一直活着)。
+         */
+        controller = created;
+        controllerRef.current = created;
         created.mount(canvas);
       } catch (error) {
+        created?.destroy();
+        controller = undefined;
+        controllerRef.current = undefined;
         /*
-         * 初始化失败(WebGL/Canvas 被禁用、CSP 挡了动态 import、Vela 构造抛错)也必须
-         * 停在一个**有文本**的状态上:留在"加载中"就是一个永恒的转圈,而用户能做的
-         * 只有重试或看说明。
+         * 初始化失败也必须停在一个**有文本**的状态上:留在"加载中"就是一个永恒的
+         * 转圈。明细走 detail(翻译过),`status.message` 只留技术原因,不直接上屏。
          */
-        setStatus({ kind: 'unavailable', message: `图表未能初始化:${describeError(error)}` });
-        setNotice(`图表未能初始化:${describeError(error)}`);
+        const reason = describeError(error);
+        setStatus({ kind: 'unavailable', message: reason });
+        setDetail(t('chart.notice.initFailed', { reason }));
         return;
       }
 
-      controller = created;
-      controllerRef.current = created;
-      unsubscribeStatus = created.onStatus((next) => { setStatus(next); });
+      // 控制器真的挂上了,重试才有对象;init 失败时按钮不该出现(点了也没反应)。
+      setCanRetry(true);
+      unsubscribeStatus = created.onStatus((next) => {
+        setStatus(next);
+        // 一次成功装载之后,上一条"没保存/没恢复"的告警就过期了 —— 它不该继续盖住
+        // 文档来源,否则用户会把一次已恢复的失败当成当前状态。
+        if (next.kind === 'ready') {
+          setNotice(undefined);
+          setDetail(undefined);
+        }
+      });
 
       /*
        * 画线先起同步器、再铺文档:铺图走 `setDrawings`,它**不**触发变化订阅,
@@ -232,8 +294,10 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
        */
       sync = createDrawingSync({
         controller: created,
-        documents: shell.documents,
-        onError: (error) => { setNotice(`画线未能保存:${error.message}`); },
+        documents,
+        onError: (error) => {
+          setNotice(t('chart.notice.saveFailed', { message: error.message }));
+        },
       });
       sync.start();
 
@@ -246,25 +310,39 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       unsubscribeStatus?.();
       controllerRef.current = undefined;
       void (async () => {
-        /*
-         * **先落盘再停**:`stop()` 会丢掉未提交的变化(见 drawings.ts),而拖动后的
-         * 1 秒内正好是"最容易被卸载打断"的窗口 —— 最多 1 秒的编辑不该随切页消失。
-         */
-        await sync?.flush();
-        sync?.stop();
-        controller?.destroy();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          /*
+           * **先落盘再停**:`stop()` 会丢掉未提交的变化(见 drawings.ts),而拖动后的
+           * 1 秒内正好是"最容易被卸载打断"的窗口。但 flush 是一次真实 POST ——
+           * 挂住时不能让它把整棵 Vela 留在内存里,所以与一个上限赛跑;无论谁先到,
+           * `finally` 里都一定 stop + destroy。
+           */
+          await Promise.race([
+            (async () => { await sync?.flush(); })(),
+            new Promise<void>((resolve) => { timer = setTimeout(resolve, FLUSH_TIMEOUT_MS); }),
+          ]);
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+          sync?.stop();
+          controller?.destroy();
+        }
       })();
     };
   }, []);
 
-  // 徽标的判据是后缀本身:`BINANCE.HOST:` 就是"来自宿主"的承诺,即使 venue 认不出。
-  const isHost = documentState.symbol.includes(HOST_MARK);
+  // 徽标的判据是后缀本身:大小写的 `.HOST:` 都表示"来自宿主"(Vela 的 provider
+  // 解析也是大小写不敏感的),即使 venue 认不出。
+  const isHost = documentState.symbol.toUpperCase().includes(HOST_MARK);
   const venue = isHost ? hostVenueOf(documentState.symbol) : undefined;
   const asOf = venue === undefined ? undefined : hostProviders?.[venue].lastAsOf();
   const source = isHost ? t('chart.source.host') : t('chart.source.direct');
-  // 告警优先于文档来源:它说的是"刚才那次操作没成",而来源只是背景信息。
-  const note = notice ?? documentNote(documentState, t);
-  const retryable = status.kind === 'unavailable' || status.kind === 'unresolved';
+  // 顺序:最近一次失败的告警 > 初始化明细 > 文档来源(它只是背景信息)。
+  const note = notice
+    ?? (detail === undefined ? undefined : t('chart.status.detail', { message: detail }))
+    ?? documentNote(documentState, t);
+  // 没有控制器时重试没有对象(init 失败),按钮藏起来而不是给一个死按钮。
+  const retryable = canRetry && (status.kind === 'unavailable' || status.kind === 'unresolved');
 
   return (
     <div className="dsh-invest-chart-root">

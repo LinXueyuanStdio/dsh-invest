@@ -53,6 +53,10 @@ export const DICT_ZH = {
   'chart.document.default': '默认文档',
   'chart.document.backup': '已用备份',
   'chart.document.degraded': '文档损坏,已用默认值',
+  'chart.status.detail': '{message}',
+  'chart.notice.initFailed': '图表未能初始化:{reason}',
+  'chart.notice.restoreFailed': '图上的画线/指标未能恢复:{reason}',
+  'chart.notice.saveFailed': '画线未能保存:{message}',
 
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',

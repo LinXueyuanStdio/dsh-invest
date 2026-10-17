@@ -191,6 +191,11 @@ export interface VelaControllerOptions {
   readonly studies?: readonly Study[];
   /** 批引擎(`run_script` 用);缺席时 `runScript` 报 `engine-missing`。 */
   readonly engine?: InvestEngine;
+  /**
+   * 用户在**图表自己的工具栏**里换了标的/周期(Vela 的 `market:changed`)。
+   * 没有它,顶栏切市场就只改了画布、没改文档 —— 刷新一次就丢。
+   */
+  readonly onMarketChange?: (symbol: string, timeframe: string) => void;
 }
 
 /**
@@ -209,6 +214,7 @@ export function createVelaController(
   let workspace: VelaWorkspace | undefined;
   let cell: ChartCell | undefined;
   let observer: MutationObserver | undefined;
+  let unsubscribeMarket: (() => void) | undefined;
   let currentTheme: VelaThemeName = options.theme;
   let mounted = false;
   let destroyed = false;
@@ -242,9 +248,15 @@ export function createVelaController(
   /** 跟随 `document.body` 的深色属性;disconnect 交给 `destroy`。 */
   function startThemeObserver(): void {
     observer = new MutationObserver(() => { applyTheme(readDocumentTheme()); });
+    // body 的属性是宿主的深浅色真源;documentElement 的 `data-theme` 是旧部署兜底
+    // (`readDocumentTheme` 两种都读,观察者也要两种都盯,否则兜底路径永远不触发)。
     observer.observe(document.body, {
       attributes: true,
-      attributeFilter: ['data-ds-dark-theme'],
+      attributeFilter: ['data-ds-dark-theme', 'data-theme'],
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
     });
   }
 
@@ -277,6 +289,9 @@ export function createVelaController(
 
   const controller: ChartController = {
     mount(element) {
+      // 先判已销毁:destroy 会把 mounted 复位,只判 mounted 会让"销毁后再挂载"静默
+      // 通过,而那时 workspace 已经被拆掉了。
+      if (destroyed) throw new Error('ChartController 已销毁:不能重新挂载。');
       if (mounted) {
         // 两棵画布的清理会互相拆台:第二次 mount 的 destroy 会把第一次的订阅也拆掉。
         throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
@@ -299,6 +314,15 @@ export function createVelaController(
         for (const study of options.studies) cell.chart.addIndicator(study.source);
       }
       startThemeObserver();
+
+      if (options.onMarketChange !== undefined) {
+        const report = options.onMarketChange;
+        // 只上报 Vela 真的换了市场(工具栏/键盘/上下文菜单都会走到这里);自己调
+        // `setMarket` 的恢复路径也会触发它,但那时标的没变,页面按值比较后不会重复提交。
+        unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
+          report(symbol, timeframe);
+        });
+      }
     },
 
     destroy() {
@@ -308,6 +332,8 @@ export function createVelaController(
       mounted = false;
       observer?.disconnect();
       observer = undefined;
+      unsubscribeMarket?.();
+      unsubscribeMarket = undefined;
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;
@@ -361,7 +387,9 @@ export function createVelaController(
     },
 
     async addStudy(study) {
-      currentCell().chart.addIndicator(study.source);
+      // 语言决定用哪个引擎跑:文档里存的 language 是权威,不能让"最后一个注册的
+      // 引擎"悄悄赢(装了两个引擎时那不是用户的意图)。
+      currentCell().chart.addIndicator(study.source, { language: study.language });
     },
 
     onDrawingsChange(callback) {
@@ -382,8 +410,14 @@ export function createVelaController(
 
     retry() {
       const active = currentCell();
-      // 重拉同一市场:Vela 的 setMarket 会保留图表实例、画线与订阅。
-      void active.chart.setMarket({ symbol: active.symbol, timeframe: active.timeframe });
+      /*
+       * 传 `{ data: [] }` 而不是原来的 `{symbol, timeframe}`:Vela 的 `setMarket`
+       * 只在**身份或数据**变化时才真的重载(`identityChanged` 包含 `next.data !==
+       * void 0`);把同一个市场再传一遍会原地早返回,于是"重试"什么都不做。
+       * 空数组让它走一次"离线数据 → 回 provider"的切换(数据为空,于是仍会去取),
+       * 图表实例、画线与订阅都保留。这条依赖 Vela 的内部判定,升级时要复核。
+       */
+      void active.chart.setMarket({ data: [] });
     },
   };
 

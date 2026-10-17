@@ -42,6 +42,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
     serialized: unknown[] = [];
     fromJson: { version: number; drawings: unknown[] } | undefined;
     indicators: string[] = [];
+    indicatorOptions: unknown[] = [];
     markets: unknown[] = [];
     handlers = new Map<string, Array<(payload: unknown) => void>>();
 
@@ -58,8 +59,9 @@ vi.mock('@luxalgo/vela/workspace', () => {
       },
     };
 
-    addIndicator(source: string): { id: string } {
+    addIndicator(source: string, options?: unknown): { id: string } {
       this.indicators.push(source);
+      this.indicatorOptions.push(options);
       return { id: `i${this.indicators.length}` };
     }
 
@@ -184,7 +186,9 @@ interface MockWorkspaceLike {
       serialized: unknown[];
       fromJson: { version: number; drawings: unknown[] } | undefined;
       indicators: string[];
+      indicatorOptions: unknown[];
       markets: unknown[];
+      handlers: Map<string, Array<(payload: unknown) => void>>;
       emit(event: string, payload?: unknown): void;
     };
   };
@@ -294,6 +298,12 @@ describe('挂载', () => {
     controller.destroy();
     expect(workspace().destroyed).toBe(1);
   });
+
+  it('销毁之后再 mount 抛错(否则会挂在一棵已拆掉的 workspace 上)', () => {
+    const { controller, el } = mounted();
+    controller.destroy();
+    expect(() => { controller.mount(el); }).toThrow('已销毁');
+  });
 });
 
 describe('providers', () => {
@@ -374,12 +384,10 @@ describe('市场操作', () => {
     controller.destroy();
   });
 
-  it('retry 重新拉当前标的与周期(不重建图表)', () => {
+  it('retry 用 `{data: []}` 强制重载(同一个市场再传一遍 Vela 会原地早返回)', () => {
     const { controller } = mounted();
     controller.retry();
-    expect(workspace().cellObject.chart.markets).toEqual([
-      { symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
-    ]);
+    expect(workspace().cellObject.chart.markets).toEqual([{ data: [] }]);
     controller.destroy();
   });
 });
@@ -472,6 +480,44 @@ describe('runScript', () => {
   });
 });
 
+describe('市场变更', () => {
+  it('market:changed 交给 onMarketChange(顶栏切的市场要能落盘)', () => {
+    const report = vi.fn();
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      onMarketChange: report,
+    });
+    controller.mount(el);
+
+    workspace().cellObject.chart.emit('market:changed', {
+      symbol: 'COINBASE:BTC-USD',
+      timeframe: 'D',
+      prev: { symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+    });
+    expect(report).toHaveBeenCalledWith('COINBASE:BTC-USD', 'D');
+
+    // 退订之后不再上报(页面卸载后没人订阅了)。
+    controller.destroy();
+    workspace().cellObject.chart.emit('market:changed', {
+      symbol: 'X:y',
+      timeframe: '1',
+      prev: { symbol: 'COINBASE:BTC-USD', timeframe: 'D' },
+    });
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('没有 onMarketChange 时根本不订阅', () => {
+    const { controller } = mounted();
+    expect(workspace().cellObject.chart.handlers.get('market:changed')).toBeUndefined();
+    controller.destroy();
+  });
+});
+
 describe('指标', () => {
   it('addStudy 交给 chart.addIndicator(与 Vela 的公共缝一致)', async () => {
     const { controller } = mounted();
@@ -483,6 +529,8 @@ describe('指标', () => {
       source: 'plot(ta.ema(close, 20))',
     });
     expect(workspace().cellObject.chart.indicators).toEqual(['plot(ta.ema(close, 20))']);
+    // 语言跟着文档走:装了两个引擎时不能让"最后注册的那个"悄悄赢。
+    expect(workspace().cellObject.chart.indicatorOptions).toEqual([{ language: 'pine' }]);
     controller.destroy();
   });
 
@@ -600,6 +648,15 @@ describe('主题', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(workspace().themes).toEqual(['dark', 'light']);
+  });
+
+  it('documentElement 的 data-theme 也驱动 setTheme(旧部署兜底)', async () => {
+    const { controller } = mounted();
+    document.documentElement.dataset['theme'] = 'dark';
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(workspace().themes).toEqual(['dark']);
+    controller.destroy();
   });
 
   it('readDocumentTheme:body 属性 > documentElement.dataset.theme > light', () => {
