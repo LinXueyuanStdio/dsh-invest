@@ -8,7 +8,6 @@
  * @module dsh-invest-pine/client/engine
  */
 
-import { PineEngine, PineWorkerEngine } from '@luxalgo/vela-pinets';
 import type { EngineBar, EngineOutput, InvestEngine } from 'dsh-invest';
 import { assertNotAborted, runPine, type RunPineOptions } from '../shared/run.ts';
 
@@ -36,12 +35,64 @@ export interface PineEngineOptions {
   /** 批处理执行体。 */
   runtime?: PineRuntime;
   /**
+   * Vela 引擎加载器(测试注入;缺省动态 import `@luxalgo/vela-pinets`)。
+   *
+   * 默认必须**惰性**:这个包在模块顶层 import Vela 会抢在核心 workspace 之前注入
+   * 样式,界面会塌成未排版的一堆工具条。延迟到第一次 `prepare` 时再加载。
+   */
+  load?: (worker: boolean) => Promise<VelaEngineLike>;
+  /**
    * Vela 引擎工厂。参数为 `true` 表示要 Worker 版本,`false` 表示主线程版本。
    *
    * 形状是 `(worker: boolean) => unknown` 而不是两个工厂:回退路径要能复用同一个
    * 构造决策(Worker 不可用时退回主线程),注入点只有一个。
    */
   vela?: (worker: boolean) => unknown;
+}
+
+/** Vela `ScriptingEngine` 的最小切面(只用到这三个成员)。 */
+export interface VelaEngineLike {
+  readonly prepare: (source: string, instanceId: string) => Promise<unknown>;
+  readonly execute: (req: unknown, handlers: unknown) => unknown;
+}
+
+/** 默认加载:动态 import,避免模块求值时就注入 Vela 的全局样式。 */
+async function defaultLoad(worker: boolean): Promise<VelaEngineLike> {
+  const mod = await import('@luxalgo/vela-pinets');
+  const engine = worker ? new mod.PineWorkerEngine() : new mod.PineEngine();
+  return engine as unknown as VelaEngineLike;
+}
+
+/**
+ * 惰性 Vela 引擎:构造只建壳,第一次 `prepare` 才加载真正的 PineEngine。
+ *
+ * Vela 的调用顺序是 `prepare(...)` → `execute(...)`,所以 `execute` 看到的一定是
+ * 已加载的实例;若调用方跳过 `prepare`,`execute` 会明确报错而不是静默空跑。
+ * @param worker - 是否 Worker 版本。
+ * @param load - 加载器。
+ * @returns `ScriptingEngine` 形状的惰性对象。
+ */
+function createLazyVela(worker: boolean, load: (worker: boolean) => Promise<VelaEngineLike>): unknown {
+  let real: VelaEngineLike | undefined;
+  let loading: Promise<VelaEngineLike> | undefined;
+  const ensure = (): Promise<VelaEngineLike> => {
+    loading ??= load(worker).then((engine) => {
+      real = engine;
+      return engine;
+    });
+    return loading;
+  };
+  return {
+    language: 'pine',
+    capabilities: { streaming: true, visibleRange: true, inputs: true, props: true },
+    async prepare(source: string, instanceId: string): Promise<unknown> {
+      return (await ensure()).prepare(source, instanceId);
+    },
+    execute(req: unknown, handlers: unknown): unknown {
+      if (real === undefined) throw new Error('Pine 引擎尚未 prepare;Vela 会先 prepare 再 execute。');
+      return real.execute(req, handlers);
+    },
+  };
 }
 
 /**
@@ -69,9 +120,9 @@ function defaultWorkerAvailable(): boolean {
   }
 }
 
-/** 默认工厂:Worker 优先。 */
-function defaultVela(worker: boolean): unknown {
-  return worker ? new PineWorkerEngine() : new PineEngine();
+/** 默认工厂:Worker 优先;真正的 Vela 引擎在第一次 prepare 时才加载。 */
+function defaultVela(worker: boolean, load: (worker: boolean) => Promise<VelaEngineLike>): unknown {
+  return createLazyVela(worker, load);
 }
 
 /**
@@ -81,7 +132,7 @@ function defaultVela(worker: boolean): unknown {
  */
 export function createPineEngine(options: PineEngineOptions = {}): InvestEngine {
   const runtime = options.runtime ?? { run: runPine };
-  const createVela = options.vela ?? defaultVela;
+  const createVela = options.vela ?? ((worker: boolean) => defaultVela(worker, options.load ?? defaultLoad));
   const workerAvailable = options.workerAvailable ?? defaultWorkerAvailable;
   let vela: unknown;
   let built = false;

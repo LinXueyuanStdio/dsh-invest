@@ -315,9 +315,13 @@ describe('createPineEngine', () => {
     expect(revokeObjectURL).not.toHaveBeenCalled();
   });
 
-  it('默认工厂真的优先 Worker,worker: false 时用主线程实现', () => {
-    expect(createPineEngine({ workerAvailable: () => true }).velaEngine?.())
-      .toBeInstanceOf(PineWorkerEngine);
-    expect(createPineEngine({ worker: false }).velaEngine?.()).toBeInstanceOf(PineEngine);
+  it('默认工厂是惰性的:构造只建壳,Worker/主线程的选择推迟到 prepare', () => {
+    const vela = createPineEngine({ workerAvailable: () => true }).velaEngine?.() as {
+      language: string;
+    };
+    expect(vela.language).toBe('pine');
+    // 真正的实例由 lazy-vela.spec 用注入 loader 钉住;这里只证明求值时不构造。
+    expect(vela).not.toBeInstanceOf(PineWorkerEngine);
+    expect(vela).not.toBeInstanceOf(PineEngine);
   });
 });
