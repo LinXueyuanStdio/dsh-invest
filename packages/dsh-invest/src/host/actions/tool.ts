@@ -7,6 +7,8 @@
  * @module dsh-invest/host/actions/tool
  */
 
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   failure,
   type ActionErrorCode,
@@ -15,23 +17,10 @@ import {
 import type { Broker } from './broker.ts';
 
 /** 工具渲染出的一段文本;形状对齐宿主的 content block。 */
-export interface ToolTextBlock {
+export interface ToolContentBlock {
   readonly type: 'text';
   readonly text: string;
 }
-
-/** 工具结果里的图片块(Anthropic 形状:base64 source)。 */
-export interface ToolImageBlock {
-  readonly type: 'image';
-  readonly source: {
-    readonly type: 'base64';
-    readonly media_type: 'image/png';
-    readonly data: string;
-  };
-}
-
-/** 工具结果的内容块(文本或图片)。 */
-export type ToolContentBlock = ToolTextBlock | ToolImageBlock;
 
 /** 宿主 tools 服务要求的工具定义(只写本包用得到的部分)。 */
 export interface InvestActionToolDefinition {
@@ -151,45 +140,89 @@ export function renderResult(result: ActionResult): string {
   return `失败(${result.code}):${FAILURE_LINES[result.code]}:${result.message}${retry}`;
 }
 
-/** 从 `chart.screenshot` 的成功结果里取 PNG data URL。 */
-function screenshotOf(args: unknown, result: ActionResult): ToolImageBlock | undefined {
-  if (!result.ok || typeof args !== 'object' || args === null) return undefined;
-  if ((args as { name?: unknown }).name !== 'chart.screenshot') return undefined;
-  const value = result.result;
-  if (typeof value !== 'object' || value === null) return undefined;
-  const dataUrl = (value as { dataUrl?: unknown }).dataUrl;
-  if (typeof dataUrl !== 'string') return undefined;
-  const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-  if (match === null) return undefined;
-  return { type: 'image', source: { type: 'base64', media_type: 'image/png', data: match[1]! } };
+/** 截图动作名。 */
+const SCREENSHOT_ACTION = 'chart.screenshot';
+
+/** 这个工具调用是不是截图。 */
+function isScreenshotCall(args: unknown): boolean {
+  return typeof args === 'object'
+    && args !== null
+    && (args as { name?: unknown }).name === SCREENSHOT_ACTION;
 }
 
 /**
- * 把一次工具调用渲染成模型能看到的内容块。
+ * 把截图 data URL 写成工作区里的 PNG。
  *
- * 截图动作返回图片块 + 一句摘要;其余动作维持一行文本。图片块不能在 `preview`
- * 里被 JSON 截断 —— 模型要的是像素,不是 base64 的前 4000 个字符。
- * @param args - 本次工具参数(用来识别动作)。
- * @param result - 动作结果。
- * @returns 内容块。
+ * 为什么不在工具结果里直接回图片块:当前模型不接受 image content,一次截图就会
+ * 让整轮请求在 transport 层断开。文件是**可查看**的产物,路径又小又不会污染上下文;
+ * 要看图时由宿主/用户打开它,或交给能读图的工具。
+ * @param dataUrl - `data:image/png;base64,...`。
+ * @param dir - 截图目录(测试注入;缺省是 `cwd/.dsh-invest/screenshots`)。
+ * @returns 文件路径与字节数;不是 PNG data URL 时 undefined。
  */
-export function renderContent(args: unknown, result: ActionResult): readonly ToolContentBlock[] {
-  const image = screenshotOf(args, result);
-  if (image === undefined) return [{ type: 'text', text: renderResult(result) }];
-  const bytes = Math.round((image.source.data.length * 3) / 4);
-  return [
-    image,
-    { type: 'text', text: `完成(截图 PNG,约 ${Math.round(bytes / 1024)} KB)` },
-  ];
+export async function saveScreenshot(
+  dataUrl: string,
+  dir: string,
+): Promise<{ path: string; bytes: number } | undefined> {
+  const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (match === null) return undefined;
+  const bytes = Buffer.from(match[1]!, 'base64');
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, `chart-${Date.now()}.png`);
+  await writeFile(path, bytes);
+  return { path, bytes: bytes.byteLength };
+}
+
+/**
+ * 把截图结果从 data URL 换成文件路径。
+ * @param result - 动作结果。
+ * @param dir - 截图目录。
+ * @returns 替换后的结果;非截图/失败/非 PNG 原样返回。
+ */
+async function materializeScreenshot(
+  result: ActionResult,
+  dir: string,
+): Promise<ActionResult> {
+  if (!result.ok || typeof result.result !== 'object' || result.result === null) return result;
+  const dataUrl = (result.result as { dataUrl?: unknown }).dataUrl;
+  if (typeof dataUrl !== 'string') return result;
+  try {
+    const saved = await saveScreenshot(dataUrl, dir);
+    return {
+      ...result,
+      result: saved === undefined
+        ? { error: '截图不是 PNG data URL,未保存。' }
+        : { path: saved.path, bytes: saved.bytes },
+    };
+  } catch (error) {
+    return {
+      ...result,
+      result: { error: `截图保存失败:${error instanceof Error ? error.message : String(error)}` },
+    };
+  }
+}
+
+/**
+ * 注册工具。
+/** 注册工具的选项。 */
+export interface RegisterToolOptions {
+  /** 截图目录;缺省 `cwd/.dsh-invest/screenshots`。 */
+  readonly screenshotDir?: string;
 }
 
 /**
  * 注册工具。
  * @param tools - 工具注册面。
  * @param broker - 代理。
+ * @param options - 截图目录等注入。
  * @returns 幂等 disposer。
  */
-export function registerInvestActionTool(tools: ToolsLike, broker: Broker): () => void {
+export function registerInvestActionTool(
+  tools: ToolsLike,
+  broker: Broker,
+  options: RegisterToolOptions = {},
+): () => void {
+  const screenshotDir = options.screenshotDir ?? join(process.cwd(), '.dsh-invest', 'screenshots');
   return tools.register({
     name: TOOL_NAME,
     description: TOOL_DESCRIPTION,
@@ -212,9 +245,14 @@ export function registerInvestActionTool(tools: ToolsLike, broker: Broker): () =
     },
     output: {
       schema: { type: 'object' },
-      // 宿主签名是 `(本次工具参数, 执行结果)`;动作名在第一个参数里(截图要发图片块)。
-      render: (args: unknown, value: unknown) => renderContent(args, value as ActionResult),
+      // 宿主签名是 `(本次工具参数, 执行结果)`;截图在 execute 里已落盘,这里只回文本。
+      render: (_args: unknown, value: unknown) => [
+        { type: 'text', text: renderResult(value as ActionResult) },
+      ],
     },
-    execute: async (args: unknown) => invoke(broker, args),
+    execute: async (args: unknown) => {
+      const result = await invoke(broker, args);
+      return isScreenshotCall(args) ? materializeScreenshot(result, screenshotDir) : result;
+    },
   });
 }
