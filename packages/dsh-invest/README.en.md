@@ -143,6 +143,26 @@ The interface does **not** depend on these routes: when they are not registered 
 still renders (no data is shown rather than a blank panel). This seam is where real data
 will attach later.
 
+## Session binding (the P0a boundary)
+
+`invest_action` routes actions by **agent session**: the host reads
+`session.id` / `session.header.cwd` from the tool context, and the browser page reports its
+own `sessionId` / `workspace` (from `useSession`) in the `ready` frame. Client capabilities in
+`list_actions`, `chart.*` actions and the `/chart` epoch gate are all session-scoped — a page
+bound to session A never receives session B's actions.
+
+**There is still exactly one page-level shell**: one browser page = one WebSocket = one
+`ready`. Therefore
+
+- **two browser pages** (two tabs/windows) have two shells, each bound to its own session, and
+  route independently;
+- **within one page**, switching sessions is **last binder wins**: the shell re-announces
+  itself and the previous session no longer has a client executor in that page. Per-session
+  shells are out of scope for P0a.
+
+The `/chart` epoch gate compares per session: a new page for session A only advances A's high
+water mark and cannot mark session B's write as stale.
+
 ## Development
 
 ```bash

@@ -26,13 +26,19 @@ export interface ToolContentBlock {
 /**
  * 宿主 `ToolRunContext` 的最小结构切面。
  *
- * 只读一个字段:`exec.agent.session.header.cwd`。这是**唯一**正确的工具侧工作区
- * 来源 —— 进程 cwd 在 Desktop 下常常是 home,把它当工作区会让文件落在用户主目录。
- * 形状与 `dsh-session` 的 SessionHeader 一致(绝对路径,宿主创建会话时校验过)。
+ * 只读两个字段:`exec.agent.session.header.cwd` 与 `exec.agent.session.id`。
+ * `header.cwd` 是**唯一**正确的工具侧工作区来源 —— 进程 cwd 在 Desktop 下常常是
+ * home,把它当工作区会让文件落在用户主目录。`session.id` 是路由客户端动作的依据:
+ * 同一进程里可以同时开着多个会话的页面,请求只能回到**发起调用的那个会话**。
+ *
+ * 形状与 `dsh-session` 一致:Session 的 `id` 是 branded string,`header.cwd` 是
+ * 宿主创建会话时校验过的绝对路径。注意 `id` 不在 header 里(header 上的同名字段
+ * 也是 `id`,没有 `header.sessionId`)。
  */
 export interface ToolRunContextLike {
   readonly agent?: {
     readonly session?: {
+      readonly id?: unknown;
       readonly header?: {
         readonly cwd?: unknown;
       };
@@ -55,13 +61,20 @@ export interface InvestActionToolDefinition {
 }
 
 /**
- * 从工具执行上下文里取出调用方会话的工作区。
+ * 从工具执行上下文里取出调用方会话的工作区与会话 id。
  * @param exec - 宿主给的 `ToolRunContext`(测试里可以是结构替身)。
  * @returns 去掉非法值之后的运行上下文。
  */
 export function actionContextOf(exec: ToolRunContextLike | undefined): ActionRunContext {
   const cwd = exec?.agent?.session?.header?.cwd;
-  return typeof cwd === 'string' && cwd.trim() !== '' ? { cwd } : {};
+  const sessionId = exec?.agent?.session?.id;
+  const hasCwd = typeof cwd === 'string' && cwd.trim() !== '';
+  const hasSession = typeof sessionId === 'string' && sessionId.trim() !== '';
+  if (!hasCwd && !hasSession) return {};
+  return {
+    ...(hasCwd ? { cwd: cwd as string } : {}),
+    ...(hasSession ? { sessionId: sessionId as string } : {}),
+  };
 }
 
 /** 工具注册面。结构类型:本包不依赖宿主的 tools 包(见 COMPATIBILITY)。 */
@@ -128,9 +141,10 @@ export async function invoke(
     // 所以 `openPath` 的结果不参与返回值 —— 清单本身就是这次调用的答案。
     // 注意清单返回的是**导航之前**的状态(`manifest.client.path` 不会同步变化):
     // 导航是异步的,页面会在之后用 ready 回报。
+    // 清单与导航都只在**调用方会话**里找页面:别的会话的路径/动作不进这份答案。
     const autoOpenPath = args?.auto_open_path;
-    if (typeof autoOpenPath === 'string') broker.openPath(autoOpenPath);
-    return { ok: true, result: broker.manifest() };
+    if (typeof autoOpenPath === 'string') broker.openPath(autoOpenPath, context);
+    return { ok: true, result: broker.manifest(context) };
   }
   return broker.dispatch(input.name, args ?? {}, context ?? {});
 }

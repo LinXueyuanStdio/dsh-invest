@@ -27,7 +27,7 @@ import type { LocaleSource } from '../locale-source.ts';
 import { setSessionId } from '../session.ts';
 import type { InvestSettingsStore } from '../settings.ts';
 import { getShell, type Shell } from '../shell.ts';
-import type { SessionSelectorLike, TabSessionProps } from '../types.ts';
+import type { SessionSelectorLike, SessionSnapshotLike, TabSessionProps } from '../types.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { InvestErrorBoundary } from './error-boundary.tsx';
 import { InvestPage } from './invest-page.tsx';
@@ -46,18 +46,41 @@ export interface InvestTabProps extends TabSessionProps {
   settings: InvestSettingsStore;
 }
 
+/** 非空字符串收窄:空串/非字符串一律视为「没有」。 */
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/*
+ * 选择器定义在模块级,而不是渲染期现造的箭头函数:useSession 的选择器身份参与
+ * 宿主的订阅比较,每次渲染换一个新函数会让它每次都判定「变了」。
+ */
+const selectSessionId = (snapshot: SessionSnapshotLike): unknown => snapshot.sessionId;
+const selectWorkspace = (snapshot: SessionSnapshotLike): unknown => snapshot.session?.header?.cwd;
+
+/** 选择器读到的会话面。 */
+interface SelectedSession {
+  readonly sessionId?: string;
+  readonly workspace?: string;
+}
+
 /**
- * 从选择器 hook 读会话 id。
+ * 从选择器 hook 读会话 id 与工作区。
  *
  * 只在 tab 正文组件里调用:它是宿主的**标准 prop**,不是普通函数 —— 必须遵守 hook
- * 的调用秩序,所以调用点固定在组件函数体内、且不随渲染变化。
+ * 的调用秩序,所以调用点固定在组件函数体内、且不随渲染变化。两次调用用的是两个
+ * **稳定的原始值选择器**(不是每次渲染新建的对象),否则宿主会不断重渲染。
  * @param useSession - 宿主给的会话选择器 hook。
- * @returns 会话 id,或 undefined。
+ * @returns 会话 id 与工作区;拿不到就是缺席。
  */
-function selectedSessionId(useSession: SessionSelectorLike | undefined): string | undefined {
-  if (useSession === undefined) return undefined;
-  const value = useSession((snapshot) => snapshot.sessionId);
-  return typeof value === 'string' && value !== '' ? value : undefined;
+function selectedSession(useSession: SessionSelectorLike | undefined): SelectedSession {
+  if (useSession === undefined) return {};
+  const sessionId = nonEmpty(useSession(selectSessionId));
+  const workspace = nonEmpty(useSession(selectWorkspace));
+  return {
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(workspace === undefined ? {} : { workspace }),
+  };
 }
 
 /**
@@ -74,15 +97,22 @@ export function InvestTab({
   /*
    * 会话 id 在**渲染期**写进持有者,不能等 useEffect:子组件的 effect(图表页读
    * 文档、行情适配器取 bars)先于父组件运行,放晚了第一次请求就没有会话头。
-   * `sessionId` 优先;选择器只作兜底(某些部署只给 hook)。
+   * `sessionId` 优先;选择器只作兜底(某些部署只给 hook),但工作区只能来自选择器。
    */
-  const direct = typeof sessionId === 'string' && sessionId !== '' ? sessionId : undefined;
+  const direct = nonEmpty(sessionId);
   // 选择器每次渲染都调(只要宿主给了它):hook 的调用秩序不能随 `sessionId`
   // 有没有值而变。
-  const fromSelector = selectedSessionId(useSession);
-  setSessionId(direct ?? fromSelector);
+  const selected = selectedSession(useSession);
+  const currentSessionId = direct ?? selected.sessionId;
+  setSessionId(currentSessionId);
   const kit = useInvestKit(localeSource, NAMESPACE);
   const shell = getShell();
+  /*
+   * 壳在**渲染期**绑定会话,早于 ShellBody 的 effect —— 页面组件第一次 ready 就
+   * 带着 sessionId/workspace。一个页面只有一个壳:同页出现第二个会话时后绑定者
+   * 胜出(限制见 shell.ts 文件头)。
+   */
+  shell?.bindSession({ sessionId: currentSessionId, workspace: selected.workspace });
   return (
     <InvestErrorBoundary t={kit.t}>
       {shell === undefined

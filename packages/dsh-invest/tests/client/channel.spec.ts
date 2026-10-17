@@ -648,3 +648,42 @@ describe('宿主帧解析', () => {
       .toEqual({ ch: 'res', id: '1', ok: true, result: 2 });
   });
 });
+
+describe('会话字段(P0a)', () => {
+  test('ready 带上 sessionId/workspace,重连后原样重发', () => {
+    vi.useFakeTimers();
+    const { channel, socket } = connected();
+    channel.ready('chart', [ACTION], {
+      paths: ['chart'],
+      sessionId: 'session-a',
+      workspace: '/ws/a',
+    });
+    expect(socket.frames().at(-1)).toMatchObject({
+      sessionId: 'session-a',
+      workspace: '/ws/a',
+    });
+
+    socket.drop();
+    vi.advanceTimersByTime(500);
+    const reopened = FakeSocket.instances[1]!;
+    reopened.open();
+    expect(reopened.frames().at(-1)).toMatchObject({
+      sessionId: 'session-a',
+      workspace: '/ws/a',
+    });
+    channel.dispose();
+  });
+
+  test('宿主 navigate 帧里的 sessionId 传给回调', () => {
+    const onNavigate = vi.fn();
+    const { channel, socket } = connected({ onNavigate });
+
+    socket.deliver({ ch: 'evt', topic: 'navigate', path: 'chart', sessionId: 'session-a' });
+    expect(onNavigate).toHaveBeenCalledWith('chart', 'session-a');
+
+    // 旧宿主不带 sessionId:回调收到 undefined,由 shell 决定照样放行。
+    socket.deliver({ ch: 'evt', topic: 'navigate', path: 'chart' });
+    expect(onNavigate).toHaveBeenLastCalledWith('chart', undefined);
+    channel.dispose();
+  });
+});

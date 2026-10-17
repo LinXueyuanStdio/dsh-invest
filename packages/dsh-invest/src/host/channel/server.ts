@@ -5,11 +5,19 @@
  *
  *  1. **失败是返回值**。超时、没有客户端、页面没就绪都折叠成 `failure(...)`,
  *     代理与工具不需要 catch 任何东西。
- *  2. **同一 workspace 只认一个活动页面**(epoch 最大的那个)。旧页面收到
+ *  2. **每个会话只认一个活动页面**(该会话 epoch 最大的那个)。旧页面收到
  *     `superseded` 后不再接收请求;但导航帧仍广播给所有连接 —— 一个尚未 ready 的
- *     页面正是最需要被导航到目标路径的那一个。
+ *     页面正是最需要被导航到目标路径的那一个。**不同会话的页面共存**,互不接管:
+ *     同一个进程里同时开着 A/B 两个会话时,A 的动作只能落在 A 的页面。
  *  3. **迟到的回复只计数不认领**。超时之后到达的 `res` 与未知 id 无法区分,而把
  *     它当成任何在途请求的回复都会把两个调用搅在一起。
+ *
+ * ## 会话键与旧客户端
+ *
+ * 帧里没有 `sessionId` 的旧客户端全部落到一个特殊的「legacy」会话键上,行为与
+ * 第一版完全一致(全局单活动页面)。这样升级顺序不受约束:新宿主先上,旧页面照常
+ * 工作;旧宿主遇到新页面则忽略它不认识的字段。混用(旧页面 + 带会话的调用)不会
+ * 跨会话借用 —— 那是本任务要禁止的事,旧页面必须刷新一次。
  *
  * @module dsh-invest/host/channel/server
  */
@@ -61,15 +69,36 @@ interface ReadyInfo {
   actions: InvestActionInfo[];
   engines: EngineInfo[];
   epoch: number;
+  /** 本页所属会话;旧客户端缺席。 */
+  sessionId?: string;
+  /** 本页所属会话的工作区;拿不到时缺席。 */
+  workspace?: string;
 }
 
 /** 一条连接。`ready` 为空表示页面还没挂载完。 */
 interface Entry {
   socket: ChannelSocket;
   ready?: ReadyInfo;
+  /**
+   * 最后一次被接受的 ready 声明的会话(legacy 客户端是空串)。
+   *
+   * `undefined` = 这条连接还没自报过,它可能属于任何会话;路由只在「不知道」时
+   * 把它算作候选,一旦自报就只属于那一个会话。
+   */
+  sessionId?: string;
   /** 畸形的 ready 只警告一次:一条坏连接不该把日志刷爆。 */
   warnedMalformedReady?: boolean;
 }
+
+/** 一个会话的活动页面与 epoch 高水位。 */
+interface SessionState {
+  active?: Entry;
+  /** 见 {@link Channel.isCurrentEpoch}:按会话保存,一旦接受就不回退。 */
+  epochFloor?: number;
+}
+
+/** 帧里没有 `sessionId` 的旧客户端共用的键。空串不可能是真实会话 id。 */
+const LEGACY_SESSION = '';
 
 /** 一条在途请求。`entry` 用来在连接断开时只结算它自己那一份。 */
 interface PendingRequest {
@@ -79,38 +108,58 @@ interface PendingRequest {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-/** 通道对代理暴露的面;代理的 `ClientFace` 是它的子集。 */
+/** 活动页面自报的会话归属;旧客户端没有这两项。 */
+export interface SessionBindingInfo {
+  readonly sessionId?: string;
+  readonly workspace?: string;
+}
+
+/**
+ * 通道对代理暴露的面;代理的 `ClientFace` 是它的子集。
+ *
+ * 每个方法都接受可选的 `sessionId`:给出时只看/只发那一个会话的执行体;省略时
+ * 保持第一版的全局行为(legacy 客户端与旧测试)。`undefined` 与空串都表示「没有
+ * 会话线索」,内部统一落到 legacy 键,所以不存在「空串是另一个会话」的歧义。
+ */
 export interface Channel {
   /** 接管一条连接;返回幂等 detach。 */
   attach(socket: ChannelSocket): () => void;
-  /** 向活动页面下发一次动作并等回复。 */
-  request(action: string, args: unknown, timeoutMs?: number): Promise<ActionResult>;
+  /** 向指定会话的活动页面(省略 = legacy)下发一次动作并等回复。 */
+  request(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
   /** 向所有连接发一帧;死连接被容忍。 */
   broadcast(frame: HostFrame): void;
   /** 当前连着的 socket 数。 */
   clients(): number;
   /** 至少有一条连接(不等于页面已就绪)。 */
-  connected(): boolean;
-  /** 活动页面自报的可用路径。 */
-  paths(): readonly string[];
-  /** 活动页面当前路径;没有就绪页面时 undefined。 */
-  readyPath(): string | undefined;
-  /** 活动页面的动作清单。 */
-  actions(): readonly InvestActionInfo[];
-  /** 活动页面的引擎清单。 */
-  engines(): readonly EngineInfo[];
+  connected(sessionId?: string): boolean;
+  /** 该会话活动页面自报的可用路径。 */
+  paths(sessionId?: string): readonly string[];
+  /** 该会话活动页面当前路径;没有就绪页面时 undefined。 */
+  readyPath(sessionId?: string): string | undefined;
+  /** 该会话活动页面的动作清单。 */
+  actions(sessionId?: string): readonly InvestActionInfo[];
+  /** 该会话活动页面的引擎清单。 */
+  engines(sessionId?: string): readonly EngineInfo[];
+  /** 该会话活动页面自报的会话/工作区;旧客户端或没 ready 时 undefined。 */
+  binding(sessionId?: string): SessionBindingInfo | undefined;
   /**
    * 这个 epoch 是否仍算「当前」。
    *
-   * 判据是**高水位**(`epochFloor`),不是活动页面的 epoch:活动页卸载/断开后水位
-   * 仍然保留,否则一个早已被接管的旧页面会在新页面卸载后重新通过写的 epoch 门。
+   * 判据是**按会话的高水位**(`SessionState.epochFloor`),不是活动页面的 epoch:
+   * 活动页卸载/断开后水位仍然保留,否则一个早已被接管的旧页面会在新页面卸载后
+   * 重新通过写的 epoch 门。A 会话的新页面只推进 A 的水位,不拦 B 的写。
    * 没有接受过任何 ready 时恒为真(从没 ready 过的旧客户端不该被当成过期请求)。
    */
-  isCurrentEpoch(epoch: number): boolean;
-  /** 请所有页面导航到某个路径。 */
-  navigate(path: string): void;
-  /** 轮询等待活动页面停在某个路径。 */
-  waitReady(path: string, timeoutMs?: number): Promise<boolean>;
+  isCurrentEpoch(epoch: number, sessionId?: string): boolean;
+  /**
+   * 请页面导航到某个路径。
+   *
+   * 给出 `sessionId` 时:该会话已有活动页面就**只发给它**;否则广播,并在帧里带上
+   * `sessionId`,让一个尚未 ready 但属于该会话的页面自己认领。
+   */
+  navigate(path: string, sessionId?: string): void;
+  /** 轮询等待该会话的活动页面停在某个路径。 */
+  waitReady(path: string, timeoutMs?: number, sessionId?: string): Promise<boolean>;
   /** 超时/未知 id 的迟到回复计数。 */
   lateReplies(): number;
   /** 解析失败的帧计数。 */
@@ -152,18 +201,55 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   const pending = new Map<string, PendingRequest>();
   /** waitReady 的未决 finish;dispose 时统一 resolve(false)。 */
   const waiters = new Set<(value: boolean) => void>();
-  let active: Entry | undefined;
   /**
-   * epoch 高水位。
+   * 每个会话的活动页面与 epoch 高水位。
    *
-   * 一旦接受过 epoch，就**永不回退** —— 即使页面卸载/连接断开也不清。否则一个
-   * 早已被接管的旧页面会在新页面卸载后重新通过 `/chart` 的 epoch 门。
+   * 一页一个会话:旧页面被接管只影响它自己那一格,别的会话完全不受影响 —— 这正是
+   * 第一版「一个全局 active」做不到的事。没有 ready 过的会话没有条目(默认空)。
    */
-  let epochFloor: number | undefined;
+  const sessions = new Map<string, SessionState>();
   let sequence = 0;
   let late = 0;
   let malformed = 0;
   let disposed = false;
+
+  /**
+   * 会话键:没有会话线索(旧客户端/旧调用)统一落到 legacy 键。
+   * @param sessionId - 调用方或 ready 帧给的会话 id。
+   * @returns map 的键。
+   */
+  function sessionKey(sessionId: string | undefined): string {
+    return sessionId === undefined || sessionId === '' ? LEGACY_SESSION : sessionId;
+  }
+
+  /**
+   * 可能属于这个会话的连接。
+   *
+   * 已自报该会话的算;**还没自报过的也算** —— 宿主在 ready 之前无从知道那条连接
+   * 属于哪个会话,而「页面正打开、ready 还没到」正是要导航的时候。已经自报成
+   * 别的会话的连接不算,否则就会跨会话借用执行体。
+   * @param key - 会话键。
+   * @returns 候选连接。
+   */
+  function candidateEntries(key: string): Entry[] {
+    return [...entries.values()].filter(
+      (entry) => entry.sessionId === undefined || entry.sessionId === key,
+    );
+  }
+
+  /**
+   * 清掉某条连接在它自己会话里的活动身份,但保留 epoch 高水位。
+   *
+   * 只有「它确实是那个会话的 active」时才清:一个被接管/已被替换的旧连接卸载,
+   * 不能把新 owner 一起抹掉。
+   * @param entry - 要收尾的连接。
+   */
+  function releaseActive(entry: Entry): void {
+    if (entry.sessionId === undefined) return;
+    const state = sessions.get(entry.sessionId);
+    if (state?.active !== entry) return;
+    state.active = undefined;
+  }
 
   /** 发一帧;失败只 warn,不把异常抛回调用方。 */
   function send(entry: Entry, frame: HostFrame): boolean {
@@ -187,7 +273,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   }
 
   /**
-   * 摘掉一条连接;活动状态与它在途请求一并收尾。
+   * 摘掉一条连接;**它自己会话**的活动状态与它的在途请求一并收尾。
    *
    * 在途请求按 `timeout` 结算而不是新造一个码:断线时「动作是否已生效」无法得知,
    * 而 timeout 的语义正是状态未知;消息里必须把这句话说出来(见 failure 文案)。
@@ -195,7 +281,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   function detach(entry: Entry): void {
     if (entries.get(entry.socket) !== entry) return;
     entries.delete(entry.socket);
-    if (active === entry) active = undefined;
+    releaseActive(entry);
     failPending((request) => request.entry === entry, '连接已断开,动作状态未知');
   }
 
@@ -219,7 +305,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   }
 
   /**
-   * 处理 ready:高水位以下的一律拒绝;高水位及以上由新连接接管。
+   * 处理 ready:该会话高水位以下的一律拒绝;高水位及以上由新连接接管**该会话**。
    *
    * **同 epoch 也按接管处理**,即使旧 owner 的 socket 在服务端还挂着。原因:
    * 睡醒/换网/代理杀连接时,客户端先知道自己的 socket 死了并重连,服务端却可能
@@ -227,17 +313,24 @@ export function createChannel(options: ChannelOptions = {}): Channel {
    * 这个活着的页面就会永久只读、永远不再 ready —— 比一个时钟撞车的旧页面更糟。
    * 僵尸页面的防线在客户端:收到 superseded 清 `lastReady`,只读后不再自报。
    *
-   * 同一 socket 的重复 ready 原地更新,不给自己发 superseded。
+   * 同一 socket 的重复 ready 原地更新,不给自己发 superseded。不同会话的 ready
+   * 落在不同的 `SessionState` 上:谁也不会把谁踢下线。
    */
   function handleReady(entry: Entry, frame: Extract<ClientFrame, { topic: 'ready' }>): void {
-    if (epochFloor !== undefined && frame.epoch < epochFloor) {
+    const key = sessionKey(frame.sessionId);
+    let state = sessions.get(key);
+    if (state?.epochFloor !== undefined && frame.epoch < state.epochFloor) {
       // 被淘汰的旧页面(哪怕换了新 socket)不能借 ready 复活。
       send(entry, { ch: 'evt', topic: 'superseded' });
       return;
     }
-    if (active !== undefined && active !== entry) {
-      send(active, { ch: 'evt', topic: 'superseded' });
-      active.ready = undefined;
+    if (state === undefined) {
+      state = {};
+      sessions.set(key, state);
+    }
+    if (state.active !== undefined && state.active !== entry) {
+      send(state.active, { ch: 'evt', topic: 'superseded' });
+      state.active.ready = undefined;
     }
     entry.ready = {
       path: frame.path,
@@ -245,27 +338,36 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       actions: [...frame.actions],
       engines: [...frame.engines],
       epoch: frame.epoch,
+      ...(frame.sessionId === undefined ? {} : { sessionId: frame.sessionId }),
+      ...(frame.workspace === undefined ? {} : { workspace: frame.workspace }),
     };
-    active = entry;
-    // 只有被接受的 ready 才推进高水位。
-    epochFloor = frame.epoch;
+    /*
+     * 同一页换会话(同一页只有一个壳,后绑定的会话胜出):先把旧会话里的活动身份
+     * 摘掉,否则旧的 active 还指着它,那个会话的请求就会被送进一个已经改属别的
+     * 会话的页面 —— 正是本任务要禁止的跨会话借用。
+     */
+    if (entry.sessionId !== undefined && entry.sessionId !== key) releaseActive(entry);
+    // 自报之后,这条连接就只属于这个会话;legacy 页面也被钉在 legacy 键上。
+    entry.sessionId = key;
+    state.active = entry;
+    // 只有被接受的 ready 才推进该会话的高水位。
+    state.epochFloor = frame.epoch;
   }
 
   /**
    * 处理 `not-ready`:页面卸载了,但 socket 还活着。
    *
-   * 只清这条连接的 ready,不摘连接 —— 刷新/切走之后同一个页面会重新 ready。
-   * 清 `active` 是必须的:否则 `readyPath()` 会继续指着一个已经不在的页面,
-   * 宿主会对着它下发请求(navigate 也失去意义)。高水位 `epochFloor` 不清。
+   * 只清这条连接的 ready 与**它自己会话**的活动身份,不摘连接 —— 刷新/切走之后
+   * 同一个页面会重新 ready。清 `active` 是必须的:否则 `readyPath()` 会继续指着
+   * 一个已经不在的页面,宿主会对着它下发请求(navigate 也失去意义)。高水位不清。
    */
   function handleNotReady(entry: Entry): void {
     entry.ready = undefined;
     // 页面已经卸载,它名下在途的请求不可能再有回包 —— 按「状态未知」立刻结算,
     // 而不是让调用方等满超时。
     failPending((request) => request.entry === entry, '页面已卸载,动作状态未知');
-    if (active !== entry) return;
-    active = undefined;
     // epochFloor 刻意不清:旧页面不能因为新页面卸载而重新变成“当前”。
+    releaseActive(entry);
   }
 
   /** 处理一条入站帧。 */
@@ -311,14 +413,28 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       return () => detach(entry);
     },
 
-    async request(action, args, timeoutMs) {
+    async request(action, args, timeoutMs, sessionId) {
+      const key = sessionKey(sessionId);
       if (entries.size === 0) {
         return failure('client-unavailable', `${action}:没有客户端连接(先打开 dsh-invest 面板)`);
       }
-      if (active === undefined) {
+      const entry = sessions.get(key)?.active;
+      if (entry === undefined) {
+        /*
+         * 「这个会话没有页面」与「页面开着但还没 ready」是两种答案。
+         *
+         * 只有还没自报过的连接可能是这个会话的页面(宿主在 ready 前无从知道);
+         * 如果所有连着的页面都已自报成别的会话,那这个会话确实没有执行体 ——
+         * 说 ui-not-ready 会让 agent 对着一个永远好不了的状态重试。
+         */
+        if (candidateEntries(key).length === 0) {
+          return failure(
+            'client-unavailable',
+            `${action}:会话 ${sessionId ?? '(legacy)'} 没有客户端页面连接`,
+          );
+        }
         return failure('ui-not-ready', `${action}:页面还没就绪`);
       }
-      const entry = active;
       const timeout = timeoutMs ?? defaultTimeoutMs;
       const id = `req-${++sequence}`;
       return new Promise<ActionResult>((resolve) => {
@@ -345,36 +461,64 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       return entries.size;
     },
 
-    connected() {
-      return entries.size > 0;
+    connected(sessionId) {
+      if (sessionId === undefined) return entries.size > 0;
+      return candidateEntries(sessionKey(sessionId)).length > 0;
     },
 
-    paths() {
-      return active?.ready === undefined ? [] : [...active.ready.paths];
+    paths(sessionId) {
+      const ready = sessions.get(sessionKey(sessionId))?.active?.ready;
+      return ready === undefined ? [] : [...ready.paths];
     },
 
-    readyPath() {
-      return active?.ready?.path;
+    readyPath(sessionId) {
+      return sessions.get(sessionKey(sessionId))?.active?.ready?.path;
     },
 
-    actions() {
-      return active?.ready === undefined ? [] : [...active.ready.actions];
+    actions(sessionId) {
+      const ready = sessions.get(sessionKey(sessionId))?.active?.ready;
+      return ready === undefined ? [] : [...ready.actions];
     },
 
-    engines() {
-      return active?.ready === undefined ? [] : [...active.ready.engines];
+    engines(sessionId) {
+      const ready = sessions.get(sessionKey(sessionId))?.active?.ready;
+      return ready === undefined ? [] : [...ready.engines];
     },
 
-    isCurrentEpoch(epoch) {
-      return epochFloor === undefined || epoch >= epochFloor;
+    binding(sessionId) {
+      const ready = sessions.get(sessionKey(sessionId))?.active?.ready;
+      if (ready === undefined) return undefined;
+      if (ready.sessionId === undefined && ready.workspace === undefined) return undefined;
+      return {
+        ...(ready.sessionId === undefined ? {} : { sessionId: ready.sessionId }),
+        ...(ready.workspace === undefined ? {} : { workspace: ready.workspace }),
+      };
     },
 
-    navigate(path) {
-      broadcastFrame({ ch: 'evt', topic: 'navigate', path });
+    isCurrentEpoch(epoch, sessionId) {
+      const floor = sessions.get(sessionKey(sessionId))?.epochFloor;
+      return floor === undefined || epoch >= floor;
     },
 
-    waitReady(path, timeoutMs) {
-      const isThere = (): boolean => active?.ready?.path === path;
+    navigate(path, sessionId) {
+      if (sessionId === undefined) {
+        // 旧调用:保持第一版的广播语义(帧里不带 sessionId,旧页面照常认领)。
+        broadcastFrame({ ch: 'evt', topic: 'navigate', path });
+        return;
+      }
+      const active = sessions.get(sessionKey(sessionId))?.active;
+      if (active !== undefined) {
+        // 该会话已有活动页面:只发它,别的会话一个字节都不该看见。
+        send(active, { ch: 'evt', topic: 'navigate', path, sessionId });
+        return;
+      }
+      // 还没有活跃页面:广播,但把 sessionId 带上,由页面按自己的绑定过滤。
+      broadcastFrame({ ch: 'evt', topic: 'navigate', path, sessionId });
+    },
+
+    waitReady(path, timeoutMs, sessionId) {
+      const key = sessionKey(sessionId);
+      const isThere = (): boolean => sessions.get(key)?.active?.ready?.path === path;
       if (isThere()) return Promise.resolve(true);
       const limit = timeoutMs ?? readyWaitMs;
       return new Promise<boolean>((resolve) => {
@@ -421,7 +565,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
           /* 连接已经不在了:清理路径不该因为一条死连接中断。 */
         }
       }
-      active = undefined;
+      sessions.clear();
       for (const finish of [...waiters]) finish(false);
       failPending(() => true, '通道已释放,动作状态未知');
       entries.clear();

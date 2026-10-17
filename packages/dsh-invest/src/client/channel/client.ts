@@ -40,6 +40,13 @@ export interface ReadyOptions {
   engines?: readonly EngineInfo[];
   /** 本页的 epoch;省略时用通道自己的。 */
   epoch?: number;
+  /**
+   * 本页所属的会话。**新字段**:宿主要靠它把这条连接绑定到会话;旧客户端省略,
+   * 宿主退回全局单活动页面的行为。
+   */
+  sessionId?: string;
+  /** 本页所属会话的工作区(`session.header.cwd`);拿不到时省略。 */
+  workspace?: string;
 }
 
 /** 客户端的通道面。 */
@@ -66,8 +73,12 @@ export interface ClientChannelOptions {
   readonly url: string;
   /** 执行一条宿主下发的动作;结果由通道回包。 */
   onRequest(id: string, action: string, args: unknown): Promise<ActionResult>;
-  /** 宿主要求导航到某个路径。 */
-  onNavigate(path: string): void;
+  /**
+   * 宿主要求导航到某个路径。
+   * @param path - 目标路径。
+   * @param sessionId - 帧里带的会话(旧宿主不带);由 shell 按自己的绑定过滤。
+   */
+  onNavigate(path: string, sessionId?: string): void;
   /** 本页已被更新的连接接管。 */
   onSuperseded?(): void;
   /** 宿主发来一份新文档。 */
@@ -177,7 +188,8 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
       return;
     }
     if (frame.topic === 'navigate') {
-      onNavigate(frame.path);
+      // 会话是否匹配由 shell 判断(通道不知道这一页绑定的是哪个会话)。
+      onNavigate(frame.path, frame.sessionId);
       return;
     }
     if (frame.topic === 'superseded') {
@@ -255,6 +267,9 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
         actions: [...actions],
         engines: [...(readyOptions?.engines ?? [])],
         epoch: readyOptions?.epoch ?? epoch,
+        // 省略时不写这两个键:旧客户端/没有会话的页面发出去的帧必须与第一版逐字一致。
+        ...(readyOptions?.sessionId === undefined ? {} : { sessionId: readyOptions.sessionId }),
+        ...(readyOptions?.workspace === undefined ? {} : { workspace: readyOptions.workspace }),
       };
       notReadyOnOpen = false;
       sendFrame(lastReady);
