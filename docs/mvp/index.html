@@ -1841,7 +1841,8 @@ pre .t{color:#8fd0ff}
     <tr><td><b>注入门</b>（host 半）</td><td>Agent 会话句柄、准入门、审计流水</td><td>不碰上游连接；不改写路由意图</td></tr>
     <tr><td><b>数据源插件</b>（应用层）</td><td>协议 codec、能力清单、握手描述、凭据引用</td><td>不自行开 socket、不持定时器、不写缓存目录</td></tr>
     <tr><td><b>策略插件</b>（应用层）</td><td><code>onEvent</code> 纯函数、订阅声明、参数</td><td>不直接下单、不直接注入、不持任何 IO</td></tr>
-    <tr><td><b>client 半</b>（UI）</td><td>视图状态、面板布局、人工操作入口</td><td>不持有凭据、不连交易所、不写数据缓存</td></tr>
+    <tr><td><b>画布执行体</b>（client 半）</td><td>K 线、画线模型、脚本执行、视图状态</td><td>不持有凭据、不下单、不写宿主缓存</td></tr>
+    <tr><td><b>client 半 · UI</b></td><td>面板布局、人工操作入口</td><td>不持有凭据、不绕开动作面改文档</td></tr>
   </tbody>
 </table></div>
 <p>由于应用层插件被完全信任，上表的「不持有」是<b>工程约定而不是安全边界</b>：违反它不会导致权限问题，但会让热重载变得不安全——引擎持有的东西能跨越代际，插件持有的东西不能。这条区别值得在插件模板里写死。</p>
@@ -3298,6 +3299,12 @@ agent 答得出 42,800。<b>反方向也必须通</b>，否则共享文档只是
 <h2 id="s17"><span class="doc-num">17</span>连接管理</h2>
 <p>引擎的第一个职责是把「连上一堆交易所」做成一件无聊的、可观测的、能自愈的事。应用层插件只提供 codec 与握手描述，<b>拨号、心跳、重连、订阅恢复、限速与队列全部在引擎里</b>——所以插件热重载不会导致重连。</p>
 
+<p>
+这一章讲的是<b>宿主那一侧的数据面</b>：宿主自己去连交易所。它<b>不是唯一的取数方式</b> ——
+当画布用 <code>BINANCE:BTCUSDT</code> 直连时，这一段整条链路根本不运行（见 <a href="#s5">05 三条数据路径</a>）。
+两条路共用的只有一件事：<b>同一份数据只能有一个真相</b>，所以同一个标的、同一周期不要两边同时取。
+</p>
+
 <h3>17.1 每源一个连接 actor</h3>
 <pre><code>idle → dialing → handshaking → ready ⇄ degraded
                      ↑                    │
@@ -3607,6 +3614,11 @@ agent 答得出 42,800。<b>反方向也必须通</b>，否则共享文档只是
 </figure>
 
 <h2 id="s18"><span class="doc-num">18</span>RPC 与反向通道</h2>
+<p>
+这一章讲<b>宿主 → 上游交易所</b>那一跳：把 HTTP 请求变成带 <code>id</code> 的 WS 帧，按关联表原路返回。
+同一套纪律还有<b>第二跳</b> —— 宿主 → 浏览器（下发客户端动作），在 <a href="#s18">18.5</a>；两跳的帧形状刻意做成一样的。
+</p>
+
 <h3>18.1 帧格式</h3>
 <pre><code>{ <span class="s">"ch"</span>: <span class="s">"req"</span>, <span class="s">"id"</span>: <span class="s">"r-8f2a"</span>, <span class="s">"method"</span>: <span class="s">"market.bars"</span>,
   <span class="s">"params"</span>: { <span class="s">"symbol"</span>: <span class="s">"BTCUSDT"</span>, <span class="s">"tf"</span>: <span class="s">"1m"</span>, <span class="s">"limit"</span>: 120 }, <span class="s">"deadlineMs"</span>: 5000 }
@@ -3878,27 +3890,71 @@ agent 答得出 42,800。<b>反方向也必须通</b>，否则共享文档只是
 </figure>
 <p>三个容易混淆的点：<b>第一</b>，Agent 调的是 shell，shell 再发 HTTP，中间多一次进程启动，CLI 冷启动必须快。<b>第二</b>，<code>200</code> / <code>202</code> 只代表这次调用有结果，不代表成交——成交通过订阅流回来。<b>第三</b>，是否因成交唤醒 Agent，由引擎按 <code>route</code> 决定，多数情况下落盘与审计就够了。</p>
 
+<h3>18.5 第二跳：宿主 → 浏览器</h3>
+
+<p>
+客户端动作（<code>side: 'client'</code>）由宿主下发、浏览器执行、结果回传。它复用的是同一套帧纪律，
+但换了一跳：<b>一条 <code>/dsh-invest/ws</code> 长连接</b>，按 <code>id</code> 多路复用。
+</p>
+
+<pre><code><span class="c">// 宿主 → 客户端：一条命令，带 deadline</span>
+{ "ch": "req", "id": "c_7f2", "action": "chart.apply_script",
+  "args": { "source": "//@version=6…" }, "deadlineMs": 20000 }
+
+<span class="c">// 客户端 → 宿主：同一 id 的回复</span>
+{ "ch": "res", "id": "c_7f2", "ok": true,  "result": { "revision": 43 } }
+{ "ch": "res", "id": "c_7f2", "ok": false, "code": "script-error", "message": "line 2: …" }
+
+<span class="c">// 客户端 → 宿主：文档变更广播</span>
+{ "ch": "evt", "topic": "doc", "revision": 43, "document": { … } }</code></pre>
+
+<p>
+规则与 18.1 完全一致，只是多了两条与浏览器有关的：
+</p>
+<ul>
+  <li><b>到点即 <code>unknown</code>。</b>浏览器可能正在切标的、下载历史、或被系统挂起。
+  超时后<b>先查 <code>revision</code></b>再决定重试，不要盲发。</li>
+  <li><b>ready 之前不排队。</b>目标页面没挂载完就回 <code>ui-not-ready</code>，由 agent 决定 ——
+  排队会让「这个动作执行了几次」不可推断，而那是幂等与审计的前提。</li>
+</ul>
+
+<div class="doc-note">
+  <b>为什么不用宿主现成的 ws + mux + RPC。</b>DSH 的客户端 ↔ 宿主通道是 Typert Remote 流
+  （<code>packages/api/gateway/src/stream-server.ts:46</code>），但它要求 Typert 生成的调用描述符与客户端贡献物，
+  且方向是「客户端 invoke + 宿主事件白名单」，没有给插件留「宿主命令客户端并等回复」。
+  第三方插件的既有做法是在自己的路由上做（参考插件 <code>DSH-better-sidebar</code> 的 <code>/sidebar/ws/*</code>）。
+  把通道做成实现细节的好处是：宿主以后若开放 Remote，这条传输可以整体替换，<code>InvestAction</code> 的形状不动。
+</div>
+
 <h2 id="s19"><span class="doc-num">19</span>HTTP API 面</h2>
+<div class="doc-key">
+  <b>HTTP 面不是给 agent 用的。</b>agent 只有一个入口 <code>invest_action</code>（<a href="#s8">08</a>）；
+  HTTP 面服务的是 <b>CLI、浏览器与运维</b>。这一层存在的意义是让「人、脚本、外部系统」用同一套契约，
+  而不是给模型再开一扇门。
+</div>
+
 <div class="doc-tablewrap"><table>
   <thead><tr><th>方法 / 路径</th><th>调用方</th><th>说明</th></tr></thead>
   <tbody>
-    <tr><td><code>GET /v1/sources</code></td><td>Agent · UI</td><td>能力清单：源状态、方法、scope、限速、承载方式、所属插件与代际</td></tr>
-    <tr><td><code>POST /v1/sources/{id}/call</code></td><td>Agent · UI</td><td><b>通用透传</b>：<code>{method, params, timeoutMs}</code> → RPC → WS / REST</td></tr>
-    <tr><td><code>GET /v1/sources/{id}/state</code></td><td>Agent · UI</td><td>连接状态、订阅表、队列深度、最后一条消息时间</td></tr>
+    <tr><td><code>GET /v1/sources</code></td><td>CLI / UI</td><td>能力清单：源状态、方法、scope、限速、承载方式、所属插件与代际</td></tr>
+    <tr><td><code>POST /v1/sources/{id}/call</code></td><td>CLI / UI</td><td><b>通用透传</b>：<code>{method, params, timeoutMs}</code> → RPC → WS / REST</td></tr>
+    <tr><td><code>GET /v1/sources/{id}/state</code></td><td>CLI / UI</td><td>连接状态、订阅表、队列深度、最后一条消息时间</td></tr>
     
     <tr><td><code>GET /v1/plugins</code> · <code>POST /v1/plugins/{id}/reload</code></td><td>运维（UI）</td><td>查看已装载的应用层插件与代际；触发一次重载并返回新的代际与校验结果</td></tr>
     <tr><td><code>POST /v1/plugins/{id}/rollback</code></td><td>运维（UI）</td><td>回退到上一代际</td></tr>
     <tr><td><code>POST /v1/prompts</code></td><td>引擎 · 运维</td><td>提交带 <code>route</code> / <code>ttl</code> / <code>fallback</code> 的注入指令</td></tr>
     <tr><td><code>GET /v1/agent/status</code></td><td>引擎</td><td>会话是否空闲、当前回合、队列深度、预算余量</td></tr>
-    <tr><td><code>GET /v1/market/bars</code> · <code>/snapshot</code></td><td>Agent</td><td>领域包装：内部就是一次 <code>sources/*/call</code>，外加限额与字段投影</td></tr>
-    <tr><td><code>POST /v1/orders</code></td><td>Agent</td><td>薄封装：加幂等键、风控校验、审计，再交给引擎执行</td></tr>
-    <tr><td><code>GET /v1/orders/{id}</code> · <code>POST /v1/orders/{id}/cancel</code></td><td>Agent</td><td>查询（可长轮询）与撤单</td></tr>
+    <tr><td><code>GET /v1/market/bars</code> · <code>/snapshot</code></td><td>CLI（Agent 经它调用）</td><td>领域包装：内部就是一次 <code>sources/*/call</code>，外加限额与字段投影</td></tr>
+    <tr><td><code>POST /v1/orders</code></td><td>CLI（Agent 经它调用）</td><td>薄封装：加幂等键、风控校验、审计，再交给引擎执行</td></tr>
+    <tr><td><code>GET /v1/orders/{id}</code> · <code>POST /v1/orders/{id}/cancel</code></td><td>CLI（Agent 经它调用）</td><td>查询（可长轮询）与撤单</td></tr>
     <tr><td><code>GET /v1/health</code> · <code>/v1/metrics</code> · <code>/v1/openapi.json</code></td><td>双方</td><td>健康、指标与自描述</td></tr>
+    <tr><td><code>GET /chart</code> · <code>POST /chart</code></td><td>客户端</td><td>读图表文档、提交 patch（带 baseRevision）</td></tr>
+    <tr><td><code>GET /ws</code>（upgrade）</td><td>客户端</td><td>宿主 → 浏览器的命令通道（<a href="#s18">18.5</a>）</td></tr>
   </tbody>
 </table></div>
 
 <div class="doc-note">
-  <b>不要自己起一个 HTTP 服务器。</b>宿主已经把 HTTP 面做成了服务：<code>packages/host/webserver</code> 提供 <code>ctx.webServer</code>，插件用 <code>export const inject = ['webServer']</code> 加 <code>ctx.effect(() =&gt; ctx.webServer.register({ kind: 'prefix', path: '/invest', handler }))</code> 挂上自己的路由（<code>packages/host/webserver/src/index.ts:47</code>、<code>:366</code>）。参考插件正是这么挂 <code>/sidebar/*</code> 的（<code>dsh-better-sidebar/src/index.ts:113</code>）。把路由交给宿主换来四件事：监听地址与端口由部署决定、TLS 与压缩统一、前缀冲突在注册时就报错、Agent 拿到的地址与其他宿主面一致。所以下表里的路径应当理解为 <code>/invest</code> 前缀下的子路由。
+  <b>不要自己起一个 HTTP 服务器。</b>宿主已经把 HTTP 面做成了服务：<code>packages/host/webserver</code> 提供 <code>ctx.webServer</code>，插件用 <code>export const inject = ['webServer']</code> 加 <code>ctx.effect(() =&gt; ctx.webServer.register({ kind: 'prefix', path: '/invest', handler }))</code> 挂上自己的路由（<code>packages/host/webserver/src/index.ts:47</code>、<code>:366</code>）。参考插件正是这么挂 <code>/sidebar/*</code> 的（<code>dsh-better-sidebar/src/index.ts:113</code>）。把路由交给宿主换来四件事：监听地址与端口由部署决定、TLS 与压缩统一、前缀冲突在注册时就报错、Agent 拿到的地址与其他宿主面一致。所以下表里的路径应当理解为 <code>/dsh-invest</code> 前缀下的子路由（包名即前缀，见 <a href="#s6">6.6</a>）。
 </div>
 
 <h3>19.1 鉴权与凭据分层</h3>
@@ -3920,6 +3976,12 @@ agent 答得出 42,800。<b>反方向也必须通</b>，否则共享文档只是
 
 <div class="doc-note">
   <b>为什么要把 CLI 拆出去。</b>① <b>版本解耦</b>：CLI 跟契约走，插件跟引擎走，二者可以各自发版；② <b>可复用</b>：人、Agent、运维脚本、CI、外部系统用的是同一套命令；③ <b>安全面更小</b>：CLI 只持 token，不含引擎代码、不碰凭据、不连交易所，可以装在没有宿主进程的机器上；④ <b>可测试</b>：契约测试与金样输出测试都不需要把宿主跑起来。
+</div>
+
+<div class="doc-warn">
+  <b>CLI 够不到客户端动作。</b>它走的是 HTTP，而客户端动作要由浏览器执行 —— 没有页面就没有执行体。
+  所以 CLI 能做的只有 host 侧（查询、回测、下单、插件管理）；要驱动画布，必须走会话里的
+  <code>invest_action</code>。这不是权限问题，是「执行体在哪」的问题。
 </div>
 
 <h3>20.1 契约驱动，而不是手工对齐</h3>
@@ -4004,6 +4066,12 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
 </table></div>
 
 <h2 id="s21"><span class="doc-num">21</span>落盘与文件缓存</h2>
+<p>
+这一章讲的是<b>行情历史的落盘</b>（catalog + 分片），它属于后续阶段：
+第一版<b>只落一份文件</b> —— <a href="#s9">图表文档 <code>chart.json</code></a>，而且<b>不落 bar</b>。
+两者别混：<code>chart.json</code> 是共享状态（人机都要读），行情分片是可重放的原始数据。
+</p>
+
 <p>落盘是历史的唯一真源，由引擎独占写入。硬要求：<b>写入绝不能同步阻塞事件循环</b>——否则每次轮转都会让 Agent 回合卡顿。</p>
 
 <pre><code>data/
@@ -4063,6 +4131,23 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
 </table></div>
 
 <div class="doc-part" id="p6"><b>第七部分</b><span>工程</span><p>失败怎么处理、参数怎么定、哪些还没决定。</p></div>
+<h3>22.3 反方向：界面也想说话</h3>
+
+<p>
+正文到这里都是「策略 → 引擎 → 注入门 → 会话」。合并之后多了另一个来源：<b>浏览器</b>。
+比如「你画的支撑位刚被跌破」「回测跑完了」「数据源断了三分钟」。
+</p>
+
+<p>
+它<b>不新开一条路</b>，而是走同一个准入：客户端把事件写进文档或发一条 <code>evt</code>（18.5），
+由宿主把它翻译成一条意图，过准入门。区别只在来源与原因码，不在链路。
+</p>
+
+<div class="doc-note">
+  <b>为什么不让客户端直接调会话接口。</b>一旦允许，<code>route</code>、<code>ttl</code>、限流、预算就各写一遍，
+  而「谁在什么时候让 agent 开了个新回合」会变成无法回答的问题。准入只能有一道门。
+</div>
+
 <h2 id="s23"><span class="doc-num">23</span>失败模式与防护</h2>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>类别</th><th>失败</th><th>症状</th><th>防护</th></tr></thead>
