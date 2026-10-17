@@ -17,7 +17,7 @@
  * @module dsh-invest/scripts/verify
  */
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,6 +82,15 @@ function json(res) {
     return JSON.parse(res.body);
   } catch {
     return null;
+  }
+}
+
+/** 文件存在且是普通文件(目录不算)。 */
+async function exists(path) {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
   }
 }
 
@@ -744,6 +753,139 @@ check(
   '正文与标题是两个不同的组件',
 );
 
+
+// ---------- 跨包产物与清单 ----------
+
+/*
+ * 这一组断言回答的是**两个包之间**的边界,不是单个产物的行为:
+ *   · 核心的产物必须保持平台 externals、必须真的带上 Vela 图表页;
+ *   · pine 的产物不能把核心浏览器半打进来(两份 React 树 + 两套注册);
+ *   · 两个包各自的 `files` 与 licence 必须与磁盘一致 —— `files` 是打包白名单,
+ *     写错一个路径,用户拿到的包里就没有那个文件。
+ */
+console.log('跨包产物与清单:');
+
+const CORE_ROOT = new URL('../', import.meta.url);
+const corePkg = JSON.parse(await readFile(new URL('package.json', CORE_ROOT), 'utf8'));
+
+// react 必须是 external:打进产物会让浏览器里出现第二个 React 实例,hooks 直接抛错。
+check(clientCode.includes('require("react")'), '核心 lib/client.js 里 react 保持为外部 require');
+/*
+ * Vela 不能 external(宿主模块表里没有它),所以「图表页真的在产物里」得有一条判据。
+ * 类名来自 src/client/styles.ts,是图表容器的真实标记,不是注释里的字符串。
+ */
+check(clientCode.includes('dsh-invest-chart'), '核心 lib/client.js 里带 Vela 图表页标记(dsh-invest-chart)');
+
+const coreDependencies = corePkg.dependencies ?? {};
+check(
+  !('dsh-invest-pine' in coreDependencies),
+  '核心 dependencies 不含 dsh-invest-pine(AGPL 不随 MIT 包分发)',
+);
+check(!('pinets' in coreDependencies), '核心 dependencies 不含 pinets');
+
+// 磁盘级判据:glob 条目(`locale/*.json`)逐个展开,而不是假定目录存在。
+for (const entry of corePkg.files ?? []) {
+  if (entry.includes('*')) {
+    const slash = entry.lastIndexOf('/');
+    const suffix = entry.slice(slash + 1).replace('*', '');
+    let names = [];
+    try {
+      names = await readdir(new URL(entry.slice(0, slash + 1), CORE_ROOT));
+    } catch {
+      names = [];
+    }
+    check(
+      names.some((one) => one.endsWith(suffix)),
+      `核心 files 的通配条目在磁盘上有匹配(${entry})`,
+      names.join(', '),
+    );
+    continue;
+  }
+  check(await exists(new URL(entry, CORE_ROOT)), `核心 files 条目存在(${entry})`);
+}
+
+const PINE_ROOT = new URL('../../dsh-invest-pine/', import.meta.url);
+const pineClientPath = new URL('lib/client.js', PINE_ROOT);
+
+/*
+ * pine 是**分开分发**的 AGPL 包:没有它的部署是合法的,所以「没构建」只跳过、
+ * 不判红。全链路(root check:all)先构建 pine,那时这里会真的断言。
+ */
+if (!(await exists(pineClientPath))) {
+  console.log('  · pine 未构建,跳过跨包断言(先跑 pnpm --filter dsh-invest-pine run build)');
+} else {
+  const pineClientCode = await readFile(pineClientPath, 'utf8');
+  const pinePkg = JSON.parse(await readFile(new URL('package.json', PINE_ROOT), 'utf8'));
+
+  // `dsh-invest/client` 是真实导出;`dsh-invest/lib/client` 根本不存在 —— 两个都查,
+  // 因为把核心浏览器半打进 pine 的写法可能落在任一个说明符上。
+  for (const specifier of ['dsh-invest/lib/client', 'dsh-invest/client']) {
+    check(
+      !pineClientCode.includes(specifier),
+      `pine lib/client.js 不引用核心浏览器半(${specifier})`,
+    );
+  }
+
+  check(pinePkg.name === 'dsh-invest-pine', 'pine 包名是 dsh-invest-pine', String(pinePkg.name));
+  /*
+   * banner 是宿主 loader 的校验面。执行**外层包装**即可(它只调用
+   * `window.__ModuleLoader__.load`),factory 体惰性,不会被求值 —— 所以这里
+   * 不需要浏览器环境,也不需要 Vela。
+   */
+  let pineRegistration = null;
+  try {
+    new Function('window', pineClientCode)({
+      __ModuleLoader__: {
+        load(def) {
+          pineRegistration = def;
+        },
+      },
+    });
+  } catch (error) {
+    check(false, 'pine lib/client.js 的外层包装可执行', String(error).slice(0, 200));
+  }
+  check(
+    pineRegistration?.id === 'dsh-invest-pine',
+    'pine lib/client.js 的 loader id 与包名一致',
+    String(pineRegistration?.id),
+  );
+  check(
+    typeof pineRegistration?.factory === 'function',
+    'pine lib/client.js 注册的是 factory 函数',
+    typeof pineRegistration?.factory,
+  );
+
+  for (const entry of pinePkg.files ?? []) {
+    check(await exists(new URL(entry, PINE_ROOT)), `pine files 条目存在(${entry})`);
+  }
+
+  const pineLicense = await readFile(new URL('LICENSE', PINE_ROOT), 'utf8');
+  check(
+    Buffer.byteLength(pineLicense) > 30_000,
+    'pine LICENSE 是 AGPL 全文(>30KB)',
+    `${Buffer.byteLength(pineLicense)} bytes`,
+  );
+  check(
+    pineLicense.trimStart().startsWith('GNU AFFERO GENERAL PUBLIC LICENSE'),
+    'pine LICENSE 以 AGPL 标题开头',
+    pineLicense.trimStart().slice(0, 60),
+  );
+  check(
+    pinePkg.dsh?.client?.platform === 'web',
+    'pine 声明 dsh.client.platform = web',
+    String(pinePkg.dsh?.client?.platform),
+  );
+  // AGPL 包只能把 MIT 核心当 peer:写进 dependencies 会装进第二份核心,许可证边界也糊了。
+  check(
+    !('dsh-invest' in (pinePkg.dependencies ?? {})),
+    'pine dependencies 不含 dsh-invest(只能走 peer)',
+  );
+  check(
+    pinePkg.peerDependencies?.['dsh-invest'] !== undefined,
+    'pine 把 dsh-invest 声明为 peer',
+    JSON.stringify(pinePkg.peerDependencies),
+  );
+}
 
 // ---------- 结论 ----------
 
