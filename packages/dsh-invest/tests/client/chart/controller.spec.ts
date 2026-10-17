@@ -12,7 +12,7 @@ import type {
   ChartState,
   ChartStatus,
 } from '../../../src/client/chart/controller.ts';
-import type { Drawing } from '../../../src/shared/document.ts';
+import type { Drawing, Study } from '../../../src/shared/document.ts';
 import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
 import { createFakeController } from './fake.ts';
 
@@ -73,7 +73,21 @@ describe('ChartController 假实现', () => {
     expect(controller.calls.mount).toHaveLength(2);
   });
 
-  it('destroy 之后 emit 不再送达(订阅被清掉)', () => {
+  it('从没 mount 过就 destroy:也清监听,且之后 emit 不改状态', () => {
+    const controller = createFakeController();
+    const onDrawings = vi.fn();
+    const onStatus = vi.fn();
+    controller.onDrawingsChange(onDrawings);
+    controller.onStatus(onStatus);
+    controller.destroy();
+    controller.emitDrawings([DRAWING]);
+    controller.emitStatus({ kind: 'loading' });
+    expect(onDrawings).not.toHaveBeenCalled();
+    expect(onStatus).not.toHaveBeenCalled();
+    expect(controller.drawings()).toEqual([]);
+  });
+
+  it('destroy 之后 emit 不再送达(订阅被清掉),也不改快照', () => {
     const controller = createFakeController();
     const onDrawings = vi.fn();
     const onStatus = vi.fn();
@@ -85,6 +99,33 @@ describe('ChartController 假实现', () => {
     controller.emitStatus({ kind: 'loading' });
     expect(onDrawings).not.toHaveBeenCalled();
     expect(onStatus).not.toHaveBeenCalled();
+  });
+
+  it('getState 返回快照:改返回值(含嵌套对象)不影响控制器内部', () => {
+    const study: Study = {
+      id: 's_1_0',
+      language: 'pine',
+      visible: true,
+      title: 'EMA',
+      source: 'plot(1)',
+      inputs: { length: 20 },
+    };
+    const controller = createFakeController({ bars: [BAR], drawings: [DRAWING], studies: [study] });
+    const snapshot = controller.getState();
+    snapshot.symbol = 'MUTATED';
+    snapshot.bars.push({ ...BAR, time: 2 });
+    snapshot.drawings.push({ ...DRAWING, id: 'd2' });
+    snapshot.drawings[0]!.points[0]!.price = 99;
+    snapshot.drawings[0]!.style = { color: 'red' };
+    snapshot.studies!.push(study);
+    snapshot.studies![0]!.inputs = { length: 1 };
+    expect(controller.getState()).toEqual({
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      bars: [BAR],
+      drawings: [DRAWING],
+      studies: [study],
+    });
   });
 
   it('setSymbol / setTimeframe 记录并更新状态', () => {

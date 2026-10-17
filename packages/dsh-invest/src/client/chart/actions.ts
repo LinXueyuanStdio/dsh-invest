@@ -10,9 +10,13 @@
  * 联合类型,是因为一条动作里有四五个可能失败的步骤,每个调用点都判一次会漏掉一处 ——
  * 而漏掉的那一处会以一个"成功"的 undefined 回到 agent 手里。
  *
- * 写动作的顺序是刻意的:**先把界面挪过去,再提交**?不,反过来 —— 提交成功才动界面
- * (见 `apply_script`)。`set_symbol` 是例外的小动作:它同步改控制器状态,再把文档
- * 落盘;落盘失败时状态行会显示下次读取会纠正回来。
+ * 写动作的顺序是刻意的:**先提交文档,成功后才动画布**。反过来(先动画布再提交)
+ * 在提交失败时会留下「界面已经切了、文档没变」的状态;下一次读取把它纠正回去,
+ * 用户看到的是随机跳变。画布只是文档的显示面,所以提交是唯一的推进点。
+ *
+ * 一处例外是 `apply_script` 的 `addStudy`:文档已经落盘之后,画布挂载失败不能算
+ * 动作失败(重试会提交第二条同样的指标),而是回成功 + `displayed: false` 让
+ * 调用方知道「文档里有、屏幕上没有」。
  *
  * @module dsh-invest/client/chart/actions
  */
@@ -64,7 +68,7 @@ export interface ChartProjectionSeries {
   max: number | null;
   /** 相对第一个有限值的百分比变化;首值为 0 或没有有限值时 null。 */
   changePct: number | null;
-  /** 这条线的点数(不是图上的 bar 数)。 */
+  /** 这条线的点数(通常等于 bar 数;脚本多给/少给时以值为准)。 */
   bars: number;
   /** 最后 N 个原始值(含 null:对齐比填补更重要)。 */
   tail: (number | null)[];
@@ -103,9 +107,14 @@ function isFiniteNumber(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-/** 把 `last` 收进 [1, 500]。 */
+/**
+ * 把 `last` 收进 [1, 500]。
+ *
+ * 非有限值按缺省处理:`slice(-NaN)` 在 JS 里等于 `slice(0)` —— 一个坏参数会
+ * 静默把整条线塞进 tail,而这是 JSON 响应里最容易没人发现的那种膨胀。
+ */
 function tailCount(last: number | undefined): number {
-  if (last === undefined) return DEFAULT_TAIL;
+  if (last === undefined || !Number.isFinite(last)) return DEFAULT_TAIL;
   return Math.max(1, Math.min(MAX_TAIL, Math.floor(last)));
 }
 
@@ -298,6 +307,53 @@ function requireEngine(deps: ChartActionDeps) {
 }
 
 /**
+ * 画布操作抛错时的码。
+ *
+ * 用 `ui-not-ready` 而不是把异常漏给壳:壳对未知异常只给 `script-error`,那会把
+ * 「画布操作失败」误报成「脚本写错了」,而 agent 会去改一段其实没问题的脚本。
+ * 这里页面确实在,只是这一次操作没做成 —— 刷新/重试有意义。
+ */
+function canvasFailure(error: unknown): ChartActionError {
+  return actionError('ui-not-ready', `画布操作失败:${describeError(error)}`);
+}
+
+/**
+ * 写动作的公共骨架:读文档 → 提交 → 成功后才动画布。
+ *
+ * 提交是唯一推进点:提交失败时不碰画布,画布与文档不会分叉。
+ *
+ * @param deps - 动作依赖。
+ * @param patch - 要提交的字段。
+ * @param apply - 提交成功后的画布动作。
+ * @returns 新 revision。
+ */
+async function commitThenApply(
+  deps: ChartActionDeps,
+  patch: Partial<ChartDocument>,
+  apply: (controller: ChartController) => Promise<void>,
+): Promise<{ revision: number }> {
+  const controller = requireController(deps);
+  const read = await readChart(deps.documents);
+  const revision = await commitChart(deps.documents, patch, read.revision);
+  try {
+    await apply(controller);
+  } catch (error) {
+    // 文档已经提交成功:这里抛错会让 agent 重试,而重试会用新 revision 再提交一次
+    // 同样的内容(无害但多一个版本)。所以只说"画布没跟上",并给出可重试的码。
+    throw canvasFailure(error);
+  }
+  return { revision };
+}
+
+/** 标题优先级:显式且非空的 title > 第一个 plot 的标题 > `Pine`。 */
+function studyTitle(title: string | undefined, output: EngineOutput): string {
+  // 空标题不是"用户要一个无名指标":它几乎总是"上游没给",回退到 plot 标题
+  // 比在列表里显示一行空白更有用。
+  if (title !== undefined && title.length > 0) return title;
+  return output.plots[0]?.title ?? 'Pine';
+}
+
+/**
  * 注册五个 chart 动作。
  *
  * @param deps - 动作/引擎注册表、控制器入口与文档客户端。
@@ -339,11 +395,7 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
       idempotency: 'mutable',
       async run(args) {
         const symbol = requiredString(args, 'symbol');
-        const controller = requireController(deps);
-        await controller.setSymbol(symbol);
-        const read = await readChart(deps.documents);
-        const revision = await commitChart(deps.documents, { symbol }, read.revision);
-        return { revision };
+        return commitThenApply(deps, { symbol }, (controller) => controller.setSymbol(symbol));
       },
     },
     {
@@ -359,11 +411,11 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
       idempotency: 'mutable',
       async run(args) {
         const timeframe = requiredString(args, 'timeframe');
-        const controller = requireController(deps);
-        await controller.setTimeframe(timeframe);
-        const read = await readChart(deps.documents);
-        const revision = await commitChart(deps.documents, { timeframe }, read.revision);
-        return { revision };
+        return commitThenApply(
+          deps,
+          { timeframe },
+          (controller) => controller.setTimeframe(timeframe),
+        );
       },
     },
     {
@@ -421,13 +473,14 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
         // 先跑一遍再提交:编译失败时文档必须**一个字节都不动**,否则用户的
         // chart.json 里会留下一条永远画不出来的指标。
         const output = await runEngine(engine, source, bars);
+        const projection = projectOutput(output, bars);
         const read = await readChart(deps.documents);
         const studies = read.document.studies;
         const study: Study = {
           id: `s_${read.revision}_${studies.length}`,
           language: 'pine',
           visible: true,
-          title: title ?? output.plots[0]?.title ?? 'Pine',
+          title: studyTitle(title, output),
           source,
           inputs: {},
         };
@@ -436,9 +489,21 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
           { studies: [...studies, study] },
           read.revision,
         );
-        // 只有落盘成功才挂图:反过来会让"看起来加上了"的指标在刷新后消失。
-        await controller.addStudy(study);
-        return { revision, projection: projectOutput(output, bars) };
+        // 文档是持久真源:落盘成功就算成功。这里如果抛错,agent 会重试
+        // apply_script,而重试会**再提交一条同样的指标** —— 于是"画不出来"
+        // 变成"文档里有两份"。所以画布失败只降级为 `displayed: false`。
+        try {
+          await controller.addStudy(study);
+        } catch (error) {
+          return {
+            revision,
+            projection,
+            displayed: false,
+            warning: '已写入文档,但画布未能显示;刷新页面即可,不要重试 apply_script'
+              + `(${describeError(error)})`,
+          };
+        }
+        return { revision, projection };
       },
     },
   ];

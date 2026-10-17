@@ -42,6 +42,34 @@ export interface FakeControllerOptions {
   output?: EngineOutput;
   /** 需要按脚本内容返回不同产出时覆盖 `runScript`。 */
   onRun?: (source: string, opts?: { last?: number }) => EngineOutput | Promise<EngineOutput>;
+  /** 让某个画布操作拒绝:被测动作的失败路径靠它。 */
+  errors?: {
+    setSymbol?: Error;
+    setTimeframe?: Error;
+    addStudy?: Error;
+  };
+}
+
+/** 深一层拷贝:调用方改快照不该改变控制器内部。 */
+function snapshotOf(state: ChartState): ChartState {
+  return {
+    symbol: state.symbol,
+    timeframe: state.timeframe,
+    bars: state.bars.map((bar) => ({ ...bar })),
+    drawings: state.drawings.map((drawing) => ({
+      ...drawing,
+      points: drawing.points.map((point) => ({ ...point })),
+      ...(drawing.style === undefined ? {} : { style: { ...drawing.style } }),
+    })),
+    ...(state.studies === undefined
+      ? {}
+      : {
+          studies: state.studies.map((study) => ({
+            ...study,
+            ...(study.inputs === undefined ? {} : { inputs: { ...study.inputs } }),
+          })),
+        }),
+  };
 }
 
 /** 假实现。emit 入口只给测试用,不在端口上。 */
@@ -81,6 +109,9 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
   const drawingsListeners = new Set<(drawings: Drawing[]) => void>();
   const statusListeners = new Set<(status: ChartStatus) => void>();
   let mounted = false;
+  // 还没 mount 也允许 emit(画线同步的用例不需要真的挂画布);destroy 之后到下一次
+  // mount 之前不允许 —— 那时没有画布,一次 emit 只会在一个已经死掉的对象上改状态。
+  let alive = true;
 
   const controller: FakeController = {
     calls,
@@ -90,27 +121,31 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
       // 与其静默只画一棵,不如让调用点立刻知道(ChartPage 的 effect 泄漏会当场红)。
       if (mounted) throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
       mounted = true;
+      alive = true;
       calls.mount.push(element);
     },
 
     destroy() {
       calls.destroy += 1;
-      // 幂等:卸载路径(it's called from effect cleanup)可能因错误边界跑两次。
-      if (!mounted) return;
+      // 幂等:卸载路径(effect cleanup)可能因错误边界跑两次。
+      // 即使从没 mount 过也要清监听:订阅者不该比"画布已卸载"活得更久。
       mounted = false;
+      alive = false;
       drawingsListeners.clear();
       statusListeners.clear();
     },
 
-    getState: () => state,
+    getState: () => snapshotOf(state),
 
     async setSymbol(symbol) {
       calls.setSymbol.push(symbol);
+      if (initial.errors?.setSymbol !== undefined) throw initial.errors.setSymbol;
       state.symbol = symbol;
     },
 
     async setTimeframe(timeframe) {
       calls.setTimeframe.push(timeframe);
+      if (initial.errors?.setTimeframe !== undefined) throw initial.errors.setTimeframe;
       state.timeframe = timeframe;
     },
 
@@ -122,6 +157,7 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
 
     async addStudy(study) {
       calls.addStudy.push(study);
+      if (initial.errors?.addStudy !== undefined) throw initial.errors.addStudy;
       state.studies = [...(state.studies ?? []), study];
     },
 
@@ -149,11 +185,13 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
     },
 
     emitDrawings(drawings) {
+      if (!alive) return;
       state.drawings = drawings;
       for (const listener of [...drawingsListeners]) listener(drawings);
     },
 
     emitStatus(status) {
+      if (!alive) return;
       for (const listener of [...statusListeners]) listener(status);
     },
 

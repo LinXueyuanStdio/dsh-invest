@@ -30,6 +30,10 @@ function setup(options: {
   readError?: Error;
   debounceMs?: number;
   onError?: (error: DrawingSyncError) => void;
+  /** 不传 onError:验证"没有上报者"也是合法配置。 */
+  withoutOnError?: boolean;
+  /** 每次提交前等待(用来制造"提交在途")。 */
+  beforeCommit?: () => Promise<void>;
 } = {}) {
   const controller = createFakeController();
   const reads = options.reads ?? [1];
@@ -46,6 +50,7 @@ function setup(options: {
     _patch: unknown,
     _baseRevision: number,
   ): Promise<CommitResult> => {
+    if (options.beforeCommit !== undefined) await options.beforeCommit();
     const result = commitResults[Math.min(commitIndex, commitResults.length - 1)]
       ?? { ok: true, revision: 2 };
     commitIndex += 1;
@@ -58,7 +63,7 @@ function setup(options: {
     controller,
     documents,
     ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
-    onError,
+    ...(options.withoutOnError === true ? {} : { onError }),
   });
   return { controller, sync, read, commit, onError };
 }
@@ -236,6 +241,89 @@ describe('画线同步', () => {
     expect(commit).toHaveBeenCalledTimes(2);
     expect(commit.mock.calls[1]?.[1]).toBe(2);
     expect(sync.revision()).toBe(3);
+  });
+
+  it('没有 onError 时失败静默:不抛、不阻塞后续保存', async () => {
+    const { sync, commit, controller } = setup({
+      commits: [{ ok: false, code: 'superseded', message: 'x' }],
+      withoutOnError: true,
+    });
+    sync.start();
+    controller.emitDrawings([drawing('a')]);
+    await expect(sync.flush()).resolves.toBeUndefined();
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(sync.pending()).toBe(false);
+  });
+
+  it('onError 抛错不毒化队列:后来的变化照常提交,flush 也不拒绝', async () => {
+    const { sync, commit, controller, onError } = setup({
+      commits: [{ ok: false, code: 'superseded', message: 'x' }, { ok: true, revision: 2 }],
+      onError: () => { throw new Error('reporter broke'); },
+    });
+    sync.start();
+    controller.emitDrawings([drawing('a')]);
+    await expect(sync.flush()).resolves.toBeUndefined();
+    controller.emitDrawings([drawing('b')]);
+    await expect(sync.flush()).resolves.toBeUndefined();
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(sync.revision()).toBe(2);
+  });
+
+  it('并发 flush 同一份变化:串行化后只提交一次', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sync, commit, controller } = setup({ beforeCommit: async () => { await gate; } });
+    sync.start();
+    controller.emitDrawings([drawing('a')]);
+    const first = sync.flush();
+    const second = sync.flush();
+    expect(sync.pending()).toBe(false);
+    release();
+    await Promise.all([first, second]);
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('提交在途时的新变化排在前一次之后,用更新后的 revision', async () => {
+    let release!: () => void;
+    let gated = false;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sync, commit, controller } = setup({
+      reads: [1],
+      commits: [{ ok: true, revision: 2 }, { ok: true, revision: 3 }],
+      beforeCommit: async () => {
+        if (!gated) {
+          gated = true;
+          await gate;
+        }
+      },
+    });
+    sync.start();
+    controller.emitDrawings([drawing('a')]);
+    const first = sync.flush();
+    controller.emitDrawings([drawing('b')]);
+    const second = sync.flush();
+    release();
+    await Promise.all([first, second]);
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(commit.mock.calls[0]?.[1]).toBe(1);
+    expect(commit.mock.calls[1]?.[1]).toBe(2);
+  });
+
+  it('提交在途时 stop:当前提交完成,之后不再提交,晚到 flush 是空操作', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sync, commit, controller } = setup({ beforeCommit: async () => { await gate; } });
+    sync.start();
+    controller.emitDrawings([drawing('a')]);
+    const first = sync.flush();
+    sync.stop();
+    release();
+    await expect(first).resolves.toBeUndefined();
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(sync.pending()).toBe(false);
+    await expect(sync.flush()).resolves.toBeUndefined();
+    expect(commit).toHaveBeenCalledTimes(1);
   });
 
   it('默认防抖 1000ms', async () => {
