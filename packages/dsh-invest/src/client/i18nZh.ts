@@ -22,6 +22,8 @@ export const DICT_ZH = {
   'page.chip': 'v{v} · 静态数据',
   'page.footer':
     '{name} · v{v} · 行情、持仓与交易记录尚未接入;后续在这里把它们接到这张阶段表上。',
+  'page.pending': '正在准备图表…',
+  'page.readonly': '本页已被更新的连接接管,现在是只读的。',
 
   'settings.title': '投资工作台',
   'settings.hint': '这些偏好只决定界面怎么画,不改动阶段模型本身。',

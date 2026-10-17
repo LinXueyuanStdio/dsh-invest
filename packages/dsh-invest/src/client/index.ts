@@ -44,6 +44,7 @@ import { WindowLayer } from './invest/window-layer.tsx';
 import { createLocaleSource, type LocaleSource } from './locale-source.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './services.ts';
 import { createInvestSettings } from './settings.ts';
+import { mountShell } from './shell.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SidebarRightTabsLike } from './types.ts';
 import { translateWith } from './viewkit.ts';
@@ -100,6 +101,14 @@ export function apply(ctx: ClientCtx): void {
     console.warn('[dsh-invest] ctx.inject 不可用,右侧栏 tab 未注册。');
     return;
   }
+
+  /*
+   * 页面级外壳:连接、路径路由与 ready 握手都建在 `apply`(不是 tab 组件里),
+   * 于是「tab 还没打开」不等于「没有客户端」—— 宿主的 navigate 才有落点。
+   * 它同时提供 `investActions` / `investEngines` 两个客户端注册表。
+   */
+  const shell = mountShell(ctx);
+  ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
 
   const localeSource = createLocaleSource();
   const settings = createInvestSettings();

@@ -1,0 +1,452 @@
+/**
+ * 页面级外壳:连接、路径、ready 握手、动作分发与文档客户端。
+ *
+ * ## 为什么连接建在 `apply` 而不是 tab 组件里
+ *
+ * 「页面开着」与「tab 开着」是两件事。宿主需要在 tab 还没打开时也能导航过来
+ * (`navigate` → 开 tab → 页面挂载 → ready),如果连接建在 tab 里,那么「tab 没开」
+ * 就等价于「没有客户端」,导航永远送不到。所以连接与路由表放在页面级模块单例里,
+ * `apply` 一跑就连上;tab 只是这张路由表的一个渲染面。
+ *
+ * ## ready 的时机
+ *
+ * 只有**真的页面组件**挂载并跑完 effect 之后才发 ready。占位(计划 04 还没填
+ * `chart` 组件时)不算就绪:此时宿主下发动作只会得到 `ui-not-ready`,而不会对着
+ * 一个还不存在的页面排队。页面卸载时发 `not-ready`,宿主据此清空 readyPath,
+ * 下一次 `navigate` 才有意义。
+ *
+ * ## 只读
+ *
+ * 收到 `superseded` 后本页不再提交任何 `mutable` 动作,`documents.commit` 也直接
+ * 短路。这是客户端自觉;宿主还有一道 epoch 校验(见 `/chart` 的
+ * `x-dsh-invest-epoch`),两边都不省 —— 旧页面可能绕过客户端守卫。
+ *
+ * @module dsh-invest/client/shell
+ */
+
+import {
+  failure,
+  isActionErrorCode,
+  type ActionResult,
+} from '../shared/actions.ts';
+import {
+  createActionRegistry,
+  type ActionRegistry,
+} from '../shared/actions/registry.ts';
+import type { ChartDocument } from '../shared/document.ts';
+import {
+  createEngineRegistry,
+  type EngineRegistry,
+} from '../shared/engines/registry.ts';
+import { describeError } from '../shared/errors.ts';
+import {
+  createClientChannel,
+  type ClientChannel,
+  type WebSocketLike,
+} from './channel/client.ts';
+import { TAB_ID } from './constants.ts';
+import { createRouter, type PageComponent, type Router } from './router.ts';
+import { asRecord } from './services.ts';
+import type { ClientCtx } from './types.ts';
+
+/** `documents.read()` 的结果。 */
+export interface ReadResult {
+  document: ChartDocument;
+  revision: number;
+  source: 'file' | 'backup' | 'default';
+}
+
+/** `documents.commit()` 的结果。失败是返回值,不是异常。 */
+export type CommitResult =
+  | { ok: true; revision: number }
+  | { ok: false; code: 'stale-revision'; revision: number }
+  | { ok: false; code: string; message: string };
+
+/** 图表文档的 HTTP 客户端(计划 04 消费)。 */
+export interface DocumentsClient {
+  /** 读当前文档(文件/备份/默认)。 */
+  read(): Promise<ReadResult>;
+  /** 带 revision 的提交;409 时带回当前 revision。 */
+  commit(patch: Partial<ChartDocument>, baseRevision: number): Promise<CommitResult>;
+}
+
+/** 路径 store 的快照。字段变化时对象才变(useSyncExternalStore 的契约)。 */
+export interface ShellSnapshot {
+  /** 当前路径。 */
+  readonly path: string;
+  /** 真的页面组件是否已挂载并回报了 ready。 */
+  readonly ready: boolean;
+  /** 本页是否已被更新的连接接管。 */
+  readonly readonly: boolean;
+}
+
+/** 页面级外壳。 */
+export interface Shell {
+  /** 客户端动作注册表(子插件/页面往里注册动作)。 */
+  readonly actions: ActionRegistry;
+  /** 客户端引擎注册表。 */
+  readonly engines: EngineRegistry;
+  /** 图表文档 HTTP 客户端。 */
+  readonly documents: DocumentsClient;
+  /** 路径路由表。 */
+  readonly router: Router;
+  /** 本页的 epoch(重连之间稳定)。 */
+  readonly epoch: number;
+  /** 当前快照(同一引用直到真的变化)。 */
+  getSnapshot(): ShellSnapshot;
+  /** 订阅路径/ready/只读的变化。 */
+  subscribe(listener: () => void): () => void;
+  /** 装入/更新一个路径的页面组件(计划 04 用 `setPage('chart', ChartPage)`)。 */
+  setPage(path: string, component: PageComponent): void;
+  /** 取路径当前挂着的组件。 */
+  resolvePage(path: string): PageComponent | undefined;
+  /** 页面挂载完成:发 ready。 */
+  pageReady(path: string): void;
+  /** 页面卸载:发 not-ready。 */
+  pageUnmounted(path: string): void;
+  /** 宿主要求导航:命中路径则切路径并打开 invest tab。 */
+  navigate(path: string): void;
+  /** 可用路径(注册顺序)。 */
+  paths(): string[];
+  /** 关连接、清订阅;若是当前单例则一并清掉(之后 InvestTab 回退静态页)。 */
+  dispose(): void;
+}
+
+/** fetch 响应的最小切面。 */
+export interface FetchResponseLike {
+  readonly ok: boolean;
+  readonly status: number;
+  json(): Promise<unknown>;
+}
+
+/** fetch 请求的最小切面。 */
+export interface FetchInitLike {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+/** fetch 的最小面(测试注入替身)。 */
+export type FetchLike = (input: string, init?: FetchInitLike) => Promise<FetchResponseLike>;
+
+/** `mountShell` 的可选依赖。 */
+export interface MountShellOptions {
+  /** 覆盖通道端点;缺省由 `location` 推出。 */
+  url?: string;
+  /** 注入 socket 实现(测试)。 */
+  WebSocketImpl?: new (url: string) => WebSocketLike;
+  /** 注入 fetch(测试)。 */
+  fetchImpl?: FetchLike;
+  /** 固定 epoch(测试/接管用例)。 */
+  epoch?: number;
+}
+
+/** 当前页面的壳;`undefined` 表示本页没有挂载(InvestTab 回退静态页)。 */
+let currentShell: Shell | undefined;
+
+/**
+ * 当前页面的壳。
+ * @returns 壳,或 undefined。
+ */
+export function getShell(): Shell | undefined {
+  return currentShell;
+}
+
+/** 默认端点:同源 `ws(s)://<host>/dsh-invest/ws`。 */
+function defaultChannelUrl(): string {
+  return typeof location === 'undefined' ? '' : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/dsh-invest/ws`;
+}
+
+/** 把一段 JSON 收成普通对象;解析失败/不是对象时 null。 */
+async function jsonOf(response: FetchResponseLike): Promise<Record<string, unknown> | null> {
+  try {
+    return asRecord(await response.json());
+  } catch {
+    return null;
+  }
+}
+
+/** 从扁平 `{code}` 或 `{error:{code}}` 信封里取失败码。 */
+function errorCodeOf(body: Record<string, unknown> | null): string | undefined {
+  if (body === null) return undefined;
+  if (typeof body.code === 'string') return body.code;
+  const error = asRecord(body.error);
+  return typeof error?.code === 'string' ? error.code : undefined;
+}
+
+/** 从扁平 `{message}` 或 `{error:{message}}` 信封里取说明。 */
+function errorMessageOf(body: Record<string, unknown> | null): string | undefined {
+  if (body === null) return undefined;
+  if (typeof body.message === 'string') return body.message;
+  const error = asRecord(body.error);
+  return typeof error?.message === 'string' ? error.message : undefined;
+}
+
+/** 结果对象上的数值 revision(没有就 undefined)。 */
+function revisionOf(value: unknown): number | undefined {
+  const record = asRecord(value);
+  const revision = record?.revision;
+  return typeof revision === 'number' && Number.isFinite(revision) ? revision : undefined;
+}
+
+/**
+ * 造图表文档客户端。
+ * @param options - fetch、epoch 与只读判定。
+ * @returns 客户端。
+ */
+function createDocumentsClient(options: {
+  readonly fetchImpl?: FetchLike;
+  readonly epoch: number;
+  readonly isReadonly: () => boolean;
+}): DocumentsClient {
+  const doFetch: FetchLike = options.fetchImpl
+    ?? ((input, init) => globalThis.fetch(input, init));
+  return {
+    async read() {
+      const response = await doFetch('/dsh-invest/chart', { method: 'GET' });
+      const body = await jsonOf(response);
+      if (!response.ok || body === null) {
+        throw new Error(errorMessageOf(body) ?? `读取图表文档失败(HTTP ${response.status})`);
+      }
+      if (asRecord(body.document) === null) {
+        throw new Error('读取图表文档失败:响应形状不符(缺 document)。');
+      }
+      return {
+        document: body.document as ChartDocument,
+        revision: typeof body.revision === 'number' ? body.revision : 0,
+        source: body.source === 'file' || body.source === 'backup' ? body.source : 'default',
+      };
+    },
+
+    async commit(patch, baseRevision) {
+      if (options.isReadonly()) {
+        return { ok: false, code: 'superseded', message: '本页已被更新的连接接管,写请求不再提交。' };
+      }
+      let response: FetchResponseLike;
+      try {
+        response = await doFetch('/dsh-invest/chart', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            // 宿主用它对照活动 epoch:旧页面即使绕过只读守卫,写也会被拒(双保险)。
+            'x-dsh-invest-epoch': String(options.epoch),
+          },
+          body: JSON.stringify({ patch, baseRevision }),
+        });
+      } catch (error) {
+        // 请求没能送达 = 状态未知,与宿主侧超时的语义一致。
+        return { ok: false, code: 'timeout', message: `提交未能送达:${describeError(error)}` };
+      }
+      const body = await jsonOf(response);
+      if (response.ok) {
+        const revision = body?.revision;
+        return typeof revision === 'number'
+          ? { ok: true, revision }
+          : { ok: false, code: 'not-implemented', message: '提交成功但响应里没有 revision。' };
+      }
+      const code = errorCodeOf(body);
+      const revision = body?.revision;
+      if (response.status === 409 && code === 'stale-revision' && typeof revision === 'number') {
+        return { ok: false, code: 'stale-revision', revision };
+      }
+      return {
+        ok: false,
+        code: code ?? 'not-implemented',
+        message: errorMessageOf(body) ?? `提交失败(HTTP ${response.status})`,
+      };
+    },
+  };
+}
+
+/**
+ * 把一个服务提供出去;提供不出去只告警。
+ * @param ctx - 客户端 context。
+ * @param name - 服务名。
+ * @param value - 服务实例。
+ * @param warn - 诊断出口。
+ */
+function provideService(ctx: ClientCtx, name: string, value: unknown, warn: (message: string) => void): void {
+  if (typeof ctx.provide !== 'function') {
+    warn(`ctx.provide 不可用,${name} 未提供(子插件发现不到它)。`);
+    return;
+  }
+  try {
+    ctx.provide(name, value);
+  } catch (error) {
+    warn(`${name} 未提供(可能已被占用):${describeError(error)}`);
+  }
+}
+
+/**
+ * 挂载页面级外壳。
+ *
+ * @param ctx - 浏览器插件 context。
+ * @param options - 可选注入(端点/socket/fetch/epoch,测试用)。
+ * @returns 外壳。
+ */
+export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): Shell {
+  const warn = (message: string): void => {
+    console.warn(`[dsh-invest] ${message}`);
+  };
+  const actions = createActionRegistry(warn);
+  const engines = createEngineRegistry(warn);
+  provideService(ctx, 'investActions', actions, warn);
+  provideService(ctx, 'investEngines', engines, warn);
+
+  const router = createRouter();
+  // 先登记路径、后填组件:宿主看到 `paths` 里有 chart,但页面还没就绪时动作会被拒。
+  router.register('chart', undefined);
+
+  let snapshot: ShellSnapshot = { path: 'chart', ready: false, readonly: false };
+  const listeners = new Set<() => void>();
+
+  /** 发布新快照;字段没变时保持引用(避免 useSyncExternalStore 自激重渲染)。 */
+  function publish(next: ShellSnapshot, force = false): void {
+    if (
+      !force
+      && next.path === snapshot.path
+      && next.ready === snapshot.ready
+      && next.readonly === snapshot.readonly
+    ) return;
+    snapshot = next;
+    for (const listener of [...listeners]) listener();
+  }
+
+  /** 执行一条宿主下发的动作(绝不抛;失败是返回值)。 */
+  async function handleRequest(id: string, name: string, args: unknown): Promise<ActionResult> {
+    const state = snapshot;
+    if (!state.ready) return failure('ui-not-ready', `${name}:页面还没就绪(动作不排队)`);
+    const action = actions.get(name);
+    if (action === undefined) return failure('action-unknown', `${name}:没有这个动作`);
+    if (state.readonly && action.idempotency === 'mutable') {
+      return failure('superseded', `${name}:本页已被更新的连接接管,写操作不再提交`);
+    }
+    try {
+      const result = await action.run(args);
+      const revision = revisionOf(result);
+      return revision === undefined ? { ok: true, result } : { ok: true, result, revision };
+    } catch (error) {
+      const code = asRecord(error)?.code;
+      if (isActionErrorCode(code)) return failure(code, describeError(error));
+      return failure('script-error', `${name}:${describeError(error)}`);
+    }
+  }
+
+  /*
+   * sidebarRight 只注入一次。
+   *
+   * 每次 navigate 都 `ctx.inject` 会为新请求各建一条等待 fiber —— 反复导航的页面
+   * 会留下一串回调,服务一旦晚到就开好几次 tab。所以这里只登记一条,把 `openTab`
+   * 存进闭包;服务没到时把「要开 tab」记成一个待办,注入回调到达时补一次。
+   */
+  let sidebarOpenTab: ((kind: string) => void) | undefined;
+  let pendingOpen = false;
+
+  /** 补做导航期间排下的开 tab 请求。 */
+  function flushPendingOpen(): void {
+    if (!pendingOpen || sidebarOpenTab === undefined) return;
+    pendingOpen = false;
+    sidebarOpenTab(TAB_ID);
+  }
+
+  /** 打开 invest tab(服务没到时记为待办,不重复注入)。 */
+  function openInvestTab(): void {
+    if (sidebarOpenTab === undefined) {
+      pendingOpen = true;
+      return;
+    }
+    sidebarOpenTab(TAB_ID);
+  }
+
+  // 页面级 apply 时就登记:这样「先 navigate、后服务到达」也不会丢。
+  if (typeof ctx.inject !== 'function') {
+    warn('ctx.inject 不可用,无法打开 invest tab。');
+  } else {
+    ctx.inject(['sidebarRight'], (injected) => {
+      const service = asRecord(injected.get('sidebarRight'));
+      const openTab = service?.openTab;
+      if (typeof openTab !== 'function') {
+        warn('sidebarRight 到了但形状不符(没有 openTab),无法打开 invest tab。');
+        return;
+      }
+      sidebarOpenTab = openTab as (kind: string) => void;
+      flushPendingOpen();
+    });
+  }
+
+  /** 宿主导航:未登记路径直接忽略(不谎报可选路径)。 */
+  function handleNavigate(path: string): void {
+    if (!router.has(path)) return;
+    if (path !== snapshot.path) publish({ ...snapshot, path, ready: false });
+    openInvestTab();
+  }
+
+  const channel = createClientChannel({
+    url: options.url ?? defaultChannelUrl(),
+    ...(options.WebSocketImpl === undefined ? {} : { WebSocketImpl: options.WebSocketImpl }),
+    onRequest: handleRequest,
+    onNavigate: handleNavigate,
+    onSuperseded: () => { publish({ ...snapshot, readonly: true }); },
+  });
+  channel.connect();
+
+  const epoch = options.epoch ?? channel.epoch;
+  const documents = createDocumentsClient({
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    epoch,
+    isReadonly: () => snapshot.readonly,
+  });
+
+  const shell: Shell = {
+    actions,
+    engines,
+    documents,
+    router,
+    epoch,
+
+    getSnapshot: () => snapshot,
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+
+    setPage(path, component) {
+      if (router.has(path)) router.replace(path, component);
+      else router.register(path, component);
+      // 路径与 ready 没变,但页面组件变了 —— 换一个快照引用强制 React 重渲染。
+      publish({ ...snapshot }, true);
+    },
+
+    resolvePage: (path) => router.resolve(path),
+
+    pageReady(path) {
+      publish({ ...snapshot, path, ready: true });
+      channel.ready(path, actions.list(), {
+        paths: router.paths(),
+        engines: engines.list(),
+        epoch,
+      });
+    },
+
+    pageUnmounted(_path) {
+      publish({ ...snapshot, ready: false });
+      channel.notReady();
+    },
+
+    navigate: handleNavigate,
+
+    paths: () => router.paths(),
+
+    dispose() {
+      channel.dispose();
+      listeners.clear();
+      if (currentShell === shell) currentShell = undefined;
+    },
+  };
+
+  // 同一页重复挂载:先撤掉旧壳,绝不让两条连接同时自称是活动页面。
+  currentShell?.dispose();
+  currentShell = shell;
+  return shell;
+}
