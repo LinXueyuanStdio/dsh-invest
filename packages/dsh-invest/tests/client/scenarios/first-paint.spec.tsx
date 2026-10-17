@@ -90,6 +90,10 @@ function mountServer(options: {
   failFirstRead?: boolean;
   /** 前 N 次 POST 返回 409 stale-revision(其余照常提交)。 */
   staleCommits?: number;
+  /** GET 永不结算(只在 abort 时拒绝):验文档 IO 有超时。 */
+  hangRead?: boolean;
+  /** 文档读写时限(毫秒);缺省走 shell 的 10s。 */
+  timeoutMs?: number;
 } = {}): Server {
   const document = options.document ?? DEFAULT_CHART_DOCUMENT;
   const state: Server = {
@@ -109,6 +113,11 @@ function mountServer(options: {
   });
   const fetchImpl: FetchLike = async (_input, init) => {
     if ((init?.method ?? 'GET') === 'GET') {
+      if (options.hangRead === true) {
+        return new Promise<FetchResponseLike>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted by timeout')));
+        });
+      }
       state.reads += 1;
       if (options.failFirstRead === true && state.reads === 1) {
         return { ok: false, status: 500, json: async () => ({ message: '磁盘不可读' }) };
@@ -143,6 +152,7 @@ function mountServer(options: {
   state.shell = mountShell(new TestCtx(), {
     WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
     fetchImpl,
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   });
   return state;
 }
@@ -416,6 +426,19 @@ describe('刷新恢复', () => {
 });
 
 describe('失败面:不留在永恒的转圈', () => {
+  it('文档 GET 挂住 → 超时后按读失败降级,而不是永远停在加载中', async () => {
+    mountServer({ hangRead: true, timeoutMs: 5 });
+    const view = mount(createElement(ChartPage, { t }));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
+
+    expect(view.text()).toContain(DICT_ZH['chart.document.degraded']);
+    expect(view.text()).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+    // 降级不是错误页:控制器仍然造出来,图还能用。
+    expect(fake.created).toHaveLength(1);
+    view.unmount();
+    await microtasks();
+  });
+
   it('控制器初始化失败 → 数据源不可用 + 重试,并给出可读说明', async () => {
     fake.failCreate = true;
     mountServer();

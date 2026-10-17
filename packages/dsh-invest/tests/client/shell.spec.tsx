@@ -104,7 +104,7 @@ async function ticks(): Promise<void> {
 /** 挂 shell(默认注入假 socket)。 */
 function mountTestShell(
   ctx: TestCtx = new TestCtx(),
-  options: { epoch?: number; fetchImpl?: FetchLike; url?: string } = {},
+  options: { epoch?: number; fetchImpl?: FetchLike; url?: string; timeoutMs?: number } = {},
 ): Shell {
   return mountShell(ctx, { WebSocketImpl: FakeSocket, ...options });
 }
@@ -801,6 +801,30 @@ describe('documents 客户端', () => {
     const shell = mountTestShell();
     await shell.documents.read();
     expect(calls).toEqual(['/dsh-invest/chart']);
+  });
+
+  test('每次读/写都带超时信号:挂住的请求会被 abort(read 拒绝、commit 按 timeout 返回)', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const shell = mountTestShell(undefined, {
+      timeoutMs: 5,
+      fetchImpl: (_input, init) => {
+        signals.push(init?.signal);
+        return new Promise<FetchResponseLike>((_resolve, reject) => {
+          // 真实网络挂住:永远不 resolve,只可能在 abort 时拒绝。
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted by timeout')));
+        });
+      },
+    });
+
+    // 读超时 = 一次读失败(ChartPage 据此降级),不是永恒的 loading。
+    await expect(shell.documents.read()).rejects.toThrow();
+    // 写超时 = 状态未知,按已有的 timeout 语义返回 —— 不冒未处理拒绝。
+    expect(await shell.documents.commit({ symbol: 'ETH' }, 1)).toMatchObject({
+      ok: false,
+      code: 'timeout',
+    });
+    expect(signals).toHaveLength(2);
+    expect(signals.every((signal) => signal !== undefined)).toBe(true);
   });
 });
 
