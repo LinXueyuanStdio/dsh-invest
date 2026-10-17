@@ -33,7 +33,8 @@
 ## 仓库结构(M0 起)
 
 ```
-package.json               workspace 根(private):脚本一律**转发**到核心包
+package.json               workspace 根(private):脚本一律**转发**到各包;根 check:all
+                           串起 pine 构建 → 核心 check:all → pine check:all
 pnpm-workspace.yaml        workspace 成员声明(唯一事实源;根 package.json 里没有
                            `workspaces` 字段)+ pnpm 的供应链策略(allowBuilds,
                            以及 minimumReleaseAge 为什么不设豁免)
@@ -247,10 +248,11 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
 ## 提交前
 
 ```bash
-pnpm run check:all   # build → typecheck(src+tests) → 产物语法 → verify → verify:plugin → coverage
+pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/verify/verify:plugin/coverage)→ pine check:all
 ```
 
-`check:all` 是 `prepublishOnly` 与 CI 用的同一条链。单独迭代时:
+根 `check:all` 是 CI 用的那条链;核心包的 `prepublishOnly` 仍只跑**核心自己**的
+`check:all`("先 pine"只是为了核心的跨包 verify 能看到 pine 产物)。单独迭代时:
 
 ```bash
 # 从根跑单测要指名包:pnpm 的 isolated node_modules 让根目录**看不到** vitest,

@@ -34,7 +34,7 @@ references/             8 个参照项目的 symlink（只读）
 
 ```bash
 pnpm install            # workspace 根；成员在 pnpm-workspace.yaml，锁文件是 pnpm-lock.yaml
-pnpm run check:all      # build → typecheck → 产物语法 → verify → verify:plugin → coverage
+pnpm run check:all      # pine build → 核心 check:all → pine check:all（含 typecheck / verify / coverage）
 pnpm run dev:watch      # 监听核心包两半；每次重建都会说明「该重启 dsh」还是「刷新页面」
 pnpm run dev:web        # 重启 dsh web（先杀旧实例），打印带 token 的 URL
 pnpm run dev:register   # 把核心包注册进 profile
@@ -45,15 +45,16 @@ pnpm run dev:register   # 把核心包注册进 profile
 到根，每个包只看得见自己声明过的依赖，安装脚本默认不执行（要跑的要列进
 [`pnpm-workspace.yaml`](./pnpm-workspace.yaml) 的 `allowBuilds`）。
 
-根目录的脚本一律是**转发**到 `packages/dsh-invest` 的；包自己的构建工具链
-（`esbuild-config.mjs` / `build.mjs` / `verify.mjs` / `verify-plugin.mjs` / `watch.mjs`）
-也随包走。等第二个子插件落地时再把这套工具链**上提到根目录并参数化**——
-现在提前抽只会得到一份没有第二个消费者的抽象。
+根目录的脚本一律是**转发**到各包的；根 `check:all` 的顺序是 **pine 构建 → 核心
+`check:all` → pine `check:all`**（核心的 `verify` 会跨包断言 pine 的产物）。核心的构建
+工具链（`esbuild-config.mjs` / `build.mjs` / `verify.mjs` / `verify-plugin.mjs` /
+`watch.mjs`）随核心包走；pine 的在 `packages/dsh-invest-pine/scripts/`，它复用核心的
+`CLIENT_EXTERNAL` 与 banner/footer helper，配置独立成 `build-config.mjs`。
 
 ## 状态
 
 **架构文档已完成**（[`docs/architecture/`](./docs/architecture/)，13 篇 + 索引），
-**核心包已成形**：`packages/dsh-invest` 49 个源文件 / 6,616 行，21 个测试文件 / 390 个用例。
+**核心包已成形**：`packages/dsh-invest` 49 个源文件 / 6,616 行，46 个测试文件 / 1,078 个用例。
 
 | 子系统 | 状态 |
 |---|---|
@@ -75,8 +76,9 @@ pnpm run dev:register   # 把核心包注册进 profile
 验证：
 
 ```bash
-pnpm run check:all   # build → typecheck → 产物语法 → verify → verify:plugin → coverage
-# 21 个测试文件 / 390 个用例 · 语句 100% · 行 100% · 分支 98.74% · 函数 98.15%
+pnpm run check:all   # pine build → 核心 check:all → pine check:all
+# 核心 1,078 个用例 · 语句 100% · 行 100% · 分支 98.26% · 函数 98.18%
+# pine   61 个用例 · 语句 100% · 行 100% · 分支 99.29% · 函数 100%
 ```
 
 ## 许可证边界
@@ -88,13 +90,16 @@ pnpm run check:all   # build → typecheck → 产物语法 → verify → verif
 | [`packages/dsh-invest`](./packages/dsh-invest)(核心) | MIT | 独立发布;全文见 [`LICENSE`](./packages/dsh-invest/LICENSE) |
 | [`packages/dsh-invest-pine`](./packages/dsh-invest-pine)(Pine 引擎) | AGPL-3.0-only | **分开分发**;全文见 [`LICENSE`](./packages/dsh-invest-pine/LICENSE) |
 
-- **MIT 包从不打包 AGPL 代码。** 核心 `dsh-invest` 的产物只由 MIT 源码与
-  Apache-2.0 的 `@luxalgo/vela` 构成(后者的 NOTICE 与许可全文见
-  [`packages/dsh-invest/THIRD-PARTY-NOTICES.md`](./packages/dsh-invest/THIRD-PARTY-NOTICES.md))。
+- **MIT 包从不打包 AGPL 代码。** 核心 `dsh-invest` 的产物 = MIT 源码 + Apache-2.0 的
+  `@luxalgo/vela` + 它打包进来的 MIT 依赖(18 个 `@zag-js/*` 交互原语)。也就是说
+  **只有 MIT / Apache-2.0**,许可证边界没有因为这次补全第三方清单而改变;逐项声明、
+  版权行与许可全文见
+  [`packages/dsh-invest/THIRD-PARTY-NOTICES.md`](./packages/dsh-invest/THIRD-PARTY-NOTICES.md)。
   核心的 `dependencies` 里没有 `dsh-invest-pine`,也没有 `pinets`。
 - **AGPL 只随 pine 走。** `dsh-invest-pine` 自己声明 `AGPL-3.0-only`,它的浏览器产物
-  打包了同样 AGPL 的 `pinets` 与 `@luxalgo/vela-pinets`;逐项声明与 Vela 的
-  Apache-2.0 NOTICE 见
+  打包了同样 AGPL 的 `pinets` 与 `@luxalgo/vela-pinets`;它还随 `pinets` 带进三个 MIT
+  依赖(`acorn` / `acorn-walk` / `astring`),以及 `@luxalgo/vela/plugin` 的
+  Apache-2.0 NOTICE。逐项声明见
   [`packages/dsh-invest-pine/THIRD-PARTY-NOTICES.md`](./packages/dsh-invest-pine/THIRD-PARTY-NOTICES.md)。
 - **两个包只通过服务面连接。** pine 通过宿主提供的 `investEngines` 服务注册引擎;
   核心既不知道、也不 import pine,pine 只 `import type` 核心的契约类型。不装 pine

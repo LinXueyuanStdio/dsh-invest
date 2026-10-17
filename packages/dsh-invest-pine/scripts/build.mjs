@@ -10,59 +10,20 @@
  *
  * 构建后跑自检 —— 它们拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误。
  */
-import {
-  CLIENT_EXTERNAL,
-  CLIENT_FOOTER,
-  clientBanner,
-} from '../../dsh-invest/scripts/esbuild-config.mjs';
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
-
-const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-
-/*
- * externals 与 factory 外壳来自**核心的构建配置**,不在这里复制一份:
- * 宿主平台的种子模块表只有一份,复制出来的列表迟早会与核心漂移,而漂移的表现是
- * 「核心的图表能加载、pine 的注册半却少 require 一个模块」。
- * banner 的包名仍是**本包**的 —— Desktop 校验 loader id 与各自包名一致。
- */
-const BANNER = clientBanner(pkg.name);
-const FOOTER = CLIENT_FOOTER;
-
-/** host 半:node 20 ESM;pinets 由 peer 提供,核心不 import。 */
-const HOST_BUILD = {
-  entryPoints: ['src/index.ts'],
-  outfile: 'lib/index.js',
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  target: 'node20',
-  sourcemap: true,
-  external: ['dsh-invest', 'pinets'],
-  charset: 'utf8',
-};
+import {
+  CLIENT_BANNER,
+  CLIENT_BUILD,
+  CLIENT_FOOTER,
+  HOST_BUILD,
+  pkg,
+} from './build-config.mjs';
 
 /*
- * 浏览器半:CJS factory。
- *
- * `@deepseek-ai/*` 与 react 是宿主种子模块(列表从核心配置来);`dsh-invest` 是
- * 本包的 peer,浏览器端由宿主 loader 从 profile 解析。其余三个 Vela/pinets 包
- * 刻意**不** external —— 不打包就等于装上了跑不起来。
+ * 配置住在 `build-config.mjs`,与配置判据(`tests/build/config.spec.ts`)共用同一份
+ * 对象 —— 复制一份选项迟早会让「测的配置」与「构建用的配置」分叉。
  */
-const CLIENT_BUILD = {
-  entryPoints: ['src/client/index.ts'],
-  outfile: 'lib/client.js',
-  bundle: true,
-  format: 'cjs',
-  platform: 'browser',
-  target: ['es2022'],
-  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
-  mainFields: ['browser', 'module', 'main'],
-  charset: 'utf8',
-  sourcemap: true,
-  banner: { js: BANNER },
-  footer: { js: FOOTER },
-};
 
 await rm('lib', { recursive: true, force: true });
 await mkdir('lib', { recursive: true });
@@ -80,10 +41,10 @@ if (indexJs.trim() === '') problems.push('lib/index.js 为空');
 if (clientJs.trim() === '') problems.push('lib/client.js 为空');
 
 // Desktop 校验 ModuleLoader id === package.json name;写错等于插件永远不注册。
-if (!clientJs.startsWith(BANNER)) {
+if (!clientJs.startsWith(CLIENT_BANNER)) {
   problems.push(`lib/client.js 的 banner id 与包名(${pkg.name})不一致 —— Desktop 会拒绝加载。`);
 }
-if (!clientJs.includes(FOOTER.trim())) {
+if (!clientJs.includes(CLIENT_FOOTER.trim())) {
   problems.push('lib/client.js 缺少收尾的 factory footer。');
 }
 // `lib/` 会产出 .map(浏览器 devtools 用),但 `files` 是显式清单:map 内嵌全部源码,
@@ -100,9 +61,24 @@ if (CORE_IMPORT.test(indexJs)) {
 if (CORE_IMPORT.test(clientJs)) {
   problems.push('lib/client.js 运行期 import 了核心 —— 只允许 `import type`。');
 }
-// 真实导出说明符是 `dsh-invest/client`(不是内部路径 `dsh-invest/lib/client`)。
-if (clientJs.includes('dsh-invest/client')) {
-  problems.push('lib/client.js 里出现了 `dsh-invest/client` —— 核心的浏览器半被打进来了。');
+/*
+ * 核心浏览器半**不能**被打进来。只查 `dsh-invest/client` 这类说明符是查不出来的:
+ * 一旦 client external 漏掉 `'dsh-invest'`,esbuild 会把核心内联进来,而那个说明符
+ * 会**随之消失** —— 所有闸门照样绿。所以同时查核心产物里的运行期字符串标记,
+ * 它们不会因为 bundle 而改变。
+ */
+for (const marker of [
+  'dsh-invest/lib/client',
+  'dsh-invest/client',
+  'dsh-invest-chart-canvas',
+  'chart.status.loading',
+  'sidebar.right.pane.tab',
+  'dsh-invest.windows',
+  '/dsh-invest/health',
+]) {
+  if (clientJs.includes(marker)) {
+    problems.push(`lib/client.js 里出现了核心浏览器半标记「${marker}」—— 核心被打进来了。`);
+  }
 }
 // 「核心源码没进 host 产物」的判据:核心自己的路由前缀与处理器标识都不该出现。
 for (const marker of ['/dsh-invest/health', 'createInvestHandler', 'LIFECYCLE_STAGES']) {

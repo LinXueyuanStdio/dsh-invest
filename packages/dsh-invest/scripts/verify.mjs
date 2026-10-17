@@ -768,13 +768,27 @@ console.log('跨包产物与清单:');
 const CORE_ROOT = new URL('../', import.meta.url);
 const corePkg = JSON.parse(await readFile(new URL('package.json', CORE_ROOT), 'utf8'));
 
-// react 必须是 external:打进产物会让浏览器里出现第二个 React 实例,hooks 直接抛错。
-check(clientCode.includes('require("react")'), '核心 lib/client.js 里 react 保持为外部 require');
 /*
- * Vela 不能 external(宿主模块表里没有它),所以「图表页真的在产物里」得有一条判据。
- * 类名来自 src/client/styles.ts,是图表容器的真实标记,不是注释里的字符串。
+ * 平台种子模块必须保持 external。查**实际被 value-import** 的那几个:
+ * 任何一个漏标,esbuild 都会把它(以及它的传递依赖)打进产物,版本与实例数都失控。
+ * `react-dom` 本包没有 value-import,所以用 jsx 运行时与宿主 UI 原语作为另外两条判据。
  */
-check(clientCode.includes('dsh-invest-chart'), '核心 lib/client.js 里带 Vela 图表页标记(dsh-invest-chart)');
+for (const external of ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives']) {
+  check(
+    clientCode.includes(`require(${JSON.stringify(external)})`),
+    `核心 lib/client.js 里 ${external} 保持为外部 require`,
+  );
+}
+/*
+ * Vela 不能 external(宿主模块表里没有它),所以「图表页与它的样式真的在产物里」
+ * 得有一条判据。两个标记各自指向一层:
+ *  · `dsh-invest-chart-canvas` 是图表页的 DOM 类名(src/client/components/chart-page.tsx);
+ *  · `chart.status.loading` 是样式表里的规则名(src/client/styles.ts)。
+ * 只查 CSS 容器名(如旧的 `dsh-invest-chart`)在「页面组件丢了、样式还在」时仍会绿。
+ */
+for (const marker of ['dsh-invest-chart-canvas', 'chart.status.loading']) {
+  check(clientCode.includes(marker), `核心 lib/client.js 里图表页与样式已打包(${marker})`);
+}
 
 const coreDependencies = corePkg.dependencies ?? {};
 check(
@@ -817,12 +831,24 @@ if (!(await exists(pineClientPath))) {
   const pineClientCode = await readFile(pineClientPath, 'utf8');
   const pinePkg = JSON.parse(await readFile(new URL('package.json', PINE_ROOT), 'utf8'));
 
-  // `dsh-invest/client` 是真实导出;`dsh-invest/lib/client` 根本不存在 —— 两个都查,
-  // 因为把核心浏览器半打进 pine 的写法可能落在任一个说明符上。
-  for (const specifier of ['dsh-invest/lib/client', 'dsh-invest/client']) {
+  /*
+   * 只查 `dsh-invest/client` / `dsh-invest/lib/client` 是**不够**的:一旦 pine 的
+   * client external 漏掉 `'dsh-invest'`,esbuild 会把核心内联进来,说明符随之消失,
+   * 所有闸门照样绿。所以同时查核心产物里的运行期字符串标记 —— 它们不会因为
+   * bundle 而改变。
+   */
+  for (const marker of [
+    'dsh-invest/lib/client',
+    'dsh-invest/client',
+    'dsh-invest-chart-canvas',
+    'chart.status.loading',
+    'sidebar.right.pane.tab',
+    'dsh-invest.windows',
+    '/dsh-invest/health',
+  ]) {
     check(
-      !pineClientCode.includes(specifier),
-      `pine lib/client.js 不引用核心浏览器半(${specifier})`,
+      !pineClientCode.includes(marker),
+      `pine lib/client.js 不含核心浏览器半标记(${marker})`,
     );
   }
 
@@ -859,7 +885,13 @@ if (!(await exists(pineClientPath))) {
     check(await exists(new URL(entry, PINE_ROOT)), `pine files 条目存在(${entry})`);
   }
 
-  const pineLicense = await readFile(new URL('LICENSE', PINE_ROOT), 'utf8');
+  // 读不到 LICENSE 也只记一条失败,不要在半路抛出去 —— 那会让整份汇总消失。
+  let pineLicense = '';
+  try {
+    pineLicense = await readFile(new URL('LICENSE', PINE_ROOT), 'utf8');
+  } catch {
+    pineLicense = '';
+  }
   check(
     Buffer.byteLength(pineLicense) > 30_000,
     'pine LICENSE 是 AGPL 全文(>30KB)',
@@ -868,7 +900,7 @@ if (!(await exists(pineClientPath))) {
   check(
     pineLicense.trimStart().startsWith('GNU AFFERO GENERAL PUBLIC LICENSE'),
     'pine LICENSE 以 AGPL 标题开头',
-    pineLicense.trimStart().slice(0, 60),
+    pineLicense === '' ? '读不到 LICENSE' : pineLicense.trimStart().slice(0, 60),
   );
   check(
     pinePkg.dsh?.client?.platform === 'web',

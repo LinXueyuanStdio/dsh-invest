@@ -1,20 +1,22 @@
 # 第三方声明 / Third-Party Notices
 
-`dsh-invest` 的 npm 包里带**一份**第三方运行时代码:`@luxalgo/vela`(Apache-2.0),
-它被 esbuild 打进 `lib/client.js`。这份文件说明为什么,并把 Apache-2.0 要求随分发
-一起给出的 NOTICE 与许可全文放在下面。
+`dsh-invest` 的 npm 包里带**两类**第三方运行时代码:`@luxalgo/vela`(Apache-2.0)与
+18 个 `@zag-js/*` 包(MIT),它们都被 esbuild 打进 `lib/client.js`。这份文件说明为什么,
+并把随分发必须给出的 NOTICE 与许可全文放在下面。
 
 ## 结论
 
 | 角色 | 有没有第三方代码进包 | 说明 |
 |---|---|---|
 | `lib/index.js`(host 半) | **没有** | 自包含 ESM,零 import(`@deepseek-ai/*` 只用到类型,构建期被擦除) |
-| `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.8.4 | 图表库,Apache-2.0;打包进产物(不是 external),NOTICE 见下 |
+| `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.8.4(Apache-2.0)+ `@zag-js/*` 1.46.0(MIT) | 图表库与它的交互原语;打包进产物(不是 external),许可与 NOTICE 见下 |
 | 构建期 | 不适用 | `esbuild` 是 `devDependencies`,只在构建时跑,产物里没有它 |
 
 Vela **不能**标成 external:宿主的平台模块表里没有它,而它是图表页的运行时依赖
 (WebGL/Canvas 渲染、画线模型、数据源路由)。所以它按 Apache-2.0 §4 随产物分发,
-下面附 NOTICE 与许可全文。本包自己的代码仍是 `LICENSE` 里的 MIT。
+下面附 NOTICE 与许可全文。Vela 的菜单/对话框/tooltip 等交互原语来自 18 个 `@zag-js/*`
+包(MIT),它们随 Vela 一起被打进同一个产物,所以也在这里列出。本包自己的代码仍是
+`LICENSE` 里的 MIT。
 
 ## 运行期依赖(不打包,由宿主提供)
 
@@ -51,6 +53,52 @@ Vela **不能**标成 external:宿主的平台模块表里没有它,而它是图
 `effect` / `inject`),并且**只通过结构切面**使用它们:`src/client/types.ts` 里是这些
 契约的最小重述,不 `value-import` 任何 `@deepseek-ai/*` 包。类型相关的一切都在构建期被
 擦除,所以 host 半产物里连一条 import 都没有。
+
+---
+
+# `@zag-js/*`(随 `lib/client.js` 分发)
+
+- 包名 / 版本:`@zag-js/*` 1.46.0(下表;由 `@luxalgo/vela` 的 `^1.42.0` 解析而来)
+- 许可:MIT License
+- 版权:Copyright (c) 2021 Chakra UI
+- 项目页:<https://github.com/chakra-ui/zag>
+- 用途:Vela 的菜单 / 对话框 / tooltip / focus 管理等交互原语。Vela 被打进
+  `lib/client.js` 时,它们一并进入产物 —— 所以这些包与 Vela 是**同一次分发**。
+
+| 包 | 包 | 包 |
+|---|---|---|
+| `@zag-js/anatomy` | `@zag-js/aria-hidden` | `@zag-js/core` |
+| `@zag-js/dialog` | `@zag-js/dismissable` | `@zag-js/dom-query` |
+| `@zag-js/focus-trap` | `@zag-js/focus-visible` | `@zag-js/interact-outside` |
+| `@zag-js/menu` | `@zag-js/popper` | `@zag-js/rect-utils` |
+| `@zag-js/remove-scroll` | `@zag-js/store` | `@zag-js/tooltip` |
+| `@zag-js/types` | `@zag-js/utils` | `@zag-js/vanilla` |
+
+## MIT License(逐字)
+
+```text
+MIT License
+
+Copyright (c) 2021 Chakra UI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ---
 
