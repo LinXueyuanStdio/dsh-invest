@@ -51,6 +51,8 @@ jsdom 只能钉住控制器发出的 `setMarket({data: []})` 契约;真实网络
 **诚实边界**:Pine 引擎的**真实**编译/执行由 `dsh-invest-pine` 的 61 条测试与
 `tests/client/chart/actions.spec.ts` 的假引擎两端钉住;设计 §14.5 的三条断言在
 动作/文档层有覆盖,但真实浏览器里的“画布上真的多了一条线”是手工项。
+`displayed:false` 只是动作/端口契约(假控制器按需抛错才成立):Vela 的
+`addIndicator` 是 fail-soft、从不抛错,所以这条分支**没有**在真实 Vela 上验证过。
 
 ## 场景 3:自己画一条线,agent 能读到(§15)
 
