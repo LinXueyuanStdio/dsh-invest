@@ -8,7 +8,6 @@
  * @module dsh-invest-pine/shared/run
  */
 
-import { PineTS } from 'pinets';
 import type {
   EngineBar,
   EngineOutput,
@@ -37,8 +36,8 @@ export interface PineRunner {
   run(script: string): Promise<{ plots?: unknown; warnings?: unknown }>;
 }
 
-/** 构造 runner。默认是真 pinets;测试可以换掉。 */
-export type PineFactory = (bars: PineBar[]) => PineRunner;
+/** 构造 runner。默认是真 pinets;测试可以换掉。可以异步(懒加载 peer)。 */
+export type PineFactory = (bars: PineBar[]) => PineRunner | Promise<PineRunner>;
 
 /** 一次批量运行的选项(与 `InvestEngine.run` 的 opts 兼容)。 */
 export interface RunPineOptions {
@@ -169,24 +168,34 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
+/** 已经带错误码的错误(如 `engine-missing`)原样往上走,不再裹成 `line N:`。 */
+function isCodedError(error: unknown): boolean {
+  return error instanceof Error && typeof (error as { code?: unknown }).code === 'string';
+}
+
 /**
  * 把 pinets 的 `plots` 映射成契约形状。
  *
- * `values` 与输入 bars 等长是**契约**,但 pinets 在脚本引用未来值时给的是 NaN;
- * 这里统一成 `null`,让下游只面对一种「缺失」。
+ * `values` 与输入 bars 等长是**契约**:pinets 只返回它有值的点,而下游按 bar 下标
+ * 画线。所以这里按 `barCount` 定长补齐/截断 —— 少一个点就让整条线错位一格。
+ * pinets 在脚本引用未来值时给的是 NaN,统一成 `null`,让下游只面对一种「缺失」。
  * @param raw - `context.plots`(未经验证)。
+ * @param barCount - 输入 bars 的根数(`values` 的目标长度)。
  * @returns 指标线数组。
  */
-function mapPlots(raw: unknown): EnginePlot[] {
+function mapPlots(raw: unknown, barCount: number): EnginePlot[] {
   if (typeof raw !== 'object' || raw === null) return [];
   const plots: EnginePlot[] = [];
-  for (const [key, entry] of Object.entries(raw as Record<string, PinePlotEntry>)) {
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     // 绘图容器(`__labels__` / `__lines__` / …)不是数值序列。
     if (key.startsWith('__')) continue;
-    const data = entry.data ?? [];
+    // pinets 版本漂移时条目可能不是对象:退化成一整条 null,而不是让整次运行失败。
+    const entry = (typeof value === 'object' && value !== null ? value : {}) as PinePlotEntry;
+    const data = Array.isArray(entry.data) ? entry.data : [];
     const color = entry.options?.color ?? data[0]?.options?.color;
-    const values = data.map((point) => {
-      const value = point.value;
+    const values = Array.from({ length: barCount }, (_, index) => {
+      const point = data[index];
+      const value = point?.value;
       return typeof value === 'number' && Number.isFinite(value) ? value : null;
     });
     const title = entry.title ?? key;
@@ -195,8 +204,16 @@ function mapPlots(raw: unknown): EnginePlot[] {
   return plots;
 }
 
+/** pinets 的告警用 `bar`(0 基),契约用 `line`(1 基);优先保留显式的 `line`。 */
+function warningLine(entry: { line?: unknown; bar?: unknown }): number | undefined {
+  const line = toLineNumber(entry.line);
+  if (line !== undefined) return line;
+  const bar = toLineNumber(entry.bar);
+  return bar === undefined ? undefined : bar + 1;
+}
+
 /**
- * 把 pinets 的运行时告警投影成契约形状(只保留消息)。
+ * 把 pinets 的运行时告警投影成契约形状。
  * @param raw - `context.warnings`(未经验证)。
  * @returns 告警数组;形状不对时是空数组。
  */
@@ -209,15 +226,50 @@ function mapWarnings(raw: unknown): EngineWarning[] {
       && entry !== null
       && typeof (entry as { message?: unknown }).message === 'string'
     ) {
-      warnings.push({ message: (entry as { message: string }).message });
+      const record = entry as { message: string; line?: unknown; bar?: unknown };
+      const line = warningLine(record);
+      warnings.push(line === undefined
+        ? { message: record.message }
+        : { message: record.message, line });
     }
   }
   return warnings;
 }
 
-/** 默认 runner:真的 pinets。 */
-function defaultPine(bars: PineBar[]): PineRunner {
-  return new PineTS(bars);
+/**
+ * pinets 缺失时的编码错误。
+ *
+ * `code` 是宿主动作层的错误码(`engine-missing` 已经在核心的错误码表里)——
+ * 装了这个包却没装 peer,症状应该是一句「请安装 pinets」,而不是模块解析栈。
+ * @param cause - 动态 import 的原始错误。
+ * @returns 带 `code: 'engine-missing'` 的 Error。
+ */
+function engineMissingError(cause: unknown): Error {
+  const error = new Error(
+    '缺少 pinets:host 半需要它来执行 Pine 脚本(安装:pnpm add pinets)。',
+    { cause },
+  );
+  (error as Error & { code?: string }).code = 'engine-missing';
+  return error;
+}
+
+/**
+ * 默认 runner:真的 pinets,且**懒加载**。
+ *
+ * 顶层 import 会让 host 半在 pinets peer 缺席时直接加载失败 —— 连 `apply` 都到不了,
+ * 注册表里就不会有 `pine`。动态 import 把失败推迟到第一次真正运行脚本,并且能给出
+ * 可识别的 `engine-missing`。
+ * @param bars - pinets 的 K 线。
+ * @returns 能 run 的 runner。
+ */
+async function defaultPine(bars: PineBar[]): Promise<PineRunner> {
+  let pinets: typeof import('pinets');
+  try {
+    pinets = await import('pinets');
+  } catch (error) {
+    throw engineMissingError(error);
+  }
+  return new pinets.PineTS(bars);
 }
 
 /**
@@ -235,15 +287,17 @@ export async function runPine(
   assertNotAborted(opts.signal);
   const createPine = opts.createPine ?? defaultPine;
   try {
-    const context = await createPine(bars.map(toPineBar)).run(script);
+    const runner = await createPine(bars.map(toPineBar));
+    const context = await runner.run(script);
     assertNotAborted(opts.signal);
     return {
-      plots: mapPlots(context.plots),
+      plots: mapPlots(context.plots, bars.length),
       warnings: mapWarnings(context.warnings),
     };
   } catch (error) {
     // AbortError 是「用户/页面要求停」,不是脚本错误;不能裹成 `line N:`。
-    if (isAbortError(error)) throw error;
+    // 带 code 的错误(engine-missing)同理:动作层靠 code 翻译,不能丢。
+    if (isAbortError(error) || isCodedError(error)) throw error;
     throw normalizeError(error);
   }
 }

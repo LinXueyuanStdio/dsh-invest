@@ -19,11 +19,15 @@ const BARS: EngineBar[] = Array.from({ length: 10 }, (_, index) => ({
 const PLOT_CLOSE = '//@version=6\nindicator("t")\nplot(close)';
 
 describe('createHostPineEngine', () => {
-  it('声明 pine / host / 三项能力', () => {
+  it('声明 pine / host / 能力(批量执行没有增量/可视区间,inputs 未接通)', () => {
     const engine = createHostPineEngine();
     expect(engine.language).toBe('pine');
     expect(engine.side).toBe('host');
-    expect(engine.capabilities).toEqual({ incremental: true, visibleRange: true, inputs: true });
+    expect(engine.capabilities).toEqual({
+      incremental: false,
+      visibleRange: false,
+      inputs: false,
+    });
     // 批处理适配器不提供图表工厂。
     expect(engine.velaEngine).toBeUndefined();
   });
@@ -91,5 +95,13 @@ describe('createHostPineEngine', () => {
       takerBuyQuoteAssetVolume: 0,
       ignore: 0,
     }]);
+  });
+
+  it('createPine 抛 engine-missing 时原样传播,不被归一化吞掉 code', async () => {
+    const coded = Object.assign(new Error('缺少 pinets'), { code: 'engine-missing' });
+
+    await expect(runPine('x', BARS, {
+      createPine: () => { throw coded; },
+    })).rejects.toBe(coded);
   });
 });

@@ -81,15 +81,17 @@ if (!clientJs.includes(FOOTER.trim())) {
   problems.push('lib/client.js 缺少收尾的 factory footer。');
 }
 
-// 核心只能是类型依赖:两个产物里都不该出现运行期的 dsh-invest。
-if (/from\s+["']dsh-invest["']/.test(indexJs) || /require\(["']dsh-invest["']\)/.test(indexJs)) {
+// 核心只能是类型依赖:两个产物里都不该出现运行期的 dsh-invest(含副作用 import)。
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/;
+if (CORE_IMPORT.test(indexJs)) {
   problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`。');
 }
-if (/from\s+["']dsh-invest["']/.test(clientJs) || /require\(["']dsh-invest["']\)/.test(clientJs)) {
+if (CORE_IMPORT.test(clientJs)) {
   problems.push('lib/client.js 运行期 import 了核心 —— 只允许 `import type`。');
 }
-if (clientJs.includes('dsh-invest/lib/client')) {
-  problems.push('lib/client.js 里出现了 `dsh-invest/lib/client` —— 核心的浏览器半被打进来了。');
+// 真实导出说明符是 `dsh-invest/client`(不是内部路径 `dsh-invest/lib/client`)。
+if (clientJs.includes('dsh-invest/client')) {
+  problems.push('lib/client.js 里出现了 `dsh-invest/client` —— 核心的浏览器半被打进来了。');
 }
 // 「核心源码没进 host 产物」的判据:核心自己的路由前缀与处理器标识都不该出现。
 for (const marker of ['/dsh-invest/health', 'createInvestHandler', 'LIFECYCLE_STAGES']) {
@@ -106,9 +108,13 @@ if (/require\(["']pinets["']\)/.test(clientJs)) {
 for (const marker of ['PineWorkerEngine', 'PineEngine']) {
   if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有 ${marker} —— Vela 引擎没被打包。`);
 }
-// pinets 的转译器标识;缺失说明没打进来(vela-pinets 自己也带一份,但宿主用不到时不该省)。
-if (!clientJs.includes('@version=')) {
-  problems.push('lib/client.js 里没有 pinets 的 `@version=` 处理痕迹 —— pinets 可能没被打包。');
+// 两个打包证据,各自指向一个包:
+// · `PineTS`/`@version=` 来自 pinets(动态 import 必须被 esbuild 收进 bundle);
+// · `stableSeriesId` 来自 @luxalgo/vela/plugin 的导出 —— 不是 pinets 的转译器痕迹。
+for (const marker of ['PineTS', '@version=', 'stableSeriesId']) {
+  if (!clientJs.includes(marker)) {
+    problems.push(`lib/client.js 里没有「${marker}」—— pinets 或 @luxalgo/vela/plugin 没被打包。`);
+  }
 }
 
 if (problems.length > 0) {

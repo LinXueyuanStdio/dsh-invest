@@ -8,8 +8,12 @@
  *    错过晚到的服务。`inject` 回调是唯一「到了就接、不来就什么都不做」的写法。
  * 2. **服务缺席/形状不符只告警**:装错 profile 的症状应该是一行日志,而不是让
  *    宿主页面起不来。
- * 3. **注册包在 `ctx.effect` 里**:卸载插件(或重载页面)时必须撤掉注册表里的
- *    条目,否则旧的引擎会挡住同语言的新注册。
+ * 3. **注册包在 `effect` 里**:卸载插件(或重载页面)时必须撤掉注册表里的条目,
+ *    否则旧的引擎会挡住同语言的新注册。注入回调自己的 `effect` 优先(它更贴近该
+ *    服务的生命周期),没有才退回外层 `ctx.effect`。
+ *
+ * 另外:这一层是**装配期**代码,任何一步失败(构造、重复注册、effect 拒绝)都只
+ * 告警 —— `apply` 抛出去会连累整个宿主启动。
  *
  * @module dsh-invest-pine/shared/register
  */
@@ -21,9 +25,11 @@ export interface EngineRegistryLike {
   register(engine: InvestEngine): () => void;
 }
 
-/** 注入回调收到的 context(只用到 `get`)。 */
+/** 注入回调收到的 context(只用 `get`/`effect`)。 */
 export interface InjectedCtxLike {
   get(name: string): unknown;
+  /** cordis 的注入作用域也可能带 effect;有就优先用它。 */
+  effect?(fn: () => (() => void) | void, label?: string): unknown;
 }
 
 /**
@@ -39,11 +45,11 @@ export interface CtxLike {
     deps: readonly string[],
     fn: (injected: InjectedCtxLike) => void,
   ): unknown;
-  effect?(fn: () => () => void, label?: string): unknown;
+  effect?(fn: () => (() => void) | void, label?: string): unknown;
 }
 
 export interface RegisterEngineOptions {
-  /** `ctx.effect` 的 label(诊断用),例如 `pine:host`。 */
+  /** effect 的 label(诊断用),例如 `pine:host`。 */
   label: string;
   /** 服务到位时才造引擎:服务不来就不构造(Worker 也不要白起)。 */
   create: () => InvestEngine;
@@ -56,6 +62,11 @@ function isRegistry(value: unknown): value is EngineRegistryLike {
   return typeof value === 'object'
     && value !== null
     && typeof (value as { register?: unknown }).register === 'function';
+}
+
+/** 诊断里只放一行人类可读的消息,不把整个错误对象打进日志。 */
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -80,14 +91,38 @@ export function registerEngine(ctx: CtxLike, options: RegisterEngineOptions): vo
       return;
     }
 
-    const engine = options.create();
-    if (typeof ctx.effect !== 'function') {
+    let engine: InvestEngine;
+    try {
+      engine = options.create();
+    } catch (error) {
+      console.warn(`${PREFIX} 引擎构造失败:${describeError(error)}`);
+      return;
+    }
+
+    // 注入作用域的 effect 优先:它跟着这个服务的作用域销毁,比插件外层 ctx 更准。
+    const effect = typeof injected.effect === 'function' ? injected.effect : ctx.effect;
+
+    // 注册表对同语言重复注册会抛;那是一次可以解释的拒绝,不是本插件的崩溃。
+    const register = (): (() => void) | undefined => {
+      try {
+        return registry.register(engine);
+      } catch (error) {
+        console.warn(`${PREFIX} 引擎注册失败(可能同语言已注册):${describeError(error)}`);
+        return undefined;
+      }
+    };
+
+    if (typeof effect !== 'function') {
       // 没有 effect 就没有卸载钩子。注册仍然比不注册好:引擎能用,只是留到下次
       // 重挂载 —— 那种场景下同语言重复注册会抛错,所以必须把话说出来。
       console.warn(`${PREFIX} ctx.effect 不可用,引擎注册不会随卸载撤销`);
-      registry.register(engine);
+      register();
       return;
     }
-    ctx.effect(() => registry.register(engine), options.label);
+    try {
+      effect(() => register(), options.label);
+    } catch (error) {
+      console.warn(`${PREFIX} 引擎注册失败(可能同语言已注册):${describeError(error)}`);
+    }
   });
 }
