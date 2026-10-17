@@ -127,6 +127,10 @@ pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
   `c0d0dbd1…f7730c`,逐字节相同;报告追加进 `chart.json.reports`。
 - 界面:移除 `dsh-invest-pine` 的顶层 Vela import、改为 `prepare` 时惰性加载后,
   双工具条/大水印消失,EMA 正常叠加。
+- `chart.set_symbol` 实机切到 `HYPERLIQUID.HOST:ETH` 再切回 BTC,两条 EMA 均重算。
+- **场景 3 实机**:用户在图上画了一条趋势线,1 秒防抖后 `chart.json` 到 revision 13,
+  `drawings[0] = {id:"dw-1", type:"trendline", points:[{time:1791647708108.1, price:83643.20},
+  {time:1792223318918.9, price:82043.08}]}`;`chart.get_state` 原样读到。
 
 ## 已知的、明确不做的
 
