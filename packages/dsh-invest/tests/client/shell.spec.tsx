@@ -14,7 +14,13 @@ import { TAB_ID } from '../../src/client/constants.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { createInvestSettings } from '../../src/client/settings.ts';
-import { getShell, mountShell, type Shell } from '../../src/client/shell.ts';
+import {
+  getSessionId,
+  getShell,
+  mountShell,
+  setSessionId,
+  type Shell,
+} from '../../src/client/shell.ts';
 import { apply } from '../../src/client/index.ts';
 import type { FetchResponseLike, FetchLike } from '../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
@@ -110,10 +116,13 @@ function mountTestShell(
 }
 
 /** 渲染 tab 正文(真的 React)。 */
-function renderTab(): ReturnType<typeof mount> {
+function renderTab(
+  props: { sessionId?: unknown; useSession?: (selector: (snapshot: { sessionId?: unknown }) => unknown) => unknown } = {},
+): ReturnType<typeof mount> {
   return mount(createElement(InvestTab, {
     localeSource: createLocaleSource(),
     settings: createInvestSettings(),
+    ...props,
   }));
 }
 
@@ -146,6 +155,8 @@ beforeEach(() => {
 
 afterEach(() => {
   getShell()?.dispose();
+  // 会话 id 是模块级持有者:不重置会让下一条用例带着上一条的会话发请求。
+  setSessionId(undefined);
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -221,6 +232,30 @@ describe('mountShell', () => {
     expect(getShell()).toBeUndefined();
     const second = mountTestShell();
     expect(getShell()).toBe(second);
+  });
+});
+
+describe('会话 id 的落点', () => {
+  test('InvestTab 把 sessionId 写进请求头持有者', () => {
+    const view = renderTab({ sessionId: 'session-a' });
+    expect(getSessionId()).toBe('session-a');
+    view.unmount();
+  });
+
+  test('没有 sessionId 时用 useSession 选择器兜底', () => {
+    const useSession = (selector: (snapshot: { sessionId?: unknown }) => unknown): unknown =>
+      selector({ sessionId: 'session-b' });
+    const view = renderTab({ useSession });
+    expect(getSessionId()).toBe('session-b');
+    view.unmount();
+  });
+
+  test('两者都没有或值非法时保持「没有会话」', () => {
+    const useSession = (selector: (snapshot: { sessionId?: unknown }) => unknown): unknown =>
+      selector({});
+    const view = renderTab({ sessionId: 42, useSession });
+    expect(getSessionId()).toBeUndefined();
+    view.unmount();
   });
 });
 
@@ -663,6 +698,18 @@ describe('documents 客户端', () => {
     });
   });
 
+  test('read 在请求头里带当前会话 id(供 Host 选工作区)', async () => {
+    setSessionId('session-a');
+    const tracker = trackedFetch(async () => response(200, {
+      document: DEFAULT_CHART_DOCUMENT,
+      revision: 1,
+      source: 'file',
+    }));
+    const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
+    await shell.documents.read();
+    expect(tracker.calls[0]?.init?.headers).toEqual({ 'x-dsh-invest-session': 'session-a' });
+  });
+
   test('read 保留 backup source;未知 source 映射为 default', async () => {
     const backup = mountTestShell(undefined, {
       fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 5, source: 'backup' }),
@@ -732,6 +779,18 @@ describe('documents 客户端', () => {
       'x-dsh-invest-epoch': '17',
     });
     expect(JSON.parse(call?.init?.body ?? '')).toEqual({ patch: { symbol: 'ETH' }, baseRevision: 3 });
+  });
+
+  test('commit 也带会话头(与 epoch 并存,互不覆盖)', async () => {
+    setSessionId('session-a');
+    const tracker = trackedFetch(async () => response(200, { revision: 2 }));
+    const shell = mountTestShell(undefined, { epoch: 9, fetchImpl: tracker.fetchImpl });
+    await shell.documents.commit({ symbol: 'ETH' }, 1);
+    expect(tracker.calls[0]?.init?.headers).toEqual({
+      'content-type': 'application/json',
+      'x-dsh-invest-epoch': '9',
+      'x-dsh-invest-session': 'session-a',
+    });
   });
 
   test('commit 409 stale-revision 带当前 revision', async () => {

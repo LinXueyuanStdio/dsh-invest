@@ -999,7 +999,7 @@ function scriptedStore(script: {
 /** `apply` 的替身 ctx 与它经手的东西。 */
 interface CapturedApply {
   readonly ctx: Parameters<typeof apply>[0];
-  readonly tools: Array<{ execute(args: unknown): Promise<unknown> }>;
+  readonly tools: Array<{ execute(args: unknown, exec?: unknown): Promise<unknown> }>;
   readonly cleanups: Array<() => void>;
   engines?: ReturnType<typeof createEngineRegistry>;
 }
@@ -1021,7 +1021,9 @@ function captureApply(): CapturedApply {
         if (!deps.includes('tools')) return { dispose() { /* 单条撤销 */ } };
         fn({
           get: () => ({
-            register(tool: { execute(args: unknown): Promise<unknown> }): () => void {
+            register(tool: {
+              execute(args: unknown, exec?: unknown): Promise<unknown>;
+            }): () => void {
               tools.push(tool);
               return () => { /* 由 apply 的清理链负责 */ };
             },
@@ -1042,7 +1044,9 @@ function captureApply(): CapturedApply {
 }
 
 /** 从 `list_actions` 的清单里取动作名。 */
-async function actionNames(tool: { execute(args: unknown): Promise<unknown> }): Promise<string[]> {
+async function actionNames(
+  tool: { execute(args: unknown, exec?: unknown): Promise<unknown> },
+): Promise<string[]> {
   const result = (await tool.execute({ name: 'list_actions' })) as ActionResult;
   if (!result.ok) throw new Error(result.message);
   return (result.result as { actions: Array<{ name: string }> }).actions
@@ -1074,6 +1078,34 @@ describe('经 apply 注册的宿主动作', () => {
       // ctx.effect 注册:撤掉之后清单里就没有它了。
       for (const dispose of [...captured.cleanups].reverse()) dispose();
       expect(await actionNames(tool)).not.toContain('backtest.run');
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+    }
+  });
+
+  test('工具调用用 exec 的会话 cwd 当回测根(不依赖 DSH_INVEST_WORKSPACE)', async () => {
+    await writeRun();
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    delete process.env.DSH_INVEST_WORKSPACE;
+    try {
+      const captured = captureApply();
+      apply(captured.ctx);
+      captured.engines?.register(fakeEngine());
+      const tool = captured.tools[0];
+      if (tool === undefined) throw new Error('invest_action 没有注册');
+
+      // 第二次运行也走同一个根(缓存复用执行体与文档存储),结果仍落在 root。
+      for (let run = 0; run < 2; run += 1) {
+        const result = await tool.execute(
+          { name: 'backtest.run', args: { name: NAME } },
+          { agent: { session: { header: { cwd: root } } } },
+        ) as ActionResult;
+        expect(result.ok).toBe(true);
+        const value = (result as Extract<ActionResult, { ok: true }>).result as BacktestResult;
+        expect(value.resultPath).toBe(resultPath());
+        expect(value.reportAppended).toBe(true);
+      }
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;

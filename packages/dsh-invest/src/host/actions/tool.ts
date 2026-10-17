@@ -8,11 +8,12 @@
  */
 
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import {
   failure,
   type ActionErrorCode,
   type ActionResult,
+  type ActionRunContext,
 } from '../../shared/actions.ts';
 import type { Broker } from './broker.ts';
 
@@ -20,6 +21,23 @@ import type { Broker } from './broker.ts';
 export interface ToolContentBlock {
   readonly type: 'text';
   readonly text: string;
+}
+
+/**
+ * 宿主 `ToolRunContext` 的最小结构切面。
+ *
+ * 只读一个字段:`exec.agent.session.header.cwd`。这是**唯一**正确的工具侧工作区
+ * 来源 —— 进程 cwd 在 Desktop 下常常是 home,把它当工作区会让文件落在用户主目录。
+ * 形状与 `dsh-session` 的 SessionHeader 一致(绝对路径,宿主创建会话时校验过)。
+ */
+export interface ToolRunContextLike {
+  readonly agent?: {
+    readonly session?: {
+      readonly header?: {
+        readonly cwd?: unknown;
+      };
+    };
+  };
 }
 
 /** 宿主 tools 服务要求的工具定义(只写本包用得到的部分)。 */
@@ -32,7 +50,18 @@ export interface InvestActionToolDefinition {
     /** 宿主按 `render(本次工具参数, 执行结果)` 调用(见 dsh-tools 的 tool 执行面)。 */
     render(args: unknown, value: unknown): readonly ToolContentBlock[];
   };
-  execute(args: unknown): Promise<ActionResult>;
+  /** 宿主按 `execute(本次工具参数, ToolRunContext)` 调用。 */
+  execute(args: unknown, exec?: ToolRunContextLike): Promise<ActionResult>;
+}
+
+/**
+ * 从工具执行上下文里取出调用方会话的工作区。
+ * @param exec - 宿主给的 `ToolRunContext`(测试里可以是结构替身)。
+ * @returns 去掉非法值之后的运行上下文。
+ */
+export function actionContextOf(exec: ToolRunContextLike | undefined): ActionRunContext {
+  const cwd = exec?.agent?.session?.header?.cwd;
+  return typeof cwd === 'string' && cwd.trim() !== '' ? { cwd } : {};
 }
 
 /** 工具注册面。结构类型:本包不依赖宿主的 tools 包(见 COMPATIBILITY)。 */
@@ -75,9 +104,14 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
  * 把一次工具调用交给代理。
  * @param broker - 代理。
  * @param raw - 模型给的参数。
+ * @param context - 本次调用的工作区上下文。
  * @returns 动作结果。
  */
-export async function invoke(broker: Broker, raw: unknown): Promise<ActionResult> {
+export async function invoke(
+  broker: Broker,
+  raw: unknown,
+  context?: ActionRunContext,
+): Promise<ActionResult> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return failure('bad-args', '工具参数必须是对象');
   }
@@ -98,7 +132,7 @@ export async function invoke(broker: Broker, raw: unknown): Promise<ActionResult
     if (typeof autoOpenPath === 'string') broker.openPath(autoOpenPath);
     return { ok: true, result: broker.manifest() };
   }
-  return broker.dispatch(input.name, args ?? {});
+  return broker.dispatch(input.name, args ?? {}, context ?? {});
 }
 
 /** 结果正文最多带这么多字符;再长就截断,别把一次动作撑满模型上下文。 */
@@ -202,12 +236,33 @@ async function materializeScreenshot(
   }
 }
 
-/**
- * 注册工具。
 /** 注册工具的选项。 */
 export interface RegisterToolOptions {
-  /** 截图目录;缺省 `cwd/.dsh-invest/screenshots`。 */
+  /**
+   * 固定截图目录(测试/无会话部署)。
+   *
+   * 省略时按**本次调用**的会话 cwd 解析成 `<cwd>/.dsh-invest/screenshots` ——
+   * 不能用 apply 时的进程 cwd,那会让所有会话的截图落进同一个目录。
+   */
   readonly screenshotDir?: string;
+}
+
+/**
+ * 本次截图该落在哪个目录。
+ *
+ * 只在真的截图时才算:非截图动作不该因为「没有 cwd」多一条告警。
+ * @param context - 本次调用的工作区上下文。
+ * @returns 绝对目录。
+ */
+function screenshotDirOf(context: ActionRunContext): string {
+  const cwd = context.cwd;
+  if (cwd !== undefined && isAbsolute(cwd)) {
+    return join(cwd, '.dsh-invest', 'screenshots');
+  }
+  console.warn(
+    '[dsh-invest] 截图目录回退到 process.cwd():调用方没有带会话 cwd,截图可能落在错误的位置。',
+  );
+  return join(process.cwd(), '.dsh-invest', 'screenshots');
 }
 
 /**
@@ -222,7 +277,6 @@ export function registerInvestActionTool(
   broker: Broker,
   options: RegisterToolOptions = {},
 ): () => void {
-  const screenshotDir = options.screenshotDir ?? join(process.cwd(), '.dsh-invest', 'screenshots');
   return tools.register({
     name: TOOL_NAME,
     description: TOOL_DESCRIPTION,
@@ -250,9 +304,11 @@ export function registerInvestActionTool(
         { type: 'text', text: renderResult(value as ActionResult) },
       ],
     },
-    execute: async (args: unknown) => {
-      const result = await invoke(broker, args);
-      return isScreenshotCall(args) ? materializeScreenshot(result, screenshotDir) : result;
+    execute: async (args: unknown, exec?: ToolRunContextLike) => {
+      const context = actionContextOf(exec);
+      const result = await invoke(broker, args, context);
+      if (!isScreenshotCall(args)) return result;
+      return materializeScreenshot(result, options.screenshotDir ?? screenshotDirOf(context));
     },
   });
 }

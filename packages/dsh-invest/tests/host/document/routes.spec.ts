@@ -13,11 +13,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { ROUTE_PREFIX, apply, createInvestHandler, resolveWorkspaceRoot } from '../../../src/index.ts';
+import { ROUTE_PREFIX, apply, createInvestHandler } from '../../../src/index.ts';
 import { createDocumentStore, type DocumentStore } from '../../../src/host/document/index.ts';
 import type { CommitResult, LoadResult } from '../../../src/host/document/store.ts';
+import type { HostFeed } from '../../../src/host/feed/index.ts';
+import type { WorkspaceHints } from '../../../src/host/workspace.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
+import { SESSION_HEADER } from '../../../src/shared/session.ts';
 
 /** 处理器宽类型(形参 `never` 见 handler.spec 的说明)。 */
 type Handler = (req: never, res: never) => void | Promise<void>;
@@ -201,6 +204,42 @@ describe('GET /chart', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('/chart 的会话线索', () => {
+  test('把 x-dsh-invest-session 原样交给存储解析;缺席/空白不发明会话', async () => {
+    const seen: WorkspaceHints[] = [];
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: (hints) => {
+        seen.push(hints);
+        return stubStore({});
+      },
+    });
+    await invoke(handler, { url: '/chart', headers: { [SESSION_HEADER]: 'session-a' } });
+    await invoke(handler, { url: '/chart' });
+    await invoke(handler, { url: '/chart', headers: { [SESSION_HEADER]: '   ' } });
+    await invoke(handler, { url: '/chart', headers: { [SESSION_HEADER]: '  session-b  ' } });
+    expect(seen).toEqual([
+      { sessionId: 'session-a' },
+      {},
+      {},
+      { sessionId: 'session-b' },
+    ]);
+  });
+
+  test('/data 带会话头只走行情路由,不碰文档存储(没有跨会话路径)', async () => {
+    const documents = vi.fn(() => stubStore({}));
+    const feed: HostFeed = {
+      bars: async () => ({ bars: [], asOf: 1_700_000_000_000 }),
+    };
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, { feed, documents });
+    const res = await invoke(handler, {
+      url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60',
+      headers: { [SESSION_HEADER]: 'session-a' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(documents).not.toHaveBeenCalled();
   });
 });
 
@@ -554,22 +593,35 @@ describe('404 路由清单', () => {
 
 describe('apply 的接线', () => {
   /** 收集路由的替身 ctx;provide 只是被调用,不参与断言。 */
-  function makeCtx(routes: Array<{ handler: Handler }>): Parameters<typeof apply>[0] {
+  function makeCtx(
+    routes: Array<{ handler: Handler }>,
+    services: Record<string, unknown> = {},
+    fibers: Array<{ dispose(): void }> = [],
+  ): Parameters<typeof apply>[0] {
+    const available: Record<string, unknown> = {
+      webServer: {
+        register(route: { handler: Handler }) {
+          routes.push(route);
+          return () => { /* 撤销 */ };
+        },
+      },
+      ...services,
+    };
     return {
       effect(fn) { fn(); },
       provide() { /* 服务面不是这条用例的对象 */ },
       inject(deps, fn) {
-        if (deps.includes('webServer')) {
-          fn({
-            get: () => ({
-              register(route: { handler: Handler }) {
-                routes.push(route);
-                return () => { /* 撤销 */ };
-              },
-            }),
-          });
+        if (!deps.every((dep) => available[dep] !== undefined)) {
+          return { dispose() { /* 依赖不齐:不跑回调 */ } };
         }
-        return { dispose() { /* 单条撤销 */ } };
+        const cleanup = fn({ get: (name) => available[name] });
+        const fiber = {
+          dispose() {
+            if (typeof cleanup === 'function') cleanup();
+          },
+        };
+        fibers.push(fiber);
+        return fiber;
       },
     };
   }
@@ -596,19 +648,126 @@ describe('apply 的接线', () => {
       await rm(workspace, { recursive: true, force: true });
     }
   });
-});
 
-describe('resolveWorkspaceRoot', () => {
-  test('环境变量优先,否则进程 cwd', () => {
+  test('两个会话的 /chart 各自读写自己的工作区(存储与 revision 都不共享)', async () => {
+    const workspaceA = await mkdtemp(join(tmpdir(), 'dsh-invest-session-a-'));
+    const workspaceB = await mkdtemp(join(tmpdir(), 'dsh-invest-session-b-'));
+    const cwds = new Map([['session-a', workspaceA], ['session-b', workspaceB]]);
+    const sessions = {
+      get: (id: string) => {
+        const cwd = cwds.get(id);
+        return cwd === undefined ? undefined : { header: { cwd } };
+      },
+    };
     const previous = process.env.DSH_INVEST_WORKSPACE;
+    delete process.env.DSH_INVEST_WORKSPACE;
     try {
-      process.env.DSH_INVEST_WORKSPACE = '/tmp/some-workspace';
-      expect(resolveWorkspaceRoot()).toBe('/tmp/some-workspace');
-      delete process.env.DSH_INVEST_WORKSPACE;
-      expect(resolveWorkspaceRoot()).toBe(process.cwd());
+      const routes: Array<{ handler: Handler }> = [];
+      const fibers: Array<{ dispose(): void }> = [];
+      apply(makeCtx(routes, { sessions }, fibers));
+      const handler = routes[0]!.handler;
+      const header = (sessionId: string): Record<string, string> => ({ [SESSION_HEADER]: sessionId });
+
+      // A 首次读:默认文档落在 A。
+      expect(json(await invoke(handler, { url: '/chart', headers: header('session-a') })))
+        .toMatchObject({ revision: 0, source: 'default' });
+      expect(await readJson(join(workspaceA, '.dsh-invest', 'chart.json')))
+        .toEqual(DEFAULT_CHART_DOCUMENT);
+
+      // B 首次读**看不到 A 写过的东西**:自己的存储、自己的 revision 0。
+      expect(json(await invoke(handler, { url: '/chart', headers: header('session-b') })))
+        .toMatchObject({ revision: 0, source: 'default' });
+      expect(await readJson(join(workspaceB, '.dsh-invest', 'chart.json')))
+        .toEqual(DEFAULT_CHART_DOCUMENT);
+
+      // A 写一次:B 的 revision 与文档都不动。
+      const post = await invoke(handler, {
+        method: 'POST',
+        url: '/chart',
+        headers: header('session-a'),
+        chunks: [commitBody({ symbol: 'BINANCE:ETHUSDT' }, 0)],
+      });
+      expect(post.statusCode).toBe(200);
+      expect(json(await invoke(handler, { url: '/chart', headers: header('session-a') })))
+        .toMatchObject({ revision: 1, source: 'file' });
+      const fromB = json(await invoke(handler, { url: '/chart', headers: header('session-b') }));
+      expect(fromB).toMatchObject({ revision: 0, source: 'file' });
+      expect((fromB.document as { symbol: string }).symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+      expect((await readJson(join(workspaceB, '.dsh-invest', 'chart.json'))) as { symbol: string })
+        .toMatchObject({ symbol: DEFAULT_CHART_DOCUMENT.symbol });
+
+      for (const fiber of fibers) fiber.dispose();
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;
+      await rm(workspaceA, { recursive: true, force: true });
+      await rm(workspaceB, { recursive: true, force: true });
     }
+  });
+
+  test('workspaceRegistry 只规范化路径:存储落在 canonical path 下', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-canonical-'));
+    const raw = join(workspace, 'raw');
+    const canonical = join(workspace, 'canonical');
+    const sessions = { get: () => ({ header: { cwd: raw } }) };
+    const workspaceRegistry = { resolveByPath: async () => ({ path: canonical }) };
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    delete process.env.DSH_INVEST_WORKSPACE;
+    try {
+      const routes: Array<{ handler: Handler }> = [];
+      const fibers: Array<{ dispose(): void }> = [];
+      apply(makeCtx(routes, { sessions, workspaceRegistry }, fibers));
+      const res = await invoke(routes[0]!.handler, {
+        url: '/chart',
+        headers: { [SESSION_HEADER]: 'session-a' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(await readJson(join(canonical, '.dsh-invest', 'chart.json')))
+        .toEqual(DEFAULT_CHART_DOCUMENT);
+      await expect(readFile(join(raw, '.dsh-invest', 'chart.json'), 'utf8')).rejects.toThrow();
+      for (const fiber of fibers) fiber.dispose();
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test('sessions / workspaceRegistry 形状不符时降级到 env,不抛错', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-shape-'));
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    process.env.DSH_INVEST_WORKSPACE = workspace;
+    try {
+      const routes: Array<{ handler: Handler }> = [];
+      const fibers: Array<{ dispose(): void }> = [];
+      expect(() => apply(makeCtx(routes, { sessions: {}, workspaceRegistry: {} }, fibers)))
+        .not.toThrow();
+      const res = await invoke(routes[0]!.handler, {
+        url: '/chart',
+        headers: { [SESSION_HEADER]: 'session-a' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(await readJson(join(workspace, '.dsh-invest', 'chart.json')))
+        .toEqual(DEFAULT_CHART_DOCUMENT);
+      // 清理走的是注入回调返回的 disposer,不是 apply 的最终清理链。
+      for (const fiber of fibers) fiber.dispose();
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test('sessions / workspaceRegistry 注入抛错时 apply 不抛错', () => {
+    const routes: Array<{ handler: Handler }> = [];
+    const ctx = {
+      effect() { /* 不执行 */ },
+      provide() { /* 服务面不是这条用例的对象 */ },
+      inject() {
+        throw new Error('服务坏了');
+      },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
+    expect(routes).toHaveLength(0);
   });
 });

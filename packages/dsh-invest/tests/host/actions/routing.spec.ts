@@ -133,6 +133,26 @@ function resultOf(result: ActionResult): unknown {
 }
 
 describe('dispatch:宿主动作', () => {
+  test('把调用方 cwd 上下文透传给宿主动作', async () => {
+    const seen: unknown[] = [];
+    const broker = makeBroker({
+      hostActions: [hostAction('probe', {
+        run: async (_args, context) => {
+          seen.push(context);
+          return null;
+        },
+      })],
+    });
+    expect(await broker.dispatch('probe', {}, { cwd: '/ws/a' })).toEqual({
+      ok: true,
+      result: null,
+    });
+    expect(seen).toEqual([{ cwd: '/ws/a' }]);
+    // 省略上下文时给空对象,而不是 undefined —— 动作可以无条件解构它。
+    expect(await broker.dispatch('probe', {})).toEqual({ ok: true, result: null });
+    expect(seen[1]).toEqual({});
+  });
+
   test('宿主动作直接执行,不碰客户端面', async () => {
     const request = vi.fn(async () => ({ ok: true, result: 'remote' }) as ActionResult);
     const broker = makeBroker({

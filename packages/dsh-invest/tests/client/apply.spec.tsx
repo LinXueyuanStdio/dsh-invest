@@ -593,6 +593,23 @@ describe('正文席位的组件形态', () => {
     expect(typeof (props.settings as { getSnapshot?: unknown }).getSnapshot).toBe('function');
   });
 
+  test('席位把宿主的会话 props 原样传给 tab 根', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+
+    const component = ctx.slots.componentOf<(props?: unknown) => ReactElement>(
+      'sidebar.right.pane.tab',
+    );
+    const useSession = (): string => 'from-hook';
+    const outer = component!({ sessionId: 'session-a', useSession });
+    const props = outer.props as { sessionId?: unknown; useSession?: unknown };
+    expect(props.sessionId).toBe('session-a');
+    expect(props.useSession).toBe(useSession);
+    // 旧宿主/测试可能整个省掉 props:不能抛错,只是没有会话。
+    expect(component!().type).toBe(InvestTab);
+  });
+
   test('真实渲染出的正文正常显示(有壳时是图表页的框架;边界不产生额外 DOM)', () => {
     /*
      * apply 会挂页面级 shell 并把 `chart` 的占位换成真页面,所以这里看到的是图表页。

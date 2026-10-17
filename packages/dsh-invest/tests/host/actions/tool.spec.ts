@@ -16,6 +16,7 @@ import { createBroker, type ClientFace } from '../../../src/host/actions/broker.
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import {
   TOOL_NAME,
+  actionContextOf,
   invoke,
   registerInvestActionTool,
   renderResult,
@@ -352,6 +353,36 @@ describe('invoke(工具参数的形状)', () => {
   });
 });
 
+describe('调用上下文(exec.agent.session.header.cwd)', () => {
+  test('actionContextOf 只收非空字符串', () => {
+    expect(actionContextOf(undefined)).toEqual({});
+    expect(actionContextOf({})).toEqual({});
+    expect(actionContextOf({ agent: {} })).toEqual({});
+    expect(actionContextOf({ agent: { session: {} } })).toEqual({});
+    expect(actionContextOf({ agent: { session: { header: { cwd: '' } } } })).toEqual({});
+    expect(actionContextOf({ agent: { session: { header: { cwd: 42 } } } })).toEqual({});
+    expect(actionContextOf({ agent: { session: { header: { cwd: '/ws/a' } } } }))
+      .toEqual({ cwd: '/ws/a' });
+  });
+
+  test('invoke 把上下文透传给 broker.dispatch', async () => {
+    const seen: unknown[] = [];
+    const broker = makeBroker({
+      host: [hostAction('probe', {
+        run: async (_args, context) => {
+          seen.push(context);
+          return null;
+        },
+      })],
+    });
+    expect(await invoke(broker, { name: 'probe' }, { cwd: '/ws/a' })).toEqual({
+      ok: true,
+      result: null,
+    });
+    expect(seen).toEqual([{ cwd: '/ws/a' }]);
+  });
+});
+
 describe('render', () => {
   const expectedText: Readonly<Record<ActionErrorCode, string>> = {
     'bad-args': '参数',
@@ -536,6 +567,78 @@ describe('registerInvestActionTool', () => {
     expect(failed.ok).toBe(true);
     expect(failed.ok && failed.result).toMatchObject({ error: expect.stringContaining('保存失败') });
     await rm(dir, { recursive: true, force: true });
+  });
+
+  test('chart.screenshot 落在工具调用方 cwd 的 .dsh-invest/screenshots 下', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dsh-shot-cwd-'));
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const face: ClientFace = {
+      connected: () => true,
+      paths: () => ['chart'],
+      readyPath: () => 'chart',
+      actions: () => [clientAction('chart.screenshot')],
+      engines: () => [],
+      request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
+      navigate: () => {},
+      waitReady: async () => true,
+    };
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => {};
+      },
+    };
+    // 不传 screenshotDir:目录必须由**这次调用**的 exec cwd 推出来。
+    registerInvestActionTool(tools, makeBroker({ client: [clientAction('chart.screenshot')], face }));
+    const result = await definitions[0]!.execute(
+      { name: 'chart.screenshot' },
+      { agent: { session: { header: { cwd } } } },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('预期成功');
+    const value = result.result as { path: string; bytes: number };
+    expect(value.path.startsWith(join(cwd, '.dsh-invest', 'screenshots'))).toBe(true);
+    expect(await readFile(value.path)).toHaveLength(value.bytes);
+    await rm(cwd, { recursive: true, force: true });
+  });
+
+  test('没有 exec cwd 时截图目录回退到 process.cwd 并告警', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dsh-shot-fallback-'));
+    const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const face: ClientFace = {
+      connected: () => true,
+      paths: () => ['chart'],
+      readyPath: () => 'chart',
+      actions: () => [clientAction('chart.screenshot')],
+      engines: () => [],
+      request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
+      navigate: () => {},
+      waitReady: async () => true,
+    };
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => {};
+      },
+    };
+    try {
+      registerInvestActionTool(tools, makeBroker({ client: [clientAction('chart.screenshot')], face }));
+      const result = await definitions[0]!.execute({ name: 'chart.screenshot' });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('预期成功');
+      const value = result.result as { path: string };
+      expect(value.path.startsWith(join(cwd, '.dsh-invest', 'screenshots'))).toBe(true);
+      expect(await readFile(value.path)).toHaveLength((result.result as { bytes: number }).bytes);
+      expect(warn.mock.calls.join('\n')).toContain('process.cwd');
+    } finally {
+      cwdSpy.mockRestore();
+      warn.mockRestore();
+      await rm(cwd, { recursive: true, force: true });
+    }
   });
 
   test('render 的第二个参数才是执行结果(宿主按 render(args, value) 调用)', () => {

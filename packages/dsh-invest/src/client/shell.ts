@@ -47,7 +47,14 @@ import {
 import { TAB_ID } from './constants.ts';
 import { createRouter, type PageComponent, type Router } from './router.ts';
 import { asRecord } from './services.ts';
+import { withSessionHeader } from './session.ts';
 import type { ClientCtx } from './types.ts';
+
+/*
+ * 会话 id 的持有者与读写入口随 shell 一起导出:正文(tab)写它,HTTP 客户端读它。
+ * 页面级单例的请求头必须在**调用时**读,所以这里是 re-export 而不是构造参数。
+ */
+export { getSessionId, setSessionId } from './session.ts';
 
 /** `documents.read()` 的结果。 */
 export interface ReadResult {
@@ -219,6 +226,9 @@ function createDocumentsClient(options: {
     async read() {
       const response = await doFetch('/dsh-invest/chart', {
         method: 'GET',
+        // 会话 id 在**这里**读(不是在 mountShell 时捕获):正文可能比壳晚挂载,
+        // 而 Host 靠这个头选工作区。
+        headers: withSessionHeader(),
         signal: AbortSignal.timeout(options.timeoutMs),
       });
       const body = await jsonOf(response);
@@ -250,11 +260,11 @@ function createDocumentsClient(options: {
       try {
         response = await doFetch('/dsh-invest/chart', {
           method: 'POST',
-          headers: {
+          headers: withSessionHeader({
             'content-type': 'application/json',
             // 宿主用它对照活动 epoch:旧页面即使绕过只读守卫,写也会被拒(双保险)。
             'x-dsh-invest-epoch': String(options.epoch),
-          },
+          }),
           body: JSON.stringify({ patch, baseRevision }),
           signal: AbortSignal.timeout(options.timeoutMs),
         });
@@ -357,7 +367,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       return failure('superseded', `${name}:本页已被更新的连接接管,写操作不再提交`);
     }
     try {
-      const result = await action.run(args);
+      // 客户端动作的 cwd 由页面自己声明,宿主下发的帧里没有它;执行体在本地,
+      // 不需要(也不该)把宿主的工作区当作参数。
+      const result = await action.run(args, {});
       const revision = revisionOf(result);
       return revision === undefined ? { ok: true, result } : { ok: true, result, revision };
     } catch (error) {

@@ -7,9 +7,15 @@
  * @module tests/client/chart/host-provider
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHostProvider, type FetchLike } from '../../../src/client/chart/host-provider.ts';
+import { setSessionId } from '../../../src/client/session.ts';
 import { VENUES } from '../../../src/host/feed/index.ts';
+
+afterEach(() => {
+  // provider 是模块单例,会话持有者也是:不重置会让下一条用例带上上一条的会话。
+  setSessionId(undefined);
+});
 
 /** 一次 fetch 调用的记录。 */
 interface Call {
@@ -81,6 +87,13 @@ describe('URL 与查询参数', () => {
     expect(url.searchParams.has('from')).toBe(false);
     expect(url.searchParams.has('to')).toBe(false);
     expect(url.searchParams.get('limit')).toBe('300');
+  });
+
+  it('带当前会话的请求头(provider 是模块单例,id 在请求时读)', async () => {
+    setSessionId('session-a');
+    const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+    await createHostProvider('binance', fetchImpl).getBars('BTCUSDT', '60', {});
+    expect(calls[0]?.init?.headers).toEqual({ 'x-dsh-invest-session': 'session-a' });
   });
 });
 
