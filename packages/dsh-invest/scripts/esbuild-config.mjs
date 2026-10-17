@@ -26,15 +26,30 @@ export const define = { __BUILD_STAMP__: JSON.stringify(BUILD_STAMP) };
 /** browser 半必须保持 external 的模块:由宿主 loader 的 require 解析。 */
 export const CLIENT_EXTERNAL = ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*'];
 
-/** 浏览器半的 banner/footer:把产物包成宿主 __ModuleLoader__ 认的 CJS factory。 */
-export const banner = [
-  `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => {`,
-  'var module = { exports: {} };',
-  'var exports = module.exports;',
-].join('\n');
+/**
+ * 浏览器半的 banner/footer:把产物包成宿主 __ModuleLoader__ 认的 CJS factory。
+ *
+ * 包名是**参数**而不是从本包清单读的:子插件(dsh-invest-pine)也走这同一个 factory
+ * 外壳,而 Desktop 会校验 ModuleLoader id 与**各自的**包名一致 —— 写错一个字符
+ * 就是整份客户端插件静默不注册。
+ * @param name - 该包在 package.json 里的 name。
+ */
+export function clientBanner(name) {
+  return [
+    `window.__ModuleLoader__.load({ id: ${JSON.stringify(name)}, factory: (require) => {`,
+    'var module = { exports: {} };',
+    'var exports = module.exports;',
+  ].join('\n');
+}
 
-/** banner 的收尾。 */
-export const footer = '\nreturn module.exports;\n}});';
+/** banner 的收尾(两个包共用同一份 factory 外壳)。 */
+export const CLIENT_FOOTER = '\nreturn module.exports;\n}});';
+
+/** 核心浏览器半的 banner(包名来自本包清单)。 */
+export const banner = clientBanner(pkg.name);
+
+/** 兼容旧名:核心构建脚本按 `footer` 引用它。 */
+export const footer = CLIENT_FOOTER;
 
 /** host 半:node 20 ESM,只留静态路由与配置 schema。 */
 export const HOST_BUILD = {

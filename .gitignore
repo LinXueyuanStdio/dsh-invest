@@ -229,6 +229,10 @@ node_modules/
 *.map
 .DS_Store
 
+# `tests/build/` 是**构建配置的测试**(读脚本与包清单),不是构建输出。
+# 上面 Python 段的 `build/` 规则会误伤任意层级的同名目录,这里只放行这一个路径。
+!packages/*/tests/build/
+
 
 /references/
 /.claude
