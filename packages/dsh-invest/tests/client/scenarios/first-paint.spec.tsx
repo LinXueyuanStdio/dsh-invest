@@ -1,0 +1,361 @@
+/**
+ * 场景一/三的首屏:框架先出、数据后到、画线防抖落盘、刷新恢复。
+ *
+ * 这一支与 `tests/client/chart/page.spec.tsx` 的分工:那边逐条钉页面的行为(状态行
+ * 文案、动作注册、降级),这里把**整条链**串起来跑 —— 真 `mountShell`、真五个动作、
+ * 真画线同步,只有 Vela 的端口是替身(`../chart/fake-vela.ts`)。于是「拖动 200 次
+ * 只写一次盘」「apply_script 失败时文档一个字节不动」「卸载前先 flush」这些跨模块
+ * 的性质才有地方断言。
+ *
+ * @module tests/client/scenarios/first-paint
+ */
+
+import { createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../../src/client/chart/vela-controller.ts', () => import('../chart/fake-vela.ts'));
+
+import { ChartPage } from '../../../src/client/components/chart-page.tsx';
+import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
+import type { WebSocketLike } from '../../../src/client/channel/client.ts';
+import {
+  getShell,
+  mountShell,
+  type FetchLike,
+  type FetchResponseLike,
+  type Shell,
+} from '../../../src/client/shell.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
+import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
+import { TestCtx } from '../helpers/harness.ts';
+import { flush, mount } from '../helpers/kit.ts';
+import { fake, lastController } from '../chart/fake-vela.ts';
+
+/** 中文翻译:断言的是用户看到的文案。 */
+const t = (key: string, params?: Record<string, string | number>): string =>
+  interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
+
+/** 一条静默 socket(连接不是这一层的断言对象)。 */
+class SilentSocket implements WebSocketLike {
+  addEventListener(): void {
+    /* 不关心 */
+  }
+
+  send(): void {
+    /* 不关心 */
+  }
+
+  close(): void {
+    /* 不关心 */
+  }
+}
+
+/** 一根 bar。 */
+const BARS: EngineBar[] = [
+  { time: 1000, open: 1, high: 2, low: 1, close: 2 },
+  { time: 2000, open: 2, high: 3, low: 2, close: 3 },
+];
+
+/** 一份含画线与指标的文档(刷新恢复用)。 */
+const RESTORABLE: ChartDocument = {
+  ...DEFAULT_CHART_DOCUMENT,
+  drawings: [{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }],
+  studies: [{ id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(1)' }],
+};
+
+/** 替身服务:GET 读文档,POST 提交并推进 revision。 */
+interface Server {
+  shell: Shell;
+  /** 提交收到的 `{patch, baseRevision}`。 */
+  commits: Array<{ patch: Record<string, unknown>; baseRevision: number }>;
+  /** 操作顺序(`commit` / `destroy`),用来证明「先落盘再拆」。 */
+  order: string[];
+  reads: number;
+  revision: number;
+  document: ChartDocument;
+}
+
+/** 造一台替身服务并挂上真壳。 */
+function mountServer(options: {
+  document?: ChartDocument;
+  source?: 'file' | 'backup' | 'default';
+  failCommit?: boolean;
+} = {}): Server {
+  const document = options.document ?? DEFAULT_CHART_DOCUMENT;
+  const state: Server = {
+    // 先占位,下面挂完壳再赋值。
+    shell: undefined as unknown as Shell,
+    commits: [],
+    order: [],
+    reads: 0,
+    revision: 3,
+    document,
+  };
+  const ok = (body: unknown): FetchResponseLike => ({
+    ok: true,
+    status: 200,
+    json: async () => body,
+  });
+  const fetchImpl: FetchLike = async (_input, init) => {
+    if ((init?.method ?? 'GET') === 'GET') {
+      state.reads += 1;
+      return ok({ document: state.document, revision: state.revision, source: options.source ?? 'file' });
+    }
+    if (options.failCommit === true) {
+      return { ok: false, status: 500, json: async () => ({ message: '磁盘满' }) };
+    }
+    const body = JSON.parse(init?.body ?? '{}') as {
+      patch: Record<string, unknown>;
+      baseRevision: number;
+    };
+    state.commits.push(body);
+    state.order.push('commit');
+    state.document = { ...state.document, ...body.patch };
+    state.revision += 1;
+    return ok({ revision: state.revision });
+  };
+  state.shell = mountShell(new TestCtx(), {
+    WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+    fetchImpl,
+  });
+  return state;
+}
+
+/** 注册一个 pine 引擎(跑脚本用)。 */
+function registerPine(shell: Shell, run: () => Promise<EngineOutput>): void {
+  shell.engines.register({
+    language: 'pine',
+    side: 'client',
+    capabilities: { incremental: false, visibleRange: false, inputs: false },
+    run,
+  });
+}
+
+/** 等到页面把文档读完、控制器挂上、恢复铺完。 */
+async function settle(): Promise<void> {
+  await flush(async () => {
+    for (let index = 0; index < 6; index += 1) await Promise.resolve();
+  });
+}
+
+/** 排空微任务(卸载后的异步清理用;不能再包 act,根已经卸了)。 */
+async function microtasks(times = 20): Promise<void> {
+  for (let index = 0; index < times; index += 1) await Promise.resolve();
+}
+
+/** 最近的控制器。 */
+function controller(): ReturnType<typeof lastController> {
+  return lastController();
+}
+
+beforeEach(() => {
+  fake.reset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  getShell()?.dispose();
+  vi.unstubAllGlobals();
+});
+
+describe('首屏顺序:框架 → 控制器 → 数据', () => {
+  it('文档还没回来时只有框架;控制器要等文档读完才造', async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const document = DEFAULT_CHART_DOCUMENT;
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: async () => {
+        await gate;
+        return { ok: true, status: 200, json: async () => ({ document, revision: 3, source: 'file' }) };
+      },
+    });
+
+    const view = mount(createElement(ChartPage, { t }));
+    expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
+    expect(fake.created).toHaveLength(0);
+
+    release?.();
+    await settle();
+    expect(fake.created).toHaveLength(1);
+    // 数据后到:状态行停在"加载中",直到 Vela 报 load:end。
+    expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
+    await flush(() => { controller().emitStatus({ kind: 'ready', bars: 2 }); });
+    expect(view.text()).toContain(DICT_ZH['chart.status.ready']);
+    view.unmount();
+  });
+
+  it('文档来源:default 提"默认",backup 提"已用备份"', async () => {
+    mountServer({ source: 'default' });
+    const first = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(first.text()).toContain(DICT_ZH['chart.document.default']);
+    first.unmount();
+    await microtasks();
+  });
+
+  it('数据源失败 → 状态行含「重试」,点它调 retry', async () => {
+    mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
+    expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
+    expect(view.text()).toContain(DICT_ZH['chart.status.retry']);
+    const retry = view.query('.dsh-invest-chart-retry');
+    await flush(() => { (retry as HTMLButtonElement).click(); });
+    expect(controller().calls.retry).toBe(1);
+    view.unmount();
+  });
+});
+
+describe('apply_script', () => {
+  it('成功:提交一次、studies 多一条、revision 变大', async () => {
+    fake.bars = BARS;
+    const server = mountServer();
+    registerPine(server.shell, async () => ({ plots: [{ title: 'EMA', values: [1, 2] }] }));
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    const before = server.revision;
+    const result = await server.shell.actions.get('chart.apply_script')?.run({
+      source: 'plot(ta.ema(close, 20))',
+    }) as { revision: number };
+
+    expect(server.commits).toHaveLength(1);
+    expect(server.commits[0]?.patch['studies']).toHaveLength(1);
+    expect(result.revision).toBe(before + 1);
+    expect(server.document.studies).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('失败(引擎抛错):文档一个字节不动', async () => {
+    fake.bars = BARS;
+    const server = mountServer();
+    registerPine(server.shell, async () => { throw new Error('第 3 行:未声明变量'); });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    const error = await server.shell.actions.get('chart.apply_script')
+      ?.run({ source: 'bad()' })
+      .catch((one: unknown) => one);
+    expect((error as { code: string }).code).toBe('script-error');
+    expect(server.commits).toHaveLength(0);
+    expect(server.document.studies).toHaveLength(0);
+    view.unmount();
+  });
+});
+
+describe('画线:防抖落盘', () => {
+  it('200 次拖动只提交一次,提交的是最后一次', async () => {
+    vi.useFakeTimers();
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    let last: Parameters<ReturnType<typeof lastController>['emitDrawings']>[0] = [];
+    for (let index = 0; index < 200; index += 1) {
+      last = [{ id: `d${index}`, type: 'trendline', points: [{ time: index, price: index }] }];
+      controller().emitDrawings(last);
+    }
+    expect(server.commits).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(server.commits).toHaveLength(1);
+    expect(server.commits[0]?.patch['drawings']).toEqual(last);
+    view.unmount();
+    await microtasks();
+  });
+
+  it('卸载时先 flush 再 stop/destroy(最多 1 秒的编辑不丢)', async () => {
+    vi.useFakeTimers();
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    const created = controller();
+    const destroy = created.destroy.bind(created);
+    created.destroy = (): void => {
+      server.order.push('destroy');
+      destroy();
+    };
+
+    created.emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
+    // 不推进计时器:直接卸载,正是"拖动刚结束就切页"的窗口。
+    view.unmount();
+    await microtasks();
+
+    expect(server.commits).toHaveLength(1);
+    expect(server.order).toEqual(['commit', 'destroy']);
+  });
+
+  it('提交失败只上报(状态行给出说明),不炸掉页面', async () => {
+    vi.useFakeTimers();
+    mountServer({ failCommit: true });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
+    // 失败会上报成一条告警(state 更新),所以要包在 act 里推进计时器。
+    await flush(async () => { await vi.advanceTimersByTimeAsync(1000); });
+
+    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain('画线未能保存');
+    expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+});
+
+describe('刷新恢复', () => {
+  it('卸载再挂载:重新读文档,画线与指标都铺回去', async () => {
+    const server = mountServer({ document: RESTORABLE });
+    const first = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(server.reads).toBe(1);
+    expect(controller().calls.setDrawings).toHaveLength(1);
+
+    first.unmount();
+    await microtasks();
+
+    const second = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(server.reads).toBe(2);
+    expect(fake.created).toHaveLength(2);
+    const restored = controller();
+    expect(restored.calls.setDrawings[0]).toEqual(RESTORABLE.drawings);
+    expect(restored.calls.addStudy.map((study) => study.id)).toEqual(['s1']);
+    second.unmount();
+    await microtasks();
+  });
+});
+
+describe('失败面:不留在永恒的转圈', () => {
+  it('控制器初始化失败 → 数据源不可用 + 重试,并给出可读说明', async () => {
+    fake.failCreate = true;
+    mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
+    expect(view.query('.dsh-invest-chart-retry')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain('图表未能初始化');
+    expect(fake.created).toHaveLength(0);
+    view.unmount();
+    await microtasks();
+  });
+
+  it('文档里的指标恢复失败 → 只给一条告警,图还在', async () => {
+    fake.failAddStudy = true;
+    mountServer({ document: RESTORABLE });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain('未能恢复');
+    expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+});

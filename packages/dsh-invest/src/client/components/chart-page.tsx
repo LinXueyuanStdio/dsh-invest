@@ -25,9 +25,11 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ScriptingEngine } from '@luxalgo/vela';
-import { DEFAULT_CHART_DOCUMENT } from '../../shared/document.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../shared/document.ts';
+import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import type { ChartController, ChartStatus } from '../chart/controller.ts';
+import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import type { HostProvider } from '../chart/host-provider.ts';
 import type { HostVenue } from '../chart/vela-controller.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
@@ -131,6 +133,8 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [hostProviders, setHostProviders] = useState<Record<HostVenue, HostProvider> | undefined>(
     undefined,
   );
+  /** 一次性的告警文本(初始化失败、画线没保存、恢复失败);比文档来源更该被看见。 */
+  const [notice, setNotice] = useState<string | undefined>(undefined);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
 
@@ -141,6 +145,8 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
 
     let disposed = false;
     let controller: ChartController | undefined;
+    let sync: DrawingSync | undefined;
+    let unsubscribeStatus: (() => void) | undefined;
 
     /*
      * 动作必须**同步**注册:宿主在页面 ready 之后才会下发动作,而 ready 由 tab 根的
@@ -154,6 +160,21 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       documents: shell.documents,
     });
 
+    /** 把文档里的画线/指标铺回图上;失败只上报,不推翻已经画出来的图。 */
+    async function restore(
+      target: ChartController,
+      drawings: ChartDocument['drawings'],
+      studies: ChartDocument['studies'],
+    ): Promise<void> {
+      try {
+        target.setDrawings(drawings);
+        for (const study of studies) await target.addStudy(study);
+      } catch (error) {
+        // 画布能画但画不回文档内容:这不是"页面挂了",只该是一条告警。
+        setNotice(`图上的画线/指标未能恢复:${describeError(error)}`);
+      }
+    }
+
     void (async () => {
       let read: ReadResult;
       let degraded = false;
@@ -165,40 +186,74 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         read = { document: DEFAULT_CHART_DOCUMENT, revision: 0, source: 'default' };
       }
 
-      const vela = await import('../chart/vela-controller.ts');
-      if (disposed) return;
-
       const document = read.document;
-      setHostProviders(vela.hostProviders);
-      setDocumentState({
-        symbol: document.symbol,
-        timeframe: document.timeframe,
-        source: read.source,
-        degraded,
-      });
+      let created: ChartController;
+      try {
+        const vela = await import('../chart/vela-controller.ts');
+        if (disposed) return;
+        setHostProviders(vela.hostProviders);
+        setDocumentState({
+          symbol: document.symbol,
+          timeframe: document.timeframe,
+          source: read.source,
+          degraded,
+        });
 
-      // 容器由本组件同步渲染,effect 运行时一定在。
-      const canvas = canvasRef.current!;
-      controller = vela.createVelaController(canvas, {
-        theme: vela.readDocumentTheme(),
-        providers: vela.createVelaProviders(),
-        engines: engineFactories(shell.engines),
-        symbol: document.symbol,
-        timeframe: document.timeframe,
-        drawings: document.drawings,
-        studies: document.studies,
-        engine: shell.engines.get('pine'),
+        // 容器由本组件同步渲染,effect 运行时一定在。
+        const canvas = canvasRef.current!;
+        created = vela.createVelaController(canvas, {
+          theme: vela.readDocumentTheme(),
+          providers: vela.createVelaProviders(),
+          engines: engineFactories(shell.engines),
+          symbol: document.symbol,
+          timeframe: document.timeframe,
+          engine: shell.engines.get('pine'),
+        });
+        created.mount(canvas);
+      } catch (error) {
+        /*
+         * 初始化失败(WebGL/Canvas 被禁用、CSP 挡了动态 import、Vela 构造抛错)也必须
+         * 停在一个**有文本**的状态上:留在"加载中"就是一个永恒的转圈,而用户能做的
+         * 只有重试或看说明。
+         */
+        setStatus({ kind: 'unavailable', message: `图表未能初始化:${describeError(error)}` });
+        setNotice(`图表未能初始化:${describeError(error)}`);
+        return;
+      }
+
+      controller = created;
+      controllerRef.current = created;
+      unsubscribeStatus = created.onStatus((next) => { setStatus(next); });
+
+      /*
+       * 画线先起同步器、再铺文档:铺图走 `setDrawings`,它**不**触发变化订阅,
+       * 所以顺序不影响"读入不被当成用户编辑"这条。先起同步器是为了让挂载与
+       * 订阅之间不留 await 窗口(否则快速卸载会在一个已销毁的控制器上订阅)。
+       */
+      sync = createDrawingSync({
+        controller: created,
+        documents: shell.documents,
+        onError: (error) => { setNotice(`画线未能保存:${error.message}`); },
       });
-      controller.mount(canvas);
-      controllerRef.current = controller;
-      controller.onStatus((next) => { setStatus(next); });
+      sync.start();
+
+      void restore(created, document.drawings, document.studies);
     })();
 
     return () => {
       disposed = true;
       disposeActions();
+      unsubscribeStatus?.();
       controllerRef.current = undefined;
-      controller?.destroy();
+      void (async () => {
+        /*
+         * **先落盘再停**:`stop()` 会丢掉未提交的变化(见 drawings.ts),而拖动后的
+         * 1 秒内正好是"最容易被卸载打断"的窗口 —— 最多 1 秒的编辑不该随切页消失。
+         */
+        await sync?.flush();
+        sync?.stop();
+        controller?.destroy();
+      })();
     };
   }, []);
 
@@ -207,7 +262,8 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const venue = isHost ? hostVenueOf(documentState.symbol) : undefined;
   const asOf = venue === undefined ? undefined : hostProviders?.[venue].lastAsOf();
   const source = isHost ? t('chart.source.host') : t('chart.source.direct');
-  const note = documentNote(documentState, t);
+  // 告警优先于文档来源:它说的是"刚才那次操作没成",而来源只是背景信息。
+  const note = notice ?? documentNote(documentState, t);
   const retryable = status.kind === 'unavailable' || status.kind === 'unresolved';
 
   return (
