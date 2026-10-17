@@ -1591,6 +1591,43 @@ pre .t{color:#8fd0ff}
   </tbody>
 </table></div>
 
+<h3>2.6 模块：包与依赖</h3>
+
+<p>
+插件族按「一个能力一个包」切，包名统一 <code>dsh-invest-&lt;kind&gt;-&lt;id&gt;</code>；
+核心包名永远是 <code>dsh-invest</code>（它同时是客户端模块加载器 id、路由前缀与 locale 命名空间，改不得）。
+依赖方向只有一条：<b>子插件依赖核心的类型，核心不依赖任何子插件</b>。
+</p>
+
+<div class="doc-flow">
+  <div class="doc-flow-step"><b>dsh-invest</b><em>核心 · MIT · 双半</em>动作面 + 文档 + 画布 + 注册表</div>
+  <div class="doc-flow-step"><b>dsh-invest-pine</b><em>AGPL-3.0 · 双半</em>Pine 适配器:图表引擎 + 批量引擎</div>
+  <div class="doc-flow-step"><b>dsh-invest-backtest</b><em>MIT · host</em>回测动作:读工作区文件、出报告</div>
+  <div class="doc-flow-step"><b>…-source-&lt;id&gt;</b><em>MIT · host</em>数据源:codec + 能力清单</div>
+  <div class="doc-flow-step"><b>…-strategy-&lt;id&gt;</b><em>MIT · host</em>策略:<code>onEvent</code> 纯函数</div>
+  <div class="doc-flow-step"><b>dsh-invest-cli</b><em>MIT · 独立</em>只依赖 HTTP 契约,不 import 引擎</div>
+</div>
+
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>包</th><th>许可证</th><th>在哪一侧</th><th>依赖核心的方式</th></tr></thead>
+  <tbody>
+    <tr><td><code>dsh-invest</code></td><td>MIT</td><td>host + client</td><td>—</td></tr>
+    <tr><td><code>dsh-invest-pine</code></td><td><b>AGPL-3.0</b></td><td>host + client</td><td>可选 peer；<code>investEngines</code> 注册</td></tr>
+    <tr><td><code>dsh-invest-backtest</code></td><td>MIT</td><td>host</td><td><code>investActions</code> 注册；通过注册表<b>取用</b> Pine</td></tr>
+    <tr><td><code>dsh-invest-source-&lt;id&gt;</code></td><td>MIT</td><td>host</td><td><code>investSources</code> 注册</td></tr>
+    <tr><td><code>dsh-invest-strategy-&lt;id&gt;</code></td><td>MIT</td><td>host</td><td><code>investStrategies</code> 注册</td></tr>
+    <tr><td><code>dsh-invest-cli</code></td><td>MIT</td><td>独立进程</td><td>只依赖 HTTP 契约（<code>/v1/openapi.json</code>）</td></tr>
+  </tbody>
+</table></div>
+
+<div class="doc-warn">
+  <b>两条硬规矩：</b>① 子插件<b>永不 value-import 核心</b>，只 <code>import type</code>，否则会有两份核心在跑；
+  类型入口按能力拆成子路径导出（<code>./actions</code>、<code>./engines</code>、<code>./document</code> …），
+  消费方只拿到自己需要的那条 <code>Context</code> 增强。
+  ② <b>MIT 的包永远不 bundle AGPL 代码</b>：Pine 的两个适配器合成一个 AGPL 包，
+  核心通过可选 peer 声明它，装不上就降级 —— 画布与画线照常，脚本动作回 <code>engine-missing</code>。
+</div>
+
 <h2 id="s3"><span class="doc-num">03</span>动作契约：invest_action</h2>
 
 <p>
