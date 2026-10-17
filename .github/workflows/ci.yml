@@ -15,8 +15,12 @@ name: CI
 # 渲染相关的断言**只在 vitest 那一层**：`pnpm verify` 的替身刻意不装 React
 # 渲染器（见 AGENTS.md 的三层分工），在那里写渲染断言只会得到恒真的假绿灯。
 #
-# 链：构建 → 产物语法 → 类型 → 产物行为 → 行为测试（含覆盖率棘轮）→ 包可用性。
-# 顺序与 `pnpm check:all` 一致；**发版用的是同一条链**（见 release.yml）。
+# 链：子插件构建 → 核心构建 → 产物语法 → 类型 → 产物行为（含跨包断言）→ 行为测试
+# （含覆盖率棘轮）→ 包可用性 → 子插件全链路。
+#
+# 两个包各有自己的 `check:all`：根 `pnpm check:all` 按「先 pine、再核心、最后 pine」
+# 的顺序串起来（pine 先建，核心的 verify 才能跨包断言它的产物）。这里拆成独立 step，
+# 让「哪个包坏了」在 Actions 里一眼可见；**发版用的是同一条链**（见 release.yml）。
 on:
   push:
     branches: [master, main]
@@ -57,6 +61,11 @@ jobs:
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
 
+      # 子插件先构建：核心的 verify 会跨包断言 pine 的产物与清单（未构建时它只跳过、
+      # 不判红 —— 这里的顺序才是让那些断言真的跑起来的条件）。
+      - name: 构建子插件 dsh-invest-pine（lib/index.js + lib/client.js）
+        run: pnpm --filter dsh-invest-pine run build
+
       # 构建**自包含**：唯一的开发依赖是 esbuild，不依赖本机已装的 DSH。
       # （主题令牌检查读不到 DSH 安装时会跳过并打印一行说明，不阻塞构建。）
       - name: 构建（esbuild：lib/index.js + lib/client.js）
@@ -88,3 +97,8 @@ jobs:
       # 都已声明、`pnpm pack` 的内容完整且不含 sourcemap 与源码。
       - name: 包可用性（清单 / 宿主契约 / 依赖声明 / 打包内容）
         run: pnpm run verify:plugin
+
+      # 子插件的全链路：build → typecheck → coverage（含它自己的包清单契约）。
+      # 与根 `pnpm check:all` 的收尾是同一条命令。
+      - name: 子插件全链路（dsh-invest-pine check:all）
+        run: pnpm --filter dsh-invest-pine run check:all
