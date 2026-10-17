@@ -70,6 +70,8 @@ interface Server {
   commits: Array<{ patch: Record<string, unknown>; baseRevision: number }>;
   /** 操作顺序(`commit` / `destroy`),用来证明「先落盘再拆」。 */
   order: string[];
+  /** POST 尝试次数(含被 stale 拒绝的)。 */
+  posts: number;
   reads: number;
   revision: number;
   document: ChartDocument;
@@ -86,6 +88,8 @@ function mountServer(options: {
   failReadsAfter?: number;
   /** 只有第一次 GET 失败:重现「降级启动、之后网络恢复」的窗口。 */
   failFirstRead?: boolean;
+  /** 前 N 次 POST 返回 409 stale-revision(其余照常提交)。 */
+  staleCommits?: number;
 } = {}): Server {
   const document = options.document ?? DEFAULT_CHART_DOCUMENT;
   const state: Server = {
@@ -93,6 +97,7 @@ function mountServer(options: {
     shell: undefined as unknown as Shell,
     commits: [],
     order: [],
+    posts: 0,
     reads: 0,
     revision: 3,
     document,
@@ -116,6 +121,14 @@ function mountServer(options: {
     if (options.hangCommit === true) return new Promise<FetchResponseLike>(() => {});
     if (options.failCommit === true) {
       return { ok: false, status: 500, json: async () => ({ message: '磁盘满' }) };
+    }
+    state.posts += 1;
+    if (options.staleCommits !== undefined && state.posts <= options.staleCommits) {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({ code: 'stale-revision', revision: state.revision }),
+      };
     }
     const body = JSON.parse(init?.body ?? '{}') as {
       patch: Record<string, unknown>;
@@ -545,6 +558,71 @@ describe('顶栏换市场要落盘', () => {
     await microtasks();
 
     expect(server.commits).toHaveLength(0);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    view.unmount();
+    await microtasks();
+  });
+
+  it('动作已经提交过市场 → 工具栏事件不再重复提交(读到的文档已是新值)', async () => {
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    /*
+     * 动作是"先提交再动画布"的:文档已经是新值,而页面的 `documentState` 还是旧值
+     * (动作不经过 `onMarketChange`)。所以工具栏补发的这条事件必须**读到**文档后
+     * 放弃提交,而不是凭空多一个版本。
+     */
+    await server.shell.actions.get('chart.set_symbol')?.run({ symbol: 'COINBASE:BTC-USD' });
+    expect(server.commits).toHaveLength(1);
+
+    await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', '60'); });
+    await microtasks();
+
+    expect(server.commits).toHaveLength(1);
+    view.unmount();
+    await microtasks();
+  });
+
+  it('提交撞车 → 重读重提一次,文档最终是新市场(只接受一次提交)', async () => {
+    const server = mountServer({ staleCommits: 1 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
+    await microtasks();
+
+    // 第一次 409 → 重读 revision → 第二次成功。两次 POST,一次被接受。
+    expect(server.posts).toBe(2);
+    expect(server.commits).toHaveLength(1);
+    expect(server.document.symbol).toBe('COINBASE:BTC-USD');
+    expect(server.document.timeframe).toBe('D');
+    expect(view.query('.dsh-invest-chart-note')).toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+
+  it('两次都撞车 → 不再无限重试,给出翻译后的告警', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    const server = mountServer({ staleCommits: 2 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
+    await microtasks();
+
+    expect(server.posts).toBe(2);
+    expect(server.commits).toHaveLength(0);
+    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain(
+      DICT_ZH['chart.notice.marketFailed'],
+    );
+    // 换市场会触发一次重载,而 ready 几乎一定在提交失败之后到:这条告警不能被
+    // 一次成功装载清掉,否则"没保存"又变回静默。
+    await flush(() => { controller().emitStatus({ kind: 'ready', bars: 2 }); });
+    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain(
+      DICT_ZH['chart.notice.marketFailed'],
+    );
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
     view.unmount();

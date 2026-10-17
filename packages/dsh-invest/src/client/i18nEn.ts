@@ -62,6 +62,7 @@ export const DICT_EN = {
   'chart.notice.restoreFailed': 'Chart drawings/studies were not restored: {reason}',
   'chart.notice.saveFailed': 'Drawings not saved: {message}',
   'chart.notice.drawingsDisabled': 'Document unread — drawings will not be saved (refresh to retry)',
+  'chart.notice.marketFailed': 'Market change was not saved; a refresh reverts to the market in the document',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
