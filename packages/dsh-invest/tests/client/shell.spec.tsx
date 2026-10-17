@@ -146,6 +146,7 @@ beforeEach(() => {
 
 afterEach(() => {
   getShell()?.dispose();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
