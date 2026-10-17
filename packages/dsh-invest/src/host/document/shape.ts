@@ -1,0 +1,296 @@
+/**
+ * `chart.json` 的读取校验。
+ *
+ * 为什么校验写在 host 侧、而不放进 `shared/document.ts` 的类型里:文件是用户数据,
+ * 可能是手改过的、被别的版本写过的、被截断过的。类型在运行时不存在,所以"读到的东西
+ * 形状对不对"只能由一段能跑、能被测的代码回答。浏览器半不重述这套校验 —— 它拿到的是
+ * 已经验过的文档。
+ *
+ * 两条刻意的选择:
+ *  1. **未知字段透传**。每一层都用 `{ ...源对象, 已验字段 }` 重建,而不是逐字段挑。
+ *     只挑已知字段会让"读到新版本文件再保存"静默丢掉新字段。
+ *  2. **版本不认 → `not-implemented`,不是 `malformed-source`**。前者说"文件是好的,
+ *     是我不认识",后者说"文件坏了"。混在一起会让调用方在版本太新时误走备份分支,
+ *     把一份完好的文件当成损坏文件绕过。
+ *
+ * @module dsh-invest/host/document/shape
+ */
+
+import type {
+  ChartDocument,
+  ChartView,
+  Drawing,
+  DrawingPoint,
+  Report,
+  ReportSource,
+  Study,
+} from '../../shared/document.ts';
+
+/** 解析结果。`not-implemented` 与 `malformed-source` 必须由调用方分开处理。 */
+export type DocumentParseResult =
+  | { ok: true; doc: ChartDocument }
+  | { ok: false; code: 'malformed-source' | 'not-implemented'; message: string };
+
+/** 一个字段的校验结果。 */
+type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
+
+const malformed = (message: string): { ok: false; message: string } => ({ ok: false, message });
+
+/** 只有普通对象(`{}`)才算对象:数组和 null 都不是。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function objectOf(value: unknown, path: string): Checked<Record<string, unknown>> {
+  return isRecord(value) ? { ok: true, value } : malformed(`${path} 必须是对象`);
+}
+
+function arrayOf(value: unknown, path: string): Checked<readonly unknown[]> {
+  return Array.isArray(value) ? { ok: true, value } : malformed(`${path} 必须是数组`);
+}
+
+/** 必填字符串:类型对且非空(空串的 id / 语言没有意义,查不到也删不掉)。 */
+function requiredText(value: unknown, path: string): Checked<string> {
+  return typeof value === 'string' && value !== ''
+    ? { ok: true, value }
+    : malformed(`${path} 必须是非空字符串`);
+}
+
+/** 可空字符串:类型必须对,但允许空(标题可以先空着)。 */
+function optionalText(value: unknown, path: string): Checked<string> {
+  return typeof value === 'string' ? { ok: true, value } : malformed(`${path} 必须是字符串`);
+}
+
+/** 有限数:`NaN`/`±Infinity` 会让后续任何坐标计算悄悄变成 `NaN`。 */
+function finiteNumber(value: unknown, path: string): Checked<number> {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? { ok: true, value }
+    : malformed(`${path} 必须是有限数`);
+}
+
+/** 非负整数(行数、revision 这类计数)。 */
+function countNumber(value: unknown, path: string): Checked<number> {
+  return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0
+    ? { ok: true, value }
+    : malformed(`${path} 必须是非负整数`);
+}
+
+function booleanOf(value: unknown, path: string): Checked<boolean> {
+  return typeof value === 'boolean' ? { ok: true, value } : malformed(`${path} 必须是布尔值`);
+}
+
+function parseView(raw: unknown): Checked<ChartView> {
+  const object = objectOf(raw, 'view');
+  if (!object.ok) return object;
+  const from = finiteNumber(object.value.from, 'view.from');
+  if (!from.ok) return from;
+  const to = finiteNumber(object.value.to, 'view.to');
+  if (!to.ok) return to;
+  return { ok: true, value: { ...object.value, from: from.value, to: to.value } };
+}
+
+function parseStudy(raw: unknown, path: string): Checked<Study> {
+  const object = objectOf(raw, path);
+  if (!object.ok) return object;
+  const value = object.value;
+  const id = requiredText(value.id, `${path}.id`);
+  if (!id.ok) return id;
+  const language = requiredText(value.language, `${path}.language`);
+  if (!language.ok) return language;
+  const title = optionalText(value.title, `${path}.title`);
+  if (!title.ok) return title;
+  const source = optionalText(value.source, `${path}.source`);
+  if (!source.ok) return source;
+  const visible = booleanOf(value.visible, `${path}.visible`);
+  if (!visible.ok) return visible;
+  let inputs: Record<string, unknown> | undefined;
+  if (value.inputs !== undefined) {
+    const checked = objectOf(value.inputs, `${path}.inputs`);
+    if (!checked.ok) return checked;
+    inputs = checked.value;
+  }
+  return {
+    ok: true,
+    value: {
+      ...value,
+      id: id.value,
+      language: language.value,
+      title: title.value,
+      visible: visible.value,
+      source: source.value,
+      ...(inputs === undefined ? {} : { inputs }),
+    },
+  };
+}
+
+function parsePoint(raw: unknown, path: string): Checked<DrawingPoint> {
+  const object = objectOf(raw, path);
+  if (!object.ok) return object;
+  const time = finiteNumber(object.value.time, `${path}.time`);
+  if (!time.ok) return time;
+  const price = finiteNumber(object.value.price, `${path}.price`);
+  if (!price.ok) return price;
+  return { ok: true, value: { ...object.value, time: time.value, price: price.value } };
+}
+
+function parseDrawing(raw: unknown, path: string): Checked<Drawing> {
+  const object = objectOf(raw, path);
+  if (!object.ok) return object;
+  const value = object.value;
+  const id = requiredText(value.id, `${path}.id`);
+  if (!id.ok) return id;
+  const type = requiredText(value.type, `${path}.type`);
+  if (!type.ok) return type;
+  const rawPoints = arrayOf(value.points, `${path}.points`);
+  if (!rawPoints.ok) return rawPoints;
+  const points: DrawingPoint[] = [];
+  for (let index = 0; index < rawPoints.value.length; index += 1) {
+    const point = parsePoint(rawPoints.value[index], `${path}.points[${index}]`);
+    if (!point.ok) return point;
+    points.push(point.value);
+  }
+  let style: { color?: string } | undefined;
+  if (value.style !== undefined) {
+    const checked = objectOf(value.style, `${path}.style`);
+    if (!checked.ok) return checked;
+    if (checked.value.color !== undefined) {
+      const color = optionalText(checked.value.color, `${path}.style.color`);
+      if (!color.ok) return color;
+      style = { ...checked.value, color: color.value };
+    } else {
+      style = checked.value;
+    }
+  }
+  let label: string | undefined;
+  if (value.label !== undefined) {
+    const checked = optionalText(value.label, `${path}.label`);
+    if (!checked.ok) return checked;
+    label = checked.value;
+  }
+  return {
+    ok: true,
+    value: {
+      ...value,
+      id: id.value,
+      type: type.value,
+      points,
+      ...(style === undefined ? {} : { style }),
+      ...(label === undefined ? {} : { label }),
+    },
+  };
+}
+
+function parseReportSource(raw: unknown, path: string): Checked<ReportSource> {
+  const object = objectOf(raw, path);
+  if (!object.ok) return object;
+  const value = object.value;
+  const file = requiredText(value.file, `${path}.file`);
+  if (!file.ok) return file;
+  const rows = countNumber(value.rows, `${path}.rows`);
+  if (!rows.ok) return rows;
+  const from = finiteNumber(value.from, `${path}.from`);
+  if (!from.ok) return from;
+  const to = finiteNumber(value.to, `${path}.to`);
+  if (!to.ok) return to;
+  return {
+    ok: true,
+    value: { ...value, file: file.value, rows: rows.value, from: from.value, to: to.value },
+  };
+}
+
+function parseReport(raw: unknown, path: string): Checked<Report> {
+  const object = objectOf(raw, path);
+  if (!object.ok) return object;
+  const value = object.value;
+  const id = requiredText(value.id, `${path}.id`);
+  if (!id.ok) return id;
+  const name = optionalText(value.name, `${path}.name`);
+  if (!name.ok) return name;
+  const scriptHash = requiredText(value.scriptHash, `${path}.scriptHash`);
+  if (!scriptHash.ok) return scriptHash;
+  const source = parseReportSource(value.source, `${path}.source`);
+  if (!source.ok) return source;
+  const rawMetrics = objectOf(value.metrics, `${path}.metrics`);
+  if (!rawMetrics.ok) return rawMetrics;
+  const metrics: Record<string, number> = {};
+  for (const [key, metric] of Object.entries(rawMetrics.value)) {
+    const checked = finiteNumber(metric, `${path}.metrics.${key}`);
+    if (!checked.ok) return checked;
+    metrics[key] = checked.value;
+  }
+  return {
+    ok: true,
+    value: {
+      ...value,
+      id: id.value,
+      name: name.value,
+      scriptHash: scriptHash.value,
+      source: source.value,
+      metrics,
+    },
+  };
+}
+
+/** 校验一个数组字段,逐项走 `parse`。 */
+function parseArray<T>(
+  raw: unknown,
+  path: string,
+  parse: (item: unknown, itemPath: string) => Checked<T>,
+): Checked<T[]> {
+  const array = arrayOf(raw, path);
+  if (!array.ok) return array;
+  const out: T[] = [];
+  for (let index = 0; index < array.value.length; index += 1) {
+    const item = parse(array.value[index], `${path}[${index}]`);
+    if (!item.ok) return item;
+    out.push(item.value);
+  }
+  return { ok: true, value: out };
+}
+
+/**
+ * 把任意 JSON 值读成 `ChartDocument`。
+ * @param raw - `JSON.parse` 的结果(或任何值 —— 调用方不必先自证输入)。
+ * @returns 成功时给文档;失败时给封闭的失败码与可读的消息。
+ */
+export function parseDocument(raw: unknown): DocumentParseResult {
+  if (!isRecord(raw)) {
+    return { ok: false, code: 'malformed-source', message: '文档必须是 JSON 对象' };
+  }
+  const version = raw.schemaVersion;
+  if (typeof version !== 'number' || !Number.isFinite(version)) {
+    return { ok: false, code: 'malformed-source', message: 'schemaVersion 缺失或不是数字' };
+  }
+  if (version !== 1) {
+    return { ok: false, code: 'not-implemented', message: `不认识的 schemaVersion:${version}` };
+  }
+  const revision = countNumber(raw.revision, 'revision');
+  if (!revision.ok) return { ok: false, code: 'malformed-source', message: revision.message };
+  const symbol = requiredText(raw.symbol, 'symbol');
+  if (!symbol.ok) return { ok: false, code: 'malformed-source', message: symbol.message };
+  const timeframe = requiredText(raw.timeframe, 'timeframe');
+  if (!timeframe.ok) return { ok: false, code: 'malformed-source', message: timeframe.message };
+  const view = parseView(raw.view);
+  if (!view.ok) return { ok: false, code: 'malformed-source', message: view.message };
+  const studies = parseArray<Study>(raw.studies, 'studies', parseStudy);
+  if (!studies.ok) return { ok: false, code: 'malformed-source', message: studies.message };
+  const drawings = parseArray<Drawing>(raw.drawings, 'drawings', parseDrawing);
+  if (!drawings.ok) return { ok: false, code: 'malformed-source', message: drawings.message };
+  const reports = parseArray<Report>(raw.reports, 'reports', parseReport);
+  if (!reports.ok) return { ok: false, code: 'malformed-source', message: reports.message };
+  return {
+    ok: true,
+    doc: {
+      // 先摊开未知字段,再用已验字段覆盖:顺序反过来会让未知字段盖掉校验结果。
+      ...raw,
+      schemaVersion: 1,
+      revision: revision.value,
+      symbol: symbol.value,
+      timeframe: timeframe.value,
+      view: view.value,
+      studies: studies.value,
+      drawings: drawings.value,
+      reports: reports.value,
+    },
+  };
+}
