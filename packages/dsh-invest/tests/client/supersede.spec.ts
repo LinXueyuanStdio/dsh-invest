@@ -12,127 +12,20 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   createClientChannel,
   type ClientChannel,
-  type WebSocketLike,
 } from '../../src/client/channel/client.ts';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { createInvestSettings } from '../../src/client/settings.ts';
 import { getShell, mountShell, type FetchResponseLike } from '../../src/client/shell.ts';
-import { createChannel, type Channel, type ChannelSocket } from '../../src/host/channel/server.ts';
+import { createChannel, type Channel } from '../../src/host/channel/server.ts';
 import { createInvestHandler } from '../../src/index.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import type { ActionResult } from '../../src/shared/actions.ts';
 import { TestCtx } from './helpers/harness.ts';
+import { bridgeFactory, type ClientSide } from './helpers/bridge.ts';
 import { flush, mount } from './helpers/kit.ts';
-
-/** 浏览器一侧的 socket(客户端通道看到的那个)。 */
-class ClientSide implements WebSocketLike {
-  readonly url: string;
-  /** 客户端→宿主帧。 */
-  readonly frames: Array<Record<string, unknown>> = [];
-  /** 宿主→客户端帧。 */
-  readonly received: Array<Record<string, unknown>> = [];
-  private readonly listeners = new Map<string, Array<(event: any) => void>>();
-  host?: HostSide;
-
-  constructor(url: string) {
-    this.url = url;
-  }
-
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-
-  send(data: string): void {
-    this.frames.push(JSON.parse(data) as Record<string, unknown>);
-    this.host?.deliver(data);
-  }
-
-  close(): void {
-    this.host?.drop();
-  }
-
-  /** 模拟握手完成。 */
-  open(): void {
-    this.emit('open', {});
-  }
-
-  /** 从宿主收一帧。 */
-  deliver(data: string): void {
-    this.received.push(JSON.parse(data) as Record<string, unknown>);
-    this.emit('message', { data });
-  }
-
-  /** 连上宿主一侧。 */
-  attachHost(host: HostSide): void {
-    this.host = host;
-  }
-
-  /** 收到的客户端→宿主帧。 */
-  only(topic: string): Array<Record<string, unknown>> {
-    return this.frames.filter((frame) => frame.topic === topic);
-  }
-
-  private emit(type: string, event: unknown): void {
-    for (const listener of [...(this.listeners.get(type) ?? [])]) listener(event);
-  }
-}
-
-/** 宿主一侧的 socket。 */
-class HostSide implements ChannelSocket {
-  readonly sent: string[] = [];
-  private readonly listeners = new Map<string, Array<(value?: unknown) => void>>();
-  private readonly client: ClientSide;
-
-  constructor(client: ClientSide) {
-    this.client = client;
-  }
-
-  send(data: string): void {
-    this.sent.push(data);
-    this.client.deliver(data);
-  }
-
-  close(): void {
-    this.client.close();
-  }
-
-  on(event: 'message', listener: (data: unknown) => void): void;
-  on(event: 'close', listener: () => void): void;
-  on(event: 'error', listener: (error: unknown) => void): void;
-  on(event: string, listener: (value?: unknown) => void): void {
-    const list = this.listeners.get(event) ?? [];
-    list.push(listener);
-    this.listeners.set(event, list);
-  }
-
-  /** 从客户端收一帧。 */
-  deliver(data: string): void {
-    for (const listener of [...(this.listeners.get('message') ?? [])]) listener(data);
-  }
-
-  /** 模拟连接断开。 */
-  drop(): void {
-    for (const listener of [...(this.listeners.get('close') ?? [])]) listener();
-  }
-}
-
-/** 造一个把客户端通道接到宿主通道上的 socket 类。 */
-function bridgeFactory(host: Channel, sockets: ClientSide[]): new (url: string) => WebSocketLike {
-  return class Bridge extends ClientSide {
-    constructor(url: string) {
-      super(url);
-      const hostSide = new HostSide(this);
-      this.attachHost(hostSide);
-      host.attach(hostSide);
-      sockets.push(this);
-    }
-  };
-}
 
 /** 一个永不失败的客户端动作。 */
 function ok(result: unknown): Promise<ActionResult> {
