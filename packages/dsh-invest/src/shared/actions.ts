@@ -109,6 +109,18 @@ export function isRetryable(code: ActionErrorCode): boolean {
 }
 
 /**
+ * 收窄成失败码。
+ *
+ * 只认自己的键(`Object.hasOwn`):`toString` / `constructor` 这些原型链上的名字
+ * 会让 `value in RETRYABLE` 得到真,于是「一个随便的字符串」被当成合法失败码。
+ * @param value - 待收窄的值。
+ * @returns 是不是封闭集合里的码。
+ */
+export function isActionErrorCode(value: unknown): value is ActionErrorCode {
+  return typeof value === 'string' && Object.hasOwn(RETRYABLE, value);
+}
+
+/**
  * 从动作里剥出可序列化的元数据。
  * @param action - 动作。
  * @returns 元数据(不含 `run`)。

@@ -232,6 +232,20 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     activeEpoch = frame.epoch;
   }
 
+  /**
+   * 处理 `not-ready`:页面卸载了,但 socket 还活着。
+   *
+   * 只清这条连接的 ready,不摘连接 —— 刷新/切走之后同一个页面会重新 ready。
+   * 清 `active`/`activeEpoch` 是必须的:否则 `readyPath()` 会继续指着一个已经
+   * 不在的页面,宿主会对着它下发请求(navigate 也失去意义)。
+   */
+  function handleNotReady(entry: Entry): void {
+    entry.ready = undefined;
+    if (active !== entry) return;
+    active = undefined;
+    activeEpoch = undefined;
+  }
+
   /** 处理一条入站帧。 */
   function handleMessage(entry: Entry, data: unknown): void {
     const text = decodePayload(data);
@@ -250,6 +264,10 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     }
     if (frame.ch === 'res') {
       handleReply(frame);
+      return;
+    }
+    if (frame.topic === 'not-ready') {
+      handleNotReady(entry);
       return;
     }
     handleReady(entry, frame);
