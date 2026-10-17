@@ -428,6 +428,9 @@ describe('apply 的接线', () => {
       },
       inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => unknown) {
         if (deps.includes('storageDomain')) throw new Error('存储那根线断了');
+        // 第三条可选注入(tools)不该被这个替身误当成 webServer:依赖不齐就不跑回调,
+        // 否则工具会拿着路由注册函数去注册,顺手把 routes 变成 2 条。
+        if (!deps.includes('webServer')) return { dispose() { /* 无 */ } };
         fn({
           get: () => ({
             register(route: { kind: string; path: string; handler: Handler }) {
