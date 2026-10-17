@@ -415,6 +415,9 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
         const controller = requireController(deps);
         const engine = requireEngine(deps);
         const { bars } = controller.getState();
+        // 空 bars 上编译能过,但产出的线全是 null —— 提交下去会得到一条永远画不
+        // 出来的指标。与 run_script 同一个判据:先等数据,再谈落盘。
+        if (bars.length === 0) throw actionError('ui-not-ready', '图上还没有数据(bars 为空)。');
         // 先跑一遍再提交:编译失败时文档必须**一个字节都不动**,否则用户的
         // chart.json 里会留下一条永远画不出来的指标。
         const output = await runEngine(engine, source, bars);
