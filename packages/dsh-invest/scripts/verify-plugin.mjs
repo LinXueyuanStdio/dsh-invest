@@ -156,9 +156,11 @@ const hostJs = await readFile(pkg.main, 'utf8');
  * @returns 外部模块名(去重,保持出现顺序)。
  */
 function externalsOf(source, mode) {
+  // CJS 产物里的模块请求是 `require(...)`;动态 `import(...)` 在 bundle 里也可能
+  // 幸存(未拆分的懒加载),一并扫。
   const pattern = mode === 'cjs'
-    ? /require\(["']([^"']+)["']/g
-    : /(?:require\(|from\s+)["']([^"']+)["']/g;
+    ? /(?:require\(|import\()["']([^"']+)["']/g
+    : /(?:require\(|from\s+|import\()["']([^"']+)["']/g;
   const out = new Set();
   for (const m of source.matchAll(pattern)) {
     const spec = m[1];

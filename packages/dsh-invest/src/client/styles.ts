@@ -593,6 +593,12 @@ const CSS = `
 }
 
 .dsh-invest-chart-note {
+  /* 换一整行 + 允许断词:侧栏常见的宽度下这条提示(降级/初始化失败/没保存)
+     必须还看得见 —— 藏掉它等于把失败说成正常。 */
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-label-secondary, inherit));
 }
 
@@ -635,7 +641,8 @@ const CSS = `
     font-size: 11px;
   }
   .dsh-invest-chart-note {
-    display: none;
+    /* 窄屏也只收一点字号,不再隐藏:那是唯一说明"为什么不对"的地方。 */
+    font-size: 10.5px;
   }
 }
 `;

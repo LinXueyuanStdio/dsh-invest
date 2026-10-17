@@ -57,6 +57,10 @@ export const DICT_EN = {
   'chart.document.default': 'Default document',
   'chart.document.backup': 'Using backup',
   'chart.document.degraded': 'Document unreadable, using defaults',
+  'chart.status.detail': '{message}',
+  'chart.notice.initFailed': 'Chart failed to initialise: {reason}',
+  'chart.notice.restoreFailed': 'Chart drawings/studies were not restored: {reason}',
+  'chart.notice.saveFailed': 'Drawings not saved: {message}',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',

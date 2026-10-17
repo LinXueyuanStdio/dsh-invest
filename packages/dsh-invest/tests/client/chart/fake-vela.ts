@@ -36,6 +36,8 @@ export interface FakeVelaController extends ChartController {
   readonly options: Record<string, unknown>;
   emitStatus(status: ChartStatus): void;
   emitDrawings(drawings: Drawing[]): void;
+  /** 模拟 Vela 的 `market:changed`(顶栏切市场)。 */
+  emitMarketChange(symbol: string, timeframe: string): void;
 }
 
 /** 跨模块账本(mock 工厂与用例看到的是同一份)。 */
@@ -50,6 +52,8 @@ export const fake = {
   failAddStudy: false,
   /** 让工厂本身抛错:模拟 WebGL/Canvas 不可用或 CSP 拒绝。 */
   failCreate: false,
+  /** 让 `mount` 抛错:模拟"控制器造出来了、但容器挂不上"。 */
+  failMount: false,
   /** 清空(`beforeEach` 用)。 */
   reset(): void {
     fake.created.length = 0;
@@ -57,6 +61,7 @@ export const fake = {
     fake.bars = [];
     fake.failAddStudy = false;
     fake.failCreate = false;
+    fake.failMount = false;
   },
 };
 
@@ -92,6 +97,7 @@ function makeController(
     calls,
 
     mount(target) {
+      if (fake.failMount) throw new Error('Canvas 挂不上');
       calls.mount.push(target);
     },
 
@@ -148,6 +154,14 @@ function makeController(
     emitDrawings(drawings) {
       state.drawings = drawings;
       for (const listener of [...drawingListeners]) listener(drawings);
+    },
+
+    emitMarketChange(symbol, timeframe) {
+      // 真控制器订阅 Vela 的事件再调页面给的 onMarketChange;替身直接从选项里取。
+      const report = options['onMarketChange'];
+      if (typeof report === 'function') {
+        (report as (nextSymbol: string, nextTimeframe: string) => void)(symbol, timeframe);
+      }
     },
   };
 
