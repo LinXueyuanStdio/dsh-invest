@@ -33,6 +33,7 @@
  * @module dsh-invest
  */
 
+import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
 import { createBroker } from './host/actions/broker.ts';
@@ -44,8 +45,15 @@ import {
   type UpgradeServerLike,
   type UpgradeSocketLike,
 } from './host/channel/server.ts';
+import {
+  createDocumentStore,
+  type CommitResult,
+  type DocumentStore,
+  type LoadResult,
+} from './host/document/index.ts';
 import { createEngineRegistry } from './host/engines/registry.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
+import type { ChartDocument } from './shared/document.ts';
 import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
@@ -92,6 +100,13 @@ interface HttpRequestLike {
   url?: string;
   method?: string;
   socket?: { remoteAddress?: string };
+  /**
+   * 请求体事件面(Node `IncomingMessage` 的子集)。GET 上没有它,所以是可选的:
+   * 缺了只让 POST 回 400(而不是让整个处理器崩)。
+   */
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+  /** 超限或中断时主动断开请求流 —— 不把一个我们根本不打算接受的 body 读完。 */
+  destroy?(): void;
 }
 
 /** 响应对象最小切面。 */
@@ -140,36 +155,240 @@ export function isLoopback(req: HttpRequestLike): boolean {
     || address === '::ffff:7f00:1';
 }
 
+/** 请求体上限:一次提交只是整份文档的一个 patch,1 MB 已经远超真实需要。 */
+const MAX_BODY_BYTES = 1024 * 1024;
+
+/** 读完请求体的三种结论。 */
+type BodyResult =
+  | { status: 'ok'; text: string }
+  | { status: 'too-large' }
+  | { status: 'unreadable' };
+
+/** 把一片 chunk 折成字节(Buffer 就是 Uint8Array;其余按 UTF-8 编)。 */
+function chunkBytes(chunk: unknown): Uint8Array {
+  if (chunk instanceof Uint8Array) return chunk;
+  return new TextEncoder().encode(typeof chunk === 'string' ? chunk : String(chunk));
+}
+
+/**
+ * 读请求体,带硬上限。
+ *
+ * 超限时立刻结算并 `destroy()`:继续读一个我们不会接受的 body,等于把内存交给请求方
+ * 决定。分片先按字节累积、最后一次性解码,所以多字节字符被切在两片之间也不会坏。
+ */
+function readBody(req: HttpRequestLike): Promise<BodyResult> {
+  if (typeof req.on !== 'function') return Promise.resolve({ status: 'unreadable' });
+  const on = req.on.bind(req);
+  return new Promise((resolve) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let settled = false;
+    const settle = (result: BodyResult): void => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    on('data', (chunk: unknown) => {
+      const bytes = chunkBytes(chunk);
+      size += bytes.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        settle({ status: 'too-large' });
+        req.destroy?.();
+        return;
+      }
+      chunks.push(bytes);
+    });
+    on('end', () => {
+      const merged = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      settle({ status: 'ok', text: new TextDecoder().decode(merged) });
+    });
+    on('error', () => { settle({ status: 'unreadable' }); });
+    on('aborted', () => { settle({ status: 'unreadable' }); });
+  });
+}
+
+/** 一次提交的参数。 */
+interface CommitArgs {
+  patch: Partial<ChartDocument>;
+  baseRevision: number;
+}
+
+/** 校验 `{ patch, baseRevision }`;不合规时给一句能指出问题的话。 */
+function readCommitArgs(
+  payload: unknown,
+): { ok: true; args: CommitArgs } | { ok: false; message: string } {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    return { ok: false, message: '请求体必须是 JSON 对象' };
+  }
+  const record = payload as { patch?: unknown; baseRevision?: unknown };
+  if (typeof record.patch !== 'object' || record.patch === null || Array.isArray(record.patch)) {
+    return { ok: false, message: 'patch 必须是对象' };
+  }
+  const baseRevision = record.baseRevision;
+  if (typeof baseRevision !== 'number' || !Number.isInteger(baseRevision) || baseRevision < 0) {
+    return { ok: false, message: 'baseRevision 必须是非负整数' };
+  }
+  return { ok: true, args: { patch: record.patch as Partial<ChartDocument>, baseRevision } };
+}
+
+/** 处理器需要的额外依赖。全部可选:缺席时对应路由降级,而不是让插件装不上。 */
+export interface InvestHandlerExtras {
+  /**
+   * 文档存储的懒获取。**懒**是刻意的:apply 期间不碰磁盘,第一次 `/chart` 请求才建
+   * 目录与文件 —— 插件加载不该因为一个只读目录变成会抛错的启动步骤。
+   */
+  documents?: () => DocumentStore | undefined;
+}
+
+/** GET|HEAD /chart。 */
+async function serveChart(res: HttpResponseLike, extras?: InvestHandlerExtras): Promise<void> {
+  const store = extras?.documents?.();
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '文档存储不可用:本部署没有接上 chart.json。',
+    });
+    return;
+  }
+  let loaded: LoadResult;
+  try {
+    loaded = await store.load();
+  } catch (error) {
+    console.warn(`[dsh-invest] 读取 chart.json 失败:${describeError(error)}`);
+    sendJson(res, 500, {
+      code: 'not-implemented',
+      message: `文档读取失败:${describeError(error)}`,
+    });
+    return;
+  }
+  if (!loaded.ok) {
+    sendJson(res, 500, { code: loaded.code, message: loaded.message });
+    return;
+  }
+  sendJson(res, 200, {
+    document: loaded.doc,
+    revision: loaded.doc.revision,
+    source: loaded.source,
+  });
+}
+
+/** POST /chart。 */
+async function commitChart(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  const store = extras?.documents?.();
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '文档存储不可用:本部署没有接上 chart.json。',
+    });
+    return;
+  }
+  const body = await readBody(req);
+  if (body.status === 'too-large') {
+    sendJson(res, 413, { code: 'payload-too-large', message: '请求体超过 1 MB。' });
+    return;
+  }
+  if (body.status === 'unreadable') {
+    sendJson(res, 400, {
+      code: 'bad-args',
+      message: '请求体读不出来(连接中断,或没有 body)。',
+    });
+    return;
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body.text);
+  } catch {
+    sendJson(res, 400, { code: 'bad-args', message: '请求体不是合法 JSON。' });
+    return;
+  }
+  const args = readCommitArgs(payload);
+  if (!args.ok) {
+    sendJson(res, 400, { code: 'bad-args', message: args.message });
+    return;
+  }
+  let result: CommitResult;
+  try {
+    result = await store.commit(args.args.patch, args.args.baseRevision);
+  } catch (error) {
+    // 落盘失败(权限、磁盘满、路径被占)。闭集合里没有 io-error,所以回 not-implemented
+    // —— 但**原因只在这里看得见**:响应里没有一个能表达 IO 的码。
+    console.warn(`[dsh-invest] chart 提交失败:${describeError(error)}`);
+    sendJson(res, 500, {
+      code: 'not-implemented',
+      message: `文档写入失败:${describeError(error)}`,
+    });
+    return;
+  }
+  if (result.ok) {
+    sendJson(res, 200, { revision: result.revision });
+    return;
+  }
+  if (result.code === 'stale-revision') {
+    sendJson(res, 409, { code: 'stale-revision', revision: result.revision });
+    return;
+  }
+  if (result.code === 'bad-args') {
+    sendJson(res, 400, { code: 'bad-args', message: result.message });
+    return;
+  }
+  sendJson(res, 500, { code: result.code, message: result.message });
+}
+
 /**
  * /dsh-invest/* 的处理器。
  *
- * 路由表(release 0.1.0):
+ * 路由表:
  *  · GET|HEAD /dsh-invest/health → 存活 + 构建时间戳 + 阶段数 + 生效偏好;
  *  · GET|HEAD /dsh-invest/stages → 完整阶段模型(双语,见文件头的 locale 协议);
+ *  · GET|HEAD /dsh-invest/chart  → `{ document, revision, source }`;
+ *  · POST     /dsh-invest/chart  → `{ revision } | 409 | 400 | 413 | 500`;
  *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
+ *
+ * 只有 `/chart` 是异步的(它要等磁盘)。其余路径在任何 `await` 之前就 `end()`,
+ * 所以同步调用它的既有代码(用例、`scripts/verify.mjs`)不需要改。
  * @param prefs - 解析后的入口偏好(健康检查里回报**生效值**,便于诊断
  *   「我在设置里改了,到底有没有生效」)。
+ * @param storageStatus - 存储状态读取面(可选)。
+ * @param extras - 文档存储等可选依赖。
  * @returns 路由处理器。
  */
 export function createInvestHandler(
   prefs: InvestPrefs,
   storageStatus?: () => StorageStatus,
-): (req: HttpRequestLike, res: HttpResponseLike) => void {
+  extras?: InvestHandlerExtras,
+): (req: HttpRequestLike, res: HttpResponseLike) => void | Promise<void> {
   return (req, res) => {
+    // 门在最前面:连"这个方法支不支持"都不该告诉非本机调用方。
     if (!isLoopback(req)) {
       sendJson(res, 403, { error: { code: 'forbidden', message: 'dsh-invest 路由只允许本机访问。' } });
       return;
     }
     const method = (req.method ?? 'GET').toUpperCase();
-    if (method !== 'GET' && method !== 'HEAD') {
-      sendJson(res, 405, { error: { code: 'method-not-allowed', message: `不支持 ${method}。` } });
-      return;
-    }
     // req.url 通常是路由前缀之后的相对路径(宿主已按前缀派发),但两种形态都容错:
     // 有的载体给全路径,有的带 query。
     const raw = req.url ?? '/';
     const path = (raw.startsWith(ROUTE_PREFIX) ? raw.slice(ROUTE_PREFIX.length) : raw).split('?')[0];
     const route = path === '' ? '/' : path;
+    // `/chart` 是唯一有写方法的路由,所以方法门在它这里单独判。
+    if (route === '/chart') {
+      if (method === 'GET' || method === 'HEAD') return serveChart(res, extras);
+      if (method === 'POST') return commitChart(req, res, extras);
+      sendJson(res, 405, { error: { code: 'method-not-allowed', message: `不支持 ${method}。` } });
+      return;
+    }
+    if (method !== 'GET' && method !== 'HEAD') {
+      sendJson(res, 405, { error: { code: 'method-not-allowed', message: `不支持 ${method}。` } });
+      return;
+    }
     if (route === '/' || route === '/health') {
       sendJson(res, 200, {
         ok: true,
@@ -203,7 +422,14 @@ export function createInvestHandler(
       error: {
         code: 'not-found',
         message: `没有这条路由:${raw}`,
-        routes: [`${ROUTE_PREFIX}/health`, `${ROUTE_PREFIX}/stages`],
+        // `/chart` 有两种方法,所以清单从这一条开始带方法名 —— 只写路径会让人以为
+        // GET 与 POST 是同一个入口。
+        routes: [
+          `GET ${ROUTE_PREFIX}/health`,
+          `GET ${ROUTE_PREFIX}/stages`,
+          `GET ${ROUTE_PREFIX}/chart`,
+          `POST ${ROUTE_PREFIX}/chart`,
+        ],
       },
     });
   };
@@ -228,6 +454,18 @@ function provideEngines(ctx: HostCtx, engines: ReturnType<typeof createEngineReg
   } catch (error) {
     console.warn(`[dsh-invest] investEngines 未提供(可能已被提供):${describeError(error)}`);
   }
+}
+
+/**
+ * 工作区根目录。
+ *
+ * `DSH_INVEST_WORKSPACE` 优先,否则进程 cwd(集成契约 §3)。文档在
+ * `<root>/.dsh-invest/chart.json`。刻意不新增 Config 字段:工作区由部署决定,
+ * 不是用户偏好,而且偏好是 volatile 的(它会跟着界面刷新变,而文件路径不该)。
+ * @returns 绝对路径基准。
+ */
+export function resolveWorkspaceRoot(): string {
+  return process.env.DSH_INVEST_WORKSPACE ?? process.cwd();
 }
 
 /**
@@ -256,6 +494,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const hostActions = createActionRegistry((message) => console.warn(`[dsh-invest] ${message}`));
   // 通道一次 apply 只建一个:它是「同一 workspace 里哪个页面是活动页面」的唯一账本。
   const channel = createChannel({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
+  /*
+   * 文档存储:第一次 `/chart` 请求才建。
+   *
+   * apply 期间**不碰磁盘** —— 插件加载不该因为一个只读的工作区目录变成一个会抛错的
+   * 启动步骤,而"用户从没打开过图表"是最常见的状态。路径在这里定下来,是因为
+   * `process.cwd()` 在进程内基本不变,而请求期再解析会让同一个 store 的语义变得可疑。
+   */
+  const documentFile = join(resolveWorkspaceRoot(), '.dsh-invest', 'chart.json');
+  let documentsStore: DocumentStore | undefined;
+  const documents = (): DocumentStore => {
+    documentsStore ??= createDocumentStore({ file: documentFile });
+    return documentsStore;
+  };
   const disposers: Array<() => void> = [];
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {
@@ -267,7 +518,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
-        handler: createInvestHandler(prefs, () => store.status),
+        handler: createInvestHandler(prefs, () => store.status, { documents: () => documents() }),
       });
       if (typeof dispose === 'function') {
         disposers.push(dispose);

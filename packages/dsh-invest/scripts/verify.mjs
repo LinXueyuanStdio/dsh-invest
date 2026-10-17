@@ -17,8 +17,10 @@
  * @module dsh-invest/scripts/verify
  */
 
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /** 断言失败即退出码 1(收集全部失败再报,不要第一个错就停)。 */
 const failures = [];
@@ -58,6 +60,19 @@ function makeRes() {
 function call(handler, { method = 'GET', url = '/', address = '127.0.0.1' }) {
   const res = makeRes();
   handler({ method, url, socket: { remoteAddress: address } }, res);
+  return res;
+}
+
+/**
+ * 同上,但等异步路由结算。
+ *
+ * `/chart` 要读盘,所以它是处理器里唯一返回 Promise 的路径;同步 `call` 会在响应头
+ * 还没写之前就把替身交出去。没有 body 的 `POST`(无存储)也走这条,因为它同样
+ * 是 async 函数。带 body 的 POST 需要事件流替身,那属于 vitest 的职责,不在这里重造。
+ */
+async function callAsync(handler, { method = 'GET', url = '/', address = '127.0.0.1' }) {
+  const res = makeRes();
+  await handler({ method, url, socket: { remoteAddress: address } }, res);
   return res;
 }
 
@@ -198,9 +213,32 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 2,
-  '404 响应里列出可用路由',
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 4,
+  '404 响应里列出可用路由(含 /chart 的两种方法)',
+  JSON.stringify(json(missing)?.error?.routes),
 );
+check(
+  json(missing)?.error?.routes?.includes('GET /dsh-invest/chart')
+    && json(missing)?.error?.routes?.includes('POST /dsh-invest/chart'),
+  '路由清单里点名 GET/POST /dsh-invest/chart',
+  JSON.stringify(json(missing)?.error?.routes),
+);
+
+/*
+ * `/chart` 在**没有文档存储**时降级成 503,而不是 500 或静默 404 ——
+ * "这个部署没接上文件存储"与"路由不存在"是两件事,界面据此决定要不要提示用户。
+ */
+const chartNoStore = await callAsync(handler, { url: '/chart' });
+check(chartNoStore.statusCode === 503, 'GET /chart 无存储 → 503', String(chartNoStore.statusCode));
+check(json(chartNoStore)?.code === 'not-implemented', '无存储的 GET /chart 回 not-implemented',
+  JSON.stringify(json(chartNoStore)));
+const chartPostNoStore = await callAsync(handler, { url: '/chart', method: 'POST' });
+check(chartPostNoStore.statusCode === 503, 'POST /chart 无存储 → 503',
+  String(chartPostNoStore.statusCode));
+const chartPut = await callAsync(handler, { url: '/chart', method: 'PUT' });
+check(chartPut.statusCode === 405, 'PUT /chart → 405', String(chartPut.statusCode));
+const chartRemote = await callAsync(handler, { url: '/chart', address: '10.0.0.5' });
+check(chartRemote.statusCode === 403, '非 loopback 的 GET /chart → 403', String(chartRemote.statusCode));
 
 // apply 的接线:三条可选注入(webServer / storageDomain / tools)+ 注册 + 清理
 {
@@ -231,6 +269,9 @@ check(
     effect(fn) {
       cleanups.push(fn());
     },
+    provide(name) {
+      requested.push(name);
+    },
     inject(deps, fn) {
       requested.push(...deps);
       check(typeof fn === 'function', 'apply 的 inject 回调是函数');
@@ -246,6 +287,7 @@ check(
    */
   host.apply(ctx, host.Config({ showArtifacts: 'hide', density: 'compact' }));
   check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
+  check(requested.includes('investEngines'), 'apply 用 ctx.provide 提供 investEngines 服务');
   check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
   check(requested.includes('tools'), 'apply 也注入了 tools(agent 工具是可选接缝)');
   check(registered.length === 1, 'apply 注册了 1 条路由', String(registered.length));
@@ -287,6 +329,61 @@ check(
   cleanups[0]?.();
   check(disposeCalls === 1, '清理时调用了路由 disposer', String(disposeCalls));
   check(toolDisposeCalls === 1, '清理时调用了工具 disposer', String(toolDisposeCalls));
+}
+
+/*
+ * `/chart` 的接线:默认文档必须落在 `DSH_INVEST_WORKSPACE` 下,而且是在**第一次请求**
+ * 时才落盘(apply 期间不碰磁盘)。这两条一起才有意义:只测"文件建出来了"会漏掉
+ * "apply 时就把目录写了",而那会让插件加载依赖工作区的可写性。
+ */
+{
+  const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-verify-'));
+  const previous = process.env.DSH_INVEST_WORKSPACE;
+  process.env.DSH_INVEST_WORKSPACE = workspace;
+  try {
+    const registered = [];
+    host.apply({
+      effect(fn) { fn(); },
+      provide() { /* 服务面不是这条断言的对象 */ },
+      inject(deps, fn) {
+        if (deps.includes('webServer')) {
+          fn({
+            get: () => ({
+              register(route) { registered.push(route); return () => {}; },
+            }),
+          });
+        }
+        return { dispose() {} };
+      },
+    });
+    // apply 刚返回时,工作区里不该有 `.dsh-invest`:目录是第一次请求建的。
+    let createdEarly = true;
+    try {
+      await readFile(join(workspace, '.dsh-invest', 'chart.json'), 'utf8');
+    } catch {
+      createdEarly = false;
+    }
+    check(!createdEarly, 'apply 期间不碰磁盘(默认文档在第一次请求时才落盘)');
+
+    const first = await callAsync(registered[0].handler, { url: '/chart' });
+    check(first.statusCode === 200, '经 apply 的 GET /chart → 200', String(first.statusCode));
+    check(json(first)?.revision === 0, 'GET /chart 首次回 revision 0', String(json(first)?.revision));
+    check(json(first)?.source === 'default', 'GET /chart 首次的 source 是 default',
+      String(json(first)?.source));
+    const onDisk = JSON.parse(await readFile(join(workspace, '.dsh-invest', 'chart.json'), 'utf8'));
+    check(
+      onDisk?.schemaVersion === 1 && onDisk?.symbol === 'BINANCE:BTCUSDT' && onDisk?.timeframe === '60',
+      '默认文档落盘(schemaVersion 1 / BTCUSDT / 60)',
+      JSON.stringify({ v: onDisk?.schemaVersion, s: onDisk?.symbol, t: onDisk?.timeframe }),
+    );
+    const again = await callAsync(registered[0].handler, { url: '/chart' });
+    check(json(again)?.source === 'file', '第二次 GET /chart 的 source 变成 file',
+      String(json(again)?.source));
+  } finally {
+    if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+    else process.env.DSH_INVEST_WORKSPACE = previous;
+    await rm(workspace, { recursive: true, force: true });
+  }
 }
 
 // storageDomain 在时:打开与关闭都接在 effect 上,health 里如实回报状态
