@@ -103,3 +103,32 @@ describe('package.json', () => {
     expect(text).toContain('Apache-2.0');
   });
 });
+
+/*
+ * 许可证边界是**两个清单之间的关系**,单看任何一份都看不出来:
+ *  · MIT 核心不能把 AGPL 子插件(或同样 AGPL 的 pinets)写进 dependencies;
+ *  · 根 README 必须把「分开分发」这件事写给用户看,而不只是写在包清单里。
+ */
+describe('许可证边界', () => {
+  it('MIT 核心的 dependencies 里没有 AGPL 子插件与 pinets', async () => {
+    const core = JSON.parse(
+      await readFile(new URL('../../dsh-invest/package.json', import.meta.url), 'utf8'),
+    ) as Manifest;
+    expect(core.name).toBe('dsh-invest');
+    expect(core.license).toBe('MIT');
+    expect(core.dependencies?.['dsh-invest-pine']).toBeUndefined();
+    expect(core.dependencies?.pinets).toBeUndefined();
+    // 反向也要成立:核心连 peer 都不该声明 AGPL 子插件(peer 也会被预检拉进来)。
+    expect(core.peerDependencies?.['dsh-invest-pine']).toBeUndefined();
+  });
+
+  it('根 README 有「许可证边界」一节,讲清两个包分开分发', async () => {
+    const readme = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
+    expect(readme).toContain('## 许可证边界');
+    expect(readme).toContain('MIT');
+    expect(readme).toContain('AGPL-3.0-only');
+    // 连接方式是**服务面**,不是代码依赖 —— 这句话是「核心不认识 Pine」的对外说法。
+    expect(readme).toContain('investEngines');
+    expect(readme).toContain('dsh-invest-pine');
+  });
+});
