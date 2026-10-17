@@ -207,6 +207,22 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
   const backup = `${file}.bak`;
   /** 上一次读/写成功后的文档;提交在它上面合并,不必每次重读。 */
   let memory: ChartDocument | undefined;
+  /**
+   * 提交队列的链尾。
+   *
+   * 读内存 → 比对 revision → 合并 → 落盘之间不能有第二次提交插进来,否则两个提交
+   * 会读到同一个 revision,于是都通过比对、都用 `current + 1`,后写的静默盖掉先写的。
+   * 链上挂的是「已完成」而不是「结果」:一次写盘失败不该让后面的提交全部跟着 reject,
+   * 但它的顺序位置必须保留(那一次没写,内存也没前进)。
+   */
+  let queue: Promise<unknown> = Promise.resolve();
+
+  /** 把一次提交挂到链尾。 */
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = queue.then(task);
+    queue = run.then(() => undefined, () => undefined);
+    return run;
+  };
 
   const load = async (): Promise<LoadResult> => {
     // 父目录不存在时先建:不是错误,是"第一次用这个工作区"。
@@ -251,16 +267,29 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
 
   return {
     load,
-    async commit(patch, baseRevision) {
-      const loaded = await current();
-      if (!loaded.ok) {
-        return { ok: false, code: 'not-implemented', message: loaded.message };
-      }
-      void baseRevision;
-      const next = mergeDocument(loaded.doc, patch);
-      await writeAtomic(file, backup, next);
-      memory = next;
-      return { ok: true, revision: next.revision };
+    commit(patch, baseRevision) {
+      return enqueue(async () => {
+        const loaded = await current();
+        if (!loaded.ok) {
+          return { ok: false, code: 'not-implemented', message: loaded.message };
+        }
+        // 过期就**不合并、不重放**:patch 是基于旧文档算出来的,套到新文档上会把
+        // 别人刚写进去的字段改回旧值。重读再决定是调用方的事。
+        if (baseRevision !== loaded.doc.revision) {
+          return { ok: false, code: 'stale-revision', revision: loaded.doc.revision };
+        }
+        const next = mergeDocument(loaded.doc, patch);
+        const parsed = parseDocument(next);
+        if (!parsed.ok) {
+          // 校验的是**合并后**的文档,不是 patch:只有 patch 时,把必填字段覆盖成
+          // `undefined` 会逃过检查,而它落盘后会让下次 load 直接失败。
+          return { ok: false, code: 'bad-args', message: parsed.message };
+        }
+        await writeAtomic(file, backup, parsed.doc);
+        // 只有写成功才推进内存:失败的提交不能消耗一个 revision,否则重试会莫名 stale。
+        memory = parsed.doc;
+        return { ok: true, revision: parsed.doc.revision };
+      });
     },
   };
 }
