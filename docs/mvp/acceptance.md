@@ -26,7 +26,7 @@
 | 窄屏(≤420px)告警不被 CSS 隐藏 | `first-paint.spec.tsx`「窄屏也会换行显示告警…」;`tests/client/styles.spec.ts` |
 | 主题跟随 `document.body[data-ds-dark-theme]` | `tests/client/chart/mount.spec.tsx` 主题用例 |
 | 公共数据源 → 「直连」;`.HOST:` → 「宿主缓存」+ asOf | `tests/client/chart/page.spec.tsx` 四条例 |
-| 用户在 Vela 工具栏换市场会被持久化(失败重试一次 + 告警);重试的合成事件不会覆盖真文档 | `first-paint.spec.tsx`「market:changed → 提交…」「页面自己重试补发的同市场事件不写文档…」 |
+| 用户在 Vela 工具栏换市场会被持久化(stale 时重试一次,其余失败告警);重试的合成事件不会覆盖真文档 | `first-paint.spec.tsx`「market:changed → 提交…」「页面自己重试补发的同市场事件不写文档…」 |
 | 文档读失败时**不启动画线同步**,不会用默认文档覆盖磁盘上的画线 | `first-paint.spec.tsx`「第一次读失败 → 拖动画线不产生任何提交…」 |
 | `/chart` GET/POST 有 10s 超时;挂住的读取降级而不是永久转圈 | `tests/client/shell.spec.tsx`「每次读/写都带超时信号…」;`first-paint.spec.tsx`「文档 GET 挂住 → 超时后按读失败降级…」 |
 
@@ -41,9 +41,9 @@ jsdom 只能钉住控制器发出的 `setMarket({data: []})` 契约;真实网络
 
 | 断言 | 证据 |
 |---|---|
-| 工具面只有 `invest_action`;注册表是 6 个动作(5 个 `chart.*` + `backtest.run`),`list_actions` 是工具级伪动作 | `tests/host/actions/tool.spec.ts`;`tests/host/actions/registry.spec.ts` |
+| 工具面只有 `invest_action`;注册表是 6 个动作(5 个 `chart.*` + `backtest.run`),`list_actions` 是工具级伪动作 | `tests/host/actions/tool.spec.ts`;5 个 `chart.*` 由 `tests/client/chart/actions.spec.ts:148-156` 钉住,`backtest.run` 由 `tests/host/backtest/backtest.spec.ts` 钉住 |
 | 客户端不可用 → `client-unavailable`;socket 在但页面没 ready → 先导航再等 10×1s → `ui-not-ready` | `tests/host/actions/routing.spec.ts`;`tests/host/channel/server.spec.ts` |
-| 成功:文档只提交一次、`studies` +1、revision +1、随后 `addStudy` | `first-paint.spec.tsx`「成功:提交一次…」;`tests/client/chart/actions.spec.ts`;**全栈**:`tests/client/scenarios/apply-ema.spec.ts`(工具→broker→真 WS→壳→真动作→真 HTTP→真临时 `chart.json`,只假 Vela 端口) |
+| 成功:文档只提交一次、`studies` +1、revision +1、随后 `addStudy` | `first-paint.spec.tsx`「成功:提交一次…」;`tests/client/chart/actions.spec.ts`;**全栈**:`tests/client/scenarios/apply-ema.spec.ts`(工具→broker→真 WS→内存桥→壳→真动作→真 HTTP→真临时 `chart.json`;只假 Vela 端口、内存传输与 Pine 引擎输出) |
 | 编译失败:文档一个字节不动 | `first-paint.spec.tsx`「失败(引擎抛错):文档一个字节不动」 |
 | `addStudy` 失败仍是 success,但 `displayed:false` + warning(端口/引擎契约;真 Vela 的 `addIndicator` 不抛,见诚实边界) | `tests/client/chart/actions.spec.ts` |
 | 过期 revision / 引擎被顶掉 → `stale-revision`/`superseded`,不提交 | `tests/client/chart/actions.spec.ts`;`tests/host/actions/routing.spec.ts` |
@@ -102,7 +102,7 @@ pnpm pack --filter dsh-invest && tar -tzf dsh-invest-*.tgz
 pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
 ```
 
-当前结果(HEAD `00e6ab5`):
+当前结果(代码提交 `00e6ab5` 的产物;本轮最终提交在此基础上只改文档与测试标题):
 
 - 核心:1090 条测试,语句/行 100%,`lib/index.js` + `lib/client.js`(Vela 及其 MIT 依赖打包),
   tarball 12 项、无 `.map`、含 LICENSE/README/THIRD-PARTY-NOTICES(含 `@zag-js/*`)。
