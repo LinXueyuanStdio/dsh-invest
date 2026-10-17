@@ -77,7 +77,13 @@ function optionalNumber(params: URLSearchParams, name: string): number | undefin
   return value;
 }
 
-/** `limit` 必须是 1..MAX_LIMIT 的整数;上限在这里也校验一次。 */
+/**
+ * `limit` 必须是 1..MAX_LIMIT 的整数。
+ *
+ * 这里的 5000 是**传输层**上限(一次 HTTP 响应的大小);每个交易所更小的上限
+ * (Binance 1000 / Coinbase 300)由 HostFeed 按 venue 夹紧。两层分开,路由不
+ * 需要知道今天接了哪些 venue。
+ */
 function limitOf(params: URLSearchParams): number | undefined {
   const raw = params.get('limit');
   if (raw === null) return undefined;
@@ -91,6 +97,10 @@ function limitOf(params: URLSearchParams): number | undefined {
 
 /**
  * 尝试处理一次行情请求。
+ *
+ * GET 与 HEAD 都接:HEAD 的响应仍带 body,与既有 `/health`、`/stages` 的行为
+ * 一致(宿主的前缀处理器不是严格的 HTTP/1.1 HEAD 实现,单独为数据路由改语义
+ * 只会让三条路由不一致)。
  *
  * @param req - 请求面。
  * @param res - 响应面。

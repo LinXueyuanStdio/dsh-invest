@@ -9,6 +9,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { createHostProvider, type FetchLike } from '../../../src/client/chart/host-provider.ts';
+import { VENUES } from '../../../src/host/feed/index.ts';
 
 /** 一次 fetch 调用的记录。 */
 interface Call {
@@ -101,6 +102,30 @@ describe('成功映射', () => {
     expect(provider.lastAsOf()).toBe(1_700_000_000_000);
   });
 
+  it('失败的响应不推进 lastAsOf(先映射,后记录)', async () => {
+    let call = 0;
+    const fetchImpl: FetchLike = async () => {
+      call += 1;
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          if (call === 1) return SUCCESS;
+          // 第二次:asOf 更新了,但一根 bar 的 close 是坏的 —— 整次读取失败。
+          return {
+            bars: [{ time: 1, open: 1, high: 1, low: 1, close: 'bad' }],
+            asOf: 1_900_000_000_000,
+          };
+        },
+      };
+    };
+    const provider = createHostProvider('binance', fetchImpl);
+    await provider.getBars('BTCUSDT', '60', {});
+    expect(provider.lastAsOf()).toBe(1_700_000_000_000);
+    await expect(provider.getBars('BTCUSDT', '60', {})).rejects.toThrow();
+    expect(provider.lastAsOf()).toBe(1_700_000_000_000);
+  });
+
   it('没有 volume 的 bar 不凭空补 0', async () => {
     const { fetchImpl } = stubFetch({
       body: {
@@ -126,6 +151,14 @@ describe('info', () => {
   it('未知 venue 声明空周期表(Vela 仍可注册,只是解析不到)', () => {
     const info = createHostProvider('kraken', stubFetch().fetchImpl).info();
     expect(info.supportedTimeframes).toEqual([]);
+  });
+
+  it('三个 venue 的周期表与宿主一致(跨半漂移守卫)', () => {
+    expect(VENUES.map((venue) => venue.id)).toEqual(['binance', 'coinbase', 'hyperliquid']);
+    for (const venue of VENUES) {
+      const info = createHostProvider(venue.id, stubFetch().fetchImpl).info();
+      expect(info.supportedTimeframes, venue.id).toEqual([...venue.timeframes]);
+    }
   });
 });
 

@@ -208,6 +208,26 @@ describe('handleBarsRoute:失败映射', () => {
     expect(json(res).code).toBe('not-covered');
   });
 
+  it('Binance 400(未知标的)→ 404 not-covered', async () => {
+    const { res } = await bars({ url: BARS_PATH }, realFeed({ status: 400 }).feed);
+    expect(res.statusCode).toBe(404);
+    expect(json(res).code).toBe('not-covered');
+  });
+
+  it('Coinbase 404(未知 product)→ 404 not-covered', async () => {
+    const { res } = await bars({
+      url: '/data/coinbase/bars?ticker=NOPE-USD&timeframe=60',
+    }, realFeed({ status: 404 }).feed);
+    expect(res.statusCode).toBe(404);
+    expect(json(res).code).toBe('not-covered');
+  });
+
+  it('Binance 500 仍是 502 upstream-error', async () => {
+    const { res } = await bars({ url: BARS_PATH }, realFeed({ status: 500 }).feed);
+    expect(res.statusCode).toBe(502);
+    expect(json(res).code).toBe('upstream-error');
+  });
+
   it('缺 ticker / 空 ticker → 400 bad-args', async () => {
     for (const url of [
       '/data/binance/bars?timeframe=60',
@@ -233,6 +253,16 @@ describe('handleBarsRoute:失败映射', () => {
       expect(res.statusCode, limit).toBe(400);
       expect(json(res).code).toBe('bad-args');
     }
+  });
+
+  it('from 晚于 to → 400 bad-args,且不打上游', async () => {
+    const { feed, calls } = realFeed();
+    const { res } = await bars({
+      url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60&from=2000&to=1000',
+    }, feed);
+    expect(res.statusCode).toBe(400);
+    expect(json(res).code).toBe('bad-args');
+    expect(calls).toHaveLength(0);
   });
 
   it('from/to 不是有限数 → 400 bad-args', async () => {
@@ -298,5 +328,14 @@ describe('通过 createInvestHandler 的接线', () => {
     const res = await throughHandler({ url: BARS_PATH, method: 'POST', feed: realFeed().feed });
     expect(res.statusCode).toBe(405);
     expect((json(res).error as unknown as { code: string }).code).toBe('method-not-allowed');
+  });
+
+  it('非 data 路径在同一个 tick 内写响应(async 处理器不推迟一个微任务)', () => {
+    const handler = createInvestHandler(DEFAULT_PREFS);
+    const res = makeResponse();
+    // 刻意不 await:只 await 的 `/data/` 分支不该让 `/health` 的响应晚一拍。
+    void handler({ url: '/health', socket: { remoteAddress: '127.0.0.1' } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toBe('');
   });
 });
