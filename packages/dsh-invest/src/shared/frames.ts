@@ -1,0 +1,161 @@
+/**
+ * WebSocket 帧的契约与解析(双半共享)。
+ *
+ * 两份实现(宿主解析客户端帧、浏览器解析宿主帧)必须对**同一个**形状达成一致,
+ * 所以类型与解析都放在这里,而不是各写一份。解析一律**不信任**输入:畸形帧返回
+ * undefined,由调用方计数并丢弃 —— 把异常抛回 socket 循环会连带踢掉同一条连接上
+ * 的其它在途调用。
+ *
+ * 为什么形状校验不深到动作对象内部:清单是同一份代码在浏览器里生成后原样回传的,
+ * 宿主只需要保证「顶层字段类型对」就能安全地把它交给代理;把每个动作字段再验一遍
+ * 只会把这层变成第二套契约。
+ *
+ * @module dsh-invest/shared/frames
+ */
+
+import type { ActionErrorCode, InvestActionInfo } from './actions.ts';
+import { isActionErrorCode } from './actions.ts';
+import type { EngineInfo } from './engines.ts';
+
+/** 宿主发给客户端的帧。与设计 §18.5 逐字一致。 */
+export type HostFrame =
+  | { ch: 'req'; id: string; action: string; args: unknown; deadlineMs?: number }
+  | { ch: 'evt'; topic: 'doc'; revision: number; document: unknown }
+  | { ch: 'evt'; topic: 'superseded' }
+  | { ch: 'evt'; topic: 'navigate'; path: string };
+
+/** 客户端发给宿主的帧。 */
+export type ClientFrame =
+  | { ch: 'res'; id: string; ok: true; result: unknown; revision?: number }
+  | { ch: 'res'; id: string; ok: false; code: ActionErrorCode; message: string }
+  | {
+      ch: 'evt';
+      topic: 'ready';
+      path: string;
+      paths: string[];
+      actions: InvestActionInfo[];
+      engines: EngineInfo[];
+      epoch: number;
+    }
+  | { ch: 'evt'; topic: 'not-ready' };
+
+/** 普通对象(不含 null / 数组)。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 解析 `res`;形状不对返回 undefined。 */
+function parseReply(value: Record<string, unknown>): ClientFrame | undefined {
+  if (typeof value.id !== 'string' || value.id === '') return undefined;
+  if (value.ok === true) {
+    return {
+      ch: 'res',
+      id: value.id,
+      ok: true,
+      result: value.result,
+      ...(typeof value.revision === 'number' ? { revision: value.revision } : {}),
+    };
+  }
+  if (value.ok === false && isActionErrorCode(value.code) && typeof value.message === 'string') {
+    return { ch: 'res', id: value.id, ok: false, code: value.code, message: value.message };
+  }
+  return undefined;
+}
+
+/** 解析 `ready`;形状不对返回 undefined。 */
+function parseReady(value: Record<string, unknown>): ClientFrame | undefined {
+  if (typeof value.path !== 'string' || value.path === '') return undefined;
+  const paths = value.paths;
+  if (!Array.isArray(paths) || !paths.every((path) => typeof path === 'string')) return undefined;
+  if (!Array.isArray(value.actions) || !Array.isArray(value.engines)) return undefined;
+  if (typeof value.epoch !== 'number' || !Number.isFinite(value.epoch)) return undefined;
+  return {
+    ch: 'evt',
+    topic: 'ready',
+    path: value.path,
+    paths: [...(paths as string[])],
+    actions: value.actions as InvestActionInfo[],
+    engines: value.engines as EngineInfo[],
+    epoch: value.epoch,
+  };
+}
+
+/**
+ * 解析一条客户端帧。
+ * @param raw - socket 上的原始文本。
+ * @returns 认识的帧;非法 JSON 或未知形状返回 undefined(由调用方计数并丢弃)。
+ */
+export function parseClientFrame(raw: string): ClientFrame | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  if (value.ch === 'res') return parseReply(value);
+  if (value.ch !== 'evt') return undefined;
+  if (value.topic === 'ready') return parseReady(value);
+  if (value.topic === 'not-ready') return { ch: 'evt', topic: 'not-ready' };
+  return undefined;
+}
+
+/**
+ * 把客户端帧序列化成 socket 文本。
+ * @param frame - 帧。
+ * @returns JSON 文本。
+ */
+export function serializeClientFrame(frame: ClientFrame): string {
+  return JSON.stringify(frame);
+}
+
+/** 解析 `evt`;形状不对返回 undefined。 */
+function parseHostEvent(value: Record<string, unknown>): HostFrame | undefined {
+  if (value.topic === 'superseded') return { ch: 'evt', topic: 'superseded' };
+  if (value.topic === 'navigate') {
+    if (typeof value.path !== 'string' || value.path === '') return undefined;
+    return { ch: 'evt', topic: 'navigate', path: value.path };
+  }
+  if (value.topic === 'doc') {
+    if (typeof value.revision !== 'number' || !Number.isFinite(value.revision)) return undefined;
+    return { ch: 'evt', topic: 'doc', revision: value.revision, document: value.document };
+  }
+  return undefined;
+}
+
+/**
+ * 解析一条宿主帧(浏览器侧)。
+ * @param raw - socket 上的原始文本。
+ * @returns 认识的帧;非法 JSON 或未知形状返回 undefined。
+ */
+export function parseHostFrame(raw: string): HostFrame | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  if (value.ch === 'req') {
+    if (typeof value.id !== 'string' || value.id === '') return undefined;
+    if (typeof value.action !== 'string' || value.action === '') return undefined;
+    return {
+      ch: 'req',
+      id: value.id,
+      action: value.action,
+      args: value.args,
+      ...(typeof value.deadlineMs === 'number' ? { deadlineMs: value.deadlineMs } : {}),
+    };
+  }
+  if (value.ch !== 'evt') return undefined;
+  return parseHostEvent(value);
+}
+
+/**
+ * 把宿主帧序列化成 socket 文本。
+ * @param frame - 帧。
+ * @returns JSON 文本。
+ */
+export function serializeHostFrame(frame: HostFrame): string {
+  return JSON.stringify(frame);
+}

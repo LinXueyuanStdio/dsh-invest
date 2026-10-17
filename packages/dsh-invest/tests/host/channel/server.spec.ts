@@ -385,6 +385,72 @@ describe('epoch 接管', () => {
   });
 });
 
+describe('not-ready(页面卸载但连接还在)', () => {
+  test('清掉 ready 与活动状态,但保留 socket', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    socket.receive({ ch: 'evt', topic: 'not-ready' });
+
+    expect(channel.clients()).toBe(1);
+    expect(channel.connected()).toBe(true);
+    expect(channel.readyPath()).toBeUndefined();
+    expect(channel.paths()).toEqual([]);
+    expect(channel.actions()).toEqual([]);
+    expect(channel.engines()).toEqual([]);
+    // 有 socket 但页面没就绪:这是 ui-not-ready,不是 client-unavailable。
+    expect(await channel.request('chart.get_state', {})).toMatchObject({
+      ok: false,
+      code: 'ui-not-ready',
+    });
+    channel.dispose();
+  });
+
+  test('同一 epoch 的后续 ready 被接受(刷新/切回来)', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready({ epoch: 3 }));
+    socket.receive({ ch: 'evt', topic: 'not-ready' });
+    socket.receive(ready({ path: 'backtest/1', paths: ['chart', 'backtest/1'], epoch: 3 }));
+
+    expect(channel.readyPath()).toBe('backtest/1');
+    expect(channel.paths()).toEqual(['chart', 'backtest/1']);
+    // 没有给任何人发 superseded(它本来就是唯一的活动页面)。
+    expect(socket.frames()).toEqual([]);
+    channel.dispose();
+  });
+
+  test('非活动页面的 not-ready 不影响活动页面', () => {
+    const channel = createChannel();
+    const active = new FakeSocket();
+    const other = new FakeSocket();
+    channel.attach(active);
+    channel.attach(other);
+    active.receive(ready({ epoch: 5 }));
+    other.receive(ready({ path: 'backtest/1', paths: ['backtest/1'], epoch: 4 }));
+
+    other.receive({ ch: 'evt', topic: 'not-ready' });
+    expect(channel.readyPath()).toBe('chart');
+    expect(channel.actions()).toEqual([ACTION]);
+    channel.dispose();
+  });
+
+  test('not-ready 之后 navigate 仍广播给这条连接', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+    socket.receive({ ch: 'evt', topic: 'not-ready' });
+
+    channel.navigate('chart');
+    expect(socket.frames()).toEqual([{ ch: 'evt', topic: 'navigate', path: 'chart' }]);
+    channel.dispose();
+  });
+});
+
 describe('broadcast 与 navigate', () => {
   test('navigate 发给所有 socket,未 ready 的也收到', () => {
     const channel = createChannel();
@@ -522,6 +588,18 @@ describe('frames 解析', () => {
     ];
     for (const value of broken) {
       expect(parseClientFrame(JSON.stringify(value) ?? 'null')).toBeUndefined();
+    }
+  });
+
+  test('not-ready 是合法的客户端帧;其它 evt topic 仍然不认识', () => {
+    expect(parseClientFrame(JSON.stringify({ ch: 'evt', topic: 'not-ready' })))
+      .toEqual({ ch: 'evt', topic: 'not-ready' });
+    for (const bad of [
+      JSON.stringify({ ch: 'evt', topic: 'nope' }),
+      JSON.stringify({ ch: 'evt' }),
+      JSON.stringify({ ch: 'evt', topic: 'doc', revision: 1, document: {} }),
+    ]) {
+      expect(parseClientFrame(bad), bad).toBeUndefined();
     }
   });
 
