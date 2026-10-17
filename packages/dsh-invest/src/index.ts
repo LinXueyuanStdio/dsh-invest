@@ -72,6 +72,23 @@ export const ROUTE_PREFIX = '/dsh-invest';
  */
 export { Config } from './config.ts';
 
+/**
+ * 引擎契约的类型面,给子插件(`import type { InvestEngine } from 'dsh-invest'`)。
+ *
+ * 只导出类型,不导出任何实现:核心不 import 引擎。这也是许可证边界在类型层面的
+ * 投影 —— AGPL 的运行时留在子插件里,核心只认识这份形状。
+ */
+export type {
+  EngineBar,
+  EngineCapabilities,
+  EngineInfo,
+  EngineMarker,
+  EngineOutput,
+  EnginePlot,
+  EngineWarning,
+  InvestEngine,
+} from './shared/engines.ts';
+
 /** 构建时间戳(由 scripts/build.mjs 通过 esbuild define 注入)。 */
 declare const __BUILD_STAMP__: string | undefined;
 
