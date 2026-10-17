@@ -1,0 +1,412 @@
+/**
+ * 代理的路由与 autoOpen。
+ *
+ * 钉的是设计 §8.4 的四条分支,外加两条容易混的边界:
+ *  · 「没有 socket」与「有 socket 但页面没 ready」是两种不同的答案
+ *    (`client-unavailable` vs `ui-not-ready`);
+ *  · `autoOpen` 只在**页面还没停在目标路径**时才导航,且导航后要等 ready。
+ *
+ * 这里用替身 `ClientFace` 而不是真通道:路由的判据是接口上的四个状态查询,
+ * 通道自己的行为由 tests/host/channel 钉住。
+ * @module tests/host/actions/routing
+ */
+
+import { describe, expect, test, vi } from 'vitest';
+import { createBroker, type Broker, type ClientFace } from '../../../src/host/actions/broker.ts';
+import { createActionRegistry } from '../../../src/host/actions/registry.ts';
+import { invoke, registerInvestActionTool, type InvestActionToolDefinition } from '../../../src/host/actions/tool.ts';
+import {
+  failure,
+  type ActionErrorCode,
+  type ActionResult,
+  type InvestAction,
+  type InvestActionInfo,
+} from '../../../src/shared/actions.ts';
+import type { EngineInfo } from '../../../src/shared/engines.ts';
+
+/** 客户端动作的元数据(执行体在浏览器)。 */
+function clientAction(name = 'chart.run_script', overrides: Partial<InvestActionInfo> = {}): InvestActionInfo {
+  return {
+    name,
+    side: 'client',
+    title: name,
+    args: { type: 'object' },
+    autoOpen: 'chart',
+    idempotency: 'pure',
+    ...overrides,
+  };
+}
+
+/** 宿主动作。 */
+function hostAction(name = 'backtest.run'): InvestAction {
+  return {
+    name,
+    side: 'host',
+    title: name,
+    args: { type: 'object' },
+    idempotency: 'pure',
+    run: async (args) => ({ echo: args }),
+  };
+}
+
+/** 一个默认「已连接且停在 chart」的客户端面;用例只覆写关心的成员。 */
+function face(overrides: Partial<ClientFace> = {}): ClientFace {
+  return {
+    connected: () => true,
+    paths: () => ['chart'],
+    readyPath: () => 'chart',
+    actions: () => [],
+    engines: () => [],
+    request: async () => ({ ok: true, result: null }),
+    navigate: () => {},
+    waitReady: async () => true,
+    ...overrides,
+  };
+}
+
+/** 造一个只装了给定动作的代理。 */
+function makeBroker(options: {
+  readonly hostActions?: readonly InvestAction[];
+  readonly clientActions?: readonly InvestActionInfo[];
+  readonly face?: ClientFace;
+  readonly engines?: () => readonly EngineInfo[];
+} = {}): Broker {
+  const registry = createActionRegistry();
+  for (const action of options.hostActions ?? []) registry.register(action);
+  return createBroker({
+    hostActions: registry,
+    clientActions: () => options.clientActions ?? [],
+    ...(options.face === undefined ? {} : { client: options.face }),
+    ...(options.engines === undefined ? {} : { engines: options.engines }),
+  });
+}
+
+/** 断言失败码,并把失败结果返回给后续断言。 */
+function expectCode(result: ActionResult, code: ActionErrorCode): Extract<ActionResult, { ok: false }> {
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error(`预期失败码 ${code},实际成功`);
+  expect(result.code).toBe(code);
+  return result;
+}
+
+/** 取成功结果的 `result`。 */
+function resultOf(result: ActionResult): unknown {
+  if (!result.ok) throw new Error(`预期成功,实际是 ${result.code}: ${result.message}`);
+  return result.result;
+}
+
+describe('dispatch:宿主动作', () => {
+  test('宿主动作直接执行,不碰客户端面', async () => {
+    const request = vi.fn(async () => ({ ok: true, result: 'remote' }) as ActionResult);
+    const broker = makeBroker({
+      hostActions: [hostAction()],
+      clientActions: [clientAction()],
+      face: face({ request }),
+    });
+    expect(await broker.dispatch('backtest.run', { a: 1 })).toEqual({
+      ok: true,
+      result: { echo: { a: 1 } },
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe('dispatch:客户端动作已就绪', () => {
+  test('已停在目标路径时直接下发,默认超时 20s', async () => {
+    const request = vi.fn(async () => ({ ok: true, result: { revision: 1 } }) as ActionResult);
+    const navigate = vi.fn();
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({ request, navigate }),
+    });
+
+    expect(await broker.dispatch('chart.run_script', { source: 'x' })).toEqual({
+      ok: true,
+      result: { revision: 1 },
+    });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledWith('chart.run_script', { source: 'x' }, 20_000);
+  });
+
+  test('动作自己的 timeoutMs 优先于默认值', async () => {
+    const request = vi.fn(async () => ({ ok: true, result: null }) as ActionResult);
+    const broker = makeBroker({
+      clientActions: [clientAction('chart.run_script', { timeoutMs: 30_000 })],
+      face: face({ request }),
+    });
+    await broker.dispatch('chart.run_script', {});
+    expect(request).toHaveBeenCalledWith('chart.run_script', {}, 30_000);
+  });
+
+  test('客户端返回的 ActionResult 原样透传(成功带 revision)', async () => {
+    const remote: ActionResult = { ok: true, result: { done: true }, revision: 9 };
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({ request: async () => remote }),
+    });
+    expect(await broker.dispatch('chart.run_script', {})).toBe(remote);
+  });
+
+  test('请求超时原样翻译成 timeout', async () => {
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({ request: async () => failure('timeout', '没回包') }),
+    });
+    expectCode(await broker.dispatch('chart.run_script', {}), 'timeout');
+  });
+
+  test('target 在 paths 里但 readyPath 不同:导航、等 ready、再下发', async () => {
+    let readyPath: string | undefined = 'backtest/1';
+    const navigate = vi.fn((path: string) => {
+      expect(path).toBe('chart');
+    });
+    const waitReady = vi.fn(async (path: string) => {
+      expect(path).toBe('chart');
+      readyPath = 'chart';
+      return true;
+    });
+    const request = vi.fn(async () => ({ ok: true, result: 'ran' }) as ActionResult);
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({
+        paths: () => ['chart', 'backtest/1'],
+        readyPath: () => readyPath,
+        navigate,
+        waitReady,
+        request,
+      }),
+    });
+
+    expect(await broker.dispatch('chart.run_script', { source: 'x' })).toEqual({
+      ok: true,
+      result: 'ran',
+    });
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(waitReady).toHaveBeenCalledWith('chart', 10_000);
+    expect(request).toHaveBeenCalledWith('chart.run_script', { source: 'x' }, 20_000);
+  });
+});
+
+describe('dispatch:有连接但页面没就绪', () => {
+  test('autoOpen 在 paths 里、当前没 ready:导航 → 等 ready → 下发', async () => {
+    let readyPath: string | undefined;
+    const navigate = vi.fn();
+    const waitReady = vi.fn(async () => {
+      readyPath = 'chart';
+      return true;
+    });
+    const request = vi.fn(async () => ({ ok: true, result: 1 }) as ActionResult);
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({ readyPath: () => readyPath, navigate, waitReady, request }),
+    });
+
+    expect(await broker.dispatch('chart.run_script', {})).toEqual({ ok: true, result: 1 });
+    expect(navigate).toHaveBeenCalledWith('chart');
+    expect(waitReady).toHaveBeenCalledWith('chart', 10_000);
+    expect(request).toHaveBeenCalled();
+  });
+
+  test('等 ready 超时回 ui-not-ready,不下发', async () => {
+    const request = vi.fn(async () => ({ ok: true, result: null }) as ActionResult);
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({
+        readyPath: () => undefined,
+        navigate: () => {},
+        waitReady: async () => false,
+        request,
+      }),
+    });
+
+    const result = expectCode(await broker.dispatch('chart.run_script', {}), 'ui-not-ready');
+    expect(result.retryable).toBe(true);
+    expect(result.message).toContain('chart');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  test('没有 autoOpen 且页面没 ready:立即 ui-not-ready', async () => {
+    const request = vi.fn(async () => ({ ok: true, result: null }) as ActionResult);
+    const broker = makeBroker({
+      clientActions: [clientAction('chart.get_state', { autoOpen: undefined })],
+      face: face({ readyPath: () => undefined, request }),
+    });
+
+    expectCode(await broker.dispatch('chart.get_state', {}), 'ui-not-ready');
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe('dispatch:未知路径', () => {
+  test('autoOpen 已知不在 paths 里:unknown-path,不导航', async () => {
+    const navigate = vi.fn();
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({ paths: () => ['backtest/1'], readyPath: () => 'backtest/1', navigate }),
+    });
+
+    const result = expectCode(await broker.dispatch('chart.run_script', {}), 'unknown-path');
+    expect(result.message).toContain('chart');
+    expect(result.message).toContain('backtest/1');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test('导航并 ready 后 paths 仍不含目标:unknown-path,不下发', async () => {
+    let paths = ['chart'];
+    const request = vi.fn(async () => ({ ok: true, result: null }) as ActionResult);
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({
+        paths: () => paths,
+        readyPath: () => undefined,
+        waitReady: async () => {
+          paths = ['backtest/1'];
+          return true;
+        },
+        request,
+      }),
+    });
+
+    const result = expectCode(await broker.dispatch('chart.run_script', {}), 'unknown-path');
+    expect(result.message).toContain('backtest/1');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  test('paths 还是空(客户端没报)时不拦,交给导航', async () => {
+    let readyPath: string | undefined;
+    const navigate = vi.fn();
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({
+        paths: () => [],
+        readyPath: () => readyPath,
+        navigate,
+        waitReady: async () => {
+          readyPath = 'chart';
+          return true;
+        },
+      }),
+    });
+    expect((await broker.dispatch('chart.run_script', {}))).toMatchObject({ ok: true });
+    expect(navigate).toHaveBeenCalledWith('chart');
+  });
+});
+
+describe('dispatch:真的没有连接', () => {
+  test('没有 socket 时即使有 autoOpen 也回 client-unavailable,不导航', async () => {
+    const navigate = vi.fn();
+    const request = vi.fn(async () => ({ ok: true, result: null }) as ActionResult);
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({ connected: () => false, navigate, request }),
+    });
+
+    const result = expectCode(await broker.dispatch('chart.run_script', {}), 'client-unavailable');
+    expect(result.retryable).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  test('完全没有 client 面时同样是 client-unavailable', async () => {
+    const broker = makeBroker({ clientActions: [clientAction()] });
+    expectCode(await broker.dispatch('chart.run_script', {}), 'client-unavailable');
+  });
+});
+
+describe('manifest', () => {
+  test('就绪时带上 client.path;没就绪时不带', () => {
+    const ready = makeBroker({ face: face({ readyPath: () => 'chart' }) });
+    expect(ready.manifest().client).toEqual({ connected: true, paths: ['chart'], path: 'chart' });
+
+    const notReady = makeBroker({ face: face({ readyPath: () => undefined }) });
+    expect(notReady.manifest().client).toEqual({ connected: true, paths: ['chart'] });
+  });
+
+  test('引擎清单合并宿主引擎与客户端上报', () => {
+    const hostEngines: EngineInfo[] = [{ language: 'python', side: 'host' }];
+    const clientEngines: EngineInfo[] = [{ language: 'pine', side: 'client', incremental: true }];
+    const broker = makeBroker({
+      engines: () => hostEngines,
+      face: face({ engines: () => clientEngines }),
+    });
+    expect(broker.manifest().engines).toEqual([...hostEngines, ...clientEngines]);
+  });
+});
+
+describe('openPath(list_actions 的起手式)', () => {
+  test('有客户端且路径未知缺失:导航并返回成功(不执行任何动作)', () => {
+    const navigate = vi.fn();
+    const request = vi.fn();
+    const broker = makeBroker({ face: face({ navigate, request }) });
+
+    expect(broker.openPath('chart')).toEqual({ ok: true, result: null });
+    expect(navigate).toHaveBeenCalledWith('chart');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  test('没有客户端时是 no-op:发现调用必须照常工作', () => {
+    expect(makeBroker().openPath('chart')).toEqual({ ok: true, result: null });
+  });
+
+  test('连接着但没有 socket 也算没有客户端:no-op', () => {
+    const navigate = vi.fn();
+    const broker = makeBroker({ face: face({ connected: () => false, navigate }) });
+    expect(broker.openPath('chart')).toMatchObject({ ok: true });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test('目标路径已知缺失时回 unknown-path', () => {
+    const broker = makeBroker({ face: face({ paths: () => ['backtest/1'] }) });
+    const result = expectCode(broker.openPath('chart'), 'unknown-path');
+    expect(result.message).toContain('backtest/1');
+  });
+});
+
+describe('list_actions 的 auto_open_path', () => {
+  test('带 auto_open_path 时先导航,仍然返回清单', async () => {
+    const navigate = vi.fn();
+    const broker = makeBroker({ face: face({ navigate }) });
+
+    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
+    const manifest = resultOf(result) as { actions: unknown[]; client: { path?: string } };
+    expect(manifest.client.path).toBe('chart');
+    expect(navigate).toHaveBeenCalledWith('chart');
+  });
+
+  test('没有客户端时 auto_open_path 不报错,照样返回清单', async () => {
+    const broker = makeBroker();
+    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
+    expect((resultOf(result) as { actions: unknown[] }).actions).toEqual([]);
+  });
+
+  test('路径缺失时仍然返回清单(发现是发现,不因导航失败而失败)', async () => {
+    const navigate = vi.fn();
+    const broker = makeBroker({ face: face({ paths: () => ['backtest/1'], navigate }) });
+    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
+    expect(result.ok).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test('auto_open_path 不是字符串时忽略', async () => {
+    const navigate = vi.fn();
+    const broker = makeBroker({ face: face({ navigate }) });
+    await invoke(broker, { name: 'list_actions', args: { auto_open_path: 42 } });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test('工具 schema 声明了 nested auto_open_path', () => {
+    const definitions: InvestActionToolDefinition[] = [];
+    registerInvestActionTool({
+      register(definition) {
+        definitions.push(definition);
+        return () => {};
+      },
+    }, makeBroker());
+
+    const args = (definitions[0]!.parameters as {
+      properties: { args: { properties: Record<string, { type: string }>; description: string } };
+    }).properties.args;
+    expect(args.properties.auto_open_path?.type).toBe('string');
+    expect(args.description).toContain('auto_open_path');
+  });
+});

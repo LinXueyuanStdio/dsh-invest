@@ -33,7 +33,7 @@ import type { EngineInfo } from '../../../src/shared/engines.ts';
 /** `list_actions` 返回的清单形状。 */
 interface Manifest {
   readonly actions: readonly InvestActionInfo[];
-  readonly client: { readonly connected: boolean; readonly paths: readonly string[] };
+  readonly client: { readonly connected: boolean; readonly paths: readonly string[]; readonly path?: string };
   readonly engines: readonly EngineInfo[];
 }
 
@@ -111,8 +111,12 @@ describe('list_actions 与合并清单', () => {
     const face: ClientFace = {
       connected: () => true,
       paths: () => ['chart'],
+      readyPath: () => undefined,
+      actions: () => [],
+      engines: () => [],
       request: async () => failure('not-implemented', '未接入'),
-      navigate: async () => {},
+      navigate: () => {},
+      waitReady: async () => true,
     };
     const broker = makeBroker({ face });
     expect(broker.manifest().client).toEqual({ connected: true, paths: ['chart'] });
@@ -213,9 +217,9 @@ describe('dispatch', () => {
     expectCode(await broker.dispatch('chart.run_script', {}), 'bad-args');
   });
 
-  test('客户端动作在路由接入前明确回 not-implemented', async () => {
+  test('客户端动作在没有连接时回 client-unavailable(不是 not-implemented)', async () => {
     const broker = makeBroker({ client: [clientAction('chart.get_state')] });
-    expectCode(await broker.dispatch('chart.get_state', {}), 'not-implemented');
+    expectCode(await broker.dispatch('chart.get_state', {}), 'client-unavailable');
   });
 });
 
@@ -313,6 +317,27 @@ describe('invoke(工具参数的形状)', () => {
     const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'invest' } });
     expect(manifestOf(result).actions).toEqual([]);
     expect(manifestOf(await invoke(broker, { name: 'list_actions' })).actions).toEqual([]);
+  });
+
+  test('list_actions 的 auto_open_path 在返回清单前触发导航', async () => {
+    const navigate = vi.fn();
+    const face: ClientFace = {
+      connected: () => true,
+      paths: () => ['chart'],
+      readyPath: () => 'chart',
+      actions: () => [],
+      engines: () => [],
+      request: async () => ({ ok: true, result: null }),
+      navigate,
+      waitReady: async () => true,
+    };
+    const broker = makeBroker({ face });
+    const manifest = manifestOf(await invoke(broker, {
+      name: 'list_actions',
+      args: { auto_open_path: 'chart' },
+    }));
+    expect(manifest.client).toEqual({ connected: true, paths: ['chart'], path: 'chart' });
+    expect(navigate).toHaveBeenCalledWith('chart');
   });
 
   test('具体动作缺省 args 视为空对象', async () => {

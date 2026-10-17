@@ -296,8 +296,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 工具:与路由、存储第三条独立的可选注入。
    *
    * `tools` 不是每个部署都有的服务,所以用动态 inject:缺席只少一个 agent 入口,
-   * 绝不能让插件 pending。broker 的客户端清单现在恒为空 —— 客户端动作要等
-   * `/dsh-invest/ws`(Task 3/4)接上,这里只保留它需要的 `ClientFace` 接缝。
+   * 绝不能让插件 pending。broker 的客户端面就是上面那个 channel:动作清单来自活动
+   * 页面 ready 时 self-report 的 actions,没有页面时客户端动作回 `client-unavailable`,
+   * 而发现调用(`list_actions`)没有页面也照常工作。
    */
   try {
     const fiber = ctx.inject(['tools'], (injected) => {

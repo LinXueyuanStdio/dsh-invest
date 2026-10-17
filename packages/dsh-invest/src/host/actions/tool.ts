@@ -88,6 +88,10 @@ export async function invoke(broker: Broker, raw: unknown): Promise<ActionResult
     return failure('bad-args', '动作参数 args 必须是对象');
   }
   if (input.name === 'list_actions') {
+    // 起手式:发现清单的同时可以请客户端打开某个页面。导航失败不该让发现失败,
+    // 所以 `openPath` 的结果不参与返回值 —— 清单本身就是这次调用的答案。
+    const autoOpenPath = args?.auto_open_path;
+    if (typeof autoOpenPath === 'string') broker.openPath(autoOpenPath);
     return { ok: true, result: broker.manifest() };
   }
   return broker.dispatch(input.name, args ?? {});
@@ -147,7 +151,16 @@ export function registerInvestActionTool(tools: ToolsLike, broker: Broker): () =
       required: ['name'],
       properties: {
         name: { type: 'string', description: '动作名,例如 chart.run_script' },
-        args: { type: 'object', description: '动作参数,缺省为空对象' },
+        args: {
+          type: 'object',
+          description: '动作参数,缺省为空对象;list_actions 可带 auto_open_path 请求打开某个页面',
+          properties: {
+            auto_open_path: {
+              type: 'string',
+              description: '仅 list_actions:导航到该路径(发现调用,不执行任何动作)',
+            },
+          },
+        },
       },
     },
     output: {
