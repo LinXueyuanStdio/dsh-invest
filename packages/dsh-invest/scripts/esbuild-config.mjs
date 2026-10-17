@@ -46,7 +46,9 @@ export const HOST_BUILD = {
   target: 'node20',
   sourcemap: true,
   // 宿主提供的服务类型/工具一律不打包(schemastery 由宿主 node_modules 解析)。
-  external: ['@deepseek-ai/*'],
+  // `ws` 是运行时依赖:它的可选原生 require 不能被 esbuild 解析,标 external 后
+  // 由 Node 在加载 lib/index.js 时从本包的 dependencies 里解析。
+  external: ['@deepseek-ai/*', 'ws'],
   // 默认(ascii)会把每个中文字符转成 \uXXXX 转义:产物更大、日志里读不出中文,
   // 而且产物自检按字面找阶段名会找不到。UTF-8 是这两半都安全的选择。
   charset: 'utf8',

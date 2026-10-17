@@ -33,10 +33,17 @@
  * @module dsh-invest
  */
 
+import { WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
 import { createBroker } from './host/actions/broker.ts';
 import { createActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
+import {
+  createChannel,
+  createUpgradeHandler,
+  type UpgradeServerLike,
+  type UpgradeSocketLike,
+} from './host/channel/server.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
@@ -61,12 +68,20 @@ declare const __BUILD_STAMP__: string | undefined;
 /** 本产物的构建时间;未注入时回退为「未知」。 */
 const BUILD_STAMP: string = typeof __BUILD_STAMP__ === 'string' ? __BUILD_STAMP__ : '未知';
 
-/** 宿主 webServer 的最小结构切面(只用到 register)。 */
+/** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade)。 */
 interface WebServerLike {
   register(route: {
     kind: 'prefix' | 'exact';
     path: string;
     handler: (req: HttpRequestLike, res: HttpResponseLike) => void;
+  }): () => void;
+  /**
+   * 升级路由。不是每个载体都有(老版本/受限部署),所以是可选的:缺了只少
+   * `/dsh-invest/ws`,HTTP 路由照常 —— 降级而不是抛错。
+   */
+  registerUpgrade?(route: {
+    path: string;
+    handler: (req: HttpRequestLike, socket: UpgradeSocketLike, head: unknown) => void;
   }): () => void;
 }
 
@@ -110,7 +125,7 @@ function sendJson(res: HttpResponseLike, status: number, body: unknown): void {
  * 地址读不到时(`remoteAddress` 为 undefined,某些代理/测试环境)**拒绝**,
  * 不做「读不到就放行」的降级。
  */
-function isLoopback(req: HttpRequestLike): boolean {
+export function isLoopback(req: HttpRequestLike): boolean {
   const address = req.socket?.remoteAddress ?? '';
   return address === '127.0.0.1'
     || address === '::1'
@@ -205,6 +220,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   // 动作注册表先建好:后续计划(回测/数据源/交易)往这里注册宿主侧动作,
   // 而工具侧的 broker 只认注册表,不需要每次加动作都改入口。
   const hostActions = createActionRegistry((message) => console.warn(`[dsh-invest] ${message}`));
+  // 通道一次 apply 只建一个:它是「同一 workspace 里哪个页面是活动页面」的唯一账本。
+  const channel = createChannel({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
   const disposers: Array<() => void> = [];
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {
@@ -220,6 +237,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       });
       if (typeof dispose === 'function') {
         disposers.push(dispose);
+      }
+      /*
+       * WS 升级与 HTTP 前缀是两条独立的路由:webServer 按 **exact pathname** 派发升级,
+       * 所以这里不能再塞进前缀处理器。`noServer` 让 ws 不自己监听端口,握手交给宿主
+       * 已经持有的 server。
+       */
+      if (typeof webServer.registerUpgrade === 'function') {
+        const server = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
+        const disposeUpgrade = webServer.registerUpgrade({
+          path: `${ROUTE_PREFIX}/ws`,
+          handler: createUpgradeHandler({ channel, server, isLoopback }),
+        });
+        if (typeof disposeUpgrade === 'function') {
+          disposers.push(disposeUpgrade);
+        }
+        disposers.push(() => server.close());
+        console.info(`[dsh-invest] 已注册 ${ROUTE_PREFIX}/ws (WebSocket,仅本机)`);
+      } else {
+        console.info('[dsh-invest] webServer 没有 registerUpgrade,/dsh-invest/ws 未注册(HTTP 路由不受影响)。');
       }
       console.info(
         `[dsh-invest] 已注册 ${ROUTE_PREFIX}/* (build ${BUILD_STAMP} UTC;`
@@ -272,7 +308,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
       const broker = createBroker({
         hostActions,
-        clientActions: () => [],
+        client: channel,
+        clientActions: () => channel.actions(),
+        engines: () => [],
       });
       const dispose = registerInvestActionTool(tools, broker);
       if (typeof dispose === 'function') {
@@ -286,6 +324,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   } catch (error) {
     console.warn(`[dsh-invest] invest_action 接线失败(路由与界面不受影响):${String(error)}`);
   }
+  // 通道最后登记、最先清理:先断开客户端并结算在途请求,再撤路由。
+  disposers.push(() => channel.dispose());
   ctx.effect(() => () => {
     for (const dispose of disposers.reverse()) {
       try {

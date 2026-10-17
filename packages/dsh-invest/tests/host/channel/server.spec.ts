@@ -1,0 +1,782 @@
+/**
+ * WS 通道:请求/回复的 id 关联、ready/epoch 接管、导航、超时与清理。
+ *
+ * 这一层的错法都很安静:错配的 id 会让两个调用互相污染、迟到的回包会被当成新的
+ * 回复、低 epoch 的页面会把高 epoch 的挤掉。所以每条都直接钉死。
+ * @module tests/host/channel/server
+ */
+
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  createChannel,
+  createUpgradeHandler,
+  type ChannelSocket,
+  type UpgradeServerLike,
+} from '../../../src/host/channel/server.ts';
+import {
+  parseClientFrame,
+  serializeHostFrame,
+  type ClientFrame,
+  type HostFrame,
+} from '../../../src/host/channel/frames.ts';
+import { apply, isLoopback } from '../../../src/index.ts';
+import type { InvestActionInfo } from '../../../src/shared/actions.ts';
+import type { EngineInfo } from '../../../src/shared/engines.ts';
+
+/** 一条 ready 帧的默认值;用例只覆写关心的字段。 */
+const ACTION: InvestActionInfo = {
+  name: 'chart.get_state',
+  side: 'client',
+  title: '读取图表状态',
+  args: { type: 'object' },
+  autoOpen: 'chart',
+  idempotency: 'pure',
+};
+
+const ENGINE: EngineInfo = { language: 'pine', side: 'client', incremental: true };
+
+/**
+ * 通道眼里的 socket。
+ *
+ * 刻意不 import `ws`:通道的实现不依赖 ws,这条替身也证明接口真的够薄。
+ */
+class FakeSocket implements ChannelSocket {
+  readonly sent: string[] = [];
+  closed = false;
+  /** 为 true 时 `send` 抛错,模拟已经死掉的连接。 */
+  broken = false;
+  private messageListeners: Array<(data: unknown) => void> = [];
+  private closeListeners: Array<() => void> = [];
+
+  send(data: string): void {
+    if (this.broken) throw new Error('socket is closed');
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.emitClose();
+  }
+
+  on(event: 'message', listener: (data: unknown) => void): void;
+  on(event: 'close', listener: () => void): void;
+  on(event: string, listener: ((data: unknown) => void) | (() => void)): void {
+    if (event === 'message') this.messageListeners.push(listener as (data: unknown) => void);
+    else this.closeListeners.push(listener as () => void);
+  }
+
+  /** 模拟服务端收到一帧(对象会被序列化;字符串/二进制原样送出)。 */
+  receive(frame: string | ClientFrame | Uint8Array | ArrayBuffer): void {
+    const data: string | Uint8Array | ArrayBuffer = typeof frame === 'string' || frame instanceof Uint8Array
+      || frame instanceof ArrayBuffer
+      ? frame
+      : JSON.stringify(frame);
+    for (const listener of this.messageListeners) listener(data);
+  }
+
+  /** 送出任意原始载荷,测试解析层对非字符串输入的反应。 */
+  receiveRaw(data: unknown): void {
+    for (const listener of this.messageListeners) listener(data);
+  }
+
+  /** 模拟连接断开。 */
+  emitClose(): void {
+    for (const listener of this.closeListeners) listener();
+  }
+
+  /** 收到的帧(按 JSON 解析)。 */
+  frames(): HostFrame[] {
+    return this.sent.map((text) => JSON.parse(text) as HostFrame);
+  }
+}
+
+/** 造一条 ready 帧。 */
+function ready(overrides: Partial<Extract<ClientFrame, { topic: 'ready' }>> = {}): ClientFrame {
+  return {
+    ch: 'evt',
+    topic: 'ready',
+    path: 'chart',
+    paths: ['chart'],
+    actions: [ACTION],
+    engines: [ENGINE],
+    epoch: 1,
+    ...overrides,
+  };
+}
+
+/** 把 promise 的最终值挂出来,配合假定时器推进后断言。 */
+function track<T>(promise: Promise<T>): { settled: () => T | undefined } {
+  let value: T | undefined;
+  void promise.then((next) => {
+    value = next;
+  });
+  return { settled: () => value };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('没有客户端', () => {
+  test('request 立即回 client-unavailable,不排队', async () => {
+    const channel = createChannel();
+    expect(await channel.request('chart.get_state', {})).toMatchObject({
+      ok: false,
+      code: 'client-unavailable',
+      retryable: false,
+    });
+    expect(channel.connected()).toBe(false);
+    expect(channel.clients()).toBe(0);
+    channel.dispose();
+  });
+});
+
+describe('ready 与活动客户端', () => {
+  test('记录 path/paths/actions/engines', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready({ path: 'chart', paths: ['chart', 'backtest/1'] }));
+
+    expect(channel.connected()).toBe(true);
+    expect(channel.clients()).toBe(1);
+    expect(channel.readyPath()).toBe('chart');
+    expect(channel.paths()).toEqual(['chart', 'backtest/1']);
+    expect(channel.actions()).toEqual([ACTION]);
+    expect(channel.engines()).toEqual([ENGINE]);
+    channel.dispose();
+  });
+
+  test('没有 ready 时 paths/actions/engines 都为空', () => {
+    const channel = createChannel();
+    expect(channel.paths()).toEqual([]);
+    expect(channel.actions()).toEqual([]);
+    expect(channel.engines()).toEqual([]);
+    expect(channel.readyPath()).toBeUndefined();
+  });
+});
+
+describe('request 与 id 关联', () => {
+  test('发出 req 帧,收到匹配的 res 后 resolve', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    const pending = channel.request('chart.get_state', { a: 1 }, 5000);
+    const [req] = socket.frames();
+    expect(req).toMatchObject({
+      ch: 'req',
+      action: 'chart.get_state',
+      args: { a: 1 },
+      deadlineMs: 5000,
+    });
+    expect(req?.ch === 'req' && typeof req.id).toBe('string');
+
+    socket.receive({ ch: 'res', id: (req as Extract<HostFrame, { ch: 'req' }>).id, ok: true, result: { bars: 3 } });
+    expect(await pending).toEqual({ ok: true, result: { bars: 3 } });
+    channel.dispose();
+  });
+
+  test('回复可以带 revision', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    const pending = channel.request('chart.get_state', {});
+    const [req] = socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    socket.receive({ ch: 'res', id: req!.id, ok: true, result: null, revision: 7 });
+    expect(await pending).toEqual({ ok: true, result: null, revision: 7 });
+    channel.dispose();
+  });
+
+  test('失败回复翻译成 failure,retryable 由码推导', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    const pending = channel.request('chart.get_state', {});
+    const [req] = socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    socket.receive({ ch: 'res', id: req!.id, ok: false, code: 'ui-not-ready', message: '还没挂载' });
+    expect(await pending).toMatchObject({
+      ok: false,
+      code: 'ui-not-ready',
+      message: '还没挂载',
+      retryable: true,
+    });
+    channel.dispose();
+  });
+
+  test('超时回 timeout;迟到的回包被计数并丢弃', async () => {
+    vi.useFakeTimers();
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    const pending = channel.request('chart.get_state', {}, 1000);
+    const [req] = socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await pending).toMatchObject({ ok: false, code: 'timeout', retryable: false });
+
+    socket.receive({ ch: 'res', id: req!.id, ok: true, result: 1 });
+    expect(channel.lateReplies()).toBe(1);
+    channel.dispose();
+  });
+
+  test('未知 id 的回复只计数,不认领', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive({ ch: 'res', id: 'nope', ok: true, result: 1 });
+    expect(channel.lateReplies()).toBe(1);
+    channel.dispose();
+  });
+
+  test('默认超时是 20s', async () => {
+    vi.useFakeTimers();
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    const pending = channel.request('chart.get_state', {});
+    const [req] = socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    expect(req?.deadlineMs).toBe(20000);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(channel.lateReplies()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toMatchObject({ ok: false, code: 'timeout' });
+    channel.dispose();
+  });
+
+  test('有 socket 但没有 ready 时立即回 ui-not-ready,不排队', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+
+    expect(await channel.request('chart.get_state', {})).toMatchObject({
+      ok: false,
+      code: 'ui-not-ready',
+      retryable: true,
+    });
+    expect(socket.sent).toEqual([]);
+    channel.dispose();
+  });
+
+  test('发送失败时按 timeout 收尾(状态未知),并 warn', async () => {
+    const warn = vi.fn();
+    const channel = createChannel({ warn });
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+    socket.broken = true;
+
+    expect(await channel.request('chart.get_state', {})).toMatchObject({ ok: false, code: 'timeout' });
+    expect(warn).toHaveBeenCalled();
+    channel.dispose();
+  });
+});
+
+describe('epoch 接管', () => {
+  test('更高 epoch 接管,旧 socket 收到 superseded', () => {
+    const channel = createChannel();
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    channel.attach(first);
+    channel.attach(second);
+
+    first.receive(ready({ path: 'chart', epoch: 1 }));
+    second.receive(ready({ path: 'backtest/1', paths: ['chart', 'backtest/1'], epoch: 2 }));
+
+    expect(channel.readyPath()).toBe('backtest/1');
+    expect(channel.paths()).toEqual(['chart', 'backtest/1']);
+    expect(first.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    expect(second.frames()).toEqual([]);
+    channel.dispose();
+  });
+
+  test('更低 epoch 不能接管,自己收到 superseded', () => {
+    const channel = createChannel();
+    const active = new FakeSocket();
+    const stale = new FakeSocket();
+    channel.attach(active);
+    channel.attach(stale);
+
+    active.receive(ready({ path: 'chart', epoch: 5 }));
+    stale.receive(ready({ path: 'backtest/1', paths: ['chart', 'backtest/1'], epoch: 4 }));
+
+    expect(channel.readyPath()).toBe('chart');
+    expect(stale.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    expect(active.frames()).toEqual([]);
+    // 请求仍然只落在活动 socket 上。
+    void channel.request('chart.get_state', {});
+    expect(stale.sent.filter((text) => text.includes('"req"'))).toEqual([]);
+    channel.dispose();
+  });
+
+  test('同一 socket 的新 ready 用更高 epoch 原地更新,不发 superseded', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready({ path: 'chart', epoch: 1 }));
+    socket.receive(ready({ path: 'backtest/1', paths: ['chart', 'backtest/1'], epoch: 2 }));
+
+    expect(channel.readyPath()).toBe('backtest/1');
+    expect(socket.frames()).toEqual([]);
+    channel.dispose();
+  });
+
+  test('同一 socket 的更低 epoch 被忽略,也不会让它转只读', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready({ path: 'chart', epoch: 5 }));
+    socket.receive(ready({ path: 'backtest/1', epoch: 4 }));
+
+    expect(channel.readyPath()).toBe('chart');
+    expect(socket.frames()).toEqual([]);
+    channel.dispose();
+  });
+
+  test('关闭活动 socket 后活动状态清空,后续 request 回 ui-not-ready', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    socket.emitClose();
+    expect(channel.connected()).toBe(false);
+    expect(channel.clients()).toBe(0);
+    expect(channel.readyPath()).toBeUndefined();
+    expect(await channel.request('chart.get_state', {})).toMatchObject({ ok: false, code: 'client-unavailable' });
+    channel.dispose();
+  });
+
+  test('关闭活动 socket 时挂起的请求按 timeout 收尾,状态未知', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    const pending = channel.request('chart.get_state', {});
+    const [req] = socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    socket.emitClose();
+
+    const result = await pending;
+    expect(result).toMatchObject({ ok: false, code: 'timeout' });
+    if (result.ok) throw new Error('预期失败');
+    expect(result.message).toContain('状态未知');
+    // 关闭后的迟到回包同样不被认领。
+    socket.receive({ ch: 'res', id: req!.id, ok: true, result: 1 });
+    expect(channel.lateReplies()).toBe(1);
+    channel.dispose();
+  });
+});
+
+describe('broadcast 与 navigate', () => {
+  test('navigate 发给所有 socket,未 ready 的也收到', () => {
+    const channel = createChannel();
+    const preReady = new FakeSocket();
+    const readySocket = new FakeSocket();
+    channel.attach(preReady);
+    channel.attach(readySocket);
+    readySocket.receive(ready());
+
+    channel.navigate('chart');
+
+    expect(preReady.frames()).toEqual([{ ch: 'evt', topic: 'navigate', path: 'chart' }]);
+    expect(readySocket.frames()).toEqual([{ ch: 'evt', topic: 'navigate', path: 'chart' }]);
+    channel.dispose();
+  });
+
+  test('broadcast 发给所有 socket;死 socket 被容忍且其它 socket 照常收到', () => {
+    const warn = vi.fn();
+    const channel = createChannel({ warn });
+    const dead = new FakeSocket();
+    const alive = new FakeSocket();
+    channel.attach(dead);
+    channel.attach(alive);
+    dead.broken = true;
+
+    const frame: HostFrame = { ch: 'evt', topic: 'superseded' };
+    expect(() => channel.broadcast(frame)).not.toThrow();
+    expect(alive.frames()).toEqual([frame]);
+    expect(warn).toHaveBeenCalled();
+    channel.dispose();
+  });
+});
+
+describe('waitReady', () => {
+  test('已经 ready 时立即 true,不留定时器', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+    expect(await channel.waitReady('chart', 5000)).toBe(true);
+    channel.dispose();
+  });
+
+  test('ready 在轮询间隔内到达时返回 true', async () => {
+    vi.useFakeTimers();
+    const channel = createChannel({ readyPollMs: 1000 });
+    const socket = new FakeSocket();
+    channel.attach(socket);
+
+    const tracked = track(channel.waitReady('chart', 5000));
+    expect(tracked.settled()).toBeUndefined();
+    socket.receive(ready());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(tracked.settled()).toBe(true);
+    channel.dispose();
+  });
+
+  test('到截止时间仍未 ready 时返回 false', async () => {
+    vi.useFakeTimers();
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+
+    const tracked = track(channel.waitReady('chart', 3000));
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(tracked.settled()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tracked.settled()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    channel.dispose();
+  });
+
+  test('默认等待上限是 10s', async () => {
+    vi.useFakeTimers();
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+
+    const tracked = track(channel.waitReady('chart'));
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(tracked.settled()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tracked.settled()).toBe(false);
+    channel.dispose();
+  });
+});
+
+describe('frames 解析', () => {
+  test('res 成功/失败两种形状都认', () => {
+    expect(parseClientFrame(JSON.stringify({ ch: 'res', id: 'a', ok: true, result: 1 })))
+      .toEqual({ ch: 'res', id: 'a', ok: true, result: 1 });
+    expect(parseClientFrame(JSON.stringify({ ch: 'res', id: 'b', ok: true, result: null, revision: 3 })))
+      .toEqual({ ch: 'res', id: 'b', ok: true, result: null, revision: 3 });
+    expect(parseClientFrame(JSON.stringify({ ch: 'res', id: 'c', ok: false, code: 'timeout', message: '慢' })))
+      .toEqual({ ch: 'res', id: 'c', ok: false, code: 'timeout', message: '慢' });
+  });
+
+  test('失败码是封闭集合;原型链上的名字也不算数', () => {
+    for (const code of ['bad-args', 'action-unknown', 'client-unavailable', 'ui-not-ready', 'unknown-path',
+      'timeout', 'engine-missing', 'script-error', 'stale-revision', 'superseded', 'not-implemented']) {
+      expect(parseClientFrame(JSON.stringify({ ch: 'res', id: 'x', ok: false, code, message: 'm' }))?.ch)
+        .toBe('res');
+    }
+    for (const code of ['nope', 'toString', 1, undefined]) {
+      expect(parseClientFrame(JSON.stringify({ ch: 'res', id: 'x', ok: false, code, message: 'm' })))
+        .toBeUndefined();
+    }
+  });
+
+  test('ready 的每个字段都校验,不认识的一律忽略', () => {
+    const valid = ready();
+    expect(parseClientFrame(JSON.stringify(valid))).toEqual(valid);
+
+    const broken: unknown[] = [
+      null,
+      [],
+      'x',
+      1,
+      {},
+      { ch: 'nope' },
+      { ch: 'res' },
+      { ch: 'res', id: '', ok: true, result: 1 },
+      { ch: 'res', id: 'a', ok: 'yes' },
+      { ch: 'res', id: 'a', ok: false, code: 'timeout' },
+      { ch: 'res', id: 'a', ok: false, code: 'timeout', message: 1 },
+      { ch: 'evt', topic: 'doc', revision: 1, document: {} },
+      { ch: 'evt', topic: 'ready' },
+      { ch: 'evt', topic: 'ready', path: '', paths: [], actions: [], engines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: 'chart', actions: [], engines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: ['chart', 1], actions: [], engines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: {}, engines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], engines: 'x', epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], engines: [], epoch: '1' },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], engines: [], epoch: 1.0 / 0 },
+    ];
+    for (const value of broken) {
+      expect(parseClientFrame(JSON.stringify(value) ?? 'null')).toBeUndefined();
+    }
+  });
+
+  test('host 帧序列化成一行 JSON', () => {
+    expect(JSON.parse(serializeHostFrame({ ch: 'evt', topic: 'navigate', path: 'chart' })))
+      .toEqual({ ch: 'evt', topic: 'navigate', path: 'chart' });
+    expect(JSON.parse(serializeHostFrame({ ch: 'req', id: '1', action: 'a', args: { x: 1 } })))
+      .toEqual({ ch: 'req', id: '1', action: 'a', args: { x: 1 } });
+  });
+});
+
+describe('畸形帧', () => {
+  test('非法 JSON 与未知形状被忽略并计数,不抛到 socket 循环', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive('not json');
+    socket.receive('{"ch":"nope"}');
+    socket.receive(JSON.stringify({ ch: 'res', id: 'x', ok: 'yes' }));
+    expect(() => socket.receive(JSON.stringify({ ch: 'evt', topic: 'ready', path: 'chart' }))).not.toThrow();
+    expect(channel.malformedFrames()).toBe(4);
+    expect(channel.readyPath()).toBeUndefined();
+    channel.dispose();
+  });
+
+  test('Uint8Array 与 ArrayBuffer 帧都能解析', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(new TextEncoder().encode(JSON.stringify(ready({ path: 'chart' }))));
+    expect(channel.readyPath()).toBe('chart');
+
+    socket.receive(new TextEncoder().encode(JSON.stringify(ready({ path: 'backtest/1', epoch: 2 }))).buffer);
+    expect(channel.readyPath()).toBe('backtest/1');
+    expect(channel.malformedFrames()).toBe(0);
+    channel.dispose();
+  });
+
+  test('不是文本/二进制的载荷计入畸形', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receiveRaw(42);
+    socket.receiveRaw({ ch: 'res' });
+    expect(channel.malformedFrames()).toBe(2);
+    channel.dispose();
+  });
+});
+
+describe('attach/dispose 的生命周期', () => {
+  test('detach 幂等,重复调用不影响其它 socket', () => {
+    const channel = createChannel();
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    const detach = channel.attach(first);
+    channel.attach(second);
+
+    detach();
+    detach();
+    expect(channel.clients()).toBe(1);
+    channel.dispose();
+  });
+
+  test('摘掉非活动 socket 不结算活动 socket 的在途请求', async () => {
+    const channel = createChannel();
+    const active = new FakeSocket();
+    const other = new FakeSocket();
+    channel.attach(active);
+    const detachOther = channel.attach(other);
+    active.receive(ready());
+
+    const pending = channel.request('chart.get_state', {});
+    detachOther();
+    expect(channel.clients()).toBe(1);
+    const [req] = active.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    active.receive({ ch: 'res', id: req!.id, ok: true, result: 'late-but-ours' });
+    expect(await pending).toEqual({ ok: true, result: 'late-but-ours' });
+    channel.dispose();
+  });
+
+  test('socket.close 抛错时 dispose 继续,其它连接照常关闭', () => {
+    const channel = createChannel();
+    const broken = new FakeSocket();
+    broken.close = () => {
+      throw new Error('already gone');
+    };
+    const healthy = new FakeSocket();
+    channel.attach(broken);
+    channel.attach(healthy);
+
+    expect(() => channel.dispose()).not.toThrow();
+    expect(healthy.closed).toBe(true);
+  });
+
+  test('dispose 关闭所有 socket、清空状态并结算挂起请求', async () => {
+    const channel = createChannel();
+    const readySocket = new FakeSocket();
+    const other = new FakeSocket();
+    channel.attach(readySocket);
+    channel.attach(other);
+    readySocket.receive(ready());
+
+    const pending = channel.request('chart.get_state', {});
+    const [req] = readySocket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    expect(req).toBeDefined();
+
+    channel.dispose();
+    expect(channel.clients()).toBe(0);
+    expect(channel.readyPath()).toBeUndefined();
+    expect(readySocket.closed).toBe(true);
+    expect(other.closed).toBe(true);
+
+    const result = await pending;
+    expect(result).toMatchObject({ ok: false, code: 'timeout' });
+    if (result.ok) throw new Error('预期失败');
+    expect(result.message).toContain('状态未知');
+    // 二次 dispose 不出错。
+    expect(() => channel.dispose()).not.toThrow();
+  });
+});
+
+describe('upgrade 接线', () => {
+  test('非 loopback 直接 destroy,不进入升级', () => {
+    const handleUpgrade = vi.fn();
+    const server: UpgradeServerLike = { handleUpgrade, close() {} };
+    const channel = createChannel();
+    const handler = createUpgradeHandler({ channel, server, isLoopback });
+    const destroy = vi.fn();
+
+    handler({ socket: { remoteAddress: '10.1.2.3' } }, { destroy }, Buffer.alloc(0));
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(handleUpgrade).not.toHaveBeenCalled();
+    channel.dispose();
+  });
+
+  test('loopback 交给 WebSocketServer,attach 后 clients 增加', () => {
+    const attached = new FakeSocket();
+    const server: UpgradeServerLike = {
+      handleUpgrade(_req, _socket, _head, onSocket) {
+        onSocket(attached);
+      },
+      close() {},
+    };
+    const channel = createChannel();
+    const handler = createUpgradeHandler({ channel, server, isLoopback });
+    const socket = { destroy: vi.fn() };
+
+    handler({ socket: { remoteAddress: '127.0.0.1' } }, socket, Buffer.alloc(0));
+    expect(socket.destroy).not.toHaveBeenCalled();
+    expect(channel.clients()).toBe(1);
+    channel.dispose();
+  });
+});
+
+describe('apply 的 upgrade 接线', () => {
+  /** 只提供 webServer 的宿主替身;升级面是否在场由 options 决定。 */
+  function fakeHost(options: { withUpgrade?: boolean } = {}): {
+    ctx: Parameters<typeof apply>[0];
+    routes: Array<{ kind: string; path: string }>;
+    upgrades: Array<{ path: string; handler: (req: unknown, socket: unknown, head: unknown) => void }>;
+    cleanups: Array<() => void>;
+    disposed: () => number;
+  } {
+    const routes: Array<{ kind: string; path: string }> = [];
+    const upgrades: Array<{ path: string; handler: (req: unknown, socket: unknown, head: unknown) => void }> = [];
+    const cleanups: Array<() => void> = [];
+    let disposed = 0;
+    const webServer = {
+      register(route: { kind: string; path: string }) {
+        routes.push(route);
+        return () => {
+          disposed += 1;
+        };
+      },
+      ...(options.withUpgrade === true
+        ? {
+            registerUpgrade(route: { path: string; handler: (req: unknown, socket: unknown, head: unknown) => void }) {
+              upgrades.push(route);
+              return () => {
+                disposed += 1;
+              };
+            },
+          }
+        : {}),
+    };
+    return {
+      ctx: {
+        effect(fn: () => (() => void) | void) {
+          const off = fn();
+          if (typeof off === 'function') cleanups.push(off);
+        },
+        inject(
+          deps: readonly string[],
+          fn: (injected: { get(name: string): unknown }) => unknown,
+        ) {
+          const services: Record<string, unknown> = { webServer };
+          if (deps.every((dep) => services[dep] !== undefined)) {
+            fn({ get: (name) => services[name] });
+          }
+          return { dispose() {} };
+        },
+      } as never,
+      routes,
+      upgrades,
+      cleanups,
+      disposed: () => disposed,
+    };
+  }
+
+  test('registerUpgrade 在场时注册 /dsh-invest/ws,清理时撤销', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = fakeHost({ withUpgrade: true });
+    apply(host.ctx);
+
+    expect(host.routes.map((route) => route.path)).toEqual(['/dsh-invest']);
+    expect(host.upgrades).toHaveLength(1);
+    expect(host.upgrades[0]?.path).toBe('/dsh-invest/ws');
+    expect(typeof host.upgrades[0]?.handler).toBe('function');
+
+    host.cleanups[0]?.();
+    expect(host.disposed()).toBe(2);
+  });
+
+  test('registerUpgrade 缺席时不抛错,HTTP 路由照常', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = fakeHost();
+
+    expect(() => apply(host.ctx)).not.toThrow();
+    expect(host.routes.map((route) => route.path)).toEqual(['/dsh-invest']);
+    expect(host.upgrades).toHaveLength(0);
+    expect(info.mock.calls.some(([line]) => String(line).includes('registerUpgrade'))).toBe(true);
+    host.cleanups[0]?.();
+  });
+
+  test('注册的 handler 拒绝非 loopback,并容忍握手失败的 loopback 请求', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = fakeHost({ withUpgrade: true });
+    apply(host.ctx);
+    const handler = host.upgrades[0]!.handler as (
+      req: { method?: string; headers?: Record<string, string>; socket?: { remoteAddress?: string } },
+      socket: Record<string, unknown>,
+      head: unknown,
+    ) => void;
+
+    const destroyed = vi.fn();
+    handler(
+      { socket: { remoteAddress: '::ffff:10.0.0.9' } },
+      { destroy: destroyed },
+      Buffer.alloc(0),
+    );
+    expect(destroyed).toHaveBeenCalledTimes(1);
+
+    // loopback:交给真 WebSocketServer;缺 Upgrade 头时它按 400 中止握手,
+    // 但这条路径不该把异常抛回 HTTP server。
+    const skipped = { on() {}, once() {}, end() {}, destroy() {} };
+    expect(() => handler(
+      { method: 'GET', headers: {}, socket: { remoteAddress: '::1' } },
+      skipped,
+      Buffer.alloc(0),
+    )).not.toThrow();
+    host.cleanups[0]?.();
+  });
+});
