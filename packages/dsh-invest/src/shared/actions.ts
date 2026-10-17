@@ -1,0 +1,127 @@
+/**
+ * 动作契约(双半共享,纯类型 + 两个纯函数)。
+ *
+ * 面向 agent 的接口只有 `invest_action(name, args)`,所以这里定义的是**唯一**
+ * 会被两侧同时实现的东西:一个动作声明它在哪里执行(`side`)、参数长什么样、
+ * 是否可重试、失败用什么码。任何一侧的实现都不得扩展这个形状 —— 一旦扩展,
+ * 另一侧就必须认识它,「加能力只加动作」这条就不成立了。
+ *
+ * @module dsh-invest/shared/actions
+ */
+
+/** 动作在哪一侧执行。路由只看这一个字段。 */
+export type ActionSide = 'client' | 'host';
+
+/**
+ * 失败码。封闭集合:两侧的实现都必须落在这几个里。
+ *
+ * 刻意区分「没有客户端」(`client-unavailable`)与「客户端在、但页面没就绪」
+ * (`ui-not-ready`):前者重试一万次也一样,后者隔一秒就可能好了。合成一个码的
+ * 后果是 agent 对着一个永远好不了的错误反复重试。
+ */
+export type ActionErrorCode =
+  | 'bad-args'
+  | 'action-unknown'
+  | 'client-unavailable'
+  | 'ui-not-ready'
+  | 'unknown-path'
+  | 'timeout'
+  | 'engine-missing'
+  | 'script-error'
+  | 'stale-revision'
+  | 'superseded'
+  | 'not-implemented';
+
+/** 参数 schema。刻意不引入 JSON Schema 依赖:第一版只需要形状,由消费方解释。 */
+export type ActionArgsSchema = Record<string, unknown>;
+
+/** 动作的元数据面 —— 也就是 `list_actions` 返回的那一份。 */
+export interface InvestActionInfo {
+  /** 全局唯一,建议 `域.动词`(例:`chart.run_script`)。 */
+  readonly name: string;
+  /** 在哪一侧执行。 */
+  readonly side: ActionSide;
+  /** 一句话说明,进 `list_actions` 与工具描述。 */
+  readonly title: string;
+  /** 参数 schema,agent 靠它自检,宿主靠它预校验。 */
+  readonly args: ActionArgsSchema;
+  /** 目的地路径。省略 = 任意页面都能执行;给出 = 需要那个页面在场。 */
+  readonly autoOpen?: string;
+  /** `pure` 可任意重试;`mutable` 成功后推进 revision,撞车即 `stale-revision`。 */
+  readonly idempotency: 'pure' | 'mutable';
+  /** 超过这个时间就是 unknown,不是失败。 */
+  readonly timeoutMs?: number;
+}
+
+/** 动作 = 元数据 + 执行体。 */
+export interface InvestAction extends InvestActionInfo {
+  /** 真正执行。失败**抛**错(由代理翻译成码),成功直接返回结果。 */
+  run(args: unknown): Promise<unknown>;
+}
+
+/** 一次动作调用的结果。失败是返回值,不是异常。 */
+export type ActionResult =
+  | { readonly ok: true; readonly result: unknown; readonly revision?: number }
+  | {
+      readonly ok: false;
+      readonly code: ActionErrorCode;
+      readonly message: string;
+      readonly retryable: boolean;
+    };
+
+/**
+ * 哪些码值得重试。
+ *
+ * 由码推导而不是由调用方填:让每个调用点自己判断,结果是同一个码在两处有不同答案,
+ * 而 agent 只能看到它碰巧遇到的那个。
+ */
+const RETRYABLE: Readonly<Record<ActionErrorCode, boolean>> = {
+  'bad-args': false,
+  'action-unknown': false,
+  'client-unavailable': false,
+  'ui-not-ready': true,
+  'unknown-path': false,
+  timeout: false,
+  'engine-missing': false,
+  'script-error': false,
+  'stale-revision': false,
+  superseded: false,
+  'not-implemented': false,
+};
+
+/**
+ * 造一个失败结果。
+ * @param code - 失败码。
+ * @param message - 给人看的一句话;调用方不解析它。
+ * @returns 带 `retryable` 的失败结果。
+ */
+export function failure(code: ActionErrorCode, message: string): ActionResult {
+  return { ok: false, code, message, retryable: RETRYABLE[code] };
+}
+
+/**
+ * 这个码是否可重试。
+ * @param code - 失败码。
+ * @returns 是否可重试。
+ */
+export function isRetryable(code: ActionErrorCode): boolean {
+  return RETRYABLE[code];
+}
+
+/**
+ * 从动作里剥出可序列化的元数据。
+ * @param action - 动作。
+ * @returns 元数据(不含 `run`)。
+ */
+export function actionInfo(action: InvestAction): InvestActionInfo {
+  const info: InvestActionInfo = {
+    name: action.name,
+    side: action.side,
+    title: action.title,
+    args: action.args,
+    idempotency: action.idempotency,
+    ...(action.autoOpen === undefined ? {} : { autoOpen: action.autoOpen }),
+    ...(action.timeoutMs === undefined ? {} : { timeoutMs: action.timeoutMs }),
+  };
+  return info;
+}
