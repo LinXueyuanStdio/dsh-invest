@@ -1,0 +1,95 @@
+/**
+ * `chart.json` 的文档模型(双半共享)。
+ *
+ * 它是**用户数据的持久形态**:文件是权威,没有缓存层,也没有宿主 domain
+ * (见 `docs/architecture/15-cache-and-architecture.md` D-17)。所以这里只有纯类型与
+ * 一份默认文档,校验在 host 侧的 `document/shape.ts` —— 浏览器半不需要重述校验,
+ * 它拿到的是 Host 已经验过的文档。
+ *
+ * 顶层允许未知字段(`[key: string]: unknown`):格式将来只会加字段,读到较新文件的
+ * 旧核心必须能原样写回去,否则一次「打开再保存」就会把新字段吃掉。这条约定要求
+ * **解析器把未知字段透传**(`{ ...raw, ... }`),而不只是类型上允许。
+ *
+ * @module dsh-invest/shared/document
+ */
+
+/** 图表当前的可视区间(epoch 毫秒;0/0 表示"还没定",由界面铺满数据)。 */
+export interface ChartView {
+  from: number;
+  to: number;
+}
+
+/** 图表上的一个脚本指标。 */
+export interface Study {
+  id: string;
+  language: string;
+  visible: boolean;
+  title: string;
+  source: string;
+  /** 脚本声明的参数覆盖;形状由引擎解释,核心只要求它是对象。 */
+  inputs?: Record<string, unknown>;
+}
+
+/** 图形的一个锚点。 */
+export interface DrawingPoint {
+  time: number;
+  price: number;
+}
+
+/** 一段用户画上去的图形。`type` 是图形种类(趋势线/斐波那契…),由界面解释。 */
+export interface Drawing {
+  id: string;
+  type: string;
+  style?: { color?: string };
+  points: DrawingPoint[];
+  label?: string;
+}
+
+/** 报告对应的输入数据(哪份文件、多少行、覆盖哪段时间)。 */
+export interface ReportSource {
+  file: string;
+  rows: number;
+  from: number;
+  to: number;
+}
+
+/** 一次回测留下的精简结果。`metrics` 是数值字典,由消费者解释指标名。 */
+export interface Report {
+  id: string;
+  name: string;
+  /** 脚本内容的哈希:同一份脚本重复跑应该得到同一个值。 */
+  scriptHash: string;
+  source: ReportSource;
+  metrics: Record<string, number>;
+}
+
+/** 一份图表文档 —— 也就是 `chart.json` 的内容。 */
+export interface ChartDocument {
+  schemaVersion: 1;
+  revision: number;
+  symbol: string;
+  timeframe: string;
+  view: ChartView;
+  studies: Study[];
+  drawings: Drawing[];
+  reports: Report[];
+  /** 未知字段读取时保留(见文件头)。 */
+  [key: string]: unknown;
+}
+
+/**
+ * 新工作区的默认文档。
+ *
+ * symbol 选 `BINANCE:BTCUSDT` / `60` 是刻意的:它是设计里的默认视图,也是
+ * "第一次打开就有东西可看"的最小前提。revision 0 让第一个提交必然是 1。
+ */
+export const DEFAULT_CHART_DOCUMENT: ChartDocument = {
+  schemaVersion: 1,
+  revision: 0,
+  symbol: 'BINANCE:BTCUSDT',
+  timeframe: '60',
+  view: { from: 0, to: 0 },
+  studies: [],
+  drawings: [],
+  reports: [],
+};
