@@ -349,9 +349,11 @@ describe('getState', () => {
         { provider: 'binance.host', ticker: 'BTCUSDT' },
         'binance.host|BTCUSDT|60',
       ],
-      ['binance:btcusdt', { provider: 'binance', ticker: 'BTCUSDT' }, 'binance|BTCUSDT|60'],
+      // Vela 的 resolve **保留调用方拼写**（只有已知别名才归一化），所以这里不是 BTCUSDT。
+      ['binance:btcusdt', { provider: 'binance', ticker: 'btcusdt' }, 'binance|btcusdt|60'],
     ];
     for (const [symbol, resolved, key] of cases) {
+      vela.storeGet.mockClear();
       vela.resolve = () => resolved;
       const { controller } = mounted({
         theme: 'light',

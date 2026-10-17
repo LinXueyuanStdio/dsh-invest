@@ -19,7 +19,7 @@
  * 与「屏幕上的数据」不可能分叉。
  *
  * ⚠️ 这个键里的 provider/ticker **不是**从原始标的字符串拆出来的:
- * `VelaWorkspace` 装的是 `MultiProviderFeed`,它的 `load()` 先做符号解析,再把
+ * `VelaWorkspace` 装的是 `MultiProviderFeed`(Vela 0.8.4),它的 `load()` 先做符号解析,再把
  * `provider:TICKER` 规范化后交给 `CachingDataFeed` —— 后者的 `cacheKey` 才拼出
  * 缓存键(references/Vela: `src/data/MultiProviderFeed.ts` 的 `load`/`canonical`
  * 与 `src/data/CachingDataFeed.ts` 的 `cacheKey`)。所以裸标的 `ETHUSDT` 在默认
@@ -105,8 +105,9 @@ export function createVelaProviders(): Record<string, () => DataProvider> {
  * 共享 bar 缓存的键。
  *
  * 与 Vela 内部的 `seriesKey` 同格式:`provider|ticker|timeframe`,非默认交易时段
- * 才会追加第四段(今天没有 session,所以不追加)。三个参数都必须来自
- * `chart.data.resolve()` 的结果 —— 见文件头:workspace 已经先把标的规范化过。
+ * 才会追加第四段(今天没有 session,所以不追加)。provider 与 ticker 必须来自
+ * `chart.data.resolve()` 的结果,timeframe 来自当前单元 —— 见文件头:workspace
+ * 已经先把标的规范化过。
  * @param provider - `resolve()` 给的 provider(小写)。
  * @param ticker - `resolve()` 给的 ticker(大小写以解析结果为准)。
  * @param timeframe - 周期。
