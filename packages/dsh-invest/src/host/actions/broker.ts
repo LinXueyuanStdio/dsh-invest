@@ -9,7 +9,9 @@
 
 import {
   failure,
+  isActionErrorCode,
   type ActionResult,
+  type ActionErrorCode,
   type InvestAction,
   type InvestActionInfo,
 } from '../../shared/actions.ts';
@@ -251,11 +253,26 @@ async function runClient(
 }
 
 /**
+ * 从抛出值上读失败码。
+ *
+ * `code` 是**外部给的**:非 Error 的抛出、原型链上的名字(`toString`)都可能在
+ * 这里出现,所以只认封闭集合里的码(`isActionErrorCode`),否则当作没带。
+ * @param error - 被抛出的东西。
+ * @returns 合法的失败码;没有就 undefined。
+ */
+function thrownCode(error: unknown): ActionErrorCode | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return isActionErrorCode(code) ? code : undefined;
+}
+
+/**
  * 执行一个宿主侧动作并把它折叠成结果。
  *
  * 动作的实现允许抛错(它不该被强制认识 `ActionResult`),翻译在这一层做一次。
- * 用 `script-error` 而不是新造一个码:失败码是封闭集合,而宿主侧动作的运行时
- * 失败在这一版里就是脚本/回测执行失败。
+ * 抛出的错误**自带合法失败码时保留它**(宿主动作只能用封闭集合里的码说话,
+ * 例如回测的 `engine-missing` / `bad-args`);没有码才落到 `script-error` ——
+ * 那代表「运行时炸了」,而把带码的失败也改写成它会让 agent 丢掉那条能据以决策的信息。
  * @param action - 动作。
  * @param args - 参数。
  * @returns 结果。
@@ -265,6 +282,7 @@ async function runHost(action: InvestAction, args: unknown): Promise<ActionResul
     return { ok: true, result: await action.run(args) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return failure('script-error', `${action.name} 执行失败:${message}`);
+    const code = thrownCode(error) ?? 'script-error';
+    return failure(code, `${action.name} 执行失败:${message}`);
   }
 }
