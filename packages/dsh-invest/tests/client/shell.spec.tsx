@@ -194,6 +194,21 @@ describe('mountShell', () => {
     expect(FakeSocket.instances).toHaveLength(2);
   });
 
+  test('重复 mount 先撤旧壳再 provide(真实 ctx 不会撞 already-provided)', () => {
+    const ctx = new TestCtx();
+    const first = mountTestShell(ctx);
+    const shellWasGone: boolean[] = [];
+    const original = ctx.provide.bind(ctx);
+    ctx.provide = (name: string, value: unknown): void => {
+      shellWasGone.push(getShell() === undefined);
+      original(name, value);
+    };
+    const second = mountTestShell(ctx);
+    expect(shellWasGone.every((gone) => gone)).toBe(true);
+    expect(getShell()).toBe(second);
+    expect(first).not.toBe(second);
+  });
+
   test('dispose 撤掉单例,之后再 mount 是新壳', () => {
     const first = mountTestShell();
     first.dispose();
@@ -283,6 +298,34 @@ describe('ready 握手', () => {
     expect(view.queryAll('.dsh-invest-stage')).toHaveLength(3);
     expect(view.query('.dsh-invest-placeholder')).toBeNull();
     view.unmount();
+  });
+
+  test('ready 之后注册动作/引擎会重发 ready 清单(异步注册可见)', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'x'));
+    const view = renderTab();
+    const readies = (): Array<Record<string, unknown>> =>
+      socket.frames().filter((frame) => frame.topic === 'ready');
+    expect(readies()).toHaveLength(1);
+
+    shell.actions.register({ ...ACTION_INFO, run: async () => null });
+    expect(readies()).toHaveLength(2);
+    expect(readies()[1]?.actions).toEqual([ACTION_INFO]);
+
+    shell.engines.register(ENGINE);
+    expect(readies()).toHaveLength(3);
+    expect(readies()[2]?.engines).toEqual([{ language: 'pine', side: 'client', incremental: true }]);
+    view.unmount();
+  });
+
+  test('未就绪时注册注册表不会重发 ready', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.actions.register({ ...ACTION_INFO, run: async () => null });
+    expect(socket.frames()).toEqual([]);
   });
 
   test('页面卸载后快照 ready=false,但路径保留', async () => {
@@ -452,6 +495,41 @@ describe('导航', () => {
     expect(opened).toEqual([TAB_ID, TAB_ID, TAB_ID]);
   });
 
+  test('pageUnmounted 清掉待办:之后服务到达不再开 tab', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    shell.navigate('chart');
+    shell.pageUnmounted('chart');
+
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    expect(opened).toEqual([]);
+  });
+
+  test('dispose 撤销 sidebarRight 注入', () => {
+    const disposed = vi.fn();
+    const ctx = new TestCtx();
+    const inject = ctx.inject.bind(ctx);
+    ctx.inject = (deps, fn) => {
+      inject(deps, fn);
+      return { dispose: disposed };
+    };
+    const shell = mountTestShell(ctx);
+    shell.dispose();
+    expect(disposed).toHaveBeenCalledTimes(1);
+  });
+
+  test('sidebarRight 的 openTab 抛错只告警,不冒回消息循环', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    ctx.provide('sidebarRight', { openTab: () => { throw new Error('host boom'); } });
+
+    expect(() => shell.navigate('chart')).not.toThrow();
+    expect(warn).toHaveBeenCalled();
+    expect(String(warn.mock.calls.at(-1)?.[0])).toContain('host boom');
+  });
+
   test('sidebarRight 形状不符时只告警,不抛错', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = new TestCtx();
@@ -524,15 +602,33 @@ describe('documents 客户端', () => {
     });
   });
 
-  test('read 的 backup 与缺省 revision/source 降级', async () => {
-    const shell = mountTestShell(undefined, {
-      fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, source: 'backup' }),
+  test('read 保留 backup source;未知 source 映射为 default', async () => {
+    const backup = mountTestShell(undefined, {
+      fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 5, source: 'backup' }),
     });
-    expect(await shell.documents.read()).toEqual({
+    expect(await backup.documents.read()).toEqual({
       document: DEFAULT_CHART_DOCUMENT,
-      revision: 0,
+      revision: 5,
       source: 'backup',
     });
+
+    const unknown = mountTestShell(undefined, {
+      fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'mystery' }),
+    });
+    expect(await unknown.documents.read()).toEqual({
+      document: DEFAULT_CHART_DOCUMENT,
+      revision: 1,
+      source: 'default',
+    });
+  });
+
+  test('read 的 200 没有有限 revision 时抛错(不编一个 0 去撞 CAS)', async () => {
+    for (const revision of [undefined, '3', 1.0 / 0]) {
+      const shell = mountTestShell(undefined, {
+        fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, revision, source: 'file' }),
+      });
+      await expect(shell.documents.read()).rejects.toThrow('revision');
+    }
   });
 
   test('read 非 2xx:用扁平 message 说明原因', async () => {
@@ -586,6 +682,17 @@ describe('documents 客户端', () => {
       code: 'stale-revision',
       revision: 8,
     });
+  });
+
+  test('commit 409 stale-revision 没有 revision 时返回明确的 not-implemented', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(409, { code: 'stale-revision' }),
+    });
+    const result = await shell.documents.commit({}, 1);
+    expect(result).toMatchObject({ ok: false, code: 'not-implemented' });
+    if (result.ok) throw new Error('预期失败');
+    expect(result.code).not.toBe('stale-revision');
+    expect('message' in result ? result.message : '').toContain('revision');
   });
 
   test('commit 4xx 扁平错误原样带回 code/message', async () => {

@@ -126,10 +126,12 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
     attempts += 1;
     // ±jitter:多个标签页同时断线时不要在同一毫秒集体重连。
     const wobble = delay * jitter * (Math.random() * 2 - 1);
+    // 抖动之后仍要落在上限内:否则 30 s 的封顶会被 +20% 突破。
+    const wait = Math.max(0, Math.min(maxMs, Math.round(delay + wobble)));
     timer = setTimeout(() => {
       timer = undefined;
       connect();
-    }, Math.max(0, Math.round(delay + wobble)));
+    }, wait);
   }
 
   /** 当前 socket 作废。 */
@@ -213,14 +215,25 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
         sendFrame({ ch: 'evt', topic: 'not-ready' });
       }
     });
-    next.addEventListener('message', (event: { data?: unknown }) => handleMessage(event));
+    next.addEventListener('message', (event: { data?: unknown }) => {
+      // 已经 dispose / 已被新 socket 替换的旧连接不能再把帧送进消息循环。
+      if (disposed || socket !== next) return;
+      handleMessage(event);
+    });
     next.addEventListener('close', () => {
       if (socket !== next) return;
       dropSocket();
       scheduleReconnect();
     });
     next.addEventListener('error', () => {
-      // close 通常随后就到;两者只应该安排一次重连。
+      // 主动关闭坏连接,让 close 路径统一负责 drop + 重连;有的实现只发 error
+      // 不发 close,所以 close 不生效时这里再兜一次(两个分支只安排一个定时器)。
+      if (socket !== next) return;
+      try {
+        next.close();
+      } catch {
+        /* 已经断开的连接:清理/重连路径不能因为一次 close 抛错中断 */
+      }
       if (socket !== next) return;
       dropSocket();
       scheduleReconnect();

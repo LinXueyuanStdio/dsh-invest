@@ -563,12 +563,18 @@ describe('正文席位的组件形态', () => {
     expect(typeof (props.settings as { getSnapshot?: unknown }).getSnapshot).toBe('function');
   });
 
-  test('真实渲染出的正文正常显示(没有异常时边界不产生额外 DOM)', () => {
+  test('真实渲染出的正文正常显示(有壳时是占位;边界不产生额外 DOM)', () => {
+    /*
+     * 这一版 apply 会挂页面级 shell,正文画的是当前路径的页面;04 还没填 chart
+     * 组件,所以这里是可读占位,而不是静态 InvestPage。「没有壳」的回退由上面的
+     * 语言用例(先 withoutShell)覆盖。
+     */
     const ctx = new TestCtx();
     apply(ctx);
     ctx.provide('sidebarRightTabs', makeTabs());
     const view = renderSeat(ctx, 'sidebar.right.pane.tab');
-    expect(view?.query('.dsh-invest-root')).not.toBeNull();
+    expect(view?.query('.dsh-invest-placeholder')).not.toBeNull();
+    expect(view?.text()).toContain(DICT_EN['page.pending']);
     expect(view?.query('.dsh-invest-error')).toBeNull();
     view?.unmount();
   });
