@@ -60,6 +60,10 @@ export interface Report {
   /** 脚本内容的哈希:同一份脚本重复跑应该得到同一个值。 */
   scriptHash: string;
   source: ReportSource;
+  /**
+   * 指标字典。**值必须是有限数**:NaN/±Infinity 会让文件变成 malformed ——
+   * 这些数会进 JSON、进对比、进排序,一个 NaN 会让所有比较静默为假。
+   */
   metrics: Record<string, number>;
 }
 

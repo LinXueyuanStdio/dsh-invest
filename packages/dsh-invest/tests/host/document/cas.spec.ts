@@ -225,3 +225,66 @@ describe('基线', () => {
     expect(await store.commit({ symbol: 'BINANCE:ETHUSDT' }, 0)).toEqual({ ok: true, revision: 1 });
   });
 });
+
+/*
+ * 文件可能被**别人**改:另一个 dsh 进程、编辑器、git checkout、或者一次降级回滚。
+ * 内存里的 revision 只证明"本进程内没人动过",所以提交前必须重读一次目标文件。
+ * 不重读的后果是最坏的一种:我们刚刚拒绝读的版本,被我们用一次提交覆盖掉。
+ */
+describe('外部写入的防护', () => {
+  test('load 之后文件被换成不认识的版本:提交被拒,且一个字节都不写', async () => {
+    const store = createDocumentStore({ file: chartFile() });
+    await store.load(); // rev 0 的 v1 文档
+    const newer = `${JSON.stringify({ ...DEFAULT_CHART_DOCUMENT, schemaVersion: 2, revision: 7 }, null, 2)}\n`;
+    await writeFile(chartFile(), newer, 'utf8');
+
+    expect(await store.commit({ symbol: 'BINANCE:ETHUSDT' }, 0))
+      .toMatchObject({ ok: false, code: 'not-implemented' });
+    expect(await readFile(chartFile(), 'utf8')).toBe(newer);
+  });
+
+  test('load 之后文件被推进到另一个 revision:提交返回 stale(文件的那一版),不写', async () => {
+    const store = createDocumentStore({ file: chartFile() });
+    await store.load(); // rev 0
+    await seed({ ...DEFAULT_CHART_DOCUMENT, revision: 9, symbol: 'BINANCE:EXTERNAL' });
+    const disk = await readFile(chartFile(), 'utf8');
+
+    expect(await store.commit({ symbol: 'X' }, 0))
+      .toEqual({ ok: false, code: 'stale-revision', revision: 9 });
+    expect(await readFile(chartFile(), 'utf8')).toBe(disk);
+  });
+
+  test('读到不认识的版本后提交被锁住;一次成功的 load 才解锁', async () => {
+    await seed({ ...DEFAULT_CHART_DOCUMENT, schemaVersion: 99 } as unknown as ChartDocument);
+    const store = createDocumentStore({ file: chartFile() });
+    expect(await store.load()).toMatchObject({ ok: false, code: 'not-implemented' });
+
+    // 用户手动把文件改回 v1:文件现在能读了,但内存还没读过它 ⇒ 仍然不许写。
+    await seed({ ...DEFAULT_CHART_DOCUMENT, revision: 4 });
+    expect(await store.commit({ timeframe: '1D' }, 4))
+      .toMatchObject({ ok: false, code: 'not-implemented' });
+    expect((await readJson(chartFile()) as ChartDocument).revision).toBe(4);
+
+    // 一次成功的 load 清锁,之后提交恢复正常。
+    const reloaded = await store.load();
+    expect(reloaded.ok && reloaded.doc.revision).toBe(4);
+    expect(await store.commit({ timeframe: '1D' }, 4)).toEqual({ ok: true, revision: 5 });
+  });
+});
+
+describe('load 与 commit 共享一条队列', () => {
+  test('并发两次 load + 一次 commit:最终文件是提交的那一版', async () => {
+    // 不共享队列时,后一次 load 会在自己的"首次建默认文档"分支里把 revision 0
+    // rename 到提交后的文件上 —— 用户刚保存的改动凭空消失。
+    const store = createDocumentStore({ file: chartFile() });
+    const [first, committed, third] = await Promise.all([
+      store.load(),
+      store.commit({ timeframe: '1D' }, 0),
+      store.load(),
+    ]);
+    expect(first.ok).toBe(true);
+    expect(committed).toEqual({ ok: true, revision: 1 });
+    expect(third.ok && third.doc.revision).toBe(1);
+    expect((await readJson(chartFile()) as ChartDocument).revision).toBe(1);
+  });
+});

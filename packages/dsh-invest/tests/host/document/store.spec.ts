@@ -179,6 +179,28 @@ describe('load:坏文件与备份', () => {
     expect(loaded).toMatchObject({ ok: true, source: 'default' });
     expect((await stat(chartFile())).isDirectory()).toBe(true);
   });
+
+  test('主文件不存在但备份有效 → 用备份,而且**不写**默认文档', async () => {
+    // 删掉主文件不等于"这是新工作区":备份是最后一份完整副本,不能拿默认文档盖掉它。
+    await seed(custom());
+    await writeFile(backupFile(), `${JSON.stringify({ ...custom(), revision: 2 })}\n`, 'utf8');
+    await rm(chartFile());
+    const loaded = await createDocumentStore({ file: chartFile() }).load();
+    expect(loaded).toMatchObject({ ok: true, source: 'backup' });
+    if (!loaded.ok) return;
+    expect(loaded.doc.revision).toBe(2);
+    // 没有落盘任何东西:主文件仍然不存在(否则下一次提交会拿默认文档覆盖备份)。
+    expect(await exists(chartFile())).toBe(false);
+  });
+
+  test('主文件不存在、备份是更新的版本 → not-implemented(不静默建默认文档)', async () => {
+    await seed(custom());
+    await writeFile(backupFile(), JSON.stringify({ ...custom(), schemaVersion: 99 }), 'utf8');
+    await rm(chartFile());
+    expect(await createDocumentStore({ file: chartFile() }).load())
+      .toMatchObject({ ok: false, code: 'not-implemented' });
+    expect(await exists(chartFile())).toBe(false);
+  });
 });
 
 describe('commit:原子写与备份', () => {
@@ -195,6 +217,8 @@ describe('commit:原子写与备份', () => {
     expect(after.revision).toBe(1);
     // 备份是**上一版**的字节,不是"再序列化一次"的结果。
     expect(await readFile(backupFile(), 'utf8')).toBe(before);
+    // 备份本身也是"临时文件 + rename"写的,不该留下半份。
+    expect(await exists(`${backupFile()}.tmp`)).toBe(false);
   });
 
   test('一次提交之后,再提交一次:备份跟着走到中间那一版', async () => {
@@ -232,7 +256,50 @@ describe('commit:原子写与备份', () => {
     expect(await readJson(chartFile())).toEqual(tooNew);
   });
 
-  test('写入失败时 reject,目标文件不变,也不留临时文件', async () => {    // 目标路径是个目录:copyFile 会 EISDIR —— 这是最容易真实发生的写失败形态
+  test('从备份恢复后的第一次提交:不改写那份好备份', async () => {
+    // 主文件被删、备份还好的现场。这一次提交会重建主文件,但**不能**把默认文档
+    // 写进备份 —— 那样"最后一份完整副本"就没了。
+    await seed({ ...custom(), revision: 3 });
+    const goodBackup = `${JSON.stringify({ ...custom(), revision: 2, symbol: 'BINANCE:SAFE' })}\n`;
+    await writeFile(backupFile(), goodBackup, 'utf8');
+    await rm(chartFile());
+
+    const store = createDocumentStore({ file: chartFile() });
+    const loaded = await store.load();
+    expect(loaded).toMatchObject({ ok: true, source: 'backup' });
+    expect(await store.commit({ timeframe: '1D' }, 2)).toEqual({ ok: true, revision: 3 });
+    expect(await readFile(backupFile(), 'utf8')).toBe(goodBackup);
+    const main = await readJson(chartFile()) as ChartDocument;
+    expect(main.revision).toBe(3);
+    expect(main.timeframe).toBe('1D');
+  });
+
+  test('主文件坏了又没有备份:提交时坏字节被搬进 .bak(现场留着)', async () => {
+    await seed(custom());
+    const corrupt = '{ "schemaVersion": 1, "rev';
+    await writeFile(chartFile(), corrupt, 'utf8');
+    const store = createDocumentStore({ file: chartFile() });
+    expect(await store.load()).toMatchObject({ ok: true, source: 'default' });
+    expect(await store.commit({ timeframe: '1D' }, 0)).toEqual({ ok: true, revision: 1 });
+    // 坏字节进备份,而不是被默认文档盖掉。
+    expect(await readFile(backupFile(), 'utf8')).toBe(corrupt);
+  });
+
+  test('备份这一步失败:reject、清掉 .bak.tmp、主文件不变', async () => {
+    await seed(custom());
+    // 用目录占住 .bak 的路径:rename 到它会失败,而它发生在"替换主文件"之前。
+    await mkdir(backupFile(), { recursive: true });
+    const before = await readFile(chartFile(), 'utf8');
+    const store = createDocumentStore({ file: chartFile() });
+    expect(await store.load()).toMatchObject({ ok: true, source: 'file' });
+    await expect(store.commit({ timeframe: '1D' }, 3)).rejects.toThrow();
+    expect(await readFile(chartFile(), 'utf8')).toBe(before);
+    expect((await stat(backupFile())).isDirectory()).toBe(true);
+    expect(await exists(`${backupFile()}.tmp`)).toBe(false);
+  });
+
+  test('写入失败时 reject,目标文件不变,也不留临时文件', async () => {
+    // 目标路径是个目录:备份读取会 EISDIR —— 这是最容易真实发生的写失败形态
     // (用户手贱在同名路径上建了目录),而它必须在"替换目标"之前失败。
     await mkdir(chartFile(), { recursive: true });
     const store = createDocumentStore({ file: chartFile() });

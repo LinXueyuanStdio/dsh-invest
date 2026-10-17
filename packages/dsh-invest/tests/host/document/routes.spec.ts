@@ -289,7 +289,7 @@ describe('POST /chart', () => {
     expect(json(res)).toMatchObject({ code: 'bad-args' });
   });
 
-  test('请求体超过 1 MB → 413,并断开请求流', async () => {
+  test('请求体超过 1 MB → 413,先回包再断开请求流', async () => {
     const { handler } = handlerWithStore();
     const big = 'x'.repeat(1024 * 1024 + 1);
     const req: FakeRequest = {
@@ -298,15 +298,17 @@ describe('POST /chart', () => {
       socket: { remoteAddress: '127.0.0.1' },
     };
     const emitter = new EventEmitter();
-    let destroyed = 0;
+    // 顺序必须可断言:先 413 落进响应,再 destroy。反过来客户端只会看到连接被断,
+    // 413 根本读不到 —— 那等于"超限"变成"网络错误"。
+    const order: string[] = [];
     req.on = (event, listener) => { emitter.on(event, listener); return req; };
-    req.destroy = () => { destroyed += 1; };
+    req.destroy = () => { order.push('destroy'); };
     const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
     const response = {
       set statusCode(value: number) { res.statusCode = value; },
       get statusCode() { return res.statusCode; },
       setHeader(key: string, value: string) { res.headers[key] = value; },
-      end(body?: string) { res.body = body ?? ''; },
+      end(body?: string) { order.push('body'); res.body = body ?? ''; },
     };
     const outcome = (handler as unknown as (req: unknown, res: unknown) => void | Promise<void>)(
       req,
@@ -318,8 +320,8 @@ describe('POST /chart', () => {
     await outcome;
     expect(res.statusCode).toBe(413);
     expect(json(res)).toMatchObject({ code: 'payload-too-large' });
-    // 超限之后不再读完:流被断开,已经收到的丢掉。
-    expect(destroyed).toBe(1);
+    // 顺序证明 413 先落进响应、再断连接(与"在 data 里直接 destroy"相反)。
+    expect(order).toEqual(['body', 'destroy']);
   });
 
   test('请求流报错 → 400(不是 500:客户端还没把话说全)', async () => {
@@ -409,10 +411,14 @@ describe('POST /chart', () => {
 });
 
 describe('访问门与方法门对 /chart 同样有效', () => {
-  test('非 loopback 的 GET 与 POST 都是 403(门先于一切)', async () => {
+  test('非 loopback 的 GET 与 POST 都是 403(门先于一切),且用扁平错误体', async () => {
     const { handler } = handlerWithStore();
     const get = await invoke(handler, { url: '/chart', address: '10.0.0.5' });
     expect(get.statusCode).toBe(403);
+    // `/chart` 的所有失败都是扁平 `{ code, message }`,与 200/409 同一套;
+    // 旧信封在这里会让客户端写两套解析。
+    expect(json(get)).toMatchObject({ code: 'forbidden' });
+    expect(json(get).error).toBeUndefined();
     const post = await invoke(handler, {
       method: 'POST',
       url: '/chart',
@@ -420,16 +426,30 @@ describe('访问门与方法门对 /chart 同样有效', () => {
       chunks: [commitBody({}, 0)],
     });
     expect(post.statusCode).toBe(403);
+    expect(json(post)).toMatchObject({ code: 'forbidden' });
     // 被门挡住时不该有副作用:文件都没建。
     await expect(readFile(chartFile(), 'utf8')).rejects.toThrow();
   });
 
-  test('PUT / DELETE / PATCH → 405', async () => {
+  test('PUT / DELETE / PATCH → 405,错误体也是扁平的', async () => {
     const { handler } = handlerWithStore();
     for (const method of ['PUT', 'DELETE', 'PATCH']) {
       const res = await invoke(handler, { method, url: '/chart' });
       expect(res.statusCode, method).toBe(405);
+      expect(json(res), method).toMatchObject({ code: 'method-not-allowed' });
+      expect(json(res).error, method).toBeUndefined();
     }
+  });
+
+  test('health / stages 仍用旧信封(`{ error: { code } }`)', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS);
+    const forbidden = await invoke(handler, { url: '/stages', address: '10.0.0.5' });
+    expect(forbidden.statusCode).toBe(403);
+    expect((json(forbidden).error as { code: string }).code).toBe('forbidden');
+    expect(json(forbidden).code).toBeUndefined();
+    const notAllowed = await invoke(handler, { url: '/stages', method: 'POST' });
+    expect(notAllowed.statusCode).toBe(405);
+    expect((json(notAllowed).error as { code: string }).code).toBe('method-not-allowed');
   });
 });
 
