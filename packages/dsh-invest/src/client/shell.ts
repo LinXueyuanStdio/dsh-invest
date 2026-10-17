@@ -124,10 +124,21 @@ export interface FetchInitLike {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  /** 中止信号:超时后请求被中止,调用方按一次 IO 失败处理。 */
+  signal?: AbortSignal;
 }
 
 /** fetch 的最小面(测试注入替身)。 */
 export type FetchLike = (input: string, init?: FetchInitLike) => Promise<FetchResponseLike>;
+
+/**
+ * 文档读写的默认时限。
+ *
+ * 没有它,一次挂住的 GET 会让页面永远停在「加载中」,而 `canRetry` 要等页面挂载
+ * 成功才置上 —— 第一次读就挂住时连重试按钮都没有。超时把这种挂起变成一次**读失败**
+ * (页面降级到默认文档),这是唯一能自己走出来的状态。
+ */
+const DEFAULT_DOCUMENT_TIMEOUT_MS = 10_000;
 
 /** `mountShell` 的可选依赖。 */
 export interface MountShellOptions {
@@ -137,6 +148,8 @@ export interface MountShellOptions {
   WebSocketImpl?: new (url: string) => WebSocketLike;
   /** 注入 fetch(测试)。 */
   fetchImpl?: FetchLike;
+  /** 文档读写的总时限(毫秒);缺省 {@link DEFAULT_DOCUMENT_TIMEOUT_MS}。 */
+  timeoutMs?: number;
   /** 固定 epoch(测试/接管用例)。 */
   epoch?: number;
 }
@@ -197,13 +210,17 @@ function revisionOf(value: unknown): number | undefined {
 function createDocumentsClient(options: {
   readonly fetchImpl?: FetchLike;
   readonly epoch: number;
+  readonly timeoutMs: number;
   readonly isReadonly: () => boolean;
 }): DocumentsClient {
   const doFetch: FetchLike = options.fetchImpl
     ?? ((input, init) => globalThis.fetch(input, init));
   return {
     async read() {
-      const response = await doFetch('/dsh-invest/chart', { method: 'GET' });
+      const response = await doFetch('/dsh-invest/chart', {
+        method: 'GET',
+        signal: AbortSignal.timeout(options.timeoutMs),
+      });
       const body = await jsonOf(response);
       if (!response.ok || body === null) {
         throw new Error(errorMessageOf(body) ?? `读取图表文档失败(HTTP ${response.status})`);
@@ -239,6 +256,7 @@ function createDocumentsClient(options: {
             'x-dsh-invest-epoch': String(options.epoch),
           },
           body: JSON.stringify({ patch, baseRevision }),
+          signal: AbortSignal.timeout(options.timeoutMs),
         });
       } catch (error) {
         // 请求没能送达 = 状态未知,与宿主侧超时的语义一致。
@@ -429,6 +447,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   const documents = createDocumentsClient({
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     epoch,
+    timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
     isReadonly: () => snapshot.readonly,
   });
 
