@@ -1,0 +1,166 @@
+/**
+ * `ChartController` 端口的测试用假实现。
+ *
+ * 它是端口的**参照实现**:jsdom 里没有 Vela,而计划 04 之后的动作、画线同步与首屏
+ * 都只依赖端口 —— 所以「端口是否够用」首先由这份假实现回答。真实现
+ * (`vela-controller.ts`) 在计划 04 的后半段才出现,它必须能替换掉这里而不改调用点。
+ *
+ * 记录的是**调用**(谁在什么顺序上被调),不是渲染结果。emit 系列是「用户/数据源
+ * 那边发生了事」的入口:只有它们会触发订阅者。
+ *
+ * @module tests/client/chart/fake
+ */
+
+import type {
+  ChartController,
+  ChartState,
+  ChartStatus,
+} from '../../../src/client/chart/controller.ts';
+import type { Drawing, Study } from '../../../src/shared/document.ts';
+import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
+
+/** 假实现记录下来的调用。 */
+export interface FakeControllerCalls {
+  readonly mount: HTMLElement[];
+  destroy: number;
+  readonly setSymbol: string[];
+  readonly setTimeframe: string[];
+  readonly runScript: Array<{ source: string; opts?: { last?: number } }>;
+  readonly addStudy: Study[];
+  readonly setDrawings: Drawing[][];
+  retry: number;
+}
+
+/** 假实现的初始状态与行为。 */
+export interface FakeControllerOptions {
+  symbol?: string;
+  timeframe?: string;
+  bars?: EngineBar[];
+  drawings?: Drawing[];
+  studies?: Study[];
+  /** `runScript` 的固定产出;缺省是空产出。 */
+  output?: EngineOutput;
+  /** 需要按脚本内容返回不同产出时覆盖 `runScript`。 */
+  onRun?: (source: string, opts?: { last?: number }) => EngineOutput | Promise<EngineOutput>;
+}
+
+/** 假实现。emit 入口只给测试用,不在端口上。 */
+export interface FakeController extends ChartController {
+  readonly calls: FakeControllerCalls;
+  /** 模拟用户在图上画/删:更新状态并通知订阅者。 */
+  emitDrawings(drawings: Drawing[]): void;
+  /** 模拟状态行变化。 */
+  emitStatus(status: ChartStatus): void;
+  /** 换一批 bars(数据源到达或刷新)。 */
+  setBars(bars: EngineBar[]): void;
+}
+
+/**
+ * 造一个假控制器。
+ * @param initial - 初始状态与行为。
+ * @returns 端口实现 + 调用记录 + emit 入口。
+ */
+export function createFakeController(initial: FakeControllerOptions = {}): FakeController {
+  const state: ChartState = {
+    symbol: initial.symbol ?? 'BINANCE:BTCUSDT',
+    timeframe: initial.timeframe ?? '60',
+    bars: initial.bars ?? [],
+    drawings: initial.drawings ?? [],
+    ...(initial.studies === undefined ? {} : { studies: initial.studies }),
+  };
+  const calls: FakeControllerCalls = {
+    mount: [],
+    destroy: 0,
+    setSymbol: [],
+    setTimeframe: [],
+    runScript: [],
+    addStudy: [],
+    setDrawings: [],
+    retry: 0,
+  };
+  const drawingsListeners = new Set<(drawings: Drawing[]) => void>();
+  const statusListeners = new Set<(status: ChartStatus) => void>();
+  let mounted = false;
+
+  const controller: FakeController = {
+    calls,
+
+    mount(element) {
+      // 真实现里第二次 mount 等于把两棵画布塞进同一个容器,清理逻辑会互相拆台;
+      // 与其静默只画一棵,不如让调用点立刻知道(ChartPage 的 effect 泄漏会当场红)。
+      if (mounted) throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
+      mounted = true;
+      calls.mount.push(element);
+    },
+
+    destroy() {
+      calls.destroy += 1;
+      // 幂等:卸载路径(it's called from effect cleanup)可能因错误边界跑两次。
+      if (!mounted) return;
+      mounted = false;
+      drawingsListeners.clear();
+      statusListeners.clear();
+    },
+
+    getState: () => state,
+
+    async setSymbol(symbol) {
+      calls.setSymbol.push(symbol);
+      state.symbol = symbol;
+    },
+
+    async setTimeframe(timeframe) {
+      calls.setTimeframe.push(timeframe);
+      state.timeframe = timeframe;
+    },
+
+    async runScript(source, opts) {
+      calls.runScript.push(opts === undefined ? { source } : { source, opts });
+      if (initial.onRun !== undefined) return initial.onRun(source, opts);
+      return initial.output ?? { plots: [] };
+    },
+
+    async addStudy(study) {
+      calls.addStudy.push(study);
+      state.studies = [...(state.studies ?? []), study];
+    },
+
+    onDrawingsChange(callback) {
+      drawingsListeners.add(callback);
+      return () => { drawingsListeners.delete(callback); };
+    },
+
+    drawings: () => state.drawings,
+
+    setDrawings(drawings) {
+      calls.setDrawings.push(drawings);
+      // 刻意不通知:`setDrawings` 是「把文档里的画线铺到图上」,不是用户改动。
+      // 若它也触发 onDrawingsChange,文档读入会立刻被当成一次待同步的编辑写回去。
+      state.drawings = drawings;
+    },
+
+    onStatus(callback) {
+      statusListeners.add(callback);
+      return () => { statusListeners.delete(callback); };
+    },
+
+    retry() {
+      calls.retry += 1;
+    },
+
+    emitDrawings(drawings) {
+      state.drawings = drawings;
+      for (const listener of [...drawingsListeners]) listener(drawings);
+    },
+
+    emitStatus(status) {
+      for (const listener of [...statusListeners]) listener(status);
+    },
+
+    setBars(bars) {
+      state.bars = bars;
+    },
+  };
+
+  return controller;
+}

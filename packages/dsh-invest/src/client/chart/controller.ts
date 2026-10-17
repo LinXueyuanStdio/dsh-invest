@@ -1,0 +1,77 @@
+/**
+ * 图表控制器的端口(纯类型)。
+ *
+ * 这一层存在的唯一理由是**把 Vela 关在一个文件里**:React 组件、动作与画线同步都
+ * 只依赖这个端口,于是 jsdom 里可以塞进假实现(`tests/client/chart/fake.ts`)把
+ * 「动作是否提交、画线是否防抖」测完,而真正画图的那一份(计划 04 后半段)只需要
+ * 证明自己满足端口。端口一旦泄漏 Vela 的类型,这条测试路径就断了。
+ *
+ * `getState()` 是**同步快照**:动作在跑脚本前读它拿 bars。异步读取会把「引擎还没
+ * 算完」与「数据还没到」混成同一种等待,而两者的正确响应不同(前者等,后者重试)。
+ *
+ * 本文件刻意没有运行时代码 —— 契约就是类型。假实现的用例在
+ * `tests/client/chart/controller.spec.ts`。
+ *
+ * @module dsh-invest/client/chart/controller
+ */
+
+import type { Drawing, Study } from '../../shared/document.ts';
+import type { EngineBar, EngineOutput } from '../../shared/engines.ts';
+
+/** 画布当前的状态快照。 */
+export interface ChartState {
+  /** 标的,例如 `BINANCE:BTCUSDT`(宿主适配器是 `BINANCE.HOST:BTCUSDT`)。 */
+  symbol: string;
+  /** 周期,例如 `60`。 */
+  timeframe: string;
+  /** 当前已上屏的 K 线;空数组表示「还没有数据」。 */
+  bars: EngineBar[];
+  /** 图上的画线(整块替换的持久形态)。 */
+  drawings: Drawing[];
+  /** 已挂到图上的脚本指标。 */
+  studies?: Study[];
+}
+
+/**
+ * 状态行。区分 `unavailable` 与 `unresolved` 是因为重试的**对象**不同:
+ * 前者重试网络/数据源,后者重试解析(例如宿主没有登记这个 provider)。
+ */
+export type ChartStatus =
+  | { kind: 'loading' }
+  | { kind: 'ready'; bars: number }
+  | { kind: 'unavailable'; message: string }
+  | { kind: 'unresolved'; symbol: string };
+
+/**
+ * 图表控制器。真实现见 `vela-controller.ts`(计划 04 后半段),测试用假实现见
+ * `tests/client/chart/fake.ts`。
+ */
+export interface ChartController {
+  /** 把画布挂进容器。已挂载时再调抛错(两棵画布的清理会互相拆台)。 */
+  mount(element: HTMLElement): void;
+  /** 卸载并释放订阅;幂等(错误边界可能让 cleanup 跑两次)。 */
+  destroy(): void;
+  /** 同步快照。 */
+  getState(): ChartState;
+  /** 换标的。 */
+  setSymbol(symbol: string): Promise<void>;
+  /** 换周期。 */
+  setTimeframe(timeframe: string): Promise<void>;
+  /** 在当前 bars 上跑脚本。 */
+  runScript(source: string, opts?: { last?: number }): Promise<EngineOutput>;
+  /** 把脚本指标挂到图上。 */
+  addStudy(study: Study): Promise<void>;
+  /** 订阅画线变化;返回取消订阅。 */
+  onDrawingsChange(callback: (drawings: Drawing[]) => void): () => void;
+  /** 当前画线。 */
+  drawings(): Drawing[];
+  /**
+   * 把文档里的画线铺到图上。**不**触发 `onDrawingsChange`:否则「读文档 → 铺图 →
+   * 被当成用户改动 → 写回」会形成一次无意义的新版本。
+   */
+  setDrawings(drawings: Drawing[]): void;
+  /** 订阅状态行;返回取消订阅。 */
+  onStatus(callback: (status: ChartStatus) => void): () => void;
+  /** 重新拉一次当前标的/周期(状态行的「重试」)。 */
+  retry(): void;
+}
