@@ -6,6 +6,7 @@
 
 export {
   parseClientFrame,
+  parseHostFrame,
   serializeHostFrame,
   type ClientFrame,
   type HostFrame,

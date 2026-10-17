@@ -17,14 +17,25 @@ import type { ActionErrorCode, InvestActionInfo } from './actions.ts';
 import { isActionErrorCode } from './actions.ts';
 import type { EngineInfo } from './engines.ts';
 
-/** 宿主发给客户端的帧。与设计 §18.5 逐字一致。 */
+/**
+ * 宿主发给客户端的帧。与设计 §18.5 逐字一致。
+ *
+ * `navigate` 可以带 `sessionId`:它让**还没 ready** 的页面也能判断这条导航是不是
+ * 给它的(宿主此时还不知道那条连接属于哪个会话,只能广播)。
+ */
 export type HostFrame =
   | { ch: 'req'; id: string; action: string; args: unknown; deadlineMs?: number }
   | { ch: 'evt'; topic: 'doc'; revision: number; document: unknown }
   | { ch: 'evt'; topic: 'superseded' }
-  | { ch: 'evt'; topic: 'navigate'; path: string };
+  | { ch: 'evt'; topic: 'navigate'; path: string; sessionId?: string };
 
-/** 客户端发给宿主的帧。 */
+/**
+ * 客户端发给宿主的帧。
+ *
+ * `ready` 里的 `sessionId`/`workspace` 是**新字段**:宿主据此把这条连接绑定到会话,
+ * 并在路由时只把它当作那个会话的执行体。旧客户端不发它们,宿主退回全局单活动页面
+ * 的行为(见 `host/channel/server.ts` 的 LEGACY_SESSION)。
+ */
 export type ClientFrame =
   | { ch: 'res'; id: string; ok: true; result: unknown; revision?: number }
   | { ch: 'res'; id: string; ok: false; code: ActionErrorCode; message: string }
@@ -36,12 +47,29 @@ export type ClientFrame =
       actions: InvestActionInfo[];
       engines: EngineInfo[];
       epoch: number;
+      /** 本页所属的会话;旧客户端缺席。 */
+      sessionId?: string;
+      /** 本页所属会话的工作区(`session.header.cwd`);拿不到时缺席。 */
+      workspace?: string;
     }
   | { ch: 'evt'; topic: 'not-ready' };
 
 /** 普通对象(不含 null / 数组)。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 可选字符串字段:缺席 → undefined,在但不是非空字符串 → null。
+ *
+ * 用 null 而不是抛错/返回空串:「缺席」是合法旧客户端,「给了个坏值」是畸形帧,
+ * 两者必须分开处理 —— 把坏值当缺席会让空串会话 id 悄悄退回全局路由。
+ * @param value - 原始字段。
+ * @returns 字段值、undefined(缺席)或 null(非法)。
+ */
+function optionalText(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === 'string' && value !== '' ? value : null;
 }
 
 /** 解析 `res`;形状不对返回 undefined。 */
@@ -69,6 +97,9 @@ function parseReady(value: Record<string, unknown>): ClientFrame | undefined {
   if (!Array.isArray(paths) || !paths.every((path) => typeof path === 'string')) return undefined;
   if (!Array.isArray(value.actions) || !Array.isArray(value.engines)) return undefined;
   if (typeof value.epoch !== 'number' || !Number.isFinite(value.epoch)) return undefined;
+  const sessionId = optionalText(value.sessionId);
+  const workspace = optionalText(value.workspace);
+  if (sessionId === null || workspace === null) return undefined;
   return {
     ch: 'evt',
     topic: 'ready',
@@ -77,6 +108,8 @@ function parseReady(value: Record<string, unknown>): ClientFrame | undefined {
     actions: value.actions as InvestActionInfo[],
     engines: value.engines as EngineInfo[],
     epoch: value.epoch,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(workspace === undefined ? {} : { workspace }),
   };
 }
 
@@ -114,7 +147,14 @@ function parseHostEvent(value: Record<string, unknown>): HostFrame | undefined {
   if (value.topic === 'superseded') return { ch: 'evt', topic: 'superseded' };
   if (value.topic === 'navigate') {
     if (typeof value.path !== 'string' || value.path === '') return undefined;
-    return { ch: 'evt', topic: 'navigate', path: value.path };
+    const sessionId = optionalText(value.sessionId);
+    if (sessionId === null) return undefined;
+    return {
+      ch: 'evt',
+      topic: 'navigate',
+      path: value.path,
+      ...(sessionId === undefined ? {} : { sessionId }),
+    };
   }
   if (value.topic === 'doc') {
     if (typeof value.revision !== 'number' || !Number.isFinite(value.revision)) return undefined;

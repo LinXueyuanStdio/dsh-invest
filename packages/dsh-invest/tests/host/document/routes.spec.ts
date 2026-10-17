@@ -458,6 +458,41 @@ describe('POST /chart', () => {
     expect(json(res)).toMatchObject({ code: 'superseded' });
   });
 
+  test('epoch 门按会话:A 的新页面不把 B 的写判成过期', async () => {
+    const seen: Array<[number, string | undefined]> = [];
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({
+        commit: async (_patch, baseRevision) => ({ ok: true, revision: baseRevision + 1 }),
+      }),
+      isCurrentEpoch: (epoch, sessionId) => {
+        seen.push([epoch, sessionId]);
+        // A 的高水位是 5;B 没有高水位,任何 epoch 都合法。
+        return sessionId === 'session-a' ? epoch >= 5 : true;
+      },
+    });
+
+    const staleA = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      headers: { 'x-dsh-invest-epoch': '4', [SESSION_HEADER]: 'session-a' },
+      chunks: [commitBody({ symbol: 'ETH' }, 0)],
+    });
+    expect(staleA.statusCode).toBe(409);
+    expect(json(staleA)).toMatchObject({ code: 'superseded' });
+
+    const freshB = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      headers: { 'x-dsh-invest-epoch': '1', [SESSION_HEADER]: 'session-b' },
+      chunks: [commitBody({ symbol: 'BTC' }, 0)],
+    });
+    expect(freshB.statusCode).toBe(200);
+    expect(json(freshB)).toEqual({ revision: 1 });
+
+    // 会话头真的被当作第二个参数传给了 epoch 判定(不是只传给文档存储)。
+    expect(seen).toEqual([[4, 'session-a'], [1, 'session-b']]);
+  });
+
   test('当前或更高的 epoch 放行', async () => {
     const commits: Array<[unknown, number]> = [];
     const handler = createInvestHandler(DEFAULT_PREFS, undefined, {

@@ -30,11 +30,21 @@ export interface TabTypeDefinition {
 /**
  * 会话快照里我们用到的字段。
  *
- * `sidebar.right.pane.tab` 的标准 prop `useSession` 是一个选择器 hook;本插件只需要
- * 会话 id —— 工作区由 Host 依据它去 `ctx.sessions` 里取,客户端不该自己猜 cwd。
+ * `sidebar.right.pane.tab` 的标准 prop `useSession` 是一个选择器 hook;本插件要
+ * **两样**东西:会话 id(请求头 + WS 绑定)与会话工作区(`session.header.cwd`,
+ * ready 帧里报给宿主)。
+ *
+ * `session` 是**可选**的:宿主当前公开的 `SessionSnapshot` 声明里只有 `sessionId`,
+ * 没有 header —— 所以这里按「可能有」声明,读不到就只报会话 id,工作区留空。
+ * 把缺字段当成错误会让新老宿主的升级顺序被卡住。
  */
 export interface SessionSnapshotLike {
   readonly sessionId?: unknown;
+  readonly session?: {
+    readonly header?: {
+      readonly cwd?: unknown;
+    };
+  };
 }
 
 /** `useSession(selector)` 的结构类型。 */

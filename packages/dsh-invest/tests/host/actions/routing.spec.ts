@@ -690,3 +690,151 @@ describe('客户端面抛错时不逃出 dispatch/invoke', () => {
     expectCode(broker.openPath('chart'), 'timeout');
   });
 });
+
+describe('按会话路由(P0a)', () => {
+  /** 会话感知的代理:客户端动作清单与客户端面都按会话取。 */
+  function sessionBroker(
+    clientActions: (sessionId?: string) => readonly InvestActionInfo[],
+    clientFace: ClientFace,
+  ): Broker {
+    return createBroker({
+      hostActions: createActionRegistry(),
+      clientActions,
+      client: clientFace,
+    });
+  }
+
+  test('list_actions 只列调用方会话的客户端动作/路径,并带上页面自报的会话与工作区', async () => {
+    const broker = sessionBroker(
+      (sessionId) => (sessionId === 'A' ? [clientAction('chart.run_script')] : []),
+      face({
+        paths: (sessionId) => (sessionId === 'A' ? ['chart'] : []),
+        readyPath: (sessionId) => (sessionId === 'A' ? 'chart' : undefined),
+        binding: (sessionId) => (sessionId === 'A'
+          ? { sessionId: 'A', workspace: '/ws/a' }
+          : undefined),
+      }),
+    );
+
+    const result = await invoke(broker, { name: 'list_actions' }, { sessionId: 'A' });
+    const manifest = resultOf(result) as {
+      actions: readonly InvestActionInfo[];
+      client: Record<string, unknown>;
+    };
+    expect(manifest.actions.map((action) => action.name)).toEqual(['chart.run_script']);
+    expect(manifest.client).toEqual({
+      connected: true,
+      paths: ['chart'],
+      path: 'chart',
+      sessionId: 'A',
+      workspace: '/ws/a',
+    });
+
+    // B 会话看不到 A 的动作与路径。
+    const b = broker.manifest({ sessionId: 'B' });
+    expect(b.actions).toEqual([]);
+    expect(b.client).toEqual({ connected: true, paths: [] });
+  });
+
+  test('客户端动作属于 A 时,B 的调用不会落到 A 的页面', async () => {
+    const request = vi.fn(async () => ({ ok: true, result: null }) as ActionResult);
+    const broker = sessionBroker(
+      (sessionId) => (sessionId === 'A' ? [clientAction()] : []),
+      // 两个页面都已 ready:B 只是没有这个动作,不是「还没就绪」。
+      face({ readyPath: () => 'chart', request }),
+    );
+
+    expectCode(await broker.dispatch('chart.run_script', {}, { sessionId: 'B' }), 'action-unknown');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  test('autoOpen 只等目标会话的页面,请求也带上会话', async () => {
+    let readyA: string | undefined;
+    const navigate = vi.fn();
+    const waitReady = vi.fn(async (_path: string, _timeoutMs?: number, sessionId?: string) => {
+      if (sessionId !== 'A') return false;
+      readyA = 'chart';
+      return true;
+    });
+    const request = vi.fn(async () => ({ ok: true, result: 'ran' }) as ActionResult);
+    const broker = sessionBroker(() => [clientAction()], face({
+      paths: () => ['chart', 'backtest/1'],
+      readyPath: (sessionId) => (sessionId === 'A' ? readyA : 'chart'),
+      navigate,
+      waitReady,
+      request,
+    }));
+
+    expect(await broker.dispatch('chart.run_script', { source: 'x' }, { sessionId: 'A' }))
+      .toEqual({ ok: true, result: 'ran' });
+    expect(navigate).toHaveBeenCalledWith('chart', 'A');
+    expect(waitReady).toHaveBeenCalledWith('chart', 10_000, 'A');
+    expect(request).toHaveBeenCalledWith('chart.run_script', { source: 'x' }, 20_000, 'A');
+  });
+
+  test('openPath 带会话时导航该会话的页面', () => {
+    const navigate = vi.fn();
+    const broker = makeBroker({ face: face({ navigate }) });
+
+    expect(broker.openPath('chart', { sessionId: 'A' })).toEqual({ ok: true, result: null });
+    expect(navigate).toHaveBeenCalledWith('chart', 'A');
+  });
+
+  test('真实通道:两个会话的页面共存,A 的动作只发给 A', async () => {
+    const channel = createChannel();
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    channel.attach(a);
+    channel.attach(b);
+    a.receive({
+      ch: 'evt',
+      topic: 'ready',
+      path: 'chart',
+      paths: ['chart'],
+      actions: [clientAction('chart.get_state')],
+      engines: [],
+      epoch: 1,
+      sessionId: 'A',
+      workspace: '/ws/a',
+    });
+    b.receive({
+      ch: 'evt',
+      topic: 'ready',
+      path: 'backtest/1',
+      paths: ['backtest/1'],
+      actions: [clientAction('chart.other')],
+      engines: [],
+      epoch: 1,
+      sessionId: 'B',
+      workspace: '/ws/b',
+    });
+    const broker = createBroker({
+      hostActions: createActionRegistry(),
+      client: channel,
+      clientActions: (sessionId) => channel.actions(sessionId),
+    });
+
+    const manifest = broker.manifest({ sessionId: 'A' });
+    expect(manifest.actions.map((action) => action.name)).toEqual(['chart.get_state']);
+    expect(manifest.client).toEqual({
+      connected: true,
+      paths: ['chart'],
+      path: 'chart',
+      sessionId: 'A',
+      workspace: '/ws/a',
+    });
+
+    const pending = broker.dispatch('chart.get_state', { probe: true }, { sessionId: 'A' });
+    const [req] = a.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    expect(req).toMatchObject({ ch: 'req', action: 'chart.get_state', args: { probe: true } });
+    expect(b.frames().filter((frame) => frame.ch === 'req')).toEqual([]);
+
+    a.receive({ ch: 'res', id: req!.id, ok: true, result: 'from-a' });
+    expect(await pending).toEqual({ ok: true, result: 'from-a' });
+
+    // 完全没有页面的会话:不是「动作不存在」,而是没有执行体;B 更不会被借用。
+    expectCode(await broker.dispatch('chart.other', {}, { sessionId: 'C' }), 'client-unavailable');
+    expect(b.frames().filter((frame) => frame.ch === 'req')).toEqual([]);
+    channel.dispose();
+  });
+});

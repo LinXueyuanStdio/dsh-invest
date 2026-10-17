@@ -30,24 +30,35 @@ import type { ActionRegistry } from './registry.ts';
  *
  * `connected()` 是「有 socket」而不是「页面已就绪」—— 前者决定导航能否成立,后者
  * 决定请求能否下发。把两者合成一个布尔会让「页面开着但停在别的路径」无处表达。
+ *
+ * 每个方法都接受可选的 `sessionId`:那是**调用方会话**,不是「随便一个页面」。
+ * 给出时只看/只发该会话的执行体,省略时保持第一版的全局行为(旧客户端与旧测试)。
  */
 export interface ClientFace {
-  /** 现在有没有页面连着(有 socket,不代表已就绪)。 */
-  connected(): boolean;
-  /** 客户端 self-report 的可用路径。 */
-  paths(): readonly string[];
-  /** 活动页面当前停在哪;没有就绪页面时 undefined。 */
-  readyPath(): string | undefined;
-  /** 活动页面 self-report 的动作清单。 */
-  actions(): readonly InvestActionInfo[];
-  /** 活动页面 self-report 的引擎清单。 */
-  engines(): readonly EngineInfo[];
-  /** 发一条命令并等回复。 */
-  request(action: string, args: unknown, timeoutMs?: number): Promise<ActionResult>;
-  /** 让客户端导航到某个路径;宿主不等待响应,ready 由 `waitReady` 轮询。 */
-  navigate(path: string): void;
-  /** 等页面停在某个路径;超时返回 false,由调用方翻译成 `ui-not-ready`。 */
-  waitReady(path: string, timeoutMs?: number): Promise<boolean>;
+  /** 现在有没有页面连着(有 socket,不代表已就绪);给出会话只算该会话的页面。 */
+  connected(sessionId?: string): boolean;
+  /** 该会话客户端 self-report 的可用路径。 */
+  paths(sessionId?: string): readonly string[];
+  /** 该会话活动页面当前停在哪;没有就绪页面时 undefined。 */
+  readyPath(sessionId?: string): string | undefined;
+  /** 该会话活动页面 self-report 的动作清单。 */
+  actions(sessionId?: string): readonly InvestActionInfo[];
+  /** 该会话活动页面 self-report 的引擎清单。 */
+  engines(sessionId?: string): readonly EngineInfo[];
+  /** 该会话活动页面自报的会话/工作区;旧客户端或没 ready 时 undefined。 */
+  binding?(sessionId?: string): ClientBinding | undefined;
+  /** 发一条命令给该会话的活动页面并等回复。 */
+  request(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
+  /** 让该会话的客户端导航到某个路径;宿主不等待响应,ready 由 `waitReady` 轮询。 */
+  navigate(path: string, sessionId?: string): void;
+  /** 等该会话的页面停在某个路径;超时返回 false,由调用方翻译成 `ui-not-ready`。 */
+  waitReady(path: string, timeoutMs?: number, sessionId?: string): Promise<boolean>;
+}
+
+/** 活动页面自报的会话归属;旧客户端没有这两项。 */
+export interface ClientBinding {
+  readonly sessionId?: string;
+  readonly workspace?: string;
 }
 
 /** 一次调用的清单。 */
@@ -58,36 +69,45 @@ export interface ActionManifest {
     readonly paths: readonly string[];
     /** 活动页面当前路径;没有就绪页面时字段缺席(而不是 null)。 */
     readonly path?: string;
+    /** 活动页面声明的会话;旧客户端/没 ready 时缺席。 */
+    readonly sessionId?: string;
+    /** 活动页面声明的会话工作区;旧客户端/没 ready 时缺席。 */
+    readonly workspace?: string;
   };
   readonly engines: readonly EngineInfo[];
 }
 
 /** 代理。 */
 export interface Broker {
-  /** 合并两侧的清单。 */
-  manifest(): ActionManifest;
+  /**
+   * 合并两侧的清单。
+   * @param context - 调用方会话/工作区;给出时只列该会话的客户端能力。
+   */
+  manifest(context?: ActionRunContext): ActionManifest;
   /**
    * 按名字执行一次动作。
    * @param name - 动作名。
    * @param args - 参数(省略视为空对象)。
-   * @param context - 调用方的工作区上下文;宿主动作拿它决定文件落在哪。
+   * @param context - 调用方的工作区上下文;宿主动作拿它决定文件落在哪,
+   *   客户端动作拿 `sessionId` 决定发给哪个页面。
    * @returns 结果。
    */
   dispatch(name: string, args: unknown, context?: ActionRunContext): Promise<ActionResult>;
   /**
    * 只导航、不执行。`list_actions` 的起手式用它:发现调用没有客户端也必须成功。
    * @param path - 目标路径。
+   * @param context - 调用方会话;给出时只导航该会话的页面。
    * @returns 成功(含 no-op)或 `unknown-path`。
    */
-  openPath(path: string): ActionResult;
+  openPath(path: string, context?: ActionRunContext): ActionResult;
 }
 
 /** 代理的依赖。 */
 export interface BrokerDeps {
   /** 宿主侧动作。 */
   readonly hostActions: ActionRegistry;
-  /** 客户端侧动作的元数据(执行体在浏览器,这里只有清单)。 */
-  readonly clientActions: () => readonly InvestActionInfo[];
+  /** 客户端侧动作的元数据;入参是调用方会话,清单不得跨会话借用。 */
+  readonly clientActions: (sessionId?: string) => readonly InvestActionInfo[];
   /** 客户端连接面。省略 = 永远没有客户端。 */
   readonly client?: ClientFace;
   /** 已注册引擎。 */
@@ -103,27 +123,32 @@ export function createBroker(deps: BrokerDeps): Broker {
   const client = deps.client;
 
   return {
-    manifest() {
-      const readyPath = client?.readyPath();
+    manifest(context) {
+      const sessionId = context?.sessionId;
+      const readyPath = client?.readyPath(sessionId);
+      const binding = client?.binding?.(sessionId);
       return {
-        actions: [...deps.hostActions.list(), ...deps.clientActions()],
+        actions: [...deps.hostActions.list(), ...deps.clientActions(sessionId)],
         // 没有客户端面时如实说「没有」,而不是伪造一个永远连不上的替身 ——
         // 少一个对象就少一段没人走到的代码。
         client: {
-          connected: client?.connected() ?? false,
-          paths: [...(client?.paths() ?? [])],
+          connected: client?.connected(sessionId) ?? false,
+          paths: [...(client?.paths(sessionId) ?? [])],
           ...(readyPath === undefined ? {} : { path: readyPath }),
+          ...(binding?.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
+          ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
         },
         // 宿主引擎在左、客户端上报在右:同一语言两边都注册时,清单里两条都在,
         // 由调用方按 side 选,而不是在这里偷偷去重。
-        engines: [...(deps.engines?.() ?? []), ...(client?.engines() ?? [])],
+        engines: [...(deps.engines?.() ?? []), ...(client?.engines(sessionId) ?? [])],
       };
     },
 
     async dispatch(name, args, context) {
+      const sessionId = context?.sessionId;
       const host = deps.hostActions.get(name);
       const remote = host === undefined
-        ? deps.clientActions().find((action) => action.name === name)
+        ? deps.clientActions(sessionId).find((action) => action.name === name)
         : undefined;
       const action = host ?? remote;
       if (action === undefined) {
@@ -135,7 +160,17 @@ export function createBroker(deps: BrokerDeps): Broker {
          */
         if (client !== undefined) {
           try {
-            if (client.connected() && client.readyPath() === undefined) {
+            /*
+             * 三种「不认识」必须分开:
+             *  · 该会话根本没有页面 —— 动作名可能等页面打开后才出现,但现在没有
+             *    执行体,说 `client-unavailable`(不可重试,但至少说的是事实);
+             *  · 页面开着、还没 ready —— 等一秒就好,`ui-not-ready`;
+             *  · 页面已 ready 且报了清单仍没有这个名字 —— 那才是真的没有。
+             */
+            if (!client.connected(sessionId)) {
+              return failure('client-unavailable', `${name}:该会话没有客户端页面连接`);
+            }
+            if (client.readyPath(sessionId) === undefined) {
               return failure('ui-not-ready', `${name}:页面还没就绪,动作清单要等 ready 后才可见`);
             }
           } catch (error) {
@@ -154,19 +189,21 @@ export function createBroker(deps: BrokerDeps): Broker {
       }
       if (host !== undefined) return runHost(host, value, context ?? {});
       // `action` 非空且不是宿主动作,只剩客户端动作这一种可能。
-      return runClient(action as InvestActionInfo, value, client);
+      return runClient(action as InvestActionInfo, value, client, sessionId);
     },
 
-    openPath(path) {
+    openPath(path, context) {
       if (client === undefined) {
         // 发现调用(列清单)在没有页面时也必须工作:这里不是失败,只是没有可执行体。
         return { ok: true, result: null };
       }
+      const sessionId = context?.sessionId;
       try {
-        if (!client.connected()) return { ok: true, result: null };
-        const missing = missingPath(client, path);
+        if (!client.connected(sessionId)) return { ok: true, result: null };
+        const missing = missingPath(client, path, sessionId);
         if (missing !== undefined) return failure('unknown-path', missing);
-        client.navigate(path);
+        if (sessionId === undefined) client.navigate(path);
+        else client.navigate(path, sessionId);
         return { ok: true, result: null };
       } catch (error) {
         // 客户端面自己坏了也要有返回值:openPath 的调用方是 invoke,它不该 catch。
@@ -191,12 +228,13 @@ const OPEN_TIMEOUT_MS = 10_000;
  * 一个不存在的页面白等 10 秒。
  * @param client - 客户端面。
  * @param path - 目标路径。
+ * @param sessionId - 调用方会话;给出时只看该会话页面报的路径。
  * @returns 一句带可用路径的说明;不存在时 undefined。
  */
-function missingPath(client: ClientFace, path: string): string | undefined {
-  const known = client.paths();
+function missingPath(client: ClientFace, path: string, sessionId?: string): string | undefined {
+  const known = client.paths(sessionId);
   if (known.includes(path)) return undefined;
-  if (known.length === 0 && client.readyPath() === undefined) return undefined;
+  if (known.length === 0 && client.readyPath(sessionId) === undefined) return undefined;
   return `客户端没有路径 ${path}(可用:${known.length === 0 ? '无' : known.join(', ')})`;
 }
 
@@ -222,23 +260,28 @@ function clientFaceFailure(action: string, error: unknown): ActionResult {
  * @param action - 客户端动作的元数据。
  * @param args - 已验证的参数。
  * @param client - 客户端面。
+ * @param sessionId - 调用方会话;每个客户端面查询与动作都只带它。
  * @returns 动作结果。
  */
 async function runClient(
   action: InvestActionInfo,
   args: unknown,
   client: ClientFace | undefined,
+  sessionId: string | undefined,
 ): Promise<ActionResult> {
   try {
-    if (client === undefined || !client.connected()) {
+    if (client === undefined || !client.connected(sessionId)) {
       return failure('client-unavailable', `${action.name}:没有客户端页面连接(先打开 dsh-invest 面板)`);
     }
     if (action.autoOpen !== undefined) {
-      const missing = missingPath(client, action.autoOpen);
+      const missing = missingPath(client, action.autoOpen, sessionId);
       if (missing !== undefined) return failure('unknown-path', `${action.name}:${missing}`);
-      if (client.readyPath() !== action.autoOpen) {
-        client.navigate(action.autoOpen);
-        const ready = await client.waitReady(action.autoOpen, OPEN_TIMEOUT_MS);
+      if (client.readyPath(sessionId) !== action.autoOpen) {
+        if (sessionId === undefined) client.navigate(action.autoOpen);
+        else client.navigate(action.autoOpen, sessionId);
+        const ready = sessionId === undefined
+          ? await client.waitReady(action.autoOpen, OPEN_TIMEOUT_MS)
+          : await client.waitReady(action.autoOpen, OPEN_TIMEOUT_MS, sessionId);
         if (!ready) {
           return failure(
             'ui-not-ready',
@@ -246,13 +289,18 @@ async function runClient(
           );
         }
         // ready 之后再查一次:页面可能开起来了,但它报的路径清单里没有这个目的地。
-        const after = missingPath(client, action.autoOpen);
+        const after = missingPath(client, action.autoOpen, sessionId);
         if (after !== undefined) return failure('unknown-path', `${action.name}:${after}`);
       }
-    } else if (client.readyPath() === undefined) {
+    } else if (client.readyPath(sessionId) === undefined) {
       return failure('ui-not-ready', `${action.name}:页面还没就绪`);
     }
-    return await client.request(action.name, args, action.timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS);
+    const timeout = action.timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS;
+    // 只在有会话时多传一个实参:旧客户端的 `toHaveBeenCalledWith` 断言按参数个数比较,
+    // 而「没有会话」与「会话是 undefined」对客户端面是同一件事。
+    return await (sessionId === undefined
+      ? client.request(action.name, args, timeout)
+      : client.request(action.name, args, timeout, sessionId));
   } catch (error) {
     // 客户端面是外部实现:它抛错不能变成 dispatch 的异常。
     return clientFaceFailure(action.name, error);

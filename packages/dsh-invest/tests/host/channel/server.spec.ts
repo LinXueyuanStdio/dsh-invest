@@ -15,6 +15,7 @@ import {
 } from '../../../src/host/channel/server.ts';
 import {
   parseClientFrame,
+  parseHostFrame,
   serializeHostFrame,
   type ClientFrame,
   type HostFrame,
@@ -1230,5 +1231,283 @@ describe('apply 的 upgrade 接线', () => {
       Buffer.alloc(0),
     )).not.toThrow();
     host.cleanups[0]?.();
+  });
+});
+
+
+describe('按会话路由(P0a)', () => {
+  /** 同一会话的 ready 默认值;用例只覆写关心的字段。 */
+  function sessionReady(
+    sessionId: string,
+    epoch: number,
+    overrides: Partial<Extract<ClientFrame, { topic: 'ready' }>> = {},
+  ): ClientFrame {
+    return ready({ sessionId, epoch, ...overrides });
+  }
+
+  test('不同会话的 ready 共存,谁也不会把谁踢下线', () => {
+    const channel = createChannel();
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    channel.attach(a);
+    channel.attach(b);
+
+    a.receive(sessionReady('A', 1, { workspace: '/ws/a', paths: ['chart'] }));
+    b.receive(sessionReady('B', 1, { workspace: '/ws/b', path: 'backtest/1', paths: ['backtest/1'], actions: [] }));
+
+    expect(channel.clients()).toBe(2);
+    expect(channel.readyPath('A')).toBe('chart');
+    expect(channel.readyPath('B')).toBe('backtest/1');
+    expect(channel.paths('A')).toEqual(['chart']);
+    expect(channel.paths('B')).toEqual(['backtest/1']);
+    expect(channel.actions('B')).toEqual([]);
+    // 互不接管:两边都没有收到 superseded。
+    expect(a.frames()).toEqual([]);
+    expect(b.frames()).toEqual([]);
+    channel.dispose();
+  });
+
+  test('request 带会话时只发给该会话的活动页面', async () => {
+    const channel = createChannel();
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    channel.attach(a);
+    channel.attach(b);
+    a.receive(sessionReady('A', 1));
+    b.receive(sessionReady('B', 1));
+
+    const pending = channel.request('chart.get_state', { probe: true }, 5000, 'A');
+    const [req] = a.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    expect(req).toMatchObject({ ch: 'req', action: 'chart.get_state', args: { probe: true } });
+    expect(b.frames().filter((frame) => frame.ch === 'req')).toEqual([]);
+
+    a.receive({ ch: 'res', id: req!.id, ok: true, result: 'from-a' });
+    expect(await pending).toEqual({ ok: true, result: 'from-a' });
+    channel.dispose();
+  });
+
+  test('A 的新 ready 只接管 A;B 的页面原样', () => {
+    const channel = createChannel();
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    channel.attach(a);
+    channel.attach(b);
+    a.receive(sessionReady('A', 1));
+    b.receive(sessionReady('B', 1));
+    const a2 = new FakeSocket();
+    channel.attach(a2);
+
+    a2.receive(sessionReady('A', 2, { path: 'backtest/1', paths: ['chart', 'backtest/1'] }));
+
+    expect(channel.readyPath('A')).toBe('backtest/1');
+    expect(channel.paths('A')).toEqual(['chart', 'backtest/1']);
+    expect(a.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    expect(b.frames()).toEqual([]);
+    expect(channel.readyPath('B')).toBe('chart');
+    // 请求仍然落在 B 自己的页面上。
+    void channel.request('chart.get_state', {}, 5000, 'B');
+    expect(b.frames().filter((frame) => frame.ch === 'req')).toHaveLength(1);
+    expect(a2.frames().filter((frame) => frame.ch === 'req')).toEqual([]);
+    channel.dispose();
+  });
+
+  test('epoch 高水位按会话:A 的新页面不拦 B 的写', () => {
+    const channel = createChannel();
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    channel.attach(a);
+    channel.attach(b);
+    a.receive(sessionReady('A', 5));
+    b.receive(sessionReady('B', 1));
+
+    expect(channel.isCurrentEpoch(4, 'A')).toBe(false);
+    expect(channel.isCurrentEpoch(5, 'A')).toBe(true);
+    expect(channel.isCurrentEpoch(0, 'B')).toBe(false);
+    expect(channel.isCurrentEpoch(1, 'B')).toBe(true);
+    // 没有 ready 过的会话与 legacy 都没有水位:任何 epoch 都算当前。
+    expect(channel.isCurrentEpoch(1, 'C')).toBe(true);
+    expect(channel.isCurrentEpoch(1)).toBe(true);
+    channel.dispose();
+  });
+
+  test('not-ready 只清目标会话,其它会话照常可操作', async () => {
+    const channel = createChannel();
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    channel.attach(a);
+    channel.attach(b);
+    a.receive(sessionReady('A', 1));
+    b.receive(sessionReady('B', 1));
+
+    a.receive({ ch: 'evt', topic: 'not-ready' });
+
+    expect(channel.readyPath('A')).toBeUndefined();
+    expect(channel.paths('A')).toEqual([]);
+    expect(channel.readyPath('B')).toBe('chart');
+    // 页面还在(连接没断)只是卸载了:可重试的 ui-not-ready。
+    expect(await channel.request('chart.get_state', {}, 5000, 'A')).toMatchObject({
+      ok: false,
+      code: 'ui-not-ready',
+    });
+    const pending = channel.request('chart.get_state', {}, 5000, 'B');
+    const [req] = b.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    b.receive({ ch: 'res', id: req!.id, ok: true, result: 'b' });
+    expect(await pending).toEqual({ ok: true, result: 'b' });
+    channel.dispose();
+  });
+
+  test('navigate 指向 A 时只发给 A;目标会话还没有页面时广播并带 sessionId', () => {
+    const channel = createChannel();
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    channel.attach(a);
+    channel.attach(b);
+    a.receive(sessionReady('A', 1));
+    b.receive(sessionReady('B', 1));
+
+    channel.navigate('backtest/1', 'A');
+    expect(a.frames()).toContainEqual({
+      ch: 'evt', topic: 'navigate', path: 'backtest/1', sessionId: 'A',
+    });
+    expect(b.frames().filter((frame) => frame.ch === 'evt' && frame.topic === 'navigate')).toEqual([]);
+
+    // C 的页面还没 ready(甚至还没连):广播,由页面按自己的绑定认领。
+    const c = new FakeSocket();
+    channel.attach(c);
+    channel.navigate('chart', 'C');
+    expect(c.frames()).toEqual([{ ch: 'evt', topic: 'navigate', path: 'chart', sessionId: 'C' }]);
+    // 广播会到达所有连接,但帧里带着 C:别的会话的页面会按自己的绑定丢弃它。
+    expect(a.frames()).toContainEqual({
+      ch: 'evt', topic: 'navigate', path: 'chart', sessionId: 'C',
+    });
+    channel.dispose();
+  });
+
+  test('旧客户端(ready 不带 sessionId)与带会话的页面共存,legacy 行为不变', async () => {
+    const channel = createChannel();
+    const legacy = new FakeSocket();
+    const a = new FakeSocket();
+    channel.attach(legacy);
+    channel.attach(a);
+    // legacy 的 epoch 更高:若两者共用一格,A 会被拒。
+    legacy.receive(ready({ epoch: 9 }));
+    a.receive(sessionReady('A', 1));
+
+    expect(channel.readyPath()).toBe('chart');
+    expect(channel.readyPath('A')).toBe('chart');
+    expect(legacy.frames()).toEqual([]);
+    expect(a.frames()).toEqual([]);
+
+    const pending = channel.request('chart.get_state', {}, 5000);
+    const [req] = legacy.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    expect(a.frames().filter((frame) => frame.ch === 'req')).toEqual([]);
+    legacy.receive({ ch: 'res', id: req!.id, ok: true, result: 'legacy' });
+    expect(await pending).toEqual({ ok: true, result: 'legacy' });
+    channel.dispose();
+  });
+
+  test('目标会话完全没有页面时回 client-unavailable(不跨会话借用)', async () => {
+    const channel = createChannel();
+    const b = new FakeSocket();
+    channel.attach(b);
+    b.receive(sessionReady('B', 1));
+
+    expect(channel.connected('A')).toBe(false);
+    expect(channel.connected('B')).toBe(true);
+    expect(await channel.request('chart.get_state', {}, 5000, 'A')).toMatchObject({
+      ok: false,
+      code: 'client-unavailable',
+      retryable: false,
+    });
+    expect(b.frames().filter((frame) => frame.ch === 'req')).toEqual([]);
+    channel.dispose();
+  });
+
+  test('同一页换会话自报:旧会话不再指向它', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(sessionReady('A', 1));
+
+    // 同一页只有一个壳:后绑定者胜出,重新自报时不再带 sessionId(legacy)。
+    socket.receive(ready({ epoch: 2 }));
+
+    expect(channel.readyPath()).toBe('chart');
+    expect(channel.readyPath('A')).toBeUndefined();
+    expect(await channel.request('chart.get_state', {}, 5000, 'A')).toMatchObject({
+      ok: false,
+      code: 'client-unavailable',
+    });
+    channel.dispose();
+  });
+
+  test('同一会话的新页面接管后,旧连接断开不影响新 owner', () => {
+    const channel = createChannel();
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    channel.attach(first);
+    channel.attach(second);
+    first.receive(sessionReady('A', 1));
+    second.receive(sessionReady('A', 2));
+
+    first.emitClose();
+
+    expect(channel.readyPath('A')).toBe('chart');
+    void channel.request('chart.get_state', {}, 5000, 'A');
+    expect(second.frames().filter((frame) => frame.ch === 'req')).toHaveLength(1);
+    channel.dispose();
+  });
+
+  test('binding 报出活动页面自报的会话与工作区', () => {
+    const channel = createChannel();
+    const a = new FakeSocket();
+    const c = new FakeSocket();
+    const legacy = new FakeSocket();
+    channel.attach(a);
+    channel.attach(c);
+    channel.attach(legacy);
+    a.receive(sessionReady('A', 1, { workspace: '/ws/a' }));
+    c.receive(sessionReady('C', 1));
+    legacy.receive(ready());
+
+    expect(channel.binding('A')).toEqual({ sessionId: 'A', workspace: '/ws/a' });
+    // 只有会话、没有工作区:字段按有无出现。
+    expect(channel.binding('C')).toEqual({ sessionId: 'C' });
+    // 没 ready / 旧客户端:没有归属可报。
+    expect(channel.binding('B')).toBeUndefined();
+    expect(channel.binding()).toBeUndefined();
+    channel.dispose();
+  });
+});
+
+describe('帧里的会话字段', () => {
+  test('ready 的 sessionId/workspace 往返;坏值让整帧不合法', () => {
+    const frame = ready({ sessionId: 'session-a', workspace: '/ws/a' });
+    expect(parseClientFrame(JSON.stringify(frame))).toEqual(frame);
+
+    for (const bad of [
+      ready({ sessionId: '' }),
+      ready({ sessionId: 42 as unknown as string }),
+      ready({ workspace: '' }),
+      ready({ workspace: 42 as unknown as string }),
+    ]) {
+      expect(parseClientFrame(JSON.stringify(bad))).toBeUndefined();
+    }
+  });
+
+  test('navigate 可带 sessionId,也可不带(旧宿主)', () => {
+    const withSession: HostFrame = {
+      ch: 'evt', topic: 'navigate', path: 'chart', sessionId: 'session-a',
+    };
+    expect(parseHostFrame(serializeHostFrame(withSession))).toEqual(withSession);
+    expect(parseHostFrame(serializeHostFrame({
+      ch: 'evt', topic: 'navigate', path: 'chart',
+    }))).toEqual({ ch: 'evt', topic: 'navigate', path: 'chart' });
+    expect(parseHostFrame(JSON.stringify({
+      ch: 'evt', topic: 'navigate', path: 'chart', sessionId: '',
+    }))).toBeUndefined();
+    expect(parseHostFrame(JSON.stringify({
+      ch: 'evt', topic: 'navigate', path: 'chart', sessionId: 1,
+    }))).toBeUndefined();
   });
 });

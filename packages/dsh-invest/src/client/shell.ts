@@ -15,6 +15,18 @@
  * 一个还不存在的页面排队。页面卸载时发 `not-ready`,宿主据此清空 readyPath,
  * 下一次 `navigate` 才有意义。
  *
+ * ## 一页一个壳(本任务的明确边界)
+ *
+ * 这里**仍然是页面级单例**:一个浏览器页面只有一个壳、一条连接、一份 ready。
+ * 壳通过 {@link Shell.bindSession} 绑定到**当前**会话,在 ready 里报
+ * `sessionId`/`workspace`。因此:
+ *
+ *  · 两个浏览器页面 = 两个壳 = 两条连接,各自绑定各自的会话,宿主按会话路由,
+ *    互不干扰;
+ *  · **同一个页面里**先后渲染两个会话的 tab(例如切会话但页面不整页刷新)是
+ *    「后绑定者胜出」:壳只能有一条连接,绑定变了就重新自报,前一个会话在这个
+ *    页面里不再有执行体。按会话拆壳是后续任务,不在 P0a 里做。
+ *
  * ## 只读
  *
  * 收到 `superseded` 后本页不再提交任何 `mutable` 动作,`documents.commit` 也直接
@@ -87,6 +99,14 @@ export interface ShellSnapshot {
   readonly readonly: boolean;
 }
 
+/** 壳当前绑定的会话;两个字段都可能缺席(旧宿主/没拿到会话)。 */
+export interface ShellBinding {
+  /** 本页所属的会话 id。 */
+  readonly sessionId?: string;
+  /** 该会话的工作区(`session.header.cwd`)。 */
+  readonly workspace?: string;
+}
+
 /** 页面级外壳。 */
 export interface Shell {
   /** 客户端动作注册表(子插件/页面往里注册动作)。 */
@@ -103,6 +123,14 @@ export interface Shell {
   getSnapshot(): ShellSnapshot;
   /** 订阅路径/ready/只读的变化。 */
   subscribe(listener: () => void): () => void;
+  /**
+   * 绑定本页所属的会话/工作区;ready 会带上它。
+   *
+   * 在 tab 正文的**渲染期**调用(早于子组件的 effect,第一次 ready 就带上了绑定)。
+   * 已经 ready 的页面换绑定时会重新自报一次:一个页面只有一个壳,不能同时服务
+   * 两个会话,后绑定者胜出。
+   */
+  bindSession(binding: ShellBinding): void;
   /** 装入/更新一个路径的页面组件(计划 04 用 `setPage('chart', ChartPage)`)。 */
   setPage(path: string, component: PageComponent): void;
   /** 取路径当前挂着的组件。 */
@@ -343,6 +371,11 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   router.register('chart', undefined);
 
   let snapshot: ShellSnapshot = { path: 'chart', ready: false, readonly: false };
+  /**
+   * 本页绑定的会话。`{}` = 还没绑定(旧宿主/没有会话),ready 不带会话字段。
+   * 绑定在渲染期由 tab 正文写入,早于页面组件的 effect —— 第一次 ready 就是对的。
+   */
+  let binding: ShellBinding = {};
   const listeners = new Set<() => void>();
 
   /** 发布新快照;字段没变时保持引用(避免 useSyncExternalStore 自激重渲染)。 */
@@ -436,8 +469,18 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     }
   }
 
-  /** 宿主导航:未登记路径直接忽略(不谎报可选路径)。 */
-  function handleNavigate(path: string): void {
+  /**
+   * 宿主导航:未登记路径直接忽略(不谎报可选路径)。
+   *
+   * 帧里带会话时按本页绑定过滤:别的会话的导航不是给这一页的。本页还没绑定
+   * (旧宿主/拿不到会话)时放行 —— 否则旧部署的导航会全部失效。
+   */
+  function handleNavigate(path: string, frameSessionId?: string): void {
+    if (
+      frameSessionId !== undefined
+      && binding.sessionId !== undefined
+      && frameSessionId !== binding.sessionId
+    ) return;
     if (!router.has(path)) return;
     if (path !== snapshot.path) publish({ ...snapshot, path, ready: false });
     activateTab();
@@ -459,6 +502,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       paths: router.paths(),
       engines: engines.list(),
       epoch,
+      // 没绑定/拿不到会话时省略这两个键:帧与第一版逐字一致,宿主走 legacy 路由。
+      ...(binding.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
+      ...(binding.workspace === undefined ? {} : { workspace: binding.workspace }),
     });
   }
 
@@ -482,6 +528,27 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+
+    bindSession(next) {
+      const sessionId = typeof next.sessionId === 'string' && next.sessionId.trim() !== ''
+        ? next.sessionId
+        : undefined;
+      const workspace = typeof next.workspace === 'string' && next.workspace.trim() !== ''
+        ? next.workspace
+        : undefined;
+      // 每次渲染都会调用:值没变就什么都不做,否则会对着 socket 反复自报。
+      if (sessionId === binding.sessionId && workspace === binding.workspace) return;
+      binding = {
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(workspace === undefined ? {} : { workspace }),
+      };
+      /*
+       * 一个页面只有一个壳:换会话只能「后绑定者胜出」。已经 ready 的页要立刻
+       * 重新自报,否则宿主还把这个 socket 当成旧会话的执行体;没 ready 的页
+       * 等下一次 pageReady 自然带上新绑定。
+       */
+      if (snapshot.ready) sendReady();
     },
 
     setPage(path, component) {

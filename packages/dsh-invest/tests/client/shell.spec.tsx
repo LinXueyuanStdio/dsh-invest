@@ -115,10 +115,20 @@ function mountTestShell(
   return mountShell(ctx, { WebSocketImpl: FakeSocket, ...options });
 }
 
+/** 选择器看到的会话快照(结构替身;真实宿主未必带 session.header)。 */
+interface TestSessionSnapshot {
+  sessionId?: unknown;
+  session?: { header?: { cwd?: unknown } };
+}
+
+/** tab 正文的会话 props 替身。 */
+interface TestSessionProps {
+  sessionId?: unknown;
+  useSession?: (selector: (snapshot: TestSessionSnapshot) => unknown) => unknown;
+}
+
 /** 渲染 tab 正文(真的 React)。 */
-function renderTab(
-  props: { sessionId?: unknown; useSession?: (selector: (snapshot: { sessionId?: unknown }) => unknown) => unknown } = {},
-): ReturnType<typeof mount> {
+function renderTab(props: TestSessionProps = {}): ReturnType<typeof mount> {
   return mount(createElement(InvestTab, {
     localeSource: createLocaleSource(),
     settings: createInvestSettings(),
@@ -377,6 +387,92 @@ describe('ready 握手', () => {
     expect(shell.getSnapshot().ready).toBe(true);
     view.unmount();
     expect(shell.getSnapshot()).toEqual({ path: 'chart', ready: false, readonly: false });
+  });
+});
+
+describe('会话绑定(P0a)', () => {
+  /** 选择器替身:按会话 id 返回快照(带 header.cwd)。 */
+  function sessionHook(id: string) {
+    return (selector: (snapshot: TestSessionSnapshot) => unknown): unknown =>
+      selector({ sessionId: id, session: { header: { cwd: `/ws/${id}` } } });
+  }
+
+  test('ready 带上 useSession 里的 sessionId 与 workspace', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+
+    const view = renderTab({ useSession: sessionHook('session-a') });
+
+    const ready = socket.frames().find((frame) => frame.topic === 'ready');
+    expect(ready).toMatchObject({ sessionId: 'session-a', workspace: '/ws/session-a' });
+    view.unmount();
+  });
+
+  test('同一页换会话:后绑定者胜出,重新自报', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+    const localeSource = createLocaleSource();
+    const settings = createInvestSettings();
+    const readies = (): Array<Record<string, unknown>> =>
+      socket.frames().filter((frame) => frame.topic === 'ready');
+
+    const view = mount(createElement(InvestTab, {
+      localeSource,
+      settings,
+      useSession: sessionHook('session-a'),
+    }));
+    expect(readies().at(-1)).toMatchObject({ sessionId: 'session-a', workspace: '/ws/session-a' });
+
+    // 一个页面只有一个壳:绑定变了就重新自报,旧会话不再有执行体。
+    view.rerender(createElement(InvestTab, {
+      localeSource,
+      settings,
+      useSession: sessionHook('session-b'),
+    }));
+    expect(readies()).toHaveLength(2);
+    expect(readies().at(-1)).toMatchObject({ sessionId: 'session-b', workspace: '/ws/session-b' });
+    view.unmount();
+  });
+
+  test('navigate 帧的会话与本页绑定不符时忽略', async () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    shell.router.register('backtest/1', () => createElement('div', null, 'bt'));
+    const view = renderTab({ sessionId: 'session-a' });
+
+    await flush(() => {
+      socket.deliver({ ch: 'evt', topic: 'navigate', path: 'backtest/1', sessionId: 'session-b' });
+    });
+    expect(shell.getSnapshot().path).toBe('chart');
+    expect(opened).toEqual([]);
+
+    await flush(() => {
+      socket.deliver({ ch: 'evt', topic: 'navigate', path: 'backtest/1', sessionId: 'session-a' });
+    });
+    expect(shell.getSnapshot().path).toBe('backtest/1');
+    expect(opened).toEqual([TAB_ID]);
+    view.unmount();
+  });
+
+  test('未绑定会话的页面仍接受带会话的导航(旧宿主/拿不到会话)', async () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    shell.router.register('backtest/1', () => createElement('div', null, 'bt'));
+    const view = renderTab();
+
+    await flush(() => {
+      socket.deliver({ ch: 'evt', topic: 'navigate', path: 'backtest/1', sessionId: 'session-b' });
+    });
+    expect(shell.getSnapshot().path).toBe('backtest/1');
+    view.unmount();
   });
 });
 

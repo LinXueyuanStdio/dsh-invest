@@ -303,8 +303,11 @@ export interface InvestHandlerExtras {
   /**
    * epoch 判定。宿主通道在活动页面上提供它;没有(或没接)时写请求不做 epoch 门,
    * 行为与之前一致。
+   *
+   * 第二个参数是请求头声明的**会话**:epoch 高水位按会话分开,所以 A 会话的新页面
+   * 不能把 B 会话的合法写请求判成过期。
    */
-  isCurrentEpoch?: (epoch: number) => boolean;
+  isCurrentEpoch?: (epoch: number, sessionId?: string) => boolean;
   /**
    * 行情缓存。没接上时 `/data/...` 落到既有的 404,而不是让插件装不上 ——
    * 行情是**可选能力**,与 `/chart` 的文档存储同一套降级策略。
@@ -358,9 +361,10 @@ async function commitChart(
    * epoch 门在**读 body 之前**。
    *
    * 客户端只读守卫是自觉;一个旧标签页完全可以绕过它继续 POST。请求头里带上本页
-   * 的 epoch,宿主对照活动 epoch:落后就 409 `superseded`。没有 header 的请求
-   * 按旧客户端处理(不做这道门),所以升级顺序不受约束。
+   * 的 epoch,宿主对照**该页面会话**的活动 epoch:落后就 409 `superseded`。没有
+   * header 的请求按旧客户端处理(不做这道门),所以升级顺序不受约束。
    */
+  const hints = sessionHintOf(req);
   const epochHeader = firstHeader(req.headers?.['x-dsh-invest-epoch']);
   if (epochHeader !== undefined) {
     if (!/^\d+$/.test(epochHeader)) {
@@ -368,7 +372,8 @@ async function commitChart(
       return;
     }
     const isCurrentEpoch = extras?.isCurrentEpoch;
-    if (isCurrentEpoch !== undefined && !isCurrentEpoch(Number(epochHeader))) {
+    const sessionId = typeof hints.sessionId === 'string' ? hints.sessionId : undefined;
+    if (isCurrentEpoch !== undefined && !isCurrentEpoch(Number(epochHeader), sessionId)) {
       sendJson(res, 409, {
         code: 'superseded',
         message: '这个页面已被更新的连接接管,写请求被拒绝。',
@@ -385,7 +390,7 @@ async function commitChart(
    * body(测试里同步灌数据时一测就中)。
    */
   const bodyPromise = readBody(req);
-  const store = await extras?.documents?.(sessionHintOf(req));
+  const store = await extras?.documents?.(hints);
   if (store === undefined) {
     sendJson(res, 503, {
       code: 'not-implemented',
@@ -750,7 +755,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         path: ROUTE_PREFIX,
         handler: createInvestHandler(prefs, () => store.status, {
           documents,
-          isCurrentEpoch: (epoch) => channel.isCurrentEpoch(epoch),
+          isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: hostFeed,
         }),
       });
@@ -834,7 +839,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const broker = createBroker({
         hostActions,
         client: channel,
-        clientActions: () => channel.actions(),
+        clientActions: (sessionId) => channel.actions(sessionId),
         // 宿主引擎来自本插件提供的 `investEngines` 注册表;客户端上报的在 broker 里
         // 追加在右侧,同一语言两边都有时两条都在(由调用方按 side 选)。
         engines: () => hostEngines.list(),

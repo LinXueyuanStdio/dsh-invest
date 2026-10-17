@@ -353,7 +353,7 @@ describe('invoke(工具参数的形状)', () => {
   });
 });
 
-describe('调用上下文(exec.agent.session.header.cwd)', () => {
+describe('调用上下文(exec.agent.session.id / header.cwd)', () => {
   test('actionContextOf 只收非空字符串', () => {
     expect(actionContextOf(undefined)).toEqual({});
     expect(actionContextOf({})).toEqual({});
@@ -363,6 +363,19 @@ describe('调用上下文(exec.agent.session.header.cwd)', () => {
     expect(actionContextOf({ agent: { session: { header: { cwd: 42 } } } })).toEqual({});
     expect(actionContextOf({ agent: { session: { header: { cwd: '/ws/a' } } } }))
       .toEqual({ cwd: '/ws/a' });
+  });
+
+  test('actionContextOf 从 session.id 取会话 id,并与 cwd 一起给出', () => {
+    expect(actionContextOf({ agent: { session: { id: 'session-a' } } }))
+      .toEqual({ sessionId: 'session-a' });
+    expect(actionContextOf({ agent: { session: { id: 'session-a', header: { cwd: '/ws/a' } } } }))
+      .toEqual({ sessionId: 'session-a', cwd: '/ws/a' });
+    // 非法 id 与缺席等价:空串会让宿主去查一个不存在的会话。
+    expect(actionContextOf({ agent: { session: { id: '' } } })).toEqual({});
+    expect(actionContextOf({ agent: { session: { id: 42 } } })).toEqual({});
+    // 注意真实字段是 session.id,不是 header.sessionId —— 后者不存在,不该被采信。
+    expect(actionContextOf({ agent: { session: { header: { sessionId: 'nope' } } } } as never))
+      .toEqual({});
   });
 
   test('invoke 把上下文透传给 broker.dispatch', async () => {

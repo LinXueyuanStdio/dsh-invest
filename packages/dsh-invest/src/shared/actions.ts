@@ -39,12 +39,17 @@ export type ActionArgsSchema = Record<string, unknown>;
  * 一次动作调用的运行上下文。
  *
  * `cwd` 是**调用方会话**的工作区(工具来自 `exec.agent.session.header.cwd`),
- * 不是进程 cwd。宿主动作靠它把文件写到正确的工作区;客户端动作忽略它(执行体
- * 在浏览器,工作区由页面自己声明)。
+ * 不是进程 cwd。宿主动作靠它把文件写到正确的工作区。
+ *
+ * `sessionId` 是**调用方会话本身**(工具来自 `exec.agent.session.id`)。客户端动作
+ * 靠它选执行体:同一个进程里可能同时开着多个会话的页面,请求只能交给同一个会话
+ * 的那一页;缺省表示调用方没有会话线索,退回旧版的「全局单活动页面」行为。
  */
 export interface ActionRunContext {
   /** 绝对路径;缺省表示调用方没有会话信息,由动作自己决定回退。 */
   readonly cwd?: string;
+  /** 调用方会话 id;缺省表示没有会话线索(旧客户端/非会话调用)。 */
+  readonly sessionId?: string;
 }
 
 /** 动作的元数据面 —— 也就是 `list_actions` 返回的那一份。 */
