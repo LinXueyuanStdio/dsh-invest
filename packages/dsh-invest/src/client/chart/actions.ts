@@ -14,9 +14,10 @@
  * 在提交失败时会留下「界面已经切了、文档没变」的状态;下一次读取把它纠正回去,
  * 用户看到的是随机跳变。画布只是文档的显示面,所以提交是唯一的推进点。
  *
- * 一处例外是 `apply_script` 的 `addStudy`:文档已经落盘之后,画布挂载失败不能算
- * 动作失败(重试会提交第二条同样的指标),而是回成功 + `displayed: false` 让
- * 调用方知道「文档里有、屏幕上没有」。
+ * 一处例外是**提交成功之后**画布没跟上(`apply_script` 的 `addStudy`,以及
+ * `set_symbol` / `set_timeframe` 的换市场):那时文档已经是正确的,报一个可重试的
+ * 失败只会让调用方再提交一遍 —— 与「失败路径 chart.json 一个字节不动」直接矛盾。
+ * 所以回成功 + `displayed: false` + `warning`,让调用方知道「文档里有、屏幕上没有」。
  *
  * @module dsh-invest/client/chart/actions
  */
@@ -307,40 +308,35 @@ function requireEngine(deps: ChartActionDeps) {
 }
 
 /**
- * 画布操作抛错时的码。
- *
- * 用 `ui-not-ready` 而不是把异常漏给壳:壳对未知异常只给 `script-error`,那会把
- * 「画布操作失败」误报成「脚本写错了」,而 agent 会去改一段其实没问题的脚本。
- * 这里页面确实在,只是这一次操作没做成 —— 刷新/重试有意义。
- */
-function canvasFailure(error: unknown): ChartActionError {
-  return actionError('ui-not-ready', `画布操作失败:${describeError(error)}`);
-}
-
-/**
  * 写动作的公共骨架:读文档 → 提交 → 成功后才动画布。
  *
- * 提交是唯一推进点:提交失败时不碰画布,画布与文档不会分叉。
+ * 提交是唯一推进点:提交失败时不碰画布,画布与文档不会分叉。反过来,提交成功之后
+ * 画布没跟上**不是**动作失败:文档已经写成,重试只会再提交一遍。
  *
  * @param deps - 动作依赖。
  * @param patch - 要提交的字段。
  * @param apply - 提交成功后的画布动作。
- * @returns 新 revision。
+ * @returns 新 revision;画布没跟上时带 `displayed: false` 与 `warning`。
  */
 async function commitThenApply(
   deps: ChartActionDeps,
   patch: Partial<ChartDocument>,
   apply: (controller: ChartController) => Promise<void>,
-): Promise<{ revision: number }> {
+): Promise<{ revision: number; displayed?: boolean; warning?: string }> {
   const controller = requireController(deps);
   const read = await readChart(deps.documents);
   const revision = await commitChart(deps.documents, patch, read.revision);
   try {
     await apply(controller);
   } catch (error) {
-    // 文档已经提交成功:这里抛错会让 agent 重试,而重试会用新 revision 再提交一次
-    // 同样的内容(无害但多一个版本)。所以只说"画布没跟上",并给出可重试的码。
-    throw canvasFailure(error);
+    // 文档已经提交成功:这里抛错会让 agent 重试,而重试会用一个新 revision 再提交
+    // 同样的内容。所以只说"画布没跟上",让调用方刷新页面而不是重试。
+    return {
+      revision,
+      displayed: false,
+      warning: '已写入文档,但画布未能切换;刷新页面即可,不要重试该动作'
+        + `(${describeError(error)})`,
+    };
   }
   return { revision };
 }

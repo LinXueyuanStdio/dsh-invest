@@ -298,32 +298,38 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     expect(controller.getState().timeframe).toBe('60');
   });
 
-  it('画布操作抛错 → 有码的 ui-not-ready(不泄漏成 script-error)', async () => {
+  it('画布操作抛错 → 成功 + displayed:false(文档已提交,不能让调用方重试)', async () => {
     const docs = fakeDocuments();
     const symbolController = createFakeController({
       bars: BARS,
       errors: { setSymbol: new Error('画布炸了') },
     });
-    const symbolFailure = await failureOf(
-      harness({ controller: symbolController, documents: docs }).run('chart.set_symbol', { symbol: 'X' }),
-    );
-    expect(symbolFailure.code).toBe('ui-not-ready');
-    expect(symbolFailure.message).toContain('画布操作失败');
-    expect(symbolFailure.message).toContain('画布炸了');
-    // 提交是推进点:文档已经写入,只是画布没跟上。
+    const symbolResult = await harness({ controller: symbolController, documents: docs })
+      .run('chart.set_symbol', { symbol: 'X' }) as {
+        revision: number;
+        displayed?: boolean;
+        warning?: string;
+      };
+    // 提交是推进点:文档已经写入。把它报成可重试的失败会让 agent 再提交一遍,
+    // 与「失败路径 chart.json 一个字节不动」的承诺直接矛盾。
     expect(docs.commit).toHaveBeenCalledTimes(1);
+    expect(symbolResult).toMatchObject({ revision: 2, displayed: false });
+    expect(symbolResult.warning).toContain('画布未能切换');
+    expect(symbolResult.warning).toContain('画布炸了');
     expect(symbolController.getState().symbol).toBe('BINANCE:BTCUSDT');
 
     const timeframeController = createFakeController({
       bars: BARS,
       errors: { setTimeframe: new Error('周期炸了') },
     });
-    const timeframeFailure = await failureOf(
-      harness({ controller: timeframeController, documents: docs })
-        .run('chart.set_timeframe', { timeframe: '5' }),
-    );
-    expect(timeframeFailure.code).toBe('ui-not-ready');
-    expect(timeframeFailure.message).toContain('周期炸了');
+    const timeframeResult = await harness({ controller: timeframeController, documents: docs })
+      .run('chart.set_timeframe', { timeframe: '5' }) as {
+        revision: number;
+        displayed?: boolean;
+        warning?: string;
+      };
+    expect(timeframeResult).toMatchObject({ revision: 2, displayed: false });
+    expect(timeframeResult.warning).toContain('周期炸了');
     expect(timeframeController.getState().timeframe).toBe('60');
   });
 
