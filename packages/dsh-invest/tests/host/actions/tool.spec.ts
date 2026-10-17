@@ -365,9 +365,23 @@ describe('render', () => {
     expect(failure('timeout', 'x')).toMatchObject({ retryable: false });
   });
 
-  test('成功结果带 revision(如果有)', () => {
-    expect(renderResult({ ok: true, result: 1 })).toBe('完成');
-    expect(renderResult({ ok: true, result: 1, revision: 43 })).toContain('43');
+  test('成功结果带正文与 revision(如果有)', () => {
+    expect(renderResult({ ok: true, result: 1 })).toBe('完成(1)');
+    expect(renderResult({ ok: true, result: { a: 1 }, revision: 43 }))
+      .toBe('完成(revision 43; {"a":1})');
+  });
+
+  test('成功正文有界:超长结果截断并标记', () => {
+    const line = renderResult({ ok: true, result: 'x'.repeat(5000) });
+    expect(line).toContain('…(已截断)');
+    expect(line.length).toBeLessThan(4100);
+  });
+
+  test('序列化不了的结果不让渲染抛错', () => {
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(() => renderResult({ ok: true, result: circular })).not.toThrow();
+    expect(renderResult({ ok: true, result: circular })).toContain('完成(');
   });
 });
 
@@ -382,7 +396,7 @@ describe('registerInvestActionTool', () => {
         };
       },
     };
-    const broker = makeBroker({ host: [hostAction('echo')] });
+    const broker = makeBroker({ host: [hostAction('backtest.run')] });
     const dispose = registerInvestActionTool(tools, broker);
 
     expect(definitions).toHaveLength(1);
@@ -391,31 +405,74 @@ describe('registerInvestActionTool', () => {
     expect(definition.parameters).toMatchObject({ type: 'object', required: ['name'] });
     expect(definition.output.schema).toEqual({ type: 'object' });
 
-    const ok = await definition.execute({ name: 'list_actions' });
+    const args = { name: 'list_actions' };
+    const ok = await definition.execute(args);
     expect(ok.ok).toBe(true);
-    expect(definition.output.render(ok)[0]).toMatchObject({ type: 'text' });
-    expect(definition.output.render(ok)[0]?.text).toContain('完成');
+    const [block] = definition.output.render(args, ok);
+    expect(block).toMatchObject({ type: 'text' });
+    expect(block?.text).toContain('完成(');
+    // 只有 render 的输出到得了模型:清单正文必须真的在里面。
+    expect(block?.text).toContain('backtest.run');
+    expect(block?.text).toContain('"args"');
+    expect(block?.text).toContain('"connected"');
 
     const bad = await definition.execute({ name: 'nope' });
-    expect(definition.output.render(bad)[0]?.text).toContain('action-unknown');
+    expect(definition.output.render({ name: 'nope' }, bad)[0]?.text).toContain('action-unknown');
 
     dispose();
     expect(definitions).toHaveLength(0);
+  });
+
+  test('render 的第二个参数才是执行结果(宿主按 render(args, value) 调用)', () => {
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => {};
+      },
+    };
+    registerInvestActionTool(tools, makeBroker());
+    const definition = definitions[0]!;
+
+    const [block] = definition.output.render({ name: 'timeout' }, failure('timeout', '没回包'));
+    expect(block?.text).toContain('失败(timeout)');
+    expect(block?.text).toContain('状态未知');
+    expect(block?.text).not.toContain('undefined');
   });
 });
 
 describe('apply 的接线', () => {
   /** 宿主 ctx 的最小替身;inject 照 cordis 的语义只在依赖齐了才跑回调。 */
-  function fakeHost(services: Record<string, unknown> = {}): {
+  function fakeHost(
+    services: Record<string, unknown> = {},
+    options: { withoutTools?: boolean } = {},
+  ): {
     ctx: unknown;
     routes: Array<{ kind: string; path: string }>;
     tools: InvestActionToolDefinition[];
+    cleanups: Array<() => void>;
+    toolDisposals: () => number;
   } {
     const routes: Array<{ kind: string; path: string }> = [];
     const tools: InvestActionToolDefinition[] = [];
+    const cleanups: Array<() => void> = [];
+    let toolDisposals = 0;
+    // 默认 tools 服务把注册结果记进 tools,disposer 真的可观察 —— 否则
+    // 「有没有注册 / 有没有清理」两条断言都是空的。
+    const toolsService = {
+      register(definition: InvestActionToolDefinition) {
+        tools.push(definition);
+        return () => {
+          toolDisposals += 1;
+          const index = tools.indexOf(definition);
+          if (index >= 0) tools.splice(index, 1);
+        };
+      },
+    };
     const ctx = {
       effect(fn: () => (() => void) | void) {
-        fn();
+        const off = fn();
+        if (typeof off === 'function') cleanups.push(off);
       },
       inject(
         deps: readonly string[],
@@ -428,6 +485,7 @@ describe('apply 的接线', () => {
               return () => {};
             },
           },
+          ...(options.withoutTools === true ? {} : { tools: toolsService }),
           ...services,
         };
         if (deps.every((dep) => available[dep] !== undefined)) {
@@ -436,7 +494,7 @@ describe('apply 的接线', () => {
         return { dispose() {} };
       },
     };
-    return { ctx, routes, tools };
+    return { ctx, routes, tools, cleanups, toolDisposals: () => toolDisposals };
   }
 
   beforeEach(() => {
@@ -449,31 +507,27 @@ describe('apply 的接线', () => {
   });
 
   test('tools 服务到场时注册 invest_action,并接上清单', async () => {
-    const tools: InvestActionToolDefinition[] = [];
-    const host = fakeHost({
-      tools: {
-        register(definition: InvestActionToolDefinition) {
-          tools.push(definition);
-          return () => {};
-        },
-      },
-    });
+    const host = fakeHost();
 
     apply(host.ctx as never);
 
     expect(host.routes).toHaveLength(1);
-    expect(tools).toHaveLength(1);
-    expect(tools[0]!.name).toBe(TOOL_NAME);
-    const result = await tools[0]!.execute({ name: 'list_actions' });
+    expect(host.tools).toHaveLength(1);
+    expect(host.tools[0]!.name).toBe(TOOL_NAME);
+    const result = await host.tools[0]!.execute({ name: 'list_actions' });
     expect(manifestOf(result)).toEqual({
       actions: [],
       client: { connected: false, paths: [] },
       engines: [],
     });
+
+    host.cleanups[0]?.();
+    expect(host.toolDisposals()).toBe(1);
+    expect(host.tools).toHaveLength(0);
   });
 
   test('tools 服务缺席时不抛错,路由照常注册', () => {
-    const host = fakeHost();
+    const host = fakeHost({}, { withoutTools: true });
     expect(() => apply(host.ctx as never)).not.toThrow();
     expect(host.tools).toHaveLength(0);
     expect(host.routes).toHaveLength(1);
