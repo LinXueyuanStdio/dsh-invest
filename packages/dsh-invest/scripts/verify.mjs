@@ -309,6 +309,12 @@ check(json(chartRemote)?.code === 'forbidden', '/chart 的 403 用扁平错误�
   const appliedToolResult = await registeredTools[0].execute({ name: 'list_actions' });
   check(appliedToolResult?.ok === true, 'invest_action 的 list_actions 可执行',
     JSON.stringify(appliedToolResult));
+  check(
+    Array.isArray(appliedToolResult?.result?.actions)
+      && appliedToolResult.result.actions.some((action) => action.name === 'backtest.run'),
+    'apply 注册了 backtest.run 宿主动作(没有页面也能发现)',
+    JSON.stringify(appliedToolResult?.result?.actions?.map((action) => action.name)),
+  );
   const appliedToolLine = registeredTools[0].output.render(
     { name: 'list_actions' },
     appliedToolResult,
@@ -330,12 +336,13 @@ check(json(chartRemote)?.code === 'forbidden', '/chart 的 403 用扁平错误�
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  check(cleanups.length === 1 && typeof cleanups[0] === 'function', 'apply 登记了清理函数(只有路由那条)',
-    String(cleanups.length));
+  // 一条是回测动作的注册,一条是最后那条清理链;顺序就是 apply 里的注册顺序。
+  check(cleanups.length === 2 && typeof cleanups[0] === 'function',
+    'apply 登记了清理函数(回测动作 + 路由那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
-  cleanups[0]?.();
+  cleanups[cleanups.length - 1]?.();
   check(disposeCalls === 1, '清理时调用了路由 disposer', String(disposeCalls));
   check(toolDisposeCalls === 1, '清理时调用了工具 disposer', String(toolDisposeCalls));
 }
@@ -423,7 +430,8 @@ check(json(chartRemote)?.code === 'forbidden', '/chart 的 403 用扁平错误�
       return { dispose() {} };
     },
   });
-  check(cleanups.length === 2, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // 回测动作 + 路由 + 存储。
+  check(cleanups.length === 3, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
@@ -431,7 +439,8 @@ check(json(chartRemote)?.code === 'forbidden', '/chart 的 403 用扁平错误�
     JSON.stringify(health?.storage));
   check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
     JSON.stringify(health?.storage));
-  cleanups[0]?.();
+  // cleanups[0] 是回测动作,store 的 effect 在它之后。
+  cleanups[1]?.();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   check(closed === 1, '清理时关闭了 storage domain', String(closed));
 }

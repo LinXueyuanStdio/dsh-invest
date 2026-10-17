@@ -39,6 +39,7 @@ import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
 import { createBroker } from './host/actions/broker.ts';
 import { createActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
+import { createBacktest } from './host/backtest/index.ts';
 import {
   createChannel,
   createUpgradeHandler,
@@ -611,6 +612,32 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     documentsStore ??= createDocumentStore({ file: documentFile });
     return documentsStore;
   };
+  /*
+   * 回测是宿主侧动作:它不依赖 webServer、tools 或客户端页面,所以注册在 apply 里、
+   * 由 ctx.effect 挂着 —— 关掉浏览器它照常能跑(设计 §16 的验收条件)。
+   * 文档存储在回测里是**懒**获取的:只有真正跑完、要追加报告时才碰 chart.json。
+   */
+  const backtest = createBacktest({
+    root: resolveWorkspaceRoot(),
+    engines: hostEngines,
+    documents: () => documents(),
+  });
+  ctx.effect(() => hostActions.register({
+    name: 'backtest.run',
+    side: 'host',
+    title: '在工作区文件上跑一次回测,写出 result.json 并把报告追加进 chart.json',
+    args: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string' },
+        from: { type: 'number' },
+        to: { type: 'number' },
+      },
+    },
+    idempotency: 'mutable',
+    run: (args) => backtest.run(args),
+  }), 'dsh-invest: backtest');
   const disposers: Array<() => void> = [];
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {

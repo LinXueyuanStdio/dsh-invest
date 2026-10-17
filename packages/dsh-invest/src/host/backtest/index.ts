@@ -1,0 +1,727 @@
+/**
+ * 宿主侧回测:工作区文件进,确定性 `result.json` 出(设计 §16)。
+ *
+ * 这一场要证明的是「**浏览器可以关着**」:回测只读工作区文件、只写工作区文件,
+ * 走的是 `side: 'host'` 的动作,不碰通道、不碰客户端。所以这里没有 HTTP、没有 WS,
+ * 依赖面只有三样:`{ root, engines, documents }`。
+ *
+ * ## 三个决定,每一个都对应一类真实损坏
+ *
+ * 1. **输入先校验,再算。** 缺列、坏日期、空文件是 `bad-args` + 消息里点名
+ *    `malformed-source`:重试无用,要人去改文件。把这类错混成 `script-error` 会让
+ *    agent 去改一份没错的脚本。
+ * 2. **输出里没有「现在」。** 没有时间戳、没有随机 id、键顺序固定 —— 同一份输入
+ *    两次必须逐字节相同(设计 §16.5)。唯一的时间来源是 bar 自己的 `time`。
+ * 3. **指标在宿主算。** 收益/回撤/夏普是对**净值曲线**的运算,脚本只产信号。
+ *    这条分离让「同一份脚本在图上与回测里结果不同」变成可解释的信息(数据来源与
+ *    范围都写进报告),而不是一个 bug。
+ *
+ * ## 失败码
+ *
+ * `bad-args` / `engine-missing` / `script-error` 都通过**抛出带 `code` 的 Error**
+ * 表达,由 `host/actions/broker.ts` 的 `runHost` 原样保留成 `ActionResult`。
+ *
+ * @module dsh-invest/host/backtest
+ */
+
+import { createHash } from 'node:crypto';
+import { open, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import type { ActionErrorCode } from '../../shared/actions.ts';
+import type { Report, ReportSource } from '../../shared/document.ts';
+import type { EngineOutput, EnginePlot, InvestEngine } from '../../shared/engines.ts';
+import { describeError } from '../../shared/errors.ts';
+import type { CommitResult, DocumentStore, LoadResult } from '../document/index.ts';
+import type { EngineRegistry } from '../engines/registry.ts';
+
+/** 工作区里回测的根目录名(`<root>/backtest/<name>/`)。 */
+const BACKTEST_DIR = 'backtest';
+
+/** 名字必须是一段安全路径:`..` 与分隔符都要挡住(否则这是一条穿越)。 */
+const NAME_RE = /^[A-Za-z0-9._-]+$/;
+
+/** 列契约。CSV 表头按名字映射(大小写不敏感、顺序可变)。 */
+const COLUMNS = ['time', 'open', 'high', 'low', 'close', 'volume'] as const;
+
+/** 一根 bar 里必须是有限数的列。 */
+type PriceColumn = 'open' | 'high' | 'low' | 'close' | 'volume';
+
+/** 数据文件后缀(大小写不敏感)。 */
+const DATA_FILE_RE = /\.(csv|jsonl)$/i;
+
+/** 默认初始资金。 */
+const DEFAULT_CASH = 100_000;
+
+/** 一年的毫秒数:夏普的年化因子。 */
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+
+/** 数值统一的展示精度:指标/净值/成交都按它取整,才能逐字节复现。 */
+const PRECISION = 6;
+
+/** `2020-13-01` 这类「格式对、日期不存在」的输入由 `Date.parse` 返回 NaN 拦下。 */
+const ISO_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+/** 一根输入 bar(六个列都在,`volume` 不会缺)。 */
+interface Bar {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+/** `spec.json` 校验后的形状。 */
+interface Spec {
+  readonly source: string;
+  readonly cash: number;
+  readonly from?: number;
+  readonly to?: number;
+  readonly signalPlot?: string;
+}
+
+/** 动作参数(校验后)。 */
+export interface BacktestArgs {
+  readonly name: string;
+  readonly from?: number;
+  readonly to?: number;
+}
+
+/**
+ * 回测指标。键集合是契约的一部分(报告里原样落盘)。
+ *
+ * 用类型别名而不是接口:`Report.metrics` 是 `Record<string, number>`,而接口不会
+ * 获得隐式索引签名 —— 别名会,于是这里既保住逐键的类型检查,又能直接进报告。
+ */
+export type BacktestMetrics = {
+  readonly finalEquity: number;
+  readonly totalReturnPct: number;
+  readonly maxDrawdownPct: number;
+  readonly sharpe: number;
+  readonly trades: number;
+};
+
+/** 净值曲线上的一个点。 */
+export interface BacktestEquityPoint {
+  readonly time: number;
+  readonly value: number;
+}
+
+/**
+ * 一笔成交。`exit*` 是可选字段:**未平仓的仓位不计入 `trades`**
+ * (把浮盈写成一笔已经实现的交易会骗人),所以实际落盘的交易都带 `exit*`。
+ */
+export interface BacktestTrade {
+  readonly entryTime: number;
+  readonly entryPrice: number;
+  readonly exitTime?: number;
+  readonly exitPrice?: number;
+  readonly qty: number;
+  readonly pnl: number;
+}
+
+/** 一次回测的结果(给动作调用方;`result.json` 里还多 `equity` / `trades`)。 */
+export interface BacktestResult {
+  readonly name: string;
+  readonly resultPath: string;
+  readonly metrics: BacktestMetrics;
+  readonly scriptHash: string;
+  readonly reportAppended: boolean;
+  /** 结果已写出、但报告没追加上时的一句说明。 */
+  readonly warning?: string;
+}
+
+/** 依赖注入面(测试显式传临时目录与替身引擎)。 */
+export interface BacktestDeps {
+  /** 工作区根(回测输入与输出都在它下面)。 */
+  readonly root: string;
+  /** 宿主引擎注册表;`pine` 缺席就是 `engine-missing`。 */
+  readonly engines: EngineRegistry;
+  /** 文档存储的**懒**获取(与 `/chart` 共用同一份 `chart.json`)。 */
+  readonly documents: () => DocumentStore;
+}
+
+/** 回测执行体。 */
+export interface Backtest {
+  /**
+   * 跑一次回测。
+   * @param args - 未校验的参数(`{ name, from?, to? }`);失败抛带 `code` 的错误。
+   * @returns 结果摘要(完整数据落在 `result.json`)。
+   */
+  run(args: unknown): Promise<BacktestResult>;
+}
+
+/** 造一条带失败码的错误:broker 的 `runHost` 会把 `code` 原样保留。 */
+function actionError(code: ActionErrorCode, message: string): Error & { code: ActionErrorCode } {
+  return Object.assign(new Error(message), { code });
+}
+
+/** `bad-args` 的简写。 */
+function badArgs(message: string): Error & { code: 'bad-args' } {
+  return actionError('bad-args', message) as Error & { code: 'bad-args' };
+}
+
+/** 普通对象(数组与 null 都不是)。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 按 `PRECISION` 取整:指标/净值/成交都走它,输出才能逐字节复现。 */
+function round(value: number): number {
+  return Number(value.toFixed(PRECISION));
+}
+
+/** 校验后的参数。 */
+function readArgs(raw: unknown): BacktestArgs {
+  if (!isRecord(raw)) throw badArgs('回测参数必须是对象:{ name, from?, to? }');
+  const name = raw.name;
+  if (typeof name !== 'string' || !NAME_RE.test(name) || name === '.' || name === '..') {
+    throw badArgs(
+      `回测名必须是单段安全路径(只含字母/数字/点/下划线/连字符),收到:${JSON.stringify(name)}`,
+    );
+  }
+  const from = readBound(raw.from, 'from');
+  const to = readBound(raw.to, 'to');
+  return {
+    name,
+    ...(from === undefined ? {} : { from }),
+    ...(to === undefined ? {} : { to }),
+  };
+}
+
+/** 可选的区间端点;`path` 只用于消息(`from` / `spec.from`)。 */
+function readBound(value: unknown, path: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw badArgs(`${path} 必须是有限数(epoch 毫秒)`);
+  }
+  return value;
+}
+
+/** 读并校验 `spec.json`。 */
+async function readSpec(path: string): Promise<Spec> {
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    throw badArgs(`读不到 spec.json:${describeError(error)}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw badArgs('spec.json 不是合法 JSON');
+  }
+  if (!isRecord(raw)) throw badArgs('spec.json 必须是一个 JSON 对象');
+  const source = raw.source;
+  if (typeof source !== 'string' || source.trim() === '') {
+    throw badArgs('spec.source 必须是非空字符串(Pine 脚本原文)');
+  }
+  let cash = DEFAULT_CASH;
+  if (raw.cash !== undefined) {
+    if (typeof raw.cash !== 'number' || !Number.isFinite(raw.cash) || raw.cash <= 0) {
+      throw badArgs('spec.cash 必须是正数');
+    }
+    cash = raw.cash;
+  }
+  let signalPlot: string | undefined;
+  if (raw.signalPlot !== undefined) {
+    if (typeof raw.signalPlot !== 'string' || raw.signalPlot === '') {
+      throw badArgs('spec.signalPlot 必须是 plot 的名字(非空字符串)');
+    }
+    signalPlot = raw.signalPlot;
+  }
+  const from = readBound(raw.from, 'spec.from');
+  const to = readBound(raw.to, 'spec.to');
+  return {
+    source,
+    cash,
+    ...(from === undefined ? {} : { from }),
+    ...(to === undefined ? {} : { to }),
+    ...(signalPlot === undefined ? {} : { signalPlot }),
+  };
+}
+
+/**
+ * 读数据目录里的所有 `.csv` / `.jsonl`。
+ *
+ * 文件名排序后再解析:目录的 `readdir` 顺序不保证稳定,而「哪个文件先读」必须
+ * 确定 —— 同一时间戳在两份文件里都出现时,「后者获胜」才有一个可复现的答案。
+ *
+ * 只看后缀、不看是不是普通文件:一个叫 `sub.csv` 的目录、或读不出来的文件都报
+ * `bad-args`,而不是被静默跳过 —— 跳过会让一次回测**少一半数据却看起来成功**。
+ * @param directory - `data/` 的绝对路径。
+ * @param prefix - 报告里记文件名的前缀(`backtest/<name>/data/`)。
+ */
+async function readData(
+  directory: string,
+  prefix: string,
+): Promise<{ bars: Bar[]; files: string[] }> {
+  let names: string[];
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    names = entries
+      .map((entry) => entry.name)
+      .filter((name) => DATA_FILE_RE.test(name))
+      .sort();
+  } catch (error) {
+    throw badArgs(`读不到数据目录 ${directory}:${describeError(error)}`);
+  }
+  if (names.length === 0) {
+    throw badArgs(`数据目录里没有 .csv / .jsonl 文件:${directory}`);
+  }
+  const bars: Bar[] = [];
+  const files: string[] = [];
+  for (const name of names) {
+    const label = prefix + name;
+    files.push(label);
+    let text: string;
+    try {
+      text = await readFile(join(directory, name), 'utf8');
+    } catch (error) {
+      throw badArgs(`读不到数据文件 ${label}:${describeError(error)}`);
+    }
+    bars.push(...(/\.csv$/i.test(name) ? parseCsv(text, label) : parseJsonl(text, label)));
+  }
+  return { bars, files };
+}
+
+/** 一条 malformed-source 错误:点名文件与行号,重试无用,要人去改。 */
+function malformed(label: string, line: number, detail: string): Error & { code: 'bad-args' } {
+  return badArgs(`malformed-source ${label}:第 ${line} 行:${detail}`);
+}
+
+/** 按逗号切一行并剪掉两端空白(刻意不支持引号转义,见 providers/csv 的理由)。 */
+function splitRow(line: string): string[] {
+  return line.split(',').map((cell) => cell.trim());
+}
+
+/** 去掉行尾 `\r` 与空行(文件末尾的换行不是数据)。 */
+function dataLines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.replace(/\r$/, ''))
+    .filter((line) => line.trim() !== '');
+}
+
+/** 解析 CSV;表头大小写不敏感、列可按名字换序。 */
+function parseCsv(text: string, label: string): Bar[] {
+  const lines = dataLines(text);
+  if (lines.length === 0) throw malformed(label, 1, '文件是空的(至少要有表头)');
+  const header = splitRow(lines[0] as string);
+  const columnAt = new Map<string, number>();
+  for (let index = 0; index < header.length; index += 1) {
+    const column = (header[index] as string).toLowerCase();
+    if (!columnAt.has(column)) columnAt.set(column, index);
+  }
+  for (const column of COLUMNS) {
+    if (!columnAt.has(column)) throw malformed(label, 1, `表头缺少 ${column} 列`);
+  }
+  const bars: Bar[] = [];
+  for (let offset = 1; offset < lines.length; offset += 1) {
+    const line = offset + 1;
+    const cells = splitRow(lines[offset] as string);
+    if (cells.length !== header.length) {
+      throw malformed(label, line, `有 ${cells.length} 个单元格,但表头有 ${header.length} 列`);
+    }
+    bars.push(readBar((column) => cells[columnAt.get(column) as number], label, line));
+  }
+  if (bars.length === 0) throw malformed(label, 2, '没有数据行');
+  return bars;
+}
+
+/** 解析 JSONL:一行一个对象。 */
+function parseJsonl(text: string, label: string): Bar[] {
+  const lines = dataLines(text);
+  if (lines.length === 0) throw malformed(label, 1, '文件是空的(一行数据都没有)');
+  const bars: Bar[] = [];
+  for (let offset = 0; offset < lines.length; offset += 1) {
+    const line = offset + 1;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(lines[offset] as string);
+    } catch {
+      throw malformed(label, line, '不是合法 JSON');
+    }
+    if (!isRecord(raw)) throw malformed(label, line, '必须是 JSON 对象');
+    bars.push(readBar((column) => raw[column], label, line));
+  }
+  return bars;
+}
+
+/** 从一行的取值函数里读出一根 bar(CSV 与 JSONL 共用同一套校验)。 */
+function readBar(cell: (column: string) => unknown, label: string, line: number): Bar {
+  return {
+    time: readTime(cell('time'), label, line),
+    open: readPrice(cell('open'), 'open', label, line),
+    high: readPrice(cell('high'), 'high', label, line),
+    low: readPrice(cell('low'), 'low', label, line),
+    close: readPrice(cell('close'), 'close', label, line),
+    volume: readPrice(cell('volume'), 'volume', label, line),
+  };
+}
+
+/**
+ * 时间列:epoch 毫秒整数,或带时区的 ISO-8601。
+ *
+ * 不带时区的本地时间**拒收**:同一份文件在不同机器上会解析出不同的历史,而回测的
+ * 全部意义就是可重放。
+ */
+function readTime(raw: unknown, label: string, line: number): number {
+  if (typeof raw === 'number') {
+    if (!Number.isInteger(raw)) {
+      throw malformed(label, line, `time 必须是整数毫秒,收到 ${raw}`);
+    }
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const text = raw.trim();
+    if (/^-?\d+$/.test(text)) return Number(text);
+    if (ISO_RE.test(text)) {
+      const parsed = Date.parse(text);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+    throw malformed(
+      label,
+      line,
+      `time ${JSON.stringify(raw)} 既不是 epoch 毫秒,也不是带时区的 ISO-8601`,
+    );
+  }
+  throw malformed(label, line, 'time 缺失');
+}
+
+/** 价格/成交量列:有限数,且价格必须为正(0 会让「全仓」算出无穷仓位)。 */
+function readPrice(raw: unknown, column: PriceColumn, label: string, line: number): number {
+  let value: number | undefined;
+  if (typeof raw === 'number') value = raw;
+  else if (typeof raw === 'string' && raw.trim() !== '') value = Number(raw);
+  if (value === undefined || !Number.isFinite(value)) {
+    throw malformed(label, line, `${column} 必须是有限数,收到 ${JSON.stringify(raw)}`);
+  }
+  if (column !== 'volume' && value <= 0) {
+    throw malformed(label, line, `${column} 必须是正数,收到 ${value}`);
+  }
+  if (column === 'volume' && value < 0) {
+    throw malformed(label, line, `volume 不能是负数,收到 ${value}`);
+  }
+  return value;
+}
+
+/**
+ * 排序 + 按时间去重(**后者获胜**)。
+ *
+ * 去重放在排序之后、且用稳定排序:同一时间戳在多份文件里出现时,「最后读到的那行」
+ * 才是用户最后写下的那行。丢掉它会让一次手改静默失效。
+ */
+function sortedUnique(bars: readonly Bar[]): Bar[] {
+  const sorted = [...bars].sort((left, right) => left.time - right.time);
+  const byTime = new Map<number, Bar>();
+  for (const bar of sorted) byTime.set(bar.time, bar);
+  return [...byTime.values()];
+}
+
+/** 闭区间过滤。 */
+function sliceRange(bars: readonly Bar[], from: number | undefined, to: number | undefined): Bar[] {
+  return bars.filter((bar) => (from === undefined || bar.time >= from)
+    && (to === undefined || bar.time <= to));
+}
+
+/** 调引擎;抛错折成 `script-error`,消息原样带出去(行号在里面)。 */
+async function runEngine(
+  engine: InvestEngine,
+  source: string,
+  bars: readonly Bar[],
+): Promise<EngineOutput> {
+  try {
+    return await engine.run(source, bars);
+  } catch (error) {
+    throw actionError('script-error', `回测脚本执行失败:${describeError(error)}`);
+  }
+}
+
+/**
+ * 选信号线:指定的 `signalPlot`,否则第一条。
+ *
+ * 没有 plot 是脚本的产出问题(`script-error`);指名了一条不存在的线是参数问题
+ * (`bad-args`)—— 前者要改脚本,后者要改 spec,重试都不解决问题但修的地方不同。
+ */
+function selectPlot(plots: readonly EnginePlot[], wanted: string | undefined): EnginePlot {
+  const first = plots[0];
+  if (first === undefined) throw actionError('script-error', '脚本没有产出任何 plot,取不到信号');
+  if (wanted === undefined) return first;
+  const found = plots.find((plot) => plot.title === wanted);
+  if (found === undefined) {
+    throw badArgs(
+      `signalPlot ${JSON.stringify(wanted)} 不在脚本产出的 plot 里`
+      + `(可用:${plots.map((plot) => plot.title).join(', ')})`,
+    );
+  }
+  return found;
+}
+
+/** 把 plot 对齐到 bar 数:`value > 0` 做多,缺失/非数一律空仓。 */
+function signalOf(plot: EnginePlot, length: number): boolean[] {
+  return Array.from({ length }, (_, index) => {
+    const value = plot.values[index];
+    return typeof value === 'number' && value > 0;
+  });
+}
+
+/**
+ * 按信号模拟成交与净值。
+ *
+ * 规则(设计 §16 / 集成契约 §10):信号变化后的**下一根开盘**成交,全仓进、
+ * 全仓出,手续费 0;每根收盘标记净值。结束仍未平的仓位不计入 `trades` ——
+ * 浮盈不是已实现盈亏,把它写成一笔交易会让「胜率/笔数」这类指标骗人。
+ */
+function simulate(
+  bars: readonly Bar[],
+  signal: readonly boolean[],
+  cash: number,
+): { equity: BacktestEquityPoint[]; trades: BacktestTrade[] } {
+  const equity: BacktestEquityPoint[] = [];
+  const trades: BacktestTrade[] = [];
+  let held = 0;
+  let cashValue = cash;
+  let entryPrice = 0;
+  let entryTime = 0;
+  let order: boolean | undefined;
+  let previous = false;
+  for (let index = 0; index < bars.length; index += 1) {
+    const bar = bars[index]!;
+    if (order === true) {
+      entryPrice = bar.open;
+      entryTime = bar.time;
+      held = cashValue / bar.open;
+      cashValue = 0;
+    } else if (order === false) {
+      cashValue = round(held * bar.open);
+      trades.push({
+        entryTime,
+        entryPrice,
+        exitTime: bar.time,
+        exitPrice: bar.open,
+        qty: round(held),
+        pnl: round((bar.open - entryPrice) * held),
+      });
+      held = 0;
+    }
+    order = undefined;
+    equity.push({ time: bar.time, value: round(held > 0 ? held * bar.close : cashValue) });
+    const desired = signal[index]!;
+    if (desired !== previous) order = desired;
+    previous = desired;
+  }
+  return { equity, trades };
+}
+
+/** 最大回撤(正百分比;净值单调上行时为 0)。 */
+function maxDrawdown(equity: readonly BacktestEquityPoint[]): number {
+  let peak = equity[0]!.value;
+  let worst = 0;
+  for (const point of equity) {
+    if (point.value > peak) peak = point.value;
+    const drawdown = ((peak - point.value) / peak) * 100;
+    if (drawdown > worst) worst = drawdown;
+  }
+  return worst;
+}
+
+/** 相邻 bar 间隔的中位数(年化因子用). */
+function medianInterval(equity: readonly BacktestEquityPoint[]): number {
+  const intervals: number[] = [];
+  for (let index = 1; index < equity.length; index += 1) {
+    intervals.push(equity[index]!.time - equity[index - 1]!.time);
+  }
+  intervals.sort((left, right) => left - right);
+  return intervals[Math.floor(intervals.length / 2)]!;
+}
+
+/**
+ * 夏普:逐 bar 净值收益的均值/标准差 × 年化因子。
+ *
+ * 标准差用**总体**口径(除以 n)而不是样本口径(n-1):两根 bar 只有一个收益,
+ * 样本标准差会是 0/0 = NaN,而 NaN 一旦进 `metrics` 就会让整份 chart.json 变成
+ * malformed。收益不足两个时直接给 0,收益全相等(标准差 0)时也给 0。
+ */
+function sharpeOf(equity: readonly BacktestEquityPoint[]): number {
+  if (equity.length < 2) return 0;
+  const returns: number[] = [];
+  for (let index = 1; index < equity.length; index += 1) {
+    const previous = equity[index - 1]!.value;
+    returns.push((equity[index]!.value - previous) / previous);
+  }
+  if (returns.length < 2) return 0;
+  const mean = returns.reduce((sum, value) => sum + value, 0) / returns.length;
+  const variance = returns.reduce((sum, value) => sum + (value - mean) ** 2, 0)
+    / returns.length;
+  const deviation = Math.sqrt(variance);
+  if (deviation === 0) return 0;
+  return (mean / deviation) * Math.sqrt(YEAR_MS / medianInterval(equity));
+}
+
+/** 从净值曲线与成交表算指标,全部按 6 位小数取整。 */
+function computeMetrics(
+  equity: readonly BacktestEquityPoint[],
+  trades: readonly BacktestTrade[],
+  cash: number,
+): BacktestMetrics {
+  const finalEquity = equity[equity.length - 1]!.value;
+  return {
+    finalEquity,
+    totalReturnPct: round((finalEquity / cash - 1) * 100),
+    maxDrawdownPct: round(maxDrawdown(equity)),
+    sharpe: round(sharpeOf(equity)),
+    trades: trades.length,
+  };
+}
+
+/** sha256 十六进制:脚本内容的指纹(同名不同内容能区分开)。 */
+function hashOf(source: string): string {
+  return createHash('sha256').update(source, 'utf8').digest('hex');
+}
+
+/** 同进程内的临时文件序号(跨进程由 pid 分开)。 */
+let tempSequence = 0;
+
+/** 同目录的唯一临时文件名(rename 必须同文件系统,不能放 os.tmpdir)。 */
+function tempPathFor(target: string): string {
+  tempSequence += 1;
+  return join(
+    dirname(target),
+    `.${basename(target)}.${process.pid}.${tempSequence}.tmp`,
+  );
+}
+
+/**
+ * 原子写 `result.json`:临时文件 → fsync → rename。
+ *
+ * 直接写目标文件会在中途失败时留下半份 JSON;而回测的输出是一次可重放的产物,
+ * 半份的代价是「下一次读它的人以为回测失败了」。失败时临时文件必须删掉 ——
+ * 否则目录里会堆起同名模式的垃圾,而它们看起来像结果。
+ */
+async function writeResultFile(target: string, body: unknown): Promise<void> {
+  const text = `${JSON.stringify(body, null, 2)}\n`;
+  const temp = tempPathFor(target);
+  let moved = false;
+  try {
+    const handle = await open(temp, 'w');
+    try {
+      await handle.writeFile(text, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(temp, target);
+    moved = true;
+  } finally {
+    if (!moved) await rm(temp, { force: true });
+  }
+}
+
+/** 报告追加的结论。 */
+interface AppendOutcome {
+  readonly appended: boolean;
+  readonly warning?: string;
+}
+
+/**
+ * 把精简报告追加进 `chart.json.reports[]`(CAS:读 revision → 提交 → 撞车重读重试一次)。
+ *
+ * 追加失败**不算回测失败**:`result.json` 已经写出,而报告只是「让画布看见」的那一步。
+ * 但失败必须说出来(`reportAppended:false` + warning),否则调用方会以为画布上有它。
+ */
+async function appendReport(store: DocumentStore, report: Report): Promise<AppendOutcome> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let loaded: LoadResult;
+    let committed: CommitResult;
+    try {
+      loaded = await store.load();
+      if (!loaded.ok) {
+        return { appended: false, warning: `报告未追加:${loaded.message}` };
+      }
+      committed = await store.commit(
+        { reports: [...loaded.doc.reports, report] },
+        loaded.doc.revision,
+      );
+    } catch (error) {
+      return { appended: false, warning: `报告未追加:${describeError(error)}` };
+    }
+    if (committed.ok) return { appended: true };
+    if (committed.code !== 'stale-revision') {
+      return { appended: false, warning: `报告未追加:${committed.message}` };
+    }
+  }
+  return {
+    appended: false,
+    warning: '报告未追加:chart.json 一直被别的写入推进(stale-revision),result.json 已写出',
+  };
+}
+
+/**
+ * 造一个回测执行体。
+ * @param deps - `{ root, engines, documents }`。
+ * @returns 回测。
+ */
+export function createBacktest(deps: BacktestDeps): Backtest {
+  return {
+    async run(raw) {
+      const args = readArgs(raw);
+      const directory = join(deps.root, BACKTEST_DIR, args.name);
+      const spec = await readSpec(join(directory, 'spec.json'));
+      const from = args.from ?? spec.from;
+      const to = args.to ?? spec.to;
+      if (from !== undefined && to !== undefined && from > to) {
+        throw badArgs(`数据范围为空:from(${from}) > to(${to})`);
+      }
+      const { bars, files } = await readData(
+        join(directory, 'data'),
+        `${BACKTEST_DIR}/${args.name}/data/`,
+      );
+      const range = sliceRange(sortedUnique(bars), from, to);
+      if (range.length === 0) {
+        throw badArgs(`数据范围为空:过滤后没有 bar(from=${from ?? '起点'}, to=${to ?? '终点'})`);
+      }
+      const engine = deps.engines.get('pine');
+      if (engine === undefined) {
+        throw actionError('engine-missing', '没有注册 pine 引擎(安装 pine 引擎插件后重试)。');
+      }
+      const output = await runEngine(engine, spec.source, range);
+      const signal = signalOf(selectPlot(output.plots, spec.signalPlot), range.length);
+      const { equity, trades } = simulate(range, signal, spec.cash);
+      const metrics = computeMetrics(equity, trades, spec.cash);
+      const scriptHash = hashOf(spec.source);
+      const source: ReportSource = {
+        file: files.join(','),
+        rows: range.length,
+        from: range[0]!.time,
+        to: range[range.length - 1]!.time,
+      };
+      const resultPath = join(directory, 'result.json');
+      await writeResultFile(resultPath, {
+        name: args.name,
+        source,
+        scriptHash,
+        metrics,
+        equity,
+        trades,
+      });
+      const report: Report = {
+        id: `r_${scriptHash.slice(0, 12)}`,
+        name: args.name,
+        scriptHash,
+        source,
+        metrics,
+      };
+      const append = await appendReport(deps.documents(), report);
+      return {
+        name: args.name,
+        resultPath,
+        metrics,
+        scriptHash,
+        reportAppended: append.appended,
+        ...(append.warning === undefined ? {} : { warning: append.warning }),
+      };
+    },
+  };
+}

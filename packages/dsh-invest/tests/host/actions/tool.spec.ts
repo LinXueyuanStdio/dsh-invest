@@ -540,13 +540,14 @@ describe('apply 的接线', () => {
     expect(host.tools).toHaveLength(1);
     expect(host.tools[0]!.name).toBe(TOOL_NAME);
     const result = await host.tools[0]!.execute({ name: 'list_actions' });
-    expect(manifestOf(result)).toEqual({
-      actions: [],
-      client: { connected: false, paths: [] },
-      engines: [],
-    });
+    const manifest = manifestOf(result);
+    // 回测是 apply 自带的宿主动作:没有页面时也必须在清单里。
+    expect(manifest.actions.map((action) => action.name)).toEqual(['backtest.run']);
+    expect(manifest.client).toEqual({ connected: false, paths: [] });
+    expect(manifest.engines).toEqual([]);
 
-    host.cleanups[0]?.();
+    // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
+    host.cleanups.at(-1)?.();
     expect(host.toolDisposals()).toBe(1);
     expect(host.tools).toHaveLength(0);
   });
