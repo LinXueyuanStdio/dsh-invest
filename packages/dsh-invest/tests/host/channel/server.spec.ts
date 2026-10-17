@@ -1185,7 +1185,8 @@ describe('apply 的 upgrade 接线', () => {
     expect(host.upgrades[0]?.path).toBe('/dsh-invest/ws');
     expect(typeof host.upgrades[0]?.handler).toBe('function');
 
-    host.cleanups[0]?.();
+    // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
+    host.cleanups.at(-1)?.();
     expect(host.disposed()).toBe(2);
   });
 

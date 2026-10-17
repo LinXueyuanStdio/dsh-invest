@@ -279,13 +279,14 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     expect(routes[0]?.kind).toBe('prefix');
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
-    expect(cleanups).toHaveLength(1);
+    // 一条是回测动作的注册(ctx.effect),一条是最后那条清理链。
+    expect(cleanups).toHaveLength(2);
   });
 
   test('storageDomain 缺席:不登记存储 effect,但 health 里说得出"服务还没到"', () => {
     const { ctx, routes, cleanups } = makeCtx();
     apply(ctx);
-    expect(cleanups).toHaveLength(1);
+    expect(cleanups).toHaveLength(2);
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toEqual({
       state: 'uninitialized',
@@ -312,8 +313,8 @@ describe('apply 的接线', () => {
       },
     });
     apply(ctx);
-    // 路由一条 + 存储一条。
-    expect(cleanups).toHaveLength(2);
+    // 回测动作一条 + 路由一条 + 存储一条;顺序是 apply 里的注册顺序。
+    expect(cleanups).toHaveLength(3);
     // 打开是异步的(inject 回调是同步的,所以不等它 —— 等它会把激活链变成
     // 一个会 pending 的异步边界)。
     await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -324,7 +325,8 @@ describe('apply 的接线', () => {
       storageError: null,
       lastWriteError: null,
     });
-    cleanups[0]?.();
+    // cleanups[0] 是回测动作,cleanups[1] 才是存储(它挂在 storageDomain 的注入回调里)。
+    cleanups[1]?.();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     expect(closed).toBe(1);
   });
@@ -333,7 +335,7 @@ describe('apply 的接线', () => {
     const { ctx, routes, cleanups } = makeCtx({ storageDomain: { open: 1 } });
     expect(() => apply(ctx)).not.toThrow();
     // 形状不符也算"服务在场"⇒ 回调跑了 ⇒ 存储 effect 登记了;打开会降级。
-    expect(cleanups).toHaveLength(2);
+    expect(cleanups).toHaveLength(3);
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toMatchObject({ state: 'unavailable' });
@@ -378,9 +380,10 @@ describe('apply 的接线', () => {
       },
     });
     apply(ctx);
-    cleanups[0]?.();
+    // 清理链是最后注册的那条 effect;它才是撤路由的地方。
+    cleanups.at(-1)?.();
     expect(disposed).toBe(1);
-    expect(() => cleanups[0]?.()).not.toThrow();
+    expect(() => cleanups.at(-1)?.()).not.toThrow();
   });
 
   test('某个 disposer 抛错时清理链继续,且 apply 的清理不抛出', () => {
@@ -395,8 +398,8 @@ describe('apply 的接线', () => {
       },
       inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => unknown) {
         // 只提供 webServer:替身照 cordis 的语义走 —— 依赖不齐就不跑回调,
-        // 否则这条用例会顺手把 storage 那条 effect 也挂上,于是"抛错的 disposer"
-        // 不再是清理链里的第一个,这条断言就悄悄失效了。
+        // 否则这条用例会顺手把 storage 那条 effect 也挂上。清理链本身是最后注册
+        // 的那条 effect,所以断言看的是它(`.at(-1)`)。
         if (!deps.includes('webServer')) return { dispose() { /* 无 */ } };
         fn({
           get: () => ({
@@ -420,7 +423,7 @@ describe('apply 的接线', () => {
       inject: ctx.inject,
     };
     void chained;
-    expect(() => cleanups[0]?.()).not.toThrow();
+    expect(() => cleanups.at(-1)?.()).not.toThrow();
     expect(second).toBe(0);
   });
 
@@ -451,7 +454,8 @@ describe('apply 的接线', () => {
     };
     expect(() => apply(ctx as never)).not.toThrow();
     expect(routes).toHaveLength(1);
-    expect(cleanups).toHaveLength(1);
+    // 回测动作 + 路由清理链(存储那条线断了,没有它的 effect)。
+    expect(cleanups).toHaveLength(2);
   });
 
   test('ctx.inject 不可用时 apply 不抛错(只是没有 HTTP 接缝)', () => {

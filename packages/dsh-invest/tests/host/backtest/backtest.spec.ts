@@ -1,0 +1,1004 @@
+/**
+ * 宿主侧回测(设计 §16)。
+ *
+ * 钉三件事:
+ *  1. **输入校验的失败码** —— 坏文件是 `bad-args` + 点名 `malformed-source`(要人去改文件,
+ *     重试无用),没有引擎是 `engine-missing`,脚本抛错是 `script-error` 并保留行号;
+ *  2. **确定性** —— 同一份输入跑两次,`result.json` 逐字节相同(不含时间戳/随机 id);
+ *  3. **报告追加的 CAS** —— 撞车重读重试一次,仍撞车就成功返回 `reportAppended:false`
+ *     (`result.json` 已经写出,不该因为文档没追上就让整个回测失败)。
+ *
+ * 引擎是替身:回测的契约是 `InvestEngine`,pine 包有自己的测试。
+ * @module tests/host/backtest/backtest
+ */
+
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { apply } from '../../../src/index.ts';
+import {
+  createBacktest,
+  type Backtest,
+  type BacktestResult,
+} from '../../../src/host/backtest/index.ts';
+import {
+  createDocumentStore,
+  type CommitResult,
+  type DocumentStore,
+  type LoadResult,
+} from '../../../src/host/document/store.ts';
+import { createEngineRegistry } from '../../../src/host/engines/registry.ts';
+import { isActionErrorCode, type ActionResult } from '../../../src/shared/actions.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
+import type { EnginePlot, InvestEngine } from '../../../src/shared/engines.ts';
+
+let root: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-backtest-'));
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+/** 回测名(合法,且是 `backtest/<name>` 的目录名)。 */
+const NAME = 'smoke';
+/** 第一根 bar 的时间,固定值:结果里不允许出现「现在」。 */
+const BASE = 1_700_000_000_000;
+/** 每根 bar 间隔一小时。 */
+const STEP = 3_600_000;
+/** 脚本原文;`scriptHash` 只对这段字节负责。 */
+const SOURCE = 'study("S")\nsignal = close > open ? 1 : 0\nplot(signal, "Signal")';
+/** 买、买、平、平、买、买、平、平、平、平:两笔完整交易,结束时空仓。 */
+const SIGNAL = [1, 1, 0, 0, 1, 1, 0, 0, 0, 0];
+
+/** 一根输入 bar(价格随 index 单调上行)。 */
+interface BarInput {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+/** 10 根固定 bar。 */
+function bars(count = 10): BarInput[] {
+  return Array.from({ length: count }, (_, index) => {
+    const open = 100 + index;
+    return {
+      time: BASE + index * STEP,
+      open,
+      high: open + 1,
+      low: open - 1,
+      close: open + 0.5,
+      volume: 1_000 + index,
+    };
+  });
+}
+
+/** 一份 CSV(表头固定顺序)。 */
+function csvOf(rows: readonly BarInput[]): string {
+  const lines = ['time,open,high,low,close,volume'];
+  for (const row of rows) {
+    lines.push([row.time, row.open, row.high, row.low, row.close, row.volume].join(','));
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** 一份 JSONL。 */
+function jsonlOf(rows: readonly BarInput[]): string {
+  return `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`;
+}
+
+/** 写 `spec.json`。 */
+async function writeSpec(spec: unknown, name = NAME): Promise<void> {
+  const dir = join(root, 'backtest', name);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'spec.json'), JSON.stringify(spec));
+}
+
+/** 往数据目录写一个文件(内容原样,方便造坏文件)。 */
+async function writeDataFile(file: string, text: string, name = NAME): Promise<void> {
+  const dir = join(root, 'backtest', name, 'data');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, file), text);
+}
+
+/** 一份能跑通的完整输入。 */
+async function writeRun(options: {
+  readonly rows?: readonly BarInput[];
+  readonly spec?: Record<string, unknown>;
+  readonly name?: string;
+  readonly jsonl?: boolean;
+} = {}): Promise<void> {
+  const name = options.name ?? NAME;
+  await writeSpec(
+    options.spec ?? { source: SOURCE, cash: 100_000, signalPlot: 'Signal' },
+    name,
+  );
+  const rows = options.rows ?? bars();
+  await writeDataFile(
+    options.jsonl === true ? 'bars.jsonl' : 'bars.csv',
+    options.jsonl === true ? jsonlOf(rows) : csvOf(rows),
+    name,
+  );
+}
+
+/** 信号 plot;值按 `SIGNAL`(不足补 0)。 */
+function signalPlot(count: number): EnginePlot {
+  return {
+    title: 'Signal',
+    values: Array.from({ length: count }, (_, index) => SIGNAL[index] ?? 0),
+  };
+}
+
+/** 一个替身引擎:`plots` 或整个 `run` 都可以覆写。 */
+function fakeEngine(options: {
+  readonly plots?: (barCount: number) => EnginePlot[];
+  readonly run?: InvestEngine['run'];
+} = {}): InvestEngine {
+  const buildPlots = options.plots ?? ((count: number) => [signalPlot(count)]);
+  return {
+    language: 'pine',
+    side: 'host',
+    capabilities: { incremental: false, visibleRange: false, inputs: false },
+    run: options.run ?? (async (_script, input) => ({ plots: buildPlots(input.length) })),
+  };
+}
+
+/** 造一个回测;引擎默认是「一个 Signal plot」。 */
+function makeBacktest(options: {
+  readonly engine?: InvestEngine | false;
+  readonly documents?: () => DocumentStore;
+} = {}): Backtest {
+  const engines = createEngineRegistry();
+  if (options.engine !== false) {
+    engines.register(options.engine ?? fakeEngine());
+  }
+  return createBacktest({
+    root,
+    engines,
+    documents: options.documents ?? (() => createDocumentStore({
+      file: join(root, '.dsh-invest', 'chart.json'),
+    })),
+  });
+}
+
+/** `result.json` 的位置。 */
+function resultPath(name = NAME): string {
+  return join(root, 'backtest', name, 'result.json');
+}
+
+/** `result.json` 的形状(比模块导出的结果多了落盘字段)。 */
+interface BacktestResultJson {
+  name: string;
+  source: { file: string; rows: number; from: number; to: number };
+  scriptHash: string;
+  metrics: {
+    finalEquity: number;
+    totalReturnPct: number;
+    maxDrawdownPct: number;
+    sharpe: number;
+    trades: number;
+  };
+  equity: Array<{ time: number; value: number }>;
+  trades: Array<{
+    entryTime: number;
+    entryPrice: number;
+    exitTime?: number;
+    exitPrice?: number;
+    qty: number;
+    pnl: number;
+  }>;
+}
+
+/** 读一次 `result.json`。 */
+async function readResult(name = NAME): Promise<{ text: string; body: BacktestResultJson }> {
+  const text = await readFile(resultPath(name), 'utf8');
+  return { text, body: JSON.parse(text) as BacktestResultJson };
+}
+
+/** 断言一次失败,并返回它。 */
+async function failureOf(promise: Promise<unknown>): Promise<Error & { code?: unknown }> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof Error) return error as Error & { code?: unknown };
+    return new Error(String(error));
+  }
+  throw new Error('预期失败,但成功了');
+}
+
+/** 断言失败码是 `bad-args`,返回消息。 */
+async function badArgsOf(promise: Promise<unknown>): Promise<string> {
+  const error = await failureOf(promise);
+  expect(error.code).toBe('bad-args');
+  return error.message;
+}
+
+/** 取一条交易的 qty(测试里反复用;顺带把 undefined 收窄成错误)。 */
+function qtyOf(trade: BacktestResultJson['trades'][number] | undefined): number {
+  if (trade === undefined) throw new Error('预期有一笔交易');
+  return trade.qty;
+}
+
+describe('确定性输出', () => {
+  test('同一份输入跑两次:result.json 逐字节相同且字段齐全', async () => {
+    await writeRun();
+    const backtest = makeBacktest();
+
+    const first: BacktestResult = await backtest.run({ name: NAME });
+    const one = await readResult();
+    const second = await backtest.run({ name: NAME });
+    const two = await readResult();
+
+    // 逐字节:没有时间戳、没有随机 id、对象键顺序稳定。
+    expect(two.text).toBe(one.text);
+    expect(first.resultPath).toBe(resultPath());
+    expect(second.resultPath).toBe(resultPath());
+    expect(first.scriptHash).toBe(second.scriptHash);
+    expect(first.metrics).toEqual(second.metrics);
+
+    // 末尾换行 + 合法 JSON。
+    expect(one.text.endsWith('\n')).toBe(true);
+    expect(one.text.trimEnd().endsWith('}')).toBe(true);
+
+    const body = one.body;
+    expect(body.name).toBe(NAME);
+    expect(body.scriptHash).toBe(createHash('sha256').update(SOURCE, 'utf8').digest('hex'));
+    expect(first.scriptHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(body.source).toEqual({
+      file: `backtest/${NAME}/data/bars.csv`,
+      rows: 10,
+      from: BASE,
+      to: BASE + 9 * STEP,
+    });
+
+    // 指标:全部有限、全部按 6 位小数取整(逐字节可复现的前提)。
+    for (const value of Object.values(body.metrics)) {
+      expect(Number.isFinite(value)).toBe(true);
+      expect(value).toBe(Number(value.toFixed(6)));
+    }
+    expect(Object.keys(body.metrics).sort()).toEqual([
+      'finalEquity',
+      'maxDrawdownPct',
+      'sharpe',
+      'totalReturnPct',
+      'trades',
+    ]);
+    expect(body.metrics.trades).toBe(2);
+    expect(body.metrics.maxDrawdownPct).toBe(0);
+
+    // 净值曲线:每根 bar 一个点,时间对齐,末点就是 finalEquity。
+    expect(body.equity).toHaveLength(10);
+    expect(body.equity.map((point) => point.time)).toEqual(bars().map((bar) => bar.time));
+    expect(body.equity.at(-1)?.value).toBe(body.metrics.finalEquity);
+    expect(body.metrics.finalEquity).toBeGreaterThan(100_000);
+    expect(body.metrics.totalReturnPct).toBeCloseTo(
+      (body.metrics.finalEquity / 100_000 - 1) * 100,
+      4,
+    );
+
+    // 两笔完整交易:下一根开盘进场,信号转空后的下一根开盘出场。
+    const trades = body.trades;
+    expect(trades).toHaveLength(2);
+    expect(trades[0]).toMatchObject({
+      entryTime: BASE + 1 * STEP,
+      entryPrice: 101,
+      exitTime: BASE + 3 * STEP,
+      exitPrice: 103,
+    });
+    expect(trades[0]?.qty).toBeCloseTo(100_000 / 101, 4);
+    expect(trades[0]?.pnl).toBeCloseTo(2 * qtyOf(trades[0]), 3);
+    expect(trades[1]).toMatchObject({
+      entryTime: BASE + 5 * STEP,
+      entryPrice: 105,
+      exitTime: BASE + 7 * STEP,
+      exitPrice: 107,
+    });
+    expect(trades[1]?.pnl).toBeCloseTo(2 * qtyOf(trades[1]), 3);
+
+    // 正常跑完不留临时文件:目录里只有输入与 result.json。
+    expect((await readdir(join(root, 'backtest', NAME))).sort())
+      .toEqual(['data', 'result.json', 'spec.json']);
+    expect((await readdir(join(root, 'backtest', NAME, 'data'))).sort()).toEqual(['bars.csv']);
+  });
+
+  test('JSONL、乱序、重复时间:排序去重(后者获胜)且不报错', async () => {
+    const rows = bars();
+    // 同一个 time 两行,后一行 open=200 必须获胜(它决定进场价)。
+    const duplicate = { ...rows[1]!, open: 200, close: 200.5 };
+    const shuffled = [rows[0]!, rows[2]!, rows[1]!, duplicate, ...rows.slice(3)];
+    await writeRun({ rows: shuffled, jsonl: true });
+
+    const backtest = makeBacktest();
+    const result = await backtest.run({ name: NAME });
+    expect(result.metrics.trades).toBe(2);
+
+    const body = (await readResult()).body;
+    expect(body.source.rows).toBe(10);
+    const times = body.equity.map((point) => point.time);
+    expect(times).toEqual([...times].sort((left, right) => left - right));
+    expect(new Set(times).size).toBe(times.length);
+    expect(body.trades[0]?.entryPrice).toBe(200);
+  });
+
+  test('time 可以是 ISO-8601 字符串', async () => {
+    const rows = bars();
+    const lines = ['time,open,high,low,close,volume'];
+    for (const row of rows) {
+      lines.push([
+        new Date(row.time).toISOString(),
+        row.open,
+        row.high,
+        row.low,
+        row.close,
+        row.volume,
+      ].join(','));
+    }
+    await writeSpec({ source: SOURCE, signalPlot: 'Signal' });
+    await writeDataFile('bars.csv', `${lines.join('\n')}\n`);
+
+    const result = await makeBacktest().run({ name: NAME });
+    expect(result.metrics.trades).toBe(2);
+    const body = (await readResult()).body;
+    expect(body.source).toMatchObject({ from: BASE, to: BASE + 9 * STEP });
+  });
+
+  test('args 覆盖 spec 的 from/to,过滤区间是闭区间', async () => {
+    await writeRun({
+      spec: {
+        source: SOURCE,
+        signalPlot: 'Signal',
+        from: BASE + 2 * STEP,
+        to: BASE + 6 * STEP,
+      },
+    });
+    const backtest = makeBacktest();
+
+    const specOnly = await backtest.run({ name: NAME });
+    expect(specOnly.metrics).toBeDefined();
+    const specBody = (await readResult()).body;
+    expect(specBody.source).toMatchObject({
+      rows: 5,
+      from: BASE + 2 * STEP,
+      to: BASE + 6 * STEP,
+    });
+
+    const withArgs = await backtest.run({
+      name: NAME,
+      from: BASE + 1 * STEP,
+      to: BASE + 3 * STEP,
+    });
+    expect(withArgs.metrics).toBeDefined();
+    const argsBody = (await readResult()).body;
+    expect(argsBody.source).toMatchObject({
+      rows: 3,
+      from: BASE + 1 * STEP,
+      to: BASE + 3 * STEP,
+    });
+    expect(argsBody.equity.map((point) => point.time))
+      .toEqual([BASE + STEP, BASE + 2 * STEP, BASE + 3 * STEP]);
+  });
+
+  test('少于三根 bar 时夏普为 0(样本不足,不是 NaN)', async () => {
+    await writeRun();
+    const backtest = makeBacktest();
+
+    const single = await backtest.run({ name: NAME, from: BASE, to: BASE });
+    expect(single.metrics.trades).toBe(0);
+    expect(single.metrics).toMatchObject({ sharpe: 0, maxDrawdownPct: 0 });
+    expect((await readResult()).body.equity).toHaveLength(1);
+
+    const pair = await backtest.run({ name: NAME, from: BASE, to: BASE + STEP });
+    expect(pair.metrics.sharpe).toBe(0);
+    expect((await readResult()).body.equity).toHaveLength(2);
+  });
+
+  test('信号恒为空仓:净值不动,夏普与回撤都是 0', async () => {
+    await writeRun();
+    const backtest = makeBacktest({
+      engine: fakeEngine({
+        plots: (count) => [{ title: 'Signal', values: new Array(count).fill(0) }],
+      }),
+    });
+
+    const result = await backtest.run({ name: NAME });
+    expect(result.metrics).toEqual({
+      finalEquity: 100_000,
+      totalReturnPct: 0,
+      maxDrawdownPct: 0,
+      sharpe: 0,
+      trades: 0,
+    });
+    const body = (await readResult()).body;
+    expect(body.equity.every((point) => point.value === 100_000)).toBe(true);
+    expect(body.trades).toEqual([]);
+  });
+
+  test('signalPlot 指名那条线;缺省用第一条', async () => {
+    await writeRun();
+    // 第一条恒为 1(只进不出),第二条才是交替信号。
+    const engine = fakeEngine({
+      plots: (count) => [
+        { title: 'Always', values: new Array(count).fill(1) },
+        signalPlot(count),
+      ],
+    });
+
+    const withName = await makeBacktest({ engine }).run({ name: NAME });
+    expect(withName.metrics.trades).toBe(2);
+
+    // 换一份 spec:没有 signalPlot ⇒ 第一条(恒为 1)⇒ 一次进场、永不退出。
+    await writeSpec({ source: SOURCE, cash: 100_000 });
+    const firstOnly = await makeBacktest({ engine }).run({ name: NAME });
+    expect(firstOnly.metrics.trades).toBe(0);
+    const body = (await readResult()).body;
+    expect(body.trades).toEqual([]);
+    expect(body.equity.at(-1)!.value).toBeGreaterThan(100_000);
+  });
+
+  test('持仓期间价格下跌:最大回撤按净值峰值算', async () => {
+    const rows: BarInput[] = [
+      { time: BASE, open: 100, high: 101, low: 99, close: 100, volume: 10 },
+      { time: BASE + STEP, open: 100, high: 111, low: 99, close: 110, volume: 10 },
+      { time: BASE + 2 * STEP, open: 100, high: 111, low: 90, close: 95, volume: 10 },
+    ];
+    await writeRun({ rows });
+    const result = await makeBacktest().run({ name: NAME });
+    // 第 2 根进场(开盘 100),净值 110000 → 95000:峰值回撤 15000/110000。
+    expect(result.metrics.finalEquity).toBe(95_000);
+    expect(result.metrics.totalReturnPct).toBe(-5);
+    expect(result.metrics.maxDrawdownPct).toBeCloseTo(15000 / 110000 * 100, 5);
+    expect(result.metrics.trades).toBe(0);
+  });
+
+  test('多个数据文件:按文件名顺序拼接,来源里逐个列出', async () => {
+    const rows = bars();
+    await writeSpec({ source: SOURCE, signalPlot: 'Signal' });
+    await writeDataFile('a.csv', csvOf(rows.slice(0, 5)));
+    await writeDataFile('b.csv', csvOf(rows.slice(5)));
+    const result = await makeBacktest().run({ name: NAME });
+    expect(result.metrics.trades).toBe(2);
+    const body = (await readResult()).body;
+    expect(body.source).toEqual({
+      file: `backtest/${NAME}/data/a.csv,backtest/${NAME}/data/b.csv`,
+      rows: 10,
+      from: BASE,
+      to: BASE + 9 * STEP,
+    });
+  });
+
+  test('plot 值比 bar 少或含 null 时按 0 处理(空仓)', async () => {
+    await writeRun();
+    const backtest = makeBacktest({
+      engine: fakeEngine({
+        plots: () => [{ title: 'Signal', values: [1, null, 0] }],
+      }),
+    });
+
+    const result = await backtest.run({ name: NAME });
+    expect(result.metrics.trades).toBe(1);
+    const body = (await readResult()).body;
+    expect(body.trades[0]).toMatchObject({
+      entryTime: BASE + STEP,
+      entryPrice: 101,
+      exitTime: BASE + 2 * STEP,
+      exitPrice: 102,
+    });
+    // 后面没有任何信号:净值持平在退出后的现金上。
+    expect(new Set(body.equity.slice(2).map((point) => point.value)).size).toBe(1);
+  });
+});
+
+describe('输入校验(失败码)', () => {
+  test('name 必须是单段安全名字,不能穿越目录', async () => {
+    await writeRun();
+    const backtest = makeBacktest();
+    for (const bad of ['../x', '..', '.', '', 'a/b', 'a\\b', '中文', 42, null]) {
+      const args = bad === null ? null : { name: bad };
+      const message = await badArgsOf(backtest.run(args));
+      expect(message.length).toBeGreaterThan(0);
+    }
+    // 对象之外的参数也走同一条路。
+    expect(await badArgsOf(backtest.run('nope'))).toContain('对象');
+  });
+
+  test('from/to 必须是有限数', async () => {
+    await writeRun();
+    const backtest = makeBacktest();
+    expect(await badArgsOf(backtest.run({ name: NAME, from: 'x' }))).toContain('from');
+    expect(await badArgsOf(backtest.run({ name: NAME, to: Number.NaN }))).toContain('to');
+    expect(await badArgsOf(backtest.run({ name: NAME, from: 0, to: 'y' }))).toContain('to');
+  });
+
+  test('缺 spec.json / spec 不是对象 / 缺 source / cash 非法 → bad-args', async () => {
+    const backtest = makeBacktest();
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('spec.json');
+
+    await writeDataFile('bars.csv', csvOf(bars()));
+    await writeSpec([1, 2, 3]);
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('对象');
+
+    await writeSpec({ cash: 100 });
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('source');
+
+    await writeSpec({ source: '   ' });
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('source');
+
+    for (const cash of [0, -1, 'many', null]) {
+      await writeSpec({ source: SOURCE, cash });
+      expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('cash');
+    }
+
+    await writeSpec({ source: SOURCE, signalPlot: 7 });
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('signalPlot');
+
+    await writeSpec({ source: SOURCE, from: 'soon' });
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('from');
+
+    await writeSpec({ source: SOURCE, to: 'later' });
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('to');
+  });
+
+  test('spec.json 不是合法 JSON 时是 bad-args', async () => {
+    await writeDataFile('bars.csv', csvOf(bars()));
+    const dir = join(root, 'backtest', NAME);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'spec.json'), '{ 这不是 JSON');
+    expect(await badArgsOf(makeBacktest().run({ name: NAME }))).toContain('JSON');
+  });
+
+  test('缺数据目录 / 空数据目录 / 后缀对但读不出来 → bad-args', async () => {
+    const backtest = makeBacktest();
+    await writeSpec({ source: SOURCE });
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('数据目录');
+
+    await writeDataFile('notes.txt', 'not data');
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('.csv');
+
+    await mkdir(join(root, 'backtest', NAME, 'data', 'sub.csv'), { recursive: true });
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('sub.csv');
+  });
+
+  test('CSV 坏文件:缺列、坏数字、坏时间、空单元格、列数不符、非正价格、空文件', async () => {
+    const backtest = makeBacktest();
+    await writeSpec({ source: SOURCE });
+
+    const cases: Array<{ text: string; needle: string }> = [
+      {
+        text: 'time,open,high,low,volume\n1,2,3,4,5\n',
+        needle: 'close',
+      },
+      {
+        text: `time,open,high,low,close,volume\n${BASE},100,101,99,abc,10\n`,
+        needle: 'close',
+      },
+      {
+        text: `time,open,high,low,close,volume\nwhen,100,101,99,100.5,10\n`,
+        needle: 'time',
+      },
+      {
+        text: `time,open,high,low,close,volume\n${BASE + 0.5},100,101,99,100.5,10\n`,
+        needle: 'time',
+      },
+      {
+        text: `time,open,high,low,close,volume\n${BASE},100,101,99,,10\n`,
+        needle: 'close',
+      },
+      {
+        text: `time,open,high,low,close,volume\n${BASE},100,101,99,100.5\n`,
+        needle: '列',
+      },
+      {
+        text: `time,open,high,low,close,volume\n${BASE},0,101,99,100.5,10\n`,
+        needle: 'open',
+      },
+      {
+        text: '   \n\n',
+        needle: '空',
+      },
+      {
+        text: 'time,open,high,low,close,volume\n',
+        needle: '数据',
+      },
+    ];
+    for (const sample of cases) {
+      await writeDataFile('bars.csv', sample.text);
+      const message = await badArgsOf(backtest.run({ name: NAME }));
+      expect(message).toContain('malformed-source');
+      expect(message).toContain('bars.csv');
+      expect(message).toContain(sample.needle);
+    }
+  });
+
+  test('CSV 表头大小写不敏感、列可以换序', async () => {
+    const rows = bars();
+    const lines = ['Volume,CLOSE,Open,Low,High,Time'];
+    for (const row of rows) {
+      lines.push([row.volume, row.close, row.open, row.low, row.high, row.time].join(','));
+    }
+    await writeSpec({ source: SOURCE, signalPlot: 'Signal' });
+    await writeDataFile('bars.csv', `${lines.join('\n')}\n`);
+
+    const result = await makeBacktest().run({ name: NAME });
+    expect(result.metrics.trades).toBe(2);
+    const body = (await readResult()).body;
+    expect(body.source.rows).toBe(10);
+    expect(body.equity[0]?.time).toBe(BASE);
+  });
+
+  test('JSONL 坏文件:非法 JSON / 不是对象 / 缺列 / 坏数字 / 负成交量 / 空文件', async () => {
+    const backtest = makeBacktest();
+    await writeSpec({ source: SOURCE });
+    const good = bars();
+
+    const cases: Array<{ lines: string[]; needle: string }> = [
+      { lines: ['{oops'], needle: 'JSON' },
+      { lines: ['42'], needle: '对象' },
+      {
+        lines: [JSON.stringify({ time: BASE, open: 100, high: 101, low: 99, close: 100.5 })],
+        needle: 'volume',
+      },
+      { lines: [JSON.stringify({ ...good[0]!, close: 'abc' })], needle: 'close' },
+      { lines: [JSON.stringify({ ...good[0]!, time: BASE + 0.5 })], needle: 'time' },
+      {
+        lines: [JSON.stringify({ open: 100, high: 101, low: 99, close: 100.5, volume: 1 })],
+        needle: 'time',
+      },
+      { lines: [JSON.stringify({ ...good[0]!, volume: -1 })], needle: 'volume' },
+      { lines: [], needle: '空' },
+    ];
+    for (const sample of cases) {
+      await writeDataFile('bars.jsonl', `${sample.lines.join('\n')}\n`);
+      const message = await badArgsOf(backtest.run({ name: NAME }));
+      expect(message).toContain('malformed-source');
+      expect(message).toContain('bars.jsonl');
+      expect(message).toContain(sample.needle);
+    }
+  });
+
+  test('from > to(参数或 spec)与过滤后为空 → bad-args', async () => {
+    await writeRun({
+      spec: { source: SOURCE, signalPlot: 'Signal', from: BASE + 4 * STEP, to: BASE + 2 * STEP },
+    });
+    const backtest = makeBacktest();
+    expect(await badArgsOf(backtest.run({ name: NAME }))).toContain('范围');
+
+    await writeRun();
+    expect(await badArgsOf(backtest.run({ name: NAME, from: BASE + 5 * STEP, to: BASE + 2 * STEP })))
+      .toContain('范围');
+    // 范围在数据之外:过滤后一根不剩,同样不能拿空数组去喂引擎。
+    expect(await badArgsOf(backtest.run({ name: NAME, from: BASE + 100 * STEP })))
+      .toContain('范围');
+    // 只给 to 也行:起点用「数据起点」的说法,而不是编一个数出来。
+    expect(await badArgsOf(backtest.run({ name: NAME, to: BASE - STEP })))
+      .toContain('起点');
+  });
+
+  test('signalPlot 指名了脚本里没有的线 → bad-args', async () => {
+    await writeRun({ spec: { source: SOURCE, signalPlot: 'Missing' } });
+    const message = await badArgsOf(makeBacktest().run({ name: NAME }));
+    expect(message).toContain('Missing');
+    expect(message).toContain('Signal');
+  });
+
+  test('没有 pine 引擎 → engine-missing', async () => {
+    await writeRun();
+    const error = await failureOf(makeBacktest({ engine: false }).run({ name: NAME }));
+    expect(error.code).toBe('engine-missing');
+    expect(error.message).toContain('pine');
+  });
+
+  test('引擎没有产出 plot → script-error', async () => {
+    await writeRun();
+    const error = await failureOf(
+      makeBacktest({ engine: fakeEngine({ plots: () => [] }) }).run({ name: NAME }),
+    );
+    expect(error.code).toBe('script-error');
+    expect(error.message).toContain('plot');
+  });
+
+  test('引擎抛错 → script-error,并保留消息里的行号', async () => {
+    await writeRun();
+    const error = await failureOf(makeBacktest({
+      engine: fakeEngine({
+        run: async () => {
+          throw new Error('line 2: 未知函数 foo');
+        },
+      }),
+    }).run({ name: NAME }));
+    expect(error.code).toBe('script-error');
+    expect(error.message).toContain('line 2');
+  });
+
+  test('result.json 写不进去时不留下临时文件,错误向上抛', async () => {
+    await writeRun();
+    // 用目录占住目标:rename 必然失败(EISDIR)。
+    await mkdir(resultPath(), { recursive: true });
+
+    const error = await failureOf(makeBacktest().run({ name: NAME }));
+    expect(error.message.length).toBeGreaterThan(0);
+    // 这不是一个动作失败码:broker 会把它折成 script-error(而不是伪装成 bad-args)。
+    expect(isActionErrorCode(error.code)).toBe(false);
+    const left = await readdir(join(root, 'backtest', NAME));
+    expect(left.some((entry) => entry.endsWith('.tmp'))).toBe(false);
+  });
+});
+
+describe('报告追加', () => {
+  /** 用真的文档存储(临时目录里的 chart.json)。 */
+  function realStore(): DocumentStore {
+    return createDocumentStore({ file: join(root, '.dsh-invest', 'chart.json') });
+  }
+
+  test('成功后报告进 chart.json.reports[],字段与 result.json 一致', async () => {
+    await writeRun();
+    const store = realStore();
+    const result = await makeBacktest({ documents: () => store }).run({ name: NAME });
+
+    expect(result.reportAppended).toBe(true);
+    expect(result.warning).toBeUndefined();
+
+    const loaded = await store.load();
+    if (!loaded.ok) throw new Error(loaded.message);
+    expect(loaded.doc.schemaVersion).toBe(1);
+    expect(loaded.doc.revision).toBe(1);
+    expect(loaded.doc.reports).toHaveLength(1);
+    const report = loaded.doc.reports[0]!;
+    const body = (await readResult()).body;
+    expect(report).toEqual({
+      id: `r_${body.scriptHash.slice(0, 12)}`,
+      name: NAME,
+      scriptHash: body.scriptHash,
+      source: body.source,
+      metrics: body.metrics,
+    });
+  });
+
+  test('撞车时重读重试一次,第二次成功', async () => {
+    await writeRun();
+    const script = scriptedStore({
+      loads: [
+        { ok: true, doc: documentAt(0), source: 'file' },
+        { ok: true, doc: documentAt(1), source: 'file' },
+      ],
+      commits: [
+        { ok: false, code: 'stale-revision', revision: 1 },
+        { ok: true, revision: 2 },
+      ],
+    });
+
+    const result = await makeBacktest({ documents: () => script.store }).run({ name: NAME });
+    expect(result.reportAppended).toBe(true);
+    expect(result.warning).toBeUndefined();
+    expect(script.loads).toBe(2);
+    expect(script.commits).toHaveLength(2);
+    expect(script.commits[0]?.base).toBe(0);
+    expect(script.commits[1]?.base).toBe(1);
+    expect(script.commits[1]?.patch.reports).toHaveLength(1);
+  });
+
+  test('一直撞车:仍算成功,reportAppended:false 并带一句警告', async () => {
+    await writeRun();
+    const script = scriptedStore({
+      loads: [
+        { ok: true, doc: documentAt(0), source: 'file' },
+        { ok: true, doc: documentAt(0), source: 'file' },
+      ],
+      commits: [
+        { ok: false, code: 'stale-revision', revision: 1 },
+        { ok: false, code: 'stale-revision', revision: 1 },
+      ],
+    });
+
+    const result = await makeBacktest({ documents: () => script.store }).run({ name: NAME });
+    expect(result.reportAppended).toBe(false);
+    expect(result.warning).toContain('stale-revision');
+    // result.json 已经写出:这份回测的产物不因为文档没追上而消失。
+    expect((await readResult()).body.scriptHash).toBe(result.scriptHash);
+  });
+
+  test('文档版本不认识:不追加,但结果照写', async () => {
+    await writeRun();
+    const script = scriptedStore({
+      loads: [
+        { ok: false, code: 'not-implemented', message: '不认识的 schemaVersion:2' },
+        { ok: false, code: 'not-implemented', message: '不认识的 schemaVersion:2' },
+      ],
+      commits: [],
+    });
+
+    const result = await makeBacktest({ documents: () => script.store }).run({ name: NAME });
+    expect(result.reportAppended).toBe(false);
+    expect(result.warning).toContain('schemaVersion');
+    expect((await readResult()).body.name).toBe(NAME);
+  });
+
+  test('提交被拒(非 stale)→ 不追加,警告带原因', async () => {
+    await writeRun();
+    const script = scriptedStore({
+      loads: [{ ok: true, doc: documentAt(0), source: 'file' }],
+      commits: [{ ok: false, code: 'bad-args', message: '合并后的文档不合法' }],
+    });
+
+    const result = await makeBacktest({ documents: () => script.store }).run({ name: NAME });
+    expect(result.reportAppended).toBe(false);
+    expect(result.warning).toContain('合并后的文档不合法');
+  });
+
+  test('文档存储抛错(读或写)→ 不追加,结果照写', async () => {
+    await writeRun();
+
+    const throwingLoad = scriptedStore({ loads: [], commits: [] });
+    throwingLoad.store.load = async () => {
+      throw new Error('磁盘掉了');
+    };
+    const readFailed = await makeBacktest({ documents: () => throwingLoad.store })
+      .run({ name: NAME });
+    expect(readFailed.reportAppended).toBe(false);
+    expect(readFailed.warning).toContain('磁盘掉了');
+
+    const throwingCommit = scriptedStore({
+      loads: [{ ok: true, doc: documentAt(0), source: 'file' }],
+      commits: [],
+    });
+    throwingCommit.store.commit = async () => {
+      throw new Error('磁盘满了');
+    };
+    const writeFailed = await makeBacktest({ documents: () => throwingCommit.store })
+      .run({ name: NAME });
+    expect(writeFailed.reportAppended).toBe(false);
+    expect(writeFailed.warning).toContain('磁盘满了');
+  });
+});
+
+/** 一个指定 revision 的空文档。 */
+function documentAt(revision: number): ChartDocument {
+  return { ...DEFAULT_CHART_DOCUMENT, revision, reports: [] };
+}
+
+/** 记录调用参数的替身文档存储。 */
+function scriptedStore(script: {
+  readonly loads: readonly LoadResult[];
+  readonly commits: readonly CommitResult[];
+}): {
+  readonly store: DocumentStore;
+  readonly commits: Array<{ patch: Partial<ChartDocument>; base: number }>;
+  readonly loads: number;
+} {
+  const seen: Array<{ patch: Partial<ChartDocument>; base: number }> = [];
+  let loadCount = 0;
+  const store: DocumentStore = {
+    async load() {
+      const next = script.loads[Math.min(loadCount, script.loads.length - 1)];
+      loadCount += 1;
+      if (next === undefined) throw new Error('没有安排的 load');
+      return next;
+    },
+    async commit(patch, baseRevision) {
+      seen.push({ patch, base: baseRevision });
+      const next = script.commits[Math.min(seen.length - 1, script.commits.length - 1)];
+      return next ?? { ok: true, revision: baseRevision + 1 };
+    },
+  };
+  return {
+    store,
+    commits: seen,
+    get loads() {
+      return loadCount;
+    },
+  };
+}
+
+/** `apply` 的替身 ctx 与它经手的东西。 */
+interface CapturedApply {
+  readonly ctx: Parameters<typeof apply>[0];
+  readonly tools: Array<{ execute(args: unknown): Promise<unknown> }>;
+  readonly cleanups: Array<() => void>;
+  engines?: ReturnType<typeof createEngineRegistry>;
+}
+
+/**
+ * 一个只提供 `tools` 的宿主 ctx(没有 webServer,也没有客户端 —— 回测的验收条件
+ * 就是这两样都不在场时它仍然能跑)。
+ */
+function captureApply(): CapturedApply {
+  const tools: CapturedApply['tools'] = [];
+  const cleanups: CapturedApply['cleanups'] = [];
+  const captured: CapturedApply = {
+    ctx: {
+      effect(fn) {
+        const dispose = fn();
+        if (typeof dispose === 'function') cleanups.push(dispose);
+      },
+      inject(deps, fn) {
+        if (!deps.includes('tools')) return { dispose() { /* 单条撤销 */ } };
+        fn({
+          get: () => ({
+            register(tool: { execute(args: unknown): Promise<unknown> }): () => void {
+              tools.push(tool);
+              return () => { /* 由 apply 的清理链负责 */ };
+            },
+          }),
+        });
+        return { dispose() { /* 单条撤销 */ } };
+      },
+      provide(name, value) {
+        if (name === 'investEngines') {
+          captured.engines = value as ReturnType<typeof createEngineRegistry>;
+        }
+      },
+    },
+    tools,
+    cleanups,
+  };
+  return captured;
+}
+
+/** 从 `list_actions` 的清单里取动作名。 */
+async function actionNames(tool: { execute(args: unknown): Promise<unknown> }): Promise<string[]> {
+  const result = (await tool.execute({ name: 'list_actions' })) as ActionResult;
+  if (!result.ok) throw new Error(result.message);
+  return (result.result as { actions: Array<{ name: string }> }).actions
+    .map((action) => action.name);
+}
+
+describe('经 apply 注册的宿主动作', () => {
+  test('没有客户端与 WebSocket:backtest.run 从清单可发现并跑完', async () => {
+    await writeRun();
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    process.env.DSH_INVEST_WORKSPACE = root;
+    try {
+      const captured = captureApply();
+      apply(captured.ctx);
+      // 引擎在执行前注册进 apply 提供的那个注册表(回测只按引用取)。
+      captured.engines?.register(fakeEngine());
+
+      const tool = captured.tools[0];
+      if (tool === undefined) throw new Error('invest_action 没有注册');
+      expect(await actionNames(tool)).toContain('backtest.run');
+
+      const result = await tool.execute({ name: 'backtest.run', args: { name: NAME } }) as ActionResult;
+      expect(result.ok).toBe(true);
+      const value = (result as Extract<ActionResult, { ok: true }>).result as BacktestResult;
+      expect(value.resultPath).toBe(resultPath());
+      expect(value.reportAppended).toBe(true);
+      expect((await readResult()).body.metrics.trades).toBe(2);
+
+      // ctx.effect 注册:撤掉之后清单里就没有它了。
+      for (const dispose of [...captured.cleanups].reverse()) dispose();
+      expect(await actionNames(tool)).not.toContain('backtest.run');
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+    }
+  });
+
+  test('动作元数据:side=host、mutable、args 声明 name/from/to', async () => {
+    const captured = captureApply();
+    apply(captured.ctx);
+    const tool = captured.tools[0];
+    if (tool === undefined) throw new Error('invest_action 没有注册');
+    const result = (await tool.execute({ name: 'list_actions' })) as ActionResult;
+    if (!result.ok) throw new Error(result.message);
+    const action = (result.result as { actions: Array<Record<string, unknown>> }).actions
+      .find((entry) => entry.name === 'backtest.run');
+    expect(action).toMatchObject({ side: 'host', idempotency: 'mutable' });
+    expect(action?.args).toEqual({
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string' },
+        from: { type: 'number' },
+        to: { type: 'number' },
+      },
+    });
+    expect(typeof action?.title).toBe('string');
+    expect(String(action?.title)).not.toContain('\n');
+  });
+});
