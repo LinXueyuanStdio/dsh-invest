@@ -44,7 +44,9 @@ import {
   type UpgradeServerLike,
   type UpgradeSocketLike,
 } from './host/channel/server.ts';
+import { createEngineRegistry } from './host/engines/registry.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
+import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
 
@@ -99,13 +101,18 @@ interface HttpResponseLike {
   end(body?: string): void;
 }
 
-/** 宿主 ctx 的最小结构切面(只用到 effect / inject)。 */
+/** 宿主 ctx 的最小结构切面(只用到 effect / inject / provide)。 */
 interface HostCtx {
   effect(fn: () => (() => void) | void, label?: string): void;
   inject?(
     deps: readonly string[],
     fn: (injected: { get(name: string): unknown }) => (() => void) | void,
   ): { dispose?: () => void } | void;
+  /**
+   * 提供服务。不是每个载体都有(老版本/受限部署),所以是可选的:缺了只少一个
+   * 服务面,引擎仍然可以注册进本地注册表。
+   */
+  provide?(name: string, value: unknown): unknown;
 }
 
 /** 写一个 JSON 响应。 */
@@ -203,6 +210,27 @@ export function createInvestHandler(
 }
 
 /**
+ * 把引擎注册表作为 `investEngines` 服务提供出去。
+ *
+ * **不 import 任何引擎实现**:没有 Pine 包时清单里就没有 `pine`,而注册表本身照常
+ * 可用。已有人提供同名服务时 cordis 的 `provide` 会抛 —— 那是正常路径(重装、多实例
+ * 共用 scope),跳过并告警,绝不让它冒出去挡住整个插件。
+ * @param ctx - 宿主插件上下文。
+ * @param engines - 刚建好的注册表。
+ */
+function provideEngines(ctx: HostCtx, engines: ReturnType<typeof createEngineRegistry>): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investEngines 未提供(子插件无法发现引擎)。');
+    return;
+  }
+  try {
+    ctx.provide('investEngines', engines);
+  } catch (error) {
+    console.warn(`[dsh-invest] investEngines 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
  * 插件入口。
  *
  * `webServer` 走**可选注入**(不是静态 `inject` 数组):拿不到也只是没有 HTTP 接缝,
@@ -212,6 +240,12 @@ export function createInvestHandler(
  */
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const prefs = resolvePrefs(config);
+  /*
+   * 引擎注册表先建、先提供:它不依赖 webServer/tools,所以即使注入面整个不可用,
+   * 子插件也能发现「宿主有哪些引擎」。执行体永远在子插件里,核心不 import 它。
+   */
+  const hostEngines = createEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
+  provideEngines(ctx, hostEngines);
   if (typeof ctx.inject !== 'function') {
     console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
@@ -316,7 +350,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         hostActions,
         client: channel,
         clientActions: () => channel.actions(),
-        engines: () => [],
+        // 宿主引擎来自本插件提供的 `investEngines` 注册表;客户端上报的在 broker 里
+        // 追加在右侧,同一语言两边都有时两条都在(由调用方按 side 选)。
+        engines: () => hostEngines.list(),
       });
       const dispose = registerInvestActionTool(tools, broker);
       if (typeof dispose === 'function') {
