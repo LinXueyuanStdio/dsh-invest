@@ -159,10 +159,12 @@ vi.mock('@luxalgo/vela/providers/hyperliquid', () => ({
 }));
 
 import {
+  cacheKey,
   createVelaController,
   createVelaProviders,
   fromVela,
   hostProviders,
+  parseSymbol,
   readDocumentTheme,
   seriesKey,
   toVela,
@@ -334,6 +336,41 @@ describe('providers', () => {
 });
 
 describe('getState', () => {
+  it('缓存键与 Vela 的 parseSymbol/cacheKey 同形(裸标的的 provider 段是空串)', () => {
+    // Vela 0.8.4 的 `CachingDataFeed.cacheKey` 用 `parseSymbol(cfg.symbol)`,
+    // provider 缺席时是空串 —— 不是图表默认数据源的名字。
+    expect(parseSymbol('ETHUSDT')).toEqual({ provider: '', ticker: 'ETHUSDT' });
+    expect(parseSymbol('BINANCE:BTCUSDT')).toEqual({ provider: 'binance', ticker: 'BTCUSDT' });
+    expect(parseSymbol('BINANCE.HOST:BTCUSDT')).toEqual({
+      provider: 'binance.host',
+      ticker: 'BTCUSDT',
+    });
+    // ticker 不做大小写归一化:parseSymbol 原样返回,拼错了就读不到缓存。
+    expect(parseSymbol('coinbase:btc-usd')).toEqual({ provider: 'coinbase', ticker: 'btc-usd' });
+    expect(parseSymbol('   ')).toEqual({ provider: '', ticker: '' });
+
+    expect(cacheKey('ETHUSDT', '60')).toBe('|ETHUSDT|60');
+    expect(cacheKey('BINANCE:BTCUSDT', '60')).toBe('binance|BTCUSDT|60');
+    expect(cacheKey('BINANCE.HOST:BTCUSDT', '60')).toBe('binance.host|BTCUSDT|60');
+  });
+
+  it('没有 provider 段的标的:读的正是 Vela 写的裸键,bars 能回来', () => {
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'ETHUSDT',
+      timeframe: '60',
+    });
+    vela.storeGet.mockReturnValue(BARS);
+
+    const state = controller.getState();
+    expect(vela.storeGet).toHaveBeenCalledWith('|ETHUSDT|60');
+    expect(state.symbol).toBe('ETHUSDT');
+    expect(state.bars).toEqual(BARS);
+    controller.destroy();
+  });
+
   it('按 (provider, ticker, timeframe) 读共享 bar 缓存并拷贝一份', () => {
     const { controller } = mounted();
     vela.storeGet.mockReturnValue(BARS);
@@ -418,6 +455,22 @@ describe('runScript', () => {
 
     await expect(controller.runScript('plot(close)')).resolves.toBe(output);
     expect(run).toHaveBeenCalledWith('plot(close)', BARS);
+    controller.destroy();
+  });
+
+  it('没有 provider 段的标的:runScript 同样用裸键读 bars', async () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'ETHUSDT',
+      timeframe: '60',
+      engine: engine({ plots: [] }),
+    });
+
+    await expect(controller.runScript('plot(close)')).resolves.toEqual({ plots: [] });
+    expect(vela.storeGet).toHaveBeenCalledWith('|ETHUSDT|60');
     controller.destroy();
   });
 
