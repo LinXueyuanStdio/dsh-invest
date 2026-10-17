@@ -40,7 +40,7 @@ function clientAction(name = 'chart.run_script', overrides: Partial<InvestAction
 }
 
 /** 宿主动作。 */
-function hostAction(name = 'backtest.run'): InvestAction {
+function hostAction(name = 'backtest.run', overrides: Partial<InvestAction> = {}): InvestAction {
   return {
     name,
     side: 'host',
@@ -48,6 +48,7 @@ function hostAction(name = 'backtest.run'): InvestAction {
     args: { type: 'object' },
     idempotency: 'pure',
     run: async (args) => ({ echo: args }),
+    ...overrides,
   };
 }
 
@@ -144,6 +145,45 @@ describe('dispatch:宿主动作', () => {
       result: { echo: { a: 1 } },
     });
     expect(request).not.toHaveBeenCalled();
+  });
+
+  test('宿主动作抛出带合法失败码的错误时保留该码', async () => {
+    // 宿主动作只能用封闭集合里的码说话。把它改写成 script-error 会让
+    // engine-missing / bad-args 这些「重试无用、但要让人去修的东西」全部丢失。
+    const broker = makeBroker({
+      hostActions: [hostAction('backtest.run', {
+        run: async () => {
+          throw Object.assign(new Error('x'), { code: 'engine-missing' });
+        },
+      })],
+    });
+    const result = expectCode(await broker.dispatch('backtest.run', {}), 'engine-missing');
+    expect(result.retryable).toBe(false);
+    expect(result.message).toContain('backtest.run');
+    expect(result.message).toContain('x');
+  });
+
+  test('code 不在封闭集合里时仍折成 script-error', async () => {
+    const broker = makeBroker({
+      hostActions: [hostAction('backtest.run', {
+        run: async () => {
+          throw Object.assign(new Error('内部炸了'), { code: 'internal-io' });
+        },
+      })],
+    });
+    const result = expectCode(await broker.dispatch('backtest.run', {}), 'script-error');
+    expect(result.message).toContain('内部炸了');
+  });
+
+  test('toString 这类原型链上的名字不算合法失败码', async () => {
+    const broker = makeBroker({
+      hostActions: [hostAction('backtest.run', {
+        run: async () => {
+          throw Object.assign(new Error('冒名顶替'), { code: 'toString' });
+        },
+      })],
+    });
+    expectCode(await broker.dispatch('backtest.run', {}), 'script-error');
   });
 });
 
