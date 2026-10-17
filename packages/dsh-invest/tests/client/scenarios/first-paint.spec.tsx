@@ -423,6 +423,41 @@ describe('顶栏换市场要落盘', () => {
     await microtasks();
   });
 
+  it('页面自己重试补发的同市场事件不写文档(否则会盖掉真文档)', async () => {
+    /*
+     * `retry()` 走 `setMarket({data: []})`,Vela 会补发一个市场**没变**的
+     * `market:changed`。降级启动时页面的市场还是默认文档,这条合成事件若落盘,
+     * 就会把默认的 `BINANCE:BTCUSDT` 写成文档内容。
+     */
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(() => { controller().emitMarketChange('BINANCE:BTCUSDT', '60'); });
+    await microtasks();
+
+    expect(server.commits).toHaveLength(0);
+    expect(server.reads).toBe(1);
+    view.unmount();
+    await microtasks();
+  });
+
+  it('降级启动(第一次读失败)+ 合成事件 → 不把默认市场写回文档', async () => {
+    const server = mountServer({ failReadsAfter: 0 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(view.text()).toContain(DICT_ZH['chart.document.degraded']);
+
+    // 重试会触发 `setMarket({data: []})` 的合成事件;页面当前市场就是默认文档,
+    // 所以它必须被忽略,而不是提交成新版本。
+    await flush(() => { controller().emitMarketChange('BINANCE:BTCUSDT', '60'); });
+    await microtasks();
+
+    expect(server.commits).toHaveLength(0);
+    view.unmount();
+    await microtasks();
+  });
+
   it('保存前的重读失败也只告警(不冒未处理拒绝)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     mountServer({ failReadsAfter: 1 });

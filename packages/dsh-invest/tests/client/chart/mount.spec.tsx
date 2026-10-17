@@ -546,6 +546,8 @@ describe('指标', () => {
     });
     controller.mount(el);
     expect(workspace().cellObject.chart.indicators).toEqual(['plot(1)']);
+    // 与 addStudy 一样,挂载时的 studies 也带语言。
+    expect(workspace().cellObject.chart.indicatorOptions).toEqual([{ language: 'pine' }]);
     controller.destroy();
   });
 });
