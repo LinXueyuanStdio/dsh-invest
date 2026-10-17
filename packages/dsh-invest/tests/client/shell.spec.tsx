@@ -74,6 +74,11 @@ class FakeSocket implements WebSocketLike {
     for (const listener of [...(this.listeners.get('open') ?? [])]) listener({});
   }
 
+  /** 模拟连接断开。 */
+  drop(): void {
+    for (const listener of [...(this.listeners.get('close') ?? [])]) listener({});
+  }
+
   /** 模拟服务端下发一帧。 */
   deliver(frame: unknown): void {
     const data = typeof frame === 'string' ? frame : JSON.stringify(frame);
@@ -571,6 +576,44 @@ describe('只读与接管', () => {
     await ticks();
     expect(socket.frames().at(-1)).toEqual({ ch: 'res', id: 'w2', ok: true, result: 'read' });
     view.unmount();
+  });
+
+  test('被接管后:注册表变化、pageReady、重连都不再发 ready;重新挂载是新 epoch', async () => {
+    vi.useFakeTimers();
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'x'));
+    const view = renderTab();
+    const readies = (): Array<Record<string, unknown>> => FakeSocket.instances
+      .flatMap((one) => one.frames())
+      .filter((frame) => frame.topic === 'ready');
+    expect(readies()).toHaveLength(1);
+    const oldEpoch = shell.epoch;
+
+    await flush(() => { socket.deliver({ ch: 'evt', topic: 'superseded' }); });
+    expect(shell.getSnapshot().readonly).toBe(true);
+
+    // 注册表变化会通知 sendReady,但只读页必须沉默。
+    shell.actions.register({ ...ACTION_INFO, run: async () => null });
+    // 直接 pageReady 也不能自报。
+    shell.pageReady('chart');
+    expect(readies()).toHaveLength(1);
+
+    // 断线重连同样不能把旧的 ready 重发出去。
+    socket.drop();
+    expect(vi.getTimerCount()).toBe(1);
+    // 重连有 ±20% 抖动,推满 1 s 才能保证第一次重连一定发生。
+    vi.advanceTimersByTime(1_000);
+    const reopened = lastSocket();
+    expect(reopened).not.toBe(socket);
+    reopened.open();
+    expect(readies()).toHaveLength(1);
+
+    view.unmount();
+    shell.dispose();
+    const fresh = mountTestShell();
+    expect(fresh.epoch).toBeGreaterThan(oldEpoch);
   });
 
   test('只读后 documents.commit 直接返回 superseded,不发请求', async () => {

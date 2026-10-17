@@ -102,9 +102,9 @@ export interface Channel {
   /**
    * 这个 epoch 是否仍算「当前」。
    *
-   * 没有活动页面时恒为真:一个从没 ready 过的页面写文档不该被当成过期请求。
-   * 有活动页面时要求 `epoch >= activeEpoch` —— 写请求的防线不能只靠客户端自觉
-   * (旧页面可能绕过只读守卫)。
+   * 判据是**高水位**(`epochFloor`),不是活动页面的 epoch:活动页卸载/断开后水位
+   * 仍然保留,否则一个早已被接管的旧页面会在新页面卸载后重新通过写的 epoch 门。
+   * 没有接受过任何 ready 时恒为真(从没 ready 过的旧客户端不该被当成过期请求)。
    */
   isCurrentEpoch(epoch: number): boolean;
   /** 请所有页面导航到某个路径。 */
@@ -153,7 +153,6 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   /** waitReady 的未决 finish;dispose 时统一 resolve(false)。 */
   const waiters = new Set<(value: boolean) => void>();
   let active: Entry | undefined;
-  let activeEpoch: number | undefined;
   /**
    * epoch 高水位。
    *
@@ -196,10 +195,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   function detach(entry: Entry): void {
     if (entries.get(entry.socket) !== entry) return;
     entries.delete(entry.socket);
-    if (active === entry) {
-      active = undefined;
-      activeEpoch = undefined;
-    }
+    if (active === entry) active = undefined;
     failPending((request) => request.entry === entry, '连接已断开,动作状态未知');
   }
 
@@ -223,10 +219,14 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   }
 
   /**
-   * 处理 ready:高水位以下的一律拒绝;高水位及以上按「非活动连接接管」处理。
+   * 处理 ready:高水位以下的一律拒绝;高水位以上按「非活动连接接管」处理。
    *
-   * 同 epoch 的新连接也算接管(刷新后的新 socket 与旧页同时挂着时,旧页必须转只读);
-   * 同一 socket 的重复 ready 则原地更新,不给自己发 superseded。
+   * 同 epoch 且 owner 还活着时**不接管**:一个被 supersede 的旧页面可能因为重连
+   * 或注册表变化再发一次同 epoch 的 ready,它不能把真正的 owner 挤掉(否则宿主会
+   * 把写请求发给一个只读页面)。owner 卸载/断开后,同 epoch 的 ready 才是刷新/重连
+   * 场景,应当接受。
+   *
+   * 同一 socket 的重复 ready 原地更新,不给自己发 superseded。
    */
   function handleReady(entry: Entry, frame: Extract<ClientFrame, { topic: 'ready' }>): void {
     if (epochFloor !== undefined && frame.epoch < epochFloor) {
@@ -235,6 +235,11 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       return;
     }
     if (active !== undefined && active !== entry) {
+      if (frame.epoch === epochFloor && entries.has(active.socket)) {
+        // owner 还握着这个 epoch:新来的同 epoch 连接是旧页面在重新自报,拒绝它。
+        send(entry, { ch: 'evt', topic: 'superseded' });
+        return;
+      }
       send(active, { ch: 'evt', topic: 'superseded' });
       active.ready = undefined;
     }
@@ -246,7 +251,6 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       epoch: frame.epoch,
     };
     active = entry;
-    activeEpoch = frame.epoch;
     // 只有被接受的 ready 才推进高水位。
     epochFloor = frame.epoch;
   }
@@ -255,8 +259,8 @@ export function createChannel(options: ChannelOptions = {}): Channel {
    * 处理 `not-ready`:页面卸载了,但 socket 还活着。
    *
    * 只清这条连接的 ready,不摘连接 —— 刷新/切走之后同一个页面会重新 ready。
-   * 清 `active`/`activeEpoch` 是必须的:否则 `readyPath()` 会继续指着一个已经
-   * 不在的页面,宿主会对着它下发请求(navigate 也失去意义)。
+   * 清 `active` 是必须的:否则 `readyPath()` 会继续指着一个已经不在的页面,
+   * 宿主会对着它下发请求(navigate 也失去意义)。高水位 `epochFloor` 不清。
    */
   function handleNotReady(entry: Entry): void {
     entry.ready = undefined;
@@ -265,7 +269,6 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     failPending((request) => request.entry === entry, '页面已卸载,动作状态未知');
     if (active !== entry) return;
     active = undefined;
-    activeEpoch = undefined;
     // epochFloor 刻意不清:旧页面不能因为新页面卸载而重新变成“当前”。
   }
 
@@ -423,7 +426,6 @@ export function createChannel(options: ChannelOptions = {}): Channel {
         }
       }
       active = undefined;
-      activeEpoch = undefined;
       for (const finish of [...waiters]) finish(false);
       failPending(() => true, '通道已释放,动作状态未知');
       entries.clear();
