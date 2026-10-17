@@ -6,9 +6,14 @@
  * 1 秒」再提交一次,而 `flush()` 给退出/切页留一个立即落盘的出口。
  *
  * 提交是**整块替换**:画线的身份(id)由画布给,增量合并会让"删掉一根线"表达不出来。
+ * 整块替换唯一怕的是"两个写者各拿一份旧快照互相覆盖",而本设计只有**一个执行者**
+ * (宿主把新连接认作 owner,旧页面的 `documents.commit` 直接短路成 `superseded`)。
+ * 所以这里不做按 id 合并,也不需要在客户端"合并别人的改动"—— 撞车时的重读重提
+ * 只是把那个唯一写者的锚更新到最新。
  *
- * 撞车(stale-revision)的处理刻意只做一次重读+重提:另一个窗口正在拖线时,无限
- * 重试会变成两个标签页互相顶掉对方。第二次仍撞车就上报,让用户看见"没保存"。
+ * 撞车(stale-revision)的处理刻意只做一次重读+重提:另一个标签页在**被接管前**
+ * 仍可能写一手,无限重试会变成两个页面互相顶掉对方。第二次仍撞车就上报,让用户
+ * 看见"没保存"。
  *
  * @module dsh-invest/client/chart/drawings
  */
@@ -64,10 +69,27 @@ export function createDrawingSync(deps: DrawingSyncDeps): DrawingSync {
   let latest: Drawing[] | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cachedRevision: number | undefined;
-  /** 提交串行化:两次 flush 重叠时不该用同一个 revision 撞自己。 */
+  /**
+   * 提交串行化:两次 flush 重叠时不该用同一个 revision 撞自己。
+   * `commit` 永不拒绝,所以这条链总是 resolve —— 一次失败不会让后续保存永远排队。
+   */
   let queued: Promise<void> = Promise.resolve();
 
-  /** 落一次盘。永不拒绝:失败走 `onError`。 */
+  /**
+   * 上报一次失败。
+   *
+   * 上报者自己抛错不能毒化队列:它的职责是"让人看见",不是"决定能不能继续"。
+   * 一次抛错就让后续所有保存静默消失,是比丢一次画线严重得多的问题。
+   */
+  function report(error: DrawingSyncError): void {
+    try {
+      deps.onError?.(error);
+    } catch {
+      // 吞掉:队列必须继续。
+    }
+  }
+
+  /** 落一次盘。永不拒绝:失败走 `report`,`queued` 因此总是 resolve。 */
   async function commit(drawings: Drawing[]): Promise<void> {
     try {
       let revision = cachedRevision;
@@ -86,7 +108,7 @@ export function createDrawingSync(deps: DrawingSyncDeps): DrawingSync {
         cachedRevision = result.revision;
         return;
       }
-      deps.onError?.({
+      report({
         code: result.code,
         message: 'revision' in result
           ? `revision 冲突(revision ${String(result.revision)})`
@@ -94,7 +116,7 @@ export function createDrawingSync(deps: DrawingSyncDeps): DrawingSync {
       });
     } catch (error) {
       // 读文档也能抛(HTTP 层)。一次没落盘不是"同步器坏了",所以只上报。
-      deps.onError?.({ code: 'unknown', message: describeError(error) });
+      report({ code: 'unknown', message: describeError(error) });
     }
   }
 

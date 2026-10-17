@@ -49,6 +49,8 @@ function fakeDocuments(options: {
   source?: ReadResult['source'];
   commit?: CommitResult;
   readError?: Error;
+  /** 提交被调用时执行:用来断言「提交时画布还没动」。 */
+  onCommit?: () => void;
 } = {}) {
   const document = options.document ?? documentWith('BINANCE:BTCUSDT');
   const read = vi.fn(async (): Promise<ReadResult> => {
@@ -58,7 +60,10 @@ function fakeDocuments(options: {
   const commit = vi.fn(async (
     _patch: Partial<ChartDocument>,
     _baseRevision: number,
-  ): Promise<CommitResult> => options.commit ?? { ok: true, revision: 2 });
+  ): Promise<CommitResult> => {
+    options.onCommit?.();
+    return options.commit ?? { ok: true, revision: 2 };
+  });
   const documents: DocumentsClient = { read, commit };
   return { documents, read, commit, document };
 }
@@ -233,40 +238,87 @@ describe('chart.get_state', () => {
 });
 
 describe('chart.set_symbol / chart.set_timeframe', () => {
-  it('set_symbol:先换标的,再按当前 revision 提交一次', async () => {
+  it('set_symbol:提交成功后才换标的(提交那一刻画布还是旧值)', async () => {
     const controller = createFakeController({ bars: BARS });
-    const { run, docs } = harness({ controller });
+    let symbolDuringCommit: string | undefined;
+    const docs = fakeDocuments({
+      onCommit: () => { symbolDuringCommit = controller.getState().symbol; },
+    });
+    const { run } = harness({ controller, documents: docs });
     const result = await run('chart.set_symbol', { symbol: 'BINANCE:ETHUSDT' });
+    expect(symbolDuringCommit).toBe('BINANCE:BTCUSDT');
     expect(controller.calls.setSymbol).toEqual(['BINANCE:ETHUSDT']);
+    expect(controller.getState().symbol).toBe('BINANCE:ETHUSDT');
     expect(docs.read).toHaveBeenCalledTimes(1);
     expect(docs.commit).toHaveBeenCalledTimes(1);
     expect(docs.commit).toHaveBeenCalledWith({ symbol: 'BINANCE:ETHUSDT' }, 1);
     expect(result).toEqual({ revision: 2 });
   });
 
-  it('set_timeframe:提交 timeframe', async () => {
+  it('set_timeframe:提交成功后才换周期', async () => {
     const controller = createFakeController({ bars: BARS });
-    const { run, docs } = harness({ controller });
+    let timeframeDuringCommit: string | undefined;
+    const docs = fakeDocuments({
+      onCommit: () => { timeframeDuringCommit = controller.getState().timeframe; },
+    });
+    const { run } = harness({ controller, documents: docs });
     const result = await run('chart.set_timeframe', { timeframe: '240' });
+    expect(timeframeDuringCommit).toBe('60');
     expect(controller.calls.setTimeframe).toEqual(['240']);
+    expect(controller.getState().timeframe).toBe('240');
     expect(docs.commit).toHaveBeenCalledWith({ timeframe: '240' }, 1);
     expect(result).toEqual({ revision: 2 });
   });
 
-  it('stale-revision:抛带 revision 的 stale-revision', async () => {
+  it('stale-revision:提交失败不碰画布,抛带 revision 的 stale-revision', async () => {
+    const controller = createFakeController({ bars: BARS });
     const docs = fakeDocuments({ commit: { ok: false, code: 'stale-revision', revision: 7 } });
-    const { run } = harness({ documents: docs });
-    const failure = await failureOf(run('chart.set_symbol', { symbol: 'X' }));
+    const { run } = harness({ documents: docs, controller });
+    const failure = await failureOf(run('chart.set_symbol', { symbol: 'BINANCE:ETHUSDT' }));
     expect(failure.code).toBe('stale-revision');
     expect(failure.revision).toBe(7);
+    expect(controller.calls.setSymbol).toEqual([]);
+    expect(controller.getState().symbol).toBe('BINANCE:BTCUSDT');
   });
 
-  it('提交的非 stale 失败保留原码与原说明', async () => {
+  it('提交的非 stale 失败保留原码与原说明,画布不换', async () => {
+    const controller = createFakeController({ bars: BARS });
     const docs = fakeDocuments({ commit: { ok: false, code: 'superseded', message: '已被接管' } });
-    const { run } = harness({ documents: docs });
+    const { run } = harness({ documents: docs, controller });
     const failure = await failureOf(run('chart.set_timeframe', { timeframe: '5' }));
     expect(failure.code).toBe('superseded');
     expect(failure.message).toContain('已被接管');
+    expect(controller.calls.setTimeframe).toEqual([]);
+    expect(controller.getState().timeframe).toBe('60');
+  });
+
+  it('画布操作抛错 → 有码的 ui-not-ready(不泄漏成 script-error)', async () => {
+    const docs = fakeDocuments();
+    const symbolController = createFakeController({
+      bars: BARS,
+      errors: { setSymbol: new Error('画布炸了') },
+    });
+    const symbolFailure = await failureOf(
+      harness({ controller: symbolController, documents: docs }).run('chart.set_symbol', { symbol: 'X' }),
+    );
+    expect(symbolFailure.code).toBe('ui-not-ready');
+    expect(symbolFailure.message).toContain('画布操作失败');
+    expect(symbolFailure.message).toContain('画布炸了');
+    // 提交是推进点:文档已经写入,只是画布没跟上。
+    expect(docs.commit).toHaveBeenCalledTimes(1);
+    expect(symbolController.getState().symbol).toBe('BINANCE:BTCUSDT');
+
+    const timeframeController = createFakeController({
+      bars: BARS,
+      errors: { setTimeframe: new Error('周期炸了') },
+    });
+    const timeframeFailure = await failureOf(
+      harness({ controller: timeframeController, documents: docs })
+        .run('chart.set_timeframe', { timeframe: '5' }),
+    );
+    expect(timeframeFailure.code).toBe('ui-not-ready');
+    expect(timeframeFailure.message).toContain('周期炸了');
+    expect(timeframeController.getState().timeframe).toBe('60');
   });
 
   it('参数缺失/类型不对 → bad-args,且不换标的', async () => {
@@ -358,7 +410,7 @@ describe('chart.run_script', () => {
 describe('chart.apply_script', () => {
   it('成功:先编译校验,再提交一条新指标,最后挂到图上', async () => {
     const output: EngineOutput = { plots: [{ title: 'EMA 20', values: [1, 2, 3] }] };
-    const docs = fakeDocuments({ revision: 3 });
+    const docs = fakeDocuments({ revision: 3, commit: { ok: true, revision: 4 } });
     const controller = createFakeController({ bars: BARS });
     const { run, engine } = harness({ documents: docs, controller, output });
     const result = await run('chart.apply_script', { source: 'plot(ema(close, 20))' });
@@ -378,8 +430,32 @@ describe('chart.apply_script', () => {
       inputs: {},
     });
     expect(controller.calls.addStudy).toEqual([study]);
-    expect(result).toMatchObject({ revision: 2 });
+    // 成功的提交结果必须是 read revision + 1:revision 不前进 = 下一次提交会撞自己。
+    expect(result).toMatchObject({ revision: 4 });
     expect((result as { projection: { series: unknown[] } }).projection.series).toHaveLength(1);
+  });
+
+  it('addStudy 失败:文档已写入 → 回成功 + displayed:false,不重复提交', async () => {
+    const docs = fakeDocuments({ revision: 3, commit: { ok: true, revision: 4 } });
+    const controller = createFakeController({
+      bars: BARS,
+      errors: { addStudy: new Error('画布没了') },
+    });
+    const { run } = harness({ documents: docs, controller });
+    const result = await run('chart.apply_script', { source: 'plot(1)' }) as {
+      revision: number;
+      displayed?: boolean;
+      warning?: string;
+      projection: unknown;
+    };
+    expect(result.revision).toBe(4);
+    expect(result.displayed).toBe(false);
+    expect(result.warning).toContain('不要重试');
+    expect(result.warning).toContain('画布没了');
+    expect(docs.commit).toHaveBeenCalledTimes(1);
+    expect(controller.calls.addStudy).toHaveLength(1);
+    // 画布上确实没有:文档里有,屏幕上没有。
+    expect(controller.getState().studies ?? []).toEqual([]);
   });
 
   it('显式 title 优先于第一个 plot 的标题', async () => {
@@ -391,11 +467,20 @@ describe('chart.apply_script', () => {
     expect(studiesOf(commitCall(docs).patch)[1]?.title).toBe('我的均线');
   });
 
-  it('没有 plot 也没有 title 时用 Pine', async () => {
+  it('空 title 回退到第一个 plot 的标题', async () => {
+    const output: EngineOutput = { plots: [{ title: 'EMA 20', values: [1] }] };
+    const docs = fakeDocuments();
+    const controller = createFakeController({ bars: BARS });
+    const { run } = harness({ documents: docs, controller, output });
+    await run('chart.apply_script', { source: 'plot(1)', title: '' });
+    expect(studiesOf(commitCall(docs).patch)[1]?.title).toBe('EMA 20');
+  });
+
+  it('没有 plot 也没有 title(或 title 为空)时用 Pine', async () => {
     const docs = fakeDocuments();
     const controller = createFakeController({ bars: BARS });
     const { run } = harness({ documents: docs, controller, output: { plots: [] } });
-    await run('chart.apply_script', { source: 'plot(1)' });
+    await run('chart.apply_script', { source: 'plot(1)', title: '' });
     expect(studiesOf(commitCall(docs).patch)[1]?.title).toBe('Pine');
   });
 
@@ -521,6 +606,14 @@ describe('projectOutput', () => {
     const projection = projectOutput({ plots: [{ title: 'p', values }] }, BARS, { last: 999 });
     expect(projection.series[0]?.tail).toHaveLength(500);
     expect(projection.series[0]?.tail[0]).toBe(100);
+  });
+
+  it('last 非有限值按缺省 3 处理(NaN 不能变成 slice(0))', () => {
+    const values = [1, 2, 3, 4, 5];
+    for (const last of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const projection = projectOutput({ plots: [{ title: 'p', values }] }, BARS, { last });
+      expect(projection.series[0]?.tail).toEqual([3, 4, 5]);
+    }
   });
 
   it('穿越:相邻两条线在符号翻转的 bar 上各报一次', () => {
