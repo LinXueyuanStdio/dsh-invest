@@ -308,6 +308,29 @@ describe('req/res', () => {
     channel.dispose();
   });
 
+  test('dispose 之后到达的 message 不再进入消息循环', async () => {
+    const onRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: null }));
+    const { channel, socket } = connected({ onRequest });
+    channel.dispose();
+    socket.deliver({ ch: 'req', id: 'late', action: 'a', args: {} });
+    await ticks();
+    expect(onRequest).not.toHaveBeenCalled();
+  });
+
+  test('被新连接替换的旧 socket 发来的帧被丢弃', async () => {
+    vi.useFakeTimers();
+    const onRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: null }));
+    const { channel, socket } = connected({ onRequest });
+    socket.drop();
+    vi.advanceTimersByTime(500);
+    FakeSocket.instances[1]!.open();
+
+    socket.deliver({ ch: 'req', id: 'stale', action: 'a', args: {} });
+    await ticks();
+    expect(onRequest).not.toHaveBeenCalled();
+    channel.dispose();
+  });
+
   test('断线后才结算的回包不会被发出', async () => {
     let resolve: ((value: ActionResult) => void) | undefined;
     const { channel, socket } = connected({
@@ -431,14 +454,46 @@ describe('重连', () => {
     channel.dispose();
   });
 
-  test('error 也安排重连,且不会与随后的 close 排两次', () => {
+  test('error 先关闭坏 socket,再走统一的重连路径', () => {
     vi.useFakeTimers();
     const { channel, socket } = connected();
     socket.fail();
-    socket.drop();
+    expect(socket.closed).toBe(true);
     vi.advanceTimersByTime(500);
     expect(FakeSocket.instances).toHaveLength(2);
     expect(vi.getTimerCount()).toBe(0);
+    channel.dispose();
+  });
+
+  test('error 时 close 自己抛错也不阻断重连', () => {
+    vi.useFakeTimers();
+    const { channel, socket } = connected();
+    socket.close = () => { throw new Error('already gone'); };
+    expect(() => socket.fail()).not.toThrow();
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.instances).toHaveLength(2);
+    channel.dispose();
+  });
+
+  test('抖动之后的延迟仍被 30 s 上限截住', () => {
+    vi.useFakeTimers();
+    (Math.random as unknown as { mockReturnValue(value: number): void }).mockReturnValue(1);
+    const channel = createClientChannel({
+      url: 'ws://x',
+      WebSocketImpl: FakeSocket,
+      onRequest: async () => ({ ok: true, result: null }),
+      onNavigate: () => {},
+      // 退避已经顶到上限;+20% 抖动不能把它推到 36 s。
+      reconnect: { baseMs: 30_000, maxMs: 30_000, jitter: 0.2 },
+    });
+    channel.connect();
+    FakeSocket.instances[0]!.open();
+    FakeSocket.instances[0]!.drop();
+
+    vi.advanceTimersByTime(29_999);
+    expect(FakeSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.instances).toHaveLength(2);
     channel.dispose();
   });
 

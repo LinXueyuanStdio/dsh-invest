@@ -211,9 +211,16 @@ function createDocumentsClient(options: {
       if (asRecord(body.document) === null) {
         throw new Error('读取图表文档失败:响应形状不符(缺 document)。');
       }
+      const revision = body.revision;
+      // revision 是 CAS 的锚:缺了它继续往下走,下一次 commit 会以一个编出来的
+      // baseRevision 去撞车。所以这里与「缺 document」同等对待:读取失败。
+      if (typeof revision !== 'number' || !Number.isFinite(revision)) {
+        throw new Error('读取图表文档失败:响应形状不符(revision 不是有限数)。');
+      }
       return {
         document: body.document as ChartDocument,
-        revision: typeof body.revision === 'number' ? body.revision : 0,
+        revision,
+        // source 只认 file/backup;未知值按 default 处理(界面显示「默认文档」)。
         source: body.source === 'file' || body.source === 'backup' ? body.source : 'default',
       };
     },
@@ -246,8 +253,15 @@ function createDocumentsClient(options: {
       }
       const code = errorCodeOf(body);
       const revision = body?.revision;
-      if (response.status === 409 && code === 'stale-revision' && typeof revision === 'number') {
-        return { ok: false, code: 'stale-revision', revision };
+      if (response.status === 409 && code === 'stale-revision') {
+        return typeof revision === 'number'
+          ? { ok: false, code: 'stale-revision', revision }
+          : {
+              ok: false,
+              code: 'not-implemented',
+              // 没有 revision 就没法重读后再提交;不能返回一个没有锚的 stale-revision。
+              message: '提交被拒(stale-revision),但响应里没有 revision。',
+            };
       }
       return {
         ok: false,
@@ -288,6 +302,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   const warn = (message: string): void => {
     console.warn(`[dsh-invest] ${message}`);
   };
+  // 先撤旧壳再提供新服务:真实 cordis 的 provide 对同名服务会抛,
+  // 旧壳晚撤一步就会让「重新挂载」变成一次 provide 失败。
+  currentShell?.dispose();
   const actions = createActionRegistry(warn);
   const engines = createEngineRegistry(warn);
   provideService(ctx, 'investActions', actions, warn);
@@ -340,29 +357,34 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 存进闭包;服务没到时把「要开 tab」记成一个待办,注入回调到达时补一次。
    */
   let sidebarOpenTab: ((kind: string) => void) | undefined;
+  let detachSidebarRight: (() => void) | undefined;
   let pendingOpen = false;
 
-  /** 补做导航期间排下的开 tab 请求。 */
-  function flushPendingOpen(): void {
-    if (!pendingOpen || sidebarOpenTab === undefined) return;
-    pendingOpen = false;
-    sidebarOpenTab(TAB_ID);
-  }
-
-  /** 打开 invest tab(服务没到时记为待办,不重复注入)。 */
-  function openInvestTab(): void {
+  /** 调一次宿主服务;宿主抛错只能变成一句 warn,不能冒回消息循环。 */
+  function activateTab(): void {
     if (sidebarOpenTab === undefined) {
       pendingOpen = true;
       return;
     }
-    sidebarOpenTab(TAB_ID);
+    pendingOpen = false;
+    try {
+      sidebarOpenTab(TAB_ID);
+    } catch (error) {
+      warn(`打开 invest tab 失败:${describeError(error)}`);
+    }
+  }
+
+  /** 补做导航期间排下的开 tab 请求。 */
+  function flushPendingOpen(): void {
+    if (!pendingOpen || sidebarOpenTab === undefined) return;
+    activateTab();
   }
 
   // 页面级 apply 时就登记:这样「先 navigate、后服务到达」也不会丢。
   if (typeof ctx.inject !== 'function') {
     warn('ctx.inject 不可用,无法打开 invest tab。');
   } else {
-    ctx.inject(['sidebarRight'], (injected) => {
+    const injection = ctx.inject(['sidebarRight'], (injected) => {
       const service = asRecord(injected.get('sidebarRight'));
       const openTab = service?.openTab;
       if (typeof openTab !== 'function') {
@@ -372,13 +394,16 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       sidebarOpenTab = openTab as (kind: string) => void;
       flushPendingOpen();
     });
+    if (injection !== undefined && typeof injection.dispose === 'function') {
+      detachSidebarRight = injection.dispose;
+    }
   }
 
   /** 宿主导航:未登记路径直接忽略(不谎报可选路径)。 */
   function handleNavigate(path: string): void {
     if (!router.has(path)) return;
     if (path !== snapshot.path) publish({ ...snapshot, path, ready: false });
-    openInvestTab();
+    activateTab();
   }
 
   const channel = createClientChannel({
@@ -389,6 +414,15 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     onSuperseded: () => { publish({ ...snapshot, readonly: true }); },
   });
   channel.connect();
+
+  /** 重发 ready(首次就绪、以及注册表变化后刷新清单)。 */
+  function sendReady(): void {
+    channel.ready(snapshot.path, actions.list(), {
+      paths: router.paths(),
+      engines: engines.list(),
+      epoch,
+    });
+  }
 
   const epoch = options.epoch ?? channel.epoch;
   const documents = createDocumentsClient({
@@ -422,14 +456,11 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
 
     pageReady(path) {
       publish({ ...snapshot, path, ready: true });
-      channel.ready(path, actions.list(), {
-        paths: router.paths(),
-        engines: engines.list(),
-        epoch,
-      });
+      sendReady();
     },
 
     pageUnmounted(_path) {
+      pendingOpen = false;
       publish({ ...snapshot, ready: false });
       channel.notReady();
     },
@@ -439,14 +470,26 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     paths: () => router.paths(),
 
     dispose() {
+      pendingOpen = false;
+      detachSidebarRight?.();
+      detachSidebarRight = undefined;
+      for (const off of unsubscribeRegistries) off();
       channel.dispose();
       listeners.clear();
       if (currentShell === shell) currentShell = undefined;
     },
   };
 
-  // 同一页重复挂载:先撤掉旧壳,绝不让两条连接同时自称是活动页面。
-  currentShell?.dispose();
+  /*
+   * 注册表在 ready 之后还会变(04/05 在 effect 里挂动作与引擎)。只发一次 ready
+   * 会让宿主永久看见一份过期清单;所以订阅两张表,就绪时重发同一路径的 ready。
+   * 同一 socket 的同 epoch ready 在宿主侧是原地更新,不会把自己标成 superseded。
+   */
+  const unsubscribeRegistries = [
+    actions.subscribe(() => { if (snapshot.ready) sendReady(); }),
+    engines.subscribe(() => { if (snapshot.ready) sendReady(); }),
+  ];
+
   currentShell = shell;
   return shell;
 }
