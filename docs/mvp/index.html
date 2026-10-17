@@ -1113,6 +1113,26 @@ pre .t{color:#8fd0ff}
   .doc-main{padding:26px 18px 70px}
   body{font-size:15px}
 }
+
+/* 图 2:两个执行侧(纯 CSS,不依赖 SVG) */
+.doc-lane{position:relative;border:1px dashed var(--doc-line);border-radius:12px;padding:16px 16px 16px;margin:0}
+.doc-lane+.doc-lane{margin-top:0}
+.doc-lane-label{position:absolute;top:-11px;left:14px;background:var(--doc-card);padding:0 8px;font-size:11.5px;letter-spacing:.05em;color:var(--doc-dim);text-transform:uppercase}
+.doc-lane-row{display:flex;gap:12px;align-items:stretch;justify-content:center;flex-wrap:wrap}
+.doc-node{flex:1 1 0;max-width:none;background:var(--doc-card-2);border:1px solid var(--doc-line);border-radius:10px;padding:10px 12px;font-size:13.4px}
+.doc-node b{display:block;font-size:13.8px;margin-bottom:2px}
+.doc-node em{font-style:normal;font-size:12.2px;color:var(--doc-dim);display:block;line-height:1.5}
+.doc-node.client{border-left:3px solid var(--doc-accent)}
+.doc-node.host{border-left:3px solid var(--doc-blue)}
+.doc-node.data{border-left:3px solid #a78bfa}
+.doc-conn{text-align:center;color:var(--doc-dim);font-size:12.4px;line-height:1.9;margin:16px 0}
+.doc-conn b{color:var(--doc-accent)}
+.doc-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12.6px;color:var(--doc-muted);margin-top:14px;justify-content:center}
+.doc-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.doc-legend i.client{background:var(--doc-accent)}
+.doc-legend i.host{background:var(--doc-blue)}
+.doc-legend i.data{background:#a78bfa}
+@media (max-width:760px){.doc-node{flex:1 1 100%;max-width:none}}
 </style>
 </head>
 <body>
@@ -1126,37 +1146,56 @@ pre .t{color:#8fd0ff}
 
 <main class="doc-main">
 
-<h1>dsh-invest：host 半引擎、应用层插件与在线热重载</h1>
-<p class="doc-lede"><code>dsh-invest</code> 是一个插件，分两个半边：<b>host 半</b>里跑交易引擎（连接、RPC、注册表、落盘、注入门），<b>client 半</b>只做 UI。数据源与策略由<b>应用层插件</b>以「声明 + 纯逻辑」的方式注册进来——它们就是普通 cordis 插件，因此装载、卸载与热重载全部由框架自动完成。本文给出扩展点契约、热重载的真实时序、引擎要配合的四件事、连接与 RPC 设计、UI 边界与失败处理。</p>
+<h1>dsh-invest：引擎、插件与画布</h1>
+<p class="doc-lede"><code>dsh-invest</code> 是一个插件，分两个半边：<b>host 半</b>里跑交易引擎（连接、RPC、注册表、落盘、注入门），<b>client 半</b>在浏览器里既是<b>画布</b>也是<b>执行体</b> —— K 线、画线、Pine 脚本都在那一侧，因为数据在那一侧。数据源、策略、脚本引擎与 agent 动作由<b>应用层插件</b>以「声明 + 纯逻辑」注册进来——它们就是普通 cordis 插件，装载、卸载与热重载全部由框架自动完成。本文给出：两个执行侧的拓扑、动作契约、图表文档、扩展点与热重载、连接与 RPC、持久化、失败处理与上线清单。</p>
 
 <div class="doc-tldr">
   <h2>结论速览</h2>
   <ol>
-    <li><b>I/O 与状态归引擎，应用层插件只交纯逻辑与声明。</b>连接、订阅表、RPC 关联表、文件句柄、订单状态全部由 <code>dsh-invest</code> 引擎持有；插件提供 codec、能力清单与 <code>onEvent</code> 纯函数。这一条是热重载在实盘里安全的前提。</li>
-    <li><b>扩展面是两个扁平的注册表服务。</b><code>ctx.investSources</code> 与 <code>ctx.investStrategies</code>，各自一个 <code>register()</code>：应用层插件是普通 cordis 插件，注册即 effect，所以装载、卸载与热重载全部由框架自动完成。</li>
-    <li><b>热重载的时序是「旧的被 dispose、新的被 apply」。</b><code>dsh-invest</code> 不需要自建加载器；它要做的是让两次注册之间的<b>无策略窗口</b>安全：继续连接、继续落盘、暂停注入。</li>
-    <li><b>HTTP 是 WebSocket 的入口。</b>上游每个方法都能经 <code>POST /v1/sources/{id}/call</code> 变成带 <code>id</code> 的 WS 帧发出，回包按关联表原路返回；超时一律标记 <code>unknown</code>，先查询再按同一幂等键重试。</li>
-    <li><b>client 半只做 UI。</b>通过宿主远程面调 host 半的方法（<code>host.call</code> 模式），不持有凭据、不连交易所、不写数据缓存；交易逻辑只有一份，在 host 半。</li>
+    <li><b>一个插件，两个执行侧。</b>host 半有引擎；client 半在浏览器里既是画布也是执行体。<b>动作声明自己在哪里执行</b>，路由只看这一个字段 —— 而不是「引擎必须在宿主」或「引擎必须在浏览器」。</li>
+    <li><b>面向 agent 只有一个工具：</b><code>invest_action(name, args)</code>。能力靠 <code>list_actions</code> 在运行期发现；加能力不等于加接口。</li>
+    <li><b>人和 agent 共享一份文档：</b>工作区里的 <code>chart.json</code>。单落盘者 + revision CAS；同一字段冲突时人赢，靠「不自动重试」实现。</li>
+    <li><b>I/O 与状态归引擎，应用层插件只交纯逻辑与声明。</b>连接、订阅表、RPC 关联表、文件句柄、订单状态全部由引擎持有；插件提供 codec、能力清单与 <code>onEvent</code> 纯函数。这一条是热重载在实盘里安全的前提。</li>
+    <li><b>扩展面是扁平的注册表服务。</b>host 侧 <code>investSources</code> / <code>investStrategies</code> / <code>investActions</code> / <code>investEngines</code>，client 侧 <code>investActions</code> / <code>investEngines</code>；各自一个 <code>register()</code>，注册即 effect，清理免费。</li>
+    <li><b>热重载的时序是「旧的被 dispose、新的被 apply」。</b>不需要自建加载器；要做的是让两次注册之间的<b>无策略窗口</b>安全：继续连接、继续落盘、暂停注入。</li>
+    <li><b>HTTP 是 WebSocket 的入口。</b>上游每个方法都能经 <code>POST /v1/sources/{id}/call</code> 变成带 <code>id</code> 的 WS 帧发出；反向（宿主 → 客户端）沿用同一套帧格式，超时一律标记 <code>unknown</code>，先查再重。</li>
+    <li><b>client 半不再是纯投影。</b>它跑脚本、持 bar、执行动作；不回传的只有凭据与下单 —— 那两样仍然只在 host 半。</li>
   </ol>
 </div>
 
 <nav class="doc-toc">
-  <a href="#s1"><span>01</span>拓扑：一个插件，两个半边</a>
-  <a href="#s2"><span>02</span>扩展面：两个扁平注册表服务</a>
-  <a href="#s3"><span>03</span>热重载：框架与引擎的分工</a>
-  <a href="#s4"><span>04</span>WebSocket 连接管理</a>
-  <a href="#s5"><span>05</span>HTTP 打进 WebSocket：RPC</a>
-  <a href="#s6"><span>06</span>HTTP API 面</a>
-  <a href="#s7"><span>07</span>CLI：独立交付物</a>
-  <a href="#s8"><span>08</span>client 半：UI 的边界</a>
-  <a href="#s9"><span>09</span>提示词路由：意图与准入</a>
-  <a href="#s10"><span>10</span>行情落盘与文件缓存</a>
-  <a href="#s11"><span>11</span>两条时序：数据面与控制面</a>
-  <a href="#s12"><span>12</span>失败模式与防护</a>
-  <a href="#s13"><span>13</span>参数、上线清单与待定决策</a>
+  <a href="#s1"><span>01</span>拓扑：一个插件，两个执行侧</a>
+  <a href="#s2"><span>02</span>扩展面：扁平的注册表服务</a>
+  <a href="#s3"><span>03</span>动作契约：invest_action</a>
+  <a href="#s4"><span>04</span>图表文档：chart.json</a>
+  <a href="#s5"><span>05</span>脚本与引擎</a>
+  <a href="#s6"><span>06</span>热重载：框架与引擎的分工</a>
+  <a href="#s7"><span>07</span>WebSocket 连接管理</a>
+  <a href="#s8"><span>08</span>HTTP 打进 WebSocket：RPC</a>
+  <a href="#s9"><span>09</span>HTTP API 面</a>
+  <a href="#s10"><span>10</span>CLI：独立交付物</a>
+  <a href="#s11"><span>11</span>client 半：从 UI 到执行体</a>
+  <a href="#s12"><span>12</span>提示词路由：意图与准入</a>
+  <a href="#s13"><span>13</span>落盘与文件缓存</a>
+  <a href="#s14"><span>14</span>时序：数据面、控制面、图表与回测</a>
+  <a href="#s15"><span>15</span>失败模式与防护</a>
+  <a href="#s16"><span>16</span>参数、上线清单与待定决策</a>
 </nav>
 
-<h2 id="s1"><span class="doc-num">01</span>拓扑：dsh-invest 的两个半边</h2>
+<h2 id="s1"><span class="doc-num">01</span>拓扑：一个插件，两个执行侧</h2>
+
+<p>
+一个插件、两个半边，这是 v1 就定下的形状。合并后的架构在它上面只加了一条：
+<b>「哪一侧」不是插件的身份，而是动作的字段</b>。交易引擎仍然在 host 半；
+但看盘、画线、跑 Pine 需要 K 线在手上，而那件事只能发生在浏览器里 ——
+所以 client 半从「只读投影」变成了<b>第二个执行体</b>。
+</p>
+
+<p>
+这带来两个正交的自由度，后面的每一节都只在这两个轴上取值：<b>执行在哪一侧</b>（动作的 <code>side</code>），
+和<b>数据来自哪一侧</b>（交易所直连，或宿主数据源）。把它们分开之后，
+「回测时 client 半是薄的」和「看盘时 client 半是厚的」就不再矛盾 —— 那是两个不同的动作。
+</p>
 
 <figure class="doc-figure" data-diagram="01">
   <div class="doc-figure-inner"><svg viewBox="0 0 1250 700" role="img" lang="zh-CN" aria-labelledby="d1-archify-diagram-title d1-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
@@ -1375,7 +1414,7 @@ pre .t{color:#8fd0ff}
           </g>
         </g>
       </svg></div>
-  <figcaption>图 1：<code>dsh-invest</code> 的 host 半持有引擎与注入门，应用层插件注册数据源与策略，client 半只读 UI；上游连接与文件句柄从不离开引擎。</figcaption>
+  <figcaption>图 1：宿主半 —— 引擎持有连接、注册表与落盘，注入门守住提示词入口；上游连接与文件句柄从不离开引擎。</figcaption>
 </figure>
 
 <div class="doc-tablewrap"><table>
@@ -1385,17 +1424,60 @@ pre .t{color:#8fd0ff}
     <tr><td><b>注入门</b>（host 半）</td><td>Agent 会话句柄、准入门、审计流水</td><td>不碰上游连接；不改写路由意图</td></tr>
     <tr><td><b>数据源插件</b>（应用层）</td><td>协议 codec、能力清单、握手描述、凭据引用</td><td>不自行开 socket、不持定时器、不写缓存目录</td></tr>
     <tr><td><b>策略插件</b>（应用层）</td><td><code>onEvent</code> 纯函数、订阅声明、参数</td><td>不直接下单、不直接注入、不持任何 IO</td></tr>
-    <tr><td><b>client 半</b>（UI）</td><td>视图状态、面板布局、人工操作入口</td><td>不持有凭据、不连交易所、不写数据缓存</td></tr>
+    <tr><td><b>画布执行体</b>（client 半）</td><td>K 线、画线模型、脚本执行、视图状态</td><td>不持有凭据、不下单、不写宿主缓存</td></tr>
+    <tr><td><b>client 半 · UI</b></td><td>面板布局、人工操作入口</td><td>不持有凭据、不绕开动作面改文档</td></tr>
   </tbody>
 </table></div>
 
+
+<figure class="doc-figure" data-diagram="02-sides">
+  <div class="doc-figure-inner" style="padding:22px 20px">
+    <div class="doc-lane">
+      <span class="doc-lane-label">浏览器 · 单执行体</span>
+      <div class="doc-lane-row">
+        <div class="doc-node client"><b>Vela 画布</b><em>K 线 · 画线 · 持有 bar</em></div>
+        <div class="doc-node client"><b>Pine 引擎</b><em>dsh-invest-pine（AGPL）</em></div>
+        <div class="doc-node data"><b>chart.json</b><em>标的 · 脚本 · 画线</em></div>
+      </div>
+    </div>
+    <div class="doc-conn">宿主 <b>⇄</b> 浏览器：<code>WS 帧 · 按 id 多路复用</code>（req / res / evt）　·　浏览器 <b>→</b> 文档：<code>commit(patch, revision)</code></div>
+    <div class="doc-lane">
+      <span class="doc-lane-label">宿主进程</span>
+      <div class="doc-lane-row">
+        <div class="doc-node host"><b>invest_action</b><em>唯一工具 · 自描述 · 自动开窗</em></div>
+        <div class="doc-node host"><b>动作代理</b><em>合并清单 · 按 side 路由</em></div>
+        <div class="doc-node host"><b>宿主执行体</b><em>回测 · 数据源 · 策略</em></div>
+      </div>
+    </div>
+    <div class="doc-legend">
+      <span><i class="client"></i>client 侧执行体</span><span><i class="host"></i>host 侧执行体</span><span><i class="data"></i>状态</span>
+    </div>
+  </div>
+  <figcaption>图 2：两个执行侧。同一个工具，按动作的 <code>side</code> 路由；唯一的跨界状态是 <code>chart.json</code>。</figcaption>
+</figure>
 <div class="doc-key">
   <b>一条贯穿全文的原则：</b>凡是「有状态、有副作用的 I/O」都放在引擎里，凡是「能写成纯函数的决策逻辑」都放在插件里。这条线画清楚之后，热加载就从一件危险的事变成一次函数替换。
 </div>
 
-<h2 id="s2"><span class="doc-num">02</span>扩展面：两个扁平的注册表服务</h2>
+<h2 id="s2"><span class="doc-num">02</span>扩展面：扁平的注册表服务</h2>
 
-<p><code>dsh-invest</code> 是宿主里的一个 cordis 插件，分 client 半与 host 半。扩展它的<b>数据源插件</b>与<b>策略插件</b>同样是 cordis 插件——它们是 <code>dsh-invest</code> 的<b>应用层</b>，与宿主里任何其他插件同权限、同生命周期、同一套装载与卸载机制。所以 <code>dsh-invest</code> 不需要发明插件系统，它只需要在 host 半<b>提供两个扁平服务</b>，每个服务就是一个注册表。</p>
+<p><code>dsh-invest</code> 是宿主里的一个 cordis 插件，分 client 半与 host 半。扩展它的<b>数据源插件</b>与<b>策略插件</b>同样是 cordis 插件——它们是 <code>dsh-invest</code> 的<b>应用层</b>，与宿主里任何其他插件同权限、同生命周期、同一套装载与卸载机制。所以 <code>dsh-invest</code> 不需要发明插件系统，它只需要<b>提供几个扁平服务</b>，每个服务就是一个注册表。</p>
+
+<div class="doc-tablewrap"><table>
+  <thead><tr><th>服务</th><th>在哪一侧</th><th>注册什么</th><th>详见</th></tr></thead>
+  <tbody>
+    <tr><td><code>investSources</code></td><td>host</td><td>数据源：协议 codec、能力清单、凭据引用</td><td>本节 · 07</td></tr>
+    <tr><td><code>investStrategies</code></td><td>host</td><td>策略：订阅声明 + <code>onEvent</code> 纯函数</td><td>本节 · 12</td></tr>
+    <tr><td><code>investActions</code></td><td>host / client 各一份</td><td>agent 动作：名字 + schema + 执行函数</td><td>03</td></tr>
+    <tr><td><code>investEngines</code></td><td>host / client 各一份</td><td>脚本引擎：<code>run(script, bars)</code></td><td>05</td></tr>
+  </tbody>
+</table></div>
+
+<p>
+两个在 host、两个两侧各一份 —— 后者是这次合并带来的：<b>同一个注册表契约在两侧各有一个实现</b>，
+插件写一次代码就能在两侧注册，宿主把两份清单合并成一份交给 agent。下面 2.1 到 2.5 用 host 侧那两个
+（数据源与策略）讲清注册表的形状，<code>investActions</code> 与 <code>investEngines</code> 只在字段上不同。
+</p>
 
 <div class="doc-note">
   <b>形状取自本仓一方，不是自创。</b>本仓的约定是<b>每个注册表一个扁平的 <code>ctx</code> 服务</b>：<code>ctx.sidebarRightTabs</code>（tab 注册表）与 <code>ctx.sidebarRight</code>（导航控制器）是两个服务（<code>packages/client/ui-sidebar-right/src/client/index.ts:150-151</code>），从来没有写成 <code>ctx.sidebarRight.tabs</code>；工具、LLM 适配器、shell 环境、agent preset 也都是各自一个扁平服务。参考插件 <code>dsh-better-sidebar</code> 走的是另一条等价路线——一个服务上挂多个 <code>registerX</code> 方法（<code>src/client/service.ts:554-557</code>）。两者共性是：<b>注册表是服务本身或服务的方法，而不是挂在服务下面的子对象。</b>
@@ -1509,7 +1591,331 @@ pre .t{color:#8fd0ff}
   </tbody>
 </table></div>
 
-<h2 id="s3"><span class="doc-num">03</span>热重载：框架负责装载，dsh-invest 负责安全</h2>
+<h2 id="s3"><span class="doc-num">03</span>动作契约：invest_action</h2>
+
+<p>
+这一节是全文最需要被逐字实现的部分。原则只有一条：<b>面向 agent 的接口永远只有一个</b>。
+加一个能力，就是加一个动作，不是加一个接口。这条之所以重要，是因为 agent 的工具表是有限的上下文，
+每加一个工具，模型就要重新学会它；而动作是运行期发现的，加一百个也不占一寸提示词。
+</p>
+
+<h3>3.1 一个工具</h3>
+
+<pre><code>invest_action(name, args)  <span class="c">// 唯一工具</span>
+  → { ok: true,  result, revision? }
+  → { ok: false, code, message, retryable, hint? }</code></pre>
+
+<p>
+工具描述里写死一句话：<b>动手之前先 <code>list_actions</code></b>。它既是能力发现，也是导航动作 ——
+目标页面没打开时，宿主自己开不了窗，只能请客户端代劳（见 3.4）。
+</p>
+
+<div class="doc-note">
+  <b>实现细节（已核）：</b><code>ctx.tools.register()</code> 要求工具声明
+  <code>output: { schema, render, presentationMeta? }</code>
+  （<code>packages/core/tools/src/index.ts:1071-1079</code>）—— <b>渲染函数是工具的一部分</b>，
+  它决定会话里那条结果行长什么样。所以失败码要能被 <code>render</code> 直接画出来
+  （「这个动作超时了，状态未知」），而不是让用户去翻日志。
+</div>
+
+<h3>3.2 动作的形状</h3>
+
+<pre><code>interface <span class="t">InvestAction</span> {
+  <span class="c">/** 全局唯一，建议 '域.动词'，例：'chart.run_script'。重复注册抛错。 */</span>
+  name: string
+  <span class="c">/** 在哪一侧执行。路由只看这一个字段。 */</span>
+  side: 'client' | 'host'
+  <span class="c">/** 一句话说明，进 list_actions 与工具描述。 */</span>
+  title: string
+  <span class="c">/** 参数 schema（JSON Schema 子集）。agent 靠它自检，宿主靠它预校验。 */</span>
+  args: <span class="t">JsonSchema</span>
+  <span class="c">/** 目的地路径。省略 = 任意页面都能执行；给出 = 需要那个页面在场（缺了就导航过去）。 */</span>
+  autoOpen?: string
+  <span class="c">/** pure 可任意重试；mutable 成功后推进 revision，撞车即 stale-revision。 */</span>
+  idempotency: 'pure' | 'mutable'
+  <span class="c">/** 超过这个时间就是 unknown，不是失败（见 3.5）。 */</span>
+  timeoutMs?: number
+  run(ctx: <span class="t">ActionContext</span>, args: unknown): Promise&lt;unknown&gt;
+}</code></pre>
+
+<h3>3.3 list_actions：能力清单</h3>
+
+<p>
+<code>list_actions</code> 本身也是一个动作，因此它同样能带 <code>autoOpen</code>。典型起手式：
+</p>
+
+<pre><code>invest_action("list_actions", { auto_open_path: "invest" })</code></pre>
+
+<p>
+它返回<b>两侧合并</b>后的清单，以及客户端此刻的状态：
+</p>
+
+<pre><code>{
+  "actions": [
+    { "name": "chart.run_script", "side": "client", "autoOpen": "chart",
+      "idempotency": "pure", "timeoutMs": 20000,
+      "args": { "type": "object", "required": ["source"],
+                "properties": { "source": { "type": "string" },
+                                "last": { "type": "integer", "maximum": 500 } } } },
+    { "name": "chart.apply_script", "side": "client", "idempotency": "mutable" },
+    { "name": "backtest.run", "side": "host", "idempotency": "mutable" }
+  ],
+  "client": { "connected": true, "workspace": "/Users/…/dsh-invest", "revision": 42,
+              "path": "chart", "paths": ["chart"] },
+  "engines": [{ "language": "pine", "side": "client", "incremental": true }]
+}</code></pre>
+
+<p>
+清单里带 <code>client.connected</code> 与 <code>revision</code>，是为了让 agent 在动手<b>之前</b>
+就知道「界面开着没有」「我看到的是哪一版」。少这两个字段，它就只能靠调一次试试来发现状态 ——
+那是把一次查询变成一次失败。
+</p>
+
+<div class="doc-key">
+  <b><code>auto_open_path</code> 是导航目的地，不是「打开图表」。</b>
+  它指向界面里的一个<b>页面</b>，而页面是会长的：第一版只有 <code>chart</code>（看盘），
+  之后会有回测列表、单次回测报告、模拟盘、实盘。契约里<b>不写死任何一个页面名</b> ——
+  动作只声明「我要去哪个路径」，页面自己负责在那个路径上挂载并注册它的动作。
+  于是加一个页面不需要动动作契约，只需要在清单的 <code>paths</code> 里多一项。
+</div>
+
+<h3>3.4 路由与开窗</h3>
+
+<pre><code>agent ──invest_action(name, args)──▶ 宿主工具
+                                      │
+                        ┌─────────────┴─────────────┐
+                        │ side === 'host'           │ side === 'client'
+                        ▼                           ▼
+                 宿主侧执行体                   有客户端吗？
+                 （回测 / 下单 / …）           ├─ 没有 → 有 autoOpen 吗？
+                        │                      │         ├─ 是 → 请客户端开 tab，等 ready
+                        │                      │         └─ 否 → client-unavailable
+                        │                      └─ 有 → WS 下发 cmd(id) → 等 res
+                        └──────────────┬───────────────┘
+                                       ▼
+                            { ok, result }  |  { ok:false, code }</code></pre>
+
+<p>
+「有客户端」不是「tab 开着」，而是<b>页面里的插件运行时已经启动</b>。这条区分决定了导航能不能成立：
+</p>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>页面</th><th>invest tab</th><th>能做什么</th></tr></thead>
+  <tbody>
+    <tr><td>开着</td><td>开着，且正停在目标路径</td><td>全部客户端动作</td></tr>
+    <tr><td>开着</td><td>没开，或停在别的路径</td><td><b>能</b>：宿主下发 navigate → 客户端 <code>ctx.sidebarRight.openTab(kind)</code> + 路由到 <code>autoOpen</code> → 页面挂载并回报 ready</td></tr>
+    <tr><td>没开</td><td>—</td><td><b>不能</b>：<code>client-unavailable</code>，只能请人打开</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>第一版只有一个目的地，但契约按「会有很多个」来写：</p>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>path</th><th>页面</th><th>典型动作</th><th>第一版</th></tr></thead>
+  <tbody>
+    <tr><td><code>chart</code></td><td>看盘</td><td><code>chart.run_script</code> / <code>chart.apply_script</code> / <code>chart.get_state</code></td><td>✓</td></tr>
+    <tr><td><code>backtest</code></td><td>回测列表</td><td><code>backtest.list</code> / <code>backtest.run</code>（列表页只负责显示进度）</td><td>后续</td></tr>
+    <tr><td><code>backtest/&lt;id&gt;</code></td><td>单次回测报告</td><td><code>backtest.report</code>（只读）</td><td>后续</td></tr>
+    <tr><td><code>paper</code></td><td>模拟盘</td><td>持仓、挂单、成交的只读视图</td><td>后续</td></tr>
+    <tr><td><code>live</code></td><td>实盘</td><td>同上 + 强确认的人工操作</td><td>后续</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="doc-note">
+  <b>为什么页面的存在与否不影响契约：</b><code>list_actions</code> 的 <code>paths</code> 是<b>本次部署真的有的页面</b>。
+  agent 拿到的是一份「这一台机器上现在能去哪儿」的清单 —— 不是一份写死在文档里的路线图。
+  请求一个不存在的路径回 <code>unknown-path</code>，并附上当前 <code>paths</code>。
+</div>
+
+<p>
+所以连接必须建在<b>页面级</b>的 <code>apply</code> 里，而不是 tab 的组件里 ——
+否则「tab 没开」就等于「没有客户端」，自动开窗永远不可达。客户端连上时报出它代表的工作区与当前 revision；
+宿主只把动作转发给<b>声明了同一工作区</b>的页面，不跨工作区借用执行体。
+</p>
+
+<div class="doc-note">
+  <b>一条不变量：</b>同一时刻一个工作区最多只有一个客户端执行体。多标签页时<b>后连上的接管</b>，
+  旧的那个收到 <code>superseded</code> 并转只读。没有这条，两个页面各自写文档会让 revision 打架。
+</div>
+
+<h3>3.5 失败语义</h3>
+
+<p>
+沿用全文的硬规则：<b>失败是带 code 的返回值，不是异常</b>；而且 <b><code>unknown</code> 不等于失败</b>。
+每个码自带 <code>retryable</code>，由码推导，不允许调用方自己填。
+</p>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>code</th><th>含义</th><th>agent 该做什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>bad-args</code></td><td>参数过不了 schema</td><td>改参数重试，不要换个说法硬试</td></tr>
+    <tr><td><code>action-unknown</code></td><td>没有这个动作</td><td>调一次 <code>list_actions</code></td></tr>
+    <tr><td><code>client-unavailable</code></td><td>需要画布，但没有页面</td><td>请人打开，或改走 host 侧动作</td></tr>
+    <tr><td><code>ui-not-ready</code></td><td>已请求导航，目标页面还没挂载完</td><td><b>可重试</b>：1 秒一次，上限 10 次</td></tr>
+    <tr><td><code>unknown-path</code></td><td>这个部署里没有该路径</td><td>读 <code>paths</code>，改去存在的页面</td></tr>
+    <tr><td><code>timeout</code></td><td>超过 <code>timeoutMs</code> 没回包；<b>状态未知</b></td><td><b>先查后重</b>：读 revision 确认是否已生效</td></tr>
+    <tr><td><code>engine-missing</code></td><td>没注册该语言的引擎</td><td>装包，或换别的路径</td></tr>
+    <tr><td><code>script-error</code></td><td>Pine 编译/运行失败，<b>带行号</b></td><td>改脚本，不要原样重试</td></tr>
+    <tr><td><code>stale-revision</code></td><td>要改的文档已不是最新</td><td>重读，在新版本上重做</td></tr>
+    <tr><td><code>superseded</code></td><td>本客户端已被另一个标签页接管</td><td>由人处理；agent 只报告</td></tr>
+    <tr><td><code>not-implemented</code></td><td>契约有、实现没有</td><td>不要重试</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="s4"><span class="doc-num">04</span>图表文档：chart.json</h2>
+
+<p>
+图上的一切 —— 标的、周期、跑着的脚本、你画的线 —— 必须有一份<b>画布之外</b>的表示。
+不然 agent 看不见你在做什么，刷新一次就全没了。
+</p>
+
+<h3>4.1 为什么是文件</h3>
+
+<p>
+它是工作区里的一个文件：<code>&lt;workspace&gt;/.dsh-invest/chart.json</code>。三个具体的理由：
+agent 用<b>普通文件工具</b>就能读，不必非得走 <code>invest_action</code>；<code>git diff</code> 看得见画线的变化；
+备份与迁移不需要任何工具。第一版<b>不</b>复用它已经退役的 domain 存储层，而是一个小而专的原子写
+（临时文件 → fsync → rename）。
+</p>
+
+<h3>4.2 形状</h3>
+
+<pre><code>{
+  "schemaVersion": 1,
+  "revision": 42,
+  "symbol": "BINANCE:BTCUSDT",
+  "timeframe": "60",
+  "view": { "from": 1730000000000, "to": 1732600000000 },
+  "studies": [
+    { "id": "s_ema20", "language": "pine", "visible": true, "title": "EMA 20",
+      "source": "//@version=6\nindicator(\"EMA 20\", overlay=true)\nplot(ta.ema(close, 20))" }
+  ],
+  "drawings": [
+    { "id": "d_1", "type": "trendline", "style": { "color": "#e11d48" },
+      "points": [{ "time": 1731200000000, "price": 41200 }, { "time": 1732400000000, "price": 43650 }],
+      "label": "压力位" }
+  ],
+  "reports": []
+}</code></pre>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>字段</th><th>权威是谁</th><th>为什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>symbol</code> / <code>timeframe</code> / <code>view</code></td><td>浏览器</td><td>它知道你现在看的是什么</td></tr>
+    <tr><td><code>drawings</code></td><td>浏览器</td><td>人画的线在屏幕上；Vela 的画线模型本来就能整份导出 JSON</td></tr>
+    <tr><td><code>studies</code></td><td>两侧都可改</td><td>agent 用 <code>apply_script</code> 加，人在界面上删</td></tr>
+    <tr><td><code>reports</code></td><td>宿主</td><td>回测结果由宿主产生，浏览器只读</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>4.3 谁写，怎么不打架</h3>
+
+<p>
+<b>落盘者只有一个</b>：宿主的 <code>investDocuments</code>。提交方可以是两侧，但都走同一个入口：
+</p>
+
+<pre><code>commit(patch, baseRevision) → { revision } | { code: 'stale-revision', revision }</code></pre>
+
+<ul>
+  <li><b>revision 是 CAS。</b>提交时带上你读到的版本，宿主发现过期就拒绝，而不是合并 ——
+  合并会把两个作者的意图揉成第三个谁也没写过的状态。</li>
+  <li><b>字段级不冲突。</b>浏览器写画布字段，宿主写 <code>reports</code>，天然不重叠。</li>
+  <li><b>同一字段冲突时人赢 —— 靠「不自动重试」实现，不靠合并。</b>人的操作直接发生在屏幕上，
+  它是「你现在看到什么」的唯一权威。所以 agent 的 <code>mutable</code> 动作撞上 <code>stale-revision</code> 时，
+  工具<b>不替它重放</b>：把错误交回去，让它自己重读、自己决定。否则你刚删掉的脚本会被它悄悄加回来。</li>
+</ul>
+
+<div class="doc-warn">
+  <b>一个刻意的取舍：文档里不存 K 线。</b>存了就要回答「存多少、什么时候过期、和交易所对不上怎么办」，
+  而这些问题第一版都没有真实需求。坐标用<b>时间 + 价格</b>锚定，所以换周期、重新加载数据之后，
+  画线仍然钉在正确的位置上。
+</div>
+
+<h2 id="s5"><span class="doc-num">05</span>脚本与引擎</h2>
+
+<p>
+引擎的契约只有一件事：<b>给定脚本和 bar，返回输出</b>。两侧各有一个适配器，实现同一个接口。
+</p>
+
+<h3>5.1 契约</h3>
+
+<pre><code>interface <span class="t">InvestEngine</span> {
+  language: string        <span class="c">// 'pine'</span>
+  side: 'client' | 'host'
+  <span class="c">/** 增量重算 / 可见区间 / request.security —— 只有图表适配器有 */</span>
+  capabilities: { incremental: boolean; visibleRange: boolean; inputs: boolean }
+  run(script: string, bars: readonly <span class="t">Bar</span>[],
+      opts?: { inputs?: Record&lt;string, unknown&gt;; signal?: AbortSignal }): Promise&lt;<span class="t">EngineOutput</span>&gt;
+}
+
+interface <span class="t">EngineOutput</span> {
+  plots: { title: string; color?: string; values: (number | null)[] }[]
+  markers?: { time: number; price: number; kind: 'buy' | 'sell' | 'signal'; text?: string }[]
+  warnings?: { line?: number; message: string }[]
+}</code></pre>
+
+<h3>5.2 两个适配器</h3>
+
+<div class="doc-tablewrap">
+<table>
+  <thead><tr><th>适配器</th><th>底层</th><th>数据</th><th>用途</th><th>包</th></tr></thead>
+  <tbody>
+    <tr><td>图表</td><td>Vela 的 <code>ScriptingEngine</code> 端口，<code>PineEngine</code> / <code>PineWorkerEngine</code></td><td>Vela 自己的 bar</td><td>画在图上、随缩放重算</td><td><code>dsh-invest-pine</code></td></tr>
+    <tr><td>批量</td><td><code>pinets</code> 直接调用</td><td>工作区文件的 bar</td><td>回测</td><td><code>dsh-invest-pine</code></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>
+不自己写一个 Pine 到 Vela 的桥，是因为 <code>@luxalgo/vela-pinets</code> 已经做了，
+而且走的是 Vela <b>公开</b>的 <code>ScriptingEngine</code> 端口 —— 它不是私有接缝。
+<code>strategy()</code> 的成交标记还已经映射到 Vela 的 trade markers 上。
+</p>
+
+<div class="doc-warn">
+  <b>许可证是结构决策。</b><code>@luxalgo/vela-pinets</code> 是 <b>AGPL-3.0-only</b>，
+  其 peer <code>pinets</code> 是 AGPL-3.0 / 商业双授权；Vela 本体是 Apache-2.0（可进 MIT 产物）。
+  所以 Pine 的两个适配器合成<b>一个 AGPL 包</b> <code>dsh-invest-pine</code>，边界只划一次；
+  核心通过可选 peer 声明它，装不上就降级 —— 画布与画线照常可用，只有脚本动作回 <code>engine-missing</code>。
+  MIT 的包永远不 bundle AGPL 代码：<code>dsh-invest-backtest</code> 通过 <code>investEngines</code> 注册表<b>取用</b>它，两者各自发布。
+</div>
+
+<h3>5.3 输出给 agent 的形状</h3>
+
+<p>
+<code>chart.run_script</code> 默认<b>不返回整条序列</b>。一根 4 小时线跑 500 根、三个 plot 就是 1500 个数 ——
+那是烧上下文，不是让 agent 看见什么。
+</p>
+
+<pre><code>{
+  "series": [
+    { "title": "EMA 20", "last": 43210.5, "min": 41180.2, "max": 44050.9,
+      "changePct": 3.42, "bars": 500, "tail": [43210.5, 43190.0, 43155.4] }
+  ],
+  "crossings": [{ "time": 1732400000000, "kind": "up", "titles": ["EMA 20", "EMA 60"] }],
+  "warnings": []
+}</code></pre>
+
+<p>
+<code>tail</code> 默认 3 根，<code>last</code> 可放大到 500。要让 agent 看全序列，它应该先拿统计量、
+<b>再决定看哪几根</b>。这条和 CLI 的 <code>--limit</code>、<code>--fields</code> 是同一件事：<b>默认有界，投影优先</b>。
+</p>
+
+<div class="doc-note">
+  <b>两个引擎的数值一致性：</b>同一个脚本在两处跑，结果<b>本来就可能不一样</b> ——
+  图上是实时 bar，回测是文件里的历史 bar。这不是 bug，是信息。所以回测结果必须带上数据来源与范围，
+  界面也要显示它：「这条曲线是用哪份数据算的」不能靠记。
+</div>
+
+<h2 id="s6"><span class="doc-num">06</span>热重载：框架负责装载，dsh-invest 负责安全</h2>
 
 <figure class="doc-figure" data-diagram="04">
   <div class="doc-figure-inner"><svg viewBox="0 0 1080 620" role="img" lang="zh-CN" aria-labelledby="d4-archify-diagram-title d4-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
@@ -1718,10 +2124,10 @@ pre .t{color:#8fd0ff}
           </g>
         </g>
       </svg></div>
-  <figcaption>图 4：cordis 卸载旧 fiber、装载新 fiber；引擎在两者之间保持连接与落盘，并在新实例注册后接管投喂。</figcaption>
+  <figcaption>图 5：cordis 卸载旧 fiber、装载新 fiber；引擎在两者之间保持连接与落盘，并在新实例注册后接管投喂。</figcaption>
 </figure>
 
-<h3>3.1 框架已经负责的部分</h3>
+<h3>6.1 框架已经负责的部分</h3>
 <p>应用层插件是 cordis 插件，<b>装载、卸载与热重载都由框架完成</b>，<code>dsh-invest</code> 不需要自己实现加载器，也不需要发明 standby 协议。可以直接依赖的语义：</p>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>语义</th><th>依据</th></tr></thead>
@@ -1738,7 +2144,7 @@ pre .t{color:#8fd0ff}
   <b>因此热重载的时序不是「五步换血」，而是「旧的被 dispose、新的被 apply」。</b>框架在 <code>apply</code> 失败时会自动回滚到没有这个插件注册的状态，所以真正需要 <code>dsh-invest</code> 设计的，是<b>两次注册之间那段空档里引擎该怎么表现</b>。
 </div>
 
-<h3>3.2 dsh-invest 必须做的四件事</h3>
+<h3>6.2 dsh-invest 必须做的四件事</h3>
 <ol>
   <li><b>I/O 与状态不放在插件里。</b>socket、订阅表、RPC 关联表、文件句柄都在引擎，所以重载不重连、不丢在途请求、不影响落盘。这是「插件只交纯逻辑」这条设计规则真正的收益。</li>
   <li><b>注册即 effect，且插件不保存跨代际状态。</b>注册返回 disposer 交给 fiber；插件内部任何缓存、游标、累积量都属于本代际，代际结束即失效。需要跨代际的记忆（例如历史波动率）由引擎保管并作为 <code>EngineEvent</code> 的一部分传入。</li>
@@ -1750,7 +2156,7 @@ pre .t{color:#8fd0ff}
   <b>单消费者不变量：任意时刻，同一 topic 只有一个代际在消费。</b>热重载会比手工换代更频繁（改一次代码就触发一次），所以这条不变量更要紧：意图必须带 <code>generation</code>，引擎对落后代际一律拒绝，而不是"尽力处理"。
 </div>
 
-<h3>3.3 参数优先走 volatile 配置</h3>
+<h3>6.3 参数优先走 volatile 配置</h3>
 <p>并不是所有调整都需要重载。把阈值、窗口、权重这类参数声明成 volatile 配置字段，改它们时框架会原地提交新配置、<b>不重启 fiber</b>，因此没有无策略窗口、不重连、不丢在途请求。这是最便宜的一档，也应该是最常用的一档：<b>把可调参数都设计成 volatile，把必须改代码的情况降到最少。</b></p>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>调整对象</th><th>机制</th><th>代价</th></tr></thead>
@@ -1764,11 +2170,11 @@ pre .t{color:#8fd0ff}
   </tbody>
 </table></div>
 
-<h2 id="s4"><span class="doc-num">04</span>WebSocket 连接管理</h2>
+<h2 id="s7"><span class="doc-num">07</span>WebSocket 连接管理</h2>
 
 <p>引擎的第一个职责是把「连上一堆交易所」做成一件无聊的、可观测的、能自愈的事。应用层插件只提供 codec 与握手描述，<b>拨号、心跳、重连、订阅恢复、限速与队列全部在引擎里</b>——所以插件热重载不会导致重连。</p>
 
-<h3>4.1 每源一个连接 actor</h3>
+<h3>7.1 每源一个连接 actor</h3>
 <pre><code>idle → dialing → handshaking → ready ⇄ degraded
                      ↑                    │
                      └──── reconnecting ←──┘   (指数退避 + 抖动)</code></pre>
@@ -1780,7 +2186,7 @@ pre .t{color:#8fd0ff}
   <li><b>限速</b>：连接级与方法级两层令牌桶；上游限流时进入冷却而不是立刻重试。</li>
 </ul>
 
-<h3>4.2 背压与丢弃策略</h3>
+<h3>7.2 背压与丢弃策略</h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>数据类别</th><th>例子</th><th>丢弃策略</th><th>理由</th></tr></thead>
   <tbody>
@@ -1791,7 +2197,7 @@ pre .t{color:#8fd0ff}
   </tbody>
 </table></div>
 
-<h3>4.3 能力清单（capabilities）</h3>
+<h3>7.3 能力清单（capabilities）</h3>
 <pre><code><span class="c">// GET /v1/sources</span>
 {
   <span class="s">"sources"</span>: [{
@@ -1805,9 +2211,9 @@ pre .t{color:#8fd0ff}
 }</code></pre>
 <p><code>scope</code> 是通用透传的安全阀：token 决定能看见与调用哪些方法。没有这一步，一个通用 RPC 面等于把交易所完整权限交给模型。</p>
 
-<h2 id="s5"><span class="doc-num">05</span>HTTP 打进 WebSocket：RPC</h2>
+<h2 id="s8"><span class="doc-num">08</span>HTTP 打进 WebSocket：RPC</h2>
 
-<h3>5.1 帧格式</h3>
+<h3>8.1 帧格式</h3>
 <pre><code>{ <span class="s">"ch"</span>: <span class="s">"req"</span>, <span class="s">"id"</span>: <span class="s">"r-8f2a"</span>, <span class="s">"method"</span>: <span class="s">"market.bars"</span>,
   <span class="s">"params"</span>: { <span class="s">"symbol"</span>: <span class="s">"BTCUSDT"</span>, <span class="s">"tf"</span>: <span class="s">"1m"</span>, <span class="s">"limit"</span>: 120 }, <span class="s">"deadlineMs"</span>: 5000 }
 { <span class="s">"ch"</span>: <span class="s">"res"</span>, <span class="s">"id"</span>: <span class="s">"r-8f2a"</span>, <span class="s">"ok"</span>: <span class="k">true</span>, <span class="s">"result"</span>: { <span class="s">"bars"</span>: [<span class="s">"..."</span>] } }
@@ -1819,7 +2225,7 @@ pre .t{color:#8fd0ff}
   <li><b>有界</b>：在途上限，超过回 <code>429 backpressure</code>，不排队堆积。</li>
 </ul>
 
-<h3>5.2 幂等、对账与 <code>unknown</code></h3>
+<h3>8.2 幂等、对账与 <code>unknown</code></h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>方法类型</th><th>示例</th><th>超时 / 断链后</th></tr></thead>
   <tbody>
@@ -1832,10 +2238,10 @@ pre .t{color:#8fd0ff}
   <b>「超时 = 失败」是这套系统里最贵的误解。</b>一次下单请求超时，订单可能已经进入交易所。正确序列永远是：标记 <code>unknown</code> → 用业务幂等键查询 → 决定认领还是重发。重发<strong>必须复用同一个幂等键</strong>。
 </div>
 
-<h3>5.3 不是每个方法都走 WebSocket</h3>
+<h3>8.3 不是每个方法都走 WebSocket</h3>
 <p>查询常常可以走 WS，下单多数只有 REST。适配器为每个方法声明 <code>transport</code>；对调用方而言没有区别：<code>POST /v1/sources/{id}/call</code> 是唯一入口。这条规则让「给 Agent 开一个新能力」不会变成「给 Agent 开一个新接口」。</p>
 
-<h2 id="s6"><span class="doc-num">06</span>HTTP API 面</h2>
+<h2 id="s9"><span class="doc-num">09</span>HTTP API 面</h2>
 
 <div class="doc-tablewrap"><table>
   <thead><tr><th>方法 / 路径</th><th>调用方</th><th>说明</th></tr></thead>
@@ -1859,7 +2265,7 @@ pre .t{color:#8fd0ff}
   <b>不要自己起一个 HTTP 服务器。</b>宿主已经把 HTTP 面做成了服务：<code>packages/host/webserver</code> 提供 <code>ctx.webServer</code>，插件用 <code>export const inject = ['webServer']</code> 加 <code>ctx.effect(() =&gt; ctx.webServer.register({ kind: 'prefix', path: '/invest', handler }))</code> 挂上自己的路由（<code>packages/host/webserver/src/index.ts:47</code>、<code>:366</code>）。参考插件正是这么挂 <code>/sidebar/*</code> 的（<code>dsh-better-sidebar/src/index.ts:113</code>）。把路由交给宿主换来四件事：监听地址与端口由部署决定、TLS 与压缩统一、前缀冲突在注册时就报错、Agent 拿到的地址与其他宿主面一致。所以下表里的路径应当理解为 <code>/invest</code> 前缀下的子路由。
 </div>
 
-<h3>6.1 鉴权与凭据分层</h3>
+<h3>9.1 鉴权与凭据分层</h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>主体</th><th>凭据</th><th>可见范围</th></tr></thead>
   <tbody>
@@ -1870,10 +2276,10 @@ pre .t{color:#8fd0ff}
   </tbody>
 </table></div>
 
-<h3>6.2 CLI 与脚本</h3>
+<h3>9.2 CLI 与脚本</h3>
 <p>命令行是<b>独立交付物</b>：它只依赖本节的 HTTP 契约，不 import 引擎内部模块。<code>dsh-invest</code> 这个命令的名字、命令面、输出约定、退出码、配置与测试策略，全部放在下一节单独设计。</p>
 
-<h2 id="s7"><span class="doc-num">07</span>CLI：独立交付物</h2>
+<h2 id="s10"><span class="doc-num">10</span>CLI：独立交付物</h2>
 
 <p>命令行叫 <code>dsh-invest</code>，但它是<b>独立的一件东西</b>：独立包、独立版本节奏、只依赖 <code>dsh-invest</code> 对外暴露的 HTTP 契约，不 import 引擎内部模块。宿主、引擎、注册表怎么演进，CLI 只关心一件事——<code>GET /v1/openapi.json</code> 说了什么。</p>
 
@@ -1881,14 +2287,14 @@ pre .t{color:#8fd0ff}
   <b>为什么要把 CLI 拆出去。</b>① <b>版本解耦</b>：CLI 跟契约走，插件跟引擎走，二者可以各自发版；② <b>可复用</b>：人、Agent、运维脚本、CI、外部系统用的是同一套命令；③ <b>安全面更小</b>：CLI 只持 token，不含引擎代码、不碰凭据、不连交易所，可以装在没有宿主进程的机器上；④ <b>可测试</b>：契约测试与金样输出测试都不需要把宿主跑起来。
 </div>
 
-<h3>7.1 契约驱动，而不是手工对齐</h3>
+<h3>10.1 契约驱动，而不是手工对齐</h3>
 <ul>
   <li><code>GET /v1/openapi.json</code> 是唯一真源。CLI 的请求/响应类型由它生成，或至少由<b>契约测试</b>锁定：每个子命令都必须能在 OpenAPI 里找到对应端点，否则测试失败。</li>
   <li><code>dsh-invest schema</code> 打印契约，<code>dsh-invest schema --list</code> 打印命令清单。Agent 因此可以<b>自发现</b>能力，而不需要把命令表塞进提示词。</li>
   <li>启动时做一次 <code>apiVersion</code> 校验：宿主的主版本不认识就<b>直接失败</b>（退出码 7），而不是带着半懂的状态继续跑。</li>
 </ul>
 
-<h3>7.2 命令面</h3>
+<h3>10.2 命令面</h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>分组</th><th>命令</th><th>对应端点</th></tr></thead>
   <tbody>
@@ -1902,7 +2308,7 @@ pre .t{color:#8fd0ff}
   </tbody>
 </table></div>
 
-<h3>7.3 输出与退出码</h3>
+<h3>10.3 输出与退出码</h3>
 <pre><code>dsh-invest sources --json                                   <span class="c"># 有哪些源、哪些方法、是否 ready</span>
 dsh-invest call exchange-futures market.bars \
   --param symbol=BTCUSDT --param tf=1m --param limit=120 --json
@@ -1924,7 +2330,7 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   </tbody>
 </table></div>
 
-<h3>7.4 面向 Agent 的约定</h3>
+<h3>10.4 面向 Agent 的约定</h3>
 <ul>
   <li><b>默认就是 JSON</b>，人工可读的表格用 <code>--table</code> 显式打开；<b>stdout 只放结果，日志与审计行进 stderr</b>。</li>
   <li><b>默认有界</b>：列表命令都有默认 <code>--limit</code> 与上限，超限返回结构化错误而不是把数据倒出来；<code>--fields</code> 做投影，直接压低上下文占用。</li>
@@ -1934,7 +2340,7 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   <li><b>冷启动要快</b>：Agent 用 shell 调 CLI，每次多一次进程启动，控制在百毫秒量级，否则会挤占回合时间预算。</li>
 </ul>
 
-<h3>7.5 配置与凭据</h3>
+<h3>10.5 配置与凭据</h3>
 <ul>
   <li>地址与令牌：<code>--url</code> / <code>--token</code>，或环境变量 <code>DSH_INVEST_URL</code> / <code>DSH_INVEST_TOKEN</code>（由宿主在启动 Agent 时注入），或配置文件 <code>~/.config/dsh-invest/config.json</code>。</li>
   <li><b><code>--token</code> 不推荐</b>：会出现在进程列表与 shell 历史里；需要管道时用 <code>--token-stdin</code>。</li>
@@ -1942,7 +2348,7 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   <li>CLI 只持 Agent 的 scope 令牌，拿不到交易所密钥；<b>写方法的 scope 由服务端判定</b>，不是 CLI 自己决定。</li>
 </ul>
 
-<h3>7.6 CLI 不该做的事</h3>
+<h3>10.6 CLI 不该做的事</h3>
 <ul>
   <li><b>不做业务判断</b>：不算指标、不做风控、不决定路由；这些都在引擎与策略里。</li>
   <li><b>不直连交易所</b>，也不持有任何上流连接。</li>
@@ -1950,7 +2356,7 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   <li><b>不缓存权威状态</b>：本地只允许缓存 catalog 这类只读元数据，并且必须能 <code>--refresh</code> 强刷。</li>
 </ul>
 
-<h3>7.7 交付与测试</h3>
+<h3>10.7 交付与测试</h3>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>事项</th><th>做法</th></tr></thead>
   <tbody>
@@ -1962,9 +2368,33 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   </tbody>
 </table></div>
 
-<h2 id="s8"><span class="doc-num">08</span>client 半：UI 的边界</h2>
+<h2 id="s11"><span class="doc-num">11</span>client 半：从 UI 到执行体</h2>
 
-<p>client 半是同一插件的浏览器半边，只负责让人看见与让人确认。<b>它不持有交易状态，也不做交易判断</b>——所有判断都在 host 半，UI 只是 host 半状态的一个投影。</p>
+<p>
+client 半有两个身份，合并之后必须分开看：<b>页面</b>（让人看见、让人确认）与<b>执行体</b>（让 agent 调得动）。
+v1 只有前者；现在看盘、画线、跑 Pine 都需要 K 线在手上，所以后者也落在了这一侧。
+</p>
+
+<h3>11.1 页面、路径与 ready</h3>
+
+<p>
+tab 里不是一块面板，而是一个<b>有路径的小应用</b>：<code>chart</code>、<code>backtest</code>、<code>backtest/&lt;id&gt;</code>、
+<code>paper</code>、<code>live</code>（第一版只有 <code>chart</code>）。路径是动作面与界面之间唯一约定的东西 ——
+动作说「我要去 <code>backtest/&lt;id&gt;</code>」，界面负责在那个路径上把页面挂起来。
+</p>
+
+<div class="doc-flow">
+  <div class="doc-flow-step"><b>1 下发</b><em>宿主</em>navigate(path) 经 WS 到客户端</div>
+  <div class="doc-flow-step"><b>2 开窗</b><em>客户端</em>没有 tab 就 <code>openTab('invest')</code></div>
+  <div class="doc-flow-step"><b>3 路由</b><em>客户端</em>把路径投给路由器，页面挂载</div>
+  <div class="doc-flow-step"><b>4 注册</b><em>页面</em>把本页能执行的动作注册进 <code>investActions</code></div>
+  <div class="doc-flow-step"><b>5 回报</b><em>客户端</em>ready(path, actions[]) —— 宿主这才把动作发下去</div>
+</div>
+
+<p>
+ready 之前到达的动作<b>不排队、直接回 <code>ui-not-ready</code></b>，由 agent 决定要不要重试。
+排队看起来更友好，但它会让「动作到底执行了几次」变得不可推断 —— 而这是幂等与审计的前提。
+</p>
 
 <div class="doc-tablewrap"><table>
   <thead><tr><th>面板</th><th>展示什么</th><th>允许的操作</th></tr></thead>
@@ -1985,14 +2415,17 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   <li><b>如实显示降级。</b>换代中、数据不可信、插件 degraded 这些状态必须显式呈现，而不是让界面看起来一切正常。</li>
 </ul>
 <div class="doc-note">
-  <b>UI 掉线不影响交易。</b>client 半断开（刷新、关页、断网）只影响观测与人工操作；引擎在宿主进程里继续跑，连接、落盘、策略与注入都不受影响。这也是把 UI 做成半边而不是把逻辑塞进页面的原因。
+  <b>掉线影响什么。</b>宿主引擎不受影响：连接、落盘、策略与注入都在进程里继续跑。
+  受影响的是<b>客户端动作</b> —— 页面一关，<code>side: 'client'</code> 的动作全部变成 <code>client-unavailable</code>，
+  回测这类 host 动作照常。这就是「执行侧」这个字段存在的意义：它让「关掉浏览器会发生什么」有一个可读的答案，
+  而不是一句「看情况」。
 </div>
 
-<h2 id="s9"><span class="doc-num">09</span>提示词路由：意图与准入</h2>
+<h2 id="s12"><span class="doc-num">12</span>提示词路由：意图与准入</h2>
 
 <p>策略插件产出<b>意图</b>，引擎补齐幂等键与限流，注入门只做准入与执行。<b>决策与准入分离</b>这一点在插件化之后更重要：应用层策略不直接写会话，一切注入都经过准入门。</p>
 
-<h3>9.1 三个入口在不同会话状态下的真实行为</h3>
+<h3>12.1 三个入口在不同会话状态下的真实行为</h3>
 <p>来自 DeepSeek Harness 的服务定义与实现（<code>packages/core/agent/src/runtime-types.ts:209-241</code>、<code>packages/core/agent-loop/src/agent.ts:154-181</code>）：</p>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>会话状态</th><th><code>next-turn</code>（followup）</th><th><code>next-step</code>（steer）</th><th><code>context-only</code>（inject）</th></tr></thead>
@@ -2003,7 +2436,7 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   </tbody>
 </table></div>
 
-<h3>9.2 注入指令与回执</h3>
+<h3>12.2 注入指令与回执</h3>
 <pre><code>{ <span class="s">"type"</span>: <span class="s">"prompt.submit"</span>, <span class="s">"sessionId"</span>: <span class="s">"sess-btc-momentum"</span>,
   <span class="s">"route"</span>: <span class="s">"next-step"</span>, <span class="s">"priority"</span>: <span class="s">"high"</span>, <span class="s">"ttlMs"</span>: 3000,
   <span class="s">"fallback"</span>: <span class="s">"context-only"</span>, <span class="s">"coalesceKey"</span>: <span class="s">"risk:BTCUSDT"</span>,
@@ -2028,7 +2461,7 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   </tbody>
 </table></div>
 
-<h2 id="s10"><span class="doc-num">10</span>行情落盘与文件缓存</h2>
+<h2 id="s13"><span class="doc-num">13</span>行情落盘与文件缓存</h2>
 
 <p>落盘是历史的唯一真源，由引擎独占写入。硬要求：<b>写入绝不能同步阻塞事件循环</b>——否则每次轮转都会让 Agent 回合卡顿。</p>
 
@@ -2049,9 +2482,9 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   <li><b>读取侧：</b>先读 catalog 再读分片；永远带窗口与上限；大文件用 python/DuckDB 聚合后只打印结果；容忍坏尾行。</li>
 </ul>
 
-<h2 id="s11"><span class="doc-num">11</span>两条时序：数据面与控制面</h2>
+<h2 id="s14"><span class="doc-num">14</span>时序：数据面、控制面、图表与回测</h2>
 
-<h3>11.1 数据面：推送 → 落盘 → 策略 → 注入</h3>
+<h3>14.1 数据面：推送 → 落盘 → 策略 → 注入</h3>
 <figure class="doc-figure" data-diagram="02">
   <div class="doc-figure-inner"><svg viewBox="0 0 1080 660" role="img" lang="zh-CN" aria-labelledby="d2-archify-diagram-title d2-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
         <title id="d2-archify-diagram-title">数据面：推送、落盘、策略与注入</title>
@@ -2319,10 +2752,10 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
           </g>
         </g>
       </svg></div>
-  <figcaption>图 2：引擎持有连接与落盘，策略插件只接收事件、产出意图；缺口与断链作为降级事件显式传播。</figcaption>
+  <figcaption>图 3：引擎持有连接与落盘，策略插件只接收事件、产出意图；缺口与断链作为降级事件显式传播。</figcaption>
 </figure>
 
-<h3>11.2 控制面：HTTP 打进 WebSocket</h3>
+<h3>14.2 控制面：HTTP 打进 WebSocket</h3>
 <figure class="doc-figure" data-diagram="03">
   <div class="doc-figure-inner"><svg viewBox="0 0 1080 680" role="img" lang="zh-CN" aria-labelledby="d3-archify-diagram-title d3-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
         <title id="d3-archify-diagram-title">控制面：HTTP 调用打进 WebSocket</title>
@@ -2561,15 +2994,53 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
           </g>
         </g>
       </svg></div>
-  <figcaption>图 3：HTTP → 关联帧 → WebSocket → 回包 → HTTP；失败分支标记 unknown，异步回报按 route 决定是否唤醒。</figcaption>
+  <figcaption>图 4：HTTP → 关联帧 → WebSocket → 回包 → HTTP；失败分支标记 unknown，异步回报按 route 决定是否唤醒。</figcaption>
 </figure>
 <p>三个容易混淆的点：<b>第一</b>，Agent 调的是 shell，shell 再发 HTTP，中间多一次进程启动，CLI 冷启动必须快。<b>第二</b>，<code>200</code> / <code>202</code> 只代表这次调用有结果，不代表成交——成交通过订阅流回来。<b>第三</b>，是否因成交唤醒 Agent，由引擎按 <code>route</code> 决定，多数情况下落盘与审计就够了。</p>
 
-<h2 id="s12"><span class="doc-num">12</span>失败模式与防护</h2>
+<h3>14.3 图表闭环（client 侧动作）</h3>
+
+<div class="doc-flow">
+  <div class="doc-flow-step"><b>1 打开</b><em>人</em>右侧栏 → invest tab → 画布加载 Vela，连上数据源，读到 <code>chart.json</code></div>
+  <div class="doc-flow-step"><b>2 问</b><em>会话</em>「加一条 EMA20」</div>
+  <div class="doc-flow-step"><b>3 列能力</b><em>agent</em><code>list_actions({auto_open_path:"chart"})</code></div>
+  <div class="doc-flow-step"><b>4 执行</b><em>宿主 → 浏览器</em><code>chart.apply_script</code> 经 WS 下发，画布跑 Pine 并挂上去</div>
+  <div class="doc-flow-step"><b>5 落盘</b><em>浏览器 → 宿主</em><code>commit(patch, revision)</code>，revision+1，广播回所有页面</div>
+  <div class="doc-flow-step"><b>6 回话</b><em>agent</em>拿到 <code>revision</code> 与 <code>tail</code>，回「加好了，当前 43,210」</div>
+</div>
+
+<p>
+<b>人画线</b>走的是同一条路的后半段：Vela 的 <code>drawings</code> 变化 → 防抖 1 秒 → 一次 patch → 宿主落盘并广播。
+agent 下一次读文档（或调 <code>chart.get_state</code>）就能看见那条线。
+</p>
+
+<h3>14.4 回测闭环（host 侧动作）</h3>
+
+<div class="doc-flow">
+  <div class="doc-flow-step"><b>1 备料</b><em>agent</em>把数据写进 <code>backtest/&lt;name&gt;/data/</code></div>
+  <div class="doc-flow-step"><b>2 提交</b><em>agent</em><code>backtest.run</code>（<code>side: host</code>，<b>不需要 tab</b>）</div>
+  <div class="doc-flow-step"><b>3 编排</b><em>宿主</em>读文件 → 批量引擎跑同一份脚本 → 算指标</div>
+  <div class="doc-flow-step"><b>4 出报告</b><em>宿主</em>写 <code>result.json</code>，向文档追加一条 <code>reports[]</code></div>
+  <div class="doc-flow-step"><b>5 投影</b><em>客户端</em>若开着，经 WS 事件收到并渲染只读报告；不开也没关系</div>
+</div>
+
+<div class="doc-note">
+  <b>两条闭环的差别只有两点：</b>动作的 <code>side</code> 不同，以及<b>需不需要界面在场</b>。
+  前者决定谁来执行，后者决定关掉浏览器还能不能干活 —— 回测能，看盘不能。这正是「client 半是薄的」这句话的准确含义。
+</div>
+
+<h2 id="s15"><span class="doc-num">15</span>失败模式与防护</h2>
 
 <div class="doc-tablewrap"><table>
   <thead><tr><th>类别</th><th>失败</th><th>症状</th><th>防护</th></tr></thead>
   <tbody>
+    <tr><td rowspan="5">客户端侧<br>（合并新增）</td><td>页面没开</td><td>客户端动作无法执行</td><td><code>autoOpen</code> 请客户端导航并等 ready；确实没有页面则 <code>client-unavailable</code></td></tr>
+    <tr><td>标签页被系统挂起</td><td>WS 静默、命令不回</td><td>心跳；到点按 <code>timeout</code> 处理，先查 revision 再决定</td></tr>
+    <tr><td>两个标签页同时开</td><td>revision 打架</td><td>单执行体不变量：后连接者接管，旧者收到 <code>superseded</code> 转只读</td></tr>
+    <tr><td>脚本编译失败</td><td>图上什么都没有</td><td><code>script-error</code> 带行号；<b>不写文档、不推进 revision</b></td></tr>
+    <tr><td>数据源不可用 / 被墙</td><td>画布空白</td><td>画布自己给「数据源不可用 + 重试」；文档状态不受影响</td></tr>
+    <tr><td rowspan="2">图表文档<br>（合并新增）</td><td>revision 过期</td><td>agent 的写入被拒</td><td><code>stale-revision</code>：重读后在新版本上重做，<b>不合并</b>、不自动重放</td></tr>
+    <tr><td>文件被外部改坏</td><td>解析失败</td><td>保留最近一份可用快照；界面明确说「文档损坏，已用备份」，不静默</td></tr>
     <tr><td rowspan="5">插件与热重载</td><td><code>apply</code> 抛错 / 校验不过</td><td>新版本用不了</td><td>框架回滚它已注册的 effect；引擎保持「无该策略」状态，继续连接与落盘</td></tr>
     <tr><td>无策略窗口过长</td><td>插件加载失败或长时间未注册</td><td>监控窗口时长并告警；可选：窗口内用上一代参数产出保守的低优先级意图</td></tr>
     <tr><td>新旧同时产出意图</td><td>重复下单风险</td><td>单消费者不变量 + 代际号回传，<code>stale_generation</code> 直接拒绝</td></tr>
@@ -2594,11 +3065,17 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
   </tbody>
 </table></div>
 
-<h2 id="s13"><span class="doc-num">13</span>参数、上线清单与待定决策</h2>
+<h2 id="s16"><span class="doc-num">16</span>参数、上线清单与待定决策</h2>
 
 <div class="doc-tablewrap"><table>
   <thead><tr><th>参数</th><th>起点值</th><th>说明</th></tr></thead>
   <tbody>
+    <tr><td>动作超时（client）</td><td>20 s</td><td><code>apply_script</code> 要等历史 bar；<code>run_script</code> 可放宽到 30 s</td></tr>
+    <tr><td>页面 ready 等待</td><td>1 s × 10</td><td>超过即 <code>ui-not-ready</code>，由 agent 决定是否放弃</td></tr>
+    <tr><td>WS 心跳 / 重连</td><td>15 s / 0.5→30 s 抖动</td><td>两个心跳没来视为失联；重连后重报工作区与 revision</td></tr>
+    <tr><td><code>run_script</code> 默认 tail</td><td>3 根</td><td><code>last</code> 上限 500，超过截断并在 warnings 里说</td></tr>
+    <tr><td>文档写入</td><td>CAS + 250 ms 合批</td><td>拖动缩放期间只更新内存，松手提交一次</td></tr>
+    <tr><td>画线自动保存</td><td>1 s 防抖</td><td>Vela 的 <code>drawings</code> 变化 → 合批 → 一次 patch</td></tr>
     <tr><td>心跳 / 判死</td><td>15 秒 / 3 次未应答</td><td>按上游能力选择协议层或应用层心跳</td></tr>
     <tr><td>重连退避</td><td>0.5s → 30s，抖动 20%</td><td>连续失败进长冷却并告警</td></tr>
     <tr><td>RPC 超时</td><td>5 秒（查询）/ 10 秒（写）</td><td>写超时即标记 unknown</td></tr>
