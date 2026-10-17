@@ -219,12 +219,13 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   }
 
   /**
-   * 处理 ready:高水位以下的一律拒绝;高水位以上按「非活动连接接管」处理。
+   * 处理 ready:高水位以下的一律拒绝;高水位及以上由新连接接管。
    *
-   * 同 epoch 且 owner 还活着时**不接管**:一个被 supersede 的旧页面可能因为重连
-   * 或注册表变化再发一次同 epoch 的 ready,它不能把真正的 owner 挤掉(否则宿主会
-   * 把写请求发给一个只读页面)。owner 卸载/断开后,同 epoch 的 ready 才是刷新/重连
-   * 场景,应当接受。
+   * **同 epoch 也按接管处理**,即使旧 owner 的 socket 在服务端还挂着。原因:
+   * 睡醒/换网/代理杀连接时,客户端先知道自己的 socket 死了并重连,服务端却可能
+   * 迟迟收不到 FIN(没有心跳)。若同 epoch 重连被当成“旧页面重新自报”拒掉,
+   * 这个活着的页面就会永久只读、永远不再 ready —— 比一个时钟撞车的旧页面更糟。
+   * 僵尸页面的防线在客户端:收到 superseded 清 `lastReady`,只读后不再自报。
    *
    * 同一 socket 的重复 ready 原地更新,不给自己发 superseded。
    */
@@ -235,11 +236,6 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       return;
     }
     if (active !== undefined && active !== entry) {
-      if (frame.epoch === epochFloor && entries.has(active.socket)) {
-        // owner 还握着这个 epoch:新来的同 epoch 连接是旧页面在重新自报,拒绝它。
-        send(entry, { ch: 'evt', topic: 'superseded' });
-        return;
-      }
       send(active, { ch: 'evt', topic: 'superseded' });
       active.ready = undefined;
     }

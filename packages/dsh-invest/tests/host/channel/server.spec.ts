@@ -346,28 +346,35 @@ describe('epoch 接管', () => {
     socket.receive(ready({ path: 'backtest/1', epoch: 4 }));
 
     expect(channel.readyPath()).toBe('chart');
-    // 回退的 ready 不能接受;连它自己也要知道「你被淘汰了」。
+    // 回退的 ready 不能接受,也不改变任何活动状态;连它自己也要知道「你被淘汰了」。
+    expect(channel.paths()).toEqual(['chart']);
+    expect(channel.actions()).toEqual([ACTION]);
     expect(socket.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
     channel.dispose();
   });
 
-  test('owner 还活着时,同 epoch 的新 socket 被拒绝(旧页面不能重新自报)', () => {
+  test('同 epoch 的新 socket 接管(owner 的旧 socket 还没被服务端 reap)', () => {
+    /*
+     * 这是睡醒/换网的真实形态:客户端先发现自己的 socket 死了并重连,服务端却还
+     * 挂着那条旧 socket(没有 FIN、也没有心跳)。若同 epoch 重连被拒,活着的页面
+     * 会永久只读。所以同 epoch 必须按接管处理:新连接成为 owner,旧 socket 收到
+     * superseded。
+     */
     const channel = createChannel();
-    const owner = new FakeSocket();
-    const stale = new FakeSocket();
-    channel.attach(owner);
-    channel.attach(stale);
-    owner.receive(ready({ path: 'chart', epoch: 7 }));
-    stale.receive(ready({ path: 'chart', epoch: 7 }));
+    const staleOwner = new FakeSocket();
+    const reconnected = new FakeSocket();
+    channel.attach(staleOwner);
+    channel.attach(reconnected);
+    staleOwner.receive(ready({ path: 'chart', epoch: 7 }));
+    reconnected.receive(ready({ path: 'chart', epoch: 7 }));
 
     expect(channel.readyPath()).toBe('chart');
-    // owner 不受影响;新来的同 epoch 连接被拒。
-    expect(owner.frames()).toEqual([]);
-    expect(stale.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
-    // 请求仍然落在 owner 上。
+    expect(staleOwner.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    expect(reconnected.frames()).toEqual([]);
+    // 请求落在重连后的新连接上。
     void channel.request('chart.get_state', {});
-    expect(owner.sent.filter((text) => text.includes('"req"'))).toHaveLength(1);
-    expect(stale.sent.filter((text) => text.includes('"req"'))).toHaveLength(0);
+    expect(reconnected.sent.filter((text) => text.includes('"req"'))).toHaveLength(1);
+    expect(staleOwner.sent.filter((text) => text.includes('"req"'))).toHaveLength(0);
     channel.dispose();
   });
 
@@ -383,8 +390,9 @@ describe('epoch 接管', () => {
 
     refreshed.receive(ready({ path: 'chart', epoch: 7 }));
     expect(channel.readyPath()).toBe('chart');
-    // 只收到最初那次拒绝的 superseded。
-    expect(refreshed.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    // 同 epoch 从一开始就接管,所以 refreshed 不会收到 superseded;
+    // 它再 ready 一次仍是原地更新。
+    expect(refreshed.frames()).toEqual([]);
     channel.dispose();
   });
 
