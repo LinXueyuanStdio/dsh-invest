@@ -1,0 +1,499 @@
+/**
+ * 合并清单与 `invest_action` 工具。
+ *
+ * 钉的是**面向 agent 的那一个接口**:参数怎么解释、未知动作怎么回、参数预校验
+ * 有没有在派发前发生、没有客户端时清单怎么如实说,以及 `render` 能不能把每个
+ * 失败码讲成一句人话。这些错了,agent 只会看到「调了什么都没反应」。
+ * @module tests/host/actions/tool
+ */
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { validateArgs } from '../../../src/host/actions/args.ts';
+import { createBroker, type ClientFace } from '../../../src/host/actions/broker.ts';
+import { createActionRegistry } from '../../../src/host/actions/registry.ts';
+import {
+  TOOL_NAME,
+  invoke,
+  registerInvestActionTool,
+  renderResult,
+  type InvestActionToolDefinition,
+  type ToolsLike,
+} from '../../../src/host/actions/tool.ts';
+import { apply } from '../../../src/index.ts';
+import {
+  failure,
+  isRetryable,
+  type ActionErrorCode,
+  type ActionResult,
+  type InvestAction,
+  type InvestActionInfo,
+} from '../../../src/shared/actions.ts';
+import type { EngineInfo } from '../../../src/shared/engines.ts';
+
+/** `list_actions` 返回的清单形状。 */
+interface Manifest {
+  readonly actions: readonly InvestActionInfo[];
+  readonly client: { readonly connected: boolean; readonly paths: readonly string[] };
+  readonly engines: readonly EngineInfo[];
+}
+
+/** 一个宿主动作;默认把收到的参数原样回显。 */
+function hostAction(name: string, overrides: Partial<InvestAction> = {}): InvestAction {
+  return {
+    name,
+    side: 'host',
+    title: name,
+    args: { type: 'object' },
+    idempotency: 'pure',
+    run: async (args) => ({ echo: args }),
+    ...overrides,
+  };
+}
+
+/** 一个客户端动作的元数据(执行体在浏览器,这里只有清单)。 */
+function clientAction(name: string, args: Record<string, unknown> = { type: 'object' }): InvestActionInfo {
+  return {
+    name,
+    side: 'client',
+    title: name,
+    args,
+    autoOpen: 'chart',
+    idempotency: 'pure',
+  };
+}
+
+/** 造一个只装了给定动作的代理。 */
+function makeBroker(options: {
+  host?: readonly InvestAction[];
+  client?: readonly InvestActionInfo[];
+  face?: ClientFace;
+  engines?: () => readonly EngineInfo[];
+} = {}): ReturnType<typeof createBroker> {
+  const registry = createActionRegistry();
+  for (const action of options.host ?? []) registry.register(action);
+  return createBroker({
+    hostActions: registry,
+    clientActions: () => options.client ?? [],
+    ...(options.face === undefined ? {} : { client: options.face }),
+    ...(options.engines === undefined ? {} : { engines: options.engines }),
+  });
+}
+
+/** 取成功结果的 `result`;失败时让用例带着码失败。 */
+function manifestOf(result: ActionResult): Manifest {
+  if (!result.ok) throw new Error(`预期成功,实际是 ${result.code}: ${result.message}`);
+  return result.result as Manifest;
+}
+
+/** 断言失败码,并把失败结果返回给后续断言。 */
+function expectCode(result: ActionResult, code: ActionErrorCode): Extract<ActionResult, { ok: false }> {
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error(`预期失败码 ${code},实际成功`);
+  expect(result.code).toBe(code);
+  return result;
+}
+
+describe('list_actions 与合并清单', () => {
+  test('合并两侧清单,宿主动作只暴露元数据,没有客户端时如实说 false', async () => {
+    const broker = makeBroker({
+      host: [hostAction('backtest.run')],
+      client: [clientAction('chart.get_state')],
+    });
+    const manifest = manifestOf(await invoke(broker, { name: 'list_actions' }));
+
+    expect(manifest.actions.map((action) => action.name)).toEqual(['backtest.run', 'chart.get_state']);
+    expect(manifest.actions[0]).not.toHaveProperty('run');
+    expect(manifest.client).toEqual({ connected: false, paths: [] });
+    expect(manifest.engines).toEqual([]);
+  });
+
+  test('有客户端面时带上 connected 与 paths', async () => {
+    const face: ClientFace = {
+      connected: () => true,
+      paths: () => ['chart'],
+      request: async () => failure('not-implemented', '未接入'),
+      navigate: async () => {},
+    };
+    const broker = makeBroker({ face });
+    expect(broker.manifest().client).toEqual({ connected: true, paths: ['chart'] });
+  });
+
+  test('引擎清单来自注入的 provider,缺省为空', async () => {
+    const engines = (): readonly EngineInfo[] => [
+      { language: 'pine', side: 'client', incremental: true },
+    ];
+    expect(makeBroker({ engines }).manifest().engines).toEqual([
+      { language: 'pine', side: 'client', incremental: true },
+    ]);
+    expect(makeBroker().manifest().engines).toEqual([]);
+  });
+});
+
+describe('dispatch', () => {
+  test('未知动作回 action-unknown,且不可重试', async () => {
+    const result = expectCode(await makeBroker().dispatch('nope', {}), 'action-unknown');
+    expect(result.retryable).toBe(false);
+    expect(result.message).toContain('nope');
+  });
+
+  test('宿主动作直接执行并带回结果', async () => {
+    const broker = makeBroker({ host: [hostAction('echo')] });
+    expect(await broker.dispatch('echo', { a: 1 })).toEqual({
+      ok: true,
+      result: { echo: { a: 1 } },
+    });
+  });
+
+  test('省略参数时宿主动作收到空对象', async () => {
+    const broker = makeBroker({ host: [hostAction('echo')] });
+    expect(await broker.dispatch('echo', undefined)).toEqual({
+      ok: true,
+      result: { echo: {} },
+    });
+  });
+
+  test('宿主动作抛错被翻译成 script-error,消息里带动作名', async () => {
+    const broker = makeBroker({
+      host: [hostAction('backtest.run', {
+        run: async () => {
+          throw new Error('引擎崩了');
+        },
+      })],
+    });
+    const result = expectCode(await broker.dispatch('backtest.run', {}), 'script-error');
+    expect(result.retryable).toBe(false);
+    expect(result.message).toContain('backtest.run');
+    expect(result.message).toContain('引擎崩了');
+  });
+
+  test('非 Error 的抛出也能翻译', async () => {
+    const broker = makeBroker({
+      host: [hostAction('backtest.run', {
+        run: async () => {
+          throw '字符串错误';
+        },
+      })],
+    });
+    expect(expectCode(await broker.dispatch('backtest.run', {}), 'script-error').message)
+      .toContain('字符串错误');
+  });
+
+  test('参数在派发前按动作的 args schema 预校验', async () => {
+    const schema = {
+      type: 'object',
+      required: ['source'],
+      properties: {
+        source: { type: 'string' },
+        last: { type: 'integer', minimum: 1, maximum: 500 },
+      },
+    };
+    const broker = makeBroker({ host: [hostAction('chart.run_script', { args: schema })] });
+
+    expect(expectCode(await broker.dispatch('chart.run_script', {}), 'bad-args').message)
+      .toContain('source');
+    expect(expectCode(await broker.dispatch('chart.run_script', { source: 1 }), 'bad-args').message)
+      .toContain('string');
+    expect(expectCode(await broker.dispatch('chart.run_script', { source: 'x', last: 2.5 }), 'bad-args').message)
+      .toContain('integer');
+    expect(expectCode(await broker.dispatch('chart.run_script', { source: 'x', last: 0 }), 'bad-args').message)
+      .toContain('1');
+    expect(expectCode(await broker.dispatch('chart.run_script', { source: 'x', last: 501 }), 'bad-args').message)
+      .toContain('500');
+    expect(await broker.dispatch('chart.run_script', { source: 'x', last: 500 })).toMatchObject({ ok: true });
+  });
+
+  test('参数不合 schema 的客户端动作也先回 bad-args', async () => {
+    const broker = makeBroker({
+      client: [clientAction('chart.run_script', {
+        type: 'object',
+        required: ['source'],
+        properties: { source: { type: 'string' } },
+      })],
+    });
+    expectCode(await broker.dispatch('chart.run_script', {}), 'bad-args');
+  });
+
+  test('客户端动作在路由接入前明确回 not-implemented', async () => {
+    const broker = makeBroker({ client: [clientAction('chart.get_state')] });
+    expectCode(await broker.dispatch('chart.get_state', {}), 'not-implemented');
+  });
+});
+
+describe('参数预校验(JSON Schema 子集)', () => {
+  test('类型判断覆盖 object/array/string/number/integer/boolean/null', () => {
+    const cases: ReadonlyArray<readonly [string, unknown, boolean]> = [
+      ['object', { a: 1 }, true],
+      ['object', [], false],
+      ['array', [], true],
+      ['array', {}, false],
+      ['string', 'x', true],
+      ['string', 1, false],
+      ['number', 1.5, true],
+      ['number', Number.NaN, false],
+      ['integer', 2, true],
+      ['integer', 2.5, false],
+      ['boolean', true, true],
+      ['boolean', 0, false],
+      ['null', null, true],
+      ['null', undefined, false],
+      ['mystery', 1, true],
+    ];
+    for (const [type, value, passes] of cases) {
+      expect(validateArgs({ type }, value) === undefined, `${type} / ${String(value)}`).toBe(passes);
+    }
+  });
+
+  test('required 缺失时指出路径', () => {
+    expect(validateArgs({ type: 'object', required: ['source'] }, {})).toBe('args 缺少 source');
+  });
+
+  test('enum、minimum、maximum 都按声明拦截', () => {
+    expect(validateArgs({ type: 'string', enum: ['a', 'b'] }, 'c')).toContain('a / b');
+    expect(validateArgs({ type: 'number', minimum: 1 }, 0)).toContain('1');
+    expect(validateArgs({ type: 'number', maximum: 3 }, 4)).toContain('3');
+    expect(validateArgs({ type: 'string', enum: ['a'] }, 'a')).toBeUndefined();
+    expect(validateArgs({ type: 'number', minimum: 1, maximum: 3 }, 2)).toBeUndefined();
+  });
+
+  test('数组按 items 与长度约束校验,并带下标路径', () => {
+    const schema = {
+      type: 'array',
+      minItems: 1,
+      maxItems: 2,
+      items: { type: 'string' },
+    };
+    expect(validateArgs(schema, [])).toContain('至少 1');
+    expect(validateArgs(schema, ['a', 'b', 'c'])).toContain('至多 2');
+    expect(validateArgs(schema, ['a', 1])).toBe('args[1] 应为 string');
+    expect(validateArgs(schema, ['a'])).toBeUndefined();
+  });
+
+  test('嵌套对象逐层校验', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        nested: {
+          type: 'object',
+          required: ['count'],
+          properties: { count: { type: 'integer' } },
+        },
+      },
+    };
+    expect(validateArgs(schema, { nested: {} })).toBe('args.nested 缺少 count');
+    expect(validateArgs(schema, { nested: { count: 1.5 } })).toBe('args.nested.count 应为 integer');
+    expect(validateArgs(schema, { nested: { count: 1 } })).toBeUndefined();
+  });
+
+  test('不认识/不完整的 schema 一律放行(不把宿主变成第二套 JSON Schema)', () => {
+    expect(validateArgs(null as never, {})).toBeUndefined();
+    expect(validateArgs({ type: 'object', required: 1, properties: 1 } as never, {})).toBeUndefined();
+    expect(validateArgs({ type: 'array', items: [{}] } as never, ['x'])).toBeUndefined();
+    expect(validateArgs({ type: 'object', properties: { extra: { type: 'string' } } }, { other: 1 }))
+      .toBeUndefined();
+  });
+});
+
+describe('invoke(工具参数的形状)', () => {
+  test('非对象 / 缺 name / name 不是非空字符串都回 bad-args', async () => {
+    const broker = makeBroker();
+    for (const raw of [null, 'x', 1, [], {}, { name: '' }, { name: 1 }]) {
+      expect(expectCode(await invoke(broker, raw), 'bad-args').code).toBe('bad-args');
+    }
+  });
+
+  test('args 不是对象时回 bad-args', async () => {
+    const broker = makeBroker();
+    expectCode(await invoke(broker, { name: 'list_actions', args: 'x' }), 'bad-args');
+    expectCode(await invoke(broker, { name: 'list_actions', args: [] }), 'bad-args');
+    expectCode(await invoke(broker, { name: 'list_actions', args: null }), 'bad-args');
+  });
+
+  test('list_actions 是工具内处理的伪动作,不要求注册', async () => {
+    const broker = makeBroker();
+    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'invest' } });
+    expect(manifestOf(result).actions).toEqual([]);
+    expect(manifestOf(await invoke(broker, { name: 'list_actions' })).actions).toEqual([]);
+  });
+
+  test('具体动作缺省 args 视为空对象', async () => {
+    const broker = makeBroker({ host: [hostAction('echo')] });
+    expect(await invoke(broker, { name: 'echo' })).toEqual({
+      ok: true,
+      result: { echo: {} },
+    });
+  });
+});
+
+describe('render', () => {
+  const expectedText: Readonly<Record<ActionErrorCode, string>> = {
+    'bad-args': '参数',
+    'action-unknown': '动作',
+    'client-unavailable': '客户端',
+    'ui-not-ready': '页面',
+    'unknown-path': '路径',
+    timeout: '未知',
+    'engine-missing': '引擎',
+    'script-error': '脚本',
+    'stale-revision': '版本',
+    superseded: '接管',
+    'not-implemented': '尚未实现',
+  };
+
+  test('每个失败码都是一行独立、可读的文本', () => {
+    for (const [code, text] of Object.entries(expectedText) as Array<[ActionErrorCode, string]>) {
+      const line = renderResult(failure(code, `细节-${code}`));
+      expect(line).not.toContain('{');
+      expect(line).not.toContain('\n');
+      expect(line).toContain(code);
+      expect(line).toContain(text);
+      expect(line).toContain(`细节-${code}`);
+    }
+  });
+
+  test('timeout 说明状态未知,可重试码带出口', () => {
+    expect(renderResult(failure('timeout', '没回包'))).toContain('未知');
+    expect(renderResult(failure('ui-not-ready', '还没挂载'))).toContain('可重试');
+    expect(renderResult(failure('bad-args', '缺字段'))).not.toContain('可重试');
+  });
+
+  test('retryable 由码推导,不依赖调用方', () => {
+    expect(isRetryable('ui-not-ready')).toBe(true);
+    expect(isRetryable('timeout')).toBe(false);
+    expect(isRetryable('action-unknown')).toBe(false);
+    expect(isRetryable('client-unavailable')).toBe(false);
+    expect(failure('ui-not-ready', 'x')).toMatchObject({ retryable: true });
+    expect(failure('timeout', 'x')).toMatchObject({ retryable: false });
+  });
+
+  test('成功结果带 revision(如果有)', () => {
+    expect(renderResult({ ok: true, result: 1 })).toBe('完成');
+    expect(renderResult({ ok: true, result: 1, revision: 43 })).toContain('43');
+  });
+});
+
+describe('registerInvestActionTool', () => {
+  test('注册的定义可执行、可渲染,并返回 disposer', async () => {
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => {
+          definitions.length = 0;
+        };
+      },
+    };
+    const broker = makeBroker({ host: [hostAction('echo')] });
+    const dispose = registerInvestActionTool(tools, broker);
+
+    expect(definitions).toHaveLength(1);
+    const definition = definitions[0]!;
+    expect(definition.name).toBe(TOOL_NAME);
+    expect(definition.parameters).toMatchObject({ type: 'object', required: ['name'] });
+    expect(definition.output.schema).toEqual({ type: 'object' });
+
+    const ok = await definition.execute({ name: 'list_actions' });
+    expect(ok.ok).toBe(true);
+    expect(definition.output.render(ok)[0]).toMatchObject({ type: 'text' });
+    expect(definition.output.render(ok)[0]?.text).toContain('完成');
+
+    const bad = await definition.execute({ name: 'nope' });
+    expect(definition.output.render(bad)[0]?.text).toContain('action-unknown');
+
+    dispose();
+    expect(definitions).toHaveLength(0);
+  });
+});
+
+describe('apply 的接线', () => {
+  /** 宿主 ctx 的最小替身;inject 照 cordis 的语义只在依赖齐了才跑回调。 */
+  function fakeHost(services: Record<string, unknown> = {}): {
+    ctx: unknown;
+    routes: Array<{ kind: string; path: string }>;
+    tools: InvestActionToolDefinition[];
+  } {
+    const routes: Array<{ kind: string; path: string }> = [];
+    const tools: InvestActionToolDefinition[] = [];
+    const ctx = {
+      effect(fn: () => (() => void) | void) {
+        fn();
+      },
+      inject(
+        deps: readonly string[],
+        fn: (injected: { get(name: string): unknown }) => unknown,
+      ) {
+        const available: Record<string, unknown> = {
+          webServer: {
+            register(route: { kind: string; path: string }) {
+              routes.push(route);
+              return () => {};
+            },
+          },
+          ...services,
+        };
+        if (deps.every((dep) => available[dep] !== undefined)) {
+          fn({ get: (name) => available[name] });
+        }
+        return { dispose() {} };
+      },
+    };
+    return { ctx, routes, tools };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('tools 服务到场时注册 invest_action,并接上清单', async () => {
+    const tools: InvestActionToolDefinition[] = [];
+    const host = fakeHost({
+      tools: {
+        register(definition: InvestActionToolDefinition) {
+          tools.push(definition);
+          return () => {};
+        },
+      },
+    });
+
+    apply(host.ctx as never);
+
+    expect(host.routes).toHaveLength(1);
+    expect(tools).toHaveLength(1);
+    expect(tools[0]!.name).toBe(TOOL_NAME);
+    const result = await tools[0]!.execute({ name: 'list_actions' });
+    expect(manifestOf(result)).toEqual({
+      actions: [],
+      client: { connected: false, paths: [] },
+      engines: [],
+    });
+  });
+
+  test('tools 服务缺席时不抛错,路由照常注册', () => {
+    const host = fakeHost();
+    expect(() => apply(host.ctx as never)).not.toThrow();
+    expect(host.tools).toHaveLength(0);
+    expect(host.routes).toHaveLength(1);
+  });
+
+  test('tools 形状不符时降级,不抛错', () => {
+    const host = fakeHost({ tools: {} });
+    expect(() => apply(host.ctx as never)).not.toThrow();
+    expect(host.tools).toHaveLength(0);
+  });
+
+  test('tools.register 抛错时 apply 不抛错(工具接线失败不挡住插件)', () => {
+    const host = fakeHost({
+      tools: {
+        register() {
+          throw new Error('tool conflict');
+        },
+      },
+    });
+    expect(() => apply(host.ctx as never)).not.toThrow();
+    expect(host.routes).toHaveLength(1);
+  });
+});

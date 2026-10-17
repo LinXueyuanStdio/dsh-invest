@@ -34,6 +34,9 @@
  */
 
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
+import { createBroker } from './host/actions/broker.ts';
+import { createActionRegistry } from './host/actions/registry.ts';
+import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
@@ -199,6 +202,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return;
   }
   const store = new InvestStore();
+  // 动作注册表先建好:后续计划(回测/数据源/交易)往这里注册宿主侧动作,
+  // 而工具侧的 broker 只认注册表,不需要每次加动作都改入口。
+  const hostActions = createActionRegistry((message) => console.warn(`[dsh-invest] ${message}`));
   const disposers: Array<() => void> = [];
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {
@@ -249,6 +255,36 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   } catch (error) {
     console.warn(`[dsh-invest] 存储接线失败(界面不受影响,数据只存在内存里):${String(error)}`);
+  }
+  /*
+   * 工具:与路由、存储第三条独立的可选注入。
+   *
+   * `tools` 不是每个部署都有的服务,所以用动态 inject:缺席只少一个 agent 入口,
+   * 绝不能让插件 pending。broker 的客户端清单现在恒为空 —— 客户端动作要等
+   * `/dsh-invest/ws`(Task 3/4)接上,这里只保留它需要的 `ClientFace` 接缝。
+   */
+  try {
+    const fiber = ctx.inject(['tools'], (injected) => {
+      const tools = injected.get('tools') as ToolsLike | undefined;
+      if (tools === undefined || typeof tools.register !== 'function') {
+        console.info('[dsh-invest] tools 服务不可用,invest_action 工具未注册(其余功能不受影响)。');
+        return;
+      }
+      const broker = createBroker({
+        hostActions,
+        clientActions: () => [],
+      });
+      const dispose = registerInvestActionTool(tools, broker);
+      if (typeof dispose === 'function') {
+        disposers.push(dispose);
+      }
+      console.info('[dsh-invest] 已注册 invest_action 工具(动作从 list_actions 发现)');
+    });
+    if (fiber !== undefined && typeof fiber.dispose === 'function') {
+      disposers.push(() => fiber.dispose?.());
+    }
+  } catch (error) {
+    console.warn(`[dsh-invest] invest_action 接线失败(路由与界面不受影响):${String(error)}`);
   }
   ctx.effect(() => () => {
     for (const dispose of disposers.reverse()) {
