@@ -118,6 +118,21 @@ export function createBroker(deps: BrokerDeps): Broker {
         : undefined;
       const action = host ?? remote;
       if (action === undefined) {
+        /*
+         * 客户端动作的名字只在 ready 之后才可见(actions 来自 ready 上报)。在
+         * 「有 socket、页面还没就绪」的窗口里说 action-unknown 是错的:那个码不可
+         * 重试,而这里其实等一秒就会好。只有页面已 ready(它报过清单)或压根没有
+         * 客户端面时,未知才是真的未知。
+         */
+        if (client !== undefined) {
+          try {
+            if (client.connected() && client.readyPath() === undefined) {
+              return failure('ui-not-ready', `${name}:页面还没就绪,动作清单要等 ready 后才可见`);
+            }
+          } catch (error) {
+            return clientFaceFailure(name, error);
+          }
+        }
         return failure('action-unknown', `没有这个动作:${name}`);
       }
       // 预校验在派发**之前**:让 `bad-args` 成为唯一能解释「参数不对」的码,
@@ -134,14 +149,20 @@ export function createBroker(deps: BrokerDeps): Broker {
     },
 
     openPath(path) {
-      if (client === undefined || !client.connected()) {
+      if (client === undefined) {
         // 发现调用(列清单)在没有页面时也必须工作:这里不是失败,只是没有可执行体。
         return { ok: true, result: null };
       }
-      const missing = missingPath(client, path);
-      if (missing !== undefined) return failure('unknown-path', missing);
-      client.navigate(path);
-      return { ok: true, result: null };
+      try {
+        if (!client.connected()) return { ok: true, result: null };
+        const missing = missingPath(client, path);
+        if (missing !== undefined) return failure('unknown-path', missing);
+        client.navigate(path);
+        return { ok: true, result: null };
+      } catch (error) {
+        // 客户端面自己坏了也要有返回值:openPath 的调用方是 invoke,它不该 catch。
+        return clientFaceFailure(`openPath(${path})`, error);
+      }
     },
   };
 }
@@ -154,16 +175,33 @@ const OPEN_TIMEOUT_MS = 10_000;
 /**
  * 目标路径是否「确定不存在」。
  *
- * `paths()` 为空表示客户端没有报(或还没 ready),那是一种**不知道**,不能当成
- * 「不存在」—— 否则第一个动作会在页面刚连上时被误判成 `unknown-path`。
+ * 空 `paths()` 有两种含义,不能混:
+ *  · 页面还没 ready —— 客户端还没报,这是**不知道**,放行去导航;
+ *  · 页面已 ready 但报空 —— 它明确说了「我一个路径都没有」,这是**确定缺失**。
+ * 混掉的后果:第一种会让第一个动作被误判成 `unknown-path`,第二种会让导航到
+ * 一个不存在的页面白等 10 秒。
  * @param client - 客户端面。
  * @param path - 目标路径。
  * @returns 一句带可用路径的说明;不存在时 undefined。
  */
 function missingPath(client: ClientFace, path: string): string | undefined {
   const known = client.paths();
-  if (known.length === 0 || known.includes(path)) return undefined;
-  return `客户端没有路径 ${path}(可用:${known.join(', ')})`;
+  if (known.includes(path)) return undefined;
+  if (known.length === 0 && client.readyPath() === undefined) return undefined;
+  return `客户端没有路径 ${path}(可用:${known.length === 0 ? '无' : known.join(', ')})`;
+}
+
+/**
+ * 客户端面自己抛错时的统一收尾。
+ *
+ * 失败码用 `timeout` 而不是新码:请求可能已经到达页面,状态同样未知。
+ * @param action - 动作名或调用点。
+ * @param error - 抛出的值。
+ * @returns 失败结果。
+ */
+function clientFaceFailure(action: string, error: unknown): ActionResult {
+  const message = error instanceof Error ? error.message : String(error);
+  return failure('timeout', `${action}:客户端面调用失败,动作状态未知(${message})`);
 }
 
 /**
@@ -182,29 +220,34 @@ async function runClient(
   args: unknown,
   client: ClientFace | undefined,
 ): Promise<ActionResult> {
-  if (client === undefined || !client.connected()) {
-    return failure('client-unavailable', `${action.name}:没有客户端页面连接(先打开 dsh-invest 面板)`);
-  }
-  if (action.autoOpen !== undefined) {
-    const missing = missingPath(client, action.autoOpen);
-    if (missing !== undefined) return failure('unknown-path', `${action.name}:${missing}`);
-    if (client.readyPath() !== action.autoOpen) {
-      client.navigate(action.autoOpen);
-      const ready = await client.waitReady(action.autoOpen, OPEN_TIMEOUT_MS);
-      if (!ready) {
-        return failure(
-          'ui-not-ready',
-          `${action.name}:已请求打开 ${action.autoOpen},但页面未在 ${OPEN_TIMEOUT_MS / 1000}s 内就绪`,
-        );
-      }
-      // ready 之后再查一次:页面可能开起来了,但它报的路径清单里没有这个目的地。
-      const after = missingPath(client, action.autoOpen);
-      if (after !== undefined) return failure('unknown-path', `${action.name}:${after}`);
+  try {
+    if (client === undefined || !client.connected()) {
+      return failure('client-unavailable', `${action.name}:没有客户端页面连接(先打开 dsh-invest 面板)`);
     }
-  } else if (client.readyPath() === undefined) {
-    return failure('ui-not-ready', `${action.name}:页面还没就绪`);
+    if (action.autoOpen !== undefined) {
+      const missing = missingPath(client, action.autoOpen);
+      if (missing !== undefined) return failure('unknown-path', `${action.name}:${missing}`);
+      if (client.readyPath() !== action.autoOpen) {
+        client.navigate(action.autoOpen);
+        const ready = await client.waitReady(action.autoOpen, OPEN_TIMEOUT_MS);
+        if (!ready) {
+          return failure(
+            'ui-not-ready',
+            `${action.name}:已请求打开 ${action.autoOpen},但页面未在 ${OPEN_TIMEOUT_MS / 1000}s 内就绪`,
+          );
+        }
+        // ready 之后再查一次:页面可能开起来了,但它报的路径清单里没有这个目的地。
+        const after = missingPath(client, action.autoOpen);
+        if (after !== undefined) return failure('unknown-path', `${action.name}:${after}`);
+      }
+    } else if (client.readyPath() === undefined) {
+      return failure('ui-not-ready', `${action.name}:页面还没就绪`);
+    }
+    return await client.request(action.name, args, action.timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS);
+  } catch (error) {
+    // 客户端面是外部实现:它抛错不能变成 dispatch 的异常。
+    return clientFaceFailure(action.name, error);
   }
-  return client.request(action.name, args, action.timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS);
 }
 
 /**

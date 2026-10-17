@@ -13,6 +13,8 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import { createBroker, type Broker, type ClientFace } from '../../../src/host/actions/broker.ts';
+import { createChannel, type ChannelSocket } from '../../../src/host/channel/server.ts';
+import type { HostFrame } from '../../../src/host/channel/frames.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import { invoke, registerInvestActionTool, type InvestActionToolDefinition } from '../../../src/host/actions/tool.ts';
 import {
@@ -79,6 +81,40 @@ function makeBroker(options: {
     ...(options.face === undefined ? {} : { client: options.face }),
     ...(options.engines === undefined ? {} : { engines: options.engines }),
   });
+}
+
+/** 真实通道的替身 socket:只实现 ChannelSocket,没有静态 ready 状态。 */
+class FakeSocket implements ChannelSocket {
+  readonly sent: string[] = [];
+  private messageListeners: Array<(data: unknown) => void> = [];
+  private closeListeners: Array<() => void> = [];
+  private errorListeners: Array<(error: unknown) => void> = [];
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    for (const listener of this.closeListeners) listener();
+  }
+
+  on(event: 'message', listener: (data: unknown) => void): void;
+  on(event: 'close', listener: () => void): void;
+  on(event: 'error', listener: (error: unknown) => void): void;
+  on(event: string, listener: ((data: unknown) => void) | (() => void)): void {
+    if (event === 'message') this.messageListeners.push(listener as (data: unknown) => void);
+    else if (event === 'error') this.errorListeners.push(listener as (error: unknown) => void);
+    else this.closeListeners.push(listener as () => void);
+  }
+
+  receive(frame: unknown): void {
+    const text = typeof frame === 'string' ? frame : JSON.stringify(frame);
+    for (const listener of this.messageListeners) listener(text);
+  }
+
+  frames(): HostFrame[] {
+    return this.sent.map((text) => JSON.parse(text) as HostFrame);
+  }
 }
 
 /** 断言失败码,并把失败结果返回给后续断言。 */
@@ -272,9 +308,10 @@ describe('dispatch:未知路径', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  test('paths 还是空(客户端没报)时不拦,交给导航', async () => {
+  test('未 ready 的空 paths 不拦(不知道);ready 后仍报空才 unknown-path', async () => {
     let readyPath: string | undefined;
     const navigate = vi.fn();
+    const request = vi.fn(async () => ({ ok: true, result: null }) as ActionResult);
     const broker = makeBroker({
       clientActions: [clientAction()],
       face: face({
@@ -282,13 +319,17 @@ describe('dispatch:未知路径', () => {
         readyPath: () => readyPath,
         navigate,
         waitReady: async () => {
+          // 页面确实 ready 了,但它报的 paths 是空的:这是「确定没有」。
           readyPath = 'chart';
           return true;
         },
+        request,
       }),
     });
-    expect((await broker.dispatch('chart.run_script', {}))).toMatchObject({ ok: true });
+    const result = expectCode(await broker.dispatch('chart.run_script', {}), 'unknown-path');
+    expect(result.message).toContain('无');
     expect(navigate).toHaveBeenCalledWith('chart');
+    expect(request).not.toHaveBeenCalled();
   });
 });
 
@@ -408,5 +449,184 @@ describe('list_actions 的 auto_open_path', () => {
     }).properties.args;
     expect(args.properties.auto_open_path?.type).toBe('string');
     expect(args.description).toContain('auto_open_path');
+  });
+});
+
+
+describe('真实通道 + 代理(integration)', () => {
+  test('ready 之前动作名不可见:回可重试的 ui-not-ready,而不是 action-unknown', async () => {
+    const channel = createChannel();
+    const broker = createBroker({
+      hostActions: createActionRegistry(),
+      client: channel,
+      clientActions: () => channel.actions(),
+    });
+    const socket = new FakeSocket();
+    channel.attach(socket);
+
+    const before = expectCode(await broker.dispatch('chart.get_state', {}), 'ui-not-ready');
+    expect(before.retryable).toBe(true);
+    expect(socket.sent).toEqual([]);
+
+    channel.dispose();
+  });
+
+  test('ready 上报动作之后:同一个代理把请求路由到通道并拿回结果', async () => {
+    const channel = createChannel();
+    const broker = createBroker({
+      hostActions: createActionRegistry(),
+      client: channel,
+      clientActions: () => channel.actions(),
+    });
+    const socket = new FakeSocket();
+    channel.attach(socket);
+
+    socket.receive({
+      ch: 'evt',
+      topic: 'ready',
+      path: 'chart',
+      paths: ['chart'],
+      actions: [clientAction('chart.get_state')],
+      engines: [],
+      epoch: 1,
+    });
+
+    const pending = broker.dispatch('chart.get_state', { probe: true });
+    const [req] = socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    expect(req).toMatchObject({ ch: 'req', action: 'chart.get_state', args: { probe: true } });
+    socket.receive({ ch: 'res', id: req!.id, ok: true, result: { pong: true } });
+
+    expect(await pending).toEqual({ ok: true, result: { pong: true } });
+    channel.dispose();
+  });
+
+  test('ready 之后仍不认识的名字才是 action-unknown', async () => {
+    const channel = createChannel();
+    const broker = createBroker({
+      hostActions: createActionRegistry(),
+      client: channel,
+      clientActions: () => channel.actions(),
+    });
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive({
+      ch: 'evt',
+      topic: 'ready',
+      path: 'chart',
+      paths: ['chart'],
+      actions: [clientAction('chart.get_state')],
+      engines: [],
+      epoch: 1,
+    });
+
+    expectCode(await broker.dispatch('nope', {}), 'action-unknown');
+    channel.dispose();
+  });
+
+  test('没有客户端面时名字未知仍是 action-unknown(没有页面可等)', async () => {
+    expectCode(await makeBroker().dispatch('nope', {}), 'action-unknown');
+  });
+});
+
+describe('ready 页面报告空 paths', () => {
+  test('ready 且 paths 为空 = 确定没有路径:未知目标立刻 unknown-path', async () => {
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({ readyPath: () => 'chart', paths: () => [] }),
+    });
+    const result = expectCode(await broker.dispatch('chart.run_script', {}), 'unknown-path');
+    expect(result.message).toContain('chart');
+  });
+
+  test('openPath 同样把 ready 的空 paths 当作确定缺失', () => {
+    const broker = makeBroker({ face: face({ readyPath: () => 'chart', paths: () => [] }) });
+    expectCode(broker.openPath('chart'), 'unknown-path');
+  });
+
+  test('未 ready 的空 paths 仍是「不知道」,允许导航', () => {
+    const navigate = vi.fn();
+    const broker = makeBroker({
+      face: face({ readyPath: () => undefined, paths: () => [], navigate }),
+    });
+    expect(broker.openPath('chart')).toMatchObject({ ok: true });
+    expect(navigate).toHaveBeenCalledWith('chart');
+  });
+});
+
+describe('客户端面抛错时不逃出 dispatch/invoke', () => {
+  test('request 抛错 → timeout,消息说明状态未知', async () => {
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({
+        request: async () => {
+          throw new Error('socket exploded');
+        },
+      }),
+    });
+    const result = expectCode(await broker.dispatch('chart.run_script', {}), 'timeout');
+    expect(result.retryable).toBe(false);
+    expect(result.message).toContain('状态未知');
+  });
+
+  test('navigate 抛错 → timeout', async () => {
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({
+        readyPath: () => undefined,
+        navigate: () => {
+          throw new Error('navigate exploded');
+        },
+      }),
+    });
+    expectCode(await broker.dispatch('chart.run_script', {}), 'timeout');
+  });
+
+  test('waitReady 抛错 → timeout', async () => {
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({
+        readyPath: () => undefined,
+        waitReady: async () => {
+          throw new Error('wait exploded');
+        },
+      }),
+    });
+    expectCode(await broker.dispatch('chart.run_script', {}), 'timeout');
+  });
+
+  test('connected 本身抛错时,未知名字也收敛成 timeout', async () => {
+    const broker = makeBroker({
+      face: face({
+        connected: () => {
+          throw new Error('connection state exploded');
+        },
+      }),
+    });
+    const result = expectCode(await broker.dispatch('nope', {}), 'timeout');
+    expect(result.message).toContain('状态未知');
+  });
+
+  test('非 Error 的抛出也能收敛成 timeout', async () => {
+    const broker = makeBroker({
+      clientActions: [clientAction()],
+      face: face({
+        request: async () => {
+          throw '字符串炸了';
+        },
+      }),
+    });
+    const result = expectCode(await broker.dispatch('chart.run_script', {}), 'timeout');
+    expect(result.message).toContain('字符串炸了');
+  });
+
+  test('openPath 的 navigate 抛错 → timeout,不抛给调用方', () => {
+    const broker = makeBroker({
+      face: face({
+        navigate: () => {
+          throw new Error('navigate exploded');
+        },
+      }),
+    });
+    expectCode(broker.openPath('chart'), 'timeout');
   });
 });
