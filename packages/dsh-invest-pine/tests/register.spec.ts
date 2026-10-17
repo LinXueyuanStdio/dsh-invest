@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as host from '../src/index.ts';
 import * as client from '../src/client/index.ts';
+import { registerEngine } from '../src/shared/register.ts';
 import type { EngineInfo, InvestEngine } from 'dsh-invest';
 
 interface FakeRegistry {
@@ -18,6 +19,7 @@ interface FakeRegistry {
 
 interface InjectedLike {
   get(name: string): unknown;
+  effect?(fn: () => () => void, label?: string): unknown;
 }
 
 interface CtxOptions {
@@ -26,6 +28,10 @@ interface CtxOptions {
   withGet?: boolean;
   withInject?: boolean;
   withEffect?: boolean;
+  /** 注入回调收到的对象自带 effect。 */
+  injectedEffect?: boolean;
+  /** 外层 effect 先调用回调、再抛错。 */
+  effectThrows?: boolean;
   /** true = 服务稍后到位,由 `deliver` 触发注入回调。 */
   defer?: boolean;
 }
@@ -51,11 +57,21 @@ function setup(options: CtxOptions = {}) {
   const serviceAtApply = 'serviceAtApply' in options ? options.serviceAtApply : registry;
   const serviceAtInject = 'serviceAtInject' in options ? options.serviceAtInject : registry;
   const effects: { dispose: () => void; label?: string }[] = [];
+  const injectedEffects: { dispose: () => void; label?: string }[] = [];
   let pending: ((injected: InjectedLike) => void) | undefined;
 
+  const injected = (service: unknown): InjectedLike => {
+    const face: InjectedLike = { get: () => service };
+    if (options.injectedEffect === true) {
+      face.effect = (fn, label) => {
+        injectedEffects.push({ dispose: fn(), label });
+      };
+    }
+    return face;
+  };
   const deliver = (service: unknown = serviceAtInject): void => {
     if (pending === undefined) throw new Error('inject 回调还没被登记');
-    pending({ get: () => service });
+    pending(injected(service));
   };
 
   const ctx: Record<string, unknown> = {};
@@ -63,19 +79,20 @@ function setup(options: CtxOptions = {}) {
     ctx.get = (name: string): unknown => (name === 'investEngines' ? serviceAtApply : undefined);
   }
   if (options.withInject !== false) {
-    ctx.inject = (deps: readonly string[], fn: (injected: InjectedLike) => void): void => {
+    ctx.inject = (deps: readonly string[], fn: (injectedFace: InjectedLike) => void): void => {
       expect(deps).toEqual(['investEngines']);
       if (options.defer === true) pending = fn;
-      else fn({ get: () => serviceAtInject });
+      else fn(injected(serviceAtInject));
     };
   }
   if (options.withEffect !== false) {
     ctx.effect = (fn: () => () => void, label?: string): void => {
       effects.push({ dispose: fn(), label });
+      if (options.effectThrows === true) throw new Error('effect rejected');
     };
   }
 
-  return { ctx, registry, effects, deliver };
+  return { ctx, registry, effects, injectedEffects, deliver };
 }
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -104,9 +121,15 @@ describe.each([
     expect(registry.get('pine')).toMatchObject({
       language: 'pine',
       side,
-      capabilities: { incremental: true, visibleRange: true, inputs: true },
+      capabilities: side === 'client'
+        ? { incremental: true, visibleRange: true, inputs: false }
+        : { incremental: false, visibleRange: false, inputs: false },
     });
-    expect(registry.list()).toEqual([{ language: 'pine', side, incremental: true }]);
+    expect(registry.list()).toEqual([{
+      language: 'pine',
+      side,
+      incremental: side === 'client',
+    }]);
     expect(effects).toHaveLength(1);
     expect(effects[0]?.label).toBe(`pine:${side}`);
 
@@ -114,6 +137,40 @@ describe.each([
     expect(registry.get('pine')).toBeUndefined();
     // 没有服务缺席/形状不符的告警:这是一条干净路径。
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('注入回调自带 effect 时优先用它,外层 effect 不参与', () => {
+    const { ctx, registry, effects, injectedEffects } = setup({ injectedEffect: true });
+    half.apply(ctx as never);
+
+    expect(effects).toHaveLength(0);
+    expect(injectedEffects).toHaveLength(1);
+    expect(injectedEffects[0]?.label).toBe(`pine:${side}`);
+    expect(registry.get('pine')).toBeDefined();
+
+    injectedEffects[0]?.dispose();
+    expect(registry.get('pine')).toBeUndefined();
+  });
+
+  it('注册表拒绝(同语言重复)只告警,不把 apply 打挂', () => {
+    const failing = {
+      register: () => { throw new Error('duplicate pine'); },
+    };
+    const { ctx, effects } = setup({ serviceAtApply: failing, serviceAtInject: failing });
+
+    expect(() => half.apply(ctx as never)).not.toThrow();
+    expect(effects).toHaveLength(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('引擎注册失败');
+    expect(String(warn.mock.calls[0]?.[0])).toContain('duplicate pine');
+  });
+
+  it('effect 本身拒绝时只告警,不把 apply 打挂', () => {
+    const { ctx, registry } = setup({ effectThrows: true });
+
+    expect(() => half.apply(ctx as never)).not.toThrow();
+    // 回调已经执行(注册成功),effect 的拒绝只影响卸载钩子。
+    expect(registry.get('pine')).toBeDefined();
+    expect(String(warn.mock.calls[0]?.[0])).toContain('引擎注册失败');
   });
 
   it('apply 时服务缺席只告警,不抛错;服务到位后再注册', () => {
@@ -165,6 +222,32 @@ describe.each([
   });
 });
 
+describe('registerEngine 的失败隔离', () => {
+  it('引擎构造失败只告警,不注册也不抛错', () => {
+    const { ctx, registry } = setup();
+
+    expect(() => registerEngine(ctx as never, {
+      label: 'pine:test',
+      create: () => { throw new Error('boom'); },
+    })).not.toThrow();
+
+    expect(registry.get('pine')).toBeUndefined();
+    expect(String(warn.mock.calls[0]?.[0])).toContain('引擎构造失败');
+    expect(String(warn.mock.calls[0]?.[0])).toContain('boom');
+  });
+
+  it('构造抛非 Error 时也退化成字符串告警', () => {
+    const { ctx } = setup();
+
+    expect(() => registerEngine(ctx as never, {
+      label: 'pine:test',
+      create: () => { throw 'plain string'; },
+    })).not.toThrow();
+
+    expect(String(warn.mock.calls[0]?.[0])).toContain('plain string');
+  });
+});
+
 describe('值层面的依赖边界', () => {
   const sources = [
     'src/index.ts',
@@ -175,10 +258,11 @@ describe('值层面的依赖边界', () => {
     'src/shared/run.ts',
   ];
 
-  it('核心只以 `import type` 出现,没有值 import / 值 re-export', async () => {
+  it('核心只以 `import type` 出现,没有值 import / 值 re-export / 副作用 import', async () => {
     for (const source of sources) {
       const text = await readFile(new URL(`../${source}`, import.meta.url), 'utf8');
       expect(text, source).not.toMatch(/import\s+(?!type\b)[^;\n]*from\s+['"]dsh-invest['"]/);
+      expect(text, source).not.toMatch(/import\s+['"]dsh-invest['"]/);
       expect(text, source).not.toMatch(/export\s+(?!type\b)[^;\n]*from\s+['"]dsh-invest['"]/);
     }
   });

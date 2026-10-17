@@ -42,14 +42,15 @@ beforeEach(() => {
 
 afterEach(() => {
   warn.mockRestore();
+  vi.unstubAllGlobals();
 });
 
 describe('createPineEngine', () => {
-  it('声明 pine / client / 三项能力', () => {
+  it('声明 pine / client / 能力(未接通的 inputs 诚实报 false)', () => {
     const engine = createPineEngine({ runtime: { run: vi.fn() } });
     expect(engine.language).toBe('pine');
     expect(engine.side).toBe('client');
-    expect(engine.capabilities).toEqual({ incremental: true, visibleRange: true, inputs: true });
+    expect(engine.capabilities).toEqual({ incremental: true, visibleRange: true, inputs: false });
   });
 
   it('注入了 runtime 时原样委托(含 inputs 与 signal)', async () => {
@@ -84,28 +85,58 @@ describe('createPineEngine', () => {
           data: [{ value: 11, options: {} }],
         },
         Empty: { title: 'Empty' },
+        Broken: null,
         __labels__: { data: [{ value: [] }] },
       },
       warnings: [
         { message: 'out of bounds', method: 'series.get', bar: 3 },
+        { message: 'explicit line', line: 12, bar: 99 },
+        { message: 'no position' },
         { method: 'anonymous' },
       ],
     });
 
     const output = await createPineEngine().run('plot(close)', BARS);
 
+    // values 与输入 bars 等长(这里 2 根);短序列补 null。
     expect(output.plots).toEqual([
       // 没有 title 时用 plots 的 key;颜色从第一个数据点取。
       { title: '#0', color: '#2962ff', values: [10.5, null] },
       // 条目级颜色优先于数据点颜色。
-      { title: 'Close', color: '#F23645', values: [12] },
-      // 完全没有颜色时不写 color 字段;没有 data 时 values 是空数组。
-      { title: 'Open', values: [11] },
-      { title: 'Empty', values: [] },
+      { title: 'Close', color: '#F23645', values: [12, null] },
+      // 完全没有颜色时不写 color 字段。
+      { title: 'Open', values: [11, null] },
+      { title: 'Empty', values: [null, null] },
+      // 非对象条目退化成一条空线,而不是让整次运行失败。
+      { title: 'Broken', values: [null, null] },
     ]);
-    expect(output.warnings).toEqual([{ message: 'out of bounds' }]);
+    expect(output.warnings).toEqual([
+      // pinets 的 bar 是 0 基,契约的 line 是 1 基。
+      { message: 'out of bounds', line: 4 },
+      // 显式 line 优先于 bar。
+      { message: 'explicit line', line: 12 },
+      { message: 'no position' },
+    ]);
     // key 以 __ 开头的是绘图容器,不是指标线。
     expect(output.plots.some((plot) => plot.title.startsWith('__'))).toBe(false);
+  });
+
+  it('values 与 barCount 对齐:短序列补 null,长序列截断', async () => {
+    pinets.run.mockResolvedValueOnce({
+      plots: { short: { title: 'short', data: [{ value: 1 }] } },
+      warnings: [],
+    });
+    pinets.run.mockResolvedValueOnce({
+      plots: { long: { title: 'long', data: [{ value: 1 }, { value: 2 }, { value: 3 }] } },
+      warnings: [],
+    });
+    const engine = createPineEngine();
+
+    const short = await engine.run('x', BARS);
+    expect(short.plots[0]?.values).toEqual([1, null]);
+
+    const long = await engine.run('x', BARS);
+    expect(long.plots[0]?.values).toEqual([1, 2]);
   });
 
   it('context.plots / context.warnings 形状不对时退化成空数组', async () => {
@@ -158,41 +189,135 @@ describe('createPineEngine', () => {
       .rejects.toMatchObject({ name: 'AbortError' });
   });
 
-  it('Worker 构造失败时 warn 一次并退回主线程,结果按需缓存', () => {
-    const sentinel = { language: 'pine' };
+  it('探测到 Worker 不可用 → 直接走主线程,只告警一次并缓存', () => {
+    const vela = vi.fn((worker: boolean) => ({ worker }));
+    const engine = createPineEngine({ workerAvailable: () => false, vela });
+
+    expect(engine.velaEngine?.()).toEqual({ worker: false });
+    expect(engine.velaEngine?.()).toEqual({ worker: false });
+    expect(vela.mock.calls).toEqual([[false]]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('Worker 路径不可用');
+  });
+
+  it('Worker 可用但构造失败 → 退回主线程,只告警一次并缓存', () => {
+    const sentinel = { worker: false };
     const vela = vi.fn((worker: boolean) => {
-      if (worker) throw new Error('CSP blocks blob: workers');
+      if (worker) throw new Error('spawn failed');
       return sentinel;
     });
-    const engine = createPineEngine({ vela });
+    const engine = createPineEngine({ workerAvailable: () => true, vela });
 
     expect(engine.velaEngine?.()).toBe(sentinel);
     expect(engine.velaEngine?.()).toBe(sentinel);
     expect(vela.mock.calls).toEqual([[true], [false]]);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain('Worker');
+    expect(String(warn.mock.calls[0]?.[0])).toContain('PineWorkerEngine');
   });
 
-  it('worker: false 直接从主线程开始,不告警', () => {
-    const sentinel = { language: 'pine' };
+  it('Worker 可用且构造成功 → 用 Worker', () => {
+    const sentinel = { worker: true };
     const vela = vi.fn(() => sentinel);
-    const engine = createPineEngine({ worker: false, vela });
+    const engine = createPineEngine({ workerAvailable: () => true, vela });
 
     expect(engine.velaEngine?.()).toBe(sentinel);
-    expect(vela).toHaveBeenCalledWith(false);
+    expect(vela.mock.calls).toEqual([[true]]);
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('worker: false 时构造失败直接抛(没有可退的一层)', () => {
-    const engine = createPineEngine({
-      worker: false,
-      vela: () => { throw new Error('no in-process engine'); },
-    });
+  it('worker: false 不探测,直接用主线程', () => {
+    const sentinel = { worker: false };
+    const probe = vi.fn(() => true);
+    const vela = vi.fn(() => sentinel);
+    const engine = createPineEngine({ worker: false, workerAvailable: probe, vela });
+
+    expect(engine.velaEngine?.()).toBe(sentinel);
+    expect(probe).not.toHaveBeenCalled();
+    expect(vela.mock.calls).toEqual([[false]]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('worker: false 时构造失败直接抛,且第二次调用不重复探测/告警', () => {
+    const vela = vi.fn(() => { throw new Error('no in-process engine'); });
+    const engine = createPineEngine({ worker: false, workerAvailable: () => true, vela });
+
     expect(() => engine.velaEngine?.()).toThrow('no in-process engine');
+    // built 在构造前置位:第二次不再调用工厂,也不再告警。
+    expect(engine.velaEngine?.()).toBeUndefined();
+    expect(vela).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('默认探测:没有 Worker 时不可用', () => {
+    vi.stubGlobal('Worker', undefined);
+    const vela = vi.fn((worker: boolean) => ({ worker }));
+    const engine = createPineEngine({ vela });
+
+    expect(engine.velaEngine?.()).toEqual({ worker: false });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('默认探测:缺 Blob / URL 时不可用', () => {
+    vi.stubGlobal('Worker', class {});
+    vi.stubGlobal('Blob', undefined);
+    expect(createPineEngine({ vela: (worker) => ({ worker }) }).velaEngine?.())
+      .toEqual({ worker: false });
+
+    vi.stubGlobal('Blob', class {});
+    vi.stubGlobal('URL', undefined);
+    expect(createPineEngine({ vela: (worker) => ({ worker }) }).velaEngine?.())
+      .toEqual({ worker: false });
+  });
+
+  it('默认探测:能创建并撤销 Blob URL 时返回可用', () => {
+    const createObjectURL = vi.fn(() => 'blob:probe');
+    const revokeObjectURL = vi.fn();
+    const terminate = vi.fn();
+    vi.stubGlobal('Blob', class {});
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    vi.stubGlobal('Worker', class {
+      terminate(): void { terminate(); }
+    });
+
+    const engine = createPineEngine({ vela: (worker) => ({ worker }) });
+    expect(engine.velaEngine?.()).toEqual({ worker: true });
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:probe');
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('默认探测:Worker 构造抛错(CSP)时返回不可用,仍撤销对象 URL', () => {
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('Blob', class {});
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:blocked', revokeObjectURL });
+    vi.stubGlobal('Worker', class {
+      constructor() { throw new Error('CSP blocks blob:'); }
+    });
+
+    const engine = createPineEngine({ vela: (worker) => ({ worker }) });
+    expect(engine.velaEngine?.()).toEqual({ worker: false });
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:blocked');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('默认探测:createObjectURL 抛错时不可用,且没有 URL 可撤销', () => {
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('Blob', class {});
+    vi.stubGlobal('URL', {
+      createObjectURL: () => { throw new Error('blob: not allowed'); },
+      revokeObjectURL,
+    });
+    vi.stubGlobal('Worker', class {});
+
+    const engine = createPineEngine({ vela: (worker) => ({ worker }) });
+    expect(engine.velaEngine?.()).toEqual({ worker: false });
+    expect(revokeObjectURL).not.toHaveBeenCalled();
   });
 
   it('默认工厂真的优先 Worker,worker: false 时用主线程实现', () => {
-    expect(createPineEngine().velaEngine?.()).toBeInstanceOf(PineWorkerEngine);
+    expect(createPineEngine({ workerAvailable: () => true }).velaEngine?.())
+      .toBeInstanceOf(PineWorkerEngine);
     expect(createPineEngine({ worker: false }).velaEngine?.()).toBeInstanceOf(PineEngine);
   });
 });
