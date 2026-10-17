@@ -1,22 +1,23 @@
 # 第三方声明 / Third-Party Notices
 
 `dsh-invest` 的 npm 包里带**两类**第三方运行时代码:`@luxalgo/vela`(Apache-2.0)与
-18 个 `@zag-js/*` 包(MIT),它们都被 esbuild 打进 `lib/client.js`。这份文件说明为什么,
-并把随分发必须给出的 NOTICE 与许可全文放在下面。
+22 个 MIT 包(18 个 `@zag-js/*` + 4 个由它们带入的传递依赖),它们都被 esbuild 打进
+`lib/client.js`。这份文件说明为什么,并把随分发必须给出的 NOTICE 与许可全文放在下面。
 
 ## 结论
 
 | 角色 | 有没有第三方代码进包 | 说明 |
 |---|---|---|
 | `lib/index.js`(host 半) | **没有** | 自包含 ESM,零 import(`@deepseek-ai/*` 只用到类型,构建期被擦除) |
-| `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.8.4(Apache-2.0)+ `@zag-js/*` 1.46.0(MIT) | 图表库与它的交互原语;打包进产物(不是 external),许可与 NOTICE 见下 |
+| `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.8.4(Apache-2.0)+ 22 个 MIT 包(`@zag-js/*` 1.46.0、`@floating-ui/*`、`proxy-compare` 3.0.1) | 图表库与它的交互原语/传递依赖;打包进产物(不是 external),许可与 NOTICE 见下 |
 | 构建期 | 不适用 | `esbuild` 是 `devDependencies`,只在构建时跑,产物里没有它 |
 
 Vela **不能**标成 external:宿主的平台模块表里没有它,而它是图表页的运行时依赖
 (WebGL/Canvas 渲染、画线模型、数据源路由)。所以它按 Apache-2.0 §4 随产物分发,
 下面附 NOTICE 与许可全文。Vela 的菜单/对话框/tooltip 等交互原语来自 18 个 `@zag-js/*`
-包(MIT),它们随 Vela 一起被打进同一个产物,所以也在这里列出。本包自己的代码仍是
-`LICENSE` 里的 MIT。
+包(MIT),而 `@zag-js/popper` 又带入 `@floating-ui/*`、`@zag-js/store` 带入
+`proxy-compare` —— 它们全部随 Vela 一起被打进同一个产物,所以也在这里列出。本包自己的
+代码仍是 `LICENSE` 里的 MIT。
 
 ## 运行期依赖(不打包,由宿主提供)
 
@@ -80,6 +81,47 @@ Vela **不能**标成 external:宿主的平台模块表里没有它,而它是图
 MIT License
 
 Copyright (c) 2021 Chakra UI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+# 其他 MIT 传递依赖(随 `lib/client.js` 分发)
+
+除 `@zag-js/*` 之外,`lib/client.js` 还打包了 4 个由它们带入的 MIT 包。它们没有单独的
+NOTICE,版权行 + MIT 全文即满足许可要求:
+
+| 包 | 版本 | 带入路径 | 版权 |
+|---|---|---|---|
+| `@floating-ui/core` | 1.8.0 | `@zag-js/popper` | Copyright (c) 2021-present Floating UI contributors |
+| `@floating-ui/dom` | 1.8.0 | `@zag-js/popper` | Copyright (c) 2021-present Floating UI contributors |
+| `@floating-ui/utils` | 0.2.12 | `@zag-js/popper` | Copyright (c) 2021-present Floating UI contributors |
+| `proxy-compare` | 3.0.1 | `@zag-js/store` | Copyright (c) 2020 Daishi Kato |
+
+## MIT License(逐字)
+
+```text
+MIT License
+
+Copyright (c) 2021-present Floating UI contributors
+Copyright (c) 2020 Daishi Kato
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

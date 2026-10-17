@@ -37,8 +37,12 @@ pnpm install            # workspace 根；成员在 pnpm-workspace.yaml，锁文
 pnpm run check:all      # pine build → 核心 check:all → pine check:all（含 typecheck / verify / coverage）
 pnpm run dev:watch      # 监听核心包两半；每次重建都会说明「该重启 dsh」还是「刷新页面」
 pnpm run dev:web        # 重启 dsh web（先杀旧实例），打印带 token 的 URL
-pnpm run dev:register   # 把核心包注册进 profile
+pnpm run dev:register   # 把包目录 packages/dsh-invest 注册进 profile（**不是仓库根**）
 ```
+
+> 仓库根是 private 的聚合清单，没有 `dsh` 元数据；把它当插件注册，宿主会
+> `declares no dsh.bundle` 并跳过整个 bundle（界面无任何变化）。Desktop 的「插件」页
+> 同理：要填 `packages/dsh-invest` 的绝对路径。
 
 包管理器是 **pnpm**（版本由 `packageManager` 钉住，与参照项目
 [`references/DSH-better-sidebar`](./references/DSH-better-sidebar) 一致）：依赖不 hoist
@@ -54,7 +58,7 @@ pnpm run dev:register   # 把核心包注册进 profile
 ## 状态
 
 **架构文档已完成**（[`docs/architecture/`](./docs/architecture/)，13 篇 + 索引），
-**核心包已成形**：`packages/dsh-invest` 49 个源文件 / 6,616 行，46 个测试文件 / 1,078 个用例。
+**核心包已成形**：`packages/dsh-invest` 79 个源文件 / 14,114 行，46 个测试文件 / 1,078 个用例。
 
 | 子系统 | 状态 |
 |---|---|
@@ -78,7 +82,7 @@ pnpm run dev:register   # 把核心包注册进 profile
 ```bash
 pnpm run check:all   # pine build → 核心 check:all → pine check:all
 # 核心 1,078 个用例 · 语句 100% · 行 100% · 分支 98.26% · 函数 98.18%
-# pine   61 个用例 · 语句 100% · 行 100% · 分支 99.29% · 函数 100%
+# pine   61 条测试(51 个字面 it + 参数化展开)· 语句 100% · 行 100% · 分支 99.29% · 函数 100%
 ```
 
 ## 许可证边界
@@ -91,7 +95,8 @@ pnpm run check:all   # pine build → 核心 check:all → pine check:all
 | [`packages/dsh-invest-pine`](./packages/dsh-invest-pine)(Pine 引擎) | AGPL-3.0-only | **分开分发**;全文见 [`LICENSE`](./packages/dsh-invest-pine/LICENSE) |
 
 - **MIT 包从不打包 AGPL 代码。** 核心 `dsh-invest` 的产物 = MIT 源码 + Apache-2.0 的
-  `@luxalgo/vela` + 它打包进来的 MIT 依赖(18 个 `@zag-js/*` 交互原语)。也就是说
+  `@luxalgo/vela` + 它打包进来的 MIT 依赖(22 个 MIT 包:18 个 `@zag-js/*` 交互原语,
+  加上 `@floating-ui/*` 与 `proxy-compare` 这四个传递依赖)。也就是说
   **只有 MIT / Apache-2.0**,许可证边界没有因为这次补全第三方清单而改变;逐项声明、
   版权行与许可全文见
   [`packages/dsh-invest/THIRD-PARTY-NOTICES.md`](./packages/dsh-invest/THIRD-PARTY-NOTICES.md)。

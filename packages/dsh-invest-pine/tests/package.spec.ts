@@ -110,6 +110,12 @@ describe('package.json', () => {
     expect(text).toContain('Copyright (C) 2012-2022 by various contributors');
     expect(text).toContain('Copyright (C) 2012-2020 by various contributors');
     expect(text).toContain('Copyright (c) 2015, David Bonnet');
+    /*
+     * 版本以**产物**为准:pinets 的 dist 内联的是 acorn 8.16.0;本仓库 pnpm 解析到的
+     * 8.19.0 根本没进 pine 的 bundle。旧声明写 8.19.0 就是一份不实的清单。
+     */
+    expect(text).toContain('8.16.0');
+    expect(text).not.toContain('8.19.0');
   });
 });
 
