@@ -143,10 +143,24 @@ check(
 
 console.log('运行时依赖:');
 const hostJs = await readFile(pkg.main, 'utf8');
-/** 从产物里抽出外部模块请求(相对路径与 node 内置不算)。 */
-function externalsOf(source) {
+/**
+ * 从产物里抽出外部模块请求(相对路径与 node 内置不算)。
+ *
+ * 两种产物形态分开扫,因为**字符串里也会出现 `from '...'`**:Vela 的报错文案里就有
+ * 一句 `import { LwcRenderer } from 'vela/renderers/lwc'`,而注释里还出现过
+ * `from "NOTHING lower exists"` —— 按 `from x` 通扫会把这些散文当成未声明的依赖。
+ * `lib/client.js` 是 CJS factory,真正的外部请求只可能是 `require(...)`;`lib/index.js`
+ * 是 ESM,才有 `from "..."`。判据因此各按自己的形态扫,而不是放宽成"看起来像包名就查"。
+ * @param source - 产物源码。
+ * @param mode - `'cjs'`(只扫 require)或 `'esm'`(require 与 from 都扫)。
+ * @returns 外部模块名(去重,保持出现顺序)。
+ */
+function externalsOf(source, mode) {
+  const pattern = mode === 'cjs'
+    ? /require\(["']([^"']+)["']/g
+    : /(?:require\(|from\s+)["']([^"']+)["']/g;
   const out = new Set();
-  for (const m of source.matchAll(/(?:require\(|from\s+)["']([^"']+)["']/g)) {
+  for (const m of source.matchAll(pattern)) {
     const spec = m[1];
     if (spec.startsWith('.') || spec.startsWith('/') || spec.startsWith('node:')) continue;
     if (builtinModules.includes(spec)) continue;
@@ -165,8 +179,11 @@ function isDeclared(spec) {
   const root = spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
   return declared.has(root);
 }
-for (const [file, source] of [[pkg.main, hostJs], ['lib/client.js', clientJs]]) {
-  const externals = externalsOf(source);
+for (const [file, source, mode] of [
+  [pkg.main, hostJs, 'esm'],
+  ['lib/client.js', clientJs, 'cjs'],
+]) {
+  const externals = externalsOf(source, mode);
   const undeclared = externals.filter((one) => !isDeclared(one));
   check(
     undeclared.length === 0,

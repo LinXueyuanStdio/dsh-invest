@@ -46,6 +46,18 @@ export const DICT_EN = {
   'settings.unavailable': 'These settings are not writable right now (the Host serves no dsh-invest namespace, or the connection is read-only).',
   'settings.open': 'Open settings',
 
+  'chart.status.loading': 'Loading',
+  'chart.status.ready': 'Ready',
+  'chart.status.unavailable': 'Data source unavailable',
+  'chart.status.unresolved': 'Symbol not resolvable',
+  'chart.status.retry': 'Retry',
+  'chart.source.direct': 'Direct',
+  'chart.source.host': 'Host cache',
+  'chart.source.asOf': ' · asOf {asOf}',
+  'chart.document.default': 'Default document',
+  'chart.document.backup': 'Using backup',
+  'chart.document.degraded': 'Document unreadable, using defaults',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

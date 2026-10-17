@@ -42,6 +42,18 @@ export const DICT_ZH = {
   'settings.unavailable': '这套设置当前不可写(Host 未提供 dsh-invest 命名空间,或连接是只读的)。',
   'settings.open': '打开设置',
 
+  'chart.status.loading': '加载中',
+  'chart.status.ready': '就绪',
+  'chart.status.unavailable': '数据源不可用',
+  'chart.status.unresolved': '无法解析标的',
+  'chart.status.retry': '重试',
+  'chart.source.direct': '直连',
+  'chart.source.host': '宿主缓存',
+  'chart.source.asOf': ' · asOf {asOf}',
+  'chart.document.default': '默认文档',
+  'chart.document.backup': '已用备份',
+  'chart.document.degraded': '文档损坏,已用默认值',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
