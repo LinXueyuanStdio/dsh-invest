@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -293,14 +293,14 @@ describe('确定性输出', () => {
       exitPrice: 103,
     });
     expect(trades[0]?.qty).toBeCloseTo(100_000 / 101, 4);
-    expect(trades[0]?.pnl).toBeCloseTo(2 * qtyOf(trades[0]), 3);
+    expect(trades[0]?.pnl).toBe(Number((2 * qtyOf(trades[0])).toFixed(6)));
     expect(trades[1]).toMatchObject({
       entryTime: BASE + 5 * STEP,
       entryPrice: 105,
       exitTime: BASE + 7 * STEP,
       exitPrice: 107,
     });
-    expect(trades[1]?.pnl).toBeCloseTo(2 * qtyOf(trades[1]), 3);
+    expect(trades[1]?.pnl).toBe(Number((2 * qtyOf(trades[1])).toFixed(6)));
 
     // 正常跑完不留临时文件:目录里只有输入与 result.json。
     expect((await readdir(join(root, 'backtest', NAME))).sort())
@@ -349,6 +349,49 @@ describe('确定性输出', () => {
     expect(body.source).toMatchObject({ from: BASE, to: BASE + 9 * STEP });
   });
 
+  test('time 的 ISO 形态:日期按 UTC、时间必须带时区、日历日必须真实', async () => {
+    // 同一份文件在任何 TZ 的机器上都必须解析出同一串 epoch ms。
+    const instants = [
+      '2020-02-29',                    // 闰日;日期形式 = UTC 零点
+      '2020-03-01T00:00:00+08:00',     // 2020-02-29T16:00Z
+      '2020-03-01T00:00:00Z',
+      '2020-03-01T00:00:00.500Z',
+      '2020-03-01T00:00:00-05:00',     // 2020-03-01T05:00Z
+      '2020-03-02T00:00Z',             // 省略秒
+    ];
+    const expected = [
+      Date.UTC(2020, 1, 29),
+      Date.UTC(2020, 2, 1) - 8 * 3_600_000,
+      Date.UTC(2020, 2, 1),
+      Date.UTC(2020, 2, 1) + 500,
+      Date.UTC(2020, 2, 1) + 5 * 3_600_000,
+      Date.UTC(2020, 2, 2),
+    ];
+    const lines = ['time,open,high,low,close,volume'];
+    for (const [index, time] of instants.entries()) {
+      lines.push([time, 100 + index, 101 + index, 99 + index, 100.5 + index, 10].join(','));
+    }
+    await writeSpec({ source: SOURCE, signalPlot: 'Signal' });
+    await writeDataFile('bars.csv', `${lines.join('\n')}\n`);
+
+    const result = await makeBacktest().run({ name: NAME });
+    expect(result.metrics.finalEquity).toBeGreaterThan(0);
+    const body = (await readResult()).body;
+    expect(body.equity.map((point) => point.time)).toEqual(expected);
+  });
+
+  test('带 UTF-8 BOM 的文件也能解析', async () => {
+    const rows = bars();
+    await writeSpec({ source: SOURCE, signalPlot: 'Signal' });
+
+    await writeDataFile('bars.jsonl', `\uFEFF${jsonlOf(rows)}`);
+    expect((await makeBacktest().run({ name: NAME })).metrics.trades).toBe(2);
+
+    await rm(join(root, 'backtest', NAME, 'data', 'bars.jsonl'));
+    await writeDataFile('bars.csv', `\uFEFF${csvOf(rows)}`);
+    expect((await makeBacktest().run({ name: NAME })).metrics.trades).toBe(2);
+  });
+
   test('args 覆盖 spec 的 from/to,过滤区间是闭区间', async () => {
     await writeRun({
       spec: {
@@ -383,6 +426,19 @@ describe('确定性输出', () => {
     });
     expect(argsBody.equity.map((point) => point.time))
       .toEqual([BASE + STEP, BASE + 2 * STEP, BASE + 3 * STEP]);
+  });
+
+  test('cash 不是默认值时净值和收益率按比例缩放', async () => {
+    await writeRun();
+    const big = await makeBacktest().run({ name: NAME });
+    await writeSpec({ source: SOURCE, cash: 1_000, signalPlot: 'Signal' });
+    const small = await makeBacktest().run({ name: NAME });
+
+    expect(small.metrics.finalEquity).toBeGreaterThan(1_000);
+    expect(small.metrics.finalEquity).toBeCloseTo(big.metrics.finalEquity / 100, 3);
+    expect(small.metrics.totalReturnPct).toBeCloseTo(big.metrics.totalReturnPct, 4);
+    expect(small.metrics.trades).toBe(2);
+    expect((await readResult()).body.equity[0]?.value).toBe(1_000);
   });
 
   test('少于三根 bar 时夏普为 0(样本不足,不是 NaN)', async () => {
@@ -606,6 +662,32 @@ describe('输入校验(失败码)', () => {
         text: 'time,open,high,low,close,volume\n',
         needle: '数据',
       },
+      {
+        // 没有时区的本地时间:不同机器会解析出不同历史,必须拒收。
+        text: 'time,open,high,low,close,volume\n2020-01-01T00:00,100,101,99,100.5,10\n',
+        needle: 'time',
+      },
+      {
+        text: 'time,open,high,low,close,volume\n2020-02-30,100,101,99,100.5,10\n',
+        needle: 'time',
+      },
+      {
+        text: 'time,open,high,low,close,volume\n2020-04-31,100,101,99,100.5,10\n',
+        needle: 'time',
+      },
+      {
+        text: 'time,open,high,low,close,volume\n2020-13-01,100,101,99,100.5,10\n',
+        needle: 'time',
+      },
+      {
+        text: 'time,open,high,low,close,volume\n2020-01-01T25:00:00Z,100,101,99,100.5,10\n',
+        needle: 'time',
+      },
+      {
+        // 重复表头是歧义输入:不猜哪一列算数。
+        text: 'time,time,open,high,low,close,volume\n1,2,3,4,5,6,7\n',
+        needle: '重复',
+      },
     ];
     for (const sample of cases) {
       await writeDataFile('bars.csv', sample.text);
@@ -714,6 +796,25 @@ describe('输入校验(失败码)', () => {
     }).run({ name: NAME }));
     expect(error.code).toBe('script-error');
     expect(error.message).toContain('line 2');
+  });
+
+  test('指标不是有限数时是 bad-args,且不写出 result.json', async () => {
+    // 极端价格让持仓净值下溢到 0,收益里出现 0/0:那会是一个 NaN 指标,而它一旦
+    // 落盘就会让整份 chart.json 变成 malformed。
+    const rows: BarInput[] = Array.from({ length: 3 }, (_, index) => ({
+      time: BASE + index * STEP,
+      open: 1e300,
+      high: 1e300,
+      low: 1e300,
+      close: 1e-300,
+      volume: 1,
+    }));
+    await writeRun({ rows });
+
+    const error = await failureOf(makeBacktest().run({ name: NAME }));
+    expect(error.code).toBe('bad-args');
+    expect(error.message).toContain('有限');
+    await expect(access(resultPath())).rejects.toThrow();
   });
 
   test('result.json 写不进去时不留下临时文件,错误向上抛', async () => {
