@@ -415,8 +415,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   });
   channel.connect();
 
-  /** 重发 ready(首次就绪、以及注册表变化后刷新清单)。 */
+  /** 重发 ready(首次就绪、以及注册表变化后刷新清单)。只读页永远不再自报。 */
   function sendReady(): void {
+    if (snapshot.readonly) return;
     channel.ready(snapshot.path, actions.list(), {
       paths: router.paths(),
       engines: engines.list(),
@@ -455,6 +456,8 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     resolvePage: (path) => router.resolve(path),
 
     pageReady(path) {
+      // 被接管后重挂页面也不能再 ready:否则会用一个旧 epoch 把 owner 挤掉。
+      if (snapshot.readonly) return;
       publish({ ...snapshot, path, ready: true });
       sendReady();
     },

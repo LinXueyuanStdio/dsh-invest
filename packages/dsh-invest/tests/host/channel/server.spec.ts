@@ -351,21 +351,55 @@ describe('epoch 接管', () => {
     channel.dispose();
   });
 
-  test('同 epoch 的新 socket 也接管(刷新后的新页与旧页同 epoch)', () => {
+  test('owner 还活着时,同 epoch 的新 socket 被拒绝(旧页面不能重新自报)', () => {
     const channel = createChannel();
-    const first = new FakeSocket();
-    const second = new FakeSocket();
-    channel.attach(first);
-    channel.attach(second);
-    first.receive(ready({ path: 'chart', epoch: 7 }));
-    second.receive(ready({ path: 'chart', epoch: 7 }));
+    const owner = new FakeSocket();
+    const stale = new FakeSocket();
+    channel.attach(owner);
+    channel.attach(stale);
+    owner.receive(ready({ path: 'chart', epoch: 7 }));
+    stale.receive(ready({ path: 'chart', epoch: 7 }));
 
     expect(channel.readyPath()).toBe('chart');
-    expect(first.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
-    expect(second.frames()).toEqual([]);
-    // 请求落在新连接上。
+    // owner 不受影响;新来的同 epoch 连接被拒。
+    expect(owner.frames()).toEqual([]);
+    expect(stale.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    // 请求仍然落在 owner 上。
     void channel.request('chart.get_state', {});
-    expect(second.sent.filter((text) => text.includes('"req"'))).toHaveLength(1);
+    expect(owner.sent.filter((text) => text.includes('"req"'))).toHaveLength(1);
+    expect(stale.sent.filter((text) => text.includes('"req"'))).toHaveLength(0);
+    channel.dispose();
+  });
+
+  test('owner 卸载后,同 epoch 的 ready 被接受(刷新/重连)', () => {
+    const channel = createChannel();
+    const owner = new FakeSocket();
+    const refreshed = new FakeSocket();
+    channel.attach(owner);
+    channel.attach(refreshed);
+    owner.receive(ready({ path: 'chart', epoch: 7 }));
+    refreshed.receive(ready({ path: 'chart', epoch: 7 }));
+    owner.receive({ ch: 'evt', topic: 'not-ready' });
+
+    refreshed.receive(ready({ path: 'chart', epoch: 7 }));
+    expect(channel.readyPath()).toBe('chart');
+    // 只收到最初那次拒绝的 superseded。
+    expect(refreshed.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    channel.dispose();
+  });
+
+  test('owner 断开后,同 epoch 的 ready 被接受(重连场景)', () => {
+    const channel = createChannel();
+    const owner = new FakeSocket();
+    const reconnected = new FakeSocket();
+    channel.attach(owner);
+    channel.attach(reconnected);
+    owner.receive(ready({ path: 'chart', epoch: 7 }));
+    reconnected.receive(ready({ path: 'chart', epoch: 7 }));
+    owner.emitClose();
+
+    reconnected.receive(ready({ path: 'chart', epoch: 7 }));
+    expect(channel.readyPath()).toBe('chart');
     channel.dispose();
   });
 

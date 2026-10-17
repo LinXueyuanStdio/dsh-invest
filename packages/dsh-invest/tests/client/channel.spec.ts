@@ -497,6 +497,20 @@ describe('重连', () => {
     channel.dispose();
   });
 
+  test('superseded 清掉记忆的 ready:重连不再自报', () => {
+    vi.useFakeTimers();
+    const { channel, socket } = connected();
+    channel.ready('chart', [ACTION], { paths: ['chart'] });
+    socket.deliver({ ch: 'evt', topic: 'superseded' });
+    socket.drop();
+    vi.advanceTimersByTime(500);
+
+    const reopened = FakeSocket.instances[1]!;
+    reopened.open();
+    expect(reopened.frames()).toEqual([]);
+    channel.dispose();
+  });
+
   test('页面卸载后重连发 not-ready,而不是旧的 ready', () => {
     vi.useFakeTimers();
     const { channel, socket } = connected();
