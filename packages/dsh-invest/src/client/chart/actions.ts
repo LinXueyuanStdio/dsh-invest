@@ -377,8 +377,9 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
           revision: read.revision,
           source: read.source,
           // 宿主适配器的标的带 `.HOST:`,数据来自本地文件而不是公共数据源 ——
-          // agent 需要这个区别来判断「拿不到数据」该怪谁。
-          sourceKind: read.document.symbol.includes('.HOST:') ? 'host' : 'direct',
+          // agent 需要这个区别来判断「拿不到数据」该怪谁。大小写不敏感:文档里的
+          // provider 段可以是 `BINANCE.HOST:` 也可以是 `binance.host:`。
+          sourceKind: read.document.symbol.toUpperCase().includes('.HOST:') ? 'host' : 'direct',
         };
       },
     },

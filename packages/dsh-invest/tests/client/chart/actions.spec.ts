@@ -221,6 +221,12 @@ describe('chart.get_state', () => {
     expect(await run('chart.get_state', {})).toMatchObject({ sourceKind: 'host' });
   });
 
+  it('宿主后缀大小写不敏感(文档里可以是 binance.host:)', async () => {
+    const docs = fakeDocuments({ document: documentWith('binance.host:BTCUSDT') });
+    const { run } = harness({ documents: docs });
+    expect(await run('chart.get_state', {})).toMatchObject({ sourceKind: 'host' });
+  });
+
   it('控制器还没挂载 → ui-not-ready,且不碰 HTTP', async () => {
     const docs = fakeDocuments();
     const { run } = harness({ controller: undefined, documents: docs });

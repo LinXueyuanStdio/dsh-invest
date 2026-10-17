@@ -311,7 +311,10 @@ export function createVelaController(
 
       if (options.drawings !== undefined) applyDrawings(options.drawings);
       if (options.studies !== undefined) {
-        for (const study of options.studies) cell.chart.addIndicator(study.source);
+        // 与 `addStudy` 同一条纪律:语言来自文档,不是"最后注册的引擎"。
+        for (const study of options.studies) {
+          cell.chart.addIndicator(study.source, { language: study.language });
+        }
       }
       startThemeObserver();
 

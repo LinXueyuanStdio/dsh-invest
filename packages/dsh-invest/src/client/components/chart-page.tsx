@@ -152,6 +152,11 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [canRetry, setCanRetry] = useState(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
+  /**
+   * 页面**当前**的市场身份。`setDocumentState` 是异步的,而 `market:changed` 可能在
+   * 同一帧里连续到达 —— 用它比较"这次事件是不是真的换了市场",而不是拿 state 闭包。
+   */
+  const documentStateRef = useRef<PageDocument>(INITIAL_DOCUMENT);
 
   useEffect(() => {
     const shell = getShell();
@@ -232,12 +237,13 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         const vela = await import('../chart/vela-controller.ts');
         if (disposed) return;
         setHostProviders(vela.hostProviders);
-        setDocumentState({
+        documentStateRef.current = {
           symbol: document.symbol,
           timeframe: document.timeframe,
           source: read.source,
           degraded,
-        });
+        };
+        setDocumentState(documentStateRef.current);
 
         // 容器由本组件同步渲染,effect 运行时一定在。
         const canvas = canvasRef.current!;
@@ -249,7 +255,16 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           timeframe: document.timeframe,
           engine: engines.get('pine'),
           onMarketChange: (symbol, timeframe) => {
-            setDocumentState((previous) => ({ ...previous, symbol, timeframe }));
+            const previous = documentStateRef.current;
+            documentStateRef.current = { ...previous, symbol, timeframe };
+            setDocumentState(documentStateRef.current);
+            /*
+             * 页面自己的 `retry()` 走 `setMarket({data: []})`,Vela 会补发一个
+             * **市场没变**的 `market:changed`。那种事件不能落盘:降级启动(读失败 →
+             * 默认文档)时点重试,它会把默认的 `BINANCE:BTCUSDT` 写成文档内容,盖掉
+             * 真正的那份。所以只有"确实换了市场"才提交。
+             */
+            if (previous.symbol === symbol && previous.timeframe === timeframe) return;
             void persistMarket(symbol, timeframe);
           },
         });
