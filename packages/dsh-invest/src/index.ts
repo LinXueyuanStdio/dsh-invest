@@ -52,6 +52,8 @@ import {
   type LoadResult,
 } from './host/document/index.ts';
 import { createEngineRegistry } from './host/engines/registry.ts';
+import { createFetchJson, createHostFeed, type HostFeed } from './host/feed/index.ts';
+import { handleBarsRoute } from './host/feed/route.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import type { ChartDocument } from './shared/document.ts';
 import { describeError } from './shared/errors.ts';
@@ -273,6 +275,11 @@ export interface InvestHandlerExtras {
    * 行为与之前一致。
    */
   isCurrentEpoch?: (epoch: number) => boolean;
+  /**
+   * 行情缓存。没接上时 `/data/...` 落到既有的 404,而不是让插件装不上 ——
+   * 行情是**可选能力**,与 `/chart` 的文档存储同一套降级策略。
+   */
+  feed?: HostFeed;
 }
 
 /** GET|HEAD /chart。 */
@@ -432,6 +439,7 @@ function sendError(
  *  · GET|HEAD /dsh-invest/stages → 完整阶段模型(双语,见文件头的 locale 协议);
  *  · GET|HEAD /dsh-invest/chart  → `{ document, revision, source }`;
  *  · POST     /dsh-invest/chart  → `{ revision } | 409 | 400 | 413 | 500`;
+ *  · GET|HEAD /dsh-invest/data/:venue/bars → `{ bars, asOf }`(接上 feed 时);
  *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
  *
  * 只有 `/chart` 是异步的(它要等磁盘)。其余路径在任何 `await` 之前就 `end()`,
@@ -447,7 +455,7 @@ export function createInvestHandler(
   storageStatus?: () => StorageStatus,
   extras?: InvestHandlerExtras,
 ): (req: HttpRequestLike, res: HttpResponseLike) => void | Promise<void> {
-  return (req, res) => {
+  return async (req, res) => {
     const method = (req.method ?? 'GET').toUpperCase();
     // req.url 通常是路由前缀之后的相对路径(宿主已按前缀派发),但两种形态都容错:
     // 有的载体给全路径,有的带 query。先归一化路径只是为了**选信封**,门仍然在最前面。
@@ -458,6 +466,14 @@ export function createInvestHandler(
     if (!isLoopback(req)) {
       sendError(res, route, 403, 'forbidden', 'dsh-invest 路由只允许本机访问。');
       return;
+    }
+    /*
+     * 行情路由在方法门之前分派,但**只在 data 路径上 await**:把它对每个请求都
+     * `await` 一次,连 `/health` 都会晚一个微任务才写响应 —— 而同步调用本处理器的
+     * 既有代码(用例、verify.mjs)拿到的是「还没写」的替身。
+     */
+    if (extras?.feed !== undefined && route.startsWith('/data/')) {
+      if (await handleBarsRoute(req, res, extras.feed)) return;
     }
     // `/chart` 是唯一有写方法的路由,所以方法门在它这里单独判。
     if (route === '/chart') {
@@ -560,6 +576,11 @@ export function resolveWorkspaceRoot(): string {
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const prefs = resolvePrefs(config);
   /*
+   * 行情缓存一次 apply 只建一个:LRU 的命中率与单飞都建立在「同一个实例」上,
+   * 每次请求新建一个等于没有缓存。它不依赖任何宿主服务,所以先建好即可。
+   */
+  const hostFeed = createHostFeed({ fetchJson: createFetchJson() });
+  /*
    * 引擎注册表先建、先提供:它不依赖 webServer/tools,所以即使注入面整个不可用,
    * 子插件也能发现「宿主有哪些引擎」。执行体永远在子插件里,核心不 import 它。
    */
@@ -602,6 +623,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         handler: createInvestHandler(prefs, () => store.status, {
           documents: () => documents(),
           isCurrentEpoch: (epoch) => channel.isCurrentEpoch(epoch),
+          feed: hostFeed,
         }),
       });
       if (typeof dispose === 'function') {

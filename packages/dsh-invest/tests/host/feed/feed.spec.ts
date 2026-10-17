@@ -8,12 +8,13 @@
  * @module tests/host/feed/feed
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BINANCE,
   COINBASE,
   HYPERLIQUID,
   VENUES,
+  createFetchJson,
   createHostFeed,
   type FeedQuery,
   type FeedResult,
@@ -356,5 +357,43 @@ describe('createHostFeed:参数校验与窗口', () => {
     expect(calls[0]?.url).toBe('https://example.test/bars');
     // 旧的 feed 不受影响。
     await expect(feed.bars(query({ venue: 'custom' }))).rejects.toMatchObject({ code: 'not-covered' });
+  });
+});
+
+describe('createFetchJson', () => {
+  it('把 fetch 的响应收成 {status, body}', async () => {
+    const calls: string[] = [];
+    const fetchJson = createFetchJson(async (url) => {
+      calls.push(url);
+      return { status: 201, json: async () => ({ ok: true }) };
+    });
+    await expect(fetchJson('https://example.test/bars')).resolves.toEqual({
+      status: 201,
+      body: { ok: true },
+    });
+    expect(calls).toEqual(['https://example.test/bars']);
+  });
+
+  it('非 JSON 响应体不抛:body 留给 venue 的 parse 报错', async () => {
+    const fetchJson = createFetchJson(async () => ({
+      status: 502,
+      json: async () => { throw new Error('not json'); },
+    }));
+    const result = await fetchJson('https://example.test/bars');
+    expect(result.status).toBe(502);
+    expect(result.body).toBeUndefined();
+  });
+
+  it('缺省使用全局 fetch', async () => {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async () => ({ status: 204, json: async () => ({}) }));
+    try {
+      await expect(createFetchJson()('https://example.test/bars')).resolves.toEqual({
+        status: 204,
+        body: {},
+      });
+    } finally {
+      vi.stubGlobal('fetch', original);
+    }
   });
 });

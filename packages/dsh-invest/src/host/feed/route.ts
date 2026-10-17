@@ -1,0 +1,153 @@
+/**
+ * `GET /dsh-invest/data/:venue/bars` —— 行情路由。
+ *
+ * 为什么单独成文件、并由 `src/index.ts` 在方法门之前调用:宿主只允许注册**一条**
+ * prefix 路由(`/dsh-invest`),所以新增路径只能在这条处理器内部按 pathname 分派。
+ * 本模块返回 boolean 表示「是否已经接管这次请求」:false 时调用方继续原有的路由表,
+ * 于是 `/data/...` 之外的请求行为一个字都不用改。
+ *
+ * 失败码 → 状态码的映射放在这里而不是 `feed` 里:HTTP 是传输层的事,`feed` 只认
+ * `not-covered` / `rate-limited` / `upstream-error` / `bad-args` 四个语义码。
+ *
+ * @module dsh-invest/host/feed/route
+ */
+
+import { describeError } from '../../shared/errors.ts';
+import {
+  FeedError,
+  MAX_LIMIT,
+  type FeedErrorCode,
+  type FeedQuery,
+  type HostFeed,
+} from './index.ts';
+
+/** 路由前缀。与 `src/index.ts` 的 `ROUTE_PREFIX` 同值;只在路径分派里用。 */
+const ROUTE_PREFIX = '/dsh-invest';
+/** 去前缀之后的行情路径前缀。 */
+const DATA_PREFIX = '/data/';
+
+/** 请求面(结构上兼容 `src/index.ts` 的 `HttpRequestLike`)。 */
+export interface BarsRequest {
+  url?: string;
+  method?: string;
+}
+
+/** 响应面(结构上兼容 `src/index.ts` 的 `HttpResponseLike`)。 */
+export interface BarsResponse {
+  statusCode: number;
+  setHeader(name: string, value: string): void;
+  end(body?: string): void;
+}
+
+/** 写 JSON 响应。与 `src/index.ts` 的 `sendJson` 同一套头。 */
+function sendJson(res: BarsResponse, status: number, body: unknown): void {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  // 行情的新鲜度由响应里的 `asOf` 表达,不让任何中间层缓存。
+  res.setHeader('cache-control', 'no-store');
+  res.end(JSON.stringify(body, null, 2));
+}
+
+/** 失败码 → HTTP 状态。 */
+function statusOf(code: FeedErrorCode): number {
+  switch (code) {
+    case 'not-covered':
+      return 404;
+    case 'bad-args':
+      return 400;
+    case 'rate-limited':
+      return 429;
+    default:
+      return 502;
+  }
+}
+
+/** 可选数值参数:`null` = 没给;空串/非数 → bad-args。 */
+function optionalNumber(params: URLSearchParams, name: string): number | undefined {
+  const raw = params.get(name);
+  if (raw === null) return undefined;
+  const text = raw.trim();
+  if (text === '') {
+    throw new FeedError('bad-args', `${name} 不能为空。`);
+  }
+  const value = Number(text);
+  if (!Number.isFinite(value)) {
+    throw new FeedError('bad-args', `${name} 必须是有限数。`);
+  }
+  return value;
+}
+
+/** `limit` 必须是 1..MAX_LIMIT 的整数;上限在这里也校验一次。 */
+function limitOf(params: URLSearchParams): number | undefined {
+  const raw = params.get('limit');
+  if (raw === null) return undefined;
+  const text = raw.trim();
+  const value = Number(text);
+  if (text === '' || !Number.isInteger(value) || value < 1 || value > MAX_LIMIT) {
+    throw new FeedError('bad-args', `limit 必须是 1..${MAX_LIMIT} 的整数。`);
+  }
+  return value;
+}
+
+/**
+ * 尝试处理一次行情请求。
+ *
+ * @param req - 请求面。
+ * @param res - 响应面。
+ * @param feed - 行情缓存。
+ * @returns false = 不是本路由(调用方继续原有分派);true = 已写响应。
+ */
+export async function handleBarsRoute(
+  req: BarsRequest,
+  res: BarsResponse,
+  feed: HostFeed,
+): Promise<boolean> {
+  const method = (req.method ?? 'GET').toUpperCase();
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  // req.url 两种形态都容错:宿主已按前缀派发时是 `/data/...`,有的载体给全路径。
+  const path = url.pathname.startsWith(ROUTE_PREFIX)
+    ? url.pathname.slice(ROUTE_PREFIX.length)
+    : url.pathname;
+  if (!path.startsWith(DATA_PREFIX)) return false;
+  // 方法门在 `src/index.ts` 里;在这里直接放行会绕过它,所以不认识的动词一律不接管。
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  const match = /^\/data\/([^/]+)\/bars$/.exec(path);
+  if (match === null) return false;
+
+  try {
+    let venue: string;
+    try {
+      venue = decodeURIComponent(match[1] ?? '');
+    } catch {
+      throw new FeedError('bad-args', 'venue 不是合法的 URL 编码。');
+    }
+    const params = url.searchParams;
+    const ticker = (params.get('ticker') ?? '').trim();
+    if (ticker === '') {
+      throw new FeedError('bad-args', '缺少 ticker。');
+    }
+    const timeframe = (params.get('timeframe') ?? '').trim();
+    if (timeframe === '') {
+      throw new FeedError('bad-args', '缺少 timeframe。');
+    }
+    const query: FeedQuery = { venue, ticker, timeframe };
+    const from = optionalNumber(params, 'from');
+    if (from !== undefined) query.from = from;
+    const to = optionalNumber(params, 'to');
+    if (to !== undefined) query.to = to;
+    const limit = limitOf(params);
+    if (limit !== undefined) query.limit = limit;
+
+    const result = await feed.bars(query);
+    sendJson(res, 200, result);
+    return true;
+  } catch (error) {
+    if (error instanceof FeedError) {
+      sendJson(res, statusOf(error.code), { code: error.code, message: error.message });
+      return true;
+    }
+    // 非 FeedError 是编程错误;仍然落在闭集合里的 upstream-error,并且把原因带上。
+    sendJson(res, 502, { code: 'upstream-error', message: describeError(error) });
+    return true;
+  }
+}
