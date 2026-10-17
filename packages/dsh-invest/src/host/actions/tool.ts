@@ -27,7 +27,8 @@ export interface InvestActionToolDefinition {
   readonly parameters: Record<string, unknown>;
   readonly output: {
     readonly schema: Record<string, unknown>;
-    render(value: unknown): readonly ToolContentBlock[];
+    /** 宿主按 `render(本次工具参数, 执行结果)` 调用(见 dsh-tools 的 tool 执行面)。 */
+    render(args: unknown, value: unknown): readonly ToolContentBlock[];
   };
   execute(args: unknown): Promise<ActionResult>;
 }
@@ -92,17 +93,40 @@ export async function invoke(broker: Broker, raw: unknown): Promise<ActionResult
   return broker.dispatch(input.name, args ?? {});
 }
 
+/** 结果正文最多带这么多字符;再长就截断,别把一次动作撑满模型上下文。 */
+const MAX_RESULT_CHARS = 4000;
+
+/**
+ * 把结果正文压成一段可读、有界的文本。
+ * @param value - `ActionResult.result`。
+ * @returns 紧凑 JSON;序列化不了或过长时降级/截断。
+ */
+function preview(value: unknown): string {
+  let text: string;
+  try {
+    text = JSON.stringify(value) ?? String(value);
+  } catch {
+    // 循环引用之类:渲染不能把一次动作变成异常。
+    text = String(value);
+  }
+  return text.length > MAX_RESULT_CHARS
+    ? `${text.slice(0, MAX_RESULT_CHARS)}…(已截断)`
+    : text;
+}
+
 /**
  * 把结果渲染成会话里的一行。
  *
  * 失败也要能读:用户看到的是句子,不是对象。这也是失败码存在的意义 ——
- * 渲染不需要猜,按码说话即可。
+ * 渲染不需要猜,按码说话即可。成功则必须把结果正文带出去:只有 `render` 的输出
+ * 会到达模型,`execute` 的返回值它看不见(否则 `list_actions` 等于没查)。
  * @param result - 动作结果。
  * @returns 一行文本。
  */
 export function renderResult(result: ActionResult): string {
   if (result.ok) {
-    return result.revision === undefined ? '完成' : `完成(revision ${result.revision})`;
+    const revision = result.revision === undefined ? '' : `revision ${result.revision}; `;
+    return `完成(${revision}${preview(result.result)})`;
   }
   const retry = result.retryable ? '(可重试)' : '';
   return `失败(${result.code}):${FAILURE_LINES[result.code]}:${result.message}${retry}`;
@@ -128,7 +152,10 @@ export function registerInvestActionTool(tools: ToolsLike, broker: Broker): () =
     },
     output: {
       schema: { type: 'object' },
-      render: (value: unknown) => [{ type: 'text', text: renderResult(value as ActionResult) }],
+      // 宿主签名是 `(本次工具参数, 执行结果)`;结果在第二个参数,第一个参数不参与渲染。
+      render: (_args: unknown, value: unknown) => [
+        { type: 'text', text: renderResult(value as ActionResult) },
+      ],
     },
     execute: async (args: unknown) => invoke(broker, args),
   });

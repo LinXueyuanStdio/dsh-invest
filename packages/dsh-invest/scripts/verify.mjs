@@ -202,16 +202,24 @@ check(
   '404 响应里列出可用路由',
 );
 
-// apply 的接线:两条可选注入(webServer / storageDomain)+ 注册 + 清理
+// apply 的接线:三条可选注入(webServer / storageDomain / tools)+ 注册 + 清理
 {
   const requested = [];
   const registered = [];
+  const registeredTools = [];
   const cleanups = [];
   let disposeCalls = 0;
+  let toolDisposeCalls = 0;
   const webServer = {
     register(route) {
       registered.push(route);
       return () => { disposeCalls += 1; };
+    },
+  };
+  const tools = {
+    register(definition) {
+      registeredTools.push(definition);
+      return () => { toolDisposeCalls += 1; };
     },
   };
   /*
@@ -226,7 +234,7 @@ check(
     inject(deps, fn) {
       requested.push(...deps);
       check(typeof fn === 'function', 'apply 的 inject 回调是函数');
-      const services = { webServer };
+      const services = { webServer, tools };
       if (deps.every((dep) => services[dep] !== undefined)) fn({ get: (name) => services[name] });
       return { dispose() {} };
     },
@@ -239,10 +247,28 @@ check(
   host.apply(ctx, host.Config({ showArtifacts: 'hide', density: 'compact' }));
   check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
   check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
+  check(requested.includes('tools'), 'apply 也注入了 tools(agent 工具是可选接缝)');
   check(registered.length === 1, 'apply 注册了 1 条路由', String(registered.length));
   check(registered[0]?.kind === 'prefix', '注册的是 prefix 路由', String(registered[0]?.kind));
   check(registered[0]?.path === '/dsh-invest', '路由前缀是 /dsh-invest', String(registered[0]?.path));
   check(typeof registered[0]?.handler === 'function', '路由带 handler');
+  check(registeredTools.length === 1, 'apply 注册了 invest_action 工具', String(registeredTools.length));
+  check(registeredTools[0]?.name === 'invest_action', '工具名是 invest_action',
+    String(registeredTools[0]?.name));
+  const appliedToolResult = await registeredTools[0].execute({ name: 'list_actions' });
+  check(appliedToolResult?.ok === true, 'invest_action 的 list_actions 可执行',
+    JSON.stringify(appliedToolResult));
+  const appliedToolLine = registeredTools[0].output.render(
+    { name: 'list_actions' },
+    appliedToolResult,
+  );
+  check(
+    typeof appliedToolLine?.[0]?.text === 'string'
+      && appliedToolLine[0].text.includes('"connected"')
+      && appliedToolLine[0].text.includes('"actions"'),
+    '工具 render(args, value) 把清单正文带到模型',
+    JSON.stringify(appliedToolLine),
+  );
   const appliedHealth = json(call(registered[0].handler, { url: '/health' }));
   check(
     JSON.stringify(appliedHealth?.prefs) === JSON.stringify({
@@ -260,6 +286,7 @@ check(
     JSON.stringify(appliedHealth?.storage));
   cleanups[0]?.();
   check(disposeCalls === 1, '清理时调用了路由 disposer', String(disposeCalls));
+  check(toolDisposeCalls === 1, '清理时调用了工具 disposer', String(toolDisposeCalls));
 }
 
 // storageDomain 在时:打开与关闭都接在 effect 上,health 里如实回报状态
@@ -306,10 +333,14 @@ check(
 // 坏配置不能让路由接线失败:loose() 把不认识的值降级成默认值。
 {
   const registered = [];
+  const webServer = {
+    register(route) { registered.push(route); return () => {}; },
+  };
   host.apply({
     effect() {},
-    inject(_deps, fn) {
-      fn({ get: () => ({ register(route) { registered.push(route); return () => {}; } }) });
+    inject(deps, fn) {
+      const services = { webServer };
+      if (deps.every((dep) => services[dep] !== undefined)) fn({ get: (name) => services[name] });
       return { dispose() {} };
     },
   }, host.Config({ density: 'roomy', showArtifacts: 'bogus' }));
@@ -330,7 +361,8 @@ check(
   try {
     host.apply({
       effect() {},
-      inject(_deps, fn) { fn({ get: () => undefined }); return { dispose() {} }; },
+      // 真缺席:依赖不齐,三个回调都不跑。这与 cordis 的语义一致。
+      inject(_deps, _fn) { return { dispose() {} }; },
     });
   } catch (error) {
     threw = error;
