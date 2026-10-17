@@ -35,8 +35,8 @@
 ```
 package.json               workspace 根(private):脚本一律**转发**到核心包
 pnpm-workspace.yaml        workspace 成员声明(唯一事实源;根 package.json 里没有
-                           `workspaces` 字段)+ pnpm 的供应链策略(allowBuilds /
-                           minimumReleaseAgeExclude)
+                           `workspaces` 字段)+ pnpm 的供应链策略(allowBuilds,
+                           以及 minimumReleaseAge 为什么不设豁免)
 pnpm-lock.yaml             唯一的锁文件(npm 的 package-lock.json 已删)
 docs/architecture/         架构文档 —— **动手前先读 09-decisions 与 08-engineering**
 AGENTS.md / COMPATIBILITY.md / CONTRIBUTING.md
@@ -259,6 +259,14 @@ pnpm --filter dsh-invest exec vitest run tests/client/apply.spec.tsx   # 单个�
 pnpm --filter dsh-invest exec vitest run -t "服务到达时序"                # 按用例名筛
 pnpm run coverage                                                      # 覆盖率(棘轮:100% 语句/行)
 ```
+
+改动过 `pnpm-lock.yaml` 时多一条:**判据是 CI 那次 `install`,本机绿不算数**。
+pnpm 的 `minimumReleaseAge` 默认 24h,而 DSH 的 runtime shim 给每次 pnpm 加了
+`--config.minimumReleaseAge=0`(CLI 优先级高过 `pnpm-workspace.yaml`,覆盖不掉):
+本机解析取最新版、lockfile 校验也放行,只有干净的 CI runner 按默认策略判。
+2026-10-15 的 CI 就是这样红的(`rollup@4.64.7` 发布 8 小时就进了 lockfile)。
+**不要**靠给某个包加豁免绕开;要么等满 24h,要么在策略生效的环境里重解析
+(详见 `pnpm-workspace.yaml` 顶部注释)。
 
 ## 开发闭环
 

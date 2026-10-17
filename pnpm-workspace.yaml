@@ -13,16 +13,24 @@ packages:
 allowBuilds:
   esbuild: true
 
-# pnpm 11 默认 `minimumReleaseAge` = 24h:发布不足一天的版本拒绝安装。
-# 这条保护对**我们会直接依赖的东西**有价值,但对 rollup 的平台二进制是纯摩擦:
-# 它们是 `rollup` 的 optionalDependencies,与主包同批发布,被 vitest → vite → rollup
-# 拖进 lockfile,于是每次 rollup 发版后的 24 小时内,`pnpm install` 与
-# `pnpm run *`(它会先做一次依赖状态检查)都会红 —— 而红的理由与我们自己的依赖无关。
+# pnpm 11 的 `minimumReleaseAge` 默认 24 小时:发布不足一天的版本**不会被解析**,
+# 已经写进 lockfile 的也会让 `--frozen-lockfile` 直接红。
 #
-# 排除项只写这一族,**不用 `minimumReleaseAge: 0` 把整条保护关掉**:
-# 其余依赖(react / vitest / jsdom / typescript / esbuild)仍然享受 24 小时冷静期。
-minimumReleaseAgeExclude:
-  - '@rollup/*'
+# 这里**不设 `minimumReleaseAgeExclude`**。rollup(vitest → vite → rollup)是测试期的
+# 传递依赖,不需要抢新;冷静期的代价只是晚几天拿到补丁。而按作用域整族豁免
+# (`@rollup/*`)会把这一族**未来所有版本**一起免检 —— 等于永久关掉它的上链保护。
+# 参照 `references/deepseek-harness/pnpm-workspace.yaml` @ `dsh-v0.2.1-alpha.4`
+# (86a4022):`:57` 起的豁免表全是逐版本审过的 `name@version`,没有按族的条目;
+# 它对 `pnpm@11.28.5` 的理由写得很直白(`:103-105`):
+#   "The package manager is a workspace devDependency, so its own exact pin
+#    must be exempt from the release-age window that guards other packages."
+#
+# 2026-10-15 的 CI(run 38773306374)在 install 就红在 `rollup@4.64.7`(发布仅 8 小时)。
+# 根因不是"rollup 该被豁免",而是**本机 pnpm 没在做冷静期校验**:DSH 的 runtime shim
+# 给每次 pnpm 加了 `--config.minimumReleaseAge=0`(CLI 优先级高过本项目配置,覆盖不掉),
+# 所以本机解析会取最新版、lockfile 校验也放行,只有干净的 CI runner 按默认策略判。
+#
+# 因此:**动过 pnpm-lock.yaml 之后,判据是 CI 那次 install,本机绿不算数。**
 
 # ---------------------------------------------------------------------------
 # 两条等第二个子插件落地才会生效的约定,写在这里免得被忘掉:
