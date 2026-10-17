@@ -154,6 +154,13 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   const waiters = new Set<(value: boolean) => void>();
   let active: Entry | undefined;
   let activeEpoch: number | undefined;
+  /**
+   * epoch 高水位。
+   *
+   * 一旦接受过 epoch，就**永不回退** —— 即使页面卸载/连接断开也不清。否则一个
+   * 早已被接管的旧页面会在新页面卸载后重新通过 `/chart` 的 epoch 门。
+   */
+  let epochFloor: number | undefined;
   let sequence = 0;
   let late = 0;
   let malformed = 0;
@@ -215,19 +222,21 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     request.resolve(failure(frame.code, frame.message));
   }
 
-  /** 处理 ready:高 epoch 接管,低 epoch 被 supersede。 */
+  /**
+   * 处理 ready:高水位以下的一律拒绝;高水位及以上按「非活动连接接管」处理。
+   *
+   * 同 epoch 的新连接也算接管(刷新后的新 socket 与旧页同时挂着时,旧页必须转只读);
+   * 同一 socket 的重复 ready 则原地更新,不给自己发 superseded。
+   */
   function handleReady(entry: Entry, frame: Extract<ClientFrame, { topic: 'ready' }>): void {
-    if (active !== undefined && activeEpoch !== undefined) {
-      if (frame.epoch <= activeEpoch) {
-        // 同一 socket 的重复/回退 ready 直接忽略:它本来就是当前活动页面,
-        // 给它发 superseded 只会让一个其实活着的页面转只读。
-        if (active !== entry) send(entry, { ch: 'evt', topic: 'superseded' });
-        return;
-      }
-      if (active !== entry) {
-        send(active, { ch: 'evt', topic: 'superseded' });
-        active.ready = undefined;
-      }
+    if (epochFloor !== undefined && frame.epoch < epochFloor) {
+      // 被淘汰的旧页面(哪怕换了新 socket)不能借 ready 复活。
+      send(entry, { ch: 'evt', topic: 'superseded' });
+      return;
+    }
+    if (active !== undefined && active !== entry) {
+      send(active, { ch: 'evt', topic: 'superseded' });
+      active.ready = undefined;
     }
     entry.ready = {
       path: frame.path,
@@ -238,6 +247,8 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     };
     active = entry;
     activeEpoch = frame.epoch;
+    // 只有被接受的 ready 才推进高水位。
+    epochFloor = frame.epoch;
   }
 
   /**
@@ -249,9 +260,13 @@ export function createChannel(options: ChannelOptions = {}): Channel {
    */
   function handleNotReady(entry: Entry): void {
     entry.ready = undefined;
+    // 页面已经卸载,它名下在途的请求不可能再有回包 —— 按「状态未知」立刻结算,
+    // 而不是让调用方等满超时。
+    failPending((request) => request.entry === entry, '页面已卸载,动作状态未知');
     if (active !== entry) return;
     active = undefined;
     activeEpoch = undefined;
+    // epochFloor 刻意不清:旧页面不能因为新页面卸载而重新变成“当前”。
   }
 
   /** 处理一条入站帧。 */
@@ -352,7 +367,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     },
 
     isCurrentEpoch(epoch) {
-      return activeEpoch === undefined || epoch >= activeEpoch;
+      return epochFloor === undefined || epoch >= epochFloor;
     },
 
     navigate(path) {
