@@ -58,8 +58,15 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 /** 数值统一的展示精度:指标/净值/成交都按它取整,才能逐字节复现。 */
 const PRECISION = 6;
 
-/** `2020-13-01` 这类「格式对、日期不存在」的输入由 `Date.parse` 返回 NaN 拦下。 */
-const ISO_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+/**
+ * ISO-8601 的可接受形态:日期,或日期 + 时间 + **显式时区**。
+ *
+ * 时区组刻意不可省:`2020-01-01T00:00` 会被 `Date.parse` 按宿主本地时区解释,
+ * 同一份文件在三台机器上就是三个不同的历史 —— 而回测的全部意义是可重放。
+ * 日期形式(`2020-01-01`)按 UTC 零点处理。
+ */
+const ISO_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2}))?$/;
 
 /** 一根输入 bar(六个列都在,`volume` 不会缺)。 */
 interface Bar {
@@ -296,9 +303,15 @@ function splitRow(line: string): string[] {
   return line.split(',').map((cell) => cell.trim());
 }
 
-/** 去掉行尾 `\r` 与空行(文件末尾的换行不是数据)。 */
+/**
+ * 去掉行尾 `\r` 与空行(文件末尾的换行不是数据)。
+ *
+ * 先剥掉开头的 UTF-8 BOM:Excel/记事本导出常带它,而它会让第一行表头变成
+ * `\uFEFFtime`、让 JSONL 的第一条记录过不了 `JSON.parse`。
+ */
 function dataLines(text: string): string[] {
   return text
+    .replace(/^\uFEFF/, '')
     .split('\n')
     .map((line) => line.replace(/\r$/, ''))
     .filter((line) => line.trim() !== '');
@@ -312,7 +325,11 @@ function parseCsv(text: string, label: string): Bar[] {
   const columnAt = new Map<string, number>();
   for (let index = 0; index < header.length; index += 1) {
     const column = (header[index] as string).toLowerCase();
-    if (!columnAt.has(column)) columnAt.set(column, index);
+    // 重复表头是歧义输入:静默取第一列会让「改了第二列却没生效」无法解释。
+    if (columnAt.has(column)) {
+      throw malformed(label, 1, `表头有重复的列 ${column}(无法判断哪一列算数)`);
+    }
+    columnAt.set(column, index);
   }
   for (const column of COLUMNS) {
     if (!columnAt.has(column)) throw malformed(label, 1, `表头缺少 ${column} 列`);
@@ -377,10 +394,8 @@ function readTime(raw: unknown, label: string, line: number): number {
   if (typeof raw === 'string') {
     const text = raw.trim();
     if (/^-?\d+$/.test(text)) return Number(text);
-    if (ISO_RE.test(text)) {
-      const parsed = Date.parse(text);
-      if (!Number.isNaN(parsed)) return parsed;
-    }
+    const parsed = parseIso(text);
+    if (parsed !== undefined) return parsed;
     throw malformed(
       label,
       line,
@@ -388,6 +403,56 @@ function readTime(raw: unknown, label: string, line: number): number {
     );
   }
   throw malformed(label, line, 'time 缺失');
+}
+
+/** 某个日历日的 UTC 零点。用 `setUTCFullYear` 而不是 `Date.UTC`:后者把 0–99 年映射到 19xx。 */
+function utcMidnight(year: number, month: number, day: number): Date {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date;
+}
+
+/**
+ * 把一个 ISO 形态解析成 epoch 毫秒;不合规(含不存在的日历日)返回 undefined。
+ *
+ * 不用 `Date.parse` 的两个理由:
+ *  1. 它按**宿主时区**解释没有时区的时间 —— 可重放要求同一串字节在任何机器上同解;
+ *  2. 它把不存在的日期**归一化**(`2020-02-30` → 3 月 1 日),而不是拒绝。
+ * 所以这里手工组装,并显式检查「日历日回读一致」。
+ */
+function parseIso(text: string): number | undefined {
+  const match = ISO_RE.exec(text);
+  if (match === null) return undefined;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const midnight = utcMidnight(year, month, day);
+  // 回读:2 月 30 日、4 月 31 日、13 月都会被 Date 归一化,回读就与原值不符。
+  if (
+    midnight.getUTCFullYear() !== year
+    || midnight.getUTCMonth() !== month - 1
+    || midnight.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+  // 只有日期:按 UTC 零点。
+  if (match[4] === undefined) return midnight.getTime();
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] === undefined ? 0 : Number(match[6]);
+  const millis = match[7] === undefined ? 0 : Number(match[7].padEnd(3, '0'));
+  const zone = match[8] as string;
+  const sign = zone.startsWith('-') ? -1 : 1;
+  const offsetHours = zone === 'Z' ? 0 : Number(zone.slice(1, 3));
+  const offsetMinutes = zone === 'Z' ? 0 : Number(zone.slice(4, 6));
+  if (hour > 23 || minute > 59 || second > 59 || offsetHours > 23 || offsetMinutes > 59) {
+    return undefined;
+  }
+  const wallClock = midnight.getTime()
+    + ((hour * 60 + minute) * 60 + second) * 1000
+    + millis;
+  // `+08:00` 表示当地比 UTC 早 8 小时:UTC = 墙钟 - 偏移。
+  return wallClock - sign * (offsetHours * 60 + offsetMinutes) * 60_000;
 }
 
 /** 价格/成交量列:有限数,且价格必须为正(0 会让「全仓」算出无穷仓位)。 */
@@ -495,14 +560,16 @@ function simulate(
       held = cashValue / bar.open;
       cashValue = 0;
     } else if (order === false) {
+      // pnl 从**落盘的 qty** 算:否则报告里的 qty×价差与 pnl 对不上,读的人会以为有手续费。
+      const qty = round(held);
       cashValue = round(held * bar.open);
       trades.push({
         entryTime,
         entryPrice,
         exitTime: bar.time,
         exitPrice: bar.open,
-        qty: round(held),
-        pnl: round((bar.open - entryPrice) * held),
+        qty,
+        pnl: round((bar.open - entryPrice) * qty),
       });
       held = 0;
     }
@@ -594,11 +661,33 @@ function tempPathFor(target: string): string {
 }
 
 /**
- * 原子写 `result.json`:临时文件 → fsync → rename。
+ * 尽力同步目录项(与文档存储同一套理由)。
+ *
+ * rename 之后目录项是否落盘由文件系统决定;不同步的话断电可能看到旧目录项。
+ * 有的平台/文件系统直接拒绝同步目录,那种失败不改变已经完成的 rename,所以吞掉。
+ */
+async function syncDirectory(directory: string): Promise<void> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(directory, 'r');
+    await handle.sync();
+  } catch {
+    /* 见上:同步目录是尽力而为 */
+  } finally {
+    await handle?.close();
+  }
+}
+
+/**
+ * 原子写 `result.json`:临时文件 → fsync → rename → 尽力同步目录。
  *
  * 直接写目标文件会在中途失败时留下半份 JSON;而回测的输出是一次可重放的产物,
  * 半份的代价是「下一次读它的人以为回测失败了」。失败时临时文件必须删掉 ——
  * 否则目录里会堆起同名模式的垃圾,而它们看起来像结果。
+ *
+ * 进程在写与 rename 之间被杀(不是本次调用的失败)时,那个 `.tmp` 会留在目录里:
+ * 内容不完整,也永远不会是 `result.json`;下一次运行用新序号,不会复用它。
+ * 这是崩溃留下的现场,不是可复用的中间态。
  */
 async function writeResultFile(target: string, body: unknown): Promise<void> {
   const text = `${JSON.stringify(body, null, 2)}\n`;
@@ -613,6 +702,7 @@ async function writeResultFile(target: string, body: unknown): Promise<void> {
       await handle.close();
     }
     await rename(temp, target);
+    await syncDirectory(dirname(target));
     moved = true;
   } finally {
     if (!moved) await rm(temp, { force: true });
@@ -690,6 +780,13 @@ export function createBacktest(deps: BacktestDeps): Backtest {
       const signal = signalOf(selectPlot(output.plots, spec.signalPlot), range.length);
       const { equity, trades } = simulate(range, signal, spec.cash);
       const metrics = computeMetrics(equity, trades, spec.cash);
+      // 有限性门在落盘之前:NaN/±Infinity 会被 JSON.stringify 写成 null,而 chart.json
+      // 的文档校验会因此拒绝整份报告 —— 与其写一份坏结果,不如在这里说清楚。
+      if (Object.values(metrics).some((value) => !Number.isFinite(value))) {
+        throw badArgs(
+          `回测指标不是有限数(${JSON.stringify(metrics)}):不写出会让文档失效的结果`,
+        );
+      }
       const scriptHash = hashOf(spec.source);
       const source: ReportSource = {
         file: files.join(','),
