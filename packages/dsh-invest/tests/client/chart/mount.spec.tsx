@@ -134,6 +134,10 @@ vi.mock('@luxalgo/vela/workspace', () => {
       this.themes.push(theme);
     }
 
+    screenshot(): string | null {
+      return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    }
+
     destroy(): void {
       this.destroyed += 1;
     }
@@ -325,6 +329,21 @@ describe('providers', () => {
     expect(providers['binance.host']?.()).toBe(providers['binance.host']?.());
     expect(providers['coinbase.host']?.()).toBe(hostProviders.coinbase);
     expect(providers['hyperliquid.host']?.()).toBe(hostProviders.hyperliquid);
+  });
+
+  it('screenshot 透传 workspace 的 PNG;未挂载时返回 null', () => {
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+    });
+    expect(controller.screenshot()).toBeNull();
+    controller.mount(el);
+    expect(controller.screenshot()).toMatch(/^data:image\/png;base64,/);
+    controller.destroy();
   });
 
   it('内置 provider 每次造新的(它们各自持有交易所缓存)', () => {

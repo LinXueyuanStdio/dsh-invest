@@ -6,7 +6,7 @@
  * 怎么标、动作什么时候注册/注销、状态行怎么读)才是这一层的断言对象。
  *
  * 壳用**真的** `mountShell` + 替身 fetch:动作表、文档客户端与 epoch 全走真代码,
- * 于是「页面注册的五个动作真的进了宿主看得见的那张表」不是靠 mock 声称的。
+ * 于是「页面注册的六个动作真的进了宿主看得见的那张表」不是靠 mock 声称的。
  *
  * @module tests/client/chart/page
  */
@@ -340,7 +340,7 @@ describe('状态行与重试', () => {
 });
 
 describe('动作的注册与注销', () => {
-  it('挂载时五个动作都在表里,卸载后一个都不留', async () => {
+  it('挂载时六个动作都在表里,卸载后一个都不留', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const shell = getShell()!;
     const view = mount(createElement(ChartPage, { t }));
@@ -348,6 +348,7 @@ describe('动作的注册与注销', () => {
     // 同步注册:还没等文档读完,动作就已经进了宿主看得见的那张表。
     for (const name of [
       'chart.get_state',
+      'chart.screenshot',
       'chart.set_symbol',
       'chart.set_timeframe',
       'chart.run_script',
@@ -360,6 +361,7 @@ describe('动作的注册与注销', () => {
     view.unmount();
     for (const name of [
       'chart.get_state',
+      'chart.screenshot',
       'chart.set_symbol',
       'chart.set_timeframe',
       'chart.run_script',

@@ -15,10 +15,23 @@ import {
 import type { Broker } from './broker.ts';
 
 /** 工具渲染出的一段文本;形状对齐宿主的 content block。 */
-export interface ToolContentBlock {
+export interface ToolTextBlock {
   readonly type: 'text';
   readonly text: string;
 }
+
+/** 工具结果里的图片块(Anthropic 形状:base64 source)。 */
+export interface ToolImageBlock {
+  readonly type: 'image';
+  readonly source: {
+    readonly type: 'base64';
+    readonly media_type: 'image/png';
+    readonly data: string;
+  };
+}
+
+/** 工具结果的内容块(文本或图片)。 */
+export type ToolContentBlock = ToolTextBlock | ToolImageBlock;
 
 /** 宿主 tools 服务要求的工具定义(只写本包用得到的部分)。 */
 export interface InvestActionToolDefinition {
@@ -138,6 +151,38 @@ export function renderResult(result: ActionResult): string {
   return `失败(${result.code}):${FAILURE_LINES[result.code]}:${result.message}${retry}`;
 }
 
+/** 从 `chart.screenshot` 的成功结果里取 PNG data URL。 */
+function screenshotOf(args: unknown, result: ActionResult): ToolImageBlock | undefined {
+  if (!result.ok || typeof args !== 'object' || args === null) return undefined;
+  if ((args as { name?: unknown }).name !== 'chart.screenshot') return undefined;
+  const value = result.result;
+  if (typeof value !== 'object' || value === null) return undefined;
+  const dataUrl = (value as { dataUrl?: unknown }).dataUrl;
+  if (typeof dataUrl !== 'string') return undefined;
+  const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (match === null) return undefined;
+  return { type: 'image', source: { type: 'base64', media_type: 'image/png', data: match[1]! } };
+}
+
+/**
+ * 把一次工具调用渲染成模型能看到的内容块。
+ *
+ * 截图动作返回图片块 + 一句摘要;其余动作维持一行文本。图片块不能在 `preview`
+ * 里被 JSON 截断 —— 模型要的是像素,不是 base64 的前 4000 个字符。
+ * @param args - 本次工具参数(用来识别动作)。
+ * @param result - 动作结果。
+ * @returns 内容块。
+ */
+export function renderContent(args: unknown, result: ActionResult): readonly ToolContentBlock[] {
+  const image = screenshotOf(args, result);
+  if (image === undefined) return [{ type: 'text', text: renderResult(result) }];
+  const bytes = Math.round((image.source.data.length * 3) / 4);
+  return [
+    image,
+    { type: 'text', text: `完成(截图 PNG,约 ${Math.round(bytes / 1024)} KB)` },
+  ];
+}
+
 /**
  * 注册工具。
  * @param tools - 工具注册面。
@@ -167,10 +212,8 @@ export function registerInvestActionTool(tools: ToolsLike, broker: Broker): () =
     },
     output: {
       schema: { type: 'object' },
-      // 宿主签名是 `(本次工具参数, 执行结果)`;结果在第二个参数,第一个参数不参与渲染。
-      render: (_args: unknown, value: unknown) => [
-        { type: 'text', text: renderResult(value as ActionResult) },
-      ],
+      // 宿主签名是 `(本次工具参数, 执行结果)`;动作名在第一个参数里(截图要发图片块)。
+      render: (args: unknown, value: unknown) => renderContent(args, value as ActionResult),
     },
     execute: async (args: unknown) => invoke(broker, args),
   });

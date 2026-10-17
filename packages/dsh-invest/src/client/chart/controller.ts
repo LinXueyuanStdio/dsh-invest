@@ -72,6 +72,8 @@ export interface ChartController {
   setDrawings(drawings: Drawing[]): void;
   /** 订阅状态行;返回取消订阅。 */
   onStatus(callback: (status: ChartStatus) => void): () => void;
+  /** 当前图表的 PNG data URL;渲染器不支持时为 null。 */
+  screenshot(): string | null;
   /** 重新拉一次当前标的/周期(状态行的「重试」)。 */
   retry(): void;
 }

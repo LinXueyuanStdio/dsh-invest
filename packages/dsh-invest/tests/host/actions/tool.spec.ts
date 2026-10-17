@@ -435,17 +435,65 @@ describe('registerInvestActionTool', () => {
     expect(ok.ok).toBe(true);
     const [block] = definition.output.render(args, ok);
     expect(block).toMatchObject({ type: 'text' });
-    expect(block?.text).toContain('完成(');
+    expect(block?.type === 'text' ? block.text : '').toContain('完成(');
     // 只有 render 的输出到得了模型:清单正文必须真的在里面。
-    expect(block?.text).toContain('backtest.run');
-    expect(block?.text).toContain('"args"');
-    expect(block?.text).toContain('"connected"');
+    expect(block?.type === 'text' ? block.text : '').toContain('backtest.run');
+    expect(block?.type === 'text' ? block.text : '').toContain('"args"');
+    expect(block?.type === 'text' ? block.text : '').toContain('"connected"');
 
     const bad = await definition.execute({ name: 'nope' });
-    expect(definition.output.render({ name: 'nope' }, bad)[0]?.text).toContain('action-unknown');
+    const badBlock = definition.output.render({ name: 'nope' }, bad)[0];
+    expect(badBlock?.type === 'text' ? badBlock.text : '').toContain('action-unknown');
 
     dispose();
     expect(definitions).toHaveLength(0);
+  });
+
+  test('chart.screenshot 渲染成图片块,不把 base64 塞进文本', () => {
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => {};
+      },
+    };
+    registerInvestActionTool(tools, makeBroker());
+    const definition = definitions[0]!;
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const blocks = definition.output.render(
+      { name: 'chart.screenshot' },
+      { ok: true, result: { dataUrl: `data:image/png;base64,${data}` } },
+    );
+    expect(blocks[0]).toEqual({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data },
+    });
+    expect(blocks[1]?.type).toBe('text');
+    expect(blocks[1]?.type === 'text' ? blocks[1].text : '').not.toContain(data);
+  });
+
+  test('截图结果缺字段/不是 PNG 时回退成文本', () => {
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => {};
+      },
+    };
+    registerInvestActionTool(tools, makeBroker());
+    const definition = definitions[0]!;
+    const cases: Array<[unknown, ActionResult]> = [
+      [null, { ok: true, result: { dataUrl: 'x' } }],
+      [{ name: 'chart.screenshot' }, { ok: true, result: null }],
+      [{ name: 'chart.screenshot' }, { ok: true, result: { dataUrl: 42 } }],
+      [{ name: 'chart.screenshot' }, { ok: true, result: { dataUrl: 'data:image/jpeg;base64,AA' } }],
+      [{ name: 'chart.screenshot' }, failure('bad-args', '坏')],
+    ];
+    for (const [args, result] of cases) {
+      const blocks = definition.output.render(args, result);
+      expect(blocks[0]?.type).toBe('text');
+    }
+    expect(renderResult({ ok: true, result: undefined })).toContain('undefined');
   });
 
   test('render 的第二个参数才是执行结果(宿主按 render(args, value) 调用)', () => {
@@ -460,9 +508,9 @@ describe('registerInvestActionTool', () => {
     const definition = definitions[0]!;
 
     const [block] = definition.output.render({ name: 'timeout' }, failure('timeout', '没回包'));
-    expect(block?.text).toContain('失败(timeout)');
-    expect(block?.text).toContain('状态未知');
-    expect(block?.text).not.toContain('undefined');
+    expect(block?.type === 'text' ? block.text : '').toContain('失败(timeout)');
+    expect(block?.type === 'text' ? block.text : '').toContain('状态未知');
+    expect(block?.type === 'text' ? block.text : '').not.toContain('undefined');
   });
 });
 

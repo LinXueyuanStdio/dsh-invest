@@ -24,6 +24,7 @@ import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
 export interface FakeVelaCalls {
   readonly mount: HTMLElement[];
   destroy: number;
+  screenshot: number;
   retry: number;
   readonly setDrawings: Drawing[][];
   readonly addStudy: Study[];
@@ -78,6 +79,7 @@ function makeController(
   const calls: FakeVelaCalls = {
     mount: [],
     destroy: 0,
+    screenshot: 0,
     retry: 0,
     setDrawings: [],
     addStudy: [],
@@ -141,6 +143,11 @@ function makeController(
     onStatus(callback) {
       statusListeners.add(callback);
       return () => { statusListeners.delete(callback); };
+    },
+
+    screenshot() {
+      calls.screenshot += 1;
+      return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     },
 
     retry() {

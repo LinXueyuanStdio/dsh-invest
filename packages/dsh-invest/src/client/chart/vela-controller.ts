@@ -424,6 +424,10 @@ export function createVelaController(
       return watchStatus(callback);
     },
 
+    screenshot() {
+      return workspace?.screenshot() ?? null;
+    },
+
     retry() {
       const active = currentCell();
       /*

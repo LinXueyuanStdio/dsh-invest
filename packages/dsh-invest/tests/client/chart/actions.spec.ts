@@ -1,5 +1,5 @@
 /**
- * 五个 `chart.*` 客户端动作。
+ * 六个 `chart.*` 客户端动作。
  *
  * 这里用**真的**动作/引擎注册表与假控制器,所以「注册表里有没有这条」「执行体到底
  * 提交了几次」都能断言。文档客户端换成 vi.fn:它是 HTTP —— 断言的是**调用形状**
@@ -13,7 +13,7 @@ import {
   projectOutput,
   registerChartActions,
 } from '../../../src/client/chart/actions.ts';
-import { createFakeController } from './fake.ts';
+import { createFakeController, type FakeController } from './fake.ts';
 import type { ChartController } from '../../../src/client/chart/controller.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../../src/shared/document.ts';
@@ -143,11 +143,12 @@ async function failureOf(promise: Promise<unknown>): Promise<{ code: string; mes
 }
 
 describe('chart 动作注册', () => {
-  it('注册五条动作,元数据与计划一致', () => {
+  it('注册六条动作,元数据与计划一致', () => {
     const { actions } = harness();
     const list = actions.list();
     expect(list.map((action) => action.name)).toEqual([
       'chart.get_state',
+      'chart.screenshot',
       'chart.set_symbol',
       'chart.set_timeframe',
       'chart.run_script',
@@ -194,11 +195,29 @@ describe('chart 动作注册', () => {
     });
   });
 
-  it('disposer 注销全部五条', () => {
+  it('disposer 注销全部六条', () => {
     const { actions, dispose } = harness();
-    expect(actions.list()).toHaveLength(5);
+    expect(actions.list()).toHaveLength(6);
     dispose();
     expect(actions.list()).toEqual([]);
+  });
+});
+
+describe('chart.screenshot', () => {
+  it('返回控制器的 PNG data URL', async () => {
+    const { run, controller } = harness();
+    const result = await run('chart.screenshot', {});
+    expect(result).toMatchObject({
+      dataUrl: expect.stringMatching(/^data:image\/png;base64,/),
+    });
+    expect((controller as FakeController).calls.screenshot).toBe(1);
+  });
+
+  it('渲染器不支持时是可重试的 ui-not-ready', async () => {
+    const controller = createFakeController({ bars: BARS });
+    controller.screenshot = () => null;
+    const { run } = harness({ controller });
+    await expect(run('chart.screenshot', {})).rejects.toMatchObject({ code: 'ui-not-ready' });
   });
 });
 
