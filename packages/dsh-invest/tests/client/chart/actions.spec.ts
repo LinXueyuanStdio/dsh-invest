@@ -216,9 +216,11 @@ describe('chart.get_state', () => {
     expect(await run('chart.get_state', {})).toMatchObject({ sourceKind: 'host' });
   });
 
-  it('控制器还没挂载 → ui-not-ready', async () => {
-    const { run } = harness({ controller: undefined });
+  it('控制器还没挂载 → ui-not-ready,且不碰 HTTP', async () => {
+    const docs = fakeDocuments();
+    const { run } = harness({ controller: undefined, documents: docs });
     expect((await failureOf(run('chart.get_state', {}))).code).toBe('ui-not-ready');
+    expect(docs.read).not.toHaveBeenCalled();
   });
 
   it('文档读失败 → 有码的错误(不把异常漏给调用方)', async () => {
@@ -278,10 +280,13 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     expect(controller.calls.setTimeframe).toEqual([]);
   });
 
-  it('控制器未挂载 → ui-not-ready', async () => {
-    const { run } = harness({ controller: undefined });
+  it('控制器未挂载 → ui-not-ready,且不碰 HTTP', async () => {
+    const docs = fakeDocuments();
+    const { run } = harness({ controller: undefined, documents: docs });
     expect((await failureOf(run('chart.set_symbol', { symbol: 'X' }))).code).toBe('ui-not-ready');
     expect((await failureOf(run('chart.set_timeframe', { timeframe: '5' }))).code).toBe('ui-not-ready');
+    expect(docs.read).not.toHaveBeenCalled();
+    expect(docs.commit).not.toHaveBeenCalled();
   });
 });
 
@@ -401,6 +406,17 @@ describe('chart.apply_script', () => {
     const failure = await failureOf(run('chart.apply_script', { source: 'bad(' }));
     expect(failure.code).toBe('script-error');
     expect(failure.message).toContain('line 2');
+    expect(docs.commit).not.toHaveBeenCalled();
+    expect(controller.calls.addStudy).toEqual([]);
+  });
+
+  it('图上还没有数据:ui-not-ready,零提交且不挂指标(不去跑引擎)', async () => {
+    const docs = fakeDocuments();
+    const controller = createFakeController({ bars: [] });
+    const { run, engine } = harness({ documents: docs, controller });
+    const failure = await failureOf(run('chart.apply_script', { source: 'plot(1)' }));
+    expect(failure.code).toBe('ui-not-ready');
+    expect((engine as InvestEngine).run).not.toHaveBeenCalled();
     expect(docs.commit).not.toHaveBeenCalled();
     expect(controller.calls.addStudy).toEqual([]);
   });
