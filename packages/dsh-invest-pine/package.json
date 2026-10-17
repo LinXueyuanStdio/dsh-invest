@@ -1,0 +1,57 @@
+{
+  "name": "dsh-invest-pine",
+  "description": "DSH 插件:把 Pine Script 引擎(PineTS / Vela)注册进 dsh-invest 的 investEngines 服务 | DSH plugin: registers Pine engines into the dsh-invest investEngines service.",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "LICENSE",
+    "README.md",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
+    "check:all": "pnpm run build && pnpm run typecheck && pnpm run coverage"
+  },
+  "peerDependencies": {
+    "dsh-invest": "workspace:*",
+    "pinets": ">=0.11"
+  },
+  "dependencies": {
+    "@luxalgo/vela": "^0.8.4",
+    "@luxalgo/vela-pinets": "^0.2.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^3.2.4",
+    "dsh-invest": "workspace:*",
+    "esbuild": "^0.28.2",
+    "pinets": "^0.11.1",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.4"
+  }
+}
