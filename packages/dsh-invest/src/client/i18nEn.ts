@@ -61,6 +61,7 @@ export const DICT_EN = {
   'chart.notice.initFailed': 'Chart failed to initialise: {reason}',
   'chart.notice.restoreFailed': 'Chart drawings/studies were not restored: {reason}',
   'chart.notice.saveFailed': 'Drawings not saved: {message}',
+  'chart.notice.drawingsDisabled': 'Document unread — drawings will not be saved (refresh to retry)',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',

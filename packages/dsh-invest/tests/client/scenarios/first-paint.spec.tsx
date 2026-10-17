@@ -84,6 +84,8 @@ function mountServer(options: {
   hangCommit?: boolean;
   /** 第 N 次之后的 GET 失败:验"保存前重读"失败也有兜底。 */
   failReadsAfter?: number;
+  /** 只有第一次 GET 失败:重现「降级启动、之后网络恢复」的窗口。 */
+  failFirstRead?: boolean;
 } = {}): Server {
   const document = options.document ?? DEFAULT_CHART_DOCUMENT;
   const state: Server = {
@@ -103,6 +105,9 @@ function mountServer(options: {
   const fetchImpl: FetchLike = async (_input, init) => {
     if ((init?.method ?? 'GET') === 'GET') {
       state.reads += 1;
+      if (options.failFirstRead === true && state.reads === 1) {
+        return { ok: false, status: 500, json: async () => ({ message: '磁盘不可读' }) };
+      }
       if (options.failReadsAfter !== undefined && state.reads > options.failReadsAfter) {
         return { ok: false, status: 500, json: async () => ({ message: '磁盘不可读' }) };
       }
@@ -312,6 +317,63 @@ describe('画线:防抖落盘', () => {
 
     expect(view.query('.dsh-invest-chart-note')?.textContent).toContain('画线未能保存');
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+});
+
+describe('降级启动:读不到文档时画线不落盘', () => {
+  it('第一次读失败 → 拖动画线不产生任何提交,并且说明画线暂不保存', async () => {
+    vi.useFakeTimers();
+    /*
+     * 只有**第一次**读失败:网络随后恢复。如果降级启动仍然起了同步器,它会在
+     * 提交前重读成功,然后把整块画线写进一份从没读到的文档 —— 静默覆盖。
+     */
+    const server = mountServer({ failFirstRead: true });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
+    await flush(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await microtasks();
+
+    expect(server.commits).toHaveLength(0);
+    expect(server.document.drawings).toEqual([]);
+    expect(view.text()).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+    view.unmount();
+  });
+
+  it('降级启动 + 保存前重读也失败:不冒未处理拒绝(画线版的 failReadsAfter:1)', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    const server = mountServer({ failReadsAfter: 0 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
+    await flush(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await microtasks();
+
+    expect(server.commits).toHaveLength(0);
+    // 同步器根本没起:告警仍是"画线暂不保存",而不是每次拖动报一条保存失败。
+    expect(view.text()).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+    warn.mockRestore();
+    view.unmount();
+  });
+
+  it('成功读到的默认文档仍然保存(守卫不能过宽)', async () => {
+    vi.useFakeTimers();
+    const server = mountServer({ source: 'default' });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(view.text()).not.toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+
+    const drawings = [{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }];
+    controller().emitDrawings(drawings);
+    await flush(async () => { await vi.advanceTimersByTimeAsync(1000); });
+
+    expect(server.commits).toHaveLength(1);
+    expect(server.commits[0]?.patch['drawings']).toEqual(drawings);
     view.unmount();
     await microtasks();
   });

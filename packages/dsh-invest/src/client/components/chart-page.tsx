@@ -306,15 +306,21 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
        * 画线先起同步器、再铺文档:铺图走 `setDrawings`,它**不**触发变化订阅,
        * 所以顺序不影响"读入不被当成用户编辑"这条。先起同步器是为了让挂载与
        * 订阅之间不留 await 窗口(否则快速卸载会在一个已销毁的控制器上订阅)。
+       *
+       * 但**读失败的文档不能起同步器**:它会在提交前重读一次 revision(那时网络
+       * 可能已经恢复),然后把整块 drawings 提交进一份从没读到过的文档 —— 真实的
+       * 画线被静默覆盖。降级启动只画图,状态行会一直说明画线暂不保存。
        */
-      sync = createDrawingSync({
-        controller: created,
-        documents,
-        onError: (error) => {
-          setNotice(t('chart.notice.saveFailed', { message: error.message }));
-        },
-      });
-      sync.start();
+      if (!degraded) {
+        sync = createDrawingSync({
+          controller: created,
+          documents,
+          onError: (error) => {
+            setNotice(t('chart.notice.saveFailed', { message: error.message }));
+          },
+        });
+        sync.start();
+      }
 
       void restore(created, document.drawings, document.studies);
     })();
@@ -356,6 +362,9 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const note = notice
     ?? (detail === undefined ? undefined : t('chart.status.detail', { message: detail }))
     ?? documentNote(documentState, t);
+  // 降级启动时同步器没有起(见 effect)。这条必须**一直在**,不能被一次成功装载
+  // 清掉:它描述的是"这次页面不会保存画线",不是一次已经过期的失败。
+  const drawingsDisabled = documentState.degraded;
   // 没有控制器时重试没有对象(init 失败),按钮藏起来而不是给一个死按钮。
   const retryable = canRetry && (status.kind === 'unavailable' || status.kind === 'unresolved');
 
@@ -368,6 +377,9 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         </span>
         <span className="dsh-invest-chart-state">{statusText(status, t)}</span>
         {note === undefined ? null : <span className="dsh-invest-chart-note">{note}</span>}
+        {drawingsDisabled ? (
+          <span className="dsh-invest-chart-note">{t('chart.notice.drawingsDisabled')}</span>
+        ) : null}
         {retryable ? (
           <button
             type="button"
