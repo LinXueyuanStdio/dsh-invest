@@ -350,7 +350,7 @@ function studyTitle(title: string | undefined, output: EngineOutput): string {
 }
 
 /**
- * 注册五个 chart 动作。
+ * 注册六个 chart 动作。
  *
  * @param deps - 动作/引擎注册表、控制器入口与文档客户端。
  * @returns 注销全部五条的 disposer。
@@ -377,6 +377,22 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
           // provider 段可以是 `BINANCE.HOST:` 也可以是 `binance.host:`。
           sourceKind: read.document.symbol.toUpperCase().includes('.HOST:') ? 'host' : 'direct',
         };
+      },
+    },
+    {
+      name: 'chart.screenshot',
+      side: 'client',
+      title: '截取当前图表(PNG,供 agent 查看)',
+      args: { type: 'object' },
+      autoOpen: 'chart',
+      idempotency: 'pure',
+      timeoutMs: 20000,
+      async run() {
+        const dataUrl = requireController(deps).screenshot();
+        if (dataUrl === null) {
+          throw actionError('ui-not-ready', '当前渲染器不支持截图,或画布还没画完(可重试)。');
+        }
+        return { dataUrl };
       },
     },
     {

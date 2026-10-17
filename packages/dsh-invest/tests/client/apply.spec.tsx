@@ -47,6 +47,7 @@ vi.mock('../../src/client/chart/vela-controller.ts', () => ({
     drawings: () => [],
     setDrawings() { /* 不在这一层 */ },
     onStatus: () => () => { /* 不在这一层 */ },
+    screenshot: () => null,
     retry() { /* 不在这一层 */ },
   }),
   createVelaProviders: () => ({}),

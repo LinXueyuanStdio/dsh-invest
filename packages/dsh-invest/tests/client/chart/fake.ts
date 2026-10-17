@@ -28,6 +28,7 @@ export interface FakeControllerCalls {
   readonly runScript: Array<{ source: string; opts?: { last?: number } }>;
   readonly addStudy: Study[];
   readonly setDrawings: Drawing[][];
+  screenshot: number;
   retry: number;
 }
 
@@ -104,6 +105,7 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
     runScript: [],
     addStudy: [],
     setDrawings: [],
+    screenshot: 0,
     retry: 0,
   };
   const drawingsListeners = new Set<(drawings: Drawing[]) => void>();
@@ -178,6 +180,11 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
     onStatus(callback) {
       statusListeners.add(callback);
       return () => { statusListeners.delete(callback); };
+    },
+
+    screenshot() {
+      calls.screenshot += 1;
+      return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     },
 
     retry() {
