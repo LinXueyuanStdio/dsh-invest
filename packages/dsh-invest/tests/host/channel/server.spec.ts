@@ -338,7 +338,7 @@ describe('epoch 接管', () => {
     channel.dispose();
   });
 
-  test('同一 socket 的更低 epoch 被忽略,也不会让它转只读', () => {
+  test('同一 socket 的更低 epoch 也被拒绝(高水位不可回退)', () => {
     const channel = createChannel();
     const socket = new FakeSocket();
     channel.attach(socket);
@@ -346,7 +346,26 @@ describe('epoch 接管', () => {
     socket.receive(ready({ path: 'backtest/1', epoch: 4 }));
 
     expect(channel.readyPath()).toBe('chart');
-    expect(socket.frames()).toEqual([]);
+    // 回退的 ready 不能接受;连它自己也要知道「你被淘汰了」。
+    expect(socket.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    channel.dispose();
+  });
+
+  test('同 epoch 的新 socket 也接管(刷新后的新页与旧页同 epoch)', () => {
+    const channel = createChannel();
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    channel.attach(first);
+    channel.attach(second);
+    first.receive(ready({ path: 'chart', epoch: 7 }));
+    second.receive(ready({ path: 'chart', epoch: 7 }));
+
+    expect(channel.readyPath()).toBe('chart');
+    expect(first.frames()).toEqual([{ ch: 'evt', topic: 'superseded' }]);
+    expect(second.frames()).toEqual([]);
+    // 请求落在新连接上。
+    void channel.request('chart.get_state', {});
+    expect(second.sent.filter((text) => text.includes('"req"'))).toHaveLength(1);
     channel.dispose();
   });
 
@@ -405,13 +424,55 @@ describe('isCurrentEpoch', () => {
     channel.dispose();
   });
 
-  test('not-ready 之后回到「无活动页面」:不再拒绝任何 epoch', () => {
+  test('not-ready 之后高水位仍在:旧 epoch 继续被拒', () => {
     const channel = createChannel();
     const socket = new FakeSocket();
     channel.attach(socket);
     socket.receive(ready({ epoch: 5 }));
     socket.receive({ ch: 'evt', topic: 'not-ready' });
-    expect(channel.isCurrentEpoch(1)).toBe(true);
+    expect(channel.isCurrentEpoch(1)).toBe(false);
+    expect(channel.isCurrentEpoch(5)).toBe(true);
+    expect(channel.isCurrentEpoch(6)).toBe(true);
+    channel.dispose();
+  });
+
+  test('活动连接断开后高水位仍生效:旧页面不能借 ready 复活', () => {
+    const channel = createChannel();
+    const old = new FakeSocket();
+    const newer = new FakeSocket();
+    channel.attach(old);
+    channel.attach(newer);
+    old.receive(ready({ epoch: 1 }));
+    newer.receive(ready({ epoch: 2 }));
+    newer.emitClose();
+
+    expect(channel.readyPath()).toBeUndefined();
+    expect(channel.isCurrentEpoch(1)).toBe(false);
+    expect(channel.isCurrentEpoch(2)).toBe(true);
+
+    // 旧页面再 ready(哪怕 epoch 没变)也不能重新接管。
+    old.receive(ready({ epoch: 1 }));
+    expect(channel.readyPath()).toBeUndefined();
+    expect(old.frames().filter((frame) => frame.ch === 'evt' && frame.topic === 'superseded')).toHaveLength(2);
+    channel.dispose();
+  });
+
+  test('not-ready 后旧 epoch 的 ready 被拒,高 epoch 仍可 ready', () => {
+    const channel = createChannel();
+    const old = new FakeSocket();
+    const newer = new FakeSocket();
+    channel.attach(old);
+    channel.attach(newer);
+    old.receive(ready({ epoch: 1 }));
+    newer.receive(ready({ epoch: 2 }));
+    newer.receive({ ch: 'evt', topic: 'not-ready' });
+
+    expect(channel.isCurrentEpoch(1)).toBe(false);
+    old.receive(ready({ epoch: 1 }));
+    expect(channel.readyPath()).toBeUndefined();
+    newer.receive(ready({ epoch: 2 }));
+    expect(channel.readyPath()).toBe('chart');
+    expect(old.frames().filter((frame) => frame.ch === 'evt' && frame.topic === 'superseded')).toHaveLength(2);
     channel.dispose();
   });
 });
@@ -466,6 +527,23 @@ describe('not-ready(页面卸载但连接还在)', () => {
     other.receive({ ch: 'evt', topic: 'not-ready' });
     expect(channel.readyPath()).toBe('chart');
     expect(channel.actions()).toEqual([ACTION]);
+    channel.dispose();
+  });
+
+  test('not-ready 立刻结算这条连接的在途请求(状态未知)', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    const pending = channel.request('chart.get_state', {});
+    socket.receive({ ch: 'evt', topic: 'not-ready' });
+
+    const result = await pending;
+    expect(result).toMatchObject({ ok: false, code: 'timeout' });
+    if (result.ok) throw new Error('预期失败');
+    expect(result.message).toContain('页面已卸载');
+    expect(result.message).toContain('状态未知');
     channel.dispose();
   });
 

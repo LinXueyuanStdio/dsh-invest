@@ -249,8 +249,9 @@ describe('单执行体(真宿主通道)', () => {
 
     second.notReady();
     expect(host.readyPath()).toBeUndefined();
-    // 没有活动页面时,任何人都可以重新 ready(否则刷新后的页面会被自己的旧 epoch 挡住)。
-    expect(host.isCurrentEpoch(1)).toBe(true);
+    // 高水位不清:旧 epoch 仍被拒,但同一 epoch(刷新后的自己)可以重新 ready。
+    expect(host.isCurrentEpoch(1)).toBe(false);
+    expect(host.isCurrentEpoch(2)).toBe(true);
 
     host.navigate('chart');
     expect(navigated).toEqual(['chart']);
