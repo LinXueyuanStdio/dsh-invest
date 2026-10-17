@@ -69,6 +69,7 @@ jsdom 只能钉住控制器发出的 `setMarket({data: []})` 契约;真实网络
 | 首读失败(降级启动)时画线不提交,避免整块替换掉已有画线 | `first-paint.spec.tsx`「第一次读失败 → 拖动画线不产生任何提交…」 |
 | 刷新后画线铺回图上 | `first-paint.spec.tsx`「卸载再挂载…」 |
 | `chart.get_state` 返回当前**文档**(含坐标/画线)+ revision + source/sourceKind;控制器的 `getState` 另有 symbol/timeframe/bars/drawings | `tests/client/chart/actions.spec.ts` |
+| `chart.screenshot` 把当前图导出成 PNG 文件并只回路径(不把 base64/图片块发给模型) | `tests/client/chart/actions.spec.ts`;`tests/client/chart/mount.spec.tsx`;`tests/host/actions/tool.spec.ts` |
 
 **诚实边界**:Vela 的真实鼠标手势(拖锚点/删线)没有在 jsdom 里模拟;测试从
 `ChartController` 端口注入画线事件。真实交互是手工项。
@@ -102,11 +103,11 @@ pnpm pack --filter dsh-invest && tar -tzf dsh-invest-*.tgz
 pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
 ```
 
-当前结果(HEAD `ae113a2`):
+当前结果(HEAD `123e0c5`):
 
-- 核心:1092 条测试,语句/行 100%,`lib/index.js` + `lib/client.js`(Vela 及其 MIT 依赖打包),
+- 核心:1098 条测试,语句/行 100%,`lib/index.js` + `lib/client.js`(Vela 及其 MIT 依赖打包),
   tarball 12 项、无 `.map`、含 LICENSE/README/THIRD-PARTY-NOTICES(含 `@zag-js/*`)。
-- pine:61 条测试(51 个字面 it + 参数化展开),语句/行 100%,`lib/index.js` + `lib/client.js`(pinets + Vela
+- pine:63 条测试(53 个字面 it + 参数化展开),语句/行 100%,`lib/index.js` + `lib/client.js`(pinets + Vela
   plugin 打包),tarball 7 项、无 `.map`、含 AGPL LICENSE/README/NOTICES/patch(含 acorn/astring)。
 - 跨包:`verify.mjs` 断言核心 `require("react")`、核心不依赖 pine/pinets、
   pine 产物不含核心客户端的标记(`dsh-invest-chart-canvas`、`chart.status.loading`、
@@ -114,6 +115,18 @@ pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
   `files` 都在磁盘上;pine 的 `verify:pack` 也检查打包内容。
 - CI:`.github/workflows/ci.yml` 在干净 runner 上按同一顺序跑;GitHub 上没有执行过
   (本地链等价),这是本轮唯一没有 CI 运行日志的证据。
+
+## 本轮实机验收记录(2026-10-17,Desktop)
+
+- 数据源:`HYPERLIQUID.HOST:BTC` / `1h` 正常加载(K 线、成交量、价格轴、宿主 asOf)。
+- `chart.screenshot` 实测成功:PNG 写入 `.dsh-invest/screenshots/chart-1792250638938.png`,
+  133,063 字节,工具只回 `{path, bytes}`(此前 image block 会让 DeepSeek transport 断开)。
+- `chart.apply_script` 实测成功:EMA 20 写入 `chart.json` 的 `studies`,revision 5,
+  `last=81596.83`;刷新恢复由动作层测试与文档读取覆盖。
+- `backtest.run` 实测成功:`backtest/smoke` 两次运行 `result.json` 的 SHA-256 都是
+  `c0d0dbd1…f7730c`,逐字节相同;报告追加进 `chart.json.reports`。
+- 界面:移除 `dsh-invest-pine` 的顶层 Vela import、改为 `prepare` 时惰性加载后,
+  双工具条/大水印消失,EMA 正常叠加。
 
 ## 已知的、明确不做的
 
