@@ -2290,7 +2290,7 @@ pre .t{color:#8fd0ff}
 
 <p>
 工具描述里写死一句话：<b>动手之前先 <code>list_actions</code></b>。它既是能力发现，也是导航动作 ——
-目标页面没打开时，宿主自己开不了窗，只能请客户端代劳（见 3.4）。
+目标页面没打开时，宿主自己开不了窗，只能请客户端代劳（见 8.4）。
 </p>
 
 <div class="doc-note">
@@ -2316,7 +2316,7 @@ pre .t{color:#8fd0ff}
   autoOpen?: string
   <span class="c">/** pure 可任意重试；mutable 成功后推进 revision，撞车即 stale-revision。 */</span>
   idempotency: 'pure' | 'mutable'
-  <span class="c">/** 超过这个时间就是 unknown，不是失败（见 3.5）。 */</span>
+  <span class="c">/** 超过这个时间就是 unknown，不是失败（见 8.5）。 */</span>
   timeoutMs?: number
   run(ctx: <span class="t">ActionContext</span>, args: unknown): Promise&lt;unknown&gt;
 }</code></pre>
@@ -4090,7 +4090,7 @@ dsh-invest order wait ord_01JB... --timeout 20s --json</code></pre>
     <tr><td rowspan="3">宿主</td><td>插件崩溃</td><td>数据面与注入面同时中断</td><td>宿主拉起 + 重放订阅；动态 host 半跑在 vm realm 且有超时</td></tr>
     <tr><td>事件循环阻塞</td><td>Agent 回合变慢</td><td>全异步 IO、批量写、重活进 worker；监控写入耗时</td></tr>
     <tr><td>凭据泄漏</td><td>密钥进日志或上下文</td><td>凭据只由引擎读取；插件只拿引用；审计脱敏</td></tr>
-    <tr><td rowspan="3">路由</td><td>把 <code>next-step</code> 当加速键</td><td>空闲时意外开新回合</td><td>按 8.1 语义表决策；统计 <code>effectiveRoute</code> 与 <code>reason</code></td></tr>
+    <tr><td rowspan="3">路由</td><td>把 <code>next-step</code> 当加速键</td><td>空闲时意外开新回合</td><td>按 <a href="#s22">22.1</a> 语义表决策；统计 <code>effectiveRoute</code> 与 <code>reason</code></td></tr>
     <tr><td><code>context-only</code> 永久挂起</td><td>信息永不被消费</td><td>必须配 <code>ttlMs</code> 或 <code>fallback</code>；对长期挂起项告警</td></tr>
     <tr><td>注入风暴</td><td>token 消耗失控</td><td>每会话限流 + 窗口预算 + 冷静期</td></tr>
     <tr><td>文件</td><td>写阻塞 / 磁盘满</td><td>行情停止落盘</td><td>容量与写入延迟告警；写失败降级为内存缓冲并上报</td></tr>
