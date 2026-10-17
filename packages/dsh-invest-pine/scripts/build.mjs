@@ -74,14 +74,16 @@ for (const marker of [
   'chart.status.loading',
   'sidebar.right.pane.tab',
   'dsh-invest.windows',
-  '/dsh-invest/health',
+  // 路由前缀由 ROUTE_PREFIX 拼出来,`/dsh-invest/health` 不会出现在产物里;
+  // `dsh-invest-root` 是核心界面根容器的真实类名。
+  'dsh-invest-root',
 ]) {
   if (clientJs.includes(marker)) {
     problems.push(`lib/client.js 里出现了核心浏览器半标记「${marker}」—— 核心被打进来了。`);
   }
 }
 // 「核心源码没进 host 产物」的判据:核心自己的路由前缀与处理器标识都不该出现。
-for (const marker of ['/dsh-invest/health', 'createInvestHandler', 'LIFECYCLE_STAGES']) {
+for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES']) {
   if (indexJs.includes(marker)) problems.push(`lib/index.js 里出现了核心源码标记「${marker}」`);
 }
 

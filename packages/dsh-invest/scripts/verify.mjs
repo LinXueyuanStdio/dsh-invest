@@ -844,7 +844,9 @@ if (!(await exists(pineClientPath))) {
     'chart.status.loading',
     'sidebar.right.pane.tab',
     'dsh-invest.windows',
-    '/dsh-invest/health',
+    // 路由前缀由 ROUTE_PREFIX 拼出来,所以 `/dsh-invest/health` 不出现在客户端产物里;
+    // `dsh-invest-root` 是界面根容器的真实类名,核心独有且不依赖拼接。
+    'dsh-invest-root',
   ]) {
     check(
       !pineClientCode.includes(marker),
