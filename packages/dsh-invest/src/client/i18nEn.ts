@@ -26,6 +26,8 @@ export const DICT_EN = {
   'page.footer':
     '{name} · v{v} · Quotes, positions and trade records are not connected yet; '
     + 'they will attach to this stage table here.',
+  'page.pending': 'Preparing the chart…',
+  'page.readonly': 'A newer connection took over; this page is read-only.',
 
   'settings.title': 'Invest workbench',
   'settings.hint': 'These preferences only change how the panel is drawn; they never change the stage model itself.',

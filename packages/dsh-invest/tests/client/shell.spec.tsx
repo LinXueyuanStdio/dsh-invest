@@ -1,0 +1,687 @@
+/**
+ * 页面级 shell:连接、ready 握手、动作分发、导航、文档客户端与发布订阅。
+ *
+ * 这里用的是**真的** TestCtx(会重放延迟注入)与真的 React 渲染(ShellBody 的
+ * effect 才会发 ready)。覆盖不到的只有「产物接线」,那是 verify.mjs 的职责。
+ * @module tests/client/shell
+ */
+
+import { createElement, type ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { WebSocketLike } from '../../src/client/channel/client.ts';
+import { InvestTab } from '../../src/client/components/invest-tab.tsx';
+import { TAB_ID } from '../../src/client/constants.ts';
+import { DICT_EN } from '../../src/client/i18n.ts';
+import { createLocaleSource } from '../../src/client/locale-source.ts';
+import { createInvestSettings } from '../../src/client/settings.ts';
+import { getShell, mountShell, type Shell } from '../../src/client/shell.ts';
+import { apply } from '../../src/client/index.ts';
+import type { FetchResponseLike, FetchLike } from '../../src/client/shell.ts';
+import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
+import type { InvestAction, InvestActionInfo } from '../../src/shared/actions.ts';
+import type { InvestEngine } from '../../src/shared/engines.ts';
+import { TestCtx } from './helpers/harness.ts';
+import { flush, mount } from './helpers/kit.ts';
+
+/** 已注册动作的元数据。 */
+const ACTION_INFO: InvestActionInfo = {
+  name: 'chart.get_state',
+  side: 'client',
+  title: '读取图表状态',
+  args: { type: 'object' },
+  autoOpen: 'chart',
+  idempotency: 'pure',
+};
+
+/** 一个最小可注册的引擎。 */
+const ENGINE: InvestEngine = {
+  language: 'pine',
+  side: 'client',
+  capabilities: { incremental: true, visibleRange: false, inputs: false },
+  run: async () => ({ plots: [] }),
+};
+
+/** 一条可编程的假 socket。 */
+class FakeSocket implements WebSocketLike {
+  static instances: FakeSocket[] = [];
+
+  readonly url: string;
+  readonly sent: string[] = [];
+  closed = false;
+  private readonly listeners = new Map<string, Array<(event: any) => void>>();
+
+  constructor(url: string) {
+    this.url = url;
+    FakeSocket.instances.push(this);
+  }
+
+  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  /** 模拟握手完成。 */
+  open(): void {
+    for (const listener of [...(this.listeners.get('open') ?? [])]) listener({});
+  }
+
+  /** 模拟服务端下发一帧。 */
+  deliver(frame: unknown): void {
+    const data = typeof frame === 'string' ? frame : JSON.stringify(frame);
+    for (const listener of [...(this.listeners.get('message') ?? [])]) listener({ data });
+  }
+
+  /** 收到的帧(按 JSON 解析)。 */
+  frames(): Array<Record<string, unknown>> {
+    return this.sent.map((text) => JSON.parse(text) as Record<string, unknown>);
+  }
+}
+
+/** 最近一条 socket。 */
+function lastSocket(): FakeSocket {
+  return FakeSocket.instances.at(-1)!;
+}
+
+/** 排一次微任务队列,让 onRequest 的 await 结算完。 */
+async function ticks(): Promise<void> {
+  for (let i = 0; i < 4; i += 1) await Promise.resolve();
+}
+
+/** 挂 shell(默认注入假 socket)。 */
+function mountTestShell(
+  ctx: TestCtx = new TestCtx(),
+  options: { epoch?: number; fetchImpl?: FetchLike; url?: string } = {},
+): Shell {
+  return mountShell(ctx, { WebSocketImpl: FakeSocket, ...options });
+}
+
+/** 渲染 tab 正文(真的 React)。 */
+function renderTab(): ReturnType<typeof mount> {
+  return mount(createElement(InvestTab, {
+    localeSource: createLocaleSource(),
+    settings: createInvestSettings(),
+  }));
+}
+
+/** 一个成功的 fetch 响应。 */
+function response(status: number, body: unknown): FetchResponseLike {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+/** 记录调用的 fetch 替身。 */
+function trackedFetch(
+  handler: (input: string, init?: Parameters<FetchLike>[1]) => Promise<FetchResponseLike>,
+): { fetchImpl: FetchLike; calls: Array<{ input: string; init?: Parameters<FetchLike>[1] }> } {
+  const calls: Array<{ input: string; init?: Parameters<FetchLike>[1] }> = [];
+  return {
+    calls,
+    fetchImpl: (input, init) => {
+      calls.push({ input, ...(init === undefined ? {} : { init }) });
+      return handler(input, init);
+    },
+  };
+}
+
+beforeEach(() => {
+  FakeSocket.instances = [];
+});
+
+afterEach(() => {
+  getShell()?.dispose();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('mountShell', () => {
+  test('提供 action/engine 注册表,并立刻连接真实端点', () => {
+    const ctx = new TestCtx();
+    const provided = new Map<string, unknown>();
+    const original = ctx.provide.bind(ctx);
+    ctx.provide = (name: string, value: unknown): void => {
+      provided.set(name, value);
+      original(name, value);
+    };
+
+    const shell = mountTestShell(ctx);
+    expect(provided.get('investActions')).toBe(shell.actions);
+    expect(provided.get('investEngines')).toBe(shell.engines);
+    expect(getShell()).toBe(shell);
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(lastSocket().url).toBe('ws://localhost:3000/dsh-invest/ws');
+  });
+
+  test('显式 url 覆盖默认端点', () => {
+    mountTestShell(undefined, { url: 'wss://example.test/custom' });
+    expect(lastSocket().url).toBe('wss://example.test/custom');
+  });
+
+  test('ctx.provide 抛错时只告警,注册表照常可用', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = new TestCtx();
+    ctx.provide = () => { throw new Error('命名空间被占了'); };
+    const shell = mountTestShell(ctx);
+    expect(typeof shell.actions.register).toBe('function');
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test('ctx.provide 不可用时也能挂(只是子插件发现不到)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = { inject: () => ({ dispose() {} }) } as unknown as TestCtx;
+    const shell = mountShell(ctx, { WebSocketImpl: FakeSocket });
+    expect(shell.paths()).toEqual(['chart']);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test('重复 mount 会先撤掉旧 shell(不留两条连接)', () => {
+    const first = mountTestShell();
+    const firstSocket = lastSocket();
+    const second = mountTestShell();
+    expect(firstSocket.closed).toBe(true);
+    expect(getShell()).toBe(second);
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  test('dispose 撤掉单例,之后再 mount 是新壳', () => {
+    const first = mountTestShell();
+    first.dispose();
+    expect(getShell()).toBeUndefined();
+    const second = mountTestShell();
+    expect(getShell()).toBe(second);
+  });
+});
+
+describe('ready 握手', () => {
+  test('页面挂载后才 ready;路径/动作/引擎/epoch 都在帧里', () => {
+    const shell = mountTestShell(undefined, { epoch: 42 });
+    const socket = lastSocket();
+    socket.open();
+    shell.actions.register({ ...ACTION_INFO, run: async () => null });
+    shell.engines.register(ENGINE);
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+
+    const view = renderTab();
+    const ready = socket.frames().find((frame) => frame.topic === 'ready');
+    expect(ready).toEqual({
+      ch: 'evt',
+      topic: 'ready',
+      path: 'chart',
+      paths: ['chart'],
+      actions: [ACTION_INFO],
+      engines: [{ language: 'pine', side: 'client', incremental: true }],
+      epoch: 42,
+    });
+    expect(shell.getSnapshot()).toEqual({ path: 'chart', ready: true, readonly: false });
+
+    view.unmount();
+    expect(socket.frames().at(-1)).toEqual({ ch: 'evt', topic: 'not-ready' });
+    expect(shell.getSnapshot().ready).toBe(false);
+  });
+
+  test('setPage 之前只画可读占位,不发 ready', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+
+    const view = renderTab();
+    expect(view.text()).toContain(DICT_EN['page.pending']);
+    expect(view.query('.dsh-invest-placeholder')).not.toBeNull();
+    expect(socket.frames()).toEqual([]);
+    expect(shell.getSnapshot().ready).toBe(false);
+    view.unmount();
+  });
+
+  test('setPage 也能登记一个新路径(为后续页面留出口)', () => {
+    const shell = mountTestShell();
+    function Later(): ReactElement | null {
+      return null;
+    }
+    shell.setPage('backtest/1', Later);
+    expect(shell.paths()).toEqual(['chart', 'backtest/1']);
+    expect(shell.resolvePage('backtest/1')).toBe(Later);
+  });
+
+  test('setPage 填入组件后从占位切到页面(并且只在这时 ready)', async () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+
+    const view = renderTab();
+    expect(view.text()).toContain(DICT_EN['page.pending']);
+
+    await flush(() => {
+      shell.setPage('chart', () => createElement('div', { className: 'dsh-invest-page' }, 'chart body'));
+    });
+    expect(view.query('.dsh-invest-page')).not.toBeNull();
+    const readyBefore = socket.frames().filter((frame) => frame.topic === 'ready').length;
+    expect(readyBefore).toBe(1);
+
+    // 换一个页面组件:恰好再发一次 ready(不是两次,也不是零次)。
+    await flush(() => {
+      shell.setPage('chart', () => createElement('div', { className: 'dsh-invest-page' }, 'chart body v2'));
+    });
+    expect(view.text()).toContain('chart body v2');
+    expect(socket.frames().filter((frame) => frame.topic === 'ready')).toHaveLength(readyBefore + 1);
+    view.unmount();
+  });
+
+  test('没有 shell 时 InvestTab 回退到静态 InvestPage(fail open)', () => {
+    expect(getShell()).toBeUndefined();
+    const view = renderTab();
+    expect(view.queryAll('.dsh-invest-stage')).toHaveLength(3);
+    expect(view.query('.dsh-invest-placeholder')).toBeNull();
+    view.unmount();
+  });
+
+  test('页面卸载后快照 ready=false,但路径保留', async () => {
+    const shell = mountTestShell();
+    lastSocket().open();
+    const view = renderTab();
+    await flush(() => { shell.setPage('chart', () => createElement('div', null, 'x')); });
+    expect(shell.getSnapshot().ready).toBe(true);
+    view.unmount();
+    expect(shell.getSnapshot()).toEqual({ path: 'chart', ready: false, readonly: false });
+  });
+});
+
+describe('动作分发', () => {
+  /** 挂一个已就绪、已挂页面的 shell。 */
+  function readyShell(): { shell: Shell; socket: FakeSocket; view: ReturnType<typeof mount> } {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+    const view = renderTab();
+    return { shell, socket, view };
+  }
+
+  test('未就绪时回 ui-not-ready,不排队', async () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    socket.deliver({ ch: 'req', id: 'r0', action: ACTION_INFO.name, args: {} });
+    await ticks();
+    expect(socket.frames().at(-1)).toMatchObject({ ch: 'res', id: 'r0', ok: false, code: 'ui-not-ready' });
+    shell.dispose();
+  });
+
+  test('就绪后按名字执行,结果原样回包', async () => {
+    const { shell, socket, view } = readyShell();
+    shell.actions.register({ ...ACTION_INFO, run: async (args) => ({ echoed: args }) });
+    socket.deliver({ ch: 'req', id: 'r1', action: ACTION_INFO.name, args: { a: 1 } });
+    await ticks();
+    expect(socket.frames().at(-1)).toEqual({
+      ch: 'res',
+      id: 'r1',
+      ok: true,
+      result: { echoed: { a: 1 } },
+    });
+    view.unmount();
+  });
+
+  test('结果对象里的数值 revision 被带进回包', async () => {
+    const { shell, socket, view } = readyShell();
+    shell.actions.register({ ...ACTION_INFO, run: async () => ({ revision: 9, value: 1 }) });
+    socket.deliver({ ch: 'req', id: 'r2', action: ACTION_INFO.name, args: {} });
+    await ticks();
+    expect(socket.frames().at(-1)).toEqual({ ch: 'res', id: 'r2', ok: true, result: { revision: 9, value: 1 }, revision: 9 });
+    view.unmount();
+  });
+
+  test('未知动作回 action-unknown', async () => {
+    const { socket, view } = readyShell();
+    socket.deliver({ ch: 'req', id: 'r3', action: 'nope', args: {} });
+    await ticks();
+    expect(socket.frames().at(-1)).toMatchObject({ ok: false, code: 'action-unknown' });
+    view.unmount();
+  });
+
+  test('抛出的 Error 带合法 code 时用那个码,否则 script-error', async () => {
+    const { shell, socket, view } = readyShell();
+    shell.actions.register({
+      ...ACTION_INFO,
+      name: 'chart.stale',
+      run: async () => {
+        const error = new Error('页面过期') as Error & { code?: string };
+        error.code = 'stale-revision';
+        throw error;
+      },
+    });
+    shell.actions.register({
+      ...ACTION_INFO,
+      name: 'chart.boom',
+      run: async () => { throw new Error('没写码'); },
+    });
+
+    socket.deliver({ ch: 'req', id: 'r4', action: 'chart.stale', args: {} });
+    await ticks();
+    expect(socket.frames().at(-1)).toMatchObject({ id: 'r4', ok: false, code: 'stale-revision' });
+
+    socket.deliver({ ch: 'req', id: 'r5', action: 'chart.boom', args: {} });
+    await ticks();
+    const boom = socket.frames().at(-1) as { code: string; message: string };
+    expect(boom).toMatchObject({ id: 'r5', ok: false, code: 'script-error' });
+    expect(boom.message).toContain('没写码');
+
+    // 非 Error 抛出也得有文本。
+    shell.actions.register({ ...ACTION_INFO, name: 'chart.raw', run: async () => { throw 'raw'; } });
+    socket.deliver({ ch: 'req', id: 'r6', action: 'chart.raw', args: {} });
+    await ticks();
+    expect(socket.frames().at(-1)).toMatchObject({ id: 'r6', ok: false, code: 'script-error' });
+    view.unmount();
+  });
+});
+
+describe('导航', () => {
+  test('命中路径:切路径并 openTab(TAB_ID)', async () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    const view = renderTab();
+
+    shell.router.register('backtest/1', () => createElement('div', null, 'bt'));
+    await flush(() => { shell.navigate('backtest/1'); });
+
+    expect(opened).toEqual([TAB_ID]);
+    expect(shell.getSnapshot().path).toBe('backtest/1');
+    view.unmount();
+  });
+
+  test('未命中路径被忽略(切路径与开 tab 都不做)', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+
+    shell.navigate('nope');
+    expect(opened).toEqual([]);
+    expect(shell.getSnapshot().path).toBe('chart');
+  });
+
+  test('ctx.inject 不可用时导航只告警,不抛错', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = {} as unknown as TestCtx;
+    const shell = mountShell(ctx, { WebSocketImpl: FakeSocket });
+    expect(() => shell.navigate('chart')).not.toThrow();
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test('sidebarRight 晚到:navigate 不丢,服务到达时开 tab', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    // 注入在 mount 时就登记了(不是每次 navigate 再登记一条)。
+    expect(ctx.pendingCount()).toBe(1);
+    shell.navigate('chart');
+    expect(ctx.pendingCount()).toBe(1);
+
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    expect(opened).toEqual([TAB_ID]);
+  });
+
+  test('反复 navigate 只留一条 inject,openTab 每次导航都调', () => {
+    const calls: string[][] = [];
+    const ctx = new TestCtx();
+    const inject = ctx.inject.bind(ctx);
+    ctx.inject = (deps, fn) => {
+      calls.push([...deps]);
+      return inject(deps, fn);
+    };
+    const shell = mountTestShell(ctx);
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+
+    shell.navigate('chart');
+    shell.navigate('chart');
+    shell.navigate('chart');
+
+    expect(calls.filter((deps) => deps.includes('sidebarRight'))).toHaveLength(1);
+    expect(opened).toEqual([TAB_ID, TAB_ID, TAB_ID]);
+  });
+
+  test('sidebarRight 形状不符时只告警,不抛错', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    ctx.provide('sidebarRight', {});
+    expect(() => shell.navigate('chart')).not.toThrow();
+    expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe('只读与接管', () => {
+  test('收到 superseded 后快照变只读,界面给出可断言的提示', async () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    const view = renderTab();
+
+    await flush(() => { socket.deliver({ ch: 'evt', topic: 'superseded' }); });
+    expect(shell.getSnapshot().readonly).toBe(true);
+    expect(view.text()).toContain(DICT_EN['page.readonly']);
+    view.unmount();
+  });
+
+  test('只读后 mutable 动作本地回 superseded;pure 动作照常执行', async () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.actions.register({ ...ACTION_INFO, name: 'chart.write', idempotency: 'mutable', run: async () => 'wrote' });
+    shell.actions.register({ ...ACTION_INFO, name: 'chart.read', run: async () => 'read' });
+    const view = renderTab();
+    await flush(() => { shell.setPage('chart', () => createElement('div', null, 'x')); });
+    await flush(() => { socket.deliver({ ch: 'evt', topic: 'superseded' }); });
+
+    socket.deliver({ ch: 'req', id: 'w1', action: 'chart.write', args: {} });
+    await ticks();
+    expect(socket.frames().at(-1)).toMatchObject({ id: 'w1', ok: false, code: 'superseded' });
+
+    socket.deliver({ ch: 'req', id: 'w2', action: 'chart.read', args: {} });
+    await ticks();
+    expect(socket.frames().at(-1)).toEqual({ ch: 'res', id: 'w2', ok: true, result: 'read' });
+    view.unmount();
+  });
+
+  test('只读后 documents.commit 直接返回 superseded,不发请求', async () => {
+    const tracker = trackedFetch(async () => response(200, { revision: 1 }));
+    const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
+    await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'superseded' }); });
+
+    expect(await shell.documents.commit({ symbol: 'ETH' }, 0)).toMatchObject({
+      ok: false,
+      code: 'superseded',
+    });
+    expect(tracker.calls).toEqual([]);
+  });
+});
+
+describe('documents 客户端', () => {
+  test('read 返回 document/revision/source', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(200, {
+        document: DEFAULT_CHART_DOCUMENT,
+        revision: 3,
+        source: 'file',
+      }),
+    });
+    expect(await shell.documents.read()).toEqual({
+      document: DEFAULT_CHART_DOCUMENT,
+      revision: 3,
+      source: 'file',
+    });
+  });
+
+  test('read 的 backup 与缺省 revision/source 降级', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, source: 'backup' }),
+    });
+    expect(await shell.documents.read()).toEqual({
+      document: DEFAULT_CHART_DOCUMENT,
+      revision: 0,
+      source: 'backup',
+    });
+  });
+
+  test('read 非 2xx:用扁平 message 说明原因', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(503, { code: 'not-implemented', message: '没有存储' }),
+    });
+    await expect(shell.documents.read()).rejects.toThrow('没有存储');
+  });
+
+  test('read 非 2xx:也认 `{ error: { message } }` 信封', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(500, { error: { code: 'x', message: '坏了' } }),
+    });
+    await expect(shell.documents.read()).rejects.toThrow('坏了');
+  });
+
+  test('read 响应不是 JSON / 形状不对时抛出可读错误', async () => {
+    const brokenJson = mountTestShell(undefined, {
+      fetchImpl: async () => ({ ok: false, status: 500, json: async () => { throw new Error('bad json'); } }),
+    });
+    await expect(brokenJson.documents.read()).rejects.toThrow('HTTP 500');
+
+    const noDocument = mountTestShell(undefined, {
+      fetchImpl: async () => response(200, { revision: 0, source: 'file' }),
+    });
+    await expect(noDocument.documents.read()).rejects.toThrow('形状');
+  });
+
+  test('commit 带 x-dsh-invest-epoch,body 是 {patch, baseRevision}', async () => {
+    const tracker = trackedFetch(async () => response(200, { revision: 4 }));
+    const shell = mountTestShell(undefined, { epoch: 17, fetchImpl: tracker.fetchImpl });
+
+    expect(await shell.documents.commit({ symbol: 'ETH' }, 3)).toEqual({ ok: true, revision: 4 });
+    expect(tracker.calls).toHaveLength(1);
+    const [call] = tracker.calls;
+    expect(call?.input).toBe('/dsh-invest/chart');
+    expect(call?.init?.method).toBe('POST');
+    expect(call?.init?.headers).toEqual({
+      'content-type': 'application/json',
+      'x-dsh-invest-epoch': '17',
+    });
+    expect(JSON.parse(call?.init?.body ?? '')).toEqual({ patch: { symbol: 'ETH' }, baseRevision: 3 });
+  });
+
+  test('commit 409 stale-revision 带当前 revision', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(409, { code: 'stale-revision', revision: 8 }),
+    });
+    expect(await shell.documents.commit({}, 1)).toEqual({
+      ok: false,
+      code: 'stale-revision',
+      revision: 8,
+    });
+  });
+
+  test('commit 4xx 扁平错误原样带回 code/message', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(400, { code: 'bad-args', message: 'symbol 不能为空' }),
+    });
+    expect(await shell.documents.commit({}, 1)).toEqual({
+      ok: false,
+      code: 'bad-args',
+      message: 'symbol 不能为空',
+    });
+  });
+
+  test('commit 被宿主按 epoch 拒绝(409 superseded)时带回信封 message', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(409, { error: { code: 'superseded', message: '已被接管' } }),
+    });
+    expect(await shell.documents.commit({}, 1)).toEqual({
+      ok: false,
+      code: 'superseded',
+      message: '已被接管',
+    });
+  });
+
+  test('commit 没有 message 时给出带状态码的兜底文案', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(500, {}),
+    });
+    expect(await shell.documents.commit({}, 1)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('HTTP 500'),
+    });
+  });
+
+  test('commit 成功但没有 revision 时明确失败(不假装成功)', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(200, {}),
+    });
+    expect(await shell.documents.commit({}, 1)).toMatchObject({
+      ok: false,
+      code: 'not-implemented',
+    });
+  });
+
+  test('commit 网络失败按 timeout(状态未知)返回,不抛异常', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => { throw new Error('ECONNREFUSED'); },
+    });
+    expect(await shell.documents.commit({}, 1)).toMatchObject({
+      ok: false,
+      code: 'timeout',
+      message: expect.stringContaining('ECONNREFUSED'),
+    });
+  });
+
+  test('没有注入 fetchImpl 时走全局 fetch', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (input: string) => {
+      calls.push(input);
+      return response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'file' });
+    });
+    const shell = mountTestShell();
+    await shell.documents.read();
+    expect(calls).toEqual(['/dsh-invest/chart']);
+  });
+});
+
+describe('apply 的接线', () => {
+  test('apply 挂上 shell 并连接;卸载时撤掉(InvestTab 回落静态页)', () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const ctx = new TestCtx();
+    apply(ctx);
+
+    const shell = getShell();
+    expect(shell).toBeDefined();
+    expect(FakeSocket.instances).toHaveLength(1);
+
+    ctx.disposeAll();
+    expect(getShell()).toBeUndefined();
+    const view = renderTab();
+    expect(view.queryAll('.dsh-invest-stage')).toHaveLength(3);
+    view.unmount();
+  });
+
+  test('apply 提供的 investActions/investEngines 就是 shell 的注册表', () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const provided = new Map<string, unknown>();
+    const ctx = new TestCtx();
+    const original = ctx.provide.bind(ctx);
+    ctx.provide = (name: string, value: unknown): void => {
+      provided.set(name, value);
+      original(name, value);
+    };
+    apply(ctx);
+    expect(provided.get('investActions')).toBe(getShell()?.actions);
+    expect(provided.get('investEngines')).toBe(getShell()?.engines);
+    ctx.disposeAll();
+  });
+});

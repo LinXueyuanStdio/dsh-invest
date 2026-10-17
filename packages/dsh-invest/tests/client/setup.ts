@@ -17,3 +17,31 @@ if (typeof Element !== 'undefined' && typeof Element.prototype.scrollIntoView !=
     /* jsdom 没有布局,滚动是空操作 */
   };
 }
+
+/**
+ * 静默 WebSocket。
+ *
+ * 页面级 `apply` 现在会立即建连接。测试环境里没有宿主,所以默认实现必须**什么都不做**
+ * (不触发 open/close):否则每个 apply 用例都会拨一条真连接,断线还会留下重连定时器。
+ * 需要通道行为的用例自己注入 `WebSocketImpl`(见 tests/client/channel.spec.ts)。
+ */
+class SilentWebSocket {
+  constructor(readonly url: string) {
+    /* 只记录端点;不拨号 */
+  }
+
+  addEventListener(_type: string, _listener: (event: unknown) => void): void {
+    /* 静默:不派发任何事件 */
+  }
+
+  send(_data: string): void {
+    /* 静默 */
+  }
+
+  close(): void {
+    /* 静默 */
+  }
+}
+
+(globalThis as { WebSocket?: unknown }).WebSocket = SilentWebSocket;
+

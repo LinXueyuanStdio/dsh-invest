@@ -20,6 +20,7 @@
 import { createElement, type ReactElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { apply, inject, name } from '../../src/client/index.ts';
+import { getShell } from '../../src/client/shell.ts';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
 import { NAMESPACE, TAB_ID } from '../../src/client/constants.ts';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
@@ -52,6 +53,16 @@ function makeTabs(): TabsStub {
   };
 }
 
+/**
+ * 撤掉页面级外壳,让 InvestTab 走「没有壳 → 静态 InvestPage」的回退。
+ *
+ * 这一组用例的对象是**旧面板**的语言/阶段文案;有壳时正文画的是路径页面(占位),
+ * 不再包含阶段表 —— 那是新行为,由 tests/client/shell.spec.tsx 覆盖。
+ */
+function withoutShell(): void {
+  getShell()?.dispose();
+}
+
 /** 把某个席位上的组件挂进 jsdom。 */
 function renderSeat(ctx: TestCtx, slot: string): ReturnType<typeof mount> | undefined {
   const component = ctx.slots.componentOf<() => ReactElement>(slot);
@@ -77,8 +88,8 @@ describe('服务到达时序', () => {
     const ctx = new TestCtx();
     apply(ctx);
     expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(0);
-    // 三个延迟注入都还挂着。
-    expect(ctx.pendingCount()).toBe(3);
+    // 三个界面延迟注入 + 页面级 shell 的 sidebarRight 注入(它只登记一次)。
+    expect(ctx.pendingCount()).toBe(4);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {
@@ -172,6 +183,7 @@ describe('没有语言插件时的界面', () => {
     const ctx = new TestCtx();
     apply(ctx);
     ctx.provide('sidebarRightTabs', makeTabs());
+    withoutShell();
 
     const view = renderSeat(ctx, 'sidebar.right.pane.tab');
     expect(view).toBeDefined();
@@ -234,6 +246,7 @@ describe('语言服务晚到', () => {
     const locale = new TestLocale();
     ctx.provide('sidebarRightTabs', makeTabs());
     await flush(() => { ctx.provide('locale', locale); });
+    withoutShell();
 
     const view = renderSeat(ctx, 'sidebar.right.pane.tab');
     expect(view?.text()).toContain('Artifacts');

@@ -228,6 +228,34 @@ const CSS = `
   margin-top: 5px;
 }
 
+/* ---------- 页面级外壳:只读提示与占位 ---------- */
+
+.dsh-invest-page-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+
+/* 只读不是错误:用提示色而不是错误色,且放在页面外面(页面自己可能整块滚走)。 */
+.dsh-invest-readonly {
+  flex: none;
+  margin: 10px 12px 0;
+  padding: 7px 10px;
+  border: 1px solid var(--dsw-alias-state-warn-secondary, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-secondary, inherit));
+  font-size: 11.5px;
+}
+
+.dsh-invest-placeholder {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 12.5px;
+}
+
 /* ---------- 错误边界 ---------- */
 
 .dsh-invest-error-body {
