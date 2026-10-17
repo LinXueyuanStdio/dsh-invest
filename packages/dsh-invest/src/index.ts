@@ -173,8 +173,10 @@ function chunkBytes(chunk: unknown): Uint8Array {
 /**
  * 读请求体,带硬上限。
  *
- * 超限时立刻结算并 `destroy()`:继续读一个我们不会接受的 body,等于把内存交给请求方
- * 决定。分片先按字节累积、最后一次性解码,所以多字节字符被切在两片之间也不会坏。
+ * 超限时立刻结算并**不再读**:继续读一个我们不会接受的 body,等于把内存交给请求方
+ * 决定。断开连接由调用方在**发完 413 之后**做(见 `commitChart`)—— 反过来的话
+ * 客户端只看得到连接被断,读不到 413。分片先按字节累积、最后一次性解码,所以多字节
+ * 字符被切在两片之间也不会坏。
  */
 function readBody(req: HttpRequestLike): Promise<BodyResult> {
   if (typeof req.on !== 'function') return Promise.resolve({ status: 'unreadable' });
@@ -193,7 +195,6 @@ function readBody(req: HttpRequestLike): Promise<BodyResult> {
       size += bytes.byteLength;
       if (size > MAX_BODY_BYTES) {
         settle({ status: 'too-large' });
-        req.destroy?.();
         return;
       }
       chunks.push(bytes);
@@ -293,7 +294,10 @@ async function commitChart(
   }
   const body = await readBody(req);
   if (body.status === 'too-large') {
+    // 先回 413,**再**断开:反过来客户端只看到连接被断,读不到 413 ——
+    // 超限就变成了一次无法解释的网络错误。
     sendJson(res, 413, { code: 'payload-too-large', message: '请求体超过 1 MB。' });
+    req.destroy?.();
     return;
   }
   if (body.status === 'unreadable') {
@@ -344,6 +348,32 @@ async function commitChart(
 }
 
 /**
+ * 发一条错误响应,信封**按路径**选。
+ *
+ * `/chart` 用扁平 `{ code, message }`(与它的 200/409 是同一套);health/stages 保持
+ * 既有的 `{ error: { code, message } }`。按路径而不是按状态码/调用点来选:403 与 405
+ * 发生在路由分派**之前**,按调用点写一定会漏,而状态码本身不表达"哪个接口"。
+ * @param res - 响应面。
+ * @param route - 已经归一化过的路径。
+ * @param status - HTTP 状态。
+ * @param code - 失败码。
+ * @param message - 可读说明。
+ */
+function sendError(
+  res: HttpResponseLike,
+  route: string,
+  status: number,
+  code: string,
+  message: string,
+): void {
+  if (route === '/chart') {
+    sendJson(res, status, { code, message });
+    return;
+  }
+  sendJson(res, status, { error: { code, message } });
+}
+
+/**
  * /dsh-invest/* 的处理器。
  *
  * 路由表:
@@ -367,26 +397,26 @@ export function createInvestHandler(
   extras?: InvestHandlerExtras,
 ): (req: HttpRequestLike, res: HttpResponseLike) => void | Promise<void> {
   return (req, res) => {
-    // 门在最前面:连"这个方法支不支持"都不该告诉非本机调用方。
-    if (!isLoopback(req)) {
-      sendJson(res, 403, { error: { code: 'forbidden', message: 'dsh-invest 路由只允许本机访问。' } });
-      return;
-    }
     const method = (req.method ?? 'GET').toUpperCase();
     // req.url 通常是路由前缀之后的相对路径(宿主已按前缀派发),但两种形态都容错:
-    // 有的载体给全路径,有的带 query。
+    // 有的载体给全路径,有的带 query。先归一化路径只是为了**选信封**,门仍然在最前面。
     const raw = req.url ?? '/';
-    const path = (raw.startsWith(ROUTE_PREFIX) ? raw.slice(ROUTE_PREFIX.length) : raw).split('?')[0];
+    const path = (raw.startsWith(ROUTE_PREFIX) ? raw.slice(ROUTE_PREFIX.length) : raw).split('?')[0] ?? '';
     const route = path === '' ? '/' : path;
+    // 门在最前面:连"这个方法支不支持"都不该告诉非本机调用方。
+    if (!isLoopback(req)) {
+      sendError(res, route, 403, 'forbidden', 'dsh-invest 路由只允许本机访问。');
+      return;
+    }
     // `/chart` 是唯一有写方法的路由,所以方法门在它这里单独判。
     if (route === '/chart') {
       if (method === 'GET' || method === 'HEAD') return serveChart(res, extras);
       if (method === 'POST') return commitChart(req, res, extras);
-      sendJson(res, 405, { error: { code: 'method-not-allowed', message: `不支持 ${method}。` } });
+      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
     if (method !== 'GET' && method !== 'HEAD') {
-      sendJson(res, 405, { error: { code: 'method-not-allowed', message: `不支持 ${method}。` } });
+      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
     if (route === '/' || route === '/health') {

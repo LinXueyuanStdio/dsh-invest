@@ -237,8 +237,12 @@ check(chartPostNoStore.statusCode === 503, 'POST /chart 无存储 → 503',
   String(chartPostNoStore.statusCode));
 const chartPut = await callAsync(handler, { url: '/chart', method: 'PUT' });
 check(chartPut.statusCode === 405, 'PUT /chart → 405', String(chartPut.statusCode));
+check(json(chartPut)?.code === 'method-not-allowed', '/chart 的 405 用扁平错误体',
+  JSON.stringify(json(chartPut)));
 const chartRemote = await callAsync(handler, { url: '/chart', address: '10.0.0.5' });
 check(chartRemote.statusCode === 403, '非 loopback 的 GET /chart → 403', String(chartRemote.statusCode));
+check(json(chartRemote)?.code === 'forbidden', '/chart 的 403 用扁平错误体(与 200/409 同一套)',
+  JSON.stringify(json(chartRemote)));
 
 // apply 的接线:三条可选注入(webServer / storageDomain / tools)+ 注册 + 清理
 {
