@@ -385,6 +385,37 @@ describe('epoch 接管', () => {
   });
 });
 
+describe('isCurrentEpoch', () => {
+  test('没有活动页面时任何 epoch 都算当前(不拒绝写)', () => {
+    const channel = createChannel();
+    expect(channel.isCurrentEpoch(1)).toBe(true);
+    channel.dispose();
+    expect(channel.isCurrentEpoch(1)).toBe(true);
+  });
+
+  test('活动 epoch 或更高算当前,落后不算', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready({ epoch: 5 }));
+
+    expect(channel.isCurrentEpoch(4)).toBe(false);
+    expect(channel.isCurrentEpoch(5)).toBe(true);
+    expect(channel.isCurrentEpoch(6)).toBe(true);
+    channel.dispose();
+  });
+
+  test('not-ready 之后回到「无活动页面」:不再拒绝任何 epoch', () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready({ epoch: 5 }));
+    socket.receive({ ch: 'evt', topic: 'not-ready' });
+    expect(channel.isCurrentEpoch(1)).toBe(true);
+    channel.dispose();
+  });
+});
+
 describe('not-ready(页面卸载但连接还在)', () => {
   test('清掉 ready 与活动状态,但保留 socket', async () => {
     const channel = createChannel();
