@@ -79,6 +79,23 @@ pnpm run check:all   # build → typecheck → 产物语法 → verify → verif
 # 21 个测试文件 / 390 个用例 · 语句 100% · 行 100% · 分支 98.74% · 函数 98.15%
 ```
 
-## License
+## 许可证边界
 
-MIT —— 见 [`packages/dsh-invest/LICENSE`](./packages/dsh-invest/LICENSE)。
+这个仓库里有**两份**可发布的 npm 包,许可证**不同**,而且**分开分发**:
+
+| 包 | 许可证 | 分发方式 |
+|---|---|---|
+| [`packages/dsh-invest`](./packages/dsh-invest)(核心) | MIT | 独立发布;全文见 [`LICENSE`](./packages/dsh-invest/LICENSE) |
+| [`packages/dsh-invest-pine`](./packages/dsh-invest-pine)(Pine 引擎) | AGPL-3.0-only | **分开分发**;全文见 [`LICENSE`](./packages/dsh-invest-pine/LICENSE) |
+
+- **MIT 包从不打包 AGPL 代码。** 核心 `dsh-invest` 的产物只由 MIT 源码与
+  Apache-2.0 的 `@luxalgo/vela` 构成(后者的 NOTICE 与许可全文见
+  [`packages/dsh-invest/THIRD-PARTY-NOTICES.md`](./packages/dsh-invest/THIRD-PARTY-NOTICES.md))。
+  核心的 `dependencies` 里没有 `dsh-invest-pine`,也没有 `pinets`。
+- **AGPL 只随 pine 走。** `dsh-invest-pine` 自己声明 `AGPL-3.0-only`,它的浏览器产物
+  打包了同样 AGPL 的 `pinets` 与 `@luxalgo/vela-pinets`;逐项声明与 Vela 的
+  Apache-2.0 NOTICE 见
+  [`packages/dsh-invest-pine/THIRD-PARTY-NOTICES.md`](./packages/dsh-invest-pine/THIRD-PARTY-NOTICES.md)。
+- **两个包只通过服务面连接。** pine 通过宿主提供的 `investEngines` 服务注册引擎;
+  核心既不知道、也不 import pine,pine 只 `import type` 核心的契约类型。不装 pine
+  的 profile 里核心照常工作,只是清单里没有 `pine`。
