@@ -146,6 +146,14 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   );
   /** 一次性的告警文本(画线没保存、内容没恢复);比文档来源更该被看见。 */
   const [notice, setNotice] = useState<string | undefined>(undefined);
+  /**
+   * 工具栏换市场最终没保存。
+   *
+   * 与 `notice` 分开、也不用 `onStatus` 的 ready 清理:换市场会触发一次重载,
+   * 而那条 ready 几乎一定在提交失败之后到 —— 用一次性告警就等于让它自己消失。
+   * 只有下一次**成功**的保存才清掉它。
+   */
+  const [marketFailed, setMarketFailed] = useState(false);
   /** 初始化失败的**翻译后**明细;技术原因留在 `status.message` 里,不直接上屏。 */
   const [detail, setDetail] = useState<string | undefined>(undefined);
   /** 控制器真的挂上了没有:没有控制器时"重试"是个死按钮,不该画出来。 */
@@ -206,17 +214,43 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
      *
      * 先读文档比较一次:动作(`chart.set_symbol`)是**先提交再动画布**的,所以由动作
      * 驱动的市场变化在这里读到的文档已经是新值,不该再提交一遍(那会凭空多一个版本)。
+     *
+     * 撞车(stale-revision)只重读重提**一次**(与画线同步同一条纪律):另一个标签页
+     * 在被接管前仍可能写一手,无限重试会变成两个页面互相顶掉对方。第二次仍失败就
+     * 在状态行说明 —— 否则这次工具栏操作会静默消失。
      */
     async function persistMarket(symbol: string, timeframe: string): Promise<void> {
+      /** 最终失败:开发日志 + 一条用户看得见的说明。 */
+      const failed = (reason: string): void => {
+        console.warn(`[dsh-invest] 图表市场变更未能保存:${reason}`);
+        setMarketFailed(true);
+      };
       try {
-        const current = await documents.read();
-        if (current.document.symbol === symbol && current.document.timeframe === timeframe) return;
-        const result = await documents.commit({ symbol, timeframe }, current.revision);
-        if (result.ok) return;
-        console.warn(`[dsh-invest] 图表市场变更未能保存:${result.code}`);
+        for (let attempt = 0; ; attempt += 1) {
+          const current = await documents.read();
+          if (
+            current.document.symbol === symbol
+            && current.document.timeframe === timeframe
+          ) {
+            setMarketFailed(false);
+            return;
+          }
+          const result = await documents.commit({ symbol, timeframe }, current.revision);
+          if (result.ok) {
+            setMarketFailed(false);
+            return;
+          }
+          if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) {
+            // 重读而不是用失败结果里的 revision:那一份是"拒绝时的快照",重读拿到的
+            // 才是"现在能写进去的锚"。
+            continue;
+          }
+          failed('message' in result ? result.message : result.code);
+          return;
+        }
       } catch (error) {
         // 保存失败不是画布故障:图已经是新市场,下一次读取会把它纠正回来。
-        console.warn(`[dsh-invest] 图表市场变更未能保存:${describeError(error)}`);
+        failed(describeError(error));
       }
     }
 
@@ -379,6 +413,9 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         {note === undefined ? null : <span className="dsh-invest-chart-note">{note}</span>}
         {drawingsDisabled ? (
           <span className="dsh-invest-chart-note">{t('chart.notice.drawingsDisabled')}</span>
+        ) : null}
+        {marketFailed ? (
+          <span className="dsh-invest-chart-note">{t('chart.notice.marketFailed')}</span>
         ) : null}
         {retryable ? (
           <button
