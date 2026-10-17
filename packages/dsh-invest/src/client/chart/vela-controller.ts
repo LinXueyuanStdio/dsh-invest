@@ -1,0 +1,391 @@
+/**
+ * 图表控制器的**唯一** Vela 实现 —— 端口之外的每一个 Vela 符号都关在这个文件里。
+ *
+ * 为什么值得一层:`ChartController` 的调用点(五个动作、画线同步、`ChartPage`)
+ * 都只认识端口,于是 jsdom 里可以用假实现把「提交顺序」「防抖」测完,而「Vela 到底
+ * 怎么被装配」只剩这里一份需要证明。Vela 一升级,改动面就是这一个文件。
+ *
+ * ## 为什么没有把构造放进 `createVelaController`
+ *
+ * 端口规定 `mount(element)` 才拿到容器。构造 Vela 需要容器尺寸(它自己做
+ * `ResizeObserver` 与首帧布局),所以「造控制器」与「挂控制器」必须分开:页面在
+ * effect 里先拿到组件自己渲染出来的 `<div>`,再调 `mount`。这样也顺带让
+ * 「重复 mount」成为一个可抛错的错误,而不是静默地画两棵。
+ *
+ * ## bars 从哪来
+ *
+ * 不另取一份数据:Vela 的共享 bar 缓存(`sharedBarStore`)就是图上正在画的那一份,
+ * 键是 `(provider, ticker, timeframe)`。`getState()` 读它,于是「跑脚本用的数据」
+ * 与「屏幕上的数据」不可能分叉。
+ *
+ * ⚠️ Vela 0.8.4 **没有导出** `seriesKey`(它是 `src/data/BarStore.ts` 的内部函数),
+ * 所以这里按它的格式(`provider|ticker|timeframe`)本地拼一次。升级 Vela 时这条
+ * 格式是必须复核的点:拼错了不会报错,只会读到 `undefined` —— 表现为「图上有数据、
+ * 脚本却拿到空 bars」。
+ *
+ * @module dsh-invest/client/chart/vela-controller
+ */
+
+import { sharedBarStore } from '@luxalgo/vela';
+import type {
+  DataProvider,
+  DrawingTypeKey,
+  SerializedDrawing,
+  ScriptingEngine,
+} from '@luxalgo/vela';
+import { BinanceProvider } from '@luxalgo/vela/providers/binance';
+import { CoinbaseProvider } from '@luxalgo/vela/providers/coinbase';
+import { HyperliquidProvider } from '@luxalgo/vela/providers/hyperliquid';
+import { VelaWorkspace } from '@luxalgo/vela/workspace';
+import type { ChartCell } from '@luxalgo/vela/workspace';
+import type { Drawing, Study } from '../../shared/document.ts';
+import type { EngineBar, EngineOutput, InvestEngine } from '../../shared/engines.ts';
+import { describeError } from '../../shared/errors.ts';
+import { actionError } from './actions.ts';
+import type { ChartController, ChartState, ChartStatus } from './controller.ts';
+import { createHostProvider, type HostProvider } from './host-provider.ts';
+
+/** 单图模式的单元身份(`layout: false` 时第一个槽位就是 `c1`)。 */
+const CELL_ID = 'c1';
+
+/** 画线没有颜色时的落笔色。与宿主主色接近,但不依赖主题令牌(画在 canvas 里)。 */
+const DEFAULT_DRAWING_COLOR = '#2962ff';
+
+/** 宿主的三个 venue —— 也是宿主适配器注册名的前缀。 */
+export const HOST_VENUES = ['binance', 'coinbase', 'hyperliquid'] as const;
+
+/** 一个宿主 venue。 */
+export type HostVenue = (typeof HOST_VENUES)[number];
+
+/** Vela 的明暗主题名。 */
+export type VelaThemeName = 'dark' | 'light';
+
+/**
+ * 三个宿主适配器的**唯一实例**。
+ *
+ * 必须是模块级单例:`lastAsOf()` 是实例上的记忆(最近一次成功响应的 `asOf`),
+ * 每次给 Vela 一个新实例就等于每次都把「宿主缓存有多新」重置成"不知道"。状态行
+ * 与 Vela 拿到的是同一个对象,这个值才有意义。
+ */
+export const hostProviders: Record<HostVenue, HostProvider> = {
+  binance: createHostProvider('binance'),
+  coinbase: createHostProvider('coinbase'),
+  hyperliquid: createHostProvider('hyperliquid'),
+};
+
+/**
+ * Vela 的数据源表:三个公共数据源 + 三个宿主适配器。
+ *
+ * 注册名刻意取小写并带 `.host` 后缀:文档里的标的写作 `BINANCE.HOST:BTCUSDT`,
+ * Vela 按 `:` 前面的段匹配 provider(大小写不敏感),`.host` 让人一眼看出这份数据
+ * 来自本地文件而不是交易所。
+ *
+ * @returns provider 工厂表(交给 `VelaWorkspace` 的 `providers` 选项)。
+ */
+export function createVelaProviders(): Record<string, () => DataProvider> {
+  return {
+    binance: () => new BinanceProvider(),
+    coinbase: () => new CoinbaseProvider(),
+    hyperliquid: () => new HyperliquidProvider(),
+    'binance.host': () => hostProviders.binance,
+    'coinbase.host': () => hostProviders.coinbase,
+    'hyperliquid.host': () => hostProviders.hyperliquid,
+  };
+}
+
+/**
+ * 共享 bar 缓存的键。
+ *
+ * 与 Vela 内部的 `seriesKey` 同格式(见文件头):`provider|ticker|timeframe`,
+ * 非默认交易时段才会追加第四段。
+ * @param provider - 已解析的 provider 名(小写)。
+ * @param ticker - provider 的规范 ticker。
+ * @param timeframe - 周期。
+ * @returns 缓存键。
+ */
+export function seriesKey(provider: string, ticker: string, timeframe: string): string {
+  return `${provider}|${ticker}|${timeframe}`;
+}
+
+/**
+ * 读宿主的明暗主题。
+ *
+ * DSH 把深浅色写在 `document.body[data-ds-dark-theme]`(`ui-theme` 的启动代码),
+ * 不是 `documentElement.dataset.theme`。后者只作旧部署兜底 —— 两者都读,是因为
+ * 主题切换的观察者只盯 body,而首帧可能发生在 body 属性还没写上的时候。
+ * @returns `'dark'` 或 `'light'`。
+ */
+export function readDocumentTheme(): VelaThemeName {
+  if (typeof document === 'undefined') return 'light';
+  if (document.body.hasAttribute('data-ds-dark-theme')) return 'dark';
+  return document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
+}
+
+/** 标注的默认排版;`text.value` 是我们唯一映射的字段。 */
+function textOf(value: string): SerializedDrawing['text'] {
+  return { value, size: 'normal', hAlign: 'left', vAlign: 'top' };
+}
+
+/**
+ * 文档画线 → Vela 的可序列化画线。
+ *
+ * 只搬我们有语义的字段(锚点、线色、标注);`paneId` 固定 `main`,`locked` /
+ * `visible` / `zIndex` 取中性值 —— 这些是 Vela 的显示面,不是我们的文档模型。
+ * @param drawing - 文档里的一条画线。
+ * @returns Vela 的 `SerializedDrawing`。
+ */
+export function toVela(drawing: Drawing): SerializedDrawing {
+  return {
+    id: drawing.id,
+    // 文档的 `type` 是开放的字符串(将来可能存插件自定义图形);Vela 的联合类型
+    // 不认识的那一类会在 `fromJSON` 里被它自己丢掉 —— 所以这里只做形状搬运。
+    type: drawing.type as DrawingTypeKey,
+    paneId: 'main',
+    anchors: drawing.points.map((point) => ({ time: point.time, price: point.price })),
+    style: {
+      lineColor: drawing.style?.color ?? DEFAULT_DRAWING_COLOR,
+      lineWidth: 1,
+      lineStyle: 'solid',
+    },
+    ...(drawing.label === undefined ? {} : { text: textOf(drawing.label) }),
+    locked: false,
+    visible: true,
+    zIndex: 0,
+    createdAt: 0,
+  };
+}
+
+/**
+ * Vela 的画线 → 文档画线。
+ *
+ * 标签缺席时**不**补空字符串:`label?: string` 的「没有标注」与「标注是空串」在
+ * 文档里应该能区分开,补一个空串会让每次读图都凭空多出一个字段。
+ * @param serialized - Vela 的可序列化画线。
+ * @returns 文档里的一条画线。
+ */
+export function fromVela(serialized: SerializedDrawing): Drawing {
+  return {
+    id: serialized.id,
+    type: serialized.type,
+    style: { color: serialized.style.lineColor },
+    points: serialized.anchors.map((anchor) => ({ time: anchor.time, price: anchor.price })),
+    ...(serialized.text === undefined ? {} : { label: serialized.text.value }),
+  };
+}
+
+/** `createVelaController` 的入参。 */
+export interface VelaControllerOptions {
+  /** 初始主题;之后跟随 `document.body` 的深色属性。 */
+  readonly theme: VelaThemeName;
+  /** provider 工厂表(见 {@link createVelaProviders})。 */
+  readonly providers: Record<string, () => DataProvider>;
+  /** 脚本引擎工厂表,key 是语言 id。 */
+  readonly engines: Record<string, () => ScriptingEngine>;
+  /** 初始标的。 */
+  readonly symbol: string;
+  /** 初始周期。 */
+  readonly timeframe: string;
+  /** 挂载时铺到图上的画线(刷新恢复)。 */
+  readonly drawings?: Drawing[];
+  /** 挂载时铺到图上的脚本指标(刷新恢复)。 */
+  readonly studies?: readonly Study[];
+  /** 批引擎(`run_script` 用);缺席时 `runScript` 报 `engine-missing`。 */
+  readonly engine?: InvestEngine;
+}
+
+/**
+ * 造一个 Vela 控制器。
+ *
+ * 构造本身不碰 DOM:Vela 需要容器,而容器要等 `mount`。所以这里返回的是一个
+ * 「还没挂载」的端口实现 —— 挂载前调任何读方法都是明确的错误,而不是一张空图。
+ * @param _element - 预留的容器(端口在 `mount` 再收一次;这里只做签名对齐)。
+ * @param options - 见 {@link VelaControllerOptions}。
+ * @returns 端口实现。
+ */
+export function createVelaController(
+  _element: HTMLElement,
+  options: VelaControllerOptions,
+): ChartController {
+  let workspace: VelaWorkspace | undefined;
+  let cell: ChartCell | undefined;
+  let observer: MutationObserver | undefined;
+  let currentTheme: VelaThemeName = options.theme;
+  let mounted = false;
+  let destroyed = false;
+
+  /** 取当前单元;没挂载是调用点的错误,不是"空图"。 */
+  function currentCell(): ChartCell {
+    if (cell === undefined) throw new Error('ChartController 还没挂载(先调 mount)。');
+    return cell;
+  }
+
+  /** 当前画线(映射成文档形状)。 */
+  function drawingsOf(): Drawing[] {
+    return currentCell().chart.drawings.toJSON().drawings.map(fromVela);
+  }
+
+  /** 把一份画线铺到图上;不触发变化订阅(它不是用户改动)。 */
+  function applyDrawings(drawings: readonly Drawing[]): void {
+    currentCell().chart.drawings.fromJSON({
+      version: 1,
+      drawings: drawings.map(toVela),
+    });
+  }
+
+  /** 主题真的变了才推:同一个值重复 `setTheme` 会让整个工作区白重绘一次。 */
+  function applyTheme(next: VelaThemeName): void {
+    if (next === currentTheme) return;
+    currentTheme = next;
+    workspace?.setTheme(next);
+  }
+
+  /** 跟随 `document.body` 的深色属性;disconnect 交给 `destroy`。 */
+  function startThemeObserver(): void {
+    observer = new MutationObserver(() => { applyTheme(readDocumentTheme()); });
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-ds-dark-theme'],
+    });
+  }
+
+  /** 订阅三个画线事件,合成一个退订。 */
+  function watchDrawings(callback: (drawings: Drawing[]) => void): () => void {
+    const chart = currentCell().chart;
+    const notify = (): void => { callback(drawingsOf()); };
+    const offs = [
+      chart.on('drawing:created', notify),
+      chart.on('drawing:edited', notify),
+      chart.on('drawing:removed', notify),
+    ];
+    return () => { for (const off of offs) off(); };
+  }
+
+  /** 订阅三个装载事件,合成一个退订。 */
+  function watchStatus(callback: (status: ChartStatus) => void): () => void {
+    const chart = currentCell().chart;
+    const offs = [
+      chart.on('load:start', () => { callback({ kind: 'loading' }); }),
+      chart.on(
+        'load:end',
+        // 0 根 bar 不是"就绪但空":数据源没给出任何东西,重试才有意义。
+        ({ bars }) => { callback(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用' }); },
+      ),
+      chart.on('data:unresolved', ({ symbol }) => { callback({ kind: 'unresolved', symbol }); }),
+    ];
+    return () => { for (const off of offs) off(); };
+  }
+
+  const controller: ChartController = {
+    mount(element) {
+      if (mounted) {
+        // 两棵画布的清理会互相拆台:第二次 mount 的 destroy 会把第一次的订阅也拆掉。
+        throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
+      }
+      workspace = new VelaWorkspace(element, {
+        layout: false,
+        symbol: options.symbol,
+        timeframe: options.timeframe,
+        theme: options.theme,
+        providers: options.providers,
+        engines: options.engines,
+      });
+      // `layout: false` 固定一个槽位,它的身份就是 `c1` —— 这里没有"找不到"这种
+      // 可恢复的情况,拿不到就是 Vela 的构造契约变了(应该在测试里炸掉)。
+      cell = workspace.cell(CELL_ID)!;
+      mounted = true;
+
+      if (options.drawings !== undefined) applyDrawings(options.drawings);
+      if (options.studies !== undefined) {
+        for (const study of options.studies) cell.chart.addIndicator(study.source);
+      }
+      startThemeObserver();
+    },
+
+    destroy() {
+      // 幂等:错误边界可能让 cleanup 跑两次。
+      if (destroyed) return;
+      destroyed = true;
+      mounted = false;
+      observer?.disconnect();
+      observer = undefined;
+      workspace?.destroy();
+      workspace = undefined;
+      cell = undefined;
+    },
+
+    getState(): ChartState {
+      const active = currentCell();
+      const resolved = active.chart.data.resolve(active.symbol);
+      let bars: EngineBar[] = [];
+      if (resolved !== null) {
+        const cached = sharedBarStore.get(
+          seriesKey(resolved.provider, resolved.ticker, active.timeframe),
+        );
+        // 拷贝一层:快照交出去之后调用方改一根 bar,不该改到缓存里的下一次运行。
+        if (cached !== undefined) bars = cached.map((bar) => ({ ...bar }));
+      }
+      return {
+        symbol: active.symbol,
+        timeframe: active.timeframe,
+        bars,
+        drawings: drawingsOf(),
+      };
+    },
+
+    async setSymbol(symbol) {
+      currentCell().setSymbol(symbol);
+    },
+
+    async setTimeframe(timeframe) {
+      currentCell().setTimeframe(timeframe);
+    },
+
+    async runScript(source): Promise<EngineOutput> {
+      const active = currentCell();
+      // 空 bars 上跑脚本得到的是"所有线都是 null":那会把「数据还没到」伪装成一次
+      // 成功的运行,而正确响应是等数据(ui-not-ready 可重试)。
+      const resolved = active.chart.data.resolve(active.symbol);
+      const cached = resolved === null
+        ? undefined
+        : sharedBarStore.get(seriesKey(resolved.provider, resolved.ticker, active.timeframe));
+      const bars: EngineBar[] = cached === undefined ? [] : cached.map((bar) => ({ ...bar }));
+      if (options.engine === undefined) {
+        throw actionError('engine-missing', '没有可用的脚本引擎(安装 pine 引擎插件后重试)。');
+      }
+      if (bars.length === 0) throw actionError('ui-not-ready', '图上还没有数据(bars 为空)。');
+      try {
+        return await options.engine.run(source, bars);
+      } catch (error) {
+        throw actionError('script-error', describeError(error));
+      }
+    },
+
+    async addStudy(study) {
+      currentCell().chart.addIndicator(study.source);
+    },
+
+    onDrawingsChange(callback) {
+      return watchDrawings(callback);
+    },
+
+    drawings(): Drawing[] {
+      return drawingsOf();
+    },
+
+    setDrawings(drawings) {
+      applyDrawings(drawings);
+    },
+
+    onStatus(callback) {
+      return watchStatus(callback);
+    },
+
+    retry() {
+      const active = currentCell();
+      // 重拉同一市场:Vela 的 setMarket 会保留图表实例、画线与订阅。
+      void active.chart.setMarket({ symbol: active.symbol, timeframe: active.timeframe });
+    },
+  };
+
+  return controller;
+}

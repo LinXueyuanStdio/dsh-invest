@@ -29,6 +29,35 @@ import type { TabTypeDefinition } from '../../src/client/types.ts';
 import { TestConfigForms, TestCtx, TestLocale } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
 
+/*
+ * 真 Vela 不进 jsdom:这一支跑的是完整 `apply`,它会 `setPage('chart', ChartPage)`,
+ * 于是席位渲染会走到图表页。把整份 Vela 适配层换成一个最小端口替身,页面自己的
+ * 两阶段渲染保持真代码(它的行为由 tests/client/chart/page.spec.tsx 专门覆盖)。
+ */
+vi.mock('../../src/client/chart/vela-controller.ts', () => ({
+  createVelaController: () => ({
+    mount() { /* 替身不画 */ },
+    destroy() { /* 替身不拆 */ },
+    getState: () => ({ symbol: 'BINANCE:BTCUSDT', timeframe: '60', bars: [], drawings: [] }),
+    setSymbol: async () => { /* 不在这一层 */ },
+    setTimeframe: async () => { /* 不在这一层 */ },
+    runScript: async () => ({ plots: [] }),
+    addStudy: async () => { /* 不在这一层 */ },
+    onDrawingsChange: () => () => { /* 不在这一层 */ },
+    drawings: () => [],
+    setDrawings() { /* 不在这一层 */ },
+    onStatus: () => () => { /* 不在这一层 */ },
+    retry() { /* 不在这一层 */ },
+  }),
+  createVelaProviders: () => ({}),
+  hostProviders: {
+    binance: { lastAsOf: () => undefined },
+    coinbase: { lastAsOf: () => undefined },
+    hyperliquid: { lastAsOf: () => undefined },
+  },
+  readDocumentTheme: () => 'light',
+}));
+
 /** `sidebarRightTabs` 服务替身。 */
 interface TabsStub {
   types: TabTypeDefinition[];
@@ -563,18 +592,19 @@ describe('正文席位的组件形态', () => {
     expect(typeof (props.settings as { getSnapshot?: unknown }).getSnapshot).toBe('function');
   });
 
-  test('真实渲染出的正文正常显示(有壳时是占位;边界不产生额外 DOM)', () => {
+  test('真实渲染出的正文正常显示(有壳时是图表页的框架;边界不产生额外 DOM)', () => {
     /*
-     * 这一版 apply 会挂页面级 shell,正文画的是当前路径的页面;04 还没填 chart
-     * 组件,所以这里是可读占位,而不是静态 InvestPage。「没有壳」的回退由上面的
-     * 语言用例(先 withoutShell)覆盖。
+     * apply 会挂页面级 shell 并把 `chart` 的占位换成真页面,所以这里看到的是图表页。
+     * 真 Vela 不进 jsdom:整份 `vela-controller.ts` 在本文件顶部被替身替换,页面只
+     * 走自己的两阶段渲染(框架先出,文档读取失败时降级)。
      */
     const ctx = new TestCtx();
     apply(ctx);
     ctx.provide('sidebarRightTabs', makeTabs());
     const view = renderSeat(ctx, 'sidebar.right.pane.tab');
-    expect(view?.query('.dsh-invest-placeholder')).not.toBeNull();
-    expect(view?.text()).toContain(DICT_EN['page.pending']);
+    expect(view?.query('.dsh-invest-chart-root')).not.toBeNull();
+    expect(view?.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    expect(view?.text()).toContain(DICT_EN['chart.status.loading']);
     expect(view?.query('.dsh-invest-error')).toBeNull();
     view?.unmount();
   });

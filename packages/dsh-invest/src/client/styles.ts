@@ -551,6 +551,93 @@ const CSS = `
   bottom: -5px;
   cursor: nwse-resize;
 }
+/* ---------- 图表页 ---------- */
+
+/*
+ * 图表页自己也是一个查询容器(Vela 的工具栏会随宽度收窄),不复用 .dsh-invest-root
+ * 那一个:图表页没有 .dsh-invest-root 这层包装,而 @container 不能作用于容器自己。
+ */
+.dsh-invest-chart-root {
+  container: dsh-invest-chart / inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  gap: 6px;
+}
+
+.dsh-invest-chart-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-source {
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-chart-state {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-chart-status[data-state="unavailable"] .dsh-invest-chart-state,
+.dsh-invest-chart-status[data-state="unresolved"] .dsh-invest-chart-state {
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-chart-note {
+  color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-label-secondary, inherit));
+}
+
+.dsh-invest-chart-retry {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  cursor: pointer;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-chart-retry:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-chart-retry:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+
+/*
+ * 画布容器必须能缩:flex:1 + min-height:0 是 Vela 的 ResizeObserver 拿到非零尺寸的
+ * 前提。少了 min-height,内容会把容器撑开,而 Vela 画到视口之外(看起来像"没渲染")。
+ */
+.dsh-invest-chart-canvas {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+@container dsh-invest-chart (max-width: 420px) {
+  .dsh-invest-chart-status {
+    gap: 6px;
+    font-size: 11px;
+  }
+  .dsh-invest-chart-note {
+    display: none;
+  }
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

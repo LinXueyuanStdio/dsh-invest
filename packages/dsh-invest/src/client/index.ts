@@ -33,6 +33,7 @@
  */
 
 import { createElement, type ReactElement } from 'react';
+import { ChartPage } from './components/chart-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { NAMESPACE, TAB_ID } from './constants.ts';
@@ -108,6 +109,13 @@ export function apply(ctx: ClientCtx): void {
    * 它同时提供 `investActions` / `investEngines` 两个客户端注册表。
    */
   const shell = mountShell(ctx);
+  /*
+   * 把 `chart` 的占位换成真页面。这一步必须在 `mountShell` 之后:`mountShell` 先
+   * 登记路径、后填组件(见它的注释),所以这里拿到的是一个已知会被填上的占位。
+   * 页面组件本身不 import Vela(它在 effect 里动态加载),所以这一行不会让插件
+   * 激活时执行图表库。
+   */
+  shell.setPage('chart', ChartPage);
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
 
   const localeSource = createLocaleSource();

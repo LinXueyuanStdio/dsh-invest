@@ -91,6 +91,11 @@ function ShellBody({ shell, t }: ShellBodyProps): ReactElement {
           { className: 'dsh-invest-root' },
           createElement('p', { className: 'dsh-invest-placeholder' }, t('page.pending')),
         )
-      : createElement(page as ComponentType, { key: snapshot.path }),
+      /*
+       * 页面拿到 `t`:语言面持有者只在 tab 根手里(它是 tab 注册时建的),而页面组件
+       * 是**零入参**注册进路由表的。把翻译函数随渲染传下去,页面就跟界面同一门语言;
+       * 不传也不会坏(ChartPage 的 `t` 可选,缺省走默认语言字典)。
+       */
+      : createElement(page as ComponentType<{ t: Translate }>, { key: snapshot.path, t }),
   );
 }

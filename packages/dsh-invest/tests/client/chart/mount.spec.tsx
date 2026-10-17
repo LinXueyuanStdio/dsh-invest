@@ -1,0 +1,652 @@
+/**
+ * Vela 挂载层:端口(`ChartController`)的真实现。
+ *
+ * 真 Vela 在 jsdom 里跑不起来(WebGL、Canvas 2D、尺寸测量),而这里要证明的也不是
+ * 「它画得对不对」,是**缝隙**对不对:`VelaWorkspace` 的构造参数、`c1` 这个单元、
+ * 共享 bar 缓存的键、事件到状态行的映射、主题观察者的生命周期。所以 Vela 的四个
+ * 值模块全部换成替身,端口本身的形状由 `tests/client/chart/fake.ts` 在别处钉住。
+ *
+ * @module tests/client/chart/mount
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * Vela 替身的共享账本。
+ *
+ * `vi.mock` 的工厂会在测试文件的 import 求值**之前**跑,所以它读不到文件里声明的
+ * 类;能跨过那道边界的只有 `vi.hoisted`。替身把造出来的 workspace 与它收到的
+ * 调用都记在这里,用例再从账本上读。
+ */
+const vela = vi.hoisted(() => ({
+  /** 造出来的 workspace(断言「恰好一次」与它的参数)。 */
+  workspaces: [] as unknown[],
+  /** 共享 bar 缓存的 `get`;缺省返回 undefined。 */
+  storeGet: vi.fn(),
+  /** `chart.data.resolve` 的返回值;缺省是 binance 的 BTCUSDT。 */
+  resolve: (symbol: string): { provider: string; ticker: string } | null => ({
+    provider: 'binance',
+    ticker: symbol.replace(/^[A-Z]+:/, ''),
+  }),
+}));
+
+vi.mock('@luxalgo/vela', () => ({
+  sharedBarStore: {
+    get: (key: string) => vela.storeGet(key) as unknown,
+  },
+}));
+
+vi.mock('@luxalgo/vela/workspace', () => {
+  /** 假图表:记录 fromJSON/addIndicator/setMarket 并允许用例手动 emit 事件。 */
+  class MockChart {
+    serialized: unknown[] = [];
+    fromJson: { version: number; drawings: unknown[] } | undefined;
+    indicators: string[] = [];
+    markets: unknown[] = [];
+    handlers = new Map<string, Array<(payload: unknown) => void>>();
+
+    data = {
+      resolve: (symbol: string) => vela.resolve(symbol),
+    };
+
+    drawings = {
+      toJSON: () => ({ version: 1, drawings: this.serialized }),
+      fromJSON: (doc: { version: number; drawings: unknown[] }) => {
+        this.fromJson = doc;
+        this.serialized = doc.drawings;
+        return this;
+      },
+    };
+
+    addIndicator(source: string): { id: string } {
+      this.indicators.push(source);
+      return { id: `i${this.indicators.length}` };
+    }
+
+    on(event: string, handler: (payload: unknown) => void): () => void {
+      const list = this.handlers.get(event) ?? [];
+      list.push(handler);
+      this.handlers.set(event, list);
+      return () => {
+        const current = this.handlers.get(event) ?? [];
+        this.handlers.set(event, current.filter((one) => one !== handler));
+      };
+    }
+
+    async setMarket(next: unknown): Promise<void> {
+      this.markets.push(next);
+    }
+
+    emit(event: string, payload?: unknown): void {
+      for (const handler of [...(this.handlers.get(event) ?? [])]) handler(payload);
+    }
+  }
+
+  /** 假单元:市场身份在 cell 上(与真实现一致)。 */
+  class MockCell {
+    readonly id: string;
+    symbol: string;
+    timeframe = '60';
+    readonly chart = new MockChart();
+
+    constructor(id: string, symbol: string, timeframe: string) {
+      this.id = id;
+      this.symbol = symbol;
+      this.timeframe = timeframe;
+    }
+
+    setSymbol(symbol: string): void {
+      this.symbol = symbol;
+    }
+
+    setTimeframe(timeframe: string): void {
+      this.timeframe = timeframe;
+    }
+  }
+
+  class MockWorkspace {
+    readonly container: HTMLElement;
+    readonly options: Record<string, unknown>;
+    readonly themes: unknown[] = [];
+    destroyed = 0;
+    cellArg: string | undefined;
+    readonly cellObject: MockCell;
+
+    constructor(container: HTMLElement, options: Record<string, unknown>) {
+      this.container = container;
+      this.options = options;
+      this.cellObject = new MockCell(
+        'c1',
+        String(options['symbol'] ?? ''),
+        String(options['timeframe'] ?? ''),
+      );
+      vela.workspaces.push(this);
+    }
+
+    cell(id: string): MockCell {
+      this.cellArg = id;
+      return this.cellObject;
+    }
+
+    setTheme(theme: unknown): void {
+      this.themes.push(theme);
+    }
+
+    destroy(): void {
+      this.destroyed += 1;
+    }
+  }
+
+  return { VelaWorkspace: MockWorkspace };
+});
+
+vi.mock('@luxalgo/vela/providers/binance', () => ({
+  BinanceProvider: class BinanceProviderStub {
+    readonly venue = 'binance';
+  },
+}));
+vi.mock('@luxalgo/vela/providers/coinbase', () => ({
+  CoinbaseProvider: class CoinbaseProviderStub {
+    readonly venue = 'coinbase';
+  },
+}));
+vi.mock('@luxalgo/vela/providers/hyperliquid', () => ({
+  HyperliquidProvider: class HyperliquidProviderStub {
+    readonly venue = 'hyperliquid';
+  },
+}));
+
+import {
+  createVelaController,
+  createVelaProviders,
+  fromVela,
+  hostProviders,
+  readDocumentTheme,
+  seriesKey,
+  toVela,
+} from '../../../src/client/chart/vela-controller.ts';
+import { isActionErrorCode } from '../../../src/shared/actions.ts';
+import type { Drawing } from '../../../src/shared/document.ts';
+import type { EngineBar, EngineOutput, InvestEngine } from '../../../src/shared/engines.ts';
+import type { SerializedDrawing } from '@luxalgo/vela';
+
+/** workspace 替身的可断言面(与上面的工厂逐字段对应)。 */
+interface MockWorkspaceLike {
+  container: HTMLElement;
+  options: Record<string, unknown>;
+  themes: unknown[];
+  destroyed: number;
+  cellArg: string | undefined;
+  cellObject: {
+    symbol: string;
+    timeframe: string;
+    chart: {
+      serialized: unknown[];
+      fromJson: { version: number; drawings: unknown[] } | undefined;
+      indicators: string[];
+      markets: unknown[];
+      emit(event: string, payload?: unknown): void;
+    };
+  };
+}
+
+/** 最近造出来的 workspace。 */
+function workspace(): MockWorkspaceLike {
+  return vela.workspaces.at(-1) as MockWorkspaceLike;
+}
+
+/** 一个容器。 */
+function container(): HTMLElement {
+  return document.createElement('div');
+}
+
+/** 造一个挂好的控制器。 */
+function mounted(options: Parameters<typeof createVelaController>[1] = {
+  theme: 'light',
+  providers: createVelaProviders(),
+  engines: {},
+  symbol: 'BINANCE:BTCUSDT',
+  timeframe: '60',
+}) {
+  const el = container();
+  const controller = createVelaController(el, options);
+  controller.mount(el);
+  return { controller, el };
+}
+
+/** 三根 bar。 */
+const BARS: EngineBar[] = [
+  { time: 1000, open: 1, high: 2, low: 1, close: 2 },
+  { time: 2000, open: 2, high: 3, low: 2, close: 3 },
+  { time: 3000, open: 3, high: 4, low: 3, close: 4 },
+];
+
+/** 一段带颜色与标注的画线。 */
+const DRAWING: Drawing = {
+  id: 'd1',
+  type: 'trendline',
+  style: { color: '#ff0000' },
+  points: [{ time: 1000, price: 10 }, { time: 2000, price: 20 }],
+  label: '42,800',
+};
+
+beforeEach(() => {
+  vela.workspaces.length = 0;
+  vela.storeGet.mockReset();
+  vela.resolve = (symbol: string) => ({
+    provider: 'binance',
+    ticker: symbol.replace(/^[A-Z]+:/, ''),
+  });
+  document.body.removeAttribute('data-ds-dark-theme');
+  delete document.documentElement.dataset['theme'];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('挂载', () => {
+  it('挂载时恰好造一个 VelaWorkspace,并把布局/市场/主题交给它', () => {
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'dark',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:ETHUSDT',
+      timeframe: '240',
+    });
+    expect(vela.workspaces).toHaveLength(0);
+    controller.mount(el);
+
+    expect(vela.workspaces).toHaveLength(1);
+    const ws = workspace();
+    expect(ws.container).toBe(el);
+    // 单图模式:网格不能变(否则用户会把画线拖到不存在的第二格里)。
+    expect(ws.options['layout']).toBe(false);
+    expect(ws.options['symbol']).toBe('BINANCE:ETHUSDT');
+    expect(ws.options['timeframe']).toBe('240');
+    expect(ws.options['theme']).toBe('dark');
+    // 单元 id 是约定:所有端口方法都作用在 `c1` 上。
+    expect(ws.cellArg).toBe('c1');
+    controller.destroy();
+  });
+
+  it('重复 mount 抛错(两棵画布会互相拆台)', () => {
+    const { controller, el } = mounted();
+    expect(() => { controller.mount(el); }).toThrow();
+    controller.destroy();
+  });
+
+  it('没挂载就 getState 是明确的错误', () => {
+    const controller = createVelaController(container(), {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+    });
+    expect(() => controller.getState()).toThrow();
+  });
+
+  it('destroy 幂等,且只拆一次 workspace', () => {
+    const { controller } = mounted();
+    controller.destroy();
+    controller.destroy();
+    expect(workspace().destroyed).toBe(1);
+  });
+});
+
+describe('providers', () => {
+  it('六个键:三个内置 + 三个宿主适配器', () => {
+    const providers = createVelaProviders();
+    expect(Object.keys(providers).sort()).toEqual([
+      'binance',
+      'binance.host',
+      'coinbase',
+      'coinbase.host',
+      'hyperliquid',
+      'hyperliquid.host',
+    ]);
+  });
+
+  it('宿主适配器是**同一个实例**(否则 lastAsOf 永远读到 undefined)', () => {
+    const providers = createVelaProviders();
+    expect(providers['binance.host']?.()).toBe(hostProviders.binance);
+    expect(providers['binance.host']?.()).toBe(providers['binance.host']?.());
+    expect(providers['coinbase.host']?.()).toBe(hostProviders.coinbase);
+    expect(providers['hyperliquid.host']?.()).toBe(hostProviders.hyperliquid);
+  });
+
+  it('内置 provider 每次造新的(它们各自持有交易所缓存)', () => {
+    const providers = createVelaProviders();
+    expect(providers['binance']?.()).not.toBe(providers['binance']?.());
+  });
+});
+
+describe('getState', () => {
+  it('按 (provider, ticker, timeframe) 读共享 bar 缓存并拷贝一份', () => {
+    const { controller } = mounted();
+    vela.storeGet.mockReturnValue(BARS);
+    const state = controller.getState();
+
+    expect(vela.storeGet).toHaveBeenCalledWith(seriesKey('binance', 'BTCUSDT', '60'));
+    expect(vela.storeGet).toHaveBeenCalledWith('binance|BTCUSDT|60');
+    expect(state.symbol).toBe('BINANCE:BTCUSDT');
+    expect(state.timeframe).toBe('60');
+    expect(state.bars).toEqual(BARS);
+    // 快照不能把缓存数组交出去:调用方一改就会改到下一次运行读到的数据。
+    expect(state.bars).not.toBe(BARS);
+    controller.destroy();
+  });
+
+  it('解析不出标的时 bars 为空(不是抛错)', () => {
+    vela.resolve = () => null;
+    const { controller } = mounted();
+    expect(controller.getState().bars).toEqual([]);
+    expect(vela.storeGet).not.toHaveBeenCalled();
+    controller.destroy();
+  });
+
+  it('缓存里没有这一组时 bars 为空', () => {
+    vela.storeGet.mockReturnValue(undefined);
+    const { controller } = mounted();
+    expect(controller.getState().bars).toEqual([]);
+    controller.destroy();
+  });
+
+  it('画线从 toJSON() 映射回文档形状', () => {
+    const { controller } = mounted();
+    workspace().cellObject.chart.serialized = [toVela(DRAWING)];
+    expect(controller.drawings()).toEqual([
+      { ...DRAWING, style: { color: '#ff0000' } },
+    ]);
+    controller.destroy();
+  });
+});
+
+describe('市场操作', () => {
+  it('换标的/周期作用在单元上', async () => {
+    const { controller } = mounted();
+    await controller.setSymbol('COINBASE:BTC-USD');
+    await controller.setTimeframe('D');
+    expect(workspace().cellObject.symbol).toBe('COINBASE:BTC-USD');
+    expect(workspace().cellObject.timeframe).toBe('D');
+    controller.destroy();
+  });
+
+  it('retry 重新拉当前标的与周期(不重建图表)', () => {
+    const { controller } = mounted();
+    controller.retry();
+    expect(workspace().cellObject.chart.markets).toEqual([
+      { symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+    ]);
+    controller.destroy();
+  });
+});
+
+describe('runScript', () => {
+  /** 一个固定产出的引擎。 */
+  function engine(output: EngineOutput): InvestEngine {
+    return {
+      language: 'pine',
+      side: 'client',
+      capabilities: { incremental: false, visibleRange: false, inputs: false },
+      run: async () => output,
+    };
+  }
+
+  it('把当前 bars 交给批引擎并原样返回产出', async () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const output: EngineOutput = { plots: [{ title: 'EMA', values: [1, 2, 3] }] };
+    const run = vi.fn(async () => output);
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      engine: { ...engine(output), run },
+    });
+
+    await expect(controller.runScript('plot(close)')).resolves.toBe(output);
+    expect(run).toHaveBeenCalledWith('plot(close)', BARS);
+    controller.destroy();
+  });
+
+  it('没有引擎是 engine-missing(装子插件能解决,重试不能)', async () => {
+    const { controller } = mounted();
+    const error = await controller.runScript('plot(close)').catch((one: unknown) => one);
+    expect(isActionErrorCode((error as { code?: unknown }).code)).toBe(true);
+    expect((error as { code: string }).code).toBe('engine-missing');
+    controller.destroy();
+  });
+
+  it('空 bars 是 ui-not-ready(等数据,不是等脚本)', async () => {
+    vela.storeGet.mockReturnValue([]);
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      engine: engine({ plots: [] }),
+    });
+    const error = await controller.runScript('plot(close)').catch((one: unknown) => one);
+    expect((error as { code: string }).code).toBe('ui-not-ready');
+    controller.destroy();
+  });
+
+  it('标的解析不出来时同样按"没有数据"处理(不去猜一个缓存键)', async () => {
+    vela.resolve = () => null;
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'FOO:bar',
+      timeframe: '60',
+      engine: engine({ plots: [] }),
+    });
+    const error = await controller.runScript('plot(close)').catch((one: unknown) => one);
+    expect((error as { code: string }).code).toBe('ui-not-ready');
+    expect(vela.storeGet).not.toHaveBeenCalled();
+    controller.destroy();
+  });
+
+  it('引擎抛错是 script-error(说明里保留引擎给的原因)', async () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      engine: {
+        ...engine({ plots: [] }),
+        run: async () => { throw new Error('第 3 行:未声明的变量'); },
+      },
+    });
+    const error = await controller.runScript('bad()').catch((one: unknown) => one);
+    expect((error as { code: string }).code).toBe('script-error');
+    expect((error as Error).message).toContain('第 3 行');
+    controller.destroy();
+  });
+});
+
+describe('指标', () => {
+  it('addStudy 交给 chart.addIndicator(与 Vela 的公共缝一致)', async () => {
+    const { controller } = mounted();
+    await controller.addStudy({
+      id: 's1',
+      language: 'pine',
+      visible: true,
+      title: 'EMA',
+      source: 'plot(ta.ema(close, 20))',
+    });
+    expect(workspace().cellObject.chart.indicators).toEqual(['plot(ta.ema(close, 20))']);
+    controller.destroy();
+  });
+
+  it('挂载参数里的 studies 在挂载时就铺上(刷新恢复)', () => {
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      studies: [{ id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(1)' }],
+    });
+    controller.mount(el);
+    expect(workspace().cellObject.chart.indicators).toEqual(['plot(1)']);
+    controller.destroy();
+  });
+});
+
+describe('画线', () => {
+  it('setDrawings 走 fromJSON,且不触发变化订阅', () => {
+    const { controller } = mounted();
+    const listener = vi.fn();
+    controller.onDrawingsChange(listener);
+
+    controller.setDrawings([DRAWING]);
+
+    expect(workspace().cellObject.chart.fromJson).toEqual({
+      version: 1,
+      drawings: [toVela(DRAWING)],
+    });
+    expect(listener).not.toHaveBeenCalled();
+    controller.destroy();
+  });
+
+  it('三种画线事件都会把整份画线推给订阅者', () => {
+    const { controller } = mounted();
+    const listener = vi.fn();
+    const off = controller.onDrawingsChange(listener);
+    workspace().cellObject.chart.serialized = [toVela(DRAWING)];
+
+    workspace().cellObject.chart.emit('drawing:created', { id: 'd1' });
+    workspace().cellObject.chart.emit('drawing:edited', { id: 'd1' });
+    workspace().cellObject.chart.emit('drawing:removed', { id: 'd1' });
+    expect(listener).toHaveBeenCalledTimes(3);
+    expect(listener).toHaveBeenLastCalledWith([DRAWING]);
+
+    off();
+    workspace().cellObject.chart.emit('drawing:created', { id: 'd1' });
+    expect(listener).toHaveBeenCalledTimes(3);
+    controller.destroy();
+  });
+});
+
+describe('状态行', () => {
+  it('load:start → loading,load:end 有 bar → ready', () => {
+    const { controller } = mounted();
+    const listener = vi.fn();
+    const off = controller.onStatus(listener);
+    workspace().cellObject.chart.emit('load:start', { symbol: 'BINANCE:BTCUSDT', timeframe: '60' });
+    workspace().cellObject.chart.emit('load:end', { symbol: 'BINANCE:BTCUSDT', timeframe: '60', bars: 3 });
+    expect(listener.mock.calls).toEqual([
+      [{ kind: 'loading' }],
+      [{ kind: 'ready', bars: 3 }],
+    ]);
+    off();
+    controller.destroy();
+  });
+
+  it('load:end 但一根 bar 都没有 → unavailable(可重试)', () => {
+    const { controller } = mounted();
+    const listener = vi.fn();
+    controller.onStatus(listener);
+    workspace().cellObject.chart.emit('load:end', { symbol: 'X', timeframe: '60', bars: 0 });
+    expect(listener).toHaveBeenCalledWith({ kind: 'unavailable', message: expect.any(String) });
+    controller.destroy();
+  });
+
+  it('data:unresolved → unresolved(重试的对象是解析)', () => {
+    const { controller } = mounted();
+    const listener = vi.fn();
+    controller.onStatus(listener);
+    workspace().cellObject.chart.emit('data:unresolved', { symbol: 'FOO:bar', providers: [] });
+    expect(listener).toHaveBeenCalledWith({ kind: 'unresolved', symbol: 'FOO:bar' });
+    controller.destroy();
+  });
+
+  it('退订之后不再收到状态', () => {
+    const { controller } = mounted();
+    const listener = vi.fn();
+    const off = controller.onStatus(listener);
+    off();
+    workspace().cellObject.chart.emit('load:start', {});
+    expect(listener).not.toHaveBeenCalled();
+    controller.destroy();
+  });
+});
+
+describe('主题', () => {
+  it('body 上的 data-ds-dark-theme 变化会调 setTheme,且 destroy 后不再跟随', async () => {
+    const { controller } = mounted();
+    document.body.setAttribute('data-ds-dark-theme', '');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(workspace().themes).toEqual(['dark']);
+
+    // 同一个值不重复推(避免每帧一次 setTheme 把整个工作区重绘)。
+    document.body.removeAttribute('data-ds-dark-theme');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(workspace().themes).toEqual(['dark', 'light']);
+
+    controller.destroy();
+    document.body.setAttribute('data-ds-dark-theme', '');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(workspace().themes).toEqual(['dark', 'light']);
+  });
+
+  it('readDocumentTheme:body 属性 > documentElement.dataset.theme > light', () => {
+    expect(readDocumentTheme()).toBe('light');
+    document.documentElement.dataset['theme'] = 'dark';
+    expect(readDocumentTheme()).toBe('dark');
+    document.body.setAttribute('data-ds-dark-theme', '');
+    expect(readDocumentTheme()).toBe('dark');
+  });
+
+  it('没有 document 时按浅色处理', () => {
+    vi.stubGlobal('document', undefined);
+    expect(readDocumentTheme()).toBe('light');
+  });
+});
+
+describe('画线映射', () => {
+  it('toVela:anchors ↔ points,lineColor ↔ color,text.value ↔ label', () => {
+    expect(toVela(DRAWING)).toEqual({
+      id: 'd1',
+      type: 'trendline',
+      paneId: 'main',
+      anchors: [{ time: 1000, price: 10 }, { time: 2000, price: 20 }],
+      style: { lineColor: '#ff0000', lineWidth: 1, lineStyle: 'solid' },
+      text: { value: '42,800', size: 'normal', hAlign: 'left', vAlign: 'top' },
+      locked: false,
+      visible: true,
+      zIndex: 0,
+      createdAt: 0,
+    });
+  });
+
+  it('没有颜色/标注时给出稳定的默认值', () => {
+    const mapped = toVela({ id: 'd2', type: 'hline', points: [{ time: 5, price: 6 }] });
+    expect(mapped.style.lineColor).toBeTruthy();
+    expect(mapped.text).toBeUndefined();
+  });
+
+  it('fromVela 往返:标签缺席时不补一个空 label', () => {
+    const back = fromVela(toVela(DRAWING));
+    expect(back.id).toBe('d1');
+    expect(back.type).toBe('trendline');
+    expect(back.style).toEqual({ color: '#ff0000' });
+    expect(back.points).toEqual(DRAWING.points);
+    expect(back.label).toBe('42,800');
+
+    const plain: SerializedDrawing = toVela({ id: 'd3', type: 'hline', points: [] });
+    expect(fromVela(plain).label).toBeUndefined();
+  });
+});
