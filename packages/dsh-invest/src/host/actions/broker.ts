@@ -30,8 +30,8 @@ export interface ClientFace {
   paths(): readonly string[];
   /** 发一条命令并等回复。 */
   request(action: string, args: unknown, timeoutMs?: number): Promise<ActionResult>;
-  /** 让客户端导航到某个路径。 */
-  navigate(path: string): Promise<void>;
+  /** 让客户端导航到某个路径;宿主不等待响应,ready 由 `waitReady` 轮询。 */
+  navigate(path: string): void;
 }
 
 /** 一次调用的清单。 */
