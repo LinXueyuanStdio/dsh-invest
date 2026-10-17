@@ -142,11 +142,16 @@ function tempPathFor(target: string): string {
   );
 }
 
-/** 把内容写进临时文件并 fsync —— 数据真正落到盘上之后才允许 rename。 */
-async function writeTemp(path: string, text: string): Promise<void> {
+/**
+ * 把内容写进临时文件并 fsync —— 数据真正落到盘上之后才允许 rename。
+ * @param path - 临时文件路径。
+ * @param data - 文本(按 UTF-8 编)或**原始字节**(备份坏文件时必须走这条)。
+ */
+async function writeTemp(path: string, data: string | Uint8Array): Promise<void> {
   const handle = await open(path, 'w');
   try {
-    await handle.writeFile(text, 'utf8');
+    // 不传编码:字符串按 UTF-8,字节数组原样写。备份坏文件时一个字节都不许变。
+    await handle.writeFile(data);
     await handle.sync();
   } finally {
     await handle.close();
@@ -175,20 +180,25 @@ async function syncDirectory(directory: string): Promise<void> {
  * 把当前主文件**原子地**拷成备份("没有上一版"不是错误)。
  *
  * 不用 `copyFile(target, backup)`:它直接覆盖备份,写到一半失败时上一份好备份也毁了。
- * 这里同样走 tmp → fsync → rename,而 tmp 的固定名字 `${backup}.tmp` 只在本进程的
- * 串行队列里被用(跨进程写是已停车的议题)。
+ * 这里同样走 tmp → fsync → rename。
+ *
+ * 读的时候**不带编码**:主文件可能是坏字节(非法 UTF-8)。按文本读再写回会把它们
+ * 换成 U+FFFD,于是"给现场做备份"变成"给现场做一次有损转码"。
+ *
+ * `${backup}.tmp` 这个固定名字在**同一个 store 实例**的串行队列里是安全的;
+ * 两个 store 实例指向同一文件时仍可能撞名 —— 跨实例/跨进程写是已停车的议题。
  */
 async function backupTarget(target: string, backup: string): Promise<void> {
-  let text: string;
+  let bytes: Uint8Array;
   try {
-    text = await readFile(target, 'utf8');
+    bytes = await readFile(target);
   } catch (error) {
     if (errorCode(error) === 'ENOENT') return;
     throw error;
   }
   const temp = `${backup}.tmp`;
   try {
-    await writeTemp(temp, text);
+    await writeTemp(temp, bytes);
     await rename(temp, backup);
   } catch (error) {
     await rm(temp, { force: true });
