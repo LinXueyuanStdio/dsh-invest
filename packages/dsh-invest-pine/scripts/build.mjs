@@ -10,18 +10,24 @@
  *
  * 构建后跑自检 —— 它们拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误。
  */
+import {
+  CLIENT_EXTERNAL,
+  CLIENT_FOOTER,
+  clientBanner,
+} from '../../dsh-invest/scripts/esbuild-config.mjs';
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
-/** 浏览器半的 banner/footer:Desktop 校验 loader id 与包名一致。 */
-const BANNER = [
-  `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => {`,
-  'var module = { exports: {} };',
-  'var exports = module.exports;',
-].join('\n');
-const FOOTER = '\nreturn module.exports;\n}});';
+/*
+ * externals 与 factory 外壳来自**核心的构建配置**,不在这里复制一份:
+ * 宿主平台的种子模块表只有一份,复制出来的列表迟早会与核心漂移,而漂移的表现是
+ * 「核心的图表能加载、pine 的注册半却少 require 一个模块」。
+ * banner 的包名仍是**本包**的 —— Desktop 校验 loader id 与各自包名一致。
+ */
+const BANNER = clientBanner(pkg.name);
+const FOOTER = CLIENT_FOOTER;
 
 /** host 半:node 20 ESM;pinets 由 peer 提供,核心不 import。 */
 const HOST_BUILD = {
@@ -36,11 +42,12 @@ const HOST_BUILD = {
   charset: 'utf8',
 };
 
-/**
+/*
  * 浏览器半:CJS factory。
  *
- * `@deepseek-ai/*` 与 react 是宿主种子模块。其余三个 Vela/pinets 包刻意**不**
- * external —— 不打包就等于装上了跑不起来。
+ * `@deepseek-ai/*` 与 react 是宿主种子模块(列表从核心配置来);`dsh-invest` 是
+ * 本包的 peer,浏览器端由宿主 loader 从 profile 解析。其余三个 Vela/pinets 包
+ * 刻意**不** external —— 不打包就等于装上了跑不起来。
  */
 const CLIENT_BUILD = {
   entryPoints: ['src/client/index.ts'],
@@ -49,7 +56,7 @@ const CLIENT_BUILD = {
   format: 'cjs',
   platform: 'browser',
   target: ['es2022'],
-  external: ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*', 'dsh-invest'],
+  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
   mainFields: ['browser', 'module', 'main'],
   charset: 'utf8',
   sourcemap: true,
@@ -73,12 +80,16 @@ if (indexJs.trim() === '') problems.push('lib/index.js 为空');
 if (clientJs.trim() === '') problems.push('lib/client.js 为空');
 
 // Desktop 校验 ModuleLoader id === package.json name;写错等于插件永远不注册。
-const expectedBanner = `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => {`;
-if (!clientJs.startsWith(expectedBanner)) {
+if (!clientJs.startsWith(BANNER)) {
   problems.push(`lib/client.js 的 banner id 与包名(${pkg.name})不一致 —— Desktop 会拒绝加载。`);
 }
 if (!clientJs.includes(FOOTER.trim())) {
   problems.push('lib/client.js 缺少收尾的 factory footer。');
+}
+// `lib/` 会产出 .map(浏览器 devtools 用),但 `files` 是显式清单:map 内嵌全部源码,
+// 发出去等于把源码又发了一份,而体积也翻倍。
+if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
+  problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包。');
 }
 
 // 核心只能是类型依赖:两个产物里都不该出现运行期的 dsh-invest(含副作用 import)。
