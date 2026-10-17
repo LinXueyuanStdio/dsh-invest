@@ -243,4 +243,6 @@ node_modules/
 # 这些都不该进仓库 —— 它们的内容取决于「谁最后一次跑了什么」。
 /.tmp/
 # vitest --coverage 的输出目录(报告是派生数据,不是源码)。
+# 包内跑覆盖率时输出在 packages/*/coverage,所以三种写法都要有。
 /coverage/
+/packages/*/coverage/
