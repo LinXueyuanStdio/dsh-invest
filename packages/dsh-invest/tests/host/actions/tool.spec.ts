@@ -7,6 +7,9 @@
  * @module tests/host/actions/tool
  */
 
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { validateArgs } from '../../../src/host/actions/args.ts';
 import { createBroker, type ClientFace } from '../../../src/host/actions/broker.ts';
@@ -449,7 +452,19 @@ describe('registerInvestActionTool', () => {
     expect(definitions).toHaveLength(0);
   });
 
-  test('chart.screenshot 渲染成图片块,不把 base64 塞进文本', () => {
+  test('chart.screenshot 落盘成 PNG,结果只回路径不回 base64', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-shot-'));
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const face: ClientFace = {
+      connected: () => true,
+      paths: () => ['chart'],
+      readyPath: () => 'chart',
+      actions: () => [clientAction('chart.screenshot')],
+      engines: () => [],
+      request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
+      navigate: () => {},
+      waitReady: async () => true,
+    };
     const definitions: InvestActionToolDefinition[] = [];
     const tools: ToolsLike = {
       register(definition) {
@@ -457,22 +472,35 @@ describe('registerInvestActionTool', () => {
         return () => {};
       },
     };
-    registerInvestActionTool(tools, makeBroker());
-    const definition = definitions[0]!;
-    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-    const blocks = definition.output.render(
-      { name: 'chart.screenshot' },
-      { ok: true, result: { dataUrl: `data:image/png;base64,${data}` } },
-    );
-    expect(blocks[0]).toEqual({
-      type: 'image',
-      source: { type: 'base64', media_type: 'image/png', data },
+    registerInvestActionTool(tools, makeBroker({ client: [clientAction('chart.screenshot')], face }), {
+      screenshotDir: dir,
     });
-    expect(blocks[1]?.type).toBe('text');
-    expect(blocks[1]?.type === 'text' ? blocks[1].text : '').not.toContain(data);
+    const definition = definitions[0]!;
+    const result = await definition.execute({ name: 'chart.screenshot' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('预期成功');
+    const value = result.result as { path: string; bytes: number };
+    expect(value.bytes).toBeGreaterThan(0);
+    expect(await readFile(value.path)).toHaveLength(value.bytes);
+    const [block] = definition.output.render({ name: 'chart.screenshot' }, result);
+    expect(block?.type).toBe('text');
+    expect(block?.type === 'text' ? block.text : '').toContain(value.path);
+    expect(block?.type === 'text' ? block.text : '').not.toContain(data);
+    await rm(dir, { recursive: true, force: true });
   });
 
-  test('截图结果缺字段/不是 PNG 时回退成文本', () => {
+  test('截图不是 PNG 或写不进去时给出可读说明', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-shot-'));
+    const face: ClientFace = {
+      connected: () => true,
+      paths: () => ['chart'],
+      readyPath: () => 'chart',
+      actions: () => [clientAction('chart.screenshot')],
+      engines: () => [],
+      request: async () => ({ ok: true, result: { dataUrl: 'data:image/jpeg;base64,AA' } }),
+      navigate: () => {},
+      waitReady: async () => true,
+    };
     const definitions: InvestActionToolDefinition[] = [];
     const tools: ToolsLike = {
       register(definition) {
@@ -480,20 +508,34 @@ describe('registerInvestActionTool', () => {
         return () => {};
       },
     };
-    registerInvestActionTool(tools, makeBroker());
+    registerInvestActionTool(tools, makeBroker({ client: [clientAction('chart.screenshot')], face }), {
+      screenshotDir: dir,
+    });
     const definition = definitions[0]!;
-    const cases: Array<[unknown, ActionResult]> = [
-      [null, { ok: true, result: { dataUrl: 'x' } }],
-      [{ name: 'chart.screenshot' }, { ok: true, result: null }],
-      [{ name: 'chart.screenshot' }, { ok: true, result: { dataUrl: 42 } }],
-      [{ name: 'chart.screenshot' }, { ok: true, result: { dataUrl: 'data:image/jpeg;base64,AA' } }],
-      [{ name: 'chart.screenshot' }, failure('bad-args', '坏')],
-    ];
-    for (const [args, result] of cases) {
-      const blocks = definition.output.render(args, result);
-      expect(blocks[0]?.type).toBe('text');
-    }
-    expect(renderResult({ ok: true, result: undefined })).toContain('undefined');
+    const bad = await definition.execute({ name: 'chart.screenshot' });
+    expect(bad.ok).toBe(true);
+    expect(bad.ok && bad.result).toMatchObject({ error: expect.stringContaining('PNG') });
+
+    const blocked = join(dir, 'blocked');
+    await writeFile(blocked, 'x');
+    const good: ClientFace = {
+      ...face,
+      request: async () => ({
+        ok: true,
+        result: {
+          dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        },
+      }),
+    };
+    const failTools: ToolsLike = { register(item) { definitions.push(item); return () => {}; } };
+    registerInvestActionTool(failTools, makeBroker({ client: [clientAction('chart.screenshot')], face: good }), {
+      screenshotDir: blocked,
+    });
+    const failing = definitions[definitions.length - 1]!;
+    const failed = await failing.execute({ name: 'chart.screenshot' });
+    expect(failed.ok).toBe(true);
+    expect(failed.ok && failed.result).toMatchObject({ error: expect.stringContaining('保存失败') });
+    await rm(dir, { recursive: true, force: true });
   });
 
   test('render 的第二个参数才是执行结果(宿主按 render(args, value) 调用)', () => {

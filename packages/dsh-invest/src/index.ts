@@ -747,7 +747,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         // 追加在右侧,同一语言两边都有时两条都在(由调用方按 side 选)。
         engines: () => hostEngines.list(),
       });
-      const dispose = registerInvestActionTool(tools, broker);
+      const dispose = registerInvestActionTool(tools, broker, {
+        screenshotDir: join(resolveWorkspaceRoot(), '.dsh-invest', 'screenshots'),
+      });
       if (typeof dispose === 'function') {
         disposers.push(dispose);
       }
