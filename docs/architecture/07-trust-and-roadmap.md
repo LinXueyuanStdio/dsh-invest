@@ -64,6 +64,17 @@ broker 适配插件执行 → 回报 → 写审计
 - **设计不变量（可执行判据）**：storage domain 的 JSON 里**不存在**明文令牌键。
   第二道锁是 zod 的 `strip`：即使旧文件里还留着令牌键，读进来也会被丢掉，
   此后任何一次写入都不会把它写回。
+- ★ **2026-10 实测：上面那条缝存在，而且就在我们要用的形状上。**
+  `@deepseek-ai/dsh-credentials`（缝的定义，`ctx.credentials`）+
+  `@deepseek-ai/dsh-credentials-local`（文件型实现，`$DSH_HOME/.credentials.yaml`，仅属主可读）。
+  它给的模型是 *"配置里放**引用**、值由提供方持有、消费方**每次操作解析一次**、
+  配置界面 **describe 一个引用而永不看它的值**"* —— 与 [05 §4](./05-data.md)
+  "核心只存'引用'不存明文"同构。面、逐条行号、**需要 API_KEY 的插件的现成先例**
+  （`role('credential-ref')` + `resolve` + 降级到启动环境），以及**必须照抄的两句诚实条款**
+  （*"无法向 agent 隔离机密"*、*"这是审慎，不是边界"*）都在
+  [17 §5](./17-data-source-plugins.md)。⚠️ 顺带一条**与本节的"在插件页授予"有关**：
+  宿主 manifest **没有** permission/凭据字段，"用户在插件页授予 T2"今天只能落在
+  **config 的 role + 用户填/选引用名这个动作**上（[17 §5.3](./17-data-source-plugins.md)、[U-35](./09-decisions.md)）。
 
 ## 3 · 网络与外部命令
 

@@ -147,7 +147,9 @@ interface ProviderDescriptor {
   - `user-http` / `user-file`：用户自建源。**本地文件格式必须是一等公民**
     （CSV/Parquet 按约定列名），因为很多人的数据是买来的离线包。
 - **凭据只由 provider 自己持有**，核心只存"引用"不存明文（见
-  [07](./07-trust-and-roadmap.md) 的信任模型）。
+  [07](./07-trust-and-roadmap.md) 的信任模型；★ **2026-10 落点已明确**：
+  `descriptor.credentials` 只记标记、config 里放 `role('credential-ref')` 的**引用名**、
+  值在**宿主凭据缝**里 —— 逐条见 [17 §5](./17-data-source-plugins.md)）。
 - **不内建券商交易通道**。下单属于 `broker` 类 provider，且永远是可选的第三方插件。
 
 ### 4.1 采集调度

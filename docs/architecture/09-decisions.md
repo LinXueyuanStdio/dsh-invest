@@ -32,6 +32,8 @@
 | **D-16** | **权威是文件，不是内存 cache，也不是宿主 domain**：工作区级产物落在**工作区目录**下（根 = `ctx.workspaceRegistry.get(id)?.path`），全局数据（`watchlist`）落在**全局文件夹**下的一个文件。⇒ **不引入 cache 层**（nautilus 的 cache 是"从 event store 导出的写穿投影"，我们没有要导出的东西）、**不引入 event store 子系统**（不需要"把权威再捕获一份"）、**崩溃恢复 = 重读文件**（容忍尾部截断），**"先写日志再发单" = journal 的 `append` + 等待**。⚠️ **"文件即权威"只保证写点唯一，不自动保证"发单前已落盘"** —— 那条保证要求 `append` 的 resolve 早于命令发出，且 nautilus 自己**没做到**（`docs/concepts/event_sourcing.md:110` 逐字 *"Capture is **asynchronous**, not an acceptance gate on dispatch."*） | 你的两条裁定；[15 A.2](./15-cache-and-architecture.md)（含与 nautilus 的逐条对比）；[11 §2.1](./11-layering.md) |
 | **D-17** | **四张表全部离开 `dsh_invest` domain ⇒ `InvestDomainSpec` 整体退役**：`watchlist`→全局文件；`fill` / `holding` / `providerConfig`→工作区文件。**不保留极小用途**（两个候选留用都被否："哪些工作区有数据"**可从目录树派生**，给它槽位等于给它一份会撒谎的权威；"上次打开的工作区"逐字命中 [12 §6](./12-user-data.md) 的**宿主偏好面**）。因此 [05 §10.2](./05-data.md) 那条"补 `global` 槽位"**已作废（不删，写明为什么不再需要）**。★ 随之产生三件必须做的事：① **四条能力自建**（原子写 / 版本戳与迁移 / 健康三态 / 往返自检，且"不认识的版本要**报错**而不是像 domain 那样丢弃"）；② **`/health` 改口径**，粒度到**每个根**，保持"两个失败面不合并"的纪律；③ ★ **IO 端口成为地基** —— 文件存储端口建在**同一个 IO 端口**之上，**不许各写一套 `fs` 访问**（照 [06 §5 红线 2](./06-plugin-contract.md) 的"不许绕过"） | 你的两条裁定；[15 A.8 / A.9 / A.10](./15-cache-and-architecture.md) |
 
+| **D-18** | ★ **全市场数据供应 = 插件化，并且允许插件声明需要 API_KEY 的数据源**。两条合起来才完整：① **一个源一个包**（`dsh-invest-provider-<slug>`），核心只定义契约（`ProviderDescriptor` / `CoverageCell` / 选源）与实施**出站义务**，除 B 类公开端点外**不内建任何源**；② **需要凭据的源是一等公民**，但**核心永不碰值** —— 声明走已有的 `ProviderDescriptor.credentials: 'none' \| 'user-provided'`（[`coverage.ts:118`](../../packages/dsh-invest/src/shared/market/coverage.ts)），**值由宿主凭据缝持有**（[07 §2](./07-trust-and-roadmap.md) 那条"若宿主提供凭据缝…走它"**已实测为真**），我们只在自己的 config 里放一个 `role('credential-ref')` 的**引用名字段**。⚠️ **T2 的授权落点随之明确**：装这个插件 = 第一次授权、填/选这个引用名 = 第二次（宿主 manifest **没有** permission 字段，见 [17 §5.3](./17-data-source-plugins.md)） | 你的两条指示（2026-10）；[17](./17-data-source-plugins.md)（含逐包核实与三条反例：POST / HMAC 签名 / socket ⇒ 核心**不可能**统一注入鉴权） |
+
 ## 2 · 待你裁决
 
 格式：**问题 → 我的推荐 → 不决定的后果**。回「全按推荐」即可。
@@ -355,6 +357,46 @@
   读侧 `catch` 后静默返回 `[]`——用户看到的就是「自选清单被清空了」。"*
 - 不决定：三档混成一档 ⇒ 要么"缓存坏了也弹错误"（噪音），要么"**发单没记上日志却照发**"（那条一等保证失效）；
   无上限 ⇒ 无界增长；读失败折成空 ⇒ 重演它踩过的那个坑。
+
+**U-34 · provider 插件的粒度：一个源一个包，还是一个市场一个包。**（**2026-10 新增**，来自 [D-18](./09-decisions.md)）
+- 背景：全市场必须是**并集**（[coverage.ts](../../packages/dsh-invest/src/shared/market/coverage.ts) 文件头逐字
+  *"全覆盖 ≠ 现在就握有全部数据"*），所以问题只剩"怎么切包"。
+- 推荐：**一个源一个包**。理由：**凭据、限速、许可、抓取脆弱性全是每个源的属性**；
+  合成"一个市场一个包"之后，"这个源坏了"与"这个市场没有源"在界面上变成同一句话 ——
+  而 `ProviderPlan` 刻意把这两件事分成 `serve` 与 `missing`。
+- 不决定：包的边界与"坏了是谁的错"永远说不清，且**许可与限速要按源声明**这条落不下去。
+- 逐条见 [17 §4](./17-data-source-plugins.md)。
+
+**U-35 · ★「需要 API_KEY」的声明落在哪：config 的 role，还是要求插件页的 T2 授权位。**（**2026-10 新增**）
+- 背景（**实测**）：宿主**有**凭据缝（`@deepseek-ai/dsh-credentials` + `dsh-credentials-local`），
+  而先例 `dsh-web-search-deepseek` 的做法是 config 里一个
+  `z.string().role('credential-ref')` 的**引用名字段** + `ctx.credentials.resolve(ref)`（逐条行号见
+  [17 §5.3](./17-data-source-plugins.md)）。⚠️ **但** [07 §1](./07-trust-and-roadmap.md) 那句
+  *"等级是插件清单里的声明，运行时由用户在插件页授予"* **在宿主里今天没有位子**：
+  `@deepseek-ai/dsh-package-manifest` 的 `DshManifest` 只有 `manifestVersion` / `bundle.patch` / `client`。
+- 推荐：**接受 config role 这个落点** —— 装插件 = 第一次授权，填/选引用名 = 第二次；
+  **不为"插件页 T2 徽章"另造一套**（那是宿主的位子，不是我们的）。
+- 不决定：要么每次装一个 key 源都重新讨论"授权在哪"，要么我们自造一套与宿主平行的授权面
+  （两套真相，且 [D-11b](./09-decisions.md) 的判据会被自己绕过）。
+
+**U-36 · 凭据的**值**怎么交给 provider：核心注入，还是调用点解析。**（**2026-10 新增**）
+- 背景：**核心不可能实现"一个带好鉴权的出站"** —— 三类反例：Tushare Pro 是 **POST body 带 token**；
+  ccxt 私有接口是 **HMAC 签名**（时间戳 + nonce）；券商是 **socket / protobuf**（[17 §5.4](./17-data-source-plugins.md)）。
+- 推荐：**调用点解析**（provider 每次操作 `resolve(ref)` 拿值 → 自己拼请求 → 仍经核心出站端口发出），
+  并配三条**有先例**的约束：① 值只在调用点存在，不落字段/日志/`descriptor`
+  （先例逐字 *"without retaining a credential on the provider"*）；
+  ② **审计记 ref，不记值**（[07 §4](./07-trust-and-roadmap.md) 的审计形状里没有值的位置）；
+  ③ **缺值 = `*_CREDENTIAL_MISSING` 的可重试失败说明**，不是异常（[AGENTS.md](../../AGENTS.md) 的数据态约定）。
+- 不决定：要么核心长出一张"每个源的鉴权方式"表（每加一个源就改核心，**正好违反 [D-11b](./09-decisions.md)**），
+  要么值散落到各处而没有任何一条"记 ref 不记值"的审计纪律。
+
+**U-37 · 出站端口的能力面：`getJson(url)` 只有 GET，够不够。**（**2026-10 新增**）
+- 背景：[`providers/types.ts:42`](../../packages/dsh-invest/src/host/providers/types.ts) 的签名是
+  `getJson(url: string): Promise<unknown>` —— **没有 POST、没有自定义 header、没有流、没有 WS**。
+  而 [D-18](./09-decisions.md) 要接的 key 源里，POST（Tushare）、签名（ccxt）、推送（券商）三类**今天连接口都没有**。
+- 推荐：**只补到"能带 header 与 POST"**（覆盖第一、二批源），
+  WS / socket 类源**明确不进**第一批（它们需要的是长连接生命周期与背压，是另一个设计问题，别混进来）。
+- 不决定：所有 key 源都只能走"把 token 拼进 URL"这一条路 —— 那正是**最容易被日志与审计泄漏**的一种写法。
 
 ## 3 · 已否决（记下来是为了两年后不必重新论证）
 
