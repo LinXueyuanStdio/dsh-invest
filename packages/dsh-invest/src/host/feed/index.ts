@@ -68,11 +68,41 @@ export class FeedError extends Error {
   }
 }
 
+/** `fetch` 请求的最小面。 */
+export type FetchImpl = (
+  input: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string },
+) => Promise<{ readonly status: number; json(): Promise<unknown> }>;
+
 /** 上游 JSON 读取面。注入而不是直接用 `fetch`,于是单测不碰网络。 */
 export type FetchJson = (
   url: string,
   init?: { method?: string; headers?: Record<string, string>; body?: string },
 ) => Promise<{ status: number; body: unknown }>;
+
+/**
+ * 用 `fetch` 造一个 {@link FetchJson}。
+ *
+ * body 解析失败时给 `undefined` 而不是抛:上游在 5xx 时常常回 HTML 错误页,
+ * 那既不是网络错误也不是我们认得的 JSON —— 让 venue 的 `parse` 去报「响应解析
+ * 失败」比在 HTTP 层说「请求失败」更接近真相。
+ * @param doFetch - 注入的 fetch(测试);缺省是全局 `fetch`。
+ * @returns 读取面。
+ */
+export function createFetchJson(
+  doFetch: FetchImpl = (input, init) => fetch(input, init),
+): FetchJson {
+  return async (url, init) => {
+    const response = await doFetch(url, init);
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      body = undefined;
+    }
+    return { status: response.status, body };
+  };
+}
 
 /** 宿主行情缓存。 */
 export interface HostFeed {
