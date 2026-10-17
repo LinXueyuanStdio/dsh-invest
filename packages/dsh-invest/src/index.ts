@@ -100,6 +100,8 @@ interface HttpRequestLike {
   url?: string;
   method?: string;
   socket?: { remoteAddress?: string };
+  /** Node 已把 header 名字小写;按小写键读取。 */
+  headers?: Record<string, string | string[] | undefined>;
   /**
    * 请求体事件面(Node `IncomingMessage` 的子集)。GET 上没有它,所以是可选的:
    * 缺了只让 POST 回 400(而不是让整个处理器崩)。
@@ -168,6 +170,11 @@ type BodyResult =
 function chunkBytes(chunk: unknown): Uint8Array {
   if (chunk instanceof Uint8Array) return chunk;
   return new TextEncoder().encode(typeof chunk === 'string' ? chunk : String(chunk));
+}
+
+/** 取 header 的第一个值;Node 的 `set-cookie` 之类才可能是数组。 */
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
 }
 
 /**
@@ -244,6 +251,11 @@ export interface InvestHandlerExtras {
    * 目录与文件 —— 插件加载不该因为一个只读目录变成会抛错的启动步骤。
    */
   documents?: () => DocumentStore | undefined;
+  /**
+   * epoch 判定。宿主通道在活动页面上提供它;没有(或没接)时写请求不做 epoch 门,
+   * 行为与之前一致。
+   */
+  isCurrentEpoch?: (epoch: number) => boolean;
 }
 
 /** GET|HEAD /chart。 */
@@ -284,6 +296,28 @@ async function commitChart(
   res: HttpResponseLike,
   extras?: InvestHandlerExtras,
 ): Promise<void> {
+  /*
+   * epoch 门在**读 body 之前**。
+   *
+   * 客户端只读守卫是自觉;一个旧标签页完全可以绕过它继续 POST。请求头里带上本页
+   * 的 epoch,宿主对照活动 epoch:落后就 409 `superseded`。没有 header 的请求
+   * 按旧客户端处理(不做这道门),所以升级顺序不受约束。
+   */
+  const epochHeader = firstHeader(req.headers?.['x-dsh-invest-epoch']);
+  if (epochHeader !== undefined) {
+    if (!/^\d+$/.test(epochHeader)) {
+      sendJson(res, 400, { code: 'bad-args', message: 'x-dsh-invest-epoch 必须是非负整数。' });
+      return;
+    }
+    const isCurrentEpoch = extras?.isCurrentEpoch;
+    if (isCurrentEpoch !== undefined && !isCurrentEpoch(Number(epochHeader))) {
+      sendJson(res, 409, {
+        code: 'superseded',
+        message: '这个页面已被更新的连接接管,写请求被拒绝。',
+      });
+      return;
+    }
+  }
   const store = extras?.documents?.();
   if (store === undefined) {
     sendJson(res, 503, {
@@ -548,7 +582,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
-        handler: createInvestHandler(prefs, () => store.status, { documents: () => documents() }),
+        handler: createInvestHandler(prefs, () => store.status, {
+          documents: () => documents(),
+          isCurrentEpoch: (epoch) => channel.isCurrentEpoch(epoch),
+        }),
       });
       if (typeof dispose === 'function') {
         disposers.push(dispose);

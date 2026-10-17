@@ -34,6 +34,7 @@ interface FakeRequest {
   url: string;
   method: string;
   socket: { remoteAddress: string };
+  headers?: Record<string, string>;
   destroyed?: number;
   on?: (event: string, listener: (...args: unknown[]) => void) => unknown;
   destroy?: () => void;
@@ -65,6 +66,8 @@ interface InvokeOptions {
   address?: string;
   /** 请求体分片(省略 = 没有事件流,模拟"没有 body 的 POST")。 */
   chunks?: Array<string | Uint8Array>;
+  /** 请求头(epoch 门用)。 */
+  headers?: Record<string, string>;
   /** 流结束的方式。 */
   ending?: 'end' | 'error' | 'aborted';
 }
@@ -87,6 +90,7 @@ async function invoke(handler: Handler, options: InvokeOptions = {}): Promise<Fa
     method: options.method ?? 'GET',
     url: options.url ?? '/',
     socket: { remoteAddress: options.address ?? '127.0.0.1' },
+    ...(options.headers === undefined ? {} : { headers: options.headers }),
   };
   let emitter: EventEmitter | undefined;
   if (options.chunks !== undefined) {
@@ -398,6 +402,86 @@ describe('POST /chart', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  test('旧 epoch 的写请求 → 409 superseded(即便客户端绕过了只读守卫)', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({ commit: async () => ({ ok: true, revision: 1 }) }),
+      isCurrentEpoch: (epoch) => epoch >= 2,
+    });
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      headers: { 'x-dsh-invest-epoch': '1' },
+      chunks: [commitBody({ symbol: 'ETH' }, 0)],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(json(res)).toMatchObject({ code: 'superseded' });
+  });
+
+  test('当前或更高的 epoch 放行', async () => {
+    const commits: Array<[unknown, number]> = [];
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({
+        commit: async (patch, baseRevision) => {
+          commits.push([patch, baseRevision]);
+          return { ok: true, revision: baseRevision + 1 };
+        },
+      }),
+      isCurrentEpoch: (epoch) => epoch >= 2,
+    });
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      headers: { 'x-dsh-invest-epoch': '2' },
+      chunks: [commitBody({ symbol: 'ETH' }, 0)],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toEqual({ revision: 1 });
+    expect(commits).toEqual([[{ symbol: 'ETH' }, 0]]);
+  });
+
+  test('epoch header 不是整数 → 400 bad-args(不是当成 0)', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({}),
+      isCurrentEpoch: () => true,
+    });
+    for (const value of ['', 'abc', '-1', '1.5']) {
+      const res = await invoke(handler, {
+        method: 'POST',
+        url: '/chart',
+        headers: { 'x-dsh-invest-epoch': value },
+        chunks: [commitBody({}, 0)],
+      });
+      expect(res.statusCode, value).toBe(400);
+      expect(json(res), value).toMatchObject({ code: 'bad-args' });
+    }
+  });
+
+  test('没有 epoch header 时行为不变(兼容还没升级的客户端)', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({}),
+      isCurrentEpoch: () => false,
+    });
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      chunks: [commitBody({}, 0)],
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  test('extras 没给 isCurrentEpoch 时旧 epoch 也按原样提交(降级)', async () => {
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      documents: () => stubStore({}),
+    });
+    const res = await invoke(handler, {
+      method: 'POST',
+      url: '/chart',
+      headers: { 'x-dsh-invest-epoch': '1' },
+      chunks: [commitBody({}, 0)],
+    });
+    expect(res.statusCode).toBe(200);
   });
 
   test('没有文档存储 → 503', async () => {

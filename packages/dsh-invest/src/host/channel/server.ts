@@ -99,6 +99,14 @@ export interface Channel {
   actions(): readonly InvestActionInfo[];
   /** 活动页面的引擎清单。 */
   engines(): readonly EngineInfo[];
+  /**
+   * 这个 epoch 是否仍算「当前」。
+   *
+   * 没有活动页面时恒为真:一个从没 ready 过的页面写文档不该被当成过期请求。
+   * 有活动页面时要求 `epoch >= activeEpoch` —— 写请求的防线不能只靠客户端自觉
+   * (旧页面可能绕过只读守卫)。
+   */
+  isCurrentEpoch(epoch: number): boolean;
   /** 请所有页面导航到某个路径。 */
   navigate(path: string): void;
   /** 轮询等待活动页面停在某个路径。 */
@@ -341,6 +349,10 @@ export function createChannel(options: ChannelOptions = {}): Channel {
 
     engines() {
       return active?.ready === undefined ? [] : [...active.ready.engines];
+    },
+
+    isCurrentEpoch(epoch) {
+      return activeEpoch === undefined || epoch >= activeEpoch;
     },
 
     navigate(path) {
