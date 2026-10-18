@@ -116,7 +116,12 @@ export function createCoreLimitsPolicy(): RiskPolicy {
       const { limits } = input.account;
       const { intent } = input;
       // 只减仓单必须始终能走：否则达到回撤/亏损上限后无法平仓。
-      if (intent.reduceOnly === true) return ALLOW;
+      // 但它只能作用于已有仓位，不能成为绕过所有上限开新仓的后门。
+      if (intent.reduceOnly === true) {
+        const held = input.exposure.positions.find((position) => position.instrumentId === intent.instrumentId);
+        if (held === undefined || held.notional <= 0) return deny('reduce-only-no-position', `no position in ${intent.instrumentId}`);
+        return ALLOW;
+      }
       const notional = intent.qty * intent.limitPrice;
       if (!limits.symbolAllowlist.includes(intent.instrumentId)) {
         return deny('symbol-not-allowed', `${intent.instrumentId} is not in the allowlist`);

@@ -99,7 +99,8 @@ describe('risk chain', () => {
 
   it('allows reduce-only when the source is stale, denies new exposure', async () => {
     await expect(run([createCoreLimitsPolicy()], input({ source: 'degraded' }))).resolves.toMatchObject({ decision: 'deny', code: 'stale-market-data' });
-    await expect(run([createCoreLimitsPolicy()], input({ source: 'degraded', reduceOnly: true }))).resolves.toMatchObject({ decision: 'allow' });
+    await expect(run([createCoreLimitsPolicy()], input({ source: 'degraded', reduceOnly: true, position: 600 }))).resolves.toMatchObject({ decision: 'allow' });
+    await expect(run([createCoreLimitsPolicy()], input({ reduceOnly: true }))).resolves.toMatchObject({ decision: 'deny', code: 'reduce-only-no-position' });
   });
 
   it('hard preconditions deny before any policy', async () => {

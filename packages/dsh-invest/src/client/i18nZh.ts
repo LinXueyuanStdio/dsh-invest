@@ -399,6 +399,9 @@ export const DICT_ZH = {
 
   'activity.loadMore': '加载更多',
 
+  'trading.error.reduceOnlyNoPosition': '只减仓单必须对应一个已有持仓。',
+  'trading.error.reduceOnlyNoShort': 'paper 不支持做空，不能买入只减仓单。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

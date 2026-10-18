@@ -60,7 +60,7 @@ describe('trading actions', () => {
     }, {});
     expect(placed).toMatchObject({ ok: true, result: { ok: true } });
     const reduced = await broker.dispatch('trade.place', {
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.001, limitPrice: 60000, reduceOnly: true,
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.001, limitPrice: 60000, reduceOnly: true,
     }, {});
     expect(reduced).toMatchObject({ ok: true, result: { ok: true } });
     const history = await broker.dispatch('trade.history', { runId: run.id }, {}) as { result: { records: Array<{ type: string; intent?: { reduceOnly?: boolean } }> } };
