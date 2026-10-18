@@ -123,6 +123,31 @@ describe('trading runtime', () => {
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-drawdown' });
   });
 
+  it('uses the day-start equity for the daily loss limit', async () => {
+    let clock = Date.UTC(2026, 0, 1, 12);
+    const local = createTradingRuntime({ root, now: () => clock });
+    const base = account();
+    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyLoss: 50, maxDrawdownPct: 100, maxDailyOrders: 10, maxPositionNotional: 100000 } });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await local.accounts.create(parsed.value, 0);
+    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1' });
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    await local.portfolios.create(portfolio.value, 0);
+    const run = await local.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'daily', slug: 'daily' });
+    await local.startRun(run.id);
+    await local.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: clock });
+    await local.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    clock += 24 * 60 * 60 * 1000;
+    await local.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: clock });
+    await expect(local.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '' },
+    })).resolves.toMatchObject({ ok: false, code: 'max-daily-loss' });
+  });
+
   it('denies new orders after consecutive losing closes', async () => {
     const base = account();
     const parsed = parseAccount({ ...base, limits: { ...base.limits, pauseAfterConsecutiveLosses: 1, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
