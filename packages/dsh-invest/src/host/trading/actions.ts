@@ -57,8 +57,11 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'account.status', side: 'host', title: '读一个交易账户', idempotency: 'pure',
     args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
     run: async (args, context) => {
-      const snapshot = await (await runtime(context)).accounts.read();
-      return snapshot.items.find((account) => account.id === (args as { accountId: string }).accountId) ?? null;
+      const rt = await runtime(context);
+      const snapshot = await rt.accounts.read();
+      const account = snapshot.items.find((item) => item.id === (args as { accountId: string }).accountId);
+      if (account === undefined) return null;
+      return { ...account, summary: await rt.accountSummary(account.id), positions: await rt.accountPositions(account.id) };
     },
   });
   add({
@@ -88,8 +91,12 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'portfolio.status', side: 'host', title: '读一个 Portfolio', idempotency: 'pure',
     args: { type: 'object', required: ['portfolioId'], properties: { portfolioId: { type: 'string' } } },
     run: async (args, context) => {
-      const snapshot = await (await runtime(context)).portfolios.read();
-      return snapshot.items.find((portfolio) => portfolio.id === (args as { portfolioId: string }).portfolioId) ?? null;
+      const rt = await runtime(context);
+      const snapshot = await rt.portfolios.read();
+      const portfolio = snapshot.items.find((item) => item.id === (args as { portfolioId: string }).portfolioId);
+      if (portfolio === undefined) return null;
+      const accounts = await rt.accounts.read();
+      return { ...portfolio, accounts: accounts.items.filter((account) => portfolio.accountIds.includes(account.id)) };
     },
   });
   add({
