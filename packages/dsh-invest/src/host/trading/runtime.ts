@@ -795,6 +795,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await portfolios.read();
       const current = snapshot.items.find((item) => item.id === portfolioId);
       if (current === undefined) throw new Error('portfolio-not-found');
+      if (current.attachedSessionId !== undefined && current.attachedSessionId !== sessionId) {
+        throw new Error('portfolio-in-use');
+      }
       const parsed = parsePortfolio({ ...current, attachedSessionId: sessionId });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
       const result = await portfolios.update(portfolioId, { attachedSessionId: sessionId }, snapshot.revision);
