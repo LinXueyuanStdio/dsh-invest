@@ -55,6 +55,7 @@ function Preview({ preset }: { preset: LayoutPreset }): ReactElement {
 export interface LayoutDialogProps {
   readonly t: Translate;
   readonly layout: WorkspaceInfo;
+  readonly position?: { left: number; top: number };
   readonly onSelect: (id: string) => void;
   readonly onCustom: (definition: LayoutDefinition) => void;
   readonly onSync: (kind: WorkspaceSyncKind, enabled: boolean) => void;
@@ -63,7 +64,7 @@ export interface LayoutDialogProps {
 
 /** 布局 + 同步的 popover。 */
 export function LayoutDialog(props: LayoutDialogProps): ReactElement {
-  const { t, layout, onSelect, onCustom, onSync, onClose } = props;
+  const { t, layout, position, onSelect, onCustom, onSync, onClose } = props;
   const [custom, setCustom] = useState<readonly string[]>(['0-0']);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -83,7 +84,12 @@ export function LayoutDialog(props: LayoutDialogProps): ReactElement {
   };
 
   return (
-    <div className="dsh-invest-layout-popover" role="dialog" aria-label={t('layout.title')}>
+    <div
+      className="dsh-invest-layout-popover"
+      role="dialog"
+      aria-label={t('layout.title')}
+      style={position === undefined ? undefined : { left: position.left, top: position.top, right: 'auto' }}
+    >
 
       <span className="dsh-invest-layout-subtitle">{t('layout.splits')}</span>
       <div className="dsh-invest-layout-sections">

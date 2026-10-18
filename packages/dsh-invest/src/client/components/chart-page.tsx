@@ -232,6 +232,8 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [settingsReload, setSettingsReload] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
+  const [layoutPosition, setLayoutPosition] = useState<{ left: number; top: number } | undefined>(undefined);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [savedWorkspaces, setSavedWorkspaces] = useState<Array<SavedWorkspace & { state: unknown }>>([]);
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo>({
@@ -806,7 +808,19 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   };
 
   useEffect(() => {
-    const open = (): void => { setLayoutOpen(true); };
+    const open = (): void => {
+      const root = rootRef.current;
+      const trigger = document.querySelector<HTMLElement>('button.vela-widget-action-left');
+      if (root !== null && trigger !== null) {
+        const box = trigger.getBoundingClientRect();
+        const host = root.getBoundingClientRect();
+        setLayoutPosition({
+          left: Math.max(0, Math.min(box.left - host.left, host.width - 254)),
+          top: box.bottom - host.top + 4,
+        });
+      }
+      setLayoutOpen(true);
+    };
     window.addEventListener(OPEN_LAYOUT_EVENT, open);
     return () => { window.removeEventListener(OPEN_LAYOUT_EVENT, open); };
   }, []);
@@ -881,7 +895,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const compact = settings?.general.compact === true;
 
   return (
-    <div className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`}>
+    <div className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`} ref={rootRef}>
 
       <div className="dsh-invest-chart-header">
         <button
@@ -968,6 +982,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         <LayoutDialog
           t={t}
           layout={workspaceInfo}
+          {...(layoutPosition === undefined ? {} : { position: layoutPosition })}
           onSelect={(id) => {
             controllerRef.current?.setLayout(id);
             setWorkspaceInfo((current) => controllerRef.current?.workspaceInfo() ?? current);
