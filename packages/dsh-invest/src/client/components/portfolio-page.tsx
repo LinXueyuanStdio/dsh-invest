@@ -191,6 +191,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [qty, setQty] = useState('0.01');
   const [price, setPrice] = useState('60000');
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
+  const [reduceOnly, setReduceOnly] = useState(false);
 
   const load = useCallback(async () => {
     if (client === undefined) {
@@ -396,6 +397,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     event.preventDefault();
     const order: PlaceOrderInput = {
       runId: selectedRun, instrumentId, side, qty: Number(qty), limitPrice: Number(price),
+      ...(reduceOnly ? { reduceOnly: true } : {}),
     };
     void perform(async () => {
       const result = await client!.placeOrder(order) as { approval?: PendingApproval };
@@ -577,6 +579,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               </select>
               <input aria-label={t('trading.order.qty')} value={qty} onChange={(event) => { setQty(event.target.value); }} />
               <input aria-label={t('trading.order.price')} value={price} onChange={(event) => { setPrice(event.target.value); }} />
+              <label className="dsh-invest-trade-muted">
+                <input type="checkbox" checked={reduceOnly} onChange={(event) => { setReduceOnly(event.target.checked); }} />
+                {' '}{t('trading.order.reduceOnly')}
+              </label>
               <button type="submit" disabled={busy || selectedRun === ''}>{t('trading.order.place')}</button>
             </form>
             {pending === undefined ? null : (

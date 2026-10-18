@@ -94,6 +94,7 @@ export interface PlaceOrderInput {
   readonly clientOrderId?: string;
   readonly approval?: 'allowed-once' | 'rejected' | 'unavailable';
   readonly approvalId?: string;
+  readonly reduceOnly?: boolean;
 }
 
 /** 待审批条目。 */

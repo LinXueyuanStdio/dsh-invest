@@ -528,6 +528,7 @@ export async function handleTradingRoute(
         qty: raw.qty,
         limitPrice: raw.limitPrice,
         basis: raw.basis,
+        ...(raw.reduceOnly === true ? { reduceOnly: true } : {}),
       });
       if (!parsed.ok) {
         send(res, 400, { code: 'bad-args', message: parsed.message });
@@ -560,6 +561,7 @@ export async function handleTradingRoute(
               runId, instrumentId: parsed.value.instrumentId, side: parsed.value.side,
               qty: parsed.value.qty, limitPrice: parsed.value.limitPrice,
               clientOrderId: parsed.value.clientOrderId, ...(parsed.value.basis === '' ? {} : { basis: parsed.value.basis }),
+              ...(parsed.value.reduceOnly === true ? { reduceOnly: true } : {}),
             },
           });
           send(res, 202, { approval: pending });

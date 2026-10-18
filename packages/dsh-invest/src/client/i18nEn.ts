@@ -399,6 +399,8 @@ export const DICT_EN = {
   'activity.triggers': 'Triggers',
   'activity.noTriggers': 'No triggers for this run.',
 
+  'trading.order.reduceOnly': 'Reduce only',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
