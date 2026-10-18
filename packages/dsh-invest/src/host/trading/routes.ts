@@ -180,6 +180,27 @@ export async function handleTradingRoute(
       return true;
     }
 
+    const portfolioMatch = /^\/portfolios\/([^/]+)\/(attach|detach)$/.exec(path);
+    if (portfolioMatch !== null) {
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const portfolioId = decodeURIComponent(portfolioMatch[1]!);
+      if (portfolioMatch[2] === 'attach') {
+        const body = await readJson(req);
+        const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+        if (typeof raw.sessionId !== 'string' || raw.sessionId === '') {
+          send(res, 400, { code: 'bad-args', message: 'sessionId is required' });
+          return true;
+        }
+        send(res, 200, await runtime.attachPortfolio(portfolioId, raw.sessionId));
+        return true;
+      }
+      send(res, 200, await runtime.detachPortfolio(portfolioId));
+      return true;
+    }
+
     const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume))?$/.exec(path);
     if (runMatch !== null) {
       const runId = decodeURIComponent(runMatch[1]!);

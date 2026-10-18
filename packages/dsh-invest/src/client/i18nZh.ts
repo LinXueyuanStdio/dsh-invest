@@ -244,6 +244,12 @@ export const DICT_ZH = {
   'trading.risk.autonomous': '自主',
   'trading.risk.human': '人类审批',
 
+  'trading.portfolio.attach': '挂到当前会话',
+  'trading.portfolio.detach': '取消挂载',
+  'trading.portfolio.attached': 'Portfolio 已挂到当前会话。',
+  'trading.portfolio.detached': 'Portfolio 已取消挂载。',
+  'trading.noSession': '当前页面拿不到会话 id。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

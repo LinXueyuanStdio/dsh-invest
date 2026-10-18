@@ -194,6 +194,16 @@ describe('trading runtime', () => {
     await expect(runtime.readLog(run.id)).resolves.toContain('run.started');
   });
 
+  it('attaches and detaches a portfolio session', async () => {
+    await seed();
+    await expect(runtime.attachPortfolio('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });
+    expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBe('s1');
+    await expect(runtime.detachPortfolio('pf1')).resolves.toMatchObject({ revision: expect.any(Number) });
+    expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBeUndefined();
+    await expect(runtime.attachPortfolio('missing', 's1')).rejects.toThrow('portfolio-not-found');
+    await expect(runtime.detachPortfolio('missing')).rejects.toThrow('portfolio-not-found');
+  });
+
   it('rejects a second unfinished run on the same account', async () => {
     await seed();
     await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });

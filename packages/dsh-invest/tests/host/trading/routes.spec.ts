@@ -87,6 +87,16 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts', { method: 'POST', rawBody: 'x'.repeat(1024 * 1024 + 1) })).resolves.toMatchObject({ status: 400 });
   });
 
+  it('attaches and detaches a portfolio', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200, body: { value: { attachedSessionId: 's1' } } });
+    await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios/pf1/attach', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/portfolios/pf1/detach', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
+    expect((await call('/trading/state')).body.portfolios.items[0].attachedSessionId).toBeUndefined();
+  });
+
   it('covers run subroute methods and pause/stop', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });

@@ -2192,7 +2192,8 @@ const CSS = `
   flex-wrap: wrap;
 }
 
-.dsh-invest-trade-actions {
+.dsh-invest-trade-actions,
+.dsh-invest-trade-attach {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
@@ -2219,7 +2220,8 @@ const CSS = `
 }
 
 .dsh-invest-trade-form button,
-.dsh-invest-trade-actions button {
+.dsh-invest-trade-actions button,
+.dsh-invest-trade-attach button {
   flex: none;
   padding: 4px 9px;
   border: 1px solid var(--dsw-alias-brand-primary, currentColor);
@@ -2232,7 +2234,8 @@ const CSS = `
 }
 
 .dsh-invest-trade-form button:disabled,
-.dsh-invest-trade-actions button:disabled {
+.dsh-invest-trade-actions button:disabled,
+.dsh-invest-trade-attach button:disabled {
   opacity: 0.45;
   cursor: default;
 }
