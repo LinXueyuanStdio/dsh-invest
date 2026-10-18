@@ -48,6 +48,7 @@ export interface ApprovalQueue {
   consume(id: string): PendingApproval | undefined;
   snapshot(): readonly StoredApproval[];
   restore(entries: readonly StoredApproval[]): void;
+  cancel(id: string): boolean;
 }
 
 /** 构造参数。 */
@@ -56,7 +57,7 @@ export interface ApprovalQueueOptions {
   readonly ttlMs?: number;
   readonly limit?: number;
   /** 审计出口；抛错不影响队列。 */
-  readonly onEvent?: (event: { type: 'approval.opened' | 'approval.decided'; id: string; runId: string; status: string }) => void;
+  readonly onEvent?: (event: { type: 'approval.opened' | 'approval.decided' | 'approval.expired' | 'approval.cancelled'; id: string; runId: string; status: string }) => void;
 }
 
 /**
@@ -73,7 +74,10 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
   function prune(): void {
     const at = now();
     for (const [id, entry] of entries) {
-      if (entry.expiresAt <= at) entries.delete(id);
+      if (entry.expiresAt <= at) {
+        entries.delete(id);
+        try { options.onEvent?.({ type: 'approval.expired', id: entry.id, runId: entry.runId, status: 'expired' }); } catch { /* 审计失败不影响清理 */ }
+      }
     }
   }
 
@@ -120,6 +124,15 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
     snapshot() {
       prune();
       return [...entries.values()];
+    },
+
+    cancel(id) {
+      prune();
+      const entry = entries.get(id);
+      if (entry === undefined || entry.status !== 'pending') return false;
+      entries.delete(id);
+      try { options.onEvent?.({ type: 'approval.cancelled', id: entry.id, runId: entry.runId, status: 'cancelled' }); } catch { /* 审计失败不影响取消 */ }
+      return true;
     },
 
     restore(entriesToRestore) {

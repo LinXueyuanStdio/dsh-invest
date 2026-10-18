@@ -127,6 +127,16 @@ export async function handleTradingRoute(
       return true;
     }
 
+    const cancelApprovalMatch = /^\/approvals\/([^/]+)$/.exec(path);
+    if (cancelApprovalMatch !== null) {
+      if (method !== 'DELETE') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, { cancelled: runtime.approvals.cancel(decodeURIComponent(cancelApprovalMatch[1]!)) });
+      return true;
+    }
+
     const approvalMatch = /^\/approvals\/([^/]+)\/decide$/.exec(path);
     if (approvalMatch !== null) {
       if (method !== 'POST') {

@@ -19,6 +19,16 @@ describe('approval queue', () => {
     expect(queue.consume(entry.id)).toBeUndefined();
   });
 
+  it('audits expiry when a stale entry is pruned', () => {
+    let at = 1000;
+    const events: string[] = [];
+    const queue = createApprovalQueue({ now: () => at, ttlMs: 10, onEvent: (event) => { events.push(event.type); } });
+    queue.open({ runId: 'r', summary: 'x', order });
+    at = 2000;
+    expect(queue.list()).toEqual([]);
+    expect(events).toEqual(['approval.opened', 'approval.expired']);
+  });
+
   it('rejects, expires and caps the queue', () => {
     let at = 1000;
     const queue = createApprovalQueue({ now: () => at, ttlMs: 10, limit: 1 });
@@ -57,6 +67,14 @@ describe('approval queue', () => {
     at = 2000;
     restored.restore(snapshot);
     expect(restored.list()).toEqual([]);
+  });
+
+  it('cancels a pending entry once', () => {
+    const queue = createApprovalQueue({ now: () => 1 });
+    const entry = queue.open({ runId: 'r', summary: 'x', order });
+    expect(queue.cancel(entry.id)).toBe(true);
+    expect(queue.cancel(entry.id)).toBe(false);
+    expect(queue.list()).toEqual([]);
   });
 
   it('truncates the summary', () => {

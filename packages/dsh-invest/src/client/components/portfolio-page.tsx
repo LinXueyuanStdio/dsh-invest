@@ -487,7 +487,11 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 <div className="dsh-invest-trade-actions">
                   <button type="button" disabled={busy} onClick={() => { decidePending('allowed-once'); }}>{t('trading.order.approve')}</button>
                   <button type="button" disabled={busy} onClick={() => { decidePending('rejected'); }}>{t('trading.order.reject')}</button>
-                  <button type="button" disabled={busy} onClick={() => { setPending(undefined); }}>{t('trading.order.dismiss')}</button>
+                  <button type="button" disabled={busy} onClick={() => {
+                    const current = pending;
+                    if (current === undefined) return;
+                    void perform(async () => { await client!.cancelApproval(current.approval.id); setPending(undefined); }, 'trading.order.dismissed');
+                  }}>{t('trading.order.dismiss')}</button>
                 </div>
               </div>
             )}
