@@ -413,6 +413,10 @@ export const DICT_EN = {
   'trading.order.cancel': 'Cancel',
   'trading.order.cancelled': 'Cancel submitted.',
 
+  'trading.reconcile': 'Reconcile',
+  'trading.reconcile.done': 'Reconciled.',
+  'trading.reconcile.failed': 'Reconciliation failed.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

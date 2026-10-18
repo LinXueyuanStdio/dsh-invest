@@ -385,7 +385,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders))?$/.exec(path);
+    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|reconcile))?$/.exec(path);
     if (runMatch !== null) {
       const runId = decodeURIComponent(runMatch[1]!);
       const action = runMatch[2];
@@ -432,6 +432,10 @@ export async function handleTradingRoute(
         const fromSeq = Math.max(Number(query.get('from') ?? 0) || 0, 0);
         const journal = await runtime.readJournal(runId, kind, fromSeq, fromSeq === 0 ? undefined : limit);
         send(res, 200, { ...journal, records: fromSeq === 0 ? journal.records.slice(-limit) : journal.records });
+        return true;
+      }
+      if (action === 'reconcile') {
+        send(res, 200, { result: await runtime.reconcileRun(runId) });
         return true;
       }
       if (action === 'kill-switch') {

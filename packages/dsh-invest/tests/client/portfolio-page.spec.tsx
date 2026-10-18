@@ -44,6 +44,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async accountPositions() { return []; },
     async openOrders() { return []; },
     async cancelOrder() { calls.push('cancel-order'); return true; },
+    async reconcileRun() { calls.push('reconcile'); return { ok: true }; },
     async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
@@ -659,10 +660,24 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('.dsh-invest-trade-actions button')[2]!);
+    await click(view.queryAll('.dsh-invest-trade-actions button')[3]!);
     expect(calls).toContain('kill');
-    await click(view.queryAll('.dsh-invest-trade-actions button')[2]!);
+    await click(view.queryAll('.dsh-invest-trade-actions button')[3]!);
     expect(calls.filter((call) => call === 'kill')).toHaveLength(2);
+    view.unmount();
+  });
+
+  test('shows a reconciliation failure', async () => {
+    const { api } = fakeApi();
+    api.reconcileRun = async () => ({ ok: false, message: 'venue mismatch' });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const reconcile = [...view.queryAll('button')].find((button) => button.textContent === 'Reconcile')!;
+    await click(reconcile);
+    expect(view.text()).toContain('venue mismatch');
+    api.reconcileRun = async () => ({ ok: false });
+    await click(reconcile);
+    expect(view.text()).toContain('Reconciliation failed.');
     view.unmount();
   });
 
@@ -736,6 +751,16 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('reconciles a run from the list', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const reconcile = [...view.queryAll('button')].find((button) => button.textContent === 'Reconcile')!;
+    await click(reconcile);
+    expect(calls).toContain('reconcile');
+    view.unmount();
+  });
+
   test('disables ordering on a stopped run', async () => {
     const stopped = fakeApi({ runs: [run({ status: 'stopped' })] });
     const view = mount(<PortfolioPage t={t} api={stopped.api} />);
@@ -753,7 +778,7 @@ describe('PortfolioPage', () => {
     await click(view.queryAll('.dsh-invest-trade-actions button')[0]!);
     expect(stopped.calls).not.toContain('start');
     expect(view.text()).toContain('Stopped');
-    expect(view.queryAll('.dsh-invest-trade-actions button')).toHaveLength(2);
+    expect(view.queryAll('.dsh-invest-trade-actions button')).toHaveLength(3);
     view.unmount();
   });
 

@@ -77,6 +77,8 @@ describe('trading routes', () => {
     expect(report).toMatchObject({ status: 200, body: { report: { metrics: { trades: 1 } } } });
     await expect(call(`/trading/runs/${runId}/report`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/runs/${runId}/open-orders`)).resolves.toMatchObject({ status: 200, body: { orders: [] } });
+    await expect(call(`/trading/runs/${runId}/reconcile`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200, body: { result: { ok: true } } });
+    await expect(call(`/trading/runs/${runId}/reconcile`)).resolves.toMatchObject({ status: 405 });
     await expect(call(`/trading/runs/${runId}/orders/c1`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { cancelled: false } });
     await expect(call(`/trading/runs/${runId}/orders/c1`)).resolves.toMatchObject({ status: 405 });
     await expect(call(`/trading/runs/${runId}/open-orders`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });

@@ -95,6 +95,11 @@ describe('trading api', () => {
     await expect(bad.readRunReport('r1')).rejects.toThrow('缺 report');
   });
 
+  it('reconciles a run', async () => {
+    const { api } = apiWith({ result: { ok: true } });
+    await expect(api.reconcileRun('r1')).resolves.toEqual({ ok: true });
+  });
+
   it('reads and cancels open orders', async () => {
     const { api, calls } = apiWith({ orders: [{ clientOrderId: 'c1' }] });
     await expect(api.openOrders('r1')).resolves.toEqual([{ clientOrderId: 'c1' }]);
