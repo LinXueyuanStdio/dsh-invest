@@ -1029,7 +1029,7 @@
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Host 进程 · 每工作区一个监护者" x="226" y="92" width="868" height="688" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Host 进程 · 每工作区一个交易运行时" x="226" y="92" width="868" height="688" rx="12" class="c-region" stroke-width="1"/>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="1" data-composition-frame-label="浏览器（人类面）" x="1110" y="92" width="200" height="124" rx="8" class="c-security-group" stroke-width="1"/>
 
@@ -1062,8 +1062,8 @@
         <text data-detail="context" x="110" y="170" class="t-muted" font-size="9" text-anchor="middle">Hyperliquid · Binance</text>
         </g>
 
-        <g id="node-providers" data-node-id="providers" data-node-label="行情 provider" tabindex="0" role="button" aria-label="聚焦行情 provider，WS / REST · 归一化, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="WS / REST · 归一化" data-node-tag="venue + market" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>行情 provider · WS / REST · 归一化 · Host 进程 · 每工作区一个监护者 · venue + market</title>
+        <g id="node-providers" data-node-id="providers" data-node-label="行情 provider" tabindex="0" role="button" aria-label="聚焦行情 provider，WS / REST · 归一化, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="WS / REST · 归一化" data-node-tag="venue + market" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>行情 provider · WS / REST · 归一化 · Host 进程 · 每工作区一个交易运行时 · venue + market</title>
           <rect x="250" y="116" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="250" y="116" width="160" height="80" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(256 122) scale(0.6875)">
@@ -1074,8 +1074,8 @@
         <text data-detail="fine" x="330" y="188" class="t-cloud" font-size="7" text-anchor="middle">venue + market</text>
         </g>
 
-        <g id="node-bus" data-node-id="bus" data-node-label="事件总线" tabindex="0" role="button" aria-label="聚焦事件总线，seq · 背压, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="seq · 背压" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>事件总线 · seq · 背压 · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-bus" data-node-id="bus" data-node-label="事件总线" tabindex="0" role="button" aria-label="聚焦事件总线，seq · 背压, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="seq · 背压" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>事件总线 · seq · 背压 · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="470" y="116" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="470" y="116" width="160" height="80" rx="6" class="c-messagebus" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(476 122) scale(0.6875)">
@@ -1088,8 +1088,8 @@
         <text data-detail="context" x="550" y="170" class="t-muted" font-size="9" text-anchor="middle">seq · 背压</text>
         </g>
 
-        <g id="node-triggers" data-node-id="triggers" data-node-label="触发器 / 策略" tabindex="0" role="button" aria-label="聚焦触发器 / 策略，只发 Signal, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="只发 Signal" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>触发器 / 策略 · 只发 Signal · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-triggers" data-node-id="triggers" data-node-label="触发器 / 策略" tabindex="0" role="button" aria-label="聚焦触发器 / 策略，只发 Signal, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="backend" data-node-sublabel="只发 Signal" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>触发器 / 策略 · 只发 Signal · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="690" y="116" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="690" y="116" width="160" height="80" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(696 122) scale(0.6875)">
@@ -1099,8 +1099,8 @@
         <text data-detail="context" x="770" y="170" class="t-muted" font-size="9" text-anchor="middle">只发 Signal</text>
         </g>
 
-        <g id="node-admission" data-node-id="admission" data-node-label="准入门" tabindex="0" role="button" aria-label="聚焦准入门，coalesce · TTL, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="security" data-node-sublabel="coalesce · TTL" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>准入门 · coalesce · TTL · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-admission" data-node-id="admission" data-node-label="准入门" tabindex="0" role="button" aria-label="聚焦准入门，coalesce · TTL, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="security" data-node-sublabel="coalesce · TTL" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>准入门 · coalesce · TTL · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="910" y="116" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="910" y="116" width="160" height="80" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(916 122) scale(0.6875)">
@@ -1125,8 +1125,8 @@
         <text data-detail="context" x="1210" y="170" class="t-muted" font-size="9" text-anchor="middle">chart · trade · activity</text>
         </g>
 
-        <g id="node-agent" data-node-id="agent" data-node-label="Agent 会话" tabindex="0" role="button" aria-label="聚焦Agent 会话，steer / followup, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="steer / followup" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>Agent 会话 · steer / followup · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-agent" data-node-id="agent" data-node-label="Agent 会话" tabindex="0" role="button" aria-label="聚焦Agent 会话，steer / followup, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="backend" data-node-sublabel="steer / followup" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>Agent 会话 · steer / followup · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="910" y="300" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="910" y="300" width="160" height="80" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(916 306) scale(0.6875)">
@@ -1136,8 +1136,8 @@
         <text data-detail="context" x="990" y="354" class="t-muted" font-size="9" text-anchor="middle">steer / followup</text>
         </g>
 
-        <g id="node-tool" data-node-id="tool" data-node-label="invest_action" tabindex="0" role="button" aria-label="聚焦invest_action，唯一工具, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="backend" data-node-sublabel="唯一工具" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>invest_action · 唯一工具 · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-tool" data-node-id="tool" data-node-label="invest_action" tabindex="0" role="button" aria-label="聚焦invest_action，唯一工具, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="backend" data-node-sublabel="唯一工具" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>invest_action · 唯一工具 · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="690" y="300" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="690" y="300" width="160" height="80" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(696 306) scale(0.6875)">
@@ -1147,8 +1147,8 @@
         <text data-detail="context" x="770" y="354" class="t-muted" font-size="9" text-anchor="middle">唯一工具</text>
         </g>
 
-        <g id="node-gate" data-node-id="gate" data-node-label="订单门" tabindex="0" role="button" aria-label="聚焦订单门，风控 · 审批 · 幂等, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="security" data-node-sublabel="风控 · 审批 · 幂等" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>订单门 · 风控 · 审批 · 幂等 · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-gate" data-node-id="gate" data-node-label="订单门" tabindex="0" role="button" aria-label="聚焦订单门，风控 · 审批 · 幂等, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="security" data-node-sublabel="风控 · 审批 · 幂等" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>订单门 · 风控 · 审批 · 幂等 · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="470" y="300" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="470" y="300" width="160" height="80" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(476 306) scale(0.6875)">
@@ -1159,8 +1159,8 @@
         <text data-detail="context" x="550" y="354" class="t-muted" font-size="9" text-anchor="middle">风控 · 审批 · 幂等</text>
         </g>
 
-        <g id="node-journal" data-node-id="journal" data-node-label="FileStore + 账本投影" tabindex="0" role="button" aria-label="聚焦FileStore + 账本投影，bytes 落盘 · 子进程写, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="database" data-node-sublabel="bytes 落盘 · 子进程写" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>FileStore + 账本投影 · bytes 落盘 · 子进程写 · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-journal" data-node-id="journal" data-node-label="FileStore + 账本投影" tabindex="0" role="button" aria-label="聚焦FileStore + 账本投影，bytes 落盘 · 运行时写, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="database" data-node-sublabel="bytes 落盘 · 运行时写" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>FileStore + 账本投影 · bytes 落盘 · 运行时写 · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="250" y="300" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="250" y="300" width="160" height="80" rx="6" class="c-database" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(256 306) scale(0.6875)">
@@ -1168,11 +1168,11 @@
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="330" y="338" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">FileStore + 账本投影</text>
-        <text data-detail="context" x="330" y="354" class="t-muted" font-size="9" text-anchor="middle">bytes 落盘 · 子进程写</text>
+        <text data-detail="context" x="330" y="354" class="t-muted" font-size="9" text-anchor="middle">bytes 落盘 · 运行时写</text>
         </g>
 
-        <g id="node-exec" data-node-id="exec" data-node-label="执行器插件" tabindex="0" role="button" aria-label="聚焦执行器插件，paper / testnet / live, Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="paper / testnet / live" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>执行器插件 · paper / testnet / live · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-exec" data-node-id="exec" data-node-label="执行器插件" tabindex="0" role="button" aria-label="聚焦执行器插件，paper / testnet / live, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="paper / testnet / live" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>执行器插件 · paper / testnet / live · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="250" y="500" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="250" y="500" width="160" height="80" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(256 506) scale(0.6875)">
@@ -1182,8 +1182,8 @@
         <text data-detail="context" x="330" y="554" class="t-muted" font-size="9" text-anchor="middle">paper / testnet / live</text>
         </g>
 
-        <g id="node-creds" data-node-id="creds" data-node-label="宿主凭据缝" tabindex="0" role="button" aria-label="聚焦宿主凭据缝，resolve(ref), Host 进程 · 每工作区一个监护者" aria-pressed="false" data-node-kind="security" data-node-sublabel="resolve(ref)" data-node-context="Host 进程 · 每工作区一个监护者">
-          <title>宿主凭据缝 · resolve(ref) · Host 进程 · 每工作区一个监护者</title>
+        <g id="node-creds" data-node-id="creds" data-node-label="宿主凭据缝" tabindex="0" role="button" aria-label="聚焦宿主凭据缝，resolve(ref), Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="security" data-node-sublabel="resolve(ref)" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>宿主凭据缝 · resolve(ref) · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="250" y="680" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="250" y="680" width="160" height="80" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(256 686) scale(0.6875)">
@@ -1253,9 +1253,9 @@
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
-        <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="Host 进程 · 每工作区一个监护者">
+        <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="Host 进程 · 每工作区一个交易运行时">
           <rect data-graph-role="structural-frame-label-mask" x="230" y="96" width="193.6" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="234" y="109" class="t-cloud" font-size="9" font-weight="600">Host 进程 · 每工作区一个监护者</text>
+          <text data-boundary-label="" x="234" y="109" class="t-cloud" font-size="9" font-weight="600">Host 进程 · 每工作区一个交易运行时</text>
         </g>
 
         <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="security-group" data-composition-frame-label="浏览器（人类面）">
