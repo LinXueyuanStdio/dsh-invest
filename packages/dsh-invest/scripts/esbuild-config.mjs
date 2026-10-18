@@ -92,7 +92,7 @@ export const CLIENT_BUILD = {
   // @deepseek-ai/* 同理:由宿主 loader 的模块表解析。
   external: CLIENT_EXTERNAL,
   // 必须优先 CJS 入口:react 系在浏览器端由宿主以 CJS 形态种子化。
-  mainFields: ['browser', 'main'],
+  mainFields: ['browser', 'module', 'main'],
   charset: 'utf8',
   define,
   banner: { js: banner },
