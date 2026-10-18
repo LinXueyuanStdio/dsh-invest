@@ -32,6 +32,8 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async createAccount() { if (options.failWrite === 'string') throw 'write failed string'; if (options.failWrite === true) throw new Error('write failed'); calls.push('account'); return {}; },
     async updateAccount() { calls.push('update-account'); return {}; },
     async removeAccount() { calls.push('remove-account'); return {}; },
+    async removeAccountFromPortfolio() { return {}; },
+    async readAudit() { return []; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
     async attachPortfolio() { calls.push('attach'); return {}; },
