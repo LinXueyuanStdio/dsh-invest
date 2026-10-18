@@ -1,0 +1,131 @@
+/**
+ * 交易领域共享类型。host 与 client 只共享形状，不共享实现。
+ * @module dsh-invest/shared/trading/types
+ */
+
+/** 执行模式。 */
+export type ExecutionMode = 'paper' | 'testnet' | 'live';
+
+/** 风控模式。 */
+export type RiskMode = 'autonomous' | 'human-approval';
+
+/** 风险判定。 */
+export type RiskDecision = 'allow' | 'deny' | 'ask';
+
+/** Run 状态。 */
+export type RunStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted';
+
+/** 账户探活态。 */
+export type AccountState = 'connected' | 'degraded' | 'unauthorized' | 'unreachable' | 'read-only';
+
+/** 硬上限；`core:limits` 的默认配置。 */
+export interface RiskLimits {
+  readonly maxOrderNotional: number;
+  readonly maxDailyNotional: number;
+  readonly maxDailyOrders: number;
+  readonly maxPositionNotional: number;
+  readonly symbolAllowlist: readonly string[];
+  readonly maxLeverage?: number;
+  readonly reduceOnlyWhenStale: boolean;
+  readonly maxDailyLoss: number;
+  readonly maxDrawdownPct: number;
+  readonly pauseAfterConsecutiveLosses: number;
+  readonly maxSlippageBps: number;
+}
+
+/** 默认值：paper 可直接跑；live 必须在账户配置里显式收紧。 */
+export const DEFAULT_RISK_LIMITS: RiskLimits = {
+  maxOrderNotional: 100,
+  maxDailyNotional: 1000,
+  maxDailyOrders: 20,
+  maxPositionNotional: 300,
+  symbolAllowlist: [],
+  reduceOnlyWhenStale: true,
+  maxDailyLoss: 100,
+  maxDrawdownPct: 10,
+  pauseAfterConsecutiveLosses: 3,
+  maxSlippageBps: 50,
+};
+
+/** 凭据引用：只存名字。 */
+export interface CredentialRefs {
+  readonly testnet?: string;
+  readonly live?: string;
+}
+
+/** 交易账户。 */
+export interface TradingAccount {
+  readonly id: string;
+  readonly label: string;
+  readonly executorId: string;
+  readonly mode: ExecutionMode;
+  readonly dataProviderId?: string;
+  readonly credentialRef?: CredentialRefs;
+  readonly limits: RiskLimits;
+  readonly defaultRiskMode: RiskMode;
+  readonly riskPolicyIds: readonly string[];
+  readonly portfolioId?: string;
+  readonly balance?: number;
+  readonly state?: AccountState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Portfolio：账户的工作集与会话挂载点。 */
+export interface Portfolio {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly accountIds: readonly string[];
+  readonly activeAccountId?: string;
+  readonly activeRunId?: string;
+  readonly attachedSessionId?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** 冻结的风险策略引用。 */
+export interface RiskPolicyRef {
+  readonly id: string;
+  readonly version?: string;
+  readonly configHash?: string;
+}
+
+/** 一次交易运行。 */
+export interface TradingRun {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly portfolioId: string;
+  readonly accountId: string;
+  readonly executionMode: ExecutionMode;
+  readonly sessionId: string;
+  readonly status: RunStatus;
+  readonly riskMode: RiskMode;
+  readonly riskPolicies: readonly RiskPolicyRef[];
+  readonly riskLimitsSnapshot?: RiskLimits;
+  readonly dataProviderId?: string;
+  readonly createdAt: number;
+  readonly startedAt?: number;
+  readonly stoppedAt?: number;
+}
+
+/** 订单方向。 */
+export type OrderSide = 'buy' | 'sell';
+
+/** 只做限价单。 */
+export type OrderType = 'limit';
+
+/** 订单意图。 */
+export interface OrderIntent {
+  readonly clientOrderId: string;
+  readonly runId: string;
+  readonly accountId: string;
+  readonly instrumentId: string;
+  readonly side: OrderSide;
+  readonly type: OrderType;
+  readonly qty: number;
+  readonly limitPrice: number;
+  readonly basis: string;
+  readonly reduceOnly?: boolean;
+}
