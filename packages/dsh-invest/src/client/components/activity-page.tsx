@@ -105,6 +105,8 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     return portfolio?.attachedSessionId === undefined || portfolio.attachedSessionId === getSessionId();
   };
 
+  const selectedIsOperator = selectedRun === '' || operatorOfRun(selectedRun);
+
   function cancel(approval: PendingApproval): void {
     if (client === undefined) return;
     void (async () => {
@@ -156,6 +158,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
 
   return (
     <div className="dsh-invest-root dsh-invest-activity-root">
+      {selectedIsOperator ? null : <p className="dsh-invest-trade-notice">{t('trading.readOnly')}</p>}
       <header className="dsh-invest-header">
         <h2 className="dsh-invest-title">{t('activity.title')}</h2>
         <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('portfolio')}>
