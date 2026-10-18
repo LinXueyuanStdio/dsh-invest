@@ -64,7 +64,8 @@ describe('trading routes', () => {
     expect(created.status).toBe(200);
     expect(created.body.run.sessionId).toBe('s1');
     const runId = created.body.run.id as string;
-    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 409 });
     await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 403, body: { code: 'not-operator' } });
@@ -79,7 +80,7 @@ describe('trading routes', () => {
     expect(report).toMatchObject({ status: 200, body: { report: { metrics: { trades: 1 } } } });
     await expect(call(`/trading/runs/${runId}/report`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/runs/${runId}/open-orders`)).resolves.toMatchObject({ status: 200, body: { orders: [] } });
-    await expect(call(`/trading/runs/${runId}/reconcile`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200, body: { result: { ok: true } } });
+    await expect(call(`/trading/runs/${runId}/reconcile`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { result: { ok: true } } });
     await expect(call(`/trading/runs/${runId}/reconcile`)).resolves.toMatchObject({ status: 405 });
     await expect(call(`/trading/runs/${runId}/orders/c1`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { cancelled: false } });
     await expect(call(`/trading/runs/${runId}/orders/c1`)).resolves.toMatchObject({ status: 405 });
@@ -91,8 +92,8 @@ describe('trading routes', () => {
     expect(journal).toMatchObject({ status: 200, body: { records: [{ type: 'fill' }] } });
     await expect(call(`/trading/runs/${runId}/journal?kind=nope`)).resolves.toMatchObject({ status: 400 });
     await expect(call(`/trading/runs/${runId}/report`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/kill-switch`, { method: 'POST', body: { latched: true } })).resolves.toMatchObject({ status: 200, body: { latched: true } });
-    await expect(call(`/trading/runs/${runId}/kill-switch`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/runs/${runId}/kill-switch`, { method: 'POST', body: { latched: true }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { latched: true } });
+    await expect(call(`/trading/runs/${runId}/kill-switch`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 400 });
     await expect(call(`/trading/runs/${runId}/journal`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
     const state = await call('/trading/state');
     expect(state.status).toBe(200);
@@ -273,7 +274,7 @@ describe('trading routes', () => {
     const runId = created.body.run.id as string;
     await expect(call(`/trading/runs/${runId}`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
     await expect(call(`/trading/runs/${runId}/start`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/runs/${runId}/pause`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/runs/${runId}/resume`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/orders', { method: 'POST', body: { runId } })).resolves.toMatchObject({ status: 400 });

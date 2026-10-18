@@ -406,6 +406,13 @@ export async function handleTradingRoute(
         send(res, 200, { run: runtime.status(runId) });
         return true;
       }
+      const run = runtime.status(runId);
+      const mutating = action === 'start' || action === 'pause' || action === 'stop' || action === 'resume' || action === 'kill-switch' || action === 'reconcile';
+      if (mutating && method === 'POST' && run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can change this run' });
+        return true;
+      }
+
       if (action !== 'report' && action !== 'journal' && action !== 'open-orders' && method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
