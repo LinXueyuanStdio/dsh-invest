@@ -109,8 +109,8 @@ describe('trading actions', () => {
   });
 
   it('covers account/portfolio status and human create bodies', async () => {
-    await expect(registry.get('account.status')!.run({ accountId: 'a1' }, {})).resolves.toMatchObject({ id: 'a1' });
-    await expect(registry.get('portfolio.status')!.run({ portfolioId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1' });
+    await expect(registry.get('account.status')!.run({ accountId: 'a1' }, {})).resolves.toMatchObject({ id: 'a1', summary: { cash: expect.any(Number), equity: expect.any(Number) }, positions: [] });
+    await expect(registry.get('portfolio.status')!.run({ portfolioId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1', accounts: [{ id: 'a1' }] });
     await expect(registry.get('account.create')!.run({
       id: 'a2', label: 'second', executorId: 'paper', mode: 'paper', baseRevision: 1, balance: 500,
     }, {})).resolves.toMatchObject({ revision: 2 });
