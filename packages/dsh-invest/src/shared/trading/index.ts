@@ -7,3 +7,5 @@ export * from './types.ts';
 export * from './schema.ts';
 
 export * from './signal.ts';
+
+export * from './trigger.ts';
