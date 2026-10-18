@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createPaperExecutor } from '../../../src/host/trading/paper.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, type OrderIntent, type TradingAccount } from '../../../src/shared/trading/index.ts';
 
-function account(id = 'a1', balance = 1000): TradingAccount {
+function account(id = 'a1', balance: number | null = 1000): TradingAccount {
   const parsed = parseAccount({
-    id, label: id, executorId: 'paper', mode: 'paper', balance,
+    id, label: id, executorId: 'paper', mode: 'paper', ...(balance === null ? {} : { balance }),
     limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!parsed.ok) throw new Error(parsed.message);
@@ -65,6 +65,7 @@ describe('paper executor', () => {
     expect(sell.notional).toBe(240);
     expect(paper.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.006, avgPrice: 60000 }]);
     await expect(paper.place(intent({ clientOrderId: 'c3', side: 'sell', qty: 1 }), account())).rejects.toThrow('insufficient-position');
+    await expect(paper.place(intent({ clientOrderId: 'c4', side: 'sell', qty: 0.01 }), account('a2', null))).rejects.toThrow('insufficient-position');
   });
 
   it('cancel is false for immediately filled paper orders; reset clears state', async () => {
@@ -75,5 +76,46 @@ describe('paper executor', () => {
     paper.reset('a1', 2000);
     expect(paper.cash('a1')).toBe(2000);
     expect(paper.positions('a1')).toEqual([]);
+  });
+
+  it('round-trips a snapshot', () => {
+    const paper = createPaperExecutor({ now: () => 1 });
+    void paper.place(intent(), account());
+    const snapshot = paper.snapshot();
+    const restored = createPaperExecutor({ now: () => 2 });
+    restored.restore(snapshot);
+    expect(restored.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
+    expect(restored.cash('a1')).toBe(400);
+  });
+
+  it('rejects malformed snapshots', () => {
+    const paper = createPaperExecutor();
+    const bad: unknown[] = [
+      null, [], { schemaVersion: 2, accounts: [] }, { schemaVersion: 1 },
+      { schemaVersion: 1, accounts: [null] },
+      { schemaVersion: 1, accounts: [{ accountId: 1, cash: 1, positions: [], fills: [] }] },
+      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [null], fills: [] }] },
+      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: null, fills: [] }] },
+      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [{ instrumentId: 'x', qty: -1, avgPrice: 1 }], fills: [] }] },
+      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [], fills: [null] }] },
+      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [], fills: [{ clientOrderId: 'x' }] }] },
+      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [], fills: [{ clientOrderId: 'x', accountId: 'a', instrumentId: 'x', side: 'hold', qty: 1, price: 1, notional: 1, at: 1 }] }] },
+    ];
+    for (const value of bad) expect(() => paper.restore(value)).toThrow('corrupt');
+  });
+
+  it('snapshots empty state and forgets an account', () => {
+    const paper = createPaperExecutor();
+    expect(paper.snapshot()).toEqual({ schemaVersion: 1, accounts: [] });
+    void paper.place(intent(), account());
+    paper.forget('a1');
+    expect(paper.positions('a1')).toEqual([]);
+    expect(paper.cash('a1')).toBe(10000);
+    paper.restore({ schemaVersion: 1, accounts: [{ accountId: 'b', cash: 5, positions: [], fills: [] }] });
+    expect(paper.snapshot().accounts).toEqual([{ accountId: 'b', cash: 5, positions: [], fills: [] }]);
+    expect(() => paper.restore({ schemaVersion: 1, accounts: [{ accountId: 'c', cash: 1, positions: [], fills: [
+      { clientOrderId: 'd', accountId: 'c', instrumentId: 'x', side: 'buy', qty: 1, price: 1, notional: 1, at: 1 },
+      { clientOrderId: 'd', accountId: 'c', instrumentId: 'x', side: 'buy', qty: 1, price: 1, notional: 1, at: 1 },
+    ] }] })).toThrow('corrupt');
   });
 });

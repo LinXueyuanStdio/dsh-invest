@@ -245,6 +245,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     await journalOf(run).replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
   }
 
+  async function savePaper(): Promise<void> {
+    await store.replace('paper.json', `${JSON.stringify(paper.snapshot(), null, 2)}\n`);
+  }
+
   async function refreshResult(run: TradingRun, account: TradingAccount): Promise<void> {
     const journal = journalOf(run);
     const transactions = await journal.read('transactions');
@@ -408,6 +412,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         killSwitch: killSwitches.has(run.id) || run.killSwitch === true || input.killSwitch === true,
       });
       if (input.dryRun !== true && result.ok) {
+        await savePaper();
         await this.emitSignal({
           id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: run.id,
           instrumentId: input.intent.instrumentId, kind: 'order.fill', at: now(),
@@ -499,6 +504,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         await this.removeAccountFromPortfolio(portfolio.id, accountId);
       }
       const result = await accounts.remove(accountId, snapshot.revision);
+      paper.forget(accountId);
+      await savePaper();
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, at: now() })}\n`);
       return result;
     },
@@ -607,6 +614,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async recover() {
       if (recovered) return;
       recovered = true;
+      try {
+        const paperText = await store.readText('paper.json');
+        try {
+          paper.restore(JSON.parse(paperText));
+        } catch (error) {
+          throw new Error(`paper-corrupt: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      } catch (error) {
+        if (errorCodeOf(error) !== 'ENOENT') throw error;
+      }
       try {
         const text = await store.readText('approvals.json');
         const parsed = JSON.parse(text) as { entries?: unknown };
