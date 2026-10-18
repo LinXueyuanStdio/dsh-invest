@@ -88,6 +88,8 @@ export interface TradingApi {
   stopRun(runId: string): Promise<TradingRun>;
   resumeRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
   placeOrder(input: PlaceOrderInput): Promise<unknown>;
+  readRunReport(runId: string): Promise<Record<string, unknown>>;
+  readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
 
 /** 构造参数。 */
@@ -206,6 +208,23 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async placeOrder(input) {
       const body = await post('/orders', input);
       return body;
+    },
+
+    async readRunReport(runId) {
+      const body = await request(`/runs/${encodeURIComponent(runId)}/report`);
+      const report = recordOf(body['report']);
+      if (report === null) throw new Error('交易报告响应缺 report。');
+      return report;
+    },
+
+    async readRunJournal(runId, kind = 'transactions', limit = 20) {
+      const body = await request(`/runs/${encodeURIComponent(runId)}/journal?kind=${kind}&limit=${limit}`);
+      const records = Array.isArray(body['records']) ? body['records'] : [];
+      return {
+        records: records.filter((record): record is Record<string, unknown> => typeof record === 'object' && record !== null && !Array.isArray(record)),
+        lastSeq: typeof body['lastSeq'] === 'number' ? body['lastSeq'] : 0,
+        badTail: body['badTail'] === true,
+      };
     },
   };
 }

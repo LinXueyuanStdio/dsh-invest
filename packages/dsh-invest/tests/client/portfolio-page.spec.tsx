@@ -40,6 +40,8 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async stopRun() { calls.push('stop'); return run({ status: 'stopped' }); },
     async resumeRun() { calls.push('resume'); return run(); },
     async placeOrder() { calls.push('order'); return {}; },
+    async readRunReport() { return { metrics: { trades: 1, equity: 1000, pnl: 0, exposurePct: 60 } }; },
+    async readRunJournal() { return { records: [{ type: 'fill', fill: { clientOrderId: 'c1' } }], lastSeq: 2, badTail: false }; },
   } as TradingApi;
   return { api, calls };
 }
@@ -56,6 +58,8 @@ describe('PortfolioPage', () => {
     expect(view.text()).toContain('Paper');
     expect(view.text()).toContain('Main');
     expect(view.text()).toContain('running');
+    expect(view.text()).toContain('Trades');
+    expect(view.text()).toContain('fill');
     const pause = view.queryAll('.dsh-invest-trade-actions button')[0]!;
     await click(pause);
     expect(calls).toContain('pause');
@@ -231,6 +235,36 @@ describe('PortfolioPage', () => {
     const button = noClient.query('.dsh-invest-trade-form button');
     expect(button).toBeNull();
     noClient.unmount();
+  });
+
+  test('shows a report read failure and renders intent/signal activity', async () => {
+    const { api } = fakeApi();
+    api.readRunReport = async () => { throw new Error('report failed'); };
+    const failing = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(failing.text()).toContain('report failed');
+    failing.unmount();
+    const fallback = fakeApi();
+    fallback.api.readRunJournal = async () => ({ records: [
+      { type: 'intent', intent: { clientOrderId: 'i1' } },
+      { type: 'admission', signalId: 's1' },
+    ], lastSeq: 2, badTail: false });
+    const view = mount(<PortfolioPage t={t} api={fallback.api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('i1');
+    expect(view.text()).toContain('s1');
+    view.unmount();
+  });
+
+  test('renders fallback metrics and an event without ids', async () => {
+    const { api } = fakeApi();
+    api.readRunReport = async () => ({});
+    api.readRunJournal = async () => ({ records: [{}], lastSeq: 0, badTail: false });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('—');
+    expect(view.text()).toContain('event');
+    view.unmount();
   });
 
   test('shows a readable error when state cannot load', async () => {

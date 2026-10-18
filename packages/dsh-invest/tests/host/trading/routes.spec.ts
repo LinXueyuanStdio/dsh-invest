@@ -65,6 +65,15 @@ describe('trading routes', () => {
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 409 });
     await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+    const report = await call(`/trading/runs/${runId}/report`);
+    expect(report).toMatchObject({ status: 200, body: { report: { metrics: { trades: 1 } } } });
+    const journal = await call(`/trading/runs/${runId}/journal?kind=transactions&limit=1`);
+    await expect(call(`/trading/runs/${runId}/journal`)).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/runs/${runId}/journal`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    expect(journal).toMatchObject({ status: 200, body: { records: [{ type: 'fill' }] } });
+    await expect(call(`/trading/runs/${runId}/journal?kind=nope`)).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/runs/${runId}/report`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/runs/${runId}/journal`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
     const state = await call('/trading/state');
     expect(state.status).toBe(200);
     expect(state.body.accounts.items).toHaveLength(1);
@@ -95,6 +104,7 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts/a1', { method: 'PATCH', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', baseRevision: 2, limits: { maxOrderNotional: 5000 } } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'PUT', body: { label: 'Renamed', defaultRiskMode: 'autonomous', baseRevision: 3 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', defaultRiskMode: 'nope', limits: [], baseRevision: 4 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'x' } })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/accounts/missing', { method: 'PATCH', body: { label: 'x', baseRevision: 1 } })).resolves.toMatchObject({ status: 404 });
