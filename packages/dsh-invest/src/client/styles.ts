@@ -626,7 +626,7 @@ const CSS = `
   position: absolute;
   top: 36px;
   right: 10px;
-  z-index: 40;
+  z-index: 60;
   display: flex;
   flex-direction: column;
   gap: 10px;
