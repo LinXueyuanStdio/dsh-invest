@@ -205,12 +205,13 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
   const venue = display.market?.trim().toUpperCase();
   /*
    * 身份写两段:第一行是名称(行情来源的名称就是 ticker),第二行只在它**带来信息**
-   * 时出现 —— `venue · ticker`,或者名称与代码不同时的代码。行情来源的 name 就是
-   * ticker,所以旧版把同一串写两遍;那是在浪费一行,也在暗示那里有两个标的。
+   * 时出现 —— 场所(venue),或者名称与代码不同时的代码。旧版第二行是
+   * `venue · ticker`,而第一行往往就是同一个 ticker —— 同一串写两遍既浪费一行,
+   * 也在暗示那里有两个标的。场所是这里唯一的新信息。
    */
   const identity = venue === undefined || venue === ''
     ? (display.code === display.name ? undefined : display.code)
-    : `${venue} · ${display.code}`;
+    : venue;
   const tabs: Array<{ id: string; title: string }> = [
     { id: OVERVIEW, title: t('detail.overview') },
     { id: INTRADAY, title: t('detail.intraday') },

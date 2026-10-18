@@ -28,6 +28,7 @@ export const DICT_EN = {
   'surface.unique': '{n} instruments',
   'surface.search': 'Search code / name',
   'surface.columns': 'Columns',
+  'surface.width': 'Width',
   'surface.groups': 'Groups',
   'surface.selectHint': 'Select a row to see details',
   'surface.close': 'Close',
@@ -49,7 +50,6 @@ export const DICT_EN = {
   'chrome.columns': 'Columns',
   'chrome.refresh': 'Refresh',
   'chrome.sort': 'Sort',
-  'chrome.sortDir': 'Sort direction',
 
   'column.name': 'Name / Code',
   'column.price': 'Last',
@@ -91,6 +91,10 @@ export const DICT_EN = {
   'action.unpin': 'Unpin',
   'action.moveTo': 'Move to group…',
   'action.copyCode': 'Copy code',
+
+  'confirm.remove': 'Remove {code} from the watchlist?',
+  'confirm.cancel': 'Cancel',
+  'confirm.removeAction': 'Remove',
 
   'notice.added': 'Added {name}',
   'notice.removed': 'Removed',

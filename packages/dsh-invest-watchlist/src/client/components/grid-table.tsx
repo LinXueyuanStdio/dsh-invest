@@ -1,9 +1,12 @@
 /**
  * Grid Lite 主表的 React 接线。
  *
- * 组件只做四件事:建/拆表、把新数据推给数据表、把可见范围与交互回调出去、
- * 给选中行加类。**不渲染任何行** —— 10,000 行时 DOM 由 Grid 的虚拟化决定,
- * 我们唯一能保证的是「不把 items 映射成 JSX」。
+ * 组件只做五件事:建/拆表、把新数据推给数据表、把可见范围与交互回调出去、
+ * 给选中行加类、把排序指示器与读屏摘要写回 Grid 自己的 DOM。**不渲染任何行** ——
+ * 10,000 行时 DOM 由 Grid 的虚拟化决定,我们唯一能保证的是「不把 items 映射成 JSX」。
+ *
+ * 排序不由 Grid 做(见 `gridColumnOf`):表头点击只回调 `onSort`,行序永远是
+ * surface 的 `view.sort` 结果,行号才等于视图下标。
  *
  * Grid 的加载点在 `grid-vendor.ts`(测试可整体替换);jsdom 里没有真实尺寸,
  * 所以这一层的用例用替身验证接线,真实虚拟化由 DSH 里的验收覆盖。
@@ -13,7 +16,7 @@
 
 import { createElement, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { WatchlistItem, WatchlistQuote, WatchlistLabel } from 'dsh-invest/client/service';
-import type { ResolvedColumn } from '../columns.ts';
+import { columnKind, isSortableKind, type ResolvedColumn } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
 import { buildGridPayload, DEFAULT_ROW_HEIGHT, visibleInstrumentIds, visibleRange } from '../grid.ts';
 import { createGrid, GRID_CREDIT_TEXT, type GridInstance } from '../grid-vendor.ts';
@@ -29,10 +32,19 @@ export interface GridTableProps {
   readonly t: Translate;
   /** 插件语言(决定数字区域,例如 `1.5亿` vs `150M`);缺省按英文区域。 */
   readonly locale?: string;
+  /**
+   * 当前的视图排序。
+   *
+   * Grid **不排序**(每列 `sorting.enabled:false`):排序是 surface 的 `view.sort`,
+   * 表头只负责把点击转成 `onSort`。这里拿到它只是为了把 `aria-sort` 与箭头画对。
+   */
+  readonly sort?: { readonly key: string; readonly dir: 'asc' | 'desc' };
   onSelect(item: WatchlistItem): void;
   onVisibleRange(instrumentIds: readonly string[]): void;
   onContextMenu(item: WatchlistItem, x: number, y: number): void;
   onKeyDown?(event: KeyboardEvent, item: WatchlistItem | undefined): void;
+  /** 表头点击排序(参数是列的短名,例如 `pct`)。 */
+  onSort?(kind: string): void;
 }
 
 /** 行索引 → item(超出范围时 undefined)。 */
@@ -53,6 +65,8 @@ export function GridTable(props: GridTableProps): ReactElement {
   const callbacksRef = useRef(props);
   /** 重建会清空 DOM;滚动位置先记下来,新表建好后放回去。 */
   const scrollTopRef = useRef(0);
+  /** 下一帧重写一次表头/摘要的状态(见 {@link scheduleChrome})。 */
+  const chromeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   itemsRef.current = props.items;
   callbacksRef.current = props;
@@ -91,6 +105,78 @@ export function GridTable(props: GridTableProps): ReactElement {
     });
   };
 
+  /**
+   * 把排序状态写回表头:可排序的 th 有 `aria-sort`,当前列还有一枚可见的 ▲/▼。
+   *
+   * Grid 自己的排序指示器只在 `sorting.enabled` 打开时画,而那一开就会重新排行 ——
+   * 行号与 membership 随即错位。所以指示器归这里画,排序权威只有 surface 的
+   * `view.sort`。
+   */
+  const applySortHeaders = (): void => {
+    const container = containerRef.current;
+    if (container === null) return;
+    const sort = callbacksRef.current.sort;
+    const activeKind = sort === undefined ? '' : columnKind(sort.key);
+    const direction = sort?.dir === 'asc' ? 'ascending' : 'descending';
+    const caretText = sort?.dir === 'asc' ? '▲' : '▼';
+    container.querySelectorAll('th[data-column-id]').forEach((node) => {
+      if (!(node instanceof HTMLElement)) return;
+      const kind = columnKind(node.getAttribute('data-column-id') ?? '');
+      const sortable = isSortableKind(kind);
+      node.classList.toggle('is-sortable', sortable);
+      if (sortable) node.setAttribute('title', callbacksRef.current.t('chrome.sort'));
+      else node.removeAttribute('title');
+      const active = sortable && sort !== undefined && kind === activeKind;
+      if (!sortable) node.removeAttribute('aria-sort');
+      else node.setAttribute('aria-sort', active ? direction : 'none');
+      const existing = node.querySelector<HTMLElement>('.dsh-invest-watchlist-sort-caret');
+      if (!active) {
+        existing?.remove();
+        return;
+      }
+      const caret = existing ?? document.createElement('span');
+      caret.className = 'dsh-invest-watchlist-sort-caret';
+      caret.setAttribute('aria-hidden', 'true');
+      caret.textContent = caretText;
+      if (existing === null) (node.querySelector('.hcg-header-cell-content') ?? node).appendChild(caret);
+    });
+  };
+
+  /**
+   * 把行数写回 Grid 的读屏摘要。
+   *
+   * Grid 的 `beforeGridFormat` 只在建表时渲染一次,内容里的 `{rowCount}` 于是永久
+   * 停在那一帧 —— 搜索到 1 行时读屏仍念 3 行。行是我们推的,摘要也只能由我们改。
+   */
+  const applyCaption = (): void => {
+    const container = containerRef.current;
+    if (container === null) return;
+    const caption = container.querySelector('[id^="grid-screen-reader-region-before-"] > div');
+    if (caption === null) return;
+    caption.textContent = callbacksRef.current.t('surface.count', { n: itemsRef.current.length });
+  };
+
+  /** 把最新的行数/排序/选中一起写回 DOM。 */
+  const applyChrome = (): void => {
+    applySelection();
+    applySortHeaders();
+    applyCaption();
+  };
+
+  /**
+   * 再写一次。
+   *
+   * Grid 的 `updateRows()` 是异步的:它会重排/重建行与表头,于是紧接着写上去的
+   * `is-selected`/`aria-sort`/摘要都可能被它覆盖。下一帧补写一遍,成本是一次查询。
+   */
+  const scheduleChrome = (): void => {
+    if (chromeTimerRef.current !== undefined) clearTimeout(chromeTimerRef.current);
+    chromeTimerRef.current = setTimeout(() => {
+      chromeTimerRef.current = undefined;
+      applyChrome();
+    }, 0);
+  };
+
   /** 把最新数据推给数据表。 */
   const pushData = (grid: GridInstance): void => {
     try {
@@ -100,7 +186,8 @@ export function GridTable(props: GridTableProps): ReactElement {
       grid.querying.shouldBeUpdated = true;
       if (grid.viewport?.updateRows !== undefined) grid.viewport.updateRows();
       else grid.redraw?.();
-      applySelection();
+      applyChrome();
+      scheduleChrome();
       callbacksRef.current.onVisibleRange(
         visibleInstrumentIds(itemsRef.current, rangeOf(containerRef.current)),
       );
@@ -135,6 +222,12 @@ export function GridTable(props: GridTableProps): ReactElement {
           rows: { virtualization: true, bufferSize: 8, strictHeights: true },
         },
         credits: { enabled: true, text: GRID_CREDIT_TEXT, href: 'https://www.highcharts.com' },
+        /*
+         * 列级也写了 `sorting.enabled:false`;这里再关一次是因为 Grid 的排序列选项
+         * 还受列默认值影响 —— 只要有一个入口开着,Grid 就会重排行,行号随即不再
+         * 等于视图下标,点第 3 行会选中另一只票。
+         */
+        columnDefaults: { sorting: { enabled: false } },
         lang: { noData: props.t('surface.empty') },
       });
     } catch {
@@ -149,6 +242,17 @@ export function GridTable(props: GridTableProps): ReactElement {
     const onClick = (event: Event): void => {
       const target = event.target;
       if (!(target instanceof Element)) return;
+      /*
+       * 表头整格可点,但排除右侧那 9px 的列宽拖拽手柄:拖完宽度松手也会冒泡成一次
+       * click,把它当成排序会「拖完宽度顺手换了排序」。
+       */
+      const header = target.closest('th[data-column-id]');
+      if (header instanceof HTMLElement) {
+        if (target.closest('.hcg-column-resizer') !== null) return;
+        const kind = columnKind(header.getAttribute('data-column-id') ?? '');
+        if (isSortableKind(kind)) callbacksRef.current.onSort?.(kind);
+        return;
+      }
       const row = target.closest('tr[data-row-index]');
       if (!(row instanceof HTMLElement)) return;
       const item = itemAt(itemsRef.current, Number(row.getAttribute('data-row-index')));
@@ -161,7 +265,12 @@ export function GridTable(props: GridTableProps): ReactElement {
       if (!(row instanceof HTMLElement)) return;
       const item = itemAt(itemsRef.current, Number(row.getAttribute('data-row-index')));
       if (item === undefined) return;
+      /*
+       * 捕获阶段拦下来:Grid Lite 自己也会在 tbody 上开一个单元格右键菜单(复制
+       * 单元格/导出)。我们的行菜单是唯一给这只票的动作面,不允许第二个菜单抢焦点。
+       */
       event.preventDefault();
+      event.stopPropagation();
       callbacksRef.current.onContextMenu(item, event.clientX, event.clientY);
     };
     const onKey = (event: KeyboardEvent): void => {
@@ -176,17 +285,18 @@ export function GridTable(props: GridTableProps): ReactElement {
     };
 
     container.addEventListener('click', onClick);
-    container.addEventListener('contextmenu', onContext);
+    // 捕获:见 onContext 的注释 —— tbody 上的同类监听器必须先被我们挡下。
+    container.addEventListener('contextmenu', onContext, true);
     container.addEventListener('keydown', onKey);
     const tbody = container.querySelector('tbody');
     tbody?.addEventListener('scroll', onScroll, { passive: true });
 
     /*
      * 首帧的可见窗口:DOM 刚建好时 clientHeight 可能还是 0,下一次宏任务再报一次。
-     * 选中也在这时补一遍 —— Grid 的行可能是异步渲染的,建表当下还没有行。
+     * 选中/排序/摘要也在这时补一遍 —— Grid 的行与表头可能是异步渲染的。
      */
     const first = setTimeout(() => {
-      applySelection();
+      applyChrome();
       callbacksRef.current.onVisibleRange(
         visibleInstrumentIds(itemsRef.current, rangeOf(container)),
       );
@@ -194,10 +304,12 @@ export function GridTable(props: GridTableProps): ReactElement {
 
     return () => {
       clearTimeout(first);
+      if (chromeTimerRef.current !== undefined) clearTimeout(chromeTimerRef.current);
+      chromeTimerRef.current = undefined;
       scrollTopRef.current = container.querySelector('tbody')?.scrollTop ?? scrollTopRef.current;
       tbody?.removeEventListener('scroll', onScroll);
       container.removeEventListener('click', onClick);
-      container.removeEventListener('contextmenu', onContext);
+      container.removeEventListener('contextmenu', onContext, true);
       container.removeEventListener('keydown', onKey);
       try {
         grid.destroy?.();
@@ -221,6 +333,12 @@ export function GridTable(props: GridTableProps): ReactElement {
     // `columnKey` 在依赖里:换档/改列会重建表,新行必须重放选中状态。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.selectedId, props.items, columnKey]);
+
+  useEffect(() => {
+    applySortHeaders();
+    // 排序只有一个权威(surface 的 view.sort);这里只把指示器同步过去。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.sort?.key, props.sort?.dir]);
 
   if (failed) {
     return createElement('div', { className: 'dsh-invest-watchlist-empty', role: 'alert' },

@@ -157,11 +157,11 @@ describe('详情', () => {
     view.unmount();
   });
 
-  it('标题只写一次 ticker:第一行 ticker,第二行 场所 · ticker', () => {
+  it('ticker 只写一次:第一行 ticker,第二行只写场所', () => {
     const view = render();
     expect(view.query('[data-testid="detail-title"]')?.textContent).toBe('BTCUSDT');
-    expect(view.query('[data-testid="detail-identity"]')?.textContent).toBe('BINANCE · BTCUSDT');
-    // 同一个字符串不该作为两段并列出现。
+    // 第二行曾是 `BINANCE · BTCUSDT`:同一串 ticker 在标题里出现两次。
+    expect(view.query('[data-testid="detail-identity"]')?.textContent).toBe('BINANCE');
     const header = view.query('.dsh-invest-watchlist-detail-title');
     const plain = [...(header?.children ?? [])].filter((one) => one.textContent === 'BTCUSDT');
     expect(plain).toHaveLength(1);

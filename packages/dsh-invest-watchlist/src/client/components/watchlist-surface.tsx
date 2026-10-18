@@ -20,10 +20,13 @@
  * 视口宽度去推这两个会自我循环(藏了分组栏 → 表格变宽 → 分组栏又该出现),而容器
  * 查询量的是面板本身,与自己的子节点无关。
  *
- * ## 排序是「视图」的一部分
+ * ## 排序只有一个权威
  *
- * 排序列与列显隐共用那个弹层,所以工具栏只剩 4 个控制件。表头点击排序接管这件事
- * 时(交互改动),这里只需删掉弹层里的那个下拉。
+ * 排序是 `view.sort`,表头点击只是它的一个入口:Grid 每列都 `sorting.enabled:false`,
+ * 行永远按 surface 交下来的顺序画。所以 `data-row-index` 就是视图下标 —— 这正是
+ * 「点第 3 行选中第 3 只票」成立的前提,也是右键/Delete 不会删错行的前提。
+ *
+ * 列弹层只剩显隐/宽度/顺序;每列一行,宽度先存草稿,blur 或 Enter 才写一次。
  *
  * ## 0 / 1 / 1,234 / 10,000 行
  *
@@ -59,7 +62,12 @@ import { createWatchlistApi, type FetchLike } from '../api.ts';
 import { createWatchlistStore } from '../store.ts';
 import {
   builtInColumns,
+  clampWidth,
   columnKind,
+  COLUMN_WIDTH_MAX,
+  COLUMN_WIDTH_MIN,
+  defaultSortDir,
+  isSortableKind,
   moveColumn,
   resolveColumns,
   withColumnVisibility,
@@ -79,6 +87,7 @@ import {
   type QuoteStatus,
 } from '../query.ts';
 import { useWatchlistKit, type LocaleSource } from '../viewkit.ts';
+import type { Translate } from '../i18n.ts';
 import { fitColumnsToPriority, maxPriorityForWidth } from '../grid.ts';
 import {
   useWatchlistSettings,
@@ -299,6 +308,87 @@ function ColumnsGlyph(): ReactElement {
   createElement('rect', { x: 11, y: 3, width: 3, height: 10, rx: 1, fill: 'currentColor', opacity: 0.4 }));
 }
 
+/** 搜索图标:窄到放不下 placeholder 时,它是「这里能搜」的唯一提示。 */
+function SearchGlyph(): ReactElement {
+  return createElement('svg', {
+    className: 'dsh-invest-watchlist-icon',
+    viewBox: '0 0 16 16',
+    'aria-hidden': 'true',
+  },
+  createElement('circle', {
+    cx: 7,
+    cy: 7,
+    r: 4.2,
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+  }),
+  createElement('path', {
+    d: 'M10.2 10.2 13.4 13.4',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+    strokeLinecap: 'round',
+  }));
+}
+
+/**
+ * 列宽输入:本地草稿,blur/Enter 才提交。
+ *
+ * 每敲一个数字就 `store.setView` 会让每个按键都发一次 PUT,而且输入框被服务端的
+ * 旧值回填 —— 先清空再打 200,打到 `2` 的瞬间视图就被写成 2(夹成 40)。所以值
+ * 只存在本地,提交是一次写;Escape 丢掉草稿,空值不写(0 会被夹成 40,那是一个
+ * 用户没要求的宽度)。
+ * @param props - 列 id/名称、当前宽度、翻译与提交回调。
+ * @returns 数字输入框。
+ */
+function WidthInput(props: {
+  readonly label: string;
+  readonly width: number;
+  readonly t: Translate;
+  onCommit(width: number): void;
+}): ReactElement {
+  const [draft, setDraft] = useState<string | undefined>(undefined);
+
+  const commit = (): void => {
+    const raw = draft;
+    setDraft(undefined);
+    // 没有草稿 = 值没被改过,不该因为一次 blur 就写一遍。
+    if (raw === undefined) return;
+    const text = raw.trim();
+    if (text === '') return;
+    const numeric = Number(text);
+    if (!Number.isFinite(numeric) || numeric <= 0) return;
+    const next = clampWidth(numeric);
+    if (next !== props.width) props.onCommit(next);
+  };
+
+  return createElement('input', {
+    type: 'number',
+    className: 'dsh-invest-watchlist-width',
+    min: COLUMN_WIDTH_MIN,
+    max: COLUMN_WIDTH_MAX,
+    step: 4,
+    value: draft ?? String(props.width),
+    'aria-label': `${props.label} ${props.t('surface.width')}`,
+    onChange: (event: { target: { value: string } }) => setDraft(event.target.value),
+    onBlur: commit,
+    onKeyDown: (event: { key: string; preventDefault(): void; stopPropagation(): void }) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commit();
+        return;
+      }
+      if (event.key === 'Escape') {
+        // 只取消这次编辑,不关整个弹层(弹层的 Esc 是 useDismiss 的职责)。
+        event.preventDefault();
+        event.stopPropagation();
+        setDraft(undefined);
+      }
+    },
+  });
+}
+
 /**
  * 自选表面。
  * @param props - 作用域、可见性、核心服务与偏好。
@@ -314,9 +404,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [moreOpen, setMoreOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [toast, setToast] = useState<string | undefined>(undefined);
+  /**
+   * 等待确认的移除(条目 scope id,不是 instrumentId)。
+   *
+   * Delete 与右键菜单的「从自选移除」都不直接写:写下去就没有撤销面,而这两条
+   * 路径都只要一次误触。确认弹层出现,取消/移除各一个按钮。
+   */
+  const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   /** 裸代码补 venue:与服务面/图表同一份 `activeProvider`。 */
   const [activeVenue, setActiveVenue] = useState('binance');
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  /** 弹层关掉后焦点回到哪里(打开前的活动元素,没了就回网格)。 */
+  const removeFocusRef = useRef<HTMLElement | null>(null);
+  const removeCancelRef = useRef<HTMLButtonElement | null>(null);
+  const removeDialogRef = useRef<HTMLDivElement | null>(null);
   const [tableRef, tableWidth] = useTableWidth();
   /*
    * 两个弹层各记一对(触发器, 面板):关闭时把焦点还给触发器,焦点不会掉到
@@ -556,10 +658,142 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
   };
 
+  /** 网格容器是键盘的落点:Esc 关掉菜单后必须能从这里继续按方向键。 */
+  const focusGrid = (): void => {
+    const container = rootRef.current?.querySelector<HTMLElement>('[data-testid="watchlist-grid"]');
+    container?.focus();
+  };
+
+  /**
+   * 选中项对应的行元素。
+   *
+   * 行号就是视图下标 —— 因为 Grid 被禁止排序,这是成立的;一旦 Grid 自己排了序,
+   * 这个下标指向的就是另一只票。滚动与锚定都需要真实的 rect,所以走 DOM 而不是
+   * 再存一份位置状态。
+   */
+  const gridRowOf = (itemId: string): HTMLElement | null => {
+    const index = items.findIndex((item) => item.id === itemId);
+    if (index < 0) return null;
+    const row = rootRef.current
+      ?.querySelector(`[data-testid="watchlist-grid"] tr[data-row-index="${index}"]`);
+    return row instanceof HTMLElement ? row : null;
+  };
+
+  /** 方向键/Home/End 之后把新选中行带进视口(选中 ≠ 滚动)。 */
+  const scrollRowIntoView = (itemId: string): void => {
+    const row = gridRowOf(itemId);
+    if (row === null || typeof row.scrollIntoView !== 'function') return;
+    row.scrollIntoView({ block: 'nearest' });
+  };
+
+  /** Shift+F10 / ContextMenu:锚在选中行下沿,而不是写死的 (24, 96)。 */
+  const openMenuAt = (itemId: string): void => {
+    const rect = gridRowOf(itemId)?.getBoundingClientRect();
+    const fallback = rootRef.current?.getBoundingClientRect();
+    const anchored = rect !== undefined && (rect.width > 0 || rect.height > 0);
+    setMenu({
+      x: anchored ? rect.left + 8 : (fallback?.left ?? 0) + 24,
+      y: anchored ? rect.bottom - 2 : (fallback?.top ?? 0) + 96,
+      itemId,
+    });
+  };
+
+  /**
+   * 打开移除确认。此刻只记下「要删哪一条」,不写盘。
+   * @param itemId - 条目 scope id(右键行或 Delete 的选中行)。
+   */
+  const requestRemove = (itemId: string): void => {
+    const active = globalThis.document.activeElement;
+    removeFocusRef.current = active instanceof HTMLElement ? active : null;
+    // 右键选中 + 删除必须是同一行:菜单指向哪条,选中态就跟着哪条。
+    if (state.selected !== itemId) selectItem(itemId);
+    setMenu(null);
+    // 模态确认期间不该还有一个弹层挂在上面:Esc 会同时作用到两个列表。
+    setColumnsOpen(false);
+    setMoreOpen(false);
+    setPendingRemove(itemId);
+  };
+
+  /** 关掉移除确认;`returnFocus` 为真时把焦点还给打开前的元素(通常就是网格)。 */
+  const closeRemove = (returnFocus: boolean): void => {
+    setPendingRemove(null);
+    if (!returnFocus) return;
+    const previous = removeFocusRef.current;
+    if (previous !== null && previous.isConnected) {
+      previous.focus();
+      return;
+    }
+    focusGrid();
+  };
+
+  /** 待删条目的显示代码(弹层文案里写用户认得出的那串,不写 membership id)。 */
+  const removeCodeOf = (itemId: string): string => {
+    const item = document?.items.find((one) => one.id === itemId);
+    if (item === undefined) return itemId;
+    const display = displayNameOf(
+      item,
+      state.quotes.get(String(item.instrumentId)),
+      document?.labels,
+    );
+    return display.code === '' ? String(item.instrumentId) : display.code;
+  };
+
+  /** 确认移除:唯一真正写 `remove` 的地方(菜单与 Delete 都汇到这里)。 */
+  const confirmRemove = (): void => {
+    const itemId = pendingRemove;
+    setPendingRemove(null);
+    if (itemId === null) return;
+    focusGrid();
+    void store.remove([itemId]).then((ok) => { if (ok) notify(t('notice.removed')); });
+  };
+
+  /*
+   * 确认弹层的键盘约定:Escape 取消并还焦点,Tab 在两个按钮之间循环 ——
+   * 焦点不能跑到底下那张表上,否则「移除」两个字还在屏幕上,焦点已经在别处。
+   */
+  useEffect(() => {
+    if (pendingRemove === null) return undefined;
+    removeCancelRef.current?.focus();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRemove(true);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = removeDialogRef.current;
+      if (dialog === null) return;
+      const buttons = [...dialog.querySelectorAll<HTMLElement>('button')];
+      if (buttons.length === 0) return;
+      event.preventDefault();
+      const current = buttons.indexOf(globalThis.document.activeElement as HTMLElement);
+      const next = event.shiftKey
+        ? (current <= 0 ? buttons.length - 1 : current - 1)
+        : (current + 1) % buttons.length;
+      buttons[next]?.focus();
+    };
+    globalThis.document.addEventListener('keydown', onKey);
+    return () => globalThis.document.removeEventListener('keydown', onKey);
+    // closeRemove 每次渲染都是新函数,但它只闭包 setState 与两个 ref;这里按开合重挂。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingRemove]);
+
+  // 文档刷新后待删条目可能已经不在了:别留一个指向不存在条目的弹层。
+  useEffect(() => {
+    if (pendingRemove === null || document === undefined) return;
+    if (!document.items.some((item) => item.id === pendingRemove)) setPendingRemove(null);
+  }, [document, pendingRemove]);
+
   const menuActions = (itemId: string): RowAction[] => {
     const item = document?.items.find((one) => one.id === itemId);
     if (item === undefined) return [];
-    const base = createRowActions({ store, item, groups, t });
+    /*
+     * 内建的「从自选移除」不直接写:换成打开确认弹层。decorate 仍会把它包成
+     * `runAction`,所以这里的 run 只负责把意图交出去,提示由确认那条路径给。
+     */
+    const base = createRowActions({ store, item, groups, t }).map((action) => (action.id === 'watchlist:remove'
+      ? { ...action, run: () => { requestRemove(itemId); } }
+      : action));
     const injected: RowAction[] = (registry?.snapshot().rowActions ?? [])
       .filter((action) => action.when?.(item) ?? true)
       .map((action) => ({
@@ -586,37 +820,57 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const runAction = async (action: RowAction): Promise<void> => {
     try {
       await action.run();
-      if (action.id === 'watchlist:remove') notify(t('notice.removed'));
+      // 移除的提示在确认之后给:这时 action 只是打开了弹层。
       if (action.id === 'watchlist:copy') notify(t('notice.copied'));
     } catch (error) {
       notifyFailure(String(error));
     }
   };
 
-  const selectNeighbour = (delta: -1 | 1): void => {
+  /** 表头点击:同一个列再点一次换方向,换列按该列的默认方向。 */
+  const handleSort = (kind: string): void => {
+    if (document === undefined || !isSortableKind(kind)) return;
+    const dir = kind === sortKind ? (sort.dir === 'asc' ? 'desc' : 'asc') : defaultSortDir(kind);
+    void store.setView(withSort(view, kind, dir));
+  };
+
+  /**
+   * 方向键/Home/End 移动选中并把它带进视口。
+   * @param key - 四个移动键之一。
+   */
+  const moveSelection = (key: 'ArrowDown' | 'ArrowUp' | 'Home' | 'End'): void => {
     if (items.length === 0) return;
     const current = items.findIndex((item) => item.id === state.selected);
-    const next = current < 0
-      ? (delta > 0 ? 0 : items.length - 1)
-      : (current + delta + items.length) % items.length;
-    const item = items[next];
-    if (item !== undefined) selectItem(item.id);
+    const next = key === 'Home'
+      ? 0
+      : key === 'End'
+        ? items.length - 1
+        : key === 'ArrowDown'
+          ? (current < 0 ? 0 : (current + 1) % items.length)
+          : (current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length);
+    const target = items[next];
+    if (target === undefined) return;
+    selectItem(target.id);
+    scrollRowIntoView(target.id);
   };
 
   const onKeyDown = (event: KeyboardEvent, item: undefined | { id: string }): void => {
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp'
+      || event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
-      selectNeighbour(1);
+      moveSelection(event.key);
       return;
     }
-    if (event.key === 'ArrowUp') {
+    if (event.key === 'Delete') {
+      /*
+       * 只删选中行。`item` 是 GridTable 按 `aria-selected` 找到的那一行,与
+       * `state.selected` 是同一个;右键先选中,所以「右键 + Delete」也指向
+       * 右键的那一行,而不是表里的第一行。
+       */
+      const itemId = state.selected ?? item?.id ?? null;
+      if (itemId === null) return;
       event.preventDefault();
-      selectNeighbour(-1);
-      return;
-    }
-    if (event.key === 'Delete' && state.selected !== null) {
-      event.preventDefault();
-      void store.remove([state.selected]).then((ok) => { if (ok) notify(t('notice.removed')); });
+      requestRemove(itemId);
       return;
     }
     if (event.key === '/') {
@@ -624,11 +878,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       searchRef.current?.focus();
       return;
     }
-    if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
-      && (state.selected !== null || item !== undefined)) {
+    if (event.key === 'Escape') {
+      // 菜单先关;之后焦点无论如何都回到网格 —— 否则下一次方向键没人接。
+      if (menu !== null) setMenu(null);
+      focusGrid();
+      return;
+    }
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      const itemId = state.selected ?? item?.id ?? null;
+      if (itemId === null) return;
       event.preventDefault();
-      const itemId = state.selected ?? item?.id;
-      if (itemId !== undefined && itemId !== null) setMenu({ x: 24, y: 96, itemId });
+      openMenuAt(itemId);
     }
   };
 
@@ -755,7 +1015,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   /*
    * 弹层挂在触发器旁边(不是根上):定位跟着图标走,面板变宽变窄都不用算坐标。
-   * 排序与列显隐都是「视图」,共用一个弹层,工具栏才只剩 4 个控制件。
+   * 排序已由表头接管,这里只剩列显隐/宽度/顺序 —— 一个弹层一件事。
    */
   const columnsPopover = createElement('div', {
     ref: columnsPanelRef,
@@ -764,38 +1024,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'aria-label': t('surface.columns'),
     'data-testid': 'columns-popover',
   },
-  createElement('div', { className: 'dsh-invest-watchlist-columns-sort' },
-    createElement('select', {
-      className: 'dsh-invest-watchlist-sort-select',
-      'data-testid': 'sort-select',
-      'aria-label': t('chrome.sort'),
-      title: t('chrome.sort'),
-      value: sortKind,
-      onChange: (event: { target: { value: string } }) => {
-        if (document === undefined) return;
-        void store.setView(withSort(view, event.target.value, sort.dir));
-      },
-    }, ...columns.filter((column) => column.visible).map((column) => createElement('option', {
-      key: column.contribution.id,
-      value: columnKind(column.contribution.id),
-    }, typeof column.contribution.title === 'function'
-      ? column.contribution.title()
-      : column.contribution.title))),
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-icon-button',
-      'data-testid': 'sort-dir',
-      'aria-label': t('chrome.sortDir'),
-      title: t('chrome.sortDir'),
-      'aria-pressed': sort.dir === 'desc',
-      onClick: () => {
-        if (document === undefined) return;
-        void store.setView(withSort(view, sortKind, sort.dir === 'asc' ? 'desc' : 'asc'));
-      },
-    }, createElement('span', {
-      className: 'dsh-invest-watchlist-glyph',
-      'aria-hidden': 'true',
-    }, sort.dir === 'asc' ? '↑' : '↓'))),
   ...columns.map((column: ResolvedColumn) => createElement('div', {
     key: column.contribution.id,
     className: 'dsh-invest-watchlist-check',
@@ -812,19 +1040,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       void store.setView(withColumnVisibility(view, columns, column.contribution.id, event.target.checked));
     },
   }),
-  createElement('span', null, typeof column.contribution.title === 'function'
-    ? column.contribution.title()
-    : column.contribution.title),
-  createElement('input', {
-    type: 'number',
-    min: 40,
-    max: 600,
-    value: column.width,
-    style: { width: '52px' },
-    'aria-label': `${column.contribution.id} width`,
-    onChange: (event: { target: { value: string } }) => {
+  createElement('span', { className: 'dsh-invest-watchlist-check-label' },
+    typeof column.contribution.title === 'function'
+      ? column.contribution.title()
+      : column.contribution.title),
+  createElement(WidthInput, {
+    label: typeof column.contribution.title === 'function'
+      ? column.contribution.title()
+      : column.contribution.title,
+    width: column.width,
+    t,
+    onCommit: (width: number) => {
       if (document === undefined) return;
-      void store.setView(withColumnWidth(view, columns, column.contribution.id, Number(event.target.value)));
+      void store.setView(withColumnWidth(view, columns, column.contribution.id, width));
     },
   }),
   createElement('button', {
@@ -926,6 +1154,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   });
 
   return createElement('div', {
+    ref: rootRef,
     className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}${prefs.colorScheme === 'intl' ? ' is-intl' : ''}`,
     'data-testid': 'watchlist-surface',
   },
@@ -938,6 +1167,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'aria-label': t('tab.title'),
     'data-testid': 'watchlist-toolbar',
   },
+  createElement('span', {
+    className: 'dsh-invest-watchlist-search-icon',
+    'aria-hidden': 'true',
+  }, createElement(SearchGlyph, null)),
   createElement('input', {
     ref: searchRef,
     className: 'dsh-invest-watchlist-search',
@@ -1047,9 +1280,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             density: prefs.density,
             t,
             locale,
+            sort,
+            onSort: handleSort,
             onSelect: (item: { id: string }) => selectItem(item.id),
             onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(ids),
-            onContextMenu: (item: { id: string }, x: number, y: number) => setMenu({ x, y, itemId: item.id }),
+            /*
+             * 右键先选中再开菜单。不选的话「置顶/从自选移除」作用于**上一个**
+             * 选中行 —— 菜单明明开在 SOL 上,删掉的却是 ETH。
+             */
+            onContextMenu: (item: { id: string }, x: number, y: number) => {
+              if (state.selected !== item.id) selectItem(item.id);
+              setMenu({ x, y, itemId: item.id });
+            },
             onKeyDown,
           })),
       /*
@@ -1094,6 +1336,43 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       y: menu.y,
       label: t('tab.title'),
       items: menuActions(menu.itemId),
-      onClose: () => setMenu(null),
-    }));
+      // 菜单关掉后焦点回网格:否则按一次 Esc 焦点就掉到 body 上,方向键没人接。
+      onClose: () => { setMenu(null); focusGrid(); },
+    }),
+  pendingRemove === null
+    ? null
+    : createElement('div', {
+      className: 'dsh-invest-watchlist-confirm',
+      'data-testid': 'confirm-overlay',
+    },
+    /*
+     * 就地弹层(不是 window.confirm):宿主的 confirm 是同步阻塞的原生框,样式
+     * 不可控、也挡不住「移除」真正对应的那一行是哪只票。这里显式写出代码。
+     */
+    createElement('div', {
+      ref: removeDialogRef,
+      className: 'dsh-invest-watchlist-confirm-box',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'dsh-invest-watchlist-confirm-title',
+      'data-testid': 'confirm-remove',
+    },
+    createElement('div', {
+      id: 'dsh-invest-watchlist-confirm-title',
+      className: 'dsh-invest-watchlist-confirm-title',
+    }, t('confirm.remove', { code: removeCodeOf(pendingRemove) })),
+    createElement('div', { className: 'dsh-invest-watchlist-confirm-actions' },
+      createElement('button', {
+        type: 'button',
+        ref: removeCancelRef,
+        className: 'dsh-invest-watchlist-button',
+        'data-testid': 'confirm-cancel',
+        onClick: () => { closeRemove(true); },
+      }, t('confirm.cancel')),
+      createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-watchlist-button is-danger',
+        'data-testid': 'confirm-accept',
+        onClick: confirmRemove,
+      }, t('confirm.removeAction'))))));
 }
