@@ -528,6 +528,32 @@ describe('工作区列表', () => {
   });
 });
 
+describe('布局弹窗定位', () => {
+  it('按 topbar 触发的实际位置落在按钮下方', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    const root = view.query('.dsh-invest-chart-root') as HTMLElement;
+    const trigger = document.createElement('button');
+    trigger.className = 'vela-widget-action-left';
+    document.body.appendChild(trigger);
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width: 1000, height: 700, right: 1000, bottom: 700, x: 0, y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+      left: 200, top: 30, width: 34, height: 30, right: 234, bottom: 60, x: 200, y: 30,
+      toJSON: () => ({}),
+    } as DOMRect);
+    await flush(() => { window.dispatchEvent(new Event(OPEN_LAYOUT_EVENT)); });
+    const popover = document.querySelector<HTMLElement>('.dsh-invest-layout-popover')!;
+    expect(popover.style.left).toBe('200px');
+    expect(popover.style.top).toBe('64px');
+    trigger.remove();
+    view.unmount();
+  });
+});
+
 describe('workspace 状态存储', () => {
   it('控制器拿到 Vela storage 适配器;get/set 走 chart.json', async () => {
     const calls: string[] = [];
