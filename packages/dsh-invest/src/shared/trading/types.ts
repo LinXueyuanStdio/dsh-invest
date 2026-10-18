@@ -105,6 +105,8 @@ export interface TradingRun {
   readonly riskPolicies: readonly RiskPolicyRef[];
   readonly riskLimitsSnapshot?: RiskLimits;
   readonly dataProviderId?: string;
+  /** 订单门 latch；持久化在 checkpoint，宿主重启后仍生效。 */
+  readonly killSwitch?: boolean;
   readonly createdAt: number;
   readonly startedAt?: number;
   readonly stoppedAt?: number;

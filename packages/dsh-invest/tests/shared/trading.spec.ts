@@ -144,6 +144,7 @@ describe('trading schema required-field branches', () => {
     expect(parsePortfolio({ ...basePortfolio, name: '' }).ok).toBe(false);
     expect(parsePortfolio({ ...basePortfolio, slug: 'x' }).ok).toBe(false);
     const baseRun = { id: 'r', slug: 'main', name: 'R', portfolioId: 'p', accountId: 'a', executionMode: 'paper', riskMode: 'autonomous' };
+    expect(parseRun({ ...baseRun, killSwitch: true }).ok && (parseRun({ ...baseRun, killSwitch: true }) as { value: { killSwitch?: boolean } }).value.killSwitch).toBe(true);
     expect(parseRun({ ...baseRun, id: '' }).ok).toBe(false);
     expect(parseRun({ ...baseRun, slug: 'x' }).ok).toBe(false);
     expect(parseRun({ ...baseRun, name: '' }).ok).toBe(false);
