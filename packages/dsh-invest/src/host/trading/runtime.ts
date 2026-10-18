@@ -37,7 +37,7 @@ import { createFileStore, type FileStore } from './file-store.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
-import { createPaperExecutor, type PaperExecutor, type PaperPosition } from './paper.ts';
+import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
 
 /** 建 Run 的输入。 */
@@ -409,6 +409,55 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const run = runs.get(runId);
     if (run === undefined) throw new Error('run-not-found');
     return run;
+  }
+
+  async function rebuildPaperFromJournals(): Promise<void> {
+      const accountsSnapshot = await accounts.read();
+      const byAccount = new Map<string, { cash: number; positions: Map<string, { qty: number; avgPrice: number }>; fills: PaperFill[] }>();
+      for (const account of accountsSnapshot.items) {
+        byAccount.set(account.id, { cash: account.balance ?? 10_000, positions: new Map(), fills: [] });
+      }
+      const fills: PaperFill[] = [];
+      for (const run of runs.values()) {
+        const transactions = await journalOf(run).read('transactions');
+        for (const record of transactions.records) {
+          if (record['type'] !== 'fill') continue;
+          const fill = record['fill'] as Record<string, unknown> | undefined;
+          if (fill === undefined || typeof fill['accountId'] !== 'string' || typeof fill['instrumentId'] !== 'string'
+            || (fill['side'] !== 'buy' && fill['side'] !== 'sell') || typeof fill['qty'] !== 'number'
+            || typeof fill['price'] !== 'number' || typeof fill['notional'] !== 'number' || typeof fill['at'] !== 'number'
+            || typeof fill['clientOrderId'] !== 'string') continue;
+          fills.push(fill as unknown as PaperFill);
+        }
+      }
+      fills.sort((a, b) => a.at - b.at);
+      for (const fill of fills) {
+        const account = byAccount.get(fill.accountId);
+        if (account === undefined) continue;
+        account.fills.push(fill);
+        const current = account.positions.get(fill.instrumentId);
+        if (fill.side === 'buy') {
+          account.cash -= fill.notional;
+          const qty = (current?.qty ?? 0) + fill.qty;
+          const avgPrice = current === undefined ? fill.price : (current.qty * current.avgPrice + fill.notional) / qty;
+          account.positions.set(fill.instrumentId, { qty, avgPrice });
+        } else {
+          account.cash += fill.notional;
+          if (current !== undefined) {
+            const qty = current.qty - fill.qty;
+            if (qty <= 0) account.positions.delete(fill.instrumentId);
+            else account.positions.set(fill.instrumentId, { ...current, qty });
+          }
+        }
+      }
+      const rebuilt: PaperAccountSnapshot[] = [...byAccount.entries()].map(([accountId, account]) => ({
+        accountId,
+        cash: account.cash,
+        positions: [...account.positions.entries()].map(([instrumentId, position]) => ({ instrumentId, ...position })),
+        fills: account.fills,
+      }));
+      paper.restore({ schemaVersion: 1, accounts: rebuilt });
+      await savePaper();
   }
 
   return {
@@ -806,6 +855,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async recover() {
       if (recovered) return;
       recovered = true;
+      let paperMissing = false;
       try {
         const paperText = await store.readText('paper.json');
         try {
@@ -815,6 +865,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         }
       } catch (error) {
         if (errorCodeOf(error) !== 'ENOENT') throw error;
+        paperMissing = true;
       }
       try {
         const text = await store.readText('approvals.json');
@@ -877,6 +928,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           }
         }
       }
+      if (paperMissing) await rebuildPaperFromJournals();
     },
 
     positions(accountId) {

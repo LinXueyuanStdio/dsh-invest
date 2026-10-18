@@ -294,6 +294,52 @@ describe('trading runtime', () => {
     expect(next.positions('a1')).toEqual([]);
   });
 
+  it('rebuilds paper state from journals when the snapshot is missing', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'rebuild', slug: 'rebuild' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.004, limitPrice: 50000, basis: '' },
+    });
+    await rm(join(root, 'paper.json'));
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.positions('a1')).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 0.006, avgPrice: 60000 }]);
+    await next.startRun(run.id);
+    const duplicate = await next.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    expect(duplicate).toMatchObject({ ok: true, duplicate: true });
+  });
+
+  it('rebuilds a flat account from journals', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'flat', slug: 'flat' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.005, limitPrice: 60000, basis: '' },
+    });
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.005, limitPrice: 60000, basis: '' },
+    });
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c3', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await rm(join(root, 'paper.json'));
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.positions('a1')).toEqual([]);
+  });
+
   it('rejects a corrupt paper snapshot', async () => {
     await writeFile(join(root, 'paper.json'), '{bad');
     const next = createTradingRuntime({ root, now: () => 2000 });
