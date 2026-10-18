@@ -115,4 +115,6 @@ export interface ChartController {
   replayStop(): void;
   /** 显示/隐藏 Vela 自带的回放水印。 */
   setReplayWatermark(visible: boolean): void;
+  /** 整个 workspace 的可持久化状态(多 cell / 布局 / 同步)。 */
+  getWorkspaceState(): unknown;
 }

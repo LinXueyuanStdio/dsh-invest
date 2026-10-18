@@ -448,6 +448,35 @@ describe('卸载', () => {
   });
 });
 
+describe('workspace 状态存储', () => {
+  it('控制器拿到 Vela storage 适配器;get/set 走 chart.json', async () => {
+    const calls: string[] = [];
+    mountTestShell([
+      okDocument(DEFAULT_CHART_DOCUMENT),
+      okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
+      okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
+    ]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    const storage = controller().options['workspaceStorage'] as {
+      get(): Promise<string | null>;
+      set(key: string, value: string): Promise<void>;
+    };
+    expect(storage).toBeDefined();
+    calls.push(String(await storage.get()));
+    await storage.set('dsh-invest-workspace', JSON.stringify({ layout: '1' }));
+    expect(JSON.parse(calls[0]!).layout).toBe('1');
+    view.unmount();
+
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const bare = mount(createElement(ChartPage, { t }));
+    await settle();
+    const bareStorage = controller().options['workspaceStorage'] as { get(): Promise<string | null> };
+    await expect(bareStorage.get()).resolves.toBeNull();
+    bare.unmount();
+  });
+});
+
 describe('扩展桥的失败路径', () => {
   it('回放调速写设置失败:第一行给出保存失败', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, (init) => {

@@ -74,6 +74,7 @@ export const fake = {
   /** 让 setSymbol 拒绝:验证切换失败有可见说明。 */
   failSetSymbol: false,
   failReplayStart: false,
+  workspaceState: undefined as unknown,
   replayBounds: null as { oldest: number; newest: number } | null,
   /** 清空(`beforeEach` 用)。 */
   reset(): void {
@@ -86,6 +87,7 @@ export const fake = {
     fake.failMount = false;
     fake.failSetSymbol = false;
     fake.failReplayStart = false;
+    fake.workspaceState = undefined;
     fake.replayBounds = null;
   },
 };
@@ -228,6 +230,7 @@ function makeController(
     },
 
     setReplayWatermark() { /* 假实现 */ },
+    getWorkspaceState() { return fake.workspaceState; },
 
     emitStatus(status) {
       for (const listener of [...statusListeners]) listener(status);

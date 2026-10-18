@@ -315,6 +315,41 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     const engines = shell.engines;
     const documents = shell.documents;
 
+    /** Vela 的 workspace 状态写入 chart.json.workspace;CAS 与 root 摘要共用文档客户端。 */
+    async function writeWorkspace(state: unknown): Promise<void> {
+      for (let attempt = 0; ; attempt += 1) {
+        const current = await documents.read();
+        const result = await documents.commit({ workspace: state }, current.revision);
+        if (result.ok) return;
+        if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
+        throw new Error('message' in result ? result.message : result.code);
+      }
+    }
+
+    let workspaceWrite: Promise<void> = Promise.resolve();
+    const workspaceStorage = {
+      async get() {
+        try {
+          const current = await documents.read();
+          return current.document.workspace === undefined
+            ? null
+            : JSON.stringify(current.document.workspace);
+        } catch {
+          return null;
+        }
+      },
+      set(_key: string, value: string) {
+        workspaceWrite = workspaceWrite.then(async () => {
+          try {
+            await writeWorkspace(JSON.parse(value) as unknown);
+          } catch (error) {
+            setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
+          }
+        });
+        return workspaceWrite;
+      },
+    };
+
     let disposed = false;
     let controller: ChartController | undefined;
     let sync: DrawingSync | undefined;
@@ -483,6 +518,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       }
 
       const document = read.document;
+      const hasWorkspace = document.workspace !== undefined;
       let created: ChartController | undefined;
       try {
         const vela = await import('../chart/vela-controller.ts');
@@ -503,11 +539,17 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>.HOST` 无人认领。
           providers: vela.createVelaProviders(providerIdsOf(settingsRef.current)),
           engines: engineFactories(engines),
+          initialLayout: '1',
+          workspaceStorage,
           symbol: document.symbol,
           timeframe: document.timeframe,
-          ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
-          ...(viewIsUsable(document.view, document.timeframe) ? { visibleRange: document.view } : {}),
-          ...(document.config === undefined ? {} : { config: document.config }),
+          ...(hasWorkspace
+            ? {}
+            : {
+              ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
+              ...(viewIsUsable(document.view, document.timeframe) ? { visibleRange: document.view } : {}),
+              ...(document.config === undefined ? {} : { config: document.config }),
+            }),
           onViewportChange: (from, to) => { scheduleView(from, to); },
           onConfigChange: (config) => { scheduleConfig(config); },
           onStudiesChange: (studies) => { void persistStudies(studies); },
@@ -517,6 +559,10 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
             void persistPriceStyle(style);
           },
           engine: engines.get('pine'),
+          onActiveCellChange: (symbol, timeframe) => {
+            documentStateRef.current = { ...documentStateRef.current, symbol, timeframe };
+            setDocumentState(documentStateRef.current);
+          },
           onMarketChange: (symbol, timeframe) => {
             const previous = documentStateRef.current;
             documentStateRef.current = { ...previous, symbol, timeframe };
@@ -615,7 +661,19 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         sync.start();
       }
 
-      void restore(created, document.drawings, document.studies);
+      if (!hasWorkspace) {
+        // 旧单图文档没有 workspace:先铺 root 的指标/画线,再把这一份状态升级成
+        // Vela 的 workspace 文档。之后 root 只作为兼容摘要,不再参与恢复。
+        void (async () => {
+          try {
+            await restore(created, document.drawings, document.studies);
+            const state = created?.getWorkspaceState();
+            if (state !== undefined) await writeWorkspace(state);
+          } catch (error) {
+            setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
+          }
+        })();
+      }
     })();
 
     return () => {

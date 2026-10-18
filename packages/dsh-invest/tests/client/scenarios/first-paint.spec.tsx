@@ -77,6 +77,8 @@ interface Server {
   reads: number;
   revision: number;
   document: ChartDocument;
+  failCommits: boolean;
+  failReads: boolean;
 }
 
 /** 造一台替身服务并挂上真壳。 */
@@ -107,6 +109,8 @@ function mountServer(options: {
     reads: 0,
     revision: 3,
     document,
+    failCommits: false,
+    failReads: false,
   };
   const ok = (body: unknown): FetchResponseLike => ({
     ok: true,
@@ -117,6 +121,7 @@ function mountServer(options: {
     // 设置与文档共用注入的传输层:设置请求不能被算进 /chart 的读计数。
     if (input.includes('/settings')) return ok({ settings: DEFAULT_SETTINGS });
     if ((init?.method ?? 'GET') === 'GET') {
+      if (state.failReads) return { ok: false, status: 500, json: async () => ({ message: '读失败' }) };
       if (options.hangRead === true) {
         return new Promise<FetchResponseLike>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => reject(new Error('aborted by timeout')));
@@ -132,7 +137,7 @@ function mountServer(options: {
       return ok({ document: state.document, revision: state.revision, source: options.source ?? 'file' });
     }
     if (options.hangCommit === true) return new Promise<FetchResponseLike>(() => {});
-    if (options.failCommit === true) {
+    if (options.failCommit === true || state.failCommits) {
       return { ok: false, status: 500, json: async () => ({ message: '磁盘满' }) };
     }
     state.posts += 1;
@@ -479,6 +484,64 @@ describe('失败面:不留在永恒的转圈', () => {
 
     expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain('未能恢复');
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+});
+
+describe('workspace 文档', () => {
+  it('已有 workspace 时不再铺 root 单图;active cell 回调更新第一行', async () => {
+    mountServer({ document: { ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } } });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(controller().options['drawings']).toBeUndefined();
+    expect(controller().options['studies']).toBeUndefined();
+    await flush(async () => {
+      (controller().options['onActiveCellChange'] as (symbol: string, timeframe: string) => void)('COINBASE.HOST:BTC-USD', '60');
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    });
+    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
+    view.unmount();
+    await microtasks();
+  });
+
+  it('首次写 workspace 失败:第一行提示,不假装已保存', async () => {
+    fake.workspaceState = { layout: '1' };
+    mountServer({ failCommit: true });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(view.text()).toContain(DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''));
+    view.unmount();
+    await microtasks();
+  });
+
+  it('storage get/set 的失败路径被收口', async () => {
+    const server = mountServer({ document: { ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } } });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    const storage = controller().options['workspaceStorage'] as {
+      get(): Promise<string | null>;
+      set(key: string, value: string): Promise<void>;
+    };
+    await expect(storage.get()).resolves.toContain('layout');
+    server.failCommits = true;
+    await flush(async () => {
+      await storage.set('dsh-invest-workspace', JSON.stringify({ layout: '1' }));
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''));
+    view.unmount();
+    await microtasks();
+  });
+
+  it('storage.get 读失败时返回 null,不把页面卡在错误上', async () => {
+    const server = mountServer({ document: { ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } } });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    const storage = controller().options['workspaceStorage'] as { get(): Promise<string | null> };
+    server.failCommits = false;
+    server.failReads = true;
+    await expect(storage.get()).resolves.toBeNull();
     view.unmount();
     await microtasks();
   });
