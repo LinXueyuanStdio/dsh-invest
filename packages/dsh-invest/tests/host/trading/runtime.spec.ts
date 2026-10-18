@@ -189,7 +189,7 @@ describe('trading runtime', () => {
   });
 
   it('persists pending approvals across a restart', async () => {
-    const pending = runtime.approvals.open({ runId: 'r1', summary: 'buy BTC' });
+    const pending = runtime.approvals.open({ runId: 'r1', summary: 'buy BTC', order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 } });
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     const restarted = createTradingRuntime({ root, now: () => 3000 });
     await restarted.recover();

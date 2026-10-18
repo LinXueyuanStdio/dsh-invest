@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createApprovalQueue } from '../../../src/host/trading/approval-queue.ts';
 
+const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
+
 describe('approval queue', () => {
   it('uses defaults when no options are given', () => {
     const queue = createApprovalQueue();
-    expect(queue.open({ runId: 'r', summary: 'x' }).status).toBe('pending');
+    expect(queue.open({ runId: 'r', summary: 'x', order }).status).toBe('pending');
   });
 
   it('opens, lists, decides and consumes', () => {
     const queue = createApprovalQueue({ now: () => 1000 });
-    const entry = queue.open({ runId: 'r1', summary: 'buy 1 BTC' });
+    const entry = queue.open({ runId: 'r1', summary: 'buy 1 BTC', order });
     expect(queue.list()).toHaveLength(1);
     expect(queue.decide(entry.id, 'allowed-once')).toMatchObject({ status: 'approved' });
     expect(queue.decide(entry.id, 'rejected')).toBeUndefined();
@@ -20,11 +22,11 @@ describe('approval queue', () => {
   it('rejects, expires and caps the queue', () => {
     let at = 1000;
     const queue = createApprovalQueue({ now: () => at, ttlMs: 10, limit: 1 });
-    const entry = queue.open({ runId: 'r1', summary: 'x' });
+    const entry = queue.open({ runId: 'r1', summary: 'x', order });
     expect(queue.decide(entry.id, 'rejected')).toMatchObject({ status: 'rejected' });
-    const second = queue.open({ runId: 'r1', summary: 'y' });
+    const second = queue.open({ runId: 'r1', summary: 'y', order });
     expect(queue.consume(second.id)).toMatchObject({ status: 'pending' });
-    expect(() => queue.open({ runId: 'r1', summary: 'z' })).toThrow('queue-full');
+    expect(() => queue.open({ runId: 'r1', summary: 'z', order })).toThrow('queue-full');
     at = 2000;
     expect(queue.list()).toEqual([]);
     expect(queue.consume(second.id)).toBeUndefined();
@@ -34,17 +36,17 @@ describe('approval queue', () => {
   it('emits audit events and survives an audit failure', () => {
     const events: string[] = [];
     const queue = createApprovalQueue({ now: () => 1, onEvent: (event) => { events.push(event.type); } });
-    const entry = queue.open({ runId: 'r', summary: 'x' });
+    const entry = queue.open({ runId: 'r', summary: 'x', order });
     queue.decide(entry.id, 'rejected');
     expect(events).toEqual(['approval.opened', 'approval.decided']);
     const broken = createApprovalQueue({ now: () => 1, onEvent: () => { throw new Error('audit'); } });
-    expect(broken.open({ runId: 'r', summary: 'y' }).status).toBe('pending');
+    expect(broken.open({ runId: 'r', summary: 'y', order }).status).toBe('pending');
   });
 
   it('snapshots and restores live entries only', () => {
     let at = 1000;
     const queue = createApprovalQueue({ now: () => at, ttlMs: 100 });
-    const entry = queue.open({ runId: 'r', summary: 'x' });
+    const entry = queue.open({ runId: 'r', summary: 'x', order });
     const snapshot = queue.snapshot();
     const restored = createApprovalQueue({ now: () => at, ttlMs: 100 });
     restored.restore(snapshot);
@@ -59,6 +61,6 @@ describe('approval queue', () => {
 
   it('truncates the summary', () => {
     const queue = createApprovalQueue({ now: () => 1 });
-    expect(queue.open({ runId: 'r', summary: 'x'.repeat(1000) }).summary).toHaveLength(500);
+    expect(queue.open({ runId: 'r', summary: 'x'.repeat(1000), order }).summary).toHaveLength(500);
   });
 });

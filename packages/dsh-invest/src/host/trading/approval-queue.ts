@@ -14,6 +14,17 @@ import { randomUUID } from 'node:crypto';
 export type ApprovalDecision = 'allowed-once' | 'rejected';
 
 /** 待审批条目。 */
+/** 审批队列保存的原始订单，批准后由调用方用 approvalId 重放。 */
+export interface ApprovalOrder {
+  readonly runId: string;
+  readonly instrumentId: string;
+  readonly side: 'buy' | 'sell';
+  readonly qty: number;
+  readonly limitPrice: number;
+  readonly clientOrderId?: string;
+  readonly basis?: string;
+}
+
 /** 持久化条目：比公开形态多一个过期时刻。 */
 export interface StoredApproval extends PendingApproval {
   readonly expiresAt: number;
@@ -24,13 +35,14 @@ export interface PendingApproval {
   readonly id: string;
   readonly runId: string;
   readonly summary: string;
+  readonly order: ApprovalOrder;
   readonly createdAt: number;
   readonly status: 'pending' | 'approved' | 'rejected';
 }
 
 /** 队列。 */
 export interface ApprovalQueue {
-  open(input: { runId: string; summary: string }): PendingApproval;
+  open(input: { runId: string; summary: string; order: ApprovalOrder }): PendingApproval;
   list(): readonly PendingApproval[];
   decide(id: string, decision: ApprovalDecision): PendingApproval | undefined;
   consume(id: string): PendingApproval | undefined;
@@ -75,13 +87,14 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
         id: `appr_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: input.runId,
         summary: input.summary.slice(0, 500),
+        order: input.order,
         createdAt: at,
         expiresAt: at + ttlMs,
         status: 'pending' as const,
       };
       entries.set(entry.id, entry);
       try { options.onEvent?.({ type: 'approval.opened', id: entry.id, runId: entry.runId, status: entry.status }); } catch { /* 审计失败不影响队列 */ }
-      return { id: entry.id, runId: entry.runId, summary: entry.summary, createdAt: entry.createdAt, status: entry.status };
+      return { id: entry.id, runId: entry.runId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status };
     },
     list() {
       prune();
@@ -94,14 +107,14 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
       const next = { ...entry, status: decision === 'allowed-once' ? 'approved' as const : 'rejected' as const };
       entries.set(id, next);
       try { options.onEvent?.({ type: 'approval.decided', id: next.id, runId: next.runId, status: next.status }); } catch { /* 审计失败不影响队列 */ }
-      return { id: next.id, runId: next.runId, summary: next.summary, createdAt: next.createdAt, status: next.status };
+      return { id: next.id, runId: next.runId, summary: next.summary, order: next.order, createdAt: next.createdAt, status: next.status };
     },
     consume(id) {
       prune();
       const entry = entries.get(id);
       if (entry === undefined) return undefined;
       if (entry.status !== 'pending') entries.delete(id);
-      return { id: entry.id, runId: entry.runId, summary: entry.summary, createdAt: entry.createdAt, status: entry.status };
+      return { id: entry.id, runId: entry.runId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status };
     },
 
     snapshot() {

@@ -12,7 +12,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react';
 import type { TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
-import type { TradingApi } from '../trading-api.ts';
+import type { PendingApproval, TradingApi } from '../trading-api.ts';
 
 /** 页面入参。 */
 export interface ActivityPageProps {
@@ -37,6 +37,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
   const [selectedRun, setSelectedRun] = useState('');
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
+  const [approvals, setApprovals] = useState<readonly PendingApproval[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
 
@@ -48,8 +49,9 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     }
     setLoading(true);
     try {
-      const [entries, state] = await Promise.all([client.readAudit(100), client.readState()]);
+      const [entries, state, pending] = await Promise.all([client.readAudit(100), client.readState(), client.listApprovals()]);
       setAudit(entries);
+      setApprovals(pending.filter((entry) => entry.status === 'pending'));
       setRuns(state.runs);
       setSelectedRun((current) => current === '' ? (state.runs[0]?.id ?? '') : current);
       setError(undefined);
@@ -61,6 +63,21 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   }, [client, t]);
 
   useEffect(() => { void load(); }, [load]);
+
+  function decide(approval: PendingApproval, outcome: 'allowed-once' | 'rejected'): void {
+    if (client === undefined) return;
+    void (async () => {
+      try {
+        await client.decideApproval(approval.id, outcome);
+        if (outcome === 'allowed-once') {
+          await client.placeOrder({ ...approval.order, approvalId: approval.id });
+        }
+        await load();
+      } catch (caught) {
+        setError(messageOf(caught));
+      }
+    })();
+  }
 
   useEffect(() => {
     if (client === undefined || selectedRun === '') return;
@@ -89,6 +106,22 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       </header>
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
       {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null}
+      <section className="dsh-invest-trade-section">
+        <h3>{t('activity.approvals')}</h3>
+        <ul className="dsh-invest-trade-list">
+          {approvals.map((approval) => (
+            <li key={approval.id} className="dsh-invest-trade-muted">
+              {approval.summary}
+              <span className="dsh-invest-trade-actions">
+                <button type="button" onClick={() => { decide(approval, 'allowed-once'); }}>{t('trading.order.approve')}</button>
+                <button type="button" onClick={() => { decide(approval, 'rejected'); }}>{t('trading.order.reject')}</button>
+              </span>
+            </li>
+          ))}
+          {approvals.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.noApprovals')}</li> : null}
+        </ul>
+      </section>
+
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.audit')}</h3>
         <ul className="dsh-invest-trade-list">

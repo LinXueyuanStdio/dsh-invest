@@ -94,7 +94,7 @@ describe('trading api', () => {
   it('lists and decides approvals', async () => {
     const list = apiWith({ approvals: [{ id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending' }] });
     await expect(list.api.listApprovals()).resolves.toHaveLength(1);
-    const decide = apiWith({ approval: { id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'approved' } });
+    const decide = apiWith({ approval: { id: 'ap1', runId: 'r1', summary: 'x', order: { runId: 'r1', instrumentId: 'BTC', side: 'buy', qty: 1, limitPrice: 1 }, createdAt: 1, status: 'approved' } });
     await expect(decide.api.decideApproval('ap1', 'allowed-once')).resolves.toMatchObject({ status: 'approved' });
     expect(decide.calls[0]?.url).toBe('/dsh-invest/trading/approvals/ap1/decide');
   });
