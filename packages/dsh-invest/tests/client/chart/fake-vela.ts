@@ -38,6 +38,10 @@ export interface FakeVelaController extends ChartController {
   readonly options: Record<string, unknown>;
   emitStatus(status: ChartStatus): void;
   emitDrawings(drawings: Drawing[]): void;
+  /** 模拟 Vela 的指标事件。 */
+  emitStudies(studies: Study[]): void;
+  /** 模拟 Vela 的 `priceStyle:change`。 */
+  emitPriceStyle(style: string): void;
   /** 模拟 Vela 的 `market:changed`(顶栏切市场)。 */
   emitMarketChange(symbol: string, timeframe: string): void;
 }
@@ -172,6 +176,16 @@ function makeController(
     emitDrawings(drawings) {
       state.drawings = drawings;
       for (const listener of [...drawingListeners]) listener(drawings);
+    },
+
+    emitStudies(studies) {
+      const report = options['onStudiesChange'];
+      if (typeof report === 'function') report(studies);
+    },
+
+    emitPriceStyle(style) {
+      const report = options['onPriceStyleChange'];
+      if (typeof report === 'function') report(style);
     },
 
     emitMarketChange(symbol, timeframe) {
