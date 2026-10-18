@@ -261,3 +261,13 @@ describe('全部源(含直连)都禁用', () => {
     expect(settings.activeProvider).toBe('binance');
   });
 });
+
+
+describe('general', () => {
+  it('非法回放间隔回到出厂值,compact 只认布尔', () => {
+    expect(normalizeSettings({ general: { replayIntervalMs: 'x', compact: 'yes' } }).general)
+      .toEqual({ replayIntervalMs: 1000, compact: false });
+    expect(normalizeSettings({ general: { replayIntervalMs: 99999 } }).general.replayIntervalMs)
+      .toBe(5000);
+  });
+});

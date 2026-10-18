@@ -126,8 +126,17 @@ export interface ProviderProxySettings {
   url: string;
 }
 
+/** 通用界面/回放偏好。 */
+export interface GeneralSettings {
+  /** 回放播放间隔(ms);250–5000。 */
+  replayIntervalMs: number;
+  /** 紧凑模式:减小图表 header 与画布之间的间距。 */
+  compact: boolean;
+}
+
 /** 一份完整的设置。 */
 export interface InvestSettings {
+  general: GeneralSettings;
   schemaVersion: number;
   proxy: ProxySettings;
   /** 当前数据源的 provider id(不是标的里的 `BINANCE.HOST` 写法)。 */
@@ -143,8 +152,14 @@ export interface InvestSettings {
  * `proxy.url` 给一个示例值而不是空串:空串 + 勾选是「我启用了但没填」,而设置页
  * 需要一个能直接点保存的起点。默认关闭,所以这个值不会自己生效。
  */
+export const DEFAULT_GENERAL: GeneralSettings = {
+  replayIntervalMs: 1000,
+  compact: false,
+};
+
 export const DEFAULT_SETTINGS: InvestSettings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,
+  general: { ...DEFAULT_GENERAL },
   proxy: { enabled: false, url: 'http://127.0.0.1:7890' },
   activeProvider: BUILTIN_PROVIDERS[0]!.id,
   builtins: BUILTIN_PROVIDERS.map((preset) => ({
@@ -277,6 +292,19 @@ function normalizeDirect(raw: unknown): DirectProviderSettings[] {
   });
 }
 
+/** 规整通用偏好:数字夹在合理范围,布尔只认真值。 */
+function normalizeGeneral(raw: unknown): GeneralSettings {
+  const item = asRecord(raw);
+  if (item === undefined) return { ...DEFAULT_GENERAL };
+  const interval = item['replayIntervalMs'];
+  return {
+    replayIntervalMs: typeof interval === 'number' && Number.isFinite(interval)
+      ? Math.max(250, Math.min(5000, Math.round(interval)))
+      : DEFAULT_GENERAL.replayIntervalMs,
+    compact: flagOf(item['compact'], DEFAULT_GENERAL.compact),
+  };
+}
+
 /** 规整代理:enabled 只认布尔;url 保留原文(合法性由使用方判断并告警)。 */
 function normalizeProxy(raw: unknown): ProxySettings {
   const item = asRecord(raw);
@@ -325,6 +353,7 @@ function normalizeActive(
 function defaultSettings(): InvestSettings {
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
+    general: { ...DEFAULT_GENERAL },
     proxy: { ...DEFAULT_SETTINGS.proxy },
     activeProvider: DEFAULT_SETTINGS.activeProvider,
     builtins: DEFAULT_SETTINGS.builtins.map((provider) => ({ ...provider })),
@@ -347,6 +376,7 @@ export function normalizeSettings(raw: unknown): InvestSettings {
   return {
     // 版本号由代码决定:让调用方写它等于允许把文件写成一个我们不认识的版本。
     schemaVersion: SETTINGS_SCHEMA_VERSION,
+    general: normalizeGeneral(record['general']),
     proxy: normalizeProxy(record['proxy']),
     activeProvider: normalizeActive(record['activeProvider'], builtins, custom, direct),
     builtins,

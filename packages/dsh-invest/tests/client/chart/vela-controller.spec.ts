@@ -15,9 +15,29 @@ const state = vi.hoisted(() => ({
 vi.mock('@luxalgo/vela/workspace', () => {
   class Workspace {
     private readonly cellValue: unknown;
+    readonly replay: unknown;
     constructor() {
       state.created += 1;
       this.cellValue = { chart: state.chart };
+      const replayState = {
+        active: false, playing: false, cursorTime: null as number | null,
+        remaining: 0, nextTime: null as number | null, intervalMs: 1000,
+      };
+      const listeners = new Set<() => void>();
+      const notify = () => { for (const cb of listeners) cb(); };
+      this.replay = {
+        get state() { return replayState; },
+        bounds: { first: 10, last: 20 },
+        async start() { replayState.active = true; replayState.cursorTime = 10; notify(); },
+        step() { replayState.cursorTime = 11; notify(); },
+        play() { replayState.playing = true; notify(); },
+        pause() { replayState.playing = false; notify(); },
+        stop() { replayState.active = false; notify(); },
+        on(_event: string, cb: () => void) {
+          listeners.add(cb);
+          return () => { listeners.delete(cb); };
+        },
+      };
     }
     cell(): unknown { return this.cellValue; }
     destroy(): void { /* 假实现 */ }
@@ -106,6 +126,7 @@ describe('指标与图表类型事件', () => {
     const onPriceStyle = vi.fn();
     const onViewport = vi.fn();
     const onConfig = vi.fn();
+    const onReplay = vi.fn();
     const controller = createVelaController(document.createElement('div'), {
       theme: 'light',
       providers: {},
@@ -116,9 +137,11 @@ describe('指标与图表类型事件', () => {
       onPriceStyleChange: onPriceStyle,
       onViewportChange: onViewport,
       onConfigChange: onConfig,
+      onReplayChange: (next: unknown) => { onReplay(next); },
       visibleRange: { from: 1, to: 2 },
       config: { grid: false },
     });
+    expect(controller.replayState().active).toBe(false);
     controller.mount(document.createElement('div'));
     expect(state.chart).toBeDefined();
 
@@ -145,6 +168,18 @@ describe('指标与图表类型事件', () => {
     await expect(controller.addStudy({
       id: 'bad', language: 'pine', visible: true, title: 'empty',
     })).rejects.toThrow(/既没有源码也没有原生类型/);
+    await controller.replayStart();
+    expect(controller.replayBounds()).toEqual({ oldest: 10, newest: 20 });
+    expect(controller.replayState().active).toBe(true);
+    controller.replayStep();
+    expect(controller.replayState().cursorTime).toBe(11);
+    controller.replayPlay();
+    expect(controller.replayState().playing).toBe(true);
+    controller.replayPause();
+    expect(controller.replayState().playing).toBe(false);
+    controller.replayStop();
+    expect(controller.replayState().active).toBe(false);
+
     controller.destroy();
     expect(state.created).toBe(1);
   });

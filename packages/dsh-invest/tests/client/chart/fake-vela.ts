@@ -29,6 +29,11 @@ export interface FakeVelaCalls {
   readonly setDrawings: Drawing[][];
   readonly addStudy: Study[];
   readonly ensureProviders: string[][];
+  replayStart: number;
+  replayStep: number;
+  replayPlay: number;
+  replayPause: number;
+  replayStop: number;
 }
 
 /** 页面用例能读到的替身。 */
@@ -44,6 +49,8 @@ export interface FakeVelaController extends ChartController {
   emitPriceStyle(style: string): void;
   /** 模拟 Vela 的 `viewport:changed`。 */
   emitViewport(from: number, to: number): void;
+  /** 模拟回放状态回调。 */
+  emitReplay(state: import('../../../src/client/chart/controller.ts').ReplayViewState): void;
   /** 模拟 Vela 的外观配置变化。 */
   emitConfig(config: unknown): void;
   /** 模拟 Vela 的 `market:changed`(顶栏切市场)。 */
@@ -66,6 +73,8 @@ export const fake = {
   failMount: false,
   /** 让 setSymbol 拒绝:验证切换失败有可见说明。 */
   failSetSymbol: false,
+  failReplayStart: false,
+  replayBounds: null as { oldest: number; newest: number } | null,
   /** 清空(`beforeEach` 用)。 */
   reset(): void {
     fake.created.length = 0;
@@ -76,6 +85,8 @@ export const fake = {
     fake.failCreate = false;
     fake.failMount = false;
     fake.failSetSymbol = false;
+    fake.failReplayStart = false;
+    fake.replayBounds = null;
   },
 };
 
@@ -97,8 +108,17 @@ function makeController(
     setDrawings: [],
     addStudy: [],
     ensureProviders: [],
+    replayStart: 0,
+    replayStep: 0,
+    replayPlay: 0,
+    replayPause: 0,
+    replayStop: 0,
   };
   const statusListeners = new Set<(status: ChartStatus) => void>();
+  let replayState = {
+    active: false, playing: false, cursorTime: null as number | null,
+    remaining: 0, nextTime: null as number | null, intervalMs: 1000,
+  };
   const drawingListeners = new Set<(drawings: Drawing[]) => void>();
   const state: ChartState = {
     symbol: String(options['symbol'] ?? 'BINANCE:BTCUSDT'),
@@ -173,6 +193,40 @@ function makeController(
       calls.retry += 1;
     },
 
+    replayBounds() { return fake.replayBounds; },
+    replayState() { return { ...replayState }; },
+    async replayStart() {
+      calls.replayStart += 1;
+      if (fake.failReplayStart) throw new Error('回放不可用');
+      replayState = { active: true, playing: false, cursorTime: 10, remaining: 2, nextTime: 20, intervalMs: 1000 };
+      const report = options['onReplayChange'];
+      if (typeof report === 'function') report({ ...replayState });
+    },
+    replayStep() {
+      calls.replayStep += 1;
+      replayState = { ...replayState, cursorTime: 20, remaining: 1, nextTime: 30 };
+      const report = options['onReplayChange'];
+      if (typeof report === 'function') report({ ...replayState });
+    },
+    replayPlay() {
+      calls.replayPlay += 1;
+      replayState = { ...replayState, playing: true };
+      const report = options['onReplayChange'];
+      if (typeof report === 'function') report({ ...replayState });
+    },
+    replayPause() {
+      calls.replayPause += 1;
+      replayState = { ...replayState, playing: false };
+      const report = options['onReplayChange'];
+      if (typeof report === 'function') report({ ...replayState });
+    },
+    replayStop() {
+      calls.replayStop += 1;
+      replayState = { active: false, playing: false, cursorTime: null, remaining: 0, nextTime: null, intervalMs: 1000 };
+      const report = options['onReplayChange'];
+      if (typeof report === 'function') report({ ...replayState });
+    },
+
     emitStatus(status) {
       for (const listener of [...statusListeners]) listener(status);
     },
@@ -195,6 +249,11 @@ function makeController(
     emitViewport(from, to) {
       const report = options['onViewportChange'];
       if (typeof report === 'function') report(from, to);
+    },
+
+    emitReplay(next) {
+      const report = options['onReplayChange'];
+      if (typeof report === 'function') report(next);
     },
 
     emitConfig(config) {

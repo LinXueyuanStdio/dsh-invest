@@ -305,6 +305,50 @@ describe('第一行:当前数据源 + 设置入口', () => {
   });
 });
 
+describe('回放控件', () => {
+  it('回放启动失败给可读提示;准备中显示占位', async () => {
+    fake.replayBounds = { oldest: 1, newest: 100 };
+    fake.failReplayStart = true;
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    await flush(() => { controller().emitStatus({ kind: 'ready', bars: 10 }); });
+    await flush(() => { (view.query('.dsh-invest-chart-replay-button') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('回放不可用');
+
+    fake.failReplayStart = false;
+    await flush(() => {
+      controller().emitReplay({
+        active: true, playing: false, cursorTime: null, remaining: 2, nextTime: 10, intervalMs: 1000,
+      });
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.replay.preparing']);
+    view.unmount();
+  });
+
+  it('就绪后显示回放;开始/步进/播放/停止都调到控制器', async () => {
+    fake.replayBounds = { oldest: 1, newest: 100 };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    await flush(() => { controller().emitStatus({ kind: 'ready', bars: 10 }); });
+
+    const buttons = () => view.queryAll('.dsh-invest-chart-replay-button');
+    expect(buttons()).toHaveLength(1);
+    await flush(() => { (buttons()[0] as HTMLButtonElement).click(); });
+    expect(controller().calls.replayStart).toBe(1);
+    expect(buttons()).toHaveLength(4);
+
+    await flush(() => { (buttons()[1] as HTMLButtonElement).click(); });
+    expect(controller().calls.replayStep).toBe(1);
+    await flush(() => { (buttons()[2] as HTMLButtonElement).click(); });
+    expect(controller().calls.replayPlay).toBe(1);
+    await flush(() => { (buttons()[3] as HTMLButtonElement).click(); });
+    expect(controller().calls.replayStop).toBe(1);
+    view.unmount();
+  });
+});
+
 describe('第一行的状态与引导', () => {
   it('宿主标的也不显示「宿主缓存」/asOf —— 实现细节只在设置里', async () => {
     fake.asOf = 1729000000000;
@@ -516,7 +560,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     await press(q('.dsh-invest-dialog-state .dsh-invest-dialog-button'));
     await settle();
-    expect(document.querySelectorAll('.dsh-invest-dialog-tab')).toHaveLength(3);
+    expect(document.querySelectorAll('.dsh-invest-dialog-tab')).toHaveLength(4);
     view.unmount();
   });
 
@@ -539,7 +583,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     await press(view.query('.dsh-invest-chart-settings'));
     const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
-    await press(tabs[1] ?? null);
+    await press(tabs[2] ?? null);
     // 第二行(Coinbase)的「设为当前」。
     const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
     await press(use[1] ?? null);
