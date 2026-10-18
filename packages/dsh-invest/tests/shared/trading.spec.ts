@@ -131,3 +131,34 @@ describe('trading schema branches', () => {
     expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(true);
   });
 });
+
+describe('trading schema required-field branches', () => {
+  it('rejects each missing account/portfolio/run/intent field', () => {
+    const baseAccount = { id: 'a', label: 'l', executorId: 'e', mode: 'paper' };
+    expect(parseAccount({ ...baseAccount, id: '' }).ok).toBe(false);
+    expect(parseAccount({ ...baseAccount, label: '' }).ok).toBe(false);
+    expect(parseAccount({ ...baseAccount, executorId: '' }).ok).toBe(false);
+    expect(parseAccount({ ...baseAccount, mode: 'nope' }).ok).toBe(false);
+    const basePortfolio = { id: 'p', name: 'P', slug: 'main' };
+    expect(parsePortfolio({ ...basePortfolio, id: '' }).ok).toBe(false);
+    expect(parsePortfolio({ ...basePortfolio, name: '' }).ok).toBe(false);
+    expect(parsePortfolio({ ...basePortfolio, slug: 'x' }).ok).toBe(false);
+    const baseRun = { id: 'r', slug: 'main', name: 'R', portfolioId: 'p', accountId: 'a', executionMode: 'paper', riskMode: 'autonomous' };
+    expect(parseRun({ ...baseRun, id: '' }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, slug: 'x' }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, name: '' }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, portfolioId: '' }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, accountId: '' }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, executionMode: 'x' }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, riskMode: 'x' }).ok).toBe(false);
+    const baseIntent = { clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 };
+    expect(parseOrderIntent({ ...baseIntent, clientOrderId: '' }).ok).toBe(false);
+    expect(parseOrderIntent({ ...baseIntent, runId: '' }).ok).toBe(false);
+    expect(parseOrderIntent({ ...baseIntent, accountId: '' }).ok).toBe(false);
+    expect(parseOrderIntent({ ...baseIntent, instrumentId: '' }).ok).toBe(false);
+    expect(parseOrderIntent({ ...baseIntent, side: 'x' }).ok).toBe(false);
+    expect(parseOrderIntent({ ...baseIntent, type: 'x' }).ok).toBe(false);
+    expect(parseOrderIntent({ ...baseIntent, qty: 0 }).ok).toBe(false);
+    expect(parseOrderIntent({ ...baseIntent, limitPrice: 0 }).ok).toBe(false);
+  });
+});
