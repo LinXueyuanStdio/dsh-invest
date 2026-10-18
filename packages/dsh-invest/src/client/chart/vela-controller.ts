@@ -445,6 +445,9 @@ export function createVelaController(
       installVelaExtensions();
       workspace = new VelaWorkspace(element, {
         layout: options.initialLayout ?? '1',
+        // 布局选择器/同步开关是这版多 cell 的核心入口;窄栏也保留 Vela desktop
+        // chrome,否则右下角只剩 mobile 底栏,用户找不到 1/2/4 宫格。
+        layoutMode: 'desktop',
         ...(options.workspaceStorage === undefined
           ? {}
           : { persist: 'dsh-invest-workspace', storage: options.workspaceStorage }),
