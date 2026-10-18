@@ -280,6 +280,14 @@ export const DICT_EN = {
   'trading.account.test': 'Test connection',
   'trading.account.tested': 'Connection test passed.',
 
+  'trading.activity': 'Activity',
+  'activity.title': 'Activity and audit',
+  'activity.back': 'Back to trading',
+  'activity.refresh': 'Refresh',
+  'activity.audit': 'Audit',
+  'activity.runs': 'Run status',
+  'activity.empty': 'No records yet.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

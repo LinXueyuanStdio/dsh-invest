@@ -1,0 +1,101 @@
+/**
+ * Activity：工作区审计与 Run 状态的只读面。
+ *
+ * 它不重新计算任何交易逻辑；只把 `audit.jsonl` 与当前 Run 列表按时间/状态摆出来。
+ * 读失败给可重试说明，绝不显示“假装成功”的空表。
+ *
+ * @module dsh-invest/client/components/activity-page
+ */
+
+import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { ArrowLeft, RefreshCw } from 'lucide-react';
+import type { TradingRun } from '../../shared/trading/index.ts';
+import type { Translate } from '../i18n.ts';
+import { getShell } from '../shell.ts';
+import type { TradingApi } from '../trading-api.ts';
+
+/** 页面入参。 */
+export interface ActivityPageProps {
+  readonly t: Translate;
+  /** 测试注入；缺省读页面壳里的客户端。 */
+  readonly api?: TradingApi;
+}
+
+/** 错误句。 */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 活动页。
+ * @param props - 见 {@link ActivityPageProps}。
+ * @returns 右侧栏正文。
+ */
+export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
+  const client = api ?? getShell()?.trading;
+  const [audit, setAudit] = useState<Array<Record<string, unknown>>>([]);
+  const [runs, setRuns] = useState<readonly TradingRun[]>([]);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    if (client === undefined) {
+      setError(t('trading.unavailable'));
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [entries, state] = await Promise.all([client.readAudit(100), client.readState()]);
+      setAudit(entries);
+      setRuns(state.runs);
+      setError(undefined);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [client, t]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  return (
+    <div className="dsh-invest-root dsh-invest-activity-root">
+      <header className="dsh-invest-header">
+        <h2 className="dsh-invest-title">{t('activity.title')}</h2>
+        <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('portfolio')}>
+          <ArrowLeft size={13} aria-hidden="true" /> {t('activity.back')}
+        </button>
+        <button type="button" className="dsh-invest-trade-link" onClick={() => { void load(); }}>
+          <RefreshCw size={13} aria-hidden="true" /> {t('activity.refresh')}
+        </button>
+      </header>
+      {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
+      {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null}
+      <section className="dsh-invest-trade-section">
+        <h3>{t('activity.audit')}</h3>
+        <ul className="dsh-invest-trade-list">
+          {audit.map((entry, index) => (
+            <li key={index} className="dsh-invest-trade-muted">
+              {String(entry['type'] ?? 'event')}
+              {' '}
+              {String(entry['accountId'] ?? entry['state'] ?? entry['latched'] ?? '')}
+            </li>
+          ))}
+          {audit.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.empty')}</li> : null}
+        </ul>
+      </section>
+      <section className="dsh-invest-trade-section">
+        <h3>{t('activity.runs')}</h3>
+        <ul className="dsh-invest-trade-list">
+          {runs.map((run) => (
+            <li key={run.id} className="dsh-invest-trade-muted">
+              {run.name} · {run.status} · {run.riskMode}
+            </li>
+          ))}
+          {runs.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.empty')}</li> : null}
+        </ul>
+      </section>
+    </div>
+  );
+}

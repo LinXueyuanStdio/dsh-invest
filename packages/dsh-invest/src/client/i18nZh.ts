@@ -276,6 +276,14 @@ export const DICT_ZH = {
   'trading.account.test': '测试连接',
   'trading.account.tested': '连接测试通过。',
 
+  'trading.activity': '活动',
+  'activity.title': '活动与审计',
+  'activity.back': '返回交易',
+  'activity.refresh': '刷新',
+  'activity.audit': '审计',
+  'activity.runs': 'Run 状态',
+  'activity.empty': '还没有记录。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
