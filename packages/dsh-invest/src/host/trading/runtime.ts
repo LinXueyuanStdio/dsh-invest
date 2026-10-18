@@ -273,7 +273,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       metrics: {
         startingEquity, equity, pnl,
         returnPct: startingEquity === 0 ? 0 : (pnl / startingEquity) * 100,
-        maxDrawdownPct: stats.drawdownPct, trades: fills.length, winRate: 0, fees: 0,
+        maxDrawdownPct: stats.drawdownPct, trades: fills.length,
+        winRate: stats.wins + stats.losses === 0 ? 0 : (stats.wins / (stats.wins + stats.losses)) * 100,
+        fees: 0,
         exposurePct: equity === 0 ? 0 : (cost / equity) * 100,
       },
     });
@@ -294,6 +296,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     readonly filledNotional: number;
     readonly acceptedOrders: number;
     readonly pnl: number;
+    readonly wins: number;
+    readonly losses: number;
   }
 
   async function accountStats(account: TradingAccount): Promise<AccountStats> {
@@ -333,6 +337,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     let peak = cash;
     let maxDrawdownPct = 0;
     let consecutiveLosses = 0;
+    let wins = 0;
+    let losses = 0;
     for (const fill of fills) {
       const current = open.get(fill.instrumentId);
       if (fill.side === 'buy') {
@@ -347,6 +353,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         if (current !== undefined && current.qty >= fill.qty) {
           const realized = (fill.price - current.avgPrice) * fill.qty;
           consecutiveLosses = realized < 0 ? consecutiveLosses + 1 : 0;
+          if (realized > 0) wins += 1;
+          if (realized < 0) losses += 1;
           const qty = current.qty - fill.qty;
           if (qty === 0) open.delete(fill.instrumentId);
           else open.set(fill.instrumentId, { ...current, qty });
@@ -374,6 +382,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       filledNotional,
       acceptedOrders,
       pnl: equity - (account.balance ?? 0),
+      wins,
+      losses,
     };
   }
 

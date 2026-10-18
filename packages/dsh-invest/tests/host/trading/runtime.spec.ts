@@ -142,6 +142,24 @@ describe('trading runtime', () => {
     await expect(place('c3', 'buy')).resolves.toMatchObject({ ok: false, code: 'consecutive-losses' });
   });
 
+  it('reports a winning close in the win rate', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'win', slug: 'win' });
+    await runtime.startRun(run.id);
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 66000, at: 2 });
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 66000, basis: '' },
+    });
+    const report = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { winRate: number; trades: number } };
+    expect(report.metrics).toMatchObject({ winRate: 100, trades: 2 });
+  });
+
   it('keeps a partial position open after a losing close', async () => {
     const base = account();
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
