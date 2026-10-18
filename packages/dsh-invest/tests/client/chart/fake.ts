@@ -210,6 +210,7 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
     getWorkspaceState() { return undefined; },
     workspaceInfo() { return { id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {} }; },
     setLayout() { /* 假实现 */ },
+    applyWorkspaceState() { /* 假实现 */ },
     setSync() { /* 假实现 */ },
 
     emitDrawings(drawings) {

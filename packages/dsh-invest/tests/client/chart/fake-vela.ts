@@ -35,6 +35,7 @@ export interface FakeVelaCalls {
   replayPause: number;
   replayStop: number;
   layouts: string[];
+  applied: unknown[];
   sync: Array<[string, boolean]>;
 }
 
@@ -118,6 +119,7 @@ function makeController(
     replayPause: 0,
     replayStop: 0,
     layouts: [],
+    applied: [],
     sync: [],
   };
   const statusListeners = new Set<(status: ChartStatus) => void>();
@@ -237,6 +239,7 @@ function makeController(
     getWorkspaceState() { return fake.workspaceState; },
     workspaceInfo() { return { id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {} }; },
     setLayout(id) { calls.layouts.push(String(id)); },
+    applyWorkspaceState(state) { calls.applied.push(state); },
     setSync(kind, enabled) { calls.sync.push([String(kind), Boolean(enabled)]); },
 
     emitStatus(status) {
