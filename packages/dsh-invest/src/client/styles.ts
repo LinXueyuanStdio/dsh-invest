@@ -1120,6 +1120,13 @@ const CSS = `
   overflow-wrap: anywhere;
 }
 
+.dsh-invest-dialog-provider-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  white-space: nowrap;
+}
+
 .dsh-invest-dialog-kind {
   flex: none;
   padding: 0 6px;

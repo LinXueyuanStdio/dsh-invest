@@ -320,6 +320,7 @@ export function PreferencesDialog({
           <span className="dsh-invest-dialog-provider-name">{provider.label}</span>
         </label>
         <span className="dsh-invest-dialog-kind">{t('prefs.data.builtin')}</span>
+        <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}.HOST</code>
         <div className="dsh-invest-dialog-provider-actions">
           <button
             type="button"
@@ -374,6 +375,7 @@ export function PreferencesDialog({
           <span className="dsh-invest-dialog-provider-name">{provider.id}</span>
         </label>
         <span className="dsh-invest-dialog-kind">{t('prefs.data.custom')}</span>
+        <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}.HOST</code>
         <div className="dsh-invest-dialog-provider-actions">
           <button
             type="button"
@@ -509,6 +511,10 @@ export function PreferencesDialog({
         <div className="dsh-invest-dialog-meta-row">
           <dt>{t('prefs.about.license')}</dt>
           <dd><a className="dsh-invest-dialog-link" href={PLUGIN_LICENSE_URL} target="_blank" rel="noreferrer">{PLUGIN_LICENSE}</a></dd>
+        </div>
+        <div className="dsh-invest-dialog-meta-row">
+          <dt>{t('prefs.about.settingsFile')}</dt>
+          <dd><code className="dsh-invest-dialog-provider-code">.dsh-invest/settings.json</code></dd>
         </div>
         <div className="dsh-invest-dialog-meta-row">
           <dt>{t('prefs.about.author')}</dt>

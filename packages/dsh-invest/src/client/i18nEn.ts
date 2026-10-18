@@ -115,6 +115,7 @@ export const DICT_EN = {
   'prefs.about.version': 'Version',
   'prefs.about.build': 'Build',
   'prefs.about.license': 'License',
+  'prefs.about.settingsFile': 'Settings file',
   'prefs.about.author': 'Author',
   'prefs.about.website': 'Website',
   'prefs.about.github': 'GitHub',

@@ -111,6 +111,7 @@ export const DICT_ZH = {
   'prefs.about.version': '版本',
   'prefs.about.build': '构建时间',
   'prefs.about.license': '许可证',
+  'prefs.about.settingsFile': '设置文件',
   'prefs.about.author': '作者',
   'prefs.about.website': '官方网站',
   'prefs.about.github': 'GitHub',
