@@ -224,7 +224,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal))?$/.exec(path);
+    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch))?$/.exec(path);
     if (runMatch !== null) {
       const runId = decodeURIComponent(runMatch[1]!);
       const action = runMatch[2];
@@ -262,6 +262,17 @@ export async function handleTradingRoute(
         const limit = Math.min(Math.max(Number(query.get('limit') ?? 50), 1), 200);
         const journal = await runtime.readJournal(runId, kind);
         send(res, 200, { ...journal, records: journal.records.slice(-limit) });
+        return true;
+      }
+      if (action === 'kill-switch') {
+        const body = await readJson(req);
+        const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+        if (typeof raw.latched !== 'boolean') {
+          send(res, 400, { code: 'bad-args', message: 'latched is required' });
+          return true;
+        }
+        await runtime.setKillSwitch(runId, raw.latched);
+        send(res, 200, { latched: raw.latched });
         return true;
       }
       if (action === 'start') {

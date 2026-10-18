@@ -52,6 +52,7 @@ describe('trading api', () => {
     await api.resumeRun('r1');
     await api.resumeRun('r1', 'rejected');
     await api.placeOrder({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 });
+    await api.setKillSwitch('r1', true);
     expect(calls.map((call) => call.url)).toEqual([
       '/dsh-invest/trading/runs/r1/start',
       '/dsh-invest/trading/runs/r1/start',
@@ -60,6 +61,7 @@ describe('trading api', () => {
       '/dsh-invest/trading/runs/r1/resume',
       '/dsh-invest/trading/runs/r1/resume',
       '/dsh-invest/trading/orders',
+      '/dsh-invest/trading/runs/r1/kill-switch',
     ]);
     expect(calls[0]?.init?.body).toBe(JSON.stringify({ approval: 'allowed-once' }));
   });

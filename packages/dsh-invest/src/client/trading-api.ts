@@ -88,6 +88,7 @@ export interface TradingApi {
   stopRun(runId: string): Promise<TradingRun>;
   resumeRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
   placeOrder(input: PlaceOrderInput): Promise<unknown>;
+  setKillSwitch(runId: string, latched: boolean): Promise<void>;
   readRunReport(runId: string): Promise<Record<string, unknown>>;
   readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
@@ -208,6 +209,10 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async placeOrder(input) {
       const body = await post('/orders', input);
       return body;
+    },
+
+    async setKillSwitch(runId, latched) {
+      await post(`/runs/${encodeURIComponent(runId)}/kill-switch`, { latched });
     },
 
     async readRunReport(runId) {

@@ -263,6 +263,11 @@ export const DICT_EN = {
   'trading.metric.exposurePct': 'Exposure %',
   'trading.activity.empty': 'No fills yet.',
 
+  'trading.kill.latch': 'Kill switch',
+  'trading.kill.reset': 'Reset kill',
+  'trading.kill.latched': 'Kill switch latched; all new orders are denied.',
+  'trading.kill.resetDone': 'Kill switch reset.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

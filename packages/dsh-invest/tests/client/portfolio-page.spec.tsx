@@ -40,6 +40,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async stopRun() { calls.push('stop'); return run({ status: 'stopped' }); },
     async resumeRun() { calls.push('resume'); return run(); },
     async placeOrder() { calls.push('order'); return {}; },
+    async setKillSwitch() { calls.push('kill'); return undefined; },
     async readRunReport() { return { metrics: { trades: 1, equity: 1000, pnl: 0, exposurePct: 60 } }; },
     async readRunJournal() { return { records: [{ type: 'fill', fill: { clientOrderId: 'c1' } }], lastSeq: 2, badTail: false }; },
   } as TradingApi;
@@ -158,6 +159,17 @@ describe('PortfolioPage', () => {
     await click(view.queryAll('.dsh-invest-trade-form button')[2]!);
     expect(calls).toContain('portfolio');
     expect(calls).toContain('run');
+    view.unmount();
+  });
+
+  test('latches the kill switch from a run row', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.queryAll('.dsh-invest-trade-actions button')[2]!);
+    expect(calls).toContain('kill');
+    await click(view.queryAll('.dsh-invest-trade-actions button')[2]!);
+    expect(calls.filter((call) => call === 'kill')).toHaveLength(2);
     view.unmount();
   });
 

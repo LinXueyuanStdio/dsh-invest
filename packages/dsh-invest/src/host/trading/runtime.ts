@@ -73,6 +73,7 @@ export interface TradingRuntime {
   addTrigger(spec: TriggerSpec): TriggerSpec;
   removeTrigger(id: string): boolean;
   listTriggers(runId?: string): readonly TriggerSpec[];
+  setKillSwitch(runId: string, latched: boolean): Promise<void>;
   updateAccount(accountId: string, patch: Partial<TradingAccount>): Promise<{ value: TradingAccount; revision: number }>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<{ value: Portfolio; revision: number }>;
   detachPortfolio(portfolioId: string): Promise<{ value: Portfolio; revision: number }>;
@@ -161,6 +162,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
   const triggers = createTriggerEngine();
+  const killSwitches = new Set<string>();
   const admission = createAdmissionGate({
     sink: {
       status: (sessionId) => options.wakeup?.()?.status(sessionId),
@@ -340,7 +342,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         intent: input.intent,
         approval: input.approval,
         ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
-        ...(input.killSwitch === undefined ? {} : { killSwitch: input.killSwitch }),
+        killSwitch: killSwitches.has(run.id) || input.killSwitch === true,
       });
       if (input.dryRun !== true && result.ok) {
         await this.emitSignal({
@@ -410,6 +412,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const current = snapshot.items.find((item) => item.id === portfolioId);
       if (current === undefined) throw new Error('portfolio-not-found');
       return portfolios.update(portfolioId, { attachedSessionId: undefined }, snapshot.revision);
+    },
+
+    async setKillSwitch(runId, latched) {
+      const run = runOrThrow(runId);
+      if (latched) killSwitches.add(run.id);
+      else killSwitches.delete(run.id);
+      await journalOf(run).append('audit', { type: 'kill_switch', latched });
+      await journalOf(run).log(`kill_switch latched=${String(latched)}`);
     },
 
     async observePrice(input) {

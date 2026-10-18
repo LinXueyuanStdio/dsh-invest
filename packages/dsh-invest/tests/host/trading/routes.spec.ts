@@ -74,6 +74,8 @@ describe('trading routes', () => {
     expect(journal).toMatchObject({ status: 200, body: { records: [{ type: 'fill' }] } });
     await expect(call(`/trading/runs/${runId}/journal?kind=nope`)).resolves.toMatchObject({ status: 400 });
     await expect(call(`/trading/runs/${runId}/report`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/runs/${runId}/kill-switch`, { method: 'POST', body: { latched: true } })).resolves.toMatchObject({ status: 200, body: { latched: true } });
+    await expect(call(`/trading/runs/${runId}/kill-switch`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
     await expect(call(`/trading/runs/${runId}/journal`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
     const state = await call('/trading/state');
     expect(state.status).toBe(200);

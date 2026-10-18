@@ -50,6 +50,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [report, setReport] = useState<Record<string, unknown> | undefined>(undefined);
   const [activity, setActivity] = useState<Array<Record<string, unknown>>>([]);
   const [factsNonce, setFactsNonce] = useState(0);
+  const [killed, setKilled] = useState<ReadonlySet<string>>(new Set());
 
   const [accountId, setAccountId] = useState('paper');
   const [accountLabel, setAccountLabel] = useState('Paper');
@@ -148,6 +149,19 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     void perform(() => client!.updateAccount(account.id, {
       label: account.label, defaultRiskMode: mode, baseRevision: state?.accounts.revision ?? 0,
     }), 'trading.account.updated');
+  }
+
+  function toggleKill(run: TradingRun): void {
+    const latched = !killed.has(run.id);
+    void perform(async () => {
+      await client!.setKillSwitch(run.id, latched);
+      setKilled((current) => {
+        const next = new Set(current);
+        if (latched) next.add(run.id);
+        else next.delete(run.id);
+        return next;
+      });
+    }, latched ? 'trading.kill.latched' : 'trading.kill.resetDone');
   }
 
   function toggleAttach(portfolio: { id: string; attachedSessionId?: string }): void {
@@ -258,6 +272,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                       ? <button type="button" disabled={busy} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
                       : <button type="button" disabled={busy} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
                     <button type="button" disabled={busy} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>
+                    <button type="button" disabled={busy} onClick={() => { toggleKill(run); }}>{t(killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>
                   </span>
                 </li>
               ))}
