@@ -74,6 +74,15 @@ describe('trading runtime', () => {
     await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
   });
 
+  it('rejects restarting a running run, lists runs and reads the log', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    await runtime.startRun(run.id);
+    await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
+    expect(runtime.listRuns()).toHaveLength(1);
+    await expect(runtime.readLog(run.id)).resolves.toContain('run.started');
+  });
+
   it('rejects a second unfinished run on the same account', async () => {
     await seed();
     await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });

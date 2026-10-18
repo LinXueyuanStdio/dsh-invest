@@ -60,3 +60,74 @@ describe('trading contracts', () => {
     expect(parseOrderIntent({ clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'x', side: 'buy', type: 'limit', qty: 0, limitPrice: 1 }).ok).toBe(false);
   });
 });
+
+describe('trading schema branches', () => {
+  it('normalizes all optional account fields and limits', () => {
+    const parsed = parseAccount({
+      id: ' a1 ', label: ' Paper ', executorId: 'paper', mode: 'paper', dataProviderId: 'x',
+      credentialRef: { live: 'L' }, portfolioId: 'pf', balance: 12, state: 'degraded',
+      riskPolicyIds: ['p', 3, ''], defaultRiskMode: 'human-approval',
+      limits: { symbolAllowlist: ['BTC', 3], maxLeverage: 2, reduceOnlyWhenStale: false },
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.value.id).toBe('a1');
+      expect(parsed.value.riskPolicyIds).toEqual(['p']);
+      expect(parsed.value.state).toBe('degraded');
+      expect(parsed.value.limits.maxLeverage).toBe(2);
+      expect(parsed.value.limits.reduceOnlyWhenStale).toBe(false);
+    }
+    expect(parseAccount(null).ok).toBe(false);
+    expect(parseAccount({ id: 'a', label: 'l', executorId: 'e', mode: 'paper', limits: 'x' }).ok).toBe(true);
+  });
+
+  it('normalizes optional portfolio fields', () => {
+    const parsed = parsePortfolio({
+      id: 'pf', name: 'P', slug: 'main', accountIds: ['a1', 2], activeAccountId: 'a1',
+      activeRunId: 'r1', attachedSessionId: 's1',
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.value.accountIds).toEqual(['a1']);
+      expect(parsed.value.activeAccountId).toBe('a1');
+      expect(parsed.value.activeRunId).toBe('r1');
+      expect(parsed.value.attachedSessionId).toBe('s1');
+    }
+    expect(parsePortfolio(null).ok).toBe(false);
+    expect(parsePortfolio({ id: 'pf', name: 'P' }).ok).toBe(false);
+  });
+
+  it('normalizes optional run fields and policies', () => {
+    const parsed = parseRun({
+      id: 'r', slug: 'main', name: 'R', portfolioId: 'p', accountId: 'a', executionMode: 'live',
+      sessionId: 's', status: 'paused', riskMode: 'autonomous', dataProviderId: 'x',
+      startedAt: 1, stoppedAt: 2,
+      riskPolicies: [{ id: 'p', version: '1', configHash: 'h' }, { id: '' }, 3],
+      riskLimitsSnapshot: { maxOrderNotional: 1 },
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.value.status).toBe('paused');
+      expect(parsed.value.riskPolicies).toEqual([{ id: 'p', version: '1', configHash: 'h' }]);
+    }
+    expect(parseRun(null).ok).toBe(false);
+    expect(parseRun({ id: 'r', slug: 'main', name: 'R', portfolioId: 'p', accountId: 'a', executionMode: 'paper', riskMode: 'autonomous', status: 'nope' }).ok).toBe(true);
+  });
+
+  it('parses reduceOnly and rejects invalid intents', () => {
+    const parsed = parseOrderIntent({
+      clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'BTC', side: 'sell',
+      type: 'limit', qty: 1, limitPrice: 2, reduceOnly: true,
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.value.reduceOnly).toBe(true);
+      expect(parsed.value.basis).toBe('');
+    }
+    expect(parseOrderIntent(null).ok).toBe(false);
+    expect(parseOrderIntent({}).ok).toBe(false);
+    expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'x', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(false);
+    expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'market', qty: 1, limitPrice: 1 }).ok).toBe(false);
+    expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(true);
+  });
+});

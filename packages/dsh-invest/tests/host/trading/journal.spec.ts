@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -33,6 +33,19 @@ describe('RunJournal', () => {
     const read = await journal.read('events');
     expect(read.records).toHaveLength(1);
     expect(read.badTail).toBe(true);
+  });
+
+  it('treats a non-object tail as a bad tail', async () => {
+    const store = createFileStore({ root });
+    await store.append('runs/run_1/events.jsonl', '[]');
+    const read = await journal.read('events');
+    expect(read.badTail).toBe(true);
+    expect(read.records).toEqual([]);
+  });
+
+  it('rethrows a non-ENOENT read error', async () => {
+    await mkdir(join(root, 'runs', 'run_1', 'events.jsonl'), { recursive: true });
+    await expect(journal.read('events')).rejects.toThrow();
   });
 
   it('rejects a corrupt middle line', async () => {

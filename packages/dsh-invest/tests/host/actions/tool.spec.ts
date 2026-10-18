@@ -408,6 +408,7 @@ describe('render', () => {
     'script-error': '脚本',
     'stale-revision': '版本',
     superseded: '接管',
+    'human-only': '人',
     'not-implemented': '尚未实现',
   };
 
@@ -748,7 +749,12 @@ describe('apply 的接线', () => {
     const result = await host.tools[0]!.execute({ name: 'list_actions' });
     const manifest = manifestOf(result);
     // 回测是 apply 自带的宿主动作:没有页面时也必须在清单里。
-    expect(manifest.actions.map((action) => action.name)).toEqual(['backtest.run']);
+    expect(manifest.actions.map((action) => action.name)).toEqual([
+      'account.list', 'account.status', 'portfolio.list', 'portfolio.status',
+      'run.create', 'run.start', 'run.pause', 'run.stop', 'run.status', 'run.list', 'run.report',
+      'run.logs', 'trade.place', 'trade.status', 'trade.open_orders', 'trade.history', 'trade.cancel',
+      'risk.list', 'risk.presets', 'backtest.run',
+    ]);
     expect(manifest.client).toEqual({ connected: false, paths: [] });
     expect(manifest.engines).toEqual([]);
 
@@ -756,6 +762,35 @@ describe('apply 的接线', () => {
     host.cleanups.at(-1)?.();
     expect(host.toolDisposals()).toBe(1);
     expect(host.tools).toHaveLength(0);
+  });
+
+  test('trading action resolves the workspace runtime on demand', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-invest-wiring-'));
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    process.env.DSH_INVEST_WORKSPACE = root;
+    try {
+      const host = fakeHost();
+      apply(host.ctx as never);
+      const result = await host.tools[0]!.execute({ name: 'account.list' });
+      expect(result).toMatchObject({ ok: true, result: { items: [], revision: 0 } });
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test('apply 提供 investRiskPolicies 注册表', () => {
+    const host = fakeHost();
+    const provided = new Map<string, unknown>();
+    const ctx = {
+      ...(host.ctx as Record<string, unknown>),
+      provide(name: string, value: unknown) { provided.set(name, value); },
+    };
+    apply(ctx as never);
+    expect(provided.has('investRiskPolicies')).toBe(true);
+    expect(provided.has('investEngines')).toBe(true);
+    expect(provided.has('investSources')).toBe(true);
   });
 
   test('tools 服务缺席时不抛错,路由照常注册', () => {

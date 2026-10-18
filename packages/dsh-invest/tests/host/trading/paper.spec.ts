@@ -28,6 +28,21 @@ describe('paper executor', () => {
     expect(paper.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
   });
 
+  it('averages a second buy and handles unknown cash', async () => {
+    const paper = createPaperExecutor();
+    await paper.place(intent(), account());
+    await paper.place(intent({ clientOrderId: 'c2', qty: 0.01, limitPrice: 30000 }), account());
+    expect(paper.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.02, avgPrice: 45000 }]);
+    expect(paper.cash('missing')).toBe(10000);
+  });
+
+  it('sells the whole position and removes it', async () => {
+    const paper = createPaperExecutor();
+    await paper.place(intent(), account());
+    await paper.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 0.01 }), account());
+    expect(paper.positions('a1')).toEqual([]);
+  });
+
   it('returns the first fill for a duplicate clientOrderId', async () => {
     const paper = createPaperExecutor();
     const first = await paper.place(intent(), account());
