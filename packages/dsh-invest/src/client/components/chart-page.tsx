@@ -32,6 +32,7 @@ import {
   configureVelaExtensions,
   configureVelaReplay,
   currentVelaExtensionsBridge,
+  OPEN_LAYOUT_EVENT,
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
 import { DEFAULT_SETTINGS, DIRECT_PREFIX, providerSymbol } from '../../shared/settings.ts';
@@ -805,6 +806,12 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   };
 
   useEffect(() => {
+    const open = (): void => { setLayoutOpen(true); };
+    window.addEventListener(OPEN_LAYOUT_EVENT, open);
+    return () => { window.removeEventListener(OPEN_LAYOUT_EVENT, open); };
+  }, []);
+
+  useEffect(() => {
     if (!workspaceOpen) return;
     let cancelled = false;
     void (async () => {
@@ -931,16 +938,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         >
           <Wallet size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className="dsh-invest-chart-layout"
-          aria-label={t('layout.title')}
-          title={t('layout.title')}
-          onClick={() => { setLayoutOpen((open) => !open); }}
-        >
-          <LayoutGrid size={14} strokeWidth={1.8} aria-hidden="true" />
-          <span>{workspaceInfo.cells}</span>
-        </button>
+
         <button
           type="button"
           className="dsh-invest-chart-settings"

@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
 import { ChartPage, tickerForProvider } from '../../../src/client/components/chart-page.tsx';
+import { OPEN_LAYOUT_EVENT } from '../../../src/client/chart/extensions.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
@@ -454,13 +455,13 @@ describe('布局菜单', () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { t }));
     await settle();
-    await flush(() => { (view.query('.dsh-invest-chart-layout') as HTMLButtonElement).click(); });
+    await flush(() => { window.dispatchEvent(new Event(OPEN_LAYOUT_EVENT)); });
     expect(document.querySelector('.dsh-invest-layout-popover')).not.toBeNull();
     const preset = document.querySelector<HTMLButtonElement>('[data-layout="g2x2"]')!;
     await flush(() => { preset.click(); });
     expect(controller().calls.layouts).toContain('g2x2');
     expect(document.querySelector('.dsh-invest-layout-popover')).toBeNull();
-    await flush(() => { (view.query('.dsh-invest-chart-layout') as HTMLButtonElement).click(); });
+    await flush(() => { window.dispatchEvent(new Event(OPEN_LAYOUT_EVENT)); });
     const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;
     await flush(() => { toggle.click(); });
     expect(controller().calls.sync).toContainEqual(['symbol', true]);
@@ -470,7 +471,6 @@ describe('布局菜单', () => {
         id: 'g2x2', label: '4', rows: 2, cols: 2, cells: 4, sync: {},
       });
     });
-    expect(view.query('.dsh-invest-chart-layout')?.textContent).toContain('4');
     view.unmount();
   });
 });
