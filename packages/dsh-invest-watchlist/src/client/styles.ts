@@ -22,7 +22,13 @@ declare const __GRID_CSS__: string;
 const gridCss = typeof __GRID_CSS__ === 'string' ? __GRID_CSS__ : '';
 
 const CSS = `
-.dsh-invest-watchlist-root {
+/*
+ * 设计令牌挂在面板根**与** portal 到 body 的行菜单上。
+ * 菜单是 fixed 定位、必须脱离 container-type 包含块,所以它不在根里,拿不到根上的
+ * 自定义属性 —— 不挂一份的话菜单背景/边框/文字全会失效。
+ */
+.dsh-invest-watchlist-root,
+.dsh-invest-watchlist-menu {
   --wl-up: #f6465d;
   --wl-down: #0ecb81;
   --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -51,6 +57,9 @@ const CSS = `
   --wl-accent-strong: #3b6fe0;
   --wl-live: var(--dsw-alias-state-success-primary, #0ecb81);
   --wl-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
+}
+
+.dsh-invest-watchlist-root {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -239,16 +248,19 @@ const CSS = `
   border-color: var(--wl-accent);
 }
 
-/* 破坏性动作:红边框,且只在确认弹层里出现。 */
+/*
+ * 破坏性动作:用宿主的 error 令牌,不用 --wl-up —— 后者在 .is-intl(绿涨红跌)下
+ * 是绿色,一个「移除」按钮在那种配色里会长得像「确认上涨」。
+ */
 .dsh-invest-watchlist-button.is-danger {
-  color: var(--wl-up);
-  border-color: var(--wl-up);
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+  border-color: var(--dsw-alias-state-error-primary, #f6465d);
 }
 
 .dsh-invest-watchlist-button.is-danger:hover {
   color: #fff;
-  background: var(--wl-up);
-  border-color: var(--wl-up);
+  background: var(--dsw-alias-state-error-primary, #f6465d);
+  border-color: var(--dsw-alias-state-error-primary, #f6465d);
 }
 
 .dsh-invest-watchlist-status {
@@ -625,8 +637,12 @@ const CSS = `
   background: rgba(77, 107, 254, 0.08) !important;
 }
 
-/* 键盘焦点在行里时,用与选中行同一条左侧竖条标记它 —— 单元格自己的框已经去掉。 */
-.dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td:first-child {
+/*
+ * 只有**键盘**焦点才在行里画左侧竖条。鼠标点过的行由 is-selected 画同一条竖条;
+ * 不加 :has(:focus-visible) 的话点一下就同时出现「选中」与「焦点」两条一模一样的
+ * 标记,分不清哪个是选中的票。单元格自己的焦点框已在上面的覆盖里去掉。
+ */
+.dsh-invest-watchlist-grid:has(.hcg-cell:focus-visible) .hcg-table tbody tr:focus-within td:first-child {
   box-shadow: inset 2px 0 0 var(--wl-accent);
 }
 

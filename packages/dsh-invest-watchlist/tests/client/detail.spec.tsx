@@ -168,6 +168,23 @@ describe('详情', () => {
     view.unmount();
   });
 
+  it('名称与代码不同时,第二行保留代码:场所 · 代码', () => {
+    const view = render({
+      item: { ...item, instrumentId: 'binance:BTCUSDT' as never },
+      quote: {
+        ...quote(),
+        instrumentId: 'binance:BTCUSDT' as never,
+        name: 'Bitcoin',
+        code: 'BTCUSDT',
+        market: 'BINANCE',
+      },
+    });
+    expect(view.query('[data-testid="detail-title"]')?.textContent).toBe('Bitcoin');
+    // 只写场所会把「Bitcoin」对应哪个合约丢掉 —— 代码必须还在。
+    expect(view.query('[data-testid="detail-identity"]')?.textContent).toBe('BINANCE · BTCUSDT');
+    view.unmount();
+  });
+
   it('名称与代码不同时第二行是代码;两行同值就干脆不写第二行', () => {
     const named = render({
       item: { ...item, instrumentId: 'cn:600519' as never },

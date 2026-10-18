@@ -16,7 +16,7 @@
 
 import { createElement, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { WatchlistItem, WatchlistQuote, WatchlistLabel } from 'dsh-invest/client/service';
-import { columnKind, isSortableKind, type ResolvedColumn } from '../columns.ts';
+import { columnKind, isBuiltInColumnId, isSortableKind, type ResolvedColumn } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
 import { buildGridPayload, DEFAULT_ROW_HEIGHT, visibleInstrumentIds, visibleRange } from '../grid.ts';
 import { createGrid, GRID_CREDIT_TEXT, type GridInstance } from '../grid-vendor.ts';
@@ -51,6 +51,19 @@ export interface GridTableProps {
 function itemAt(items: readonly WatchlistItem[], index: number): WatchlistItem | undefined {
   if (!Number.isInteger(index) || index < 0 || index >= items.length) return undefined;
   return items[index];
+}
+
+/**
+ * 列 id → 可排序的短名;注入列一律返回空串。
+ *
+ * 注入列可以叫 `acme:price`,短名与内建列撞上,但它没有内建列的比较语义:让它
+ * 可排序会把内建的 price 排掉,而表头上看起来是另一个列在起作用。表头/排序指示器
+ * 只认内建列。
+ * @param id - 贡献 id(可能是短名或完整 id)。
+ * @returns 内建列的短名,或空串。
+ */
+function sortableKindOf(id: string): string {
+  return isBuiltInColumnId(id) ? columnKind(id) : '';
 }
 
 /**
@@ -116,12 +129,12 @@ export function GridTable(props: GridTableProps): ReactElement {
     const container = containerRef.current;
     if (container === null) return;
     const sort = callbacksRef.current.sort;
-    const activeKind = sort === undefined ? '' : columnKind(sort.key);
+    const activeKind = sort === undefined ? '' : sortableKindOf(sort.key);
     const direction = sort?.dir === 'asc' ? 'ascending' : 'descending';
     const caretText = sort?.dir === 'asc' ? '▲' : '▼';
     container.querySelectorAll('th[data-column-id]').forEach((node) => {
       if (!(node instanceof HTMLElement)) return;
-      const kind = columnKind(node.getAttribute('data-column-id') ?? '');
+      const kind = sortableKindOf(node.getAttribute('data-column-id') ?? '');
       const sortable = isSortableKind(kind);
       node.classList.toggle('is-sortable', sortable);
       if (sortable) node.setAttribute('title', callbacksRef.current.t('chrome.sort'));
@@ -153,7 +166,9 @@ export function GridTable(props: GridTableProps): ReactElement {
     if (container === null) return;
     const caption = container.querySelector('[id^="grid-screen-reader-region-before-"] > div');
     if (caption === null) return;
-    caption.textContent = callbacksRef.current.t('surface.count', { n: itemsRef.current.length });
+    const next = callbacksRef.current.t('surface.count', { n: itemsRef.current.length });
+    // 文本没变就别碰 DOM:改 textContent 会让部分读屏把同一句再念一遍。
+    if (caption.textContent !== next) caption.textContent = next;
   };
 
   /** 把最新的行数/排序/选中一起写回 DOM。 */
@@ -249,7 +264,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       const header = target.closest('th[data-column-id]');
       if (header instanceof HTMLElement) {
         if (target.closest('.hcg-column-resizer') !== null) return;
-        const kind = columnKind(header.getAttribute('data-column-id') ?? '');
+        const kind = sortableKindOf(header.getAttribute('data-column-id') ?? '');
         if (isSortableKind(kind)) callbacksRef.current.onSort?.(kind);
         return;
       }
@@ -274,11 +289,43 @@ export function GridTable(props: GridTableProps): ReactElement {
       callbacksRef.current.onContextMenu(item, event.clientX, event.clientY);
     };
     const onKey = (event: KeyboardEvent): void => {
+      const target = event.target;
       const row = container.querySelector('tr[data-row-index][aria-selected="true"]');
       const index = row === null ? -1 : Number(row.getAttribute('data-row-index'));
+      /*
+       * 表头/未来单元格里的输入控件自己处理按键;方向键在输入框里是移光标,
+       * 不是移选中行。
+       */
+      if (target instanceof Element
+        && target.closest('input, textarea, select, [contenteditable="true"]') !== null) return;
+      /*
+       * Grid 的单元格 keydown 处理器会消费方向键/Home/End(移动单元格焦点)并
+       * stopPropagation。这条监听器是**捕获**阶段:先拿到事件、阻止默认行为并截断
+       * 冒泡,选中移动才不会被 Grid 吃掉。ContextMenu/Shift+F10 同理 —— 否则
+       * Grid 自己的单元格菜单会和我们的行菜单一起开。
+       */
+      const ours = event.key === 'ArrowDown' || event.key === 'ArrowUp'
+        || event.key === 'Home' || event.key === 'End'
+        || event.key === 'Delete' || event.key === 'ContextMenu'
+        || (event.shiftKey && event.key === 'F10');
+      if (ours) {
+        event.preventDefault();
+        event.stopPropagation();
+        /*
+         * 选中是**行**的事,焦点不必留在某个单元格上。Home/End 一跳几百行,被聚焦
+         * 的旧单元格会被虚拟化回收,焦点随即掉到 body —— 下一次方向键就没人接了。
+         * 把焦点固定在网格容器上:它不会随行回收,捕获监听器也一直挂在它身上。
+         */
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp'
+          || event.key === 'Home' || event.key === 'End') {
+          container.focus({ preventScroll: true });
+        }
+      }
       callbacksRef.current.onKeyDown?.(event, itemAt(itemsRef.current, index));
     };
     const onScroll = (): void => {
+      // 滚动会让新的行渲染进来:选中/排序指示器要跟着补上(下一帧合并成一次)。
+      scheduleChrome();
       callbacksRef.current.onVisibleRange(
         visibleInstrumentIds(itemsRef.current, rangeOf(container)),
       );
@@ -287,7 +334,8 @@ export function GridTable(props: GridTableProps): ReactElement {
     container.addEventListener('click', onClick);
     // 捕获:见 onContext 的注释 —— tbody 上的同类监听器必须先被我们挡下。
     container.addEventListener('contextmenu', onContext, true);
-    container.addEventListener('keydown', onKey);
+    // 捕获:Grid 的 tbody 处理器会消费方向键,见 onKey 的注释。
+    container.addEventListener('keydown', onKey, true);
     const tbody = container.querySelector('tbody');
     tbody?.addEventListener('scroll', onScroll, { passive: true });
 
@@ -310,7 +358,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       tbody?.removeEventListener('scroll', onScroll);
       container.removeEventListener('click', onClick);
       container.removeEventListener('contextmenu', onContext, true);
-      container.removeEventListener('keydown', onKey);
+      container.removeEventListener('keydown', onKey, true);
       try {
         grid.destroy?.();
       } catch {
@@ -333,6 +381,42 @@ export function GridTable(props: GridTableProps): ReactElement {
     // `columnKey` 在依赖里:换档/改列会重建表,新行必须重放选中状态。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.selectedId, props.items, columnKey]);
+
+  /*
+   * 把选中行带进视口。
+   *
+   * 虚拟化下只有可见窗口里的行在 DOM 里:方向键走到窗口外、Home/End 跳到首/尾时,
+   * `tr[data-row-index]` 根本不存在,scrollIntoView 无从谈起。这时走 Grid 的
+   * `scrollToRow`(按行号设 tbody.scrollTop),下一次渲染窗口就会包含它;再由
+   * scheduleChrome 把选中态补到新行上。
+   */
+  useEffect(() => {
+    const container = containerRef.current;
+    const selectedId = props.selectedId;
+    if (container === null || selectedId === null) return;
+    const index = itemsRef.current.findIndex((item) => item.id === selectedId);
+    if (index < 0) return;
+    const row = container.querySelector(`tr[data-row-index="${index}"]`);
+    if (row instanceof HTMLElement) {
+      if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const grid = gridRef.current;
+    if (grid?.viewport?.scrollToRow !== undefined) {
+      grid.viewport.scrollToRow(index);
+      scheduleChrome();
+      return;
+    }
+    // 没有 scrollToRow 的替换实现:按行高估算一个位置,至少不要停在原地。
+    const tbody = container.querySelector('tbody');
+    if (tbody === null) return;
+    const measured = tbody.querySelector('tr')?.getBoundingClientRect().height
+      || (props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT);
+    tbody.scrollTop = Math.max(0, index * measured - tbody.clientHeight / 2);
+    scheduleChrome();
+    // 只在选中项变化时揭示;行渲染是 Grid 的事。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.selectedId]);
 
   useEffect(() => {
     applySortHeaders();

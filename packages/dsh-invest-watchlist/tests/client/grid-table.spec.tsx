@@ -271,6 +271,97 @@ describe('GridTable', () => {
     view.unmount();
   });
 
+  it('方向键/Home/End 从单元格(td)冒上来也交给 surface:捕获阶段先拦下 Grid 的消费', async () => {
+    const onKeyDown = vi.fn();
+    const view = mount(createElement(GridTable, props({ onKeyDown })));
+    await flush(async () => { await Promise.resolve(); });
+    const cell = view.query('tbody td') as HTMLElement;
+    expect(cell).not.toBeNull();
+    // 真 Grid 的单元格是 tabindex=0;替身里的 td 补一个才能聚焦。
+    cell.tabIndex = 0;
+    cell.focus();
+    expect(document.activeElement).toBe(cell);
+
+    // tbody 上的冒泡监听器模拟 Grid 自己的单元格 keydown:它不该再收到这些键。
+    let bubbled = 0;
+    view.query('tbody')?.addEventListener('keydown', () => { bubbled += 1; });
+    for (const key of ['ArrowDown', 'Home', 'End']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      cell.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+    expect(onKeyDown).toHaveBeenCalledTimes(3);
+    expect(onKeyDown.mock.calls.map((call) => (call[0] as KeyboardEvent).key))
+      .toEqual(['ArrowDown', 'Home', 'End']);
+    expect(bubbled).toBe(0);
+    // 焦点固定在不随虚拟化回收的容器上(旧单元格会被回收,焦点不能跟着掉到 body)。
+    expect(document.activeElement).toBe(view.query('[data-testid="watchlist-grid"]'));
+    view.unmount();
+  });
+
+  it('键盘事件来自输入框时不抢方向键', async () => {
+    const onKeyDown = vi.fn();
+    const view = mount(createElement(GridTable, props({ onKeyDown })));
+    await flush(async () => { await Promise.resolve(); });
+    const input = document.createElement('input');
+    view.query('[data-testid="watchlist-grid"]')?.appendChild(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'ArrowDown', bubbles: true, cancelable: true,
+    }));
+    expect(onKeyDown).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('虚拟化揭示:选中行不在 DOM 里时调 Grid 的 scrollToRow(End/回卷与 Home)', async () => {
+    const many = Array.from({ length: 10 }, (_, index) => item(index));
+    const view = mount(createElement(GridTable, props({ items: many })));
+    await flush(async () => { await Promise.resolve(); });
+    // 只有前 3 行在 DOM 里(替身默认窗口)。
+    expect(view.queryAll('tbody tr')).toHaveLength(3);
+
+    // End / ↓ 回卷:最后一行(下标 9)还没渲染 → 走滚动而不是静默不动。
+    view.rerender(createElement(GridTable, props({ items: many, selectedId: 'i-9' })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.scrollToRowCalls).toEqual([9]);
+
+    // 窗口挪到底部(模拟滚动之后);Home 回到第 0 行,同样不在 DOM 里。
+    gridFake.windowStart = 9;
+    view.rerender(createElement(GridTable, props({ items: [...many], selectedId: 'i-9' })));
+    await flush(async () => { await Promise.resolve(); });
+    view.rerender(createElement(GridTable, props({ items: [...many], selectedId: 'i-0' })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.scrollToRowCalls).toEqual([9, 0]);
+    view.unmount();
+  });
+
+  it('注入列短名撞上内建列也不可排序:没有 aria-sort/指针/箭头,点击不回调', async () => {
+    const onSort = vi.fn();
+    const mixed = resolveColumns([
+      { id: 'name', title: 'Name', width: 176, cell: () => '' },
+      { id: 'dsh-invest-watchlist:price', title: 'Price', width: 92, cell: () => '' },
+      { id: 'acme:price', title: 'Ext price', width: 96, cell: () => '' },
+    ], undefined);
+    // view.sort.key 指向注入列:内建 price 也不能因此被点亮。
+    const view = mount(createElement(GridTable, props({
+      columns: mixed,
+      onSort,
+      sort: { key: 'acme:price', dir: 'desc' },
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    const injected = view.query('th[data-column-id="acme:price"]') as HTMLElement;
+    expect(injected.getAttribute('aria-sort')).toBeNull();
+    expect(injected.className).not.toContain('is-sortable');
+    expect(injected.querySelector('.dsh-invest-watchlist-sort-caret')).toBeNull();
+    const builtIn = view.query('th[data-column-id="dsh-invest-watchlist:price"]') as HTMLElement;
+    expect(builtIn.getAttribute('aria-sort')).toBe('none');
+    expect(builtIn.querySelector('.dsh-invest-watchlist-sort-caret')).toBeNull();
+
+    injected.querySelector('.hcg-header-cell-content')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSort).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   it('读屏摘要跟着行数更新:搜索到 1 行时不再念建表时的行数', async () => {
     const view = mount(createElement(GridTable, props()));
     await flush(async () => { await Promise.resolve(); });

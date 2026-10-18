@@ -32,7 +32,8 @@ export interface GridDataTable {
 
 export interface GridInstance {
   dataProvider: { getDataTable(): GridDataTable };
-  viewport?: { updateRows?(): void };
+  // Table.scrollToRow:虚拟化下把某一行带进视口(按行号设 tbody.scrollTop)。
+  viewport?: { updateRows?(): void; scrollToRow?(rowIndex: number): void };
   querying: { shouldBeUpdated: boolean };
   redraw?(): void;
   destroy?(): void;

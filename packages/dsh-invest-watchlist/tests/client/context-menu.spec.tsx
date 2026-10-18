@@ -12,6 +12,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** 菜单 portal 到 body,不在挂载容器里。 */
+function menuNode(): HTMLElement | null {
+  return document.querySelector('[role="menu"]');
+}
+
+/** 菜单项也一起从 body 下取。 */
+function menuItems(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+}
+
 describe('ContextMenu', () => {
   it('顶层与子项都渲染;点击执行并关闭', () => {
     const run = vi.fn();
@@ -27,7 +37,10 @@ describe('ContextMenu', () => {
         { id: 'b', label: 'B', run: () => undefined, children: [{ id: 'b1', label: 'B1', run: runChild }] },
       ],
     }));
-    const items = view.queryAll('[role="menuitem"]');
+    // portal 到 body:fixed 坐标才是视口坐标(面板根是 container-type 包含块)。
+    expect(view.query('[role="menu"]')).toBeNull();
+    expect(menuNode()?.parentElement).toBe(document.body);
+    const items = menuItems();
     expect(items).toHaveLength(3);
     expect(items[2]?.getAttribute('data-level')).toBe('1');
     items[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -50,8 +63,8 @@ describe('ContextMenu', () => {
         run: () => undefined,
       })),
     }));
-    const menu = view.query('[role="menu"]') as HTMLElement;
-    const items = view.queryAll('[role="menuitem"]') as HTMLElement[];
+    const menu = menuNode() as HTMLElement;
+    const items = menuItems();
     expect(document.activeElement).toBe(items[0]);
 
     const press = (key: string): void => {
@@ -89,7 +102,7 @@ describe('ContextMenu', () => {
       onClose: () => undefined,
       items: [{ id: 'a', label: 'A', run: () => undefined }],
     }));
-    const menu = view.query('[role="menu"]') as HTMLElement;
+    const menu = menuNode() as HTMLElement;
     // 右/下都放不下:左边贴住右边界(300 - 200 - 8),上方翻不过去就贴住底边。
     expect(menu.style.left).toBe('92px');
     expect(menu.style.top).toBe('42px');
@@ -104,7 +117,7 @@ describe('ContextMenu', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(close).toHaveBeenCalledTimes(1);
     // 点在菜单内部不关闭 —— 否则 click 永远到不了菜单项。
-    const item = view.query('[role="menuitem"]');
+    const item = menuNode()?.querySelector('[role="menuitem"]') ?? null;
     if (item !== null) {
       const inside = new Event('pointerdown', { bubbles: true });
       item.dispatchEvent(inside);

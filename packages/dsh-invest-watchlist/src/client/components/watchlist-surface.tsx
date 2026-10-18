@@ -46,6 +46,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -67,6 +68,7 @@ import {
   COLUMN_WIDTH_MAX,
   COLUMN_WIDTH_MIN,
   defaultSortDir,
+  isBuiltInColumnId,
   isSortableKind,
   moveColumn,
   resolveColumns,
@@ -419,6 +421,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const removeFocusRef = useRef<HTMLElement | null>(null);
   const removeCancelRef = useRef<HTMLButtonElement | null>(null);
   const removeDialogRef = useRef<HTMLDivElement | null>(null);
+  /** 面板可能在 tab 与窗口里同时挂载:确认弹层的标题 id 不能写死。 */
+  const confirmTitleId = useId();
   const [tableRef, tableWidth] = useTableWidth();
   /*
    * 两个弹层各记一对(触发器, 面板):关闭时把焦点还给触发器,焦点不会掉到
@@ -500,7 +504,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const shownGroup = activeGroup === GROUP_ALL && soleGroup !== undefined ? soleGroup.id : activeGroup;
   const view = document?.view;
   const sort = view?.sort ?? { key: 'order', dir: 'asc' as const };
-  const sortKind = columnKind(sort.key);
+  /*
+   * `view.sort.key` 可能是短名(内建)或贡献 id。注入列 `acme:price` 的短名与内建
+   * price 撞上,但它没有内建列的比较语义 —— 不能让它把内建 price 的高亮点亮。
+   */
+  const sortKind = isBuiltInColumnId(sort.key) ? columnKind(sort.key) : '';
 
   const contributions = useMemo(() => {
     const builtIns = builtInColumns(() => t);
@@ -679,13 +687,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     return row instanceof HTMLElement ? row : null;
   };
 
-  /** 方向键/Home/End 之后把新选中行带进视口(选中 ≠ 滚动)。 */
-  const scrollRowIntoView = (itemId: string): void => {
-    const row = gridRowOf(itemId);
-    if (row === null || typeof row.scrollIntoView !== 'function') return;
-    row.scrollIntoView({ block: 'nearest' });
-  };
-
   /** Shift+F10 / ContextMenu:锚在选中行下沿,而不是写死的 (24, 96)。 */
   const openMenuAt = (itemId: string): void => {
     const rect = gridRowOf(itemId)?.getBoundingClientRect();
@@ -850,8 +851,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
           : (current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length);
     const target = items[next];
     if (target === undefined) return;
+    // 揭示交给 GridTable:虚拟化下目标行可能还没渲染,只有它能调 Grid 的滚动。
     selectItem(target.id);
-    scrollRowIntoView(target.id);
   };
 
   const onKeyDown = (event: KeyboardEvent, item: undefined | { id: string }): void => {
@@ -1354,11 +1355,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       className: 'dsh-invest-watchlist-confirm-box',
       role: 'dialog',
       'aria-modal': 'true',
-      'aria-labelledby': 'dsh-invest-watchlist-confirm-title',
+      'aria-labelledby': confirmTitleId,
       'data-testid': 'confirm-remove',
     },
     createElement('div', {
-      id: 'dsh-invest-watchlist-confirm-title',
+      id: confirmTitleId,
       className: 'dsh-invest-watchlist-confirm-title',
     }, t('confirm.remove', { code: removeCodeOf(pendingRemove) })),
     createElement('div', { className: 'dsh-invest-watchlist-confirm-actions' },
