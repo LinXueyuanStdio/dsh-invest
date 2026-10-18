@@ -74,6 +74,9 @@ const CSS = `
 
 .dsh-invest-watchlist-toolbar {
   display: flex;
+  /* 显式写 0:这行必须占满宽度、从左边开始 —— 旧的那条规则用 margin-left:auto
+     把它挤成了右对齐的 fit-content。 */
+  margin-left: 0;
   flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
@@ -172,14 +175,6 @@ const CSS = `
 .dsh-invest-watchlist-title {
   font-weight: 600;
   white-space: nowrap;
-}
-
-.dsh-invest-watchlist-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
 }
 
 .dsh-invest-watchlist-search {
@@ -824,6 +819,16 @@ const CSS = `
   .dsh-invest-watchlist-detail {
     max-height: 58%;
   }
+}
+
+/* 只给读屏看的文本(刷新状态):不占位、不可见,但仍然是 live region 的内容。 */
+.dsh-invest-watchlist-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* 键盘可见的焦点环:宿主没有全局焦点样式,不给的话 Tab 走一遍看不出在哪。 */

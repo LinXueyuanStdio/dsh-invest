@@ -630,7 +630,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       : simulated
         ? 'simulated'
         : 'live';
-  const avgPct = stats.get(GROUP_ALL)?.avgPct;
+  /*
+   * 均值取**当前视图的行**(搜索/分组之后),与旁边那个只数同一个集合:筛选过的
+   * 面板里,「3 只」旁边跟着整个文档的均值是在回答另一个问题。没有一条带 pct 时
+   * 整段不写。无筛选时它与分组统计里的「全部」均值相同。
+   */
+  const avgPct = useMemo(() => {
+    let sum = 0;
+    let hits = 0;
+    for (const item of items) {
+      const quote = state.quotes.get(String(item.instrumentId));
+      if (quote === undefined || !Number.isFinite(quote.pct)) continue;
+      sum += quote.pct;
+      hits += 1;
+    }
+    return hits === 0 ? undefined : sum / hits;
+  }, [items, state.quotes]);
   // 平均值永远带两位小数与符号(与表格里的涨跌幅同一种写法),零不带 +。
   const avgText = avgPct === undefined
     ? undefined
@@ -834,7 +849,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       className: 'dsh-invest-watchlist-meta-state',
       'data-freshness': freshness,
     }, t(FRESHNESS_KEYS[freshness])),
-    createElement('span', { key: 'count' }, t('surface.count', { n: items.length })),
+    createElement('span', { key: 'count' }, t('surface.unique', { n: items.length })),
   ];
   if (avgText !== undefined) {
     metaSegments.push(createElement('span', {
@@ -911,7 +926,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     className: 'dsh-invest-watchlist-icon-button',
     'data-testid': 'refresh-button',
     'aria-label': t('chrome.refresh'),
-    title: state.refreshing ? t('surface.refreshing') : t('surface.refresh'),
+    title: t('chrome.refresh'),
     disabled: state.refreshing,
     onClick: () => { void store.refresh(); },
   }, createElement(RefreshGlyph, { spinning: state.refreshing })),
@@ -944,6 +959,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'aria-hidden': 'true',
     }, '\u22ef')),
     moreOpen ? moreMenu : null)),
+  /*
+   * 刷新中只说给读屏听:spinner 是 aria-hidden,按钮禁用也不播报。live region
+   * 必须**先存在**再改文本才会被念出来,所以它一直挂着,空的时候没有视觉占位。
+   */
+  createElement('div', {
+    className: 'dsh-invest-watchlist-sr',
+    role: 'status',
+    'data-testid': 'refresh-status',
+  }, state.refreshing ? t('surface.refreshing') : ''),
   createElement('div', {
     className: 'dsh-invest-watchlist-meta',
     'data-testid': 'watchlist-meta',

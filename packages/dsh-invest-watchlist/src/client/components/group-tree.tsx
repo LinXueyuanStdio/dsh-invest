@@ -47,12 +47,25 @@ function sortLayer(groups: readonly WatchlistGroup[], parentId: string | null): 
  * @returns 导航节点。
  */
 export function GroupTree(props: GroupTreeProps): ReactElement {
+  /*
+   * 计数/均值只在**分组自己的行**上写:
+   *  · 「全部」不写 —— 顶上那行状态已经写了总数与总均值,同一句话不说两遍;
+   *  · 只有一个分组时也不写 —— 它说的就是「全部」。
+   * 两个以上分组时,每行自己的计数是唯一能看到它的地方,保留。
+   */
+  const metaOf = (group: WatchlistGroup | null): ReactElement | null => {
+    if (group === null || props.groups.length === 1) return null;
+    const stat = props.stats.get(group.id);
+    const pct = stat?.avgPct;
+    return createElement('span', { className: 'dsh-invest-watchlist-group-meta' },
+      `${props.t('group.count', { n: stat?.count ?? 0 })} · `
+      + (pct === undefined ? '—' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`));
+  };
+
   const button = (group: WatchlistGroup | null, level: number): ReactElement => {
     const id = group?.id ?? GROUP_ALL;
-    const stat = props.stats.get(id);
     const active = props.activeGroup === id;
     const name = group?.name ?? props.t('group.all');
-    const pct = stat?.avgPct;
     return createElement('button', {
       key: id,
       type: 'button',
@@ -62,9 +75,7 @@ export function GroupTree(props: GroupTreeProps): ReactElement {
       onClick: () => props.onSelect(id),
     },
     createElement('span', null, name),
-    createElement('span', { className: 'dsh-invest-watchlist-group-meta' },
-      `${props.t('group.count', { n: stat?.count ?? 0 })} · `
-      + (pct === undefined ? '—' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`)));
+    metaOf(group));
   };
 
   const nodes: ReactElement[] = showAllRow(props.groups) ? [button(null, 0)] : [];
