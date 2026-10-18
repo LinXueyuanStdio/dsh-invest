@@ -138,7 +138,7 @@ describe('trading routes', () => {
   });
 
   it('lists registered executors', async () => {
-    await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: ['paper'] } });
+    await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: [{ id: 'paper', modes: ['paper'] }] } });
     await expect(call('/trading/executors', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/executors', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });

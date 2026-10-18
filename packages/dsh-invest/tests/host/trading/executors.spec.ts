@@ -3,6 +3,7 @@ import { createExecutorRegistry, type TradingExecutor } from '../../../src/host/
 
 const executor = (id: string): TradingExecutor => ({
   id,
+  modes: ['paper'],
   async place() { return { id }; },
 });
 

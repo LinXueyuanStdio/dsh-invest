@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { Portfolio, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { ExecutionMode, Portfolio, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -63,6 +63,13 @@ export interface CreateRunInput {
   readonly slug?: string;
   readonly riskMode?: 'autonomous' | 'human-approval';
   readonly sessionId?: string;
+}
+
+/** 加触发器入参。 */
+/** 执行器与它支持的模式。 */
+export interface ExecutorInfo {
+  readonly id: string;
+  readonly modes: readonly ExecutionMode[];
 }
 
 /** 加触发器入参。 */
@@ -130,7 +137,7 @@ export interface TradingApi {
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   readRunReport(runId: string): Promise<Record<string, unknown>>;
   listApprovals(): Promise<readonly PendingApproval[]>;
-  listExecutors(): Promise<readonly string[]>;
+  listExecutors(): Promise<readonly ExecutorInfo[]>;
   listTriggers(runId?: string): Promise<readonly TriggerSpec[]>;
   listTriggerStates(runId?: string): Promise<readonly TriggerState[]>;
   addTrigger(input: AddTriggerInput): Promise<TriggerSpec>;
@@ -288,7 +295,8 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async listExecutors() {
       const body = await request('/executors');
       const executors = Array.isArray(body['executors']) ? body['executors'] : [];
-      return executors.filter((id): id is string => typeof id === 'string');
+      return executors.filter((entry): entry is ExecutorInfo => typeof entry === 'object' && entry !== null
+        && typeof (entry as { id?: unknown }).id === 'string' && Array.isArray((entry as { modes?: unknown }).modes));
     },
 
     async listTriggers(runId) {

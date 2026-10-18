@@ -200,6 +200,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   if (executors.get('paper') === undefined) {
     executors.register({
       id: 'paper',
+      modes: ['paper'],
       place: (intent, account) => paper.place(intent, account),
       probe: async () => ({ state: 'connected' }),
     });
@@ -469,6 +470,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (account === undefined) throw new Error('account-not-found');
       const executor = executors.get(account.executorId);
       if (executor === undefined) throw new Error('executor-missing');
+      if (!executor.modes.includes(account.mode)) throw new Error('mode-unsupported');
       const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
       runs.set(next.id, next);
       await save(next);
@@ -613,6 +615,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (current === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
       const executor = executors.get(current.executorId);
       if (executor === undefined) return { ok: false, code: 'executor-missing', message: `executor ${current.executorId} is not registered` };
+      if (!executor.modes.includes(current.mode)) return { ok: false, code: 'mode-unsupported', message: `executor ${current.executorId} does not support ${current.mode}` };
       if (executor.probe === undefined) return { ok: false, code: 'probe-unsupported', message: `executor ${current.executorId} has no probe` };
       try {
         const result = await executor.probe(current);
