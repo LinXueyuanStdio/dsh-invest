@@ -40,6 +40,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async listTriggerStates() { return []; },
     async addTrigger() { calls.push('add-trigger'); return { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }; },
     async removeTrigger() { calls.push('remove-trigger'); return true; },
+    async accountPositions() { return []; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
     async setActiveAccount() { calls.push('active'); return {}; },
@@ -369,6 +370,15 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('lists the selected account positions', async () => {
+    const { api } = fakeApi();
+    api.accountPositions = async () => [{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000, markPrice: 66000, notional: 660 }];
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('BTC/USDT · 0.01 @ 60000 · mark 66000 · 660.00');
+    view.unmount();
+  });
+
   test('creates a run with the selected account and portfolio', async () => {
     const { api } = fakeApi();
     const base = state();
@@ -466,7 +476,7 @@ describe('PortfolioPage', () => {
     api.listTriggers = async () => [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }];
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    const triggerList = view.queryAll('.dsh-invest-trade-section').at(-2)!;
+    const triggerList = [...view.queryAll('.dsh-invest-trade-section')].find((section) => section.querySelector('h3')?.textContent === 'Triggers')!;
     await click(triggerList.querySelector('li button'));
     expect(calls).toContain('remove-trigger');
     view.unmount();

@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
-import type { TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
+import type { PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
@@ -148,6 +148,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [clock, setClock] = useState(() => Date.now());
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
+  const [positions, setPositions] = useState<readonly PositionView[]>([]);
   const [triggerInstrument, setTriggerInstrument] = useState('BTC/USDT');
   const [triggerThreshold, setTriggerThreshold] = useState('100');
   const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
@@ -195,6 +196,18 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   }, [client, t]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (client === undefined) return undefined;
+    const run = state?.runs.find((item) => item.id === selectedRun);
+    if (run === undefined) {
+      setPositions([]);
+      return undefined;
+    }
+    let cancelled = false;
+    void client.accountPositions(run.accountId).then((next) => { if (!cancelled) setPositions(next); }).catch(() => { if (!cancelled) setPositions([]); });
+    return () => { cancelled = true; };
+  }, [client, selectedRun, state?.runs]);
 
   useEffect(() => {
     if (client === undefined || selectedRun === '') return;
@@ -595,6 +608,18 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 </li>
               ))}
               {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.trigger.empty')}</li> : null}
+            </ul>
+          </section>
+
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.positions')}</h3>
+            <ul className="dsh-invest-trade-list">
+              {positions.map((position) => (
+                <li key={position.instrumentId} className="dsh-invest-trade-muted">
+                  {position.instrumentId} · {position.qty} @ {position.avgPrice} · mark {position.markPrice} · {position.notional.toFixed(2)}
+                </li>
+              ))}
+              {positions.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.positions.empty')}</li> : null}
             </ul>
           </section>
 

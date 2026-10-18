@@ -24,6 +24,7 @@ import {
   type Signal,
   type TradingAccount,
   type TradingRun,
+  type PositionView,
   type TriggerSpec,
   type TriggerState,
 } from '../../shared/trading/index.ts';
@@ -95,6 +96,7 @@ export interface TradingRuntime {
   detachPortfolio(portfolioId: string): Promise<{ value: Portfolio; revision: number }>;
   observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
   positions(accountId: string): readonly PaperPosition[];
+  accountPositions(accountId: string): Promise<readonly PositionView[]>;
 }
 
 /** 构造参数。 */
@@ -872,6 +874,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     positions(accountId) {
       return paper.positions(accountId);
+    },
+
+    async accountPositions(accountId) {
+      const snapshot = await accounts.read();
+      if (!snapshot.items.some((account) => account.id === accountId)) throw new Error('account-not-found');
+      return paper.positions(accountId).map((position) => {
+        const markPrice = marks.get(position.instrumentId) ?? position.avgPrice;
+        return { ...position, markPrice, notional: position.qty * markPrice };
+      });
     },
   };
 }

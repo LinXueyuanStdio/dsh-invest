@@ -365,6 +365,9 @@ export const DICT_ZH = {
   'trading.run.account': 'Run 账户',
   'trading.run.portfolio': 'Run Portfolio',
 
+  'trading.positions': '持仓',
+  'trading.positions.empty': '这个账户没有持仓。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
