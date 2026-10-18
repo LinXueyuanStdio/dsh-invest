@@ -219,15 +219,15 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
-  test('dismisses an expired pending order', async () => {
+  test('disables an expired pending order', async () => {
     const { api } = fakeApi({ pending: true });
     api.placeOrder = async () => ({ approval: { id: 'ap-old', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000 } });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
     await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
     expect(view.text()).toContain('expired');
-    await click(view.queryAll('.dsh-invest-trade-pending button')[0]!);
-    expect(view.query('.dsh-invest-trade-pending')).toBeNull();
+    const buttons = view.queryAll('.dsh-invest-trade-pending button') as HTMLButtonElement[];
+    expect(buttons.every((button) => button.disabled)).toBe(true);
     view.unmount();
   });
 
