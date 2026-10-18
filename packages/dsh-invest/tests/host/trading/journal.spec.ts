@@ -1,0 +1,59 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createFileStore } from '../../../src/host/trading/file-store.ts';
+import { createRunJournal, type RunJournal } from '../../../src/host/trading/journal.ts';
+
+let root = '';
+let journal: RunJournal;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-journal-'));
+  journal = createRunJournal({ store: createFileStore({ root }), runId: 'run_1', now: () => 1000 });
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('RunJournal', () => {
+  it('allocates monotonic per-kind seq and stamps runId/at', async () => {
+    await expect(journal.append('transactions', { type: 'intent' })).resolves.toBe(1);
+    await expect(journal.append('transactions', { type: 'submit' })).resolves.toBe(2);
+    const read = await journal.read('transactions');
+    expect(read.records.map((record) => record.seq)).toEqual([1, 2]);
+    expect(read.records[0]).toMatchObject({ runId: 'run_1', at: 1000 });
+  });
+
+  it('tolerates one bad tail line and reports it', async () => {
+    await journal.append('events', { type: 'bar' });
+    const store = createFileStore({ root });
+    await store.append('runs/run_1/events.jsonl', '{"seq":2');
+    const read = await journal.read('events');
+    expect(read.records).toHaveLength(1);
+    expect(read.badTail).toBe(true);
+  });
+
+  it('rejects a corrupt middle line', async () => {
+    const store = createFileStore({ root });
+    await store.append('runs/run_1/events.jsonl', 'not-json\n{"seq":1}\n');
+    await expect(journal.read('events')).rejects.toThrow('journal corrupt at line 1');
+  });
+
+  it('replaces and reads snapshots', async () => {
+    await journal.replaceSnapshot('checkpoint.json', { status: 'created' });
+    await expect(journal.readSnapshot('checkpoint.json')).resolves.toEqual({ status: 'created' });
+    await expect(journal.readSnapshot('result.json')).resolves.toBeUndefined();
+  });
+
+  it('returns an empty journal when the file is absent', async () => {
+    await expect(journal.read('positions')).resolves.toEqual({ records: [], lastSeq: 0, badTail: false });
+  });
+
+  it('writes the human log without a seq', async () => {
+    await journal.log('run.started');
+    const store = createFileStore({ root });
+    await expect(store.readText('runs/run_1/run.log')).resolves.toBe('run.started\n');
+  });
+});
