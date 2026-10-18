@@ -86,6 +86,22 @@ describe('trading actions', () => {
     await expect(resume!.run({ runId: run.id }, {})).resolves.toMatchObject({ status: 'running' });
   });
 
+  it('returns null for missing accounts/portfolios and defaults trigger fields', async () => {
+    await expect(broker.dispatch('account.status', { accountId: 'missing' }, {})).resolves.toMatchObject({ ok: true, result: null });
+    await expect(broker.dispatch('portfolio.status', { portfolioId: 'missing' }, {})).resolves.toMatchObject({ ok: true, result: null });
+    const created = await broker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, { sessionId: 's1' });
+    if (!created.ok) throw new Error('create failed');
+    const run = created.result as { id: string; sessionId: string };
+    expect(run.sessionId).toBe('s1');
+    const trigger = await broker.dispatch('trigger.add', { runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }, {});
+    expect(trigger).toMatchObject({ ok: true, result: { id: expect.stringMatching(/^trig_/) } });
+  });
+
+  it('rejects invalid human create bodies', async () => {
+    await expect(registry.get('account.create')!.run({ id: '' }, {})).rejects.toThrow();
+    await expect(registry.get('portfolio.create')!.run({ id: '' }, {})).rejects.toThrow();
+  });
+
   it('covers account/portfolio status and human create bodies', async () => {
     await expect(registry.get('account.status')!.run({ accountId: 'a1' }, {})).resolves.toMatchObject({ id: 'a1' });
     await expect(registry.get('portfolio.status')!.run({ portfolioId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1' });
@@ -120,6 +136,33 @@ describe('trading actions', () => {
     expect(await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 99 }, {})).toMatchObject({ ok: true });
     expect(await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 101 }, {})).toMatchObject({ ok: true });
     await expect(broker.dispatch('trigger.remove', { id: 't1' }, {})).resolves.toMatchObject({ ok: true, result: true });
+  });
+
+  it('asks the host approval bridge for human-approval orders', async () => {
+    const requests: unknown[] = [];
+    const outcomes: Array<'allowed-once' | 'unavailable'> = ['allowed-once', 'unavailable'];
+    const local = createActionRegistry();
+    const off = registerTradingActions(local, () => runtime, {
+      approve: async (request) => { requests.push(request); return outcomes.shift() ?? 'unavailable'; },
+    });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    try {
+      const created = await localBroker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', riskMode: 'human-approval' }, {});
+      if (!created.ok) throw new Error('create failed');
+      const run = created.result as { id: string };
+      await localBroker.dispatch('run.start', { runId: run.id }, {});
+      await expect(localBroker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: true } });
+      expect(requests).toHaveLength(1);
+      await localBroker.dispatch('run.stop', { runId: run.id }, {});
+      const second = await localBroker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'two', slug: 'two', riskMode: 'human-approval' }, {});
+      if (!second.ok) throw new Error('create failed');
+      const run2 = second.result as { id: string };
+      await localBroker.dispatch('run.start', { runId: run2.id }, {});
+      await expect(localBroker.dispatch('trade.place', { runId: run2.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'approval-unavailable' } });
+      expect(requests).toHaveLength(2);
+    } finally {
+      off();
+    }
   });
 
   it('lists risk presets', async () => {

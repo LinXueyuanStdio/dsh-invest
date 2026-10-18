@@ -781,7 +781,10 @@ describe('apply 的接线', () => {
   });
 
   test('apply tolerates an agents service for wake-up', () => {
-    const host = fakeHost({ agents: { get: () => ({ status: 'idle', followup() {}, steer() {} }) } });
+    const host = fakeHost({
+      agents: { get: () => ({ status: 'idle', followup() {}, steer() {} }) },
+      approval: { async request() { return 'unavailable'; } },
+    });
     expect(() => apply(host.ctx as never)).not.toThrow();
   });
 

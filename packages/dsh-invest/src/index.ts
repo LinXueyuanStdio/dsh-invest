@@ -63,6 +63,8 @@ import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from '.
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
+import { createHostApproval } from './host/trading/approval.ts';
+import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, type ExecutorRegistry } from './host/trading/executors.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
@@ -997,6 +999,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const tradingRuntimes = new Map<string, TradingRuntime>();
   const tradingExecutors: ExecutorRegistry = createExecutorRegistry();
   let wakeupSink: WakeupSink | undefined;
+  let approvalBroker: ApprovalBroker | undefined;
   try {
     ctx.inject(['agents'], (injected) => {
       wakeupSink = createAgentWakeup(injected.get('agents'));
@@ -1004,6 +1007,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
   } catch (error) {
     console.warn(`[dsh-invest] agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
+  }
+  try {
+    ctx.inject(['approval', 'agents'], (injected) => {
+      approvalBroker = createHostApproval(injected.get('approval'), injected.get('agents'));
+      return () => { approvalBroker = undefined; };
+    });
+  } catch (error) {
+    console.warn(`[dsh-invest] approval 接线失败(人工审批回退为 unavailable):${describeError(error)}`);
   }
   const tradingRuntimeFor = (root: string): TradingRuntime => {
     const path = join(root, '.dsh-invest');
@@ -1026,7 +1037,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const runtime = tradingRuntimeFor(root);
     await runtime.recover();
     return runtime;
-  }), 'dsh-invest: trading actions');
+  }, { approve: (request, context) => approvalBroker?.(request, context) ?? Promise.resolve('unavailable') }), 'dsh-invest: trading actions');
   /*
    * 自选:数据 + 文件存储由核心拥有。按**路径**缓存 store —— 同一个文件上的内存
    * 文档、队列与 CAS 必须在同一个实例上;不同工作区/全局各一个文件,互不相通。

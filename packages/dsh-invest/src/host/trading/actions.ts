@@ -27,8 +27,19 @@ export type RuntimeFor = (context?: ActionRunContext) => TradingRuntime | Promis
 /** 审批入口参数。 */
 type Approval = 'allowed-once' | 'rejected' | 'unavailable';
 
+/** 宿主审批桥：入参是这次要人确认的意图，出参是订单门认的结论。 */
+export type ApprovalBroker = (
+  request: { readonly runId: string; readonly instrumentId: string; readonly side: string; readonly qty: number; readonly limitPrice: number },
+  context?: ActionRunContext,
+) => Promise<Approval>;
+
+/** 注册选项。 */
+export interface TradingActionOptions {
+  readonly approve?: ApprovalBroker;
+}
+
 /** 注册结果：撤销全部动作。 */
-export function registerTradingActions(registry: ActionRegistry, runtimeFor: RuntimeFor): () => void {
+export function registerTradingActions(registry: ActionRegistry, runtimeFor: RuntimeFor, options: TradingActionOptions = {}): () => void {
   const disposers: Array<() => void> = [];
   const add = (
     action: Parameters<ActionRegistry['register']>[0],
@@ -244,7 +255,11 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         limitPrice: value.limitPrice,
         basis: value.basis ?? '',
       };
-      return rt.placeOrder({ runId: value.runId, intent, approval: value.approval ?? 'unavailable', ...(value.dryRun === undefined ? {} : { dryRun: value.dryRun }) });
+      const approval = value.approval
+        ?? (run.riskMode === 'human-approval'
+          ? await options.approve?.({ runId: run.id, instrumentId: value.instrumentId, side: value.side, qty: value.qty, limitPrice: value.limitPrice }, context) ?? 'unavailable'
+          : 'unavailable');
+      return rt.placeOrder({ runId: value.runId, intent, approval, ...(value.dryRun === undefined ? {} : { dryRun: value.dryRun }) });
     },
   });
   add({
