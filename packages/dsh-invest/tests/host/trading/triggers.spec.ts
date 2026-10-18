@@ -51,6 +51,19 @@ describe('trigger engine', () => {
     expect(triggers.states('r1')).toEqual([]);
   });
 
+  it('restores valid trigger state and ignores unknown ids', () => {
+    const triggers = createTriggerEngine();
+    triggers.add(spec());
+    triggers.restoreStates([{ id: 't1', fireCount: 2, lastFiredAt: 5 }, { id: 'missing', fireCount: 1 }]);
+    expect(triggers.states('r1')).toEqual([{ id: 't1', fireCount: 2, lastFiredAt: 5 }]);
+    expect(() => triggers.restoreStates([{ id: 't1', fireCount: -1 }])).toThrow('corrupt');
+    expect(() => triggers.restoreStates([{ id: 't1', fireCount: 1, lastFiredAt: Number.NaN }])).toThrow('corrupt');
+    const fresh = createTriggerEngine({ now: () => 1 });
+    fresh.add(spec());
+    fresh.restoreStates([{ id: 't1', fireCount: 0 }]);
+    expect(fresh.states('r1')).toEqual([{ id: 't1', fireCount: 0 }]);
+  });
+
   it('fires below and percent-change triggers', () => {
     const triggers = createTriggerEngine();
     triggers.add(spec({ id: 'below', direction: 'below', threshold: 100 }));

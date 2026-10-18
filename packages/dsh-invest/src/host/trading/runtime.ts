@@ -246,7 +246,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   async function saveTriggers(run: TradingRun): Promise<void> {
-    await store.replace(`${pathOf(run)}/triggers.json`, `${JSON.stringify({ schemaVersion: 1, triggers: triggers.list(run.id) }, null, 2)}\n`);
+    await store.replace(`${pathOf(run)}/triggers.json`, `${JSON.stringify({ schemaVersion: 1, triggers: triggers.list(run.id), states: triggers.states(run.id) }, null, 2)}\n`);
   }
 
   async function savePaper(): Promise<void> {
@@ -608,10 +608,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async observePrice(input) {
       const acks: AdmissionAck[] = [];
+      const affected = new Set<string>();
       for (const signal of triggers.observe(input)) {
+        if (signal.runId !== undefined) affected.add(signal.runId);
         const run = runs.get(signal.runId ?? '');
         if (run?.status !== 'running') continue;
         acks.push(await this.emitSignal(signal));
+      }
+      for (const runId of affected) {
+        const run = runs.get(runId);
+        if (run !== undefined) await saveTriggers(run);
       }
       return acks;
     },
@@ -691,10 +697,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           runs.set(run.id, run);
           try {
             const triggerText = await store.readText(`${dir}/triggers.json`);
-            const triggerDoc = JSON.parse(triggerText) as { schemaVersion?: unknown; triggers?: unknown };
+            const triggerDoc = JSON.parse(triggerText) as { schemaVersion?: unknown; triggers?: unknown; states?: unknown };
             if (triggerDoc.schemaVersion !== 1 || !Array.isArray(triggerDoc.triggers)) throw new Error('triggers corrupt');
             for (const spec of triggerDoc.triggers) {
               try { triggers.add(spec as TriggerSpec); } catch (error) { throw new Error(`triggers corrupt: ${error instanceof Error ? error.message : String(error)}`); }
+            }
+            if (triggerDoc.states !== undefined) {
+              if (!Array.isArray(triggerDoc.states)) throw new Error('triggers corrupt');
+              try { triggers.restoreStates(triggerDoc.states as never); } catch (error) { throw new Error(`triggers corrupt: ${error instanceof Error ? error.message : String(error)}`); }
             }
           } catch (error) {
             if (errorCodeOf(error) !== 'ENOENT') throw error;

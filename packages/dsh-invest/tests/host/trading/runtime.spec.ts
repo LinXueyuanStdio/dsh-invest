@@ -59,6 +59,10 @@ describe('trading runtime', () => {
   it('starts a paper run, places an order, pauses and stops', async () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' });
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'early', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: false, code: 'run-not-running' });
     await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
     const result = await runtime.placeOrder({
       runId: run.id,
@@ -227,9 +231,13 @@ describe('trading runtime', () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
     await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
+    await runtime.startRun(run.id);
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
     const next = createTradingRuntime({ root, now: () => 2000 });
     await next.recover();
     expect(next.listTriggers(run.id)).toMatchObject([{ id: 't1', threshold: 100 }]);
+    expect(next.listTriggerStates(run.id)).toMatchObject([{ id: 't1', fireCount: 1, lastFiredAt: 2 }]);
     await next.removeTrigger('t1');
     const third = createTradingRuntime({ root, now: () => 3000 });
     await third.recover();
@@ -237,6 +245,19 @@ describe('trading runtime', () => {
     await expect(third.removeTrigger('missing')).resolves.toBe(false);
     await writeFile(join(root, 'runs', 'main', 'one', 'triggers.json'), '{bad');
     await expect(createTradingRuntime({ root, now: () => 4000 }).recover()).rejects.toThrow();
+  });
+
+  it('recovers a trigger file without state fields', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'legacy', slug: 'legacy' });
+    await writeFile(join(root, 'runs', 'main', 'legacy', 'triggers.json'), JSON.stringify({
+      schemaVersion: 1,
+      triggers: [{ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 }],
+    }));
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.listTriggers(run.id)).toHaveLength(1);
+    expect(next.listTriggerStates(run.id)).toEqual([{ id: 't1', fireCount: 0 }]);
   });
 
   it('persists pending approvals across a restart', async () => {

@@ -22,6 +22,7 @@ export interface TriggerEngine {
   list(runId?: string): readonly TriggerSpec[];
   observe(input: PriceObservation): readonly Signal[];
   states(runId?: string): readonly TriggerState[];
+  restoreStates(states: readonly TriggerState[]): void;
 }
 
 /** 构造参数。 */
@@ -76,6 +77,16 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
 
     list(runId) {
       return [...specs.values()].filter((spec) => runId === undefined || spec.runId === runId);
+    },
+
+    restoreStates(states) {
+      for (const state of states) {
+        if (!specs.has(state.id)) continue;
+        if (!Number.isSafeInteger(state.fireCount) || state.fireCount < 0) throw new Error('trigger state corrupt');
+        if (state.lastFiredAt !== undefined && !Number.isFinite(state.lastFiredAt)) throw new Error('trigger state corrupt');
+        if (state.fireCount > 0) fireCount.set(state.id, state.fireCount);
+        if (state.lastFiredAt !== undefined) lastFire.set(state.id, state.lastFiredAt);
+      }
     },
 
     states(runId) {
