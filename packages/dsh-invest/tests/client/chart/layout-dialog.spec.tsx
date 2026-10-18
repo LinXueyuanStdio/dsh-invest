@@ -22,20 +22,27 @@ describe('LayoutDialog', () => {
   it('画预设、点布局、切同步、Esc 关闭', async () => {
     const onSelect = vi.fn();
     const onSync = vi.fn();
+    const onCustom = vi.fn();
     const onClose = vi.fn();
     const view = mount(createElement(LayoutDialog, {
-      t, layout: info({ id: 'g2x2', sync: { symbol: true } }), onSelect, onSync, onClose,
+      t, layout: info({ id: 'g2x2', sync: { symbol: true } }), onSelect, onCustom, onSync, onClose,
     }));
-    const presets = document.querySelectorAll('.dsh-invest-layout-preset');
-    expect(presets).toHaveLength(11);
-    expect((presets[4] as HTMLElement).dataset['active']).toBe('true');
-    await flush(() => { (presets[1] as HTMLButtonElement).click(); });
+    const rows = document.querySelectorAll('.dsh-invest-layout-row');
+    expect(rows).toHaveLength(10);
+    expect(document.querySelectorAll('.dsh-invest-layout-preset').length).toBeGreaterThan(20);
+    expect(document.querySelector('[data-layout="g2x2"]')?.getAttribute('data-active')).toBe('true');
+    await flush(() => { (document.querySelector('[data-layout="2h"]') as HTMLButtonElement).click(); });
     expect(onSelect).toHaveBeenCalledWith('2h');
-    const switches = document.querySelectorAll<HTMLInputElement>('.dsh-invest-layout-sync-row input');
+    const switches = document.querySelectorAll<HTMLButtonElement>('[role="switch"]');
     expect(switches).toHaveLength(4);
-    expect(switches[0]!.checked).toBe(true);
+    expect(switches[0]!.getAttribute('aria-checked')).toBe('true');
     await flush(() => { switches[1]!.click(); });
     expect(onSync).toHaveBeenCalledWith('timeframe', true);
+    const customCells = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-layout-custom-cell');
+    await flush(() => { customCells[0]!.click(); });
+    expect(onCustom).not.toHaveBeenCalled();
+    await flush(() => { customCells[1]!.click(); });
+    expect(onCustom).toHaveBeenCalledTimes(1);
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(onClose).toHaveBeenCalled();
     view.unmount();

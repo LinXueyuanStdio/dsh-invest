@@ -39,7 +39,8 @@ import {
   X,
   createElement as lucideElement,
 } from 'lucide';
-import { registerLayout } from '@luxalgo/vela/workspace';
+import type { LayoutDefinition } from '@luxalgo/vela/workspace';
+import { registerLayoutPresets } from './layout-presets.ts';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
@@ -76,6 +77,8 @@ export interface DshInvestExtensions {
   watchlist?: {
     pins?: Array<{ provider: string; ticker: string; label: string }>;
   };
+  /** 自定义 4×4 布局的几何;重新打开页面时先注册再恢复状态。 */
+  customLayout?: LayoutDefinition;
   /** 本地保存的 workspace 快照(布局/多 cell)。 */
   workspaceLayouts?: Array<{
     id: string;
@@ -381,22 +384,7 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-loader', iconMarkup(LoaderCircle));
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
 
-  // openmarket 参考图里的 5 格是 3 列 + 2 行,其中左上占两格;Vela 的矩形
-  // `layoutForGrid` 表达不了,注册一个用 grid-template-areas 的布局。
-  registerLayout({
-    id: 'dsh-5',
-    label: '5',
-    cols: [1, 1, 1],
-    rows: [1, 1],
-    areas: ['a a b', 'c d e'],
-    cells: [
-      { id: 'c1', area: 'a' },
-      { id: 'c2', area: 'b' },
-      { id: 'c3', area: 'c' },
-      { id: 'c4', area: 'd' },
-      { id: 'c5', area: 'e' },
-    ],
-  });
+  registerLayoutPresets();
 
   registerWidgetAction({
     id: 'dsh-invest.replay',

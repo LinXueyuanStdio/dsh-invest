@@ -456,14 +456,15 @@ describe('布局菜单', () => {
     await settle();
     await flush(() => { (view.query('.dsh-invest-chart-layout') as HTMLButtonElement).click(); });
     expect(document.querySelector('.dsh-invest-layout-popover')).not.toBeNull();
-    const preset = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-layout-preset')[4]!;
+    const preset = document.querySelector<HTMLButtonElement>('[data-layout="g2x2"]')!;
     await flush(() => { preset.click(); });
     expect(controller().calls.layouts).toContain('g2x2');
     expect(document.querySelector('.dsh-invest-layout-popover')).toBeNull();
     await flush(() => { (view.query('.dsh-invest-chart-layout') as HTMLButtonElement).click(); });
-    const toggle = document.querySelector<HTMLInputElement>('.dsh-invest-layout-sync-row input')!;
+    const toggle = document.querySelector<HTMLButtonElement>('[role="switch"]')!;
     await flush(() => { toggle.click(); });
     expect(controller().calls.sync).toContainEqual(['symbol', true]);
+    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-layout-custom-cell')[1]!.click(); });
     await flush(() => {
       (controller().options['onWorkspaceChange'] as (info: WorkspaceInfo) => void)({
         id: 'g2x2', label: '4', rows: 2, cols: 2, cells: 4, sync: {},

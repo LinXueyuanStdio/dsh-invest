@@ -532,6 +532,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
 
       const document = read.document;
       const hasWorkspace = document.workspace !== undefined;
+      const savedCustomLayout = dshExtensionsOf(document).customLayout;
       workspaceReadyRef.current = hasWorkspace;
       let created: ChartController | undefined;
       try {
@@ -554,6 +555,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           providers: vela.createVelaProviders(providerIdsOf(settingsRef.current)),
           engines: engineFactories(engines),
           initialLayout: '1',
+          ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
           workspaceStorage,
           symbol: document.symbol,
           timeframe: document.timeframe,
@@ -972,6 +974,11 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
             controllerRef.current?.setLayout(id);
             setWorkspaceInfo((current) => controllerRef.current?.workspaceInfo() ?? current);
             setLayoutOpen(false);
+          }}
+          onCustom={(definition) => {
+            controllerRef.current?.setLayoutDefinition(definition);
+            setWorkspaceInfo((current) => controllerRef.current?.workspaceInfo() ?? current);
+            void currentVelaExtensionsBridge()?.update((current) => ({ ...current, customLayout: definition }));
           }}
           onSync={(kind, enabled) => {
             controllerRef.current?.setSync(kind, enabled);
