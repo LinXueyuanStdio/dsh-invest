@@ -47,6 +47,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     disposers.push(registry.register(action));
   };
   const runtime = (context?: ActionRunContext): Promise<TradingRuntime> => Promise.resolve(runtimeFor(context));
+  const operatorFailure = (rt: TradingRuntime, runId: string, context?: ActionRunContext): { ok: false; code: string; message: string } | undefined => {
+    const run = rt.status(runId);
+    if (run.sessionId !== '' && context?.sessionId !== run.sessionId) {
+      return { ok: false, code: 'not-operator', message: 'only the operator session can change this run' };
+    }
+    return undefined;
+  };
 
   add({
     name: 'account.list', side: 'host', title: '列出交易账户', args: { type: 'object' },
@@ -139,18 +146,31 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { runId: string; approval?: Approval };
-      return (await runtime(context)).startRun(value.runId, value.approval);
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      if (denied !== undefined) return denied;
+      return rt.startRun(value.runId, value.approval);
     },
   });
   add({
     name: 'run.pause', side: 'host', title: '暂停一个 Run', idempotency: 'mutable',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).pauseRun((args as { runId: string }).runId),
+    run: async (args, context) => {
+      const value = args as { runId: string };
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      return denied ?? rt.pauseRun(value.runId);
+    },
   });
   add({
     name: 'run.stop', side: 'host', title: '停止一个 Run', idempotency: 'mutable',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).stopRun((args as { runId: string }).runId),
+    run: async (args, context) => {
+      const value = args as { runId: string };
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      return denied ?? rt.stopRun(value.runId);
+    },
   });
   add({
     name: 'run.status', side: 'host', title: '读一个 Run', idempotency: 'pure',
@@ -196,7 +216,16 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'trigger.remove', side: 'host', title: '删除触发器', idempotency: 'mutable',
     args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    run: async (args, context) => await (await runtime(context)).removeTrigger((args as { id: string }).id),
+    run: async (args, context) => {
+      const id = (args as { id: string }).id;
+      const rt = await runtime(context);
+      const spec = rt.listTriggers().find((item) => item.id === id);
+      if (spec !== undefined) {
+        const denied = operatorFailure(rt, spec.runId, context);
+        if (denied !== undefined) return denied;
+      }
+      return await rt.removeTrigger(id);
+    },
   });
   add({
     name: 'trigger.list', side: 'host', title: '列出触发器', idempotency: 'pure',
@@ -299,7 +328,12 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'trade.cancel', side: 'host', title: '撤单', idempotency: 'mutable',
     args: { type: 'object', required: ['runId', 'clientOrderId'], properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).cancelOrder((args as { runId: string }).runId, (args as { clientOrderId: string }).clientOrderId),
+    run: async (args, context) => {
+      const value = args as { runId: string; clientOrderId: string };
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      return denied ?? rt.cancelOrder(value.runId, value.clientOrderId);
+    },
   });
   add({
     name: 'executor.list', side: 'host', title: '列出已注册执行器', idempotency: 'pure', args: { type: 'object' },
@@ -316,14 +350,22 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'run.reconcile', side: 'host', title: '与执行器对账一个 Run', idempotency: 'pure',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).reconcileRun((args as { runId: string }).runId),
+    run: async (args, context) => {
+      const value = args as { runId: string };
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      return denied ?? rt.reconcileRun(value.runId);
+    },
   });
   add({
     name: 'run.resume', side: 'host', title: '恢复一个 Run（人类）', audience: 'human', idempotency: 'mutable',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] } } },
     run: async (args, context) => {
       const value = args as { runId: string; approval?: Approval };
-      return (await runtime(context)).startRun(value.runId, value.approval);
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      if (denied !== undefined) return denied;
+      return rt.startRun(value.runId, value.approval);
     },
   });
 

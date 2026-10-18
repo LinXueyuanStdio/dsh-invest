@@ -79,8 +79,22 @@ describe('trading actions', () => {
     await runtime.attachPortfolio('pf1', 's1');
     const denied = await broker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
     expect(denied).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    const startDenied = await broker.dispatch('run.start', { runId: run.id }, {});
+    expect(startDenied).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
     const allowed = await broker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, { sessionId: 's1' });
     expect(allowed).toMatchObject({ ok: true, result: { ok: true } });
+    const added = await broker.dispatch('trigger.add', { runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }, { sessionId: 's1' });
+    if (!added.ok) throw new Error('trigger.add failed');
+    const triggerId = (added.result as { id: string }).id;
+    const removeDenied = await broker.dispatch('trigger.remove', { id: triggerId }, {});
+    expect(removeDenied).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    const pause = await broker.dispatch('run.pause', { runId: run.id }, {});
+    expect(pause).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    const cancel = await broker.dispatch('trade.cancel', { runId: run.id, clientOrderId: 'c1' }, {});
+    expect(cancel).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    const reconcile = await broker.dispatch('run.reconcile', { runId: run.id }, {});
+    expect(reconcile).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    await expect(broker.dispatch('run.reconcile', { runId: run.id }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });
   });
 
   it('rejects a new order after pause', async () => {
