@@ -1,0 +1,7 @@
+/**
+ * 交易契约的公开面。
+ * @module dsh-invest/shared/trading
+ */
+
+export * from './types.ts';
+export * from './schema.ts';
