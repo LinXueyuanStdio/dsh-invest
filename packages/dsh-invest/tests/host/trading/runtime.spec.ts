@@ -154,6 +154,7 @@ describe('trading runtime', () => {
     });
     const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
     await rt.startRun(run.id);
+    await rt.attachPortfolio('pf1', 's1');
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
     await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c2', qty: 10 }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
@@ -194,6 +195,13 @@ describe('trading runtime', () => {
     await expect(runtime.readLog(run.id)).resolves.toContain('run.started');
   });
 
+  it('updates an account risk mode and limits, rejecting unknown ids', async () => {
+    await seed();
+    await expect(runtime.updateAccount('a1', { defaultRiskMode: 'human-approval' })).resolves.toMatchObject({ value: { defaultRiskMode: 'human-approval' } });
+    expect((await runtime.accounts.read()).items[0]?.defaultRiskMode).toBe('human-approval');
+    await expect(runtime.updateAccount('missing', { label: 'x' })).rejects.toThrow('account-not-found');
+  });
+
   it('attaches and detaches a portfolio session', async () => {
     await seed();
     await expect(runtime.attachPortfolio('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });
@@ -202,6 +210,16 @@ describe('trading runtime', () => {
     expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBeUndefined();
     await expect(runtime.attachPortfolio('missing', 's1')).rejects.toThrow('portfolio-not-found');
     await expect(runtime.detachPortfolio('missing')).rejects.toThrow('portfolio-not-found');
+  });
+
+  it('requires the run portfolio to be attached to its session before ordering', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
+    await runtime.startRun(run.id);
+    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'portfolio-unattached' });
+    await runtime.attachPortfolio('pf1', 's1');
+    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
   });
 
   it('rejects a second unfinished run on the same account', async () => {

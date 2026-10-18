@@ -254,6 +254,8 @@ export const DICT_EN = {
   'trading.portfolio.detached': 'Portfolio detached.',
   'trading.noSession': 'This page has no session id.',
 
+  'trading.account.updated': 'Account settings saved.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

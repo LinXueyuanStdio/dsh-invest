@@ -121,6 +121,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }), 'trading.run.created');
   }
 
+  function setAccountRisk(account: { id: string; label: string; defaultRiskMode?: 'autonomous' | 'human-approval' }, mode: 'autonomous' | 'human-approval'): void {
+    void perform(() => client!.updateAccount(account.id, {
+      label: account.label, defaultRiskMode: mode, baseRevision: state?.accounts.revision ?? 0,
+    }), 'trading.account.updated');
+  }
+
   function toggleAttach(portfolio: { id: string; attachedSessionId?: string }): void {
     const sessionId = getSessionId();
     if (sessionId === undefined) {
@@ -168,7 +174,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <h3>{t('trading.accounts')}</h3>
             <ul className="dsh-invest-trade-list">
               {state.accounts.items.map((account) => (
-                <li key={account.id}>{account.label} <span className="dsh-invest-trade-muted">{account.mode} · {account.defaultRiskMode}</span></li>
+                <li key={account.id} className="dsh-invest-trade-run">
+                  <span>{account.label} <span className="dsh-invest-trade-muted">{account.mode}</span></span>
+                  <select aria-label={t('trading.account.riskMode')} value={account.defaultRiskMode ?? 'autonomous'} onChange={(event) => { setAccountRisk(account, event.target.value as 'autonomous' | 'human-approval'); }}>
+                    <option value="autonomous">{t('trading.risk.autonomous')}</option>
+                    <option value="human-approval">{t('trading.risk.human')}</option>
+                  </select>
+                </li>
               ))}
               {state.accounts.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
             </ul>

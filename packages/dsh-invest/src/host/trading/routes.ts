@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { parseAccount, parsePortfolio, parseOrderIntent } from '../../shared/trading/index.ts';
+import { parseAccount, parsePortfolio, parseOrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingRuntime } from './runtime.ts';
 
 /** 请求最小面。 */
@@ -81,7 +81,7 @@ function readJson(req: TradingRequest): Promise<Body> {
 /** 错误状态码。 */
 function statusOf(code: string): number {
   if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found') return 404;
-  if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running') return 409;
+  if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large') return 400;
   return 500;
@@ -177,6 +177,29 @@ export async function handleTradingRoute(
         ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
       });
       send(res, 200, { run });
+      return true;
+    }
+
+    const accountMatch = /^\/accounts\/([^/]+)$/.exec(path);
+    if (accountMatch !== null) {
+      if (method !== 'PATCH' && method !== 'PUT') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
+      if (typeof raw.baseRevision !== 'number' || typeof raw.label !== 'string') {
+        send(res, 400, { code: 'bad-args', message: 'label/baseRevision are required' });
+        return true;
+      }
+      const patch: { label: string; defaultRiskMode?: 'autonomous' | 'human-approval'; limits?: TradingAccount['limits'] } = { label: raw.label };
+      if (raw.defaultRiskMode === 'autonomous' || raw.defaultRiskMode === 'human-approval') patch.defaultRiskMode = raw.defaultRiskMode;
+      if (typeof raw.limits === 'object' && raw.limits !== null && !Array.isArray(raw.limits)) patch.limits = raw.limits as TradingAccount['limits'];
+      send(res, 200, await runtime.updateAccount(decodeURIComponent(accountMatch[1]!), patch));
       return true;
     }
 
