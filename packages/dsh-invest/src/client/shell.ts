@@ -60,6 +60,7 @@ import { TAB_ID } from './constants.ts';
 import { createRouter, type PageComponent, type Router } from './router.ts';
 import { asRecord } from './services.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
+import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
 import type { ClientCtx } from './types.ts';
 
@@ -118,6 +119,8 @@ export interface Shell {
   readonly documents: DocumentsClient;
   /** 数据源设置与更新检查的 HTTP 客户端。 */
   readonly settings: SettingsApi;
+  /** 交易账户/组合/Run/订单的 HTTP 客户端。 */
+  readonly trading: TradingApi;
   /** 路径路由表。 */
   readonly router: Router;
   /** 本页的 epoch(重连之间稳定)。 */
@@ -526,12 +529,17 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
   });
+  const trading = createTradingApi({
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
+  });
 
   const shell: Shell = {
     actions,
     engines,
     documents,
     settings,
+    trading,
     router,
     epoch,
 

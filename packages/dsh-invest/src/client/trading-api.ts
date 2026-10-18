@@ -1,0 +1,185 @@
+/**
+ * 交易页面的浏览器侧 HTTP 客户端。
+ *
+ * 与设置/文档客户端同一条纪律：会话头在调用时读，响应先证形状再使用，失败折成
+ * 一句可读的 Error。这里不复制宿主的校验规则——账户/组合/Run 的合法性由 host
+ * 的 `parseAccount`/`parsePortfolio`/`parseRun` 决定，客户端只负责把结果带回来。
+ *
+ * @module dsh-invest/client/trading-api
+ */
+
+import type { Portfolio, TradingAccount, TradingRun } from '../shared/trading/index.ts';
+import { withSessionHeader } from './session.ts';
+import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
+
+/** `/trading/state` 的形状。 */
+export interface TradingState {
+  readonly accounts: { readonly items: readonly TradingAccount[]; readonly revision: number };
+  readonly portfolios: { readonly items: readonly Portfolio[]; readonly revision: number };
+  readonly runs: readonly TradingRun[];
+}
+
+/** 创建账户的入参（与 host 的 parseAccount 对齐）。 */
+export interface CreateAccountInput {
+  readonly id: string;
+  readonly label: string;
+  readonly executorId: string;
+  readonly mode: TutorialAccountMode;
+  readonly balance?: number;
+  readonly defaultRiskMode?: 'autonomous' | 'human-approval';
+  readonly limits?: Record<string, unknown>;
+  readonly baseRevision?: number;
+}
+
+/** 账户模式。 */
+export type TutorialAccountMode = 'paper' | 'testnet' | 'live';
+
+/** 创建 Portfolio 的入参。 */
+export interface CreatePortfolioInput {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly accountIds?: readonly string[];
+  readonly activeAccountId?: string;
+  readonly baseRevision?: number;
+}
+
+/** 创建 Run 的入参。 */
+export interface CreateRunInput {
+  readonly portfolioId: string;
+  readonly accountId: string;
+  readonly name: string;
+  readonly slug?: string;
+  readonly riskMode?: 'autonomous' | 'human-approval';
+}
+
+/** 下单入参。 */
+export interface PlaceOrderInput {
+  readonly runId: string;
+  readonly instrumentId: string;
+  readonly side: 'buy' | 'sell';
+  readonly qty: number;
+  readonly limitPrice: number;
+  readonly basis?: string;
+  readonly clientOrderId?: string;
+  readonly approval?: 'allowed-once' | 'rejected' | 'unavailable';
+}
+
+/** 交易客户端。 */
+export interface TradingApi {
+  readState(): Promise<TradingState>;
+  createAccount(input: CreateAccountInput): Promise<unknown>;
+  createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
+  createRun(input: CreateRunInput): Promise<TradingRun>;
+  startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
+  pauseRun(runId: string): Promise<TradingRun>;
+  stopRun(runId: string): Promise<TradingRun>;
+  resumeRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
+  placeOrder(input: PlaceOrderInput): Promise<unknown>;
+}
+
+/** 构造参数。 */
+export interface TradingApiOptions {
+  /** 注入的 transport；缺省用全局 fetch。 */
+  readonly fetchImpl?: FetchLike;
+  /** 单次请求时限。 */
+  readonly timeoutMs?: number;
+}
+
+/** JSON 对象收窄。 */
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** 从响应里读 JSON；非 JSON 回 null。 */
+async function jsonOf(response: FetchResponseLike): Promise<Record<string, unknown> | null> {
+  try {
+    return recordOf(await response.json());
+  } catch {
+    return null;
+  }
+}
+
+/** 响应里的错误句。 */
+function messageOf(body: Record<string, unknown> | null): string | undefined {
+  return typeof body?.['message'] === 'string' ? body['message'] : undefined;
+}
+
+/**
+ * 造一个交易 HTTP 客户端。
+ * @param options - transport 与时限。
+ * @returns 客户端。
+ */
+export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
+  const doFetch: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init) as Promise<FetchResponseLike>);
+  const timeoutMs = options.timeoutMs ?? 10_000;
+
+  async function request(path: string, init: FetchInitLike = {}): Promise<Record<string, unknown>> {
+    const response = await doFetch(`/dsh-invest/trading${path}`, {
+      ...init,
+      headers: { ...withSessionHeader(), ...(init.headers ?? {}) },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const body = await jsonOf(response);
+    if (!response.ok) throw new Error(messageOf(body) ?? `交易请求失败(HTTP ${response.status})`);
+    if (body === null) throw new Error('交易响应不是 JSON 对象。');
+    return body;
+  }
+
+  const post = (path: string, value: unknown): Promise<Record<string, unknown>> => request(path, {
+    method: 'POST',
+    body: JSON.stringify(value),
+    headers: { 'content-type': 'application/json' },
+  });
+
+  function runOf(body: Record<string, unknown>): TradingRun {
+    const run = recordOf(body['run']);
+    if (run === null || typeof run['id'] !== 'string') throw new Error('交易响应缺 run。');
+    return run as unknown as TradingRun;
+  }
+
+  return {
+    async readState() {
+      const body = await request('/state');
+      const accounts = recordOf(body['accounts']);
+      const portfolios = recordOf(body['portfolios']);
+      if (accounts === null || portfolios === null || !Array.isArray(body['runs'])) {
+        throw new Error('交易状态响应形状不符。');
+      }
+      return body as unknown as TradingState;
+    },
+
+    createAccount(input) {
+      return post('/accounts', input);
+    },
+
+    createPortfolio(input) {
+      return post('/portfolios', input);
+    },
+
+    async createRun(input) {
+      return runOf(await post('/runs', input));
+    },
+
+    async startRun(runId, approval) {
+      return runOf(await post(`/runs/${encodeURIComponent(runId)}/start`, approval === undefined ? {} : { approval }));
+    },
+
+    async pauseRun(runId) {
+      return runOf(await post(`/runs/${encodeURIComponent(runId)}/pause`, {}));
+    },
+
+    async stopRun(runId) {
+      return runOf(await post(`/runs/${encodeURIComponent(runId)}/stop`, {}));
+    },
+
+    async resumeRun(runId, approval) {
+      return runOf(await post(`/runs/${encodeURIComponent(runId)}/resume`, approval === undefined ? {} : { approval }));
+    },
+
+    async placeOrder(input) {
+      const body = await post('/orders', input);
+      return body;
+    },
+  };
+}
