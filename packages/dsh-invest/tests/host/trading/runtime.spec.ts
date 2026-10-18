@@ -256,6 +256,8 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'early', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: false, code: 'run-not-running' });
+    await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: true });
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'run.reconciled')).toBe(true);
     await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
     const result = await runtime.placeOrder({
       runId: run.id,
@@ -558,6 +560,7 @@ describe('trading runtime', () => {
     await runtime.removeAccount('a1');
     await expect(runtime.openOrders(run.id)).resolves.toEqual([]);
     await expect(runtime.cancelOrder(run.id, 'c1')).resolves.toBe(false);
+    await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: false, message: 'account missing' });
   });
 
   it('removes an idle account from portfolios and audits it', async () => {
@@ -709,6 +712,7 @@ describe('trading runtime', () => {
       async snapshot() { return { cash: 5000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 90, markPrice: 100, notional: 100 }] }; },
       async openOrders() { return [{ id: 'o1' }]; },
       async cancel() { return true; },
+      async reconcile() { return { ok: false, message: 'venue mismatch' }; },
     });
     const base = account();
     const external = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet', limits: { ...base.limits, maxPositionNotional: 150 } });
@@ -727,6 +731,7 @@ describe('trading runtime', () => {
     })).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
     await expect(runtime.cancelOrder(run.id, 'o1')).resolves.toBe(true);
+    await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: false, message: 'venue mismatch' });
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
   });
 

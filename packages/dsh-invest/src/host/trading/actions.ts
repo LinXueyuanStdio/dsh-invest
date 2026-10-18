@@ -311,6 +311,11 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async () => ['autonomous', 'human-approval'],
   });
   add({
+    name: 'run.reconcile', side: 'host', title: '与执行器对账一个 Run', idempotency: 'pure',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).reconcileRun((args as { runId: string }).runId),
+  });
+  add({
     name: 'run.resume', side: 'host', title: '恢复一个 Run（人类）', audience: 'human', idempotency: 'mutable',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] } } },
     run: async (args, context) => {
