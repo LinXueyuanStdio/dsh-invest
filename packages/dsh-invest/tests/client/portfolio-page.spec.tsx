@@ -44,7 +44,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async stopRun() { calls.push('stop'); return run({ status: 'stopped' }); },
     async resumeRun() { calls.push('resume'); return run(); },
     async placeOrder(input?: { approvalId?: string }) { calls.push(input?.approvalId === undefined ? 'order' : 'order-approved'); return input?.approvalId === undefined && options.pending === true ? { approval: { id: 'ap1', runId: 'r1', summary: 'buy', createdAt: 1, status: 'pending' } } : {}; },
-    async decideApproval() { calls.push('decide'); return { id: 'ap1', runId: 'r1', summary: 'buy', createdAt: 1, status: 'approved' }; },
+    async decideApproval() { calls.push('decide'); return { id: 'ap1', runId: 'r1', summary: 'buy', order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 1 }, createdAt: 1, status: 'approved' }; },
     async listApprovals() { return []; },
     async setKillSwitch() { calls.push('kill'); return undefined; },
     async readRunReport() { return { metrics: { trades: 1, equity: 1000, pnl: 0, exposurePct: 60 } }; },

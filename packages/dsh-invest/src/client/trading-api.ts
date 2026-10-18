@@ -80,6 +80,15 @@ export interface PendingApproval {
   readonly id: string;
   readonly runId: string;
   readonly summary: string;
+  readonly order: {
+    readonly runId: string;
+    readonly instrumentId: string;
+    readonly side: 'buy' | 'sell';
+    readonly qty: number;
+    readonly limitPrice: number;
+    readonly clientOrderId?: string;
+    readonly basis?: string;
+  };
   readonly createdAt: number;
   readonly status: 'pending' | 'approved' | 'rejected';
 }

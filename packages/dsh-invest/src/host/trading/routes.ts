@@ -411,7 +411,12 @@ export async function handleTradingRoute(
         } else {
           const pending = runtime.approvals.open({
             runId,
-            summary: `${String(raw.side)} ${String(raw.qty)} ${String(raw.instrumentId)} @ ${String(raw.limitPrice)}`,
+            summary: `${parsed.value.side} ${parsed.value.qty} ${parsed.value.instrumentId} @ ${parsed.value.limitPrice}`,
+            order: {
+              runId, instrumentId: parsed.value.instrumentId, side: parsed.value.side,
+              qty: parsed.value.qty, limitPrice: parsed.value.limitPrice,
+              clientOrderId: parsed.value.clientOrderId, ...(parsed.value.basis === '' ? {} : { basis: parsed.value.basis }),
+            },
           });
           send(res, 202, { approval: pending });
           return true;

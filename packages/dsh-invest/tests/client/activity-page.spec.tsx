@@ -19,6 +19,7 @@ function api(options: { fail?: boolean } = {}): TradingApi {
     },
     async readState() { return state; },
     async readRunJournal() { return { records: [{ type: 'signal', signal: { digest: 'B crossed 100' } }], lastSeq: 1, badTail: false }; },
+    async listApprovals() { return []; },
   } as unknown as TradingApi;
 }
 
@@ -60,6 +61,7 @@ describe('ActivityPage', () => {
       async readAudit() { return [{}]; },
       async readState() { return { accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] }; },
     async readRunJournal() { return { records: [], lastSeq: 0, badTail: false }; },
+    async listApprovals() { return []; },
     } as unknown as TradingApi;
     const view = mount(<ActivityPage t={t} api={empty} />);
     await flush(() => {});
@@ -81,6 +83,33 @@ describe('ActivityPage', () => {
     await flush(() => {});
     expect(second.text()).toContain('bar');
     second.unmount();
+  });
+
+  test('approves a pending order from another page', async () => {
+    const calls: string[] = [];
+    const approving = api();
+    const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
+    approving.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending' }];
+    approving.decideApproval = async () => { calls.push('decide'); return { id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'approved' }; };
+    approving.placeOrder = async () => { calls.push('place'); return {}; };
+    const view = mount(<ActivityPage t={t} api={approving} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-trade-actions button') as HTMLButtonElement).click(); });
+    expect(calls).toEqual(['decide', 'place']);
+    view.unmount();
+  });
+
+  test('rejects a pending order and shows decision failures', async () => {
+    const rejecting = api();
+    const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
+    rejecting.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending' }];
+    rejecting.decideApproval = async () => { throw new Error('decide failed'); };
+    const view = mount(<ActivityPage t={t} api={rejecting} />);
+    await flush(() => {});
+    await flush(() => { (view.queryAll('.dsh-invest-trade-actions button')[1] as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(view.text()).toContain('decide failed');
+    view.unmount();
   });
 
   test('shows a journal read failure', async () => {
