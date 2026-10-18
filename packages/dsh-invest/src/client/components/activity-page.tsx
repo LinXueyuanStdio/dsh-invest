@@ -93,6 +93,14 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     return () => { cancelled = true; };
   }, [client, selectedRun]);
 
+  const timeline = [
+    ...audit.map((entry) => ({ at: typeof entry['at'] === 'number' ? entry['at'] : 0, label: String(entry['type'] ?? 'audit') })),
+    ...events.map((entry) => ({
+      at: typeof entry['at'] === 'number' ? entry['at'] : 0,
+      label: `${String(entry['type'] ?? 'event')}${typeof entry['seq'] === 'number' ? ` #${entry['seq']}` : ''}`,
+    })),
+  ].sort((a, b) => b.at - a.at).slice(0, 20);
+
   return (
     <div className="dsh-invest-root dsh-invest-activity-root">
       <header className="dsh-invest-header">
@@ -106,6 +114,18 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       </header>
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
       {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null}
+      <section className="dsh-invest-trade-section">
+        <h3>{t('activity.timeline')}</h3>
+        <ul className="dsh-invest-trade-list">
+          {timeline.map((entry, index) => (
+            <li key={index} className="dsh-invest-trade-muted">
+              {entry.at === 0 ? '' : `${new Date(entry.at).toISOString().slice(11, 19)} `}{entry.label}
+            </li>
+          ))}
+          {timeline.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.empty')}</li> : null}
+        </ul>
+      </section>
+
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.approvals')}</h3>
         <ul className="dsh-invest-trade-list">
