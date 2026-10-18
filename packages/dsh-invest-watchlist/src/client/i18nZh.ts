@@ -35,9 +35,9 @@ export const DICT_ZH = {
   'surface.openWindow': '在投资工作台打开',
   'surface.close': '关闭',
   'surface.selected': '已选中 {name}',
-  'surface.addPlaceholder': '输入代码,例如 600519',
+  'surface.addPlaceholder': '输入代码,例如 BTCUSDT 或 binance:BTCUSDT',
   'surface.add': '添加',
-  'surface.addHint': '代码会加入当前分组;名称由行情/缓存补全。',
+  'surface.addHint': '裸代码用当前数据源补 venue;行情来自宿主真实数据源。',
 
   'group.all': '全部',
   'group.count': '{n} 只',

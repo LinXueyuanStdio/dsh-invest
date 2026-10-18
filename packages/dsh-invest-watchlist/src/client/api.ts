@@ -68,6 +68,8 @@ export interface WatchlistApiOptions {
 
 /** 客户端 API。 */
 export interface WatchlistApi {
+  /** 读宿主设置里的 `activeProvider`(裸代码补 venue 用);读不到返回 undefined。 */
+  settings(): Promise<{ readonly activeProvider?: string } | undefined>;
   read(scope: WatchlistScopeKind): Promise<ReadResult>;
   write(scope: WatchlistScopeKind, body: {
     readonly baseRevision: number;
@@ -141,6 +143,16 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
   };
 
   return {
+    async settings() {
+      const response = await send('/dsh-invest/settings', { method: 'GET', headers: headersOf() });
+      if (!response.ok) return undefined;
+      const payload = response.payload as { settings?: { activeProvider?: unknown } };
+      const activeProvider = payload?.settings?.activeProvider;
+      return typeof activeProvider === 'string' && activeProvider !== ''
+        ? { activeProvider }
+        : undefined;
+    },
+
     async read(scope) {
       const response = await send(query(scope), { method: 'GET', headers: headersOf() });
       if (!response.ok) {

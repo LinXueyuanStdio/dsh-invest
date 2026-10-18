@@ -97,8 +97,6 @@ describe('buildGridPayload', () => {
       const payload = buildGridPayload(items, quotes, columns(), t);
       expect(payload.columns).toHaveLength(9);
       expect(payload.data['name']).toHaveLength(count);
-      expect(payload.data['__code']).toHaveLength(count);
-      expect(payload.data['__pct']).toHaveLength(count);
     }
   });
 
@@ -111,8 +109,8 @@ describe('buildGridPayload', () => {
     expect(payload.data['vr']?.[0]).toBe('0.88');
     expect(payload.data['spark']?.[0]).toBe('1,2,3');
     expect(payload.data['status']?.[0]).toBe('status.normal');
-    expect(payload.data['name']?.[0]).toBe('股票0');
-    expect(payload.data['__code']?.[0]).toBe('0');
+    expect(payload.data['name']?.[0]).toBe('股票0\u00000');
+
   });
 
   it('没有行情时给出占位,不伪造价格', () => {
@@ -145,13 +143,13 @@ describe('buildGridPayload', () => {
     const price = payload.columns.find((column) => column.id === 'price');
     expect(price?.cells?.style?.call({
       value: 10,
-      row: { data: { __pct: -1 }, index: 0 },
+      row: { data: { pct: -1 }, index: 0 },
       column: { id: 'price' },
     })).toMatchObject({ color: 'var(--wl-down)' });
     const name = payload.columns.find((column) => column.id === 'name');
     expect(name?.cells?.formatter?.call({
-      value: '<x>',
-      row: { data: { __code: '<1>' }, index: 0 },
+      value: '<x>\u0000<1>',
+      row: { data: {}, index: 0 },
       column: { id: 'name' },
     })).toContain('&lt;x&gt;');
   });

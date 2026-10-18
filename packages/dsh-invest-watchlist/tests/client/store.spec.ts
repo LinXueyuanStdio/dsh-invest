@@ -55,6 +55,7 @@ function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
     quoteResult: null as { ok: true; quotes: readonly WatchlistQuote[] } | { ok: false; code: string; message: string } | null,
   };
   const api: WatchlistApi = {
+    async settings() { return { activeProvider: 'binance' }; },
     async read() {
       state.readCalls += 1;
       return state.readResult ?? { ok: true, document: state.document, revision: state.document.revision, source: 'file' };

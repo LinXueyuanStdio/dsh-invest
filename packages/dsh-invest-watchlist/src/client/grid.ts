@@ -167,9 +167,13 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
     return {
       ...base,
       cells: {
-        formatter(this: { value: unknown; row: { data: Record<string, unknown> } }) {
-          const name = String(this.value ?? '');
-          const code = String(this.row.data['__code'] ?? '');
+        formatter(this: { value: unknown }) {
+          // 名称/代码用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动生成列,
+          // 额外的 `__code` 列会变成第 10 列(表格样式与无障碍树都会多一列)。
+          const raw = String(this.value ?? '');
+          const split = raw.indexOf('\u0000');
+          const name = split < 0 ? raw : raw.slice(0, split);
+          const code = split < 0 ? '' : raw.slice(split + 1);
           return `<div class="dsh-invest-watchlist-name">${escapeHtml(name)}</div>`
             + `<div class="dsh-invest-watchlist-code">${escapeHtml(code)}</div>`;
         },
@@ -191,14 +195,19 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
       ...base,
       cells: {
         formatter(this: { value: unknown }) {
-          return escapeHtml(String(this.value ?? '—'));
+          const numeric = typeof this.value === 'number' ? this.value : Number(this.value);
+          if (!Number.isFinite(numeric)) return '—';
+          const text = numeric.toFixed(2);
+          return escapeHtml(kind === 'pct' ? `${text}%` : text);
         },
         style(this: { value: unknown; row: { data: Record<string, unknown> } }) {
           const numeric = typeof this.value === 'number'
             ? this.value
             : Number.NaN;
-          const direction = kind === 'price'
-            ? directionOf(Number(this.row.data['__pct']))
+          // 涨跌配色优先用可见的 pct 列;pct 被隐藏时退回当前值(至少不是错的)。
+          const pctCell = this.row.data['pct'];
+          const direction = kind === 'price' && typeof pctCell === 'number'
+            ? directionOf(pctCell)
             : directionOf(numeric);
           return {
             textAlign: 'right',
@@ -238,21 +247,19 @@ export function buildGridPayload(
   labels?: Parameters<typeof displayNameOf>[2],
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
-  const data: Record<string, unknown[]> = { __code: [], __pct: [] };
+  const data: Record<string, unknown[]> = {};
   for (const column of visible) data[column.contribution.id] = [];
 
   for (const item of items) {
     const quote = quotes.get(String(item.instrumentId));
     const display = displayNameOf(item, quote, labels);
-    data['__code']?.push(display.code);
-    data['__pct']?.push(quote?.pct ?? Number.NaN);
     for (const column of visible) {
       const id = column.contribution.id;
       const list = data[id];
       if (list === undefined) continue;
       const kind = columnKind(id);
       if (kind === 'name') {
-        list.push(display.name);
+        list.push(`${display.name}\u0000${display.code}`);
       } else if (kind === 'price') {
         list.push(quote === undefined ? '—' : quote.price);
       } else if (kind === 'pct') {

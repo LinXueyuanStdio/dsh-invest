@@ -22,6 +22,23 @@ function fakeFetch(handler: (url: string, init?: FetchInitLike) => FetchResponse
   };
 }
 
+describe('设置', () => {
+  it('读 activeProvider;失败/缺字段返回 undefined', async () => {
+    const ok = fakeFetch(() => response(200, { settings: { activeProvider: 'coinbase' } }));
+    const api = createWatchlistApi({ fetcher: ok.fetcher, sessionId: () => 's' });
+    expect(await api.settings()).toEqual({ activeProvider: 'coinbase' });
+    expect(ok.calls[0]?.url).toBe('/dsh-invest/settings');
+    expect(ok.calls[0]?.init?.headers).toMatchObject({ 'x-dsh-invest-session': 's' });
+
+    const missing = fakeFetch(() => response(200, { settings: {} }));
+    expect(await createWatchlistApi({ fetcher: missing.fetcher }).settings()).toBeUndefined();
+    const failed = fakeFetch(() => response(503, {}));
+    expect(await createWatchlistApi({ fetcher: failed.fetcher }).settings()).toBeUndefined();
+    const broken = fakeFetch(() => response(200, {}));
+    expect(await createWatchlistApi({ fetcher: broken.fetcher }).settings()).toBeUndefined();
+  });
+});
+
 describe('读文档', () => {
   it('工作区 + 会话头;返回 document/revision/source', async () => {
     const fetch = fakeFetch(() => response(200, {

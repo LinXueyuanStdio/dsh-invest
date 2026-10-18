@@ -111,12 +111,21 @@ function applyOps(doc: WatchlistDocument, ops: Array<Record<string, unknown>>): 
 }
 
 /** 一个按 URL 分派的 fetch。 */
-function makeFetch(initial: WatchlistDocument = baseDocument()) {
+function makeFetch(initial: WatchlistDocument = baseDocument(), activeProvider = 'binance') {
   const calls: Array<{ url: string; method: string; body?: unknown }> = [];
   let doc = initial;
+  let nextRead: { ok: boolean; status: number; json(): Promise<unknown> } | undefined;
   const fetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) });
+    if (url.includes('/settings')) {
+      return { ok: true, status: 200, json: async () => ({ settings: { activeProvider } }) };
+    }
+    if (method === 'GET' && url.includes('/watchlist') && nextRead !== undefined) {
+      const response = nextRead;
+      nextRead = undefined;
+      return response;
+    }
     if (url.includes('/quotes')) {
       const ids = decodeURIComponent(url.split('ids=')[1] ?? '').split(',').filter(Boolean);
       return {
@@ -135,7 +144,7 @@ function makeFetch(initial: WatchlistDocument = baseDocument()) {
             turnover: 1,
             vr: 1,
             spark: [1, 2, 3],
-            providerId: 'core:simulated',
+            providerId: 'dsh-invest:feed',
             asOf: 1,
             fetchedAt: 1,
             stale: false,
@@ -151,7 +160,14 @@ function makeFetch(initial: WatchlistDocument = baseDocument()) {
     return { ok: true, status: 200, json: async () => ({ document: doc, revision: doc.revision, source: 'file' }) };
   });
   vi.stubGlobal('fetch', fetch);
-  return { fetch, calls, get document() { return doc; } };
+  return {
+    fetch,
+    calls,
+    get document() { return doc; },
+    setNextRead(response: { ok: boolean; status: number; json(): Promise<unknown> }) {
+      nextRead = response;
+    },
+  };
 }
 
 /** 设置 store(300 秒刷新,避免用例里触发轮询)。 */
@@ -220,20 +236,18 @@ describe('数据态', () => {
     view.unmount();
   });
 
-  it('有数据:grid 收到两行;模拟行情有标注;分组计数', async () => {
+  it('有数据:grid 收到两行;分组计数', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('2');
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 120); }); });
-    expect(view.text()).toContain(DICT_EN['surface.simulated']);
     expect(view.text()).toContain('核心');
     view.unmount();
   });
 
   it('读取失败:错误标题 + 重试;重试成功后恢复', async () => {
     const fake = makeFetch();
-    fake.fetch.mockImplementationOnce(async () => ({ ok: false, status: 500, json: async () => ({ message: '磁盘坏了' }) }) as never);
+    fake.setNextRead({ ok: false, status: 500, json: async () => ({ message: '磁盘坏了' }) });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(view.text()).toContain(DICT_EN['surface.error']);
@@ -248,11 +262,11 @@ describe('数据态', () => {
 
   it('source=backup 显示警告', async () => {
     const fake = makeFetch();
-    fake.fetch.mockImplementationOnce(async () => ({
+    fake.setNextRead({
       ok: true,
       status: 200,
       json: async () => ({ document: baseDocument(), revision: 1, source: 'backup' }),
-    }) as never);
+    });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(view.text()).toContain(DICT_EN['surface.sourceBackup']);
@@ -263,7 +277,7 @@ describe('数据态', () => {
     const fake = makeFetch();
     const { view } = render({ visible: false });
     await flush(async () => { await Promise.resolve(); });
-    expect(fake.calls).toHaveLength(0);
+    expect(fake.calls.filter((call) => call.url.includes('/watchlist'))).toHaveLength(0);
     expect(view.text()).toContain(DICT_EN['surface.loading']);
     view.unmount();
   });
@@ -314,17 +328,42 @@ describe('交互', () => {
     const { view, onNotify } = render();
     await flush(async () => { await Promise.resolve(); });
     const input = view.queryAll('input').find((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder']);
-    await typeInto(input as Element, '600519');
+    await typeInto(input as Element, 'BTCUSDT');
     await flush(async () => {
       button(view, DICT_EN['surface.add'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
       await Promise.resolve();
     });
     const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'cn:600519', groupId: 'g1' }] }] });
-    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('600519'));
+    expect(put?.body).toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g1' }] }] });
+    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('BTCUSDT'));
     await flush(async () => { await Promise.resolve(); });
-    expect(view.text()).toContain('600519');
+    expect(view.text()).toContain('BTCUSDT');
+    view.unmount();
+  });
+
+  it('裸代码用 settings.activeProvider 补 venue;图表写法归一化', async () => {
+    const fake = makeFetch(baseDocument(), 'coinbase');
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const input = view.queryAll('input').find((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder']);
+    await typeInto(input as Element, 'BTC-USD');
+    await flush(async () => {
+      button(view, DICT_EN['surface.add'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fake.calls.find((call) => call.method === 'PUT')?.body)
+      .toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:BTC-USD' }] }] });
+    await typeInto(input as Element, 'BINANCE.HOST:ETHUSDT');
+    await flush(async () => {
+      button(view, DICT_EN['surface.add'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts.at(-1)?.body)
+      .toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'binance:ETHUSDT' }] }] });
     view.unmount();
   });
 
@@ -485,11 +524,11 @@ describe('更多交互', () => {
 
   it('source=default 有提示;openWindow 抛错不影响界面', async () => {
     const fake = makeFetch();
-    fake.fetch.mockImplementationOnce(async () => ({
+    fake.setNextRead({
       ok: true,
       status: 200,
       json: async () => ({ document: baseDocument(), revision: 1, source: 'default' }),
-    }) as never);
+    });
     const invest = {
       features: ['windowType', 'watchlist'],
       openWindow: vi.fn(() => { throw new Error('no layer'); }),
