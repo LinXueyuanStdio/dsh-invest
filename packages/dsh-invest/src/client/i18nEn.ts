@@ -63,6 +63,10 @@ export const DICT_EN = {
   'workspace.mine': 'My layouts',
   'workspace.empty': 'No saved layouts yet.',
   'workspace.delete': 'Delete layout {name}',
+  'workspace.publish': 'Publish current workspace',
+  'workspace.localOnly': 'Copy JSON',
+  'workspace.published': 'Workspace JSON copied; share it with another session.',
+  'workspace.publishFailed': 'Publish failed: {message}',
   'workspace.explore': 'Explore layouts',
   'workspace.soon': 'Coming soon',
   'workspace.defaultName': 'Layout {count}',
@@ -238,6 +242,11 @@ export const DICT_EN = {
   'trading.done': 'Done.',
   'trading.unavailable': 'Trading client unavailable.',
   'chart.action.portfolio': 'Trading',
+
+  'trading.account.riskMode': 'Default risk mode',
+  'trading.run.riskMode': 'Risk mode',
+  'trading.risk.autonomous': 'Autonomous',
+  'trading.risk.human': 'Human approval',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
