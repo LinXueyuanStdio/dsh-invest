@@ -435,11 +435,6 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   function decidePending(outcome: 'allowed-once' | 'rejected'): void {
     const current = pending;
     if (current === undefined) return;
-    if (current.approval.expiresAt <= clock) {
-      setPending(undefined);
-      setError(t('trading.order.expired'));
-      return;
-    }
     void perform(async () => {
       await client!.decideApproval(current.approval.id, outcome);
       if (outcome === 'allowed-once') {
@@ -634,9 +629,9 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                     : t('trading.order.expires', { seconds: Math.ceil((pending.approval.expiresAt - clock) / 1000) })}
                 </p>
                 <div className="dsh-invest-trade-actions">
-                  <button type="button" disabled={busy} onClick={() => { decidePending('allowed-once'); }}>{t('trading.order.approve')}</button>
-                  <button type="button" disabled={busy} onClick={() => { decidePending('rejected'); }}>{t('trading.order.reject')}</button>
-                  <button type="button" disabled={busy} onClick={() => {
+                  <button type="button" disabled={busy || pending.approval.expiresAt <= clock} onClick={() => { decidePending('allowed-once'); }}>{t('trading.order.approve')}</button>
+                  <button type="button" disabled={busy || pending.approval.expiresAt <= clock} onClick={() => { decidePending('rejected'); }}>{t('trading.order.reject')}</button>
+                  <button type="button" disabled={busy || pending.approval.expiresAt <= clock} onClick={() => {
                     const current = pending;
                     if (current === undefined) return;
                     void perform(async () => { await client!.cancelApproval(current.approval.id); setPending(undefined); }, 'trading.order.dismissed');
