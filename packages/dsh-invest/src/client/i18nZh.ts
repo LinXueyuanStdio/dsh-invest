@@ -284,6 +284,10 @@ export const DICT_ZH = {
   'activity.runs': 'Run 状态',
   'activity.empty': '还没有记录。',
 
+  'activity.events': '事件回放',
+  'activity.selectRun': '选择 Run',
+  'activity.noEvents': '这个 Run 还没有事件。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
