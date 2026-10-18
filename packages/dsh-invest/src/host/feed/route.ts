@@ -18,6 +18,7 @@ import {
   MAX_LIMIT,
   type FeedErrorCode,
   type FeedQuery,
+  type FeedResult,
   type HostFeed,
 } from './index.ts';
 
@@ -111,6 +112,7 @@ export async function handleBarsRoute(
   req: BarsRequest,
   res: BarsResponse,
   feed: HostFeed,
+  onResult?: (query: FeedQuery, result: FeedResult) => void | Promise<void>,
 ): Promise<boolean> {
   const method = (req.method ?? 'GET').toUpperCase();
   const url = new URL(req.url ?? '/', 'http://localhost');
@@ -150,6 +152,13 @@ export async function handleBarsRoute(
 
     const result = await feed.bars(query);
     sendJson(res, 200, result);
+    if (onResult !== undefined) {
+      try {
+        await onResult(query, result);
+      } catch {
+        // 观察失败不能把已经发出的行情响应改写成 502。
+      }
+    }
     return true;
   } catch (error) {
     if (error instanceof FeedError) {
