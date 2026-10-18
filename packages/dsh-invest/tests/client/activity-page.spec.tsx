@@ -6,11 +6,11 @@ import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string): string => (DICT_EN as Record<string, string>)[key] ?? key;
 
-function api(options: { fail?: boolean } = {}): TradingApi {
+function api(options: { fail?: boolean; attachedSessionId?: string } = {}): TradingApi {
   const state = {
     accounts: { items: [], revision: 0 },
-    portfolios: { items: [], revision: 0 },
-    runs: [{ id: 'r1', name: 'BTC', status: 'running', riskMode: 'autonomous' }],
+    portfolios: { items: options.attachedSessionId === undefined ? [] : [{ id: 'p1', name: 'Main', slug: 'main', accountIds: [], attachedSessionId: options.attachedSessionId }], revision: 0 },
+    runs: [{ id: 'r1', name: 'BTC', status: 'running', riskMode: 'autonomous', portfolioId: 'p1' }],
   } as unknown as TradingState;
   return {
     async readAudit() {
@@ -133,6 +133,17 @@ describe('ActivityPage', () => {
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-trade-actions button') as HTMLButtonElement).click(); });
     expect(calls).toEqual(['decide', 'place']);
+    view.unmount();
+  });
+
+  test('disables approval controls for an observer session', async () => {
+    const client = api({ attachedSessionId: 'other' });
+    const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
+    client.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 }];
+    const view = mount(<ActivityPage t={t} api={client} />);
+    await flush(() => {});
+    const approve = [...view.queryAll('.dsh-invest-trade-actions button')].find((button) => button.textContent === 'Approve') as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
     view.unmount();
   });
 

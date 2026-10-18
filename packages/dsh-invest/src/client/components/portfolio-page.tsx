@@ -658,7 +658,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               {openOrders.map((order, index) => (
                 <li key={String(order['clientOrderId'] ?? index)} className="dsh-invest-trade-muted">
                   {String(order['clientOrderId'] ?? order['id'] ?? 'order')}
-                  <button type="button" disabled={busy} onClick={() => { cancelOrder(String(order['clientOrderId'] ?? order['id'] ?? '')); }}>{t('trading.order.cancel')}</button>
+                  <button type="button" disabled={busy || !selectedIsOperator} onClick={() => { cancelOrder(String(order['clientOrderId'] ?? order['id'] ?? '')); }}>{t('trading.order.cancel')}</button>
                 </li>
               ))}
               {openOrders.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.openOrders.empty')}</li> : null}
