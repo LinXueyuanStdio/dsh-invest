@@ -30,6 +30,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
   const api = {
     async readState() { if (options.fail === true) throw new Error('offline'); return state(options.runs); },
     async createAccount() { if (options.failWrite === 'string') throw 'write failed string'; if (options.failWrite === true) throw new Error('write failed'); calls.push('account'); return {}; },
+    async updateAccount() { calls.push('update-account'); return {}; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
     async attachPortfolio() { calls.push('attach'); return {}; },
     async detachPortfolio() { calls.push('detach'); return {}; },
@@ -129,6 +130,20 @@ describe('PortfolioPage', () => {
     expect(second.calls).toContain('detach');
     attached.unmount();
     setSessionId(undefined);
+  });
+
+  test('updates an account risk mode from the list', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const select = view.query('.dsh-invest-trade-section select') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      setter?.call(select, 'human-approval');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(calls).toContain('update-account');
+    view.unmount();
   });
 
   test('creates a portfolio and a run', async () => {

@@ -35,6 +35,14 @@ export interface CreateAccountInput {
 export type TutorialAccountMode = 'paper' | 'testnet' | 'live';
 
 /** 创建 Portfolio 的入参。 */
+export interface UpdateAccountInput {
+  readonly label: string;
+  readonly defaultRiskMode?: 'autonomous' | 'human-approval';
+  readonly limits?: Record<string, unknown>;
+  readonly baseRevision: number;
+}
+
+/** 创建 Portfolio 的入参。 */
 export interface CreatePortfolioInput {
   readonly id: string;
   readonly name: string;
@@ -70,6 +78,7 @@ export interface PlaceOrderInput {
 export interface TradingApi {
   readState(): Promise<TradingState>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
+  updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<unknown>;
   detachPortfolio(portfolioId: string): Promise<unknown>;
@@ -154,6 +163,12 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     createAccount(input) {
       return post('/accounts', input);
+    },
+
+    updateAccount(accountId, input) {
+      return request(`/accounts/${encodeURIComponent(accountId)}`, {
+        method: 'PATCH', body: JSON.stringify(input), headers: { 'content-type': 'application/json' },
+      });
     },
 
     createPortfolio(input) {

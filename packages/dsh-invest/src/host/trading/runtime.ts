@@ -73,6 +73,7 @@ export interface TradingRuntime {
   addTrigger(spec: TriggerSpec): TriggerSpec;
   removeTrigger(id: string): boolean;
   listTriggers(runId?: string): readonly TriggerSpec[];
+  updateAccount(accountId: string, patch: Partial<TradingAccount>): Promise<{ value: TradingAccount; revision: number }>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<{ value: Portfolio; revision: number }>;
   detachPortfolio(portfolioId: string): Promise<{ value: Portfolio; revision: number }>;
   observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
@@ -324,6 +325,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const run = runOrThrow(input.runId);
       const gate = gates.get(run.id);
       if (gate === undefined) return { ok: false, code: 'run-not-running', message: 'run is not running' };
+      const portfolioSnapshot = await portfolios.read();
+      const portfolio = portfolioSnapshot.items.find((item) => item.id === run.portfolioId);
+      if (portfolio === undefined) return { ok: false, code: 'portfolio-not-found', message: 'portfolio missing' };
+      if (run.sessionId !== '' && portfolio.attachedSessionId !== run.sessionId) {
+        return { ok: false, code: 'portfolio-unattached', message: 'attach the portfolio to this session first' };
+      }
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === run.accountId);
       if (account === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
@@ -378,6 +385,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     listTriggers(runId) {
       return triggers.list(runId);
+    },
+
+    async updateAccount(accountId, patch) {
+      const snapshot = await accounts.read();
+      const current = snapshot.items.find((item) => item.id === accountId);
+      if (current === undefined) throw new Error('account-not-found');
+      const parsed = parseAccount({ ...current, ...patch });
+      if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
+      return accounts.update(accountId, patch, snapshot.revision);
     },
 
     async attachPortfolio(portfolioId, sessionId) {
