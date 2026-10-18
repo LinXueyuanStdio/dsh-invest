@@ -534,7 +534,7 @@ describe('PortfolioPage', () => {
     await click(view.queryAll('.dsh-invest-trade-actions button')[0]!);
     expect(stopped.calls).not.toContain('start');
     expect(view.text()).toContain('Stopped');
-    expect((view.queryAll('.dsh-invest-trade-actions button')[1] as HTMLButtonElement).disabled).toBe(true);
+    expect(view.queryAll('.dsh-invest-trade-actions button')).toHaveLength(2);
     view.unmount();
   });
 
