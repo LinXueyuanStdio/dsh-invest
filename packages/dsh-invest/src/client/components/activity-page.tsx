@@ -13,6 +13,7 @@ import type { TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, TradingApi } from '../trading-api.ts';
+import type { TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 
 /** 页面入参。 */
 export interface ActivityPageProps {
@@ -38,6 +39,8 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const [selectedRun, setSelectedRun] = useState('');
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [runAudit, setRunAudit] = useState<Array<Record<string, unknown>>>([]);
+  const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
+  const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
   const [focusSeq, setFocusSeq] = useState<number | undefined>(undefined);
   const [filter, setFilter] = useState('');
   const [approvals, setApprovals] = useState<readonly PendingApproval[]>([]);
@@ -87,15 +90,19 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const [result, auditResult] = await Promise.all([
+        const [result, auditResult, nextTriggers, nextStates] = await Promise.all([
           focusSeq === undefined
             ? client.readRunJournal(selectedRun, 'events', 20)
             : client.readRunJournal(selectedRun, 'events', 10, Math.max(1, focusSeq - 2)),
           client.readRunJournal(selectedRun, 'audit', 20),
+          client.listTriggers(selectedRun),
+          client.listTriggerStates(selectedRun),
         ]);
         if (!cancelled) {
           setEvents(result.records);
           setRunAudit(auditResult.records);
+          setTriggers(nextTriggers);
+          setTriggerStates(nextStates);
         }
       } catch (caught) {
         if (!cancelled) setError(messageOf(caught));
@@ -179,6 +186,18 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
           <button type="button" className="dsh-invest-activity-focus" onClick={() => { setFocusSeq(undefined); }}>{t('activity.clearFocus')}</button>
         </p>
       )}
+
+      <section className="dsh-invest-trade-section">
+        <h3>{t('activity.triggers')}</h3>
+        <ul className="dsh-invest-trade-list">
+          {triggers.map((trigger) => (
+            <li key={trigger.id} className="dsh-invest-trade-muted">
+              {trigger.instrumentId} · {trigger.kind} · {trigger.threshold} · {t('trading.trigger.fired', { count: triggerStates.find((state) => state.id === trigger.id)?.fireCount ?? 0 })}
+            </li>
+          ))}
+          {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.noTriggers')}</li> : null}
+        </ul>
+      </section>
 
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.runAudit')}</h3>
