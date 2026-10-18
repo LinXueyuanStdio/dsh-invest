@@ -74,20 +74,54 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('renders a live account credential reference', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    api.readState = async () => ({
+      ...base,
+      accounts: { items: [{ ...base.accounts.items[0]!, mode: 'live', credentialRef: { live: 'live-key' } }], revision: 1 },
+    } as TradingState);
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('live-key');
+    view.unmount();
+  });
+
+  test('saves a testnet credential from the account editor', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const mode = view.query('.dsh-invest-trade-limits select[aria-label="Execution mode"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      setter?.call(mode, 'testnet');
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const credential = view.query('.dsh-invest-trade-limits input[aria-label="Credential reference"]') as HTMLInputElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(credential, 'k');
+      credential.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(view.query('.dsh-invest-trade-limits button'));
+    expect(calls).toContain('update-account');
+    view.unmount();
+  });
+
   test('sends a credential reference for testnet accounts', async () => {
     const { api, calls } = fakeApi();
     let captured: CreateAccountInput | undefined;
     api.createAccount = async (input: CreateAccountInput) => { captured = input; calls.push('account'); return {}; };
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    const mode = view.query('select[aria-label="Execution mode"]') as HTMLSelectElement;
+    const mode = view.query('form.dsh-invest-trade-form select[aria-label="Execution mode"]') as HTMLSelectElement;
     await flush(() => {
       const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
       setter?.call(mode, 'testnet');
       mode.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(mode.value).toBe('testnet');
-    const credential = view.query('input[aria-label="Credential reference"]') as HTMLInputElement;
+    const credential = view.query('form.dsh-invest-trade-form input[aria-label="Credential reference"]') as HTMLInputElement;
     await flush(() => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
       setter?.call(credential, 'testnet-key');

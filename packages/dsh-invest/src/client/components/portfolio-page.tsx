@@ -36,23 +36,35 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 一行账户：风险模式、测试、限额、移除。 */
+/** 一行账户：风险模式、测试、限额/模式/凭据、移除。 */
 interface AccountRowProps {
   readonly account: TradingAccount;
   readonly t: Translate;
   readonly busy: boolean;
+  readonly executors: readonly string[];
   readonly onRisk: (mode: 'autonomous' | 'human-approval') => void;
   readonly onTest: () => void;
   readonly onRemove: () => void;
-  readonly onSaveLimits: (limits: TradingAccount['limits']) => void;
+  readonly onSave: (patch: {
+    label: string;
+    mode: TradingAccount['mode'];
+    executorId: string;
+    credentialRef?: TradingAccount['credentialRef'];
+    limits: TradingAccount['limits'];
+  }) => void;
 }
 
-function AccountRow({ account, t, busy, onRisk, onTest, onRemove, onSaveLimits }: AccountRowProps): ReactElement {
+function AccountRow({ account, t, busy, executors, onRisk, onTest, onRemove, onSave }: AccountRowProps): ReactElement {
+  const [label, setLabel] = useState(account.label);
+  const [mode, setMode] = useState(account.mode);
+  const [executorId, setExecutorId] = useState(account.executorId);
+  const [credentialName, setCredentialName] = useState(account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet'] ?? '');
   const [maxOrder, setMaxOrder] = useState(String(account.limits.maxOrderNotional));
   const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
+  const credentialRef = account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet'];
   return (
     <li className="dsh-invest-trade-run">
-      <span>{account.label} <span className="dsh-invest-trade-muted">{account.mode}{account.state === undefined ? '' : ` · ${account.state}`}</span></span>
+      <span>{account.label} <span className="dsh-invest-trade-muted">{account.mode}{credentialRef === undefined ? '' : ` · ${credentialRef}`}{account.state === undefined ? '' : ` · ${account.state}`}</span></span>
       <select aria-label={t('trading.account.riskMode')} value={account.defaultRiskMode ?? 'autonomous'} onChange={(event) => { onRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
         <option value="autonomous">{t('trading.risk.autonomous')}</option>
         <option value="human-approval">{t('trading.risk.human')}</option>
@@ -62,13 +74,29 @@ function AccountRow({ account, t, busy, onRisk, onTest, onRemove, onSaveLimits }
       <details className="dsh-invest-trade-limits">
         <summary>{t('trading.account.limits')}</summary>
         <div className="dsh-invest-trade-form">
+          <input aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
+          <select aria-label={t('trading.account.mode')} value={mode} onChange={(event) => { setMode(event.target.value as TradingAccount['mode']); }}>
+            <option value="paper">paper</option>
+            <option value="testnet">testnet</option>
+            <option value="live">live</option>
+          </select>
+          <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); }}>
+            {executors.map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+          <input aria-label={t('trading.account.credential')} value={credentialName} placeholder={t('trading.account.credentialHint')} onChange={(event) => { setCredentialName(event.target.value); }} />
           <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
           <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
           <button type="button" disabled={busy} onClick={() => {
-            onSaveLimits({
-              ...account.limits,
-              maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
-              symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+            onSave({
+              label,
+              mode,
+              executorId,
+              ...(credentialName.trim() === '' || mode === 'paper' ? {} : { credentialRef: { [mode]: credentialName.trim() } }),
+              limits: {
+                ...account.limits,
+                maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
+                symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+              },
             });
           }}>{t('trading.account.saveLimits')}</button>
         </div>
@@ -208,9 +236,21 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }), 'trading.account.updated');
   }
 
-  function saveLimits(account: TradingAccount, limits: TradingAccount['limits']): void {
+  function saveAccount(account: TradingAccount, patch: {
+    label: string;
+    mode: TradingAccount['mode'];
+    executorId: string;
+    credentialRef?: TradingAccount['credentialRef'];
+    limits: TradingAccount['limits'];
+  }): void {
     void perform(() => client!.updateAccount(account.id, {
-      label: account.label, defaultRiskMode: account.defaultRiskMode, limits, baseRevision: state?.accounts.revision ?? 0,
+      label: patch.label,
+      mode: patch.mode,
+      executorId: patch.executorId,
+      ...(patch.credentialRef === undefined ? {} : { credentialRef: patch.credentialRef }),
+      defaultRiskMode: account.defaultRiskMode,
+      limits: patch.limits,
+      baseRevision: state?.accounts.revision ?? 0,
     }), 'trading.account.limitsSaved');
   }
 
@@ -320,10 +360,11 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                   account={account}
                   t={t}
                   busy={busy}
+                  executors={executors}
                   onRisk={(mode) => { setAccountRisk(account, mode); }}
                   onTest={() => { testAccount(account.id); }}
                   onRemove={() => { removeAccount(account.id); }}
-                  onSaveLimits={(limits) => { saveLimits(account, limits); }}
+                  onSave={(patch) => { saveAccount(account, patch); }}
                 />
               ))}
               {state.accounts.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
