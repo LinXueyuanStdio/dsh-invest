@@ -99,9 +99,50 @@ export interface CommandsLike {
   register(command: CommandContribution): () => void;
 }
 
-/** `ctx.shortcuts`(只声明用到的面)。 */
+/** `ctx.layout`:面板导航(打开右侧栏是 `/watchlist` 命令的前置)。 */
+export interface LayoutLike {
+  openRightbar(track: boolean, fullscreen: boolean): void;
+  closeRightbar(): void;
+}
+
+/** 一个快捷键默认绑定。 */
+export interface ShortcutBinding {
+  readonly code: string;
+  readonly modifiers: readonly string[];
+}
+
+/** 一个快捷键命令(与 `@deepseek-ai/dsh-client-shortcuts` 的公开契约同形)。 */
+export interface ShortcutDefinition {
+  readonly id: string;
+  label(): string;
+  readonly aliases?: readonly string[];
+  readonly defaults: Record<string, ShortcutBinding>;
+  readonly regions?: readonly string[];
+  readonly modals?: readonly string[];
+  resolve(input?: { target?: Element }): { status: 'handled'; run(): void } | { status: 'blocked'; reason: string };
+}
+
+/** `ctx.shortcuts`。 */
 export interface ShortcutsLike {
-  register(shortcut: { key: string; description: string; run(): void }): () => void;
+  register(shortcut: ShortcutDefinition): () => void;
+}
+
+/**
+ * `ctx.commandUi`:输入框里的 `/` 命令。
+ *
+ * 与 host 的 `ctx.commands` 不是同一个注册表:那个管人类命令的执行与结果文本,
+ * 这个管**输入框里的 UI 动作**(可以打开面板/触发对话框)。
+ */
+export interface CommandUiDefinition {
+  readonly name: string;
+  label(): string;
+  available(session: unknown): boolean;
+  readonly ui: { readonly kind: 'action'; run(session: unknown): void };
+}
+
+/** `ctx.commandUi`。 */
+export interface CommandUiLike {
+  register(command: CommandUiDefinition): () => void;
 }
 
 /** `ctx.notifications`(只声明用到的面)。 */

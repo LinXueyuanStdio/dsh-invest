@@ -86,6 +86,7 @@ export const DICT_EN = {
   'notice.conflict': 'The watchlist changed elsewhere; reloaded.',
   'notice.importInvalid': 'Import failed: not a valid watchlist JSON.',
   'notice.addInvalid': 'Enter a code.',
+  'notice.alreadyExists': 'Already in this group.',
 
   'settings.title': 'Watchlist',
   'settings.refreshSec': 'Refresh interval (seconds)',

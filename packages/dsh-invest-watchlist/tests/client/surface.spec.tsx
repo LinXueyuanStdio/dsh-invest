@@ -323,6 +323,8 @@ describe('交互', () => {
     const put = fake.calls.find((call) => call.method === 'PUT');
     expect(put?.body).toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'cn:600519', groupId: 'g1' }] }] });
     expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('600519'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.text()).toContain('600519');
     view.unmount();
   });
 

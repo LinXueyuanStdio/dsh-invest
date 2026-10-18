@@ -87,6 +87,7 @@ export const DICT_ZH = {
   'notice.conflict': '自选已被其它窗口修改,已重新读取。',
   'notice.importInvalid': '导入失败:文件不是合法的自选 JSON。',
   'notice.addInvalid': '请输入代码。',
+  'notice.alreadyExists': '这只票已经在这个分组里了。',
 
   'settings.title': '自选',
   'settings.refreshSec': '刷新间隔(秒)',

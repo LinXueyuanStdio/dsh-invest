@@ -32,7 +32,10 @@ export function clampWidth(width: number): number {
 }
 
 /** 内建列的 id(顺序即默认显示顺序)。 */
-export const BUILT_IN_COLUMN_IDS = [
+const BUILT_IN_PREFIX = 'dsh-invest-watchlist:';
+
+/** 内建列的短名(视图/排序里仍用它,兼容旧文档)。 */
+export const BUILT_IN_KINDS = [
   'name',
   'price',
   'pct',
@@ -43,6 +46,19 @@ export const BUILT_IN_COLUMN_IDS = [
   'spark',
   'status',
 ] as const;
+
+/**
+ * 内建列的注册 id。
+ *
+ * 核心注册表要求贡献 id 带命名空间(`<plugin>:<local>`)—— 内建列也走同一张
+ * 注册表,所以不能叫 `name`。短名保留给 `view.sort.key`(排序键不是贡献 id)。
+ */
+export const BUILT_IN_COLUMN_IDS = BUILT_IN_KINDS.map((kind) => `${BUILT_IN_PREFIX}${kind}`) as readonly string[];
+
+/** 列 id 的短名(去掉命名空间)。 */
+export function columnKind(id: string): string {
+  return id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
+}
 
 /** 取一段文本。 */
 function textOf(label: string | (() => string)): string {
@@ -66,7 +82,7 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     width: number,
     align: 'left' | 'right' = 'right',
   ): WatchlistColumnContribution => ({
-    id: key,
+    id: `${BUILT_IN_PREFIX}${key}`,
     title: () => t()(`column.${key}`),
     width,
     align,
@@ -75,7 +91,7 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
 
   return [
     {
-      id: 'name',
+      id: `${BUILT_IN_PREFIX}name`,
       title: () => t()('column.name'),
       width: 176,
       align: 'left',
@@ -116,7 +132,8 @@ export function resolveColumns(
   const entries = new Map((view?.columns ?? []).map((entry) => [entry.id, entry]));
   return contributions
     .map((contribution, index) => {
-      const entry = entries.get(contribution.id);
+      // 旧文档写的是短名(`name`),内建列现在注册成全名;两代都认。
+      const entry = entries.get(contribution.id) ?? entries.get(columnKind(contribution.id));
       return {
         contribution,
         width: clampWidth(entry?.width ?? contribution.width),

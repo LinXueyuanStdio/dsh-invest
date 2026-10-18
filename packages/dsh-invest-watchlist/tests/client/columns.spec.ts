@@ -40,9 +40,9 @@ describe('内建列', () => {
     const columns = builtInColumns(() => t);
     const byId = new Map(columns.map((column) => [column.id, column]));
     const item = { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 };
-    expect(byId.get('price')?.cell({ item, t })).toBe('—');
-    expect(byId.get('spark')?.cell({ item, t })).toBe('');
-    expect(byId.get('status')?.cell({ item, t })).toBe('—');
+    expect(byId.get('dsh-invest-watchlist:price')?.cell({ item, t })).toBe('—');
+    expect(byId.get('dsh-invest-watchlist:spark')?.cell({ item, t })).toBe('');
+    expect(byId.get('dsh-invest-watchlist:status')?.cell({ item, t })).toBe('—');
   });
 });
 
