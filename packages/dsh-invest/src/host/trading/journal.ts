@@ -42,6 +42,8 @@ export interface RunJournal {
 export interface RunJournalOptions {
   readonly store: FileStore;
   readonly runId: string;
+  /** 相对 store 根目录的 Run 目录；缺省 `runs/<runId>`。 */
+  readonly dir?: string;
   readonly now?: () => number;
 }
 
@@ -77,6 +79,7 @@ function seqOf(record: Record<string, unknown>): number | undefined {
 export function createRunJournal(options: RunJournalOptions): RunJournal {
   const { store, runId } = options;
   const now = options.now ?? (() => Date.now());
+  const base = options.dir ?? `runs/${runId}`;
   const seqs = new Map<JournalKind, number>();
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -86,7 +89,7 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
     return run;
   };
 
-  const pathOf = (kind: JournalKind): string => `runs/${runId}/${kind}.jsonl`;
+  const pathOf = (kind: JournalKind): string => `${base}/${kind}.jsonl`;
 
   /** 读文件；不存在当空。 */
   async function textOf(path: string): Promise<string | undefined> {
@@ -160,17 +163,17 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
     },
 
     async replaceSnapshot(name, value) {
-      await store.replace(`runs/${runId}/${name}`, `${JSON.stringify(value, null, 2)}\n`);
+      await store.replace(`${base}/${name}`, `${JSON.stringify(value, null, 2)}\n`);
     },
 
     async readSnapshot(name) {
-      const text = await textOf(`runs/${runId}/${name}`);
+      const text = await textOf(`${base}/${name}`);
       if (text === undefined) return undefined;
       return JSON.parse(text) as unknown;
     },
 
     log(line) {
-      return store.append(`runs/${runId}/run.log`, `${line}\n`);
+      return store.append(`${base}/run.log`, `${line}\n`);
     },
   };
 }

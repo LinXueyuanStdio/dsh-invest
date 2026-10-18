@@ -1,0 +1,298 @@
+/**
+ * 工作区交易运行时：账户/Portfolio 存储 + 每个 Run 的目录、journal、订单门。
+ *
+ * 与 agent session 同进程运行；没有子进程、ctx.jobs 或 IPC。同一个工作区根只有
+ * 一个 runtime，因此 Run journal 只有一个写者。
+ *
+ * @module dsh-invest/host/trading/runtime
+ */
+
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import {
+  parseAccount,
+  parsePortfolio,
+  parseRun,
+  slugOf,
+  type OrderIntent,
+  type Portfolio,
+  type RiskLimits,
+  type RiskMode,
+  type TradingAccount,
+  type TradingRun,
+} from '../../shared/trading/index.ts';
+import { createCollectionStore, type CollectionStore } from './collection-store.ts';
+import { createFileStore, type FileStore } from './file-store.ts';
+import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
+import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
+import { createPaperExecutor, type PaperExecutor, type PaperPosition } from './paper.ts';
+import { createCoreLimitsPolicy } from './risk.ts';
+
+/** 建 Run 的输入。 */
+export interface CreateRunInput {
+  readonly portfolioId: string;
+  readonly accountId: string;
+  readonly name: string;
+  readonly slug?: string;
+  readonly riskMode?: RiskMode;
+  readonly dataProviderId?: string;
+  readonly sessionId?: string;
+}
+
+/** 下单输入（runtime 补 account/run）。 */
+export interface PlaceInput {
+  readonly runId: string;
+  readonly intent: OrderIntent;
+  readonly approval: ApprovalOutcome;
+  readonly dryRun?: boolean;
+  readonly killSwitch?: boolean;
+}
+
+/** 运行时。 */
+export interface TradingRuntime {
+  readonly accounts: CollectionStore<TradingAccount>;
+  readonly portfolios: CollectionStore<Portfolio>;
+  createRun(input: CreateRunInput): Promise<TradingRun>;
+  startRun(runId: string, approval?: ApprovalOutcome): Promise<TradingRun>;
+  pauseRun(runId: string): Promise<TradingRun>;
+  stopRun(runId: string): Promise<TradingRun>;
+  status(runId: string): TradingRun;
+  listRuns(): readonly TradingRun[];
+  placeOrder(input: PlaceInput): Promise<OrderResult>;
+  readJournal(runId: string, kind: JournalKind): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
+  readSnapshot(runId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
+  positions(accountId: string): readonly PaperPosition[];
+}
+
+/** 构造参数。 */
+export interface TradingRuntimeOptions {
+  readonly root: string;
+  readonly now?: () => number;
+}
+
+/** Run 的 resume 元信息。 */
+function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    runId: run.id,
+    slug: run.slug,
+    name: run.name,
+    portfolioId: run.portfolioId,
+    accountId: run.accountId,
+    executionMode: run.executionMode,
+    sessionId: run.sessionId,
+    status: run.status,
+    riskMode: run.riskMode,
+    riskPolicies: run.riskPolicies,
+    riskLimitsSnapshot: run.riskLimitsSnapshot,
+    dataProviderId: run.dataProviderId,
+    createdAt: run.createdAt,
+    startedAt: run.startedAt,
+    stoppedAt: run.stoppedAt,
+    lastSeq,
+  };
+}
+
+/** 初始 result。 */
+function emptyResult(run: TradingRun): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    runId: run.id,
+    asOf: run.createdAt,
+    lastTransactionSeq: 0,
+    data: { providerId: run.dataProviderId, from: run.createdAt, to: run.createdAt },
+    metrics: {
+      startingEquity: 0,
+      equity: 0,
+      pnl: 0,
+      returnPct: 0,
+      maxDrawdownPct: 0,
+      trades: 0,
+      winRate: 0,
+      fees: 0,
+      exposurePct: 0,
+    },
+  };
+}
+
+/** README 模板。 */
+function readmeOf(run: TradingRun): string {
+  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   account: ${run.accountId} (${run.executionMode})\nriskMode: ${run.riskMode}\n\n## 先读什么\n1. checkpoint.json  —— 只放 resume 元信息，不是状态快照\n2. result.json      —— 当前绩效快照；历史在 positions.jsonl\n3. transactions.jsonl —— 资金/订单事实，最高权威\n4. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n5. run.log          —— 人读日志；不参与恢复\n\n## 常用 jq\njq -c 'select(.type=="fill")' transactions.jsonl | tail -5\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- 不要手改 .jsonl 或 checkpoint；只追加、不重排。\n- 恢复只信 transactions.jsonl 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
+}
+
+/**
+ * 造一个交易运行时。
+ * @param options - 根目录与时钟。
+ * @returns 运行时。
+ */
+export function createTradingRuntime(options: TradingRuntimeOptions): TradingRuntime {
+  const now = options.now ?? (() => Date.now());
+  const root = options.root;
+  const store: FileStore = createFileStore({ root });
+  const accounts = createCollectionStore({
+    file: join(root, 'accounts.json'),
+    key: 'accounts',
+    parse: parseAccount,
+    idOf: (account) => account.id,
+  });
+  const portfolios = createCollectionStore({
+    file: join(root, 'portfolios.json'),
+    key: 'portfolios',
+    parse: parsePortfolio,
+    idOf: (portfolio) => portfolio.id,
+  });
+  const paper: PaperExecutor = createPaperExecutor({ now });
+  const runs = new Map<string, TradingRun>();
+  const journals = new Map<string, RunJournal>();
+  const gates = new Map<string, ReturnType<typeof createOrderGate>>();
+  const paths = new Map<string, string>();
+
+  function pathOf(run: TradingRun): string {
+    return paths.get(run.id) ?? `runs/${run.portfolioId}/${run.slug}`;
+  }
+
+  function journalOf(run: TradingRun): RunJournal {
+    const existing = journals.get(run.id);
+    if (existing !== undefined) return existing;
+    const journal = createRunJournal({ store, runId: run.id, dir: pathOf(run), now });
+    journals.set(run.id, journal);
+    return journal;
+  }
+
+  function replace(run: TradingRun, status: TradingRun['status'], extra: Partial<TradingRun> = {}): TradingRun {
+    return { ...run, status, ...extra };
+  }
+
+  async function save(run: TradingRun, lastSeq: Record<string, number> = {}): Promise<void> {
+    await journalOf(run).replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
+  }
+
+  function runOrThrow(runId: string): TradingRun {
+    const run = runs.get(runId);
+    if (run === undefined) throw new Error('run-not-found');
+    return run;
+  }
+
+  return {
+    accounts,
+    portfolios,
+
+    async createRun(input) {
+      const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);
+      const account = accountSnapshot.items.find((item) => item.id === input.accountId);
+      if (account === undefined) throw new Error('account-not-found');
+      const portfolio = portfolioSnapshot.items.find((item) => item.id === input.portfolioId);
+      if (portfolio === undefined) throw new Error('portfolio-not-found');
+      if (!portfolio.accountIds.includes(account.id)) throw new Error('account-not-in-portfolio');
+      for (const run of runs.values()) {
+        if (run.accountId === account.id && run.status !== 'stopped') throw new Error('run-active');
+        if (run.portfolioId === portfolio.id && run.slug === (input.slug ?? slugOf(input.name))) throw new Error('slug-taken');
+      }
+      const riskMode = input.riskMode ?? account.defaultRiskMode;
+      const parsed = parseRun({
+        id: `run_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+        slug: input.slug ?? slugOf(input.name),
+        name: input.name,
+        portfolioId: portfolio.id,
+        accountId: account.id,
+        executionMode: account.mode,
+        sessionId: input.sessionId ?? '',
+        status: 'created',
+        riskMode,
+        riskPolicies: [{ id: 'core:limits', version: '1' }],
+        riskLimitsSnapshot: account.limits,
+        createdAt: now(),
+        ...(input.dataProviderId === undefined ? {} : { dataProviderId: input.dataProviderId }),
+      });
+      if (!parsed.ok) throw new Error(parsed.message);
+      const run = parsed.value;
+      paths.set(run.id, `runs/${portfolio.slug}/${run.slug}`);
+      const journal = journalOf(run);
+      for (const kind of ['events', 'transactions', 'positions', 'audit'] as const) {
+        await store.append(`${pathOf(run)}/${kind}.jsonl`, '');
+      }
+      await journal.replaceSnapshot('result.json', emptyResult(run));
+      await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
+      await save(run, { events: 0, transactions: 0, positions: 0, audit: 0 });
+      await journal.append('audit', { type: 'run.created', runId: run.id, accountId: account.id });
+      await journal.log(`run.created run=${run.id} account=${account.id}`);
+      runs.set(run.id, run);
+      return run;
+    },
+
+    async startRun(runId, approval) {
+      const run = runOrThrow(runId);
+      if (run.status !== 'created' && run.status !== 'paused' && run.status !== 'interrupted') {
+        throw new Error('run-not-startable');
+      }
+      if (run.executionMode === 'live' && run.riskMode === 'autonomous') {
+        if (approval === undefined || approval === 'rejected') throw new Error('approval-rejected');
+        if (approval === 'unavailable') throw new Error('approval-unavailable');
+      }
+      const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
+      runs.set(next.id, next);
+      await save(next);
+      gates.set(next.id, createOrderGate({ policies: [createCoreLimitsPolicy()], executor: paper, journal: journalOf(next), now }));
+      await journalOf(next).log(`run.started run=${next.id}`);
+      return next;
+    },
+
+    async pauseRun(runId) {
+      const run = runOrThrow(runId);
+      if (run.status !== 'running') throw new Error('run-not-running');
+      const next = replace(run, 'paused');
+      runs.set(next.id, next);
+      await save(next);
+      await journalOf(next).log(`run.paused run=${next.id}`);
+      return next;
+    },
+
+    async stopRun(runId) {
+      const run = runOrThrow(runId);
+      if (run.status !== 'running' && run.status !== 'paused') throw new Error('run-not-running');
+      const next = replace(run, 'stopped', { stoppedAt: now() });
+      runs.set(next.id, next);
+      gates.delete(next.id);
+      await save(next);
+      await journalOf(next).log(`run.stopped run=${next.id}`);
+      return next;
+    },
+
+    status(runId) {
+      return runOrThrow(runId);
+    },
+
+    listRuns() {
+      return [...runs.values()];
+    },
+
+    async placeOrder(input) {
+      const run = runOrThrow(input.runId);
+      const gate = gates.get(run.id);
+      if (gate === undefined) return { ok: false, code: 'run-not-running', message: 'run is not running' };
+      const snapshot = await accounts.read();
+      const account = snapshot.items.find((item) => item.id === run.accountId);
+      if (account === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
+      return gate.place({
+        account,
+        run,
+        intent: input.intent,
+        approval: input.approval,
+        ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
+        ...(input.killSwitch === undefined ? {} : { killSwitch: input.killSwitch }),
+      });
+    },
+
+    readJournal(runId, kind) {
+      return journalOf(runOrThrow(runId)).read(kind);
+    },
+
+    readSnapshot(runId, name) {
+      return journalOf(runOrThrow(runId)).readSnapshot(name);
+    },
+
+    positions(accountId) {
+      return paper.positions(accountId);
+    },
+  };
+}
