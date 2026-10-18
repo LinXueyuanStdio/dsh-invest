@@ -88,6 +88,18 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     })();
   }
 
+  function cancel(approval: PendingApproval): void {
+    if (client === undefined) return;
+    void (async () => {
+      try {
+        await client.cancelApproval(approval.id);
+        await load();
+      } catch (caught) {
+        setError(messageOf(caught));
+      }
+    })();
+  }
+
   useEffect(() => {
     if (client === undefined || selectedRun === '') return;
     let cancelled = false;
@@ -163,6 +175,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
               <span className="dsh-invest-trade-actions">
                 <button type="button" onClick={() => { decide(approval, 'allowed-once'); }}>{t('trading.order.approve')}</button>
                 <button type="button" onClick={() => { decide(approval, 'rejected'); }}>{t('trading.order.reject')}</button>
+                <button type="button" onClick={() => { cancel(approval); }}>{t('trading.order.dismiss')}</button>
               </span>
             </li>
           ))}

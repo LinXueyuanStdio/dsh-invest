@@ -22,6 +22,7 @@ function api(options: { fail?: boolean } = {}): TradingApi {
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async listApprovals() { return []; },
+    async cancelApproval() { return true; },
   } as unknown as TradingApi;
 }
 
@@ -97,6 +98,7 @@ describe('ActivityPage', () => {
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async listApprovals() { return []; },
+    async cancelApproval() { return true; },
     } as unknown as TradingApi;
     const view = mount(<ActivityPage t={t} api={empty} />);
     await flush(() => {});
@@ -131,6 +133,33 @@ describe('ActivityPage', () => {
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-trade-actions button') as HTMLButtonElement).click(); });
     expect(calls).toEqual(['decide', 'place']);
+    view.unmount();
+  });
+
+  test('cancels a pending order', async () => {
+    const calls: string[] = [];
+    const client = api();
+    const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
+    client.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 }];
+    client.cancelApproval = async () => { calls.push('cancel'); return true; };
+    const view = mount(<ActivityPage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => { (view.queryAll('.dsh-invest-trade-actions button')[2] as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(calls).toContain('cancel');
+    view.unmount();
+  });
+
+  test('shows a cancel failure', async () => {
+    const client = api();
+    const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
+    client.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 }];
+    client.cancelApproval = async () => { throw new Error('cancel failed'); };
+    const view = mount(<ActivityPage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => { (view.queryAll('.dsh-invest-trade-actions button')[2] as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(view.text()).toContain('cancel failed');
     view.unmount();
   });
 
