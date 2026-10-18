@@ -87,6 +87,7 @@ export interface TradingRuntime {
   updateAccount(accountId: string, patch: Partial<TradingAccount>): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
+  addAccountToPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   setActiveAccount(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
@@ -650,6 +651,21 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       paper.forget(accountId);
       await savePaper();
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, at: now() })}\n`);
+      return result;
+    },
+
+    async addAccountToPortfolio(portfolioId, accountId) {
+      const snapshot = await portfolios.read();
+      const current = snapshot.items.find((item) => item.id === portfolioId);
+      if (current === undefined) throw new Error('portfolio-not-found');
+      const accountsSnapshot = await accounts.read();
+      if (!accountsSnapshot.items.some((account) => account.id === accountId)) throw new Error('account-not-found');
+      if (current.accountIds.includes(accountId)) return { value: current, revision: snapshot.revision };
+      const result = await portfolios.update(portfolioId, {
+        accountIds: [...current.accountIds, accountId],
+        ...(current.activeAccountId === undefined ? { activeAccountId: accountId } : {}),
+      }, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.account.added', portfolioId, accountId, at: now() })}\n`);
       return result;
     },
 
