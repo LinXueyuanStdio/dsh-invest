@@ -67,6 +67,7 @@ describe('trading routes', () => {
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
     const report = await call(`/trading/runs/${runId}/report`);
     expect(report).toMatchObject({ status: 200, body: { report: { metrics: { trades: 1 } } } });
+    await expect(call(`/trading/runs/${runId}/report`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     const journal = await call(`/trading/runs/${runId}/journal?kind=transactions&limit=1`);
     await expect(call(`/trading/runs/${runId}/journal`)).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/runs/${runId}/journal`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
