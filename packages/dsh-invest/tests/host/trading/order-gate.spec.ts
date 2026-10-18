@@ -109,6 +109,22 @@ describe('order gate', () => {
     expect((await journal.read('transactions')).records).toHaveLength(2);
   });
 
+  it('passes a full exposure/day/market snapshot into risk', async () => {
+    const result = await gate.place({
+      account: account(), run: run(), intent: intent(), approval: 'allowed-once',
+      exposure: { positions: [], drawdownPct: 1, consecutiveLosses: 1 },
+      day: { filledNotional: 1, acceptedOrders: 1, pnl: 1 },
+      market: { sourceState: 'ready', slippageBps: 1 },
+    });
+    expect(result).toMatchObject({ ok: true });
+  });
+
+  it('denies everything while the kill switch is latched', async () => {
+    const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once', killSwitch: true });
+    expect(result).toMatchObject({ ok: false, code: 'kill-switch' });
+    await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
+  });
+
   it('dry run does not write or place', async () => {
     const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once', dryRun: true });
     expect(result).toMatchObject({ ok: true, dryRun: true });

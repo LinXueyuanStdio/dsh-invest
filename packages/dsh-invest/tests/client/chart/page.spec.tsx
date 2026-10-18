@@ -760,3 +760,46 @@ describe('tickerForProvider', () => {
     expect(tickerForProvider('binance', '')).toBe('');
   });
 });
+
+
+describe('工作区发布', () => {
+  const clipboard = (writeText: () => Promise<void>): void => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  };
+
+  it('复制成功时给出已复制提示', async () => {
+    fake.workspaceState = { layout: '1' };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    clipboard(async () => { /* copied */ });
+    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
+    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[2]!.click(); });
+    await settle();
+    expect(view.text()).toContain('已复制');
+    view.unmount();
+  });
+
+  it('剪贴板失败时给出失败提示', async () => {
+    fake.workspaceState = { layout: '1' };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    clipboard(async () => { throw new Error('denied'); });
+    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
+    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[2]!.click(); });
+    await settle();
+    expect(view.text()).toContain('发布失败');
+    view.unmount();
+  });
+
+  it('读取布局失败时菜单退回空列表', async () => {
+    mountTestShell([failed()]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
+    await settle();
+    expect(document.querySelectorAll('.dsh-invest-workspace-apply')).toHaveLength(0);
+    view.unmount();
+  });
+});
