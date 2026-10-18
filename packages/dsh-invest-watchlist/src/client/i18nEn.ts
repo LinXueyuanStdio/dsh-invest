@@ -61,10 +61,14 @@ export const DICT_EN = {
   'column.spark': 'Intraday',
   'column.status': 'Status',
 
+  /*
+   * 状态列只有 56px(见 grid.ts 的 COLUMN_MIN_WIDTHS):`Delayed` / `No quote` 会
+   * 被裁掉,而裁掉的词比缩写更糟。英文一律控制在 5 个字符内;中文三字天然放得下。
+   */
   'status.live': 'Live',
-  'status.delayed': 'Delayed',
+  'status.delayed': 'Delay',
   'status.stale': 'Stale',
-  'status.noQuote': 'No quote',
+  'status.noQuote': 'None',
   'status.simulated': 'Sim',
 
   'detail.empty': 'Select a row to see details.',

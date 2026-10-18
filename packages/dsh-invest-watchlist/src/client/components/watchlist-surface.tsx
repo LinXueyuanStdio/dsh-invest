@@ -646,25 +646,30 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 最危险);其余 → 实时。判据是表格 status 列用的同一个 `quoteStatusOf` —— 两处
    * 各写一份阈值就会在某一版里给出两个答案。
    *
+   * 取的是**当前视图的行**(与旁边的只数/均值同一个集合),不是整个行情 Map:Map
+   * 只增不删,筛选掉或删掉的行仍留在里面。拿它算的话,「表里三只全实时」旁边会挂着
+   * 一个过期 —— 而那只票根本不在表里;删掉过期行之后那个「过期」也不会消失。
+   *
    * **文档来源不是行情状态**:backup/default 由上面那条 banner 说,不参与这里的
    * 新鲜度(否则「自选文件是新建的」会被读成「行情是旧的」)。
    */
-  const quoteList = useMemo(() => [...state.quotes.values()], [state.quotes]);
   const quoteStatus = useMemo<QuoteStatus>(() => {
-    if (quoteList.length === 0) return 'noQuote';
     const now = Date.now();
-    let worst: QuoteStatus = 'live';
-    for (const quote of quoteList) {
-      const status = quoteStatusOf(quote, now);
-      if (STATUS_RANK[status] > STATUS_RANK[worst]) worst = status;
+    let worst: QuoteStatus | undefined;
+    for (const item of items) {
+      const status = quoteStatusOf(state.quotes.get(String(item.instrumentId)), now);
+      // 行还没有行情:它不是「一份旧行情」,不该把整屏拉成过期/延迟。
+      if (status === 'noQuote') continue;
+      if (worst === undefined || STATUS_RANK[status] > STATUS_RANK[worst]) worst = status;
     }
+    if (worst === undefined) return 'noQuote';
     /*
      * 上一次行情请求失败时,手里这份最多只能说「延迟」:我们刚没能确认它现在是实时的。
      * 降级而不是清空 —— 旧价格仍然能看,但不能再给它盖「实时」。
      */
     const failed = state.error?.code === 'quote-failed' || state.error?.code === 'quote-source-missing';
     return failed && worst === 'live' ? 'delayed' : worst;
-  }, [quoteList, state.error]);
+  }, [items, state.quotes, state.error]);
   /*
    * 均值取**当前视图的行**(搜索/分组之后),与旁边那个只数同一个集合:筛选过的
    * 面板里,「3 只」旁边跟着整个文档的均值是在回答另一个问题。没有一条可用时整段

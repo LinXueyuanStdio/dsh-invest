@@ -230,60 +230,34 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
      * 价格**只**出现在这里 —— 放在标题行会让「分时/日 K」tab 顶着一个与当前视图
      * 无关的价格,也让标题行同时承担身份与行情两件事。
      */
+    const direction = (quote?.pct ?? 0) >= 0 ? 'is-up' : 'is-down';
     body = createElement('div', { 'data-testid': 'detail-overview' },
-      createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+      createElement('div', { className: 'dsh-invest-watchlist-detail-head' },
         venue === undefined || venue === ''
           ? null
           : createElement('span', {
             className: 'dsh-invest-watchlist-detail-venue',
             'data-testid': 'detail-venue',
-            style: {
-              padding: '1px 6px',
-              border: '1px solid var(--wl-border)',
-              borderRadius: '4px',
-              color: 'var(--wl-text-mute)',
-              fontSize: '10px',
-              letterSpacing: '0.04em',
-            },
           }, venue)),
       quote === undefined
         ? createElement('div', { className: 'dsh-invest-watchlist-hint' }, t('detail.noQuote'))
-        : createElement('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px' } },
+        : createElement('div', { className: 'dsh-invest-watchlist-detail-quote' },
           createElement('span', {
-            className: 'dsh-invest-watchlist-detail-price',
+            className: `dsh-invest-watchlist-detail-price ${direction}`,
             'data-testid': 'detail-price',
-            style: {
-              color: quote.pct >= 0 ? 'var(--wl-up)' : 'var(--wl-down)',
-              fontSize: '20px',
-              fontWeight: 600,
-              lineHeight: '1.3',
-            },
           }, formatPrice(quote.price, locale)),
           createElement('span', {
+            className: `dsh-invest-watchlist-detail-change ${direction}`,
             'data-testid': 'detail-change',
-            style: {
-              color: quote.pct >= 0 ? 'var(--wl-up)' : 'var(--wl-down)',
-              fontVariantNumeric: 'tabular-nums',
-            },
           }, formatSigned(quote.pct, locale, '%'), ' ', formatSigned(quote.chg, locale))),
-      createElement('div', { style: { marginTop: '4px' } },
+      createElement('div', { className: 'dsh-invest-watchlist-detail-rows' },
         ...rows.map((row) => createElement('div', {
           key: row.key,
           className: 'dsh-invest-watchlist-detail-row',
           'data-row': row.key,
-          style: {
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            gap: '12px',
-            lineHeight: '1.7',
-          },
         },
-        createElement('span', {
-          className: 'dsh-invest-watchlist-hint',
-          style: { marginTop: 0 },
-        }, row.label),
-        createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, row.value)))));
+        createElement('span', { className: 'dsh-invest-watchlist-detail-label' }, row.label),
+        createElement('span', { className: 'dsh-invest-watchlist-detail-value' }, row.value)))));
   } else if (current === INTRADAY) {
     body = createElement(IntradayChart, {
       values: quote?.spark ?? [],
@@ -310,9 +284,8 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
       identity === undefined
         ? null
         : createElement('span', {
-          className: 'dsh-invest-watchlist-hint',
+          className: 'dsh-invest-watchlist-detail-identity',
           'data-testid': 'detail-identity',
-          style: { marginTop: 0 },
         }, identity),
       item.note === undefined ? null : createElement('span', { className: 'dsh-invest-watchlist-hint' }, item.note)),
     createElement('div', { className: 'dsh-invest-watchlist-detail-tabs' },
