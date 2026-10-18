@@ -27,7 +27,7 @@ describe('LayoutDialog', () => {
       t, layout: info({ id: 'g2x2', sync: { symbol: true } }), onSelect, onSync, onClose,
     }));
     const presets = document.querySelectorAll('.dsh-invest-layout-preset');
-    expect(presets).toHaveLength(10);
+    expect(presets).toHaveLength(11);
     expect((presets[4] as HTMLElement).dataset['active']).toBe('true');
     await flush(() => { (presets[1] as HTMLButtonElement).click(); });
     expect(onSelect).toHaveBeenCalledWith('2h');

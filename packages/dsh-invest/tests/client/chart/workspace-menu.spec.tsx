@@ -17,6 +17,7 @@ describe('WorkspaceMenu', () => {
   it('新建/保存/我的布局/应用/删除/搜索/探索/Esc', async () => {
     const onNew = vi.fn();
     const onSave = vi.fn();
+    const onPublish = vi.fn();
     const onApply = vi.fn();
     const onDelete = vi.fn();
     const onClose = vi.fn();
@@ -26,7 +27,7 @@ describe('WorkspaceMenu', () => {
         { id: 'a', name: 'Layout A', updatedAt: 1_700_000_000_000 },
         { id: 'b', name: 'Layout B', updatedAt: 1_700_000_000_000 },
       ],
-      onNew, onSave, onApply, onDelete, onClose,
+      onNew, onSave, onPublish, onApply, onDelete, onClose,
     }));
     const items = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item');
     await flush(() => { items[0]!.click(); });
@@ -34,6 +35,8 @@ describe('WorkspaceMenu', () => {
     await flush(() => { items[1]!.click(); });
     expect(onSave).toHaveBeenCalled();
     await flush(() => { items[2]!.click(); });
+    expect(onPublish).toHaveBeenCalled();
+    await flush(() => { items[3]!.click(); });
     const apply = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-apply');
     expect(apply).toHaveLength(2);
     await flush(() => { apply[0]!.click(); });
@@ -48,16 +51,16 @@ describe('WorkspaceMenu', () => {
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(document.querySelectorAll('.dsh-invest-workspace-apply')).toHaveLength(1);
-    expect(document.querySelector('.dsh-invest-workspace-soon')?.textContent).toBe(DICT_ZH['workspace.soon']);
+    expect(document.querySelector('.dsh-invest-workspace-item:disabled .dsh-invest-workspace-soon')?.textContent).toBe(DICT_ZH['workspace.soon']);
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(onClose).toHaveBeenCalled();
     view.unmount();
 
     const empty = mount(createElement(WorkspaceMenu, {
-      t, layouts: [], onNew, onSave, onApply, onDelete, onClose,
+      t, layouts: [], onNew, onSave, onPublish, onApply, onDelete, onClose,
     }));
     await flush(() => {
-      (document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[2] as HTMLButtonElement).click();
+      (document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[3] as HTMLButtonElement).click();
     });
     expect(document.querySelector('.dsh-invest-workspace-empty')?.textContent).toBe(DICT_ZH['workspace.empty']);
     empty.unmount();

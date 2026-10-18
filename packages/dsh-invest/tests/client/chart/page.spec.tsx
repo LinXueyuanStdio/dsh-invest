@@ -482,7 +482,7 @@ describe('工作区菜单', () => {
     const items = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item');
     await flush(() => { items[1]!.click(); });
     await settle();
-    await flush(() => { items[2]!.click(); });
+    await flush(() => { items[3]!.click(); });
     const apply = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-apply');
     expect(apply.length).toBeGreaterThan(0);
     await flush(() => { apply[0]!.click(); });
@@ -507,7 +507,7 @@ describe('工作区列表', () => {
     const view = mount(createElement(ChartPage, { t }));
     await settle();
     await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[2]!.click(); });
+    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[3]!.click(); });
     const apply = document.querySelector<HTMLButtonElement>('.dsh-invest-workspace-apply')!;
     await flush(() => { apply.click(); });
     expect(controller().calls.applied).toHaveLength(1);
@@ -518,7 +518,7 @@ describe('工作区列表', () => {
     expect(controller().calls.layouts).toContain('1');
 
     await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[2]!.click(); });
+    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[3]!.click(); });
     const remove = document.querySelector<HTMLButtonElement>('.dsh-invest-workspace-delete')!;
     await flush(() => { remove.click(); });
     view.unmount();
