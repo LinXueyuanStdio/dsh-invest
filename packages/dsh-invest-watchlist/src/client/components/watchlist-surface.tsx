@@ -116,8 +116,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }), [props.sessionId]);
   const store = useMemo(() => createWatchlistStore({ api, refreshSec: prefs.refreshSec }), [api]);
   useEffect(() => () => store.dispose(), [store]);
+  /*
+   * 可见性 = 窗口可见 **且** 在线。离线时与最小化同一条路径:停表、无动画;
+   * 恢复在线只立即刷新一次,不补发离线期间错过的轮询。
+   */
   useEffect(() => {
-    store.setVisible(props.visible);
+    const online = (): boolean => globalThis.navigator?.onLine !== false;
+    const update = (): void => { store.setVisible(props.visible && online()); };
+    update();
+    if (typeof window === 'undefined') return undefined;
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
   }, [store, props.visible]);
   useEffect(() => {
     store.setRefreshSec(prefs.refreshSec);
