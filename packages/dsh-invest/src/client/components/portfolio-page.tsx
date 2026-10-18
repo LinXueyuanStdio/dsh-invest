@@ -663,7 +663,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
           </section>
 
           <section className="dsh-invest-trade-section">
-            <h3>{t('trading.facts')}</h3>
+            <h3>
+              {t('trading.facts')}
+              {typeof report?.['asOf'] === 'number' ? <span className="dsh-invest-trade-muted"> · {new Date(report['asOf']).toISOString().slice(11, 19)}</span> : null}
+            </h3>
             {report === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
               <dl className="dsh-invest-trade-metrics">
                 {(['trades', 'equity', 'pnl', 'exposurePct'] as const).map((key) => (
