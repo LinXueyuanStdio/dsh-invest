@@ -103,6 +103,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [executors, setExecutors] = useState<readonly string[]>(['paper']);
   const [executorId, setExecutorId] = useState('paper');
   const [accountMode, setAccountMode] = useState<'paper' | 'testnet' | 'live'>('paper');
+  const [credentialName, setCredentialName] = useState('');
   const [portfolioId, setPortfolioId] = useState('main');
   const [portfolioName, setPortfolioName] = useState('Main');
   const [runName, setRunName] = useState('BTC breakout');
@@ -171,8 +172,9 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   function onCreateAccount(event: FormEvent): void {
     event.preventDefault();
     void perform(() => client!.createAccount({
-      id: accountId, label: accountLabel, executorId: 'paper', mode: 'paper',
+      id: accountId, label: accountLabel, executorId, mode: accountMode,
       balance: 10_000, defaultRiskMode,
+      ...(credentialName.trim() === '' || accountMode === 'paper' ? {} : { credentialRef: { [accountMode]: credentialName.trim() } }),
       limits: {
         ...PAPER_LIMITS,
         maxOrderNotional: Number(maxOrder) || PAPER_LIMITS.maxOrderNotional,
@@ -339,6 +341,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); }}>
                 {executors.map((id) => <option key={id} value={id}>{id}</option>)}
               </select>
+              <input aria-label={t('trading.account.credential')} value={credentialName} placeholder={t('trading.account.credentialHint')} onChange={(event) => { setCredentialName(event.target.value); }} />
               <select aria-label={t('trading.account.riskMode')} value={defaultRiskMode} onChange={(event) => { setDefaultRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
                 <option value="autonomous">{t('trading.risk.autonomous')}</option>
                 <option value="human-approval">{t('trading.risk.human')}</option>

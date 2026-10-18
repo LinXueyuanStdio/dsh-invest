@@ -310,6 +310,9 @@ export const DICT_ZH = {
   'trading.order.expired': '这条审批已过期，请重新下单。',
   'trading.order.dismiss': '关闭',
 
+  'trading.account.credential': '凭据引用',
+  'trading.account.credentialHint': '只填引用名,不填密钥',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
