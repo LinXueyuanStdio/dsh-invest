@@ -47,7 +47,7 @@ export interface PaperExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<PaperFill>;
   cancel(clientOrderId: string): Promise<boolean>;
   positions(accountId: string): readonly PaperPosition[];
-  cash(accountId: string): number;
+  cash(accountId: string, initial?: number): number;
   reset(accountId: string, cash: number): void;
   forget(accountId: string): void;
   snapshot(): PaperSnapshot;
@@ -177,11 +177,11 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       return [...positionsOf(accountId).values()];
     },
 
-    cash(accountId) {
+    cash(accountId, initial = 10_000) {
       const value = cash.get(accountId);
       if (value !== undefined) return value;
-      cash.set(accountId, 10_000);
-      return 10_000;
+      cash.set(accountId, initial);
+      return initial;
     },
 
     forget(accountId) {
