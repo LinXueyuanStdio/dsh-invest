@@ -184,7 +184,7 @@
   "boundaries": [
     {
       "kind": "region",
-      "label": "Host 进程 · 每工作区一个交易运行时",
+      "label": "Host 进程 · 每工作区一个监护者",
       "wraps": [
         "providers",
         "bus",

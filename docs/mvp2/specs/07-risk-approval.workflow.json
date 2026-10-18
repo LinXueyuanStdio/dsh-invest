@@ -101,7 +101,7 @@
       "col": 2,
       "type": "security",
       "label": "审批",
-      "sublabel": "each / preauth"
+      "sublabel": "human-approval / 自主"
     },
     {
       "id": "submit",
@@ -150,7 +150,7 @@
       "id": "approval-submit",
       "from": "approval",
       "to": "submit",
-      "label": "allowed-once / 预授权",
+      "label": "allowed-once / 自主跳过",
       "variant": "emphasis",
       "role": "main"
     }

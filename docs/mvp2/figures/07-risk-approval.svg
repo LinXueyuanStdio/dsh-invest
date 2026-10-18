@@ -1063,7 +1063,7 @@
         <path data-edge-from="account" data-edge-to="kill" data-edge-label="只认 active" data-edge-key="1" data-edge-id="account-kill" data-composition-points="220,145;220,243;254,243" d="M 220 145 L 220 243 L 254 243" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="kill" data-edge-to="risk" data-edge-label="未停手" data-edge-key="2" data-edge-id="kill-risk" data-composition-points="300,269;300,290;300,290;300,341" d="M 300 269 L 300 290 L 300 290 L 300 341" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
         <path data-edge-from="risk" data-edge-to="approval" data-edge-label="通过" data-edge-key="3" data-edge-id="risk-approval" data-composition-points="300,393;300,414;300,414;300,465" d="M 300 393 L 300 414 L 300 414 L 300 465" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="approval" data-edge-to="submit" data-edge-label="allowed-once / 预授权" data-edge-key="4" data-edge-id="approval-submit" data-composition-points="300,517;300,615;384,615" d="M 300 517 L 300 615 L 384 615" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="approval" data-edge-to="submit" data-edge-label="allowed-once / 自主跳过" data-edge-key="4" data-edge-id="approval-submit" data-composition-points="300,517;300,615;384,615" d="M 300 517 L 300 615 L 384 615" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
 
         <!-- Nodes -->
         <g id="node-intent" data-node-id="intent" data-node-label="OrderIntent" tabindex="0" role="button" aria-label="聚焦OrderIntent，agent / UI, 输入 › 解析账户" aria-pressed="false" data-node-kind="backend" data-node-sublabel="agent / UI" data-node-context="输入 › 解析账户">
@@ -1113,8 +1113,8 @@
           <text data-detail="context" x="300" y="379" class="t-muted" font-size="8" text-anchor="middle">上限 / 源状态</text>
         </g>
 
-        <g id="node-approval" data-node-id="approval" data-node-label="审批" tabindex="0" role="button" aria-label="聚焦审批，each / preauth, 审批 › 三道门" aria-pressed="false" data-node-kind="security" data-node-sublabel="each / preauth" data-node-context="审批 › 三道门">
-          <title>审批 · each / preauth · 审批 › 三道门</title>
+        <g id="node-approval" data-node-id="approval" data-node-label="审批" tabindex="0" role="button" aria-label="聚焦审批，human-approval / 自主, 审批 › 三道门" aria-pressed="false" data-node-kind="security" data-node-sublabel="human-approval / 自主" data-node-context="审批 › 三道门">
+          <title>审批 · human-approval / 自主 · 审批 › 三道门</title>
           <rect x="254" y="465" width="92" height="52" rx="6" class="c-mask"/>
           <rect x="254" y="465" width="92" height="52" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(260 471) scale(0.6875)">
@@ -1122,7 +1122,7 @@
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="300" y="486" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">审批</text>
-          <text data-detail="context" x="300" y="503" class="t-muted" font-size="8" text-anchor="middle">each / preauth</text>
+          <text data-detail="context" x="300" y="503" class="t-muted" font-size="8" text-anchor="middle">human-approval / 自主</text>
         </g>
 
         <g id="node-submit" data-node-id="submit" data-node-label="落盘 + 发单" tabindex="0" role="button" aria-label="聚焦落盘 + 发单，fsync → executor, 出口 › 落盘并发单" aria-pressed="false" data-node-kind="backend" data-node-sublabel="fsync → executor" data-node-context="出口 › 落盘并发单">
@@ -1150,9 +1150,9 @@
           <rect x="285" y="394" width="30" height="14" rx="3" class="c-mask"/>
           <text x="300" y="404" class="t-security" font-size="8" text-anchor="middle">通过</text>
         </g>
-        <g data-detail="context" data-edge-from="approval" data-edge-to="submit" data-edge-label="allowed-once / 预授权" data-edge-key="4" data-edge-id="approval-submit">
+        <g data-detail="context" data-edge-from="approval" data-edge-to="submit" data-edge-label="allowed-once / 自主跳过" data-edge-key="4" data-edge-id="approval-submit">
           <rect x="244.6" y="556" width="110.8" height="14" rx="3" class="c-mask"/>
-          <text x="300" y="566" class="t-backend" font-size="8" text-anchor="middle">allowed-once / 预授权</text>
+          <text x="300" y="566" class="t-backend" font-size="8" text-anchor="middle">allowed-once / 自主跳过</text>
         </g>
 
         <!-- Legend -->
