@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
-import type { TradingAccount, TradingRun, TriggerSpec } from '../../shared/trading/index.ts';
+import type { TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
@@ -123,6 +123,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
   const [clock, setClock] = useState(() => Date.now());
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
+  const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
   const [triggerInstrument, setTriggerInstrument] = useState('BTC/USDT');
   const [triggerThreshold, setTriggerThreshold] = useState('100');
   const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
@@ -172,15 +173,17 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const [nextReport, nextJournal, nextTriggers] = await Promise.all([
+        const [nextReport, nextJournal, nextTriggers, nextStates] = await Promise.all([
           client.readRunReport(selectedRun),
           client.readRunJournal(selectedRun, 'transactions', 5),
           client.listTriggers(selectedRun),
+          client.listTriggerStates(selectedRun),
         ]);
         if (cancelled) return;
         setReport(nextReport);
         setActivity(nextJournal.records);
         setTriggers(nextTriggers);
+        setTriggerStates(nextStates);
       } catch (caught) {
         if (!cancelled) setError(messageOf(caught));
       }
@@ -518,6 +521,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               {triggers.map((trigger) => (
                 <li key={trigger.id} className="dsh-invest-trade-muted">
                   {trigger.instrumentId} · {trigger.kind} · {trigger.threshold}
+                  {' '}
+                  <span className="dsh-invest-trade-muted">
+                    {t('trading.trigger.fired', { count: triggerStates.find((state) => state.id === trigger.id)?.fireCount ?? 0 })}
+                    {triggerStates.find((state) => state.id === trigger.id)?.lastFiredAt === undefined
+                      ? ''
+                      : ` · ${new Date(triggerStates.find((state) => state.id === trigger.id)!.lastFiredAt!).toISOString().slice(11, 19)}`}
+                  </span>
                   <button type="button" disabled={busy} onClick={() => { removeTrigger(trigger.id); }}>{t('trading.trigger.remove')}</button>
                 </li>
               ))}

@@ -11,14 +11,17 @@ import type {
   PriceObservation,
   Signal,
   TriggerSpec,
+  TriggerState,
 } from '../../shared/trading/index.ts';
 
 /** 触发器引擎。 */
+/** 引擎。 */
 export interface TriggerEngine {
   add(spec: TriggerSpec): TriggerSpec;
   remove(id: string): boolean;
   list(runId?: string): readonly TriggerSpec[];
   observe(input: PriceObservation): readonly Signal[];
+  states(runId?: string): readonly TriggerState[];
 }
 
 /** 构造参数。 */
@@ -49,6 +52,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
   const previous = new Map<string, number>();
   const reference = new Map<string, number>();
   const lastFire = new Map<string, number>();
+  const fireCount = new Map<string, number>();
 
   return {
     add(spec) {
@@ -60,11 +64,28 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
     },
 
     remove(id) {
-      return specs.delete(id);
+      const removed = specs.delete(id);
+      if (removed) {
+        previous.delete(id);
+        reference.delete(id);
+        lastFire.delete(id);
+        fireCount.delete(id);
+      }
+      return removed;
     },
 
     list(runId) {
       return [...specs.values()].filter((spec) => runId === undefined || spec.runId === runId);
+    },
+
+    states(runId) {
+      return [...specs.values()]
+        .filter((spec) => runId === undefined || spec.runId === runId)
+        .map((spec) => ({
+          id: spec.id,
+          fireCount: fireCount.get(spec.id) ?? 0,
+          ...(lastFire.has(spec.id) ? { lastFiredAt: lastFire.get(spec.id) } : {}),
+        }));
     },
 
     observe(input) {
@@ -91,6 +112,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
         const last = lastFire.get(key);
         if (last !== undefined && input.at - last < spec.cooldownMs) continue;
         lastFire.set(key, input.at);
+        fireCount.set(key, (fireCount.get(key) ?? 0) + 1);
         const digest = spec.kind === 'price.cross'
           ? `${spec.instrumentId} crossed ${spec.direction} ${spec.threshold} at ${input.price}`
           : `${spec.instrumentId} moved ${spec.threshold}% from ${reference.get(key) ?? input.price} to ${input.price}`;

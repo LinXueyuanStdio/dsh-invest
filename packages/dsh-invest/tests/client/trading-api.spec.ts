@@ -94,6 +94,8 @@ describe('trading api', () => {
   it('lists, adds and removes triggers', async () => {
     const list = apiWith({ triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC', kind: 'price.cross', threshold: 1, cooldownMs: 0 }] });
     await expect(list.api.listTriggers('r1')).resolves.toHaveLength(1);
+    const states = apiWith({ states: [{ id: 't1', fireCount: 2 }] });
+    await expect(states.api.listTriggerStates('r1')).resolves.toEqual([{ id: 't1', fireCount: 2 }]);
     const add = apiWith({ trigger: { id: 't2', runId: 'r1', instrumentId: 'BTC', kind: 'price.cross', threshold: 1, cooldownMs: 0 } });
     await expect(add.api.addTrigger({ runId: 'r1', instrumentId: 'BTC', kind: 'price.cross', threshold: 1 })).resolves.toMatchObject({ id: 't2' });
     const remove = apiWith({ removed: true });
@@ -106,6 +108,7 @@ describe('trading api', () => {
     const empty = apiWith({});
     await expect(empty.api.listExecutors()).resolves.toEqual([]);
     await expect(empty.api.listTriggers()).resolves.toEqual([]);
+    await expect(empty.api.listTriggerStates()).resolves.toEqual([]);
     await expect(empty.api.readAudit()).resolves.toEqual([]);
     await expect(empty.api.addTrigger({ runId: 'r', instrumentId: 'BTC', kind: 'price.cross', threshold: 1 })).rejects.toThrow('缺 trigger');
   });

@@ -36,6 +36,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async readAudit() { return []; },
     async listExecutors() { return ['paper']; },
     async listTriggers() { return []; },
+    async listTriggerStates() { return []; },
     async addTrigger() { calls.push('add-trigger'); return { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }; },
     async removeTrigger() { calls.push('remove-trigger'); return true; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
@@ -325,6 +326,16 @@ describe('PortfolioPage', () => {
     await click(triggerForm.querySelector('button'));
     expect(calls).toContain('add-trigger');
     expect(view.text()).toContain('No triggers for this run yet.');
+    view.unmount();
+  });
+
+  test('shows the trigger fire count', async () => {
+    const { api } = fakeApi();
+    api.listTriggers = async () => [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }];
+    api.listTriggerStates = async () => [{ id: 't1', fireCount: 2, lastFiredAt: 1_700_000_000_000 }];
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('fired');
     view.unmount();
   });
 

@@ -111,6 +111,7 @@ describe('trading routes', () => {
     expect(added).toMatchObject({ status: 200, body: { trigger: { threshold: 100 } } });
     const id = added.body.trigger.id as string;
     await expect(call(`/trading/triggers?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { triggers: [{ id }] } });
+    await expect(call(`/trading/trigger-states?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { states: [{ id, fireCount: 0 }] } });
     await expect(call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'nope', threshold: 1 } })).resolves.toMatchObject({ status: 400 });
     await expect(call(`/trading/triggers/${id}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { removed: true } });
     await expect(call('/trading/triggers', { method: 'PUT' })).resolves.toMatchObject({ status: 405 });

@@ -32,3 +32,10 @@ export interface PriceObservation {
   readonly price: number;
   readonly at: number;
 }
+
+/** 触发器运行态。 */
+export interface TriggerState {
+  readonly id: string;
+  readonly fireCount: number;
+  readonly lastFiredAt?: number;
+}
