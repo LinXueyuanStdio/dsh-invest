@@ -250,35 +250,54 @@ export function PreferencesDialog({
     }
   };
 
+  /** 每个子页面的标题区。dialog 本身没有标题,页面自己回答「这一页是什么」。 */
+  const sectionHead = (title: string, description: string): ReactElement => (
+    <header className="dsh-invest-dialog-section-head">
+      <h3 className="dsh-invest-dialog-section-title">{title}</h3>
+      <p className="dsh-invest-dialog-section-desc">{description}</p>
+    </header>
+  );
+
   /** 代理页。 */
   const proxyPanel = (current: InvestSettings): ReactElement => (
     <div className="dsh-invest-dialog-panel">
-      <label className="dsh-invest-dialog-check">
-        <input
-          type="checkbox"
-          checked={current.proxy.enabled}
-          onChange={(event) => {
-            const enabled = event.currentTarget.checked;
-            setDraft({ ...current, proxy: { ...current.proxy, enabled } });
-          }}
-        />
-        <span>{t('prefs.proxy.enabled')}</span>
-      </label>
-      <label className="dsh-invest-dialog-field">
-        <span>{t('prefs.proxy.url')}</span>
-        <input
-          className="dsh-invest-dialog-input"
-          value={current.proxy.url}
-          placeholder="http://127.0.0.1:7890"
-          spellCheck={false}
-          onChange={(event) => {
-            const url = event.currentTarget.value;
-            setDraft({ ...current, proxy: { ...current.proxy, url } });
-          }}
-        />
-      </label>
-      <p className="dsh-invest-dialog-hint">{t('prefs.proxy.hint')}</p>
-      <p className="dsh-invest-dialog-hint">{t('prefs.proxy.socks')}</p>
+      {sectionHead(t('prefs.tab.proxy'), t('prefs.proxy.desc'))}
+      <div className="dsh-invest-dialog-card">
+        <label className="dsh-invest-dialog-toggle-row">
+          <span className="dsh-invest-dialog-toggle-copy">
+            <span className="dsh-invest-dialog-toggle-title">{t('prefs.proxy.enabled')}</span>
+            <span className="dsh-invest-dialog-toggle-desc">{t('prefs.proxy.enabledDesc')}</span>
+          </span>
+          <input
+            type="checkbox"
+            className="dsh-invest-dialog-switch"
+            checked={current.proxy.enabled}
+            onChange={(event) => {
+              const enabled = event.currentTarget.checked;
+              setDraft({ ...current, proxy: { ...current.proxy, enabled } });
+            }}
+          />
+        </label>
+        <label className="dsh-invest-dialog-field">
+          <span>{t('prefs.proxy.url')}</span>
+          <input
+            className="dsh-invest-dialog-input"
+            value={current.proxy.url}
+            placeholder="http://127.0.0.1:7890"
+            spellCheck={false}
+            disabled={!current.proxy.enabled}
+            onChange={(event) => {
+              const url = event.currentTarget.value;
+              setDraft({ ...current, proxy: { ...current.proxy, url } });
+            }}
+          />
+        </label>
+        <p className="dsh-invest-dialog-hint">{t('prefs.proxy.hint')}</p>
+      </div>
+      <div className="dsh-invest-dialog-note-card">
+        <span className="dsh-invest-dialog-note-title">{t('prefs.proxy.scopeTitle')}</span>
+        <p className="dsh-invest-dialog-hint">{t('prefs.proxy.socks')}</p>
+      </div>
     </div>
   );
 
@@ -293,6 +312,7 @@ export function PreferencesDialog({
         <label className="dsh-invest-dialog-check">
           <input
             type="checkbox"
+            className="dsh-invest-dialog-switch dsh-invest-dialog-provider-switch"
             checked={provider.enabled}
             aria-label={`${provider.label} ${t('prefs.data.enabled')}`}
             onChange={(event) => { patchBuiltin(provider.id, { enabled: event.currentTarget.checked }); }}
@@ -300,34 +320,38 @@ export function PreferencesDialog({
           <span className="dsh-invest-dialog-provider-name">{provider.label}</span>
         </label>
         <span className="dsh-invest-dialog-kind">{t('prefs.data.builtin')}</span>
-        <button
-          type="button"
-          className="dsh-invest-dialog-use"
-          aria-pressed={provider.id === draft?.activeProvider}
-          onClick={() => {
-            setDraft((current) => current === undefined ? current : { ...current, activeProvider: provider.id });
-          }}
-        >
-          {provider.id === draft?.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
-        </button>
+        <div className="dsh-invest-dialog-provider-actions">
+          <button
+            type="button"
+            className="dsh-invest-dialog-use"
+            aria-pressed={provider.id === draft?.activeProvider}
+            onClick={() => {
+              setDraft((current) => current === undefined ? current : { ...current, activeProvider: provider.id });
+            }}
+          >
+            {provider.id === draft?.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
+          </button>
+        </div>
       </div>
-      <label className="dsh-invest-dialog-field">
-        <span>{t('prefs.data.label')}</span>
-        <input
-          className="dsh-invest-dialog-input"
-          value={provider.label}
-          onChange={(event) => { patchBuiltin(provider.id, { label: event.currentTarget.value }); }}
-        />
-      </label>
-      <label className="dsh-invest-dialog-field">
-        <span>{t('prefs.data.baseUrl')}</span>
-        <input
-          className="dsh-invest-dialog-input"
-          value={provider.baseUrl}
-          spellCheck={false}
-          onChange={(event) => { patchBuiltin(provider.id, { baseUrl: event.currentTarget.value }); }}
-        />
-      </label>
+      <div className="dsh-invest-dialog-provider-fields">
+        <label className="dsh-invest-dialog-field">
+          <span>{t('prefs.data.label')}</span>
+          <input
+            className="dsh-invest-dialog-input"
+            value={provider.label}
+            onChange={(event) => { patchBuiltin(provider.id, { label: event.currentTarget.value }); }}
+          />
+        </label>
+        <label className="dsh-invest-dialog-field">
+          <span>{t('prefs.data.baseUrl')}</span>
+          <input
+            className="dsh-invest-dialog-input"
+            value={provider.baseUrl}
+            spellCheck={false}
+            onChange={(event) => { patchBuiltin(provider.id, { baseUrl: event.currentTarget.value }); }}
+          />
+        </label>
+      </div>
     </div>
   );
 
@@ -342,6 +366,7 @@ export function PreferencesDialog({
         <label className="dsh-invest-dialog-check">
           <input
             type="checkbox"
+            className="dsh-invest-dialog-switch dsh-invest-dialog-provider-switch"
             checked={provider.enabled}
             aria-label={`${provider.label} ${t('prefs.data.enabled')}`}
             onChange={(event) => { patchCustom(provider.id, { enabled: event.currentTarget.checked }); }}
@@ -349,49 +374,61 @@ export function PreferencesDialog({
           <span className="dsh-invest-dialog-provider-name">{provider.id}</span>
         </label>
         <span className="dsh-invest-dialog-kind">{t('prefs.data.custom')}</span>
-        <button
-          type="button"
-          className="dsh-invest-dialog-use"
-          aria-pressed={provider.id === draft?.activeProvider}
-          onClick={() => {
-            setDraft((current) => current === undefined ? current : { ...current, activeProvider: provider.id });
-          }}
-        >
-          {provider.id === draft?.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
-        </button>
-        <button
-          type="button"
-          className="dsh-invest-dialog-remove"
-          aria-label={t('prefs.data.removeNamed', { id: provider.id })}
-          onClick={() => { removeCustom(provider.id); }}
-        >
-          {t('prefs.data.remove')}
-        </button>
+        <div className="dsh-invest-dialog-provider-actions">
+          <button
+            type="button"
+            className="dsh-invest-dialog-use"
+            aria-pressed={provider.id === draft?.activeProvider}
+            onClick={() => {
+              setDraft((current) => current === undefined ? current : { ...current, activeProvider: provider.id });
+            }}
+          >
+            {provider.id === draft?.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
+          </button>
+          <button
+            type="button"
+            className="dsh-invest-dialog-remove"
+            aria-label={t('prefs.data.removeNamed', { id: provider.id })}
+            onClick={() => { removeCustom(provider.id); }}
+          >
+            {t('prefs.data.remove')}
+          </button>
+        </div>
       </div>
-      <label className="dsh-invest-dialog-field">
-        <span>{t('prefs.data.label')}</span>
-        <input
-          className="dsh-invest-dialog-input"
-          value={provider.label}
-          onChange={(event) => { patchCustom(provider.id, { label: event.currentTarget.value }); }}
-        />
-      </label>
-      <label className="dsh-invest-dialog-field">
-        <span>{t('prefs.data.template')}</span>
-        <input
-          className="dsh-invest-dialog-input"
-          value={provider.urlTemplate}
-          spellCheck={false}
-          onChange={(event) => { patchCustom(provider.id, { urlTemplate: event.currentTarget.value }); }}
-        />
-      </label>
+      <div className="dsh-invest-dialog-provider-fields">
+        <label className="dsh-invest-dialog-field">
+          <span>{t('prefs.data.label')}</span>
+          <input
+            className="dsh-invest-dialog-input"
+            value={provider.label}
+            onChange={(event) => { patchCustom(provider.id, { label: event.currentTarget.value }); }}
+          />
+        </label>
+        <label className="dsh-invest-dialog-field">
+          <span>{t('prefs.data.template')}</span>
+          <input
+            className="dsh-invest-dialog-input"
+            value={provider.urlTemplate}
+            spellCheck={false}
+            onChange={(event) => { patchCustom(provider.id, { urlTemplate: event.currentTarget.value }); }}
+          />
+        </label>
+      </div>
     </div>
   );
 
   /** 金融数据页。 */
   const dataPanel = (current: InvestSettings): ReactElement => (
     <div className="dsh-invest-dialog-panel">
+      {sectionHead(t('prefs.tab.data'), t('prefs.data.desc'))}
       <p className="dsh-invest-dialog-hint">{t('prefs.data.intro')}</p>
+      <div className="dsh-invest-dialog-list-head">
+        <span>{t('prefs.data.configured')}</span>
+        <span className="dsh-invest-dialog-count">
+          {current.builtins.filter((provider) => provider.enabled).length
+            + current.custom.filter((provider) => provider.enabled).length}
+        </span>
+      </div>
       {current.builtins.map(builtinRow)}
       {current.custom.map(customRow)}
       {current.builtins.every((provider) => !provider.enabled)
@@ -433,6 +470,7 @@ export function PreferencesDialog({
         <label className="dsh-invest-dialog-check">
           <input
             type="checkbox"
+            className="dsh-invest-dialog-switch"
             checked={add.enabled}
             onChange={(event) => { setAdd({ ...add, enabled: event.currentTarget.checked }); }}
           />
@@ -451,6 +489,14 @@ export function PreferencesDialog({
   /** 关于页。 */
   const aboutPanel = (): ReactElement => (
     <div className="dsh-invest-dialog-panel">
+      {sectionHead(t('prefs.tab.about'), t('prefs.about.desc'))}
+      <div className="dsh-invest-dialog-hero">
+        <div className="dsh-invest-dialog-hero-mark">INV</div>
+        <div className="dsh-invest-dialog-hero-copy">
+          <span className="dsh-invest-dialog-hero-name">dsh-invest</span>
+          <span className="dsh-invest-dialog-hero-version">v{version}</span>
+        </div>
+      </div>
       <dl className="dsh-invest-dialog-meta">
         <div className="dsh-invest-dialog-meta-row">
           <dt>{t('prefs.about.version')}</dt>
@@ -540,9 +586,6 @@ export function PreferencesDialog({
       >
         <div className="dsh-invest-dialog-layout">
           <aside className="dsh-invest-dialog-sidebar">
-            <div className="dsh-invest-dialog-sidebar-head">
-              <h3 className="dsh-invest-dialog-title">{t('prefs.title')}</h3>
-            </div>
             {draft === undefined ? null : (
               <div
                 className="dsh-invest-dialog-tabs"
