@@ -579,7 +579,7 @@ const CSS = `
   justify-content: space-between;
   flex: none;
   gap: 10px;
-  padding: 8px 12px 0;
+  padding: 8px 6px 0;
 }
 
 .dsh-invest-chart-header-info {
@@ -1103,7 +1103,7 @@ const CSS = `
 @container dsh-invest-chart (max-width: 420px) {
   .dsh-invest-chart-header {
     gap: 6px;
-    padding: 6px 8px 0;
+    padding: 6px 4px 0;
   }
   .dsh-invest-chart-guide {
     font-size: 10.5px;
