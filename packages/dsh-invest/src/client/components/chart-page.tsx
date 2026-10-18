@@ -221,6 +221,9 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [detail, setDetail] = useState<string | undefined>(undefined);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
+  /** 平移/缩放与外观配置都是高频事件:合并成一次写盘。 */
+  const viewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const configTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /**
    * 页面**当前**的市场身份。`setDocumentState` 是异步的,而 `market:changed` 可能在
    * 同一帧里连续到达 —— 用它比较"这次事件是不是真的换了市场",而不是拿 state 闭包。
@@ -404,6 +407,48 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       }
     }
 
+    /** 视窗变化防抖写回;松手/停止缩放 250ms 后才提交。 */
+    function scheduleView(from: number, to: number): void {
+      if (documentStateRef.current.degraded) return;
+      if (viewTimer.current !== undefined) clearTimeout(viewTimer.current);
+      viewTimer.current = setTimeout(() => {
+        viewTimer.current = undefined;
+        void (async () => {
+          try {
+            const current = await documents.read();
+            if (current.document.view.from === from && current.document.view.to === to) return;
+            const result = await documents.commit({ view: { from, to } }, current.revision);
+            if (!result.ok) {
+              setNotice(t('chart.notice.viewFailed', { message: 'message' in result ? result.message : result.code }));
+            }
+          } catch (error) {
+            setNotice(t('chart.notice.viewFailed', { message: describeError(error) }));
+          }
+        })();
+      }, 250);
+    }
+
+    /** 外观配置变化防抖写回(设置面板可能连续改多项)。 */
+    function scheduleConfig(config: unknown): void {
+      if (documentStateRef.current.degraded) return;
+      if (configTimer.current !== undefined) clearTimeout(configTimer.current);
+      configTimer.current = setTimeout(() => {
+        configTimer.current = undefined;
+        void (async () => {
+          try {
+            const current = await documents.read();
+            if (JSON.stringify(current.document.config) === JSON.stringify(config)) return;
+            const result = await documents.commit({ config }, current.revision);
+            if (!result.ok) {
+              setNotice(t('chart.notice.configFailed', { message: 'message' in result ? result.message : result.code }));
+            }
+          } catch (error) {
+            setNotice(t('chart.notice.configFailed', { message: describeError(error) }));
+          }
+        })();
+      }, 250);
+    }
+
     void (async () => {
       let read: ReadResult;
       let degraded = false;
@@ -439,6 +484,12 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           symbol: document.symbol,
           timeframe: document.timeframe,
           ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
+          ...(document.view.from === 0 && document.view.to === 0
+            ? {}
+            : { visibleRange: document.view }),
+          ...(document.config === undefined ? {} : { config: document.config }),
+          onViewportChange: (from, to) => { scheduleView(from, to); },
+          onConfigChange: (config) => { scheduleConfig(config); },
           onStudiesChange: (studies) => { void persistStudies(studies); },
           onPriceStyleChange: (style) => {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
@@ -517,6 +568,10 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
 
     return () => {
       disposed = true;
+      if (viewTimer.current !== undefined) clearTimeout(viewTimer.current);
+      if (configTimer.current !== undefined) clearTimeout(configTimer.current);
+      viewTimer.current = undefined;
+      configTimer.current = undefined;
       disposeActions();
       unsubscribeStatus?.();
       controllerRef.current = undefined;

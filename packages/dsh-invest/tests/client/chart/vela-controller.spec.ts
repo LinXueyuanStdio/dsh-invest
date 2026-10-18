@@ -50,6 +50,7 @@ function handle(id: string, source?: string, nativeType?: string) {
 function fakeChart() {
   const handles: ReturnType<typeof handle>[] = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const configListeners = new Set<() => void>();
   const addIndicator = vi.fn((source: string) => {
     const created = handle(`s${handles.length + 1}`, source);
     handles.push(created);
@@ -76,7 +77,19 @@ function fakeChart() {
       emit(event: string, payload: unknown) {
         for (const cb of listeners.get(event) ?? []) cb(payload);
       },
+      emitConfig() {
+        for (const cb of configListeners) cb();
+      },
       data: { resolve: () => ({ provider: 'binance', ticker: 'BTCUSDT' }) },
+      renderer: {
+        config: { grid: true } as unknown,
+        getConfig() { return this.config; },
+        applyConfig(next: unknown) { this.config = next; return this; },
+        onConfigChanged(cb: () => void) {
+          configListeners.add(cb);
+          return () => { configListeners.delete(cb); };
+        },
+      },
     },
     addIndicator,
     addNativeIndicator,
@@ -91,6 +104,8 @@ describe('指标与图表类型事件', () => {
     state.chart = fake.chart;
     const onStudies = vi.fn();
     const onPriceStyle = vi.fn();
+    const onViewport = vi.fn();
+    const onConfig = vi.fn();
     const controller = createVelaController(document.createElement('div'), {
       theme: 'light',
       providers: {},
@@ -99,8 +114,13 @@ describe('指标与图表类型事件', () => {
       timeframe: '60',
       onStudiesChange: onStudies,
       onPriceStyleChange: onPriceStyle,
+      onViewportChange: onViewport,
+      onConfigChange: onConfig,
+      visibleRange: { from: 1, to: 2 },
+      config: { grid: false },
     });
     controller.mount(document.createElement('div'));
+    expect(state.chart).toBeDefined();
 
     await controller.addStudy({
       id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)',

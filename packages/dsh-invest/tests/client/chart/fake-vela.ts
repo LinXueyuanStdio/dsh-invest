@@ -42,6 +42,10 @@ export interface FakeVelaController extends ChartController {
   emitStudies(studies: Study[]): void;
   /** 模拟 Vela 的 `priceStyle:change`。 */
   emitPriceStyle(style: string): void;
+  /** 模拟 Vela 的 `viewport:changed`。 */
+  emitViewport(from: number, to: number): void;
+  /** 模拟 Vela 的外观配置变化。 */
+  emitConfig(config: unknown): void;
   /** 模拟 Vela 的 `market:changed`(顶栏切市场)。 */
   emitMarketChange(symbol: string, timeframe: string): void;
 }
@@ -186,6 +190,16 @@ function makeController(
     emitPriceStyle(style) {
       const report = options['onPriceStyleChange'];
       if (typeof report === 'function') report(style);
+    },
+
+    emitViewport(from, to) {
+      const report = options['onViewportChange'];
+      if (typeof report === 'function') report(from, to);
+    },
+
+    emitConfig(config) {
+      const report = options['onConfigChange'];
+      if (typeof report === 'function') report(config);
     },
 
     emitMarketChange(symbol, timeframe) {
