@@ -154,6 +154,7 @@ describe('ActivityPage', () => {
     client.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 }];
     const view = mount(<ActivityPage t={t} api={client} />);
     await flush(() => {});
+    expect(view.text()).toContain('Read-only');
     const approve = [...view.queryAll('.dsh-invest-trade-actions button')].find((button) => button.textContent === 'Approve') as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
     view.unmount();
