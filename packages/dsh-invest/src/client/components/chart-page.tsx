@@ -27,7 +27,11 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
-import { configureVelaReplay } from '../chart/extensions.ts';
+import {
+  configureVelaExtensions,
+  configureVelaReplay,
+  type DshInvestExtensions,
+} from '../chart/extensions.ts';
 import { DEFAULT_SETTINGS, DIRECT_PREFIX, providerSymbol } from '../../shared/settings.ts';
 import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
@@ -44,6 +48,18 @@ import { PreferencesDialog } from './preferences-dialog.tsx';
 export interface ChartPageProps {
   /** 界面装饰词的翻译函数。 */
   readonly t?: Translate;
+}
+
+/** 能当普通对象用吗。 */
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/** 从 chart.json 里取 dshInvest 扩展。 */
+function dshExtensionsOf(document: ChartDocument): DshInvestExtensions {
+  return (recordOf(recordOf(document.extensions)?.['dshInvest']) ?? {}) as DshInvestExtensions;
 }
 
 /** 页面自己记住的文档摘要(只留渲染需要的字段,不把整份文档塞进 state)。 */
@@ -520,6 +536,38 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         controller = created;
         controllerRef.current = created;
         created.mount(canvas);
+
+        configureVelaExtensions({
+          async read() {
+            const current = await documents.read();
+            return { extensions: dshExtensionsOf(current.document), revision: current.revision };
+          },
+          async update(mutator) {
+            for (let attempt = 0; ; attempt += 1) {
+              const current = await documents.read();
+              const root = recordOf(current.document.extensions) ?? {};
+              const nextRoot = { ...root, dshInvest: mutator(dshExtensionsOf(current.document)) };
+              const result = await documents.commit({ extensions: nextRoot }, current.revision);
+              if (result.ok) return;
+              if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
+              throw new Error('message' in result ? result.message : result.code);
+            }
+          },
+          saveReplayInterval(intervalMs) {
+            const current = settingsRef.current;
+            const api = settingsApiRef.current;
+            if (current === undefined || api === undefined) return;
+            const next = { ...current, replay: { ...current.replay, intervalMs } };
+            settingsRef.current = next;
+            setSettings(next);
+            void api.write(next).catch((error: unknown) => {
+              setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
+            });
+          },
+          locale() {
+            return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+          },
+        });
       } catch (error) {
         created?.destroy();
         controller = undefined;
@@ -569,6 +617,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
 
     return () => {
       disposed = true;
+      configureVelaExtensions(undefined);
       if (viewTimer.current !== undefined) clearTimeout(viewTimer.current);
       if (configTimer.current !== undefined) clearTimeout(configTimer.current);
       viewTimer.current = undefined;

@@ -33,6 +33,64 @@ export const VELA_PANELS = {
 /** 面板 id 的类型。 */
 export type VelaPanelId = (typeof VELA_PANELS)[keyof typeof VELA_PANELS];
 
+/** chart.json 里 dsh-invest 自己的扩展状态。 */
+export interface DshInvestExtensions {
+  pine?: {
+    draft?: string;
+    fromIndicatorId?: string;
+    updatedAt?: number;
+  };
+  journal?: {
+    entries?: Array<{
+      id: string;
+      createdAt: number;
+      symbol: string;
+      timeframe: string;
+      body: string;
+      tags?: string[];
+    }>;
+    migratedFromLocalStorage?: boolean;
+  };
+  watchlist?: {
+    pins?: Array<{ provider: string; ticker: string; label: string }>;
+  };
+}
+
+/** 页面提供给扩展的文档/设置桥;扩展不直接碰 chart.json 路由。 */
+export interface VelaExtensionsBridge {
+  /** 读 dshInvest 扩展状态。 */
+  read(): Promise<{ extensions: DshInvestExtensions; revision: number }>;
+  /** 读-改-写一次扩展状态;内部负责 revision/CAS。 */
+  update(mutator: (current: DshInvestExtensions) => DshInvestExtensions): Promise<void>;
+  /** 回放条调速写回 settings.json。 */
+  saveReplayInterval(intervalMs: number): void;
+  /** 当前语言,用于扩展文案。 */
+  locale(): 'zh' | 'en';
+}
+
+/** 当前页面的桥;没有页面时扩展仍可注册,只是不持久化。 */
+let bridge: VelaExtensionsBridge | undefined;
+
+/** 页面挂载/卸载时安装桥。 */
+export function configureVelaExtensions(next: VelaExtensionsBridge | undefined): void {
+  bridge = next;
+}
+
+/** 取桥,没有就返回 undefined。 */
+function bridgeOf(): VelaExtensionsBridge | undefined {
+  return bridge;
+}
+
+/** 页面接线测试用:读当前桥。 */
+export function currentVelaExtensionsBridge(): VelaExtensionsBridge | undefined {
+  return bridge;
+}
+
+/** 中英二选一。 */
+function copy(zh: string, en: string): string {
+  return bridge?.locale() === 'en' ? en : zh;
+}
+
 /** 已经装过吗:同一页面里重复构造 workspace 不该重复注册。 */
 let installed = false;
 
@@ -45,13 +103,13 @@ interface ReplayContext {
     readonly remaining: number;
     readonly intervalMs: number;
   };
-  readonly bounds: { readonly first: number } | null;
+  readonly bounds: { readonly first: number; readonly last: number } | null;
   start(opts: { from: number }): Promise<void>;
   step(): boolean;
   play(intervalMs?: number): void;
   pause(): void;
   stop(): void;
-  on(event: string, handler: () => void): () => void;
+  on(event: string, handler: (payload?: { reason?: string }) => void): () => void;
 }
 
 /** 回放条的默认值;设置页保存后由页面推进来。 */
@@ -62,6 +120,52 @@ export function configureVelaReplay(next: { intervalMs: number; autoPlay: boolea
   replayDefaults = { ...next };
 }
 
+/** 回放的界面阶段;Vela 的 state 只有 active/playing,loading/error 是宿主补的。 */
+type ReplayPhase = 'idle' | 'loading' | 'paused' | 'playing' | 'finished' | 'error';
+
+/** 共享的回放界面状态。 */
+const replayUi: { phase: ReplayPhase; error?: string; lastFrom?: number } = { phase: 'idle' };
+const replayUiSubs = new Set<() => void>();
+
+/** 更新并通知回放条。 */
+function setReplayUi(phase: ReplayPhase, error?: string): void {
+  replayUi.phase = phase;
+  replayUi.error = error;
+  for (const cb of [...replayUiSubs]) cb();
+}
+
+/** 开始回放;loading/error 都由这里统一收口。 */
+async function startReplay(ctx: WidgetContext, from: number): Promise<void> {
+  const replay = replayOf(ctx);
+  replayUi.lastFrom = from;
+  setReplayUi('loading');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      replay.start({ from }),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => { reject(new Error(copy('回放历史加载超时。', 'Replay history timed out.'))); }, 10_000);
+      }),
+    ]);
+    if (replay.state.remaining === 0) {
+      setReplayUi('finished');
+      return;
+    }
+    if (replayDefaults.autoPlay) {
+      replay.play(replayDefaults.intervalMs);
+      setReplayUi('playing');
+    } else {
+      setReplayUi('paused');
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setReplayUi('error', message);
+    ctx.toast(message, 'error');
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /** 取 context 上的 replay。 */
 function replayOf(ctx: WidgetContext): ReplayContext {
   return (ctx as unknown as { replay: ReplayContext }).replay;
@@ -69,16 +173,6 @@ function replayOf(ctx: WidgetContext): ReplayContext {
 
 /** 常用标的:没有真实 watchlist 后端时先给一个能点的起点。 */
 const WATCH_SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT'] as const;
-
-/** 纸面订单只活在这个页面里;真正的 paper 账本在第二阶段接。 */
-interface PaperOrder {
-  side: 'buy' | 'sell';
-  qty: string;
-  price: string;
-  at: number;
-}
-
-const paperOrders: PaperOrder[] = [];
 
 /** 图例里「看源码」要先把源码交给 Pine 面板。 */
 let pendingPineSource: string | undefined;
@@ -103,32 +197,33 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
   return node;
 }
 
-/** 一条键值说明。 */
-function muted(text: string): HTMLParagraphElement {
-  return el('p', 'dsh-invest-ext-muted', text);
+/** 面板正文的统一容器。 */
+function panelBody(body: HTMLElement): HTMLElement {
+  body.classList.add('dsh-invest-ext-panel');
+  return body;
 }
 
-/** 记一条纸面订单;没有执行引擎时至少留下可审计的意图。 */
-function placePaperOrder(side: 'buy' | 'sell', qty: string, price: string): void {
-  paperOrders.unshift({ side, qty, price, at: Date.now() });
+/** 一个带标题的小节。 */
+function section(title: string, caption?: string): HTMLElement {
+  const root = el('section', 'dsh-invest-ext-section');
+  const head = el('div', 'dsh-invest-ext-section-head');
+  head.append(el('h3', 'dsh-invest-ext-heading', title));
+  root.append(head);
+  if (caption !== undefined) root.append(el('p', 'dsh-invest-ext-caption', caption));
+  return root;
 }
 
-/** 画订单列表。 */
-function renderOrders(list: HTMLElement): void {
-  list.replaceChildren();
-  if (paperOrders.length === 0) {
-    list.append(muted('还没有纸面订单。'));
-    return;
-  }
-  for (const order of paperOrders) {
-    const row = el('div', 'dsh-invest-ext-row');
-    row.append(
-      el('span', 'dsh-invest-ext-badge', order.side === 'buy' ? 'BUY' : 'SELL'),
-      el('span', 'dsh-invest-ext-title', `${order.qty} @ ${order.price}`),
-      el('span', 'dsh-invest-ext-muted', new Date(order.at).toLocaleTimeString()),
-    );
-    list.append(row);
-  }
+/** 一个带标签的字段。 */
+function field(label: string, control: HTMLElement): HTMLLabelElement {
+  const root = el('label', 'dsh-invest-ext-field');
+  root.append(el('span', 'dsh-invest-ext-field-label', label), control);
+  return root;
+}
+
+/** 一条状态文本。 */
+function statusLine(): HTMLParagraphElement {
+  const node = el('p', 'dsh-invest-ext-status');
+  return node;
 }
 
 /** Pine 的轻量高亮:没有社区 grammar 时,按词法给编辑器着色。 */
@@ -161,6 +256,13 @@ const pineTheme = EditorView.theme({
 /** Pine 编辑器的初始脚本。 */
 const DEFAULT_PINE = '//@version=5\nindicator("My indicator", overlay=true)\nplot(close, "Close", color=color.blue)';
 
+/** Pine 模板。 */
+const PINE_TEMPLATES: Record<string, string> = {
+  blank: DEFAULT_PINE,
+  ema: '//@version=5\nindicator("EMA", overlay=true)\nplot(ta.ema(close, 20), "EMA 20", color=color.blue)',
+  rsi: '//@version=5\nindicator("RSI", overlay=false)\nrsi = ta.rsi(close, 14)\nplot(rsi, "RSI", color=color.purple)',
+};
+
 /** 注册面板/按钮;只在第一次调用时生效。 */
 export function installVelaExtensions(): void {
   if (installed) return;
@@ -183,25 +285,21 @@ export function installVelaExtensions(): void {
     mobile: 'bar',
     run: (ctx) => {
       const replay = replayOf(ctx);
-      if (replay.state.active) {
+      if (replay.state.active || replayUi.phase === 'loading') {
         replay.stop();
-        ctx.toast('Replay stopped');
+        setReplayUi('idle');
+        ctx.toast(copy('已回到实时。', 'Back to real-time.'));
         return;
       }
       const bounds = replay.bounds;
       if (bounds === null) {
-        ctx.toast('No history to replay yet', 'error');
+        setReplayUi('error', copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'));
+        ctx.toast(copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'), 'error');
         return;
       }
-      void replay.start({ from: bounds.first }).then(() => {
-        if (replayDefaults.autoPlay) replay.play(replayDefaults.intervalMs);
-      });
+      void startReplay(ctx, bounds.first);
     },
   });
-
-
-
-
 
   registerWidgetAction({
     id: 'dsh-invest.replay-from-here',
@@ -212,7 +310,7 @@ export function installVelaExtensions(): void {
     run: (ctx) => {
       const from = ctx.pointer?.time;
       if (from === null || from === undefined) return;
-      void replayOf(ctx).start({ from });
+      void startReplay(ctx, from);
     },
   });
 
@@ -234,20 +332,27 @@ export function installVelaExtensions(): void {
       const strip = el('div', 'dsh-invest-ext-replaybar');
       strip.hidden = true;
       const restart = button('↺', () => {
+        const wasPlaying = replay.state.playing;
         const bounds = replay.bounds;
-        if (bounds === null) return;
-        void replay.start({ from: bounds.first }).then(() => {
-          if (replayDefaults.autoPlay) replay.play(replayDefaults.intervalMs);
+        if (bounds === null) {
+          setReplayUi('error', copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'));
+          return;
+        }
+        void startReplay(ctx, bounds.first).then(() => {
+          if (wasPlaying && replay.state.active) replay.play(replayDefaults.intervalMs);
         });
       });
-      restart.title = 'Restart replay';
+      restart.title = copy('重新回放', 'Restart replay');
+      restart.setAttribute('aria-label', copy('重新回放', 'Restart replay'));
       const step = button('›|', () => { replay.step(); });
-      step.title = 'Step forward';
+      step.title = copy('前进一步', 'Step forward');
+      step.setAttribute('aria-label', copy('前进一步', 'Step forward'));
       const play = button('▶', () => {
         if (replay.state.playing) replay.pause();
         else replay.play(replayDefaults.intervalMs);
       });
-      play.title = 'Play / pause';
+      play.title = copy('播放/暂停', 'Play / pause');
+      play.setAttribute('aria-label', copy('播放或暂停回放', 'Play or pause replay'));
       const speed = el('select', 'dsh-invest-ext-input dsh-invest-ext-speed');
       for (const [value, label] of [['500', '0.5s'], ['1000', '1s'], ['2000', '2s']] as const) {
         const option = el('option', undefined, label);
@@ -255,44 +360,115 @@ export function installVelaExtensions(): void {
         speed.append(option);
       }
       speed.value = String(replayDefaults.intervalMs);
+      speed.title = copy('回放速度', 'Replay speed');
+      speed.setAttribute('aria-label', copy('回放速度', 'Replay speed'));
       speed.addEventListener('change', () => {
-        replayDefaults = { ...replayDefaults, intervalMs: Number(speed.value) };
-        if (replay.state.playing) replay.play(replayDefaults.intervalMs);
+        const intervalMs = Number(speed.value);
+        replayDefaults = { ...replayDefaults, intervalMs };
+        bridgeOf()?.saveReplayInterval(intervalMs);
+        if (replay.state.playing) replay.play(intervalMs);
       });
       const jump = el('input', 'dsh-invest-ext-input dsh-invest-ext-jump');
       jump.type = 'datetime-local';
-      const jumpButton = button('Go', () => {
+      jump.setAttribute('aria-label', copy('跳转到日期时间', 'Jump to date and time'));
+      const jumpButton = button(copy('跳转', 'Go'), () => {
         const at = Date.parse(jump.value);
-        if (!Number.isFinite(at)) return;
-        void replay.start({ from: at });
+        if (!Number.isFinite(at)) {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy('请输入有效的日期时间。', 'Enter a valid date and time.');
+          return;
+        }
+        const bounds = replay.bounds;
+        const from = bounds === null ? at : Math.max(bounds.first, Math.min(bounds.last, at));
+        void startReplay(ctx, from);
       });
-      jumpButton.title = 'Jump to date/time';
-      const live = button('Live', () => { replay.stop(); });
-      live.title = 'Go to real-time';
-      const status = el('span', 'dsh-invest-ext-muted');
-      strip.append(restart, step, play, speed, jump, jumpButton, live, status);
+      const live = button(copy('实时', 'Live'), () => { replay.stop(); setReplayUi('idle'); });
+      live.title = copy('回到实时', 'Go to real-time');
+      live.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
+      live.setAttribute('aria-label', copy('回到实时', 'Go to real-time'));
+      const status = el('span', 'dsh-invest-ext-status');
+      const retry = button(copy('重试', 'Retry'), () => {
+        if (replayUi.lastFrom === undefined) return;
+        void startReplay(ctx, replayUi.lastFrom);
+      });
+      retry.hidden = true;
+      const close = button(copy('关闭', 'Close'), () => {
+        replay.stop();
+        setReplayUi('idle');
+      });
+      close.hidden = true;
+      strip.append(
+        el('span', 'dsh-invest-ext-replay-label', 'REPLAY'),
+        restart,
+        step,
+        play,
+        speed,
+        jump,
+        jumpButton,
+        live,
+        retry,
+        close,
+        status,
+      );
       const undock = ctx.dockStrip(strip);
 
       const render = (): void => {
+        const phase = replayUi.phase;
         const state = replay.state;
-        strip.hidden = !state.active;
+        strip.hidden = phase === 'idle';
+        const busy = phase === 'loading' || phase === 'error';
+        restart.disabled = busy;
+        step.disabled = busy || state.remaining === 0;
+        play.disabled = busy || phase === 'finished';
         play.textContent = state.playing ? '❚❚' : '▶';
-        play.title = state.playing ? 'Pause replay' : 'Play replay';
-        step.disabled = !state.active || state.remaining === 0;
-        status.textContent = state.cursorTime === null
-          ? 'Preparing…'
-          : `${new Date(state.cursorTime).toLocaleString()} · ${state.remaining} bars left`;
+        live.disabled = phase === 'loading';
+        retry.hidden = phase !== 'error';
+        close.hidden = phase !== 'error';
+        if (phase === 'loading') {
+          status.dataset['kind'] = undefined;
+          status.textContent = copy('正在加载回放历史…', 'Loading replay history…');
+        } else if (phase === 'error') {
+          status.dataset['kind'] = 'error';
+          status.textContent = replayUi.error ?? copy('回放失败。', 'Replay failed.');
+        } else if (phase === 'finished') {
+          status.dataset['kind'] = undefined;
+          status.textContent = copy('回放结束。', 'Replay finished.');
+        } else if (state.cursorTime === null) {
+          status.dataset['kind'] = undefined;
+          status.textContent = copy('正在准备…', 'Preparing…');
+        } else {
+          status.dataset['kind'] = undefined;
+          const time = new Date(state.cursorTime).toLocaleString();
+          status.textContent = state.playing
+            ? copy(`回放中 · ${time} · 剩余 ${state.remaining} 根`, `Replaying · ${time} · ${state.remaining} bars left`)
+            : copy(`回放已暂停 · ${time} · 剩余 ${state.remaining} 根`, `Replay paused · ${time} · ${state.remaining} bars left`);
+        }
       };
       const offs = [
-        replay.on('replay:start', render),
-        replay.on('replay:step', render),
-        replay.on('replay:tick', render),
-        replay.on('replay:play', render),
-        replay.on('replay:pause', render),
-        replay.on('replay:end', render),
+        replay.on('replay:start', () => { setReplayUi(replay.state.playing ? 'playing' : 'paused'); }),
+        replay.on('replay:step', () => { render(); }),
+        replay.on('replay:tick', () => { render(); }),
+        replay.on('replay:play', () => { setReplayUi('playing'); }),
+        replay.on('replay:pause', () => { setReplayUi('paused'); }),
+        replay.on('replay:end', (payload) => {
+          const reason = payload?.reason;
+          if (reason === 'market') {
+            setReplayUi('idle');
+            ctx.toast(copy('已切换标的,回放结束。', 'Symbol changed; replay ended.'));
+          } else if (reason === 'finished') {
+            setReplayUi('finished');
+          } else {
+            setReplayUi('idle');
+          }
+        }),
       ];
+      const unsubscribe = (() => {
+        const cb = (): void => { render(); };
+        replayUiSubs.add(cb);
+        return () => { replayUiSubs.delete(cb); };
+      })();
       const onKey = (event: KeyboardEvent): void => {
-        if (!replay.state.active) return;
+        if (replayUi.phase !== 'paused' && replayUi.phase !== 'playing') return;
         const target = event.target as HTMLElement | null;
         if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
         if (event.key === ' ') {
@@ -308,6 +484,7 @@ export function installVelaExtensions(): void {
       render();
       return () => {
         document.removeEventListener('keydown', onKey, true);
+        unsubscribe();
         for (const off of offs) off();
         undock();
       };
@@ -316,29 +493,74 @@ export function installVelaExtensions(): void {
 
   const watchlist: SidePanelDescriptor = {
     id: VELA_PANELS.watchlist,
-    title: 'Watchlist',
+    title: copy('自选', 'Watchlist'),
     icon: 'dsh-watchlist',
     order: 10,
     width: 240,
     resizable: true,
     mount(ctx, body) {
+      panelBody(body);
+      const root = section(copy('自选', 'Watchlist'), copy('来自当前数据源;点击切换标的。', 'From the active data source; click to switch.'));
+      const search = el('input', 'dsh-invest-ext-input');
+      search.placeholder = copy('筛选当前列表', 'Filter this list');
+      search.setAttribute('aria-label', copy('筛选自选', 'Filter watchlist'));
+      const picker = button(copy('搜索全部标的', 'Search all symbols'), () => { ctx.openSymbolSearch(); });
       const list = el('div', 'dsh-invest-ext-list');
-      const current = muted('');
+      const current = el('p', 'dsh-invest-ext-caption');
+      const status = statusLine();
+      let symbols: string[] = [];
+
       const draw = (): void => {
+        const query = search.value.trim().toUpperCase();
+        const matches = symbols.filter((symbol) => symbol.includes(query));
         list.replaceChildren();
-        for (const symbol of WATCH_SYMBOLS) {
-          const row = el('button', 'dsh-invest-ext-row dsh-invest-ext-row-button');
+        if (matches.length === 0) {
+          list.append(el('div', 'dsh-invest-ext-empty', copy('当前数据源还没有可用标的。', 'No symbols for this data source.')));
+        }
+        for (const symbol of matches.slice(0, 50)) {
+          const row = el('button', 'dsh-invest-ext-list-row');
           row.type = 'button';
+          row.dataset['active'] = String(ctx.symbol.endsWith(symbol));
           row.append(el('span', 'dsh-invest-ext-title', symbol));
+          if (ctx.symbol.endsWith(symbol)) row.append(el('span', 'dsh-invest-ext-badge', '●'));
           row.addEventListener('click', () => { ctx.setSymbol(symbol); });
           list.append(row);
         }
-        current.textContent = `Current: ${ctx.symbol}`;
+        current.textContent = copy(`当前:${ctx.symbol}`, `Current: ${ctx.symbol}`);
       };
+      search.addEventListener('input', draw);
+      symbols = [...WATCH_SYMBOLS];
       draw();
-      body.append(current, list);
+      current.textContent = copy(`正在读取标的列表…当前:${ctx.symbol}`, `Loading symbols… Current: ${ctx.symbol}`);
+      root.append(search, picker, current, status, list);
+      body.append(root);
+      void (async () => {
+        try {
+          await ctx.chart.data.ready();
+          const resolved = ctx.chart.data.resolve(ctx.symbol);
+          const provider = resolved?.provider;
+          const fromProvider = provider === null || provider === undefined
+            ? []
+            : ctx.chart.data.symbols(provider).map((item) => item.ticker).slice(0, 50);
+          symbols = fromProvider.length > 0 ? fromProvider : [...WATCH_SYMBOLS];
+          if (fromProvider.length === 0) {
+            status.dataset['kind'] = 'error';
+            status.textContent = copy('当前数据源列表为空,先显示常用标的。', 'No provider symbols; showing common symbols.');
+          }
+          draw();
+        } catch (error) {
+          symbols = [...WATCH_SYMBOLS];
+          draw();
+          status.dataset['kind'] = 'error';
+          status.textContent = copy(
+            `标的列表读取失败:${error instanceof Error ? error.message : String(error)}`,
+            `Could not load symbols: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      })();
       return {
         onChart: () => { draw(); },
+        onOpen: () => { search.focus(); },
       };
     },
   };
@@ -346,95 +568,309 @@ export function installVelaExtensions(): void {
 
   const orders: SidePanelDescriptor = {
     id: VELA_PANELS.orders,
-    title: 'Order Panel',
+    title: copy('订单', 'Order Panel'),
     icon: 'dsh-orders',
     order: 11,
     width: 260,
-    mount(_ctx, body) {
-      body.append(muted('纸面订单 · 未接执行引擎'));
-      const form = el('div', 'dsh-invest-ext-form');
-      const side = el('select', 'dsh-invest-ext-input');
-      for (const value of ['buy', 'sell']) {
-        const option = el('option', undefined, value.toUpperCase());
-        option.value = value;
-        side.append(option);
-      }
+    mount(ctx, body) {
+      panelBody(body);
+      const root = section(copy('纸面订单', 'Paper order'), copy('模拟交易 · 未连接执行服务', 'Paper trading · execution service not connected'));
+      const card = el('div', 'dsh-invest-ext-card');
+      const symbolRow = el('div', 'dsh-invest-ext-row');
+      symbolRow.append(el('span', 'dsh-invest-ext-caption', copy('标的', 'Symbol')), el('span', 'dsh-invest-ext-title', ctx.symbol));
+      const segmented = el('div', 'dsh-invest-ext-segmented');
+      let side: 'buy' | 'sell' = 'buy';
+      const buy = el('button', 'dsh-invest-ext-segment', copy('买入', 'Buy'));
+      const sell = el('button', 'dsh-invest-ext-segment', copy('卖出', 'Sell'));
+      buy.type = 'button';
+      sell.type = 'button';
+      const paintSide = (): void => {
+        buy.dataset['active'] = String(side === 'buy');
+        sell.dataset['active'] = String(side === 'sell');
+      };
+      buy.addEventListener('click', () => { side = 'buy'; paintSide(); });
+      sell.addEventListener('click', () => { side = 'sell'; paintSide(); });
+      paintSide();
+      segmented.append(buy, sell);
       const qty = el('input', 'dsh-invest-ext-input');
-      qty.placeholder = '数量';
+      qty.placeholder = copy('数量', 'Quantity');
       qty.inputMode = 'decimal';
+      qty.setAttribute('aria-label', copy('数量', 'Quantity'));
       const price = el('input', 'dsh-invest-ext-input');
-      price.placeholder = '价格';
+      price.placeholder = copy('价格', 'Price');
       price.inputMode = 'decimal';
-      const list = el('div', 'dsh-invest-ext-list');
-      renderOrders(list);
-      form.append(side, qty, price, button('记录纸面订单', () => {
-        if (qty.value.trim() === '' || price.value.trim() === '') return;
-        placePaperOrder(side.value as 'buy' | 'sell', qty.value.trim(), price.value.trim());
-        renderOrders(list);
-        qty.value = '';
-        price.value = '';
-      }));
-      body.append(form, list);
+      price.setAttribute('aria-label', copy('价格', 'Price'));
+      const submit = button(copy('提交 paper 订单', 'Submit paper order'), () => { /* gate 下不可达 */ });
+      submit.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
+      submit.disabled = true;
+      const reason = statusLine();
+      const replaying = replayOf(ctx).state.active;
+      reason.dataset['kind'] = 'error';
+      reason.textContent = replaying
+        ? copy('回放中不能提交 paper 订单。', 'Paper orders are disabled during replay.')
+        : copy('需要先在设置 → Paper 连接模拟账户。', 'Connect a paper account in Settings → Paper first.');
+      card.append(symbolRow, segmented, field(copy('数量', 'Quantity'), qty), field(copy('价格', 'Price'), price), submit, reason);
+      root.append(card);
+      body.append(root);
     },
   };
   registerSidePanel(orders);
 
   const journal: SidePanelDescriptor = {
     id: VELA_PANELS.journal,
-    title: 'Journal',
+    title: copy('交易日记', 'Journal'),
     icon: 'dsh-journal',
     order: 12,
     width: 280,
     resizable: true,
-    mount(_ctx, body) {
-      body.append(muted('交易日记 · 仅保存在本页'));
-      const area = el('textarea', 'dsh-invest-ext-textarea dsh-invest-ext-multiline');
-      area.placeholder = '记录这笔交易的理由、风险和复盘…';
-      const key = 'dsh-invest.journal';
-      try { area.value = window.localStorage.getItem(key) ?? ''; } catch { /* 存储不可用时仍可写 */ }
-      area.addEventListener('input', () => {
-        try { window.localStorage.setItem(key, area.value); } catch { /* 忽略 */ }
+    mount(ctx, body) {
+      panelBody(body);
+      const root = section(copy('交易日记', 'Journal'), copy('保存在 chart.json,刷新不丢。', 'Stored in chart.json; survives reload.'));
+      const list = el('div', 'dsh-invest-ext-list');
+      const area = el('textarea', 'dsh-invest-ext-textarea');
+      area.placeholder = copy('这笔交易为什么进场?失效条件是什么?…', 'Why this trade? What invalidates it?…');
+      area.setAttribute('aria-label', copy('新日记', 'New journal entry'));
+      const save = button(copy('保存记录', 'Save entry'), () => {
+        const text = area.value.trim();
+        if (text === '') {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy('先写一点内容。', 'Write something first.');
+          return;
+        }
+        void saveEntry(text);
       });
-      body.append(area);
+      save.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
+      const status = statusLine();
+      let entries: NonNullable<NonNullable<DshInvestExtensions['journal']>['entries']> = [];
+
+      const drawEntries = (): void => {
+        list.replaceChildren();
+        if (entries.length === 0) {
+          list.append(el('div', 'dsh-invest-ext-empty', copy('还没有记录。', 'No entries yet.')));
+          return;
+        }
+        for (const entry of [...entries].reverse().slice(0, 20)) {
+          const row = el('div', 'dsh-invest-ext-list-row');
+          row.append(
+            el('span', 'dsh-invest-ext-badge', new Date(entry.createdAt).toLocaleDateString()),
+            el('span', 'dsh-invest-ext-title', entry.body),
+          );
+          list.append(row);
+        }
+      };
+
+      async function saveEntry(text: string): Promise<void> {
+        const entry = {
+          id: `j_${Date.now()}`,
+          createdAt: Date.now(),
+          symbol: ctx.symbol,
+          timeframe: ctx.timeframe,
+          body: text,
+        };
+        const store = bridgeOf();
+        if (store === undefined) {
+          entries = [...entries, entry];
+          drawEntries();
+          area.value = '';
+          status.dataset['kind'] = 'error';
+          status.textContent = copy('页面未连接文档,记录只留在本页。', 'Document is not connected; entry kept on this page only.');
+          return;
+        }
+        try {
+          await store.update((current) => ({
+            ...current,
+            journal: { ...current.journal, entries: [...(current.journal?.entries ?? []), entry] },
+          }));
+          entries = [...entries, entry];
+          drawEntries();
+          area.value = '';
+          status.dataset['kind'] = 'success';
+          status.textContent = copy('已保存到 chart.json。', 'Saved to chart.json.');
+        } catch (error) {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy(
+            `日记保存失败:${error instanceof Error ? error.message : String(error)}`,
+            `Could not save the journal: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+
+      root.append(list, area, save, status);
+      body.append(root);
+
+      void (async () => {
+        const store = bridgeOf();
+        if (store === undefined) {
+          drawEntries();
+          return;
+        }
+        try {
+          const state = await store.read();
+          entries = state.extensions.journal?.entries ?? [];
+          const legacy = (() => {
+            try { return window.localStorage.getItem('dsh-invest.journal'); } catch { return null; }
+          })();
+          if (legacy !== null && legacy.trim() !== '' && state.extensions.journal?.migratedFromLocalStorage !== true) {
+            const entry = {
+              id: `j_${Date.now()}`,
+              createdAt: Date.now(),
+              symbol: ctx.symbol,
+              timeframe: ctx.timeframe,
+              body: legacy,
+              tags: ['migrated'],
+            };
+            await store.update((current) => ({
+              ...current,
+              journal: {
+                entries: [...(current.journal?.entries ?? []), entry],
+                migratedFromLocalStorage: true,
+              },
+            }));
+            entries = [...entries, entry];
+            try { window.localStorage.removeItem('dsh-invest.journal'); } catch { /* 忽略 */ }
+            status.dataset['kind'] = 'success';
+            status.textContent = copy('已迁移旧日记。', 'Old journal migrated.');
+          }
+          drawEntries();
+        } catch (error) {
+          drawEntries();
+          status.dataset['kind'] = 'error';
+          status.textContent = copy(
+            `日记读取失败:${error instanceof Error ? error.message : String(error)}`,
+            `Could not load the journal: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      })();
     },
   };
   registerSidePanel(journal);
 
   const pine: SidePanelDescriptor = {
     id: VELA_PANELS.pine,
-    title: 'Pine Editor',
+    title: copy('Pine 编辑器', 'Pine Editor'),
     icon: 'dsh-pine',
     order: 9,
     width: 340,
     resizable: true,
     maximizable: true,
     mount(ctx, body) {
-      const view = new EditorView({
-        doc: DEFAULT_PINE,
-        extensions: [basicSetup, pineLanguage, pineTheme, EditorView.lineWrapping],
-      });
-      const status = muted('');
-      body.append(view.dom, button('添加到图表', () => {
+      panelBody(body);
+      const root = section(copy('Pine 编辑器', 'Pine Editor'), copy('写脚本、运行到图表;草稿存在 chart.json。', 'Write, run to chart; the draft lives in chart.json.'));
+      const toolbar = el('div', 'dsh-invest-ext-button-row');
+      const template = el('select', 'dsh-invest-ext-input');
+      template.setAttribute('aria-label', copy('脚本模板', 'Script template'));
+      for (const [value, label] of [
+        ['blank', copy('空白指标', 'Blank indicator')],
+        ['ema', 'EMA'],
+        ['rsi', 'RSI'],
+      ] as const) {
+        const option = el('option', undefined, label);
+        option.value = value;
+        template.append(option);
+      }
+      const add = button(copy('添加到图表', 'Add to chart'), () => {
         const source = view.state.doc.toString().trim();
-        if (source === '') return;
+        if (source === '') {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy('先写一段 Pine 脚本。', 'Write a Pine script first.');
+          return;
+        }
         try {
           ctx.addIndicator({ name: 'Custom indicator', script: source });
-          status.textContent = '已添加;刷新后会随 chart.json 恢复。';
+          status.dataset['kind'] = 'success';
+          status.textContent = copy('已添加到图表。', 'Added to chart.');
         } catch (error) {
-          status.textContent = `添加失败:${error instanceof Error ? error.message : String(error)}`;
+          status.dataset['kind'] = 'error';
+          status.textContent = copy(
+            `Pine 编译失败:${error instanceof Error ? error.message : String(error)}`,
+            `Pine compile failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
-      }), status);
-      return {
-        onOpen: () => {
+      });
+      add.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
+      const clear = button(copy('清空', 'Clear'), () => {
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '' } });
+      });
+      let saveTimer: ReturnType<typeof setTimeout> | undefined;
+      const view = new EditorView({
+        doc: DEFAULT_PINE,
+        extensions: [
+          basicSetup,
+          pineLanguage,
+          pineTheme,
+          EditorView.lineWrapping,
+          EditorView.updateListener.of((update) => {
+            if (!update.docChanged) return;
+            if (saveTimer !== undefined) clearTimeout(saveTimer);
+            saveTimer = setTimeout(() => { void saveDraft(); }, 500);
+          }),
+        ],
+      });
+      const editor = el('div', 'dsh-invest-ext-editor');
+      editor.append(view.dom);
+      const status = statusLine();
+
+      async function saveDraft(): Promise<void> {
+        const store = bridgeOf();
+        if (store === undefined) return;
+        try {
+          const draft = view.state.doc.toString();
+          await store.update((current) => ({
+            ...current,
+            pine: {
+              ...current.pine,
+              draft,
+              ...(pendingPineSource === undefined ? {} : { fromIndicatorId: undefined }),
+              updatedAt: Date.now(),
+            },
+          }));
+          status.dataset['kind'] = 'success';
+          status.textContent = copy('草稿已保存。', 'Draft saved.');
+        } catch (error) {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy(
+            `草稿保存失败:${error instanceof Error ? error.message : String(error)}`,
+            `Could not save the draft: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+
+      template.addEventListener('change', () => {
+        const doc = PINE_TEMPLATES[template.value] ?? DEFAULT_PINE;
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
+      });
+      toolbar.append(template, add, clear);
+      root.append(toolbar, editor, status);
+      body.append(root);
+
+      void (async () => {
+        const store = bridgeOf();
+        if (store === undefined) return;
+        try {
+          const state = await store.read();
+          const draft = state.extensions.pine?.draft;
           if (pendingPineSource !== undefined) {
-            view.dispatch({
-              changes: { from: 0, to: view.state.doc.length, insert: pendingPineSource },
-            });
+            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: pendingPineSource } });
             pendingPineSource = undefined;
-            status.textContent = '';
+            status.dataset['kind'] = 'success';
+            status.textContent = copy('已载入指标源码。', 'Loaded indicator source.');
+          } else if (typeof draft === 'string' && draft !== view.state.doc.toString()) {
+            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: draft } });
+            status.dataset['kind'] = 'success';
+            status.textContent = copy('已恢复上次未添加的草稿。', 'Restored the unsaved draft.');
           }
+        } catch {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy('草稿读取失败。', 'Could not load the draft.');
+        }
+      })();
+
+      return {
+        onOpen: () => { view.focus(); },
+        destroy: () => {
+          if (saveTimer !== undefined) clearTimeout(saveTimer);
+          view.destroy();
         },
-        destroy: () => { view.destroy(); },
       };
     },
   };

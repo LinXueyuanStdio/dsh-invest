@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('../chart/fake-vela.ts'));
 
 import { ChartPage } from '../../../src/client/components/chart-page.tsx';
+import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
 import {
@@ -478,6 +479,25 @@ describe('失败面:不留在永恒的转圈', () => {
 
     expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain('未能恢复');
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+});
+
+describe('扩展桥', () => {
+  it('read/update/saveReplayInterval/locale 都接到 chart.json 与 settings', async () => {
+    const server = mountServer({ document: { ...DEFAULT_CHART_DOCUMENT, extensions: {} } });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    const bridge = currentVelaExtensionsBridge()!;
+    expect(await bridge.read()).toMatchObject({ extensions: {} });
+    await bridge.update((current) => ({ ...current, pine: { draft: 'plot(close)' } }));
+    expect(server.commits.at(-1)?.patch['extensions']).toEqual({
+      dshInvest: { pine: { draft: 'plot(close)' } },
+    });
+    expect(['zh', 'en']).toContain(bridge.locale());
+    bridge.saveReplayInterval(500);
+    await microtasks();
     view.unmount();
     await microtasks();
   });
