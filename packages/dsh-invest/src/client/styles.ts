@@ -2412,6 +2412,17 @@ const CSS = `
   font: inherit;
   font-size: 12px;
 }
+
+.dsh-invest-trade-limits {
+  flex: 1 1 100%;
+  padding-top: 4px;
+}
+
+.dsh-invest-trade-limits summary {
+  cursor: pointer;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11px;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

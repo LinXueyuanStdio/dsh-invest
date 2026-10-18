@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
-import type { TradingRun } from '../../shared/trading/index.ts';
+import type { TradingAccount, TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
@@ -34,6 +34,47 @@ const PAPER_LIMITS = {
 /** 读错误的一句话。 */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 一行账户：风险模式、测试、限额、移除。 */
+interface AccountRowProps {
+  readonly account: TradingAccount;
+  readonly t: Translate;
+  readonly busy: boolean;
+  readonly onRisk: (mode: 'autonomous' | 'human-approval') => void;
+  readonly onTest: () => void;
+  readonly onRemove: () => void;
+  readonly onSaveLimits: (limits: TradingAccount['limits']) => void;
+}
+
+function AccountRow({ account, t, busy, onRisk, onTest, onRemove, onSaveLimits }: AccountRowProps): ReactElement {
+  const [maxOrder, setMaxOrder] = useState(String(account.limits.maxOrderNotional));
+  const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
+  return (
+    <li className="dsh-invest-trade-run">
+      <span>{account.label} <span className="dsh-invest-trade-muted">{account.mode}{account.state === undefined ? '' : ` · ${account.state}`}</span></span>
+      <select aria-label={t('trading.account.riskMode')} value={account.defaultRiskMode ?? 'autonomous'} onChange={(event) => { onRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
+        <option value="autonomous">{t('trading.risk.autonomous')}</option>
+        <option value="human-approval">{t('trading.risk.human')}</option>
+      </select>
+      <button type="button" className="dsh-invest-trade-test" disabled={busy} onClick={onTest}>{t('trading.account.test')}</button>
+      <button type="button" className="dsh-invest-trade-remove" disabled={busy} onClick={onRemove}>{t('trading.account.remove')}</button>
+      <details className="dsh-invest-trade-limits">
+        <summary>{t('trading.account.limits')}</summary>
+        <div className="dsh-invest-trade-form">
+          <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
+          <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
+          <button type="button" disabled={busy} onClick={() => {
+            onSaveLimits({
+              ...account.limits,
+              maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
+              symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+            });
+          }}>{t('trading.account.saveLimits')}</button>
+        </div>
+      </details>
+    </li>
+  );
 }
 
 /**
@@ -159,6 +200,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }), 'trading.account.updated');
   }
 
+  function saveLimits(account: TradingAccount, limits: TradingAccount['limits']): void {
+    void perform(() => client!.updateAccount(account.id, {
+      label: account.label, defaultRiskMode: account.defaultRiskMode, limits, baseRevision: state?.accounts.revision ?? 0,
+    }), 'trading.account.limitsSaved');
+  }
+
   function testAccount(accountId: string): void {
     void perform(async () => {
       const result = await client!.testAccount(accountId);
@@ -234,15 +281,16 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <h3>{t('trading.accounts')}</h3>
             <ul className="dsh-invest-trade-list">
               {state.accounts.items.map((account) => (
-                <li key={account.id} className="dsh-invest-trade-run">
-                  <span>{account.label} <span className="dsh-invest-trade-muted">{account.mode}{account.state === undefined ? '' : ` · ${account.state}`}</span></span>
-                  <select aria-label={t('trading.account.riskMode')} value={account.defaultRiskMode ?? 'autonomous'} onChange={(event) => { setAccountRisk(account, event.target.value as 'autonomous' | 'human-approval'); }}>
-                    <option value="autonomous">{t('trading.risk.autonomous')}</option>
-                    <option value="human-approval">{t('trading.risk.human')}</option>
-                  </select>
-                  <button type="button" className="dsh-invest-trade-test" disabled={busy} onClick={() => { testAccount(account.id); }}>{t('trading.account.test')}</button>
-                  <button type="button" className="dsh-invest-trade-remove" disabled={busy} onClick={() => { removeAccount(account.id); }}>{t('trading.account.remove')}</button>
-                </li>
+                <AccountRow
+                  key={account.id}
+                  account={account}
+                  t={t}
+                  busy={busy}
+                  onRisk={(mode) => { setAccountRisk(account, mode); }}
+                  onTest={() => { testAccount(account.id); }}
+                  onRemove={() => { removeAccount(account.id); }}
+                  onSaveLimits={(limits) => { saveLimits(account, limits); }}
+                />
               ))}
               {state.accounts.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
             </ul>
