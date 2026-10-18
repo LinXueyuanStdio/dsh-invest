@@ -52,6 +52,25 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-note\s*\{[^}]*flex:\s*1 1 100%/);
   });
 
+  test('画布不裁 Vela 的浮层(菜单/提示挂在工作区根上,裁了就出不来)', () => {
+    // Vela 的 .vela-ui-layer 挂在工作区根节点上,而工作区根就在画布里:画布一旦
+    // overflow:hidden,顶部按钮的 tooltip 会被从下方切掉、靠边的下拉会被夹在画布内。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-canvas\s*\{[^}]*position:\s*relative/);
+    expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-chart-canvas\s*\{[^}]*overflow:\s*hidden/);
+  });
+
+  test('浮层(tooltip/菜单)的层级由 CSS 接回 `--z-index`(Vela 会在重投影时清掉内联值)', () => {
+    // 上游只把 z-index 复制到浮层容器上一次;机器再通知一次(打开 tooltip、菜单里
+    // 高亮变化)就会把内联 z-index 清掉、只留 --z-index,于是提示被图表盖住、
+    // 菜单在鼠标移进选项时掉到图表下面。CSS 必须从同一个变量把层级接回来。
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-chart-canvas \.vela-ui-layer:has\(> \.vela-tooltip\)\s*\{[^}]*z-index:\s*var\(--z-index, var\(--vela-z-tooltip, 60\)\)/,
+    );
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-chart-canvas \.vela-ui-layer:has\(> \.vela-menu\)\s*\{[^}]*z-index:\s*var\(--z-index, var\(--vela-z-menu, 50\)\)/,
+    );
+  });
+
   test('模板里没有游离反引号(会让模板提前结束)', () => {
     expect(STYLE_TEXT).not.toContain('`');
   });
