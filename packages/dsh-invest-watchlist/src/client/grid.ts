@@ -103,42 +103,256 @@ export function sparkDataUri(
   return 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
 }
 
-/** 涨跌方向(用于配色)。 */
-function directionOf(value: number | undefined): 'up' | 'down' | 'flat' {
-  if (value === undefined || !Number.isFinite(value) || value === 0) return 'flat';
-  return value > 0 ? 'up' : 'down';
+/** 缺失值的占位。 */
+const MISSING = '—';
+
+/** 涨跌方向(配色与符号的唯一判据)。 */
+export type Sign = 'up' | 'down' | 'flat';
+
+/**
+ * 数字区域(插件只有 zh/en 两套文案,数字跟着文案走)。
+ *
+ * 不直接用运行环境的 locale:英文界面里出现 `1.5亿`、中文界面里出现 `150M`
+ * 都是「文案与数字不是同一个语言」。
+ * @param locale - 插件语言 id(`zh`/`en`),或缺省。
+ * @returns `Intl` 认识的区域名。
+ */
+function intlLocale(locale: string | undefined): string {
+  return locale === 'zh' ? 'zh-CN' : 'en-US';
 }
 
-/** 数值格式。 */
-function formatNumber(value: number | undefined, digits = 2, suffix = ''): string {
-  if (value === undefined || !Number.isFinite(value)) return '—';
-  return `${value.toFixed(digits)}${suffix}`;
+/**
+ * 把单元格的值读成数字。
+ *
+ * Grid Lite 把数据表里的数字当**字符串**交给 `formatter`/`style`,所以不能靠
+ * `typeof this.value === 'number'`。空串不算 0,占位符也不算数字。
+ * @param value - 单元格原值。
+ * @returns 有限数,或 undefined。
+ */
+function numericOf(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (text === '' || text === MISSING) return undefined;
+  const numeric = Number(text);
+  return Number.isFinite(numeric) ? numeric : undefined;
 }
 
-/** 成交额缩写。 */
-function formatAmount(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return '—';
-  if (value >= 1e8) return `${(value / 1e8).toFixed(2)}亿`;
-  if (value >= 1e4) return `${(value / 1e4).toFixed(2)}万`;
-  return value.toFixed(0);
+/**
+ * 涨跌方向。0 与缺失都是中性 —— 「没涨也没跌」不该染成红色。
+ * @param value - 数字或数字字符串。
+ * @returns 方向。
+ */
+export function signOf(value: unknown): Sign {
+  const numeric = numericOf(value);
+  if (numeric === undefined || numeric === 0) return 'flat';
+  return numeric > 0 ? 'up' : 'down';
+}
+
+/** 固定小数位 + 千分位;`-0` 不显示成 `-0.00`。 */
+function fixed(value: number, digits: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value === 0 ? 0 : value);
+}
+
+/**
+ * 价格:`>=1` 两位小数,`<1` 四位;带千分位(`81,491.04`)。
+ * @param value - 数字或数字字符串。
+ * @param locale - 插件语言 id。
+ * @returns 单元格文本;缺失时 `—`。
+ */
+export function formatPrice(value: unknown, locale?: string): string {
+  const numeric = numericOf(value);
+  if (numeric === undefined) return MISSING;
+  return fixed(numeric, Math.abs(numeric) >= 1 ? 2 : 4, intlLocale(locale));
+}
+
+/**
+ * 涨跌额/涨跌幅:非零带符号,零不带。
+ * @param value - 数字或数字字符串。
+ * @param locale - 插件语言 id。
+ * @param suffix - 例如 `%`。
+ * @returns `+0.15%` / `-0.15%` / `0.00%`;缺失时 `—`。
+ */
+export function formatSigned(value: unknown, locale?: string, suffix = ''): string {
+  const numeric = numericOf(value);
+  if (numeric === undefined) return MISSING;
+  const sign = numeric > 0 ? '+' : '';
+  return `${sign}${fixed(numeric, 2, intlLocale(locale))}${suffix}`;
+}
+
+/**
+ * 大数:走 `Intl` 的紧凑记法,由语言决定是 `150M` 还是 `1.5亿`。
+ *
+ * 手写 亿/万 曾经把中文单位泄漏到英文界面;紧凑记法没有这份文案。
+ * @param value - 数字或数字字符串。
+ * @param locale - 插件语言 id。
+ * @param suffix - 例如 `%`。
+ * @returns 单元格文本;缺失时 `—`。
+ */
+export function formatCompact(value: unknown, locale?: string, suffix = ''): string {
+  const numeric = numericOf(value);
+  if (numeric === undefined) return MISSING;
+  const text = new Intl.NumberFormat(intlLocale(locale), {
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  }).format(numeric);
+  return `${text}${suffix}`;
+}
+
+/**
+ * 每列的最小宽度:表头与 `81,491.04` 这样的数字都不被裁掉。
+ *
+ * 响应式裁列(见 {@link fitColumnsToWidth})之后,留在屏幕上的列必须真的放得下。
+ */
+export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
+  name: 148,
+  price: 92,
+  pct: 80,
+  chg: 84,
+  amount: 96,
+  turnover: 72,
+  vr: 60,
+  spark: 88,
+  status: 56,
+};
+
+/**
+ * 列的最小宽度。注入列没有约定,返回 0(不改插件的显式宽度)。
+ * @param id - 贡献 id。
+ * @returns 最小宽度(px)。
+ */
+export function columnMinWidth(id: string): number {
+  return COLUMN_MIN_WIDTHS[columnKind(id)] ?? 0;
+}
+
+/**
+ * 列在窄表面里的保留优先级:数字越小越先保留。
+ *
+ * `spark` 排在 `chg` 前面是有意的:分时的形状比一个可以省略的涨跌额更能说明
+ * 「这只票今天怎么样」。注入列没有契约,与 `chg` 同级。
+ */
+export const COLUMN_PRIORITY: Readonly<Record<string, number>> = {
+  name: 0,
+  price: 1,
+  pct: 2,
+  spark: 3,
+  chg: 4,
+  status: 5,
+  amount: 6,
+  turnover: 7,
+  vr: 8,
+};
+
+/** 注入列的默认优先级(与 `chg` 同级)。 */
+export const INJECTED_COLUMN_PRIORITY = 4;
+
+/**
+ * 一列的保留优先级。
+ * @param id - 贡献 id。
+ * @returns 优先级。
+ */
+export function columnPriority(id: string): number {
+  return COLUMN_PRIORITY[columnKind(id)] ?? INJECTED_COLUMN_PRIORITY;
+}
+
+/**
+ * 宽度 → 保留到哪一级。
+ *
+ * `0` 表示还没量到(首帧、或 `ResizeObserver` 缺席),此时**不隐藏任何列** ——
+ * 宁可横向滚动,也不要因为测量缺失把列静默吞掉。
+ * @param width - 表格视口宽度(px)。
+ * @returns 允许显示的最大优先级;`Infinity` 表示全部。
+ */
+export function maxPriorityForWidth(width: number): number {
+  if (!Number.isFinite(width) || width <= 0) return Number.POSITIVE_INFINITY;
+  if (width < 430) return 3;
+  if (width < 560) return 5;
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * 按优先级裁列。
+ *
+ * 只裁**用户已经隐藏**之外的列:用户显隐永远优先,自动隐藏也不写回 `view`
+ * (列菜单仍然列出全部列)。
+ * @param columns - 解析后的列。
+ * @param maxPriority - 允许显示的最大优先级;`Infinity` 表示全部。
+ * @returns 要交给 Grid 的列。
+ */
+export function fitColumnsToPriority(
+  columns: readonly ResolvedColumn[],
+  maxPriority: number,
+): ResolvedColumn[] {
+  return columns.filter((column) => column.visible
+    && (maxPriority === Number.POSITIVE_INFINITY
+      || columnPriority(column.contribution.id) <= maxPriority));
+}
+
+/**
+ * 按宽度裁列。宽度只在跨档位时改变结果,调用方按 `maxPriorityForWidth(width)`
+ * 做 memo 键,拖拽侧栏时才不会每像素重推一次数据。
+ * @param columns - 解析后的列。
+ * @param width - 表格视口宽度。
+ * @returns 要交给 Grid 的列。
+ */
+export function fitColumnsToWidth(
+  columns: readonly ResolvedColumn[],
+  width: number,
+): ResolvedColumn[] {
+  return fitColumnsToPriority(columns, maxPriorityForWidth(width));
+}
+
+/** 用 ` · ` 拼第二行;空段与重复段都丢掉(同一串不写两遍)。 */
+function joinParts(parts: readonly string[]): string {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const part of parts) {
+    const text = part.trim();
+    if (text === '' || seen.has(text)) continue;
+    seen.add(text);
+    kept.push(text);
+  }
+  return kept.join(' · ');
+}
+
+/**
+ * 数值列的单元格文本。
+ * @param kind - 列的短名。
+ * @param value - 单元格原值(Grid 可能给字符串)。
+ * @param locale - 插件语言。
+ * @returns 单元格文本。
+ */
+function formatNumeric(kind: string, value: unknown, locale: string | undefined): string {
+  if (kind === 'price') return formatPrice(value, locale);
+  if (kind === 'pct') return formatSigned(value, locale, '%');
+  if (kind === 'chg') return formatSigned(value, locale);
+  if (kind === 'turnover') return formatCompact(value, locale, '%');
+  // amount / vr
+  return formatCompact(value, locale);
 }
 
 /**
  * 造一列的单元格配置。
  * @param column - 解析后的列。
  * @param t - 翻译。
+ * @param locale - 插件语言(数字区域)。
  * @returns Grid 列选项。
  */
-function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
+function gridColumnOf(column: ResolvedColumn, t: Translate, locale: string | undefined): GridColumnOptions {
   const { contribution } = column;
   const id = contribution.id;
   const kind = columnKind(id);
   const title = typeof contribution.title === 'function' ? contribution.title() : contribution.title;
   const base: GridColumnOptions = {
     id,
-    width: column.width,
+    width: Math.max(column.width, columnMinWidth(id)),
     header: { format: title },
-    sorting: { enabled: true },
+    // 排序的唯一权威是 surface 的 `view.sort`。让 Grid 自己再排一次,行号与
+    // membership 就会错位 —— 点第 3 行会选中另一只票。
+    sorting: { enabled: false },
     cells: {},
   };
   if (kind === 'spark') {
@@ -168,14 +382,21 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
       ...base,
       cells: {
         formatter(this: { value: unknown }) {
-          // 名称/代码用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动生成列,
-          // 额外的 `__code` 列会变成第 10 列(表格样式与无障碍树都会多一列)。
-          const raw = String(this.value ?? '');
-          const split = raw.indexOf('\u0000');
-          const name = split < 0 ? raw : raw.slice(0, split);
-          const code = split < 0 ? '' : raw.slice(split + 1);
-          return `<div class="dsh-invest-watchlist-name">${escapeHtml(name)}</div>`
-            + `<div class="dsh-invest-watchlist-code">${escapeHtml(code)}</div>`;
+          // 名称/代码/市场用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动生成
+          // 列,额外的 `__code`/`__market` 列会变成第 10、11 列。
+          const [name = '', code = '', market = ''] = String(this.value ?? '').split('\u0000');
+          const symbol = name !== '' ? name : code;
+          /*
+           * 行情来源的 name 就是 ticker(BTCUSDT),所以「名称 + 代码」两行会是同一
+           * 串写两遍。同名时第一行只写一次 symbol,第二行换成 `市场 · 代码` —— 那
+           * 是来源信息,不是重复的标题;没有市场时干脆不写第二行。
+           */
+          const sameSymbol = name === '' || name === code;
+          const second = joinParts(sameSymbol ? [market, code] : [code, market]);
+          return `<div class="dsh-invest-watchlist-name">${escapeHtml(symbol)}</div>`
+            + (second === '' || second === symbol
+              ? ''
+              : `<div class="dsh-invest-watchlist-code">${escapeHtml(second)}</div>`);
         },
         className: 'dsh-invest-watchlist-name-cell',
       },
@@ -195,26 +416,21 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
       ...base,
       cells: {
         formatter(this: { value: unknown }) {
-          const numeric = typeof this.value === 'number' ? this.value : Number(this.value);
-          if (!Number.isFinite(numeric)) return '—';
-          const text = numeric.toFixed(2);
-          return escapeHtml(kind === 'pct' ? `${text}%` : text);
+          return escapeHtml(formatNumeric(kind, this.value, locale));
         },
         style(this: { value: unknown; row: { data: Record<string, unknown> } }) {
-          const numeric = typeof this.value === 'number'
-            ? this.value
-            : Number.NaN;
-          // 涨跌配色优先用可见的 pct 列;pct 被隐藏时退回当前值(至少不是错的)。
-          const pctCell = this.row.data['pct'];
-          const direction = kind === 'price' && typeof pctCell === 'number'
-            ? directionOf(pctCell)
-            : directionOf(numeric);
+          /*
+           * 价格是绝对水平,它的符号说明不了涨跌:方向只能来自**可见的** pct 数据列
+           * (不是 `__pct`,也不是价格自身)。pct 列被用户隐藏时保持中性 —— 猜一个
+           * 方向比不上色更糟。pct/chg 的方向就是它们自己的符号。
+           */
+          const direction = kind === 'price' ? signOf(this.row.data['pct']) : signOf(this.value);
           return {
             textAlign: 'right',
             fontVariantNumeric: 'tabular-nums',
-            ...(kind === 'price' || kind === 'pct' || kind === 'chg'
-              ? { color: `var(--wl-${direction === 'flat' ? 'flat' : direction})` }
-              : { color: 'var(--wl-text-soft)' }),
+            color: kind === 'price' || kind === 'pct' || kind === 'chg'
+              ? `var(--wl-${direction})`
+              : 'var(--wl-text-soft)',
           };
         },
       },
@@ -237,6 +453,7 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
  * @param columns - 解析后的列(含显隐)。
  * @param t - 翻译。
  * @param labels - 显示缓存。
+ * @param locale - 插件语言(数字区域);缺省按英文区域格式化。
  * @returns 数据与 Grid 列。
  */
 export function buildGridPayload(
@@ -245,6 +462,7 @@ export function buildGridPayload(
   columns: readonly ResolvedColumn[],
   t: Translate,
   labels?: Parameters<typeof displayNameOf>[2],
+  locale?: string,
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
   const data: Record<string, unknown[]> = {};
@@ -259,7 +477,7 @@ export function buildGridPayload(
       if (list === undefined) continue;
       const kind = columnKind(id);
       if (kind === 'name') {
-        list.push(`${display.name}\u0000${display.code}`);
+        list.push([display.name, display.code, display.market ?? ''].join('\u0000'));
       } else if (kind === 'price') {
         list.push(quote === undefined ? '—' : quote.price);
       } else if (kind === 'pct') {
@@ -267,11 +485,13 @@ export function buildGridPayload(
       } else if (kind === 'chg') {
         list.push(quote === undefined ? '—' : quote.chg);
       } else if (kind === 'amount') {
-        list.push(formatAmount(quote?.amount));
+        // 原样丢数字:格式化只发生在 formatter 里,否则 1.5e8 会变成 `1.50亿`
+        // 再被当字符串解析回来。
+        list.push(quote?.amount);
       } else if (kind === 'turnover') {
-        list.push(formatNumber(quote?.turnover, 2, '%'));
+        list.push(quote?.turnover);
       } else if (kind === 'vr') {
-        list.push(formatNumber(quote?.vr, 2));
+        list.push(quote?.vr);
       } else if (kind === 'spark') {
         list.push(quote?.spark === undefined ? '' : quote.spark.join(','));
       } else if (kind === 'status') {
@@ -283,7 +503,7 @@ export function buildGridPayload(
   }
   return {
     data,
-    columns: visible.map((column) => gridColumnOf(column, t)),
+    columns: visible.map((column) => gridColumnOf(column, t, locale)),
   };
 }
 

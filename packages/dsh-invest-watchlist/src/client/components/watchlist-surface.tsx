@@ -20,6 +20,7 @@
 
 import {
   createElement,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -52,6 +53,7 @@ import {
   sortItems,
 } from '../query.ts';
 import { useWatchlistKit, type LocaleSource } from '../viewkit.ts';
+import { fitColumnsToPriority, maxPriorityForWidth } from '../grid.ts';
 import {
   useWatchlistSettings,
   type WatchlistSettingsStore,
@@ -95,6 +97,37 @@ interface MenuState {
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
 
 /**
+ * 量表格视口(不是整个面板)的宽度。
+ *
+ * 用回调 ref 而不是 `useEffect` + 固定节点:面板先画「正在读取」,表格要等数据
+ * 到达才挂载 —— effect 的依赖没变,只观测一次就会永远错过那张表。
+ *
+ * 量不到时返回 0:调用方据此**不隐藏任何列**(横向滚动好过静默吞列)。
+ * @returns `[挂到表格视口上的 ref, 宽度]`。
+ */
+function useTableWidth(): [(node: HTMLDivElement | null) => void, number] {
+  const [width, setWidth] = useState(0);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((node: HTMLDivElement | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (node === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect.width;
+      if (typeof next !== 'number') return;
+      setWidth((current) => (current === next ? current : next));
+    });
+    observer.observe(node);
+    observerRef.current = observer;
+  }, []);
+  useEffect(() => () => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+  }, []);
+  return [ref, width];
+}
+
+/**
  * 自选表面。
  * @param props - 作用域、可见性、核心服务与偏好。
  * @returns 界面节点。
@@ -111,6 +144,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 裸代码补 venue:与服务面/图表同一份 `activeProvider`。 */
   const [activeVenue, setActiveVenue] = useState('binance');
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const [tableRef, tableWidth] = useTableWidth();
 
   const api = useMemo(() => createWatchlistApi({
     fetcher: browserFetch,
@@ -175,6 +209,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     return [...byId.values()];
   }, [registry, registryVersion, t]);
   const columns = useMemo(() => resolveColumns(contributions, view), [contributions, view]);
+  /*
+   * 宽度裁列只影响**交给 Grid 的**列;列菜单与排序下拉仍用完整 `columns`。
+   * 自动隐藏不写回 `view`,所以拉宽面板后它们会自动回来。
+   */
+  const fitPriority = maxPriorityForWidth(tableWidth);
+  const fittedColumns = useMemo(
+    () => fitColumnsToPriority(columns, fitPriority),
+    [columns, fitPriority],
+  );
 
   const items = useMemo(() => {
     if (document === undefined) return [];
@@ -530,17 +573,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onSelect: (id: string) => setGroupId(id),
     }),
     createElement('div', { className: 'dsh-invest-watchlist-main' },
-      createElement('div', { className: 'dsh-invest-watchlist-table' },
+      createElement('div', { className: 'dsh-invest-watchlist-table', ref: tableRef },
         showEmpty
           ? createElement('div', { className: 'dsh-invest-watchlist-empty' }, emptyText)
           : createElement(GridTable, {
             items,
             quotes: state.quotes,
             ...(document?.labels === undefined ? {} : { labels: document.labels }),
-            columns,
+            columns: fittedColumns,
             selectedId: state.selected,
             density: prefs.density,
             t,
+            locale,
             onSelect: (item: { id: string }) => selectItem(item.id),
             onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(ids),
             onContextMenu: (item: { id: string }, x: number, y: number) => setMenu({ x, y, itemId: item.id }),

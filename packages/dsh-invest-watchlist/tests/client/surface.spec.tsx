@@ -7,6 +7,7 @@ import { createElement } from 'react';
 import { WatchlistSurface } from '../../src/client/components/watchlist-surface.tsx';
 import { createLocaleSource, DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import { createWatchlistSettings } from '../../src/client/settings.ts';
+import { WATCHLIST_CSS } from '../../src/client/styles.ts';
 import type { WatchlistDocument } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -15,6 +16,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
   return {
     GridTable: (props: {
       items: readonly { id: string }[];
+      columns: readonly { contribution: { id: string } }[];
       onSelect(item: { id: string }): void;
       onVisibleRange(ids: readonly string[]): void;
       selectedId: string | null;
@@ -26,6 +28,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       }, [props.items]);
       return h('div', { 'data-testid': 'grid-stub' },
       h('span', { 'data-testid': 'rows' }, String(props.items.length)),
+      h('span', { 'data-testid': 'column-ids' }, props.columns.map((one) => one.contribution.id).join(',')),
       h('span', { 'data-testid': 'selected' }, props.selectedId ?? ''),
       h('button', {
         type: 'button',
@@ -570,5 +573,107 @@ describe('更多交互', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(button(view, DICT_EN['surface.openWindow'])).toBeUndefined();
     view.unmount();
+  });
+});
+
+describe('窄表面裁列', () => {
+  /** 可手动触发 resize 的 ResizeObserver 替身。 */
+  function stubResizeObserver() {
+    let notify: ((width: number) => void) | undefined;
+    class TestResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        notify = (width) => {
+          callback([{ contentRect: { width } } as ResizeObserverEntry], this as never);
+        };
+      }
+      observe(): void { /* jsdom 没有布局 */ }
+      unobserve(): void { /* noop */ }
+      disconnect(): void { /* noop */ }
+    }
+    vi.stubGlobal('ResizeObserver', TestResizeObserver);
+    return {
+      resize(width: number): void { notify?.(width); },
+    };
+  }
+
+  /** 表格实际收到的列 id。 */
+  function columnIds(view: ReturnType<typeof mount>): string[] {
+    const text = view.query('[data-testid="column-ids"]')?.textContent ?? '';
+    return text === '' ? [] : text.split(',');
+  }
+
+  it('400px 只留 name/price/pct/spark;500px 加上 chg/status', async () => {
+    makeFetch();
+    const resize = stubResizeObserver();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(400); });
+    expect(columnIds(view)).toEqual([
+      'dsh-invest-watchlist:name',
+      'dsh-invest-watchlist:price',
+      'dsh-invest-watchlist:pct',
+      'dsh-invest-watchlist:spark',
+    ]);
+    await flush(() => { resize.resize(500); });
+    expect(columnIds(view)).toEqual([
+      'dsh-invest-watchlist:name',
+      'dsh-invest-watchlist:price',
+      'dsh-invest-watchlist:pct',
+      'dsh-invest-watchlist:chg',
+      'dsh-invest-watchlist:spark',
+      'dsh-invest-watchlist:status',
+    ]);
+    view.unmount();
+  });
+
+  it('700px 显示全部默认可见列(成交额/换手/量比仍是默认隐藏)', async () => {
+    makeFetch();
+    const resize = stubResizeObserver();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(700); });
+    expect(columnIds(view)).toHaveLength(6);
+    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:amount');
+    view.unmount();
+  });
+
+  it('自动隐藏不写回 view:缩放不发 PUT;列菜单仍有全部 9 列', async () => {
+    const fake = makeFetch();
+    const resize = stubResizeObserver();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(400); });
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
+    await flush(() => {
+      button(view, DICT_EN['surface.columns'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(view.queryAll('input[type="checkbox"]')).toHaveLength(9);
+    view.unmount();
+  });
+
+  it('用户隐藏的列在任何宽度都不回来', async () => {
+    makeFetch({
+      ...baseDocument(),
+      view: {
+        sort: { key: 'order', dir: 'asc' },
+        columns: [{ id: 'dsh-invest-watchlist:pct', order: 0, width: 80, visible: false }],
+      },
+    });
+    const resize = stubResizeObserver();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(700); });
+    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:pct');
+    view.unmount();
+  });
+});
+
+describe('表格样式契约', () => {
+  it('数字被裁时不用省略号;视口可横向滚动;首列吸附', () => {
+    expect(WATCHLIST_CSS).toContain('text-overflow: clip');
+    expect(WATCHLIST_CSS).not.toContain('ellipsis');
+    expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-table\s*\{[^}]*overflow:\s*hidden/);
+    expect(WATCHLIST_CSS).toContain('position: sticky');
+    expect(WATCHLIST_CSS).toContain('white-space: nowrap');
   });
 });

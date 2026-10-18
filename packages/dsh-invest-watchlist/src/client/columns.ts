@@ -60,6 +60,24 @@ export function columnKind(id: string): string {
   return id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
 }
 
+/**
+ * 默认隐藏的内建列。
+ *
+ * 行情面现在只有价格/涨跌/分时:没有换手率与量比,成交额也只是一个近似值。
+ * 把三列 `—` 摆在第一屏既占宽度又不提供信息;它们仍在列菜单里,打开即写回
+ * `view.columns`(显隐的唯一真源)。
+ */
+const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['amount', 'turnover', 'vr']);
+
+/**
+ * 一列的默认显隐(没有 `view` 条目时)。注入列默认可见。
+ * @param id - 贡献 id。
+ * @returns 是否默认显示。
+ */
+function visibleByDefault(id: string): boolean {
+  return !HIDDEN_BY_DEFAULT.has(columnKind(id));
+}
+
 /** 取一段文本。 */
 function textOf(label: string | (() => string)): string {
   return typeof label === 'function' ? label() : label;
@@ -93,18 +111,18 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     {
       id: `${BUILT_IN_PREFIX}name`,
       title: () => t()('column.name'),
-      width: 176,
+      width: 148,
       align: 'left',
       cell: ({ item, quote }) => displayNameOf(item, quote, undefined).name,
     },
-    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 94),
-    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 88),
-    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 82),
-    cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 104),
-    cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 74),
-    cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 66),
-    cellText('spark', () => '', 140),
-    cellText('status', ({ quote }) => (quote === undefined ? '—' : t()(quote.stale ? 'status.stale' : 'status.normal')), 64, 'left'),
+    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92),
+    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 80),
+    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 84),
+    cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 96),
+    cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72),
+    cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 60),
+    cellText('spark', () => '', 88),
+    cellText('status', ({ quote }) => (quote === undefined ? '—' : t()(quote.stale ? 'status.stale' : 'status.normal')), 56, 'left'),
   ];
 }
 
@@ -137,7 +155,7 @@ export function resolveColumns(
       return {
         contribution,
         width: clampWidth(entry?.width ?? contribution.width),
-        visible: entry?.visible ?? true,
+        visible: entry?.visible ?? visibleByDefault(contribution.id),
         order: entry?.order ?? 1000 + index,
       };
     })
