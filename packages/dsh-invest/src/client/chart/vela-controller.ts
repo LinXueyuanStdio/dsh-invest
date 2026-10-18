@@ -44,8 +44,8 @@ import type {
 import { BinanceProvider } from '@luxalgo/vela/providers/binance';
 import { CoinbaseProvider } from '@luxalgo/vela/providers/coinbase';
 import { HyperliquidProvider } from '@luxalgo/vela/providers/hyperliquid';
-import { VelaWorkspace } from '@luxalgo/vela/workspace';
-import type { ChartCell } from '@luxalgo/vela/workspace';
+import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
+import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import type { Drawing, Study } from '../../shared/document.ts';
 import type { EngineBar, EngineOutput, InvestEngine } from '../../shared/engines.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -275,6 +275,9 @@ export interface VelaControllerOptions {
   /** 布局/同步变化时上报。 */
   readonly onWorkspaceChange?: (info: import('./controller.ts').WorkspaceInfo) => void;
 
+  /** 挂载前先注册的自定义布局(持久化恢复用)。 */
+  readonly registerLayouts?: LayoutDefinition[];
+
   /**
    * 用户在**图表自己的工具栏**里换了标的/周期(Vela 的 `market:changed`)。
    * 没有它,顶栏切市场就只改了画布、没改文档 —— 刷新一次就丢。
@@ -474,6 +477,7 @@ export function createVelaController(
         throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
       }
       installVelaExtensions();
+      for (const definition of options.registerLayouts ?? []) registerLayout(definition);
       workspace = new VelaWorkspace(element, {
         layout: options.initialLayout ?? '1',
         // 布局选择器/同步开关是这版多 cell 的核心入口;窄栏也保留 Vela desktop
@@ -776,6 +780,11 @@ export function createVelaController(
 
     setLayout(id) {
       workspace?.setLayout(id);
+    },
+
+    setLayoutDefinition(def: LayoutDefinition) {
+      registerLayout(def);
+      workspace?.setLayout(def);
     },
 
     applyWorkspaceState(state) {

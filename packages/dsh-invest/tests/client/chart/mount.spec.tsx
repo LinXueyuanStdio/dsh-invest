@@ -344,6 +344,9 @@ describe('挂载', () => {
     expect(ws.applyState).toHaveBeenCalledWith({ layout: '1' });
     controller.setLayout('g2x2');
     expect(ws.setLayout).toHaveBeenCalledWith('g2x2');
+    const definition = { id: 'dsh-custom', label: '2', cols: [1], rows: [1], cells: [{ id: 'c1' }] };
+    controller.setLayoutDefinition(definition);
+    expect(ws.setLayout).toHaveBeenCalledWith(definition);
     controller.setSync('crosshair', true);
     expect(ws.sync.set).toHaveBeenCalledWith('crosshair', true);
     expect(active).toHaveBeenLastCalledWith('BINANCE:BTCUSDT', '60');

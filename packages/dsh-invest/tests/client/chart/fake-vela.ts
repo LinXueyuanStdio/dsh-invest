@@ -240,6 +240,7 @@ function makeController(
     workspaceInfo() { return { id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {} }; },
     setLayout(id) { calls.layouts.push(String(id)); },
     applyWorkspaceState(state) { calls.applied.push(state); },
+    setLayoutDefinition() { /* 假实现 */ },
     setSync(kind, enabled) { calls.sync.push([String(kind), Boolean(enabled)]); },
 
     emitStatus(status) {

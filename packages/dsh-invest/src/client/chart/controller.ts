@@ -140,6 +140,8 @@ export interface ChartController {
   setLayout(id: string): void;
   /** 应用一份保存的 workspace 状态(切换工作区)。 */
   applyWorkspaceState(state: unknown): void;
+  /** 应用一份动态布局(自定义 4×4 选择)。 */
+  setLayoutDefinition(def: import('@luxalgo/vela/workspace').LayoutDefinition): void;
   /** 改一种同步开关。 */
   setSync(kind: WorkspaceSyncKind, enabled: boolean): void;
 }
