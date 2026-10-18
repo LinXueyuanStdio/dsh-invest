@@ -9,7 +9,8 @@
 
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
-import type { TradingRun } from '../../shared/trading/index.ts';
+import type { Portfolio, TradingRun } from '../../shared/trading/index.ts';
+import { getSessionId } from '../shell.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, TradingApi } from '../trading-api.ts';
@@ -36,6 +37,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const [audit, setAudit] = useState<Array<Record<string, unknown>>>([]);
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
+  const [portfolios, setPortfolios] = useState<readonly Portfolio[]>([]);
   const [selectedRun, setSelectedRun] = useState('');
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [runAudit, setRunAudit] = useState<Array<Record<string, unknown>>>([]);
@@ -62,6 +64,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       setAudit(entries);
       setApprovals(pending.filter((entry) => entry.status === 'pending'));
       setRuns(state.runs);
+      setPortfolios(state.portfolios.items);
       setSelectedRun((current) => current === '' ? (state.runs[0]?.id ?? '') : current);
       setError(undefined);
     } catch (caught) {
@@ -87,6 +90,13 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       }
     })();
   }
+
+  const operatorOfRun = (runId: string): boolean => {
+    const run = runs.find((item) => item.id === runId);
+    if (run === undefined) return true;
+    const portfolio = portfolios.find((item) => item.id === run.portfolioId);
+    return portfolio?.attachedSessionId === undefined || portfolio.attachedSessionId === getSessionId();
+  };
 
   function cancel(approval: PendingApproval): void {
     if (client === undefined) return;
@@ -173,9 +183,9 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
             <li key={approval.id} className="dsh-invest-trade-muted">
               {approval.summary}
               <span className="dsh-invest-trade-actions">
-                <button type="button" onClick={() => { decide(approval, 'allowed-once'); }}>{t('trading.order.approve')}</button>
-                <button type="button" onClick={() => { decide(approval, 'rejected'); }}>{t('trading.order.reject')}</button>
-                <button type="button" onClick={() => { cancel(approval); }}>{t('trading.order.dismiss')}</button>
+                <button type="button" disabled={!operatorOfRun(approval.runId)} onClick={() => { decide(approval, 'allowed-once'); }}>{t('trading.order.approve')}</button>
+                <button type="button" disabled={!operatorOfRun(approval.runId)} onClick={() => { decide(approval, 'rejected'); }}>{t('trading.order.reject')}</button>
+                <button type="button" disabled={!operatorOfRun(approval.runId)} onClick={() => { cancel(approval); }}>{t('trading.order.dismiss')}</button>
               </span>
             </li>
           ))}
