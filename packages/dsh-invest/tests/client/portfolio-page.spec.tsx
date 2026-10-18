@@ -3,7 +3,7 @@ import { PortfolioPage } from '../../src/client/components/portfolio-page.tsx';
 import { setSessionId } from '../../src/client/shell.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
-import type { TradingRun } from '../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, type TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string): string => (DICT_EN as Record<string, string>)[key] ?? key;
@@ -19,7 +19,7 @@ function run(overrides: Partial<TradingRun> = {}): TradingRun {
 
 function state(runs: TradingRun[] = [run()]): TradingState {
   return {
-    accounts: { items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }], revision: 1 },
+    accounts: { items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] }, defaultRiskMode: 'autonomous' }], revision: 1 },
     portfolios: { items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }], revision: 1 },
     runs,
   } as unknown as TradingState;
@@ -71,11 +71,26 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('falls back when the max order input is empty', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const max = view.queryAll('form.dsh-invest-trade-form input')[2] as HTMLInputElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(max, '');
+      max.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(view.queryAll('form.dsh-invest-trade-form button')[0]!);
+    expect(calls).toContain('account');
+    view.unmount();
+  });
+
   test('creates an account from the form', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    const create = view.queryAll('.dsh-invest-trade-form button')[0]!;
+    const create = view.queryAll('form.dsh-invest-trade-form button')[0]!;
     await click(create);
     expect(calls).toContain('account');
     view.unmount();
@@ -85,7 +100,7 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    const submit = view.queryAll('.dsh-invest-trade-form button').at(-1)!;
+    const submit = view.queryAll('form.dsh-invest-trade-form button').at(-1)!;
     await click(submit);
     expect(calls).toContain('order');
     view.unmount();
@@ -95,7 +110,7 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    const runForm = view.queryAll('.dsh-invest-trade-form')[2]!;
+    const runForm = view.queryAll('form.dsh-invest-trade-form')[2]!;
     const slug = runForm.querySelectorAll('input')[1] as HTMLInputElement;
     await flush(() => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -155,6 +170,21 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('edits account limits', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const max = view.queryAll('.dsh-invest-trade-limits input')[0] as HTMLInputElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(max, '5000');
+      max.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(view.query('.dsh-invest-trade-limits button'));
+    expect(calls).toContain('update-account');
+    view.unmount();
+  });
+
   test('tests an account connection', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
@@ -187,8 +217,8 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('.dsh-invest-trade-form button')[1]!);
-    await click(view.queryAll('.dsh-invest-trade-form button')[2]!);
+    await click(view.queryAll('form.dsh-invest-trade-form button')[1]!);
+    await click(view.queryAll('form.dsh-invest-trade-form button')[2]!);
     expect(calls).toContain('portfolio');
     expect(calls).toContain('run');
     view.unmount();
@@ -228,7 +258,7 @@ describe('PortfolioPage', () => {
     const failing = fakeApi({ failWrite: true });
     const view = mount(<PortfolioPage t={t} api={failing.api} />);
     await flush(() => {});
-    await click(view.queryAll('.dsh-invest-trade-form button')[0]!);
+    await click(view.queryAll('form.dsh-invest-trade-form button')[0]!);
     expect(view.text()).toContain('write failed');
     view.unmount();
   });
@@ -242,7 +272,7 @@ describe('PortfolioPage', () => {
     const failing = fakeApi({ failWrite: 'string' });
     const second = mount(<PortfolioPage t={t} api={failing.api} />);
     await flush(() => {});
-    await click(second.queryAll('.dsh-invest-trade-form button')[0]!);
+    await click(second.queryAll('form.dsh-invest-trade-form button')[0]!);
     expect(second.text()).toContain('write failed string');
     second.unmount();
   });
@@ -276,7 +306,7 @@ describe('PortfolioPage', () => {
     view.unmount();
     const noClient = mount(<PortfolioPage t={t} />);
     await flush(() => {});
-    const button = noClient.query('.dsh-invest-trade-form button');
+    const button = noClient.query('form.dsh-invest-trade-form button');
     expect(button).toBeNull();
     noClient.unmount();
   });

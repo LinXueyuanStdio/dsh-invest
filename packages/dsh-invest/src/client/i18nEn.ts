@@ -295,6 +295,10 @@ export const DICT_EN = {
   'trading.account.maxOrder': 'Max order',
   'trading.account.symbols': 'Symbol allowlist',
 
+  'trading.account.limits': 'Limits',
+  'trading.account.saveLimits': 'Save limits',
+  'trading.account.limitsSaved': 'Account limits saved.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

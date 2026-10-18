@@ -38,7 +38,7 @@ export type TutorialAccountMode = 'paper' | 'testnet' | 'live';
 export interface UpdateAccountInput {
   readonly label: string;
   readonly defaultRiskMode?: 'autonomous' | 'human-approval';
-  readonly limits?: Record<string, unknown>;
+  readonly limits?: TradingAccount['limits'];
   readonly baseRevision: number;
 }
 

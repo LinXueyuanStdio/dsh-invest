@@ -291,6 +291,10 @@ export const DICT_ZH = {
   'trading.account.maxOrder': '单笔上限',
   'trading.account.symbols': '标的白名单',
 
+  'trading.account.limits': '限额',
+  'trading.account.saveLimits': '保存限额',
+  'trading.account.limitsSaved': '账户限额已保存。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
