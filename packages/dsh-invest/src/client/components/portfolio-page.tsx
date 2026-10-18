@@ -99,6 +99,9 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [defaultRiskMode, setDefaultRiskMode] = useState<'autonomous' | 'human-approval'>('autonomous');
   const [maxOrder, setMaxOrder] = useState(String(PAPER_LIMITS.maxOrderNotional));
   const [symbols, setSymbols] = useState('BTC/USDT');
+  const [executors, setExecutors] = useState<readonly string[]>(['paper']);
+  const [executorId, setExecutorId] = useState('paper');
+  const [accountMode, setAccountMode] = useState<'paper' | 'testnet' | 'live'>('paper');
   const [portfolioId, setPortfolioId] = useState('main');
   const [portfolioName, setPortfolioName] = useState('Main');
   const [runName, setRunName] = useState('BTC breakout');
@@ -116,8 +119,9 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       return;
     }
     try {
-      const next = await client.readState();
+      const [next, available] = await Promise.all([client.readState(), client.listExecutors()]);
       setState(next);
+      setExecutors(available.length === 0 ? ['paper'] : available);
       setError(undefined);
       const firstRun = next.runs[0];
       setSelectedRun((current) => current === '' && firstRun !== undefined ? firstRun.id : current);
@@ -315,6 +319,14 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               <input aria-label={t('trading.account.label')} value={accountLabel} onChange={(event) => { setAccountLabel(event.target.value); }} />
               <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
               <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
+              <select aria-label={t('trading.account.mode')} value={accountMode} onChange={(event) => { setAccountMode(event.target.value as 'paper' | 'testnet' | 'live'); }}>
+                <option value="paper">paper</option>
+                <option value="testnet">testnet</option>
+                <option value="live">live</option>
+              </select>
+              <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); }}>
+                {executors.map((id) => <option key={id} value={id}>{id}</option>)}
+              </select>
               <select aria-label={t('trading.account.riskMode')} value={defaultRiskMode} onChange={(event) => { setDefaultRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
                 <option value="autonomous">{t('trading.risk.autonomous')}</option>
                 <option value="human-approval">{t('trading.risk.human')}</option>

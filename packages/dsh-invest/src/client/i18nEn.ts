@@ -307,6 +307,9 @@ export const DICT_EN = {
   'activity.approvals': 'Pending approvals',
   'activity.noApprovals': 'No pending approvals.',
 
+  'trading.account.mode': 'Execution mode',
+  'trading.account.executor': 'Executor',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

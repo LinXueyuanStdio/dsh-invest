@@ -114,6 +114,7 @@ export interface TradingApi {
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   readRunReport(runId: string): Promise<Record<string, unknown>>;
   listApprovals(): Promise<readonly PendingApproval[]>;
+  listExecutors(): Promise<readonly string[]>;
   decideApproval(id: string, outcome: 'allowed-once' | 'rejected'): Promise<PendingApproval>;
   readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
@@ -257,6 +258,12 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     async setKillSwitch(runId, latched) {
       await post(`/runs/${encodeURIComponent(runId)}/kill-switch`, { latched });
+    },
+
+    async listExecutors() {
+      const body = await request('/executors');
+      const executors = Array.isArray(body['executors']) ? body['executors'] : [];
+      return executors.filter((id): id is string => typeof id === 'string');
     },
 
     async listApprovals() {
