@@ -67,6 +67,10 @@ describe('trading runtime', () => {
     expect(runtime.positions('a1')).toHaveLength(1);
     const journal = await runtime.readJournal(run.id, 'transactions');
     expect(journal.records.map((record) => record.type)).toEqual(['intent', 'fill']);
+    const report = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { trades: number; equity: number; exposurePct: number } };
+    expect(report.metrics.trades).toBe(1);
+    expect(report.metrics.equity).toBe(1000);
+    expect(report.metrics.exposurePct).toBe(60);
     await expect(runtime.pauseRun(run.id)).resolves.toMatchObject({ status: 'paused' });
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
