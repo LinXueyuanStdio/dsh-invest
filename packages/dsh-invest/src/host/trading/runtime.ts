@@ -176,7 +176,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     idOf: (portfolio) => portfolio.id,
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
-  const approvals = createApprovalQueue({ now });
+  const approvals = createApprovalQueue({
+    now,
+    onEvent: (event) => {
+      void store.append('audit.jsonl', `${JSON.stringify({ ...event, at: now() })}\n`).catch(() => undefined);
+    },
+  });
   const riskPolicies = options.riskPolicies ?? createRiskRegistry();
   if (!riskPolicies.list().some((policy) => policy.id === 'core:limits')) {
     riskPolicies.register(createCoreLimitsPolicy());

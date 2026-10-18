@@ -31,6 +31,16 @@ describe('approval queue', () => {
     expect(queue.decide('missing', 'allowed-once')).toBeUndefined();
   });
 
+  it('emits audit events and survives an audit failure', () => {
+    const events: string[] = [];
+    const queue = createApprovalQueue({ now: () => 1, onEvent: (event) => { events.push(event.type); } });
+    const entry = queue.open({ runId: 'r', summary: 'x' });
+    queue.decide(entry.id, 'rejected');
+    expect(events).toEqual(['approval.opened', 'approval.decided']);
+    const broken = createApprovalQueue({ now: () => 1, onEvent: () => { throw new Error('audit'); } });
+    expect(broken.open({ runId: 'r', summary: 'y' }).status).toBe('pending');
+  });
+
   it('truncates the summary', () => {
     const queue = createApprovalQueue({ now: () => 1 });
     expect(queue.open({ runId: 'r', summary: 'x'.repeat(1000) }).summary).toHaveLength(500);
