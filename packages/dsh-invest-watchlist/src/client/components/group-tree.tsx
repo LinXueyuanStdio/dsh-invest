@@ -21,6 +21,19 @@ export interface GroupTreeProps {
   onSelect(groupId: string): void;
 }
 
+/**
+ * 「全部」值不值得单独占一行。
+ *
+ * 只有一个分组时它与那个分组是同一批 membership:两行内容一样,看起来像两个视图,
+ * 还让选中态指着树里画不出来的哨兵 id。0 个分组时「全部」仍是唯一入口,保留。
+ * 分组下拉复用同一个判断,免得下拉里多出一条树上没有的选项。
+ * @param groups - 全部分组。
+ * @returns 是否画「全部」行。
+ */
+export function showAllRow(groups: readonly WatchlistGroup[]): boolean {
+  return groups.length !== 1;
+}
+
 /** 一层的排序。 */
 function sortLayer(groups: readonly WatchlistGroup[], parentId: string | null): WatchlistGroup[] {
   return groups
@@ -54,7 +67,7 @@ export function GroupTree(props: GroupTreeProps): ReactElement {
       + (pct === undefined ? '—' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`)));
   };
 
-  const nodes: ReactElement[] = [button(null, 0)];
+  const nodes: ReactElement[] = showAllRow(props.groups) ? [button(null, 0)] : [];
   for (const parent of sortLayer(props.groups, null)) {
     nodes.push(button(parent, 0));
     for (const child of sortLayer(props.groups, parent.id)) {

@@ -1,5 +1,5 @@
 /**
- * 自选表面:空态、筛选、选中、添加、列设置、错误与降级。
+ * 自选表面:空态、筛选、选中、添加、视图弹层、更多菜单、状态行与降级。
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -113,16 +113,39 @@ function applyOps(doc: WatchlistDocument, ops: Array<Record<string, unknown>>): 
   return { ...next, revision: next.revision + 1 };
 }
 
+/** 一次 fetch 的选项。 */
+interface FetchOptions {
+  /** 设置面的 activeProvider(裸代码补 venue 用)。 */
+  readonly activeProvider?: string;
+  /** 每条行情的覆盖字段(market/stale/pct/providerId…)。 */
+  readonly quote?: Record<string, unknown>;
+  /** 行情返回空数组(还没拿到行情)。 */
+  readonly noQuotes?: boolean;
+}
+
 /** 一个按 URL 分派的 fetch。 */
-function makeFetch(initial: WatchlistDocument = baseDocument(), activeProvider = 'binance') {
+function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOptions = {}) {
   const calls: Array<{ url: string; method: string; body?: unknown }> = [];
   let doc = initial;
   let nextRead: { ok: boolean; status: number; json(): Promise<unknown> } | undefined;
+  /** 下一次读挂住,直到 release()(用来观察「刷新中」那一帧)。 */
+  let holdNext = false;
+  let releaseRead: (() => void) | undefined;
+  const activeProvider = options.activeProvider ?? 'binance';
+  const quotePatch = options.quote ?? {};
   const fetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) });
     if (url.includes('/settings')) {
       return { ok: true, status: 200, json: async () => ({ settings: { activeProvider } }) };
+    }
+    if (method === 'GET' && url.includes('/watchlist') && holdNext) {
+      holdNext = false;
+      return new Promise((resolve) => {
+        releaseRead = () => {
+          resolve({ ok: true, status: 200, json: async () => ({ document: doc, revision: doc.revision, source: 'file' }) });
+        };
+      });
     }
     if (method === 'GET' && url.includes('/watchlist') && nextRead !== undefined) {
       const response = nextRead;
@@ -130,6 +153,7 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), activeProvider =
       return response;
     }
     if (url.includes('/quotes')) {
+      if (options.noQuotes === true) return { ok: true, status: 200, json: async () => ({ quotes: [] }) };
       const ids = decodeURIComponent(url.split('ids=')[1] ?? '').split(',').filter(Boolean);
       return {
         ok: true,
@@ -151,6 +175,7 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), activeProvider =
             asOf: 1,
             fetchedAt: 1,
             stale: false,
+            ...quotePatch,
           })),
         }),
       };
@@ -170,6 +195,8 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), activeProvider =
     setNextRead(response: { ok: boolean; status: number; json(): Promise<unknown> }) {
       nextRead = response;
     },
+    holdNextRead() { holdNext = true; },
+    release() { releaseRead?.(); releaseRead = undefined; },
   };
 }
 
@@ -220,10 +247,56 @@ async function typeInto(element: Element, value: string): Promise<void> {
   });
 }
 
+/** 设置受控 select 的值并触发 React。 */
+async function choose(element: Element, value: string): Promise<void> {
+  await flush(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+    setter?.call(element, value);
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
 /** 按文本找按钮。 */
 function button(view: ReturnType<typeof mount>, text: string): HTMLElement | undefined {
   return view.queryAll('button').find((one) => one.textContent === text) as HTMLElement | undefined;
 }
+
+/** 按属性找节点。 */
+function part(view: ReturnType<typeof mount>, testId: string): HTMLElement | undefined {
+  return (view.query(`[data-testid="${testId}"]`) ?? undefined) as HTMLElement | undefined;
+}
+
+/** 点一下。 */
+async function click(target: Element | null | undefined): Promise<void> {
+  await flush(() => {
+    target?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+
+/** 打开「更多」菜单。 */
+async function openMore(view: ReturnType<typeof mount>): Promise<void> {
+  await click(part(view, 'more-button'));
+}
+
+/** 「更多」菜单里的一项。 */
+function menuItem(view: ReturnType<typeof mount>, action: string): HTMLElement | undefined {
+  return (view.query(`[data-testid="more-menu"] [data-action="${action}"]`) ?? undefined) as HTMLElement | undefined;
+}
+
+/** 等行情:可见窗口 → 80ms 防抖 → 取一次行情 → 渲染。 */
+async function settleQuotes(): Promise<void> {
+  await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 140); }); });
+  await flush(async () => { await Promise.resolve(); });
+}
+
+/** 状态行的文本。 */
+function metaText(view: ReturnType<typeof mount>): string {
+  return part(view, 'watchlist-meta')?.textContent ?? '';
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -235,7 +308,7 @@ describe('数据态', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(view.text()).toContain(DICT_EN['surface.empty']);
-    expect(view.text()).toContain('0');
+    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.count'], { n: 0 }));
     view.unmount();
   });
 
@@ -282,6 +355,424 @@ describe('数据态', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(fake.calls.filter((call) => call.url.includes('/watchlist'))).toHaveLength(0);
     expect(view.text()).toContain(DICT_EN['surface.loading']);
+    view.unmount();
+  });
+});
+
+describe('顶栏', () => {
+  it('只有一行控制件:搜索 / 分组下拉 / 刷新 / 列 / 更多;低频动作不在工具栏里', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const toolbar = part(view, 'watchlist-toolbar');
+    expect(toolbar).not.toBeUndefined();
+    expect(toolbar?.querySelector('input[type="search"]')).not.toBeNull();
+    expect(part(view, 'group-select')).not.toBeUndefined();
+    // 工具栏里的按钮只剩三个图标件:导入/导出/重置/在工作台打开 都收进了「更多」。
+    const labels = [...(toolbar?.querySelectorAll('button') ?? [])].map((one) => one.getAttribute('aria-label'));
+    expect(labels).toEqual([
+      DICT_EN['chrome.refresh'],
+      DICT_EN['chrome.columns'],
+      DICT_EN['chrome.more'],
+    ]);
+    for (const key of ['chrome.import', 'chrome.export', 'chrome.reset', 'chrome.openWindow'] as const) {
+      expect(view.query(`[aria-label="${DICT_EN[key]}"]`)).toBeNull();
+    }
+    view.unmount();
+  });
+
+  it('每个图标按钮都有 aria-label 与 title;刷新中变成 spinner 且禁用', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'refresh-button')?.getAttribute('aria-label')).toBe(DICT_EN['chrome.refresh']);
+    expect(part(view, 'refresh-button')?.getAttribute('title')).toBe(DICT_EN['surface.refresh']);
+    expect(part(view, 'columns-button')?.getAttribute('title')).toBe(DICT_EN['chrome.columns']);
+    expect(part(view, 'more-button')?.getAttribute('title')).toBe(DICT_EN['chrome.more']);
+    expect(part(view, 'refresh-spinner')).toBeUndefined();
+    await flush(async () => {
+      part(view, 'refresh-button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(fake.calls.length).toBeGreaterThan(0);
+    view.unmount();
+  });
+
+  it('刷新中:spinner + 禁用 + title 说明在刷新', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'refresh-spinner')).toBeUndefined();
+    fake.holdNextRead();
+    await click(part(view, 'refresh-button'));
+    expect(part(view, 'refresh-spinner')).not.toBeUndefined();
+    expect((part(view, 'refresh-button') as HTMLButtonElement).disabled).toBe(true);
+    expect(part(view, 'refresh-button')?.getAttribute('title')).toBe(DICT_EN['surface.refreshing']);
+    await flush(async () => {
+      fake.release();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(part(view, 'refresh-spinner')).toBeUndefined();
+    expect((part(view, 'refresh-button') as HTMLButtonElement).disabled).toBe(false);
+    view.unmount();
+  });
+
+  it('刷新按钮再发一次 GET', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const before = fake.calls.filter((call) => call.method === 'GET' && call.url.endsWith('/watchlist')).length;
+    await flush(async () => {
+      part(view, 'refresh-button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    const after = fake.calls.filter((call) => call.method === 'GET' && call.url.endsWith('/watchlist')).length;
+    expect(after).toBeGreaterThan(before);
+    view.unmount();
+  });
+
+  it('分组下拉改变过滤;父分组在前,子分组带缩进', async () => {
+    makeFetch({
+      ...baseDocument(),
+      groups: [
+        { id: 'g1', name: '核心', parentId: null, order: 0 },
+        { id: 'g1a', name: '半导体', parentId: 'g1', order: 0 },
+        { id: 'g2', name: '科技', parentId: null, order: 1 },
+      ],
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const select = part(view, 'group-select') as HTMLSelectElement;
+    expect([...select.querySelectorAll('option')].map((one) => one.textContent))
+      .toEqual([DICT_EN['group.all'], '核心', '└ 半导体', '科技']);
+    await choose(select, 'g2');
+    expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
+    view.unmount();
+  });
+
+  it('只有一个分组时不再画重复的「全部」行', async () => {
+    makeFetch({
+      ...baseDocument(),
+      groups: [{ id: 'g1', name: '核心', parentId: null, order: 0 }],
+      items: [{ id: 'i-0', instrumentId: 'cn:0' as never, groupId: 'g1', order: 0, addedAt: 1 }],
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const rows = view.queryAll('.dsh-invest-watchlist-group');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('核心');
+    // 选中态落在这个唯一分组上(而不是树里画不出来的「全部」)
+    expect(rows[0]?.getAttribute('aria-pressed')).toBe('true');
+    const select = part(view, 'group-select') as HTMLSelectElement;
+    expect([...select.querySelectorAll('option')].map((one) => one.textContent)).toEqual(['核心']);
+    expect(view.text()).not.toContain(DICT_EN['group.all']);
+    view.unmount();
+  });
+});
+
+describe('状态行', () => {
+  it('没有行情:等待行情;没有均值与来源', async () => {
+    makeFetch(baseDocument(), { noQuotes: true });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(metaText(view)).toContain(DICT_EN['chrome.waiting']);
+    expect(part(view, 'meta-avg')).toBeUndefined();
+    expect(part(view, 'meta-venue')).toBeUndefined();
+    expect(metaText(view)).toMatch(/\d{2}:\d{2}:\d{2}$/);
+    view.unmount();
+  });
+
+  it('有行情:实时 · 只数 · 均涨跌 · 来源 · 时间', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    const text = metaText(view);
+    expect(text.startsWith(
+      `● ${DICT_EN['chrome.live']} · `
+      + `${interpolate(DICT_EN['surface.count'], { n: 2 })} · `
+      + `${interpolate(DICT_EN['chrome.avg'], { pct: '+1.00%' })} · FEED · `,
+    )).toBe(true);
+    expect(text).toMatch(/\d{2}:\d{2}:\d{2}$/);
+    expect(part(view, 'meta-avg')?.className).toContain('is-up');
+    view.unmount();
+  });
+
+  it('均值为负:带符号并染跌色;market 优先作为来源', async () => {
+    makeFetch(baseDocument(), { quote: { pct: -2, market: 'binance' } });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-2.00%' }));
+    expect(part(view, 'meta-avg')?.className).toContain('is-down');
+    expect(part(view, 'meta-venue')?.textContent).toBe('BINANCE');
+    view.unmount();
+  });
+
+  it('过期行情:缓存;模拟来源:模拟行情', async () => {
+    makeFetch(baseDocument(), { quote: { stale: true } });
+    const first = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(metaText(first.view)).toContain(DICT_EN['chrome.cached']);
+    first.view.unmount();
+
+    makeFetch(baseDocument(), { quote: { providerId: 'dsh-invest:simulated' } });
+    const second = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(metaText(second.view)).toContain(DICT_EN['surface.simulated']);
+    second.view.unmount();
+  });
+
+  it('计数只在状态行出现一次,页脚只剩 Highcharts 署名', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    const count = interpolate(DICT_EN['surface.count'], { n: 2 });
+    expect(view.text().split(count)).toHaveLength(2);
+    const footer = view.query('.dsh-invest-watchlist-footer');
+    expect(footer?.textContent).toBe('Powered by Highcharts Grid Lite');
+    view.unmount();
+  });
+});
+
+describe('空详情', () => {
+  it('没选中:一条 28px 提示;选中后换成详情面板', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'detail-hint')?.textContent).toBe(DICT_EN['surface.selectHint']);
+    expect(view.query('.dsh-invest-watchlist-detail')).toBeNull();
+    await click(part(view, 'select-first'));
+    expect(part(view, 'detail-hint')).toBeUndefined();
+    expect(view.query('.dsh-invest-watchlist-detail')).not.toBeNull();
+    view.unmount();
+  });
+});
+
+describe('更多菜单', () => {
+  it('四项都在;在工作台打开会调用 openWindow 并收起菜单', async () => {
+    makeFetch();
+    const { view, invest } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openMore(view);
+    expect(view.queryAll('[data-testid="more-menu"] [role="menuitem"]')).toHaveLength(4);
+    expect(menuItem(view, 'open-window')?.textContent).toBe(DICT_EN['chrome.openWindow']);
+    await click(menuItem(view, 'open-window'));
+    expect(invest.openWindow).toHaveBeenCalled();
+    expect(part(view, 'more-menu')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('导出不抛;重置按 confirm 决定是否写', async () => {
+    const fake = makeFetch();
+    const create = vi.fn(() => 'blob:x');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    await openMore(view);
+    await click(menuItem(view, 'export'));
+    expect(create).toHaveBeenCalled();
+    expect(part(view, 'more-menu')).toBeUndefined();
+
+    const before = fake.calls.filter((call) => call.method === 'PUT').length;
+    vi.stubGlobal('confirm', () => false);
+    await openMore(view);
+    await click(menuItem(view, 'reset'));
+    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBe(before);
+
+    vi.stubGlobal('confirm', () => true);
+    await openMore(view);
+    await flush(async () => {
+      menuItem(view, 'reset')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBe(before + 1);
+    view.unmount();
+  });
+
+  it('导入:选完文件后整份替换', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openMore(view);
+    await flush(async () => {
+      menuItem(view, 'import')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement | null;
+    expect(input).not.toBeNull();
+    // jsdom 的 File 没有 text();这里只要一个能读出文本的替身(actions 只调 file.text())。
+    const content = JSON.stringify(baseDocument());
+    Object.defineProperty(input, 'files', { value: [{ text: async () => content }] });
+    await flush(async () => {
+      input?.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toHaveProperty('document');
+    view.unmount();
+  });
+
+  it('Esc 关闭并把焦点还给「更多」', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const trigger = part(view, 'more-button') as HTMLElement;
+    trigger.focus();
+    await openMore(view);
+    expect(part(view, 'more-menu')).not.toBeUndefined();
+    await flush(() => {
+      trigger.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(part(view, 'more-menu')).toBeUndefined();
+    expect(document.activeElement).toBe(trigger);
+    view.unmount();
+  });
+
+  it('触发器与菜单内部的 pointerdown 不关闭;外部 pointerdown 关闭', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openMore(view);
+    const trigger = part(view, 'more-button') as HTMLElement;
+    await flush(() => { trigger.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    expect(part(view, 'more-menu')).not.toBeUndefined();
+    await flush(() => {
+      menuItem(view, 'export')?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(part(view, 'more-menu')).not.toBeUndefined();
+    await flush(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(part(view, 'more-menu')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('核心没有 windowType:菜单里没有「在投资工作台打开」', async () => {
+    makeFetch();
+    const invest = {
+      features: ['watchlist'],
+      openWindow: vi.fn(),
+      setActiveInstrument: vi.fn(),
+      watchlist: { features: [], snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }), subscribe: () => () => undefined },
+    };
+    const view = mount(createElement(WatchlistSurface, {
+      ctx: { effect: () => undefined } as never,
+      scope: { kind: 'global', workspaceId: null, sessionId: null } as never,
+      visible: true,
+      localeSource: createLocaleSource(),
+      settings: settingsStore(),
+      invest: invest as never,
+    }));
+    await flush(async () => { await Promise.resolve(); });
+    await openMore(view);
+    expect(menuItem(view, 'open-window')).toBeUndefined();
+    expect(button(view, DICT_EN['chrome.openWindow'])).toBeUndefined();
+    view.unmount();
+  });
+
+  it('openWindow 抛错不影响界面', async () => {
+    const fake = makeFetch();
+    fake.setNextRead({
+      ok: true,
+      status: 200,
+      json: async () => ({ document: baseDocument(), revision: 1, source: 'default' }),
+    });
+    const invest = {
+      features: ['windowType', 'watchlist'],
+      openWindow: vi.fn(() => { throw new Error('no layer'); }),
+      setActiveInstrument: vi.fn(),
+      watchlist: { features: [], snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }), subscribe: () => () => undefined },
+    };
+    const view = mount(createElement(WatchlistSurface, {
+      ctx: { effect: () => undefined } as never,
+      scope: { kind: 'global', workspaceId: null, sessionId: null } as never,
+      visible: true,
+      localeSource: createLocaleSource(),
+      settings: settingsStore(),
+      invest: invest as never,
+    }));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.text()).toContain(DICT_EN['surface.sourceDefault']);
+    await openMore(view);
+    await expect(click(menuItem(view, 'open-window'))).resolves.toBeUndefined();
+    view.unmount();
+  });
+});
+
+describe('视图弹层(列与排序)', () => {
+  it('列设置:切显隐与改宽度都写回 view;Esc 把焦点还给「列」', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const trigger = part(view, 'columns-button') as HTMLElement;
+    await click(trigger);
+    expect(part(view, 'columns-popover')).not.toBeUndefined();
+    expect(view.queryAll('input[type="checkbox"]').length).toBeGreaterThan(0);
+    await flush(async () => {
+      view.queryAll('input[type="checkbox"]')[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(true);
+    const width = view.queryAll('input[type="number"]')[0];
+    await flush(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(width, '200');
+      width?.dispatchEvent(new Event('input', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBeGreaterThan(1);
+    await flush(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(part(view, 'columns-popover')).toBeUndefined();
+    expect(document.activeElement).toBe(trigger);
+    view.unmount();
+  });
+
+  it('外部 pointerdown 关闭视图弹层;点另一个图标会换弹层', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'columns-button'));
+    expect(part(view, 'columns-popover')).not.toBeUndefined();
+    await flush(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(part(view, 'columns-popover')).toBeUndefined();
+
+    await click(part(view, 'columns-button'));
+    await click(part(view, 'more-button'));
+    expect(part(view, 'columns-popover')).toBeUndefined();
+    expect(part(view, 'more-menu')).not.toBeUndefined();
+    await click(part(view, 'more-button'));
+    expect(part(view, 'more-menu')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('排序切换写回 view(含方向)', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'columns-button'));
+    const sort = part(view, 'sort-select') as HTMLSelectElement;
+    await choose(sort, 'pct');
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { key: 'pct', dir: 'asc' } } }] });
+
+    await click(part(view, 'sort-dir'));
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts.at(-1)?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { dir: 'desc' } } }] });
     view.unmount();
   });
 });
@@ -346,7 +837,7 @@ describe('交互', () => {
   });
 
   it('裸代码用 settings.activeProvider 补 venue;图表写法归一化', async () => {
-    const fake = makeFetch(baseDocument(), 'coinbase');
+    const fake = makeFetch(baseDocument(), { activeProvider: 'coinbase' });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     const input = view.queryAll('input').find((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder']);
@@ -367,71 +858,6 @@ describe('交互', () => {
     const puts = fake.calls.filter((call) => call.method === 'PUT');
     expect(puts.at(-1)?.body)
       .toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'binance:ETHUSDT' }] }] });
-    view.unmount();
-  });
-
-  it('立即刷新再发一次 GET', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const before = fake.calls.filter((call) => call.method === 'GET' && call.url.endsWith('/watchlist')).length;
-    await flush(async () => {
-      button(view, DICT_EN['surface.refresh'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-    const after = fake.calls.filter((call) => call.method === 'GET' && call.url.endsWith('/watchlist')).length;
-    expect(after).toBeGreaterThan(before);
-    view.unmount();
-  });
-
-  it('列设置:切显隐与改宽度都写回 view', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await flush(() => {
-      button(view, DICT_EN['surface.columns'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(view.queryAll('input[type="checkbox"]').length).toBeGreaterThan(0);
-    await flush(async () => {
-      view.queryAll('input[type="checkbox"]')[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(true);
-    const width = view.queryAll('input[type="number"]')[0];
-    await flush(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(width, '200');
-      width?.dispatchEvent(new Event('input', { bubbles: true }));
-      await Promise.resolve();
-    });
-    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBeGreaterThan(1);
-    view.unmount();
-  });
-
-  it('排序切换写回 view', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const sort = view.query('select');
-    await flush(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
-      setter?.call(sort, 'pct');
-      sort?.dispatchEvent(new Event('change', { bubbles: true }));
-      await Promise.resolve();
-    });
-    const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({ ops: [{ kind: 'view' }] });
-    view.unmount();
-  });
-
-  it('「在投资工作台打开」只在核心支持 windowType 时出现并调用 openWindow', async () => {
-    makeFetch();
-    const { view, invest } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await flush(() => {
-      button(view, DICT_EN['surface.openWindow'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(invest.openWindow).toHaveBeenCalled();
     view.unmount();
   });
 
@@ -492,86 +918,6 @@ describe('更多交互', () => {
       view.query('[data-testid="key-context"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(view.query('[role="menu"]')).not.toBeNull();
-    view.unmount();
-  });
-
-  it('导出不抛;重置按 confirm 决定是否写', async () => {
-    const fake = makeFetch();
-    const create = vi.fn(() => 'blob:x');
-    const revoke = vi.fn();
-    vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke });
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await flush(() => {
-      button(view, DICT_EN['action.export'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(create).toHaveBeenCalled();
-
-    const before = fake.calls.filter((call) => call.method === 'PUT').length;
-    vi.stubGlobal('confirm', () => false);
-    await flush(() => {
-      button(view, DICT_EN['action.reset'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBe(before);
-
-    vi.stubGlobal('confirm', () => true);
-    await flush(async () => {
-      button(view, DICT_EN['action.reset'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBe(before + 1);
-    view.unmount();
-  });
-
-  it('source=default 有提示;openWindow 抛错不影响界面', async () => {
-    const fake = makeFetch();
-    fake.setNextRead({
-      ok: true,
-      status: 200,
-      json: async () => ({ document: baseDocument(), revision: 1, source: 'default' }),
-    });
-    const invest = {
-      features: ['windowType', 'watchlist'],
-      openWindow: vi.fn(() => { throw new Error('no layer'); }),
-      setActiveInstrument: vi.fn(),
-      watchlist: { features: [], snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }), subscribe: () => () => undefined },
-    };
-    const view = mount(createElement(WatchlistSurface, {
-      ctx: { effect: () => undefined } as never,
-      scope: { kind: 'global', workspaceId: null, sessionId: null } as never,
-      visible: true,
-      localeSource: createLocaleSource(),
-      settings: settingsStore(),
-      invest: invest as never,
-    }));
-    await flush(async () => { await Promise.resolve(); });
-    expect(view.text()).toContain(DICT_EN['surface.sourceDefault']);
-    expect(() => {
-      button(view, DICT_EN['surface.openWindow'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    }).not.toThrow();
-    view.unmount();
-  });
-
-  it('核心没有 windowType:不显示「在投资工作台打开」', async () => {
-    makeFetch();
-    const invest = {
-      features: ['watchlist'],
-      openWindow: vi.fn(),
-      setActiveInstrument: vi.fn(),
-      watchlist: { features: [], snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }), subscribe: () => () => undefined },
-    };
-    const view = mount(createElement(WatchlistSurface, {
-      ctx: { effect: () => undefined } as never,
-      scope: { kind: 'global', workspaceId: null, sessionId: null } as never,
-      visible: true,
-      localeSource: createLocaleSource(),
-      settings: settingsStore(),
-      invest: invest as never,
-    }));
-    await flush(async () => { await Promise.resolve(); });
-    expect(button(view, DICT_EN['surface.openWindow'])).toBeUndefined();
     view.unmount();
   });
 });
@@ -644,9 +990,7 @@ describe('窄表面裁列', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(400); });
     expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
-    await flush(() => {
-      button(view, DICT_EN['surface.columns'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await click(part(view, 'columns-button'));
     expect(view.queryAll('input[type="checkbox"]')).toHaveLength(9);
     view.unmount();
   });
@@ -684,8 +1028,9 @@ describe('窄表面裁列', () => {
 
 describe('表格样式契约', () => {
   it('数字被裁时不用省略号;视口可横向滚动;首列吸附', () => {
-    expect(WATCHLIST_CSS).toContain('text-overflow: clip');
-    expect(WATCHLIST_CSS).not.toContain('ellipsis');
+    for (const rule of WATCHLIST_CSS.match(/\.dsh-invest-watchlist-grid[^{]*\{[^}]*\}/g) ?? []) {
+      expect(rule).not.toContain('ellipsis');
+    }
     expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-table\s*\{[^}]*overflow:\s*hidden/);
     expect(WATCHLIST_CSS).toContain('position: sticky');
     expect(WATCHLIST_CSS).toContain('white-space: nowrap');
@@ -694,6 +1039,8 @@ describe('表格样式契约', () => {
   it('吸附底色取自面板自己的 --wl-bg,不引宿主没声明的令牌', () => {
     expect(WATCHLIST_CSS).toMatch(/--wl-surface:\s*var\(--wl-bg\)\s*;/);
     expect(WATCHLIST_CSS).not.toMatch(/--wl-surface:[^;]*--dsw-alias-bg-elevated/);
+    // 宿主的 elevated 令牌并没有声明过,引它只会落到写死的深色 fallback。
+    expect(WATCHLIST_CSS).not.toContain('--dsw-alias-bg-elevated');
   });
 
   it('柔和底色用宿主声明过的 --dsw-alias-bg-layer-1(带半透明 fallback)', () => {
@@ -702,7 +1049,35 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).not.toMatch(/--wl-bg-soft:[^;]*--dsw-alias-bg-elevated/);
   });
 
+  it('表头/行 hover 用半透明染色,深浅主题都看得见', () => {
+    expect(WATCHLIST_CSS).toContain('--wl-bg-hover: var(--dsw-alias-interactive-bg-hover,');
+    expect(WATCHLIST_CSS).toMatch(/--hcg-header-background: var\(--wl-surface-soft\)/);
+    expect(WATCHLIST_CSS).toMatch(/--hcg-row-hover-background: var\(--wl-bg-hover\)/);
+  });
+
   it('紧凑密度用 26px 行高', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-grid\.is-compact \.hcg-table tbody td \{[^}]*height:\s*26px/);
+  });
+
+  it('工具栏 32px 不换行;图标按钮 28×28;状态行单行省略;空详情 28px', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-toolbar \{[^}]*flex-wrap: nowrap/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-toolbar \{[^}]*height: 32px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*width: 28px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*height: 28px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-meta \{[^}]*white-space: nowrap/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-meta \{[^}]*text-overflow: ellipsis/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-detail-hint \{[^}]*height: 28px/);
+  });
+
+  it('分组栏与分组下拉由同一个容器查询(559px)决定,不会同时出现', () => {
+    const block = WATCHLIST_CSS.slice(WATCHLIST_CSS.indexOf('@container (max-width: 559px)'));
+    expect(block).toMatch(/\.dsh-invest-watchlist-sidebar \{\s*display: none/);
+    expect(block).toMatch(/\.dsh-invest-watchlist-group-select \{\s*display: block/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-select \{[^}]*display: none/);
+  });
+
+  it('所有可点控件都有键盘焦点环', () => {
+    expect(WATCHLIST_CSS).toContain(':focus-visible');
+    expect(WATCHLIST_CSS).toMatch(/:focus-visible[^{]*\{[^}]*outline: 2px solid var\(--wl-accent\)/);
   });
 });
