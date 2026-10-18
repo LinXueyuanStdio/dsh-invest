@@ -8,6 +8,7 @@ import {
   DEFAULT_ROW_HEIGHT,
   buildGridPayload,
   columnMinWidth,
+  columnPriority,
   fitColumnsToWidth,
   maxPriorityForWidth,
   nodeToText,
@@ -63,14 +64,14 @@ function quote(index: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuo
 /** 九个内建列;显式全部可见,格式化用例不受默认显隐影响。 */
 function columns(): ResolvedColumn[] {
   const contributions: WatchlistColumnContribution[] = [
-    { id: 'name', title: 'Name', width: 148, cell: () => '' },
-    { id: 'price', title: 'Price', width: 92, cell: () => '' },
-    { id: 'pct', title: 'Pct', width: 80, cell: () => '' },
-    { id: 'chg', title: 'Chg', width: 84, cell: () => '' },
+    { id: 'name', title: 'Name', width: 132, cell: () => '' },
+    { id: 'price', title: 'Price', width: 84, cell: () => '' },
+    { id: 'pct', title: 'Pct', width: 72, cell: () => '' },
+    { id: 'chg', title: 'Chg', width: 76, cell: () => '' },
     { id: 'amount', title: 'Amount', width: 96, cell: () => '' },
     { id: 'turnover', title: 'Turnover', width: 72, cell: () => '' },
     { id: 'vr', title: 'VR', width: 60, cell: () => '' },
-    { id: 'spark', title: 'Spark', width: 88, cell: () => '' },
+    { id: 'spark', title: 'Spark', width: 64, cell: () => '' },
     { id: 'status', title: 'Status', width: 56, cell: () => '' },
   ];
   return resolveColumns(contributions, {
@@ -101,6 +102,19 @@ function styleOf(payload: GridPayload, id: string, value: unknown, data: Record<
 /** 只用来取 formatter/style 的载荷。 */
 function payloadOf(locale = 'en'): GridPayload {
   return buildGridPayload([item(0)], new Map(), columns(), t, undefined, locale);
+}
+
+/** 带一只行情的载荷(价格配色需要真实的 pct)。 */
+function payloadWith(patch: Partial<WatchlistQuote>, locale = 'en'): GridPayload {
+  const one = { ...quote(0), ...patch };
+  return buildGridPayload([item(0)], new Map([['cn:0', one]]), columns(), t, undefined, locale);
+}
+
+/** 第一行在 `row.data` 里的样子(键就是数据表的列键)。 */
+function rowDataOf(payload: GridPayload, index = 0): Record<string, unknown> {
+  const row: Record<string, unknown> = {};
+  for (const [key, values] of Object.entries(payload.data)) row[key] = values[index];
+  return row;
 }
 
 /** 列的短名。 */
@@ -180,27 +194,67 @@ describe('数值格式化', () => {
 });
 
 describe('数值配色', () => {
-  const payload = payloadOf('en');
+  it('价格的方向只来自可见的 pct 数据列(数据由 payload 派生)', () => {
+    const down = payloadWith({ pct: -0.15 });
+    const downRow = rowDataOf(down);
+    expect(styleOf(down, 'price', downRow['price'], downRow)).toMatchObject({ color: 'var(--wl-down)' });
 
-  it('价格的方向只来自可见的 pct 数据列', () => {
-    expect(styleOf(payload, 'price', '81491.04', { pct: '-0.15' })).toMatchObject({ color: 'var(--wl-down)' });
-    expect(styleOf(payload, 'price', '81491.04', { pct: 0.15 })).toMatchObject({ color: 'var(--wl-up)' });
-    expect(styleOf(payload, 'price', '81491.04', { pct: 0 })).toMatchObject({ color: 'var(--wl-flat)' });
-    // `__pct` 不是数据键:读它会让所有价格都变成中性。
-    expect(styleOf(payload, 'price', '81491.04', { __pct: -1 })).toMatchObject({ color: 'var(--wl-flat)' });
-    // pct 列被裁掉/隐藏时不猜方向。
-    expect(styleOf(payload, 'price', '81491.04')).toMatchObject({ color: 'var(--wl-flat)' });
+    const up = payloadWith({ pct: 0.15 });
+    const upRow = rowDataOf(up);
+    expect(styleOf(up, 'price', upRow['price'], upRow)).toMatchObject({ color: 'var(--wl-up)' });
+
+    const flat = payloadWith({ pct: 0 });
+    const flatRow = rowDataOf(flat);
+    expect(styleOf(flat, 'price', flatRow['price'], flatRow)).toMatchObject({ color: 'var(--wl-flat)' });
+  });
+
+  it('生产路径:命名空间数据键下价格也上色(不是 `pct`,不是 `__pct`)', () => {
+    const payload = buildGridPayload(
+      [item(0)],
+      new Map([['cn:0', { ...quote(0), pct: -0.15 }]]),
+      resolveColumns(builtInColumns(() => t), undefined),
+      t,
+      undefined,
+      'en',
+    );
+    const row = rowDataOf(payload);
+    expect(row['dsh-invest-watchlist:pct']).toBe(-0.15);
+    expect(row['pct']).toBeUndefined();
+    // 派生出的 `row.data` 就是 Grid 交给 style 的那一份。
+    expect(styleOf(payload, 'dsh-invest-watchlist:price', row['dsh-invest-watchlist:price'], row))
+      .toMatchObject({ color: 'var(--wl-down)' });
+    // 旧的短键(以及 `__pct`)不能再生效。
+    expect(styleOf(payload, 'dsh-invest-watchlist:price', 100, { pct: -0.15 }))
+      .toMatchObject({ color: 'var(--wl-flat)' });
+    expect(styleOf(payload, 'dsh-invest-watchlist:price', 100, { __pct: -0.15 }))
+      .toMatchObject({ color: 'var(--wl-flat)' });
+    // pct 列被裁掉(不在 payload 里)时不猜方向。
+    const noPct = payload.columns.filter((column) => column.id !== 'dsh-invest-watchlist:pct');
+    const withoutPct = buildGridPayload(
+      [item(0)],
+      new Map([['cn:0', { ...quote(0), pct: -0.15 }]]),
+      resolveColumns(builtInColumns(() => t), undefined).filter((column) => column.contribution.id !== 'dsh-invest-watchlist:pct'),
+      t,
+      undefined,
+      'en',
+    );
+    expect(noPct).toHaveLength(payload.columns.length - 1);
+    expect(styleOf(withoutPct, 'dsh-invest-watchlist:price', 100, rowDataOf(withoutPct)))
+      .toMatchObject({ color: 'var(--wl-flat)' });
   });
 
   it('pct/chg 按自己的符号;零是中性', () => {
-    expect(styleOf(payload, 'pct', '+0.15')).toMatchObject({ color: 'var(--wl-up)' });
-    expect(styleOf(payload, 'pct', -0.15)).toMatchObject({ color: 'var(--wl-down)' });
-    expect(styleOf(payload, 'pct', 0)).toMatchObject({ color: 'var(--wl-flat)' });
-    expect(styleOf(payload, 'chg', 0.31)).toMatchObject({ color: 'var(--wl-up)' });
-    expect(styleOf(payload, 'chg', '-0.31')).toMatchObject({ color: 'var(--wl-down)' });
+    for (const [value, color] of [[0.15, 'var(--wl-up)'], [-0.15, 'var(--wl-down)'], [0, 'var(--wl-flat)']] as const) {
+      const payload = payloadWith({ pct: value, chg: value });
+      const row = rowDataOf(payload);
+      expect(styleOf(payload, 'pct', row['pct'])).toMatchObject({ color });
+      expect(styleOf(payload, 'chg', row['chg'])).toMatchObject({ color });
+    }
+    expect(styleOf(payloadOf('en'), 'pct', '+0.15')).toMatchObject({ color: 'var(--wl-up)' });
   });
 
   it('数值列右对齐 + tabular-nums;成交额/换手/量比是次要色', () => {
+    const payload = payloadOf('en');
     for (const id of ['price', 'pct', 'chg', 'amount', 'turnover', 'vr']) {
       expect(styleOf(payload, id, 1)).toMatchObject({ textAlign: 'right', fontVariantNumeric: 'tabular-nums' });
     }
@@ -251,17 +305,17 @@ describe('列定义', () => {
       expect(column.sorting).toEqual({ enabled: false });
       expect(column.width).toBeGreaterThanOrEqual(columnMinWidth(column.id));
     }
-    expect(payload.columns.find((column) => column.id === 'price')?.width).toBe(92);
-    expect(COLUMN_MIN_WIDTHS['name']).toBe(148);
+    expect(payload.columns.find((column) => column.id === 'price')?.width).toBe(84);
+    expect(COLUMN_MIN_WIDTHS['name']).toBe(132);
   });
 
   it('用户把列改得比最小宽度还窄时,Grid 仍按最小宽度画', () => {
     const resolved = resolveColumns(
-      [{ id: 'price', title: 'Price', width: 92, cell: () => '' }],
+      [{ id: 'price', title: 'Price', width: 84, cell: () => '' }],
       { sort: { key: 'order', dir: 'asc' }, columns: [{ id: 'price', order: 0, width: 40, visible: true }] },
     );
     const payload = buildGridPayload([item(0)], new Map(), resolved, t);
-    expect(payload.columns[0]?.width).toBe(92);
+    expect(payload.columns[0]?.width).toBe(84);
   });
 });
 
@@ -318,6 +372,62 @@ describe('宽度裁列', () => {
       columns: [{ id: 'dsh-invest-watchlist:pct', order: 0, width: 80, visible: false }],
     });
     expect(kinds(fitColumnsToWidth(hidden, 700))).not.toContain('pct');
+  });
+
+  it('每一档的最小宽度真的放得进它的断点', () => {
+    const widthOf = (kind: string): number => COLUMN_MIN_WIDTHS[kind] ?? 0;
+    const sumOf = (list: readonly string[]): number => list.reduce((sum, kind) => sum + widthOf(kind), 0);
+    // 第一档(<430)按 360px 的表宽算;第二档(<560)按真实默认面板的表格视口
+    // (498px,controller 实测)与 500px 两个口径都要放得下。
+    expect(sumOf(['name', 'price', 'pct', 'spark'])).toBeLessThanOrEqual(360);
+    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBeLessThanOrEqual(498);
+    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBeLessThanOrEqual(500);
+  });
+});
+
+describe('注入列与内建列短名撞车', () => {
+  const injected: WatchlistColumnContribution[] = [
+    { id: 'x:amount', title: 'X amount', width: 50, cell: () => 'A' },
+    { id: 'x:price', title: 'X price', width: 50, cell: () => 'P' },
+    { id: 'x:pct', title: 'X pct', width: 50, cell: () => 'Q' },
+  ];
+
+  it('默认可见(不继承 amount 的默认隐藏)', () => {
+    const resolved = resolveColumns([...builtInColumns(() => t), ...injected], undefined);
+    const byId = new Map(resolved.map((column) => [column.contribution.id, column]));
+    expect(byId.get('x:amount')?.visible).toBe(true);
+    expect(byId.get('x:price')?.visible).toBe(true);
+    expect(byId.get('x:pct')?.visible).toBe(true);
+  });
+
+  it('优先级按注入列(4),不继承 price 的 1 / amount 的 6', () => {
+    expect(columnPriority('x:price')).toBe(4);
+    expect(columnPriority('x:amount')).toBe(4);
+    expect(columnPriority('dsh-invest-watchlist:price')).toBe(1);
+    expect(columnPriority('dsh-invest-watchlist:amount')).toBe(6);
+  });
+
+  it('没有最小宽度,也不走内建列的格式化/配色', () => {
+    expect(columnMinWidth('x:price')).toBe(0);
+    const resolved = resolveColumns([...builtInColumns(() => t), ...injected], undefined);
+    const payload = buildGridPayload([item(0)], new Map([['cn:0', quote(0)]]), resolved, t);
+    const xPrice = payload.columns.find((column) => column.id === 'x:price');
+    expect(xPrice?.width).toBe(50);
+    // cell() 的文本,而不是价格格式化后的 "11.00"。
+    expect(payload.data['x:price']?.[0]).toBe('P');
+    expect(payload.data['x:amount']?.[0]).toBe('A');
+    expect(xPrice?.cells?.style?.call({
+      value: 'P',
+      row: { data: rowDataOf(payload), index: 0 },
+      column: { id: 'x:price' },
+    })).toMatchObject({ color: 'var(--wl-text-soft)' });
+  });
+
+  it('窄档按注入列优先级裁掉,而不是当成内建 price 保留', () => {
+    const resolved = resolveColumns([...builtInColumns(() => t), ...injected], undefined);
+    const ids = fitColumnsToWidth(resolved, 400).map((column) => column.contribution.id);
+    expect(ids).not.toContain('x:price');
+    expect(ids).toContain('dsh-invest-watchlist:price');
   });
 });
 

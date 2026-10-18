@@ -144,6 +144,49 @@ describe('GridTable', () => {
     view.unmount();
   });
 
+  it('换列重建后选中行仍有 aria-selected / is-selected', async () => {
+    const view = mount(createElement(GridTable, props({ selectedId: 'i-1' })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('tr[data-row-index="1"]')?.getAttribute('aria-selected')).toBe('true');
+
+    // 宽度换档 = 列集合变化 = 重建;新行必须重放选中状态。
+    const fewer = resolveColumns([
+      { id: 'name', title: 'Name', width: 176, cell: () => '' },
+    ], undefined);
+    view.rerender(createElement(GridTable, props({ selectedId: 'i-1', columns: fewer })));
+    await flush(async () => { await Promise.resolve(); });
+
+    const row = view.query('tr[data-row-index="1"]');
+    expect(row?.getAttribute('aria-selected')).toBe('true');
+    expect(row?.className).toContain('is-selected');
+    expect(view.query('tr[data-row-index="0"]')?.getAttribute('aria-selected')).toBe('false');
+    view.unmount();
+  });
+
+  it('按列宽之和给容器最小宽度(窄面板横向滚动而不是裁列)', async () => {
+    const view = mount(createElement(GridTable, props()));
+    await flush(async () => { await Promise.resolve(); });
+    const grid = view.query('[data-testid="watchlist-grid"]') as HTMLElement;
+    expect(grid.style.minWidth).toBe('270px');
+    view.unmount();
+  });
+
+  it('重建后把滚动位置放回去', async () => {
+    const view = mount(createElement(GridTable, props()));
+    await flush(async () => { await Promise.resolve(); });
+    const before = view.query('tbody') as HTMLElement;
+    before.scrollTop = 34;
+
+    const fewer = resolveColumns([
+      { id: 'name', title: 'Name', width: 176, cell: () => '' },
+    ], undefined);
+    view.rerender(createElement(GridTable, props({ columns: fewer })));
+    await flush(async () => { await Promise.resolve(); });
+
+    expect((view.query('tbody') as HTMLElement).scrollTop).toBe(34);
+    view.unmount();
+  });
+
   it('少见的边界:行索引越界/非数字时忽略', async () => {
     const onSelect = vi.fn();
     const view = mount(createElement(GridTable, props({ onSelect })));

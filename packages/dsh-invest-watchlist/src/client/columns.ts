@@ -61,6 +61,19 @@ export function columnKind(id: string): string {
 }
 
 /**
+ * 是不是**内建**列。
+ *
+ * 短名(`name`,旧文档/单测)或以本插件命名空间注册的全名都算。别的插件贡献的
+ * `x:price`/`x:amount` **不算** —— 它们只是名字撞上了内建列的短名,不该继承
+ * 内建列的格式化、最小宽度或默认显隐。
+ * @param id - 贡献 id。
+ * @returns 是否是内建列。
+ */
+export function isBuiltInColumnId(id: string): boolean {
+  return !id.includes(':') || id.startsWith(BUILT_IN_PREFIX);
+}
+
+/**
  * 默认隐藏的内建列。
  *
  * 行情面现在只有价格/涨跌/分时:没有换手率与量比,成交额也只是一个近似值。
@@ -75,7 +88,7 @@ const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['amount', 'turnover', 'v
  * @returns 是否默认显示。
  */
 function visibleByDefault(id: string): boolean {
-  return !HIDDEN_BY_DEFAULT.has(columnKind(id));
+  return !isBuiltInColumnId(id) || !HIDDEN_BY_DEFAULT.has(columnKind(id));
 }
 
 /** 取一段文本。 */
@@ -111,17 +124,17 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     {
       id: `${BUILT_IN_PREFIX}name`,
       title: () => t()('column.name'),
-      width: 148,
+      width: 132,
       align: 'left',
       cell: ({ item, quote }) => displayNameOf(item, quote, undefined).name,
     },
-    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92),
-    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 80),
-    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 84),
+    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 84),
+    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 72),
+    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 76),
     cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 96),
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72),
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 60),
-    cellText('spark', () => '', 88),
+    cellText('spark', () => '', 64),
     cellText('status', ({ quote }) => (quote === undefined ? '—' : t()(quote.stale ? 'status.stale' : 'status.normal')), 56, 'left'),
   ];
 }
@@ -151,7 +164,9 @@ export function resolveColumns(
   return contributions
     .map((contribution, index) => {
       // 旧文档写的是短名(`name`),内建列现在注册成全名;两代都认。
-      const entry = entries.get(contribution.id) ?? entries.get(columnKind(contribution.id));
+      // 注入列不认短名:否则 `x:price` 会捡到内建 `price` 的旧显隐/宽度。
+      const entry = entries.get(contribution.id)
+        ?? (isBuiltInColumnId(contribution.id) ? entries.get(columnKind(contribution.id)) : undefined);
       return {
         contribution,
         width: clampWidth(entry?.width ?? contribution.width),

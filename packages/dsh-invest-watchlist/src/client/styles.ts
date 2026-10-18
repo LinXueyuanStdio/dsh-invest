@@ -32,8 +32,12 @@ const CSS = `
   --wl-text: var(--dsw-alias-label-primary, #e6e8eb);
   --wl-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);
-  /* 吸附列必须是不透明的,否则横向滚动时数字会从它底下透出来。 */
-  --wl-surface: var(--dsw-alias-bg-elevated, #1e1f22);
+  /*
+   * 吸附列必须和面板同色且不透光,否则横向滚动时数字会从它底下透出来。
+   * 取的就是面板底色 --wl-bg(宿主声明过),不引一个宿主没声明的令牌 —— 那样
+   * 只会落到写死的深色 fallback,在浅色主题里画出一条黑边。
+   */
+  --wl-surface: var(--wl-bg);
   --wl-surface-soft: color-mix(in srgb, var(--wl-text) 7%, var(--wl-surface));
   --wl-accent: #4d8dff;
   --wl-accent-strong: #3b6fe0;
@@ -301,6 +305,10 @@ const CSS = `
   white-space: nowrap;
   /* 数字被裁时给省略号等于告诉用户「后面还有」;列宽已经保证放得下,这里只兜底。 */
   text-overflow: clip !important;
+}
+
+.dsh-invest-watchlist-grid.is-compact .hcg-table tbody td {
+  height: 26px !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table thead th {
