@@ -95,6 +95,14 @@ describe('trading api', () => {
     await expect(bad.readRunReport('r1')).rejects.toThrow('缺 report');
   });
 
+  it('reads and cancels open orders', async () => {
+    const { api, calls } = apiWith({ orders: [{ clientOrderId: 'c1' }] });
+    await expect(api.openOrders('r1')).resolves.toEqual([{ clientOrderId: 'c1' }]);
+    const cancel = apiWith({ cancelled: true });
+    await expect(cancel.api.cancelOrder('r1', 'c1')).resolves.toBe(true);
+    expect(cancel.calls[0]?.url).toBe('/dsh-invest/trading/runs/r1/orders/c1');
+  });
+
   it('reads account positions', async () => {
     const { api } = apiWith({ positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 2, markPrice: 3, notional: 3 }] });
     await expect(api.accountPositions('a1')).resolves.toEqual([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 2, markPrice: 3, notional: 3 }]);

@@ -375,7 +375,17 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch))?$/.exec(path);
+    const cancelOrderMatch = /^\/runs\/([^/]+)\/orders\/([^/]+)$/.exec(path);
+    if (cancelOrderMatch !== null) {
+      if (method !== 'DELETE') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, { cancelled: await runtime.cancelOrder(decodeURIComponent(cancelOrderMatch[1]!), decodeURIComponent(cancelOrderMatch[2]!)) });
+      return true;
+    }
+
+    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders))?$/.exec(path);
     if (runMatch !== null) {
       const runId = decodeURIComponent(runMatch[1]!);
       const action = runMatch[2];
@@ -387,7 +397,7 @@ export async function handleTradingRoute(
         send(res, 200, { run: runtime.status(runId) });
         return true;
       }
-      if (action !== 'report' && action !== 'journal' && method !== 'POST') {
+      if (action !== 'report' && action !== 'journal' && action !== 'open-orders' && method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
@@ -397,6 +407,14 @@ export async function handleTradingRoute(
           return true;
         }
         send(res, 200, { report: await runtime.readSnapshot(runId, 'result.json') });
+        return true;
+      }
+      if (action === 'open-orders') {
+        if (method !== 'GET' && method !== 'HEAD') {
+          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+          return true;
+        }
+        send(res, 200, { orders: await runtime.openOrders(runId) });
         return true;
       }
       if (action === 'journal') {

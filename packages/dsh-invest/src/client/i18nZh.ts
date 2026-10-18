@@ -404,6 +404,11 @@ export const DICT_ZH = {
 
   'trading.account.dayPnl': '今日',
 
+  'trading.openOrders': '挂单',
+  'trading.openOrders.empty': '没有挂单。',
+  'trading.order.cancel': '撤单',
+  'trading.order.cancelled': '撤单已提交。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

@@ -167,6 +167,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
   const [positions, setPositions] = useState<readonly PositionView[]>([]);
+  const [openOrders, setOpenOrders] = useState<readonly Record<string, unknown>[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   const [riskPolicies, setRiskPolicies] = useState<readonly { id: string; version?: string }[]>([]);
   const [triggerInstrument, setTriggerInstrument] = useState('BTC/USDT');
@@ -241,17 +242,19 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const [nextReport, nextJournal, nextTriggers, nextStates] = await Promise.all([
+        const [nextReport, nextJournal, nextTriggers, nextStates, nextOrders] = await Promise.all([
           client.readRunReport(selectedRun),
           client.readRunJournal(selectedRun, 'transactions', 5),
           client.listTriggers(selectedRun),
           client.listTriggerStates(selectedRun),
+          client.openOrders(selectedRun),
         ]);
         if (cancelled) return;
         setReport(nextReport);
         setActivity(nextJournal.records);
         setTriggers(nextTriggers);
         setTriggerStates(nextStates);
+        setOpenOrders(nextOrders as Array<Record<string, unknown>>);
       } catch (caught) {
         if (!cancelled) setError(messageOf(caught, t));
       }
@@ -347,6 +350,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       threshold: Number(triggerThreshold), ...(triggerKind === 'price.cross' ? { direction: triggerDirection } : {}),
       cooldownMs: 60_000,
     }), 'trading.trigger.added');
+  }
+
+  function cancelOrder(clientOrderId: string): void {
+    void perform(() => client!.cancelOrder(selectedRun, clientOrderId), 'trading.order.cancelled');
   }
 
   function removeTrigger(id: string): void {
@@ -625,6 +632,19 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 <li key={policy.id} className="dsh-invest-trade-muted">{policy.id}{policy.version === undefined ? '' : ` · v${policy.version}`}</li>
               ))}
               {riskPolicies.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
+            </ul>
+          </section>
+
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.openOrders')}</h3>
+            <ul className="dsh-invest-trade-list">
+              {openOrders.map((order, index) => (
+                <li key={String(order['clientOrderId'] ?? index)} className="dsh-invest-trade-muted">
+                  {String(order['clientOrderId'] ?? order['id'] ?? 'order')}
+                  <button type="button" disabled={busy} onClick={() => { cancelOrder(String(order['clientOrderId'] ?? order['id'] ?? '')); }}>{t('trading.order.cancel')}</button>
+                </li>
+              ))}
+              {openOrders.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.openOrders.empty')}</li> : null}
             </ul>
           </section>
 

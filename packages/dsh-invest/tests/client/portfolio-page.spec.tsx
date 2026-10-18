@@ -42,6 +42,8 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async addTrigger() { calls.push('add-trigger'); return { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }; },
     async removeTrigger() { calls.push('remove-trigger'); return true; },
     async accountPositions() { return []; },
+    async openOrders() { return []; },
+    async cancelOrder() { calls.push('cancel-order'); return true; },
     async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
@@ -447,6 +449,27 @@ describe('PortfolioPage', () => {
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
     expect(view.text()).toContain('Cash 400.00 · Equity 1060.00 · PnL 60.00 · Today 5.00');
+    view.unmount();
+  });
+
+  test('falls back for an open order without an id', async () => {
+    const { api } = fakeApi();
+    api.openOrders = async () => [{}];
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('order');
+    view.unmount();
+  });
+
+  test('shows and cancels open orders', async () => {
+    const { api, calls } = fakeApi();
+    api.openOrders = async () => [{ clientOrderId: 'c1' }];
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('c1');
+    const cancel = [...view.queryAll('button')].find((button) => button.textContent === 'Cancel')!;
+    await click(cancel);
+    expect(calls).toContain('cancel-order');
     view.unmount();
   });
 
