@@ -62,6 +62,8 @@ import { registerTradingActions } from './host/trading/actions.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
+import { createAgentWakeup } from './host/trading/wakeup.ts';
+import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
 import { createWatchlistService, type WatchlistService } from './host/watchlist/service.ts';
@@ -966,11 +968,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * Run 与 agent session 同进程；没有 ctx.jobs/子进程/IPC。
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
+  let wakeupSink: WakeupSink | undefined;
+  ctx.inject(['agents'], (injected) => {
+    wakeupSink = createAgentWakeup(injected.get('agents'));
+    return () => { wakeupSink = undefined; };
+  });
   const tradingRuntimeFor = (root: string): TradingRuntime => {
     const path = join(root, '.dsh-invest');
     let runtime = tradingRuntimes.get(path);
     if (runtime === undefined) {
-      runtime = createTradingRuntime({ root: path });
+      runtime = createTradingRuntime({ root: path, wakeup: () => wakeupSink });
       tradingRuntimes.set(path, runtime);
     }
     return runtime;

@@ -17,10 +17,13 @@ import {
   type OrderIntent,
   type Portfolio,
   type RiskLimits,
+  type AdmissionAck,
   type RiskMode,
+  type Signal,
   type TradingAccount,
   type TradingRun,
 } from '../../shared/trading/index.ts';
+import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
@@ -63,6 +66,7 @@ export interface TradingRuntime {
   readSnapshot(runId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
   readLog(runId: string): Promise<string>;
   recover(): Promise<void>;
+  emitSignal(signal: Signal): Promise<AdmissionAck>;
   positions(accountId: string): readonly PaperPosition[];
 }
 
@@ -70,6 +74,8 @@ export interface TradingRuntime {
 export interface TradingRuntimeOptions {
   readonly root: string;
   readonly now?: () => number;
+  /** 延迟读 agents 服务；没有时信号只落盘、不唤醒。 */
+  readonly wakeup?: () => WakeupSink | undefined;
 }
 
 /** Run 的 resume 元信息。 */
@@ -144,6 +150,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     idOf: (portfolio) => portfolio.id,
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
+  const admission = createAdmissionGate({
+    sink: {
+      status: (sessionId) => options.wakeup?.()?.status(sessionId),
+      deliver: async (sessionId, route, signal) => options.wakeup?.()?.deliver(sessionId, route, signal) ?? false,
+    },
+    now,
+  });
   const runs = new Map<string, TradingRun>();
   const journals = new Map<string, RunJournal>();
   const gates = new Map<string, ReturnType<typeof createOrderGate>>();
@@ -282,7 +295,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === run.accountId);
       if (account === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
-      return gate.place({
+      const result = await gate.place({
         account,
         run,
         intent: input.intent,
@@ -290,6 +303,23 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
         ...(input.killSwitch === undefined ? {} : { killSwitch: input.killSwitch }),
       });
+      if (input.dryRun !== true && result.ok) {
+        await this.emitSignal({
+          id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: run.id,
+          instrumentId: input.intent.instrumentId, kind: 'order.fill', at: now(),
+          pointer: { fromSeq: 0, toSeq: 0 }, digest: `fill ${input.intent.clientOrderId}`,
+          dedupeKey: `fill:${input.intent.clientOrderId}`, cooldownMs: 0, severity: 'attention',
+        });
+      }
+      if (input.dryRun !== true && !result.ok && result.code !== 'run-not-running') {
+        await this.emitSignal({
+          id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: run.id,
+          instrumentId: input.intent.instrumentId, kind: 'order.rejected', at: now(),
+          pointer: { fromSeq: 0, toSeq: 0 }, digest: `rejected ${input.intent.clientOrderId}: ${result.code}`,
+          dedupeKey: `rejected:${input.intent.clientOrderId}`, cooldownMs: 0, severity: 'attention',
+        });
+      }
+      return result;
     },
 
     readJournal(runId, kind) {
@@ -302,6 +332,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async readLog(runId) {
       return store.readText(`${pathOf(runOrThrow(runId))}/run.log`);
+    },
+
+    async emitSignal(signal) {
+      const run = signal.runId === undefined ? undefined : runs.get(signal.runId);
+      if (run !== undefined) {
+        await journalOf(run).append('events', { type: 'signal', signal });
+      }
+      const ack = await admission.admit(signal, { ...(run?.sessionId === undefined || run.sessionId === '' ? {} : { sessionId: run.sessionId }) });
+      if (run !== undefined) {
+        await journalOf(run).append('audit', { type: 'admission', signalId: signal.id, ack });
+      }
+      return ack;
     },
 
     async recover() {
