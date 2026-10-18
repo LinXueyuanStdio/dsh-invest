@@ -206,6 +206,12 @@ export function PreferencesDialog({
     }
   };
 
+  /** 选当前源:与开关一样立即落盘,图表马上切过去。 */
+  const chooseActive = (providerId: string): void => {
+    if (draft === undefined) return;
+    void autoSave({ ...draft, activeProvider: providerId });
+  };
+
   /** 只改一项浏览器直连源。 */
   const patchDirect = (id: string, patch: Partial<DirectProviderSettings>): void => {
     setDraft((current) => current === undefined ? current : {
@@ -426,9 +432,7 @@ export function PreferencesDialog({
             type="button"
             className="dsh-invest-dialog-use"
             aria-pressed={provider.id === draft?.activeProvider}
-            onClick={() => {
-              setDraft((current) => current === undefined ? current : { ...current, activeProvider: provider.id });
-            }}
+            onClick={() => { chooseActive(provider.id); }}
           >
             {provider.id === draft?.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
           </button>
@@ -482,9 +486,7 @@ export function PreferencesDialog({
             type="button"
             className="dsh-invest-dialog-use"
             aria-pressed={provider.id === draft?.activeProvider}
-            onClick={() => {
-              setDraft((current) => current === undefined ? current : { ...current, activeProvider: provider.id });
-            }}
+            onClick={() => { chooseActive(provider.id); }}
           >
             {provider.id === draft?.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
           </button>
@@ -546,12 +548,7 @@ export function PreferencesDialog({
             type="button"
             className="dsh-invest-dialog-use"
             aria-pressed={`${DIRECT_PREFIX}${provider.id}` === draft?.activeProvider}
-            onClick={() => {
-              setDraft((current) => current === undefined ? current : {
-                ...current,
-                activeProvider: `${DIRECT_PREFIX}${provider.id}`,
-              });
-            }}
+            onClick={() => { chooseActive(`${DIRECT_PREFIX}${provider.id}`); }}
           >
             {`${DIRECT_PREFIX}${provider.id}` === draft?.activeProvider
               ? t('prefs.data.active')

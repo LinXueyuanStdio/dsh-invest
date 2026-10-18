@@ -25,7 +25,10 @@ export interface Study {
   language: string;
   visible: boolean;
   title: string;
-  source: string;
+  /** 脚本指标源码;原生指标没有。 */
+  source?: string;
+  /** Vela 原生指标类型(与 source 互斥);例如 `volume`。 */
+  nativeType?: string;
   /** 脚本声明的参数覆盖;形状由引擎解释,核心只要求它是对象。 */
   inputs?: Record<string, unknown>;
 }
@@ -77,6 +80,8 @@ export interface ChartDocument {
   studies: Study[];
   drawings: Drawing[];
   reports: Report[];
+  /** 图表类型(Vela priceStyle: candles / line / area / ...);旧文件没有时用默认。 */
+  priceStyle?: string;
   /** 未知字段读取时保留(见文件头)。 */
   [key: string]: unknown;
 }

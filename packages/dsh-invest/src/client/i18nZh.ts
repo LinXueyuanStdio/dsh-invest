@@ -61,6 +61,8 @@ export const DICT_ZH = {
   'chart.notice.restoreFailed': '图上的画线/指标未能恢复:{reason}',
   'chart.notice.saveFailed': '画线未能保存:{message}',
   'chart.notice.drawingsDisabled': '文档未读到,画线暂不保存(刷新重试)',
+  'chart.notice.studiesFailed': '指标未能保存:{message}',
+  'chart.notice.chartTypeFailed': '图表类型未能保存:{message}',
   'chart.notice.marketFailed': '市场变更未能保存,刷新后会恢复为文档里的市场',
 
   'prefs.close': '关闭',

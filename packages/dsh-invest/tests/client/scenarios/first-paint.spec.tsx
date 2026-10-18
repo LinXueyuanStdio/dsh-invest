@@ -483,6 +483,67 @@ describe('失败面:不留在永恒的转圈', () => {
   });
 });
 
+describe('指标与图表类型也写回文档', () => {
+  it('Vela 指标事件 → studies 整份提交', async () => {
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    controller().emitStudies([
+      { id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)' },
+    ]);
+    await microtasks();
+    expect(server.commits.at(-1)?.patch).toEqual({
+      studies: [{ id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)' }],
+    });
+    view.unmount();
+    await microtasks();
+  });
+
+  it('指标写回时读失败:第一行给出可读告警,图不消失', async () => {
+    mountServer({ failReadsAfter: 1 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitStudies([
+        { id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)' },
+      ]);
+      for (let index = 0; index < 20; index += 1) await Promise.resolve();
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.notice.studiesFailed'].replace('{message}', ''));
+    expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    view.unmount();
+    await microtasks();
+  });
+
+  it('图表类型写回时读失败:第一行给出可读告警', async () => {
+    mountServer({ failReadsAfter: 1 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitPriceStyle('line');
+      for (let index = 0; index < 20; index += 1) await Promise.resolve();
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.notice.chartTypeFailed'].replace('{message}', ''));
+    view.unmount();
+    await microtasks();
+  });
+
+  it('Vela 图表类型事件 → priceStyle 提交', async () => {
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    controller().emitPriceStyle('line');
+    await microtasks();
+    expect(server.commits.at(-1)?.patch).toEqual({ priceStyle: 'line' });
+    view.unmount();
+    await microtasks();
+  });
+});
+
 describe('卸载有上限:挂住的提交不能钉住 Vela', () => {
   it('提交永不结算时,1 秒后仍然 stop + destroy', async () => {
     vi.useFakeTimers();

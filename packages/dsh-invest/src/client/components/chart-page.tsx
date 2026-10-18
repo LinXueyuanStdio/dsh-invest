@@ -29,7 +29,7 @@ import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import { DEFAULT_SETTINGS, DIRECT_PREFIX, providerSymbol } from '../../shared/settings.ts';
 import type { ScriptingEngine } from '@luxalgo/vela';
-import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../shared/document.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import type { ChartController, ChartStatus } from '../chart/controller.ts';
@@ -49,6 +49,8 @@ export interface ChartPageProps {
 interface PageDocument {
   readonly symbol: string;
   readonly timeframe: string;
+  /** Vela priceStyle(candles/line/...);旧文档没有时用默认。 */
+  readonly priceStyle?: string;
   readonly source: ReadResult['source'];
   /** 读失败(不是"读到了一份默认文档")。 */
   readonly degraded: boolean;
@@ -101,6 +103,30 @@ function providerIdOf(symbol: string): string {
   }
   // 没有 .HOST 的是浏览器直连;activeProvider 用 direct: 前缀与同名宿主源区分。
   return provider === '' ? DEFAULT_SETTINGS.activeProvider : `${DIRECT_PREFIX}${provider.toLowerCase()}`;
+}
+
+/**
+ * 换数据源时把当前 ticker 折成目标源能认的写法。
+ *
+ * 同一枚币在不同源的符号不同(Binance `BTCUSDT`、Coinbase `BTC-USD`、
+ * Hyperliquid `BTC`)。直接把 `BTC` 带进 `BINANCE.HOST` 会得到一个不存在的
+ * 标的,表现是「设为当前后图没变」。
+ * @param providerId - 设置里的 activeProvider(host 或 direct: 前缀)。
+ * @param current - 当前 ticker。
+ * @returns 目标源的 ticker。
+ */
+export function tickerForProvider(providerId: string, current: string): string {
+  const ticker = current.trim().toUpperCase();
+  if (ticker === '') return ticker;
+  const base = ticker
+    .replace(/-USD$/, '')
+    .replace(/USDT$/, '')
+    .replace(/-USDC$/, '');
+  const id = providerId.replace(/^direct:/, '').toLowerCase();
+  if (id === 'binance') return `${base}USDT`;
+  if (id === 'coinbase') return `${base}-USD`;
+  if (id === 'hyperliquid') return base;
+  return current;
 }
 
 /**
@@ -342,6 +368,42 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       }
     }
 
+    /** 写回指标整份清单;与画线同一条纪律:失败只告警,不推翻已经画出来的图。 */
+    async function persistStudies(studies: Study[]): Promise<void> {
+      if (documentStateRef.current.degraded) return;
+      try {
+        for (let attempt = 0; ; attempt += 1) {
+          const current = await documents.read();
+          if (JSON.stringify(current.document.studies) === JSON.stringify(studies)) return;
+          const result = await documents.commit({ studies }, current.revision);
+          if (result.ok) return;
+          if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
+          setNotice(t('chart.notice.studiesFailed', { message: 'message' in result ? result.message : result.code }));
+          return;
+        }
+      } catch (error) {
+        setNotice(t('chart.notice.studiesFailed', { message: describeError(error) }));
+      }
+    }
+
+    /** 写回图表类型;失败只在第一行提示,不把图切回去。 */
+    async function persistPriceStyle(priceStyle: string): Promise<void> {
+      if (documentStateRef.current.degraded) return;
+      try {
+        for (let attempt = 0; ; attempt += 1) {
+          const current = await documents.read();
+          if (current.document.priceStyle === priceStyle) return;
+          const result = await documents.commit({ priceStyle }, current.revision);
+          if (result.ok) return;
+          if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
+          setNotice(t('chart.notice.chartTypeFailed', { message: 'message' in result ? result.message : result.code }));
+          return;
+        }
+      } catch (error) {
+        setNotice(t('chart.notice.chartTypeFailed', { message: describeError(error) }));
+      }
+    }
+
     void (async () => {
       let read: ReadResult;
       let degraded = false;
@@ -361,6 +423,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         documentStateRef.current = {
           symbol: document.symbol,
           timeframe: document.timeframe,
+          ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
           source: read.source,
           degraded,
         };
@@ -375,6 +438,13 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           engines: engineFactories(engines),
           symbol: document.symbol,
           timeframe: document.timeframe,
+          ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
+          onStudiesChange: (studies) => { void persistStudies(studies); },
+          onPriceStyleChange: (style) => {
+            documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
+            setDocumentState(documentStateRef.current);
+            void persistPriceStyle(style);
+          },
           engine: engines.get('pine'),
           onMarketChange: (symbol, timeframe) => {
             const previous = documentStateRef.current;
@@ -517,7 +587,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     if (target !== undefined) {
       target.ensureProviders(providerIdsOf(saved));
       // 保留当前 ticker:设置页换的是数据源,不是标的。
-      const ticker = tickerOf(documentStateRef.current.symbol);
+      const ticker = tickerForProvider(saved.activeProvider, tickerOf(documentStateRef.current.symbol));
       const symbol = `${providerSymbol(saved.activeProvider)}:${ticker}`;
       if (ticker !== '' && symbol !== documentStateRef.current.symbol) {
         try {

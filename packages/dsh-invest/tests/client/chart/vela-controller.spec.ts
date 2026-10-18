@@ -1,0 +1,131 @@
+/**
+ * 真 Vela 控制器的事件桥:指标增删/输入、图表类型。
+ *
+ * jsdom 里不装 Vela 本体,只把 `VelaWorkspace` 换成可观察的假实现;这里断言的是
+ * 「控制器的回调有没有被 Vela 事件驱动」以及原生/脚本指标走不同入口。
+ * @module tests/client/chart/vela-controller
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const state = vi.hoisted(() => ({
+  chart: undefined as unknown,
+  created: 0,
+}));
+
+vi.mock('@luxalgo/vela/workspace', () => {
+  class Workspace {
+    private readonly cellValue: unknown;
+    constructor() {
+      state.created += 1;
+      this.cellValue = { chart: state.chart };
+    }
+    cell(): unknown { return this.cellValue; }
+    destroy(): void { /* 假实现 */ }
+  }
+  return { VelaWorkspace: Workspace };
+});
+vi.mock('@luxalgo/vela', () => ({ sharedBarStore: new Map() }));
+vi.mock('@luxalgo/vela/providers/binance', () => ({ BinanceProvider: class {} }));
+vi.mock('@luxalgo/vela/providers/coinbase', () => ({ CoinbaseProvider: class {} }));
+vi.mock('@luxalgo/vela/providers/hyperliquid', () => ({ HyperliquidProvider: class {} }));
+
+import { createVelaController } from '../../../src/client/chart/vela-controller.ts';
+import type { Study } from '../../../src/shared/document.ts';
+
+/** 一条指标句柄。 */
+function handle(id: string, source?: string, nativeType?: string) {
+  return {
+    id,
+    title: id,
+    ...(source === undefined ? {} : { source }),
+    ...(nativeType === undefined ? {} : { nativeType }),
+    visible: true,
+    inputs: [],
+    props: [],
+    inputValues: () => ({ length: 20 }),
+    propValues: () => ({}),
+  };
+}
+
+function fakeChart() {
+  const handles: ReturnType<typeof handle>[] = [];
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const addIndicator = vi.fn((source: string) => {
+    const created = handle(`s${handles.length + 1}`, source);
+    handles.push(created);
+    for (const cb of listeners.get('indicator:added') ?? []) cb({ id: created.id });
+    return created;
+  });
+  const addNativeIndicator = vi.fn((type: string) => {
+    const created = handle(`s${handles.length + 1}`, undefined, type);
+    handles.push(created);
+    for (const cb of listeners.get('indicator:added') ?? []) cb({ id: created.id });
+    return created;
+  });
+  return {
+    chart: {
+      addIndicator,
+      addNativeIndicator,
+      indicators: () => [...handles],
+      on(event: string, cb: (payload: unknown) => void) {
+        const set = listeners.get(event) ?? new Set();
+        set.add(cb);
+        listeners.set(event, set);
+        return () => { set.delete(cb); };
+      },
+      emit(event: string, payload: unknown) {
+        for (const cb of listeners.get(event) ?? []) cb(payload);
+      },
+      data: { resolve: () => ({ provider: 'binance', ticker: 'BTCUSDT' }) },
+    },
+    addIndicator,
+    addNativeIndicator,
+  };
+}
+
+beforeEach(() => { state.created = 0; });
+
+describe('指标与图表类型事件', () => {
+  it('脚本/原生指标走不同入口,事件上报完整清单与 priceStyle', async () => {
+    const fake = fakeChart();
+    state.chart = fake.chart;
+    const onStudies = vi.fn();
+    const onPriceStyle = vi.fn();
+    const controller = createVelaController(document.createElement('div'), {
+      theme: 'light',
+      providers: {},
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      onStudiesChange: onStudies,
+      onPriceStyleChange: onPriceStyle,
+    });
+    controller.mount(document.createElement('div'));
+
+    await controller.addStudy({
+      id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)',
+    });
+    expect(fake.addIndicator).toHaveBeenCalledWith('plot(close)', { language: 'pine' });
+    expect(onStudies).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 's1', source: 'plot(close)', language: 'pine' }),
+    ]);
+
+    const native: Study = {
+      id: 's2', language: 'native', visible: true, title: 'Volume', nativeType: 'volume',
+    };
+    await controller.addStudy(native);
+    expect(fake.addNativeIndicator).toHaveBeenCalledWith('volume');
+
+    fake.chart.emit('indicator:inputs', { id: 's1' });
+    fake.chart.emit('indicator:visibility', { id: 's1' });
+    expect(onStudies).toHaveBeenCalledTimes(4);
+    fake.chart.emit('priceStyle:change', { from: 'candles', to: 'line' });
+    expect(onPriceStyle).toHaveBeenCalledWith('line');
+
+    await expect(controller.addStudy({
+      id: 'bad', language: 'pine', visible: true, title: 'empty',
+    })).rejects.toThrow(/既没有源码也没有原生类型/);
+    controller.destroy();
+    expect(state.created).toBe(1);
+  });
+});

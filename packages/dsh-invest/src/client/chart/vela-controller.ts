@@ -243,6 +243,12 @@ export interface VelaControllerOptions {
   readonly drawings?: Drawing[];
   /** 挂载时铺到图上的脚本指标(刷新恢复)。 */
   readonly studies?: readonly Study[];
+  /** 初始图表类型(Vela priceStyle);旧文档没有时用 Vela 默认。 */
+  readonly priceStyle?: string;
+  /** 指标增删/输入变化时上报整份指标清单(用于写回文档)。 */
+  readonly onStudiesChange?: (studies: Study[]) => void;
+  /** 图表类型变化时上报新的 priceStyle。 */
+  readonly onPriceStyleChange?: (priceStyle: string) => void;
   /** 批引擎(`run_script` 用);缺席时 `runScript` 报 `engine-missing`。 */
   readonly engine?: InvestEngine;
   /**
@@ -268,6 +274,8 @@ export function createVelaController(
   let workspace: VelaWorkspace | undefined;
   let cell: ChartCell | undefined;
   let observer: MutationObserver | undefined;
+  let unsubscribeStudies: (() => void) | undefined;
+  let unsubscribePriceStyle: (() => void) | undefined;
   let unsubscribeMarket: (() => void) | undefined;
   let currentTheme: VelaThemeName = options.theme;
   let mounted = false;
@@ -343,6 +351,31 @@ export function createVelaController(
     return () => { for (const off of offs) off(); };
   }
 
+  /** 把文档里的一条指标铺回图上;原生指标与脚本指标走不同入口。 */
+  function addStudyTo(chart: ReturnType<typeof currentCell>['chart'], study: Study): void {
+    if (study.nativeType !== undefined && study.nativeType !== '') {
+      chart.addNativeIndicator(study.nativeType);
+      return;
+    }
+    if (study.source === undefined || study.source === '') {
+      throw new Error(`指标 ${study.id} 既没有源码也没有原生类型`);
+    }
+    chart.addIndicator(study.source, { language: study.language });
+  }
+
+  /** 当前图上的指标,折回文档形态。 */
+  function studiesOf(): Study[] {
+    return currentCell().chart.indicators().map((handle) => ({
+      id: handle.id,
+      language: handle.source === undefined ? 'native' : 'pine',
+      visible: handle.visible,
+      title: handle.title,
+      ...(handle.source === undefined ? {} : { source: handle.source }),
+      ...(handle.nativeType === undefined ? {} : { nativeType: handle.nativeType }),
+      inputs: handle.inputValues() as Record<string, unknown>,
+    }));
+  }
+
   const controller: ChartController = {
     mount(element) {
       // 先判已销毁:destroy 会把 mounted 复位,只判 mounted 会让"销毁后再挂载"静默
@@ -359,6 +392,7 @@ export function createVelaController(
         theme: options.theme,
         providers: options.providers,
         engines: options.engines,
+        ...(options.priceStyle === undefined ? {} : { priceStyle: options.priceStyle }),
       });
       // `layout: false` 固定一个槽位,它的身份就是 `c1` —— 这里没有"找不到"这种
       // 可恢复的情况,拿不到就是 Vela 的构造契约变了(应该在测试里炸掉)。
@@ -369,9 +403,7 @@ export function createVelaController(
       if (options.drawings !== undefined) applyDrawings(options.drawings);
       if (options.studies !== undefined) {
         // 与 `addStudy` 同一条纪律:语言来自文档,不是"最后注册的引擎"。
-        for (const study of options.studies) {
-          cell.chart.addIndicator(study.source, { language: study.language });
-        }
+        for (const study of options.studies) addStudyTo(cell.chart, study);
       }
       startThemeObserver();
 
@@ -382,6 +414,20 @@ export function createVelaController(
         unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
           report(symbol, timeframe);
         });
+      }
+      if (options.onStudiesChange !== undefined) {
+        const report = options.onStudiesChange;
+        const offs = [
+          cell.chart.on('indicator:added', () => { report(studiesOf()); }),
+          cell.chart.on('indicator:removed', () => { report(studiesOf()); }),
+          cell.chart.on('indicator:inputs', () => { report(studiesOf()); }),
+          cell.chart.on('indicator:visibility', () => { report(studiesOf()); }),
+        ];
+        unsubscribeStudies = () => { for (const off of offs) off(); };
+      }
+      if (options.onPriceStyleChange !== undefined) {
+        const report = options.onPriceStyleChange;
+        unsubscribePriceStyle = cell.chart.on('priceStyle:change', ({ to }) => { report(to); });
       }
     },
 
@@ -394,6 +440,10 @@ export function createVelaController(
       observer = undefined;
       unsubscribeMarket?.();
       unsubscribeMarket = undefined;
+      unsubscribeStudies?.();
+      unsubscribeStudies = undefined;
+      unsubscribePriceStyle?.();
+      unsubscribePriceStyle = undefined;
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;
@@ -470,7 +520,7 @@ export function createVelaController(
     async addStudy(study) {
       // 语言决定用哪个引擎跑:文档里存的 language 是权威,不能让"最后一个注册的
       // 引擎"悄悄赢(装了两个引擎时那不是用户的意图)。
-      currentCell().chart.addIndicator(study.source, { language: study.language });
+      addStudyTo(currentCell().chart, study);
     },
 
     onDrawingsChange(callback) {
