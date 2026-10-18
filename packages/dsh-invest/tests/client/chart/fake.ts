@@ -206,6 +206,7 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
     replayPlay() { /* 假实现 */ },
     replayPause() { /* 假实现 */ },
     replayStop() { /* 假实现 */ },
+    setReplayWatermark() { /* 假实现 */ },
 
     emitDrawings(drawings) {
       if (!alive) return;

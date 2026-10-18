@@ -227,6 +227,8 @@ function makeController(
       if (typeof report === 'function') report({ ...replayState });
     },
 
+    setReplayWatermark() { /* 假实现 */ },
+
     emitStatus(status) {
       for (const listener of [...statusListeners]) listener(status);
     },

@@ -366,11 +366,11 @@ export function createVelaController(
 
   /** 把文档里的一条指标铺回图上;原生指标与脚本指标走不同入口。 */
   function addStudyTo(chart: ReturnType<typeof currentCell>['chart'], study: Study): void {
-    if (study.nativeType !== undefined && study.nativeType !== '') {
+    if (study.nativeType !== undefined && study.nativeType !== null && study.nativeType !== '') {
       chart.addNativeIndicator(study.nativeType);
       return;
     }
-    if (study.source === undefined || study.source === '') {
+    if (study.source === undefined || study.source === null || study.source === '') {
       throw new Error(`指标 ${study.id} 既没有源码也没有原生类型`);
     }
     chart.addIndicator(study.source, { language: study.language });
@@ -378,15 +378,22 @@ export function createVelaController(
 
   /** 当前图上的指标,折回文档形态。 */
   function studiesOf(): Study[] {
-    return currentCell().chart.indicators().map((handle) => ({
-      id: handle.id,
-      language: handle.source === undefined ? 'native' : 'pine',
-      visible: handle.visible,
-      title: handle.title,
-      ...(handle.source === undefined ? {} : { source: handle.source }),
-      ...(handle.nativeType === undefined ? {} : { nativeType: handle.nativeType }),
-      inputs: handle.inputValues() as Record<string, unknown>,
-    }));
+    return currentCell().chart.indicators().map((handle) => {
+      // 运行时原生指标给的 `source` 是 null 而不是 undefined(类型写的是 undefined)。
+      // 直接摊进 JSON 会变成 `source: null`,宿主校验会拒绝整次保存。
+      const source = handle.source ?? '';
+      const nativeType = handle.nativeType ?? undefined;
+      return {
+        id: handle.id,
+        language: source === '' ? 'native' : 'pine',
+        visible: handle.visible,
+        title: handle.title,
+        // 原生指标显式给空串:旧宿主把它当字符串收下,新宿主按「没有源码」处理。
+        source,
+        ...(nativeType === undefined ? {} : { nativeType }),
+        inputs: handle.inputValues() as Record<string, unknown>,
+      };
+    });
   }
 
   /** 把 Vela 的回放状态折成页面面。 */
@@ -631,6 +638,10 @@ export function createVelaController(
 
     replayStop() {
       workspace?.replay.stop();
+    },
+
+    setReplayWatermark(visible) {
+      workspace?.cell(CELL_ID)?.setReplayWatermarkVisible(visible);
     },
 
     retry() {

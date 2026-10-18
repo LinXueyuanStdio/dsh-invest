@@ -126,17 +126,26 @@ export interface ProviderProxySettings {
   url: string;
 }
 
-/** 通用界面/回放偏好。 */
+/** 通用界面偏好。 */
 export interface GeneralSettings {
-  /** 回放播放间隔(ms);250–5000。 */
-  replayIntervalMs: number;
   /** 紧凑模式:减小图表 header 与画布之间的间距。 */
   compact: boolean;
+}
+
+/** 回放偏好。 */
+export interface ReplaySettings {
+  /** 播放间隔(ms);250–5000。 */
+  intervalMs: number;
+  /** 开始回放后立即自动播放。 */
+  autoPlay: boolean;
+  /** 回放时显示 Vela 的水印/状态提示。 */
+  watermark: boolean;
 }
 
 /** 一份完整的设置。 */
 export interface InvestSettings {
   general: GeneralSettings;
+  replay: ReplaySettings;
   schemaVersion: number;
   proxy: ProxySettings;
   /** 当前数据源的 provider id(不是标的里的 `BINANCE.HOST` 写法)。 */
@@ -153,13 +162,19 @@ export interface InvestSettings {
  * 需要一个能直接点保存的起点。默认关闭,所以这个值不会自己生效。
  */
 export const DEFAULT_GENERAL: GeneralSettings = {
-  replayIntervalMs: 1000,
   compact: false,
+};
+
+export const DEFAULT_REPLAY: ReplaySettings = {
+  intervalMs: 1000,
+  autoPlay: false,
+  watermark: true,
 };
 
 export const DEFAULT_SETTINGS: InvestSettings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,
   general: { ...DEFAULT_GENERAL },
+  replay: { ...DEFAULT_REPLAY },
   proxy: { enabled: false, url: 'http://127.0.0.1:7890' },
   activeProvider: BUILTIN_PROVIDERS[0]!.id,
   builtins: BUILTIN_PROVIDERS.map((preset) => ({
@@ -292,16 +307,22 @@ function normalizeDirect(raw: unknown): DirectProviderSettings[] {
   });
 }
 
-/** 规整通用偏好:数字夹在合理范围,布尔只认真值。 */
+/** 规整通用偏好。 */
 function normalizeGeneral(raw: unknown): GeneralSettings {
   const item = asRecord(raw);
-  if (item === undefined) return { ...DEFAULT_GENERAL };
-  const interval = item['replayIntervalMs'];
+  return { compact: flagOf(item?.['compact'], DEFAULT_GENERAL.compact) };
+}
+
+/** 规整回放偏好:数字夹在合理范围,布尔只认真值。 */
+function normalizeReplay(raw: unknown, legacyInterval: unknown): ReplaySettings {
+  const item = asRecord(raw);
+  const interval = item?.['intervalMs'] ?? legacyInterval;
   return {
-    replayIntervalMs: typeof interval === 'number' && Number.isFinite(interval)
+    intervalMs: typeof interval === 'number' && Number.isFinite(interval)
       ? Math.max(250, Math.min(5000, Math.round(interval)))
-      : DEFAULT_GENERAL.replayIntervalMs,
-    compact: flagOf(item['compact'], DEFAULT_GENERAL.compact),
+      : DEFAULT_REPLAY.intervalMs,
+    autoPlay: flagOf(item?.['autoPlay'], DEFAULT_REPLAY.autoPlay),
+    watermark: flagOf(item?.['watermark'], DEFAULT_REPLAY.watermark),
   };
 }
 
@@ -354,6 +375,7 @@ function defaultSettings(): InvestSettings {
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     general: { ...DEFAULT_GENERAL },
+  replay: { ...DEFAULT_REPLAY },
     proxy: { ...DEFAULT_SETTINGS.proxy },
     activeProvider: DEFAULT_SETTINGS.activeProvider,
     builtins: DEFAULT_SETTINGS.builtins.map((provider) => ({ ...provider })),
@@ -377,6 +399,7 @@ export function normalizeSettings(raw: unknown): InvestSettings {
     // 版本号由代码决定:让调用方写它等于允许把文件写成一个我们不认识的版本。
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     general: normalizeGeneral(record['general']),
+    replay: normalizeReplay(record['replay'], asRecord(record['general'])?.['replayIntervalMs']),
     proxy: normalizeProxy(record['proxy']),
     activeProvider: normalizeActive(record['activeProvider'], builtins, custom, direct),
     builtins,

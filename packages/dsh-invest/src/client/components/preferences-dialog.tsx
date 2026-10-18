@@ -26,7 +26,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { Database, Info, Network, SlidersHorizontal, X } from 'lucide-react';
+import { Database, History, Info, Network, SlidersHorizontal, X } from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import {
@@ -58,6 +58,7 @@ import type { Translate } from '../i18n.ts';
 /** 三个 tab;顺序即渲染顺序。 */
 const TABS = [
   { id: 'general', label: 'prefs.tab.general', Icon: SlidersHorizontal },
+  { id: 'replay', label: 'prefs.tab.replay', Icon: History },
   { id: 'proxy', label: 'prefs.tab.proxy', Icon: Network },
   { id: 'data', label: 'prefs.tab.data', Icon: Database },
   { id: 'about', label: 'prefs.tab.about', Icon: Info },
@@ -330,27 +331,66 @@ export function PreferencesDialog({
     </header>
   );
 
-  /** 通用页:回放、紧凑布局、语言说明与恢复默认。 */
+  /** 回放页:速度、自动播放与 Vela 自带的水印。 */
+  const replayPanel = (current: InvestSettings): ReactElement => (
+    <div className="dsh-invest-dialog-panel">
+      {sectionHead(t('prefs.tab.replay'), t('prefs.replay.desc'))}
+      <div className="dsh-invest-dialog-card">
+        <label className="dsh-invest-dialog-field">
+          <span>{t('prefs.replay.speed')}</span>
+          <select
+            className="dsh-invest-dialog-input"
+            value={current.replay.intervalMs}
+            onChange={(event) => {
+              const intervalMs = Number(event.currentTarget.value);
+              setDraft({ ...current, replay: { ...current.replay, intervalMs } });
+            }}
+          >
+            <option value={500}>{t('prefs.replay.speedFast')}</option>
+            <option value={1000}>{t('prefs.replay.speedNormal')}</option>
+            <option value={2000}>{t('prefs.replay.speedSlow')}</option>
+          </select>
+        </label>
+        <p className="dsh-invest-dialog-hint">{t('prefs.replay.hint')}</p>
+        <label className="dsh-invest-dialog-toggle-row">
+          <span className="dsh-invest-dialog-toggle-copy">
+            <span className="dsh-invest-dialog-toggle-title">{t('prefs.replay.autoPlay')}</span>
+            <span className="dsh-invest-dialog-toggle-desc">{t('prefs.replay.autoPlayDesc')}</span>
+          </span>
+          <input
+            type="checkbox"
+            className="dsh-invest-dialog-switch"
+            checked={current.replay.autoPlay}
+            onChange={(event) => {
+              const autoPlay = event.currentTarget.checked;
+              setDraft({ ...current, replay: { ...current.replay, autoPlay } });
+            }}
+          />
+        </label>
+        <label className="dsh-invest-dialog-toggle-row">
+          <span className="dsh-invest-dialog-toggle-copy">
+            <span className="dsh-invest-dialog-toggle-title">{t('prefs.replay.watermark')}</span>
+            <span className="dsh-invest-dialog-toggle-desc">{t('prefs.replay.watermarkDesc')}</span>
+          </span>
+          <input
+            type="checkbox"
+            className="dsh-invest-dialog-switch"
+            checked={current.replay.watermark}
+            onChange={(event) => {
+              const watermark = event.currentTarget.checked;
+              setDraft({ ...current, replay: { ...current.replay, watermark } });
+            }}
+          />
+        </label>
+      </div>
+    </div>
+  );
+
+  /** 通用页:紧凑布局、语言说明与恢复默认。 */
   const generalPanel = (current: InvestSettings): ReactElement => (
     <div className="dsh-invest-dialog-panel">
       {sectionHead(t('prefs.tab.general'), t('prefs.general.desc'))}
       <div className="dsh-invest-dialog-card">
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.general.replaySpeed')}</span>
-          <select
-            className="dsh-invest-dialog-input"
-            value={current.general.replayIntervalMs}
-            onChange={(event) => {
-              const replayIntervalMs = Number(event.currentTarget.value);
-              setDraft({ ...current, general: { ...current.general, replayIntervalMs } });
-            }}
-          >
-            <option value={500}>{t('prefs.general.speedFast')}</option>
-            <option value={1000}>{t('prefs.general.speedNormal')}</option>
-            <option value={2000}>{t('prefs.general.speedSlow')}</option>
-          </select>
-        </label>
-        <p className="dsh-invest-dialog-hint">{t('prefs.general.replayHint')}</p>
         <label className="dsh-invest-dialog-toggle-row">
           <span className="dsh-invest-dialog-toggle-copy">
             <span className="dsh-invest-dialog-toggle-title">{t('prefs.general.compact')}</span>
@@ -811,6 +851,8 @@ export function PreferencesDialog({
     ? undefined
     : tab === 'general'
       ? generalPanel(draft)
+      : tab === 'replay'
+      ? replayPanel(draft)
       : tab === 'proxy'
       ? proxyPanel(draft)
       : tab === 'data'
