@@ -28,7 +28,8 @@ describe('layout presets', () => {
   it('自定义 4×4 只保留选中格;至少一格', () => {
     const def = customLayout(['0-0', '0-1']);
     expect(def.cells).toHaveLength(2);
-    expect(def.areas?.[0]).toBe('r0c0 r0c1 . .');
-    expect(def.id).toContain('dsh-custom-2');
+    expect(def.areas).toEqual(['r0c0 r0c1']);
+    expect(def.rows).toHaveLength(1);
+    expect(def.id).toMatch(/^dsh-custom-/);
   });
 });

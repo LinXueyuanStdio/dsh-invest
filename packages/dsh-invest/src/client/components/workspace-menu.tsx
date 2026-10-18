@@ -6,7 +6,7 @@
  *
  * @module dsh-invest/client/components/workspace-menu
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   ChevronRight,
   Compass,
@@ -44,17 +44,29 @@ export function WorkspaceMenu(props: WorkspaceMenuProps): ReactElement {
   const { t, layouts, onNew, onSave, onPublish, onApply, onDelete, onClose } = props;
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onClose();
     };
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (popoverRef.current?.contains(target) === true) return;
+      if (target instanceof Element && target.closest('.dsh-invest-chart-workspace') !== null) return;
+      onClose();
+    };
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
   }, [onClose]);
   const visible = layouts.filter((layout) => layout.name.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
-    <div className="dsh-invest-workspace-popover" role="dialog" aria-label={t('workspace.title')}>
+    <div ref={popoverRef} className="dsh-invest-workspace-popover" role="dialog" aria-label={t('workspace.title')}>
       <div className="dsh-invest-workspace-search">
         <Search size={13} strokeWidth={1.8} aria-hidden="true" />
         <input

@@ -6,7 +6,7 @@
  * @module dsh-invest/client/components/layout-dialog
  */
 
-import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import type { LayoutDefinition } from '@luxalgo/vela/workspace';
 import type { Translate } from '../i18n.ts';
 import type { WorkspaceInfo, WorkspaceSyncKind } from '../chart/controller.ts';
@@ -66,25 +66,47 @@ export interface LayoutDialogProps {
 export function LayoutDialog(props: LayoutDialogProps): ReactElement {
   const { t, layout, position, onSelect, onCustom, onSync, onClose } = props;
   const [custom, setCustom] = useState<readonly string[]>(['0-0']);
+  const popoverRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onClose();
     };
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (popoverRef.current?.contains(target) === true) return;
+      // 触发按钮自己的 click 会 toggle;这里不能先关,否则永远打不开。
+      // 只忽略布局按钮:回放等其他 topbar action 点击时仍应关掉菜单。
+      if (target instanceof Element) {
+        const trigger = target.closest('button.vela-widget-action-left');
+        if (trigger !== null && trigger.getAttribute('aria-label') === t('layout.title')) return;
+      }
+      onClose();
+    };
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
   }, [onClose]);
 
   const toggleCustom = (key: string): void => {
     const next = custom.includes(key)
       ? custom.filter((item) => item !== key)
       : [...custom, key];
-    if (next.length === 0) return;
     setCustom(next);
-    onCustom(customLayout(next));
+  };
+
+  const applyCustom = (): void => {
+    if (custom.length === 0) return;
+    onCustom(customLayout(custom));
+    onClose();
   };
 
   return (
     <div
+      ref={popoverRef}
       className="dsh-invest-layout-popover"
       role="dialog"
       aria-label={t('layout.title')}
@@ -130,6 +152,26 @@ export function LayoutDialog(props: LayoutDialogProps): ReactElement {
             />
           );
         })}
+      </div>
+      <div className="dsh-invest-layout-custom-actions">
+        <span className="dsh-invest-layout-custom-count">{t('layout.selected', { count: custom.length })}</span>
+        <button
+          type="button"
+          className="dsh-invest-layout-custom-button"
+          onClick={() => { setCustom([]); }}
+          disabled={custom.length === 0}
+        >
+          {t('layout.clear')}
+        </button>
+        <button
+          type="button"
+          className="dsh-invest-layout-custom-button"
+          data-primary="true"
+          onClick={applyCustom}
+          disabled={custom.length === 0}
+        >
+          {t('layout.apply')}
+        </button>
       </div>
 
       <div className="dsh-invest-layout-sync">

@@ -1002,7 +1002,7 @@ const CSS = `
 
 .dsh-invest-layout-custom-button[data-primary="true"] {
   border-color: transparent;
-  background: var(--dsw-alias-brand-primary, #2962ff);
+  background: #2962ff;
   color: #fff;
 }
 
@@ -1065,7 +1065,7 @@ const CSS = `
 }
 
 .dsh-invest-layout-switch[data-on="true"] {
-  background: var(--dsw-alias-brand-primary, #2962ff);
+  background: #2962ff;
   color: #fff;
 }
 

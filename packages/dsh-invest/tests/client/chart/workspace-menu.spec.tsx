@@ -54,6 +54,8 @@ describe('WorkspaceMenu', () => {
     expect(document.querySelector('.dsh-invest-workspace-item:disabled .dsh-invest-workspace-soon')?.textContent).toBe(DICT_ZH['workspace.soon']);
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(onClose).toHaveBeenCalled();
+    await flush(() => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    expect(onClose).toHaveBeenCalledTimes(2);
     view.unmount();
 
     const empty = mount(createElement(WorkspaceMenu, {

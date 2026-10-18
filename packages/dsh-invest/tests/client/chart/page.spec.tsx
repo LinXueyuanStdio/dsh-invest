@@ -466,6 +466,8 @@ describe('布局菜单', () => {
     await flush(() => { toggle.click(); });
     expect(controller().calls.sync).toContainEqual(['symbol', true]);
     await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-layout-custom-cell')[1]!.click(); });
+    await flush(() => { document.querySelector<HTMLButtonElement>('.dsh-invest-layout-custom-button[data-primary="true"]')!.click(); });
+    expect(document.querySelector('.dsh-invest-layout-popover')).toBeNull();
     await flush(() => {
       (controller().options['onWorkspaceChange'] as (info: WorkspaceInfo) => void)({
         id: 'g2x2', label: '4', rows: 2, cols: 2, cells: 4, sync: {},
@@ -524,6 +526,19 @@ describe('工作区列表', () => {
     await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[3]!.click(); });
     const remove = document.querySelector<HTMLButtonElement>('.dsh-invest-workspace-delete')!;
     await flush(() => { remove.click(); });
+    view.unmount();
+  });
+});
+
+describe('布局弹窗开关', () => {
+  it('同一个 topbar 事件第二次到达时关闭', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    await flush(() => { window.dispatchEvent(new Event(OPEN_LAYOUT_EVENT)); });
+    expect(document.querySelector('.dsh-invest-layout-popover')).not.toBeNull();
+    await flush(() => { window.dispatchEvent(new Event(OPEN_LAYOUT_EVENT)); });
+    expect(document.querySelector('.dsh-invest-layout-popover')).toBeNull();
     view.unmount();
   });
 });
