@@ -53,6 +53,14 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
     },
   };
   const clickHandlers: Array<(event: { time: number | null }) => void> = [];
+  const chart = {
+    renderer: {
+      onClick: (cb: (event: { time: number | null }) => void) => {
+        clickHandlers.push(cb);
+        return () => {};
+      },
+    },
+  };
   const ctx = {
     symbol: 'BINANCE:BTCUSDT',
     host: document.createElement('div'),
@@ -63,14 +71,8 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
     setSymbol: vi.fn(),
     addIndicator: vi.fn(),
     dockStrip: vi.fn(() => () => {}),
-    chart: {
-      renderer: {
-        onClick: (cb: (event: { time: number | null }) => void) => {
-          clickHandlers.push(cb);
-          return () => {};
-        },
-      },
-    },
+    chart,
+    cells: [{ chart }],
     click(time: number | null) { for (const cb of clickHandlers) cb({ time }); },
     ...overrides,
   };
@@ -422,6 +424,14 @@ describe('installVelaExtensions', () => {
     inputs[1]!.dispatchEvent(new Event('change', { bubbles: true }));
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     expect(replay.start).toHaveBeenCalled();
+
+    const noCells = fakeContext();
+    delete (noCells.ctx as unknown as { cells?: unknown }).cells;
+    const noCellsDispose = captured.attachments[0].mount({
+      ...noCells.ctx,
+      dockStrip: () => () => {},
+    });
+    noCellsDispose();
 
     const orderCtx = fakeContext();
     orderCtx.replay.state.active = true;
