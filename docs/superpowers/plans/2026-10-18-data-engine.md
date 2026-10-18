@@ -1,11 +1,11 @@
 # M4 数据引擎与只读契约 Implementation Plan
 
-> **2026-10-18 更正（必读）**：本计划的 Workspace 部分已被
-> [`docs/mvp/phase2-full-duplex.md`](../../mvp/phase2-full-duplex.md) §2.1 取代。
+> **2026-10-18 更正（必读）**：本计划的 Workspace 部分已由当前实现取代：
 > 工作区根是**当前 agent session 的 workspace**（工具用
 > `exec.agent.session.header.cwd`，客户端用 `useSession()`，HTTP 用
 > `x-dsh-invest-session`），**不是** `workspaceRegistry.list()[0]`。执行本计划
-> Task 1 时按 phase2 §2.1 实现，不要把 registry 的第一个项目当成当前会话。
+> Task 1 时按 `packages/dsh-invest/src/host/workspace.ts` 的解析顺序实现。
+> 第二版的账户/工作区模型见 [`docs/mvp2/index.html`](../../mvp2/index.html) §04.4 / §07.4。
 > 其余 Task 2–8 仍可作为 P1 数据面的任务级参考。
 
 
