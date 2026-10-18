@@ -367,6 +367,21 @@ const CSS = `
   font-size: 12px;
 }
 
+.dsh-invest-watchlist-toast {
+  position: absolute;
+  right: 12px;
+  bottom: 52px;
+  z-index: 55;
+  max-width: 70%;
+  padding: 6px 10px;
+  color: var(--wl-text);
+  background: var(--dsw-alias-bg-elevated, #1e1f22);
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  font-size: 12px;
+}
+
 .dsh-invest-watchlist-footer {
   display: flex;
   align-items: center;

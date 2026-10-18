@@ -19,7 +19,7 @@
 
 import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 import type { GridColumnOptions } from './grid-vendor.ts';
-import type { ResolvedColumn } from './columns.ts';
+import { columnKind, type ResolvedColumn } from './columns.ts';
 import type { Translate } from './i18n.ts';
 import { displayNameOf } from './query.ts';
 
@@ -132,6 +132,7 @@ function formatAmount(value: number | undefined): string {
 function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
   const { contribution } = column;
   const id = contribution.id;
+  const kind = columnKind(id);
   const title = typeof contribution.title === 'function' ? contribution.title() : contribution.title;
   const base: GridColumnOptions = {
     id,
@@ -140,7 +141,7 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
     sorting: { enabled: true },
     cells: {},
   };
-  if (id === 'spark') {
+  if (kind === 'spark') {
     return {
       ...base,
       cells: {
@@ -162,7 +163,7 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
       },
     };
   }
-  if (id === 'name') {
+  if (kind === 'name') {
     return {
       ...base,
       cells: {
@@ -176,7 +177,7 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
       },
     };
   }
-  if (id === 'status') {
+  if (kind === 'status') {
     return {
       ...base,
       cells: {
@@ -185,7 +186,7 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
       },
     };
   }
-  if (id === 'price' || id === 'pct' || id === 'chg' || id === 'amount' || id === 'turnover' || id === 'vr') {
+  if (kind === 'price' || kind === 'pct' || kind === 'chg' || kind === 'amount' || kind === 'turnover' || kind === 'vr') {
     return {
       ...base,
       cells: {
@@ -196,13 +197,13 @@ function gridColumnOf(column: ResolvedColumn, t: Translate): GridColumnOptions {
           const numeric = typeof this.value === 'number'
             ? this.value
             : Number.NaN;
-          const direction = id === 'price'
+          const direction = kind === 'price'
             ? directionOf(Number(this.row.data['__pct']))
             : directionOf(numeric);
           return {
             textAlign: 'right',
             fontVariantNumeric: 'tabular-nums',
-            ...(id === 'price' || id === 'pct' || id === 'chg'
+            ...(kind === 'price' || kind === 'pct' || kind === 'chg'
               ? { color: `var(--wl-${direction === 'flat' ? 'flat' : direction})` }
               : { color: 'var(--wl-text-soft)' }),
           };
@@ -249,23 +250,24 @@ export function buildGridPayload(
       const id = column.contribution.id;
       const list = data[id];
       if (list === undefined) continue;
-      if (id === 'name') {
+      const kind = columnKind(id);
+      if (kind === 'name') {
         list.push(display.name);
-      } else if (id === 'price') {
+      } else if (kind === 'price') {
         list.push(quote === undefined ? '—' : quote.price);
-      } else if (id === 'pct') {
+      } else if (kind === 'pct') {
         list.push(quote === undefined ? '—' : quote.pct);
-      } else if (id === 'chg') {
+      } else if (kind === 'chg') {
         list.push(quote === undefined ? '—' : quote.chg);
-      } else if (id === 'amount') {
+      } else if (kind === 'amount') {
         list.push(formatAmount(quote?.amount));
-      } else if (id === 'turnover') {
+      } else if (kind === 'turnover') {
         list.push(formatNumber(quote?.turnover, 2, '%'));
-      } else if (id === 'vr') {
+      } else if (kind === 'vr') {
         list.push(formatNumber(quote?.vr, 2));
-      } else if (id === 'spark') {
+      } else if (kind === 'spark') {
         list.push(quote?.spark === undefined ? '' : quote.spark.join(','));
-      } else if (id === 'status') {
+      } else if (kind === 'status') {
         list.push(quote === undefined ? '—' : t(quote.stale ? 'status.stale' : 'status.normal'));
       } else {
         list.push(nodeToText(column.contribution.cell({ item, quote, t })));

@@ -9,8 +9,10 @@
 
 import type {
   ClientCtx,
+  CommandUiLike,
   CommandsLike,
   ConfigFormsFace,
+  LayoutLike,
   LocaleFace,
   NotificationsLike,
   ShortcutsLike,
@@ -85,10 +87,24 @@ export function configFormsFaceOf(value: unknown): ConfigFormsFace | undefined {
   return value as ConfigFormsFace;
 }
 
-/** `commands`。 */
+/** `layout`(面板导航)。 */
+export function layoutOf(value: unknown): LayoutLike | undefined {
+  const face = asRecord(value);
+  if (face === null) return undefined;
+  if (typeof face.openRightbar !== 'function') return undefined;
+  return value as LayoutLike;
+}
+
+/** `commands`(host 的人类命令注册表;旧版本可能存在)。 */
 export function commandsOf(value: unknown): CommandsLike | undefined {
   const face = asRecord(value);
   return face !== null && typeof face.register === 'function' ? value as CommandsLike : undefined;
+}
+
+/** `commandUi`(输入框 `/` 命令)。 */
+export function commandUiOf(value: unknown): CommandUiLike | undefined {
+  const face = asRecord(value);
+  return face !== null && typeof face.register === 'function' ? value as CommandUiLike : undefined;
 }
 
 /** `shortcuts`。 */

@@ -32,6 +32,7 @@ export interface FakeHost {
   readonly windows: Array<Record<string, unknown>>;
   readonly columns: Array<{ id: string }>;
   readonly commands: Array<Record<string, unknown>>;
+  readonly commandUiCommands: Array<Record<string, unknown>>;
   readonly shortcuts: Array<Record<string, unknown>>;
   readonly notices: Array<Record<string, unknown>>;
   readonly settingsScope: SettingsScopeLike & { readonly writes: Array<{ field: string; value: unknown }> };
@@ -61,6 +62,7 @@ export function makeHost(options: {
   const windows: Array<Record<string, unknown>> = [];
   const columns: Array<{ id: string; [key: string]: unknown }> = [];
   const commands: Array<Record<string, unknown>> = [];
+  const commandUiCommands: Array<Record<string, unknown>> = [];
   const shortcuts: Array<Record<string, unknown>> = [];
   const notices: Array<Record<string, unknown>> = [];
   const cleanups: Array<() => void> = [];
@@ -192,6 +194,10 @@ export function makeHost(options: {
       openTab: vi.fn(),
     },
     locale: localeFace,
+    layout: {
+      openRightbar: vi.fn(),
+      closeRightbar: vi.fn(),
+    },
     configForms: {
       get: () => settingsScope,
       whileServed(_namespaces: readonly string[], register: () => () => void) {
@@ -199,6 +205,15 @@ export function makeHost(options: {
       },
     },
     invest,
+    commandUi: {
+      register(command: Record<string, unknown>) {
+        commandUiCommands.push(command);
+        return () => {
+          const at = commandUiCommands.indexOf(command);
+          if (at >= 0) commandUiCommands.splice(at, 1);
+        };
+      },
+    },
     commands: {
       register(command: Record<string, unknown>) {
         commands.push(command);
@@ -254,6 +269,7 @@ export function makeHost(options: {
     windows,
     columns,
     commands,
+    commandUiCommands,
     shortcuts,
     notices,
     settingsScope,

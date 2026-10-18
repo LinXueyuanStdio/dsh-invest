@@ -164,18 +164,24 @@ describe('正文', () => {
 });
 
 describe('其它 Cordis 能力', () => {
-  it('命令与快捷键各注册一次,run 调用 openTab', () => {
+  it('命令与快捷键各注册一次,run 先展开右侧栏再开 tab', async () => {
     const host = makeHost();
     apply(host.ctx as never);
+    expect(host.commandUiCommands).toHaveLength(1);
+    expect(host.commandUiCommands[0]?.['name']).toBe('watchlist');
     expect(host.commands).toHaveLength(1);
     expect(host.commands[0]?.['name']).toBe('watchlist');
     expect(host.shortcuts).toHaveLength(1);
     (host.commands[0]?.['run'] as () => void)();
-    expect((host.services['sidebarRightTabs'] as { openTab: { mock: { calls: unknown[] } } }).openTab.mock.calls).toHaveLength(1);
+    const ui = host.commandUiCommands[0] as { ui: { run(): void } };
+    ui.ui.run();
+    await new Promise((resolve) => { setTimeout(resolve, 80); });
+    expect((host.services['sidebarRightTabs'] as { openTab: { mock: { calls: unknown[] } } }).openTab.mock.calls).toHaveLength(2);
+    expect((host.services['layout'] as { openRightbar: { mock: { calls: unknown[] } } }).openRightbar.mock.calls).toHaveLength(2);
   });
 
-  it('缺少 commands/shortcuts/notifications 不影响 tab', () => {
-    const host = makeHost({ omit: ['commands', 'shortcuts', 'notifications'] });
+  it('缺少 commandUi/commands/shortcuts/notifications 不影响 tab', () => {
+    const host = makeHost({ omit: ['commandUi', 'commands', 'shortcuts', 'notifications'] });
     expect(() => apply(host.ctx as never)).not.toThrow();
     expect(host.tabs).toHaveLength(1);
   });
@@ -226,12 +232,14 @@ describe('失败开放(内部注册抛错)', () => {
     expect(host.tabs).toHaveLength(1);
   });
 
-  it('openTab 抛错时命令/快捷键 run 不抛', () => {
+  it('openTab 抛错时命令/快捷键 run 不抛', async () => {
     const host = makeHost();
     (host.services['sidebarRightTabs'] as { openTab: () => void }).openTab = () => { throw new Error('no tab'); };
     apply(host.ctx as never);
     expect(() => (host.commands[0]?.['run'] as () => void)()).not.toThrow();
-    expect(() => (host.shortcuts[0]?.['run'] as () => void)()).not.toThrow();
+    const shortcut = host.shortcuts[0] as { resolve(): { status: string; run(): void } };
+    expect(() => shortcut.resolve().run()).not.toThrow();
+    await new Promise((resolve) => { setTimeout(resolve, 80); });
   });
 
   it('设置卡片注册进 plugins.bundle.config 并能渲染', () => {

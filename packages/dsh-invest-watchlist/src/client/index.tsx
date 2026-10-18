@@ -39,10 +39,12 @@ import { builtInColumns } from './columns.ts';
 import { boundTranslate, translateWith, createLocaleSource, type LocaleSource } from './i18n.ts';
 import { DICT_EN, DICT_ZH } from './i18n.ts';
 import {
+  commandUiOf,
   commandsOf,
   configFormsFaceOf,
   entrySeated,
   investOf,
+  layoutOf,
   localeFaceOf,
   notificationsOf,
   shortcutsOf,
@@ -165,6 +167,7 @@ export function apply(ctx: ClientCtx): void {
   const investHolder = createValueStore<InvestWorkbenchServiceLike>();
   const notificationsHolder = createValueStore<NotificationsLike>();
   const tabsHolder = createValueStore<SidebarRightTabsLike>();
+  const layoutHolder = createValueStore<{ openRightbar(track: boolean, fullscreen: boolean): void }>();
 
   const t = (key: string, params?: Record<string, string | number>): string =>
     translateWith(localeSource, key, params);
@@ -177,12 +180,31 @@ export function apply(ctx: ClientCtx): void {
     }
   };
 
-  /** 打开 tab(命令/快捷键用)。 */
+  /**
+   * 打开 tab(命令/快捷键用)。
+   *
+   * 必须先展开右侧栏:sidebar-right 的 `openTab` 只作用于**已 adopt 的会话**,
+   * 而会话是在展开时 adopt 的。顺序反了的表现是「命令执行了,面板没出现」。
+   */
   const openTab = (): void => {
     try {
-      tabsHolder.getSnapshot()?.openTab?.(WATCHLIST_TAB_ID);
+      layoutHolder.getSnapshot()?.openRightbar(true, false);
     } catch {
-      /* 宿主没有 openTab:只是少一个入口 */
+      /* 布局服务缺席:继续尝试直接开 tab */
+    }
+    const tabs = tabsHolder.getSnapshot();
+    /*
+     * 展开右侧栏是 React 状态更新;`openTab` 在 adopt 之前调用会被静默丢弃。
+     * 50ms 足够一次提交,又短到用户感知不到。拿不到 tabs 时不排这个定时器。
+     */
+    if (tabs !== undefined) {
+      setTimeout(() => {
+        try {
+          tabs.openTab?.(WATCHLIST_TAB_ID);
+        } catch {
+          /* 宿主没有 openTab:只是少一个入口 */
+        }
+      }, 50);
     }
   };
 
@@ -220,6 +242,17 @@ export function apply(ctx: ClientCtx): void {
     ))), 'dsh-invest-watchlist: settings card');
   });
 
+  // 布局:openTab 需要右侧栏先展开(见 openTab 的注释)。
+  ctx.inject(['layout'], (injected) => {
+    const layout = layoutOf(injected.get('layout'));
+    layoutHolder.set(layout === undefined ? undefined : {
+      openRightbar: (track, fullscreen) => layout.openRightbar(track, fullscreen),
+    });
+    return () => {
+      if (layoutHolder.getSnapshot() !== undefined) layoutHolder.set(undefined);
+    };
+  });
+
   // 通知:只持有服务面,不注册任何东西。
   ctx.inject(['notifications'], (injected) => {
     const face = notificationsOf(injected.get('notifications'));
@@ -230,6 +263,27 @@ export function apply(ctx: ClientCtx): void {
   });
 
   // 命令与快捷键:缺了 tab 与主表照常工作。
+  /*
+   * `/watchlist`:真正的输入框命令注册表是 `commandUi`(不是 host 的 `commands`,
+   * 后者管人类命令的执行与结果文本)。保留 `commands` 那条是给旧部署的降级 ——
+   * 两个都缺席时只是少一个入口。
+   */
+  ctx.inject(['commandUi'], (injected) => {
+    const commandUi = commandUiOf(injected.get('commandUi'));
+    if (commandUi === undefined) return;
+    try {
+      return commandUi.register({
+        name: 'watchlist',
+        label: () => t('command.open'),
+        // 真实运行时无条件调用它;不给就是 candidates 里的一条 TypeError。
+        available: () => true,
+        ui: { kind: 'action', run: () => openTab() },
+      });
+    } catch (error) {
+      console.warn(`[dsh-invest-watchlist] /watchlist 命令注册被拒:${String(error)}`);
+      return;
+    }
+  });
   ctx.inject(['commands'], (injected) => {
     const commands: CommandsLike | undefined = commandsOf(injected.get('commands'));
     if (commands === undefined) return;
@@ -240,18 +294,29 @@ export function apply(ctx: ClientCtx): void {
         run: openTab,
       });
     } catch (error) {
-      console.warn(`[dsh-invest-watchlist] /watchlist 注册被拒:${String(error)}`);
+      console.warn(`[dsh-invest-watchlist] commands.register 被拒:${String(error)}`);
       return;
     }
   });
   ctx.inject(['shortcuts'], (injected) => {
     const shortcuts = shortcutsOf(injected.get('shortcuts'));
     if (shortcuts === undefined) return;
+    const binding = { code: 'KeyW', modifiers: ['primary', 'shift'] };
     try {
       return shortcuts.register({
-        key: 'mod+shift+w',
-        description: t('shortcut.open'),
-        run: openTab,
+        id: 'dsh-invest-watchlist.open',
+        label: () => t('shortcut.open'),
+        aliases: ['watchlist', '自选'],
+        defaults: {
+          'desktop:macos': binding,
+          'desktop:windows': binding,
+          'desktop:linux': binding,
+          'web:macos': binding,
+          'web:windows': binding,
+        },
+        regions: ['page', 'editable', 'terminal'],
+        modals: [],
+        resolve: () => ({ status: 'handled', run: openTab }),
       });
     } catch (error) {
       console.warn(`[dsh-invest-watchlist] 快捷键注册被拒:${String(error)}`);

@@ -36,6 +36,7 @@ import { createWatchlistApi, type FetchLike } from '../api.ts';
 import { createWatchlistStore } from '../store.ts';
 import {
   builtInColumns,
+  columnKind,
   moveColumn,
   resolveColumns,
   withColumnVisibility,
@@ -106,6 +107,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [draft, setDraft] = useState('');
+  const [toast, setToast] = useState<string | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const api = useMemo(() => createWatchlistApi({
@@ -137,6 +139,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : GROUP_ALL;
   const view = document?.view;
   const sort = view?.sort ?? { key: 'order', dir: 'asc' as const };
+  const sortKind = columnKind(sort.key);
 
   const contributions = useMemo(() => {
     const builtIns = builtInColumns(() => t);
@@ -149,8 +152,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const items = useMemo(() => {
     if (document === undefined) return [];
     const filtered = filterItems(document, { q, groupId: activeGroup }, state.quotes);
-    return sortItems(filtered, state.quotes, document.labels, sort.key, sort.dir);
-  }, [document, q, activeGroup, state.quotes, sort.key, sort.dir]);
+    return sortItems(filtered, state.quotes, document.labels, sortKind, sort.dir);
+  }, [document, q, activeGroup, state.quotes, sortKind, sort.dir]);
 
   const stats = useMemo(
     () => groupStats(document ?? { items: [], groups: [] }, state.quotes),
@@ -172,7 +175,20 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
   }, [document, state.selected, store]);
 
-  const notify = (message: string): void => props.onNotify?.(message);
+  /*
+   * 通知有两层:外面有 `notifications` 服务就交给它;没有(这个部署里不存在该
+   * 服务)就在面板内落一条 `role=status` 的提示。两者都不做的话,「已添加」这类
+   * 结果只存在于网络面板里。
+   */
+  const notify = (message: string): void => {
+    setToast(message);
+    props.onNotify?.(message);
+  };
+  useEffect(() => {
+    if (toast === undefined) return undefined;
+    const timer = setTimeout(() => setToast(undefined), 3000);
+    return () => clearTimeout(timer);
+  }, [toast]);
   const notifyFailure = (message: string): void => notify(t('notice.failed', { message }));
 
   const addDraft = async (): Promise<void> => {
@@ -191,6 +207,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       return;
     }
     const instrumentId = raw.includes(':') ? raw : `cn:${raw}`;
+    // 已经在同组里就别发请求:这不是错误,也不该在 devtools 里留下一条 400。
+    if (document?.items.some((item) => String(item.instrumentId) === instrumentId && item.groupId === targetGroup)) {
+      notify(t('notice.alreadyExists'));
+      return;
+    }
     const ok = await store.add([{ instrumentId, groupId: targetGroup }]);
     if (ok) {
       setDraft('');
@@ -365,6 +386,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}${prefs.colorScheme === 'intl' ? ' is-intl' : ''}`,
     'data-testid': 'watchlist-surface',
   },
+  toast === undefined
+    ? null
+    : createElement('div', { className: 'dsh-invest-watchlist-toast', role: 'status' }, toast),
   createElement('div', { className: 'dsh-invest-watchlist-header' },
     createElement('span', { className: 'dsh-invest-watchlist-title' }, t('tab.title')),
     createElement('input', {
@@ -378,7 +402,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }),
     createElement('select', {
       className: 'dsh-invest-watchlist-search',
-      value: sort.key,
+      value: sortKind,
       'aria-label': t('surface.columns'),
       onChange: (event: { target: { value: string } }) => {
         if (document === undefined) return;
@@ -387,7 +411,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
     }, ...columns.filter((column) => column.visible).map((column) => createElement('option', {
       key: column.contribution.id,
-      value: column.contribution.id,
+      value: columnKind(column.contribution.id),
     }, typeof column.contribution.title === 'function'
       ? column.contribution.title()
       : column.contribution.title))),
@@ -397,7 +421,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'aria-pressed': sort.dir === 'desc',
       onClick: () => {
         if (document === undefined) return;
-        const next = withSort(view, sort.key, sort.dir === 'asc' ? 'desc' : 'asc');
+        const next = withSort(view, sortKind, sort.dir === 'asc' ? 'desc' : 'asc');
         void store.setView(next);
       },
     }, sort.dir === 'asc' ? '↑' : '↓'),

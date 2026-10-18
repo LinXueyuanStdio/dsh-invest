@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   asRecord,
+  commandUiOf,
   commandsOf,
   configFormsFaceOf,
   entrySeated,
@@ -55,6 +56,8 @@ describe('各服务面', () => {
     expect(sidebarTabsOf({ register: 1 })).toBeUndefined();
     expect(commandsOf({ register() { return () => undefined; } })).toBeDefined();
     expect(commandsOf({})).toBeUndefined();
+    expect(commandUiOf({ register() { return () => undefined; } })).toBeDefined();
+    expect(commandUiOf({})).toBeUndefined();
     expect(shortcutsOf({ register() { return () => undefined; } })).toBeDefined();
     expect(shortcutsOf({})).toBeUndefined();
     expect(notificationsOf({ notify() { return undefined; } })).toBeDefined();

@@ -40,6 +40,14 @@ describe('ContextMenu', () => {
     }));
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(close).toHaveBeenCalledTimes(1);
+    // 点在菜单内部不关闭 —— 否则 click 永远到不了菜单项。
+    const item = view.query('[role="menuitem"]');
+    if (item !== null) {
+      const inside = new Event('pointerdown', { bubbles: true });
+      item.dispatchEvent(inside);
+      // 冒泡到 document 时 target 仍是菜单项;捕获监听器在 document 上,靠 contains 判断。
+      expect(close).toHaveBeenCalledTimes(1);
+    }
     document.dispatchEvent(new Event('pointerdown'));
     expect(close).toHaveBeenCalledTimes(2);
     view.unmount();

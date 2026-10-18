@@ -8,7 +8,7 @@
  * @module dsh-invest-watchlist/client/components/context-menu
  */
 
-import { createElement, useEffect, type ReactElement } from 'react';
+import { createElement, useEffect, useRef, type ReactElement } from 'react';
 import type { RowAction } from '../actions.ts';
 
 /** 菜单 props。 */
@@ -26,8 +26,18 @@ export interface ContextMenuProps {
  * @returns 菜单节点。
  */
 export function ContextMenu(props: ContextMenuProps): ReactElement {
+  const menuRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const onPointer = (): void => props.onClose();
+    /*
+     * 点在菜单**内部**不关闭:pointerdown 是捕获阶段、且早于 click,如果这里
+     * 直接 onClose,菜单会在 click 到达菜单项之前被卸载 —— 真实浏览器里表现是
+     * 「点菜单项没有任何反应」。单测只派发 click 时看不出来。
+     */
+    const onPointer = (event: PointerEvent): void => {
+      const target = event.target;
+      if (target instanceof Node && menuRef.current?.contains(target)) return;
+      props.onClose();
+    };
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') props.onClose();
     };
@@ -54,6 +64,7 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
   }, action.label);
 
   return createElement('div', {
+    ref: menuRef,
     className: 'dsh-invest-watchlist-menu',
     role: 'menu',
     'aria-label': props.label,
