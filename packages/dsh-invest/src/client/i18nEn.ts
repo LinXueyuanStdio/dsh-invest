@@ -248,6 +248,12 @@ export const DICT_EN = {
   'trading.risk.autonomous': 'Autonomous',
   'trading.risk.human': 'Human approval',
 
+  'trading.portfolio.attach': 'Attach to session',
+  'trading.portfolio.detach': 'Detach',
+  'trading.portfolio.attached': 'Portfolio attached to this session.',
+  'trading.portfolio.detached': 'Portfolio detached.',
+  'trading.noSession': 'This page has no session id.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

@@ -121,6 +121,17 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }), 'trading.run.created');
   }
 
+  function toggleAttach(portfolio: { id: string; attachedSessionId?: string }): void {
+    const sessionId = getSessionId();
+    if (sessionId === undefined) {
+      setError(t('trading.noSession'));
+      return;
+    }
+    void perform(() => portfolio.attachedSessionId === sessionId
+      ? client!.detachPortfolio(portfolio.id)
+      : client!.attachPortfolio(portfolio.id, sessionId), portfolio.attachedSessionId === sessionId ? 'trading.portfolio.detached' : 'trading.portfolio.attached');
+  }
+
   function onOrder(event: FormEvent): void {
     event.preventDefault();
     void perform(() => client!.placeOrder({
@@ -176,7 +187,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <h3>{t('trading.portfolios')}</h3>
             <ul className="dsh-invest-trade-list">
               {state.portfolios.items.map((portfolio) => (
-                <li key={portfolio.id}>{portfolio.name} <span className="dsh-invest-trade-muted">{portfolio.slug}</span></li>
+                <li key={portfolio.id} className="dsh-invest-trade-run">
+                  <span>{portfolio.name} <span className="dsh-invest-trade-muted">{portfolio.slug}{portfolio.attachedSessionId === undefined ? '' : ' · attached'}</span></span>
+                  <span className="dsh-invest-trade-attach">
+                    <button type="button" disabled={busy} onClick={() => { toggleAttach(portfolio); }}>{t(portfolio.attachedSessionId === undefined ? 'trading.portfolio.attach' : 'trading.portfolio.detach')}</button>
+                  </span>
+                </li>
               ))}
               {state.portfolios.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
             </ul>

@@ -73,6 +73,8 @@ export interface TradingRuntime {
   addTrigger(spec: TriggerSpec): TriggerSpec;
   removeTrigger(id: string): boolean;
   listTriggers(runId?: string): readonly TriggerSpec[];
+  attachPortfolio(portfolioId: string, sessionId: string): Promise<{ value: Portfolio; revision: number }>;
+  detachPortfolio(portfolioId: string): Promise<{ value: Portfolio; revision: number }>;
   observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
   positions(accountId: string): readonly PaperPosition[];
 }
@@ -376,6 +378,22 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     listTriggers(runId) {
       return triggers.list(runId);
+    },
+
+    async attachPortfolio(portfolioId, sessionId) {
+      const snapshot = await portfolios.read();
+      const current = snapshot.items.find((item) => item.id === portfolioId);
+      if (current === undefined) throw new Error('portfolio-not-found');
+      const parsed = parsePortfolio({ ...current, attachedSessionId: sessionId });
+      if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
+      return portfolios.update(portfolioId, { attachedSessionId: sessionId }, snapshot.revision);
+    },
+
+    async detachPortfolio(portfolioId) {
+      const snapshot = await portfolios.read();
+      const current = snapshot.items.find((item) => item.id === portfolioId);
+      if (current === undefined) throw new Error('portfolio-not-found');
+      return portfolios.update(portfolioId, { attachedSessionId: undefined }, snapshot.revision);
     },
 
     async observePrice(input) {

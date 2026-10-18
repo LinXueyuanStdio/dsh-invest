@@ -71,6 +71,8 @@ export interface TradingApi {
   readState(): Promise<TradingState>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
   createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
+  attachPortfolio(portfolioId: string, sessionId: string): Promise<unknown>;
+  detachPortfolio(portfolioId: string): Promise<unknown>;
   createRun(input: CreateRunInput): Promise<TradingRun>;
   startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
@@ -156,6 +158,14 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     createPortfolio(input) {
       return post('/portfolios', input);
+    },
+
+    attachPortfolio(portfolioId, sessionId) {
+      return post(`/portfolios/${encodeURIComponent(portfolioId)}/attach`, { sessionId });
+    },
+
+    detachPortfolio(portfolioId) {
+      return post(`/portfolios/${encodeURIComponent(portfolioId)}/detach`, {});
     },
 
     async createRun(input) {

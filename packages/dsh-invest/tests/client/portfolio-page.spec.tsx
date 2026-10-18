@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { PortfolioPage } from '../../src/client/components/portfolio-page.tsx';
+import { setSessionId } from '../../src/client/shell.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import type { TradingRun } from '../../src/shared/trading/index.ts';
@@ -30,6 +31,8 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async readState() { if (options.fail === true) throw new Error('offline'); return state(options.runs); },
     async createAccount() { if (options.failWrite === 'string') throw 'write failed string'; if (options.failWrite === true) throw new Error('write failed'); calls.push('account'); return {}; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
+    async attachPortfolio() { calls.push('attach'); return {}; },
+    async detachPortfolio() { calls.push('detach'); return {}; },
     async createRun() { calls.push('run'); return run(); },
     async startRun() { calls.push('start'); return run(); },
     async pauseRun() { calls.push('pause'); return run({ status: 'paused' }); },
@@ -92,6 +95,17 @@ describe('PortfolioPage', () => {
     await click(runForm.querySelector('button'));
     expect(calls).toContain('run');
     view.unmount();
+  });
+
+  test('attaches a portfolio to the current session', async () => {
+    setSessionId('s1');
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.query('.dsh-invest-trade-attach button'));
+    expect(calls).toContain('attach');
+    view.unmount();
+    setSessionId(undefined);
   });
 
   test('creates a portfolio and a run', async () => {
