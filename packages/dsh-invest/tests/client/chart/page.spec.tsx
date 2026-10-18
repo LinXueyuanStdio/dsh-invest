@@ -273,7 +273,7 @@ describe('第一行:当前数据源 + 设置入口', () => {
 
     const bar = view.query('.dsh-invest-chart-header');
     expect(bar).not.toBeNull();
-    expect(bar?.textContent).toContain(interpolate(DICT_ZH['chart.toolbar.provider'], { provider: 'BINANCE' }));
+    expect(bar?.textContent).toContain(interpolate(DICT_ZH['chart.toolbar.provider'], { provider: 'BINANCE.HOST' }));
     expect(view.query('select')).toBeNull();
     expect(view.query('.dsh-invest-chart-symbol-input')).toBeNull();
     expect(view.query('.dsh-invest-chart-apply')).toBeNull();
@@ -297,7 +297,7 @@ describe('第一行:当前数据源 + 设置入口', () => {
     const view = mount(createElement(ChartPage, { t }));
     await settle();
     expect(view.query('.dsh-invest-chart-provider')?.textContent)
-      .toContain('MYAPI');
+      .toContain('MYAPI.HOST');
     view.unmount();
   });
 });
@@ -505,7 +505,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
     // fail open:框架、画布与降级前的当前源都在。
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(controller().options['symbol']).toBe('COINBASE.HOST:BTC-USD');
-    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE');
+    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
 
     await press(view.query('.dsh-invest-chart-settings'));
     expect(q('.dsh-invest-dialog-state').textContent)
@@ -532,7 +532,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
     );
     const view = mount(createElement(ChartPage, { t }));
     await settle();
-    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('BINANCE');
+    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('BINANCE.HOST');
 
     await press(view.query('.dsh-invest-chart-settings'));
     const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
@@ -546,7 +546,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
     expect(put?.activeProvider).toBe('coinbase');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(controller().getState().symbol).toBe('COINBASE.HOST:BTCUSDT');
-    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE');
+    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
     view.unmount();
   });
 

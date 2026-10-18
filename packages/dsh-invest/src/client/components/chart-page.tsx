@@ -125,9 +125,9 @@ function providerHintOf(settings: InvestSettings | undefined, symbol: string): s
   // 第一行是**当前图**的数据源,不是设置里「上次保存的当前源」。两者在刚打开
   // 一份已有文档时可能不同(文档是 HYPERLIQUID.HOST,设置还是出厂 BINANCE);
   // 把图说成 BINANCE 会让「为什么没有 asOf」变成一个无解的问题。
-  const provider = providerOf(symbol).toUpperCase().replace(/\.HOST$/, '');
+  const provider = providerOf(symbol).toUpperCase();
   if (provider !== '') return provider;
-  return (settings?.activeProvider ?? DEFAULT_SETTINGS.activeProvider).toUpperCase();
+  return (settings?.activeProvider ?? DEFAULT_SETTINGS.activeProvider).toUpperCase() + '.HOST';
 }
 
 /**
