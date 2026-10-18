@@ -36,6 +36,8 @@ export interface RunJournal {
   readSnapshot(name: SnapshotName): Promise<unknown | undefined>;
   /** 写人读日志；不分配 seq。 */
   log(line: string): Promise<void>;
+  /** 当前最后序号（不存在时 0）。 */
+  lastSeq(kind: JournalKind): Promise<number>;
 }
 
 /** 构造参数。 */
@@ -174,6 +176,10 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
 
     log(line) {
       return store.append(`${base}/run.log`, `${line}\n`);
+    },
+
+    async lastSeq(kind) {
+      return ensureSeq(kind);
     },
   };
 }

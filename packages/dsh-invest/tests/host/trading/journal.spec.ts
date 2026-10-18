@@ -48,6 +48,12 @@ describe('RunJournal', () => {
     await expect(journal.read('events')).rejects.toThrow();
   });
 
+  it('exposes the last sequence', async () => {
+    await expect(journal.lastSeq('events')).resolves.toBe(0);
+    await journal.append('events', { type: 'one' });
+    await expect(journal.lastSeq('events')).resolves.toBe(1);
+  });
+
   it('rejects a corrupt middle line', async () => {
     const store = createFileStore({ root });
     await store.append('runs/run_1/events.jsonl', 'not-json\n{"seq":1}\n');
