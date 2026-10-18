@@ -743,6 +743,20 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('shows read-only controls for an observer session', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    api.readState = async () => ({ ...base, portfolios: { items: [{ ...base.portfolios.items[0]!, attachedSessionId: 'other' }], revision: 1 } } as TradingState);
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('Read-only');
+    const place = [...view.queryAll('button')].find((button) => button.textContent === 'Place order') as HTMLButtonElement;
+    expect(place.disabled).toBe(true);
+    const pause = [...view.queryAll('.dsh-invest-trade-actions button')].find((button) => button.textContent === 'Pause') as HTMLButtonElement;
+    expect(pause.disabled).toBe(true);
+    view.unmount();
+  });
+
   test('prefers a running run on load', async () => {
     const view = mount(<PortfolioPage t={t} api={fakeApi({ runs: [run({ id: 'stopped', name: 'Stopped', slug: 'stopped', status: 'stopped' }), run({ id: 'live', name: 'Live', slug: 'live' })] }).api} />);
     await flush(() => {});

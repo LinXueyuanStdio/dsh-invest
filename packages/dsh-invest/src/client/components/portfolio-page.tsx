@@ -456,9 +456,17 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
 
   const activePortfolio = state?.portfolios.items.find((portfolio) => portfolio.id === portfolioId);
   const selectedRunStatus = state?.runs.find((run) => run.id === selectedRun)?.status;
+  const sessionId = getSessionId();
+  const operatorOf = (portfolioId: string): boolean => {
+    const portfolio = state?.portfolios.items.find((item) => item.id === portfolioId);
+    return portfolio?.attachedSessionId === undefined || portfolio.attachedSessionId === sessionId;
+  };
+  const selectedRunPortfolioId = state?.runs.find((run) => run.id === selectedRun)?.portfolioId;
+  const selectedIsOperator = selectedRunPortfolioId === undefined || operatorOf(selectedRunPortfolioId);
   const runAccounts = state === undefined ? [] : state.accounts.items.filter((account) => activePortfolio === undefined || activePortfolio.accountIds.includes(account.id));
   return (
     <div className="dsh-invest-root dsh-invest-trade-root">
+      {selectedIsOperator ? null : <p className="dsh-invest-trade-notice">{t('trading.readOnly')}</p>}
       <header className="dsh-invest-header">
         <h2 className="dsh-invest-title"><Wallet size={15} aria-hidden="true" /> {t('trading.title')}</h2>
         <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('chart')}>
@@ -578,13 +586,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                   <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {run.status} · {run.riskMode} · {state.accounts.items.find((account) => account.id === run.accountId)?.label ?? run.accountId} · {state.portfolios.items.find((portfolio) => portfolio.id === run.portfolioId)?.name ?? run.portfolioId}</span></span>
                   <span className="dsh-invest-trade-actions">
                     {run.status === 'running'
-                      ? <button type="button" disabled={busy} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
+                      ? <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
                       : run.status === 'stopped'
                         ? <button type="button" disabled>{t('trading.run.stopped')}</button>
                         : <button type="button" disabled={busy} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
-                    {run.status === 'stopped' ? null : <button type="button" disabled={busy} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>}
-                    <button type="button" disabled={busy} onClick={() => { reconcileRun(run); }}>{t('trading.reconcile')}</button>
-                    <button type="button" disabled={busy} onClick={() => { toggleKill(run); }}>{t(run.killSwitch === true || killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>
+                    {run.status === 'stopped' ? null : <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>}
+                    <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { reconcileRun(run); }}>{t('trading.reconcile')}</button>
+                    <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { toggleKill(run); }}>{t(run.killSwitch === true || killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>
                   </span>
                 </li>
               ))}
@@ -610,7 +618,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 <input type="checkbox" checked={reduceOnly} onChange={(event) => { setReduceOnly(event.target.checked); }} />
                 {' '}{t('trading.order.reduceOnly')}
               </label>
-              <button type="submit" disabled={busy || selectedRun === '' || selectedRunStatus !== 'running'}>{t('trading.order.place')}</button>
+              <button type="submit" disabled={busy || selectedRun === '' || selectedRunStatus !== 'running' || !selectedIsOperator}>{t('trading.order.place')}</button>
             </form>
             {selectedRun !== '' && selectedRunStatus !== 'running' ? <p className="dsh-invest-trade-muted">{t('trading.error.runNotRunning')}</p> : null}
             {pending === undefined ? null : (
@@ -672,7 +680,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                   <option value="below">below</option>
                 </select>
               ) : null}
-              <button type="submit" disabled={busy || selectedRun === ''}>{t('trading.trigger.add')}</button>
+              <button type="submit" disabled={busy || selectedRun === '' || !selectedIsOperator}>{t('trading.trigger.add')}</button>
             </form>
             <ul className="dsh-invest-trade-list">
               {triggers.map((trigger) => (

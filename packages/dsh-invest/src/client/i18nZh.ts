@@ -415,6 +415,8 @@ export const DICT_ZH = {
 
   'trading.error.portfolioInUse': '这个 Portfolio 已挂到另一个会话，先在那一边取消挂载。',
 
+  'trading.readOnly': '只读：这个 Portfolio 挂在另一个会话，交易按钮已禁用。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
