@@ -65,6 +65,20 @@ describe('ActivityPage', () => {
     expect(labels[0]).toContain('later');
     expect(labels[1]).toContain('event #4');
     expect(labels[2]).toContain('earlier');
+    const filter = view.query('.dsh-invest-activity-filter') as HTMLInputElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(filter, 'later');
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const timelineList = view.queryAll('.dsh-invest-trade-section')[0]!;
+    expect([...timelineList.querySelectorAll('li')].filter((node) => node.textContent?.includes('later'))).toHaveLength(1);
+    expect([...timelineList.querySelectorAll('li')].some((node) => node.textContent?.includes('event #4'))).toBe(false);
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(filter, '');
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await flush(() => { (view.query('.dsh-invest-activity-focus') as HTMLButtonElement).click(); });
     expect(view.text()).toContain('Focusing around event #');
     await flush(() => { (view.queryAll('.dsh-invest-activity-focus').at(-1) as HTMLButtonElement).click(); });

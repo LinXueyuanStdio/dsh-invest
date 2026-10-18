@@ -38,6 +38,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const [selectedRun, setSelectedRun] = useState('');
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [focusSeq, setFocusSeq] = useState<number | undefined>(undefined);
+  const [filter, setFilter] = useState('');
   const [approvals, setApprovals] = useState<readonly PendingApproval[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -103,7 +104,9 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       label: `${String(entry['type'] ?? 'event')}${typeof entry['seq'] === 'number' ? ` #${entry['seq']}` : ''}`,
       ...(typeof entry['seq'] === 'number' ? { seq: entry['seq'] } : {}),
     })),
-  ].sort((a, b) => b.at - a.at).slice(0, 20);
+  ].filter((entry) => filter.trim() === '' || entry.label.toLowerCase().includes(filter.trim().toLowerCase()))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 20);
 
   return (
     <div className="dsh-invest-root dsh-invest-activity-root">
@@ -120,6 +123,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null}
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.timeline')}</h3>
+        <input className="dsh-invest-activity-filter" aria-label={t('activity.filter')} placeholder={t('activity.filter')} value={filter} onChange={(event) => { setFilter(event.target.value); }} />
         <ul className="dsh-invest-trade-list">
           {timeline.map((entry, index) => (
             <li key={index} className="dsh-invest-trade-muted">
