@@ -310,6 +310,10 @@ export const DICT_EN = {
   'trading.account.mode': 'Execution mode',
   'trading.account.executor': 'Executor',
 
+  'trading.order.expires': 'Expires in {seconds}s.',
+  'trading.order.expired': 'This approval expired; place the order again.',
+  'trading.order.dismiss': 'Dismiss',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

@@ -93,6 +93,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [factsNonce, setFactsNonce] = useState(0);
   const [killed, setKilled] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
+  const [clock, setClock] = useState(() => Date.now());
 
   const [accountId, setAccountId] = useState('paper');
   const [accountLabel, setAccountLabel] = useState('Paper');
@@ -257,9 +258,20 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }, 'trading.order.placed');
   }
 
+  useEffect(() => {
+    if (pending === undefined) return undefined;
+    const timer = setInterval(() => { setClock(Date.now()); }, 1000);
+    return () => { clearInterval(timer); };
+  }, [pending]);
+
   function decidePending(outcome: 'allowed-once' | 'rejected'): void {
     const current = pending;
     if (current === undefined) return;
+    if (current.approval.expiresAt <= clock) {
+      setPending(undefined);
+      setError(t('trading.order.expired'));
+      return;
+    }
     void perform(async () => {
       await client!.decideApproval(current.approval.id, outcome);
       if (outcome === 'allowed-once') {
@@ -400,11 +412,17 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               <button type="submit" disabled={busy || selectedRun === ''}>{t('trading.order.place')}</button>
             </form>
             {pending === undefined ? null : (
-              <div className="dsh-invest-trade-pending" role="status">
+              <div className="dsh-invest-trade-pending" role="status" data-expired={pending.approval.expiresAt <= clock ? 'true' : 'false'}>
                 <p>{t('trading.order.pending')} {pending.approval.summary}</p>
+                <p className="dsh-invest-trade-muted">
+                  {pending.approval.expiresAt <= clock
+                    ? t('trading.order.expired')
+                    : t('trading.order.expires', { seconds: Math.ceil((pending.approval.expiresAt - clock) / 1000) })}
+                </p>
                 <div className="dsh-invest-trade-actions">
                   <button type="button" disabled={busy} onClick={() => { decidePending('allowed-once'); }}>{t('trading.order.approve')}</button>
                   <button type="button" disabled={busy} onClick={() => { decidePending('rejected'); }}>{t('trading.order.reject')}</button>
+                  <button type="button" disabled={busy} onClick={() => { setPending(undefined); }}>{t('trading.order.dismiss')}</button>
                 </div>
               </div>
             )}

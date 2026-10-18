@@ -25,10 +25,8 @@ export interface ApprovalOrder {
   readonly basis?: string;
 }
 
-/** 持久化条目：比公开形态多一个过期时刻。 */
-export interface StoredApproval extends PendingApproval {
-  readonly expiresAt: number;
-}
+/** 持久化条目与公开形态相同。 */
+export type StoredApproval = PendingApproval;
 
 /** 待审批公开形态。 */
 export interface PendingApproval {
@@ -38,6 +36,8 @@ export interface PendingApproval {
   readonly order: ApprovalOrder;
   readonly createdAt: number;
   readonly status: 'pending' | 'approved' | 'rejected';
+  /** 过期时刻；到点后 list/decide 都会把它当作不存在。 */
+  readonly expiresAt: number;
 }
 
 /** 队列。 */
@@ -94,11 +94,11 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
       };
       entries.set(entry.id, entry);
       try { options.onEvent?.({ type: 'approval.opened', id: entry.id, runId: entry.runId, status: entry.status }); } catch { /* 审计失败不影响队列 */ }
-      return { id: entry.id, runId: entry.runId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status };
+      return { id: entry.id, runId: entry.runId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status, expiresAt: entry.expiresAt };
     },
     list() {
       prune();
-      return [...entries.values()].map(({ expiresAt: _expiresAt, ...entry }) => entry);
+      return [...entries.values()];
     },
     decide(id, decision) {
       prune();
@@ -107,14 +107,14 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
       const next = { ...entry, status: decision === 'allowed-once' ? 'approved' as const : 'rejected' as const };
       entries.set(id, next);
       try { options.onEvent?.({ type: 'approval.decided', id: next.id, runId: next.runId, status: next.status }); } catch { /* 审计失败不影响队列 */ }
-      return { id: next.id, runId: next.runId, summary: next.summary, order: next.order, createdAt: next.createdAt, status: next.status };
+      return { id: next.id, runId: next.runId, summary: next.summary, order: next.order, createdAt: next.createdAt, status: next.status, expiresAt: next.expiresAt };
     },
     consume(id) {
       prune();
       const entry = entries.get(id);
       if (entry === undefined) return undefined;
       if (entry.status !== 'pending') entries.delete(id);
-      return { id: entry.id, runId: entry.runId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status };
+      return { id: entry.id, runId: entry.runId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status, expiresAt: entry.expiresAt };
     },
 
     snapshot() {

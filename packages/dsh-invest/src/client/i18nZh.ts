@@ -306,6 +306,10 @@ export const DICT_ZH = {
   'trading.account.mode': '执行模式',
   'trading.account.executor': '执行器',
 
+  'trading.order.expires': '还剩 {seconds} 秒。',
+  'trading.order.expired': '这条审批已过期，请重新下单。',
+  'trading.order.dismiss': '关闭',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
