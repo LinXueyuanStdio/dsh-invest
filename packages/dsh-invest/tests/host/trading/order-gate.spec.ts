@@ -1,0 +1,120 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createFileStore } from '../../../src/host/trading/file-store.ts';
+import { createRunJournal, type RunJournal } from '../../../src/host/trading/journal.ts';
+import { createOrderGate } from '../../../src/host/trading/order-gate.ts';
+import { createPaperExecutor } from '../../../src/host/trading/paper.ts';
+import { createCoreLimitsPolicy, type RiskPolicy } from '../../../src/host/trading/risk.ts';
+import {
+  DEFAULT_RISK_LIMITS,
+  parseAccount,
+  parseRun,
+  type OrderIntent,
+  type TradingAccount,
+  type TradingRun,
+} from '../../../src/shared/trading/index.ts';
+
+let root = '';
+let journal: RunJournal;
+let gate: ReturnType<typeof createOrderGate>;
+
+function account(): TradingAccount {
+  const parsed = parseAccount({
+    id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000,
+    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
+  });
+  if (!parsed.ok) throw new Error(parsed.message);
+  return parsed.value;
+}
+
+function run(status: TradingRun['status'] = 'running', riskMode: TradingRun['riskMode'] = 'autonomous'): TradingRun {
+  const parsed = parseRun({
+    id: 'r1', slug: 'btc-breakout', name: 'BTC 突破', portfolioId: 'pf1', accountId: 'a1',
+    executionMode: 'paper', status, riskMode,
+  });
+  if (!parsed.ok) throw new Error(parsed.message);
+  return parsed.value;
+}
+
+function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
+  return {
+    clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig',
+    ...overrides,
+  };
+}
+
+const ask: RiskPolicy = { id: 'test:ask', evaluate: () => ({ decision: 'ask', code: 'need-human', detail: 'ask' }) };
+
+function makeGate(policies: RiskPolicy[] = [createCoreLimitsPolicy()]) {
+  return createOrderGate({
+    policies,
+    executor: createPaperExecutor({ now: () => 1000 }),
+    journal,
+    now: () => 1000,
+  });
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-gate-'));
+  journal = createRunJournal({ store: createFileStore({ root }), runId: 'r1', now: () => 1000 });
+  gate = makeGate();
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('order gate', () => {
+  it('fills and journals intent + fill', async () => {
+    const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    expect(result).toMatchObject({ ok: true });
+    const journalRead = await journal.read('transactions');
+    expect(journalRead.records.map((record) => record.type)).toEqual(['intent', 'fill']);
+  });
+
+  it('rejects a paused run before writing', async () => {
+    const result = await gate.place({ account: account(), run: run('paused'), intent: intent(), approval: 'allowed-once' });
+    expect(result).toMatchObject({ ok: false, code: 'run-not-running' });
+    await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
+  });
+
+  it('turns ask into deny under autonomous and writes audit', async () => {
+    const result = await makeGate([ask]).place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    expect(result).toMatchObject({ ok: false, code: 'risk-requires-approval' });
+    const audit = await journal.read('audit');
+    expect(audit.records[0]).toMatchObject({ type: 'risk_rejected' });
+  });
+
+  it('fails closed when human approval is unavailable or rejected', async () => {
+    const human = run('running', 'human-approval');
+    await expect(gate.place({ account: account(), run: human, intent: intent(), approval: 'unavailable' }))
+      .resolves.toMatchObject({ ok: false, code: 'approval-unavailable' });
+    await expect(gate.place({ account: account(), run: human, intent: intent(), approval: 'rejected' }))
+      .resolves.toMatchObject({ ok: false, code: 'approval-rejected' });
+  });
+
+  it('returns the existing fill for a duplicate clientOrderId', async () => {
+    const first = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const second = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    expect(first).toMatchObject({ ok: true, duplicate: false });
+    expect(second).toMatchObject({ ok: true, duplicate: true });
+    expect((await journal.read('transactions')).records).toHaveLength(2);
+  });
+
+  it('dry run does not write or place', async () => {
+    const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once', dryRun: true });
+    expect(result).toMatchObject({ ok: true, dryRun: true });
+    await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
+  });
+
+  it('maps executor rejection to a failure and audits it', async () => {
+    const oversized = intent({ qty: 1 });
+    const result = await gate.place({ account: account(), run: run(), intent: oversized, approval: 'allowed-once' });
+    expect(result).toMatchObject({ ok: false, code: 'insufficient-funds' });
+    const audit = await journal.read('audit');
+    expect(audit.records.some((record) => record.type === 'order_rejected')).toBe(true);
+  });
+});
