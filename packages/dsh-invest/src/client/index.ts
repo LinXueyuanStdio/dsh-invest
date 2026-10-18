@@ -35,6 +35,7 @@
 import { createElement, type ReactElement } from 'react';
 import { BUILD_STAMP } from '../shared/about.ts';
 import { ChartPage } from './components/chart-page.tsx';
+import { PortfolioPage } from './components/portfolio-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { NAMESPACE, TAB_ID } from './constants.ts';
@@ -111,6 +112,7 @@ export function apply(ctx: ClientCtx): void {
    * 激活时执行图表库。
    */
   shell.setPage('chart', ChartPage);
+  shell.setPage('portfolio', PortfolioPage);
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
 
   const localeSource = createLocaleSource();

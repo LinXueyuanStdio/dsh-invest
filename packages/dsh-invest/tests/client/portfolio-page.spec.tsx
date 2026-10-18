@@ -1,0 +1,190 @@
+import { describe, expect, test } from 'vitest';
+import { PortfolioPage } from '../../src/client/components/portfolio-page.tsx';
+import { DICT_EN } from '../../src/client/i18n.ts';
+import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
+import type { TradingRun } from '../../src/shared/trading/index.ts';
+import { flush, mount } from './helpers/kit.ts';
+
+const t = (key: string): string => (DICT_EN as Record<string, string>)[key] ?? key;
+
+function run(overrides: Partial<TradingRun> = {}): TradingRun {
+  return {
+    id: 'r1', slug: 'btc', name: 'BTC', portfolioId: 'p1', accountId: 'a1',
+    executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous',
+    riskPolicies: [], riskLimitsSnapshot: { symbolAllowlist: ['BTC/USDT'] },
+    createdAt: 1, ...overrides,
+  } as TradingRun;
+}
+
+function state(runs: TradingRun[] = [run()]): TradingState {
+  return {
+    accounts: { items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }], revision: 1 },
+    portfolios: { items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }], revision: 1 },
+    runs,
+  } as unknown as TradingState;
+}
+
+function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs?: TradingRun[] } = {}) {
+  const calls: string[] = [];
+  const api = {
+    async readState() { if (options.fail === true) throw new Error('offline'); return state(options.runs); },
+    async createAccount() { if (options.failWrite === 'string') throw 'write failed string'; if (options.failWrite === true) throw new Error('write failed'); calls.push('account'); return {}; },
+    async createPortfolio() { calls.push('portfolio'); return {}; },
+    async createRun() { calls.push('run'); return run(); },
+    async startRun() { calls.push('start'); return run(); },
+    async pauseRun() { calls.push('pause'); return run({ status: 'paused' }); },
+    async stopRun() { calls.push('stop'); return run({ status: 'stopped' }); },
+    async resumeRun() { calls.push('resume'); return run(); },
+    async placeOrder() { calls.push('order'); return {}; },
+  } as TradingApi;
+  return { api, calls };
+}
+
+async function click(element: Element | null): Promise<void> {
+  await flush(() => { (element as HTMLElement).click(); });
+}
+
+describe('PortfolioPage', () => {
+  test('renders account/portfolio/run and pauses a running run', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('Paper');
+    expect(view.text()).toContain('Main');
+    expect(view.text()).toContain('running');
+    const pause = view.queryAll('.dsh-invest-trade-actions button')[0]!;
+    await click(pause);
+    expect(calls).toContain('pause');
+    view.unmount();
+  });
+
+  test('creates an account from the form', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const create = view.queryAll('.dsh-invest-trade-form button')[0]!;
+    await click(create);
+    expect(calls).toContain('account');
+    view.unmount();
+  });
+
+  test('places an order when a run is selected', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const submit = view.queryAll('.dsh-invest-trade-form button').at(-1)!;
+    await click(submit);
+    expect(calls).toContain('order');
+    view.unmount();
+  });
+
+  test('creates a run without a slug', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const runForm = view.queryAll('.dsh-invest-trade-form')[2]!;
+    const slug = runForm.querySelectorAll('input')[1] as HTMLInputElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(slug, '');
+      slug.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(runForm.querySelector('button'));
+    expect(calls).toContain('run');
+    view.unmount();
+  });
+
+  test('creates a portfolio and a run', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.queryAll('.dsh-invest-trade-form button')[1]!);
+    await click(view.queryAll('.dsh-invest-trade-form button')[2]!);
+    expect(calls).toContain('portfolio');
+    expect(calls).toContain('run');
+    view.unmount();
+  });
+
+  test('stops a run and resumes a paused run', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.queryAll('.dsh-invest-trade-actions button')[1]!);
+    expect(calls).toContain('stop');
+    view.unmount();
+    const paused = fakeApi({ runs: [run({ status: 'paused' })] });
+    const second = mount(<PortfolioPage t={t} api={paused.api} />);
+    await flush(() => {});
+    await click(second.queryAll('.dsh-invest-trade-actions button')[0]!);
+    expect(paused.calls).toContain('resume');
+    second.unmount();
+  });
+
+  test('shows unavailable without a client and a write error', async () => {
+    const noClient = mount(<PortfolioPage t={t} />);
+    await flush(() => {});
+    expect(noClient.text()).toContain('unavailable');
+    noClient.unmount();
+    const failing = fakeApi({ failWrite: true });
+    const view = mount(<PortfolioPage t={t} api={failing.api} />);
+    await flush(() => {});
+    await click(view.queryAll('.dsh-invest-trade-form button')[0]!);
+    expect(view.text()).toContain('write failed');
+    view.unmount();
+  });
+
+  test('renders empty state and surfaces a non-Error write failure', async () => {
+    const empty = fakeApi({ runs: [] });
+    const view = mount(<PortfolioPage t={t} api={empty.api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('Nothing yet.');
+    view.unmount();
+    const failing = fakeApi({ failWrite: 'string' });
+    const second = mount(<PortfolioPage t={t} api={failing.api} />);
+    await flush(() => {});
+    await click(second.queryAll('.dsh-invest-trade-form button')[0]!);
+    expect(second.text()).toContain('write failed string');
+    second.unmount();
+  });
+
+  test('refresh and back controls are harmless without a page shell', async () => {
+    const { api } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const links = view.queryAll('.dsh-invest-trade-link');
+    await click(links[0]!);
+    await click(links[1]!);
+    expect(view.text()).toContain('Trading');
+    view.unmount();
+  });
+
+  test('starts a stopped run', async () => {
+    const stopped = fakeApi({ runs: [run({ status: 'stopped' })] });
+    const view = mount(<PortfolioPage t={t} api={stopped.api} />);
+    await flush(() => {});
+    await click(view.queryAll('.dsh-invest-trade-actions button')[0]!);
+    expect(stopped.calls).toContain('start');
+    view.unmount();
+  });
+
+  test('renders empty accounts and portfolios and ignores submits without a client', async () => {
+    const empty = { accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] } as unknown as TradingState;
+    const api = { ...fakeApi().api, async readState() { return empty; } } as TradingApi;
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.queryAll('.dsh-invest-trade-muted').length).toBeGreaterThan(2);
+    view.unmount();
+    const noClient = mount(<PortfolioPage t={t} />);
+    await flush(() => {});
+    const button = noClient.query('.dsh-invest-trade-form button');
+    expect(button).toBeNull();
+    noClient.unmount();
+  });
+
+  test('shows a readable error when state cannot load', async () => {
+    const view = mount(<PortfolioPage t={t} api={fakeApi({ fail: true }).api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('offline');
+    view.unmount();
+  });
+});

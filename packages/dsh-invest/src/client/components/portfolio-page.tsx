@@ -1,0 +1,227 @@
+/**
+ * Portfolio / Run / 手工下单页。
+ *
+ * 这是 P2 的人类操作面：先建 paper 账户，再把账户挂进 Portfolio，然后在该
+ * Portfolio 下建 Run；Run 起停与手工下单都走 `/dsh-invest/trading/*`。页面只
+ * 负责表单与状态，合法性由 host 的 runtime 判定 —— 客户端不复制一份风控规则。
+ *
+ * @module dsh-invest/client/components/portfolio-page
+ */
+
+import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
+import type { TradingRun } from '../../shared/trading/index.ts';
+import type { Translate } from '../i18n.ts';
+import { getShell } from '../shell.ts';
+import type { TradingApi, TradingState } from '../trading-api.ts';
+
+/** 页面入参。 */
+export interface PortfolioPageProps {
+  /** 翻译函数。 */
+  readonly t: Translate;
+  /** 测试注入；缺省读页面壳里的客户端。 */
+  readonly api?: TradingApi;
+}
+
+/** 默认 paper 账户限额：足够跑一次手工单，同时保留核心风控的意义。 */
+const PAPER_LIMITS = {
+  symbolAllowlist: ['BTC/USDT'],
+  maxOrderNotional: 100_000,
+  maxDailyNotional: 100_000,
+  maxPositionNotional: 100_000,
+} as const;
+
+/** 读错误的一句话。 */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 交易操作页。
+ * @param props - 见 {@link PortfolioPageProps}。
+ * @returns 右侧栏正文。
+ */
+export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
+  const client = api ?? getShell()?.trading;
+  const [state, setState] = useState<TradingState | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+
+  const [accountId, setAccountId] = useState('paper');
+  const [accountLabel, setAccountLabel] = useState('Paper');
+  const [portfolioId, setPortfolioId] = useState('main');
+  const [portfolioName, setPortfolioName] = useState('Main');
+  const [runName, setRunName] = useState('BTC breakout');
+  const [runSlug, setRunSlug] = useState('btc-breakout');
+  const [selectedRun, setSelectedRun] = useState('');
+  const [instrumentId, setInstrumentId] = useState('BTC/USDT');
+  const [qty, setQty] = useState('0.01');
+  const [price, setPrice] = useState('60000');
+  const [side, setSide] = useState<'buy' | 'sell'>('buy');
+
+  const load = useCallback(async () => {
+    if (client === undefined) {
+      setError(t('trading.unavailable'));
+      return;
+    }
+    try {
+      const next = await client.readState();
+      setState(next);
+      setError(undefined);
+      const firstRun = next.runs[0];
+      setSelectedRun((current) => current === '' && firstRun !== undefined ? firstRun.id : current);
+    } catch (caught) {
+      setError(messageOf(caught));
+    }
+  }, [client, t]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function perform(task: () => Promise<unknown>, okKey = 'trading.done'): Promise<void> {
+    if (client === undefined) return;
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      await task();
+      setNotice(t(okKey));
+      await load();
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onCreateAccount(event: FormEvent): void {
+    event.preventDefault();
+    void perform(() => client!.createAccount({
+      id: accountId, label: accountLabel, executorId: 'paper', mode: 'paper',
+      balance: 10_000, limits: PAPER_LIMITS, baseRevision: state?.accounts.revision ?? 0,
+    }), 'trading.account.created');
+  }
+
+  function onCreatePortfolio(event: FormEvent): void {
+    event.preventDefault();
+    void perform(() => client!.createPortfolio({
+      id: portfolioId, name: portfolioName, slug: portfolioId,
+      accountIds: [accountId], activeAccountId: accountId,
+      baseRevision: state?.portfolios.revision ?? 0,
+    }), 'trading.portfolio.created');
+  }
+
+  function onCreateRun(event: FormEvent): void {
+    event.preventDefault();
+    void perform(() => client!.createRun({
+      portfolioId, accountId, name: runName,
+      ...(runSlug === '' ? {} : { slug: runSlug }),
+    }), 'trading.run.created');
+  }
+
+  function onOrder(event: FormEvent): void {
+    event.preventDefault();
+    void perform(() => client!.placeOrder({
+      runId: selectedRun, instrumentId, side, qty: Number(qty), limitPrice: Number(price),
+    }), 'trading.order.placed');
+  }
+
+  function runAction(run: TradingRun, action: 'start' | 'pause' | 'stop' | 'resume'): void {
+    void perform(() => {
+      if (action === 'start') return client!.startRun(run.id);
+      if (action === 'pause') return client!.pauseRun(run.id);
+      if (action === 'stop') return client!.stopRun(run.id);
+      return client!.resumeRun(run.id);
+    }, `trading.run.${action}`);
+  }
+
+  return (
+    <div className="dsh-invest-root dsh-invest-trade-root">
+      <header className="dsh-invest-header">
+        <h2 className="dsh-invest-title"><Wallet size={15} aria-hidden="true" /> {t('trading.title')}</h2>
+        <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('chart')}>
+          <ArrowLeft size={13} aria-hidden="true" /> {t('trading.back')}
+        </button>
+        <button type="button" className="dsh-invest-trade-link" onClick={() => { void load(); }}>
+          <RefreshCw size={13} aria-hidden="true" /> {t('trading.refresh')}
+        </button>
+      </header>
+      <p className="dsh-invest-intro">{t('trading.intro')}</p>
+      {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
+      {notice === undefined ? null : <p className="dsh-invest-trade-notice" role="status">{notice}</p>}
+      {state === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
+        <>
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.accounts')}</h3>
+            <ul className="dsh-invest-trade-list">
+              {state.accounts.items.map((account) => (
+                <li key={account.id}>{account.label} <span className="dsh-invest-trade-muted">{account.mode}</span></li>
+              ))}
+              {state.accounts.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
+            </ul>
+            <form className="dsh-invest-trade-form" onSubmit={onCreateAccount}>
+              <input aria-label={t('trading.account.id')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }} />
+              <input aria-label={t('trading.account.label')} value={accountLabel} onChange={(event) => { setAccountLabel(event.target.value); }} />
+              <button type="submit" disabled={busy}>{t('trading.account.create')}</button>
+            </form>
+          </section>
+
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.portfolios')}</h3>
+            <ul className="dsh-invest-trade-list">
+              {state.portfolios.items.map((portfolio) => (
+                <li key={portfolio.id}>{portfolio.name} <span className="dsh-invest-trade-muted">{portfolio.slug}</span></li>
+              ))}
+              {state.portfolios.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
+            </ul>
+            <form className="dsh-invest-trade-form" onSubmit={onCreatePortfolio}>
+              <input aria-label={t('trading.portfolio.id')} value={portfolioId} onChange={(event) => { setPortfolioId(event.target.value); }} />
+              <input aria-label={t('trading.portfolio.name')} value={portfolioName} onChange={(event) => { setPortfolioName(event.target.value); }} />
+              <button type="submit" disabled={busy}>{t('trading.portfolio.create')}</button>
+            </form>
+          </section>
+
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.runs')}</h3>
+            <form className="dsh-invest-trade-form" onSubmit={onCreateRun}>
+              <input aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
+              <input aria-label={t('trading.run.slug')} value={runSlug} onChange={(event) => { setRunSlug(event.target.value); }} />
+              <button type="submit" disabled={busy}>{t('trading.run.create')}</button>
+            </form>
+            <ul className="dsh-invest-trade-list">
+              {state.runs.map((run) => (
+                <li key={run.id} className="dsh-invest-trade-run">
+                  <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {run.status}</span></span>
+                  <span className="dsh-invest-trade-actions">
+                    {run.status === 'running'
+                      ? <button type="button" disabled={busy} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
+                      : <button type="button" disabled={busy} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
+                    <button type="button" disabled={busy} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>
+                  </span>
+                </li>
+              ))}
+              {state.runs.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
+            </ul>
+          </section>
+
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.order')}</h3>
+            <form className="dsh-invest-trade-form" onSubmit={onOrder}>
+              <select aria-label={t('trading.run.select')} value={selectedRun} onChange={(event) => { setSelectedRun(event.target.value); }}>
+                <option value="">{t('trading.run.select')}</option>
+                {state.runs.map((run) => <option key={run.id} value={run.id}>{run.name}</option>)}
+              </select>
+              <input aria-label={t('trading.order.instrument')} value={instrumentId} onChange={(event) => { setInstrumentId(event.target.value); }} />
+              <select aria-label={t('trading.order.side')} value={side} onChange={(event) => { setSide(event.target.value as 'buy' | 'sell'); }}>
+                <option value="buy">{t('trading.order.buy')}</option>
+                <option value="sell">{t('trading.order.sell')}</option>
+              </select>
+              <input aria-label={t('trading.order.qty')} value={qty} onChange={(event) => { setQty(event.target.value); }} />
+              <input aria-label={t('trading.order.price')} value={price} onChange={(event) => { setPrice(event.target.value); }} />
+              <button type="submit" disabled={busy || selectedRun === ''}>{t('trading.order.place')}</button>
+            </form>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
