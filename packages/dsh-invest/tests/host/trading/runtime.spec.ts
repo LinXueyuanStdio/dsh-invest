@@ -425,9 +425,9 @@ describe('trading runtime', () => {
     if (!custom.ok) throw new Error(custom.message);
     await runtime.accounts.create(custom.value, 1);
     await expect(runtime.testAccount('a2')).resolves.toMatchObject({ ok: false, code: 'executor-missing' });
-    runtime.executors.register({ id: 'custom', async place() { return {}; }, async probe() { throw new Error('offline'); } });
+    runtime.executors.register({ id: 'custom', modes: ['paper'], async place() { return {}; }, async probe() { throw new Error('offline'); } });
     await expect(runtime.testAccount('a2')).resolves.toMatchObject({ ok: false, code: 'probe-failed' });
-    runtime.executors.register({ id: 'silent', async place() { return {}; } });
+    runtime.executors.register({ id: 'silent', modes: ['paper'], async place() { return {}; } });
     const silent = parseAccount({ ...account(), id: 'a3', executorId: 'silent' });
     if (!silent.ok) throw new Error(silent.message);
     await runtime.accounts.create(silent.value, 2);
@@ -554,9 +554,18 @@ describe('trading runtime', () => {
     await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'two', slug: 'two' })).rejects.toThrow('run-active');
   });
 
+  it('refuses to start a live account on a paper executor', async () => {
+    const live = parseAccount({ ...account(), id: 'live1', executorId: 'paper', mode: 'live' });
+    if (!live.ok) throw new Error(live.message);
+    await seed(live.value);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'live1', name: 'live', slug: 'live-paper' });
+    await expect(runtime.startRun(run.id, 'allowed-once')).rejects.toThrow('mode-unsupported');
+    await expect(runtime.testAccount('live1')).resolves.toMatchObject({ ok: false, code: 'mode-unsupported' });
+  });
+
   it('requires a run-level approval for live autonomous', async () => {
     await seed(account('live1', 'live'));
-    runtime.executors.register({ id: 'hyperliquid', async place() { return {}; } });
+    runtime.executors.register({ id: 'hyperliquid', modes: ['testnet', 'live'], async place() { return {}; } });
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'live1', name: 'live', slug: 'live-one', riskMode: 'autonomous' });
     await expect(runtime.startRun(run.id)).rejects.toThrow('approval-rejected');
     await expect(runtime.startRun(run.id, 'allowed-once')).resolves.toMatchObject({ status: 'running' });
@@ -564,7 +573,7 @@ describe('trading runtime', () => {
 
   it('does not require run-level approval for live human-approval', async () => {
     await seed(account('live1', 'live'));
-    runtime.executors.register({ id: 'hyperliquid', async place() { return {}; } });
+    runtime.executors.register({ id: 'hyperliquid', modes: ['testnet', 'live'], async place() { return {}; } });
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'live1', name: 'live', slug: 'live-two', riskMode: 'human-approval' });
     await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
   });

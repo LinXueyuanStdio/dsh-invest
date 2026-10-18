@@ -34,7 +34,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async removeAccount() { calls.push('remove-account'); return {}; },
     async removeAccountFromPortfolio() { return {}; },
     async readAudit() { return []; },
-    async listExecutors() { return ['paper']; },
+    async listExecutors() { return [{ id: 'paper', modes: ['paper'] }]; },
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async addTrigger() { calls.push('add-trigger'); return { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }; },
@@ -114,8 +114,24 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('disables account creation when no executor supports the mode', async () => {
+    const { api } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const mode = view.query('form.dsh-invest-trade-form select[aria-label="Execution mode"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      setter?.call(mode, 'testnet');
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const create = [...view.queryAll('form.dsh-invest-trade-form button')].find((button) => button.textContent === 'Create account') as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    view.unmount();
+  });
+
   test('sends a credential reference for testnet accounts', async () => {
     const { api, calls } = fakeApi();
+    api.listExecutors = async () => [{ id: 'paper', modes: ['paper'] }, { id: 'testnet', modes: ['testnet'] }];
     let captured: CreateAccountInput | undefined;
     api.createAccount = async (input: CreateAccountInput) => { captured = input; calls.push('account'); return {}; };
     const view = mount(<PortfolioPage t={t} api={api} />);

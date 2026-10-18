@@ -13,7 +13,7 @@ import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
 import type { TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
-import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
+import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 页面入参。 */
 export interface PortfolioPageProps {
@@ -60,7 +60,7 @@ interface AccountRowProps {
   readonly account: TradingAccount;
   readonly t: Translate;
   readonly busy: boolean;
-  readonly executors: readonly string[];
+  readonly executors: readonly ExecutorInfo[];
   readonly onRisk: (mode: 'autonomous' | 'human-approval') => void;
   readonly onTest: () => void;
   readonly onRemove: () => void;
@@ -94,13 +94,18 @@ function AccountRow({ account, t, busy, executors, onRisk, onTest, onRemove, onS
         <summary>{t('trading.account.limits')}</summary>
         <div className="dsh-invest-trade-form">
           <input aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
-          <select aria-label={t('trading.account.mode')} value={mode} onChange={(event) => { setMode(event.target.value as TradingAccount['mode']); }}>
+          <select aria-label={t('trading.account.mode')} value={mode} onChange={(event) => {
+              const nextMode = event.target.value as TradingAccount['mode'];
+              setMode(nextMode);
+              const compatible = executors.find((executor) => executor.modes.includes(nextMode));
+              if (compatible !== undefined) setExecutorId(compatible.id);
+            }}>
             <option value="paper">paper</option>
             <option value="testnet">testnet</option>
             <option value="live">live</option>
           </select>
           <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); }}>
-            {executors.map((id) => <option key={id} value={id}>{id}</option>)}
+            {executors.filter((executor) => executor.modes.includes(mode)).map((executor) => <option key={executor.id} value={executor.id}>{executor.id}</option>)}
           </select>
           <input aria-label={t('trading.account.credential')} value={credentialName} placeholder={t('trading.account.credentialHint')} onChange={(event) => { setCredentialName(event.target.value); }} />
           <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
@@ -153,7 +158,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [defaultRiskMode, setDefaultRiskMode] = useState<'autonomous' | 'human-approval'>('autonomous');
   const [maxOrder, setMaxOrder] = useState(String(PAPER_LIMITS.maxOrderNotional));
   const [symbols, setSymbols] = useState('BTC/USDT');
-  const [executors, setExecutors] = useState<readonly string[]>(['paper']);
+  const [executors, setExecutors] = useState<readonly ExecutorInfo[]>([{ id: 'paper', modes: ['paper'] }]);
   const [executorId, setExecutorId] = useState('paper');
   const [accountMode, setAccountMode] = useState<'paper' | 'testnet' | 'live'>('paper');
   const [credentialName, setCredentialName] = useState('');
@@ -176,7 +181,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     try {
       const [next, available] = await Promise.all([client.readState(), client.listExecutors()]);
       setState(next);
-      setExecutors(available.length === 0 ? ['paper'] : available);
+      setExecutors(available.length === 0 ? [{ id: 'paper', modes: ['paper'] }] : available);
       setError(undefined);
       const firstRun = next.runs[0];
       setSelectedRun((current) => current === '' && firstRun !== undefined ? firstRun.id : current);
@@ -421,20 +426,25 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               <input aria-label={t('trading.account.label')} value={accountLabel} onChange={(event) => { setAccountLabel(event.target.value); }} />
               <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
               <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
-              <select aria-label={t('trading.account.mode')} value={accountMode} onChange={(event) => { setAccountMode(event.target.value as 'paper' | 'testnet' | 'live'); }}>
+              <select aria-label={t('trading.account.mode')} value={accountMode} onChange={(event) => {
+                const nextMode = event.target.value as 'paper' | 'testnet' | 'live';
+                setAccountMode(nextMode);
+                const compatible = executors.find((executor) => executor.modes.includes(nextMode));
+                if (compatible !== undefined) setExecutorId(compatible.id);
+              }}>
                 <option value="paper">paper</option>
                 <option value="testnet">testnet</option>
                 <option value="live">live</option>
               </select>
               <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); }}>
-                {executors.map((id) => <option key={id} value={id}>{id}</option>)}
+                {executors.filter((executor) => executor.modes.includes(accountMode)).map((executor) => <option key={executor.id} value={executor.id}>{executor.id}</option>)}
               </select>
               <input aria-label={t('trading.account.credential')} value={credentialName} placeholder={t('trading.account.credentialHint')} onChange={(event) => { setCredentialName(event.target.value); }} />
               <select aria-label={t('trading.account.riskMode')} value={defaultRiskMode} onChange={(event) => { setDefaultRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
                 <option value="autonomous">{t('trading.risk.autonomous')}</option>
                 <option value="human-approval">{t('trading.risk.human')}</option>
               </select>
-              <button type="submit" disabled={busy}>{t('trading.account.create')}</button>
+              <button type="submit" disabled={busy || !executors.some((executor) => executor.modes.includes(accountMode))}>{t('trading.account.create')}</button>
             </form>
           </section>
 
