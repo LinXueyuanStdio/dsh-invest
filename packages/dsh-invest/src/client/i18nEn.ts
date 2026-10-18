@@ -86,7 +86,7 @@ export const DICT_EN = {
   'prefs.proxy.url': 'Proxy URL',
   'prefs.proxy.hint': 'The proxy only applies to Host-side market-data requests (quotes and update checks); browser traffic is unaffected.',
   'prefs.proxy.socks': 'Only HTTP proxies (http://) are supported. SOCKS is out of scope; such a value falls back to a direct connection with a warning.',
-  'prefs.data.intro': 'The checkboxes decide which sources are available; “Set current” decides which one the chart switches to after saving (the ticker stays the same).',
+  'prefs.data.intro': 'The checkboxes decide which sources are available; “Set current” decides which one the chart switches to after saving (the ticker stays the same). Quotes are fetched and cached by the host; the last successful time appears only in Settings.',
   'prefs.data.label': 'Label',
   'prefs.data.baseUrl': 'Endpoint (baseUrl)',
   'prefs.data.template': 'URL template',

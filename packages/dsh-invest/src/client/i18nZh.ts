@@ -82,7 +82,7 @@ export const DICT_ZH = {
   'prefs.proxy.url': '代理地址',
   'prefs.proxy.hint': '代理只作用于 Host 侧的金融数据请求(行情与更新检查),浏览器自身的流量不受影响。',
   'prefs.proxy.socks': '只支持 HTTP 代理(http://)。SOCKS 代理不在支持范围内,填了会回退直连并告警。',
-  'prefs.data.intro': '勾选决定哪些数据源可用;「设为当前」决定保存后图表切到哪个源(标的保持不变)。',
+  'prefs.data.intro': '勾选决定哪些数据源可用;「设为当前」决定保存后图表切到哪个源(标的保持不变)。行情由宿主统一请求并缓存,最近一次成功时间只在设置里出现。',
   'prefs.data.label': '名称',
   'prefs.data.baseUrl': '接口地址(baseUrl)',
   'prefs.data.template': 'URL 模板',
