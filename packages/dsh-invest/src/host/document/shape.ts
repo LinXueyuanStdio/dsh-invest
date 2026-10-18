@@ -86,6 +86,11 @@ function parseView(raw: unknown): Checked<ChartView> {
   if (!from.ok) return from;
   const to = finiteNumber(object.value.to, 'view.to');
   if (!to.ok) return to;
+  // 一根 bar / 空视窗曾经被写进 chart.json,恢复时会把整张图压成一根。旧文件
+  // 读到这种值时归零,让界面回到默认的完整历史;下一次提交会写回可用值。
+  if (to.value <= from.value) {
+    return { ok: true, value: { ...object.value, from: 0, to: 0 } };
+  }
   return { ok: true, value: { ...object.value, from: from.value, to: to.value } };
 }
 

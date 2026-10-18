@@ -75,6 +75,11 @@ describe('默认文档', () => {
 });
 
 describe('合法文档', () => {
+  test('from === to 的视窗归零,避免恢复成一根 bar', () => {
+    const doc = ok(valid({ view: { from: 100, to: 100 } }));
+    expect(doc.view).toEqual({ from: 0, to: 0 });
+  });
+
   test('study 的 source / nativeType 都可缺席或显式给出', () => {
     const absent = ok(valid({
       studies: [{ id: 'a', language: 'pine', visible: true, title: 'x' }],
