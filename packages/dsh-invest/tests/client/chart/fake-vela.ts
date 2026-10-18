@@ -55,6 +55,8 @@ export const fake = {
   failCreate: false,
   /** 让 `mount` 抛错:模拟"控制器造出来了、但容器挂不上"。 */
   failMount: false,
+  /** 让 setSymbol 拒绝:验证切换失败有可见说明。 */
+  failSetSymbol: false,
   /** 清空(`beforeEach` 用)。 */
   reset(): void {
     fake.created.length = 0;
@@ -63,6 +65,7 @@ export const fake = {
     fake.failAddStudy = false;
     fake.failCreate = false;
     fake.failMount = false;
+    fake.failSetSymbol = false;
   },
 };
 
@@ -112,6 +115,7 @@ function makeController(
     getState: () => ({ ...state, bars: fake.bars }),
 
     async setSymbol(symbol) {
+      if (fake.failSetSymbol) throw new Error('交易所拒绝了这个标的');
       state.symbol = symbol;
     },
 

@@ -62,6 +62,34 @@ const INITIAL_DOCUMENT: PageDocument = {
 const HOST_MARK = '.HOST:';
 
 /**
+ * 数据源下拉里的选项。
+ *
+ * 直连与宿主是两条**不同**的数据路径(见设计 §05):直连由 Vela 自己的 provider
+ * 取数,宿主由 `/dsh-invest/data` 取数并缓存。两者都列出来,让用户能明确选择;
+ * 哪条路不可用由状态行回答,而不是从下拉里偷偷藏掉。
+ */
+const SOURCE_OPTIONS: readonly { readonly provider: string; readonly label: string; readonly ticker: string }[] = [
+  { provider: 'BINANCE.HOST', label: 'BINANCE.HOST · 宿主', ticker: 'BTCUSDT' },
+  { provider: 'COINBASE.HOST', label: 'COINBASE.HOST · 宿主', ticker: 'BTC-USD' },
+  { provider: 'HYPERLIQUID.HOST', label: 'HYPERLIQUID.HOST · 宿主', ticker: 'BTC' },
+  { provider: 'BINANCE', label: 'BINANCE · 直连', ticker: 'BTCUSDT' },
+  { provider: 'COINBASE', label: 'COINBASE · 直连', ticker: 'BTC-USD' },
+  { provider: 'HYPERLIQUID', label: 'HYPERLIQUID · 直连', ticker: 'BTC' },
+];
+
+/** 标的的 provider 段(`BINANCE.HOST:BTCUSDT` → `BINANCE.HOST`)。 */
+function providerOf(symbol: string): string {
+  const at = symbol.indexOf(':');
+  return at < 0 ? symbol : symbol.slice(0, at);
+}
+
+/** 标的的 ticker 段。 */
+function tickerOf(symbol: string): string {
+  const at = symbol.indexOf(':');
+  return at < 0 ? '' : symbol.slice(at + 1);
+}
+
+/**
  * 卸载时等画线落盘的上限。
  *
  * `flush()` 是一次真实的 POST:磁盘慢/网络挂住时它可能永远不 resolve,而卸载路径
@@ -158,6 +186,9 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [detail, setDetail] = useState<string | undefined>(undefined);
   /** 控制器真的挂上了没有:没有控制器时"重试"是个死按钮,不该画出来。 */
   const [canRetry, setCanRetry] = useState(false);
+  /** 数据源/标的输入框的草稿;提交前不打扰当前图。 */
+  const [draftSource, setDraftSource] = useState(providerOf(INITIAL_DOCUMENT.symbol));
+  const [draftTicker, setDraftTicker] = useState(tickerOf(INITIAL_DOCUMENT.symbol));
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
   /**
@@ -165,6 +196,12 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
    * 同一帧里连续到达 —— 用它比较"这次事件是不是真的换了市场",而不是拿 state 闭包。
    */
   const documentStateRef = useRef<PageDocument>(INITIAL_DOCUMENT);
+
+  // 文档里的市场变化(动作、工具栏、另一个标签页)都要把输入框拉回真实值。
+  useEffect(() => {
+    setDraftSource(providerOf(documentState.symbol));
+    setDraftTicker(tickerOf(documentState.symbol));
+  }, [documentState.symbol]);
 
   useEffect(() => {
     const shell = getShell();
@@ -402,8 +439,68 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   // 没有控制器时重试没有对象(init 失败),按钮藏起来而不是给一个死按钮。
   const retryable = canRetry && (status.kind === 'unavailable' || status.kind === 'unresolved');
 
+  /** 把下拉/输入框的选择交给画布;持久化由 `onMarketChange` 统一做。 */
+  const switchMarket = async (): Promise<void> => {
+    const ticker = draftTicker.trim().toUpperCase();
+    if (ticker === '') {
+      setNotice(t('chart.notice.switchEmpty'));
+      return;
+    }
+    const symbol = `${draftSource.trim().toUpperCase()}:${ticker}`;
+    if (symbol === documentState.symbol) return;
+    const target = controllerRef.current;
+    if (target === undefined) return;
+    try {
+      await target.setSymbol(symbol);
+    } catch (error) {
+      setNotice(t('chart.notice.switchFailed', { reason: describeError(error) }));
+    }
+  };
+
   return (
     <div className="dsh-invest-chart-root">
+      <div className="dsh-invest-chart-toolbar">
+        <label className="dsh-invest-chart-field">
+          <span>{t('chart.toolbar.source')}</span>
+          <select
+            className="dsh-invest-chart-source-select"
+            value={draftSource}
+            onChange={(event) => {
+              const next = event.currentTarget.value;
+              setDraftSource(next);
+              const option = SOURCE_OPTIONS.find((candidate) => candidate.provider === next);
+              if (option !== undefined) setDraftTicker(option.ticker);
+            }}
+          >
+            {SOURCE_OPTIONS.map((option) => (
+              <option key={option.provider} value={option.provider}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="dsh-invest-chart-field dsh-invest-chart-field-grow">
+          <span>{t('chart.toolbar.symbol')}</span>
+          <input
+            className="dsh-invest-chart-symbol-input"
+            value={draftTicker}
+            spellCheck={false}
+            onChange={(event) => { setDraftTicker(event.currentTarget.value); }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                void switchMarket();
+              }
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="dsh-invest-chart-apply"
+          onClick={() => { void switchMarket(); }}
+          disabled={!canRetry}
+        >
+          {t('chart.toolbar.apply')}
+        </button>
+      </div>
       <div className="dsh-invest-chart-status" role="status" data-state={status.kind}>
         <span className="dsh-invest-chart-source">
           {source}

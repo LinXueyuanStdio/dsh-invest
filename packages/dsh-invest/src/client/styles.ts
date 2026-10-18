@@ -567,6 +567,63 @@ const CSS = `
   gap: 6px;
 }
 
+.dsh-invest-chart-toolbar {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 6px;
+}
+
+.dsh-invest-chart-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-field-grow {
+  flex: 1 1 90px;
+}
+
+.dsh-invest-chart-source-select,
+.dsh-invest-chart-symbol-input {
+  min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding: 1px 5px;
+}
+
+.dsh-invest-chart-apply {
+  flex: none;
+  min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+
+.dsh-invest-chart-apply:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.dsh-invest-chart-apply:not(:disabled):hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
 .dsh-invest-chart-status {
   display: flex;
   align-items: center;

@@ -233,13 +233,83 @@ describe('文档来源与降级', () => {
   });
 });
 
+describe('数据源选择器', () => {
+  it('下拉选宿主源 + 输入 ticker,切换后控制器拿到带 .HOST 的标的', async () => {
+    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    const select = view.query('.dsh-invest-chart-source-select') as HTMLSelectElement;
+    const input = view.query('.dsh-invest-chart-symbol-input') as HTMLInputElement;
+    expect(select.value).toBe('BINANCE.HOST');
+    expect(input.value).toBe('BTCUSDT');
+
+    await flush(() => {
+      select.value = 'HYPERLIQUID.HOST';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flush(() => {
+      // 绕过 React 对 value setter 的追踪:直接赋值不会让 onChange 认为值变了。
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, 'ETH');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => {
+      (view.query('.dsh-invest-chart-apply') as HTMLButtonElement).click();
+    });
+
+    expect(controller().getState().symbol).toBe('HYPERLIQUID.HOST:ETH');
+    view.unmount();
+  });
+});
+
+describe('数据源选择器的失败/键盘路径', () => {
+  it('Enter 触发切换;空标的与 setSymbol 失败都有可见说明', async () => {
+    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    const input = view.query('.dsh-invest-chart-symbol-input') as HTMLInputElement;
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await flush(() => {
+      setter?.call(input, 'ETHUSDT');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(controller().getState().symbol).toBe('BINANCE.HOST:ETHUSDT');
+
+    await flush(() => {
+      setter?.call(input, '');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => {
+      (view.query('.dsh-invest-chart-apply') as HTMLButtonElement).click();
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.notice.switchEmpty']);
+
+    fake.failSetSymbol = true;
+    await flush(() => {
+      setter?.call(input, 'SOLUSDT');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => {
+      (view.query('.dsh-invest-chart-apply') as HTMLButtonElement).click();
+    });
+    expect(view.text()).toContain('交易所拒绝了这个标的');
+    view.unmount();
+  });
+});
+
 describe('数据来源徽标', () => {
   it('公共数据源 → 直连', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { t }));
     await settle();
-    expect(view.text()).toContain(DICT_ZH['chart.source.direct']);
-    expect(view.text()).not.toContain(DICT_ZH['chart.source.host']);
+    const badge = view.query('.dsh-invest-chart-source')?.textContent ?? '';
+    expect(badge).toContain(DICT_ZH['chart.source.direct']);
+    expect(badge).not.toContain(DICT_ZH['chart.source.host']);
     view.unmount();
   });
 
@@ -249,8 +319,9 @@ describe('数据来源徽标', () => {
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
-    expect(view.text()).toContain(DICT_ZH['chart.source.host']);
-    expect(view.text()).not.toContain(DICT_ZH['chart.source.direct']);
+    const badge = view.query('.dsh-invest-chart-source')?.textContent ?? '';
+    expect(badge).toContain(DICT_ZH['chart.source.host']);
+    expect(badge).not.toContain(DICT_ZH['chart.source.direct']);
     expect(view.text()).toContain('asOf');
     expect(view.text()).toContain(new Date(1729000000000).toISOString());
     view.unmount();

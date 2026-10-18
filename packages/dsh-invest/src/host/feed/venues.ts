@@ -165,7 +165,13 @@ export const BINANCE: Venue = {
       startTime: String(query.from),
       endTime: String(query.to),
     });
-    return { url: `https://api.binance.com/api/v3/klines?${params.toString()}` };
+    /*
+     * 用 Binance 的**公共数据端点**而不是 api.binance.com:
+     * 后者的地域限制/风控更严,在本机与部分 VPN 下会直接超时;前者是 Binance
+     * 官方给公开行情用的镜像,同样的 klines 形状。真实交易 API 不在这里,也不该
+     * 由核心持有凭据。
+     */
+    return { url: `https://data-api.binance.vision/api/v3/klines?${params.toString()}` };
   },
 
   parse(payload) {

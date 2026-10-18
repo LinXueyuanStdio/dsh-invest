@@ -102,7 +102,7 @@ describe('venue 请求构造', () => {
       limit: 200,
     });
     const url = new URL(request.url);
-    expect(url.origin).toBe('https://api.binance.com');
+    expect(url.origin).toBe('https://data-api.binance.vision');
     expect(url.pathname).toBe('/api/v3/klines');
     expect(url.searchParams.get('symbol')).toBe('BTCUSDT');
     expect(url.searchParams.get('interval')).toBe('4h');
