@@ -533,10 +533,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
          * 内部已经造了一半的 workspace,必须能从引用上拆掉 —— 否则每次重开页面都
          * 泄漏一棵 Vela(它的 ResizeObserver 与事件订阅会一直活着)。
          */
-        controller = created;
-        controllerRef.current = created;
-        created.mount(canvas);
-
         configureVelaExtensions({
           async read() {
             const current = await documents.read();
@@ -568,6 +564,10 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
             return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
           },
         });
+
+        controller = created;
+        controllerRef.current = created;
+        created.mount(canvas);
       } catch (error) {
         created?.destroy();
         controller = undefined;
