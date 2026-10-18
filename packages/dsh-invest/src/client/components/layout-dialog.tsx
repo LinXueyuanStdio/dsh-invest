@@ -28,6 +28,7 @@ const PRESETS: readonly LayoutPreset[] = [
   { id: '2v', label: '2', rows: 2, cols: 1 },
   { id: 'g1x3', label: '3', rows: 1, cols: 3 },
   { id: 'g2x2', label: '4', rows: 2, cols: 2 },
+  { id: 'dsh-5', label: '5', rows: 2, cols: 3 },
   { id: 'g2x3', label: '6', rows: 2, cols: 3 },
   { id: 'g2x4', label: '8', rows: 2, cols: 4 },
   { id: 'g3x3', label: '9', rows: 3, cols: 3 },

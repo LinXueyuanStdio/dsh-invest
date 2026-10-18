@@ -42,7 +42,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
     cell(): unknown { return this.cellValue; }
     destroy(): void { /* 假实现 */ }
   }
-  return { VelaWorkspace: Workspace };
+  return { VelaWorkspace: Workspace, registerLayout: vi.fn() };
 });
 vi.mock('@luxalgo/vela', () => ({ sharedBarStore: new Map() }));
 vi.mock('@luxalgo/vela/providers/binance', () => ({ BinanceProvider: class {} }));

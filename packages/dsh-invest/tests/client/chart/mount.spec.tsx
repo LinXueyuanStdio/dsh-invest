@@ -171,7 +171,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
     }
   }
 
-  return { VelaWorkspace: MockWorkspace };
+  return { VelaWorkspace: MockWorkspace, registerLayout: vi.fn() };
 });
 
 vi.mock('@luxalgo/vela/providers/binance', () => ({

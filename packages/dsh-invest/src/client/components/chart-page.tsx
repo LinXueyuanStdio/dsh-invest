@@ -840,6 +840,17 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     setSavedWorkspaces((current) => [entry, ...current]);
   };
 
+  const publishWorkspace = async (): Promise<void> => {
+    const state = controllerRef.current?.getWorkspaceState();
+    if (state === undefined) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(state, null, 2));
+      setNotice(t('workspace.published'));
+    } catch (error) {
+      setNotice(t('workspace.publishFailed', { message: describeError(error) }));
+    }
+  };
+
   const deleteWorkspace = async (id: string): Promise<void> => {
     const bridge = currentVelaExtensionsBridge();
     if (bridge === undefined) return;
@@ -946,6 +957,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
             setWorkspaceOpen(false);
           }}
           onSave={() => { void saveWorkspace(); }}
+          onPublish={() => { void publishWorkspace(); }}
           onApply={applyWorkspace}
           onDelete={(id) => { void deleteWorkspace(id); }}
           onClose={() => { setWorkspaceOpen(false); }}

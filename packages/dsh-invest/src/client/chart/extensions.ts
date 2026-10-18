@@ -39,6 +39,7 @@ import {
   X,
   createElement as lucideElement,
 } from 'lucide';
+import { registerLayout } from '@luxalgo/vela/workspace';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
@@ -75,6 +76,13 @@ export interface DshInvestExtensions {
   watchlist?: {
     pins?: Array<{ provider: string; ticker: string; label: string }>;
   };
+  /** 本地保存的 workspace 快照(布局/多 cell)。 */
+  workspaceLayouts?: Array<{
+    id: string;
+    name: string;
+    updatedAt: number;
+    state: unknown;
+  }>;
 }
 
 /** 页面提供给扩展的文档/设置桥;扩展不直接碰 chart.json 路由。 */
@@ -372,6 +380,23 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-close', iconMarkup(X));
   registerIcon('dsh-loader', iconMarkup(LoaderCircle));
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
+
+  // openmarket 参考图里的 5 格是 3 列 + 2 行,其中左上占两格;Vela 的矩形
+  // `layoutForGrid` 表达不了,注册一个用 grid-template-areas 的布局。
+  registerLayout({
+    id: 'dsh-5',
+    label: '5',
+    cols: [1, 1, 1],
+    rows: [1, 1],
+    areas: ['a a b', 'c d e'],
+    cells: [
+      { id: 'c1', area: 'a' },
+      { id: 'c2', area: 'b' },
+      { id: 'c3', area: 'c' },
+      { id: 'c4', area: 'd' },
+      { id: 'c5', area: 'e' },
+    ],
+  });
 
   registerWidgetAction({
     id: 'dsh-invest.replay',

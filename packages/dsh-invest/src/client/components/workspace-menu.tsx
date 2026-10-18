@@ -15,6 +15,7 @@ import {
   Save,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
@@ -32,6 +33,7 @@ export interface WorkspaceMenuProps {
   readonly layouts: readonly SavedWorkspace[];
   readonly onNew: () => void;
   readonly onSave: () => void;
+  readonly onPublish: () => void;
   readonly onApply: (id: string) => void;
   readonly onDelete: (id: string) => void;
   readonly onClose: () => void;
@@ -39,7 +41,7 @@ export interface WorkspaceMenuProps {
 
 /** workspace 菜单。 */
 export function WorkspaceMenu(props: WorkspaceMenuProps): ReactElement {
-  const { t, layouts, onNew, onSave, onApply, onDelete, onClose } = props;
+  const { t, layouts, onNew, onSave, onPublish, onApply, onDelete, onClose } = props;
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
@@ -73,6 +75,11 @@ export function WorkspaceMenu(props: WorkspaceMenuProps): ReactElement {
       <button type="button" className="dsh-invest-workspace-item" onClick={onSave}>
         <Save size={14} strokeWidth={1.8} aria-hidden="true" />
         <span>{t('workspace.save')}</span>
+      </button>
+      <button type="button" className="dsh-invest-workspace-item" onClick={onPublish}>
+        <Upload size={14} strokeWidth={1.8} aria-hidden="true" />
+        <span>{t('workspace.publish')}</span>
+        <span className="dsh-invest-workspace-soon">{t('workspace.localOnly')}</span>
       </button>
       <button type="button" className="dsh-invest-workspace-item" onClick={() => { setShowAll((open) => !open); }} aria-expanded={showAll}>
         <LayoutTemplate size={14} strokeWidth={1.8} aria-hidden="true" />
