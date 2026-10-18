@@ -28,7 +28,7 @@ const CSS = `
   --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
   --wl-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
   --wl-bg: var(--dsw-alias-bg-base, transparent);
-  --wl-bg-soft: var(--dsw-alias-bg-elevated, rgba(128, 128, 128, 0.06));
+  --wl-bg-soft: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
   --wl-text: var(--dsw-alias-label-primary, #e6e8eb);
   --wl-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);

@@ -158,7 +158,9 @@ function fixed(value: number, digits: number, locale: string): string {
 }
 
 /**
- * 价格:`>=1` 两位小数,`<1` 四位;带千分位(`81,491.04`)。
+ * 价格:0 与 `>=1` 两位小数,`<1` 四位;带千分位(`81,491.04`)。
+ *
+ * 0 用两位:四位小数只服务于「分」以下的价格,而零价格不是那种精度。
  * @param value - 数字或数字字符串。
  * @param locale - 插件语言 id。
  * @returns 单元格文本;缺失时 `—`。
@@ -166,7 +168,8 @@ function fixed(value: number, digits: number, locale: string): string {
 export function formatPrice(value: unknown, locale?: string): string {
   const numeric = numericOf(value);
   if (numeric === undefined) return MISSING;
-  return fixed(numeric, Math.abs(numeric) >= 1 ? 2 : 4, intlLocale(locale));
+  const digits = numeric === 0 || Math.abs(numeric) >= 1 ? 2 : 4;
+  return fixed(numeric, digits, intlLocale(locale));
 }
 
 /**
@@ -209,17 +212,18 @@ export function formatCompact(value: unknown, locale?: string, suffix = ''): str
  */
 export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
   /*
-   * 默认面板的表格视口约 498px:第二档(≤5)的六列加起来必须 <= 498,否则最后
-   * 一列会被 Grid 的容器裁掉(它自己 overflow:hidden)。第一档(≤3)按 360px 算。
+   * 这些是**内容**宽度,不是算术最小值:12px 等宽 + 8px 内边距下,`104,291.55`
+   * 需要约 92、`-1,234.56` 约 84、`INTRADAY` 表头约 88、`BINANCE · 1000PEPEUSDT`
+   * 约 152。档位只裁列,所以每一档的加总必须小于该档的视口(见 maxPriorityForWidth)。
    */
-  name: 132,
-  price: 84,
-  pct: 72,
-  chg: 76,
+  name: 152,
+  price: 92,
+  pct: 80,
+  chg: 84,
   amount: 96,
   turnover: 72,
-  vr: 60,
-  spark: 64,
+  vr: 68,
+  spark: 88,
   status: 56,
 };
 
@@ -264,7 +268,11 @@ export function columnPriority(id: string): number {
 }
 
 /**
- * 宽度 → 保留到哪一级。
+ * 宽度 → 保留到哪一级。档位由**内容宽度**决定,而不是「尽量多塞一列」:
+ *
+ *  · `<430`(最窄视口 ~360):name+price+pct = 324,其余交给详情/元信息行;
+ *  · `<560`(默认表格视口 498):再加 spark+chg = 496,**不含** status(那是 552);
+ *  · `>=560`:加 status = 552,正好放得下。
  *
  * `0` 表示还没量到(首帧、或 `ResizeObserver` 缺席),此时**不隐藏任何列** ——
  * 宁可横向滚动,也不要因为测量缺失把列静默吞掉。
@@ -273,8 +281,8 @@ export function columnPriority(id: string): number {
  */
 export function maxPriorityForWidth(width: number): number {
   if (!Number.isFinite(width) || width <= 0) return Number.POSITIVE_INFINITY;
-  if (width < 430) return 3;
-  if (width < 560) return 5;
+  if (width < 430) return 2;
+  if (width < 560) return 4;
   return Number.POSITIVE_INFINITY;
 }
 
