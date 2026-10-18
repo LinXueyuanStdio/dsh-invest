@@ -547,7 +547,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <ul className="dsh-invest-trade-list">
               {state.runs.map((run) => (
                 <li key={run.id} className="dsh-invest-trade-run">
-                  <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {run.status} · {run.riskMode}</span></span>
+                  <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {run.status} · {run.riskMode} · {state.accounts.items.find((account) => account.id === run.accountId)?.label ?? run.accountId} · {state.portfolios.items.find((portfolio) => portfolio.id === run.portfolioId)?.name ?? run.portfolioId}</span></span>
                   <span className="dsh-invest-trade-actions">
                     {run.status === 'running'
                       ? <button type="button" disabled={busy} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
