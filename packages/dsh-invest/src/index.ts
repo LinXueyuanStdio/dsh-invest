@@ -61,6 +61,7 @@ import { createSourceRegistry } from './host/sources/registry.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
+import { handleTradingRoute } from './host/trading/routes.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
 import { createWatchlistService, type WatchlistService } from './host/watchlist/service.ts';
@@ -342,6 +343,10 @@ export interface InvestHandlerExtras {
   updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
+  /**
+   * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Portfolio/Run/订单都走它。
+   */
+  trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
   /**
    * 自选 host 服务。缺席时 `/watchlist` 回 503(而不是 404):「这个部署没接
    * 自选存储」与「没这条路由」是两件事。
@@ -687,6 +692,15 @@ export function createInvestHandler(
         service: extras.watchlist,
         resolveScope: extras.watchlistScope,
       });
+      return;
+    }
+    if (route === '/trading' || route.startsWith('/trading/')) {
+      if (extras?.trading === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接交易运行时。');
+        return;
+      }
+      const runtime = await extras.trading(sessionHintOf(req));
+      await handleTradingRoute(req, res, route, runtime);
       return;
     }
     // `/chart` 与 `/settings` 是仅有的两条有写方法的路由,方法门在它们这里单独判。

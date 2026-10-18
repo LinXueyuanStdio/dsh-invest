@@ -1,0 +1,260 @@
+/**
+ * 交易 HTTP 面：人类页面用的账户/Portfolio/Run/订单入口。
+ *
+ * 只接受 loopback（路由器最前面已经判过一次），不接受凭据值，不返回 journal
+ * 全量。动作名保持与 host 动作一致，UI 与 agent 看到的是同一套运行时。
+ *
+ * @module dsh-invest/host/trading/routes
+ */
+
+import { randomUUID } from 'node:crypto';
+import { parseAccount, parsePortfolio, parseOrderIntent } from '../../shared/trading/index.ts';
+import type { TradingRuntime } from './runtime.ts';
+
+/** 请求最小面。 */
+interface TradingRequest {
+  readonly method?: string;
+  readonly url?: string;
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+  destroy?(): void;
+}
+
+/** 响应最小面。 */
+interface TradingResponse {
+  statusCode: number;
+  setHeader(name: string, value: string): void;
+  end(body?: string): void;
+}
+
+/** 读 body 的结果。 */
+type Body = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly message: string };
+
+const MAX_BODY = 1024 * 1024;
+
+/** 写 JSON。 */
+function send(res: TradingResponse, status: number, body: unknown): void {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  res.end(JSON.stringify(body, null, 2));
+}
+
+/** 读 JSON body。 */
+function readJson(req: TradingRequest): Promise<Body> {
+  const on = req.on;
+  if (typeof on !== 'function') return Promise.resolve({ ok: false, message: 'request body is unreadable' });
+  return new Promise((resolve) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let done = false;
+    const finish = (body: Body): void => {
+      if (done) return;
+      done = true;
+      resolve(body);
+    };
+    on('data', (chunk) => {
+      const bytes = chunk instanceof Uint8Array ? chunk : new TextEncoder().encode(String(chunk));
+      size += bytes.byteLength;
+      if (size > MAX_BODY) {
+        finish({ ok: false, message: 'payload too large' });
+        req.destroy?.();
+        return;
+      }
+      chunks.push(bytes);
+    });
+    on('end', () => {
+      const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+      const text = new TextDecoder().decode(merged);
+      try {
+        finish({ ok: true, value: JSON.parse(text) });
+      } catch {
+        finish({ ok: false, message: 'body is not valid JSON' });
+      }
+    });
+    on('error', () => finish({ ok: false, message: 'request body failed' }));
+  });
+}
+
+/** 错误状态码。 */
+function statusOf(code: string): number {
+  if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found') return 404;
+  if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running') return 409;
+  if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
+  if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large') return 400;
+  return 500;
+}
+
+/** 从错误里取码/句子。 */
+function errorOf(error: unknown): { code: string; message: string } {
+  if (error instanceof Error) {
+    const [code] = error.message.split(':', 1);
+    return { code: code ?? 'error', message: error.message };
+  }
+  return { code: 'error', message: String(error) };
+}
+
+/** 路由分发。返回 true 表示已处理。 */
+export async function handleTradingRoute(
+  req: TradingRequest,
+  res: TradingResponse,
+  route: string,
+  runtime: TradingRuntime,
+): Promise<boolean> {
+  if (route !== '/trading' && !route.startsWith('/trading/')) return false;
+  const method = (req.method ?? 'GET').toUpperCase();
+  const path = route.slice('/trading'.length) || '/';
+
+  try {
+    if (path === '/' || path === '/state') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const [accounts, portfolios] = await Promise.all([runtime.accounts.read(), runtime.portfolios.read()]);
+      send(res, 200, { accounts, portfolios, runs: runtime.listRuns() });
+      return true;
+    }
+
+    if ((path === '/accounts' || path === '/portfolios' || path === '/runs' || path === '/orders') && method !== 'POST') {
+      send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+      return true;
+    }
+
+    if (path === '/accounts' && method === 'POST') {
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+      const parsed = parseAccount(raw);
+      if (!parsed.ok) {
+        send(res, 400, { code: 'bad-args', message: parsed.message });
+        return true;
+      }
+      const result = await runtime.accounts.create(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
+      send(res, 200, result);
+      return true;
+    }
+
+    if (path === '/portfolios' && method === 'POST') {
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+      const parsed = parsePortfolio(raw);
+      if (!parsed.ok) {
+        send(res, 400, { code: 'bad-args', message: parsed.message });
+        return true;
+      }
+      const result = await runtime.portfolios.create(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
+      send(res, 200, result);
+      return true;
+    }
+
+    if (path === '/runs' && method === 'POST') {
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
+      if (typeof raw.portfolioId !== 'string' || typeof raw.accountId !== 'string' || typeof raw.name !== 'string') {
+        send(res, 400, { code: 'bad-args', message: 'portfolioId/accountId/name are required' });
+        return true;
+      }
+      const run = await runtime.createRun({
+        portfolioId: raw.portfolioId,
+        accountId: raw.accountId,
+        name: raw.name,
+        ...(typeof raw.slug === 'string' ? { slug: raw.slug } : {}),
+        ...(raw.riskMode === 'autonomous' || raw.riskMode === 'human-approval' ? { riskMode: raw.riskMode } : {}),
+      });
+      send(res, 200, { run });
+      return true;
+    }
+
+    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume))?$/.exec(path);
+    if (runMatch !== null) {
+      const runId = decodeURIComponent(runMatch[1]!);
+      const action = runMatch[2];
+      if (action === undefined) {
+        if (method !== 'GET' && method !== 'HEAD') {
+          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+          return true;
+        }
+        send(res, 200, { run: runtime.status(runId) });
+        return true;
+      }
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      if (action === 'start') {
+        const body = await readJson(req);
+        const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+        const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
+        send(res, 200, { run: await runtime.startRun(runId, approval) });
+        return true;
+      }
+      if (action === 'pause') {
+        send(res, 200, { run: await runtime.pauseRun(runId) });
+        return true;
+      }
+      if (action === 'stop') {
+        send(res, 200, { run: await runtime.stopRun(runId) });
+        return true;
+      }
+      const body = await readJson(req);
+      const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+      const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
+      send(res, 200, { run: await runtime.startRun(runId, approval) });
+      return true;
+    }
+
+    if (path === '/orders' && method === 'POST') {
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
+      const runId = typeof raw.runId === 'string' ? raw.runId : '';
+      const run = runtime.status(runId);
+      const parsed = parseOrderIntent({
+        clientOrderId: typeof raw.clientOrderId === 'string' ? raw.clientOrderId : `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+        runId,
+        accountId: run.accountId,
+        instrumentId: raw.instrumentId,
+        side: raw.side,
+        type: 'limit',
+        qty: raw.qty,
+        limitPrice: raw.limitPrice,
+        basis: raw.basis,
+      });
+      if (!parsed.ok) {
+        send(res, 400, { code: 'bad-args', message: parsed.message });
+        return true;
+      }
+      const result = await runtime.placeOrder({
+        runId,
+        intent: parsed.value,
+        approval: raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : 'allowed-once',
+      });
+      send(res, result.ok ? 200 : statusOf(result.code), result);
+      return true;
+    }
+
+    send(res, 404, { code: 'not-found', message: `没有这条交易路由:${path}` });
+    return true;
+  } catch (error) {
+    const info = errorOf(error);
+    send(res, statusOf(info.code), info);
+    return true;
+  }
+}
