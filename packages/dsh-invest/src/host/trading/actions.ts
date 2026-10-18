@@ -1,0 +1,231 @@
+/**
+ * 交易动作：`account.*` / `portfolio.*` / `run.*` / `trade.*` / `risk.*`。
+ *
+ * 全部动作进同一个 `invest_action` 工具；人类专属动作带 `audience: 'human'`，
+ * 代理不会把它们列进清单，也不会执行。运行时按调用方工作区解析，解析器由
+ * `index.ts` 注入。
+ *
+ * @module dsh-invest/host/trading/actions
+ */
+
+import { randomUUID } from 'node:crypto';
+import type { ActionRunContext } from '../../shared/actions.ts';
+import type { ActionRegistry } from '../../shared/actions/registry.ts';
+import {
+  parseAccount,
+  parsePortfolio,
+  type OrderIntent,
+  type RiskMode,
+} from '../../shared/trading/index.ts';
+import type { TradingRuntime } from './runtime.ts';
+
+/** 运行时解析器。 */
+export type RuntimeFor = (context?: ActionRunContext) => TradingRuntime | Promise<TradingRuntime>;
+
+/** 审批入口参数。 */
+type Approval = 'allowed-once' | 'rejected' | 'unavailable';
+
+/** 注册结果：撤销全部动作。 */
+export function registerTradingActions(registry: ActionRegistry, runtimeFor: RuntimeFor): () => void {
+  const disposers: Array<() => void> = [];
+  const add = (
+    action: Parameters<ActionRegistry['register']>[0],
+  ): void => {
+    disposers.push(registry.register(action));
+  };
+  const runtime = (context?: ActionRunContext): Promise<TradingRuntime> => Promise.resolve(runtimeFor(context));
+
+  add({
+    name: 'account.list', side: 'host', title: '列出交易账户', args: { type: 'object' },
+    idempotency: 'pure',
+    run: async (_args, context) => (await runtime(context)).accounts.read(),
+  });
+  add({
+    name: 'account.status', side: 'host', title: '读一个交易账户', idempotency: 'pure',
+    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
+    run: async (args, context) => {
+      const snapshot = await (await runtime(context)).accounts.read();
+      return snapshot.items.find((account) => account.id === (args as { accountId: string }).accountId) ?? null;
+    },
+  });
+  add({
+    name: 'account.create', side: 'host', title: '创建交易账户（人类）', audience: 'human',
+    idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['id', 'label', 'executorId', 'mode', 'baseRevision'],
+      properties: {
+        id: { type: 'string' }, label: { type: 'string' }, executorId: { type: 'string' },
+        mode: { type: 'string', enum: ['paper', 'testnet', 'live'] }, baseRevision: { type: 'number' },
+        balance: { type: 'number' }, defaultRiskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
+        limits: { type: 'object' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as Record<string, unknown>;
+      const parsed = parseAccount(value);
+      if (!parsed.ok) throw new Error(parsed.message);
+      return (await runtime(context)).accounts.create(parsed.value, value.baseRevision as number);
+    },
+  });
+  add({
+    name: 'portfolio.list', side: 'host', title: '列出 Portfolio', idempotency: 'pure', args: { type: 'object' },
+    run: async (_args, context) => (await runtime(context)).portfolios.read(),
+  });
+  add({
+    name: 'portfolio.status', side: 'host', title: '读一个 Portfolio', idempotency: 'pure',
+    args: { type: 'object', required: ['portfolioId'], properties: { portfolioId: { type: 'string' } } },
+    run: async (args, context) => {
+      const snapshot = await (await runtime(context)).portfolios.read();
+      return snapshot.items.find((portfolio) => portfolio.id === (args as { portfolioId: string }).portfolioId) ?? null;
+    },
+  });
+  add({
+    name: 'portfolio.create', side: 'host', title: '创建 Portfolio（人类）', audience: 'human',
+    idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['id', 'name', 'slug', 'baseRevision'],
+      properties: { id: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' }, baseRevision: { type: 'number' } },
+    },
+    run: async (args, context) => {
+      const value = args as Record<string, unknown>;
+      const parsed = parsePortfolio(value);
+      if (!parsed.ok) throw new Error(parsed.message);
+      return (await runtime(context)).portfolios.create(parsed.value, value.baseRevision as number);
+    },
+  });
+  add({
+    name: 'run.create', side: 'host', title: '创建一个 Run',
+    idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['portfolioId', 'accountId', 'name'],
+      properties: {
+        portfolioId: { type: 'string' }, accountId: { type: 'string' }, name: { type: 'string' },
+        slug: { type: 'string' }, riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as { portfolioId: string; accountId: string; name: string; slug?: string; riskMode?: RiskMode };
+      return (await runtime(context)).createRun(value);
+    },
+  });
+  add({
+    name: 'run.start', side: 'host', title: '启动一个 Run', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['runId'],
+      properties: { runId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] } },
+    },
+    run: async (args, context) => {
+      const value = args as { runId: string; approval?: Approval };
+      return (await runtime(context)).startRun(value.runId, value.approval);
+    },
+  });
+  add({
+    name: 'run.pause', side: 'host', title: '暂停一个 Run', idempotency: 'mutable',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).pauseRun((args as { runId: string }).runId),
+  });
+  add({
+    name: 'run.stop', side: 'host', title: '停止一个 Run', idempotency: 'mutable',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).stopRun((args as { runId: string }).runId),
+  });
+  add({
+    name: 'run.status', side: 'host', title: '读一个 Run', idempotency: 'pure',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).status((args as { runId: string }).runId),
+  });
+  add({
+    name: 'run.list', side: 'host', title: '列出 Run', idempotency: 'pure', args: { type: 'object' },
+    run: async (_args, context) => (await runtime(context)).listRuns(),
+  });
+  add({
+    name: 'run.report', side: 'host', title: '读 Run 的 result.json', idempotency: 'pure',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).readSnapshot((args as { runId: string }).runId, 'result.json'),
+  });
+  add({
+    name: 'run.logs', side: 'host', title: '读 Run 的 run.log', idempotency: 'pure',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).readLog((args as { runId: string }).runId),
+  });
+  add({
+    name: 'trade.place', side: 'host', title: '下一张限价单', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['runId', 'instrumentId', 'side', 'qty', 'limitPrice'],
+      properties: {
+        runId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
+        qty: { type: 'number' }, limitPrice: { type: 'number' }, basis: { type: 'string' },
+        clientOrderId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] },
+        dryRun: { type: 'boolean' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as {
+        runId: string; instrumentId: string; side: 'buy' | 'sell'; qty: number; limitPrice: number;
+        basis?: string; clientOrderId?: string; approval?: Approval; dryRun?: boolean;
+      };
+      const rt = await runtime(context);
+      const run = rt.status(value.runId);
+      const intent: OrderIntent = {
+        clientOrderId: value.clientOrderId ?? `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+        runId: value.runId,
+        accountId: run.accountId,
+        instrumentId: value.instrumentId,
+        side: value.side,
+        type: 'limit',
+        qty: value.qty,
+        limitPrice: value.limitPrice,
+        basis: value.basis ?? '',
+      };
+      return rt.placeOrder({ runId: value.runId, intent, approval: value.approval ?? 'unavailable', ...(value.dryRun === undefined ? {} : { dryRun: value.dryRun }) });
+    },
+  });
+  add({
+    name: 'trade.status', side: 'host', title: '按 clientOrderId 查订单', idempotency: 'pure',
+    args: { type: 'object', required: ['runId', 'clientOrderId'], properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } } },
+    run: async (args, context) => {
+      const value = args as { runId: string; clientOrderId: string };
+      const journal = await (await runtime(context)).readJournal(value.runId, 'transactions');
+      return journal.records.filter((record) => {
+        const intent = record.intent as { clientOrderId?: unknown } | undefined;
+        const fill = record.fill as { clientOrderId?: unknown } | undefined;
+        return intent?.clientOrderId === value.clientOrderId || fill?.clientOrderId === value.clientOrderId;
+      });
+    },
+  });
+  add({
+    name: 'trade.open_orders', side: 'host', title: '列出挂单', idempotency: 'pure',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async () => [],
+  });
+  add({
+    name: 'trade.history', side: 'host', title: '列出成交', idempotency: 'pure',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).readJournal((args as { runId: string }).runId, 'transactions'),
+  });
+  add({
+    name: 'trade.cancel', side: 'host', title: '撤单', idempotency: 'mutable',
+    args: { type: 'object', required: ['runId', 'clientOrderId'], properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } } },
+    run: async () => false,
+  });
+  add({
+    name: 'risk.list', side: 'host', title: '列出已注册风险策略', idempotency: 'pure', args: { type: 'object' },
+    run: async () => [{ id: 'core:limits', version: '1' }],
+  });
+  add({
+    name: 'risk.presets', side: 'host', title: '列出两种风控模式', idempotency: 'pure', args: { type: 'object' },
+    run: async () => ['autonomous', 'human-approval'],
+  });
+  add({
+    name: 'run.resume', side: 'host', title: '恢复一个 Run（人类）', audience: 'human', idempotency: 'mutable',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] } } },
+    run: async (args, context) => {
+      const value = args as { runId: string; approval?: Approval };
+      return (await runtime(context)).startRun(value.runId, value.approval);
+    },
+  });
+
+  return () => {
+    for (const dispose of disposers) dispose();
+  };
+}

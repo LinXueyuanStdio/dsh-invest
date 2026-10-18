@@ -61,6 +61,7 @@ export interface TradingRuntime {
   placeOrder(input: PlaceInput): Promise<OrderResult>;
   readJournal(runId: string, kind: JournalKind): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
   readSnapshot(runId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
+  readLog(runId: string): Promise<string>;
   positions(accountId: string): readonly PaperPosition[];
 }
 
@@ -289,6 +290,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     readSnapshot(runId, name) {
       return journalOf(runOrThrow(runId)).readSnapshot(name);
+    },
+
+    async readLog(runId) {
+      return store.readText(`${pathOf(runOrThrow(runId))}/run.log`);
     },
 
     positions(accountId) {

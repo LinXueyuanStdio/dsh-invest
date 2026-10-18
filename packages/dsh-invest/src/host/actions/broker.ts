@@ -128,7 +128,8 @@ export function createBroker(deps: BrokerDeps): Broker {
       const readyPath = client?.readyPath(sessionId);
       const binding = client?.binding?.(sessionId);
       return {
-        actions: [...deps.hostActions.list(), ...deps.clientActions(sessionId)],
+        actions: [...deps.hostActions.list(), ...deps.clientActions(sessionId)]
+          .filter((action) => action.audience !== 'human'),
         // 没有客户端面时如实说「没有」,而不是伪造一个永远连不上的替身 ——
         // 少一个对象就少一段没人走到的代码。
         client: {
@@ -178,6 +179,9 @@ export function createBroker(deps: BrokerDeps): Broker {
           }
         }
         return failure('action-unknown', `没有这个动作:${name}`);
+      }
+      if (action.audience === 'human') {
+        return failure('human-only', `${name}:只能由人操作`);
       }
       // 预校验在派发**之前**:让 `bad-args` 成为唯一能解释「参数不对」的码,
       // 而不是让两侧各自抛一个形状不同的异常。`undefined` 当作空对象,

@@ -110,6 +110,7 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
   'script-error': '脚本/动作执行失败,请按消息里的位置修正',
   'stale-revision': '要改的文档已经不是最新版本,请重读后在新版本上重做',
   superseded: '当前页面已被另一个标签页接管,请交给人工处理',
+  'human-only': '这个动作只能由人操作,agent 不能调用',
   'not-implemented': '这个动作尚未实现,不要重试',
 };
 
