@@ -47,6 +47,9 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState<Record<string, unknown> | undefined>(undefined);
+  const [activity, setActivity] = useState<Array<Record<string, unknown>>>([]);
+  const [factsNonce, setFactsNonce] = useState(0);
 
   const [accountId, setAccountId] = useState('paper');
   const [accountLabel, setAccountLabel] = useState('Paper');
@@ -80,6 +83,25 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (client === undefined || selectedRun === '') return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [nextReport, nextJournal] = await Promise.all([
+          client.readRunReport(selectedRun),
+          client.readRunJournal(selectedRun, 'transactions', 5),
+        ]);
+        if (cancelled) return;
+        setReport(nextReport);
+        setActivity(nextJournal.records);
+      } catch (caught) {
+        if (!cancelled) setError(messageOf(caught));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [client, selectedRun, factsNonce]);
+
   async function perform(task: () => Promise<unknown>, okKey = 'trading.done'): Promise<void> {
     if (client === undefined) return;
     setBusy(true);
@@ -88,6 +110,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       await task();
       setNotice(t(okKey));
       await load();
+      setFactsNonce((value) => value + 1);
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -258,6 +281,32 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               <input aria-label={t('trading.order.price')} value={price} onChange={(event) => { setPrice(event.target.value); }} />
               <button type="submit" disabled={busy || selectedRun === ''}>{t('trading.order.place')}</button>
             </form>
+          </section>
+
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.facts')}</h3>
+            {report === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
+              <dl className="dsh-invest-trade-metrics">
+                {(['trades', 'equity', 'pnl', 'exposurePct'] as const).map((key) => (
+                  <div key={key}>
+                    <dt>{t(`trading.metric.${key}`)}</dt>
+                    <dd>{String((report['metrics'] as Record<string, unknown> | undefined)?.[key] ?? '—')}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <ul className="dsh-invest-trade-list">
+              {activity.map((record, index) => (
+                <li key={index} className="dsh-invest-trade-muted">
+                  {String(record['type'] ?? 'event')}
+                  {' '}
+                  {String((record['fill'] as Record<string, unknown> | undefined)?.['clientOrderId']
+                    ?? (record['intent'] as Record<string, unknown> | undefined)?.['clientOrderId']
+                    ?? record['signalId'] ?? '')}
+                </li>
+              ))}
+              {activity.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.activity.empty')}</li> : null}
+            </ul>
           </section>
         </>
       )}

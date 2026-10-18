@@ -252,6 +252,13 @@ export const DICT_ZH = {
 
   'trading.account.updated': '账户设置已保存。',
 
+  'trading.facts': 'Run 事实',
+  'trading.metric.trades': '成交数',
+  'trading.metric.equity': '权益',
+  'trading.metric.pnl': '盈亏',
+  'trading.metric.exposurePct': '敞口%',
+  'trading.activity.empty': '还没有成交。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

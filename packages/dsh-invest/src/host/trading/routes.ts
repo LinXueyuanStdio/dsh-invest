@@ -105,7 +105,7 @@ export async function handleTradingRoute(
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
   const method = (req.method ?? 'GET').toUpperCase();
-  const path = route.slice('/trading'.length) || '/';
+  const path = (route.split('?')[0] ?? route).slice('/trading'.length) || '/';
 
   try {
     if (path === '/' || path === '/state') {
@@ -224,7 +224,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume))?$/.exec(path);
+    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal))?$/.exec(path);
     if (runMatch !== null) {
       const runId = decodeURIComponent(runMatch[1]!);
       const action = runMatch[2];
@@ -236,8 +236,32 @@ export async function handleTradingRoute(
         send(res, 200, { run: runtime.status(runId) });
         return true;
       }
-      if (method !== 'POST') {
+      if (action !== 'report' && action !== 'journal' && method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      if (action === 'report') {
+        if (method !== 'GET' && method !== 'HEAD') {
+          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+          return true;
+        }
+        send(res, 200, { report: await runtime.readSnapshot(runId, 'result.json') });
+        return true;
+      }
+      if (action === 'journal') {
+        if (method !== 'GET' && method !== 'HEAD') {
+          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+          return true;
+        }
+        const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
+        const kind = query.get('kind') ?? 'transactions';
+        if (kind !== 'transactions' && kind !== 'events' && kind !== 'positions' && kind !== 'audit') {
+          send(res, 400, { code: 'bad-args', message: 'kind must be transactions/events/positions/audit' });
+          return true;
+        }
+        const limit = Math.min(Math.max(Number(query.get('limit') ?? 50), 1), 200);
+        const journal = await runtime.readJournal(runId, kind);
+        send(res, 200, { ...journal, records: journal.records.slice(-limit) });
         return true;
       }
       if (action === 'start') {

@@ -2263,6 +2263,33 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 12px;
 }
+
+.dsh-invest-trade-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.dsh-invest-trade-metrics div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+}
+
+.dsh-invest-trade-metrics dt {
+  font-size: 11px;
+  color: var(--dsw-alias-label-caption, inherit);
+}
+
+.dsh-invest-trade-metrics dd {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
