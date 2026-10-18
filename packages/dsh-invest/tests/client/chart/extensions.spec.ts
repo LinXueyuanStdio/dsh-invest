@@ -52,6 +52,7 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
       for (const cb of listeners.get(event) ?? []) cb(payload);
     },
   };
+  const clickHandlers: Array<(event: { time: number | null }) => void> = [];
   const ctx = {
     symbol: 'BINANCE:BTCUSDT',
     pointer: { time: 123 },
@@ -61,6 +62,15 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
     setSymbol: vi.fn(),
     addIndicator: vi.fn(),
     dockStrip: vi.fn(() => () => {}),
+    chart: {
+      renderer: {
+        onClick: (cb: (event: { time: number | null }) => void) => {
+          clickHandlers.push(cb);
+          return () => {};
+        },
+      },
+    },
+    click(time: number | null) { for (const cb of clickHandlers) cb({ time }); },
     ...overrides,
   };
   return { ctx, replay };
@@ -71,7 +81,7 @@ describe('installVelaExtensions', () => {
     configureVelaReplay({ intervalMs: 500, autoPlay: true });
     installVelaExtensions();
     installVelaExtensions();
-    expect(captured.icons.length).toBe(5);
+    expect(captured.icons.length).toBe(9);
     expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.replay', 'dsh-invest.replay-from-here']);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.pine);
     expect(captured.legends[0]?.id).toBe('dsh-invest.indicator-source');
@@ -83,8 +93,6 @@ describe('installVelaExtensions', () => {
     replayAction.run(noHistory.ctx);
     expect(noHistory.ctx.toast).toHaveBeenCalledWith('当前标的没有可回放的历史。', 'error');
 
-    replayAction.run(ctx);
-    expect(replay.start).toHaveBeenCalledWith({ from: 100 });
     replay.state.active = true;
     replayAction.run(ctx);
     expect(replay.stop).toHaveBeenCalled();
@@ -214,7 +222,10 @@ describe('installVelaExtensions', () => {
     });
     const strip = host.querySelector('.dsh-invest-ext-replaybar') as HTMLElement;
     const action = captured.actions.find((a) => a.id === 'dsh-invest.replay');
+    replay.emit('replay:end', { reason: 'stopped' });
     action.run(ctx);
+    expect(strip.textContent).toContain('点击图表选择回放起点');
+    ctx.click(100);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(strip.textContent).toContain('回放已暂停');
 
@@ -252,7 +263,10 @@ describe('installVelaExtensions', () => {
       ...failing.ctx,
       dockStrip: (node: HTMLElement) => { failingHost.append(node); return () => {}; },
     });
+    failing.replay.state.active = false;
+    failing.replay.emit('replay:end', { reason: 'stopped' });
     action.run(failing.ctx);
+    failing.ctx.click(100);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(failingHost.textContent).toContain('加载失败');
     const failStrip = failingHost.querySelector('.dsh-invest-ext-replaybar') as HTMLElement;
@@ -332,6 +346,41 @@ describe('installVelaExtensions', () => {
     const order = document.createElement('div');
     byId(VELA_PANELS.orders)!.mount(inactive.ctx, order, {});
     expect(order.textContent).toContain('需要先在设置');
+  });
+
+  it('顶栏 Replay 图标随 selecting/loading/paused/playing/finished/error 切换', async () => {
+    configureVelaReplay({ intervalMs: 1000, autoPlay: false });
+    const top = document.createElement('button');
+    top.setAttribute('aria-label', '回放');
+    document.body.append(top);
+    const { ctx, replay } = fakeContext();
+    replay.state.remaining = 2;
+    replay.state.cursorTime = 100;
+    const host = document.createElement('div');
+    captured.attachments[0].mount({
+      ...ctx,
+      dockStrip: (node: HTMLElement) => { host.append(node); return () => {}; },
+    });
+    replay.state.active = false;
+    replay.emit('replay:end', { reason: 'stopped' });
+    const action = captured.actions.find((a) => a.id === 'dsh-invest.replay');
+    action.run(ctx);
+    expect(top.dataset['replayState']).toBe('selecting');
+    ctx.click(100);
+    expect(top.dataset['replayState']).toBe('loading');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(top.dataset['replayState']).toBe('paused');
+    replay.emit('replay:play');
+    expect(top.dataset['replayState']).toBe('playing');
+    replay.emit('replay:end', { reason: 'finished' });
+    expect(top.dataset['replayState']).toBe('finished');
+    replay.start.mockRejectedValueOnce(new Error('坏了'));
+    replay.state.active = false;
+    action.run(ctx);
+    ctx.click(100);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(top.dataset['replayState']).toBe('error');
+    top.remove();
   });
 
   it('Pine 草稿保存/保存失败/读取失败与模板切换', async () => {
@@ -420,14 +469,17 @@ describe('installVelaExtensions', () => {
 
     const replayAction = captured.actions.find((a) => a.id === 'dsh-invest.replay');
     const failing = fakeContext();
-    failing.replay.start.mockRejectedValueOnce(new Error('加载失败'));
-    replayAction.run(failing.ctx);
-    await new Promise((resolve) => setTimeout(resolve, 0));
     const barBody = document.createElement('div');
     captured.attachments[0].mount({
       ...failing.ctx,
       dockStrip: (node: HTMLElement) => { barBody.append(node); return () => {}; },
     });
+    failing.replay.start.mockRejectedValueOnce(new Error('加载失败'));
+    failing.replay.state.active = false;
+    failing.replay.emit('replay:end', { reason: 'stopped' });
+    replayAction.run(failing.ctx);
+    failing.ctx.click(100);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(barBody.textContent).toContain('加载失败');
   });
 });

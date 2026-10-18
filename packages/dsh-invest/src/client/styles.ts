@@ -686,6 +686,17 @@ const CSS = `
  * 顶部按钮的提示会被切掉、下拉会被夹在画布内(靠边的行直接没了)。图表自身的裁剪
  * 由 Vela 的单元格(overflow:hidden)负责,这一层不需要。
  */
+.dsh-invest-ext-icon {
+  display: block;
+  flex: none;
+  pointer-events: none;
+}
+
+.dsh-invest-ext-button svg,
+.dsh-invest-ext-replaybar svg {
+  flex: none;
+}
+
 .dsh-invest-ext-panel {
   box-sizing: border-box;
   display: flex;
