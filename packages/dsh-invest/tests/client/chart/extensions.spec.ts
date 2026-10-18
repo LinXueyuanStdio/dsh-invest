@@ -24,6 +24,7 @@ import {
   configureVelaExtensions,
   configureVelaReplay,
   installVelaExtensions,
+  OPEN_LAYOUT_EVENT,
   VELA_PANELS,
 } from '../../../src/client/chart/extensions.ts';
 
@@ -84,11 +85,17 @@ describe('installVelaExtensions', () => {
     configureVelaReplay({ intervalMs: 500, autoPlay: true });
     installVelaExtensions();
     installVelaExtensions();
-    expect(captured.icons.length).toBe(9);
-    expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.replay', 'dsh-invest.replay-from-here']);
+    expect(captured.icons.length).toBe(10);
+    expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.pine);
     expect(captured.legends[0]?.id).toBe('dsh-invest.indicator-source');
     expect(captured.attachments[0]?.id).toBe('dsh-invest.replay-bar');
+    const layoutAction = captured.actions.find((a) => a.id === 'dsh-invest.layout');
+    const onLayout = vi.fn();
+    window.addEventListener(OPEN_LAYOUT_EVENT, onLayout);
+    layoutAction.run(fakeContext().ctx);
+    expect(onLayout).toHaveBeenCalledTimes(1);
+    window.removeEventListener(OPEN_LAYOUT_EVENT, onLayout);
     const replayAction = captured.actions.find((a) => a.id === 'dsh-invest.replay');
     const { ctx, replay } = fakeContext();
     const noHistory = fakeContext();
@@ -524,6 +531,12 @@ describe('installVelaExtensions', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(watchBody.textContent).toContain('ETHUSDT');
 
+    const layoutAction = captured.actions.find((a) => a.id === 'dsh-invest.layout');
+    const onLayout = vi.fn();
+    window.addEventListener(OPEN_LAYOUT_EVENT, onLayout);
+    layoutAction.run(fakeContext().ctx);
+    expect(onLayout).toHaveBeenCalledTimes(1);
+    window.removeEventListener(OPEN_LAYOUT_EVENT, onLayout);
     const replayAction = captured.actions.find((a) => a.id === 'dsh-invest.replay');
     const failing = fakeContext();
     const barBody = document.createElement('div');

@@ -25,6 +25,7 @@ import {
   ChevronLeft,
   CodeXml,
   History,
+  LayoutGrid,
   List,
   LoaderCircle,
   NotebookPen,
@@ -370,6 +371,9 @@ function toLocalInput(time: number): string {
 }
 
 /** 注册面板/按钮;只在第一次调用时生效。 */
+/** 页面监听这个事件打开宿主布局菜单(Vela topbar 的布局按钮发出)。 */
+export const OPEN_LAYOUT_EVENT = 'dsh-invest:open-layout';
+
 export function installVelaExtensions(): void {
   if (installed) return;
   installed = true;
@@ -383,8 +387,23 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-close', iconMarkup(X));
   registerIcon('dsh-loader', iconMarkup(LoaderCircle));
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
+  registerIcon('dsh-layout', iconMarkup(LayoutGrid));
 
   registerLayoutPresets();
+
+  registerWidgetAction({
+    id: 'dsh-invest.layout',
+    target: 'topbar',
+    label: copy('布局', 'Layout'),
+    icon: 'dsh-layout',
+    iconOnly: true,
+    align: 'left',
+    order: -20,
+    mobile: 'bar',
+    run: () => {
+      window.dispatchEvent(new CustomEvent(OPEN_LAYOUT_EVENT));
+    },
+  });
 
   registerWidgetAction({
     id: 'dsh-invest.replay',

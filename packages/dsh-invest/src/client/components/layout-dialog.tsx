@@ -7,7 +7,6 @@
  */
 
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
-import { LayoutGrid, X } from 'lucide-react';
 import type { LayoutDefinition } from '@luxalgo/vela/workspace';
 import type { Translate } from '../i18n.ts';
 import type { WorkspaceInfo, WorkspaceSyncKind } from '../chart/controller.ts';
@@ -85,15 +84,6 @@ export function LayoutDialog(props: LayoutDialogProps): ReactElement {
 
   return (
     <div className="dsh-invest-layout-popover" role="dialog" aria-label={t('layout.title')}>
-      <div className="dsh-invest-layout-popover-head">
-        <span className="dsh-invest-layout-popover-title">
-          <LayoutGrid size={14} strokeWidth={1.8} aria-hidden="true" />
-          {t('layout.title')}
-        </span>
-        <button type="button" className="dsh-invest-layout-close" onClick={onClose} aria-label={t('layout.close')}>
-          <X size={14} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-      </div>
 
       <span className="dsh-invest-layout-subtitle">{t('layout.splits')}</span>
       <div className="dsh-invest-layout-sections">
