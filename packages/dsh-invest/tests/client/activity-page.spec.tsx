@@ -162,4 +162,27 @@ describe('ActivityPage', () => {
     expect(none.text()).toContain('unavailable');
     none.unmount();
   });
+
+  test('renders run audit separately and typed records', async () => {
+    const client = api();
+    client.readRunJournal = async (_id: string, kind?: string) => (kind === 'audit'
+      ? { records: [{ type: 'risk_rejected', seq: 7, at: 1 }], lastSeq: 7, badTail: false }
+      : { records: [{ type: 'bar', seq: 8, at: 2 }], lastSeq: 8, badTail: false });
+    const view = mount(<ActivityPage t={t} api={client} />);
+    await flush(() => {});
+    expect(view.text()).toContain('#7 risk_rejected');
+    expect(view.text()).toContain('bar #8');
+    view.unmount();
+  });
+
+  test('renders run audit entries without seq or type', async () => {
+    const client = api();
+    client.readRunJournal = async (_id: string, kind?: string) => (kind === 'audit'
+      ? { records: [{ at: 1 }], lastSeq: 1, badTail: false }
+      : { records: [{ at: 2 }], lastSeq: 2, badTail: false });
+    const view = mount(<ActivityPage t={t} api={client} />);
+    await flush(() => {});
+    expect(view.text()).toContain('#? audit');
+    view.unmount();
+  });
 });

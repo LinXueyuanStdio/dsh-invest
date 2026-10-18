@@ -37,6 +37,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
   const [selectedRun, setSelectedRun] = useState('');
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
+  const [runAudit, setRunAudit] = useState<Array<Record<string, unknown>>>([]);
   const [focusSeq, setFocusSeq] = useState<number | undefined>(undefined);
   const [filter, setFilter] = useState('');
   const [approvals, setApprovals] = useState<readonly PendingApproval[]>([]);
@@ -86,10 +87,16 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = focusSeq === undefined
-          ? await client.readRunJournal(selectedRun, 'events', 20)
-          : await client.readRunJournal(selectedRun, 'events', 10, Math.max(1, focusSeq - 2));
-        if (!cancelled) setEvents(result.records);
+        const [result, auditResult] = await Promise.all([
+          focusSeq === undefined
+            ? client.readRunJournal(selectedRun, 'events', 20)
+            : client.readRunJournal(selectedRun, 'events', 10, Math.max(1, focusSeq - 2)),
+          client.readRunJournal(selectedRun, 'audit', 20),
+        ]);
+        if (!cancelled) {
+          setEvents(result.records);
+          setRunAudit(auditResult.records);
+        }
       } catch (caught) {
         if (!cancelled) setError(messageOf(caught));
       }
@@ -172,6 +179,18 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
           <button type="button" className="dsh-invest-activity-focus" onClick={() => { setFocusSeq(undefined); }}>{t('activity.clearFocus')}</button>
         </p>
       )}
+
+      <section className="dsh-invest-trade-section">
+        <h3>{t('activity.runAudit')}</h3>
+        <ul className="dsh-invest-trade-list">
+          {runAudit.map((entry, index) => (
+            <li key={index} className="dsh-invest-trade-muted">
+              #{String(entry['seq'] ?? '?')} {String(entry['type'] ?? 'audit')}
+            </li>
+          ))}
+          {runAudit.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.empty')}</li> : null}
+        </ul>
+      </section>
 
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.events')}</h3>
