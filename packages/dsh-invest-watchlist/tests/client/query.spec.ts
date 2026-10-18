@@ -64,19 +64,34 @@ function document(items: WatchlistItem[]): Pick<WatchlistDocument, 'items' | 'gr
 describe('显示名', () => {
   it('行情优先,labels 兜底,最后 instrumentId', () => {
     const withQuote = displayNameOf(item('i', 'cn:600519', 'g1'), quote('cn:600519', 1, '茅台', '600519'), undefined);
-    expect(withQuote).toEqual({ name: '茅台', code: '600519', market: undefined });
+    // 行情没给 market 时仍从 instrumentId 补出 venue,不再让 identity 只有代码。
+    expect(withQuote).toEqual({ name: '茅台', code: '600519', market: 'CN' });
     const withLabel = displayNameOf(item('i', 'cn:600519', 'g1'), undefined, {
       'cn:600519': { code: '600519', name: '贵州茅台', market: 'SH', updatedAt: 1 },
     });
     expect(withLabel).toEqual({ name: '贵州茅台', code: '600519', market: 'SH' });
     const raw = displayNameOf(item('i', 'cn:000001', 'g1'), undefined, undefined);
-    expect(raw.name).toBe('cn:000001');
+    // 解析 venue:ticker,而不是把整串当名字(那样名字格里会同时出现两遍)。
+    expect(raw.name).toBe('000001');
     expect(raw.code).toBe('000001');
-    expect(raw.market).toBeUndefined();
+    expect(raw.market).toBe('CN');
   });
 
   it('没有冒号的 instrumentId 整段当 code', () => {
     expect(displayNameOf(item('i', 'BTCUSDT', 'g1'), undefined, undefined).code).toBe('BTCUSDT');
+  });
+
+  it('完全没有行情:解析 venue:ticker,名字与代码都是 ticker,venue 进 market', () => {
+    // 旧行为是 name = `binance:TST0000`、code = `TST0000`:名字格里同一只票写两遍。
+    const noQuote = displayNameOf(item('i', 'binance:TST0000', 'g1'), undefined, undefined);
+    expect(noQuote).toEqual({ name: 'TST0000', code: 'TST0000', market: 'BINANCE' });
+    // labels 有名字时优先用它,但 market 仍来自解析出的 venue。
+    const labelled = displayNameOf(item('i', 'binance:TST0000', 'g1'), undefined, {
+      'binance:TST0000': { name: 'Test', code: 'TST', market: 'BINANCE', updatedAt: 1 },
+    });
+    expect(labelled).toEqual({ name: 'Test', code: 'TST', market: 'BINANCE' });
+    // 畸形 id 不编身份。
+    expect(displayNameOf(item('i', ':TST', 'g1'), undefined, undefined)).toEqual({ name: ':TST', code: ':TST' });
   });
 });
 
@@ -153,7 +168,8 @@ describe('排序', () => {
       ['cn:1', { ...quote('cn:1', 1, 'B'), amount: 2, turnover: 1, vr: 3 }],
       ['cn:2', { ...quote('cn:2', 1, 'A'), amount: 1, turnover: 2, vr: 1 }],
     ]);
-    expect(sortItems(items, quoted, undefined, 'name', 'asc')[0]?.id).toBe('b');
+    // cn:3 没有行情:回落显示 ticker「3」,按名字升序排在 A/B 前面。
+    expect(sortItems(items, quoted, undefined, 'name', 'asc')[0]?.id).toBe('c');
     expect(sortItems(items, quoted, undefined, 'amount', 'asc')[0]?.id).toBe('b');
     expect(sortItems(items, quoted, undefined, 'turnover', 'desc')[0]?.id).toBe('b');
     expect(sortItems(items, quoted, undefined, 'vr', 'desc')[0]?.id).toBe('a');

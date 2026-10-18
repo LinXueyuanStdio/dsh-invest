@@ -34,7 +34,8 @@ describe('内建列', () => {
     expect(columns).toHaveLength(9);
     expect(columnTitle(columns[0]!.title)).toBe('名称 / 代码');
     expect(columnTitle(columns[0]!.title)).toBe(t('column.name'));
-    expect(columns[0]!.cell({ item: { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 }, t })).toBe('cn:1');
+    // 没有行情时名字格显示解析后的 ticker,不是整串 instrumentId。
+    expect(columns[0]!.cell({ item: { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 }, t })).toBe('1');
   });
 
   it('内建列的 cell 对缺行情给出可读占位', () => {

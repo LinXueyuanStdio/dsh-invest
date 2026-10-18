@@ -555,6 +555,13 @@ const CSS = `
   color: var(--wl-text) !important;
 }
 
+/* 键盘焦点:表头是 Tab 可到的按钮语义,焦点环必须看得见。 */
+.dsh-invest-watchlist-grid .hcg-table thead th.is-sortable:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: -2px;
+  color: var(--wl-text) !important;
+}
+
 .dsh-invest-watchlist-sort-caret {
   margin-left: 3px;
   color: var(--wl-accent);
@@ -651,11 +658,43 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.15;
   color: var(--wl-text);
+}
+
+/*
+ * 每行的状态点:状态列被宽度裁掉时,过期/延迟行仍要与实时行区分开。颜色只表达
+ * 状态,不表达涨跌;title/aria-label 由 Grid 的 name formatter 写成状态词。
+ */
+.dsh-invest-watchlist-row-status {
+  flex: none;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wl-text-mute, #8a8f98);
+}
+
+.dsh-invest-watchlist-row-status.is-live {
+  background: #0ecb81;
+}
+
+.dsh-invest-watchlist-row-status.is-delayed {
+  background: #d99a2b;
+}
+
+.dsh-invest-watchlist-row-status.is-stale {
+  background: #f6465d;
+}
+
+.dsh-invest-watchlist-row-status.is-simulated {
+  background: #a78bfa;
 }
 
 .dsh-invest-watchlist-code {

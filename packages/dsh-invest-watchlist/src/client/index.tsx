@@ -181,7 +181,7 @@ export function apply(ctx: ClientCtx): void {
   };
 
   /**
-   * 打开 tab(命令/快捷键用)。
+   * 打开 tab(降级路径)。
    *
    * 必须先展开右侧栏:sidebar-right 的 `openTab` 只作用于**已 adopt 的会话**,
    * 而会话是在展开时 adopt 的。顺序反了的表现是「命令执行了,面板没出现」。
@@ -206,6 +206,30 @@ export function apply(ctx: ClientCtx): void {
         }
       }, 50);
     }
+  };
+
+  /**
+   * 命令/快捷键的入口:优先开**工作台窗口**,没有窗口能力才退回 tab。
+   *
+   * 新页面里右侧栏还没有 adopt 会话,`openTab` 会被宿主静默丢弃 —— 命令看起来
+   * 什么也没打开。工作台窗口是全局的(product surface),不依赖会话;核心支持
+   * `windowType` 时它才是可靠入口。窗口打开失败(铺层缺席/类型没注册)时仍退回
+   * tab,不让一个入口彻底失效。
+   */
+  const openWatchlist = (): void => {
+    const invest = investHolder.getSnapshot();
+    if (invest !== undefined && invest.features.includes('windowType')) {
+      try {
+        invest.openWindow(
+          { typeId: WATCHLIST_WINDOW_ID },
+          { kind: 'global', workspaceId: null, sessionId: null },
+        );
+        return;
+      } catch {
+        /* 窗口层不可用:退回 tab */
+      }
+    }
+    openTab();
   };
 
   // 语言:注册字典 + 把服务面交给界面。缺了走本地默认语言。
@@ -277,7 +301,7 @@ export function apply(ctx: ClientCtx): void {
         label: () => t('command.open'),
         // 真实运行时无条件调用它;不给就是 candidates 里的一条 TypeError。
         available: () => true,
-        ui: { kind: 'action', run: () => openTab() },
+        ui: { kind: 'action', run: () => openWatchlist() },
       });
     } catch (error) {
       console.warn(`[dsh-invest-watchlist] /watchlist 命令注册被拒:${String(error)}`);
@@ -291,7 +315,7 @@ export function apply(ctx: ClientCtx): void {
       return commands.register({
         name: 'watchlist',
         description: t('command.open'),
-        run: openTab,
+        run: openWatchlist,
       });
     } catch (error) {
       console.warn(`[dsh-invest-watchlist] commands.register 被拒:${String(error)}`);
@@ -316,7 +340,7 @@ export function apply(ctx: ClientCtx): void {
         },
         regions: ['page', 'editable', 'terminal'],
         modals: [],
-        resolve: () => ({ status: 'handled', run: openTab }),
+        resolve: () => ({ status: 'handled', run: openWatchlist }),
       });
     } catch (error) {
       console.warn(`[dsh-invest-watchlist] 快捷键注册被拒:${String(error)}`);

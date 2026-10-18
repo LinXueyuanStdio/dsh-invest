@@ -1,11 +1,12 @@
 /**
- * 详情面板:概览 / 分时 / 派生「日 K」+ 插件注入的 tab。
+ * 详情面板:概览 / 分时 / 派生 + 插件注入的 tab。
  *
  * 概览只画行情**真的**给了的字段:缺的是 `—`,不是 0,也不是一条编出来的五档盘口。
  * 编出来的盘口比空白更糟 —— 它看起来像交易所的深度,而用户会照着它挂单。
  *
- * 「日 K」是从 48 点分时收盘价派生的视图(没有开高低量),所以它带 `detail.derived`
- * 标注:宁可让用户知道这几根蜡烛是算出来的,也不要让它看起来像真实的日线。
+ * 第三个 tab 叫「派生」,不叫「日 K」:它把 48 根 1 分钟收盘价分成 8 桶画成蜡烛
+ * (没有真实的开高低量)。名字必须诚实 —— 一个叫「日 K」的假日线会被当成真实的
+ * 日线去读;标题与提示(`detail.derived`)都直接说清它是 1 分钟聚合。
  *
  * @module dsh-invest-watchlist/client/components/detail-panel
  */
@@ -19,7 +20,7 @@ import type {
 } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
 import type { WatchlistScopeKind } from '../api.ts';
-import { displayNameOf } from '../query.ts';
+import { displayNameOf, quoteStatusKey, quoteStatusOf } from '../query.ts';
 import { formatCompact, formatPrice, formatSigned } from '../grid.ts';
 
 /** props。 */
@@ -77,16 +78,23 @@ function formatStamp(at: number | undefined, ref: number | undefined, locale: st
 }
 
 /**
- * 概览行:前收 / 开 / 高 / 低 / 量 / 额 / 更新时间。
+ * 概览行:前收 / 开 / 高 / 低 / 量 / 额 / 状态 / 更新时间。
  *
  * 量额走紧凑记法(由语言决定 `150M` 还是 `1.5亿`),价格走两位/四位小数 —— 与
- * 主表的数字是同一套格式化函数,同一份数据在两处不会显示成两个样子。
+ * 主表的数字是同一套格式化函数,同一份数据在两处不会显示成两个样子。状态词与
+ * 表格的 status 列用同一个 `quoteStatusOf`,不是详情面板自己再算一遍。
  * @param quote - 行情(可缺席)。
  * @param t - 翻译。
  * @param locale - 插件语言。
- * @returns 七行。
+ * @param now - 判断新鲜度的时刻。
+ * @returns 八行。
  */
-function overviewRows(quote: WatchlistQuote | undefined, t: Translate, locale: string): OverviewRow[] {
+function overviewRows(
+  quote: WatchlistQuote | undefined,
+  t: Translate,
+  locale: string,
+  now: number,
+): OverviewRow[] {
   const price = (value: number | undefined): string => formatPrice(value, locale);
   const compact = (value: number | undefined): string => formatCompact(value, locale);
   return [
@@ -96,6 +104,11 @@ function overviewRows(quote: WatchlistQuote | undefined, t: Translate, locale: s
     { key: 'low', label: t('detail.low'), value: price(quote?.low) },
     { key: 'volume', label: t('detail.volumeLabel'), value: compact(quote?.volume) },
     { key: 'amount', label: t('detail.amount'), value: compact(quote?.amount) },
+    {
+      key: 'status',
+      label: t('column.status'),
+      value: t(quoteStatusKey(quoteStatusOf(quote, now))),
+    },
     {
       key: 'updated',
       label: t('detail.updated'),
@@ -137,7 +150,7 @@ function IntradayChart(props: { values: readonly number[]; up: boolean; t: Trans
   }));
 }
 
-/** 日 K(从 spark 派生 OHLC,8 根)。 */
+/** 派生的蜡烛(把 spark 切成 8 桶,没有真实开高低量)。 */
 function DailyChart(props: { values: readonly number[]; t: Translate }): ReactElement {
   if (props.values.length < 8) {
     return createElement('div', { className: 'dsh-invest-watchlist-hint' }, props.t('detail.noSpark'));
@@ -226,10 +239,10 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
 
   let body: ReactNode;
   if (current === OVERVIEW) {
-    const rows = overviewRows(quote, t, locale);
+    const rows = overviewRows(quote, t, locale, Date.now());
     /*
-     * 概览是「这一屏的全部事实」:场所在最上面,然后是价格与涨跌,再是七行明细。
-     * 价格**只**出现在这里 —— 放在标题行会让「分时/日 K」tab 顶着一个与当前视图
+     * 概览是「这一屏的全部事实」:场所在最上面,然后是价格与涨跌,再是八行明细。
+     * 价格**只**出现在这里 —— 放在标题行会让「分时/派生」tab 顶着一个与当前视图
      * 无关的价格,也让标题行同时承担身份与行情两件事。
      */
     const direction = (quote?.pct ?? 0) >= 0 ? 'is-up' : 'is-down';

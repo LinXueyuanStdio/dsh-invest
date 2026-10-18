@@ -184,6 +184,14 @@ export interface ResolvedColumn {
   readonly width: number;
   readonly visible: boolean;
   readonly order: number;
+  /**
+   * 用户是否在 `view.columns` 里显式写过这一列。
+   *
+   * 宽度裁列(见 grid.ts)只自动隐藏**没有显式选择**的列:用户勾上的列即使在
+   * 窄表面也必须出现,横向滚动由表格视口承担。没有这一位的话,`fitColumnsToPriority`
+   * 会把显式勾上的成交额/换手/量比/涨跌额/分时永远裁掉,列菜单看起来是坏的。
+   */
+  readonly explicit: boolean;
 }
 
 /**
@@ -211,6 +219,7 @@ export function resolveColumns(
         width: clampWidth(entry?.width ?? contribution.width),
         visible: entry?.visible ?? visibleByDefault(contribution.id),
         order: entry?.order ?? 1000 + index,
+        explicit: entry !== undefined,
       };
     })
     .sort((a, b) => (a.order - b.order) || a.contribution.id.localeCompare(b.contribution.id));

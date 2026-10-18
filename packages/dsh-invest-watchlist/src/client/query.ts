@@ -99,7 +99,26 @@ export interface DisplayName {
 }
 
 /**
- * 显示名:行情优先,labels 兜底,最后回落到 instrumentId。
+ * 没有行情也没有 labels 时的身份:**解析** `venue:ticker`,而不是把整串当名字。
+ *
+ * 直接回落到 raw 会让一格同时出现 `binance:TST0000` 与 `TST0000` —— 同一只票写成
+ * 两行,读起来像两个标的;`venue` 也会丢掉。所以 name/code 都取 ticker,venue 上升
+ * 成 market(与有行情时同一个字段),格子的格式化再按 name===code 去重。
+ * @param raw - instrumentId。
+ * @returns 名称/代码/市场。
+ */
+function fallbackIdentity(raw: string): DisplayName {
+  const colon = raw.indexOf(':');
+  if (colon < 0) return { name: raw, code: raw };
+  const venue = raw.slice(0, colon).trim();
+  const ticker = raw.slice(colon + 1).trim();
+  // 畸形 id(`:BTC` / `binance:`)保持原样:解析不出来时不要编一个身份。
+  if (ticker === '' || venue === '') return { name: raw, code: raw };
+  return { name: ticker, code: ticker, market: venue.toUpperCase() };
+}
+
+/**
+ * 显示名:行情优先,labels 兜底,最后解析 instrumentId。
  * @param item - membership。
  * @param quote - 行情(可缺席)。
  * @param labels - 显示缓存(可缺席)。
@@ -111,14 +130,12 @@ export function displayNameOf(
   labels: Readonly<Record<string, WatchlistLabel>> | undefined,
 ): DisplayName {
   const label = labels?.[String(item.instrumentId)];
-  const raw = String(item.instrumentId);
-  const fallbackCode = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;
+  const fallback = fallbackIdentity(String(item.instrumentId));
+  const market = quote?.market ?? label?.market ?? fallback.market;
   return {
-    name: quote?.name ?? label?.name ?? raw,
-    code: quote?.code ?? label?.code ?? fallbackCode,
-    ...((quote?.market ?? label?.market) === undefined
-      ? {}
-      : { market: (quote?.market ?? label?.market) as string }),
+    name: quote?.name ?? label?.name ?? fallback.name,
+    code: quote?.code ?? label?.code ?? fallback.code,
+    ...(market === undefined ? {} : { market }),
   };
 }
 

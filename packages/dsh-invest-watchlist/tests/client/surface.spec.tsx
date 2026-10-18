@@ -944,6 +944,14 @@ describe('视图弹层(列)', () => {
       expect(row.querySelectorAll('input[type="number"]')).toHaveLength(1);
       expect(row.querySelectorAll('button')).toHaveLength(2);
     }
+    // 上/下按钮的读屏名是「动作 + 列名」,不是内部 id + up/down。
+    const nameRowButtons = rows[0]?.querySelectorAll('button') ?? [];
+    expect(nameRowButtons[0]?.getAttribute('aria-label'))
+      .toBe(`${DICT_EN['column.moveUp']} ${DICT_EN['column.name']}`);
+    expect(nameRowButtons[1]?.getAttribute('aria-label'))
+      .toBe(`${DICT_EN['column.moveDown']} ${DICT_EN['column.name']}`);
+    // 没有内部 id 泄漏进 accessible name。
+    expect(nameRowButtons[0]?.getAttribute('aria-label')).not.toContain('dsh-invest-watchlist:');
     view.unmount();
   });
 
@@ -1079,7 +1087,9 @@ describe('交互', () => {
       view.query('[data-testid="select-first"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(invest.setActiveInstrument).toHaveBeenCalledWith('cn:0', expect.anything());
-    expect(view.text()).toContain('cn:0');
+    // 身份是解析后的 ticker + venue(不再是整串 instrumentId)。
+    expect(view.query('[data-testid="detail-title"]')?.textContent).toBe('0');
+    expect(view.query('[data-testid="detail-identity"]')?.textContent).toBe('CN');
     view.unmount();
   });
 
@@ -1491,6 +1501,48 @@ describe('窄表面裁列', () => {
     expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
     await flush(() => { resize.resize(400); });
     expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
+    view.unmount();
+  });
+
+  it('窄表面勾上成交额:显式选择越过档位,表头出现;取消勾选后消失', async () => {
+    const fake = makeFetch();
+    const resize = stubResizeObserver();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(400); });
+    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:amount');
+    await click(part(view, 'columns-button'));
+
+    /** 按列名找显隐复选框。 */
+    const amountBox = (): HTMLInputElement => view.queryAll('input[type="checkbox"]')
+      .find((one) => one.getAttribute('aria-label') === DICT_EN['column.amount']) as HTMLInputElement;
+    expect(amountBox().checked).toBe(false);
+
+    await click(amountBox());
+    await flush(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(true);
+    // 400px 档位本来会裁掉成交额(优先级 6);显式勾选必须真的出现。
+    expect(columnIds(view)).toContain('dsh-invest-watchlist:amount');
+    // 放不下 → 由 Grid 容器的最小宽度触发横向滚动,而不是静默吞列。
+    const minWidths: Record<string, number> = {
+      name: 152, price: 92, pct: 80, chg: 84, amount: 96, turnover: 72, vr: 68, spark: 88, status: 56,
+    };
+    const sum = columnIds(view).reduce((total, id) => total + (minWidths[id.split(':').at(-1) ?? ''] ?? 0), 0);
+    expect(sum).toBeGreaterThan(400);
+    expect(amountBox().checked).toBe(true);
+
+    await click(amountBox());
+    await flush(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:amount');
+    expect(amountBox().checked).toBe(false);
     view.unmount();
   });
 

@@ -146,6 +146,11 @@ export function GridTable(props: GridTableProps): ReactElement {
       const kind = sortableKindOf(node.getAttribute('data-column-id') ?? '');
       const sortable = isSortableKind(kind);
       node.classList.toggle('is-sortable', sortable);
+      /*
+       * 可排序的表头要能被 Tab 到:鼠标点击不是唯一入口。`tabIndex=-1` 让不可排序
+       * 的 th 退出 Tab 序列(它没有动作,聚焦它只会多一次空按)。
+       */
+      node.tabIndex = sortable ? 0 : -1;
       if (sortable) node.setAttribute('title', callbacksRef.current.t('chrome.sort'));
       else node.removeAttribute('title');
       const active = sortable && sort !== undefined && kind === activeKind;
@@ -299,10 +304,25 @@ export function GridTable(props: GridTableProps): ReactElement {
     };
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target;
+      /*
+       * 表头是按钮语义:Enter / Space 与点击走同一条 `onSort`。放在方向键之前 ——
+       * 表头没有「选中行」,不该落到 Grid 的单元格导航上。
+       */
+      if (target instanceof Element
+        && (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar')) {
+        const header = target.closest('th[data-column-id]');
+        if (header instanceof HTMLElement) {
+          event.preventDefault();
+          event.stopPropagation();
+          const kind = sortableKindOf(header.getAttribute('data-column-id') ?? '');
+          if (isSortableKind(kind)) callbacksRef.current.onSort?.(kind);
+          return;
+        }
+      }
       const row = container.querySelector('tr[data-row-index][aria-selected="true"]');
       const index = row === null ? -1 : Number(row.getAttribute('data-row-index'));
       /*
-       * 表头/未来单元格里的输入控件自己处理按键;方向键在输入框里是移光标,
+       * 表头/单元格里的输入控件自己处理按键;方向键在输入框里是移光标,
        * 不是移选中行。
        */
       if (target instanceof Element

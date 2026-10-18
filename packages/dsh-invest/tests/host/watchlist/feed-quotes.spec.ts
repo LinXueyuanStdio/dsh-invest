@@ -1,8 +1,13 @@
 /**
  * 自选的真实行情来源:instrumentId → venue/ticker → HostFeed → quote。
  *
- * 所有上游都是注入的:`read`/`feed` 是替身,所以「1 分钟线定最新价、日线定前收」
- * 「两次读取的 timeframe/limit」「单只失败不拖垮整批」都能被逐条钉住,而测试不碰网络。
+ * 所有上游都是注入的:`read`/`feed` 是替身,所以「1 分钟线定最新价、上一交易日
+ * 日线定前收、今日日线定开高低量」「日线窗口显式钉死」「单只失败不拖垮整批」都能
+ * 被逐条钉住,而测试不碰网络。
+ *
+ * 假 feed 按 Binance 的真实语义建模:**`from` 含在结果里,`limit` 从 `from` 往后
+ * 数**(不是从 `to` 往前数)。所以 `limit:2` + `HostFeed` 的缺省窗口只会返回
+ * D-2/D-1 —— 这正是 C1 那个「整行晚一天」的缺陷,回归用例靠这个模型才复现得出来。
  */
 
 import { homedir } from 'node:os';
@@ -16,13 +21,16 @@ import {
 import type { FeedBar, FeedQuery, FeedResult, HostFeed } from '../../../src/host/feed/index.ts';
 import type { InvestSettings } from '../../../src/shared/settings.ts';
 
-/** 一次固定的时间轴:日线在 `BASE` 开盘,最后一根分钟线在 `MINUTE_LAST` 开盘。 */
+/** 一次固定的时间轴:UTC 日界 `BASE` 就是「今天」,分钟线都落在这一天里。 */
 const DAY = 86_400_000;
-const BASE = 1_700_000_000_000;
+const BASE = 1_699_920_000_000;
 const MINUTE_FIRST = BASE + 10 * 60_000;
 const MINUTE_LAST = MINUTE_FIRST + 47 * 60_000;
-/** 取数时刻:最后一根分钟线开盘后 20 秒 —— 健康的实时行情。 */
+/** 取数时刻:最后一根分钟线开盘后 20 秒 —— 健康的实时行情,`today === BASE`。 */
 const FRESH = MINUTE_LAST + 20_000;
+/** D-1 与 D-2 的日线开盘时间。 */
+const PREV_DAY = BASE - DAY;
+const DAY_BEFORE = BASE - 2 * DAY;
 
 /** 48 根分钟线,收盘价 20,000 起每根 +2(最后一根 20,094)。 */
 function minuteBars(): FeedBar[] {
@@ -35,10 +43,11 @@ function minuteBars(): FeedBar[] {
   }));
 }
 
-/** 两根日线:前收 19,900;最后一根的开高低量是真值。 */
+/** 三根日线:D-2 / D-1 / 今日(D)。每根的开高低收量与别的不同,写错行就会露馅。 */
 function dailyBars(): FeedBar[] {
   return [
-    { time: BASE - DAY, open: 19_800, high: 20_010, low: 19_700, close: 19_900 },
+    { time: DAY_BEFORE, open: 19_600, high: 19_800, low: 19_500, close: 19_700, volume: 7.5 },
+    { time: PREV_DAY, open: 19_800, high: 20_010, low: 19_700, close: 19_900, volume: 9.5 },
     { time: BASE, open: 19_950, high: 20_100, low: 19_800, close: 20_000, volume: 12.5 },
   ];
 }
@@ -60,10 +69,10 @@ function makeFeed(options: {
   readonly failTimeframes?: readonly string[];
   /** 抛出**非 Error** 的值(JS 允许这么干,聚合层必须还能说清原因)。 */
   readonly throwRaw?: unknown;
-  /** 只给一根日线(没有上一根收盘价可参考)。 */
-  readonly singleDaily?: boolean;
+  /** 只给今日一根日线(窗口不完整:没有前收可参考)。 */
+  readonly todayOnlyDaily?: boolean;
   /** 日线收盘价(构造 0 前收的边界)。 */
-  readonly dailyCloses?: readonly [number, number];
+  readonly dailyCloses?: readonly [number, number, number];
   readonly emptyDaily?: boolean;
   readonly noVolume?: boolean;
   readonly calls?: FeedQuery[];
@@ -85,9 +94,20 @@ function makeFeed(options: {
           ? []
           : dailyBars().map((bar) => (options.noVolume === true ? { ...bar, volume: undefined } : bar)))
           .map((bar, index) => (closes === undefined ? bar : { ...bar, close: closes[index] ?? bar.close }));
+        if (options.todayOnlyDaily === true) return { asOf: FRESH, bars: bars.slice(-1) };
+        /*
+         * Binance 语义:`limit` 从 `from`(含)往后数。
+         *
+         * 缺省窗口照抄 HostFeed:`to` 取整到今天开盘、`from = to - limit*DAY`。
+         * 于是 `limit:2` 拿到 D-2 与 D-1 —— 用同一个假 feed 就能证明「改回旧参数
+         * 会失败」,而不是靠断言一段没人执行的注释。
+         */
+        const limit = query.limit ?? 300;
+        const to = query.to ?? Math.floor(FRESH / DAY) * DAY;
+        const from = query.from ?? to - limit * DAY;
         return {
           asOf: FRESH,
-          bars: options.singleDaily === true ? bars.slice(-1) : bars,
+          bars: bars.filter((bar) => bar.time >= from && bar.time <= to).slice(0, limit),
         };
       }
       if (query.timeframe === '1') return { asOf: FRESH, bars: minuteBars() };
@@ -134,7 +154,7 @@ describe('instrumentId 解析', () => {
 });
 
 describe('真实行情', () => {
-  it('最新价来自 1 分钟线;前收来自上一根日线;pct/chg 是 24h 变化', async () => {
+  it('最新价来自 1 分钟线;前收来自 D-1;开高低量来自 D', async () => {
     const { runtime } = makeRuntime({ feed: makeFeed() });
     const source = createFeedQuoteSource({ runtime, now: () => FRESH });
     expect(source.id).toBe(FEED_QUOTE_SOURCE_ID);
@@ -146,8 +166,9 @@ describe('真实行情', () => {
       code: 'BTCUSDT',
       name: 'BTCUSDT',
       market: 'BINANCE',
-      // 1 分钟收盘价,不是最后一根日线的 20,000 —— 这正是要修的信任缺陷。
+      // 1 分钟收盘价,不是今日日线的 20,000 —— 日线收盘是「昨天的价」。
       price: 20_094,
+      // D-1 收盘 19,900(不是 D-2 的 19,700)。
       prevClose: 19_900,
       chg: 194,
       providerId: FEED_QUOTE_SOURCE_ID,
@@ -156,7 +177,7 @@ describe('真实行情', () => {
     });
     expect(quote.price).not.toBe(20_000);
     expect(quote.pct).toBeCloseTo((194 / 19_900) * 100, 10);
-    // 开高低量与成交额来自最后一根日线。
+    // 开高低量与成交额来自**今日**日线(D),不是 D-1、更不是 D-2。
     expect(quote.open).toBe(19_950);
     expect(quote.high).toBe(20_100);
     expect(quote.low).toBe(19_800);
@@ -182,7 +203,7 @@ describe('真实行情', () => {
     expect(quote.spark?.at(-1)).toBe(quote.price);
   });
 
-  it('每只票两次读取:1 分钟 48 根 + 日线 2 根', async () => {
+  it('日线读取带显式窗口:from = 今天-DAY、to = 今天+DAY、limit 3', async () => {
     const calls: FeedQuery[] = [];
     const { runtime } = makeRuntime({ feed: makeFeed({ calls }) });
     const source = createFeedQuoteSource({ runtime, now: () => FRESH });
@@ -190,8 +211,42 @@ describe('真实行情', () => {
     expect(calls).toHaveLength(2);
     expect(calls).toEqual(expect.arrayContaining([
       expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', limit: 48 }),
-      expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', timeframe: 'D', limit: 2 }),
+      expect.objectContaining({
+        venue: 'binance',
+        ticker: 'BTCUSDT',
+        timeframe: 'D',
+        from: BASE - DAY,
+        to: BASE + DAY,
+        limit: 3,
+      }),
     ]));
+  });
+
+  it('回归:旧的 limit:2 + 缺省窗口只会拿到 D-2/D-1(整行晚一天)', async () => {
+    /*
+     * 这条用例直接对假 feed 的「start 含、limit 从 start 数」模型下旧参数取证:
+     * 同样的上游数据,`limit:2` + 缺省窗口的最后两根是 D-2/D-1。真实实现只要退回
+     * 旧参数,上面那条 prevClose/open 的断言就会变成 19,700/19,900 而失败。
+     */
+    const feed = makeFeed();
+    const legacy = await feed.bars({ venue: 'binance', ticker: 'BTCUSDT', timeframe: 'D', limit: 2 });
+    expect(legacy.bars.map((bar) => [bar.time, bar.close])).toEqual([
+      [DAY_BEFORE, 19_700],
+      [PREV_DAY, 19_900],
+    ]);
+    // 显式窗口 + limit 3 才同时含 D-1 与 D。
+    const fixed = await feed.bars({
+      venue: 'binance',
+      ticker: 'BTCUSDT',
+      timeframe: 'D',
+      from: BASE - DAY,
+      to: BASE + DAY,
+      limit: 3,
+    });
+    expect(fixed.bars.map((bar) => [bar.time, bar.close])).toEqual([
+      [PREV_DAY, 19_900],
+      [BASE, 20_000],
+    ]);
   });
 
   it('stale 按 bar 年龄算:健康是实时,超过阈值才过期', async () => {
@@ -236,17 +291,16 @@ describe('真实行情', () => {
     expect(warn).toHaveBeenCalled();
   });
 
-  it('只有一根日线时前收就是它自己:涨跌幅为 0', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ singleDaily: true }) });
+  it('日线窗口不完整(只有今日一根):失败而不是拿今日收盘当前收', async () => {
+    const { runtime } = makeRuntime({ feed: makeFeed({ todayOnlyDaily: true }) });
     const source = createFeedQuoteSource({ runtime, now: () => FRESH });
-    const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
-    expect(quote.prevClose).toBe(20_000);
-    // 现价仍来自分钟线,所以相对「没有前收」的日线收盘是一个真实的差额。
-    expect(quote.chg).toBe(94);
+    await expect(source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))
+      .rejects.toThrow('日线窗口不完整');
   });
 
   it('前收为 0(异常数据)时 pct 是 0,不是 Infinity', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ dailyCloses: [0, 0] }) });
+    // D-1(第二根)收盘为 0:不能拿 D-2 或今日收盘替代。
+    const { runtime } = makeRuntime({ feed: makeFeed({ dailyCloses: [19_700, 0, 20_000] }) });
     const source = createFeedQuoteSource({ runtime, now: () => FRESH });
     const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(quote.prevClose).toBe(0);
@@ -274,7 +328,7 @@ describe('真实行情', () => {
   it('裸 ticker 用 settings.activeProvider 补 venue', async () => {
     const calls: FeedQuery[] = [];
     const { runtime } = makeRuntime({ activeProvider: 'coinbase', feed: makeFeed({ calls }) });
-    const source = createFeedQuoteSource({ runtime });
+    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
     const quotes = await source.quote({ scope, instrumentIds: ['BTC-USD'] as never });
     expect(quotes[0]?.instrumentId).toBe('BTC-USD');
     expect(calls[0]).toMatchObject({ venue: 'coinbase', ticker: 'BTC-USD' });
@@ -282,7 +336,7 @@ describe('真实行情', () => {
 
   it('单只失败不拖垮整批;全部失败才抛(带上游原因)', async () => {
     const { runtime } = makeRuntime({ feed: makeFeed({ failVenues: ['cn'] }) });
-    const source = createFeedQuoteSource({ runtime });
+    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
     const partial = await source.quote({
       scope,
       instrumentIds: ['binance:BTCUSDT', 'cn:600519'] as never,
