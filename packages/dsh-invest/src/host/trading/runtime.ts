@@ -205,6 +205,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     });
   }
   const triggers = createTriggerEngine();
+  const marks = new Map<string, number>();
   const killSwitches = new Set<string>();
   const admission = createAdmissionGate({
     sink: {
@@ -258,8 +259,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const transactions = await journal.read('transactions');
     const fills = transactions.records.filter((record) => record.type === 'fill');
     const positions = paper.positions(run.accountId);
-    const cost = positions.reduce((sum, position) => sum + position.qty * position.avgPrice, 0);
-    const cash = paper.cash(run.accountId);
+    const cost = positions.reduce((sum, position) => sum + position.qty * (marks.get(position.instrumentId) ?? position.avgPrice), 0);
+    const cash = paper.cash(run.accountId, account.balance ?? 10_000);
     const equity = cash + cost;
     const startingEquity = account.balance ?? 0;
     const pnl = equity - startingEquity;
@@ -278,7 +279,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; acceptedOrders: number; pnl: number } }> {
     const positions = paper.positions(account.id).map((position) => ({
       instrumentId: position.instrumentId,
-      notional: position.qty * position.avgPrice,
+      notional: position.qty * (marks.get(position.instrumentId) ?? position.avgPrice),
     }));
     const start = new Date(now());
     start.setUTCHours(0, 0, 0, 0);
@@ -642,6 +643,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async observePrice(input) {
+      marks.set(input.instrumentId, input.price);
       const acks: AdmissionAck[] = [];
       const affected = new Set<string>();
       for (const signal of triggers.observe(input)) {
@@ -653,6 +655,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       for (const runId of affected) {
         const run = runs.get(runId);
         if (run !== undefined) await saveTriggers(run);
+      }
+      const accountSnapshot = await accounts.read();
+      for (const run of runs.values()) {
+        if (run.status !== 'running') continue;
+        const account = accountSnapshot.items.find((item) => item.id === run.accountId);
+        if (account !== undefined) await refreshResult(run, account);
       }
       return acks;
     },

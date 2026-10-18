@@ -87,6 +87,23 @@ describe('trading runtime', () => {
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
   });
 
+  it('marks positions to the latest observed price', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'mark', slug: 'mark' });
+    await runtime.startRun(run.id);
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    const before = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { equity: number; pnl: number } };
+    expect(before.metrics).toMatchObject({ equity: 1000, pnl: 0 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 66000, at: 2 });
+    const after = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { equity: number; pnl: number; exposurePct: number } };
+    expect(after.metrics.equity).toBe(1060);
+    expect(after.metrics.pnl).toBe(60);
+  });
+
   it('enforces the daily order count', async () => {
     const base = account();
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyOrders: 1, maxPositionNotional: 100000, maxDailyNotional: 100000 } });
