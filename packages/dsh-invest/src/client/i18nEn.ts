@@ -347,6 +347,19 @@ export const DICT_EN = {
 
   'trading.run.stopped': 'Stopped',
 
+  'trading.error.runActive': 'Stop the account’s active run first.',
+  'trading.error.positionOpen': 'Close the open position before removing the account.',
+  'trading.error.portfolioUnattached': 'Attach this portfolio to the session first.',
+  'trading.error.killLatched': 'The kill switch is latched; reset it before ordering.',
+  'trading.error.runTerminal': 'This run is stopped and cannot restart; create a new run.',
+  'trading.error.runNotRunning': 'The run is not running.',
+  'trading.error.insufficientPosition': 'Not enough position to sell that quantity.',
+  'trading.error.insufficientFunds': 'Insufficient buying power.',
+  'trading.error.instrumentNotTradable': 'The instrument is outside the account allowlist.',
+  'trading.error.executorMissing': 'The account executor is not registered.',
+  'trading.error.staleRevision': 'The data is stale; refresh and retry.',
+  'trading.error.accountInUse': 'The account is still used by a run or portfolio.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

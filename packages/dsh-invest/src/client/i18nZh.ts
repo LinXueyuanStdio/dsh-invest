@@ -343,6 +343,19 @@ export const DICT_ZH = {
 
   'trading.run.stopped': '已停止',
 
+  'trading.error.runActive': '这个账户还有未停止的 Run，先停止它。',
+  'trading.error.positionOpen': '账户还有持仓，先平仓再移除。',
+  'trading.error.portfolioUnattached': '先把这个 Portfolio 挂到当前会话。',
+  'trading.error.killLatched': 'Kill switch 已拉下，先解除再下单。',
+  'trading.error.runTerminal': 'Run 已停止，不能重新启动；新建一个 Run。',
+  'trading.error.runNotRunning': 'Run 不在运行中。',
+  'trading.error.insufficientPosition': '持仓不足，不能卖出这么多。',
+  'trading.error.insufficientFunds': '可用资金不足。',
+  'trading.error.instrumentNotTradable': '这个标的在账户白名单之外。',
+  'trading.error.executorMissing': '账户的执行器没有注册。',
+  'trading.error.staleRevision': '数据已过期，刷新后重试。',
+  'trading.error.accountInUse': '账户仍被 Run 或 Portfolio 使用。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

@@ -31,9 +31,28 @@ const PAPER_LIMITS = {
   maxPositionNotional: 100_000,
 } as const;
 
-/** 读错误的一句话。 */
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** 已知失败码到字典键。 */
+const ERROR_KEYS: Record<string, string> = {
+  'run-active': 'trading.error.runActive',
+  'position-open': 'trading.error.positionOpen',
+  'attach the portfolio to this session first': 'trading.error.portfolioUnattached',
+  'portfolio-unattached': 'trading.error.portfolioUnattached',
+  'kill switch is latched': 'trading.error.killLatched',
+  'run-not-startable': 'trading.error.runTerminal',
+  'run-not-running': 'trading.error.runNotRunning',
+  'insufficient-position': 'trading.error.insufficientPosition',
+  'insufficient-funds': 'trading.error.insufficientFunds',
+  'instrument-not-tradable': 'trading.error.instrumentNotTradable',
+  'executor-missing': 'trading.error.executorMissing',
+  'stale-revision': 'trading.error.staleRevision',
+  'account-in-use': 'trading.error.accountInUse',
+};
+
+/** 读错误的一句话；已知失败码翻成可操作提示。 */
+function messageOf(error: unknown, t: Translate): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const key = ERROR_KEYS[raw.trim()];
+  return key === undefined ? raw : t(key);
 }
 
 /** 一行账户：风险模式、测试、限额/模式/凭据、移除。 */
@@ -162,7 +181,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       const firstRun = next.runs[0];
       setSelectedRun((current) => current === '' && firstRun !== undefined ? firstRun.id : current);
     } catch (caught) {
-      setError(messageOf(caught));
+      setError(messageOf(caught, t));
     }
   }, [client, t]);
 
@@ -185,7 +204,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
         setTriggers(nextTriggers);
         setTriggerStates(nextStates);
       } catch (caught) {
-        if (!cancelled) setError(messageOf(caught));
+        if (!cancelled) setError(messageOf(caught, t));
       }
     })();
     return () => { cancelled = true; };
@@ -201,7 +220,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       await load();
       setFactsNonce((value) => value + 1);
     } catch (caught) {
-      setError(messageOf(caught));
+      setError(messageOf(caught, t));
     } finally {
       setBusy(false);
     }
