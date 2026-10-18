@@ -181,6 +181,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     try {
       const [next, available] = await Promise.all([client.readState(), client.listExecutors()]);
       setState(next);
+      const firstAccount = next.accounts.items[0];
+      setAccountId((current) => next.accounts.items.some((account) => account.id === current) ? current : firstAccount?.id ?? '');
+      const firstPortfolio = next.portfolios.items[0];
+      setPortfolioId((current) => next.portfolios.items.some((portfolio) => portfolio.id === current) ? current : firstPortfolio?.id ?? 'main');
       setExecutors(available.length === 0 ? [{ id: 'paper', modes: ['paper'] }] : available);
       setError(undefined);
       const firstRun = next.runs[0];
@@ -489,6 +493,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
           <section className="dsh-invest-trade-section">
             <h3>{t('trading.runs')}</h3>
             <form className="dsh-invest-trade-form" onSubmit={onCreateRun}>
+              <select aria-label={t('trading.run.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }}>
+                {state.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
+              </select>
+              <select aria-label={t('trading.run.portfolio')} value={portfolioId} onChange={(event) => { setPortfolioId(event.target.value); }}>
+                {state.portfolios.items.map((portfolio) => <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>)}
+              </select>
               <input aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
               <input aria-label={t('trading.run.slug')} value={runSlug} onChange={(event) => { setRunSlug(event.target.value); }} />
               <select aria-label={t('trading.run.riskMode')} value={runRiskMode} onChange={(event) => { setRunRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>

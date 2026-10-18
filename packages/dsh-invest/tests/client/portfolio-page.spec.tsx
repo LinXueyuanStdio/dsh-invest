@@ -369,6 +369,28 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('creates a run with the selected account and portfolio', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    let captured: unknown;
+    api.readState = async () => ({
+      ...base,
+      accounts: { items: [base.accounts.items[0]!, { ...base.accounts.items[0]!, id: 'a2', label: 'Second' }], revision: 2 },
+      portfolios: { items: [base.portfolios.items[0]!, { ...base.portfolios.items[0]!, id: 'p2', name: 'Second' }], revision: 2 },
+    } as TradingState);
+    api.createRun = async (input) => { captured = input; return run(); };
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const account = view.query('select[aria-label="Run account"]') as HTMLSelectElement;
+    const portfolio = view.query('select[aria-label="Run portfolio"]') as HTMLSelectElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+    await flush(() => { set.call(account, 'a2'); account.dispatchEvent(new Event('change', { bubbles: true })); });
+    await flush(() => { set.call(portfolio, 'p2'); portfolio.dispatchEvent(new Event('change', { bubbles: true })); });
+    await click(view.queryAll('form.dsh-invest-trade-form')[2]!.querySelector('button')!);
+    expect(captured).toMatchObject({ accountId: 'a2', portfolioId: 'p2' });
+    view.unmount();
+  });
+
   test('adds a trigger for the selected run', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
