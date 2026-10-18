@@ -62,6 +62,8 @@ const ERROR_KEYS: Record<string, string> = {
   'consecutive-losses': 'trading.error.consecutiveLosses',
   'symbol-not-allowed': 'trading.error.symbolNotAllowed',
   'kill-switch': 'trading.error.killLatched',
+  'reduce-only-no-position': 'trading.error.reduceOnlyNoPosition',
+  'reduce-only-no-short': 'trading.error.reduceOnlyNoShort',
 };
 
 /** 读错误的一句话；已知失败码翻成可操作提示。 */

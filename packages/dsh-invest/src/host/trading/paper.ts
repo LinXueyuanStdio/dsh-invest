@@ -139,6 +139,7 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       if (intent.side === 'buy' && notional > before) throw new Error('insufficient-funds');
       const map = positionsOf(account.id);
       const current = map.get(intent.instrumentId);
+      if (intent.reduceOnly === true && intent.side === 'buy') throw new Error('reduce-only-no-short');
       if (intent.side === 'sell' && (current === undefined || current.qty < intent.qty)) {
         throw new Error('insufficient-position');
       }

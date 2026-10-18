@@ -52,6 +52,11 @@ describe('paper executor', () => {
     expect(paper.positions('a1')).toHaveLength(1);
   });
 
+  it('rejects a reduce-only buy because paper has no shorts', async () => {
+    const paper = createPaperExecutor();
+    await expect(paper.place(intent({ reduceOnly: true }), account())).rejects.toThrow('reduce-only-no-short');
+  });
+
   it('rejects insufficient funds and disallowed symbols', async () => {
     const paper = createPaperExecutor();
     await expect(paper.place(intent({ qty: 1 }), account('a1', 1000))).rejects.toThrow('insufficient-funds');

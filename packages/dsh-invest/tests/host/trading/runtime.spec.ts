@@ -106,6 +106,16 @@ describe('trading runtime', () => {
     expect(after.metrics.pnl).toBe(60);
   });
 
+  it('rejects a reduce-only order without a position', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'reduce', slug: 'reduce' });
+    await runtime.startRun(run.id);
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '', reduceOnly: true },
+    })).resolves.toMatchObject({ ok: false, code: 'reduce-only-no-position' });
+  });
+
   it('denies new orders after the drawdown limit', async () => {
     const base = account();
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDrawdownPct: 1, maxDailyLoss: 1000, maxPositionNotional: 100000 } });
