@@ -158,6 +158,25 @@ export function PreferencesDialog({
     });
   };
 
+  /**
+   * 开关类改动立即落盘(对齐 dsh-git 的偏好行为:开关不是草稿,改了就生效)。
+   * 文本框仍然留在草稿里,由底部「保存」统一提交;否则每敲一个字符就发一次 PUT。
+   */
+  const autoSave = async (next: InvestSettings): Promise<void> => {
+    setDraft(next);
+    if (saving) return;
+    setSaving(true);
+    setSaveError(undefined);
+    try {
+      const saved = await onSave(next);
+      setDraft(saved);
+    } catch (failure) {
+      setSaveError(t('prefs.saveFailed', { message: describeError(failure) }));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   /** 删除一项自定义源;如果它正好是当前源,交给宿主在保存时重新选。 */
   const removeCustom = (id: string): void => {
     setDraft((current) => current === undefined ? current : {
@@ -274,7 +293,7 @@ export function PreferencesDialog({
             checked={current.proxy.enabled}
             onChange={(event) => {
               const enabled = event.currentTarget.checked;
-              setDraft({ ...current, proxy: { ...current.proxy, enabled } });
+              void autoSave({ ...current, proxy: { ...current.proxy, enabled } });
             }}
           />
         </label>
