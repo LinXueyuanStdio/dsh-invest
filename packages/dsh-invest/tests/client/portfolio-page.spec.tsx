@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { PortfolioPage } from '../../src/client/components/portfolio-page.tsx';
 import { setSessionId } from '../../src/client/shell.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
-import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
+import type { CreateAccountInput, TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import { DEFAULT_RISK_LIMITS, type TradingAccount, type TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -71,6 +71,31 @@ describe('PortfolioPage', () => {
     const pause = view.queryAll('.dsh-invest-trade-actions button')[0]!;
     await click(pause);
     expect(calls).toContain('pause');
+    view.unmount();
+  });
+
+  test('sends a credential reference for testnet accounts', async () => {
+    const { api, calls } = fakeApi();
+    let captured: CreateAccountInput | undefined;
+    api.createAccount = async (input: CreateAccountInput) => { captured = input; calls.push('account'); return {}; };
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const mode = view.query('select[aria-label="Execution mode"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      setter?.call(mode, 'testnet');
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(mode.value).toBe('testnet');
+    const credential = view.query('input[aria-label="Credential reference"]') as HTMLInputElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(credential, 'testnet-key');
+      credential.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(view.queryAll('form.dsh-invest-trade-form button')[0]!);
+    expect(captured).toMatchObject({ mode: 'testnet', credentialRef: { testnet: 'testnet-key' } });
+    expect(calls).toContain('account');
     view.unmount();
   });
 
