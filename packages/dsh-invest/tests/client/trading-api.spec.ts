@@ -102,6 +102,21 @@ describe('trading api', () => {
     expect(remove.calls[0]?.init?.method).toBe('DELETE');
   });
 
+  it('covers empty executor/trigger/audit shapes', async () => {
+    const empty = apiWith({});
+    await expect(empty.api.listExecutors()).resolves.toEqual([]);
+    await expect(empty.api.listTriggers()).resolves.toEqual([]);
+    await expect(empty.api.readAudit()).resolves.toEqual([]);
+    await expect(empty.api.addTrigger({ runId: 'r', instrumentId: 'BTC', kind: 'price.cross', threshold: 1 })).rejects.toThrow('缺 trigger');
+  });
+
+  it('covers empty approval and journal shapes', async () => {
+    const empty = apiWith({});
+    await expect(empty.api.listApprovals()).resolves.toEqual([]);
+    await expect(empty.api.readRunJournal('r1')).resolves.toEqual({ records: [], lastSeq: 0, badTail: false });
+    await expect(empty.api.decideApproval('ap', 'rejected')).rejects.toThrow('缺 approval');
+  });
+
   it('lists and decides approvals', async () => {
     const list = apiWith({ approvals: [{ id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: 1 }] });
     const executors = apiWith({ executors: ['paper', 'testnet'] });

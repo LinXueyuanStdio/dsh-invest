@@ -20,6 +20,14 @@ describe('trigger engine', () => {
     expect(triggers.remove('t1')).toBe(false);
   });
 
+  it('rejects empty ids and negative cooldown', () => {
+    const triggers = createTriggerEngine();
+    expect(() => triggers.add(spec({ id: '' }))).toThrow('id is required');
+    expect(() => triggers.add(spec({ id: 'b', runId: '' }))).toThrow('runId is required');
+    expect(() => triggers.add(spec({ id: 'c', instrumentId: '' }))).toThrow('instrumentId is required');
+    expect(() => triggers.add(spec({ id: 'd', cooldownMs: -1 }))).toThrow('cooldownMs');
+  });
+
   it('fires price.cross only on a real crossing', () => {
     const triggers = createTriggerEngine();
     triggers.add(spec({ cooldownMs: 0 }));
@@ -41,6 +49,13 @@ describe('trigger engine', () => {
     const pct = triggers.observe({ instrumentId: 'BTC/USDT', price: 111, at: 3 });
     expect(pct.map((signal) => signal.kind)).toContain('pct.change');
     expect(pct[0]?.digest).toContain('BTC/USDT');
+  });
+
+  it('uses the first observation as the percent reference', () => {
+    const triggers = createTriggerEngine();
+    triggers.add(spec({ id: 'pct', kind: 'pct.change', threshold: 5 }));
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 100, at: 1 })).toEqual([]);
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 106, at: 2 })).toHaveLength(1);
   });
 
   it('honors disabled and cooldown', () => {
