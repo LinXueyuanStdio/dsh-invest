@@ -259,6 +259,11 @@ export const DICT_ZH = {
   'trading.metric.exposurePct': '敞口%',
   'trading.activity.empty': '还没有成交。',
 
+  'trading.kill.latch': 'Kill switch',
+  'trading.kill.reset': '解除 Kill',
+  'trading.kill.latched': 'Kill switch 已拉下；所有新单会被拒绝。',
+  'trading.kill.resetDone': 'Kill switch 已解除。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

@@ -222,6 +222,19 @@ describe('trading runtime', () => {
     await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
   });
 
+  it('latches and resets the kill switch with an audit trail', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    await runtime.startRun(run.id);
+    await runtime.setKillSwitch(run.id, true);
+    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
+    expect((await runtime.readJournal(run.id, 'audit')).records.some((record) => record.type === 'kill_switch')).toBe(true);
+    await runtime.setKillSwitch(run.id, false);
+    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
+    await expect(runtime.setKillSwitch('missing', true)).rejects.toThrow('run-not-found');
+  });
+
   it('rejects a second unfinished run on the same account', async () => {
     await seed();
     await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
