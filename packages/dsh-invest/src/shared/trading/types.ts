@@ -131,3 +131,13 @@ export interface OrderIntent {
   readonly basis: string;
   readonly reduceOnly?: boolean;
 }
+
+/** 账户持仓视图（paper 与未来 testnet/live 共用形状）。 */
+export interface PositionView {
+  readonly instrumentId: string;
+  readonly qty: number;
+  readonly avgPrice: number;
+  /** 最近观察价；没有行情时等于 avgPrice。 */
+  readonly markPrice: number;
+  readonly notional: number;
+}

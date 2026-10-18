@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { ExecutionMode, Portfolio, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { ExecutionMode, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -122,6 +122,7 @@ export interface TradingApi {
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   removeAccount(accountId: string): Promise<unknown>;
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
+  accountPositions(accountId: string): Promise<readonly PositionView[]>;
   addAccountToPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
@@ -232,6 +233,12 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async testAccount(accountId) {
       const body = await request(`/accounts/${encodeURIComponent(accountId)}/test`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
       return body as { ok: boolean; state?: string; code?: string; message?: string };
+    },
+
+    async accountPositions(accountId) {
+      const body = await request(`/accounts/${encodeURIComponent(accountId)}/positions`);
+      const positions = Array.isArray(body['positions']) ? body['positions'] : [];
+      return positions.filter((entry): entry is PositionView => typeof entry === 'object' && entry !== null) as PositionView[];
     },
 
     removeAccount(accountId) {
