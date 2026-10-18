@@ -257,6 +257,7 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200, body: { value: { attachedSessionId: 's1' } } });
+    await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's2' } })).resolves.toMatchObject({ status: 409 });
     await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/portfolios/pf1/attach', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/portfolios/pf1/detach', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });

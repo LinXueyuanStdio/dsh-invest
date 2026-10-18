@@ -628,6 +628,8 @@ describe('trading runtime', () => {
     await seed();
     await expect(runtime.attachPortfolio('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });
     expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBe('s1');
+    await expect(runtime.attachPortfolio('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });
+    await expect(runtime.attachPortfolio('pf1', 's2')).rejects.toThrow('portfolio-in-use');
     await expect(runtime.detachPortfolio('pf1')).resolves.toMatchObject({ revision: expect.any(Number) });
     expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBeUndefined();
     expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['portfolio.attached', 'portfolio.detached']));

@@ -417,6 +417,8 @@ export const DICT_EN = {
   'trading.reconcile.done': 'Reconciled.',
   'trading.reconcile.failed': 'Reconciliation failed.',
 
+  'trading.error.portfolioInUse': 'This portfolio is attached to another session; detach it there first.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

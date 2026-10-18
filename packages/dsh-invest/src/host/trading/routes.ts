@@ -82,7 +82,7 @@ function readJson(req: TradingRequest): Promise<Body> {
 function statusOf(code: string): number {
   if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found') return 404;
   if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached'
-    || code === 'position-open' || code === 'account-in-use') return 409;
+    || code === 'position-open' || code === 'account-in-use' || code === 'portfolio-in-use') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large') return 400;
   return 500;

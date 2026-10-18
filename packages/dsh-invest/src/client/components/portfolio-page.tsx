@@ -46,6 +46,7 @@ const ERROR_KEYS: Record<string, string> = {
   'executor-missing': 'trading.error.executorMissing',
   'stale-revision': 'trading.error.staleRevision',
   'account-in-use': 'trading.error.accountInUse',
+  'portfolio-in-use': 'trading.error.portfolioInUse',
   'account-not-in-portfolio': 'trading.error.accountNotInPortfolio',
   'account-not-found': 'trading.error.accountNotFound',
   'portfolio-not-found': 'trading.error.portfolioNotFound',
