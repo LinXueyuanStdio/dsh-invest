@@ -381,6 +381,21 @@ async function answerRemove(view: ReturnType<typeof mount>, accept = true): Prom
   });
 }
 
+/**
+ * 行右键菜单 portal 到 `document.body`(fixed 坐标必须是视口坐标),所以它不在
+ * `view` 的容器里。
+ */
+function rowMenu(): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="menu"]')]
+    .find((one) => one.dataset['testid'] !== 'more-menu');
+}
+
+/** 行菜单里的菜单项(「更多」菜单的项不算)。 */
+function rowMenuItems(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .filter((one) => one.closest('[data-testid="more-menu"]') === null);
+}
+
 /** 等行情:可见窗口 → 80ms 防抖 → 取一次行情 → 渲染。 */
 async function settleQuotes(): Promise<void> {
   await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 140); }); });
@@ -1160,15 +1175,18 @@ describe('更多交互', () => {
     await click(part(view, 'context-second'));
     // 关键:菜单开在第二行,选中态必须跟着它,而不是留在第一行。
     expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
-    expect(view.query('[role="menu"]')).not.toBeNull();
+    expect(rowMenu()).not.toBeUndefined();
+    // 菜单挂在 body 下,不在面板里(否则 fixed 坐标会相对面板)。
+    expect(view.container.contains(rowMenu() ?? null)).toBe(false);
+    expect(rowMenu()?.parentElement).toBe(document.body);
 
     await flush(async () => {
-      view.queryAll('[role="menuitem"]').find((one) => one.textContent === DICT_EN['action.remove'])
+      rowMenuItems().find((one) => one.textContent === DICT_EN['action.remove'])
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
     });
     // 菜单收起,弹层出现,但还没写。
-    expect(view.query('[role="menu"]')).toBeNull();
+    expect(rowMenu()).toBeUndefined();
     expect(part(view, 'confirm-remove')).not.toBeUndefined();
     expect(part(view, 'confirm-remove')?.textContent)
       .toContain(interpolate(DICT_EN['confirm.remove'], { code: '1' }));
@@ -1239,6 +1257,31 @@ describe('更多交互', () => {
     view.unmount();
   });
 
+  it('两个面板同时挂载时确认弹层标题 id 不冲突(useId)', async () => {
+    makeFetch();
+    const first = render();
+    const second = render();
+    await flush(async () => { await Promise.resolve(); });
+    for (const view of [first.view, second.view]) {
+      await click(part(view, 'select-first'));
+      await click(part(view, 'key-delete'));
+    }
+    const ids = [first.view, second.view]
+      .map((view) => part(view, 'confirm-remove')?.getAttribute('aria-labelledby') ?? '');
+    expect(ids[0]).not.toBe('');
+    expect(ids[1]).not.toBe('');
+    expect(ids[0]).not.toBe(ids[1]);
+    // 每个 aria-labelledby 都指向自己那份标题。
+    for (const view of [first.view, second.view]) {
+      const id = part(view, 'confirm-remove')?.getAttribute('aria-labelledby') ?? '';
+      expect(document.getElementById(id)).not.toBeNull();
+    }
+    await answerRemove(first.view, false);
+    await answerRemove(second.view, false);
+    first.view.unmount();
+    second.view.unmount();
+  });
+
   it('Delete 只作用于选中行:右键过的第二行,即使回调带的是第一行', async () => {
     const fake = makeFetch();
     const { view } = render();
@@ -1247,7 +1290,7 @@ describe('更多交互', () => {
     expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
     // 菜单开着时 Esc 先关菜单;stub 的 key-delete 故意传第一行,删除仍按选中行。
     await click(part(view, 'key-escape'));
-    expect(view.query('[role="menu"]')).toBeNull();
+    expect(rowMenu()).toBeUndefined();
     await click(part(view, 'key-delete'));
     expect(part(view, 'confirm-remove')?.textContent)
       .toContain(interpolate(DICT_EN['confirm.remove'], { code: '1' }));
@@ -1257,13 +1300,8 @@ describe('更多交互', () => {
     view.unmount();
   });
 
-  it('键盘:↓/↑/Home/End 移动选中并滚进视口;Esc 关菜单并回网格;/ 聚焦搜索;ContextMenu 开菜单', async () => {
+  it('键盘:↓/↑/Home/End 移动选中;Esc 关菜单并回网格;/ 聚焦搜索;ContextMenu 开菜单', async () => {
     makeFetch();
-    const scroll = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-      configurable: true,
-      value: scroll,
-    });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     const grid = part(view, 'watchlist-grid') as HTMLElement;
@@ -1271,7 +1309,6 @@ describe('更多交互', () => {
 
     await click(part(view, 'key-down'));
     expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
-    expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest' });
     await click(part(view, 'key-down'));
     expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
     await click(part(view, 'key-up'));
@@ -1280,7 +1317,6 @@ describe('更多交互', () => {
     expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
     await click(part(view, 'key-home'));
     expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
-    expect(scroll).toHaveBeenCalledTimes(5);
 
     await flush(() => {
       view.query('[data-testid="key-slash"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -1291,13 +1327,12 @@ describe('更多交互', () => {
     await flush(() => {
       view.query('[data-testid="key-context"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(view.query('[role="menu"]')).not.toBeNull();
+    expect(rowMenu()).not.toBeUndefined();
     grid.focus();
     await click(part(view, 'key-escape'));
-    expect(view.query('[role="menu"]')).toBeNull();
+    expect(rowMenu()).toBeUndefined();
     expect(document.activeElement).toBe(grid);
     view.unmount();
-    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
   it('Shift+F10 把菜单锚在选中行下沿,不再用写死的坐标', async () => {
@@ -1318,7 +1353,7 @@ describe('更多交互', () => {
     } as DOMRect);
     await click(part(view, 'select-second'));
     await click(part(view, 'key-shift-f10'));
-    const menu = view.query('[role="menu"]') as HTMLElement | null;
+    const menu = rowMenu();
     expect(menu).not.toBeNull();
     expect(menu?.style.left).toBe('18px');
     expect(menu?.style.top).toBe('58px');
@@ -1537,9 +1572,15 @@ describe('表格样式契约', () => {
     // Grid 的单元格焦点环是 box-shadow: inset ... —— 点一下数字就留在那里。
     expect(WATCHLIST_CSS).toMatch(/hcg-cell:focus[^{]*\{[^}]*box-shadow: none/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-grid:focus-visible/);
-    expect(WATCHLIST_CSS).toMatch(/tr:focus-within td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
+    // 键盘焦点的那条竖条只在 :focus-visible 时画,鼠标点过的行只显示选中标记。
+    expect(WATCHLIST_CSS).toMatch(/:has\(\.hcg-cell:focus-visible\)[^{]*tr:focus-within td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
     // 选中的左侧竖条仍在(行样式,而不是单元格框)。
     expect(WATCHLIST_CSS).toMatch(/tr\.is-selected td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
+  });
+
+  it('设计令牌也挂在 portal 到 body 的行菜单上(它不在面板根里)', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root,\s*\.dsh-invest-watchlist-menu \{/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-menu \{[^}]*--wl-bg-soft/);
   });
 
   it('表头排序:可排序列有指针与 ▲/▼ 的类', () => {
@@ -1568,6 +1609,9 @@ describe('表格样式契约', () => {
   it('移除确认是面板内的一层 role=dialog(不是原生 confirm)', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-confirm \{[^}]*position: absolute/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-confirm \{[^}]*inset: 0/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*border-color: var\(--wl-up\)/);
+    // 破坏性按钮用 error 令牌,不是 --wl-up:后者在 intl 配色里是绿色。
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*color: var\(--dsw-alias-state-error-primary, #f6465d\)/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*border-color: var\(--dsw-alias-state-error-primary, #f6465d\)/);
+    expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*var\(--wl-up\)/);
   });
 });

@@ -3,12 +3,15 @@
  *
  * 刻意 portal 到 `document.body`:面板根是 `container-type` 容器,而
  * `container-type` 元素会成为其 `position: fixed` 后代的包含块 —— 不 portal 的话
- * 菜单会在面板里裁切/错位。
+ * 菜单虽然写着 `position: fixed`,坐标却是相对面板的:鼠标坐标(`clientX/Y`)和
+ * 行 rect 都是视口坐标,两者一混,菜单就落在离指针很远的地方,视口夹取也量错了边。
+ * 挂到 body 之后 fixed 才真的是视口坐标。
  *
  * @module dsh-invest-watchlist/client/components/context-menu
  */
 
-import { createElement, useEffect, useRef, type ReactElement } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import type { RowAction } from '../actions.ts';
 
 /** 菜单 props。 */
@@ -54,11 +57,12 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
   }, [props]);
 
   /*
-   * 视口夹取:菜单是 fixed 定位,坐标来自鼠标或选中行的 rect,右下角的行会把菜单
-   * 推出屏幕。先量再改 left/top —— 用 style 直接写,不需要为一次布局再渲染一遍。
-   * 尺寸为 0(jsdom、或还没排版)时跳过,免得把坐标改成 8。
+   * 视口夹取:菜单是 fixed 定位(portal 到 body 之后才是真的视口坐标),坐标来自
+   * 鼠标或选中行的 rect,右下角的行会把菜单推出屏幕。先量再改 left/top —— 用
+   * style 直接写,不需要为一次布局再渲染一遍。用 layout effect 是为了不在夹取前
+   * 闪一帧在屏幕外。尺寸为 0(jsdom、或还没排版)时跳过,免得把坐标改成 8。
    */
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = menuRef.current;
     if (node === null) return;
     const viewportWidth = globalThis.innerWidth;
@@ -86,7 +90,7 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
    * 用 tabIndex=-1 让菜单项可被脚本聚焦但不进入页面 Tab 序列 —— Tab 是「离开菜单」,
    * 不该在菜单项之间绕圈。
    */
-  useEffect(() => {
+  useLayoutEffect(() => {
     menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }, []);
 
@@ -122,7 +126,7 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
     },
   }, action.label);
 
-  return createElement('div', {
+  const menu = createElement('div', {
     ref: menuRef,
     className: 'dsh-invest-watchlist-menu',
     role: 'menu',
@@ -133,4 +137,5 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
     item(action, 0),
     ...(action.children ?? []).map((child) => item(child, 1)),
   ]));
+  return createPortal(menu, globalThis.document.body);
 }

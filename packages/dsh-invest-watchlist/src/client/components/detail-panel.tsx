@@ -205,13 +205,14 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
   const venue = display.market?.trim().toUpperCase();
   /*
    * 身份写两段:第一行是名称(行情来源的名称就是 ticker),第二行只在它**带来信息**
-   * 时出现 —— 场所(venue),或者名称与代码不同时的代码。旧版第二行是
-   * `venue · ticker`,而第一行往往就是同一个 ticker —— 同一串写两遍既浪费一行,
-   * 也在暗示那里有两个标的。场所是这里唯一的新信息。
+   * 时出现。名称就是代码时(行情源的 ticker),第二行只写场所 —— 再写一遍同一个
+   * ticker 是在暗示那里有两个标的;名称与代码不同时(Bitcoin / BTCUSDT),代码仍必须
+   * 出现,否则「Bitcoin」在自选里对应哪一个市场合约就没人知道了。
    */
+  const sameSymbol = display.code === display.name;
   const identity = venue === undefined || venue === ''
-    ? (display.code === display.name ? undefined : display.code)
-    : venue;
+    ? (sameSymbol ? undefined : display.code)
+    : (sameSymbol ? venue : `${venue} \u00b7 ${display.code}`);
   const tabs: Array<{ id: string; title: string }> = [
     { id: OVERVIEW, title: t('detail.overview') },
     { id: INTRADAY, title: t('detail.intraday') },

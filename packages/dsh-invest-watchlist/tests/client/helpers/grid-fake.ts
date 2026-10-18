@@ -12,12 +12,20 @@ export const gridFake = {
   setColumnsCalls: 0,
   destroyed: 0,
   fail: false,
+  /** `viewport.scrollToRow` 收到的行号(虚拟化揭示的断言点)。 */
+  scrollToRowCalls: [] as number[],
+  /** 模拟虚拟化的可见窗口:只渲染 `[windowStart, windowStart + windowSize)` 的行。 */
+  windowStart: 0,
+  windowSize: 3,
   reset(): void {
     gridFake.instances.length = 0;
     gridFake.options.length = 0;
     gridFake.setColumnsCalls = 0;
     gridFake.destroyed = 0;
     gridFake.fail = false;
+    gridFake.scrollToRowCalls.length = 0;
+    gridFake.windowStart = 0;
+    gridFake.windowSize = 3;
   },
   /** 建表。 */
   create(container: HTMLElement, options: CreateGridOptions) {
@@ -43,15 +51,20 @@ export const gridFake = {
         table.rowCount = rows;
         const tbody = container.querySelector('tbody');
         if (tbody !== null) {
-          tbody.innerHTML = Array.from({ length: Math.min(rows, 3) }, (_, index) =>
-            `<tr data-row-index="${index}"><td></td></tr>`).join('');
+          const start = Math.min(gridFake.windowStart, Math.max(0, rows - 1));
+          const end = Math.min(rows, start + gridFake.windowSize);
+          tbody.innerHTML = Array.from({ length: Math.max(0, end - start) }, (_, offset) =>
+            `<tr data-row-index="${start + offset}"><td></td></tr>`).join('');
         }
       },
       deleteRows() { table.rowCount = 0; },
       getColumn() { return []; },
     };
     inst['dataProvider'] = { getDataTable: () => table };
-    inst['viewport'] = { updateRows: () => { /* noop */ } };
+    inst['viewport'] = {
+      updateRows: () => { /* noop */ },
+      scrollToRow: (index: number) => { gridFake.scrollToRowCalls.push(index); },
+    };
     inst['querying'] = { shouldBeUpdated: false };
     inst['destroy'] = () => { gridFake.destroyed += 1; };
     gridFake.instances.push(inst);
