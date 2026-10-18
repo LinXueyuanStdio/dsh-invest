@@ -753,7 +753,7 @@ describe('apply 的接线', () => {
       'account.list', 'account.status', 'portfolio.list', 'portfolio.status',
       'run.create', 'run.start', 'run.pause', 'run.stop', 'run.status', 'run.list', 'run.report',
       'run.logs', 'trigger.add', 'trigger.remove', 'trigger.list', 'trigger.observe', 'signal.emit', 'trade.place', 'trade.status', 'trade.open_orders', 'trade.history', 'trade.cancel',
-      'executor.list', 'risk.list', 'risk.presets', 'backtest.run',
+      'executor.list', 'risk.list', 'risk.presets', 'run.reconcile', 'backtest.run',
     ]);
     expect(manifest.client).toEqual({ connected: false, paths: [] });
     expect(manifest.engines).toEqual([]);

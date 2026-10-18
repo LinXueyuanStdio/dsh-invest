@@ -22,6 +22,8 @@ export interface TradingExecutor {
   openOrders?(account: TradingAccount): Promise<readonly unknown[]>;
   /** 可选：撤单；paper 立即成交，没有可撤订单。 */
   cancel?(account: TradingAccount, clientOrderId: string): Promise<boolean>;
+  /** 可选：启动/恢复前与交易所对账；paper 无外部状态，默认一致。 */
+  reconcile?(account: TradingAccount): Promise<{ ok: boolean; message?: string }>;
   /** 可选：人类点「测试」时探测连接；不实现则视为不支持测试。 */
   probe?(account: TradingAccount): Promise<{ state: AccountState; message?: string }>;
 }

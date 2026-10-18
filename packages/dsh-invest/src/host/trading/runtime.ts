@@ -101,6 +101,7 @@ export interface TradingRuntime {
   accountSummary(accountId: string): Promise<AccountSummary>;
   openOrders(runId: string): Promise<readonly unknown[]>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
+  reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
 }
 
 /** 构造参数。 */
@@ -965,6 +966,17 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (account === undefined) return false;
       const executor = executors.get(account.executorId);
       return executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId);
+    },
+
+    async reconcileRun(runId) {
+      const run = runOrThrow(runId);
+      const snapshot = await accounts.read();
+      const account = snapshot.items.find((item) => item.id === run.accountId);
+      if (account === undefined) return { ok: false, message: 'account missing' };
+      const executor = executors.get(account.executorId);
+      const result = executor?.reconcile === undefined ? { ok: true } : await executor.reconcile(account);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.reconciled', runId: run.id, ok: result.ok, at: now() })}\n`);
+      return result;
     },
 
     async accountSummary(accountId) {
