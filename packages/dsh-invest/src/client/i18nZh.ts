@@ -288,6 +288,9 @@ export const DICT_ZH = {
   'activity.selectRun': '选择 Run',
   'activity.noEvents': '这个 Run 还没有事件。',
 
+  'trading.account.maxOrder': '单笔上限',
+  'trading.account.symbols': '标的白名单',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

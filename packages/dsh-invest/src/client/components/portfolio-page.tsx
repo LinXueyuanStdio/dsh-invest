@@ -55,6 +55,8 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [accountId, setAccountId] = useState('paper');
   const [accountLabel, setAccountLabel] = useState('Paper');
   const [defaultRiskMode, setDefaultRiskMode] = useState<'autonomous' | 'human-approval'>('autonomous');
+  const [maxOrder, setMaxOrder] = useState(String(PAPER_LIMITS.maxOrderNotional));
+  const [symbols, setSymbols] = useState('BTC/USDT');
   const [portfolioId, setPortfolioId] = useState('main');
   const [portfolioName, setPortfolioName] = useState('Main');
   const [runName, setRunName] = useState('BTC breakout');
@@ -123,7 +125,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     event.preventDefault();
     void perform(() => client!.createAccount({
       id: accountId, label: accountLabel, executorId: 'paper', mode: 'paper',
-      balance: 10_000, defaultRiskMode, limits: PAPER_LIMITS, baseRevision: state?.accounts.revision ?? 0,
+      balance: 10_000, defaultRiskMode,
+      limits: {
+        ...PAPER_LIMITS,
+        maxOrderNotional: Number(maxOrder) || PAPER_LIMITS.maxOrderNotional,
+        symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+      },
+      baseRevision: state?.accounts.revision ?? 0,
     }), 'trading.account.created');
   }
 
@@ -241,6 +249,8 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <form className="dsh-invest-trade-form" onSubmit={onCreateAccount}>
               <input aria-label={t('trading.account.id')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }} />
               <input aria-label={t('trading.account.label')} value={accountLabel} onChange={(event) => { setAccountLabel(event.target.value); }} />
+              <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
+              <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
               <select aria-label={t('trading.account.riskMode')} value={defaultRiskMode} onChange={(event) => { setDefaultRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
                 <option value="autonomous">{t('trading.risk.autonomous')}</option>
                 <option value="human-approval">{t('trading.risk.human')}</option>

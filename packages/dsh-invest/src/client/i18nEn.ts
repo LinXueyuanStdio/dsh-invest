@@ -292,6 +292,9 @@ export const DICT_EN = {
   'activity.selectRun': 'Select a run',
   'activity.noEvents': 'This run has no events yet.',
 
+  'trading.account.maxOrder': 'Max order',
+  'trading.account.symbols': 'Symbol allowlist',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
