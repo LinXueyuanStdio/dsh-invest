@@ -686,6 +686,111 @@ const CSS = `
  * 顶部按钮的提示会被切掉、下拉会被夹在画布内(靠边的行直接没了)。图表自身的裁剪
  * 由 Vela 的单元格(overflow:hidden)负责,这一层不需要。
  */
+.dsh-invest-ext-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.dsh-invest-ext-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.dsh-invest-ext-row-button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-ext-row-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-ext-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-ext-muted {
+  margin: 2px 0 6px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-ext-badge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12));
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.dsh-invest-ext-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+
+.dsh-invest-ext-input,
+.dsh-invest-ext-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 5px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+}
+
+.dsh-invest-ext-multiline {
+  min-height: 180px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.dsh-invest-ext-code {
+  min-height: 260px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+}
+
+.dsh-invest-ext-button {
+  align-self: flex-start;
+  padding: 5px 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-ext-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
 .dsh-invest-chart-replay {
   display: flex;
   align-items: center;
