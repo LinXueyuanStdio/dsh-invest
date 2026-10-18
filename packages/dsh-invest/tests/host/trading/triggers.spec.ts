@@ -39,6 +39,18 @@ describe('trigger engine', () => {
     expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 0, at: 6 })).toEqual([]);
   });
 
+  it('tracks fire count and last fired time', () => {
+    const triggers = createTriggerEngine();
+    triggers.add(spec({ cooldownMs: 0 }));
+    expect(triggers.states('r1')).toEqual([{ id: 't1', fireCount: 0 }]);
+    triggers.observe({ instrumentId: 'BTC/USDT', price: 99, at: 1 });
+    triggers.observe({ instrumentId: 'BTC/USDT', price: 100, at: 2 });
+    expect(triggers.states('r1')).toEqual([{ id: 't1', fireCount: 1, lastFiredAt: 2 }]);
+    expect(triggers.states('other')).toEqual([]);
+    triggers.remove('t1');
+    expect(triggers.states('r1')).toEqual([]);
+  });
+
   it('fires below and percent-change triggers', () => {
     const triggers = createTriggerEngine();
     triggers.add(spec({ id: 'below', direction: 'below', threshold: 100 }));

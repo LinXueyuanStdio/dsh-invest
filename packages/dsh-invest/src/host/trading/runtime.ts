@@ -25,6 +25,7 @@ import {
   type TradingAccount,
   type TradingRun,
   type TriggerSpec,
+  type TriggerState,
 } from '../../shared/trading/index.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
@@ -79,6 +80,7 @@ export interface TradingRuntime {
   addTrigger(spec: TriggerSpec): TriggerSpec;
   removeTrigger(id: string): boolean;
   listTriggers(runId?: string): readonly TriggerSpec[];
+  listTriggerStates(runId?: string): readonly TriggerState[];
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   updateAccount(accountId: string, patch: Partial<TradingAccount>): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
@@ -433,6 +435,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     listTriggers(runId) {
       return triggers.list(runId);
+    },
+
+    listTriggerStates(runId) {
+      return triggers.states(runId);
     },
 
     async updateAccount(accountId, patch) {

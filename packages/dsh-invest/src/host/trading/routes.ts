@@ -397,6 +397,12 @@ export async function handleTradingRoute(
       return true;
     }
 
+    if (path === '/trigger-states') {
+      const runId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('runId') ?? undefined;
+      send(res, 200, { states: runtime.listTriggerStates(runId) });
+      return true;
+    }
+
     if (path === '/triggers') {
       if (method === 'GET' || method === 'HEAD') {
         const runId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('runId') ?? undefined;

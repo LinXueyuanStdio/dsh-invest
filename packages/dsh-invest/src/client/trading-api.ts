@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { Portfolio, TradingAccount, TradingRun, TriggerSpec } from '../shared/trading/index.ts';
+import type { Portfolio, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -131,6 +131,7 @@ export interface TradingApi {
   listApprovals(): Promise<readonly PendingApproval[]>;
   listExecutors(): Promise<readonly string[]>;
   listTriggers(runId?: string): Promise<readonly TriggerSpec[]>;
+  listTriggerStates(runId?: string): Promise<readonly TriggerState[]>;
   addTrigger(input: AddTriggerInput): Promise<TriggerSpec>;
   removeTrigger(id: string): Promise<boolean>;
   decideApproval(id: string, outcome: 'allowed-once' | 'rejected'): Promise<PendingApproval>;
@@ -289,6 +290,12 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const body = await request(`/triggers${runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`}`);
       const triggers = Array.isArray(body['triggers']) ? body['triggers'] : [];
       return triggers.filter((trigger): trigger is TriggerSpec => typeof trigger === 'object' && trigger !== null) as TriggerSpec[];
+    },
+
+    async listTriggerStates(runId) {
+      const body = await request(`/trigger-states${runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`}`);
+      const states = Array.isArray(body['states']) ? body['states'] : [];
+      return states.filter((state): state is TriggerState => typeof state === 'object' && state !== null) as TriggerState[];
     },
 
     async addTrigger(input) {
