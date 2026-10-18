@@ -15,7 +15,7 @@ import {
   withColumnWidth,
   withSort,
 } from '../../src/client/columns.ts';
-import type { WatchlistColumnContribution, WatchlistView } from 'dsh-invest/client/service';
+import type { WatchlistColumnContribution, WatchlistQuote, WatchlistView } from 'dsh-invest/client/service';
 import { interpolate } from '../../src/client/i18n.ts';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
 
@@ -42,7 +42,46 @@ describe('内建列', () => {
     const item = { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 };
     expect(byId.get('dsh-invest-watchlist:price')?.cell({ item, t })).toBe('—');
     expect(byId.get('dsh-invest-watchlist:spark')?.cell({ item, t })).toBe('');
-    expect(byId.get('dsh-invest-watchlist:status')?.cell({ item, t })).toBe('—');
+    // 没有行情时状态列说的是「无行情」,而不是一个看起来像数据的占位符。
+    expect(byId.get('dsh-invest-watchlist:status')?.cell({ item, t })).toBe(DICT_ZH['status.noQuote']);
+  });
+});
+
+describe('状态列', () => {
+  const item = { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 };
+
+  /** 一只行情;`age` 是 bar 距现在多久。 */
+  function quote(age: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuote {
+    const now = Date.now();
+    return {
+      instrumentId: 'cn:1' as never,
+      code: '1',
+      name: '一',
+      price: 10,
+      prevClose: 9,
+      pct: 1,
+      chg: 1,
+      providerId: 'test:x',
+      asOf: now - age,
+      fetchedAt: now,
+      stale: false,
+      ...patch,
+    };
+  }
+
+  /** 状态列的 cell 文本。 */
+  function statusOf(quoteValue: WatchlistQuote | undefined): string {
+    const column = builtInColumns(() => t).find((one) => one.id === 'dsh-invest-watchlist:status');
+    const props = { item, t, ...(quoteValue === undefined ? {} : { quote: quoteValue }) };
+    return String(column?.cell(props) ?? '');
+  }
+
+  it('新鲜 / 延迟 / 过期 / 模拟 / 无行情', () => {
+    expect(statusOf(quote(1_000))).toBe(DICT_ZH['status.live']);
+    expect(statusOf(quote(10 * 60_000))).toBe(DICT_ZH['status.delayed']);
+    expect(statusOf(quote(31 * 60_000))).toBe(DICT_ZH['status.stale']);
+    expect(statusOf(quote(1_000, { providerId: 'dsh-invest:simulated' }))).toBe(DICT_ZH['status.simulated']);
+    expect(statusOf(undefined)).toBe(DICT_ZH['status.noQuote']);
   });
 });
 

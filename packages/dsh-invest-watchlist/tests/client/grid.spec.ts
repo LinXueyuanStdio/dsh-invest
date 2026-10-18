@@ -39,6 +39,9 @@ function item(index: number, groupId = 'g'): WatchlistItem {
   };
 }
 
+/** 用例里的「现在」:行情默认是这一秒的。 */
+const NOW = 1_700_000_000_000;
+
 /** 一只行情。 */
 function quote(index: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuote {
   return {
@@ -54,8 +57,8 @@ function quote(index: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuo
     vr: 0.88,
     spark: [1, 2, 3],
     providerId: 'test:x',
-    asOf: 1,
-    fetchedAt: 1,
+    asOf: NOW,
+    fetchedAt: NOW,
     stale: false,
     ...patch,
   };
@@ -448,7 +451,15 @@ describe('buildGridPayload', () => {
   });
 
   it('数据表里是原始数字(格式化只发生在 formatter)', () => {
-    const payload = buildGridPayload([item(0)], new Map([['cn:0', { ...quote(0), amount: 1.5e8 }]]), columns(), t);
+    const payload = buildGridPayload(
+      [item(0)],
+      new Map([['cn:0', { ...quote(0), amount: 1.5e8 }]]),
+      columns(),
+      t,
+      undefined,
+      undefined,
+      NOW,
+    );
     expect(payload.data['price']?.[0]).toBe(10);
     expect(payload.data['pct']?.[0]).toBe(1);
     expect(payload.data['chg']?.[0]).toBe(1);
@@ -456,7 +467,7 @@ describe('buildGridPayload', () => {
     expect(payload.data['turnover']?.[0]).toBe(1.23);
     expect(payload.data['vr']?.[0]).toBe(0.88);
     expect(payload.data['spark']?.[0]).toBe('1,2,3');
-    expect(payload.data['status']?.[0]).toBe('status.normal');
+    expect(payload.data['status']?.[0]).toBe('status.live');
     expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000');
   });
 
@@ -478,7 +489,29 @@ describe('buildGridPayload', () => {
     expect(payload.data['turnover']?.[0]).toBeUndefined();
     expect(payload.data['vr']?.[0]).toBeUndefined();
     expect(payload.data['spark']?.[0]).toBe('');
-    expect(payload.data['status']?.[0]).toBe('—');
+    // 没有行情是「无行情」,不是破折号:缺数据和「不知道」要能分开读。
+    expect(payload.data['status']?.[0]).toBe('status.noQuote');
+  });
+
+  it('状态列:新鲜 / 延迟 / 过期 / 模拟 与 bar 年龄一致', () => {
+    const cases: Array<[Partial<WatchlistQuote>, string]> = [
+      [{}, 'status.live'],
+      [{ asOf: NOW - 10 * 60_000 }, 'status.delayed'],
+      [{ asOf: NOW - 31 * 60_000 }, 'status.stale'],
+      [{ providerId: 'dsh-invest:simulated' }, 'status.simulated'],
+    ];
+    for (const [patch, expected] of cases) {
+      const payload = buildGridPayload(
+        [item(0)],
+        new Map([['cn:0', quote(0, patch)]]),
+        columns(),
+        t,
+        undefined,
+        undefined,
+        NOW,
+      );
+      expect(payload.data['status']?.[0]).toBe(expected);
+    }
   });
 
   it('注入列调用 cell(),文本进入数据表;隐藏列不出现', () => {

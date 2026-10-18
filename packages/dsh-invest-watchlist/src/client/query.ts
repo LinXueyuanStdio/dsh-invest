@@ -24,6 +24,64 @@ import type {
 /** 「全部」分组的哨兵 id。 */
 export const GROUP_ALL = '__all__';
 
+/**
+ * 行情「实时」的边界:最后一根 bar 距现在不超过它。
+ *
+ * 与核心 feed 的 `QUOTE_STALE_AFTER_MS` 是**同一个数**,但这边不 import 那个常量:
+ * 浏览器半不能把 host 模块拉进产物(构建自检会拦)。两边都从 `asOf` 起算,所以
+ * 「服务端说 stale、界面说实时」这类矛盾不会出现。
+ */
+export const QUOTE_LIVE_MS = 5 * 60_000;
+
+/** 「延迟」的边界:超过它就算过期。 */
+export const QUOTE_DELAYED_MS = 30 * 60_000;
+
+/**
+ * 一份行情在界面上的状态。
+ *
+ * `simulated` 是**来源**属性,不是新鲜度:provider 自称模拟时它必须盖过「实时」,
+ * 否则一屏假数据会带着绿色的实时点。过期排在最前面 —— 「这是旧数字」比「这是模拟
+ * 数字」更需要先说,因为用户会把旧数字当成现在的价格去下单。
+ */
+export type QuoteStatus = 'live' | 'delayed' | 'stale' | 'noQuote' | 'simulated';
+
+/** 状态 → 字典 key(两份字典都有这五条)。 */
+export function quoteStatusKey(status: QuoteStatus): `status.${QuoteStatus}` {
+  return `status.${status}`;
+}
+
+/**
+ * 一份行情现在是实时/延迟/过期/无行情/模拟。
+ *
+ * 唯一判据是 `asOf`(最后一根 bar 的时间),不是取数时间:取数时间永远新鲜,拿它
+ * 判断新鲜度等于永远说「实时」。表、状态行与详情都走这一个函数,阈值只在这里。
+ * @param quote - 行情(可缺席)。
+ * @param now - 当前时刻(epoch ms)。
+ * @returns 状态。
+ */
+export function quoteStatusOf(quote: WatchlistQuote | undefined, now: number): QuoteStatus {
+  if (quote === undefined) return 'noQuote';
+  const age = now - quote.asOf;
+  if (!Number.isFinite(age) || age > QUOTE_DELAYED_MS) return 'stale';
+  if (quote.providerId.endsWith(':simulated')) return 'simulated';
+  if (age > QUOTE_LIVE_MS) return 'delayed';
+  return 'live';
+}
+
+/**
+ * 一份行情该不该进「平均涨跌幅」。
+ *
+ * 过期行情是**旧**数字:把它平均进来会得到一个既不是过去也不是现在的均值。
+ * @param quote - 行情(可缺席)。
+ * @param now - 当前时刻。
+ * @returns 参与平均的 pct;不该参与时 undefined。
+ */
+export function averagePctOf(quote: WatchlistQuote | undefined, now: number): number | undefined {
+  if (quote === undefined) return undefined;
+  if (!Number.isFinite(quote.pct)) return undefined;
+  return quoteStatusOf(quote, now) === 'stale' ? undefined : quote.pct;
+}
+
 /** 查询条件。 */
 export interface WatchlistQuery {
   /** 搜索词(代码/名称/备注/标签/instrumentId)。 */
@@ -192,22 +250,26 @@ export interface GroupStat {
  * 每个分组(含「全部」)的计数与平均涨跌幅。
  *
  * 「全部」按 instrumentId 去重,与表格「全部」视图一致 —— 否则计数会比表格多。
+ * 均值只算**有限且不过期**的涨跌幅(见 {@link averagePctOf}):一行过期行情不该
+ * 拉动旁边那个「均」。
  * @param document - 文档。
  * @param quotes - 行情。
+ * @param now - 当前时刻(判断过期);缺省取系统时间。
  * @returns `分组 id -> 统计`;`GROUP_ALL` 也在里面。
  */
 export function groupStats(
   document: Pick<WatchlistDocument, 'items' | 'groups'>,
   quotes: ReadonlyMap<string, WatchlistQuote>,
+  now: number = Date.now(),
 ): ReadonlyMap<string, GroupStat> {
   const counts = new Map<string, number>();
   const sums = new Map<string, number>();
   const measured = new Map<string, number>();
   for (const item of document.items) {
     counts.set(item.groupId, (counts.get(item.groupId) ?? 0) + 1);
-    const quote = quotes.get(String(item.instrumentId));
-    if (quote === undefined) continue;
-    sums.set(item.groupId, (sums.get(item.groupId) ?? 0) + quote.pct);
+    const pct = averagePctOf(quotes.get(String(item.instrumentId)), now);
+    if (pct === undefined) continue;
+    sums.set(item.groupId, (sums.get(item.groupId) ?? 0) + pct);
     measured.set(item.groupId, (measured.get(item.groupId) ?? 0) + 1);
   }
   const stats = new Map<string, GroupStat>();
@@ -228,9 +290,9 @@ export function groupStats(
   let sum = 0;
   let hits = 0;
   for (const item of unique) {
-    const quote = quotes.get(String(item.instrumentId));
-    if (quote === undefined) continue;
-    sum += quote.pct;
+    const pct = averagePctOf(quotes.get(String(item.instrumentId)), now);
+    if (pct === undefined) continue;
+    sum += pct;
     hits += 1;
   }
   stats.set(GROUP_ALL, { count: unique.length, ...(hits === 0 ? {} : { avgPct: sum / hits }) });

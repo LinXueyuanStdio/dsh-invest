@@ -21,7 +21,7 @@ import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 import type { GridColumnOptions } from './grid-vendor.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { Translate } from './i18n.ts';
-import { displayNameOf } from './query.ts';
+import { displayNameOf, quoteStatusKey, quoteStatusOf } from './query.ts';
 
 /** 可见窗口的默认行高(Grid Lite 舒适密度约 34px)。 */
 export const DEFAULT_ROW_HEIGHT = 34;
@@ -477,6 +477,7 @@ function gridColumnOf(
  * @param t - 翻译。
  * @param labels - 显示缓存。
  * @param locale - 插件语言(数字区域);缺省按英文区域格式化。
+ * @param now - 判断行情新鲜度的时刻;缺省取系统时间。
  * @returns 数据与 Grid 列。
  */
 export function buildGridPayload(
@@ -486,6 +487,7 @@ export function buildGridPayload(
   t: Translate,
   labels?: Parameters<typeof displayNameOf>[2],
   locale?: string,
+  now: number = Date.now(),
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
   const kindOf = (id: string): string => (isBuiltInColumnId(id) ? columnKind(id) : '');
@@ -524,7 +526,11 @@ export function buildGridPayload(
       } else if (kind === 'spark') {
         list.push(quote?.spark === undefined ? '' : quote.spark.join(','));
       } else if (kind === 'status') {
-        list.push(quote === undefined ? '—' : t(quote.stale ? 'status.stale' : 'status.normal'));
+        /*
+         * 状态在**取数时**定稿成文本(与其他单元格一致:数字原样、格式化在 formatter)。
+         * `now` 在这里取一次,一行内的所有列看到同一个时刻。
+         */
+        list.push(t(quoteStatusKey(quoteStatusOf(quote, now))));
       } else {
         list.push(nodeToText(column.contribution.cell({ item, quote, t })));
       }

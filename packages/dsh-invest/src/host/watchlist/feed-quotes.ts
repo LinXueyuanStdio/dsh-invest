@@ -6,18 +6,23 @@
  *
  *  · venue / ticker 来自 `instrumentId`(`binance:BTCUSDT`);没有冒号时用当前
  *    工作区 settings 里的 `activeProvider` 补上 —— 与服务面/图表用的是同一份设置。
- *  · 价格与涨跌幅来自**日线**最近两根(收盘价与前一收盘价),分时来自最近 48 根
- *    小时线。两次读取都走 `HostFeed` 的 LRU/单飞/代理/限速,所以自选不会成为
- *    绕过服务面的第二条出站路径。
- *  · 单只票失败**不拖垮整批**:能取到的照常返回;全部失败才抛错,让
- *    `getQuotes` 折成 `quote-failed` 并显示可重试原因。
+ *  · 最新价 = 最近一根 **1 分钟** 收盘价(日线收盘是「昨天的价」,标成最新价就是
+ *    在骗人);前收 = 上一根**日线**收盘价,所以涨跌幅是 24h 变化。开高低与量来自
+ *    最后一根日线。分时用 1 分钟收盘(48 点),分钟线读不到才退回小时线。
+ *  · `asOf` 是**最后一根 bar 的开盘时间**,不是取数时间;`stale` 按它到现在的
+ *    距离算。行情健康时必须显示「实时」,而不是常年「过期」。
+ *  · 两次读取都走 `HostFeed` 的 LRU/单飞/代理/限速,所以自选不会成为绕过服务面
+ *    的第二条出站路径。
+ *  · 单只票失败**不拖垮整批**:能取到的照常返回;全部失败才抛错,让 `getQuotes`
+ *    折成 `quote-failed` 并显示可重试原因。
  *
  * @module dsh-invest/host/watchlist/feed-quotes
  */
 
 import { homedir } from 'node:os';
+import { describeError } from '../../shared/errors.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
-import type { HostFeed } from '../feed/index.ts';
+import type { FeedBar, HostFeed } from '../feed/index.ts';
 import type { InvestRuntime } from '../settings/runtime.ts';
 import type {
   WatchlistQuote,
@@ -29,11 +34,25 @@ import type {
 /** 这个来源的 id。 */
 export const FEED_QUOTE_SOURCE_ID = 'dsh-invest:feed';
 
-/** 行情由宿主 feed 提供;缓存超过这个时长就标 stale。 */
-const STALE_AFTER_MS = 10 * 60_000;
+/**
+ * 一根 bar 超过这个年龄就算过期。
+ *
+ * 与界面 `quoteStatusOf` 的「实时」阈值是同一个数:服务端说 stale、界面说实时,
+ * 是两个真相;两者都从 `asOf` 起算才不会打架。
+ */
+export const QUOTE_STALE_AFTER_MS = 5 * 60_000;
 
-/** 分时取多少根小时线。 */
+/** 分时取多少根。 */
 const SPARK_BARS = 48;
+
+/** 最新价与分时先从 1 分钟线取;它比日线更接近「现在」。 */
+const MINUTE = '1';
+
+/** 分钟线读不到时分时的退路(形状与 48 点一致)。 */
+const HOURLY = '60';
+
+/** 前收 / 开高低 / 成交量都来自日线。 */
+const DAILY = 'D';
 
 /** 构造参数。 */
 export interface FeedQuoteSourceOptions {
@@ -82,12 +101,41 @@ function hintsFor(scope: WatchlistScope): { cwd: string } {
   return { cwd: scope.kind === 'global' ? homedir() : scope.workspace };
 }
 
+/** 一次可选读取的结果:调用方决定失败是致命还是降级。 */
+type BarRead =
+  | { readonly ok: true; readonly bars: readonly FeedBar[] }
+  | { readonly ok: false; readonly message: string };
+
+/** 读一段 bar;失败折成结果而不是异常(错误消息留给调用方判断该不该抛)。 */
+async function readBars(
+  feed: HostFeed,
+  parsed: ParsedInstrument,
+  timeframe: string,
+  limit: number,
+  label: string,
+  warn: (message: string) => void,
+): Promise<BarRead> {
+  try {
+    const result = await feed.bars({
+      venue: parsed.venue,
+      ticker: parsed.ticker,
+      timeframe,
+      limit,
+    });
+    return { ok: true, bars: result.bars };
+  } catch (error) {
+    const message = describeError(error);
+    warn(`[dsh-invest] 自选 ${parsed.venue}:${parsed.ticker} 的${label}读取失败:${message}`);
+    return { ok: false, message };
+  }
+}
+
 /**
  * 读一只票的真实行情。
  *
- * 日线只用最近两根:上一根收盘价就是「前收」,最后一根收盘价是现价 —— 这是
- * 日线能给出的、与交易所口径一致的涨跌幅。小时线只用于 sparkline,失败不影响
- * 报价(少一张走势图,不少一个价格)。
+ * 日线是**必需**的:没有上一根日线就没有前收,涨跌幅也就无从谈起 —— 那种情况下
+ * 编一个 0 比失败更糟。分钟线是**可选**的:读不到就退回日线收盘,但报价要标 stale,
+ * 因为那个价格不是「现在」的。
  * @param feed - 宿主行情缓存。
  * @param parsed - venue/ticker。
  * @param requested - 原始 instrumentId(放回 quote,保证 Map 对得上)。
@@ -102,33 +150,34 @@ async function quoteOf(
   fetchedAt: number,
   warn: (message: string) => void,
 ): Promise<WatchlistQuote> {
-  const daily = await feed.bars({
-    venue: parsed.venue,
-    ticker: parsed.ticker,
-    timeframe: 'D',
-    limit: 2,
-  });
-  const bars = daily.bars;
-  const last = bars.at(-1);
-  if (last === undefined) throw new Error(`${parsed.venue}:${parsed.ticker} 没有日线数据`);
-  const previous = bars.at(-2) ?? last;
-  const price = last.close;
-  const prevClose = previous.close;
+  const [minuteRead, dailyRead] = await Promise.all([
+    readBars(feed, parsed, MINUTE, SPARK_BARS, '分钟线', warn),
+    readBars(feed, parsed, DAILY, 2, '日线', warn),
+  ]);
+  if (!dailyRead.ok) throw new Error(dailyRead.message);
+  const dailyBars = dailyRead.bars;
+  const lastDaily = dailyBars.at(-1);
+  if (lastDaily === undefined) {
+    throw new Error(`${parsed.venue}:${parsed.ticker} 没有日线数据`);
+  }
+  const previousDaily = dailyBars.at(-2) ?? lastDaily;
+  const minuteBars = minuteRead.ok ? minuteRead.bars : [];
+  const lastMinute = minuteBars.at(-1);
+  /*
+   * 分钟线读不到时,分时退到小时线(形状一致,时间尺度不同);再失败就干脆不画 ——
+   * 少一张走势图,不少一个价格,也不能拿日线收盘冒充分时。
+   */
+  const sparkRead = lastMinute === undefined
+    ? await readBars(feed, parsed, HOURLY, SPARK_BARS, '小时线', warn)
+    : { ok: true as const, bars: minuteBars };
+  const spark = (sparkRead.ok ? sparkRead.bars : []).map((bar) => bar.close);
+
+  const price = lastMinute?.close ?? lastDaily.close;
+  const prevClose = previousDaily.close;
   const chg = price - prevClose;
   const pct = prevClose === 0 ? 0 : (chg / prevClose) * 100;
-
-  let spark: number[] | undefined;
-  try {
-    const hourly = await feed.bars({
-      venue: parsed.venue,
-      ticker: parsed.ticker,
-      timeframe: '60',
-      limit: SPARK_BARS,
-    });
-    spark = hourly.bars.map((bar) => bar.close);
-  } catch (error) {
-    warn(`[dsh-invest] 自选 ${requested} 的分时读取失败(报价保留):${String(error)}`);
-  }
+  const asOf = lastMinute?.time ?? lastDaily.time;
+  const volume = lastDaily.volume;
 
   return {
     instrumentId: requested as never,
@@ -139,11 +188,18 @@ async function quoteOf(
     prevClose,
     pct,
     chg,
-    ...(spark === undefined ? {} : { spark }),
+    open: lastDaily.open,
+    high: lastDaily.high,
+    low: lastDaily.low,
+    ...(volume === undefined ? {} : { volume }),
+    // 成交额是**近似**值:feed 只给基础货币量,换算成计价货币要靠当前价。
+    ...(volume === undefined ? {} : { amount: volume * price }),
+    ...(spark.length === 0 ? {} : { spark }),
     providerId: FEED_QUOTE_SOURCE_ID,
-    asOf: daily.asOf,
+    asOf,
     fetchedAt,
-    stale: fetchedAt - daily.asOf > STALE_AFTER_MS,
+    // 退回日线收盘时价格一定不是「现在」的:哪怕日线 bar 的时钟看起来还新,也标 stale。
+    stale: lastMinute === undefined || fetchedAt - asOf > QUOTE_STALE_AFTER_MS,
   };
 }
 
@@ -180,7 +236,7 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
       const errors: string[] = [];
       for (const result of settled) {
         if (result.status === 'fulfilled') quotes.push(result.value);
-        else errors.push(result.reason instanceof Error ? result.reason.message : String(result.reason));
+        else errors.push(describeError(result.reason));
       }
       if (quotes.length === 0 && errors.length > 0) {
         throw new Error(errors[0]);

@@ -123,6 +123,8 @@ interface FetchOptions {
   readonly quoteById?: Record<string, Record<string, unknown>>;
   /** 行情返回空数组(还没拿到行情)。 */
   readonly noQuotes?: boolean;
+  /** 第一次成功之后,后续的行情请求失败(用来观察「刷新失败」那一帧)。 */
+  readonly failQuoteRefresh?: boolean;
 }
 
 /** 一个按 URL 分派的 fetch。 */
@@ -135,6 +137,7 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
   let releaseRead: (() => void) | undefined;
   const activeProvider = options.activeProvider ?? 'binance';
   const quotePatch = options.quote ?? {};
+  let quoteCalls = 0;
   const fetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) });
@@ -155,8 +158,18 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
       return response;
     }
     if (url.includes('/quotes')) {
+      quoteCalls += 1;
       if (options.noQuotes === true) return { ok: true, status: 200, json: async () => ({ quotes: [] }) };
+      if (options.failQuoteRefresh === true && quoteCalls > 1) {
+        return {
+          ok: false,
+          status: 500,
+          json: async () => ({ code: 'quote-failed', message: '行情后端挂了' }),
+        };
+      }
       const ids = decodeURIComponent(url.split('ids=')[1] ?? '').split(',').filter(Boolean);
+      // 一批行情默认是「刚刚」的;要观察延迟/过期就按用例把 asOf 往前推。
+      const fetchedAt = Date.now();
       return {
         ok: true,
         status: 200,
@@ -174,8 +187,8 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
             vr: 1,
             spark: [1, 2, 3],
             providerId: 'dsh-invest:feed',
-            asOf: 1,
-            fetchedAt: 1,
+            asOf: fetchedAt - 20_000,
+            fetchedAt,
             stale: false,
             ...quotePatch,
             ...options.quoteById?.[id],
@@ -495,7 +508,7 @@ describe('状态行', () => {
     await settleQuotes();
     const text = metaText(view);
     expect(text.startsWith(
-      `● ${DICT_EN['chrome.live']} · `
+      `● ${DICT_EN['status.live']} · `
       + `${interpolate(DICT_EN['surface.unique'], { n: 2 })} · `
       + `${interpolate(DICT_EN['chrome.avg'], { pct: '+1.00%' })} · FEED · `,
     )).toBe(true);
@@ -531,20 +544,46 @@ describe('状态行', () => {
     view.unmount();
   });
 
-  it('过期行情:缓存;模拟来源:模拟行情', async () => {
-    makeFetch(baseDocument(), { quote: { stale: true } });
-    const first = render();
+  it('行情年龄决定状态词:过期 / 延迟 / 模拟', async () => {
+    makeFetch(baseDocument(), { quote: { asOf: Date.now() - 31 * 60_000 } });
+    const stale = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
-    expect(metaText(first.view)).toContain(DICT_EN['chrome.cached']);
-    first.view.unmount();
+    expect(metaText(stale.view)).toContain(DICT_EN['status.stale']);
+    expect(part(stale.view, 'watchlist-meta')?.querySelector('.dsh-invest-watchlist-meta-dot')
+      ?.className).toContain('is-warn');
+    stale.view.unmount();
+
+    makeFetch(baseDocument(), { quote: { asOf: Date.now() - 10 * 60_000 } });
+    const delayed = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(metaText(delayed.view)).toContain(DICT_EN['status.delayed']);
+    delayed.view.unmount();
 
     makeFetch(baseDocument(), { quote: { providerId: 'dsh-invest:simulated' } });
-    const second = render();
+    const simulated = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
-    expect(metaText(second.view)).toContain(DICT_EN['surface.simulated']);
-    second.view.unmount();
+    expect(metaText(simulated.view)).toContain(DICT_EN['status.simulated']);
+    simulated.view.unmount();
+  });
+
+  it('行情请求失败:手里的旧价格最多算延迟,不再盖「实时」', async () => {
+    makeFetch(baseDocument(), { failQuoteRefresh: true });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(metaText(view)).toContain(DICT_EN['status.live']);
+
+    await flush(async () => {
+      part(view, 'refresh-button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise((resolve) => { setTimeout(resolve, 140); });
+    });
+    await flush(async () => { await Promise.resolve(); });
+    expect(metaText(view)).not.toContain(`● ${DICT_EN['status.live']} `);
+    expect(metaText(view)).toContain(DICT_EN['status.delayed']);
+    view.unmount();
   });
 
   it('计数只在状态行出现一次,页脚只剩 Highcharts 署名', async () => {
