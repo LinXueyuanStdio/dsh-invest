@@ -504,6 +504,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         .filter((item): item is { clientOrderId: string; fill: object } => item !== undefined);
       gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor, journal, now, seen }));
       await journalOf(next).log(`run.started run=${next.id}`);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: run.status === 'paused' ? 'run.resumed' : 'run.started', runId: next.id, at: now() })}\n`);
       return next;
     },
 
@@ -514,6 +515,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       runs.set(next.id, next);
       await save(next);
       await journalOf(next).log(`run.paused run=${next.id}`);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.paused', runId: next.id, at: now() })}\n`);
       return next;
     },
 
@@ -525,6 +527,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       gates.delete(next.id);
       await save(next);
       await journalOf(next).log(`run.stopped run=${next.id}`);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.stopped', runId: next.id, at: now() })}\n`);
       return next;
     },
 

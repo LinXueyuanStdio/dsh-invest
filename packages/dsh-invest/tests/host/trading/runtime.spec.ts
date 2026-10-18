@@ -262,6 +262,7 @@ describe('trading runtime', () => {
       intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig' },
     })).resolves.toMatchObject({ ok: false, code: 'run-not-running' });
     await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
+    expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['run.started', 'run.paused', 'run.stopped']));
   });
 
   it('restores paper positions and cash after a host restart', async () => {
