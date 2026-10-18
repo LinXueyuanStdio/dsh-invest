@@ -42,6 +42,22 @@ export type ChartStatus =
   | { kind: 'unavailable'; message: string }
   | { kind: 'unresolved'; symbol: string };
 
+/** 回放状态(与 Vela `replay.state` 同形,但不把 Vela 类型泄漏到页面)。 */
+export interface ReplayViewState {
+  active: boolean;
+  playing: boolean;
+  cursorTime: number | null;
+  remaining: number;
+  nextTime: number | null;
+  intervalMs: number;
+}
+
+/** 可回放的历史范围。 */
+export interface ReplayViewBounds {
+  oldest: number;
+  newest: number;
+}
+
 /**
  * 图表控制器。真实现见 `vela-controller.ts`(计划 04 后半段),测试用假实现见
  * `tests/client/chart/fake.ts`。
@@ -83,4 +99,18 @@ export interface ChartController {
   screenshot(): string | null;
   /** 重新拉一次当前标的/周期(状态行的「重试」)。 */
   retry(): void;
+  /** 可回放的历史范围;数据还没到时 null。 */
+  replayBounds(): ReplayViewBounds | null;
+  /** 当前回放状态。 */
+  replayState(): ReplayViewState;
+  /** 从最早可回放的 bar 开始(或重定位)。 */
+  replayStart(): Promise<void>;
+  /** 前进一步。 */
+  replayStep(): void;
+  /** 播放;intervalMs 缺省用上次速度。 */
+  replayPlay(intervalMs?: number): void;
+  /** 暂停。 */
+  replayPause(): void;
+  /** 退出回放。 */
+  replayStop(): void;
 }

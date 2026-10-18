@@ -253,6 +253,8 @@ export interface VelaControllerOptions {
   readonly onViewportChange?: (from: number, to: number) => void;
   /** Vela 设置面板提交外观配置后上报。 */
   readonly onConfigChange?: (config: unknown) => void;
+  /** 回放状态变化时上报。 */
+  readonly onReplayChange?: (state: import('./controller.ts').ReplayViewState) => void;
   /** 指标增删/输入变化时上报整份指标清单(用于写回文档)。 */
   readonly onStudiesChange?: (studies: Study[]) => void;
   /** 图表类型变化时上报新的 priceStyle。 */
@@ -286,6 +288,7 @@ export function createVelaController(
   let unsubscribePriceStyle: (() => void) | undefined;
   let unsubscribeViewport: (() => void) | undefined;
   let unsubscribeConfig: (() => void) | undefined;
+  let unsubscribeReplay: (() => void) | undefined;
   let unsubscribeMarket: (() => void) | undefined;
   let currentTheme: VelaThemeName = options.theme;
   let mounted = false;
@@ -386,6 +389,21 @@ export function createVelaController(
     }));
   }
 
+  /** 把 Vela 的回放状态折成页面面。 */
+  function replayStateOf(): import('./controller.ts').ReplayViewState {
+    const state = workspace?.replay.state;
+    return state === undefined
+      ? { active: false, playing: false, cursorTime: null, remaining: 0, nextTime: null, intervalMs: 1000 }
+      : {
+        active: state.active,
+        playing: state.playing,
+        cursorTime: state.cursorTime,
+        remaining: state.remaining,
+        nextTime: state.nextTime,
+        intervalMs: state.intervalMs,
+      };
+  }
+
   const controller: ChartController = {
     mount(element) {
       // 先判已销毁:destroy 会把 mounted 复位,只判 mounted 会让"销毁后再挂载"静默
@@ -451,6 +469,19 @@ export function createVelaController(
         const report = options.onConfigChange;
         unsubscribeConfig = cell.chart.renderer.onConfigChanged(() => { report(cell!.chart.renderer.getConfig()); });
       }
+      if (options.onReplayChange !== undefined) {
+        const report = options.onReplayChange;
+        const replay = workspace.replay;
+        const offs = [
+          replay.on('replay:start', () => { report(replayStateOf()); }),
+          replay.on('replay:step', () => { report(replayStateOf()); }),
+          replay.on('replay:tick', () => { report(replayStateOf()); }),
+          replay.on('replay:play', () => { report(replayStateOf()); }),
+          replay.on('replay:pause', () => { report(replayStateOf()); }),
+          replay.on('replay:end', () => { report(replayStateOf()); }),
+        ];
+        unsubscribeReplay = () => { for (const off of offs) off(); };
+      }
     },
 
     destroy() {
@@ -470,6 +501,8 @@ export function createVelaController(
       unsubscribeViewport = undefined;
       unsubscribeConfig?.();
       unsubscribeConfig = undefined;
+      unsubscribeReplay?.();
+      unsubscribeReplay = undefined;
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;
@@ -567,6 +600,37 @@ export function createVelaController(
 
     screenshot() {
       return workspace?.screenshot() ?? null;
+    },
+
+    replayBounds() {
+      const bounds = workspace?.replay.bounds;
+      return bounds === null || bounds === undefined ? null : { oldest: bounds.first, newest: bounds.last };
+    },
+
+    replayState() {
+      return replayStateOf();
+    },
+
+    async replayStart() {
+      const bounds = workspace?.replay.bounds;
+      if (bounds === null || bounds === undefined) throw new Error('还没有可回放的历史数据');
+      await workspace!.replay.start({ from: bounds.first });
+    },
+
+    replayStep() {
+      workspace?.replay.step();
+    },
+
+    replayPlay(intervalMs) {
+      workspace?.replay.play(intervalMs);
+    },
+
+    replayPause() {
+      workspace?.replay.pause();
+    },
+
+    replayStop() {
+      workspace?.replay.stop();
     },
 
     retry() {

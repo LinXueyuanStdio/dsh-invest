@@ -197,6 +197,16 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
       calls.retry += 1;
     },
 
+    replayBounds() { return null; },
+    replayState() {
+      return { active: false, playing: false, cursorTime: null, remaining: 0, nextTime: null, intervalMs: 1000 };
+    },
+    async replayStart() { /* 假实现 */ },
+    replayStep() { /* 假实现 */ },
+    replayPlay() { /* 假实现 */ },
+    replayPause() { /* 假实现 */ },
+    replayStop() { /* 假实现 */ },
+
     emitDrawings(drawings) {
       if (!alive) return;
       state.drawings = drawings;

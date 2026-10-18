@@ -26,7 +26,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { Database, Info, Network, X } from 'lucide-react';
+import { Database, Info, Network, SlidersHorizontal, X } from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import {
@@ -41,6 +41,7 @@ import {
 import { describeError } from '../../shared/errors.ts';
 import {
   DEFAULT_PROVIDER_PROXY,
+  DEFAULT_SETTINGS,
   DIRECT_PREFIX,
   DIRECT_PROVIDERS,
   isCustomProviderId,
@@ -56,6 +57,7 @@ import type { Translate } from '../i18n.ts';
 
 /** 三个 tab;顺序即渲染顺序。 */
 const TABS = [
+  { id: 'general', label: 'prefs.tab.general', Icon: SlidersHorizontal },
   { id: 'proxy', label: 'prefs.tab.proxy', Icon: Network },
   { id: 'data', label: 'prefs.tab.data', Icon: Database },
   { id: 'about', label: 'prefs.tab.about', Icon: Info },
@@ -123,7 +125,7 @@ export function PreferencesDialog({
   version,
   build,
 }: PreferencesDialogProps): ReactElement {
-  const [tab, setTab] = useState<TabId>('proxy');
+  const [tab, setTab] = useState<TabId>('general');
   const [draft, setDraft] = useState<InvestSettings | undefined>(settings);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
@@ -326,6 +328,59 @@ export function PreferencesDialog({
       <h3 className="dsh-invest-dialog-section-title">{title}</h3>
       <p className="dsh-invest-dialog-section-desc">{description}</p>
     </header>
+  );
+
+  /** 通用页:回放、紧凑布局、语言说明与恢复默认。 */
+  const generalPanel = (current: InvestSettings): ReactElement => (
+    <div className="dsh-invest-dialog-panel">
+      {sectionHead(t('prefs.tab.general'), t('prefs.general.desc'))}
+      <div className="dsh-invest-dialog-card">
+        <label className="dsh-invest-dialog-field">
+          <span>{t('prefs.general.replaySpeed')}</span>
+          <select
+            className="dsh-invest-dialog-input"
+            value={current.general.replayIntervalMs}
+            onChange={(event) => {
+              const replayIntervalMs = Number(event.currentTarget.value);
+              setDraft({ ...current, general: { ...current.general, replayIntervalMs } });
+            }}
+          >
+            <option value={500}>{t('prefs.general.speedFast')}</option>
+            <option value={1000}>{t('prefs.general.speedNormal')}</option>
+            <option value={2000}>{t('prefs.general.speedSlow')}</option>
+          </select>
+        </label>
+        <p className="dsh-invest-dialog-hint">{t('prefs.general.replayHint')}</p>
+        <label className="dsh-invest-dialog-toggle-row">
+          <span className="dsh-invest-dialog-toggle-copy">
+            <span className="dsh-invest-dialog-toggle-title">{t('prefs.general.compact')}</span>
+            <span className="dsh-invest-dialog-toggle-desc">{t('prefs.general.compactDesc')}</span>
+          </span>
+          <input
+            type="checkbox"
+            className="dsh-invest-dialog-switch"
+            checked={current.general.compact}
+            onChange={(event) => {
+              const compact = event.currentTarget.checked;
+              setDraft({ ...current, general: { ...current.general, compact } });
+            }}
+          />
+        </label>
+      </div>
+      <div className="dsh-invest-dialog-note-card">
+        <span className="dsh-invest-dialog-note-title">{t('prefs.general.language')}</span>
+        <p className="dsh-invest-dialog-hint">{t('prefs.general.languageHint')}</p>
+      </div>
+      <div className="dsh-invest-dialog-actions">
+        <button
+          type="button"
+          className="dsh-invest-dialog-button"
+          onClick={() => { setDraft(DEFAULT_SETTINGS); }}
+        >
+          {t('prefs.general.reset')}
+        </button>
+      </div>
+    </div>
   );
 
   /** 代理页。 */
@@ -754,7 +809,9 @@ export function PreferencesDialog({
 
   const panel = draft === undefined
     ? undefined
-    : tab === 'proxy'
+    : tab === 'general'
+      ? generalPanel(draft)
+      : tab === 'proxy'
       ? proxyPanel(draft)
       : tab === 'data'
         ? dataPanel(draft)

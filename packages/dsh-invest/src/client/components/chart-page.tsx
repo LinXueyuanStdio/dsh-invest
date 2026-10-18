@@ -24,7 +24,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { Settings as SettingsIcon } from 'lucide-react';
+import { Pause, Play, Settings as SettingsIcon, SkipForward, Square } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import { DEFAULT_SETTINGS, DIRECT_PREFIX, providerSymbol } from '../../shared/settings.ts';
@@ -32,7 +32,7 @@ import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
-import type { ChartController, ChartStatus } from '../chart/controller.ts';
+import type { ChartController, ChartStatus, ReplayViewState } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -207,6 +207,10 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   /** 每次 +1 触发一次重新读取(对话框的重试入口)。 */
   const [settingsReload, setSettingsReload] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
+  /** 回放状态;初始关闭。 */
+  const [replay, setReplay] = useState<ReplayViewState>({
+    active: false, playing: false, cursorTime: null, remaining: 0, nextTime: null, intervalMs: 1000,
+  });
   /** 一次性的告警文本(画线没保存、内容没恢复);比文档来源更该被看见。 */
   const [notice, setNotice] = useState<string | undefined>(undefined);
   /**
@@ -491,6 +495,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           onViewportChange: (from, to) => { scheduleView(from, to); },
           onConfigChange: (config) => { scheduleConfig(config); },
           onStudiesChange: (studies) => { void persistStudies(studies); },
+          onReplayChange: (next) => { setReplay(next); },
           onPriceStyleChange: (style) => {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
             setDocumentState(documentStateRef.current);
@@ -660,8 +665,25 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     return saved;
   };
 
+  const replayIntervalMs = settings?.general.replayIntervalMs ?? 1000;
+  const canReplay = status.kind === 'ready';
+
+  const startReplay = async (): Promise<void> => {
+    const target = controllerRef.current;
+    if (target === undefined) return;
+    try {
+      await target.replayStart();
+      setReplay(target.replayState());
+    } catch (error) {
+      setNotice(t('chart.replay.failed', { message: describeError(error) }));
+    }
+  };
+
+  const compact = settings?.general.compact === true;
+
   return (
-    <div className="dsh-invest-chart-root">
+    <div className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`}>
+
       <div className="dsh-invest-chart-header">
         <div className="dsh-invest-chart-header-info">
           <span className="dsh-invest-chart-provider">
@@ -706,6 +728,62 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         >
           <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
+      </div>
+      <div className="dsh-invest-chart-replay" role="group" aria-label={t('chart.replay.label')}>
+        <button
+          type="button"
+          className="dsh-invest-chart-replay-button"
+          onClick={() => { void startReplay(); }}
+          disabled={!canReplay || replay.active}
+          title={t('chart.replay.start')}
+        >
+          <Play size={12} strokeWidth={2} aria-hidden="true" />
+          <span>{t('chart.replay.start')}</span>
+        </button>
+        {replay.active ? (
+          <>
+            <button
+              type="button"
+              className="dsh-invest-chart-replay-button"
+              onClick={() => { controllerRef.current?.replayStep(); }}
+              title={t('chart.replay.step')}
+              aria-label={t('chart.replay.step')}
+            >
+              <SkipForward size={12} strokeWidth={2} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="dsh-invest-chart-replay-button"
+              onClick={() => {
+                if (replay.playing) controllerRef.current?.replayPause();
+                else controllerRef.current?.replayPlay(replayIntervalMs);
+              }}
+              title={replay.playing ? t('chart.replay.pause') : t('chart.replay.play')}
+              aria-label={replay.playing ? t('chart.replay.pause') : t('chart.replay.play')}
+            >
+              {replay.playing
+                ? <Pause size={12} strokeWidth={2} aria-hidden="true" />
+                : <Play size={12} strokeWidth={2} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="dsh-invest-chart-replay-button"
+              onClick={() => { controllerRef.current?.replayStop(); }}
+              title={t('chart.replay.stop')}
+              aria-label={t('chart.replay.stop')}
+            >
+              <Square size={11} strokeWidth={2} aria-hidden="true" />
+            </button>
+            <span className="dsh-invest-chart-replay-state">
+              {replay.cursorTime === null
+                ? t('chart.replay.preparing')
+                : t('chart.replay.position', {
+                  time: new Date(replay.cursorTime).toISOString(),
+                  remaining: replay.remaining,
+                })}
+            </span>
+          </>
+        ) : null}
       </div>
       <div className="dsh-invest-chart-canvas" ref={canvasRef} />
       {dialogOpen ? (

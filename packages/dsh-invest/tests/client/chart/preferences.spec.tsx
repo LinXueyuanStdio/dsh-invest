@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesDialog } from '../../../src/client/components/preferences-dialog.tsx';
 import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
 import {
+  DEFAULT_SETTINGS,
   MAX_CUSTOM_PROVIDERS,
   normalizeSettings,
   type InvestSettings,
@@ -131,13 +132,18 @@ afterEach(() => {
 });
 
 describe('结构与打开', () => {
-  it('role=dialog + aria-modal,三个 tab,焦点在第一个控件上', async () => {
+  it('role=dialog + aria-modal,四个 tab,焦点在第一个控件上', async () => {
     const { view } = render();
     const dialog = q('[role="dialog"]');
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(dialog.getAttribute('aria-label')).toBe(DICT_ZH['prefs.title']);
     expect(qa('.dsh-invest-dialog-tab').map((one) => one.textContent))
-      .toEqual([DICT_ZH['prefs.tab.proxy'], DICT_ZH['prefs.tab.data'], DICT_ZH['prefs.tab.about']]);
+      .toEqual([
+        DICT_ZH['prefs.tab.general'],
+        DICT_ZH['prefs.tab.proxy'],
+        DICT_ZH['prefs.tab.data'],
+        DICT_ZH['prefs.tab.about'],
+      ]);
     expect(document.activeElement).toBe(qa('.dsh-invest-dialog-tab')[0]);
     expect(qa('[role="tab"]')[0]?.getAttribute('aria-selected')).toBe('true');
     // portal:对话框不在挂载容器里,而在 body 下。
@@ -189,9 +195,34 @@ describe('结构与打开', () => {
   });
 });
 
+describe('通用页', () => {
+  it('改回放速度/紧凑布局,保存后带上 general', async () => {
+    const { view, onSave } = render();
+    const select = q<HTMLSelectElement>('.dsh-invest-dialog-panel select');
+    await choose(select, '500');
+    await click(q<HTMLInputElement>('.dsh-invest-dialog-panel input[type="checkbox"]'));
+    await save();
+    const saved = onSave.mock.calls.at(-1)![0] as InvestSettings;
+    expect(saved.general).toEqual({ replayIntervalMs: 500, compact: true });
+    view.unmount();
+  });
+
+  it('恢复默认设置把草稿拉回出厂值', async () => {
+    const { view, onSave } = render({
+      settings: { ...DEFAULT_SETTINGS, general: { replayIntervalMs: 2000, compact: true } },
+    });
+    await click(qa('.dsh-invest-dialog-actions .dsh-invest-dialog-button')[0]!);
+    await save();
+    const saved = onSave.mock.calls.at(-1)![0] as InvestSettings;
+    expect(saved.general).toEqual(DEFAULT_SETTINGS.general);
+    view.unmount();
+  });
+});
+
 describe('代理页', () => {
   it('勾选 + 填地址,保存时把值交出去', async () => {
     const { view, onSave, onClose } = render();
+    await tab(DICT_ZH['prefs.tab.proxy']);
     const checkbox = q<HTMLInputElement>('.dsh-invest-dialog-panel input[type="checkbox"]');
     await click(checkbox);
     const url = q<HTMLInputElement>('.dsh-invest-dialog-panel input:not([type="checkbox"])');
@@ -205,8 +236,9 @@ describe('代理页', () => {
     view.unmount();
   });
 
-  it('说明里写清「只作用于 Host 侧」与「SOCKS 不支持」', () => {
+  it('说明里写清「只作用于 Host 侧」与「SOCKS 不支持」', async () => {
     const { view } = render();
+    await tab(DICT_ZH['prefs.tab.proxy']);
     const text = q('.dsh-invest-dialog-panel').textContent ?? '';
     expect(text).toContain(DICT_ZH['prefs.proxy.hint']);
     expect(text).toContain(DICT_ZH['prefs.proxy.socks']);
@@ -215,6 +247,7 @@ describe('代理页', () => {
 
   it('开关立即落盘;随后填非法地址,保存被本地拦下', async () => {
     const { view, onSave } = render();
+    await tab(DICT_ZH['prefs.tab.proxy']);
     await click(q<HTMLInputElement>('.dsh-invest-dialog-panel input[type="checkbox"]'));
     expect(onSave).toHaveBeenCalledTimes(1);
     const url = q<HTMLInputElement>('.dsh-invest-dialog-panel input:not([type="checkbox"])');
@@ -228,6 +261,7 @@ describe('代理页', () => {
 
   it('开关自动落盘失败:错误显示在对话框里,状态仍可继续改', async () => {
     const { view } = render({ onSave: async () => { throw new Error('磁盘满'); } });
+    await tab(DICT_ZH['prefs.tab.proxy']);
     await click(q<HTMLInputElement>('.dsh-invest-dialog-panel input[type="checkbox"]'));
     expect(q('.dsh-invest-dialog-error').textContent).toContain('磁盘满');
     expect(q('.dsh-invest-dialog')).not.toBeNull();
