@@ -1,0 +1,82 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createCollectionStore, type CollectionStore } from '../../../src/host/trading/collection-store.ts';
+import { parseAccount } from '../../../src/shared/trading/index.ts';
+import type { TradingAccount } from '../../../src/shared/trading/index.ts';
+
+let root = '';
+let file = '';
+let store: CollectionStore<TradingAccount>;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-collection-'));
+  file = join(root, 'accounts.json');
+  store = createCollectionStore({
+    file,
+    key: 'accounts',
+    parse: parseAccount,
+    idOf: (account) => account.id,
+  });
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+function account(id: string): TradingAccount {
+  const parsed = parseAccount({ id, label: id, executorId: 'paper', mode: 'paper' });
+  if (!parsed.ok) throw new Error(parsed.message);
+  return parsed.value;
+}
+
+describe('collection store', () => {
+  it('reads an absent file as empty revision 0 without creating it', async () => {
+    await expect(store.read()).resolves.toEqual({ items: [], revision: 0 });
+    await expect(readdir(root)).resolves.toEqual([]);
+  });
+
+  it('creates items, persists them, and increments revision', async () => {
+    const first = await store.create(account('a1'), 0);
+    expect(first.revision).toBe(1);
+    const second = await store.create(account('a2'), 1);
+    expect(second.revision).toBe(2);
+    await expect(store.read()).resolves.toMatchObject({
+      revision: 2,
+      items: [{ id: 'a1' }, { id: 'a2' }],
+    });
+    const onDisk = JSON.parse(await readFile(file, 'utf8'));
+    expect(onDisk.accounts).toHaveLength(2);
+    expect((await readdir(root)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('rejects duplicate ids and stale revisions', async () => {
+    await store.create(account('a1'), 0);
+    await expect(store.create(account('a1'), 1)).rejects.toThrow('duplicate id');
+    await expect(store.create(account('a2'), 0)).rejects.toThrow('stale-revision');
+  });
+
+  it('updates and removes by id with CAS', async () => {
+    await store.create(account('a1'), 0);
+    const updated = await store.update('a1', { label: 'renamed' }, 1);
+    expect(updated.value.label).toBe('renamed');
+    expect(updated.revision).toBe(2);
+    await expect(store.update('missing', {}, 2)).rejects.toThrow('not-found');
+    await expect(store.remove('a1', 1)).rejects.toThrow('stale-revision');
+    await expect(store.remove('a1', 2)).resolves.toEqual({ revision: 3 });
+    await expect(store.read()).resolves.toMatchObject({ items: [], revision: 3 });
+  });
+
+  it('does not overwrite a corrupt file', async () => {
+    await mkdir(root, { recursive: true });
+    await writeFile(file, '{ bad', 'utf8');
+    await expect(store.read()).rejects.toThrow('collection file corrupt');
+    expect(await readFile(file, 'utf8')).toBe('{ bad');
+  });
+
+  it('rejects corrupt item shapes', async () => {
+    await writeFile(file, JSON.stringify({ schemaVersion: 1, revision: 1, accounts: [{ id: 'x' }] }), 'utf8');
+    await expect(store.read()).rejects.toThrow('collection item corrupt');
+  });
+});
