@@ -45,11 +45,11 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toContain('container: dsh-invest / inline-size');
   });
 
-  test('图表状态行的说明在窄屏也会换行显示,不被藏掉', () => {
+  test('第一行的说明在窄屏也会换行显示,不被藏掉', () => {
     // 降级/初始化失败/没保存都只在这一行里说;藏掉它等于把失败说成正常。
-    expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-chart-note\s*\{[^}]*display:\s*none/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-note\s*\{[^}]*overflow-wrap:\s*anywhere/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-note\s*\{[^}]*flex:\s*1 1 100%/);
+    expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-chart-guide\s*\{[^}]*display:\s*none/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-guide\s*\{[^}]*overflow-wrap:\s*anywhere/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-guide\s*\{[^}]*flex:\s*1 1 100%/);
   });
 
   test('画布不裁 Vela 的浮层(菜单/提示挂在工作区根上,裁了就出不来)', () => {

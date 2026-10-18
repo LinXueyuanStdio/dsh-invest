@@ -568,16 +568,27 @@ const CSS = `
 }
 
 /*
- * 第一行:当前数据源(只读)+ 设置齿轮。它取代了原来的数据源下拉 —— 换源是
- * 设置对话框的职责,工具栏只回答「现在用的是哪个」。
+ * 第一行:当前数据源 + 状态/引导 + 设置齿轮。它取代了原来的数据源下拉与单独
+ * 的状态行 —— 用户在一个地方看到「用的是什么、能不能用、下一步做什么」。
+ *
+ * 左右 12px 与画布容器对齐;顶部留 8px,避免贴着 tab 标题。
  */
-.dsh-invest-chart-sourcebar {
+.dsh-invest-chart-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   flex: none;
-  gap: 8px;
-  padding: 2px 2px 0;
+  gap: 10px;
+  padding: 8px 12px 0;
+}
+
+.dsh-invest-chart-header-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+  gap: 4px 8px;
 }
 
 .dsh-invest-chart-provider {
@@ -615,67 +626,54 @@ const CSS = `
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
 }
 
-.dsh-invest-chart-toolbar {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  flex: none;
-  gap: 6px;
-}
-
-.dsh-invest-chart-status {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  flex: none;
-  gap: 8px;
-  padding: 4px 2px;
+.dsh-invest-chart-state {
   font-size: 11.5px;
   line-height: 1.4;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-chart-source {
-  color: var(--dsw-alias-label-secondary, inherit);
-}
-
-.dsh-invest-chart-state {
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-chart-status[data-state="unavailable"] .dsh-invest-chart-state,
-.dsh-invest-chart-status[data-state="unresolved"] .dsh-invest-chart-state {
+.dsh-invest-chart-state[data-state="unavailable"],
+.dsh-invest-chart-state[data-state="unresolved"] {
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
-.dsh-invest-chart-note {
-  /* 换一整行 + 允许断词:侧栏常见的宽度下这条提示(降级/初始化失败/没保存)
-     必须还看得见 —— 藏掉它等于把失败说成正常。 */
+.dsh-invest-chart-guide {
+  /* 说明性文字换整行:侧栏常见的宽度下,它必须能完整读完。 */
   flex: 1 1 100%;
   min-width: 0;
+  font-size: 11px;
+  line-height: 1.45;
   white-space: normal;
   overflow-wrap: anywhere;
   color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-label-secondary, inherit));
 }
 
-.dsh-invest-chart-retry {
+.dsh-invest-chart-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 100%;
+  gap: 6px;
+}
+
+.dsh-invest-chart-guide-action {
   flex: none;
   padding: 1px 8px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 5px;
   background: transparent;
   color: var(--dsw-alias-label-secondary, inherit);
-  cursor: pointer;
-  font-size: 11.5px;
+  font: inherit;
+  font-size: 11px;
   line-height: 1.5;
+  cursor: pointer;
 }
 
-.dsh-invest-chart-retry:hover {
+.dsh-invest-chart-guide-action:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-chart-retry:focus-visible {
+.dsh-invest-chart-guide-action:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
 }
 
@@ -1103,12 +1101,11 @@ const CSS = `
 }
 
 @container dsh-invest-chart (max-width: 420px) {
-  .dsh-invest-chart-status {
+  .dsh-invest-chart-header {
     gap: 6px;
-    font-size: 11px;
+    padding: 6px 8px 0;
   }
-  .dsh-invest-chart-note {
-    /* 窄屏也只收一点字号,不再隐藏:那是唯一说明"为什么不对"的地方。 */
+  .dsh-invest-chart-guide {
     font-size: 10.5px;
   }
 }

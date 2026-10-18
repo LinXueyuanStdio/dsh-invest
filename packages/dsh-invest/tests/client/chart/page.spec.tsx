@@ -151,7 +151,7 @@ describe('首帧:框架先出来', () => {
 
     const view = mount(createElement(ChartPage, { t }));
     expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-header')).not.toBeNull();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
     // 控制器还没造:先画框架,再读数据。
@@ -271,7 +271,7 @@ describe('第一行:当前数据源 + 设置入口', () => {
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
-    const bar = view.query('.dsh-invest-chart-sourcebar');
+    const bar = view.query('.dsh-invest-chart-header');
     expect(bar).not.toBeNull();
     expect(bar?.textContent).toContain(interpolate(DICT_ZH['chart.toolbar.provider'], { provider: 'BINANCE' }));
     expect(view.query('select')).toBeNull();
@@ -302,110 +302,61 @@ describe('第一行:当前数据源 + 设置入口', () => {
   });
 });
 
-describe('数据来源徽标', () => {
-  it('公共数据源 → 直连', async () => {
-    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    const badge = view.query('.dsh-invest-chart-source')?.textContent ?? '';
-    expect(badge).toContain(DICT_ZH['chart.source.direct']);
-    expect(badge).not.toContain(DICT_ZH['chart.source.host']);
-    view.unmount();
-  });
-
-  it('宿主适配器 → 宿主缓存 · asOf', async () => {
+describe('第一行的状态与引导', () => {
+  it('宿主标的也不显示「宿主缓存」/asOf —— 实现细节只在设置里', async () => {
     fake.asOf = 1729000000000;
     mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
-    const badge = view.query('.dsh-invest-chart-source')?.textContent ?? '';
-    expect(badge).toContain(DICT_ZH['chart.source.host']);
-    expect(badge).not.toContain(DICT_ZH['chart.source.direct']);
-    expect(view.text()).toContain('asOf');
-    expect(view.text()).toContain(new Date(1729000000000).toISOString());
-    view.unmount();
-  });
-
-  it('宿主适配器还没成功过 → 只有"宿主缓存",没有 asOf', async () => {
-    fake.asOf = undefined;
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'COINBASE.HOST:BTC-USD' })]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    expect(view.text()).toContain(DICT_ZH['chart.source.host']);
+    expect(view.text()).not.toContain('宿主缓存');
     expect(view.text()).not.toContain('asOf');
+    expect(view.query('.dsh-invest-chart-header')).not.toBeNull();
     view.unmount();
   });
 
-  it('小写的 .host: 也认(大小写由文档/用户决定)', async () => {
-    fake.asOf = 42;
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'binance.host:BTCUSDT' })]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-
-    expect(view.text()).toContain(DICT_ZH['chart.source.host']);
-    expect(view.text()).toContain('asOf');
-    view.unmount();
-  });
-
-  it('未知 venue 的 .HOST: 标的 → 宿主缓存,但不瞎猜 asOf', async () => {
-    fake.asOf = 1;
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'KRAKEN.HOST:BTCUSD' })]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    expect(view.text()).toContain(DICT_ZH['chart.source.host']);
-    expect(view.text()).not.toContain('asOf');
-    view.unmount();
-  });
-});
-
-describe('状态行与重试', () => {
-  it('loading → ready', async () => {
-    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
-
-    await flush(() => { controller().emitStatus({ kind: 'ready', bars: 42 }); });
-    expect(view.text()).toContain(DICT_ZH['chart.status.ready']);
-    view.unmount();
-  });
-
-  it('数据源不可用 → 出现"重试",点它调 controller.retry()', async () => {
+  it('数据源不可用:第一行给引导 + 打开设置/刷新,不再有孤零零的「重试」', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
-    const retry = view.query('.dsh-invest-chart-retry');
-    expect(retry).not.toBeNull();
-    expect(retry?.textContent).toBe(DICT_ZH['chart.status.retry']);
+    expect(view.text()).toContain(DICT_ZH['chart.guide.unavailable']);
+    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
 
-    await flush(() => {
-      (retry as HTMLButtonElement).click();
-    });
-    expect(controller().calls.retry).toBe(1);
+    const actions = view.queryAll('.dsh-invest-chart-guide-action');
+    expect(actions.map((button) => button.textContent)).toEqual([
+      DICT_ZH['chart.action.settings'],
+      DICT_ZH['chart.action.refresh'],
+    ]);
+
+    // jsdom 的 reload 只会打印一行 "not implemented",不会真的导航;这里只覆盖点击路径。
+    await flush(() => { (actions[1] as HTMLButtonElement).click(); });
     view.unmount();
   });
 
-  it('无法解析标的 → 也提供重试(重试的是解析)', async () => {
+  it('「打开设置」直接打开 dialog;unresolved 也有引导', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unresolved', symbol: 'FOO:bar' }); });
-    expect(view.text()).toContain(DICT_ZH['chart.status.unresolved']);
-    expect(view.query('.dsh-invest-chart-retry')).not.toBeNull();
+    expect(view.text()).toContain(DICT_ZH['chart.guide.unresolved']);
+
+    const settings = view.queryAll('.dsh-invest-chart-guide-action')[0] as HTMLButtonElement;
+    await flush(() => { settings.click(); });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     view.unmount();
   });
 
-  it('ready 时没有重试按钮', async () => {
+  it('ready 时不显示状态文案,也不显示引导按钮', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { t }));
     await settle();
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 1 }); });
-    expect(view.query('.dsh-invest-chart-retry')).toBeNull();
+    expect(view.text()).not.toContain(DICT_ZH['chart.status.ready']);
+    expect(view.query('.dsh-invest-chart-guide-actions')).toBeNull();
     view.unmount();
   });
 });
