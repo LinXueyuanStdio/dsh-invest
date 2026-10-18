@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { ExecutionMode, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, ExecutionMode, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -123,6 +123,7 @@ export interface TradingApi {
   removeAccount(accountId: string): Promise<unknown>;
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
   accountPositions(accountId: string): Promise<readonly PositionView[]>;
+  accountSummary(accountId: string): Promise<AccountSummary>;
   addAccountToPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
@@ -233,6 +234,13 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async testAccount(accountId) {
       const body = await request(`/accounts/${encodeURIComponent(accountId)}/test`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
       return body as { ok: boolean; state?: string; code?: string; message?: string };
+    },
+
+    async accountSummary(accountId) {
+      const body = await request(`/accounts/${encodeURIComponent(accountId)}/summary`);
+      const summary = recordOf(body['summary']);
+      if (summary === null) throw new Error('账户汇总响应缺 summary。');
+      return summary as unknown as AccountSummary;
     },
 
     async accountPositions(accountId) {

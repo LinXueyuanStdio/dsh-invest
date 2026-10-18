@@ -388,6 +388,10 @@ export const DICT_EN = {
   'trading.error.consecutiveLosses': 'The consecutive-loss limit was reached.',
   'trading.error.symbolNotAllowed': 'The instrument is outside the account allowlist.',
 
+  'trading.account.cash': 'Cash',
+  'trading.account.equity': 'Equity',
+  'trading.account.pnl': 'PnL',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

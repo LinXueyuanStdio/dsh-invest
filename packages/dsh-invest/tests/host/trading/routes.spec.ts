@@ -67,6 +67,9 @@ describe('trading routes', () => {
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 409 });
     await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+    const summary = await call('/trading/accounts/a1/summary');
+    expect(summary).toMatchObject({ status: 200, body: { summary: { cash: 400, equity: 1000, pnl: 0 } } });
+    await expect(call('/trading/accounts/a1/summary', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
     const positions = await call('/trading/accounts/a1/positions');
     expect(positions).toMatchObject({ status: 200, body: { positions: [{ instrumentId: 'BTC/USDT', qty: 0.01 }] } });
     await expect(call('/trading/accounts/a1/positions', { method: 'POST' })).resolves.toMatchObject({ status: 405 });

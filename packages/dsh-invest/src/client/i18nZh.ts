@@ -384,6 +384,10 @@ export const DICT_ZH = {
   'trading.error.consecutiveLosses': '连续亏损次数达到上限。',
   'trading.error.symbolNotAllowed': '这个标的在账户白名单之外。',
 
+  'trading.account.cash': '现金',
+  'trading.account.equity': '权益',
+  'trading.account.pnl': '盈亏',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
