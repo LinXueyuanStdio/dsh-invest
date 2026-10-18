@@ -101,6 +101,26 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts', { method: 'POST', rawBody: 'x'.repeat(1024 * 1024 + 1) })).resolves.toMatchObject({ status: 400 });
   });
 
+  it('removes an account from portfolios and exposes the workspace audit', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/accounts/a1', { method: 'DELETE' })).resolves.toMatchObject({ status: 200 });
+    expect((await call('/trading/state')).body.accounts.items).toEqual([]);
+    expect((await call('/trading/state')).body.portfolios.items[0].accountIds).toEqual([]);
+    const audit = await call('/trading/audit');
+    expect(audit).toMatchObject({ status: 200 });
+    expect((audit.body.entries as Array<{ type?: string }>).some((entry) => entry.type === 'account.removed')).toBe(true);
+  });
+
+  it('detaches an account from a portfolio without deleting it', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios/pf1/accounts/a1', { method: 'DELETE' })).resolves.toMatchObject({ status: 200 });
+    expect((await call('/trading/state')).body.accounts.items).toHaveLength(1);
+    expect((await call('/trading/state')).body.portfolios.items[0].accountIds).toEqual([]);
+    await expect(call('/trading/portfolios/pf1/accounts/a1', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+  });
+
   it('updates an account label and risk mode', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', defaultRiskMode: 'human-approval', baseRevision: 1 } })).resolves.toMatchObject({ status: 200, body: { value: { label: 'Renamed', defaultRiskMode: 'human-approval' } } });

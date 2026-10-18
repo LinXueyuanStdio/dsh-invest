@@ -151,6 +151,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }), 'trading.account.updated');
   }
 
+  function removeAccount(accountId: string): void {
+    void perform(() => client!.removeAccount(accountId), 'trading.account.removed');
+  }
+
   function toggleKill(run: TradingRun): void {
     const latched = !killed.has(run.id);
     void perform(async () => {
@@ -217,6 +221,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                     <option value="autonomous">{t('trading.risk.autonomous')}</option>
                     <option value="human-approval">{t('trading.risk.human')}</option>
                   </select>
+                  <button type="button" className="dsh-invest-trade-remove" disabled={busy} onClick={() => { removeAccount(account.id); }}>{t('trading.account.remove')}</button>
                 </li>
               ))}
               {state.accounts.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}

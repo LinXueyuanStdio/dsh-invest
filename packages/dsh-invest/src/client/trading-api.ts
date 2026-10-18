@@ -79,6 +79,9 @@ export interface TradingApi {
   readState(): Promise<TradingState>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
+  removeAccount(accountId: string): Promise<unknown>;
+  removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
+  readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<unknown>;
   detachPortfolio(portfolioId: string): Promise<unknown>;
@@ -172,6 +175,20 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return request(`/accounts/${encodeURIComponent(accountId)}`, {
         method: 'PATCH', body: JSON.stringify(input), headers: { 'content-type': 'application/json' },
       });
+    },
+
+    removeAccount(accountId) {
+      return request(`/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' });
+    },
+
+    removeAccountFromPortfolio(portfolioId, accountId) {
+      return request(`/portfolios/${encodeURIComponent(portfolioId)}/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' });
+    },
+
+    async readAudit(limit = 100) {
+      const body = await request(`/audit?limit=${limit}`);
+      const entries = Array.isArray(body['entries']) ? body['entries'] : [];
+      return entries.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && !Array.isArray(entry));
     },
 
     createPortfolio(input) {

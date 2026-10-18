@@ -69,6 +69,12 @@ export const DICT_ZH = {
   'layout.title': '布局',
   'layout.close': '关闭布局菜单',
   'layout.preset': '{count} 格布局',
+  'layout.splits': 'SPLITS',
+  'layout.custom': 'CUSTOM',
+  'layout.on': 'ON',
+  'layout.off': 'OFF',
+  'layout.sync.time': 'Time',
+  'layout.customCell': '第 {row} 行第 {col} 列',
   'layout.sync': '同步',
   'layout.sync.symbol': 'Symbol',
   'layout.sync.timeframe': 'Interval',
@@ -263,6 +269,9 @@ export const DICT_ZH = {
   'trading.kill.reset': '解除 Kill',
   'trading.kill.latched': 'Kill switch 已拉下；所有新单会被拒绝。',
   'trading.kill.resetDone': 'Kill switch 已解除。',
+
+  'trading.account.remove': '移除账户',
+  'trading.account.removed': '账户已移除。',
 
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',

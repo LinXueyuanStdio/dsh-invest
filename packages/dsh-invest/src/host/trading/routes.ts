@@ -81,7 +81,8 @@ function readJson(req: TradingRequest): Promise<Body> {
 /** 错误状态码。 */
 function statusOf(code: string): number {
   if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found') return 404;
-  if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached') return 409;
+  if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached'
+    || code === 'position-open' || code === 'account-in-use') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large') return 400;
   return 500;
@@ -108,6 +109,16 @@ export async function handleTradingRoute(
   const path = (route.split('?')[0] ?? route).slice('/trading'.length) || '/';
 
   try {
+    if (path === '/audit') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const limit = Math.min(Math.max(Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('limit') ?? 100), 1), 500);
+      send(res, 200, { entries: await runtime.readAudit(limit) });
+      return true;
+    }
+
     if (path === '/' || path === '/state') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
@@ -182,6 +193,10 @@ export async function handleTradingRoute(
 
     const accountMatch = /^\/accounts\/([^/]+)$/.exec(path);
     if (accountMatch !== null) {
+      if (method === 'DELETE') {
+        send(res, 200, await runtime.removeAccount(decodeURIComponent(accountMatch[1]!)));
+        return true;
+      }
       if (method !== 'PATCH' && method !== 'PUT') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
@@ -200,6 +215,18 @@ export async function handleTradingRoute(
       if (raw.defaultRiskMode === 'autonomous' || raw.defaultRiskMode === 'human-approval') patch.defaultRiskMode = raw.defaultRiskMode;
       if (typeof raw.limits === 'object' && raw.limits !== null && !Array.isArray(raw.limits)) patch.limits = raw.limits as TradingAccount['limits'];
       send(res, 200, await runtime.updateAccount(decodeURIComponent(accountMatch[1]!), patch));
+      return true;
+    }
+
+    const portfolioAccountMatch = /^\/portfolios\/([^/]+)\/accounts\/([^/]+)$/.exec(path);
+    if (portfolioAccountMatch !== null) {
+      if (method !== 'DELETE') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, await runtime.removeAccountFromPortfolio(
+        decodeURIComponent(portfolioAccountMatch[1]!), decodeURIComponent(portfolioAccountMatch[2]!),
+      ));
       return true;
     }
 

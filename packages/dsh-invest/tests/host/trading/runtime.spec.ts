@@ -195,6 +195,27 @@ describe('trading runtime', () => {
     await expect(runtime.readLog(run.id)).resolves.toContain('run.started');
   });
 
+  it('removes an idle account from portfolios and audits it', async () => {
+    await seed();
+    await expect(runtime.removeAccount('a1')).resolves.toMatchObject({ revision: expect.any(Number) });
+    expect((await runtime.accounts.read()).items).toHaveLength(0);
+    expect((await runtime.portfolios.read()).items[0]?.accountIds).toEqual([]);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'account.removed')).toBe(true);
+    await expect(runtime.removeAccount('a1')).rejects.toThrow('account-not-found');
+  });
+
+  it('refuses to remove an account with an active run or open position', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    await expect(runtime.removeAccount('a1')).rejects.toThrow('run-active');
+    await runtime.startRun(run.id);
+    await runtime.attachPortfolio('pf1', '');
+    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' });
+    await runtime.stopRun(run.id);
+    await expect(runtime.removeAccount('a1')).rejects.toThrow('position-open');
+  });
+
   it('updates an account risk mode and limits, rejecting unknown ids', async () => {
     await seed();
     await expect(runtime.updateAccount('a1', { defaultRiskMode: 'human-approval' })).resolves.toMatchObject({ value: { defaultRiskMode: 'human-approval' } });

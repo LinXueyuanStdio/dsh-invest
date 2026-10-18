@@ -77,6 +77,9 @@ export interface TradingRuntime {
   listTriggers(runId?: string): readonly TriggerSpec[];
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   updateAccount(accountId: string, patch: Partial<TradingAccount>): Promise<{ value: TradingAccount; revision: number }>;
+  removeAccount(accountId: string): Promise<{ revision: number }>;
+  removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
+  readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<{ value: Portfolio; revision: number }>;
   detachPortfolio(portfolioId: string): Promise<{ value: Portfolio; revision: number }>;
   observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
@@ -410,6 +413,57 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const parsed = parseAccount({ ...current, ...patch });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
       return accounts.update(accountId, patch, snapshot.revision);
+    },
+
+    async removeAccount(accountId) {
+      const snapshot = await accounts.read();
+      const current = snapshot.items.find((item) => item.id === accountId);
+      if (current === undefined) throw new Error('account-not-found');
+      if ([...runs.values()].some((run) => run.accountId === accountId && run.status !== 'stopped')) {
+        throw new Error('run-active');
+      }
+      if (paper.positions(accountId).length > 0) throw new Error('position-open');
+      const portfoliosSnapshot = await portfolios.read();
+      for (const portfolio of portfoliosSnapshot.items) {
+        if (!portfolio.accountIds.includes(accountId)) continue;
+        await this.removeAccountFromPortfolio(portfolio.id, accountId);
+      }
+      const result = await accounts.remove(accountId, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, at: now() })}\n`);
+      return result;
+    },
+
+    async removeAccountFromPortfolio(portfolioId, accountId) {
+      const snapshot = await portfolios.read();
+      const current = snapshot.items.find((item) => item.id === portfolioId);
+      if (current === undefined) throw new Error('portfolio-not-found');
+      const accountIds = current.accountIds.filter((id) => id !== accountId);
+      const parsed = parsePortfolio({
+        ...current, accountIds,
+        ...(current.activeAccountId === accountId ? { activeAccountId: undefined } : {}),
+      });
+      if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
+      return portfolios.update(portfolioId, {
+        accountIds,
+        ...(current.activeAccountId === accountId ? { activeAccountId: undefined } : {}),
+      }, snapshot.revision);
+    },
+
+    async readAudit(limit = 100) {
+      let text: string;
+      try {
+        text = await store.readText('audit.jsonl');
+      } catch {
+        return [];
+      }
+      return text.split('\n').filter((line) => line.trim() !== '').slice(-limit).flatMap((line) => {
+        try {
+          const value: unknown = JSON.parse(line);
+          return typeof value === 'object' && value !== null ? [value as Record<string, unknown>] : [];
+        } catch {
+          return [];
+        }
+      });
     },
 
     async attachPortfolio(portfolioId, sessionId) {
