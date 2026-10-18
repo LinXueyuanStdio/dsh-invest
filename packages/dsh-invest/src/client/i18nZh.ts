@@ -318,6 +318,9 @@ export const DICT_ZH = {
 
   'activity.timeline': '时间线',
 
+  'activity.focus': '聚焦事件 #{seq} 附近。',
+  'activity.clearFocus': '清除聚焦',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

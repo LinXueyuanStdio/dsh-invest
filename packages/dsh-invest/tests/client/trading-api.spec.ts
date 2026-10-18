@@ -84,9 +84,9 @@ describe('trading api', () => {
   it('reads a run report and a journal tail', async () => {
     const { api, calls } = apiWith({ report: { metrics: { trades: 1 } }, records: [{ type: 'fill' }], lastSeq: 2, badTail: false });
     await expect(api.readRunReport('r1')).resolves.toMatchObject({ metrics: { trades: 1 } });
-    await expect(api.readRunJournal('r1', 'events', 3)).resolves.toMatchObject({ records: [{ type: 'fill' }], lastSeq: 2 });
+    await expect(api.readRunJournal('r1', 'events', 3, 2)).resolves.toMatchObject({ records: [{ type: 'fill' }], lastSeq: 2 });
     expect(calls[0]?.url).toBe('/dsh-invest/trading/runs/r1/report');
-    expect(calls[1]?.url).toBe('/dsh-invest/trading/runs/r1/journal?kind=events&limit=3');
+    expect(calls[1]?.url).toBe('/dsh-invest/trading/runs/r1/journal?kind=events&limit=3&from=2');
     const bad = apiWith({}).api;
     await expect(bad.readRunReport('r1')).rejects.toThrow('缺 report');
   });

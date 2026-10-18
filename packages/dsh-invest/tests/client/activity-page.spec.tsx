@@ -65,6 +65,10 @@ describe('ActivityPage', () => {
     expect(labels[0]).toContain('later');
     expect(labels[1]).toContain('event #4');
     expect(labels[2]).toContain('earlier');
+    await flush(() => { (view.query('.dsh-invest-activity-focus') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('Focusing around event #');
+    await flush(() => { (view.queryAll('.dsh-invest-activity-focus').at(-1) as HTMLButtonElement).click(); });
+    expect(view.text()).not.toContain('Focusing around event #');
     view.unmount();
   });
 

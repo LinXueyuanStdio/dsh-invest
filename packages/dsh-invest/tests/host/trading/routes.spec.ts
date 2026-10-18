@@ -70,6 +70,7 @@ describe('trading routes', () => {
     await expect(call(`/trading/runs/${runId}/report`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     const journal = await call(`/trading/runs/${runId}/journal?kind=transactions&limit=1`);
     await expect(call(`/trading/runs/${runId}/journal`)).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/runs/${runId}/journal?kind=events&from=1&limit=1`)).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/runs/${runId}/journal`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     expect(journal).toMatchObject({ status: 200, body: { records: [{ type: 'fill' }] } });
     await expect(call(`/trading/runs/${runId}/journal?kind=nope`)).resolves.toMatchObject({ status: 400 });
