@@ -102,6 +102,23 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts', { method: 'POST', rawBody: 'x'.repeat(1024 * 1024 + 1) })).resolves.toMatchObject({ status: 400 });
   });
 
+  it('creates, lists and removes triggers', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'T', slug: 'trig-one' } });
+    const runId = created.body.run.id as string;
+    const added = await call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' } });
+    expect(added).toMatchObject({ status: 200, body: { trigger: { threshold: 100 } } });
+    const id = added.body.trigger.id as string;
+    await expect(call(`/trading/triggers?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { triggers: [{ id }] } });
+    await expect(call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'nope', threshold: 1 } })).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/triggers/${id}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { removed: true } });
+    await expect(call('/trading/triggers', { method: 'PUT' })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/triggers', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/triggers', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/triggers/${id}`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+  });
+
   it('lists registered executors', async () => {
     await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: ['paper'] } });
     await expect(call('/trading/executors', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });

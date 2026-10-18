@@ -387,6 +387,51 @@ export async function handleTradingRoute(
       return true;
     }
 
+    if (path === '/triggers') {
+      if (method === 'GET' || method === 'HEAD') {
+        const runId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('runId') ?? undefined;
+        send(res, 200, { triggers: runtime.listTriggers(runId) });
+        return true;
+      }
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
+      if (typeof raw.runId !== 'string' || typeof raw.instrumentId !== 'string' || typeof raw.threshold !== 'number') {
+        send(res, 400, { code: 'bad-args', message: 'runId/instrumentId/threshold are required' });
+        return true;
+      }
+      if (raw.kind !== 'price.cross' && raw.kind !== 'pct.change') {
+        send(res, 400, { code: 'bad-args', message: 'kind must be price.cross/pct.change' });
+        return true;
+      }
+      const spec = runtime.addTrigger({
+        id: typeof raw.id === 'string' ? raw.id : `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+        runId: raw.runId, instrumentId: raw.instrumentId, kind: raw.kind, threshold: raw.threshold,
+        ...(raw.direction === 'above' || raw.direction === 'below' ? { direction: raw.direction } : {}),
+        ...(typeof raw.referencePrice === 'number' ? { referencePrice: raw.referencePrice } : {}),
+        cooldownMs: typeof raw.cooldownMs === 'number' ? raw.cooldownMs : 60_000,
+      });
+      send(res, 200, { trigger: spec });
+      return true;
+    }
+
+    const triggerMatch = /^\/triggers\/([^/]+)$/.exec(path);
+    if (triggerMatch !== null) {
+      if (method !== 'DELETE') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, { removed: runtime.removeTrigger(decodeURIComponent(triggerMatch[1]!)) });
+      return true;
+    }
+
     if (path === '/orders' && method === 'POST') {
       const body = await readJson(req);
       if (!body.ok) {

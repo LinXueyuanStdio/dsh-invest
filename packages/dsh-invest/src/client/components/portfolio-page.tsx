@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
-import type { TradingAccount, TradingRun } from '../../shared/trading/index.ts';
+import type { TradingAccount, TradingRun, TriggerSpec } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
@@ -122,6 +122,11 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [killed, setKilled] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
   const [clock, setClock] = useState(() => Date.now());
+  const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
+  const [triggerInstrument, setTriggerInstrument] = useState('BTC/USDT');
+  const [triggerThreshold, setTriggerThreshold] = useState('100');
+  const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
+  const [triggerDirection, setTriggerDirection] = useState<'above' | 'below'>('above');
 
   const [accountId, setAccountId] = useState('paper');
   const [accountLabel, setAccountLabel] = useState('Paper');
@@ -167,13 +172,15 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const [nextReport, nextJournal] = await Promise.all([
+        const [nextReport, nextJournal, nextTriggers] = await Promise.all([
           client.readRunReport(selectedRun),
           client.readRunJournal(selectedRun, 'transactions', 5),
+          client.listTriggers(selectedRun),
         ]);
         if (cancelled) return;
         setReport(nextReport);
         setActivity(nextJournal.records);
+        setTriggers(nextTriggers);
       } catch (caught) {
         if (!cancelled) setError(messageOf(caught));
       }
@@ -259,6 +266,20 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       const result = await client!.testAccount(accountId);
       if (!result.ok) throw new Error(result.message ?? result.code ?? 'probe failed');
     }, 'trading.account.tested');
+  }
+
+  function addTrigger(event: FormEvent): void {
+    event.preventDefault();
+    if (selectedRun === '') return;
+    void perform(() => client!.addTrigger({
+      runId: selectedRun, instrumentId: triggerInstrument, kind: triggerKind,
+      threshold: Number(triggerThreshold), ...(triggerKind === 'price.cross' ? { direction: triggerDirection } : {}),
+      cooldownMs: 60_000,
+    }), 'trading.trigger.added');
+  }
+
+  function removeTrigger(id: string): void {
+    void perform(() => client!.removeTrigger(id), 'trading.trigger.removed');
   }
 
   function removeAccount(accountId: string): void {
@@ -470,6 +491,34 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 </div>
               </div>
             )}
+          </section>
+
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.triggers')}</h3>
+            <form className="dsh-invest-trade-form" onSubmit={addTrigger}>
+              <input aria-label={t('trading.order.instrument')} value={triggerInstrument} onChange={(event) => { setTriggerInstrument(event.target.value); }} />
+              <select aria-label={t('trading.trigger.kind')} value={triggerKind} onChange={(event) => { setTriggerKind(event.target.value as 'price.cross' | 'pct.change'); }}>
+                <option value="price.cross">price.cross</option>
+                <option value="pct.change">pct.change</option>
+              </select>
+              <input aria-label={t('trading.trigger.threshold')} value={triggerThreshold} onChange={(event) => { setTriggerThreshold(event.target.value); }} />
+              {triggerKind === 'price.cross' ? (
+                <select aria-label={t('trading.trigger.direction')} value={triggerDirection} onChange={(event) => { setTriggerDirection(event.target.value as 'above' | 'below'); }}>
+                  <option value="above">above</option>
+                  <option value="below">below</option>
+                </select>
+              ) : null}
+              <button type="submit" disabled={busy || selectedRun === ''}>{t('trading.trigger.add')}</button>
+            </form>
+            <ul className="dsh-invest-trade-list">
+              {triggers.map((trigger) => (
+                <li key={trigger.id} className="dsh-invest-trade-muted">
+                  {trigger.instrumentId} · {trigger.kind} · {trigger.threshold}
+                  <button type="button" disabled={busy} onClick={() => { removeTrigger(trigger.id); }}>{t('trading.trigger.remove')}</button>
+                </li>
+              ))}
+              {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.trigger.empty')}</li> : null}
+            </ul>
           </section>
 
           <section className="dsh-invest-trade-section">

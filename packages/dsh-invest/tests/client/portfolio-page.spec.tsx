@@ -35,6 +35,9 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async removeAccountFromPortfolio() { return {}; },
     async readAudit() { return []; },
     async listExecutors() { return ['paper']; },
+    async listTriggers() { return []; },
+    async addTrigger() { calls.push('add-trigger'); return { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }; },
+    async removeTrigger() { calls.push('remove-trigger'); return true; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
     async attachPortfolio() { calls.push('attach'); return {}; },
@@ -162,7 +165,7 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi({ pending: true });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button').at(-1)!);
+    await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
     expect(view.text()).toContain('Waiting for approval');
     await click(view.queryAll('.dsh-invest-trade-pending button')[0]!);
     expect(calls).toContain('decide');
@@ -175,7 +178,7 @@ describe('PortfolioPage', () => {
     api.placeOrder = async () => ({ approval: { id: 'ap-old', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000 } });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button').at(-1)!);
+    await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
     expect(view.text()).toContain('expired');
     await click(view.queryAll('.dsh-invest-trade-pending button')[0]!);
     expect(view.query('.dsh-invest-trade-pending')).toBeNull();
@@ -186,7 +189,7 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi({ pending: true });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button').at(-1)!);
+    await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
     await click(view.queryAll('.dsh-invest-trade-pending button')[1]!);
     expect(calls).toContain('decide');
     expect(calls).not.toContain('order-approved');
@@ -197,7 +200,7 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    const submit = view.queryAll('form.dsh-invest-trade-form button').at(-1)!;
+    const submit = view.queryAll('form.dsh-invest-trade-form button')[3]!;
     await click(submit);
     expect(calls).toContain('order');
     view.unmount();
@@ -299,6 +302,42 @@ describe('PortfolioPage', () => {
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
     expect(view.text()).toContain('connected');
+    view.unmount();
+  });
+
+  test('adds a trigger for the selected run', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const triggerForm = view.queryAll('form.dsh-invest-trade-form').at(-1)!;
+    await click(triggerForm.querySelector('button'));
+    expect(calls).toContain('add-trigger');
+    expect(view.text()).toContain('No triggers for this run yet.');
+    view.unmount();
+  });
+
+  test('hides direction for percent triggers', async () => {
+    const { api } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const kind = view.query('form.dsh-invest-trade-form select[aria-label="Kind"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      setter?.call(kind, 'pct.change');
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.query('form.dsh-invest-trade-form select[aria-label="Direction"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('removes a listed trigger', async () => {
+    const { api, calls } = fakeApi();
+    api.listTriggers = async () => [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }];
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const triggerList = view.queryAll('.dsh-invest-trade-section').at(-2)!;
+    await click(triggerList.querySelector('li button'));
+    expect(calls).toContain('remove-trigger');
     view.unmount();
   });
 
