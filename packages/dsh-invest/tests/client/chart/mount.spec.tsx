@@ -357,6 +357,21 @@ describe('挂载', () => {
     controller.destroy();
   });
 
+  it('错过 load:end 时状态行不会永远停在加载中', () => {
+    vi.useFakeTimers();
+    const controller = createVelaController(container(), {
+      theme: 'light', providers: createVelaProviders(), engines: {},
+      symbol: 'BINANCE:BTCUSDT', timeframe: '60',
+    });
+    controller.mount(container());
+    const seen: string[] = [];
+    controller.onStatus((status) => { seen.push(status.kind); });
+    vi.advanceTimersByTime(1600);
+    expect(seen.at(-1)).toBe('ready');
+    controller.destroy();
+    vi.useRealTimers();
+  });
+
   it('重复 mount 抛错(两棵画布会互相拆台)', () => {
     const { controller, el } = mounted();
     expect(() => { controller.mount(el); }).toThrow();

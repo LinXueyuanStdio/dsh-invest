@@ -19,6 +19,8 @@ interface LayoutPreset {
   label: string;
   rows: number;
   cols: number;
+  /** preview 里实际画几个格子(5 格布局不是矩形)。 */
+  cells?: number;
 }
 
 /** 预设顺序与参考图一致。 */
@@ -28,7 +30,7 @@ const PRESETS: readonly LayoutPreset[] = [
   { id: '2v', label: '2', rows: 2, cols: 1 },
   { id: 'g1x3', label: '3', rows: 1, cols: 3 },
   { id: 'g2x2', label: '4', rows: 2, cols: 2 },
-  { id: 'dsh-5', label: '5', rows: 2, cols: 3 },
+  { id: 'dsh-5', label: '5', rows: 2, cols: 3, cells: 5 },
   { id: 'g2x3', label: '6', rows: 2, cols: 3 },
   { id: 'g2x4', label: '8', rows: 2, cols: 4 },
   { id: 'g3x3', label: '9', rows: 3, cols: 3 },
@@ -84,6 +86,7 @@ export function LayoutDialog(props: LayoutDialogProps): ReactElement {
               key={preset.id}
               className="dsh-invest-layout-preset"
               data-active={active ? 'true' : 'false'}
+              data-layout={preset.id}
               onClick={() => { onSelect(preset.id); }}
               aria-label={t('layout.preset', { count: preset.label })}
             >
@@ -94,7 +97,7 @@ export function LayoutDialog(props: LayoutDialogProps): ReactElement {
                   gridTemplateRows: `repeat(${preset.rows}, 1fr)`,
                 }}
               >
-                {Array.from({ length: preset.rows * preset.cols }, (_value, index) => (
+                {Array.from({ length: preset.cells ?? preset.rows * preset.cols }, (_value, index) => (
                   <span key={index} className="dsh-invest-layout-cell" />
                 ))}
               </span>
