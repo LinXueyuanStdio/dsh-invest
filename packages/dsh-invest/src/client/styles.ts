@@ -602,6 +602,197 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
+.dsh-invest-chart-workspace {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-chart-workspace:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-workspace-popover {
+  position: absolute;
+  top: 38px;
+  left: 8px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: min(300px, calc(100% - 16px));
+  padding: 8px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, #1b1b1b);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-workspace-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-workspace-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.dsh-invest-workspace-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-workspace-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-item:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-workspace-item:disabled {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: default;
+}
+
+.dsh-invest-workspace-count {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12));
+  font-size: 9.5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-workspace-soon {
+  margin-left: auto;
+  font-size: 9.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-workspace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 210px;
+  padding: 2px 0 4px 22px;
+  overflow-y: auto;
+}
+
+.dsh-invest-workspace-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.dsh-invest-workspace-apply {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-apply:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-workspace-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-workspace-date {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9.5px;
+}
+
+.dsh-invest-workspace-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-delete:hover {
+  color: var(--dsw-alias-state-error-primary, #d93025);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-workspace-empty {
+  margin: 0;
+  padding: 8px 4px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 10.5px;
+}
+
 .dsh-invest-chart-layout {
   display: inline-flex;
   align-items: center;

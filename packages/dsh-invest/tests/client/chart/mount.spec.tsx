@@ -123,6 +123,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly layout = { id: '1', label: '1', rows: [1], cols: [1], cells: [{ id: 'c1' }] };
     readonly sync = { state: () => ({ symbol: true }), set: vi.fn() };
     readonly setLayout = vi.fn();
+    readonly applyState = vi.fn();
     cells(): MockCell[] { return [this.cellObject]; }
 
     constructor(container: HTMLElement, options: Record<string, unknown>) {
@@ -218,6 +219,7 @@ interface MockWorkspaceLike {
   readonly layout: { id: string; label: string; rows: number[]; cols: number[]; cells: Array<{ id: string }> };
   readonly sync: { state(): Record<string, unknown>; set(kind: string, enabled: boolean): void };
   setLayout(id: string): void;
+  applyState(state: unknown): void;
   cells(): MockWorkspaceLike['cellObject'][];
   cellObject: {
     symbol: string;
@@ -338,6 +340,8 @@ describe('挂载', () => {
     expect(ws.options['storage']).toBe(storage);
     expect(controller.getWorkspaceState()).toEqual({ version: 1, layout: '1', charts: [] });
     expect(controller.workspaceInfo()).toMatchObject({ id: '1', rows: 1, cols: 1, cells: 1, sync: { symbol: true } });
+    controller.applyWorkspaceState({ layout: '1' });
+    expect(ws.applyState).toHaveBeenCalledWith({ layout: '1' });
     controller.setLayout('g2x2');
     expect(ws.setLayout).toHaveBeenCalledWith('g2x2');
     controller.setSync('crosshair', true);

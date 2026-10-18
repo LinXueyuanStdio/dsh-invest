@@ -138,6 +138,8 @@ export interface ChartController {
   workspaceInfo(): WorkspaceInfo;
   /** 切换布局;id 可以是 `1`/`2h`/`g2x2` 等。 */
   setLayout(id: string): void;
+  /** 应用一份保存的 workspace 状态(切换工作区)。 */
+  applyWorkspaceState(state: unknown): void;
   /** 改一种同步开关。 */
   setSync(kind: WorkspaceSyncKind, enabled: boolean): void;
 }

@@ -24,13 +24,14 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { LayoutGrid, Settings as SettingsIcon, Wallet } from 'lucide-react';
+import { ChevronDown, FolderOpen, LayoutGrid, Settings as SettingsIcon, Wallet } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
 import {
   configureVelaExtensions,
   configureVelaReplay,
+  currentVelaExtensionsBridge,
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
 import { DEFAULT_SETTINGS, DIRECT_PREFIX, providerSymbol } from '../../shared/settings.ts';
@@ -45,6 +46,7 @@ import type { SettingsApi } from '../settings-api.ts';
 import { getShell, type ReadResult } from '../shell.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 import { LayoutDialog } from './layout-dialog.tsx';
+import { WorkspaceMenu, type SavedWorkspace } from './workspace-menu.tsx';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
 export interface ChartPageProps {
@@ -229,6 +231,8 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [settingsReload, setSettingsReload] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [savedWorkspaces, setSavedWorkspaces] = useState<Array<SavedWorkspace & { state: unknown }>>([]);
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo>({
     id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {},
   });
@@ -797,12 +801,79 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     return saved;
   };
 
+  useEffect(() => {
+    if (!workspaceOpen) return;
+    let cancelled = false;
+    void (async () => {
+      const bridge = currentVelaExtensionsBridge();
+      if (bridge === undefined) return;
+      try {
+        const state = await bridge.read();
+        if (cancelled) return;
+        setSavedWorkspaces((state.extensions.workspaceLayouts ?? []).map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          updatedAt: entry.updatedAt,
+          state: entry.state,
+        })));
+      } catch {
+        if (!cancelled) setSavedWorkspaces([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [workspaceOpen]);
+
+  const saveWorkspace = async (): Promise<void> => {
+    const state = controllerRef.current?.getWorkspaceState();
+    const bridge = currentVelaExtensionsBridge();
+    if (state === undefined || bridge === undefined) return;
+    const entry = {
+      id: `ws_${Date.now()}`,
+      name: t('workspace.defaultName', { count: savedWorkspaces.length + 1 }),
+      updatedAt: Date.now(),
+      state,
+    };
+    await bridge.update((current) => ({
+      ...current,
+      workspaceLayouts: [entry, ...(current.workspaceLayouts ?? [])],
+    }));
+    setSavedWorkspaces((current) => [entry, ...current]);
+  };
+
+  const deleteWorkspace = async (id: string): Promise<void> => {
+    const bridge = currentVelaExtensionsBridge();
+    if (bridge === undefined) return;
+    await bridge.update((current) => ({
+      ...current,
+      workspaceLayouts: (current.workspaceLayouts ?? []).filter((entry) => entry.id !== id),
+    }));
+    setSavedWorkspaces((current) => current.filter((entry) => entry.id !== id));
+  };
+
+  const applyWorkspace = (id: string): void => {
+    const entry = savedWorkspaces.find((item) => item.id === id);
+    if (entry === undefined) return;
+    controllerRef.current?.applyWorkspaceState(entry.state);
+    setWorkspaceOpen(false);
+  };
+
   const compact = settings?.general.compact === true;
 
   return (
     <div className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`}>
 
       <div className="dsh-invest-chart-header">
+        <button
+          type="button"
+          className="dsh-invest-chart-workspace"
+          onClick={() => { setWorkspaceOpen((open) => !open); setLayoutOpen(false); }}
+          aria-label={t('workspace.title')}
+          title={t('workspace.title')}
+        >
+          <FolderOpen size={14} strokeWidth={1.8} aria-hidden="true" />
+          <span>{t('workspace.name')}</span>
+          <ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />
+        </button>
         <div className="dsh-invest-chart-header-info">
           <span className="dsh-invest-chart-provider">
             {t('chart.toolbar.provider', { provider: hintProvider })}
@@ -866,6 +937,20 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
+      {workspaceOpen ? (
+        <WorkspaceMenu
+          t={t}
+          layouts={savedWorkspaces}
+          onNew={() => {
+            controllerRef.current?.setLayout('1');
+            setWorkspaceOpen(false);
+          }}
+          onSave={() => { void saveWorkspace(); }}
+          onApply={applyWorkspace}
+          onDelete={(id) => { void deleteWorkspace(id); }}
+          onClose={() => { setWorkspaceOpen(false); }}
+        />
+      ) : null}
       {layoutOpen ? (
         <LayoutDialog
           t={t}

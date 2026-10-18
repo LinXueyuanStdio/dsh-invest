@@ -750,6 +750,10 @@ export function createVelaController(
       workspace?.setLayout(id);
     },
 
+    applyWorkspaceState(state) {
+      workspace?.applyState(state as Parameters<NonNullable<typeof workspace>['applyState']>[0]);
+    },
+
     setSync(kind, enabled) {
       workspace?.sync.set(kind, enabled);
     },
