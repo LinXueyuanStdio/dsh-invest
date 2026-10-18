@@ -32,7 +32,10 @@ const CSS = `
   --wl-text: var(--dsw-alias-label-primary, #e6e8eb);
   --wl-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);
-  --wl-accent: var(--dsw-alias-brand-primary, #4d6bfe);
+  --wl-accent: #4d8dff;
+  --wl-accent-strong: #3b6fe0;
+  --wl-live: var(--dsw-alias-state-success-primary, #0ecb81);
+  --wl-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -108,6 +111,13 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-button.is-primary {
+  color: #fff;
+  background: var(--wl-accent-strong);
+  border-color: var(--wl-accent-strong);
+  font-weight: 500;
+}
+
+.dsh-invest-watchlist-button.is-primary:hover {
   color: #fff;
   background: var(--wl-accent);
   border-color: var(--wl-accent);
@@ -208,6 +218,133 @@ const CSS = `
 .dsh-invest-watchlist-grid {
   height: 100%;
   min-height: 120px;
+  --hcg-font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  --hcg-cell-font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  --hcg-cell-font-size: 12px;
+  --hcg-cell-color: var(--wl-text);
+  --hcg-cell-background: transparent;
+  --hcg-row-background: transparent;
+  --hcg-background: transparent;
+  --hcg-border-color: var(--wl-border);
+  --hcg-header-background: var(--wl-bg-soft);
+  --hcg-header-color: var(--wl-text-mute);
+  --hcg-header-font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  --hcg-header-font-size: 10px;
+  --hcg-header-font-weight: 500;
+  --hcg-header-row-border-color: var(--wl-border);
+  --hcg-row-border-color: var(--wl-border);
+  --hcg-cell-hover-background: var(--wl-bg-soft);
+  --hcg-cell-hover-color: var(--wl-text);
+  --hcg-cell-hovered-row-background: var(--wl-bg-soft);
+  --hcg-cell-hovered-row-color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-grid .hcg-container,
+.dsh-invest-watchlist-grid .hcg-theme-default {
+  --hcg-color: var(--wl-text);
+  --hcg-background: transparent;
+  --hcg-cell-color: var(--wl-text);
+  --hcg-cell-background: transparent;
+  --hcg-row-background: transparent;
+  --hcg-row-even-background: transparent;
+  --hcg-row-hover-background: var(--wl-bg-soft);
+  --hcg-cell-hover-background: var(--wl-bg-soft);
+  --hcg-cell-hovered-row-background: var(--wl-bg-soft);
+  --hcg-table-background: transparent;
+  --hcg-border-color: var(--wl-border);
+  --hcg-row-border-color: var(--wl-border);
+  --hcg-header-background: var(--wl-bg-soft);
+  --hcg-header-color: var(--wl-text-mute);
+  --hcg-header-row-border-color: var(--wl-border);
+  color: var(--wl-text);
+  background: transparent;
+}
+
+.dsh-invest-watchlist-grid .hcg-container {
+  height: 100%;
+}
+
+.dsh-invest-watchlist-grid .hcg-table,
+.dsh-invest-watchlist-grid .hcg-table thead,
+.dsh-invest-watchlist-grid .hcg-table tbody,
+.dsh-invest-watchlist-grid .hcg-table tr,
+.dsh-invest-watchlist-grid .hcg-table td {
+  background-color: transparent !important;
+  border-color: var(--wl-border) !important;
+}
+
+.dsh-invest-watchlist-grid .hcg-table thead th {
+  background-color: var(--wl-bg-soft) !important;
+  color: var(--wl-text-mute) !important;
+}
+
+.dsh-invest-watchlist-grid .hcg-table td {
+  color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-grid .hcg-credits-text {
+  color: var(--wl-text-mute) !important;
+}
+
+.dsh-invest-watchlist-grid .hcg-table tbody td {
+  height: 32px !important;
+  padding: 0 8px;
+  border-color: var(--wl-border) !important;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-grid .hcg-table thead th {
+  height: 28px !important;
+  padding: 0 8px;
+  background: var(--wl-bg-soft) !important;
+  border-color: var(--wl-border) !important;
+  color: var(--wl-text-mute) !important;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.dsh-invest-watchlist-grid .hcg-table tbody tr:hover td {
+  background: var(--wl-bg-soft) !important;
+}
+
+.dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td {
+  background: rgba(77, 107, 254, 0.12) !important;
+  background: color-mix(in srgb, var(--wl-accent) 14%, transparent) !important;
+}
+
+.dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td:first-child {
+  box-shadow: inset 2px 0 0 var(--wl-accent);
+}
+
+.dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td {
+  background: rgba(77, 107, 254, 0.08) !important;
+}
+
+.dsh-invest-watchlist-grid .hcg-table tbody tr {
+  cursor: default;
+}
+
+.dsh-invest-watchlist-name {
+  font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-code {
+  margin-top: 1px;
+  color: var(--wl-text-mute);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  line-height: 1.15;
 }
 
 .dsh-invest-watchlist-empty {
