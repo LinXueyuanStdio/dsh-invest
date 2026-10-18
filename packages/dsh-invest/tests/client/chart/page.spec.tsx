@@ -275,7 +275,8 @@ describe('第一行:当前数据源 + 设置入口', () => {
     expect(bar).not.toBeNull();
     expect(bar?.textContent).toContain(interpolate(DICT_ZH['chart.toolbar.provider'], { provider: 'BINANCE' }));
     expect(view.query('select')).toBeNull();
-    expect(view.query('.dsh-invest-chart-source-select')).toBeNull();
+    expect(view.query('.dsh-invest-chart-symbol-input')).toBeNull();
+    expect(view.query('.dsh-invest-chart-apply')).toBeNull();
 
     const gear = view.query('.dsh-invest-chart-settings') as HTMLButtonElement;
     expect(gear).not.toBeNull();
@@ -297,67 +298,6 @@ describe('第一行:当前数据源 + 设置入口', () => {
     await settle();
     expect(view.query('.dsh-invest-chart-provider')?.textContent)
       .toContain('MYAPI');
-    view.unmount();
-  });
-});
-
-describe('切换标的', () => {
-  it('输入 ticker 后切换:控制器拿到当前数据源 + 新 ticker', async () => {
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-
-    const input = view.query('.dsh-invest-chart-symbol-input') as HTMLInputElement;
-    expect(input.value).toBe('BTCUSDT');
-
-    await flush(() => {
-      // 绕过 React 对 value setter 的追踪:直接赋值不会让 onChange 认为值变了。
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(input, 'ETH');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await flush(() => {
-      (view.query('.dsh-invest-chart-apply') as HTMLButtonElement).click();
-    });
-
-    expect(controller().getState().symbol).toBe('BINANCE.HOST:ETH');
-    view.unmount();
-  });
-
-  it('Enter 触发切换;空标的与 setSymbol 失败都有可见说明', async () => {
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    const input = view.query('.dsh-invest-chart-symbol-input') as HTMLInputElement;
-
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    await flush(() => {
-      setter?.call(input, 'ETHUSDT');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await flush(() => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    expect(controller().getState().symbol).toBe('BINANCE.HOST:ETHUSDT');
-
-    await flush(() => {
-      setter?.call(input, '');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await flush(() => {
-      (view.query('.dsh-invest-chart-apply') as HTMLButtonElement).click();
-    });
-    expect(view.text()).toContain(DICT_ZH['chart.notice.switchEmpty']);
-
-    fake.failSetSymbol = true;
-    await flush(() => {
-      setter?.call(input, 'SOLUSDT');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await flush(() => {
-      (view.query('.dsh-invest-chart-apply') as HTMLButtonElement).click();
-    });
-    expect(view.text()).toContain('交易所拒绝了这个标的');
     view.unmount();
   });
 });

@@ -228,8 +228,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [detail, setDetail] = useState<string | undefined>(undefined);
   /** 控制器真的挂上了没有:没有控制器时"重试"是个死按钮,不该画出来。 */
   const [canRetry, setCanRetry] = useState(false);
-  /** 标的输入框的草稿;提交前不打扰当前图。 */
-  const [draftTicker, setDraftTicker] = useState(tickerOf(INITIAL_DOCUMENT.symbol));
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
   /**
@@ -244,11 +242,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const settingsRef = useRef<InvestSettings | undefined>(undefined);
   /** 设置客户端:读到设置之后保存/检查更新都走它(壳被销毁也不影响已拿到的实例)。 */
   const settingsApiRef = useRef<SettingsApi | undefined>(undefined);
-
-  // 文档里的市场变化(动作、工具栏、另一个标签页)都要把输入框拉回真实值。
-  useEffect(() => {
-    setDraftTicker(tickerOf(documentState.symbol));
-  }, [documentState.symbol]);
 
   /*
    * 让设置里的「当前数据源」跟着图走,而不是反过来。
@@ -523,7 +516,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const venue = isHost ? hostVenueOf(documentState.symbol) : undefined;
   const asOf = venue === undefined ? undefined : hostLastAsOf?.(venue);
   const activeProvider = settings?.activeProvider ?? providerIdOf(documentState.symbol);
-  const activeLabel = hostProviderLabel(activeProvider);
   const hintProvider = providerHintOf(settings, documentState.symbol);
   const source = isHost ? t('chart.source.host') : t('chart.source.direct');
   // 顺序:最近一次失败的告警 > 初始化明细 > 文档来源(它只是背景信息)。
@@ -571,24 +563,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     return saved;
   };
 
-  /** 把输入框的选择交给画布;持久化由 `onMarketChange` 统一做。 */
-  const switchMarket = async (): Promise<void> => {
-    const ticker = draftTicker.trim().toUpperCase();
-    if (ticker === '') {
-      setNotice(t('chart.notice.switchEmpty'));
-      return;
-    }
-    const symbol = `${activeLabel}:${ticker}`;
-    if (symbol === documentState.symbol) return;
-    const target = controllerRef.current;
-    if (target === undefined) return;
-    try {
-      await target.setSymbol(symbol);
-    } catch (error) {
-      setNotice(t('chart.notice.switchFailed', { reason: describeError(error) }));
-    }
-  };
-
   return (
     <div className="dsh-invest-chart-root">
       <div className="dsh-invest-chart-sourcebar">
@@ -622,31 +596,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
               strokeLinejoin="round"
             />
           </svg>
-        </button>
-      </div>
-      <div className="dsh-invest-chart-toolbar">
-        <label className="dsh-invest-chart-field dsh-invest-chart-field-grow">
-          <span>{t('chart.toolbar.symbol')}</span>
-          <input
-            className="dsh-invest-chart-symbol-input"
-            value={draftTicker}
-            spellCheck={false}
-            onChange={(event) => { setDraftTicker(event.currentTarget.value); }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                void switchMarket();
-              }
-            }}
-          />
-        </label>
-        <button
-          type="button"
-          className="dsh-invest-chart-apply"
-          onClick={() => { void switchMarket(); }}
-          disabled={!canRetry}
-        >
-          {t('chart.toolbar.apply')}
         </button>
       </div>
       <div className="dsh-invest-chart-status" role="status" data-state={status.kind}>
