@@ -37,6 +37,9 @@ export type TutorialAccountMode = 'paper' | 'testnet' | 'live';
 /** 创建 Portfolio 的入参。 */
 export interface UpdateAccountInput {
   readonly label: string;
+  readonly mode?: TradingAccount['mode'];
+  readonly executorId?: string;
+  readonly credentialRef?: TradingAccount['credentialRef'];
   readonly defaultRiskMode?: 'autonomous' | 'human-approval';
   readonly limits?: TradingAccount['limits'];
   readonly baseRevision: number;

@@ -261,7 +261,19 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: 'label/baseRevision are required' });
         return true;
       }
-      const patch: { label: string; defaultRiskMode?: 'autonomous' | 'human-approval'; limits?: TradingAccount['limits'] } = { label: raw.label };
+      const patch: {
+        label: string;
+        mode?: TradingAccount['mode'];
+        executorId?: string;
+        credentialRef?: TradingAccount['credentialRef'];
+        defaultRiskMode?: 'autonomous' | 'human-approval';
+        limits?: TradingAccount['limits'];
+      } = { label: raw.label };
+      if (raw.mode === 'paper' || raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
+      if (typeof raw.executorId === 'string' && raw.executorId.trim() !== '') patch.executorId = raw.executorId;
+      if (typeof raw.credentialRef === 'object' && raw.credentialRef !== null && !Array.isArray(raw.credentialRef)) {
+        patch.credentialRef = raw.credentialRef as TradingAccount['credentialRef'];
+      }
       if (raw.defaultRiskMode === 'autonomous' || raw.defaultRiskMode === 'human-approval') patch.defaultRiskMode = raw.defaultRiskMode;
       if (typeof raw.limits === 'object' && raw.limits !== null && !Array.isArray(raw.limits)) patch.limits = raw.limits as TradingAccount['limits'];
       send(res, 200, await runtime.updateAccount(decodeURIComponent(accountMatch[1]!), patch));
