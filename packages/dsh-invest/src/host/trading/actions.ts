@@ -234,13 +234,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         runId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
         qty: { type: 'number' }, limitPrice: { type: 'number' }, basis: { type: 'string' },
         clientOrderId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] },
-        dryRun: { type: 'boolean' },
+        dryRun: { type: 'boolean' }, reduceOnly: { type: 'boolean' },
       },
     },
     run: async (args, context) => {
       const value = args as {
         runId: string; instrumentId: string; side: 'buy' | 'sell'; qty: number; limitPrice: number;
-        basis?: string; clientOrderId?: string; approval?: Approval; dryRun?: boolean;
+        basis?: string; clientOrderId?: string; approval?: Approval; dryRun?: boolean; reduceOnly?: boolean;
       };
       const rt = await runtime(context);
       const run = rt.status(value.runId);
@@ -254,6 +254,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         qty: value.qty,
         limitPrice: value.limitPrice,
         basis: value.basis ?? '',
+        ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
       };
       const approval = value.approval
         ?? (run.riskMode === 'human-approval'
