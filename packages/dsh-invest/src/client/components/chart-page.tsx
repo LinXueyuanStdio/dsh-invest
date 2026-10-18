@@ -27,6 +27,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
+import { viewIsUsable } from '../../shared/timeframe.ts';
 import {
   configureVelaExtensions,
   configureVelaReplay,
@@ -62,15 +63,7 @@ function dshExtensionsOf(document: ChartDocument): DshInvestExtensions {
   return (recordOf(recordOf(document.extensions)?.['dshInvest']) ?? {}) as DshInvestExtensions;
 }
 
-/**
- * 保存下来的 visibleRange 是否可用。
- *
- * Vela 在只有一根 bar 或首次布局时可能发 `from === to`;把它写回文件后,下次
- * 恢复就会把整张图压成一根 bar。恢复时宁可忽略它,回到默认的完整历史。
- */
-function usableView(view: { readonly from: number; readonly to: number }): boolean {
-  return Number.isFinite(view.from) && Number.isFinite(view.to) && view.to > view.from;
-}
+
 
 /** 页面自己记住的文档摘要(只留渲染需要的字段,不把整份文档塞进 state)。 */
 interface PageDocument {
@@ -438,7 +431,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     function scheduleView(from: number, to: number): void {
       if (documentStateRef.current.degraded) return;
       // 一根 bar / 空视窗不是可恢复的视图;写进去只会让下次打开只剩一根。
-      if (!usableView({ from, to })) return;
+      if (!viewIsUsable({ from, to }, documentStateRef.current.timeframe)) return;
       if (viewTimer.current !== undefined) clearTimeout(viewTimer.current);
       viewTimer.current = setTimeout(() => {
         viewTimer.current = undefined;
@@ -513,7 +506,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           symbol: document.symbol,
           timeframe: document.timeframe,
           ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
-          ...(usableView(document.view) ? { visibleRange: document.view } : {}),
+          ...(viewIsUsable(document.view, document.timeframe) ? { visibleRange: document.view } : {}),
           ...(document.config === undefined ? {} : { config: document.config }),
           onViewportChange: (from, to) => { scheduleView(from, to); },
           onConfigChange: (config) => { scheduleConfig(config); },

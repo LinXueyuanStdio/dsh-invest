@@ -57,7 +57,7 @@ function custom(): ChartDocument {
     revision: 3,
     symbol: 'BINANCE:ETHUSDT',
     timeframe: '1D',
-    view: { from: 10, to: 20 },
+    view: { from: 10, to: 10 + 30 * 86_400_000 },
   };
 }
 
