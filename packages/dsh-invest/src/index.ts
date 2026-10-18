@@ -1020,7 +1020,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const path = join(root, '.dsh-invest');
     let runtime = tradingRuntimes.get(path);
     if (runtime === undefined) {
-      runtime = createTradingRuntime({ root: path, wakeup: () => wakeupSink, executors: tradingExecutors });
+      runtime = createTradingRuntime({ root: path, wakeup: () => wakeupSink, executors: tradingExecutors, riskPolicies });
       tradingRuntimes.set(path, runtime);
     }
     return runtime;

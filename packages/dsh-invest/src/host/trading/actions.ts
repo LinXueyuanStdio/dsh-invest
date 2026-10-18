@@ -296,7 +296,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'risk.list', side: 'host', title: '列出已注册风险策略', idempotency: 'pure', args: { type: 'object' },
-    run: async () => [{ id: 'core:limits', version: '1' }],
+    run: async (_args, context) => (await runtime(context)).riskPolicies.list().map((policy) => ({ id: policy.id, ...(policy.version === undefined ? {} : { version: policy.version }) })),
   });
   add({
     name: 'risk.presets', side: 'host', title: '列出两种风控模式', idempotency: 'pure', args: { type: 'object' },
