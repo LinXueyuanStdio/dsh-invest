@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
-import { ChartPage } from '../../../src/client/components/chart-page.tsx';
+import { ChartPage, tickerForProvider } from '../../../src/client/components/chart-page.tsx';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
 import { DICT_ZH } from '../../../src/client/i18n.ts';
 import { interpolate } from '../../../src/client/i18n.ts';
@@ -520,7 +520,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
     view.unmount();
   });
 
-  it('保存:PUT 整份设置,图表切到当前源并保留 ticker,第一行跟着更新', async () => {
+  it('保存:PUT 整份设置,图表切到当前源并把 ticker 折成该源写法', async () => {
     let put: InvestSettings | undefined;
     mountTestShell(
       [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })],
@@ -548,7 +548,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     expect(put?.activeProvider).toBe('coinbase');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(controller().getState().symbol).toBe('COINBASE.HOST:BTCUSDT');
+    expect(controller().getState().symbol).toBe('COINBASE.HOST:BTC-USD');
     expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
     view.unmount();
   });
@@ -622,5 +622,17 @@ describe('设置对话框:打开、读取失败与保存', () => {
     });
     expect(controller().calls.ensureProviders.at(-1)).toEqual(['binance', 'coinbase', 'hyperliquid', 'myapi']);
     view.unmount();
+  });
+});
+
+
+describe('tickerForProvider', () => {
+  it('把主流 ticker 折成各数据源写法;自定义源保持原样', () => {
+    expect(tickerForProvider('binance', 'BTC')).toBe('BTCUSDT');
+    expect(tickerForProvider('direct:binance', 'BTC-USD')).toBe('BTCUSDT');
+    expect(tickerForProvider('coinbase', 'BTCUSDT')).toBe('BTC-USD');
+    expect(tickerForProvider('hyperliquid', 'BTC-USD')).toBe('BTC');
+    expect(tickerForProvider('myapi', 'BTC-USD')).toBe('BTC-USD');
+    expect(tickerForProvider('binance', '')).toBe('');
   });
 });

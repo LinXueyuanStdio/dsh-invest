@@ -99,8 +99,14 @@ function parseStudy(raw: unknown, path: string): Checked<Study> {
   if (!language.ok) return language;
   const title = optionalText(value.title, `${path}.title`);
   if (!title.ok) return title;
-  const source = optionalText(value.source, `${path}.source`);
+  const source = value.source === undefined
+    ? { ok: true as const, value: '' }
+    : optionalText(value.source, `${path}.source`);
   if (!source.ok) return source;
+  const nativeType = value.nativeType === undefined
+    ? { ok: true as const, value: '' }
+    : optionalText(value.nativeType, `${path}.nativeType`);
+  if (!nativeType.ok) return nativeType;
   const visible = booleanOf(value.visible, `${path}.visible`);
   if (!visible.ok) return visible;
   let inputs: Record<string, unknown> | undefined;
@@ -117,7 +123,8 @@ function parseStudy(raw: unknown, path: string): Checked<Study> {
       language: language.value,
       title: title.value,
       visible: visible.value,
-      source: source.value,
+      ...(source.value === '' ? {} : { source: source.value }),
+      ...(nativeType.value === '' ? {} : { nativeType: nativeType.value }),
       ...(inputs === undefined ? {} : { inputs }),
     },
   };

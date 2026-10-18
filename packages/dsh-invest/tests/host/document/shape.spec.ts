@@ -75,6 +75,18 @@ describe('默认文档', () => {
 });
 
 describe('合法文档', () => {
+  test('study 的 source / nativeType 都可缺席或显式给出', () => {
+    const absent = ok(valid({
+      studies: [{ id: 'a', language: 'pine', visible: true, title: 'x' }],
+    }));
+    expect(absent.studies[0]).not.toHaveProperty('source');
+
+    const native = ok(valid({
+      studies: [{ id: 'b', language: 'native', visible: true, title: 'Vol', nativeType: 'volume' }],
+    }));
+    expect(native.studies[0]?.nativeType).toBe('volume');
+  });
+
   test('填满 studies/drawings/reports 也能过,并且字段原样保留', () => {
     const raw = populated();
     expect(ok(raw)).toEqual(raw);
