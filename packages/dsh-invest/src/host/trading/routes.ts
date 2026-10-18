@@ -449,6 +449,15 @@ export async function handleTradingRoute(
       return true;
     }
 
+    if (path === '/risk-policies') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, { policies: runtime.riskPolicies.list().map((policy) => ({ id: policy.id, ...(policy.version === undefined ? {} : { version: policy.version }) })) });
+      return true;
+    }
+
     if (path === '/trigger-states') {
       const runId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('runId') ?? undefined;
       send(res, 200, { states: runtime.listTriggerStates(runId) });

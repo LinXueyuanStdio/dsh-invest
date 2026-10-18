@@ -143,6 +143,11 @@ describe('trading routes', () => {
     await expect(call(`/trading/triggers/${id}`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
   });
 
+  it('lists risk policies', async () => {
+    await expect(call('/trading/risk-policies')).resolves.toMatchObject({ status: 200, body: { policies: [{ id: 'core:limits' }] } });
+    await expect(call('/trading/risk-policies', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+  });
+
   it('lists registered executors', async () => {
     await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: [{ id: 'paper', modes: ['paper'] }] } });
     await expect(call('/trading/executors', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });

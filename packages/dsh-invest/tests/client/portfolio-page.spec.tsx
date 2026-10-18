@@ -36,6 +36,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async removeAccountFromPortfolio() { calls.push('remove-from-portfolio'); return {}; },
     async readAudit() { return []; },
     async listExecutors() { return [{ id: 'paper', modes: ['paper'] }]; },
+    async listRiskPolicies() { return [{ id: 'core:limits', version: '1' }]; },
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async addTrigger() { calls.push('add-trigger'); return { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }; },
@@ -379,6 +380,13 @@ describe('PortfolioPage', () => {
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
     expect(view.text()).toContain('connected');
+    view.unmount();
+  });
+
+  test('lists active risk policies', async () => {
+    const view = mount(<PortfolioPage t={t} api={fakeApi().api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('core:limits · v1');
     view.unmount();
   });
 
