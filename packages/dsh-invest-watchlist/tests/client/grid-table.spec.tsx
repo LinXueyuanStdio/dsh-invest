@@ -5,8 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { GridTable } from '../../src/client/components/grid-table.tsx';
-import { resolveColumns } from '../../src/client/columns.ts';
-import { DICT_EN } from '../../src/client/i18nEn.ts';
+import { builtInColumns, resolveColumns, type ResolvedColumn } from '../../src/client/columns.ts';
+import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { gridFake } from './helpers/grid-fake.ts';
 import type { WatchlistItem } from 'dsh-invest/client/service';
@@ -53,6 +53,22 @@ function props(patch: Record<string, unknown> = {}) {
     onKeyDown: vi.fn(),
     ...patch,
   };
+}
+
+/**
+ * 真字典 + 真内建列的一帧。
+ *
+ * 表头文本是 title thunk 在**建表时**解析出来的,所以这里必须用真字典:拿 key
+ * 透传的假 t 会让中英文解析成同一串,用例就永远绿。
+ * @param locale - 语言 id。
+ * @returns 该语言下的解析列与翻译函数。
+ */
+function localized(locale: 'zh' | 'en'): { columns: ResolvedColumn[]; t: (key: string) => string } {
+  const t = (key: string): string => {
+    const dictionary: Record<string, string> = locale === 'zh' ? DICT_ZH : DICT_EN;
+    return dictionary[key] ?? key;
+  };
+  return { columns: resolveColumns(builtInColumns(() => t), undefined), t };
 }
 
 beforeEach(() => {
@@ -187,6 +203,28 @@ describe('GridTable', () => {
     await flush(async () => { await Promise.resolve(); });
 
     expect((view.query('tbody') as HTMLElement).scrollTop).toBe(34);
+    view.unmount();
+  });
+
+  it('切换语言 → 重建 Grid,表头换成新语言(不会一半英文一半中文)', async () => {
+    const view = mount(createElement(GridTable, props({ ...localized('zh'), locale: 'zh' })));
+    await flush(async () => { await Promise.resolve(); });
+    const headers = (): string[] => view.queryAll('thead th').map((th) => th.textContent ?? '');
+    expect(headers()).toContain('名称 / 代码');
+    expect(headers()).toContain('最新价');
+    expect(headers()).toContain('分时');
+    const built = gridFake.instances.length;
+
+    view.rerender(createElement(GridTable, props({ ...localized('en'), locale: 'en' })));
+    await flush(async () => { await Promise.resolve(); });
+
+    // 语言是「列结构」的一部分:必须重建 Grid,而不是只推数据。
+    expect(gridFake.instances.length).toBe(built + 1);
+    expect(headers()).toContain('Name / Code');
+    expect(headers()).toContain('Last');
+    expect(headers()).toContain('Intraday');
+    expect(headers()).not.toContain('名称 / 代码');
+    expect(headers()).not.toContain('最新价');
     view.unmount();
   });
 

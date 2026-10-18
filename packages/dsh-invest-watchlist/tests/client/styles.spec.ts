@@ -43,6 +43,17 @@ describe('样式表', () => {
   it('Highcharts credit 不会被隐藏', () => {
     expect(WATCHLIST_CSS).not.toMatch(/hcg-credits[^{]*\{[^}]*display:\s*none/);
   });
+
+  it('菜单自带字号:13px,紧凑 12px(portal 后继承不到面板根)', () => {
+    const menuRules = [...WATCHLIST_CSS.matchAll(/(?:^|\n)\.dsh-invest-watchlist-menu\s*\{([^}]*)\}/g)];
+    expect(menuRules.length).toBeGreaterThan(0);
+    expect(menuRules.some((match) => /font-size:\s*13px/.test(match[1] ?? ''))).toBe(true);
+    // 行菜单 portal 到 body:compact 只能靠自己的类;面板内的「更多」靠根上的类。
+    expect(WATCHLIST_CSS)
+      .toMatch(/\.dsh-invest-watchlist-menu\.is-compact[^{]*\{[^}]*font-size:\s*12px/);
+    expect(WATCHLIST_CSS)
+      .toMatch(/\.dsh-invest-watchlist-root\.is-compact \.dsh-invest-watchlist-menu[^{]*\{[^}]*font-size:\s*12px/);
+  });
 });
 
 describe('ensureStyles', () => {

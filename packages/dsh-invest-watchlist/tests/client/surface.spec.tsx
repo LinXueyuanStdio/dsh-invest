@@ -1198,6 +1198,28 @@ describe('更多交互', () => {
     view.unmount();
   });
 
+  it('紧凑密度:portal 的行菜单带 is-compact,面板内的「更多」菜单由根上的类管', async () => {
+    makeFetch();
+    const settings = createWatchlistSettings();
+    settings.attach({
+      getSnapshot: () => ({ status: 'ready' as const, value: { refreshSec: 300, density: 'compact' }, writable: true }),
+      subscribe: () => () => undefined,
+      async set() { return undefined; },
+    });
+    const { view } = render({ settings });
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('.dsh-invest-watchlist-root')?.className).toContain('is-compact');
+
+    await click(part(view, 'context-second'));
+    // 菜单在 body 下,继承不到根的 12px —— 密度要自己带上。
+    expect(rowMenu()?.className).toContain('is-compact');
+    await click(part(view, 'key-escape'));
+
+    await openMore(view);
+    expect(part(view, 'more-menu')?.closest('.dsh-invest-watchlist-root.is-compact')).not.toBeNull();
+    view.unmount();
+  });
+
   it('确认弹层:取消与 Escape 都不写,焦点回到网格', async () => {
     const fake = makeFetch();
     const { view } = render();
