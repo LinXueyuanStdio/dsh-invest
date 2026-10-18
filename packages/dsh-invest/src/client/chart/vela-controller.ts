@@ -52,6 +52,7 @@ import { describeError } from '../../shared/errors.ts';
 import { actionError } from './actions.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, type HostProvider } from './host-provider.ts';
+import { installVelaExtensions } from './extensions.ts';
 
 /** 单图模式的单元身份(`layout: false` 时第一个槽位就是 `c1`)。 */
 const CELL_ID = 'c1';
@@ -420,6 +421,7 @@ export function createVelaController(
         // 两棵画布的清理会互相拆台:第二次 mount 的 destroy 会把第一次的订阅也拆掉。
         throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
       }
+      installVelaExtensions();
       workspace = new VelaWorkspace(element, {
         layout: false,
         symbol: options.symbol,
