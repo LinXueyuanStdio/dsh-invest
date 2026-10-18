@@ -41,8 +41,8 @@ function send(res: TradingResponse, status: number, body: unknown): void {
 
 /** 读 JSON body。 */
 function readJson(req: TradingRequest): Promise<Body> {
-  const on = req.on;
-  if (typeof on !== 'function') return Promise.resolve({ ok: false, message: 'request body is unreadable' });
+  const on = typeof req.on === 'function' ? req.on.bind(req) : undefined;
+  if (on === undefined) return Promise.resolve({ ok: false, message: 'request body is unreadable' });
   return new Promise((resolve) => {
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -287,6 +287,22 @@ export async function handleTradingRoute(
       if (raw.defaultRiskMode === 'autonomous' || raw.defaultRiskMode === 'human-approval') patch.defaultRiskMode = raw.defaultRiskMode;
       if (typeof raw.limits === 'object' && raw.limits !== null && !Array.isArray(raw.limits)) patch.limits = raw.limits as TradingAccount['limits'];
       send(res, 200, await runtime.updateAccount(decodeURIComponent(accountMatch[1]!), patch));
+      return true;
+    }
+
+    const activeAccountMatch = /^\/portfolios\/([^/]+)\/active-account$/.exec(path);
+    if (activeAccountMatch !== null) {
+      if (method !== 'POST' && method !== 'PUT') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const body = await readJson(req);
+      const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+      if (typeof raw.accountId !== 'string') {
+        send(res, 400, { code: 'bad-args', message: 'accountId is required' });
+        return true;
+      }
+      send(res, 200, await runtime.setActiveAccount(decodeURIComponent(activeAccountMatch[1]!), raw.accountId));
       return true;
     }
 
