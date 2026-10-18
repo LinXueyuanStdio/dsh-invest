@@ -121,18 +121,34 @@ export function registerLayoutPresets(): void {
   }
 }
 
-/** 自定义 4×4 选择得到一份布局定义;至少选一格。 */
+/** 自定义 4×4 选择得到一份布局定义;按选中区域裁掉空行/空列。 */
 export function customLayout(selected: readonly string[]): LayoutDefinition {
-  const chosen = new Set(selected);
-  const areas = Array.from({ length: 4 }, (_row, row) =>
-    Array.from({ length: 4 }, (_col, col) => (chosen.has(`${row}-${col}`) ? `r${row}c${col}` : '.')).join(' '),
+  const cells = selected
+    .map((key) => {
+      const [row = '0', col = '0'] = key.split('-');
+      return { row: Number(row), col: Number(col) };
+    })
+    .filter((cell) => Number.isInteger(cell.row) && Number.isInteger(cell.col))
+    .sort((a, b) => (a.row - b.row) || (a.col - b.col));
+  if (cells.length === 0) throw new Error('custom layout needs at least one cell');
+  const minRow = Math.min(...cells.map((cell) => cell.row));
+  const maxRow = Math.max(...cells.map((cell) => cell.row));
+  const minCol = Math.min(...cells.map((cell) => cell.col));
+  const maxCol = Math.max(...cells.map((cell) => cell.col));
+  const chosen = new Set(cells.map((cell) => `${cell.row - minRow}-${cell.col - minCol}`));
+  const rows = maxRow - minRow + 1;
+  const cols = maxCol - minCol + 1;
+  const areas = Array.from({ length: rows }, (_row, row) =>
+    Array.from({ length: cols }, (_col, col) => (chosen.has(`${row}-${col}`) ? `r${row}c${col}` : '.')).join(' '),
   );
   const names = areaNames(areas);
+  let mask = 0;
+  for (const cell of cells) mask |= 1 << (cell.row * 4 + cell.col);
   return {
-    id: `dsh-custom-${names.length}-${selected.length}`,
+    id: `dsh-custom-${mask.toString(36)}`,
     label: String(names.length),
-    cols: equalTracks(4),
-    rows: equalTracks(4),
+    cols: equalTracks(cols),
+    rows: equalTracks(rows),
     areas,
     cells: names.map((area, index) => ({ id: `c${index + 1}`, area })),
   };

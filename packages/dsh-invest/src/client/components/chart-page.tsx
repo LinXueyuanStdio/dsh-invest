@@ -232,6 +232,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [settingsReload, setSettingsReload] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
+  const layoutOpenRef = useRef(false);
   const [layoutPosition, setLayoutPosition] = useState<{ left: number; top: number } | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
@@ -807,8 +808,14 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     return saved;
   };
 
+  useEffect(() => { layoutOpenRef.current = layoutOpen; }, [layoutOpen]);
+
   useEffect(() => {
     const open = (): void => {
+      if (layoutOpenRef.current) {
+        setLayoutOpen(false);
+        return;
+      }
       const root = rootRef.current;
       const trigger = document.querySelector<HTMLElement>('button.vela-widget-action-left');
       if (root !== null && trigger !== null) {
@@ -819,6 +826,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           top: box.bottom - host.top + 4,
         });
       }
+      setWorkspaceOpen(false);
       setLayoutOpen(true);
     };
     window.addEventListener(OPEN_LAYOUT_EVENT, open);

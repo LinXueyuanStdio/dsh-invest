@@ -42,9 +42,14 @@ describe('LayoutDialog', () => {
     await flush(() => { customCells[0]!.click(); });
     expect(onCustom).not.toHaveBeenCalled();
     await flush(() => { customCells[1]!.click(); });
+    expect(onCustom).not.toHaveBeenCalled();
+    await flush(() => { document.querySelector<HTMLButtonElement>('.dsh-invest-layout-custom-button[data-primary="true"]')!.click(); });
     expect(onCustom).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalled();
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(onClose).toHaveBeenCalled();
+    await flush(() => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    expect(onClose).toHaveBeenCalledTimes(3);
     view.unmount();
   });
 });
