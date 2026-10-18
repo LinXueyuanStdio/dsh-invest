@@ -286,7 +286,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'trade.open_orders', side: 'host', title: '列出挂单', idempotency: 'pure',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async () => [],
+    run: async (args, context) => (await runtime(context)).openOrders((args as { runId: string }).runId),
   });
   add({
     name: 'trade.history', side: 'host', title: '列出成交', idempotency: 'pure',
@@ -296,7 +296,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'trade.cancel', side: 'host', title: '撤单', idempotency: 'mutable',
     args: { type: 'object', required: ['runId', 'clientOrderId'], properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } } },
-    run: async () => false,
+    run: async (args, context) => (await runtime(context)).cancelOrder((args as { runId: string }).runId, (args as { clientOrderId: string }).clientOrderId),
   });
   add({
     name: 'executor.list', side: 'host', title: '列出已注册执行器', idempotency: 'pure', args: { type: 'object' },

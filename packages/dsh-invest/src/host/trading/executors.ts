@@ -18,6 +18,10 @@ export interface TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<unknown>;
   /** 可选：真实账户的现金与持仓；testnet/live 插件实现后，账户页与风控使用同一视图。 */
   snapshot?(account: TradingAccount): Promise<{ cash: number; positions: readonly PositionView[] }>;
+  /** 可选：真实账户的未成交订单。 */
+  openOrders?(account: TradingAccount): Promise<readonly unknown[]>;
+  /** 可选：撤单；paper 立即成交，没有可撤订单。 */
+  cancel?(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   /** 可选：人类点「测试」时探测连接；不实现则视为不支持测试。 */
   probe?(account: TradingAccount): Promise<{ state: AccountState; message?: string }>;
 }
