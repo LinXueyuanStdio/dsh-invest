@@ -8,12 +8,14 @@
  * @module dsh-invest/host/trading/executors
  */
 
-import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
   readonly id: string;
   place(intent: OrderIntent, account: TradingAccount): Promise<unknown>;
+  /** 可选：人类点「测试」时探测连接；不实现则视为不支持测试。 */
+  probe?(account: TradingAccount): Promise<{ state: AccountState; message?: string }>;
 }
 
 /** 注册表。 */

@@ -151,6 +151,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }), 'trading.account.updated');
   }
 
+  function testAccount(accountId: string): void {
+    void perform(async () => {
+      const result = await client!.testAccount(accountId);
+      if (!result.ok) throw new Error(result.message ?? result.code ?? 'probe failed');
+    }, 'trading.account.tested');
+  }
+
   function removeAccount(accountId: string): void {
     void perform(() => client!.removeAccount(accountId), 'trading.account.removed');
   }
@@ -216,11 +223,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <ul className="dsh-invest-trade-list">
               {state.accounts.items.map((account) => (
                 <li key={account.id} className="dsh-invest-trade-run">
-                  <span>{account.label} <span className="dsh-invest-trade-muted">{account.mode}</span></span>
+                  <span>{account.label} <span className="dsh-invest-trade-muted">{account.mode}{account.state === undefined ? '' : ` · ${account.state}`}</span></span>
                   <select aria-label={t('trading.account.riskMode')} value={account.defaultRiskMode ?? 'autonomous'} onChange={(event) => { setAccountRisk(account, event.target.value as 'autonomous' | 'human-approval'); }}>
                     <option value="autonomous">{t('trading.risk.autonomous')}</option>
                     <option value="human-approval">{t('trading.risk.human')}</option>
                   </select>
+                  <button type="button" className="dsh-invest-trade-test" disabled={busy} onClick={() => { testAccount(account.id); }}>{t('trading.account.test')}</button>
                   <button type="button" className="dsh-invest-trade-remove" disabled={busy} onClick={() => { removeAccount(account.id); }}>{t('trading.account.remove')}</button>
                 </li>
               ))}

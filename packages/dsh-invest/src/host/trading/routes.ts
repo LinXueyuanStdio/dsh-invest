@@ -191,6 +191,17 @@ export async function handleTradingRoute(
       return true;
     }
 
+    const accountTestMatch = /^\/accounts\/([^/]+)\/test$/.exec(path);
+    if (accountTestMatch !== null) {
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const result = await runtime.testAccount(decodeURIComponent(accountTestMatch[1]!));
+      send(res, result.ok ? 200 : statusOf(result.code), result);
+      return true;
+    }
+
     const accountMatch = /^\/accounts\/([^/]+)$/.exec(path);
     if (accountMatch !== null) {
       if (method === 'DELETE') {

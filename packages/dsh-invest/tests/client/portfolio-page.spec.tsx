@@ -32,6 +32,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async createAccount() { if (options.failWrite === 'string') throw 'write failed string'; if (options.failWrite === true) throw new Error('write failed'); calls.push('account'); return {}; },
     async updateAccount() { calls.push('update-account'); return {}; },
     async removeAccount() { calls.push('remove-account'); return {}; },
+    async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
     async attachPortfolio() { calls.push('attach'); return {}; },
     async detachPortfolio() { calls.push('detach'); return {}; },
@@ -149,6 +150,25 @@ describe('PortfolioPage', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(calls).toContain('update-account');
+    view.unmount();
+  });
+
+  test('tests an account connection', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.query('.dsh-invest-trade-test'));
+    expect(calls).toContain('test-account');
+    view.unmount();
+  });
+
+  test('shows a failed connection test', async () => {
+    const { api } = fakeApi();
+    api.testAccount = async () => ({ ok: false, message: 'offline' });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.query('.dsh-invest-trade-test'));
+    expect(view.text()).toContain('offline');
     view.unmount();
   });
 

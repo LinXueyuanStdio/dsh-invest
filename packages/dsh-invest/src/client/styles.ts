@@ -821,9 +821,10 @@ const CSS = `
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: min(300px, calc(100% - 20px));
+  width: min(246px, calc(100% - 20px));
   max-height: min(640px, calc(100% - 48px));
-  padding: 12px;
+  padding: 10px;
+  box-sizing: border-box;
   overflow-y: auto;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
   border-radius: 10px;
@@ -917,8 +918,8 @@ const CSS = `
 .dsh-invest-layout-preview {
   display: grid;
   gap: 1px;
-  width: 28px;
-  height: 18px;
+  width: 30px;
+  height: 19px;
 }
 
 .dsh-invest-layout-cell {
@@ -996,8 +997,12 @@ const CSS = `
 }
 
 .dsh-invest-layout-switch {
-  min-width: 32px;
-  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 37px;
+  height: 17px;
   padding: 0 5px;
   border: 0;
   border-radius: 8px;
@@ -1007,6 +1012,15 @@ const CSS = `
   font-size: 8px;
   letter-spacing: 0.04em;
   cursor: pointer;
+}
+
+.dsh-invest-layout-switch::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
 }
 
 .dsh-invest-layout-switch[data-on="true"] {
@@ -2366,6 +2380,18 @@ const CSS = `
   border-radius: 5px;
   background: transparent;
   color: var(--dsw-alias-state-error-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-trade-test {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--dsw-alias-brand-primary, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary, inherit));
   font: inherit;
   font-size: 11px;
   cursor: pointer;

@@ -101,6 +101,13 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts', { method: 'POST', rawBody: 'x'.repeat(1024 * 1024 + 1) })).resolves.toMatchObject({ status: 400 });
   });
 
+  it('probes an account connection', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/accounts/a1/test', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200, body: { ok: true, state: 'connected' } });
+    await expect(call('/trading/accounts/a1/test', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/accounts/missing/test', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
+  });
+
   it('removes an account from portfolios and exposes the workspace audit', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });

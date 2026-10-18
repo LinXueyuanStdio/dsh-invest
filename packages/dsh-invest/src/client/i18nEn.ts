@@ -79,7 +79,7 @@ export const DICT_EN = {
   'layout.off': 'OFF',
   'layout.sync.time': 'Time',
   'layout.customCell': 'Row {row}, column {col}',
-  'layout.sync': 'Sync',
+  'layout.sync': 'SYNC',
   'layout.sync.symbol': 'Symbol',
   'layout.sync.timeframe': 'Interval',
   'layout.sync.crosshair': 'Crosshair',
@@ -276,6 +276,9 @@ export const DICT_EN = {
 
   'trading.account.remove': 'Remove account',
   'trading.account.removed': 'Account removed.',
+
+  'trading.account.test': 'Test connection',
+  'trading.account.tested': 'Connection test passed.',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',

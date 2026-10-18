@@ -75,7 +75,7 @@ export const DICT_ZH = {
   'layout.off': 'OFF',
   'layout.sync.time': 'Time',
   'layout.customCell': '第 {row} 行第 {col} 列',
-  'layout.sync': '同步',
+  'layout.sync': 'SYNC',
   'layout.sync.symbol': 'Symbol',
   'layout.sync.timeframe': 'Interval',
   'layout.sync.crosshair': 'Crosshair',
@@ -272,6 +272,9 @@ export const DICT_ZH = {
 
   'trading.account.remove': '移除账户',
   'trading.account.removed': '账户已移除。',
+
+  'trading.account.test': '测试连接',
+  'trading.account.tested': '连接测试通过。',
 
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
