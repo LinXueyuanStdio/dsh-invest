@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -72,6 +72,48 @@ describe('trading runtime', () => {
       intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig' },
     })).resolves.toMatchObject({ ok: false, code: 'run-not-running' });
     await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
+  });
+
+  it('recovers runs after a host restart and marks running as interrupted', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    await runtime.startRun(run.id);
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.listRuns()).toHaveLength(1);
+    expect(next.status(run.id).status).toBe('interrupted');
+    await expect(next.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
+    await next.pauseRun(run.id);
+    const third = createTradingRuntime({ root, now: () => 3000 });
+    await third.recover();
+    expect(third.status(run.id).status).toBe('paused');
+    await third.recover();
+    expect(third.listRuns()).toHaveLength(1);
+  });
+
+  it('rethrows non-ENOENT filesystem errors during recovery', async () => {
+    await writeFile(join(root, 'runs'), 'not a directory', 'utf8');
+    await expect(createTradingRuntime({ root }).recover()).rejects.toThrow();
+    const second = join(root, 'second');
+    await mkdir(join(second, 'runs', 'main', 'bad'), { recursive: true });
+    await mkdir(join(second, 'runs', 'main', 'bad', 'checkpoint.json'), { recursive: true });
+    await expect(createTradingRuntime({ root: second }).recover()).rejects.toThrow();
+  });
+
+  it('recovers an empty workspace and skips runs without a checkpoint', async () => {
+    await expect(createTradingRuntime({ root }).recover()).resolves.toBeUndefined();
+    await mkdir(join(root, 'runs', 'main', 'empty'), { recursive: true });
+    const next = createTradingRuntime({ root });
+    await expect(next.recover()).resolves.toBeUndefined();
+    expect(next.listRuns()).toEqual([]);
+  });
+
+  it('rejects a corrupt checkpoint and a non-object checkpoint', async () => {
+    await mkdir(join(root, 'runs', 'main', 'bad'), { recursive: true });
+    await writeFile(join(root, 'runs', 'main', 'bad', 'checkpoint.json'), '{ bad', 'utf8');
+    await expect(createTradingRuntime({ root }).recover()).rejects.toThrow('run-corrupt');
+    await writeFile(join(root, 'runs', 'main', 'bad', 'checkpoint.json'), 'null', 'utf8');
+    await expect(createTradingRuntime({ root }).recover()).rejects.toThrow('run-corrupt');
   });
 
   it('rejects restarting a running run, lists runs and reads the log', async () => {

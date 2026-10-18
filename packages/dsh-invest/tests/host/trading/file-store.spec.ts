@@ -38,6 +38,12 @@ describe('FileStore', () => {
     await expect(store.readText('a/one.jsonl')).rejects.toThrow();
   });
 
+  it('lists subdirectories', async () => {
+    await store.append('runs/main/a/events.jsonl', '');
+    await store.append('runs/lab/b/events.jsonl', '');
+    expect((await store.dirs('runs')).sort()).toEqual(['lab', 'main']);
+  });
+
   it('rejects traversal and absolute paths', async () => {
     await expect(store.append('../escape.jsonl', 'x')).rejects.toThrow('path escapes file store root');
     await expect(store.append('/etc/passwd', 'x')).rejects.toThrow('path escapes file store root');
