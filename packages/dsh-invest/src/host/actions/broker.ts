@@ -128,8 +128,10 @@ export function createBroker(deps: BrokerDeps): Broker {
       const readyPath = client?.readyPath(sessionId);
       const binding = client?.binding?.(sessionId);
       return {
-        actions: [...deps.hostActions.list(), ...deps.clientActions(sessionId)]
-          .filter((action) => action.audience !== 'human'),
+        /*
+         * 客户端/引擎放在 actions 之前:清单会被渲染层截断,把「现在有没有页面」
+         * 放在最前面,模型才不会只看到一长串动作名而不知道页面在不在。
+         */
         // 没有客户端面时如实说「没有」,而不是伪造一个永远连不上的替身 ——
         // 少一个对象就少一段没人走到的代码。
         client: {
@@ -142,6 +144,8 @@ export function createBroker(deps: BrokerDeps): Broker {
         // 宿主引擎在左、客户端上报在右:同一语言两边都注册时,清单里两条都在,
         // 由调用方按 side 选,而不是在这里偷偷去重。
         engines: [...(deps.engines?.() ?? []), ...(client?.engines(sessionId) ?? [])],
+        actions: [...deps.hostActions.list(), ...deps.clientActions(sessionId)]
+          .filter((action) => action.audience !== 'human'),
       };
     },
 
