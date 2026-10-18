@@ -245,6 +245,14 @@ export interface VelaControllerOptions {
   readonly studies?: readonly Study[];
   /** 初始图表类型(Vela priceStyle);旧文档没有时用 Vela 默认。 */
   readonly priceStyle?: string;
+  /** 初始可视窗口(刷新恢复);0/0 表示不指定。 */
+  readonly visibleRange?: { readonly from: number; readonly to: number };
+  /** 图表外观配置(`chart.getConfig()` 的持久形态)。 */
+  readonly config?: unknown;
+  /** 平移/缩放后上报时间窗口。 */
+  readonly onViewportChange?: (from: number, to: number) => void;
+  /** Vela 设置面板提交外观配置后上报。 */
+  readonly onConfigChange?: (config: unknown) => void;
   /** 指标增删/输入变化时上报整份指标清单(用于写回文档)。 */
   readonly onStudiesChange?: (studies: Study[]) => void;
   /** 图表类型变化时上报新的 priceStyle。 */
@@ -276,6 +284,8 @@ export function createVelaController(
   let observer: MutationObserver | undefined;
   let unsubscribeStudies: (() => void) | undefined;
   let unsubscribePriceStyle: (() => void) | undefined;
+  let unsubscribeViewport: (() => void) | undefined;
+  let unsubscribeConfig: (() => void) | undefined;
   let unsubscribeMarket: (() => void) | undefined;
   let currentTheme: VelaThemeName = options.theme;
   let mounted = false;
@@ -393,6 +403,9 @@ export function createVelaController(
         providers: options.providers,
         engines: options.engines,
         ...(options.priceStyle === undefined ? {} : { priceStyle: options.priceStyle }),
+        ...(options.visibleRange === undefined
+          ? {}
+          : { visibleRange: options.visibleRange }),
       });
       // `layout: false` 固定一个槽位,它的身份就是 `c1` —— 这里没有"找不到"这种
       // 可恢复的情况,拿不到就是 Vela 的构造契约变了(应该在测试里炸掉)。
@@ -405,6 +418,7 @@ export function createVelaController(
         // 与 `addStudy` 同一条纪律:语言来自文档,不是"最后注册的引擎"。
         for (const study of options.studies) addStudyTo(cell.chart, study);
       }
+      if (options.config !== undefined) cell.chart.renderer.applyConfig(options.config);
       startThemeObserver();
 
       if (options.onMarketChange !== undefined) {
@@ -429,6 +443,14 @@ export function createVelaController(
         const report = options.onPriceStyleChange;
         unsubscribePriceStyle = cell.chart.on('priceStyle:change', ({ to }) => { report(to); });
       }
+      if (options.onViewportChange !== undefined) {
+        const report = options.onViewportChange;
+        unsubscribeViewport = cell.chart.on('viewport:changed', ({ from, to }) => { report(from, to); });
+      }
+      if (options.onConfigChange !== undefined) {
+        const report = options.onConfigChange;
+        unsubscribeConfig = cell.chart.renderer.onConfigChanged(() => { report(cell!.chart.renderer.getConfig()); });
+      }
     },
 
     destroy() {
@@ -444,6 +466,10 @@ export function createVelaController(
       unsubscribeStudies = undefined;
       unsubscribePriceStyle?.();
       unsubscribePriceStyle = undefined;
+      unsubscribeViewport?.();
+      unsubscribeViewport = undefined;
+      unsubscribeConfig?.();
+      unsubscribeConfig = undefined;
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;

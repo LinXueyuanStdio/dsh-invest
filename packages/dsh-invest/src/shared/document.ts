@@ -82,6 +82,8 @@ export interface ChartDocument {
   reports: Report[];
   /** 图表类型(Vela priceStyle: candles / line / area / ...);旧文件没有时用默认。 */
   priceStyle?: string;
+  /** Vela 设置面板的外观配置(`renderer.getConfig()`)。 */
+  config?: unknown;
   /** 未知字段读取时保留(见文件头)。 */
   [key: string]: unknown;
 }

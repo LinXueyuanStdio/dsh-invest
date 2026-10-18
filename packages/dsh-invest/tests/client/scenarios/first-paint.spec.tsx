@@ -517,6 +517,106 @@ describe('指标与图表类型也写回文档', () => {
     await microtasks();
   });
 
+  it('视窗变化防抖后写回 view', async () => {
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitViewport(100, 200);
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    expect(server.commits.at(-1)?.patch).toEqual({ view: { from: 100, to: 200 } });
+    view.unmount();
+    await microtasks();
+  });
+
+  it('视窗写回时读失败:第一行给出可读告警', async () => {
+    mountServer({ failReadsAfter: 1 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitViewport(1, 2);
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
+    view.unmount();
+    await microtasks();
+  });
+
+  it('视窗提交失败:第一行给出可读告警', async () => {
+    mountServer({ failCommit: true });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitViewport(3, 4);
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
+    view.unmount();
+    await microtasks();
+  });
+
+  it('外观配置提交失败:第一行给出可读告警', async () => {
+    mountServer({ failCommit: true });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitConfig({ grid: false });
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.notice.configFailed'].replace('{message}', ''));
+    view.unmount();
+    await microtasks();
+  });
+
+  it('外观配置变化防抖后写回 config', async () => {
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitConfig({ grid: false });
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    expect(server.commits.at(-1)?.patch).toEqual({ config: { grid: false } });
+    view.unmount();
+    await microtasks();
+  });
+
+  it('文档里的 view / config 会传给 Vela', async () => {
+    mountServer({
+      document: {
+        ...DEFAULT_CHART_DOCUMENT,
+        view: { from: 10, to: 20 },
+        config: { grid: false },
+      },
+    });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(controller().options['visibleRange']).toEqual({ from: 10, to: 20 });
+    expect(controller().options['config']).toEqual({ grid: false });
+    view.unmount();
+    await microtasks();
+  });
+
+  it('外观配置写回时读失败:第一行给出可读告警', async () => {
+    mountServer({ failReadsAfter: 1 });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitConfig({ grid: false });
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    expect(view.text()).toContain(DICT_ZH['chart.notice.configFailed'].replace('{message}', ''));
+    view.unmount();
+    await microtasks();
+  });
+
   it('图表类型写回时读失败:第一行给出可读告警', async () => {
     mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { t }));

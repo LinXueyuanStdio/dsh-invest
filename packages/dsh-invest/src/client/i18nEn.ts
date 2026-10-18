@@ -66,6 +66,8 @@ export const DICT_EN = {
   'chart.notice.saveFailed': 'Drawings not saved: {message}',
   'chart.notice.drawingsDisabled': 'Document unread — drawings will not be saved (refresh to retry)',
   'chart.notice.studiesFailed': 'Could not save indicators: {message}',
+  'chart.notice.viewFailed': 'Could not save the viewport: {message}',
+  'chart.notice.configFailed': 'Could not save chart appearance: {message}',
   'chart.notice.chartTypeFailed': 'Could not save chart type: {message}',
   'chart.notice.marketFailed': 'Market change was not saved; a refresh reverts to the market in the document',
 
