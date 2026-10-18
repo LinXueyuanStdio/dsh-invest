@@ -34,6 +34,8 @@ export interface FakeVelaCalls {
   replayPlay: number;
   replayPause: number;
   replayStop: number;
+  layouts: string[];
+  sync: Array<[string, boolean]>;
 }
 
 /** 页面用例能读到的替身。 */
@@ -115,6 +117,8 @@ function makeController(
     replayPlay: 0,
     replayPause: 0,
     replayStop: 0,
+    layouts: [],
+    sync: [],
   };
   const statusListeners = new Set<(status: ChartStatus) => void>();
   let replayState = {
@@ -231,6 +235,9 @@ function makeController(
 
     setReplayWatermark() { /* 假实现 */ },
     getWorkspaceState() { return fake.workspaceState; },
+    workspaceInfo() { return { id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {} }; },
+    setLayout(id) { calls.layouts.push(String(id)); },
+    setSync(kind, enabled) { calls.sync.push([String(kind), Boolean(enabled)]); },
 
     emitStatus(status) {
       for (const listener of [...statusListeners]) listener(status);

@@ -120,6 +120,10 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly cellObject: MockCell;
     active: MockCell;
     readonly handlers = new Map<string, Set<(payload?: unknown) => void>>();
+    readonly layout = { id: '1', label: '1', rows: [1], cols: [1], cells: [{ id: 'c1' }] };
+    readonly sync = { state: () => ({ symbol: true }), set: vi.fn() };
+    readonly setLayout = vi.fn();
+    cells(): MockCell[] { return [this.cellObject]; }
 
     constructor(container: HTMLElement, options: Record<string, unknown>) {
       this.container = container;
@@ -211,6 +215,10 @@ interface MockWorkspaceLike {
   handlers: Map<string, Set<(payload?: unknown) => void>>;
   emit(event: string, payload?: unknown): void;
   getState(): unknown;
+  readonly layout: { id: string; label: string; rows: number[]; cols: number[]; cells: Array<{ id: string }> };
+  readonly sync: { state(): Record<string, unknown>; set(kind: string, enabled: boolean): void };
+  setLayout(id: string): void;
+  cells(): MockWorkspaceLike['cellObject'][];
   cellObject: {
     symbol: string;
     timeframe: string;
@@ -329,6 +337,11 @@ describe('挂载', () => {
     expect(ws.options['persist']).toBe('dsh-invest-workspace');
     expect(ws.options['storage']).toBe(storage);
     expect(controller.getWorkspaceState()).toEqual({ version: 1, layout: '1', charts: [] });
+    expect(controller.workspaceInfo()).toMatchObject({ id: '1', rows: 1, cols: 1, cells: 1, sync: { symbol: true } });
+    controller.setLayout('g2x2');
+    expect(ws.setLayout).toHaveBeenCalledWith('g2x2');
+    controller.setSync('crosshair', true);
+    expect(ws.sync.set).toHaveBeenCalledWith('crosshair', true);
     expect(active).toHaveBeenLastCalledWith('BINANCE:BTCUSDT', '60');
 
     const listener = vi.fn();

@@ -272,6 +272,9 @@ export interface VelaControllerOptions {
   /** active cell 切换时上报(只更新 host header)。 */
   readonly onActiveCellChange?: (symbol: string, timeframe: string) => void;
 
+  /** 布局/同步变化时上报。 */
+  readonly onWorkspaceChange?: (info: import('./controller.ts').WorkspaceInfo) => void;
+
   /**
    * 用户在**图表自己的工具栏**里换了标的/周期(Vela 的 `market:changed`)。
    * 没有它,顶栏切市场就只改了画布、没改文档 —— 刷新一次就丢。
@@ -303,6 +306,7 @@ export function createVelaController(
   let unsubscribeMarket: (() => void) | undefined;
   let unsubscribeActive: (() => void) | undefined;
   let unsubscribeCreated: (() => void) | undefined;
+  let unsubscribeWorkspace: (() => void) | undefined;
   let statusOff: (() => void) | undefined;
   const statusListeners = new Set<(status: ChartStatus) => void>();
   let currentTheme: VelaThemeName = options.theme;
@@ -448,6 +452,12 @@ export function createVelaController(
         // 布局选择器/同步开关是这版多 cell 的核心入口;窄栏也保留 Vela desktop
         // chrome,否则右下角只剩 mobile 底栏,用户找不到 1/2/4 宫格。
         layoutMode: 'desktop',
+        // 内置 layout picker 只有 4×4 画布;宿主提供带 1/2/3/4/6/8/9/12/16
+        // 预设的菜单,避免两个布局入口。
+        topbar: {
+          left: ['symbol', 'timeframes', 'style', 'indicators', 'actions', 'undo-redo'],
+          right: ['actions', 'alerts', 'panels', 'screenshot'],
+        },
         ...(options.workspaceStorage === undefined
           ? {}
           : { persist: 'dsh-invest-workspace', storage: options.workspaceStorage }),
@@ -491,6 +501,12 @@ export function createVelaController(
           // 新 cell 的 provider 已由共享 feed 提供;这里只让页面重新读 active 身份。
           reportActive();
         });
+        const onLayout = (): void => { options.onWorkspaceChange?.(controller.workspaceInfo()); };
+        const offs = [
+          workspace.on('layout:changed', onLayout),
+          workspace.on('state:changed', onLayout),
+        ];
+        unsubscribeWorkspace = () => { for (const off of offs) off(); };
       }
 
       function attachMarket(): void {
@@ -503,6 +519,7 @@ export function createVelaController(
       }
       attachMarket();
       options.onActiveCellChange?.(cell.symbol, cell.timeframe);
+      options.onWorkspaceChange?.(controller.workspaceInfo());
       if (options.onStudiesChange !== undefined) {
         const report = options.onStudiesChange;
         const offs = [
@@ -553,6 +570,8 @@ export function createVelaController(
       unsubscribeActive = undefined;
       unsubscribeCreated?.();
       unsubscribeCreated = undefined;
+      unsubscribeWorkspace?.();
+      unsubscribeWorkspace = undefined;
       statusOff?.();
       statusOff = undefined;
       statusListeners.clear();
@@ -710,6 +729,29 @@ export function createVelaController(
 
     getWorkspaceState() {
       return workspace?.getState();
+    },
+
+    workspaceInfo() {
+      const definition = workspace?.layout;
+      const sync = workspace?.sync.state() ?? {};
+      return {
+        id: definition?.id ?? '1',
+        label: definition?.label ?? '1',
+        rows: definition?.rows.length ?? 1,
+        cols: definition?.cols.length ?? 1,
+        cells: workspace?.cells().length ?? 1,
+        sync: Object.fromEntries(
+          Object.entries(sync).map(([key, value]) => [key, value === true]),
+        ),
+      };
+    },
+
+    setLayout(id) {
+      workspace?.setLayout(id);
+    },
+
+    setSync(kind, enabled) {
+      workspace?.sync.set(kind, enabled);
     },
 
     retry() {

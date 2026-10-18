@@ -58,6 +58,23 @@ export interface ReplayViewBounds {
   newest: number;
 }
 
+/** 当前 workspace 布局的展示信息。 */
+export interface WorkspaceLayoutInfo {
+  id: string;
+  label: string;
+  rows: number;
+  cols: number;
+  cells: number;
+}
+
+/** 同步种类。 */
+export type WorkspaceSyncKind = 'symbol' | 'timeframe' | 'crosshair' | 'viewport' | 'drawings' | 'style';
+
+/** 布局/同步状态的快照。 */
+export interface WorkspaceInfo extends WorkspaceLayoutInfo {
+  sync: Partial<Record<WorkspaceSyncKind, boolean>>;
+}
+
 /**
  * 图表控制器。真实现见 `vela-controller.ts`(计划 04 后半段),测试用假实现见
  * `tests/client/chart/fake.ts`。
@@ -117,4 +134,10 @@ export interface ChartController {
   setReplayWatermark(visible: boolean): void;
   /** 整个 workspace 的可持久化状态(多 cell / 布局 / 同步)。 */
   getWorkspaceState(): unknown;
+  /** 当前布局/同步快照。 */
+  workspaceInfo(): WorkspaceInfo;
+  /** 切换布局;id 可以是 `1`/`2h`/`g2x2` 等。 */
+  setLayout(id: string): void;
+  /** 改一种同步开关。 */
+  setSync(kind: WorkspaceSyncKind, enabled: boolean): void;
 }
