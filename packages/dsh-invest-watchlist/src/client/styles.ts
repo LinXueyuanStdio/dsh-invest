@@ -838,6 +838,17 @@ const CSS = `
   border: 1px solid var(--wl-border);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  /*
+   * 行菜单 portal 到 body:它继承的是宿主 body 的字号,不再是面板的 13px。
+   * 不写这一行的话,同一个面板里的右键菜单比「更多」菜单大一号。
+   */
+  font-size: 13px;
+}
+
+/* 紧凑密度:portal 的菜单靠 is-compact,面板内的「更多」靠根的 is-compact。 */
+.dsh-invest-watchlist-menu.is-compact,
+.dsh-invest-watchlist-root.is-compact .dsh-invest-watchlist-menu {
+  font-size: 12px;
 }
 
 /*

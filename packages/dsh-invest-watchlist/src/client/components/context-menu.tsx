@@ -21,6 +21,13 @@ export interface ContextMenuProps {
   readonly items: readonly RowAction[];
   readonly onClose: () => void;
   readonly label: string;
+  /**
+   * 紧凑密度。
+   *
+   * 菜单 portal 到 body,已不在面板根之下 —— 继承不到根的 12px/13px,只能显式带上
+   * 密度,否则它按宿主 body 的字号画,与旁边的面板不一致。
+   */
+  readonly compact?: boolean;
 }
 
 /** 菜单与视口边缘留的空隙。 */
@@ -128,7 +135,7 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
 
   const menu = createElement('div', {
     ref: menuRef,
-    className: 'dsh-invest-watchlist-menu',
+    className: `dsh-invest-watchlist-menu${props.compact === true ? ' is-compact' : ''}`,
     role: 'menu',
     'aria-label': props.label,
     style: { left: `${props.x}px`, top: `${props.y}px` },

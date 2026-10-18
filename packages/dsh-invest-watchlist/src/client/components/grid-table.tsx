@@ -94,8 +94,17 @@ export function GridTable(props: GridTableProps): ReactElement {
   );
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
-  // 列 id/宽度变了就重建表(Grid 没有稳定的"就地改列"公开面)。
-  const columnKey = payload.columns.map((column) => `${column.id}:${column.width}`).join('|');
+  /*
+   * 列 id/宽度变了就重建表(Grid 没有稳定的"就地改列"公开面)。
+   *
+   * 语言也必须进这个键:表头是 `gridColumnOf` 在**建表时**把 title thunk 解析成
+   * 纯文本的,React 之后只换 `t` 不会让 Grid 重画表头 —— 面板会一半英文一半中文。
+   * 数字区域同样随语言变,所以语言是「列结构」的一部分。
+   */
+  const columnKey = [
+    props.locale ?? '',
+    ...payload.columns.map((column) => `${column.id}:${column.width}`),
+  ].join('|');
 
   /**
    * 把选中状态写回当前 DOM 的行。
@@ -366,9 +375,9 @@ export function GridTable(props: GridTableProps): ReactElement {
       }
       gridRef.current = undefined;
     };
-    // 列结构变化才重建;数据变化走下面的 update effect。
+    // 列结构/语言变化才重建;数据变化走下面的 update effect。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [columnKey, props.density]);
+  }, [columnKey, props.density, props.locale]);
 
   useEffect(() => {
     if (gridRef.current !== undefined) pushData(gridRef.current);

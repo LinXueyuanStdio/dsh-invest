@@ -109,6 +109,20 @@ describe('ContextMenu', () => {
     view.unmount();
   });
 
+  it('紧凑密度带 is-compact(portal 后靠它拿到面板字号)', () => {
+    const view = mount(createElement(ContextMenu, {
+      x: 0, y: 0, label: 'm', items: [], onClose: () => undefined, compact: true,
+    }));
+    expect(menuNode()?.className).toContain('is-compact');
+    view.unmount();
+    // 默认(舒适密度)不带:13px 是菜单自己的基准,不是从宿主 body 继承来的。
+    const normal = mount(createElement(ContextMenu, {
+      x: 0, y: 0, label: 'm', items: [], onClose: () => undefined,
+    }));
+    expect(menuNode()?.className).not.toContain('is-compact');
+    normal.unmount();
+  });
+
   it('Escape 与外部 pointerdown 关闭', () => {
     const close = vi.fn();
     const view = mount(createElement(ContextMenu, {

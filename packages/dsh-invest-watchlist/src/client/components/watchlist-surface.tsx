@@ -1337,6 +1337,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       y: menu.y,
       label: t('tab.title'),
       items: menuActions(menu.itemId),
+      // portal 到 body 后继承不到面板根的字号,密度要显式带上。
+      compact: prefs.density === 'compact',
       // 菜单关掉后焦点回网格:否则按一次 Esc 焦点就掉到 body 上,方向键没人接。
       onClose: () => { setMenu(null); focusGrid(); },
     }),
