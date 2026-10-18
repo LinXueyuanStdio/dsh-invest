@@ -185,8 +185,9 @@ describe('代理页', () => {
     const url = q<HTMLInputElement>('.dsh-invest-dialog-panel input:not([type="checkbox"])');
     await type(url, 'http://127.0.0.1:7890');
     await save();
-    expect(onSave).toHaveBeenCalledTimes(1);
-    const saved = onSave.mock.calls[0]![0] as InvestSettings;
+    // 开关立即落盘一次;底部保存再提交完整草稿(带 URL)。
+    expect(onSave).toHaveBeenCalledTimes(2);
+    const saved = onSave.mock.calls[1]![0] as InvestSettings;
     expect(saved.proxy).toEqual({ enabled: true, url: 'http://127.0.0.1:7890' });
     expect(onClose).toHaveBeenCalledTimes(1);
     view.unmount();
@@ -200,14 +201,24 @@ describe('代理页', () => {
     view.unmount();
   });
 
-  it('启用了但地址非法 → 本地拦下,不调 onSave', async () => {
+  it('开关立即落盘;随后填非法地址,保存被本地拦下', async () => {
     const { view, onSave } = render();
     await click(q<HTMLInputElement>('.dsh-invest-dialog-panel input[type="checkbox"]'));
+    expect(onSave).toHaveBeenCalledTimes(1);
     const url = q<HTMLInputElement>('.dsh-invest-dialog-panel input:not([type="checkbox"])');
     await type(url, 'socks5://127.0.0.1:1080');
     await save();
-    expect(onSave).not.toHaveBeenCalled();
+    // 第 2 次没有发出去:非法地址只留在对话框的错误里。
+    expect(onSave).toHaveBeenCalledTimes(1);
     expect(q('.dsh-invest-dialog-error').textContent).toBe(DICT_ZH['prefs.invalidProxy']);
+    view.unmount();
+  });
+
+  it('开关自动落盘失败:错误显示在对话框里,状态仍可继续改', async () => {
+    const { view } = render({ onSave: async () => { throw new Error('磁盘满'); } });
+    await click(q<HTMLInputElement>('.dsh-invest-dialog-panel input[type="checkbox"]'));
+    expect(q('.dsh-invest-dialog-error').textContent).toContain('磁盘满');
+    expect(q('.dsh-invest-dialog')).not.toBeNull();
     view.unmount();
   });
 
