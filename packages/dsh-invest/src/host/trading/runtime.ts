@@ -339,6 +339,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const open = new Map<string, { qty: number; avgPrice: number }>();
     const last = new Map<string, number>();
     let peak = cash;
+    let dayStartEquity = cash;
     let maxDrawdownPct = 0;
     let consecutiveLosses = 0;
     let wins = 0;
@@ -370,6 +371,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         value += position.qty * (last.get(instrumentId) ?? position.avgPrice);
       }
       const equity = cash + value;
+      if (fill.at < since) dayStartEquity = equity;
       peak = Math.max(peak, equity);
       if (peak > 0) maxDrawdownPct = Math.max(maxDrawdownPct, ((peak - equity) / peak) * 100);
     }
@@ -385,7 +387,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       consecutiveLosses,
       filledNotional,
       acceptedOrders,
-      pnl: equity - (account.balance ?? 10_000),
+      pnl: equity - dayStartEquity,
       wins,
       losses,
     };
