@@ -89,6 +89,7 @@ export interface TradingRuntime {
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
+  setActiveAccount(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<{ value: Portfolio; revision: number }>;
   detachPortfolio(portfolioId: string): Promise<{ value: Portfolio; revision: number }>;
   observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
@@ -535,6 +536,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           return [];
         }
       });
+    },
+
+    async setActiveAccount(portfolioId, accountId) {
+      const snapshot = await portfolios.read();
+      const current = snapshot.items.find((item) => item.id === portfolioId);
+      if (current === undefined) throw new Error('portfolio-not-found');
+      if (!current.accountIds.includes(accountId)) throw new Error('account-not-in-portfolio');
+      const result = await portfolios.update(portfolioId, { activeAccountId: accountId }, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.active', portfolioId, accountId, at: now() })}\n`);
+      return result;
     },
 
     async attachPortfolio(portfolioId, sessionId) {

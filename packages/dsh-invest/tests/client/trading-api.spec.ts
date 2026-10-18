@@ -29,16 +29,18 @@ describe('trading api', () => {
     await api.createAccount({ id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper' });
     await api.updateAccount('a1', { label: 'Paper', defaultRiskMode: 'human-approval', baseRevision: 1 });
     await api.createPortfolio({ id: 'p1', name: 'P', slug: 'main' });
+    await api.setActiveAccount('p1', 'a1');
     await api.attachPortfolio('p1', 's1');
     await api.detachPortfolio('p1');
     await expect(api.createRun({ portfolioId: 'p1', accountId: 'a1', name: 'R' })).resolves.toMatchObject({ id: 'r1' });
     expect(calls.map((call) => call.url)).toEqual([
       '/dsh-invest/trading/accounts', '/dsh-invest/trading/accounts/a1', '/dsh-invest/trading/portfolios',
+      '/dsh-invest/trading/portfolios/p1/active-account',
       '/dsh-invest/trading/portfolios/p1/attach', '/dsh-invest/trading/portfolios/p1/detach',
       '/dsh-invest/trading/runs',
     ]);
     expect(calls[1]?.init?.method).toBe('PATCH');
-    expect(calls[4]?.init?.body).toBe(JSON.stringify({}));
+    expect(calls.find((call) => call.url.endsWith('/detach'))?.init?.body).toBe(JSON.stringify({}));
     expect(calls[0]?.init?.method).toBe('POST');
     expect(calls[0]?.init?.headers?.['content-type']).toBe('application/json');
   });

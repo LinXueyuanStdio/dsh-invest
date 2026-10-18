@@ -118,6 +118,7 @@ export interface TradingApi {
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
+  setActiveAccount(portfolioId: string, accountId: string): Promise<unknown>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<unknown>;
   detachPortfolio(portfolioId: string): Promise<unknown>;
   createRun(input: CreateRunInput): Promise<TradingRun>;
@@ -241,6 +242,10 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     createPortfolio(input) {
       return post('/portfolios', input);
+    },
+
+    setActiveAccount(portfolioId, accountId) {
+      return post(`/portfolios/${encodeURIComponent(portfolioId)}/active-account`, { accountId });
     },
 
     attachPortfolio(portfolioId, sessionId) {
