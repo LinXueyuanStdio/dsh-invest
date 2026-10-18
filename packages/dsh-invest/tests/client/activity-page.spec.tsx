@@ -89,8 +89,8 @@ describe('ActivityPage', () => {
     const calls: string[] = [];
     const approving = api();
     const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
-    approving.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending' }];
-    approving.decideApproval = async () => { calls.push('decide'); return { id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'approved' }; };
+    approving.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 }];
+    approving.decideApproval = async () => { calls.push('decide'); return { id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'approved', expiresAt: Date.now() + 60_000 }; };
     approving.placeOrder = async () => { calls.push('place'); return {}; };
     const view = mount(<ActivityPage t={t} api={approving} />);
     await flush(() => {});
@@ -102,7 +102,7 @@ describe('ActivityPage', () => {
   test('rejects a pending order and shows decision failures', async () => {
     const rejecting = api();
     const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
-    rejecting.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending' }];
+    rejecting.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 }];
     rejecting.decideApproval = async () => { throw new Error('decide failed'); };
     const view = mount(<ActivityPage t={t} api={rejecting} />);
     await flush(() => {});

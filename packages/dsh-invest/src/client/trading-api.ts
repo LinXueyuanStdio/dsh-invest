@@ -91,6 +91,7 @@ export interface PendingApproval {
   };
   readonly createdAt: number;
   readonly status: 'pending' | 'approved' | 'rejected';
+  readonly expiresAt: number;
 }
 
 /** 交易客户端。 */
