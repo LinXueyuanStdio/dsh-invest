@@ -1,0 +1,207 @@
+/**
+ * HTTP 代理(只做 CONNECT 隧道)。
+ *
+ * ## 为什么不是 `https-proxy-agent`
+ *
+ * 这里的传输面只有「GET 一个 JSON」一种请求。一个依赖换来的是一条供应链与一个
+ * 只在宿主侧生效的 `agent` 类型;而真正需要的部分(CONNECT 之后把裸 socket 交给
+ * Node 的 `http` 客户端解析响应)是两个内置模块的组合。所以自己实现,并且把所有
+ * 状态机交给 `node:http` —— 我们只负责「建立到目标的隧道」这一步。
+ *
+ * ## 只支持 `http://`
+ *
+ * HTTPS 代理(到代理本身是 TLS)与 SOCKS 都不在范围内:前者需要再叠一层信任配置,
+ * 后者要另写协议。设置里填了非 `http://` 的值会解析失败,调用方据此回退到直连并
+ * 告警 —— 而不是悄悄地把流量发去一个我们没实现的协议。
+ *
+ * ## 为什么请求也走 `http.request` 而不是自己拼 HTTP
+ *
+ * CONNECT 用一个 `http.request({ method: 'CONNECT' })` 发:Node 会把隧道里**多读**
+ * 出来的字节交给我们(`'connect'` 事件的 `head`),这里面可能已经是目标服务器的
+ * 第一段响应(代理与目标在同一台机器时很常见)。自己解析 CONNECT 响应就得自己
+ * 处理那段残留,而处理错的表现是「偶尔第一次请求失败」。
+ *
+ * 之后的请求走 `http.request` + 一个只认这一条 socket 的 agent:即便目标是 https,
+ * 此时 socket 已经是 TLS 层,明文 HTTP 写在上面即可。
+ *
+ * @module dsh-invest/host/feed/proxy
+ */
+
+import { Agent, request as httpRequest } from 'node:http';
+import { isIP, type Socket } from 'node:net';
+import { connect as tlsConnect } from 'node:tls';
+import type { FetchImpl, FetchJsonInit } from './index.ts';
+
+/** 解析后的 HTTP 代理。 */
+export interface ProxyEndpoint {
+  readonly host: string;
+  readonly port: number;
+  /** 形如 `Basic base64(user:pass)`;没有凭据时缺席。 */
+  readonly authorization?: string;
+}
+
+/**
+ * 解析代理 URL。
+ *
+ * 只认 `http://`;SOCKS 与 https 代理返回 undefined(范围声明见文件头)。端口缺省
+ * 80,与 `http://` 的语义一致。用户名/密码会编成 `Proxy-Authorization` 的值。
+ * @param raw - 用户填的地址。
+ * @returns 解析结果;不合规时 undefined(调用方回退直连,不抛错)。
+ */
+export function parseProxyUrl(raw: string): ProxyEndpoint | undefined {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'http:') return undefined;
+  // IPv6 字面量在 URL 里带方括号,而 `net.connect` 要的是裸地址。
+  const host = url.hostname.replace(/^\[/, '').replace(/\]$/, '');
+  if (host === '') return undefined;
+  const port = url.port === '' ? 80 : Number(url.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) return undefined;
+  if (url.username === '' && url.password === '') return { host, port };
+  const credentials = `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`;
+  return { host, port, authorization: `Basic ${btoa(credentials)}` };
+}
+
+/** 把 CONNECT 之后拿到的 socket 包成 TLS 客户端。 */
+function secureSocket(socket: Socket, servername: string): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    // 目标是 IP 时不能发 SNI(RFC 6066),Node 会警告并忽略 —— 这里直接不发。
+    const options = isIP(servername) === 0 ? { socket, servername } : { socket };
+    const secure = tlsConnect(options, () => { resolve(secure); });
+    secure.once('error', reject);
+  });
+}
+
+/**
+ * 经代理建立到 `host:port` 的隧道。
+ * @param proxy - 代理。
+ * @param host - 目标主机。
+ * @param port - 目标端口。
+ * @param signal - 中止信号(超时用);由 `createFetchJson` 注入。
+ * @returns 已连通的裸 socket。
+ */
+function openTunnel(
+  proxy: ProxyEndpoint,
+  host: string,
+  port: number,
+  signal?: AbortSignal,
+): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const authority = `${host}:${port}`;
+    const request = httpRequest({
+      host: proxy.host,
+      port: proxy.port,
+      method: 'CONNECT',
+      path: authority,
+      headers: {
+        host: authority,
+        ...(proxy.authorization === undefined ? {} : { 'proxy-authorization': proxy.authorization }),
+      },
+      ...(signal === undefined ? {} : { signal }),
+    });
+    request.once('connect', (response, socket, head) => {
+      if (response.statusCode !== 200) {
+        socket.destroy();
+        reject(new Error(`代理拒绝 CONNECT(HTTP ${String(response.statusCode)})。`));
+        return;
+      }
+      // 隧道里多读出来的字节属于目标连接,必须放回流里,否则第一段响应会丢。
+      if (head.length > 0) socket.unshift(head);
+      resolve(socket);
+    });
+    // 不监听 error 会让一次代理拒绝变成整个进程的 uncaughtException。
+    request.once('error', reject);
+    request.end();
+  });
+}
+
+/** 只认一条已连通的 socket 的 agent:`http` 客户端因此不会另拨一条连接。 */
+function oneShotAgent(socket: Socket): Agent {
+  const agent = new Agent({ keepAlive: false, maxSockets: 1 });
+  (agent as unknown as {
+    createConnection: (
+      options: unknown,
+      callback: (error: Error | null, socket?: Socket) => void,
+    ) => void;
+  }).createConnection = (_options, callback) => { callback(null, socket); };
+  return agent;
+}
+
+/**
+ * 在已连通的 socket 上发一次 HTTP 请求。
+ * @param socket - 隧道(https 目标时已是 TLS)。
+ * @param target - 目标 URL。
+ * @param init - 方法/头/体。
+ * @returns 与 `fetch` 同形的响应。
+ */
+function requestOver(
+  socket: Socket,
+  target: URL,
+  init: FetchJsonInit & { signal?: AbortSignal },
+): Promise<{ status: number; json(): Promise<unknown> }> {
+  return new Promise((resolve, reject) => {
+    const agent = oneShotAgent(socket);
+    const secure = target.protocol === 'https:';
+    const request = httpRequest({
+      method: init.method ?? 'GET',
+      host: target.hostname,
+      port: target.port === '' ? (secure ? 443 : 80) : Number(target.port),
+      path: `${target.pathname}${target.search}`,
+      headers: { ...init.headers, host: target.host },
+      agent,
+      ...(init.signal === undefined ? {} : { signal: init.signal }),
+    }, (response) => {
+      const chunks: string[] = [];
+      response.setEncoding('utf8');
+      response.on('data', (chunk: string) => { chunks.push(chunk); });
+      response.on('end', () => {
+        agent.destroy();
+        const text = chunks.join('');
+        resolve({
+          status: response.statusCode ?? 0,
+          // 解析失败由调用方(createFetchJson)折成「读不出 body」,与直连时的语义一致。
+          json: async () => JSON.parse(text),
+        });
+      });
+      response.on('error', (error) => {
+        agent.destroy();
+        reject(error);
+      });
+    });
+    request.on('error', (error) => {
+      agent.destroy();
+      reject(error);
+    });
+    if (init.body !== undefined) request.write(init.body);
+    request.end();
+  });
+}
+
+/**
+ * 造一个经 HTTP 代理出站的 `fetch` 替身。
+ *
+ * 契约与全局 `fetch` 只对齐到这里需要的部分:`status` + `json()`。失败以 reject
+ * 表达(网络、代理拒绝、TLS),由 `createFetchJson` 统一折成一句可读的话。
+ * @param proxy - 已解析的代理。
+ * @returns 可注入 `createFetchJson` 的读取面。
+ */
+export function createProxyFetch(proxy: ProxyEndpoint): FetchImpl {
+  return async (url, init = {}) => {
+    const target = new URL(url);
+    const port = target.port === ''
+      ? (target.protocol === 'https:' ? 443 : 80)
+      : Number(target.port);
+    const raw = await openTunnel(proxy, target.hostname, port, init.signal);
+    const socket = target.protocol === 'https:' ? await secureSocket(raw, target.hostname) : raw;
+    try {
+      return await requestOver(socket, target, init);
+    } finally {
+      // 隧道只服务这一次请求:连接池在这里没有收益,留着只会让代理侧挂住。
+      socket.destroy();
+    }
+  };
+}

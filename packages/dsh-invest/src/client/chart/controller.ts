@@ -55,6 +55,13 @@ export interface ChartController {
   getState(): ChartState;
   /** 换标的。 */
   setSymbol(symbol: string): Promise<void>;
+  /**
+   * 把设置里的数据源登记进图表的 provider 表。
+   *
+   * 幂等;已销毁时是空操作(设置请求可能比页面卸载晚一拍)。页面打开后设置才到、
+   * 或用户新加了一个自定义源时用它 —— 注册名是 `<id>.HOST`。
+   */
+  ensureProviders(providerIds: readonly string[]): void;
   /** 换周期。 */
   setTimeframe(timeframe: string): Promise<void>;
   /** 在当前 bars 上跑脚本。 */

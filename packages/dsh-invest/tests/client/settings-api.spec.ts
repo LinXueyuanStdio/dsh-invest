@@ -1,0 +1,179 @@
+/**
+ * 设置/更新检查的浏览器侧客户端。
+ *
+ * 断言的是**协议面**:方法、头、以及「宿主返回的形状不对时抛一句人话」。UI 的
+ * 状态机在 `preferences-dialog` 的用例里,这一层不重复。
+ * @module tests/client/settings-api
+ */
+
+import { describe, expect, it } from 'vitest';
+import { createSettingsApi } from '../../src/client/settings-api.ts';
+import type { FetchInitLike, FetchLike, FetchResponseLike } from '../../src/client/shell.ts';
+import { DEFAULT_SETTINGS, normalizeSettings } from '../../src/shared/settings.ts';
+
+/** 一次 fetch 调用。 */
+interface Call {
+  url: string;
+  init?: FetchInitLike;
+}
+
+/** 造一个固定响应的 fetch。 */
+function fakeFetch(response: FetchResponseLike | Error): { fetch: FetchLike; calls: Call[] } {
+  const calls: Call[] = [];
+  return {
+    calls,
+    fetch: async (url, init) => {
+      calls.push({ url, ...(init === undefined ? {} : { init }) });
+      if (response instanceof Error) throw response;
+      return response;
+    },
+  };
+}
+
+/** JSON 响应。 */
+function ok(body: unknown): FetchResponseLike {
+  return { ok: true, status: 200, json: async () => body };
+}
+
+/** 失败响应。 */
+function fail(status: number, body: unknown): FetchResponseLike {
+  return { ok: false, status, json: async () => body };
+}
+
+describe('read', () => {
+  it('GET /dsh-invest/settings,带会话头与时限,返回规整后的设置', async () => {
+    const { fetch, calls } = fakeFetch(ok({ settings: { activeProvider: 'COINBASE' } }));
+    const api = createSettingsApi({ fetchImpl: fetch });
+    const settings = await api.read();
+    expect(settings.activeProvider).toBe('coinbase');
+    expect(calls[0]?.url).toBe('/dsh-invest/settings');
+    expect(calls[0]?.init?.method).toBe('GET');
+    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('响应里没有 settings → 形状错误(不把默认值说成当前设置)', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(ok({ document: {} })).fetch });
+    await expect(api.read()).rejects.toThrow(/缺 settings/);
+  });
+
+  it('settings 不是对象 → 形状错误', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(ok({ settings: [] })).fetch });
+    await expect(api.read()).rejects.toThrow(/缺 settings/);
+  });
+
+  it('HTTP 失败:优先用响应里的说明', async () => {
+    const api = createSettingsApi({
+      fetchImpl: fakeFetch(fail(503, { code: 'not-implemented', message: '没有接上 settings.json' })).fetch,
+    });
+    await expect(api.read()).rejects.toThrow('没有接上 settings.json');
+  });
+
+  it('HTTP 失败且没有说明 → 用状态码', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(fail(500, {})).fetch });
+    await expect(api.read()).rejects.toThrow(/HTTP 500/);
+  });
+
+  it('嵌套错误信封也认', async () => {
+    const api = createSettingsApi({
+      fetchImpl: fakeFetch(fail(403, { error: { message: '只允许本机' } })).fetch,
+    });
+    await expect(api.read()).rejects.toThrow('只允许本机');
+  });
+
+  it('响应不是 JSON → 失败,不是空设置', async () => {
+    const api = createSettingsApi({
+      fetchImpl: fakeFetch({ ok: true, status: 200, json: async () => { throw new Error('bad'); } }).fetch,
+    });
+    await expect(api.read()).rejects.toThrow(/缺 settings/);
+  });
+});
+
+describe('write', () => {
+  it('PUT 整份设置,返回宿主规整后的那份', async () => {
+    const { fetch, calls } = fakeFetch(ok({ settings: { ...DEFAULT_SETTINGS, activeProvider: 'coinbase' } }));
+    const api = createSettingsApi({ fetchImpl: fetch });
+    const saved = await api.write(normalizeSettings({ activeProvider: 'nope' }));
+    expect(saved.activeProvider).toBe('coinbase');
+    expect(calls[0]?.init?.method).toBe('PUT');
+    expect(calls[0]?.init?.headers?.['content-type']).toBe('application/json');
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('保存失败 → 一句可读的 Error', async () => {
+    const api = createSettingsApi({
+      fetchImpl: fakeFetch(fail(500, { message: '设置保存失败:磁盘满' })).fetch,
+    });
+    await expect(api.write(DEFAULT_SETTINGS)).rejects.toThrow('磁盘满');
+  });
+
+  it('成功但形状不对 → 形状错误', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(ok({})).fetch });
+    await expect(api.write(DEFAULT_SETTINGS)).rejects.toThrow(/缺 settings/);
+  });
+});
+
+describe('checkUpdate', () => {
+  it('成功:带上版本、发布页与结论', async () => {
+    const { fetch, calls } = fakeFetch(ok({
+      ok: true,
+      current: '0.1.0',
+      latest: 'v0.2.0',
+      url: 'https://github.com/x/releases/v0.2.0',
+      upToDate: false,
+      checkedAt: 5,
+    }));
+    const api = createSettingsApi({ fetchImpl: fetch });
+    await expect(api.checkUpdate()).resolves.toEqual({
+      ok: true,
+      current: '0.1.0',
+      latest: 'v0.2.0',
+      url: 'https://github.com/x/releases/v0.2.0',
+      upToDate: false,
+      checkedAt: 5,
+    });
+    expect(calls[0]?.url).toBe('/dsh-invest/update-check');
+    expect(calls[0]?.init?.method).toBe('GET');
+  });
+
+  it('检查本身失败(ok:false)是结果,不是异常', async () => {
+    const api = createSettingsApi({
+      fetchImpl: fakeFetch(ok({ ok: false, current: '0.1.0', message: 'GitHub 返回 HTTP 503' })).fetch,
+    });
+    await expect(api.checkUpdate()).resolves.toMatchObject({
+      ok: false,
+      current: '0.1.0',
+      message: 'GitHub 返回 HTTP 503',
+    });
+  });
+
+  it('ok:false 且没有说明 → 给一句兜底', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(ok({ ok: false })).fetch });
+    await expect(api.checkUpdate()).resolves.toMatchObject({ ok: false, message: '检查更新失败。' });
+  });
+
+  it('upToDate 只认 true;缺字段不崩', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(ok({ ok: true, current: '0.1.0' })).fetch });
+    await expect(api.checkUpdate()).resolves.toEqual({
+      ok: true,
+      current: '0.1.0',
+      upToDate: false,
+    });
+  });
+
+  it('网络失败 → reject(与「检查有结论」区分开)', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(new Error('offline')).fetch });
+    await expect(api.checkUpdate()).rejects.toThrow('offline');
+  });
+
+  it('HTTP 失败 → reject,带状态码', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(fail(503, {})).fetch });
+    await expect(api.checkUpdate()).rejects.toThrow(/HTTP 503/);
+  });
+
+  it('响应不是 JSON 对象 → reject', async () => {
+    const api = createSettingsApi({
+      fetchImpl: fakeFetch({ ok: true, status: 200, json: async () => [] }).fetch,
+    });
+    await expect(api.checkUpdate()).rejects.toThrow(/不是 JSON 对象/);
+  });
+});

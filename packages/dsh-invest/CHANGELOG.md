@@ -7,6 +7,36 @@
 
 ### Added
 
+- **数据源偏好对话框**(图表页第一行的齿轮)—— 代理 / 金融数据 / 关于三个 tab:
+  - **代理**:只作用于 host 侧出站的 HTTP 代理(`http://`,可带 Basic 凭据;SOCKS 明确不支持)。
+    host 半自己实现 CONNECT 隧道(`src/host/feed/proxy.ts`),不为一条 GET 引入
+    `https-proxy-agent`;`createFetchJsonFor` 是唯一的传输选择点,行情与更新检查共用。
+  - **金融数据**:列出内置(可改名称/baseUrl/启用)与自定义数据源;支持增删自定义源、
+    「设为当前」,并保存后把图表切到 `<PROVIDER>.HOST:<当前 ticker>`。
+    自定义源走一条通用契约:`GET <urlTemplate>`(占位符 `{ticker}` `{timeframe}`
+    `{from}` `{to}` `{limit}`),响应为 `[time, open, high, low, close, volume]` 数组
+    或 `{ bars: [...] }`,time 为 epoch 毫秒。
+  - **关于**:版本(构建时从 package.json 注入 `__PLUGIN_VERSION__`)、构建时间、
+    许可证/作者/官网/GitHub/更新日志/问题反馈,以及「检查更新」
+    (`GET /dsh-invest/update-check`,读 GitHub latest release,读不到再退到 tags,
+    **失败折成可读结果而不是抛错**)。
+- **设置持久化**:`<workspace>/.dsh-invest/settings.json`(工作区按会话解析,与 `chart.json`
+  同一套),临时文件 → fsync → rename 的原子写;读失败/损坏回出厂值,从不抛错。
+  纯模型在 `src/shared/settings.ts`(`normalizeSettings` 逐字段兜底、`activeProvider`
+  必须是已启用的源、自定义 id 有形状与数量上界)。
+- **`GET|PUT /dsh-invest/settings`**:loopback 门 + 1 MB body 上限 + 写入前规整;
+  `PUT` 返回**宿主规整后**的那份,界面以它为准。
+- **行情按设置重建**:`createVenues` 把 settings 折成 venue 集合(内置 baseUrl 覆盖、
+  通用 provider),`HostFeed` 仍是原来的 LRU + 单飞;`src/host/settings/runtime.ts`
+  按工作区缓存实例并用设置签名判断重建,所以改代理/接口**不用重启宿主**。
+- **客户端 Vela provider 表**:`createVelaProviders(ids)` 接受自定义 provider id,
+  `ChartController.ensureProviders` 支持页面打开后设置才到时补注册(注册本身会解开
+  「provider 还没到」的挂起加载)。
+- 100% 语句/行覆盖;新增用例覆盖设置规整、原子读写、代理隧道(本机 CONNECT 代理 +
+  TLS 自签夹具)、通用 provider、更新检查、对话框三个 tab、图表保存/失败/降级路径。
+
+### Added
+
 - **把 client 半真的挂进宿主**(`src/client/index.ts`)—— 在此之前窗口层只是"写好了、测过了",
   但**没有任何东西会渲染它**:
   - **`ctx.invest` 服务面**:`ctx.provide('invest', …)` 把工作空间服务交给子插件。

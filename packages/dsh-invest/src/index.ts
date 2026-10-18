@@ -53,8 +53,13 @@ import {
   type LoadResult,
 } from './host/document/index.ts';
 import { createEngineRegistry } from './host/engines/registry.ts';
-import { createFetchJson, createHostFeed, type HostFeed } from './host/feed/index.ts';
+import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
+import { createInvestRuntime } from './host/settings/runtime.ts';
+import type { SettingsStore } from './host/settings/store.ts';
+import type { UpdateCheckResult } from './shared/about.ts';
+import { BUILD_STAMP, PLUGIN_VERSION } from './shared/about.ts';
+import type { InvestSettings } from './shared/settings.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import {
   createWorkspaceResolver,
@@ -101,11 +106,6 @@ export type {
   InvestEngine,
 } from './shared/engines.ts';
 
-/** 构建时间戳(由 scripts/build.mjs 通过 esbuild define 注入)。 */
-declare const __BUILD_STAMP__: string | undefined;
-
-/** 本产物的构建时间;未注入时回退为「未知」。 */
-const BUILD_STAMP: string = typeof __BUILD_STAMP__ === 'string' ? __BUILD_STAMP__ : '未知';
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade)。 */
 interface WebServerLike {
@@ -311,8 +311,24 @@ export interface InvestHandlerExtras {
   /**
    * 行情缓存。没接上时 `/data/...` 落到既有的 404,而不是让插件装不上 ——
    * 行情是**可选能力**,与 `/chart` 的文档存储同一套降级策略。
+   *
+   * 可以是函数:设置是**按工作区**存的,所以行情实例也要按请求的工作区线索取。
+   * 同步对象形态保留给既有调用方(测试、简化部署),两种都只用一次分派。
    */
-  feed?: HostFeed;
+  feed?: HostFeed | ((hints: WorkspaceHints) => HostFeed | Promise<HostFeed>);
+  /**
+   * 设置存储的按工作区懒获取(与 documents 同一条纪律:apply 期间不碰磁盘)。
+   * 缺席时 `/settings` 回 503,而不是 404 —— 「这个部署没接上」与「没这条路由」
+   * 是两件事。
+   */
+  settings?: (
+    hints: WorkspaceHints,
+  ) => SettingsStore | undefined | Promise<SettingsStore | undefined>;
+  /**
+   * 检查更新。处理器不自己造 HTTP 客户端:代理设置是按工作区的,而这一层只认
+   * 请求线索。缺席时回 503。
+   */
+  updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
 }
 
 /** GET|HEAD /chart。 */
@@ -453,6 +469,111 @@ async function commitChart(
   sendJson(res, 500, { code: result.code, message: result.message });
 }
 
+/** GET|HEAD /settings。 */
+async function serveSettings(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  let store: SettingsStore | undefined;
+  try {
+    store = await extras?.settings?.(sessionHintOf(req));
+  } catch (error) {
+    sendJson(res, 500, {
+      code: 'not-implemented',
+      message: `设置存储不可用:${describeError(error)}`,
+    });
+    return;
+  }
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '设置存储不可用:本部署没有接上 settings.json。',
+    });
+    return;
+  }
+  let settings: InvestSettings;
+  try {
+    settings = await store.read();
+  } catch (error) {
+    // 存储契约是「读失败回默认值」;能走到这里说明实现违约,但仍然要给一句人话。
+    console.warn(`[dsh-invest] 读取设置失败:${describeError(error)}`);
+    sendJson(res, 500, {
+      code: 'not-implemented',
+      message: `设置读取失败:${describeError(error)}`,
+    });
+    return;
+  }
+  sendJson(res, 200, { settings });
+}
+
+/** PUT /settings。 */
+async function writeSettings(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  const hints = sessionHintOf(req);
+  /*
+   * body 监听**先注册**再解析工作区:理由与 `commitChart` 相同 —— 工作区解析是
+   * 异步的,而分片由事件循环投递,先 await 会丢早到的数据。
+   */
+  const bodyPromise = readBody(req);
+  let store: SettingsStore | undefined;
+  try {
+    store = await extras?.settings?.(hints);
+  } catch (error) {
+    sendJson(res, 500, {
+      code: 'not-implemented',
+      message: `设置存储不可用:${describeError(error)}`,
+    });
+    return;
+  }
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '设置存储不可用:本部署没有接上 settings.json。',
+    });
+    return;
+  }
+  const body = await bodyPromise;
+  if (body.status === 'too-large') {
+    sendJson(res, 413, { code: 'payload-too-large', message: '请求体超过 1 MB。' });
+    // 先回 413 再断:反过来客户端只看得到一次无法解释的连接中断。
+    req.destroy?.();
+    return;
+  }
+  if (body.status === 'unreadable') {
+    sendJson(res, 400, {
+      code: 'bad-args',
+      message: '请求体读不出来(连接中断,或没有 body)。',
+    });
+    return;
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body.text);
+  } catch {
+    sendJson(res, 400, { code: 'bad-args', message: '请求体不是合法 JSON。' });
+    return;
+  }
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    sendJson(res, 400, { code: 'bad-args', message: '设置必须是 JSON 对象。' });
+    return;
+  }
+  try {
+    const settings = await store.write(payload);
+    sendJson(res, 200, { settings });
+  } catch (error) {
+    // 落盘失败(权限/磁盘满)。原因只在这里看得见,所以带上。
+    console.warn(`[dsh-invest] 设置保存失败:${describeError(error)}`);
+    sendJson(res, 500, {
+      code: 'not-implemented',
+      message: `设置保存失败:${describeError(error)}`,
+    });
+  }
+}
+
 /**
  * 发一条错误响应,信封**按路径**选。
  *
@@ -472,7 +593,7 @@ function sendError(
   code: string,
   message: string,
 ): void {
-  if (route === '/chart') {
+  if (route === '/chart' || route === '/settings' || route === '/update-check') {
     sendJson(res, status, { code, message });
     return;
   }
@@ -522,13 +643,42 @@ export function createInvestHandler(
      * 既有代码(用例、verify.mjs)拿到的是「还没写」的替身。
      */
     if (extras?.feed !== undefined && route.startsWith('/data/')) {
-      if (await handleBarsRoute(req, res, extras.feed)) return;
+      let feed: HostFeed;
+      try {
+        feed = typeof extras.feed === 'function' ? await extras.feed(sessionHintOf(req)) : extras.feed;
+      } catch (error) {
+        sendError(res, route, 502, 'upstream-error', `行情配置不可用:${describeError(error)}`);
+        return;
+      }
+      if (await handleBarsRoute(req, res, feed)) return;
     }
-    // `/chart` 是唯一有写方法的路由,所以方法门在它这里单独判。
+    // `/chart` 与 `/settings` 是仅有的两条有写方法的路由,方法门在它们这里单独判。
     if (route === '/chart') {
       if (method === 'GET' || method === 'HEAD') return serveChart(req, res, extras);
       if (method === 'POST') return commitChart(req, res, extras);
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+      return;
+    }
+    if (route === '/settings') {
+      if (method === 'GET' || method === 'HEAD') return serveSettings(req, res, extras);
+      if (method === 'PUT') return writeSettings(req, res, extras);
+      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+      return;
+    }
+    if (route === '/update-check') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      const result = await extras?.updateCheck?.(sessionHintOf(req));
+      if (result === undefined) {
+        sendJson(res, 503, {
+          code: 'not-implemented',
+          message: '更新检查不可用:本部署没有接上 update-check。',
+        });
+        return;
+      }
+      sendJson(res, 200, result);
       return;
     }
     if (method !== 'GET' && method !== 'HEAD') {
@@ -575,6 +725,9 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/stages`,
           `GET ${ROUTE_PREFIX}/chart`,
           `POST ${ROUTE_PREFIX}/chart`,
+          `GET ${ROUTE_PREFIX}/settings`,
+          `PUT ${ROUTE_PREFIX}/settings`,
+          `GET ${ROUTE_PREFIX}/update-check`,
           `GET ${ROUTE_PREFIX}/data/:venue/bars`,
         ],
       },
@@ -613,11 +766,6 @@ function provideEngines(ctx: HostCtx, engines: ReturnType<typeof createEngineReg
  */
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const prefs = resolvePrefs(config);
-  /*
-   * 行情缓存一次 apply 只建一个:LRU 的命中率与单飞都建立在「同一个实例」上,
-   * 每次请求新建一个等于没有缓存。它不依赖任何宿主服务,所以先建好即可。
-   */
-  const hostFeed = createHostFeed({ fetchJson: createFetchJson() });
   /*
    * 引擎注册表先建、先提供:它不依赖 webServer/tools,所以即使注入面整个不可用,
    * 子插件也能发现「宿主有哪些引擎」。执行体永远在子插件里,核心不 import 它。
@@ -707,6 +855,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const documents = async (hints: WorkspaceHints = {}): Promise<DocumentStore> =>
     documentStoreFor(await resolveWorkspace.resolve(hints));
   /*
+   * 设置/行情/更新检查共用一个运行时:三者都必须落在**同一个工作区根**上,
+   * 否则会出现「设置存到 A、行情读 B」这种只在一台机器多会话时出现的错配。
+   */
+  const runtime = createInvestRuntime({
+    resolveRoot: (hints) => resolveWorkspace.resolve(hints),
+    currentVersion: PLUGIN_VERSION,
+    warn: (message) => console.warn(message),
+  });
+  /*
    * 回测同样是宿主侧动作:它不依赖 webServer、tools 或客户端页面,所以注册在 apply
    * 里、由 ctx.effect 挂着 —— 关掉浏览器它照常能跑(设计 §16 的验收条件)。
    * 按根缓存执行体与文档存储:同一工作区共享 chart.json,不同工作区互不可见。
@@ -756,7 +913,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         handler: createInvestHandler(prefs, () => store.status, {
           documents,
           isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
-          feed: hostFeed,
+          feed: (hints) => runtime.feed(hints),
+          settings: (hints) => runtime.settings(hints),
+          updateCheck: (hints) => runtime.updateCheck(hints),
         }),
       });
       if (typeof dispose === 'function') {

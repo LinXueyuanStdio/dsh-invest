@@ -222,8 +222,8 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 5,
-  '404 响应里列出可用路由(含 /chart 的两种方法与行情路由)',
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 8,
+  '404 响应里列出可用路由(含 /chart、/settings、update-check 与行情路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -235,6 +235,13 @@ check(
 check(
   json(missing)?.error?.routes?.includes('GET /dsh-invest/data/:venue/bars'),
   '路由清单里点名行情路由',
+  JSON.stringify(json(missing)?.error?.routes),
+);
+check(
+  json(missing)?.error?.routes?.includes('GET /dsh-invest/settings')
+    && json(missing)?.error?.routes?.includes('PUT /dsh-invest/settings')
+    && json(missing)?.error?.routes?.includes('GET /dsh-invest/update-check'),
+  '路由清单里点名设置与更新检查',
   JSON.stringify(json(missing)?.error?.routes),
 );
 
@@ -257,6 +264,25 @@ const chartRemote = await callAsync(handler, { url: '/chart', address: '10.0.0.5
 check(chartRemote.statusCode === 403, '非 loopback 的 GET /chart → 403', String(chartRemote.statusCode));
 check(json(chartRemote)?.code === 'forbidden', '/chart 的 403 用扁平错误体(与 200/409 同一套)',
   JSON.stringify(json(chartRemote)));
+
+/*
+ * 设置与更新检查:没有接线时降级成 503(「这个部署没接上」≠「没有这条路由」),
+ * 而访问门仍然在最前面。
+ */
+const settingsNoStore = await callAsync(handler, { url: '/settings' });
+check(settingsNoStore.statusCode === 503, 'GET /settings 无存储 → 503', String(settingsNoStore.statusCode));
+check(json(settingsNoStore)?.code === 'not-implemented', '无存储的 GET /settings 回 not-implemented',
+  JSON.stringify(json(settingsNoStore)));
+const settingsPutNoStore = await callAsync(handler, { url: '/settings', method: 'PUT' });
+check(settingsPutNoStore.statusCode === 503, 'PUT /settings 无存储 → 503', String(settingsPutNoStore.statusCode));
+const settingsPost = await callAsync(handler, { url: '/settings', method: 'POST' });
+check(settingsPost.statusCode === 405, 'POST /settings → 405', String(settingsPost.statusCode));
+const settingsRemote = await callAsync(handler, { url: '/settings', address: '10.0.0.5' });
+check(settingsRemote.statusCode === 403, '非 loopback 的 GET /settings → 403', String(settingsRemote.statusCode));
+const updateNoWire = await callAsync(handler, { url: '/update-check' });
+check(updateNoWire.statusCode === 503, 'GET /update-check 无接线 → 503', String(updateNoWire.statusCode));
+check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check 回 not-implemented',
+  JSON.stringify(json(updateNoWire)));
 
 // apply 的接线:三条可选注入(webServer / storageDomain / tools)+ 注册 + 清理
 {
@@ -404,6 +430,20 @@ check(json(chartRemote)?.code === 'forbidden', '/chart 的 403 用扁平错误�
     const again = await callAsync(registered[0].handler, { url: '/chart' });
     check(json(again)?.source === 'file', '第二次 GET /chart 的 source 变成 file',
       String(json(again)?.source));
+
+    // 设置走同一个会话工作区:第一次 GET 读出厂值,且**不**建 settings.json。
+    const settingsFirst = await callAsync(registered[0].handler, { url: '/settings' });
+    check(settingsFirst.statusCode === 200, '经 apply 的 GET /settings → 200',
+      String(settingsFirst.statusCode));
+    check(json(settingsFirst)?.settings?.activeProvider === 'binance',
+      'GET /settings 回出厂当前源(binance)', JSON.stringify(json(settingsFirst)?.settings));
+    let settingsCreatedEarly = true;
+    try {
+      await readFile(join(workspace, '.dsh-invest', 'settings.json'), 'utf8');
+    } catch {
+      settingsCreatedEarly = false;
+    }
+    check(!settingsCreatedEarly, '只读设置不落盘(settings.json 在第一次保存时才建)');
   } finally {
     if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
     else process.env.DSH_INVEST_WORKSPACE = previous;
@@ -771,9 +811,9 @@ const corePkg = JSON.parse(await readFile(new URL('package.json', CORE_ROOT), 'u
 /*
  * 平台种子模块必须保持 external。查**实际被 value-import** 的那几个:
  * 任何一个漏标,esbuild 都会把它(以及它的传递依赖)打进产物,版本与实例数都失控。
- * `react-dom` 本包没有 value-import,所以用 jsx 运行时与宿主 UI 原语作为另外两条判据。
+ * `react-dom` 是偏好对话框的 portal(`createPortal`),它与 react 必须是同一份实例。
  */
-for (const external of ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives']) {
+for (const external of ['react', 'react-dom', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives']) {
   check(
     clientCode.includes(`require(${JSON.stringify(external)})`),
     `核心 lib/client.js 里 ${external} 保持为外部 require`,

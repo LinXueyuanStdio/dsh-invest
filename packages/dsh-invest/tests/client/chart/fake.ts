@@ -25,6 +25,7 @@ export interface FakeControllerCalls {
   destroy: number;
   readonly setSymbol: string[];
   readonly setTimeframe: string[];
+  readonly ensureProviders: string[][];
   readonly runScript: Array<{ source: string; opts?: { last?: number } }>;
   readonly addStudy: Study[];
   readonly setDrawings: Drawing[][];
@@ -102,6 +103,7 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
     destroy: 0,
     setSymbol: [],
     setTimeframe: [],
+    ensureProviders: [],
     runScript: [],
     addStudy: [],
     setDrawings: [],
@@ -149,6 +151,10 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
       calls.setTimeframe.push(timeframe);
       if (initial.errors?.setTimeframe !== undefined) throw initial.errors.setTimeframe;
       state.timeframe = timeframe;
+    },
+
+    ensureProviders(providerIds) {
+      calls.ensureProviders.push([...providerIds]);
     },
 
     async runScript(source, opts) {

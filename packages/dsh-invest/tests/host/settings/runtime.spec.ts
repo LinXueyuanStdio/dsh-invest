@@ -1,0 +1,198 @@
+/**
+ * 每个工作区的运行时:设置、行情实例与更新检查都按同一个根。
+ *
+ * 这里不碰网络:上游 `fetchImpl` 是注入的。要证明的是「改设置之后下一次取行情真的
+ * 换了实例」—— 那是「改代理不用重启宿主」这句话的全部内容。
+ * @module tests/host/settings/runtime
+ */
+
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FetchImpl } from '../../../src/host/feed/index.ts';
+import { createInvestRuntime } from '../../../src/host/settings/runtime.ts';
+import { DEFAULT_SETTINGS, type InvestSettings } from '../../../src/shared/settings.ts';
+
+/** 两个临时工作区。 */
+let rootA = '';
+let rootB = '';
+
+/** 当前「会话」指向哪个根。 */
+let current = '';
+
+/** 记录上游调用。 */
+interface Upstream {
+  calls: string[];
+  fetchImpl: FetchImpl;
+}
+
+/** 造一个按 URL 记账的 fetch。 */
+function upstream(options: { readonly body?: unknown; readonly status?: number } = {}): Upstream {
+  const calls: string[] = [];
+  return {
+    calls,
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return {
+        status: options.status ?? 200,
+        json: async () => options.body ?? [[1_600_000_000_000, '1', '2', '0.5', '1.5', '100']],
+      };
+    },
+  };
+}
+
+/** 造运行时;`current` 决定解析到哪个根。 */
+function makeRuntime(fetchImpl: FetchImpl, warn: (message: string) => void = () => {}) {
+  return createInvestRuntime({
+    resolveRoot: async () => current,
+    currentVersion: '0.1.0',
+    fetchImpl,
+    warn,
+  });
+}
+
+/** 一次读行情的固定查询。 */
+const query = {
+  venue: 'binance',
+  ticker: 'BTCUSDT',
+  timeframe: '60',
+  from: 1_600_000_000_000,
+  to: 1_600_100_000_000,
+  limit: 2,
+};
+
+beforeEach(async () => {
+  rootA = await mkdtemp(join(tmpdir(), 'dsh-invest-runtime-a-'));
+  rootB = await mkdtemp(join(tmpdir(), 'dsh-invest-runtime-b-'));
+  current = rootA;
+});
+
+afterEach(async () => {
+  await rm(rootA, { recursive: true, force: true });
+  await rm(rootB, { recursive: true, force: true });
+});
+
+describe('设置', () => {
+  it('没有文件时读到出厂值', async () => {
+    const runtime = makeRuntime(upstream().fetchImpl);
+    await expect(runtime.read()).resolves.toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('写进去之后读得到(内存权威),并且落在这个根上', async () => {
+    const runtime = makeRuntime(upstream().fetchImpl);
+    const saved = await runtime.write({ activeProvider: 'coinbase' });
+    expect(saved.activeProvider).toBe('coinbase');
+    await expect(runtime.read()).resolves.toEqual(saved);
+    // 换一个根:看不到 A 的设置。
+    current = rootB;
+    await expect(runtime.read()).resolves.toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('同一个根共用一个 store(否则内存缓存会互相覆盖)', async () => {
+    const runtime = makeRuntime(upstream().fetchImpl);
+    const first = await runtime.settings();
+    const second = await runtime.settings();
+    expect(second).toBe(first);
+  });
+});
+
+describe('行情', () => {
+  it('用这个根的数据源配置', async () => {
+    const recording = upstream();
+    const runtime = makeRuntime(recording.fetchImpl);
+    await runtime.write({
+      builtins: [{ id: 'binance', baseUrl: 'https://mirror.test' }],
+    });
+    await runtime.feed().then((feed) => feed.bars(query));
+    expect(recording.calls[0]?.startsWith('https://mirror.test/api/v3/klines?')).toBe(true);
+  });
+
+  it('设置没变时复用同一个实例(缓存与单飞有意义)', async () => {
+    const recording = upstream();
+    const runtime = makeRuntime(recording.fetchImpl);
+    const feed = await runtime.feed();
+    await feed.bars(query);
+    // 第二次:拿到的还是同一个实例,于是 LRU 命中、不再打上游。
+    const again = await runtime.feed();
+    expect(again).toBe(feed);
+    await again.bars(query);
+    expect(recording.calls).toHaveLength(1);
+  });
+
+  it('设置变了 → 造新实例(代理/baseUrl 不用重启宿主就生效)', async () => {
+    const recording = upstream();
+    const runtime = makeRuntime(recording.fetchImpl);
+    await runtime.write({ builtins: [{ id: 'binance', baseUrl: 'https://a.test' }] });
+    const first = await runtime.feed();
+    await first.bars(query);
+    await runtime.write({ builtins: [{ id: 'binance', baseUrl: 'https://b.test' }] });
+    const second = await runtime.feed();
+    expect(second).not.toBe(first);
+    await second.bars(query);
+    expect(recording.calls).toEqual([
+      expect.stringContaining('https://a.test'),
+      expect.stringContaining('https://b.test'),
+    ]);
+  });
+
+  it('不同工作区各有各的实例', async () => {
+    const runtime = makeRuntime(upstream().fetchImpl);
+    await runtime.write({ builtins: [{ id: 'binance', baseUrl: 'https://a.test' }] });
+    const feedA = await runtime.feed();
+    current = rootB;
+    await runtime.write({ builtins: [{ id: 'binance', baseUrl: 'https://b.test' }] });
+    const feedB = await runtime.feed();
+    expect(feedB).not.toBe(feedA);
+  });
+});
+
+describe('更新检查', () => {
+  it('用注入的传输面,按当前版本给出结论', async () => {
+    const recording = upstream({ body: { tag_name: 'v0.2.0' } });
+    const runtime = makeRuntime(recording.fetchImpl);
+    const result = await runtime.updateCheck();
+    expect(result).toMatchObject({ ok: true, current: '0.1.0', latest: 'v0.2.0', upToDate: false });
+    expect(recording.calls[0]).toContain('/releases/latest');
+  });
+
+  it('开启代理后走代理(注入的 fetch 不再被调用;不可达时是可读的失败)', async () => {
+    const recording = upstream({ body: { tag_name: 'v0.2.0' } });
+    const runtime = makeRuntime(recording.fetchImpl);
+    // 端口 1 上不会有代理:这条既证明「确实去拨了代理」,又证明失败不抛。
+    await runtime.write({ proxy: { enabled: true, url: 'http://127.0.0.1:1' } });
+    const result = await runtime.updateCheck();
+    expect(result.ok).toBe(false);
+    expect(recording.calls).toEqual([]);
+    expect(result.message).toBeTruthy();
+  });
+
+  it('代理地址不可用时回退直连并告警', async () => {
+    const recording = upstream({ body: { tag_name: 'v0.1.0' } });
+    const warnings: string[] = [];
+    const runtime = makeRuntime(recording.fetchImpl, (message) => { warnings.push(message); });
+    await runtime.write({ proxy: { enabled: true, url: 'socks5://127.0.0.1:1080' } });
+    const result = await runtime.updateCheck();
+    expect(result).toMatchObject({ ok: true, upToDate: true });
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('传入的 now 决定 checkedAt', async () => {
+    const recording = upstream({ body: { tag_name: 'v0.1.0' } });
+    const runtime = createInvestRuntime({
+      resolveRoot: async () => current,
+      currentVersion: '0.1.0',
+      fetchImpl: recording.fetchImpl,
+      now: () => 777,
+    });
+    await expect(runtime.updateCheck()).resolves.toMatchObject({ checkedAt: 777 });
+  });
+});
+
+describe('设置类型', () => {
+  it('write 返回规整后的设置(非法值被宿主纠正)', async () => {
+    const runtime = makeRuntime(upstream().fetchImpl);
+    const saved: InvestSettings = await runtime.write({ activeProvider: 'NOPE' });
+    expect(saved.activeProvider).toBe('binance');
+  });
+});

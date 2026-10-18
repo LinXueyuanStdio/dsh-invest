@@ -20,8 +20,16 @@ export const pkg = JSON.parse(await readFile(new URL('../package.json', import.m
  */
 export const BUILD_STAMP = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
-/** 注入到两半里的 define。 */
-export const define = { __BUILD_STAMP__: JSON.stringify(BUILD_STAMP) };
+/**
+ * 注入到两半里的 define。
+ *
+ * `__PLUGIN_VERSION__` 取 package.json 的版本 —— 关于页与更新检查都以它为「当前版本」,
+ * 所以它不能是源码里再抄一遍的字面量(抄一遍就有两个真源)。
+ */
+export const define = {
+  __BUILD_STAMP__: JSON.stringify(BUILD_STAMP),
+  __PLUGIN_VERSION__: JSON.stringify(pkg.version),
+};
 
 /** browser 半必须保持 external 的模块:由宿主 loader 的 require 解析。 */
 export const CLIENT_EXTERNAL = ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*'];

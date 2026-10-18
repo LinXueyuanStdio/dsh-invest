@@ -59,6 +59,7 @@ import {
 import { TAB_ID } from './constants.ts';
 import { createRouter, type PageComponent, type Router } from './router.ts';
 import { asRecord } from './services.ts';
+import { createSettingsApi, type SettingsApi } from './settings-api.ts';
 import { withSessionHeader } from './session.ts';
 import type { ClientCtx } from './types.ts';
 
@@ -115,6 +116,8 @@ export interface Shell {
   readonly engines: EngineRegistry;
   /** 图表文档 HTTP 客户端。 */
   readonly documents: DocumentsClient;
+  /** 数据源设置与更新检查的 HTTP 客户端。 */
+  readonly settings: SettingsApi;
   /** 路径路由表。 */
   readonly router: Router;
   /** 本页的 epoch(重连之间稳定)。 */
@@ -515,11 +518,20 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
     isReadonly: () => snapshot.readonly,
   });
+  /*
+   * 设置与文档共用同一条注入的 fetch:测试(与宿主)只要给一个传输层,两条路都通。
+   * 这同时保证会话头、时限与只读语义只有一份实现。
+   */
+  const settings = createSettingsApi({
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
+  });
 
   const shell: Shell = {
     actions,
     engines,
     documents,
+    settings,
     router,
     epoch,
 

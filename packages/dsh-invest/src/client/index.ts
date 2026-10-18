@@ -33,6 +33,7 @@
  */
 
 import { createElement, type ReactElement } from 'react';
+import { BUILD_STAMP } from '../shared/about.ts';
 import { ChartPage } from './components/chart-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
@@ -69,12 +70,6 @@ const TITLE_SLOT = 'sidebar.right.pane.tab.title';
  * 所以 id 必须能一眼看出是谁的。
  */
 const WINDOW_LAYER_ID = 'dsh-invest.windows';
-
-/** 构建时间戳(由 scripts/build.mjs 通过 esbuild define 注入)。 */
-declare const __BUILD_STAMP__: string | undefined;
-
-/** 本产物的构建时间;未注入时回退为「未知」。 */
-const BUILD_STAMP: string = typeof __BUILD_STAMP__ === 'string' ? __BUILD_STAMP__ : '未知';
 
 export { NAMESPACE, TAB_ID } from './constants.ts';
 

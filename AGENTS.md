@@ -18,10 +18,12 @@
 执行方式),插件层级三级(核心 → 回测引擎 → AI 交易引擎)—— 见
 [`docs/architecture/11-layering.md`](docs/architecture/11-layering.md),**冲突时以它为准**。
 
-界面目前**仍然不发任何请求**、不写用户数据、不碰凭据、不执行外部命令。但**这不是"刻意不做"**:
-数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,缺的是**把它接进插件**
-(`apply` 目前既不 import `host/providers/**` 也不 import `host/service/**`)与
-**给 provider 一个 IO 端口**(HTTP 出站 + 本地文件读的围栏)。
+界面目前会发两类请求:**设置**(`/settings` 读写数据源与代理,存
+`<workspace>/.dsh-invest/settings.json`)与**行情**(`/data/:venue/bars`,经宿主缓存);
+更新检查只在用户点「检查更新」时发。它仍不碰凭据、不执行外部命令、不写宿主 domain。
+但**这不是"刻意不做"**:数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,
+缺的是**把它接进插件**(`apply` 目前既不 import `host/providers/**` 也不 import
+`host/service/**`)与**给 provider 一个 IO 端口**(HTTP 出站 + 本地文件读的围栏)。
 ⚠️ **存储路线已改（2026-10，见 [15](docs/architecture/15-cache-and-architecture.md) D-17）**：
 原先"接进 `apply` 的 `storageDomain`"那条路**已退役** —— 用户数据改存
 **工作区文件夹 + 全局文件夹下的本地文件**（权威是文件，不引入 cache 层、不用宿主 domain）。
@@ -71,6 +73,7 @@ CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差
 src/index.ts              host 半入口:只读路由 + apply
 src/config.ts             host 半的入口配置 schema(volatile 偏好)
 src/shared/prefs.ts       偏好的运行时单一真源(字段名/取值集合/默认值)
+src/shared/settings.ts    数据源/代理设置的纯模型(normalizeSettings,永不抛错)
 src/shared/stages.ts      投资全生命周期领域模型(双语,双半共享)
 src/shared/locale.ts      语言 id、双语文案类型与解析
 src/client/index.ts       浏览器半入口:注册 tab + 接语言与设置
@@ -94,6 +97,9 @@ src/shared/registry.ts    通用注册表(同 id 抛错 / disposer 身份检查 
 src/shared/errors.ts      describeError(此前被复制了四份)
 src/host/storage/         存储:声明与校验 / 门面三态 / 记录键编码 / 加载期往返自检
 src/host/providers/       数据源:provider 契约 / 严格 CSV / user-file / 注册表
+src/host/settings/        settings.json 存储(原子写) + 按工作区的运行时(设置/行情/更新)
+src/host/update/          检查 GitHub release/tag,失败折成可读结果
+src/host/feed/proxy.ts    出站 HTTP 代理(CONNECT 隧道;只支持 http://)
 src/host/service/         服务层:选源 + as-of 缓存 + 单飞 + 回声校验
 src/client/invest/        插件宿主(scope / service / geometry / window-layer)
 src/client/frame-batch.ts 每帧批处理原语(拖动与缩放共用;调度器必须注入)
@@ -181,8 +187,9 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
 
 ## 数据态约定
 
-**界面现在不发请求**（见「这是什么」），但偏好已经从 Host 流进来了，所以这套约定
-今天就有一条活的路径；接上行情/持仓时按同一套办。
+**设置与行情都已经是活的请求**（见「这是什么」）。设置面按上表分：图表页是展示面
+（读不到设置就 fail open 到文档里的标的），偏好对话框是编辑面（读不到就只说「正在
+读取」并给重试）；行情失败由图表的状态行回答。持仓/交易记录接入时按同一套办。
 
 一句话：**每一次读取都必须落到「数据」或「可重试的失败说明」，永远不落进永恒的转圈。**
 具体分两种面，处理**刻意不同**：

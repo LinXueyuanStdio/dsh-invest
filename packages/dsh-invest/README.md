@@ -114,15 +114,21 @@ dsh plugin --profile <profile> add /path/to/dsh-invest/packages/dsh-invest
 
 ## HTTP 接缝（可选能力）
 
-host 半在共享 webServer 上注册两条**只读**路由，**只允许 loopback**（非本机一律 403）：
+host 半在共享 webServer 上注册 `dsh-invest/*` 路由，**只允许 loopback**（非本机一律 403）：
 
 ```bash
 curl http://127.0.0.1:<port>/dsh-invest/health   # 存活 + 构建时间戳 + 阶段数
 curl http://127.0.0.1:<port>/dsh-invest/stages   # 完整阶段模型 JSON
+curl http://127.0.0.1:<port>/dsh-invest/chart    # 图表文档（GET 读 / POST 提交）
+curl 'http://127.0.0.1:<port>/dsh-invest/data/binance/bars?ticker=BTCUSDT&timeframe=60'
+curl http://127.0.0.1:<port>/dsh-invest/settings # 数据源与代理设置（GET / PUT）
+curl http://127.0.0.1:<port>/dsh-invest/update-check
 ```
 
-界面**不依赖**这两条路由：路由没注册时右侧栏照常渲染（拿不到数据就不显示数据，
-而不是白屏）。这条接缝是给后续接入真实数据留的位置。
+界面**不依赖**这些路由：路由没注册时右侧栏照常渲染（设置读不到时图表用文档里的
+标的继续画，对话框给出可重试的说明）。设置按工作区存在
+`<workspace>/.dsh-invest/settings.json`；代理只作用于 host 侧的行情与更新检查，
+且只支持 HTTP 代理（SOCKS 不在范围内）。
 
 ## 会话绑定（P0a 的边界）
 

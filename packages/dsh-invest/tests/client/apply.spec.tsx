@@ -41,6 +41,7 @@ vi.mock('../../src/client/chart/vela-controller.ts', () => ({
     getState: () => ({ symbol: 'BINANCE:BTCUSDT', timeframe: '60', bars: [], drawings: [] }),
     setSymbol: async () => { /* 不在这一层 */ },
     setTimeframe: async () => { /* 不在这一层 */ },
+    ensureProviders: () => { /* 不在这一层 */ },
     runScript: async () => ({ plots: [] }),
     addStudy: async () => { /* 不在这一层 */ },
     onDrawingsChange: () => () => { /* 不在这一层 */ },
@@ -56,6 +57,7 @@ vi.mock('../../src/client/chart/vela-controller.ts', () => ({
     coinbase: { lastAsOf: () => undefined },
     hyperliquid: { lastAsOf: () => undefined },
   },
+  lastAsOfOf: () => undefined,
   readDocumentTheme: () => 'light',
 }));
 

@@ -23,8 +23,10 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
+import type { InvestSettings } from '../../shared/settings.ts';
 import { createLru } from './lru.ts';
-import { normalizeBars, VENUES, type Venue } from './venues.ts';
+import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
+import { createVenues, normalizeBars, VENUES, type Venue } from './venues.ts';
 
 export { BINANCE, COINBASE, HYPERLIQUID, VENUES } from './venues.ts';
 export type { Venue, VenueInit, VenueQuery } from './venues.ts';
@@ -137,6 +139,67 @@ export function createFetchJson(
       throw error;
     }
   };
+}
+
+/**
+ * `createFetchJson` 的依赖面(代理与超时)。
+ *
+ * `createProxy` 是给测试的接缝:选中代理时用它造出站读取面,而不用真的拨号。
+ * 生产路径缺省就是 {@link createProxyFetch}。
+ */
+export interface FeedTransportOptions {
+  /** 注入的上游读取面;直连时用它(代理生效时**不**用它,免得绕过代理)。 */
+  readonly fetchImpl?: FetchImpl;
+  /** 超时毫秒数;缺省 10 秒。 */
+  readonly timeoutMs?: number;
+  /** 诊断出口(代理配置无效时用)。 */
+  readonly warn?: (message: string) => void;
+  /** 测试接缝:用给定代理造一个出站读取面。 */
+  readonly createProxy?: (endpoint: ProxyEndpoint) => FetchImpl;
+}
+
+/**
+ * 按设置造上游读取面。
+ *
+ * 代理**只在启用且地址合法时**生效:填了 `socks5://…` 或一个拼错的地址会回退到
+ * 直连并告警 —— 静默直连会让用户以为流量走了代理,静默失败则让行情整个不可用,
+ * 两者都比一句明确的告警坏。
+ * @param settings - 规整后的设置。
+ * @param options - 注入面。
+ * @returns 上游读取面。
+ */
+export function createFetchJsonFor(
+  settings: InvestSettings,
+  options: FeedTransportOptions = {},
+): FetchJson {
+  const endpoint = settings.proxy.enabled ? parseProxyUrl(settings.proxy.url) : undefined;
+  if (endpoint === undefined) {
+    if (settings.proxy.enabled) {
+      options.warn?.(`[dsh-invest] 代理地址不可用(只支持 http://),已回退直连:${settings.proxy.url}`);
+    }
+    return createFetchJson(options.fetchImpl, options.timeoutMs);
+  }
+  const proxied = (options.createProxy ?? createProxyFetch)(endpoint);
+  return createFetchJson(proxied, options.timeoutMs);
+}
+
+/**
+ * 按设置造一个宿主行情缓存。
+ *
+ * 每次设置变化都造一个新的实例(见 `host/settings/runtime.ts`):旧实例的 LRU 与
+ * 单飞属于旧配置,留着它等于让「改了 baseUrl」在第一次请求时被旧缓存盖掉。
+ * @param settings - 规整后的设置。
+ * @param options - 注入面。
+ * @returns 行情缓存。
+ */
+export function createHostFeedFor(
+  settings: InvestSettings,
+  options: FeedTransportOptions = {},
+): HostFeed {
+  return createHostFeed({
+    fetchJson: createFetchJsonFor(settings, options),
+    venues: createVenues(settings),
+  });
 }
 
 /** 宿主行情缓存。 */
