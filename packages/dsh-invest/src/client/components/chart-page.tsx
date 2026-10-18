@@ -665,14 +665,20 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     return saved;
   };
 
-  const replayIntervalMs = settings?.general.replayIntervalMs ?? 1000;
+  const replayIntervalMs = settings?.replay.intervalMs ?? 1000;
+  const replayAutoPlay = settings?.replay.autoPlay === true;
   const canReplay = status.kind === 'ready';
+
+  useEffect(() => {
+    controllerRef.current?.setReplayWatermark(settings?.replay.watermark ?? true);
+  }, [settings?.replay.watermark]);
 
   const startReplay = async (): Promise<void> => {
     const target = controllerRef.current;
     if (target === undefined) return;
     try {
       await target.replayStart();
+      if (replayAutoPlay) target.replayPlay(replayIntervalMs);
       setReplay(target.replayState());
     } catch (error) {
       setNotice(t('chart.replay.failed', { message: describeError(error) }));

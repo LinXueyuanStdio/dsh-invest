@@ -18,7 +18,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly replay: unknown;
     constructor() {
       state.created += 1;
-      this.cellValue = { chart: state.chart };
+      this.cellValue = { chart: state.chart, setReplayWatermarkVisible: vi.fn() };
       const replayState = {
         active: false, playing: false, cursorTime: null as number | null,
         remaining: 0, nextTime: null as number | null, intervalMs: 1000,
@@ -158,6 +158,9 @@ describe('指标与图表类型事件', () => {
     };
     await controller.addStudy(native);
     expect(fake.addNativeIndicator).toHaveBeenCalledWith('volume');
+    expect(onStudies).toHaveBeenLastCalledWith(expect.arrayContaining([
+      expect.objectContaining({ id: 's2', nativeType: 'volume', source: '' }),
+    ]));
 
     fake.chart.emit('indicator:inputs', { id: 's1' });
     fake.chart.emit('indicator:visibility', { id: 's1' });
@@ -179,6 +182,7 @@ describe('指标与图表类型事件', () => {
     expect(controller.replayState().playing).toBe(false);
     controller.replayStop();
     expect(controller.replayState().active).toBe(false);
+    controller.setReplayWatermark(false);
 
     controller.destroy();
     expect(state.created).toBe(1);

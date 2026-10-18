@@ -132,7 +132,7 @@ afterEach(() => {
 });
 
 describe('结构与打开', () => {
-  it('role=dialog + aria-modal,四个 tab,焦点在第一个控件上', async () => {
+  it('role=dialog + aria-modal,五个 tab,焦点在第一个控件上', async () => {
     const { view } = render();
     const dialog = q('[role="dialog"]');
     expect(dialog.getAttribute('aria-modal')).toBe('true');
@@ -140,6 +140,7 @@ describe('结构与打开', () => {
     expect(qa('.dsh-invest-dialog-tab').map((one) => one.textContent))
       .toEqual([
         DICT_ZH['prefs.tab.general'],
+        DICT_ZH['prefs.tab.replay'],
         DICT_ZH['prefs.tab.proxy'],
         DICT_ZH['prefs.tab.data'],
         DICT_ZH['prefs.tab.about'],
@@ -196,25 +197,43 @@ describe('结构与打开', () => {
 });
 
 describe('通用页', () => {
-  it('改回放速度/紧凑布局,保存后带上 general', async () => {
+  it('改紧凑布局,保存后带上 general', async () => {
     const { view, onSave } = render();
-    const select = q<HTMLSelectElement>('.dsh-invest-dialog-panel select');
-    await choose(select, '500');
     await click(q<HTMLInputElement>('.dsh-invest-dialog-panel input[type="checkbox"]'));
     await save();
     const saved = onSave.mock.calls.at(-1)![0] as InvestSettings;
-    expect(saved.general).toEqual({ replayIntervalMs: 500, compact: true });
+    expect(saved.general).toEqual({ compact: true });
     view.unmount();
   });
 
   it('恢复默认设置把草稿拉回出厂值', async () => {
     const { view, onSave } = render({
-      settings: { ...DEFAULT_SETTINGS, general: { replayIntervalMs: 2000, compact: true } },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        general: { compact: true },
+        replay: { intervalMs: 2000, autoPlay: true, watermark: false },
+      },
     });
     await click(qa('.dsh-invest-dialog-actions .dsh-invest-dialog-button')[0]!);
     await save();
     const saved = onSave.mock.calls.at(-1)![0] as InvestSettings;
     expect(saved.general).toEqual(DEFAULT_SETTINGS.general);
+    expect(saved.replay).toEqual(DEFAULT_SETTINGS.replay);
+    view.unmount();
+  });
+});
+
+describe('回放页', () => {
+  it('改速度/自动播放/水印,保存后带上 replay', async () => {
+    const { view, onSave } = render();
+    await tab(DICT_ZH['prefs.tab.replay']);
+    await choose(q<HTMLSelectElement>('.dsh-invest-dialog-panel select'), '500');
+    const switches = qa('.dsh-invest-dialog-panel input[type="checkbox"]');
+    await click(switches[0]!);
+    await click(switches[1]!);
+    await save();
+    const saved = onSave.mock.calls.at(-1)![0] as InvestSettings;
+    expect(saved.replay).toEqual({ intervalMs: 500, autoPlay: true, watermark: false });
     view.unmount();
   });
 });

@@ -560,7 +560,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     await press(q('.dsh-invest-dialog-state .dsh-invest-dialog-button'));
     await settle();
-    expect(document.querySelectorAll('.dsh-invest-dialog-tab')).toHaveLength(4);
+    expect(document.querySelectorAll('.dsh-invest-dialog-tab')).toHaveLength(5);
     view.unmount();
   });
 
@@ -583,7 +583,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     await press(view.query('.dsh-invest-chart-settings'));
     const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
-    await press(tabs[2] ?? null);
+    await press(tabs[3] ?? null);
     // 第二行(Coinbase)的「设为当前」。
     const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
     await press(use[1] ?? null);

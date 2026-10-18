@@ -113,4 +113,6 @@ export interface ChartController {
   replayPause(): void;
   /** 退出回放。 */
   replayStop(): void;
+  /** 显示/隐藏 Vela 自带的回放水印。 */
+  setReplayWatermark(visible: boolean): void;
 }
