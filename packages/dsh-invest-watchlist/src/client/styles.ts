@@ -28,7 +28,15 @@ const CSS = `
   --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
   --wl-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
   --wl-bg: var(--dsw-alias-bg-base, transparent);
+  /*
+   * 两种底色,用途不同:
+   *  · --wl-bg-soft 是宿主的一个**层**(浅色主题里几乎不透光)—— 浮层/输入框用它,
+   *    浮层必须挡住下面的数字;
+   *  · --wl-bg-hover 是**半透明染色** —— 表头、行 hover、选中项用它,浅色与深色
+   *    主题里都看得见那一点点灰。
+   */
   --wl-bg-soft: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
+  --wl-bg-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
   --wl-text: var(--dsw-alias-label-primary, #e6e8eb);
   --wl-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -64,13 +72,101 @@ const CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-watchlist-header {
+.dsh-invest-watchlist-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 4px;
+  flex: none;
+  height: 32px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--wl-border);
+}
+
+/* 弹层的定位锚:菜单/弹层跟着自己的图标走,不用算面板坐标。 */
+.dsh-invest-watchlist-toolbar-anchor {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.dsh-invest-watchlist-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--wl-text-soft);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-icon-button:hover {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+}
+
+.dsh-invest-watchlist-icon-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dsh-invest-watchlist-icon-button.is-open {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+  border-color: var(--wl-border);
+}
+
+.dsh-invest-watchlist-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.dsh-invest-watchlist-icon.is-spinning {
+  animation: dsh-invest-watchlist-spin 0.9s linear infinite;
+}
+
+.dsh-invest-watchlist-glyph {
+  font-size: 14px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+}
+
+@keyframes dsh-invest-watchlist-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 2px 8px;
+}
+
+/*
+ * 分组下拉只在分组栏隐藏时出现(见文件末尾的容器查询)。默认隐藏:宽面板里
+ * 分组栏已经回答了同一个问题。
+ */
+.dsh-invest-watchlist-group-select {
+  display: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 104px;
+  height: 24px;
+  padding: 0 4px;
+  color: var(--wl-text-soft);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
 }
 
 .dsh-invest-watchlist-title {
@@ -95,6 +191,10 @@ const CSS = `
   border: 1px solid var(--wl-border);
   border-radius: 6px;
   font: inherit;
+}
+
+.dsh-invest-watchlist-search::placeholder {
+  color: var(--wl-text-mute);
 }
 
 .dsh-invest-watchlist-button {
@@ -139,6 +239,60 @@ const CSS = `
   color: var(--wl-text-mute);
   border-bottom: 1px solid var(--wl-border);
   font-size: 11px;
+}
+
+/*
+ * 一行状态。用 block + inline 子节点而不是 flex:flex 容器上 text-overflow
+ * 不生效,窄面板里会硬裁掉半个字符。单行 + 省略号是这里的全部要求。
+ */
+.dsh-invest-watchlist-meta {
+  display: block;
+  flex: none;
+  height: 22px;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--wl-text-mute);
+  border-bottom: 1px solid var(--wl-border);
+  font-size: 11px;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-watchlist-meta-dot {
+  color: var(--wl-text-mute);
+  font-size: 9px;
+  vertical-align: 1px;
+}
+
+.dsh-invest-watchlist-meta-dot.is-live {
+  color: var(--wl-live);
+}
+
+.dsh-invest-watchlist-meta-dot.is-warn {
+  color: var(--wl-warn);
+}
+
+.dsh-invest-watchlist-meta-state {
+  color: var(--wl-text-soft);
+  font-weight: 500;
+}
+
+.dsh-invest-watchlist-meta-avg.is-up {
+  color: var(--wl-up);
+}
+
+.dsh-invest-watchlist-meta-avg.is-down {
+  color: var(--wl-down);
+}
+
+.dsh-invest-watchlist-meta-venue {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-watchlist-meta-time {
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-watchlist-banner {
@@ -195,7 +349,7 @@ const CSS = `
 
 .dsh-invest-watchlist-group.is-active {
   color: var(--wl-text);
-  background: var(--wl-bg-soft);
+  background: var(--wl-bg-hover);
 }
 
 .dsh-invest-watchlist-group.is-child {
@@ -234,16 +388,16 @@ const CSS = `
   --hcg-row-background: transparent;
   --hcg-background: transparent;
   --hcg-border-color: var(--wl-border);
-  --hcg-header-background: var(--wl-bg-soft);
+  --hcg-header-background: var(--wl-surface-soft);
   --hcg-header-color: var(--wl-text-mute);
   --hcg-header-font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
   --hcg-header-font-size: 10px;
   --hcg-header-font-weight: 500;
   --hcg-header-row-border-color: var(--wl-border);
   --hcg-row-border-color: var(--wl-border);
-  --hcg-cell-hover-background: var(--wl-bg-soft);
+  --hcg-cell-hover-background: var(--wl-bg-hover);
   --hcg-cell-hover-color: var(--wl-text);
-  --hcg-cell-hovered-row-background: var(--wl-bg-soft);
+  --hcg-cell-hovered-row-background: var(--wl-bg-hover);
   --hcg-cell-hovered-row-color: var(--wl-text);
 }
 
@@ -255,13 +409,13 @@ const CSS = `
   --hcg-cell-background: transparent;
   --hcg-row-background: transparent;
   --hcg-row-even-background: transparent;
-  --hcg-row-hover-background: var(--wl-bg-soft);
-  --hcg-cell-hover-background: var(--wl-bg-soft);
-  --hcg-cell-hovered-row-background: var(--wl-bg-soft);
+  --hcg-row-hover-background: var(--wl-bg-hover);
+  --hcg-cell-hover-background: var(--wl-bg-hover);
+  --hcg-cell-hovered-row-background: var(--wl-bg-hover);
   --hcg-table-background: transparent;
   --hcg-border-color: var(--wl-border);
   --hcg-row-border-color: var(--wl-border);
-  --hcg-header-background: var(--wl-bg-soft);
+  --hcg-header-background: var(--wl-surface-soft);
   --hcg-header-color: var(--wl-text-mute);
   --hcg-header-row-border-color: var(--wl-border);
   color: var(--wl-text);
@@ -282,7 +436,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-grid .hcg-table thead th {
-  background-color: var(--wl-bg-soft) !important;
+  background-color: var(--wl-surface-soft) !important;
   color: var(--wl-text-mute) !important;
 }
 
@@ -314,7 +468,7 @@ const CSS = `
 .dsh-invest-watchlist-grid .hcg-table thead th {
   height: 28px !important;
   padding: 0 8px;
-  background: var(--wl-bg-soft) !important;
+  background: var(--wl-surface-soft) !important;
   border-color: var(--wl-border) !important;
   color: var(--wl-text-mute) !important;
   font-size: 10px;
@@ -366,7 +520,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr:hover td {
-  background: var(--wl-bg-soft) !important;
+  background: var(--wl-bg-hover) !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td {
@@ -444,6 +598,20 @@ const CSS = `
 .dsh-invest-watchlist-detail-empty {
   color: var(--wl-text-mute);
   padding: 10px 0;
+}
+
+/* 没选中时的占位:28px 一行,而不是一块 96–46% 的空白详情区。 */
+.dsh-invest-watchlist-detail-hint {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--wl-text-mute);
+  border-top: 1px solid var(--wl-border);
+  font-size: 11px;
+  line-height: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dsh-invest-watchlist-detail-tabs {
@@ -527,10 +695,23 @@ const CSS = `
   z-index: 60;
   min-width: 160px;
   padding: 4px;
-  background: var(--dsw-alias-bg-elevated, #1e1f22);
+  background: var(--wl-bg-soft);
   border: 1px solid var(--wl-border);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+/*
+ * 挂在触发器下面的菜单(「更多」)。位置由触发器决定,不用算坐标,也不用 portal:
+ * 它是这个面板的一部分,z-index 只要压过表格。
+ */
+.dsh-invest-watchlist-menu.is-anchored {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
+  min-width: 196px;
+  background: var(--wl-bg-soft);
 }
 
 .dsh-invest-watchlist-menu-item {
@@ -548,19 +729,45 @@ const CSS = `
 
 .dsh-invest-watchlist-menu-item:hover {
   color: var(--wl-text);
-  background: var(--wl-bg-soft);
+  background: var(--wl-bg-hover);
 }
 
 .dsh-invest-watchlist-columns {
   position: absolute;
-  right: 10px;
-  top: 44px;
-  z-index: 50;
-  min-width: 150px;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 55;
+  min-width: 208px;
+  max-height: 340px;
+  overflow: auto;
   padding: 6px;
-  background: var(--dsw-alias-bg-elevated, #1e1f22);
+  background: var(--wl-bg-soft);
   border: 1px solid var(--wl-border);
   border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+/* 排序是「视图」的一部分:它跟列显隐共用一个弹层。 */
+.dsh-invest-watchlist-columns-sort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-sort-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  color: var(--wl-text-soft);
+  background: var(--wl-bg-hover);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
 }
 
 .dsh-invest-watchlist-check {
@@ -580,7 +787,7 @@ const CSS = `
   max-width: 70%;
   padding: 6px 10px;
   color: var(--wl-text);
-  background: var(--dsw-alias-bg-elevated, #1e1f22);
+  background: var(--wl-bg-soft);
   border: 1px solid var(--wl-border);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
@@ -601,20 +808,37 @@ const CSS = `
   color: inherit;
 }
 
-@container (max-width: 520px) {
-  .dsh-invest-watchlist-sidebar {
-    width: 104px;
-  }
-
-  .dsh-invest-watchlist-detail {
-    max-height: 52%;
-  }
-}
-
-@container (max-width: 360px) {
+/*
+ * 分组栏与分组下拉是**同一个**判断的两面:一个容器查询同时决定谁出现。分成两处
+ * (或用表格视口宽度去推)会让两者同时出现或同时消失。
+ */
+@container (max-width: 559px) {
   .dsh-invest-watchlist-sidebar {
     display: none;
   }
+
+  .dsh-invest-watchlist-group-select {
+    display: block;
+  }
+
+  .dsh-invest-watchlist-detail {
+    max-height: 58%;
+  }
+}
+
+/* 键盘可见的焦点环:宿主没有全局焦点样式,不给的话 Tab 走一遍看不出在哪。 */
+.dsh-invest-watchlist-button:focus-visible,
+.dsh-invest-watchlist-icon-button:focus-visible,
+.dsh-invest-watchlist-menu-item:focus-visible,
+.dsh-invest-watchlist-group:focus-visible,
+.dsh-invest-watchlist-detail-tab:focus-visible,
+.dsh-invest-watchlist-search:focus-visible,
+.dsh-invest-watchlist-group-select:focus-visible,
+.dsh-invest-watchlist-sort-select:focus-visible,
+.dsh-invest-watchlist-check input:focus-visible,
+.dsh-invest-watchlist-grid .hcg-table tbody td:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: -1px;
 }
 `;
 

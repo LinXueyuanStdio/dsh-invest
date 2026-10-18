@@ -5,6 +5,26 @@
  * 纯查询函数(过滤/排序/统计)与 Grid 适配器。所有写都经 store → 核心
  * `/dsh-invest/watchlist`,没有第二条数据通路。
  *
+ * ## 一行控制件 + 一行状态
+ *
+ * 面板顶部只有**一行**控制件(搜索 / 分组下拉 / 刷新 / 视图 / 更多),下面一行
+ * 状态:新鲜度 · 只数 · 均涨跌 · 数据源 · 更新时间。导入/导出/重置/在工作台打开
+ * 收进「更多」菜单 —— 它们是低频动作,与刷新并列时会把高频的那几个挤到第二行。
+ *
+ * 状态行取代了页脚里的计数:同一个数字只出现在一个地方。页脚只剩 Highcharts 的
+ * 署名(它的许可证要求显示)。
+ *
+ * ## 分组下拉与分组栏是同一个判断
+ *
+ * 分组栏是否隐藏、分组下拉是否出现,都由**同一个**容器查询(559px)决定。改用表格
+ * 视口宽度去推这两个会自我循环(藏了分组栏 → 表格变宽 → 分组栏又该出现),而容器
+ * 查询量的是面板本身,与自己的子节点无关。
+ *
+ * ## 排序是「视图」的一部分
+ *
+ * 排序列与列显隐共用那个弹层,所以工具栏只剩 4 个控制件。表头点击排序接管这件事
+ * 时(交互改动),这里只需删掉弹层里的那个下拉。
+ *
  * ## 0 / 1 / 1,234 / 10,000 行
  *
  * 行数只出现在 `items.length` 与可见窗口计算里,没有常量上限。表格只把当前视图
@@ -27,10 +47,12 @@ import {
   useState,
   useSyncExternalStore,
   type ReactElement,
+  type ReactNode,
 } from 'react';
 import type {
   InvestScope,
   InvestWorkbenchServiceLike,
+  WatchlistGroup,
 } from 'dsh-invest/client/service';
 import { WATCHLIST_WINDOW_ID } from '../constants.ts';
 import { createWatchlistApi, type FetchLike } from '../api.ts';
@@ -59,7 +81,7 @@ import {
   type WatchlistSettingsStore,
 } from '../settings.ts';
 import { GridTable } from './grid-table.tsx';
-import { GroupTree } from './group-tree.tsx';
+import { GroupTree, showAllRow } from './group-tree.tsx';
 import { DetailPanel } from './detail-panel.tsx';
 import { ContextMenu } from './context-menu.tsx';
 import {
@@ -127,6 +149,133 @@ function useTableWidth(): [(node: HTMLDivElement | null) => void, number] {
   return [ref, width];
 }
 
+/** 能装任何元素 ref 的结构类型(React 18 的 `useRef` 返回只读 current)。 */
+interface ElementRef {
+  readonly current: HTMLElement | null;
+}
+
+/**
+ * 弹层的关闭约定:Esc 关闭并把焦点还给触发器,外部 pointerdown 关闭。
+ *
+ * pointerdown 在捕获阶段**早于** click:不放行触发器自己的话,点「⋯」会先关再开,
+ * 看起来像点不动;不放行弹层内部的话,菜单项会在 click 到达之前被卸载。
+ * @param open - 是否打开。
+ * @param panel - 弹层节点。
+ * @param trigger - 触发器节点。
+ * @param close - 关闭回调;参数表示是否把焦点还给触发器。
+ */
+function useDismiss(
+  open: boolean,
+  panel: ElementRef,
+  trigger: ElementRef,
+  close: (returnFocus: boolean) => void,
+): void {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointer = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (panel.current?.contains(target) === true) return;
+      if (trigger.current?.contains(target) === true) return;
+      close(false);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') close(true);
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, panel, trigger, close]);
+}
+
+/** 状态词:四种新鲜度各一条字典。 */
+const FRESHNESS_KEYS = {
+  waiting: 'chrome.waiting',
+  cached: 'chrome.cached',
+  simulated: 'surface.simulated',
+  live: 'chrome.live',
+} as const;
+
+/** 状态行的分隔符(与设计稿一致:中点两侧各一个空格)。 */
+const META_SEPARATOR = ' · ';
+
+/**
+ * 分组下拉的选项:父分组在前,子分组缩进跟在父分组后面(与分组树同一顺序)。
+ * @param groups - 全部分组。
+ * @returns `id` 与显示名。
+ */
+function groupOptions(groups: readonly WatchlistGroup[]): Array<{ id: string; label: string }> {
+  const options: Array<{ id: string; label: string }> = [];
+  const layer = (parentId: string | null, depth: number): void => {
+    const level = groups
+      .filter((group) => (group.parentId ?? null) === parentId)
+      .sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name));
+    for (const group of level) {
+      options.push({ id: group.id, label: `${depth === 0 ? '' : '└ '}${group.name}` });
+      layer(group.id, depth + 1);
+    }
+  };
+  layer(null, 0);
+  return options;
+}
+
+/** 刷新图标:空闲是圆箭头,刷新中是缺口圆环(CSS 让它转起来)。 */
+function RefreshGlyph(props: { spinning: boolean }): ReactElement {
+  if (props.spinning) {
+    return createElement('svg', {
+      className: 'dsh-invest-watchlist-icon is-spinning',
+      viewBox: '0 0 16 16',
+      'aria-hidden': 'true',
+      'data-testid': 'refresh-spinner',
+    },
+    createElement('circle', {
+      cx: 8,
+      cy: 8,
+      r: 5.6,
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 1.8,
+      strokeDasharray: '26 10',
+      strokeLinecap: 'round',
+    }));
+  }
+  return createElement('svg', {
+    className: 'dsh-invest-watchlist-icon',
+    viewBox: '0 0 16 16',
+    'aria-hidden': 'true',
+  },
+  createElement('path', {
+    d: 'M13.2 8a5.2 5.2 0 1 1-1.7-3.9',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.6,
+    strokeLinecap: 'round',
+  }),
+  createElement('path', {
+    d: 'M13.4 2.6v3.2H10.2',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.6,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  }));
+}
+
+/** 列图标:三根竖条。 */
+function ColumnsGlyph(): ReactElement {
+  return createElement('svg', {
+    className: 'dsh-invest-watchlist-icon',
+    viewBox: '0 0 16 16',
+    'aria-hidden': 'true',
+  },
+  createElement('rect', { x: 2, y: 3, width: 3, height: 10, rx: 1, fill: 'currentColor' }),
+  createElement('rect', { x: 6.5, y: 3, width: 3, height: 10, rx: 1, fill: 'currentColor', opacity: 0.65 }),
+  createElement('rect', { x: 11, y: 3, width: 3, height: 10, rx: 1, fill: 'currentColor', opacity: 0.4 }));
+}
+
 /**
  * 自选表面。
  * @param props - 作用域、可见性、核心服务与偏好。
@@ -139,12 +288,31 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [groupId, setGroupId] = useState<string>(GROUP_ALL);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [toast, setToast] = useState<string | undefined>(undefined);
   /** 裸代码补 venue:与服务面/图表同一份 `activeProvider`。 */
   const [activeVenue, setActiveVenue] = useState('binance');
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [tableRef, tableWidth] = useTableWidth();
+  /*
+   * 两个弹层各记一对(触发器, 面板):关闭时把焦点还给触发器,焦点不会掉到
+   * body 上 —— 用键盘的人按 Esc 之后要能继续从「⋯」往下走。
+   */
+  const columnsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const columnsPanelRef = useRef<HTMLDivElement | null>(null);
+  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
+  const morePanelRef = useRef<HTMLDivElement | null>(null);
+  const closeColumns = useCallback((returnFocus: boolean): void => {
+    setColumnsOpen(false);
+    if (returnFocus) columnsButtonRef.current?.focus();
+  }, []);
+  const closeMore = useCallback((returnFocus: boolean): void => {
+    setMoreOpen(false);
+    if (returnFocus) moreButtonRef.current?.focus();
+  }, []);
+  useDismiss(columnsOpen, columnsPanelRef, columnsButtonRef, closeColumns);
+  useDismiss(moreOpen, morePanelRef, moreButtonRef, closeMore);
 
   const api = useMemo(() => createWatchlistApi({
     fetcher: browserFetch,
@@ -198,6 +366,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const activeGroup = groupId === GROUP_ALL || groups.some((group) => group.id === groupId)
     ? groupId
     : GROUP_ALL;
+  /*
+   * 只有一个分组时,「全部」与它就是同一批 membership,分组树不画那一行。过滤仍走
+   * 「全部」(空态文案才说「自选为空」而不是「这个分组里没有」),但树与下拉要指到
+   * 那个分组 —— 不能让选中态指着一个画不出来的哨兵 id。
+   */
+  const soleGroup = groups.length === 1 ? groups[0] : undefined;
+  const shownGroup = activeGroup === GROUP_ALL && soleGroup !== undefined ? soleGroup.id : activeGroup;
   const view = document?.view;
   const sort = view?.sort ?? { key: 'order', dir: 'asc' as const };
   const sortKind = columnKind(sort.key);
@@ -325,7 +500,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   };
 
   const reset = async (): Promise<void> => {
-    if (typeof globalThis.confirm === 'function' && !globalThis.confirm(t('action.reset'))) return;
+    if (typeof globalThis.confirm === 'function' && !globalThis.confirm(t('chrome.reset'))) return;
     const ok = await store.replace(emptyDocument(Date.now(), t('tab.title')));
     if (ok) notify(t('notice.reset'));
   };
@@ -439,12 +614,55 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : state.source === 'default'
       ? t('surface.sourceDefault')
       : undefined;
-  const simulated = [...state.quotes.values()].some((quote) => quote.providerId.endsWith(':simulated'));
-  const updated = state.lastUpdated === 0
+
+  /*
+   * 状态行的五个字段:新鲜度 · 只数 · 均涨跌 · 数据源 · 更新时间。
+   *
+   * 新鲜度的优先级是「没有行情」>「过期」>「模拟」>「实时」:后两种分辨不出时
+   * 先说更能防止误读的那个。过期(缓存)与模拟都会让用户拿错数,实时不会。
+   */
+  const quoteList = useMemo(() => [...state.quotes.values()], [state.quotes]);
+  const simulated = quoteList.some((quote) => quote.providerId.endsWith(':simulated'));
+  const freshness: keyof typeof FRESHNESS_KEYS = quoteList.length === 0
+    ? 'waiting'
+    : state.stale
+      ? 'cached'
+      : simulated
+        ? 'simulated'
+        : 'live';
+  const avgPct = stats.get(GROUP_ALL)?.avgPct;
+  // 平均值永远带两位小数与符号(与表格里的涨跌幅同一种写法),零不带 +。
+  const avgText = avgPct === undefined
+    ? undefined
+    : t('chrome.avg', { pct: `${avgPct > 0 ? '+' : ''}${avgPct.toFixed(2)}%` });
+  const avgSign = avgPct === undefined || avgPct === 0 ? 'flat' : (avgPct > 0 ? 'up' : 'down');
+  /*
+   * 数据源:行情自带 `market` 就用它;没有就退回 providerId 的本地段
+   * (`<plugin>:<local>`)。多个来源一起列出 —— 混源时只报第一个是在替用户猜。
+   */
+  const venue = useMemo(() => {
+    const seen = new Set<string>();
+    for (const quote of state.quotes.values()) {
+      const market = quote.market?.trim();
+      if (market !== undefined && market !== '') {
+        seen.add(market.toUpperCase());
+        continue;
+      }
+      const provider = quote.providerId;
+      const local = provider.includes(':') ? provider.slice(provider.lastIndexOf(':') + 1) : provider;
+      if (local !== '') seen.add(local.toUpperCase());
+    }
+    return [...seen].join(' / ');
+  }, [state.quotes]);
+  const updatedAt = state.lastUpdated === 0
     ? t('surface.neverUpdated')
-    : t('surface.lastUpdated', {
-      time: new Date(state.lastUpdated).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US'),
+    : new Date(state.lastUpdated).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
     });
+  const updatedTitle = state.lastUpdated === 0 ? updatedAt : t('surface.lastUpdated', { time: updatedAt });
 
   if (state.status === 'loading' && document === undefined) {
     return createElement('div', { className: 'dsh-invest-watchlist-root', 'data-testid': 'watchlist-surface' },
@@ -470,32 +688,36 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ? t('surface.emptyGroup', { group: groups.find((group) => group.id === activeGroup)?.name ?? activeGroup })
       : t('surface.empty');
 
-  return createElement('div', {
-    className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}${prefs.colorScheme === 'intl' ? ' is-intl' : ''}`,
-    'data-testid': 'watchlist-surface',
+  const toggleColumns = (): void => {
+    setColumnsOpen((open) => !open);
+    setMoreOpen(false);
+  };
+  const toggleMore = (): void => {
+    setMoreOpen((open) => !open);
+    setColumnsOpen(false);
+  };
+
+  /*
+   * 弹层挂在触发器旁边(不是根上):定位跟着图标走,面板变宽变窄都不用算坐标。
+   * 排序与列显隐都是「视图」,共用一个弹层,工具栏才只剩 4 个控制件。
+   */
+  const columnsPopover = createElement('div', {
+    ref: columnsPanelRef,
+    className: 'dsh-invest-watchlist-columns',
+    role: 'group',
+    'aria-label': t('surface.columns'),
+    'data-testid': 'columns-popover',
   },
-  toast === undefined
-    ? null
-    : createElement('div', { className: 'dsh-invest-watchlist-toast', role: 'status' }, toast),
-  createElement('div', { className: 'dsh-invest-watchlist-header' },
-    createElement('span', { className: 'dsh-invest-watchlist-title' }, t('tab.title')),
-    createElement('input', {
-      ref: searchRef,
-      className: 'dsh-invest-watchlist-search',
-      type: 'search',
-      value: q,
-      placeholder: t('surface.search'),
-      'aria-label': t('surface.search'),
-      onChange: (event: { target: { value: string } }) => setQ(event.target.value),
-    }),
+  createElement('div', { className: 'dsh-invest-watchlist-columns-sort' },
     createElement('select', {
-      className: 'dsh-invest-watchlist-search',
+      className: 'dsh-invest-watchlist-sort-select',
+      'data-testid': 'sort-select',
+      'aria-label': t('chrome.sort'),
+      title: t('chrome.sort'),
       value: sortKind,
-      'aria-label': t('surface.columns'),
       onChange: (event: { target: { value: string } }) => {
         if (document === undefined) return;
-        const next = withSort(view, event.target.value, sort.dir);
-        void store.setView(next);
+        void store.setView(withSort(view, event.target.value, sort.dir));
       },
     }, ...columns.filter((column) => column.visible).map((column) => createElement('option', {
       key: column.contribution.id,
@@ -505,47 +727,227 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       : column.contribution.title))),
     createElement('button', {
       type: 'button',
-      className: 'dsh-invest-watchlist-button',
+      className: 'dsh-invest-watchlist-icon-button',
+      'data-testid': 'sort-dir',
+      'aria-label': t('chrome.sortDir'),
+      title: t('chrome.sortDir'),
       'aria-pressed': sort.dir === 'desc',
       onClick: () => {
         if (document === undefined) return;
-        const next = withSort(view, sortKind, sort.dir === 'asc' ? 'desc' : 'asc');
-        void store.setView(next);
+        void store.setView(withSort(view, sortKind, sort.dir === 'asc' ? 'desc' : 'asc'));
       },
-    }, sort.dir === 'asc' ? '↑' : '↓'),
+    }, createElement('span', {
+      className: 'dsh-invest-watchlist-glyph',
+      'aria-hidden': 'true',
+    }, sort.dir === 'asc' ? '↑' : '↓'))),
+  ...columns.map((column: ResolvedColumn) => createElement('div', {
+    key: column.contribution.id,
+    className: 'dsh-invest-watchlist-check',
+  },
+  createElement('input', {
+    type: 'checkbox',
+    checked: column.visible,
+    // 复选框与它的文字是兄弟节点,不给 accessible name 的话读屏只念「复选框」。
+    'aria-label': typeof column.contribution.title === 'function'
+      ? column.contribution.title()
+      : column.contribution.title,
+    onChange: (event: { target: { checked: boolean } }) => {
+      if (document === undefined) return;
+      void store.setView(withColumnVisibility(view, columns, column.contribution.id, event.target.checked));
+    },
+  }),
+  createElement('span', null, typeof column.contribution.title === 'function'
+    ? column.contribution.title()
+    : column.contribution.title),
+  createElement('input', {
+    type: 'number',
+    min: 40,
+    max: 600,
+    value: column.width,
+    style: { width: '52px' },
+    'aria-label': `${column.contribution.id} width`,
+    onChange: (event: { target: { value: string } }) => {
+      if (document === undefined) return;
+      void store.setView(withColumnWidth(view, columns, column.contribution.id, Number(event.target.value)));
+    },
+  }),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-icon-button',
+    'aria-label': `${column.contribution.id} up`,
+    onClick: () => {
+      if (document === undefined) return;
+      void store.setView(moveColumn(view, columns, column.contribution.id, -1));
+    },
+  }, '↑'),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-icon-button',
+    'aria-label': `${column.contribution.id} down`,
+    onClick: () => {
+      if (document === undefined) return;
+      void store.setView(moveColumn(view, columns, column.contribution.id, 1));
+    },
+  }, '↓'))));
+
+  const moreMenu = createElement('div', {
+    ref: morePanelRef,
+    className: 'dsh-invest-watchlist-menu is-anchored',
+    role: 'menu',
+    'aria-label': t('chrome.more'),
+    'data-testid': 'more-menu',
+  },
+  props.invest?.features.includes('windowType') === true
+    ? createElement('button', {
+      type: 'button',
+      role: 'menuitem',
+      className: 'dsh-invest-watchlist-menu-item',
+      'data-action': 'open-window',
+      onClick: () => { closeMore(false); openWorkbench(); },
+    }, t('chrome.openWindow'))
+    : null,
+  createElement('button', {
+    type: 'button',
+    role: 'menuitem',
+    className: 'dsh-invest-watchlist-menu-item',
+    'data-action': 'import',
+    onClick: () => { closeMore(false); void importDocument(); },
+  }, t('chrome.import')),
+  createElement('button', {
+    type: 'button',
+    role: 'menuitem',
+    className: 'dsh-invest-watchlist-menu-item',
+    'data-action': 'export',
+    onClick: () => { closeMore(false); exportDocument(); },
+  }, t('chrome.export')),
+  createElement('button', {
+    type: 'button',
+    role: 'menuitem',
+    className: 'dsh-invest-watchlist-menu-item',
+    'data-action': 'reset',
+    onClick: () => { closeMore(false); void reset(); },
+  }, t('chrome.reset')));
+
+  const metaSegments: ReactNode[] = [
+    createElement('span', {
+      key: 'state',
+      className: 'dsh-invest-watchlist-meta-state',
+      'data-freshness': freshness,
+    }, t(FRESHNESS_KEYS[freshness])),
+    createElement('span', { key: 'count' }, t('surface.count', { n: items.length })),
+  ];
+  if (avgText !== undefined) {
+    metaSegments.push(createElement('span', {
+      key: 'avg',
+      className: `dsh-invest-watchlist-meta-avg is-${avgSign}`,
+      'data-testid': 'meta-avg',
+    }, avgText));
+  }
+  if (venue !== '') {
+    metaSegments.push(createElement('span', {
+      key: 'venue',
+      className: 'dsh-invest-watchlist-meta-venue',
+      'data-testid': 'meta-venue',
+    }, venue));
+  }
+  metaSegments.push(createElement('span', {
+    key: 'time',
+    className: 'dsh-invest-watchlist-meta-time',
+    title: updatedTitle,
+    'data-testid': 'meta-time',
+  }, updatedAt));
+  const metaChildren: ReactNode[] = [
+    createElement('span', {
+      key: 'dot',
+      className: `dsh-invest-watchlist-meta-dot is-${freshness === 'live' ? 'live' : 'warn'}`,
+      'aria-hidden': 'true',
+    }, '●'),
+    ' ',
+  ];
+  metaSegments.forEach((segment, index) => {
+    if (index > 0) metaChildren.push(META_SEPARATOR);
+    metaChildren.push(segment);
+  });
+
+  return createElement('div', {
+    className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}${prefs.colorScheme === 'intl' ? ' is-intl' : ''}`,
+    'data-testid': 'watchlist-surface',
+  },
+  toast === undefined
+    ? null
+    : createElement('div', { className: 'dsh-invest-watchlist-toast', role: 'status' }, toast),
+  createElement('div', {
+    className: 'dsh-invest-watchlist-toolbar',
+    role: 'toolbar',
+    'aria-label': t('tab.title'),
+    'data-testid': 'watchlist-toolbar',
+  },
+  createElement('input', {
+    ref: searchRef,
+    className: 'dsh-invest-watchlist-search',
+    type: 'search',
+    value: q,
+    placeholder: t('surface.search'),
+    'aria-label': t('surface.search'),
+    onChange: (event: { target: { value: string } }) => setQ(event.target.value),
+  }),
+  createElement('select', {
+    className: 'dsh-invest-watchlist-group-select',
+    'data-testid': 'group-select',
+    'aria-label': t('surface.groups'),
+    title: t('surface.groups'),
+    value: shownGroup,
+    onChange: (event: { target: { value: string } }) => setGroupId(event.target.value),
+  },
+  showAllRow(groups)
+    ? createElement('option', { key: GROUP_ALL, value: GROUP_ALL }, t('group.all'))
+    : null,
+  ...groupOptions(groups).map((option) => createElement('option', {
+    key: option.id,
+    value: option.id,
+  }, option.label))),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-icon-button',
+    'data-testid': 'refresh-button',
+    'aria-label': t('chrome.refresh'),
+    title: state.refreshing ? t('surface.refreshing') : t('surface.refresh'),
+    disabled: state.refreshing,
+    onClick: () => { void store.refresh(); },
+  }, createElement(RefreshGlyph, { spinning: state.refreshing })),
+  createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor' },
     createElement('button', {
       type: 'button',
-      className: 'dsh-invest-watchlist-button',
-      onClick: () => setColumnsOpen((open) => !open),
-    }, t('surface.columns')),
+      ref: columnsButtonRef,
+      className: `dsh-invest-watchlist-icon-button${columnsOpen ? ' is-open' : ''}`,
+      'data-testid': 'columns-button',
+      'aria-label': t('chrome.columns'),
+      title: t('chrome.columns'),
+      // 弹层里是复选框与排序,不是菜单:用 disclosure 语义(expanded)而不是 haspopup。
+      'aria-expanded': columnsOpen,
+      onClick: toggleColumns,
+    }, createElement(ColumnsGlyph, null)),
+    columnsOpen ? columnsPopover : null),
+  createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor' },
     createElement('button', {
       type: 'button',
-      className: 'dsh-invest-watchlist-button',
-      disabled: state.refreshing,
-      onClick: () => { void store.refresh(); },
-    }, state.refreshing ? t('surface.refreshing') : t('surface.refresh')),
-    props.invest?.features.includes('windowType') === true
-      ? createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-button',
-        onClick: openWorkbench,
-      }, t('surface.openWindow'))
-      : null,
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-button',
-      onClick: () => { void importDocument(); },
-    }, t('action.import')),
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-button',
-      onClick: exportDocument,
-    }, t('action.export')),
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-button',
-      onClick: () => { void reset(); },
-    }, t('action.reset'))),
+      ref: moreButtonRef,
+      className: `dsh-invest-watchlist-icon-button${moreOpen ? ' is-open' : ''}`,
+      'data-testid': 'more-button',
+      'aria-label': t('chrome.more'),
+      title: t('chrome.more'),
+      'aria-haspopup': 'menu',
+      'aria-expanded': moreOpen,
+      onClick: toggleMore,
+    }, createElement('span', {
+      className: 'dsh-invest-watchlist-glyph',
+      'aria-hidden': 'true',
+    }, '\u22ef')),
+    moreOpen ? moreMenu : null)),
+  createElement('div', {
+    className: 'dsh-invest-watchlist-meta',
+    'data-testid': 'watchlist-meta',
+  }, ...metaChildren),
   sourceBanner === undefined ? null : createElement('div', {
     className: 'dsh-invest-watchlist-banner is-warning',
   }, sourceBanner),
@@ -559,16 +961,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClick: () => { void store.refresh(); },
     }, t('surface.retry'))
     : null),
-  createElement('div', { className: 'dsh-invest-watchlist-status' },
-    state.stale ? createElement('span', null, t('surface.stale')) : null,
-    createElement('span', null, updated),
-    createElement('span', null, t('surface.count', { n: items.length })),
-    simulated ? createElement('span', null, t('surface.simulated')) : null),
   createElement('div', { className: 'dsh-invest-watchlist-content' },
     createElement(GroupTree, {
       groups,
       stats,
-      activeGroup,
+      activeGroup: shownGroup,
       t,
       onSelect: (id: string) => setGroupId(id),
     }),
@@ -590,15 +987,24 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             onContextMenu: (item: { id: string }, x: number, y: number) => setMenu({ x, y, itemId: item.id }),
             onKeyDown,
           })),
-      createElement(DetailPanel, {
-        ...(selectedItem === undefined ? {} : { item: selectedItem }),
-        ...(selectedQuote === undefined ? {} : { quote: selectedQuote }),
-        ...(document?.labels === undefined ? {} : { labels: document.labels }),
-        tabs: registry?.snapshot().detailTabs ?? [],
-        t,
-        locale,
-        colorScheme: prefs.colorScheme,
-      }))),
+      /*
+       * 没选中时只留一条 28px 的提示:空白详情区会占掉表格近一半高度,而它一个
+       * 字都没说。选中后仍交给 DetailPanel(它的内容是详情页自己的事)。
+       */
+      selectedItem === undefined
+        ? createElement('div', {
+          className: 'dsh-invest-watchlist-detail-hint',
+          'data-testid': 'detail-hint',
+        }, t('surface.selectHint'))
+        : createElement(DetailPanel, {
+          item: selectedItem,
+          ...(selectedQuote === undefined ? {} : { quote: selectedQuote }),
+          ...(document?.labels === undefined ? {} : { labels: document.labels }),
+          tabs: registry?.snapshot().detailTabs ?? [],
+          t,
+          locale,
+          colorScheme: prefs.colorScheme,
+        }))),
   createElement('div', { className: 'dsh-invest-watchlist-add' },
     createElement('input', {
       className: 'dsh-invest-watchlist-search',
@@ -613,56 +1019,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       className: 'dsh-invest-watchlist-button is-primary',
       onClick: () => { void addDraft(); },
     }, t('surface.add'))),
-  columnsOpen
-    ? createElement('div', { className: 'dsh-invest-watchlist-columns' },
-      ...columns.map((column: ResolvedColumn) => createElement('div', {
-        key: column.contribution.id,
-        className: 'dsh-invest-watchlist-check',
-      },
-      createElement('input', {
-        type: 'checkbox',
-        checked: column.visible,
-        onChange: (event: { target: { checked: boolean } }) => {
-          if (document === undefined) return;
-          void store.setView(withColumnVisibility(view, columns, column.contribution.id, event.target.checked));
-        },
-      }),
-      createElement('span', null, typeof column.contribution.title === 'function'
-        ? column.contribution.title()
-        : column.contribution.title),
-      createElement('input', {
-        type: 'number',
-        min: 40,
-        max: 600,
-        value: column.width,
-        style: { width: '52px' },
-        'aria-label': `${column.contribution.id} width`,
-        onChange: (event: { target: { value: string } }) => {
-          if (document === undefined) return;
-          void store.setView(withColumnWidth(view, columns, column.contribution.id, Number(event.target.value)));
-        },
-      }),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-button',
-        'aria-label': `${column.contribution.id} up`,
-        onClick: () => {
-          if (document === undefined) return;
-          void store.setView(moveColumn(view, columns, column.contribution.id, -1));
-        },
-      }, '↑'),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-button',
-        'aria-label': `${column.contribution.id} down`,
-        onClick: () => {
-          if (document === undefined) return;
-          void store.setView(moveColumn(view, columns, column.contribution.id, 1));
-        },
-      }, '↓'))))
-    : null,
+  /* 页脚只剩 Highcharts 的署名(许可证要求);计数已经在状态行里,不再写第二遍。 */
   createElement('div', { className: 'dsh-invest-watchlist-footer' },
-    createElement('span', null, t('surface.count', { n: items.length })),
     createElement('span', null, 'Powered by Highcharts Grid Lite')),
   menu === null
     ? null
