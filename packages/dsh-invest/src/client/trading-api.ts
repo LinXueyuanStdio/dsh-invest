@@ -124,6 +124,7 @@ export interface TradingApi {
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
   accountPositions(accountId: string): Promise<readonly PositionView[]>;
   accountSummary(accountId: string): Promise<AccountSummary>;
+  listRiskPolicies(): Promise<readonly { id: string; version?: string }[]>;
   addAccountToPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
@@ -310,6 +311,12 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     async setKillSwitch(runId, latched) {
       await post(`/runs/${encodeURIComponent(runId)}/kill-switch`, { latched });
+    },
+
+    async listRiskPolicies() {
+      const body = await request('/risk-policies');
+      const policies = Array.isArray(body['policies']) ? body['policies'] : [];
+      return policies.filter((entry): entry is { id: string; version?: string } => typeof entry === 'object' && entry !== null && typeof (entry as { id?: unknown }).id === 'string');
     },
 
     async listExecutors() {

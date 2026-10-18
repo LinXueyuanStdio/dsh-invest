@@ -166,6 +166,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
   const [positions, setPositions] = useState<readonly PositionView[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
+  const [riskPolicies, setRiskPolicies] = useState<readonly { id: string; version?: string }[]>([]);
   const [triggerInstrument, setTriggerInstrument] = useState('BTC/USDT');
   const [triggerThreshold, setTriggerThreshold] = useState('100');
   const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
@@ -197,13 +198,14 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       return;
     }
     try {
-      const [next, available] = await Promise.all([client.readState(), client.listExecutors()]);
+      const [next, available, policies] = await Promise.all([client.readState(), client.listExecutors(), client.listRiskPolicies()]);
       setState(next);
       const firstAccount = next.accounts.items[0];
       setAccountId((current) => next.accounts.items.some((account) => account.id === current) ? current : firstAccount?.id ?? '');
       const firstPortfolio = next.portfolios.items[0];
       setPortfolioId((current) => next.portfolios.items.some((portfolio) => portfolio.id === current) ? current : firstPortfolio?.id ?? 'main');
       setExecutors(available.length === 0 ? [{ id: 'paper', modes: ['paper'] }] : available);
+      setRiskPolicies(policies);
       setError(undefined);
       const firstRun = next.runs[0];
       setSelectedRun((current) => current === '' && firstRun !== undefined ? firstRun.id : current);
@@ -596,6 +598,16 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 </div>
               </div>
             )}
+          </section>
+
+          <section className="dsh-invest-trade-section">
+            <h3>{t('trading.riskPolicies')}</h3>
+            <ul className="dsh-invest-trade-list">
+              {riskPolicies.map((policy) => (
+                <li key={policy.id} className="dsh-invest-trade-muted">{policy.id}{policy.version === undefined ? '' : ` · v${policy.version}`}</li>
+              ))}
+              {riskPolicies.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
+            </ul>
           </section>
 
           <section className="dsh-invest-trade-section">

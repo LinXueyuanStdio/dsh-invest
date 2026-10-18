@@ -108,6 +108,12 @@ describe('trading api', () => {
     await expect(apiWith({}).api.accountSummary('a1')).rejects.toThrow('缺 summary');
   });
 
+  it('lists risk policies', async () => {
+    const { api } = apiWith({ policies: [{ id: 'core:limits', version: '1' }] });
+    await expect(api.listRiskPolicies()).resolves.toEqual([{ id: 'core:limits', version: '1' }]);
+    await expect(apiWith({}).api.listRiskPolicies()).resolves.toEqual([]);
+  });
+
   it('lists, adds and removes triggers', async () => {
     const list = apiWith({ triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC', kind: 'price.cross', threshold: 1, cooldownMs: 0 }] });
     await expect(list.api.listTriggers('r1')).resolves.toHaveLength(1);
