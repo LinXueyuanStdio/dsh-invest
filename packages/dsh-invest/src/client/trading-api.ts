@@ -51,6 +51,7 @@ export interface CreateRunInput {
   readonly name: string;
   readonly slug?: string;
   readonly riskMode?: 'autonomous' | 'human-approval';
+  readonly sessionId?: string;
 }
 
 /** 下单入参。 */

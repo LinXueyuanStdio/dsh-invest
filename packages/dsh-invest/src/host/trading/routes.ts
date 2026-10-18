@@ -174,6 +174,7 @@ export async function handleTradingRoute(
         name: raw.name,
         ...(typeof raw.slug === 'string' ? { slug: raw.slug } : {}),
         ...(raw.riskMode === 'autonomous' || raw.riskMode === 'human-approval' ? { riskMode: raw.riskMode } : {}),
+        ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
       });
       send(res, 200, { run });
       return true;

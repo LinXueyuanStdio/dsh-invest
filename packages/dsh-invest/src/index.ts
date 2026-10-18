@@ -969,10 +969,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
   let wakeupSink: WakeupSink | undefined;
-  ctx.inject(['agents'], (injected) => {
-    wakeupSink = createAgentWakeup(injected.get('agents'));
-    return () => { wakeupSink = undefined; };
-  });
+  try {
+    ctx.inject(['agents'], (injected) => {
+      wakeupSink = createAgentWakeup(injected.get('agents'));
+      return () => { wakeupSink = undefined; };
+    });
+  } catch (error) {
+    console.warn(`[dsh-invest] agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
+  }
   const tradingRuntimeFor = (root: string): TradingRuntime => {
     const path = join(root, '.dsh-invest');
     let runtime = tradingRuntimes.get(path);
