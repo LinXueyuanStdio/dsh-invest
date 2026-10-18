@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import type { Signal } from '../../../src/shared/trading/index.ts';
 import {
   DEFAULT_RISK_LIMITS,
   parseAccount,
@@ -114,6 +115,47 @@ describe('trading runtime', () => {
     await expect(createTradingRuntime({ root }).recover()).rejects.toThrow('run-corrupt');
     await writeFile(join(root, 'runs', 'main', 'bad', 'checkpoint.json'), 'null', 'utf8');
     await expect(createTradingRuntime({ root }).recover()).rejects.toThrow('run-corrupt');
+  });
+
+  it('emits signals through admission and keeps an audit trail', async () => {
+    await seed();
+    const delivered: string[] = [];
+    const rt = createTradingRuntime({
+      root, now: () => 1000,
+      wakeup: () => ({
+        status: () => 'idle',
+        async deliver(_sessionId, _route, signal) { delivered.push(signal.id); return true; },
+      }),
+    });
+    const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
+    await rt.startRun(run.id);
+    const signal: Signal = {
+      id: 'sig1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'bar.close', at: 1000,
+      pointer: { fromSeq: 1, toSeq: 2 }, digest: 'close', dedupeKey: 'k', cooldownMs: 0, severity: 'attention',
+    };
+    await expect(rt.emitSignal(signal)).resolves.toMatchObject({ delivery: 'delivered', effectiveRoute: 'followup' });
+    expect(delivered).toEqual(['sig1']);
+    expect((await rt.readJournal(run.id, 'events')).records.some((record) => record.type === 'signal')).toBe(true);
+    expect((await rt.readJournal(run.id, 'audit')).records.some((record) => record.type === 'admission')).toBe(true);
+    const absent = createTradingRuntime({ root, now: () => 1000 });
+    await expect(absent.emitSignal({ ...signal, id: 'sig2' })).resolves.toMatchObject({ delivery: 'queued', reason: 'agent_absent' });
+  });
+
+  it('emits fill and rejection signals after an order', async () => {
+    await seed();
+    const kinds: string[] = [];
+    const rt = createTradingRuntime({
+      root, now: () => 1000,
+      wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { kinds.push(signal.kind); return true; } }),
+    });
+    const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
+    await rt.startRun(run.id);
+    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
+    await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c2', qty: 10 }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
+    await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c3' }, approval: 'allowed-once', dryRun: true })).resolves.toMatchObject({ ok: true });
+    expect(kinds).toContain('order.fill');
+    expect(kinds).toContain('order.rejected');
   });
 
   it('rejects restarting a running run, lists runs and reads the log', async () => {

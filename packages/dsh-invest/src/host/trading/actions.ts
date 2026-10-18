@@ -16,6 +16,8 @@ import {
   parsePortfolio,
   type OrderIntent,
   type RiskMode,
+  type SignalKind,
+  type SignalSeverity,
 } from '../../shared/trading/index.ts';
 import type { TradingRuntime } from './runtime.ts';
 
@@ -105,7 +107,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { portfolioId: string; accountId: string; name: string; slug?: string; riskMode?: RiskMode };
-      return (await runtime(context)).createRun(value);
+      return (await runtime(context)).createRun({
+        ...value,
+        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      });
     },
   });
   add({
@@ -147,6 +152,28 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'run.logs', side: 'host', title: '读 Run 的 run.log', idempotency: 'pure',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).readLog((args as { runId: string }).runId),
+  });
+  add({
+    name: 'signal.emit', side: 'host', title: '发一条信号给准入门', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['runId', 'instrumentId', 'kind', 'digest', 'severity'],
+      properties: {
+        runId: { type: 'string' }, instrumentId: { type: 'string' },
+        kind: { type: 'string', enum: ['price.cross', 'pct.change', 'bar.close', 'account.risk', 'order.fill', 'order.rejected'] },
+        digest: { type: 'string' }, severity: { type: 'string', enum: ['info', 'attention', 'risk'] },
+        dedupeKey: { type: 'string' }, cooldownMs: { type: 'number' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as { runId: string; instrumentId: string; kind: SignalKind; digest: string; severity: SignalSeverity; dedupeKey?: string; cooldownMs?: number };
+      return (await runtime(context)).emitSignal({
+        id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: value.runId,
+        instrumentId: value.instrumentId, kind: value.kind, at: Date.now(),
+        pointer: { fromSeq: 0, toSeq: 0 }, digest: value.digest,
+        dedupeKey: value.dedupeKey ?? `${value.runId}:${value.instrumentId}:${value.kind}`,
+        cooldownMs: value.cooldownMs ?? 60_000, severity: value.severity,
+      });
+    },
   });
   add({
     name: 'trade.place', side: 'host', title: '下一张限价单', idempotency: 'mutable',

@@ -752,7 +752,7 @@ describe('apply 的接线', () => {
     expect(manifest.actions.map((action) => action.name)).toEqual([
       'account.list', 'account.status', 'portfolio.list', 'portfolio.status',
       'run.create', 'run.start', 'run.pause', 'run.stop', 'run.status', 'run.list', 'run.report',
-      'run.logs', 'trade.place', 'trade.status', 'trade.open_orders', 'trade.history', 'trade.cancel',
+      'run.logs', 'signal.emit', 'trade.place', 'trade.status', 'trade.open_orders', 'trade.history', 'trade.cancel',
       'risk.list', 'risk.presets', 'backtest.run',
     ]);
     expect(manifest.client).toEqual({ connected: false, paths: [] });
@@ -778,6 +778,11 @@ describe('apply 的接线', () => {
       else process.env.DSH_INVEST_WORKSPACE = previous;
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  test('apply tolerates an agents service for wake-up', () => {
+    const host = fakeHost({ agents: { get: () => ({ status: 'idle', followup() {}, steer() {} }) } });
+    expect(() => apply(host.ctx as never)).not.toThrow();
   });
 
   test('apply 提供 investRiskPolicies 注册表', () => {

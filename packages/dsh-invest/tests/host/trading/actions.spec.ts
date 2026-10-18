@@ -97,6 +97,16 @@ describe('trading actions', () => {
     }, {})).resolves.toMatchObject({ revision: 2 });
   });
 
+  it('emits a signal through the runtime admission gate', async () => {
+    const created = await broker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
+    if (!created.ok) throw new Error('run.create failed');
+    const run = created.result as { id: string };
+    const ack = await broker.dispatch('signal.emit', {
+      runId: run.id, instrumentId: 'BTC/USDT', kind: 'bar.close', digest: 'close', severity: 'info',
+    }, {});
+    expect(ack).toMatchObject({ ok: true, result: { delivery: 'queued', reason: 'agent_absent' } });
+  });
+
   it('lists risk presets', async () => {
     await expect(broker.dispatch('risk.presets', {}, {})).resolves.toMatchObject({ ok: true, result: ['autonomous', 'human-approval'] });
   });
