@@ -325,6 +325,16 @@ export const DICT_EN = {
   'activity.focus': 'Focusing around event #{seq}.',
   'activity.clearFocus': 'Clear focus',
 
+  'trading.triggers': 'Triggers',
+  'trading.trigger.kind': 'Kind',
+  'trading.trigger.threshold': 'Threshold',
+  'trading.trigger.direction': 'Direction',
+  'trading.trigger.add': 'Add trigger',
+  'trading.trigger.remove': 'Remove',
+  'trading.trigger.empty': 'No triggers for this run yet.',
+  'trading.trigger.added': 'Trigger added.',
+  'trading.trigger.removed': 'Trigger removed.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

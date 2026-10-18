@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { Portfolio, TradingAccount, TradingRun } from '../shared/trading/index.ts';
+import type { Portfolio, TradingAccount, TradingRun, TriggerSpec } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -65,6 +65,17 @@ export interface CreateRunInput {
   readonly sessionId?: string;
 }
 
+/** 加触发器入参。 */
+export interface AddTriggerInput {
+  readonly runId: string;
+  readonly instrumentId: string;
+  readonly kind: 'price.cross' | 'pct.change';
+  readonly threshold: number;
+  readonly direction?: 'above' | 'below';
+  readonly referencePrice?: number;
+  readonly cooldownMs?: number;
+}
+
 /** 下单入参。 */
 export interface PlaceOrderInput {
   readonly runId: string;
@@ -119,6 +130,9 @@ export interface TradingApi {
   readRunReport(runId: string): Promise<Record<string, unknown>>;
   listApprovals(): Promise<readonly PendingApproval[]>;
   listExecutors(): Promise<readonly string[]>;
+  listTriggers(runId?: string): Promise<readonly TriggerSpec[]>;
+  addTrigger(input: AddTriggerInput): Promise<TriggerSpec>;
+  removeTrigger(id: string): Promise<boolean>;
   decideApproval(id: string, outcome: 'allowed-once' | 'rejected'): Promise<PendingApproval>;
   readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number, fromSeq?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
@@ -268,6 +282,24 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const body = await request('/executors');
       const executors = Array.isArray(body['executors']) ? body['executors'] : [];
       return executors.filter((id): id is string => typeof id === 'string');
+    },
+
+    async listTriggers(runId) {
+      const body = await request(`/triggers${runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`}`);
+      const triggers = Array.isArray(body['triggers']) ? body['triggers'] : [];
+      return triggers.filter((trigger): trigger is TriggerSpec => typeof trigger === 'object' && trigger !== null) as TriggerSpec[];
+    },
+
+    async addTrigger(input) {
+      const body = await post('/triggers', input);
+      const trigger = recordOf(body['trigger']);
+      if (trigger === null) throw new Error('触发器响应缺 trigger。');
+      return trigger as unknown as TriggerSpec;
+    },
+
+    async removeTrigger(id) {
+      const body = await request(`/triggers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return body['removed'] === true;
     },
 
     async listApprovals() {

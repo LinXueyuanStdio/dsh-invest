@@ -321,6 +321,16 @@ export const DICT_ZH = {
   'activity.focus': '聚焦事件 #{seq} 附近。',
   'activity.clearFocus': '清除聚焦',
 
+  'trading.triggers': '触发器',
+  'trading.trigger.kind': '条件',
+  'trading.trigger.threshold': '阈值',
+  'trading.trigger.direction': '方向',
+  'trading.trigger.add': '添加触发器',
+  'trading.trigger.remove': '删除',
+  'trading.trigger.empty': '这个 Run 还没有触发器。',
+  'trading.trigger.added': '触发器已添加。',
+  'trading.trigger.removed': '触发器已删除。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

@@ -91,6 +91,17 @@ describe('trading api', () => {
     await expect(bad.readRunReport('r1')).rejects.toThrow('缺 report');
   });
 
+  it('lists, adds and removes triggers', async () => {
+    const list = apiWith({ triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC', kind: 'price.cross', threshold: 1, cooldownMs: 0 }] });
+    await expect(list.api.listTriggers('r1')).resolves.toHaveLength(1);
+    const add = apiWith({ trigger: { id: 't2', runId: 'r1', instrumentId: 'BTC', kind: 'price.cross', threshold: 1, cooldownMs: 0 } });
+    await expect(add.api.addTrigger({ runId: 'r1', instrumentId: 'BTC', kind: 'price.cross', threshold: 1 })).resolves.toMatchObject({ id: 't2' });
+    const remove = apiWith({ removed: true });
+    await expect(remove.api.removeTrigger('t2')).resolves.toBe(true);
+    expect(remove.calls[0]?.url).toBe('/dsh-invest/trading/triggers/t2');
+    expect(remove.calls[0]?.init?.method).toBe('DELETE');
+  });
+
   it('lists and decides approvals', async () => {
     const list = apiWith({ approvals: [{ id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: 1 }] });
     const executors = apiWith({ executors: ['paper', 'testnet'] });
