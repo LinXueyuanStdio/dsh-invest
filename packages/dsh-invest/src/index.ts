@@ -969,7 +969,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
       ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
     });
-    return tradingRuntimeFor(root);
+    const runtime = tradingRuntimeFor(root);
+    await runtime.recover();
+    return runtime;
   }), 'dsh-invest: trading actions');
   /*
    * 自选:数据 + 文件存储由核心拥有。按**路径**缓存 store —— 同一个文件上的内存

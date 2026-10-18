@@ -24,6 +24,8 @@ export interface FileStore {
   readText(rel: string): Promise<string>;
   /** 列一层目录里的文件名。 */
   list(rel: string): Promise<string[]>;
+  /** 列一层目录里的子目录名。 */
+  dirs(rel: string): Promise<string[]>;
   /** 删除一个文件。 */
   remove(rel: string): Promise<void>;
 }
@@ -112,6 +114,11 @@ export function createFileStore(options: FileStoreOptions): FileStore {
     async list(rel) {
       const entries = await readdir(resolveInside(root, rel), { withFileTypes: true });
       return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
+    },
+
+    async dirs(rel) {
+      const entries = await readdir(resolveInside(root, rel), { withFileTypes: true });
+      return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
     },
 
     async remove(rel) {

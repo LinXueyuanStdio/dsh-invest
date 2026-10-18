@@ -62,6 +62,7 @@ export interface TradingRuntime {
   readJournal(runId: string, kind: JournalKind): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
   readSnapshot(runId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
   readLog(runId: string): Promise<string>;
+  recover(): Promise<void>;
   positions(accountId: string): readonly PaperPosition[];
 }
 
@@ -147,6 +148,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const journals = new Map<string, RunJournal>();
   const gates = new Map<string, ReturnType<typeof createOrderGate>>();
   const paths = new Map<string, string>();
+  let recovered = false;
+
+  function errorCodeOf(error: unknown): string | undefined {
+    if (typeof error !== 'object' || error === null) return undefined;
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' ? code : undefined;
+  }
 
   function pathOf(run: TradingRun): string {
     return paths.get(run.id) ?? `runs/${run.portfolioId}/${run.slug}`;
@@ -294,6 +302,51 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async readLog(runId) {
       return store.readText(`${pathOf(runOrThrow(runId))}/run.log`);
+    },
+
+    async recover() {
+      if (recovered) return;
+      recovered = true;
+      let portfoliosOnDisk: string[];
+      try {
+        portfoliosOnDisk = await store.dirs('runs');
+      } catch (error) {
+        if (errorCodeOf(error) === 'ENOENT') return;
+        throw error;
+      }
+      for (const portfolioSlug of portfoliosOnDisk) {
+        const runSlugs = await store.dirs(`runs/${portfolioSlug}`);
+        for (const runSlug of runSlugs) {
+          const dir = `runs/${portfolioSlug}/${runSlug}`;
+          let text: string;
+          try {
+            text = await store.readText(`${dir}/checkpoint.json`);
+          } catch (error) {
+            if (errorCodeOf(error) === 'ENOENT') continue;
+            throw error;
+          }
+          let raw: unknown;
+          try {
+            raw = JSON.parse(text);
+          } catch {
+            throw new Error('run-corrupt');
+          }
+          const normalized = typeof raw === 'object' && raw !== null
+            ? { ...(raw as Record<string, unknown>), id: (raw as { runId?: unknown }).runId ?? (raw as { id?: unknown }).id }
+            : raw;
+          const parsed = parseRun(normalized);
+          if (!parsed.ok) throw new Error(`run-corrupt: ${parsed.message}`);
+          let run = parsed.value;
+          paths.set(run.id, dir);
+          const journal = journalOf(run);
+          if (run.status === 'running') {
+            run = { ...run, status: 'interrupted' };
+            const lastSeq = (raw as { lastSeq?: Record<string, number> }).lastSeq ?? {};
+            await journal.replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
+          }
+          runs.set(run.id, run);
+        }
+      }
     },
 
     positions(accountId) {
