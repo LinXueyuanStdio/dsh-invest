@@ -35,6 +35,8 @@ export interface ApprovalQueueOptions {
   readonly now?: () => number;
   readonly ttlMs?: number;
   readonly limit?: number;
+  /** 审计出口；抛错不影响队列。 */
+  readonly onEvent?: (event: { type: 'approval.opened' | 'approval.decided'; id: string; runId: string; status: string }) => void;
 }
 
 /**
@@ -70,6 +72,7 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
         status: 'pending' as const,
       };
       entries.set(entry.id, entry);
+      try { options.onEvent?.({ type: 'approval.opened', id: entry.id, runId: entry.runId, status: entry.status }); } catch { /* 审计失败不影响队列 */ }
       return { id: entry.id, runId: entry.runId, summary: entry.summary, createdAt: entry.createdAt, status: entry.status };
     },
     list() {
@@ -82,6 +85,7 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
       if (entry === undefined || entry.status !== 'pending') return undefined;
       const next = { ...entry, status: decision === 'allowed-once' ? 'approved' as const : 'rejected' as const };
       entries.set(id, next);
+      try { options.onEvent?.({ type: 'approval.decided', id: next.id, runId: next.runId, status: next.status }); } catch { /* 审计失败不影响队列 */ }
       return { id: next.id, runId: next.runId, summary: next.summary, createdAt: next.createdAt, status: next.status };
     },
     consume(id) {
