@@ -188,6 +188,17 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('turns a known runtime error into an actionable message', async () => {
+    const { api } = fakeApi();
+    api.removeAccount = async () => { throw new Error('position-open'); };
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const remove = [...view.queryAll('button')].find((button) => button.textContent === 'Remove account')!;
+    await click(remove);
+    expect(view.text()).toContain('Close the open position before removing the account.');
+    view.unmount();
+  });
+
   test('cancels a pending human order', async () => {
     const { api, calls } = fakeApi({ pending: true });
     const view = mount(<PortfolioPage t={t} api={api} />);
