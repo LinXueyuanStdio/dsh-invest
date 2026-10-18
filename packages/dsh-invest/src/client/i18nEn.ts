@@ -366,6 +366,9 @@ export const DICT_EN = {
   'trading.portfolio.addAccount': 'Add account',
   'trading.portfolio.accountAdded': 'Account added to portfolio.',
 
+  'trading.run.account': 'Run account',
+  'trading.run.portfolio': 'Run portfolio',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
