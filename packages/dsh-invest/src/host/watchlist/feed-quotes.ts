@@ -35,12 +35,14 @@ import type {
 export const FEED_QUOTE_SOURCE_ID = 'dsh-invest:feed';
 
 /**
- * 一根 bar 超过这个年龄就算过期。
+ * 「实时」窗口:最后一根 bar 比现在老过它,报价就不再是「刚刚」。
  *
- * 与界面 `quoteStatusOf` 的「实时」阈值是同一个数:服务端说 stale、界面说实时,
- * 是两个真相;两者都从 `asOf` 起算才不会打架。
+ * 这里**只回答实时/不实时**,不回答「延迟还是过期」:界面把 5–30 分钟叫「延迟」、
+ * 更老叫「过期」(见 watchlist 插件的 `quoteStatusOf`)。所以 `quote.stale` 的
+ * 含义是「超出实时窗口」,不是「已经过期」—— 两者用同一个 5 分钟起点,界面才能
+ * 与服务端给出同一个答案的第一段。
  */
-export const QUOTE_STALE_AFTER_MS = 5 * 60_000;
+export const QUOTE_LIVE_WINDOW_MS = 5 * 60_000;
 
 /** 分时取多少根。 */
 const SPARK_BARS = 48;
@@ -199,7 +201,7 @@ async function quoteOf(
     asOf,
     fetchedAt,
     // 退回日线收盘时价格一定不是「现在」的:哪怕日线 bar 的时钟看起来还新,也标 stale。
-    stale: lastMinute === undefined || fetchedAt - asOf > QUOTE_STALE_AFTER_MS,
+    stale: lastMinute === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS,
   };
 }
 

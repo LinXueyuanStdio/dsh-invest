@@ -641,36 +641,78 @@ const CSS = `
   font-weight: 600;
 }
 
-.dsh-invest-watchlist-detail-price {
-  font-variant-numeric: tabular-nums;
+/*
+ * 详情 · 概览。旧的五档盘口是**编出来的**数据,已经连同它的 book-* 规则一起删掉:
+ * 一段没有标价的深度图比空白更危险 —— 它看起来像交易所的盘口。
+ */
+.dsh-invest-watchlist-detail-identity {
+  color: var(--wl-text-mute);
+  font-size: 11px;
 }
 
-.dsh-invest-watchlist-book {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.dsh-invest-watchlist-book-side {
+.dsh-invest-watchlist-detail-head {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 8px;
 }
 
-.dsh-invest-watchlist-book-row {
-  display: grid;
-  grid-template-columns: 28px 1fr 1fr;
-  gap: 6px;
-  color: var(--wl-text-soft);
+.dsh-invest-watchlist-detail-venue {
+  display: inline-block;
+  padding: 1px 6px;
+  color: var(--wl-text-mute);
+  border: 1px solid var(--wl-border);
+  border-radius: 4px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-watchlist-detail-quote {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dsh-invest-watchlist-detail-price {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-watchlist-book-price.is-up {
+.dsh-invest-watchlist-detail-change {
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-watchlist-detail-price.is-up,
+.dsh-invest-watchlist-detail-change.is-up {
   color: var(--wl-up);
 }
 
-.dsh-invest-watchlist-book-price.is-down {
+.dsh-invest-watchlist-detail-price.is-down,
+.dsh-invest-watchlist-detail-change.is-down {
   color: var(--wl-down);
+}
+
+.dsh-invest-watchlist-detail-rows {
+  margin-top: 4px;
+}
+
+.dsh-invest-watchlist-detail-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 1.7;
+}
+
+/* 行标签与 .hint 同字号/同色,但不带那 4px 上边距(行距已经给过了)。 */
+.dsh-invest-watchlist-detail-label {
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-detail-value {
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-watchlist-spark {

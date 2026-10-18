@@ -569,6 +569,67 @@ describe('状态行', () => {
     simulated.view.unmount();
   });
 
+  it('状态取最差的一只:一只延迟 + 一只实时 → 延迟', async () => {
+    makeFetch(baseDocument(), {
+      quoteById: {
+        'cn:0': { asOf: Date.now() - 10 * 60_000 },
+        'cn:1': { asOf: Date.now() },
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(metaText(view)).toContain(DICT_EN['status.delayed']);
+    view.unmount();
+  });
+
+  it('状态只看当前视图的行:被筛掉的过期行情不拖累别的行', async () => {
+    // cn:0(g1)已过期,cn:1(g2)实时。行情 Map 只增不删,所以筛选之后 cn:0 仍在里面。
+    makeFetch(baseDocument(), {
+      quoteById: {
+        'cn:0': { asOf: Date.now() - 31 * 60_000 },
+        'cn:1': { asOf: Date.now() },
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    // 全部:两行都在视图里 → 最旧的那只说过期。
+    expect(metaText(view)).toContain(DICT_EN['status.stale']);
+
+    await choose(part(view, 'group-select') as HTMLSelectElement, 'g2');
+    // 只剩实时那行 → 状态行不能还挂着那个已经不在表里的过期。
+    expect(metaText(view)).toContain(DICT_EN['status.live']);
+    expect(metaText(view)).not.toContain(DICT_EN['status.stale']);
+    view.unmount();
+  });
+
+  it('删掉过期行之后,状态行回到实时', async () => {
+    // 过期那行排第一:Delete 键删的是选中行。
+    makeFetch(baseDocument(), {
+      quoteById: {
+        'cn:0': { asOf: Date.now() - 31 * 60_000 },
+        'cn:1': { asOf: Date.now() },
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(metaText(view)).toContain(DICT_EN['status.stale']);
+
+    await click(part(view, 'select-first'));
+    await flush(async () => {
+      part(view, 'key-delete')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise((resolve) => { setTimeout(resolve, 140); });
+    });
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
+    // Store 的行情 Map 仍留着被删那行的行情(它只增不删)—— 状态行不该再读它。
+    expect(metaText(view)).toContain(DICT_EN['status.live']);
+    expect(metaText(view)).not.toContain(DICT_EN['status.stale']);
+    view.unmount();
+  });
+
   it('行情请求失败:手里的旧价格最多算延迟,不再盖「实时」', async () => {
     makeFetch(baseDocument(), { failQuoteRefresh: true });
     const { view } = render();

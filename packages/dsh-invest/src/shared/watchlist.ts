@@ -225,7 +225,13 @@ export interface WatchlistQuote {
   readonly asOf: number;
   /** 取到这份行情的时间。 */
   readonly fetchedAt: number;
-  /** 是否过期(按 `asOf` 与 `fetchedAt` 的差,不是按 bar 的日期)。 */
+  /**
+   * 是否超出**实时窗口**(`asOf` 到 `fetchedAt` 的差;不是按 bar 的日期)。
+   *
+   * `true` 只说明「这不是刚刚的价格」;界面再把它分成「延迟」(窗口内到 30 分钟)
+   * 与「过期」(更老),见 watchlist 插件的 `quoteStatusOf`。所以一份 `stale: true`
+   * 的行情仍可能显示「延迟」——两处用同一个起点,不是两个真相。
+   */
   readonly stale: boolean;
 }
 

@@ -27,9 +27,10 @@ export const GROUP_ALL = '__all__';
 /**
  * 行情「实时」的边界:最后一根 bar 距现在不超过它。
  *
- * 与核心 feed 的 `QUOTE_STALE_AFTER_MS` 是**同一个数**,但这边不 import 那个常量:
- * 浏览器半不能把 host 模块拉进产物(构建自检会拦)。两边都从 `asOf` 起算,所以
- * 「服务端说 stale、界面说实时」这类矛盾不会出现。
+ * 与核心 feed 的 `QUOTE_LIVE_WINDOW_MS` 是**同一个数**,但这边不 import 那个常量:
+ * 浏览器半不能把 host 模块拉进产物(构建自检会拦)。核心的 `quote.stale` 只说
+ * 「超出这个窗口」,这边再往上是「延迟」(到 30 分钟)与「过期」;两边都从 `asOf`
+ * 起算,所以第一段的判断不会打架。
  */
 export const QUOTE_LIVE_MS = 5 * 60_000;
 

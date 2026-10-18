@@ -16,8 +16,9 @@ import {
   withSort,
 } from '../../src/client/columns.ts';
 import type { WatchlistColumnContribution, WatchlistQuote, WatchlistView } from 'dsh-invest/client/service';
-import { interpolate } from '../../src/client/i18n.ts';
+import { DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
+import { COLUMN_MIN_WIDTHS } from '../../src/client/grid.ts';
 
 const t = (key: string): string => interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key);
 
@@ -75,6 +76,26 @@ describe('状态列', () => {
     const props = { item, t, ...(quoteValue === undefined ? {} : { quote: quoteValue }) };
     return String(column?.cell(props) ?? '');
   }
+
+  it('五个状态词都放得进 56px 的列宽(中英各一份)', () => {
+    /*
+     * 状态列是 Task 1 定死的 56px,不因为译文变宽而改档位 —— 所以译文必须短。
+     * 估算按 12px 字号:中日韩字符 12px、其它 7px,加 8px 单元格内边距。
+     */
+    const width = COLUMN_MIN_WIDTHS['status'] ?? 0;
+    const estimate = (text: string): number => {
+      let total = 8;
+      for (const char of text) total += /[\u3400-\u9fff]/.test(char) ? 12 : 7;
+      return total;
+    };
+    const keys = ['status.live', 'status.delayed', 'status.stale', 'status.noQuote', 'status.simulated'] as const;
+    for (const key of keys) {
+      expect(estimate(DICT_ZH[key]), `zh ${key}`).toBeLessThanOrEqual(width);
+      expect(estimate(DICT_EN[key]), `en ${key}`).toBeLessThanOrEqual(width);
+    }
+    // 英文状态词不靠缩写蒙过去:五个字符是上限(Delayed / No quote 都超了)。
+    for (const key of keys) expect(DICT_EN[key].length, key).toBeLessThanOrEqual(5);
+  });
 
   it('新鲜 / 延迟 / 过期 / 模拟 / 无行情', () => {
     expect(statusOf(quote(1_000))).toBe(DICT_ZH['status.live']);

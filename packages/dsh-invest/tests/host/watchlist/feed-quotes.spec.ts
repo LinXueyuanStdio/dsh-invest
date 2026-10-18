@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import {
   FEED_QUOTE_SOURCE_ID,
-  QUOTE_STALE_AFTER_MS,
+  QUOTE_LIVE_WINDOW_MS,
   createFeedQuoteSource,
   parseInstrument,
 } from '../../../src/host/watchlist/feed-quotes.ts';
@@ -200,11 +200,11 @@ describe('真实行情', () => {
       .quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(fresh.stale).toBe(false);
 
-    const edge = (await createFeedQuoteSource({ runtime, now: () => MINUTE_LAST + QUOTE_STALE_AFTER_MS })
+    const edge = (await createFeedQuoteSource({ runtime, now: () => MINUTE_LAST + QUOTE_LIVE_WINDOW_MS })
       .quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(edge.stale).toBe(false);
 
-    const old = (await createFeedQuoteSource({ runtime, now: () => MINUTE_LAST + QUOTE_STALE_AFTER_MS + 1 })
+    const old = (await createFeedQuoteSource({ runtime, now: () => MINUTE_LAST + QUOTE_LIVE_WINDOW_MS + 1 })
       .quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(old.stale).toBe(true);
   });
