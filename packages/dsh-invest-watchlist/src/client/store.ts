@@ -134,7 +134,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   let visible = false;
   let visibleIds: readonly string[] = [];
   let quotesSignature = '';
-  const quotes = new Map<string, WatchlistQuote>();
+  /*
+   * 行情 Map **每次合并都换新引用**:Grid 的更新 effect 按引用比较 props,
+   * 原地 set 会让「窗口先挂载、行情后到」的那一帧永远停在 `—`。
+   */
+  let quotes: ReadonlyMap<string, WatchlistQuote> = new Map();
 
   let snapshot: WatchlistSnapshot = {
     status: 'loading',
@@ -210,7 +214,9 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       });
       return;
     }
-    for (const quote of result.quotes) quotes.set(quote.instrumentId, quote);
+    const next = new Map(quotes);
+    for (const quote of result.quotes) next.set(quote.instrumentId, quote);
+    quotes = next;
     commit({
       lastUpdated: now(),
       stale: result.quotes.some((quote) => quote.stale),

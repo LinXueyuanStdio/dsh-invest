@@ -223,7 +223,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   const openWorkbench = (): void => {
     try {
-      props.invest?.openWindow({ typeId: WATCHLIST_WINDOW_ID }, props.scope);
+      /*
+       * 用**全局**作用域:核心的窗口层挂在 `shell.overlay` 上画全局窗口;会话窗口
+       * 的承载面是核心自己的 tab 正文,本插件的 tab 不渲染窗口层。全局窗口在最小化
+       * 以下的所有用例里都可见,也与 `instrumentAware: false` 的窗口语义一致。
+       */
+      props.invest?.openWindow(
+        { typeId: WATCHLIST_WINDOW_ID },
+        { kind: 'global', workspaceId: null, sessionId: null },
+      );
     } catch {
       /* 核心没有这个窗口类型:按钮只在 features 声明时显示,这里只兜异常 */
     }
