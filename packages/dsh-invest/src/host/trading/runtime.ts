@@ -552,8 +552,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async emitSignal(signal) {
       const run = signal.runId === undefined ? undefined : runs.get(signal.runId);
+      let storedSignal = signal;
       if (run !== undefined) {
-        await journalOf(run).append('events', { type: 'signal', signal });
+        const seq = await journalOf(run).lastSeq('events');
+        storedSignal = { ...signal, pointer: { fromSeq: seq, toSeq: seq } };
+        await journalOf(run).append('events', { type: 'signal', signal: storedSignal });
       }
       const ack = await admission.admit(signal, { ...(run?.sessionId === undefined || run.sessionId === '' ? {} : { sessionId: run.sessionId }) });
       if (run !== undefined) {
