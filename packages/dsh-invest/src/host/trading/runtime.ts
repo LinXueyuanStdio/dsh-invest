@@ -580,13 +580,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const run = runOrThrow(spec.runId);
       const added = triggers.add(spec);
       await saveTriggers(run);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'trigger.added', runId: run.id, triggerId: added.id, at: now() })}\n`);
       return added;
     },
 
     async removeTrigger(id) {
       const spec = triggers.list().find((item) => item.id === id);
       const removed = triggers.remove(id);
-      if (removed && spec !== undefined) await saveTriggers(runOrThrow(spec.runId));
+      if (removed && spec !== undefined) {
+        const run = runOrThrow(spec.runId);
+        await saveTriggers(run);
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'trigger.removed', runId: run.id, triggerId: id, at: now() })}\n`);
+      }
       return removed;
     },
 
@@ -721,6 +726,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       runs.set(run.id, next);
       await save(next);
       await journalOf(run).append('audit', { type: 'kill_switch', latched });
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.kill_switch', runId: run.id, latched, at: now() })}\n`);
       await journalOf(run).log(`kill_switch latched=${String(latched)}`);
     },
 
