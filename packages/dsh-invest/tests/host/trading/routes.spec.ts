@@ -14,10 +14,11 @@ interface CallResult {
   body: any;
 }
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string> } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
+    ...(options.headers === undefined ? {} : { headers: options.headers }),
     _events: new Map<string, (...args: unknown[]) => void>(),
     on(this: { _events: Map<string, (...args: unknown[]) => void> }, event: string, listener: (...args: unknown[]) => void) {
       this._events.set(event, listener);
@@ -64,9 +65,10 @@ describe('trading routes', () => {
     expect(created.body.run.sessionId).toBe('s1');
     const runId = created.body.run.id as string;
     await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
-    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 409 });
+    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 409 });
     await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 403, body: { code: 'not-operator' } });
+    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
     const summary = await call('/trading/accounts/a1/summary');
     expect(summary).toMatchObject({ status: 200, body: { summary: { cash: 400, equity: 1000, pnl: 0, dayPnl: 0 } } });
     await expect(call('/trading/accounts/a1/summary', { method: 'POST' })).resolves.toMatchObject({ status: 405 });

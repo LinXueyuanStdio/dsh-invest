@@ -71,6 +71,18 @@ describe('trading actions', () => {
     expect(status).toMatchObject({ ok: true, result: { status: 'running' } });
   });
 
+  it('only lets the operator session trade', async () => {
+    const created = await broker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'Operator', slug: 'operator' }, { sessionId: 's1' });
+    if (!created.ok) throw new Error('run.create failed');
+    const run = created.result as { id: string };
+    await broker.dispatch('run.start', { runId: run.id }, { sessionId: 's1' });
+    await runtime.attachPortfolio('pf1', 's1');
+    const denied = await broker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
+    expect(denied).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    const allowed = await broker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, { sessionId: 's1' });
+    expect(allowed).toMatchObject({ ok: true, result: { ok: true } });
+  });
+
   it('rejects a new order after pause', async () => {
     const created = await broker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' }, {});
     if (!created.ok) throw new Error('run.create failed');

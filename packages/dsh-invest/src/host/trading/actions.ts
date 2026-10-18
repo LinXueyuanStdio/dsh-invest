@@ -251,6 +251,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       };
       const rt = await runtime(context);
       const run = rt.status(value.runId);
+      if (run.sessionId !== '' && context?.sessionId !== run.sessionId) {
+        return { ok: false, code: 'not-operator', message: 'only the operator session can trade this run' };
+      }
       const intent: OrderIntent = {
         clientOrderId: value.clientOrderId ?? `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: value.runId,
