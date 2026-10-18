@@ -1,0 +1,160 @@
+/**
+ * GridTable 的接线:建/拆、推数据、点击/右键/键盘/滚动。
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { GridTable } from '../../src/client/components/grid-table.tsx';
+import { resolveColumns } from '../../src/client/columns.ts';
+import { DICT_EN } from '../../src/client/i18nEn.ts';
+import { flush, mount } from './helpers/kit.ts';
+import { gridFake } from './helpers/grid-fake.ts';
+import type { WatchlistItem } from 'dsh-invest/client/service';
+
+vi.mock('../../src/client/grid-vendor.ts', async () => {
+  const { gridFake: fake } = await import('./helpers/grid-fake.ts');
+  return {
+    createGrid: (container: HTMLElement, options: never) => fake.create(container, options),
+    GRID_CREDIT_TEXT: 'Highcharts Grid Lite',
+    GRID_LITE_VERSION: '3.2.0',
+  };
+});
+
+const t = (key: string): string => key;
+
+/** 一行。 */
+function item(index: number): WatchlistItem {
+  return {
+    id: `i-${index}`,
+    instrumentId: `cn:${index}` as never,
+    groupId: 'g',
+    order: index,
+    addedAt: 1,
+  };
+}
+
+const columns = resolveColumns([
+  { id: 'name', title: 'Name', width: 176, cell: () => '' },
+  { id: 'price', title: 'Price', width: 94, cell: () => '' },
+], undefined);
+
+/** 默认 props。 */
+function props(patch: Record<string, unknown> = {}) {
+  return {
+    items: [item(0), item(1)],
+    quotes: new Map(),
+    columns,
+    selectedId: null,
+    density: 'comfortable' as const,
+    t,
+    onSelect: vi.fn(),
+    onVisibleRange: vi.fn(),
+    onContextMenu: vi.fn(),
+    onKeyDown: vi.fn(),
+    ...patch,
+  };
+}
+
+beforeEach(() => {
+  gridFake.reset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('GridTable', () => {
+  it('建表时开虚拟化、保留 credit、把数据交给数据表', async () => {
+    const view = mount(createElement(GridTable, props()));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.instances).toHaveLength(1);
+    expect(gridFake.options[0]?.rendering).toMatchObject({ rows: { virtualization: true } });
+    expect(gridFake.options[0]?.credits).toMatchObject({ enabled: true, text: 'Highcharts Grid Lite' });
+    expect(gridFake.setColumnsCalls).toBeGreaterThan(0);
+    expect(view.query('tbody tr')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('点击行 → onSelect 对应的 membership', async () => {
+    const onSelect = vi.fn();
+    const view = mount(createElement(GridTable, props({ onSelect })));
+    await flush(async () => { await Promise.resolve(); });
+    view.query('tr[data-row-index="1"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'i-1' }));
+    // 点非行区域不触发。
+    view.query('thead')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('右键行 → onContextMenu(x,y);非行区域不拦截', async () => {
+    const onContextMenu = vi.fn();
+    const view = mount(createElement(GridTable, props({ onContextMenu })));
+    await flush(async () => { await Promise.resolve(); });
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 11, clientY: 22 });
+    view.query('tr[data-row-index="0"]')?.dispatchEvent(event);
+    expect(onContextMenu).toHaveBeenCalledWith(expect.objectContaining({ id: 'i-0' }), 11, 22);
+    expect(event.defaultPrevented).toBe(true);
+    view.query('thead')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(onContextMenu).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('选中行有 aria-selected;键盘把选中 item 交给回调', async () => {
+    const onKeyDown = vi.fn();
+    const view = mount(createElement(GridTable, props({ selectedId: 'i-1', onKeyDown })));
+    await flush(async () => { await Promise.resolve(); });
+    const row = view.query('tr[data-row-index="1"]');
+    expect(row?.getAttribute('aria-selected')).toBe('true');
+    expect(row?.className).toContain('is-selected');
+    view.query('tbody')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'ArrowDown' }), expect.objectContaining({ id: 'i-1' }));
+    view.unmount();
+  });
+
+  it('滚动 → 可见范围内的 instrumentId', async () => {
+    const onVisibleRange = vi.fn();
+    const view = mount(createElement(GridTable, props({ onVisibleRange })));
+    await flush(async () => { await Promise.resolve(); });
+    const tbody = view.query('tbody') as HTMLElement;
+    tbody.scrollTop = 34;
+    tbody.dispatchEvent(new Event('scroll'));
+    expect(onVisibleRange).toHaveBeenCalled();
+    const ids = onVisibleRange.mock.calls.at(-1)?.[0] as string[];
+    expect(ids).toContain('cn:0');
+    view.unmount();
+  });
+
+  it('数据变化 → 再推一次;卸载 destroy', async () => {
+    const view = mount(createElement(GridTable, props()));
+    await flush(async () => { await Promise.resolve(); });
+    const before = gridFake.setColumnsCalls;
+    view.rerender(createElement(GridTable, props({ items: [item(0), item(1), item(2)] })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.setColumnsCalls).toBeGreaterThan(before);
+    view.unmount();
+    expect(gridFake.destroyed).toBe(1);
+  });
+
+  it('建表失败 → 有文本的失败态,不把整页炸掉', async () => {
+    gridFake.fail = true;
+    const view = mount(createElement(GridTable, props()));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.text()).toContain('error.unavailable');
+    view.unmount();
+  });
+
+  it('少见的边界:行索引越界/非数字时忽略', async () => {
+    const onSelect = vi.fn();
+    const view = mount(createElement(GridTable, props({ onSelect })));
+    await flush(async () => { await Promise.resolve(); });
+    const tbody = view.query('tbody');
+    const fakeRow = document.createElement('tr');
+    fakeRow.setAttribute('data-row-index', '99');
+    fakeRow.innerHTML = '<td></td>';
+    tbody?.appendChild(fakeRow);
+    fakeRow.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).not.toHaveBeenCalled();
+    view.unmount();
+  });
+});

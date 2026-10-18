@@ -1,0 +1,413 @@
+/**
+ * 客户端 store:刷新节奏、可见窗口行情、写冲突。
+ *
+ * 这里的断言都是「**没有**发生什么」:隐藏之后没有请求、同一可见窗口不重复取、
+ * 409 之后本地文档没被覆盖。它们比「有数据」更难在手工验收里看出来。
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReadResult, WatchlistApi, WriteResult } from '../../src/client/api.ts';
+import { createWatchlistStore, clampRefreshSec } from '../../src/client/store.ts';
+import type { WatchlistDocument, WatchlistQuote } from 'dsh-invest/client/service';
+
+/** 造一份文档。 */
+function documentOf(items = 0, revision = 0): WatchlistDocument {
+  return {
+    schemaVersion: 2,
+    revision,
+    createdAt: 1,
+    updatedAt: 1,
+    groups: [{ id: 'g', name: '自选', parentId: null, order: 0 }],
+    items: Array.from({ length: items }, (_, index) => ({
+      id: `i-${index}`,
+      instrumentId: `cn:${index}` as never,
+      groupId: 'g',
+      order: index,
+      addedAt: 1,
+    })),
+  };
+}
+
+/** 一只行情。 */
+function quoteOf(id: string, price = 1): WatchlistQuote {
+  return {
+    instrumentId: id as never,
+    price,
+    prevClose: 1,
+    pct: 0,
+    chg: 0,
+    providerId: 'test:x',
+    asOf: 1,
+    fetchedAt: 1,
+    stale: false,
+  };
+}
+
+/** 一个可编程的假 API。 */
+function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
+  const state = {
+    document: initial,
+    readCalls: 0,
+    quoteCalls: [] as string[][],
+    writeCalls: [] as Array<Record<string, unknown>>,
+    readResult: null as ReadResult | null,
+    writeResult: null as WriteResult | null,
+    quoteResult: null as { ok: true; quotes: readonly WatchlistQuote[] } | { ok: false; code: string; message: string } | null,
+  };
+  const api: WatchlistApi = {
+    async read() {
+      state.readCalls += 1;
+      return state.readResult ?? { ok: true, document: state.document, revision: state.document.revision, source: 'file' };
+    },
+    async write(_scope, body) {
+      state.writeCalls.push(body as never);
+      if (state.writeResult !== null) return state.writeResult;
+      state.document = { ...state.document, revision: state.document.revision + 1 };
+      return { ok: true, document: state.document, revision: state.document.revision };
+    },
+    async quotes(_scope, ids) {
+      state.quoteCalls.push([...ids]);
+      return state.quoteResult ?? { ok: true, quotes: ids.map((id) => quoteOf(id)) };
+    },
+  };
+  return { api, state };
+}
+
+/** 造一个 store(注入假定时器)。 */
+function makeStore(options: { sec?: number; api?: ReturnType<typeof fakeApi> } = {}) {
+  const target = options.api ?? fakeApi();
+  const store = createWatchlistStore({
+    api: target.api,
+    refreshSec: options.sec ?? 5,
+    now: () => 1000,
+  });
+  return { store, ...target };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('首次加载', () => {
+  it('初始是 loading,没有文档', () => {
+    const { store } = makeStore();
+    const snapshot = store.getSnapshot();
+    expect(snapshot.status).toBe('loading');
+    expect(snapshot.document).toBeUndefined();
+    expect(snapshot.selected).toBeNull();
+    store.dispose();
+  });
+
+  it('refresh 成功 → ready + 文档 + 行情只取可见窗口', async () => {
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0', 'cn:0', 'cn:1']);
+    await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
+    await vi.waitFor(() => { expect(state.quoteCalls.length).toBeGreaterThan(0); });
+    expect(store.getSnapshot().document?.revision).toBe(3);
+    // 去重后的可见窗口,按原顺序。
+    expect(state.quoteCalls[0]).toEqual(['cn:0', 'cn:1']);
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(1);
+    store.dispose();
+  });
+
+  it('0 / 1 / 1,234 / 10,000 行都能 ready', async () => {
+    for (const count of [0, 1, 1234, 10_000]) {
+      vi.useRealTimers();
+      const target = fakeApi(documentOf(count, count));
+      const { store } = makeStore({ api: target });
+      store.setVisible(true);
+      await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
+      expect(store.getSnapshot().document?.items).toHaveLength(count);
+      store.dispose();
+    }
+  }, 30_000);
+
+  it('刷新失败且没有文档 → unavailable + 可重试错误', async () => {
+    const target = fakeApi();
+    target.state.readResult = { ok: false, code: 'invalid', message: '文件坏了', retryable: true };
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('unavailable'); });
+    expect(store.getSnapshot().error).toMatchObject({ code: 'invalid', retryable: true });
+    expect(store.getSnapshot().refreshing).toBe(false);
+    store.dispose();
+  });
+
+  it('刷新失败但有旧文档 → 保持 ready,错误可见', async () => {
+    const target = fakeApi();
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
+    target.state.readResult = { ok: false, code: 'unreadable', message: '磁盘', retryable: true };
+    await store.refresh();
+    expect(store.getSnapshot().status).toBe('ready');
+    expect(store.getSnapshot().document).toBeDefined();
+    expect(store.getSnapshot().error?.code).toBe('unreadable');
+    store.dispose();
+  });
+
+  it('source=backup 时 stale 为真', async () => {
+    const target = fakeApi();
+    target.state.readResult = { ok: true, document: documentOf(1), revision: 0, source: 'backup' };
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
+    expect(store.getSnapshot().stale).toBe(true);
+    expect(store.getSnapshot().source).toBe('backup');
+    store.dispose();
+  });
+});
+
+describe('刷新节奏', () => {
+  it('默认 5 秒;不到点不请求,到点请求一次', async () => {
+    vi.useFakeTimers();
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const afterFirst = state.readCalls;
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(state.readCalls).toBe(afterFirst);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.readCalls).toBe(afterFirst + 1);
+    store.dispose();
+  });
+
+  it('隐藏 → 停表;恢复 → 立即刷新一次,然后按间隔继续', async () => {
+    vi.useFakeTimers();
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const afterFirst = state.readCalls;
+    store.setVisible(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(state.readCalls).toBe(afterFirst);
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.readCalls).toBe(afterFirst + 1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(state.readCalls).toBe(afterFirst + 2);
+    store.dispose();
+  });
+
+  it('setRefreshSec 夹到 1–300,并重排定时器', async () => {
+    vi.useFakeTimers();
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const afterFirst = state.readCalls;
+    store.setRefreshSec(30);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(state.readCalls).toBe(afterFirst);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.readCalls).toBe(afterFirst + 1);
+    expect(clampRefreshSec(0)).toBe(1);
+    expect(clampRefreshSec(301)).toBe(300);
+    expect(clampRefreshSec(Number.NaN)).toBe(5);
+    expect(clampRefreshSec(12.4)).toBe(12);
+    store.dispose();
+  });
+
+  it('手动 refresh 不叠加并发(共享同一个在途请求)', async () => {
+    const target = fakeApi();
+    let release: (() => void) | undefined;
+    const original = target.api.read;
+    target.api.read = async (scope) => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      return original(scope);
+    };
+    const { store, state } = makeStore({ api: target });
+    const first = store.refresh();
+    const second = store.refresh();
+    expect(second).toBe(first);
+    release?.();
+    await first;
+    expect(state.readCalls).toBe(1);
+    store.dispose();
+  });
+
+  it('dispose 后不再请求,也不再通知', async () => {
+    vi.useFakeTimers();
+    const { store, state } = makeStore();
+    let notified = 0;
+    store.subscribe(() => { notified += 1; });
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    store.dispose();
+    const calls = state.readCalls;
+    const seen = notified;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(state.readCalls).toBe(calls);
+    expect(notified).toBe(seen);
+  });
+});
+
+describe('行情', () => {
+  it('隐藏时不取行情;恢复后取一次', async () => {
+    vi.useFakeTimers();
+    const { store, state } = makeStore();
+    store.setQuotesVisible(['cn:0']);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state.quoteCalls).toHaveLength(0);
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state.quoteCalls.length).toBeGreaterThan(0);
+    store.dispose();
+  });
+
+  it('同一可见窗口不重复请求;窗口变化才取', async () => {
+    vi.useFakeTimers();
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    store.setQuotesVisible(['cn:0']);
+    await vi.advanceTimersByTimeAsync(100);
+    const afterFirst = state.quoteCalls.length;
+    store.setQuotesVisible(['cn:0']);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state.quoteCalls.length).toBe(afterFirst);
+    store.setQuotesVisible(['cn:1']);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state.quoteCalls.length).toBe(afterFirst + 1);
+    store.dispose();
+  });
+
+  it('空窗口不发请求', async () => {
+    vi.useFakeTimers();
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    store.setQuotesVisible([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state.quoteCalls).toHaveLength(0);
+    store.dispose();
+  });
+
+  it('行情失败保留文档,只标 stale + error', async () => {
+    vi.useFakeTimers();
+    const target = fakeApi();
+    target.state.quoteResult = { ok: false, code: 'quote-failed', message: '上游' };
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(store.getSnapshot().status).toBe('ready');
+    expect(store.getSnapshot().error?.code).toBe('quote-failed');
+    expect(store.getSnapshot().stale).toBe(true);
+    store.dispose();
+  });
+
+  it('行情更新会合并进 quotes;stale 取任一', async () => {
+    vi.useFakeTimers();
+    const target = fakeApi();
+    target.state.quoteResult = {
+      ok: true,
+      quotes: [{ ...quoteOf('cn:0', 9), stale: true }],
+    };
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(9);
+    expect(store.getSnapshot().stale).toBe(true);
+    store.dispose();
+  });
+});
+
+describe('写', () => {
+  it('add/remove/move/pin/setView/replace 都带 baseRevision', async () => {
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().document).toBeDefined(); });
+    const base = store.getSnapshot().document?.revision ?? 0;
+    expect(await store.add([{ instrumentId: 'cn:1', groupId: 'g' }])).toBe(true);
+    expect(await store.remove(['i-0'])).toBe(true);
+    expect(await store.move(['i-0'], 'g')).toBe(true);
+    expect(await store.pin(['i-0'], true)).toBe(true);
+    expect(await store.setView({ sort: { key: 'pct', dir: 'desc' }, columns: [] })).toBe(true);
+    expect(await store.replace(documentOf(2))).toBe(true);
+    expect(state.writeCalls).toHaveLength(6);
+    expect(state.writeCalls[0]?.['baseRevision']).toBe(base);
+    expect(state.writeCalls[5]?.['document']).toBeDefined();
+    store.dispose();
+  });
+
+  it('removeInstrument 走 remove-instrument', async () => {
+    const { store, state } = makeStore();
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().document).toBeDefined(); });
+    await store.removeInstrument('cn:0');
+    expect((state.writeCalls[0]?.['ops'] as Array<{ kind: string }>)[0]?.kind).toBe('remove-instrument');
+    store.dispose();
+  });
+
+  it('409 → error 带 stale-revision,本地文档不被覆盖', async () => {
+    const target = fakeApi();
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().document).toBeDefined(); });
+    const before = store.getSnapshot().document;
+    target.state.writeResult = { ok: false, code: 'stale-revision', message: '冲突', revision: 9 };
+    expect(await store.add([{ instrumentId: 'cn:1', groupId: 'g' }])).toBe(false);
+    expect(store.getSnapshot().document).toBe(before);
+    expect(store.getSnapshot().error).toMatchObject({ code: 'stale-revision', retryable: false });
+    expect(store.getSnapshot().refreshing).toBe(false);
+    store.dispose();
+  });
+
+  it('没有文档时写直接 false(不猜 baseRevision)', async () => {
+    const { store, state } = makeStore();
+    expect(await store.add([{ instrumentId: 'cn:1', groupId: 'g' }])).toBe(false);
+    expect(state.writeCalls).toHaveLength(0);
+    store.dispose();
+  });
+
+  it('写成功清掉错误、采用核心返回的文档', async () => {
+    const target = fakeApi();
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().document).toBeDefined(); });
+    target.state.writeResult = { ok: true, document: documentOf(2, 8), revision: 8 };
+    expect(await store.remove(['i-0'])).toBe(true);
+    expect(store.getSnapshot().document?.revision).toBe(8);
+    expect(store.getSnapshot().error).toBeUndefined();
+    store.dispose();
+  });
+});
+
+describe('选中与通知', () => {
+  it('select 变化才通知', () => {
+    const { store } = makeStore();
+    let notified = 0;
+    store.subscribe(() => { notified += 1; });
+    store.select('i-0');
+    store.select('i-0');
+    expect(notified).toBe(1);
+    expect(store.getSnapshot().selected).toBe('i-0');
+    store.select(null);
+    expect(notified).toBe(2);
+    store.dispose();
+  });
+
+  it('坏订阅者被隔离', () => {
+    const { store } = makeStore();
+    const seen: string[] = [];
+    store.subscribe(() => { seen.push('bad'); throw new Error('boom'); });
+    store.subscribe(() => { seen.push('good'); });
+    store.select('i-1');
+    expect(seen).toEqual(['bad', 'good']);
+    store.dispose();
+  });
+
+  it('setVisible 的幂等与通知', () => {
+    const { store } = makeStore();
+    let notified = 0;
+    store.subscribe(() => { notified += 1; });
+    store.setVisible(true);
+    store.setVisible(true);
+    // 可见性一次 + 刷新开始一次(refreshing=true);第二次 setVisible 是无操作。
+    expect(notified).toBe(2);
+    expect(store.getSnapshot().visible).toBe(true);
+    store.dispose();
+  });
+});

@@ -1,0 +1,18 @@
+{
+  "id": "dsh-invest-watchlist",
+  "name": {
+    "zh": "自选",
+    "en": "Watchlist"
+  },
+  "description": {
+    "zh": "自选股主表:右侧栏 tab 与投资工作台 watchlist:table 窗口。",
+    "en": "Watchlist table in the right sidebar and the invest workbench."
+  },
+  "version": "0.1.0",
+  "contributes": {
+    "tabs": ["dsh-invest-watchlist"],
+    "windows": ["watchlist:table"],
+    "tools": ["watchlist_list", "watchlist_add", "watchlist_remove", "watchlist_move"],
+    "commands": ["/watchlist"]
+  }
+}
