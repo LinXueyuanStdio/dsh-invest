@@ -33,12 +33,28 @@ describe('GroupTree', () => {
     }));
     const buttons = view.queryAll('.dsh-invest-watchlist-group');
     expect(buttons).toHaveLength(4);
-    expect(buttons[0]?.textContent).toContain(DICT_ZH['group.all']);
+    expect(buttons[0]?.textContent).toBe(DICT_ZH['group.all']);
     expect(buttons[1]?.textContent).toContain('核心');
     expect(buttons[2]?.textContent).toContain('半导体');
     expect(buttons[2]?.className).toContain('is-child');
     expect(buttons[1]?.getAttribute('aria-pressed')).toBe('true');
-    expect(buttons[0]?.textContent).toContain('3');
+    // 「全部」不写计数:顶上状态行已经写了总数;分组自己的行才有计数/均值。
+    expect(buttons[1]?.textContent).toContain('2 只');
+    expect(buttons[1]?.textContent).toContain('+0.50%');
+    view.unmount();
+  });
+
+  it('只有一个分组:不写计数/均值(它就是「全部」)', () => {
+    const view = mount(createElement(GroupTree, {
+      groups: [{ id: 'g1', name: '核心', parentId: null, order: 0 }],
+      stats: new Map([['g1', { count: 2, avgPct: 0.5 }]]),
+      activeGroup: 'g1',
+      t,
+      onSelect: () => undefined,
+    }));
+    const buttons = view.queryAll('.dsh-invest-watchlist-group');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.textContent).toBe('核心');
     view.unmount();
   });
 

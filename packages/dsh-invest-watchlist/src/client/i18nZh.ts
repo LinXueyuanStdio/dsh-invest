@@ -40,7 +40,6 @@ export const DICT_ZH = {
 
   'group.all': '全部',
   'group.count': '{n} 只',
-  'group.avg': '均 {pct}',
 
   'chrome.live': '实时',
   'chrome.cached': '缓存',

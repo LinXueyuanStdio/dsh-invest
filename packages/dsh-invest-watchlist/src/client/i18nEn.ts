@@ -39,7 +39,6 @@ export const DICT_EN = {
 
   'group.all': 'All',
   'group.count': '{n}',
-  'group.avg': 'avg {pct}',
 
   'chrome.live': 'Live',
   'chrome.cached': 'Cached',

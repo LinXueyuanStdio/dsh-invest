@@ -117,8 +117,10 @@ function applyOps(doc: WatchlistDocument, ops: Array<Record<string, unknown>>): 
 interface FetchOptions {
   /** 设置面的 activeProvider(裸代码补 venue 用)。 */
   readonly activeProvider?: string;
-  /** 每条行情的覆盖字段(market/stale/pct/providerId…)。 */
+  /** 每条行情的覆盖字段(market/stale/providerId…)。 */
   readonly quote?: Record<string, unknown>;
+  /** 按 instrumentId 覆盖字段(不同行有不同 pct 时用)。 */
+  readonly quoteById?: Record<string, Record<string, unknown>>;
   /** 行情返回空数组(还没拿到行情)。 */
   readonly noQuotes?: boolean;
 }
@@ -176,6 +178,7 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
             fetchedAt: 1,
             stale: false,
             ...quotePatch,
+            ...options.quoteById?.[id],
           })),
         }),
       };
@@ -308,7 +311,7 @@ describe('数据态', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(view.text()).toContain(DICT_EN['surface.empty']);
-    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.count'], { n: 0 }));
+    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 0 }));
     view.unmount();
   });
 
@@ -386,7 +389,7 @@ describe('顶栏', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(part(view, 'refresh-button')?.getAttribute('aria-label')).toBe(DICT_EN['chrome.refresh']);
-    expect(part(view, 'refresh-button')?.getAttribute('title')).toBe(DICT_EN['surface.refresh']);
+    expect(part(view, 'refresh-button')?.getAttribute('title')).toBe(DICT_EN['chrome.refresh']);
     expect(part(view, 'columns-button')?.getAttribute('title')).toBe(DICT_EN['chrome.columns']);
     expect(part(view, 'more-button')?.getAttribute('title')).toBe(DICT_EN['chrome.more']);
     expect(part(view, 'refresh-spinner')).toBeUndefined();
@@ -406,7 +409,9 @@ describe('顶栏', () => {
     await click(part(view, 'refresh-button'));
     expect(part(view, 'refresh-spinner')).not.toBeUndefined();
     expect((part(view, 'refresh-button') as HTMLButtonElement).disabled).toBe(true);
-    expect(part(view, 'refresh-button')?.getAttribute('title')).toBe(DICT_EN['surface.refreshing']);
+    expect(part(view, 'refresh-button')?.getAttribute('title')).toBe(DICT_EN['chrome.refresh']);
+    expect(part(view, 'refresh-status')?.getAttribute('role')).toBe('status');
+    expect(part(view, 'refresh-status')?.textContent).toBe(DICT_EN['surface.refreshing']);
     await flush(async () => {
       fake.release();
       await Promise.resolve();
@@ -414,6 +419,7 @@ describe('顶栏', () => {
     });
     expect(part(view, 'refresh-spinner')).toBeUndefined();
     expect((part(view, 'refresh-button') as HTMLButtonElement).disabled).toBe(false);
+    expect(part(view, 'refresh-status')?.textContent).toBe('');
     view.unmount();
   });
 
@@ -490,7 +496,7 @@ describe('状态行', () => {
     const text = metaText(view);
     expect(text.startsWith(
       `● ${DICT_EN['chrome.live']} · `
-      + `${interpolate(DICT_EN['surface.count'], { n: 2 })} · `
+      + `${interpolate(DICT_EN['surface.unique'], { n: 2 })} · `
       + `${interpolate(DICT_EN['chrome.avg'], { pct: '+1.00%' })} · FEED · `,
     )).toBe(true);
     expect(text).toMatch(/\d{2}:\d{2}:\d{2}$/);
@@ -506,6 +512,22 @@ describe('状态行', () => {
     expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-2.00%' }));
     expect(part(view, 'meta-avg')?.className).toContain('is-down');
     expect(part(view, 'meta-venue')?.textContent).toBe('BINANCE');
+    view.unmount();
+  });
+
+  it('均值与只数同一个集合:筛选后取当前视图,而不是整个文档', async () => {
+    makeFetch(baseDocument(), { quoteById: { 'cn:0': { pct: 1 }, 'cn:1': { pct: -3 } } });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    // 全量:两条 → (1 + -3) / 2 = -1.00%
+    expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-1.00%' }));
+    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 2 }));
+
+    await choose(part(view, 'group-select') as HTMLSelectElement, 'g2');
+    // 筛选后:只剩 cn:1 → -3.00%;只数同时变成 1
+    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 1 }));
+    expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-3.00%' }));
     view.unmount();
   });
 
@@ -530,7 +552,7 @@ describe('状态行', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
-    const count = interpolate(DICT_EN['surface.count'], { n: 2 });
+    const count = interpolate(DICT_EN['surface.unique'], { n: 2 });
     expect(view.text().split(count)).toHaveLength(2);
     const footer = view.query('.dsh-invest-watchlist-footer');
     expect(footer?.textContent).toBe('Powered by Highcharts Grid Lite');
@@ -1060,8 +1082,16 @@ describe('表格样式契约', () => {
   });
 
   it('工具栏 32px 不换行;图标按钮 28×28;状态行单行省略;空详情 28px', () => {
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-toolbar \{[^}]*flex-wrap: nowrap/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-toolbar \{[^}]*height: 32px/);
+    const toolbarBlocks = [...WATCHLIST_CSS.matchAll(/\.dsh-invest-watchlist-toolbar \{([^}]*)\}/g)]
+      .map((match) => match[1] ?? '');
+    // 曾经有过一块没人用的旧规则(位置更靠后),它靠级联把新规则整条盖掉了。
+    expect(toolbarBlocks).toHaveLength(1);
+    expect(toolbarBlocks[0]).toContain('flex-wrap: nowrap');
+    expect(toolbarBlocks[0]).toContain('height: 32px');
+    for (const block of toolbarBlocks) {
+      expect(block).not.toContain('flex-wrap: wrap');
+      expect(block).not.toContain('margin-left: auto');
+    }
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*width: 28px/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*height: 28px/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-meta \{[^}]*white-space: nowrap/);
@@ -1074,6 +1104,22 @@ describe('表格样式契约', () => {
     expect(block).toMatch(/\.dsh-invest-watchlist-sidebar \{\s*display: none/);
     expect(block).toMatch(/\.dsh-invest-watchlist-group-select \{\s*display: block/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-select \{[^}]*display: none/);
+  });
+
+  it('工具栏的真实级联是不换行、不右对齐(jsdom 计算样式)', async () => {
+    makeFetch();
+    // 把产物样式真的挂进文档:重复块/被覆盖的声明在这里才会露出来。
+    const style = document.createElement('style');
+    style.textContent = WATCHLIST_CSS;
+    document.head.appendChild(style);
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const computed = getComputedStyle(part(view, 'watchlist-toolbar') as HTMLElement);
+    expect(computed.flexWrap).toBe('nowrap');
+    expect(computed.marginLeft).toBe('0px');
+    expect(computed.height).toBe('32px');
+    view.unmount();
+    style.remove();
   });
 
   it('所有可点控件都有键盘焦点环', () => {
