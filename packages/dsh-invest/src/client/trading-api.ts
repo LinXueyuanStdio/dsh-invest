@@ -120,7 +120,7 @@ export interface TradingApi {
   listApprovals(): Promise<readonly PendingApproval[]>;
   listExecutors(): Promise<readonly string[]>;
   decideApproval(id: string, outcome: 'allowed-once' | 'rejected'): Promise<PendingApproval>;
-  readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
+  readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number, fromSeq?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
 
 /** 构造参数。 */
@@ -290,8 +290,8 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return report;
     },
 
-    async readRunJournal(runId, kind = 'transactions', limit = 20) {
-      const body = await request(`/runs/${encodeURIComponent(runId)}/journal?kind=${kind}&limit=${limit}`);
+    async readRunJournal(runId, kind = 'transactions', limit = 20, fromSeq) {
+      const body = await request(`/runs/${encodeURIComponent(runId)}/journal?kind=${kind}&limit=${limit}${fromSeq === undefined ? '' : `&from=${fromSeq}`}`);
       const records = Array.isArray(body['records']) ? body['records'] : [];
       return {
         records: records.filter((record): record is Record<string, unknown> => typeof record === 'object' && record !== null && !Array.isArray(record)),

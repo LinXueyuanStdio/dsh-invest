@@ -37,6 +37,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
   const [selectedRun, setSelectedRun] = useState('');
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
+  const [focusSeq, setFocusSeq] = useState<number | undefined>(undefined);
   const [approvals, setApprovals] = useState<readonly PendingApproval[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -84,20 +85,23 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await client.readRunJournal(selectedRun, 'events', 20);
+        const result = focusSeq === undefined
+          ? await client.readRunJournal(selectedRun, 'events', 20)
+          : await client.readRunJournal(selectedRun, 'events', 10, Math.max(1, focusSeq - 2));
         if (!cancelled) setEvents(result.records);
       } catch (caught) {
         if (!cancelled) setError(messageOf(caught));
       }
     })();
     return () => { cancelled = true; };
-  }, [client, selectedRun]);
+  }, [client, selectedRun, focusSeq]);
 
   const timeline = [
     ...audit.map((entry) => ({ at: typeof entry['at'] === 'number' ? entry['at'] : 0, label: String(entry['type'] ?? 'audit') })),
     ...events.map((entry) => ({
       at: typeof entry['at'] === 'number' ? entry['at'] : 0,
       label: `${String(entry['type'] ?? 'event')}${typeof entry['seq'] === 'number' ? ` #${entry['seq']}` : ''}`,
+      ...(typeof entry['seq'] === 'number' ? { seq: entry['seq'] } : {}),
     })),
   ].sort((a, b) => b.at - a.at).slice(0, 20);
 
@@ -119,7 +123,10 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
         <ul className="dsh-invest-trade-list">
           {timeline.map((entry, index) => (
             <li key={index} className="dsh-invest-trade-muted">
-              {entry.at === 0 ? '' : `${new Date(entry.at).toISOString().slice(11, 19)} `}{entry.label}
+              {entry.at === 0 ? '' : `${new Date(entry.at).toISOString().slice(11, 19)} `}
+              {'seq' in entry && entry.seq !== undefined
+                ? <button type="button" className="dsh-invest-activity-focus" onClick={() => { setFocusSeq(Number(entry.seq)); }}>{entry.label}</button>
+                : entry.label}
             </li>
           ))}
           {timeline.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.empty')}</li> : null}
@@ -155,6 +162,13 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
           {audit.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.empty')}</li> : null}
         </ul>
       </section>
+      {focusSeq === undefined ? null : (
+        <p className="dsh-invest-trade-muted">
+          {t('activity.focus', { seq: focusSeq })}
+          <button type="button" className="dsh-invest-activity-focus" onClick={() => { setFocusSeq(undefined); }}>{t('activity.clearFocus')}</button>
+        </p>
+      )}
+
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.events')}</h3>
         <select className="dsh-invest-activity-select" aria-label={t('activity.selectRun')} value={selectedRun} onChange={(event) => { setSelectedRun(event.target.value); }}>

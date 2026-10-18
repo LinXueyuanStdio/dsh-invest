@@ -349,8 +349,9 @@ export async function handleTradingRoute(
           return true;
         }
         const limit = Math.min(Math.max(Number(query.get('limit') ?? 50), 1), 200);
-        const journal = await runtime.readJournal(runId, kind);
-        send(res, 200, { ...journal, records: journal.records.slice(-limit) });
+        const fromSeq = Math.max(Number(query.get('from') ?? 0) || 0, 0);
+        const journal = await runtime.readJournal(runId, kind, fromSeq, fromSeq === 0 ? undefined : limit);
+        send(res, 200, { ...journal, records: fromSeq === 0 ? journal.records.slice(-limit) : journal.records });
         return true;
       }
       if (action === 'kill-switch') {
