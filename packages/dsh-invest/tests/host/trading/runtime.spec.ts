@@ -104,6 +104,62 @@ describe('trading runtime', () => {
     expect(after.metrics.pnl).toBe(60);
   });
 
+  it('denies new orders after the drawdown limit', async () => {
+    const base = account();
+    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDrawdownPct: 1, maxDailyLoss: 1000, maxPositionNotional: 100000 } });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'drawdown', slug: 'drawdown' });
+    await runtime.startRun(run.id);
+    const buy = (id: string) => runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
+    await expect(buy('c1')).resolves.toMatchObject({ ok: true });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: 2 });
+    await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-drawdown' });
+  });
+
+  it('denies new orders after consecutive losing closes', async () => {
+    const base = account();
+    const parsed = parseAccount({ ...base, limits: { ...base.limits, pauseAfterConsecutiveLosses: 1, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'streak', slug: 'streak' });
+    await runtime.startRun(run.id);
+    const place = (id: string, side: 'buy' | 'sell') => runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side, type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
+    await expect(place('c1', 'buy')).resolves.toMatchObject({ ok: true });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: 2 });
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '' },
+    })).resolves.toMatchObject({ ok: true });
+    await expect(place('c3', 'buy')).resolves.toMatchObject({ ok: false, code: 'consecutive-losses' });
+  });
+
+  it('keeps a partial position open after a losing close', async () => {
+    const base = account();
+    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'partial', slug: 'partial' });
+    await runtime.startRun(run.id);
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
+    const place = (id: string, side: 'buy' | 'sell', qty: number) => runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side, type: 'limit', qty, limitPrice: side === 'buy' ? 60000 : 50000, basis: '' },
+    });
+    await expect(place('c1', 'buy', 0.01)).resolves.toMatchObject({ ok: true });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: 2 });
+    await expect(place('c2', 'sell', 0.005)).resolves.toMatchObject({ ok: true });
+    expect(runtime.positions('a1')[0]?.qty).toBe(0.005);
+  });
+
   it('enforces the daily order count', async () => {
     const base = account();
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyOrders: 1, maxPositionNotional: 100000, maxDailyNotional: 100000 } });
