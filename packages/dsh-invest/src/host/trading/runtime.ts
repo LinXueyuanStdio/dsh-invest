@@ -27,7 +27,7 @@ import {
   type TriggerSpec,
 } from '../../shared/trading/index.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
-import { createApprovalQueue, type ApprovalQueue } from './approval-queue.ts';
+import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
 import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
@@ -180,8 +180,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     now,
     onEvent: (event) => {
       void store.append('audit.jsonl', `${JSON.stringify({ ...event, at: now() })}\n`).catch(() => undefined);
+      void saveApprovals().catch(() => undefined);
     },
   });
+
+  async function saveApprovals(): Promise<void> {
+    await store.replace('approvals.json', `${JSON.stringify({ schemaVersion: 1, entries: approvals.snapshot() }, null, 2)}\n`);
+  }
   const riskPolicies = options.riskPolicies ?? createRiskRegistry();
   if (!riskPolicies.list().some((policy) => policy.id === 'core:limits')) {
     riskPolicies.register(createCoreLimitsPolicy());
@@ -560,12 +565,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async recover() {
       if (recovered) return;
       recovered = true;
-      let portfoliosOnDisk: string[];
+      try {
+        const text = await store.readText('approvals.json');
+        const parsed = JSON.parse(text) as { entries?: unknown };
+        if (Array.isArray(parsed.entries)) approvals.restore(parsed.entries as StoredApproval[]);
+      } catch {
+        // 没有/损坏的审批快照不阻止 Run 恢复。
+      }
+      let portfoliosOnDisk: string[] = [];
       try {
         portfoliosOnDisk = await store.dirs('runs');
       } catch (error) {
-        if (errorCodeOf(error) === 'ENOENT') return;
-        throw error;
+        if (errorCodeOf(error) !== 'ENOENT') throw error;
       }
       for (const portfolioSlug of portfoliosOnDisk) {
         const runSlugs = await store.dirs(`runs/${portfolioSlug}`);
