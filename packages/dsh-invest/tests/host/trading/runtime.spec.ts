@@ -121,6 +121,10 @@ describe('trading runtime', () => {
     await expect(buy('c1')).resolves.toMatchObject({ ok: true });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: 2 });
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-drawdown' });
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c3', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '', reduceOnly: true },
+    })).resolves.toMatchObject({ ok: true });
   });
 
   it('uses the day-start equity for the daily loss limit', async () => {

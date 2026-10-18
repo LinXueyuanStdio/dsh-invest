@@ -115,6 +115,8 @@ export function createCoreLimitsPolicy(): RiskPolicy {
     evaluate(input) {
       const { limits } = input.account;
       const { intent } = input;
+      // 只减仓单必须始终能走：否则达到回撤/亏损上限后无法平仓。
+      if (intent.reduceOnly === true) return ALLOW;
       const notional = intent.qty * intent.limitPrice;
       if (!limits.symbolAllowlist.includes(intent.instrumentId)) {
         return deny('symbol-not-allowed', `${intent.instrumentId} is not in the allowlist`);
@@ -146,7 +148,7 @@ export function createCoreLimitsPolicy(): RiskPolicy {
       if (input.market.slippageBps > limits.maxSlippageBps) {
         return deny('max-slippage', `${input.market.slippageBps}bps > ${limits.maxSlippageBps}bps`);
       }
-      if (input.market.sourceState !== 'ready' && intent.reduceOnly !== true) {
+      if (input.market.sourceState !== 'ready') {
         return deny('stale-market-data', `source is ${input.market.sourceState}; only reduceOnly is allowed`);
       }
       return ALLOW;
