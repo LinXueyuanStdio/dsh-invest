@@ -92,6 +92,8 @@ describe('trading routes', () => {
   it('updates an account label and risk mode', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', defaultRiskMode: 'human-approval', baseRevision: 1 } })).resolves.toMatchObject({ status: 200, body: { value: { label: 'Renamed', defaultRiskMode: 'human-approval' } } });
+    await expect(call('/trading/accounts/a1', { method: 'PATCH', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', baseRevision: 2, limits: { maxOrderNotional: 5000 } } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'x' } })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/accounts/missing', { method: 'PATCH', body: { label: 'x', baseRevision: 1 } })).resolves.toMatchObject({ status: 404 });
