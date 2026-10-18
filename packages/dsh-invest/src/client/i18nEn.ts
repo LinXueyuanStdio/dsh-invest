@@ -392,6 +392,8 @@ export const DICT_EN = {
   'trading.account.equity': 'Equity',
   'trading.account.pnl': 'PnL',
 
+  'activity.runAudit': 'Run audit',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
