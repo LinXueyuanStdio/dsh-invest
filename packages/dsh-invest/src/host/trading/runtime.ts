@@ -304,6 +304,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     readonly losses: number;
   }
 
+  async function positionsOfAccount(account: TradingAccount): Promise<readonly PositionView[]> {
+    const executor = executors.get(account.executorId);
+    if (executor?.snapshot !== undefined) return (await executor.snapshot(account)).positions;
+    return paper.positions(account.id).map((position) => {
+      const markPrice = marks.get(position.instrumentId) ?? position.avgPrice;
+      return { ...position, markPrice, notional: position.qty * markPrice };
+    });
+  }
+
   async function accountStats(account: TradingAccount): Promise<AccountStats> {
     const start = new Date(now());
     start.setUTCHours(0, 0, 0, 0);
@@ -394,10 +403,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; acceptedOrders: number; pnl: number } }> {
-    const positions = paper.positions(account.id).map((position) => ({
-      instrumentId: position.instrumentId,
-      notional: position.qty * (marks.get(position.instrumentId) ?? position.avgPrice),
-    }));
+    const positions = (await positionsOfAccount(account)).map((position) => ({ instrumentId: position.instrumentId, notional: position.notional }));
     const stats = await accountStats(account);
     return {
       exposure: { positions, drawdownPct: stats.drawdownPct, consecutiveLosses: stats.consecutiveLosses },
@@ -947,9 +953,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (account === undefined) throw new Error('account-not-found');
       const executor = executors.get(account.executorId);
       const external = executor?.snapshot === undefined ? undefined : await executor.snapshot(account);
-      const positionsValue = external === undefined
-        ? paper.positions(accountId).reduce((sum, position) => sum + position.qty * (marks.get(position.instrumentId) ?? position.avgPrice), 0)
-        : external.positions.reduce((sum, position) => sum + position.notional, 0);
+      const accountPositionsView = external?.positions ?? await positionsOfAccount(account);
+      const positionsValue = accountPositionsView.reduce((sum, position) => sum + position.notional, 0);
       const cash = external?.cash ?? paper.cash(accountId, account.balance ?? 10_000);
       const equity = cash + positionsValue;
       const stats = await accountStats(account);
@@ -960,12 +965,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
-      const executor = executors.get(account.executorId);
-      if (executor?.snapshot !== undefined) return (await executor.snapshot(account)).positions;
-      return paper.positions(accountId).map((position) => {
-        const markPrice = marks.get(position.instrumentId) ?? position.avgPrice;
-        return { ...position, markPrice, notional: position.qty * markPrice };
-      });
+      return await positionsOfAccount(account);
     },
   };
 }
