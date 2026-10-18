@@ -218,6 +218,15 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts/missing', { method: 'PATCH', body: { label: 'x', baseRevision: 1 } })).resolves.toMatchObject({ status: 404 });
   });
 
+  it('adds an account to a portfolio', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, id: 'a2', baseRevision: 1 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios/pf1/accounts', { method: 'POST', body: { accountId: 'a2' } })).resolves.toMatchObject({ status: 200, body: { value: { accountIds: ['a1', 'a2'] } } });
+    await expect(call('/trading/portfolios/pf1/accounts', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios/pf1/accounts', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+  });
+
   it('sets the active portfolio account', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });

@@ -32,6 +32,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async createAccount() { if (options.failWrite === 'string') throw 'write failed string'; if (options.failWrite === true) throw new Error('write failed'); calls.push('account'); return {}; },
     async updateAccount() { calls.push('update-account'); return {}; },
     async removeAccount() { calls.push('remove-account'); return {}; },
+    async addAccountToPortfolio() { calls.push('add-to-portfolio'); return {}; },
     async removeAccountFromPortfolio() { calls.push('remove-from-portfolio'); return {}; },
     async readAudit() { return []; },
     async listExecutors() { return [{ id: 'paper', modes: ['paper'] }]; },
@@ -295,6 +296,16 @@ describe('PortfolioPage', () => {
     expect(second.calls).toContain('detach');
     attached.unmount();
     setSessionId(undefined);
+  });
+
+  test('adds an account to a portfolio', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const button = [...view.queryAll('button')].find((item) => item.textContent === 'Add account');
+    await click(button!);
+    expect(calls).toContain('add-to-portfolio');
+    view.unmount();
   });
 
   test('removes the active account from a portfolio', async () => {

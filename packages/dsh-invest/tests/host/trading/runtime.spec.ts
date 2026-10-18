@@ -480,6 +480,16 @@ describe('trading runtime', () => {
     await expect(runtime.updateAccount('missing', { label: 'x' })).rejects.toThrow('account-not-found');
   });
 
+  it('adds an account to a portfolio idempotently', async () => {
+    await seed();
+    const second = parseAccount({ ...account(), id: 'a2' });
+    if (!second.ok) throw new Error(second.message);
+    await runtime.accounts.create(second.value, 1);
+    await expect(runtime.addAccountToPortfolio('pf1', 'a2')).resolves.toMatchObject({ value: { accountIds: ['a1', 'a2'] } });
+    await expect(runtime.addAccountToPortfolio('pf1', 'a2')).resolves.toMatchObject({ value: { accountIds: ['a1', 'a2'] } });
+    await expect(runtime.addAccountToPortfolio('pf1', 'missing')).rejects.toThrow('account-not-found');
+  });
+
   it('switches the active account inside a portfolio', async () => {
     await seed();
     await expect(runtime.setActiveAccount('pf1', 'a1')).resolves.toMatchObject({ value: { activeAccountId: 'a1' } });
@@ -555,6 +565,17 @@ describe('trading runtime', () => {
     await seed();
     await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
     await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'two', slug: 'two' })).rejects.toThrow('run-active');
+  });
+
+  it('reports a missing portfolio when placing an order', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'gone', slug: 'gone' });
+    await runtime.startRun(run.id);
+    await runtime.portfolios.remove('pf1', 1);
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: false, code: 'portfolio-not-found' });
   });
 
   it('refuses to start a live account on a paper executor', async () => {

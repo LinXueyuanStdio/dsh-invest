@@ -306,6 +306,22 @@ export async function handleTradingRoute(
       return true;
     }
 
+    const portfolioAccountsMatch = /^\/portfolios\/([^/]+)\/accounts$/.exec(path);
+    if (portfolioAccountsMatch !== null) {
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const body = await readJson(req);
+      const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+      if (typeof raw.accountId !== 'string') {
+        send(res, 400, { code: 'bad-args', message: 'accountId is required' });
+        return true;
+      }
+      send(res, 200, await runtime.addAccountToPortfolio(decodeURIComponent(portfolioAccountsMatch[1]!), raw.accountId));
+      return true;
+    }
+
     const portfolioAccountMatch = /^\/portfolios\/([^/]+)\/accounts\/([^/]+)$/.exec(path);
     if (portfolioAccountMatch !== null) {
       if (method !== 'DELETE') {

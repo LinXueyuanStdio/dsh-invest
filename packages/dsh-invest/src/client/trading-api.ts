@@ -122,6 +122,7 @@ export interface TradingApi {
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   removeAccount(accountId: string): Promise<unknown>;
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
+  addAccountToPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
@@ -235,6 +236,10 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     removeAccount(accountId) {
       return request(`/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' });
+    },
+
+    addAccountToPortfolio(portfolioId, accountId) {
+      return post(`/portfolios/${encodeURIComponent(portfolioId)}/accounts`, { accountId });
     },
 
     removeAccountFromPortfolio(portfolioId, accountId) {
