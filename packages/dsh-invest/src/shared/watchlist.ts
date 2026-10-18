@@ -197,24 +197,35 @@ export interface WatchlistQuote {
   readonly name?: string;
   /** 市场。 */
   readonly market?: string;
+  /** 最新价:最近一根 **1 分钟** 收盘价(没有分钟线时退回日线收盘)。 */
   readonly price: number;
+  /** 前收:上一根**日线**收盘价。涨跌幅按它算,所以是 24h 变化而不是 1 分钟变化。 */
   readonly prevClose: number;
   /** 涨跌幅(百分数,例如 1.23 表示 +1.23%)。 */
   readonly pct: number;
   /** 涨跌额。 */
   readonly chg: number;
+  /** 最后一根日线的开盘价。 */
+  readonly open?: number;
+  /** 最后一根日线的最高价。 */
+  readonly high?: number;
+  /** 最后一根日线的最低价。 */
+  readonly low?: number;
+  /** 最后一根日线的成交量(基础货币量)。 */
+  readonly volume?: number;
+  /** 成交额。feed 给的是 `volume * price` 的近似值,不是交易所口径。 */
   readonly amount?: number;
   readonly turnover?: number;
   readonly vr?: number;
-  /** 分时序列(收盘价),只取可见窗口。 */
+  /** 分时序列(1 分钟收盘价),只取可见窗口。 */
   readonly spark?: readonly number[];
   /** 行情来源 id(`<plugin>:<local>`)。 */
   readonly providerId: string;
-  /** 行情自身的时间。 */
+  /** 行情**数据点**的时间(最后一根 bar 的开盘时间),不是取数时间。 */
   readonly asOf: number;
   /** 取到这份行情的时间。 */
   readonly fetchedAt: number;
-  /** 是否过期。 */
+  /** 是否过期(按 `asOf` 与 `fetchedAt` 的差,不是按 bar 的日期)。 */
   readonly stale: boolean;
 }
 

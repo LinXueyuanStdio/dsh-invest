@@ -19,7 +19,7 @@ import type {
   WatchlistView,
 } from 'dsh-invest/client/service';
 import type { Translate } from './i18n.ts';
-import { displayNameOf } from './query.ts';
+import { displayNameOf, quoteStatusKey, quoteStatusOf } from './query.ts';
 
 /** 列的允许宽度(与核心解析一致)。 */
 export const COLUMN_WIDTH_MIN = 40;
@@ -135,7 +135,8 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72),
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68),
     cellText('spark', () => '', 88),
-    cellText('status', ({ quote }) => (quote === undefined ? '—' : t()(quote.stale ? 'status.stale' : 'status.normal')), 56, 'left'),
+    // 状态词由 `quoteStatusOf` 一个判据给出:这里只把状态翻成当前语言。
+    cellText('status', ({ quote }) => t()(quoteStatusKey(quoteStatusOf(quote, Date.now()))), 56, 'left'),
   ];
 }
 

@@ -69,10 +69,14 @@ import {
 } from '../columns.ts';
 import {
   GROUP_ALL,
+  averagePctOf,
   displayNameOf,
   filterItems,
   groupStats,
+  quoteStatusKey,
+  quoteStatusOf,
   sortItems,
+  type QuoteStatus,
 } from '../query.ts';
 import { useWatchlistKit, type LocaleSource } from '../viewkit.ts';
 import { fitColumnsToPriority, maxPriorityForWidth } from '../grid.ts';
@@ -191,13 +195,32 @@ function useDismiss(
   }, [open, panel, trigger, close]);
 }
 
-/** 状态词:四种新鲜度各一条字典。 */
-const FRESHNESS_KEYS = {
-  waiting: 'chrome.waiting',
-  cached: 'chrome.cached',
-  simulated: 'surface.simulated',
-  live: 'chrome.live',
-} as const;
+/**
+ * 状态行用的字典 key。
+ *
+ * 「一条行情都没有」在状态行里说「等待行情」——它回答的是「这一屏还在等数据」;
+ * 表格的 status 列说「无行情」——它回答的是「这只票没有行情」。同一个状态,两种
+ * 问题,所以词不同,但判据仍是同一个 `quoteStatusOf`。
+ * @param status - 行情状态。
+ * @returns 字典 key。
+ */
+function metaStatusKey(status: QuoteStatus): string {
+  return status === 'noQuote' ? 'chrome.waiting' : quoteStatusKey(status);
+}
+
+/**
+ * 状态词的严重度排序。
+ *
+ * `noQuote` 只在**一条行情都没有**时出现(见下),所以它排在最后只是为了让
+ * `stale > delayed > simulated > live` 这条「先说最能防止误读的那个」成立。
+ */
+const STATUS_RANK: Readonly<Record<QuoteStatus, number>> = {
+  live: 0,
+  simulated: 1,
+  delayed: 2,
+  stale: 3,
+  noQuote: 4,
+};
 
 /** 状态行的分隔符(与设计稿一致:中点两侧各一个空格)。 */
 const META_SEPARATOR = ' · ';
@@ -618,30 +641,43 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /*
    * 状态行的五个字段:新鲜度 · 只数 · 均涨跌 · 数据源 · 更新时间。
    *
-   * 新鲜度的优先级是「没有行情」>「过期」>「模拟」>「实时」:后两种分辨不出时
-   * 先说更能防止误读的那个。过期(缓存)与模拟都会让用户拿错数,实时不会。
+   * 新鲜度回答的是「这一屏的行情能不能当现在的用」:一条都没有 → 等待行情;最旧的
+   * 那只过期 → 过期;有延迟的 → 延迟;来源自称模拟 → 模拟(假的行情带着绿色的实时点
+   * 最危险);其余 → 实时。判据是表格 status 列用的同一个 `quoteStatusOf` —— 两处
+   * 各写一份阈值就会在某一版里给出两个答案。
+   *
+   * **文档来源不是行情状态**:backup/default 由上面那条 banner 说,不参与这里的
+   * 新鲜度(否则「自选文件是新建的」会被读成「行情是旧的」)。
    */
   const quoteList = useMemo(() => [...state.quotes.values()], [state.quotes]);
-  const simulated = quoteList.some((quote) => quote.providerId.endsWith(':simulated'));
-  const freshness: keyof typeof FRESHNESS_KEYS = quoteList.length === 0
-    ? 'waiting'
-    : state.stale
-      ? 'cached'
-      : simulated
-        ? 'simulated'
-        : 'live';
+  const quoteStatus = useMemo<QuoteStatus>(() => {
+    if (quoteList.length === 0) return 'noQuote';
+    const now = Date.now();
+    let worst: QuoteStatus = 'live';
+    for (const quote of quoteList) {
+      const status = quoteStatusOf(quote, now);
+      if (STATUS_RANK[status] > STATUS_RANK[worst]) worst = status;
+    }
+    /*
+     * 上一次行情请求失败时,手里这份最多只能说「延迟」:我们刚没能确认它现在是实时的。
+     * 降级而不是清空 —— 旧价格仍然能看,但不能再给它盖「实时」。
+     */
+    const failed = state.error?.code === 'quote-failed' || state.error?.code === 'quote-source-missing';
+    return failed && worst === 'live' ? 'delayed' : worst;
+  }, [quoteList, state.error]);
   /*
    * 均值取**当前视图的行**(搜索/分组之后),与旁边那个只数同一个集合:筛选过的
-   * 面板里,「3 只」旁边跟着整个文档的均值是在回答另一个问题。没有一条带 pct 时
-   * 整段不写。无筛选时它与分组统计里的「全部」均值相同。
+   * 面板里,「3 只」旁边跟着整个文档的均值是在回答另一个问题。没有一条可用时整段
+   * 不写。过期行情不进均值:那是过去的涨跌幅,不是「现在怎么样」。
    */
   const avgPct = useMemo(() => {
+    const now = Date.now();
     let sum = 0;
     let hits = 0;
     for (const item of items) {
-      const quote = state.quotes.get(String(item.instrumentId));
-      if (quote === undefined || !Number.isFinite(quote.pct)) continue;
-      sum += quote.pct;
+      const pct = averagePctOf(state.quotes.get(String(item.instrumentId)), now);
+      if (pct === undefined) continue;
+      sum += pct;
       hits += 1;
     }
     return hits === 0 ? undefined : sum / hits;
@@ -847,8 +883,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     createElement('span', {
       key: 'state',
       className: 'dsh-invest-watchlist-meta-state',
-      'data-freshness': freshness,
-    }, t(FRESHNESS_KEYS[freshness])),
+      'data-freshness': quoteStatus,
+    }, t(metaStatusKey(quoteStatus))),
     createElement('span', { key: 'count' }, t('surface.unique', { n: items.length })),
   ];
   if (avgText !== undefined) {
@@ -874,7 +910,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const metaChildren: ReactNode[] = [
     createElement('span', {
       key: 'dot',
-      className: `dsh-invest-watchlist-meta-dot is-${freshness === 'live' ? 'live' : 'warn'}`,
+      className: `dsh-invest-watchlist-meta-dot is-${quoteStatus === 'live' ? 'live' : 'warn'}`,
       'aria-hidden': 'true',
     }, '●'),
     ' ',
