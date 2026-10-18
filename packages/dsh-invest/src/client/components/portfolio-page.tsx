@@ -211,7 +211,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       setExecutors(available.length === 0 ? [{ id: 'paper', modes: ['paper'] }] : available);
       setRiskPolicies(policies);
       setError(undefined);
-      const firstRun = next.runs[0];
+      const firstRun = next.runs.find((run) => run.status === 'running') ?? next.runs[0];
       setSelectedRun((current) => current === '' && firstRun !== undefined ? firstRun.id : current);
     } catch (caught) {
       setError(messageOf(caught, t));

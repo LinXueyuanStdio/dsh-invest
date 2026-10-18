@@ -728,6 +728,14 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('prefers a running run on load', async () => {
+    const view = mount(<PortfolioPage t={t} api={fakeApi({ runs: [run({ id: 'stopped', name: 'Stopped', slug: 'stopped', status: 'stopped' }), run({ id: 'live', name: 'Live', slug: 'live' })] }).api} />);
+    await flush(() => {});
+    const select = view.query('select[aria-label="Select a run"]') as HTMLSelectElement;
+    expect(select.value).toBe('live');
+    view.unmount();
+  });
+
   test('disables ordering on a stopped run', async () => {
     const stopped = fakeApi({ runs: [run({ status: 'stopped' })] });
     const view = mount(<PortfolioPage t={t} api={stopped.api} />);
