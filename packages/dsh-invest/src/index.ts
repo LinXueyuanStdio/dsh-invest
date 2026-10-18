@@ -63,6 +63,7 @@ import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from '.
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
+import { createExecutorRegistry, type ExecutorRegistry } from './host/trading/executors.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
@@ -834,6 +835,23 @@ function provideRiskPolicies(ctx: HostCtx, registry: RiskRegistry): void {
 }
 
 /**
+ * 把执行器注册表作为 `investExecutors` 服务提供出去。
+ * @param ctx - 宿主上下文。
+ * @param registry - 执行器注册表。
+ */
+function provideExecutors(ctx: HostCtx, registry: ExecutorRegistry): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investExecutors 未提供(插件执行器无法注册)。');
+    return;
+  }
+  try {
+    ctx.provide('investExecutors', registry);
+  } catch (error) {
+    console.warn(`[dsh-invest] investExecutors 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
  * 把引擎注册表作为 `investEngines` 服务提供出去。
  *
  * **不 import 任何引擎实现**:没有 Pine 包时清单里就没有 `pine`,而注册表本身照常
@@ -977,6 +995,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * Run 与 agent session 同进程；没有 ctx.jobs/子进程/IPC。
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
+  const tradingExecutors: ExecutorRegistry = createExecutorRegistry();
   let wakeupSink: WakeupSink | undefined;
   try {
     ctx.inject(['agents'], (injected) => {
@@ -990,7 +1009,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const path = join(root, '.dsh-invest');
     let runtime = tradingRuntimes.get(path);
     if (runtime === undefined) {
-      runtime = createTradingRuntime({ root: path, wakeup: () => wakeupSink });
+      runtime = createTradingRuntime({ root: path, wakeup: () => wakeupSink, executors: tradingExecutors });
       tradingRuntimes.set(path, runtime);
     }
     return runtime;
@@ -998,6 +1017,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const riskPolicies = createRiskRegistry();
   riskPolicies.register(createCoreLimitsPolicy());
   provideRiskPolicies(ctx, riskPolicies);
+  provideExecutors(ctx, tradingExecutors);
   ctx.effect(() => registerTradingActions(hostActions, async (context) => {
     const root = await resolveWorkspace.resolve({
       ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),

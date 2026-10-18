@@ -276,6 +276,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async () => false,
   });
   add({
+    name: 'executor.list', side: 'host', title: '列出已注册执行器', idempotency: 'pure', args: { type: 'object' },
+    run: async (_args, context) => (await runtime(context)).executors.list().map((executor) => executor.id),
+  });
+  add({
     name: 'risk.list', side: 'host', title: '列出已注册风险策略', idempotency: 'pure', args: { type: 'object' },
     run: async () => [{ id: 'core:limits', version: '1' }],
   });

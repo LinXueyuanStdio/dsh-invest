@@ -753,7 +753,7 @@ describe('apply 的接线', () => {
       'account.list', 'account.status', 'portfolio.list', 'portfolio.status',
       'run.create', 'run.start', 'run.pause', 'run.stop', 'run.status', 'run.list', 'run.report',
       'run.logs', 'trigger.add', 'trigger.remove', 'trigger.list', 'trigger.observe', 'signal.emit', 'trade.place', 'trade.status', 'trade.open_orders', 'trade.history', 'trade.cancel',
-      'risk.list', 'risk.presets', 'backtest.run',
+      'executor.list', 'risk.list', 'risk.presets', 'backtest.run',
     ]);
     expect(manifest.client).toEqual({ connected: false, paths: [] });
     expect(manifest.engines).toEqual([]);
@@ -796,6 +796,7 @@ describe('apply 的接线', () => {
     expect(provided.has('investRiskPolicies')).toBe(true);
     expect(provided.has('investEngines')).toBe(true);
     expect(provided.has('investSources')).toBe(true);
+    expect(provided.has('investExecutors')).toBe(true);
   });
 
   test('tools 服务缺席时不抛错,路由照常注册', () => {
