@@ -195,7 +195,7 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: parsed.message });
         return true;
       }
-      const result = await runtime.accounts.create(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
+      const result = await runtime.createAccount(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
       send(res, 200, result);
       return true;
     }
@@ -212,7 +212,7 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: parsed.message });
         return true;
       }
-      const result = await runtime.portfolios.create(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
+      const result = await runtime.createPortfolio(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
       send(res, 200, result);
       return true;
     }

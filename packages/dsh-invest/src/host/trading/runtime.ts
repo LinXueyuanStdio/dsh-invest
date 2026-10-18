@@ -63,6 +63,8 @@ export interface TradingRuntime {
   readonly accounts: CollectionStore<TradingAccount>;
   readonly portfolios: CollectionStore<Portfolio>;
   readonly executors: ExecutorRegistry;
+  createAccount(account: TradingAccount, baseRevision: number): Promise<{ value: TradingAccount; revision: number }>;
+  createPortfolio(portfolio: Portfolio, baseRevision: number): Promise<{ value: Portfolio; revision: number }>;
   readonly riskPolicies: RiskRegistry;
   readonly approvals: ApprovalQueue;
   createRun(input: CreateRunInput): Promise<TradingRun>;
@@ -274,6 +276,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     accounts,
     portfolios,
     executors,
+
+    async createAccount(account, baseRevision) {
+      const result = await accounts.create(account, baseRevision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.created', accountId: account.id, at: now() })}\n`);
+      return result;
+    },
+
+    async createPortfolio(portfolio, baseRevision) {
+      const result = await portfolios.create(portfolio, baseRevision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.created', portfolioId: portfolio.id, at: now() })}\n`);
+      return result;
+    },
     riskPolicies,
     approvals,
 

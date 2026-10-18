@@ -77,7 +77,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const value = args as Record<string, unknown>;
       const parsed = parseAccount(value);
       if (!parsed.ok) throw new Error(parsed.message);
-      return (await runtime(context)).accounts.create(parsed.value, value.baseRevision as number);
+      return (await runtime(context)).createAccount(parsed.value, value.baseRevision as number);
     },
   });
   add({
@@ -103,7 +103,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const value = args as Record<string, unknown>;
       const parsed = parsePortfolio(value);
       if (!parsed.ok) throw new Error(parsed.message);
-      return (await runtime(context)).portfolios.create(parsed.value, value.baseRevision as number);
+      return (await runtime(context)).createPortfolio(parsed.value, value.baseRevision as number);
     },
   });
   add({
