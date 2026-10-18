@@ -53,6 +53,7 @@ describe('trading api', () => {
     await api.resumeRun('r1', 'rejected');
     await api.placeOrder({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 });
     await api.setKillSwitch('r1', true);
+    await api.testAccount('a1');
     await api.removeAccount('a1');
     await api.removeAccountFromPortfolio('p1', 'a1');
     await api.readAudit(5);
@@ -65,6 +66,7 @@ describe('trading api', () => {
       '/dsh-invest/trading/runs/r1/resume',
       '/dsh-invest/trading/orders',
       '/dsh-invest/trading/runs/r1/kill-switch',
+      '/dsh-invest/trading/accounts/a1/test',
       '/dsh-invest/trading/accounts/a1',
       '/dsh-invest/trading/portfolios/p1/accounts/a1',
       '/dsh-invest/trading/audit?limit=5',

@@ -17,6 +17,7 @@ import {
   type OrderIntent,
   type Portfolio,
   type RiskLimits,
+  type AccountState,
   type AdmissionAck,
   type RiskMode,
   type PriceObservation,
@@ -78,6 +79,7 @@ export interface TradingRuntime {
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   updateAccount(accountId: string, patch: Partial<TradingAccount>): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
+  testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<{ value: Portfolio; revision: number }>;
@@ -171,7 +173,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const paper: PaperExecutor = createPaperExecutor({ now });
   const executors = options.executors ?? createExecutorRegistry();
   if (executors.get('paper') === undefined) {
-    executors.register({ id: 'paper', place: (intent, account) => paper.place(intent, account) });
+    executors.register({
+      id: 'paper',
+      place: (intent, account) => paper.place(intent, account),
+      probe: async () => ({ state: 'connected' }),
+    });
   }
   const triggers = createTriggerEngine();
   const killSwitches = new Set<string>();
@@ -414,6 +420,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const parsed = parseAccount({ ...current, ...patch });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
       return accounts.update(accountId, patch, snapshot.revision);
+    },
+
+    async testAccount(accountId) {
+      const snapshot = await accounts.read();
+      const current = snapshot.items.find((item) => item.id === accountId);
+      if (current === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
+      const executor = executors.get(current.executorId);
+      if (executor === undefined) return { ok: false, code: 'executor-missing', message: `executor ${current.executorId} is not registered` };
+      if (executor.probe === undefined) return { ok: false, code: 'probe-unsupported', message: `executor ${current.executorId} has no probe` };
+      try {
+        const result = await executor.probe(current);
+        await accounts.update(accountId, { state: result.state }, snapshot.revision);
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.tested', accountId, state: result.state, at: now() })}\n`);
+        return { ok: true, state: result.state };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { ok: false, code: 'probe-failed', message };
+      }
     },
 
     async removeAccount(accountId) {

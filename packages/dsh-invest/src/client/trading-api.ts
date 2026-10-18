@@ -80,6 +80,7 @@ export interface TradingApi {
   createAccount(input: CreateAccountInput): Promise<unknown>;
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   removeAccount(accountId: string): Promise<unknown>;
+  testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
@@ -175,6 +176,11 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return request(`/accounts/${encodeURIComponent(accountId)}`, {
         method: 'PATCH', body: JSON.stringify(input), headers: { 'content-type': 'application/json' },
       });
+    },
+
+    async testAccount(accountId) {
+      const body = await request(`/accounts/${encodeURIComponent(accountId)}/test`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
+      return body as { ok: boolean; state?: string; code?: string; message?: string };
     },
 
     removeAccount(accountId) {

@@ -196,6 +196,29 @@ describe('trading runtime', () => {
     await expect(runtime.readLog(run.id)).resolves.toContain('run.started');
   });
 
+  it('tests a paper account and records the probe', async () => {
+    await seed();
+    await expect(runtime.testAccount('a1')).resolves.toMatchObject({ ok: true, state: 'connected' });
+    expect((await runtime.accounts.read()).items[0]?.state).toBe('connected');
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'account.tested')).toBe(true);
+    await expect(runtime.testAccount('missing')).resolves.toMatchObject({ ok: false, code: 'account-not-found' });
+  });
+
+  it('reports missing and failing executor probes', async () => {
+    await seed();
+    const custom = parseAccount({ ...account(), id: 'a2', executorId: 'custom' });
+    if (!custom.ok) throw new Error(custom.message);
+    await runtime.accounts.create(custom.value, 1);
+    await expect(runtime.testAccount('a2')).resolves.toMatchObject({ ok: false, code: 'executor-missing' });
+    runtime.executors.register({ id: 'custom', async place() { return {}; }, async probe() { throw new Error('offline'); } });
+    await expect(runtime.testAccount('a2')).resolves.toMatchObject({ ok: false, code: 'probe-failed' });
+    runtime.executors.register({ id: 'silent', async place() { return {}; } });
+    const silent = parseAccount({ ...account(), id: 'a3', executorId: 'silent' });
+    if (!silent.ok) throw new Error(silent.message);
+    await runtime.accounts.create(silent.value, 2);
+    await expect(runtime.testAccount('a3')).resolves.toMatchObject({ ok: false, code: 'probe-unsupported' });
+  });
+
   it('removes an idle account from portfolios and audits it', async () => {
     await seed();
     await expect(runtime.readAudit()).resolves.toEqual([]);
