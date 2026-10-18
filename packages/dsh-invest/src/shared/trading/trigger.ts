@@ -38,4 +38,6 @@ export interface TriggerState {
   readonly id: string;
   readonly fireCount: number;
   readonly lastFiredAt?: number;
+  /** 最近触发时刻，最多保留 50 条。 */
+  readonly recentFires?: readonly number[];
 }

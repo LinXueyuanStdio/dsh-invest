@@ -54,6 +54,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
   const reference = new Map<string, number>();
   const lastFire = new Map<string, number>();
   const fireCount = new Map<string, number>();
+  const recentFires = new Map<string, number[]>();
 
   return {
     add(spec) {
@@ -71,6 +72,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
         reference.delete(id);
         lastFire.delete(id);
         fireCount.delete(id);
+        recentFires.delete(id);
       }
       return removed;
     },
@@ -84,8 +86,12 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
         if (!specs.has(state.id)) continue;
         if (!Number.isSafeInteger(state.fireCount) || state.fireCount < 0) throw new Error('trigger state corrupt');
         if (state.lastFiredAt !== undefined && !Number.isFinite(state.lastFiredAt)) throw new Error('trigger state corrupt');
+        if (state.recentFires !== undefined && (!Array.isArray(state.recentFires) || state.recentFires.some((at) => !Number.isFinite(at)))) {
+          throw new Error('trigger state corrupt');
+        }
         if (state.fireCount > 0) fireCount.set(state.id, state.fireCount);
         if (state.lastFiredAt !== undefined) lastFire.set(state.id, state.lastFiredAt);
+        if (state.recentFires !== undefined) recentFires.set(state.id, [...state.recentFires].slice(-50));
       }
     },
 
@@ -96,6 +102,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
           id: spec.id,
           fireCount: fireCount.get(spec.id) ?? 0,
           ...(lastFire.has(spec.id) ? { lastFiredAt: lastFire.get(spec.id) } : {}),
+          ...(recentFires.has(spec.id) ? { recentFires: recentFires.get(spec.id) } : {}),
         }));
     },
 
@@ -124,6 +131,8 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
         if (last !== undefined && input.at - last < spec.cooldownMs) continue;
         lastFire.set(key, input.at);
         fireCount.set(key, (fireCount.get(key) ?? 0) + 1);
+        const recent = [...(recentFires.get(key) ?? []), input.at].slice(-50);
+        recentFires.set(key, recent);
         const digest = spec.kind === 'price.cross'
           ? `${spec.instrumentId} crossed ${spec.direction} ${spec.threshold} at ${input.price}`
           : `${spec.instrumentId} moved ${spec.threshold}% from ${reference.get(key) ?? input.price} to ${input.price}`;

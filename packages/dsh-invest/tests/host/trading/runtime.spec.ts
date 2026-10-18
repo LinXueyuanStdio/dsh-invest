@@ -418,7 +418,7 @@ describe('trading runtime', () => {
     await next.recover();
     expect(next.listTriggers(run.id)).toMatchObject([{ id: 't1', threshold: 100 }]);
     expect((await runtime.readAudit()).some((entry) => entry.type === 'trigger.added')).toBe(true);
-    expect(next.listTriggerStates(run.id)).toMatchObject([{ id: 't1', fireCount: 1, lastFiredAt: 2 }]);
+    expect(next.listTriggerStates(run.id)).toMatchObject([{ id: 't1', fireCount: 1, lastFiredAt: 2, recentFires: [2] }]);
     await next.removeTrigger('t1');
     expect((await next.readAudit()).some((entry) => entry.type === 'trigger.removed')).toBe(true);
     const third = createTradingRuntime({ root, now: () => 3000 });
