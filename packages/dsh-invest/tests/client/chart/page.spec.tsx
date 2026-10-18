@@ -98,6 +98,9 @@ function mountTestShell(
       if (settingsImpl !== undefined) return settingsImpl(init);
       return settingsResponse ?? okSettings();
     }
+    if (input.includes('/sources')) {
+      return { ok: true, status: 200, json: async () => ({ sources: [] }) };
+    }
     const response = responses[Math.min(calls, responses.length - 1)] ?? failed();
     calls += 1;
     return response;

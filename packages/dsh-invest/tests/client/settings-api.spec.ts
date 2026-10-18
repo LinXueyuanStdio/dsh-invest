@@ -177,3 +177,35 @@ describe('checkUpdate', () => {
     await expect(api.checkUpdate()).rejects.toThrow(/不是 JSON 对象/);
   });
 });
+
+describe('listSources', () => {
+  it('GET /dsh-invest/sources,过滤坏条目', async () => {
+    const { fetch, calls } = fakeFetch(ok({
+      sources: [
+        { id: 'plugin-x', label: 'Plugin X', description: '插件行情' },
+        { id: '', label: 'bad' },
+        { id: 123, label: null },
+        null,
+      ],
+    }));
+    const api = createSettingsApi({ fetchImpl: fetch });
+    await expect(api.listSources()).resolves.toEqual([
+      { id: 'plugin-x', label: 'Plugin X', description: '插件行情' },
+    ]);
+    expect(calls[0]?.url).toBe('/dsh-invest/sources');
+  });
+
+  it('HTTP 失败:优先说明,否则状态码', async () => {
+    const withMessage = createSettingsApi({
+      fetchImpl: fakeFetch(fail(503, { message: '没有接上插件' })).fetch,
+    });
+    await expect(withMessage.listSources()).rejects.toThrow('没有接上插件');
+    const bare = createSettingsApi({ fetchImpl: fakeFetch(fail(500, {})).fetch });
+    await expect(bare.listSources()).rejects.toThrow(/HTTP 500/);
+  });
+
+  it('缺 sources 数组 → 形状错误', async () => {
+    const api = createSettingsApi({ fetchImpl: fakeFetch(ok({})).fetch });
+    await expect(api.listSources()).rejects.toThrow(/sources/);
+  });
+});
