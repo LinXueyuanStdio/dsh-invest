@@ -125,6 +125,8 @@ export interface TradingApi {
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
   accountPositions(accountId: string): Promise<readonly PositionView[]>;
   accountSummary(accountId: string): Promise<AccountSummary>;
+  openOrders(runId: string): Promise<readonly unknown[]>;
+  cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   listRiskPolicies(): Promise<readonly { id: string; version?: string }[]>;
   addAccountToPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
@@ -236,6 +238,16 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async testAccount(accountId) {
       const body = await request(`/accounts/${encodeURIComponent(accountId)}/test`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
       return body as { ok: boolean; state?: string; code?: string; message?: string };
+    },
+
+    async openOrders(runId) {
+      const body = await request(`/runs/${encodeURIComponent(runId)}/open-orders`);
+      return Array.isArray(body['orders']) ? body['orders'] : [];
+    },
+
+    async cancelOrder(runId, clientOrderId) {
+      const body = await request(`/runs/${encodeURIComponent(runId)}/orders/${encodeURIComponent(clientOrderId)}`, { method: 'DELETE' });
+      return body['cancelled'] === true;
     },
 
     async accountSummary(accountId) {

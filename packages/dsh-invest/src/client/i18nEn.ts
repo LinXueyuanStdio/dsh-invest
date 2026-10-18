@@ -408,6 +408,11 @@ export const DICT_EN = {
 
   'trading.account.dayPnl': 'Today',
 
+  'trading.openOrders': 'Open orders',
+  'trading.openOrders.empty': 'No open orders.',
+  'trading.order.cancel': 'Cancel',
+  'trading.order.cancelled': 'Cancel submitted.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
