@@ -73,6 +73,30 @@ describe('trading actions', () => {
     expect(placed).toMatchObject({ ok: true, result: { ok: false, code: 'run-not-running' } });
   });
 
+  it('reads a placed order and resumes through the human action body', async () => {
+    const created = await broker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
+    if (!created.ok) throw new Error('run.create failed');
+    const run = created.result as { id: string };
+    await broker.dispatch('run.start', { runId: run.id }, {});
+    const placed = await broker.dispatch('trade.place', { runId: run.id, clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
+    expect(placed).toMatchObject({ ok: true });
+    await expect(broker.dispatch('trade.status', { runId: run.id, clientOrderId: 'c1' }, {})).resolves.toMatchObject({ ok: true });
+    await broker.dispatch('run.pause', { runId: run.id }, {});
+    const resume = registry.get('run.resume');
+    await expect(resume!.run({ runId: run.id }, {})).resolves.toMatchObject({ status: 'running' });
+  });
+
+  it('covers account/portfolio status and human create bodies', async () => {
+    await expect(registry.get('account.status')!.run({ accountId: 'a1' }, {})).resolves.toMatchObject({ id: 'a1' });
+    await expect(registry.get('portfolio.status')!.run({ portfolioId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1' });
+    await expect(registry.get('account.create')!.run({
+      id: 'a2', label: 'second', executorId: 'paper', mode: 'paper', baseRevision: 1, balance: 500,
+    }, {})).resolves.toMatchObject({ revision: 2 });
+    await expect(registry.get('portfolio.create')!.run({
+      id: 'pf2', name: '第二组', slug: 'second', baseRevision: 1,
+    }, {})).resolves.toMatchObject({ revision: 2 });
+  });
+
   it('lists risk presets', async () => {
     await expect(broker.dispatch('risk.presets', {}, {})).resolves.toMatchObject({ ok: true, result: ['autonomous', 'human-approval'] });
   });

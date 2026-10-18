@@ -75,6 +75,21 @@ describe('collection store', () => {
     expect(await readFile(file, 'utf8')).toBe('{ bad');
   });
 
+  it('rejects a top-level array and cleans a failed write', async () => {
+    await writeFile(file, '[]', 'utf8');
+    await expect(store.read()).rejects.toThrow('collection file corrupt');
+    const otherFile = join(root, 'other.json');
+    const other = createCollectionStore({ file: otherFile, key: 'accounts', parse: parseAccount, idOf: (value) => value.id });
+    const bad = { ...account('a1'), balance: 1n } as unknown as TradingAccount;
+    await expect(other.create(bad, 0)).rejects.toThrow();
+    expect((await readdir(root)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('rethrows a non-ENOENT read error', async () => {
+    await mkdir(file, { recursive: true });
+    await expect(store.read()).rejects.toThrow();
+  });
+
   it('rejects corrupt item shapes', async () => {
     await writeFile(file, JSON.stringify({ schemaVersion: 1, revision: 1, accounts: [{ id: 'x' }] }), 'utf8');
     await expect(store.read()).rejects.toThrow('collection item corrupt');

@@ -75,6 +75,11 @@ describe('order gate', () => {
     expect(journalRead.records.map((record) => record.type)).toEqual(['intent', 'fill']);
   });
 
+  it('rejects an intent from another run/account', async () => {
+    const result = await gate.place({ account: account(), run: run(), intent: intent({ accountId: 'other' }), approval: 'allowed-once' });
+    expect(result).toMatchObject({ ok: false, code: 'bad-args' });
+  });
+
   it('rejects a paused run before writing', async () => {
     const result = await gate.place({ account: account(), run: run('paused'), intent: intent(), approval: 'allowed-once' });
     expect(result).toMatchObject({ ok: false, code: 'run-not-running' });

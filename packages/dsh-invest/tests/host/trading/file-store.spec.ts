@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -41,6 +41,12 @@ describe('FileStore', () => {
   it('rejects traversal and absolute paths', async () => {
     await expect(store.append('../escape.jsonl', 'x')).rejects.toThrow('path escapes file store root');
     await expect(store.append('/etc/passwd', 'x')).rejects.toThrow('path escapes file store root');
+  });
+
+  it('cleans the temp file when replace fails', async () => {
+    await mkdir(join(root, 'target'), { recursive: true });
+    await expect(store.replace('target', 'x')).rejects.toThrow();
+    expect((await store.list('.')).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
   it('returns bytes for read', async () => {
