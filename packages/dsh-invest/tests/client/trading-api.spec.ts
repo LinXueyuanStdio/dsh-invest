@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { createTradingApi } from '../../src/client/trading-api.ts';
+import type { FetchInitLike, FetchLike, FetchResponseLike } from '../../src/client/shell.ts';
+
+interface Call { url: string; init?: FetchInitLike }
+
+function apiWith(body: unknown, options: { ok?: boolean; status?: number } = {}) {
+  const calls: Call[] = [];
+  const fetchImpl: FetchLike = async (url, init) => {
+    calls.push({ url, ...(init === undefined ? {} : { init }) });
+    return { ok: options.ok ?? true, status: options.status ?? 200, json: async () => body } as FetchResponseLike;
+  };
+  return { api: createTradingApi({ fetchImpl }), calls };
+}
+
+describe('trading api', () => {
+  it('reads state and validates its shape', async () => {
+    const { api, calls } = apiWith({ accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] });
+    await expect(api.readState()).resolves.toMatchObject({ runs: [] });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/state');
+    const bad = apiWith({ accounts: {}, runs: [] }).api;
+    await expect(bad.readState()).rejects.toThrow('形状不符');
+    const array = apiWith({ accounts: [], portfolios: [], runs: [] }).api;
+    await expect(array.readState()).rejects.toThrow('形状不符');
+  });
+
+  it('posts account/portfolio/run and reads the run back', async () => {
+    const { api, calls } = apiWith({ revision: 1, run: { id: 'r1' } });
+    await api.createAccount({ id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper' });
+    await api.createPortfolio({ id: 'p1', name: 'P', slug: 'main' });
+    await expect(api.createRun({ portfolioId: 'p1', accountId: 'a1', name: 'R' })).resolves.toMatchObject({ id: 'r1' });
+    expect(calls.map((call) => call.url)).toEqual([
+      '/dsh-invest/trading/accounts', '/dsh-invest/trading/portfolios', '/dsh-invest/trading/runs',
+    ]);
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.headers?.['content-type']).toBe('application/json');
+  });
+
+  it('maps run lifecycle endpoints and order placement', async () => {
+    const { api, calls } = apiWith({ run: { id: 'r1' }, ok: true });
+    await api.startRun('r1', 'allowed-once');
+    await api.startRun('r1');
+    await api.pauseRun('r1');
+    await api.stopRun('r1');
+    await api.resumeRun('r1');
+    await api.resumeRun('r1', 'rejected');
+    await api.placeOrder({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 });
+    expect(calls.map((call) => call.url)).toEqual([
+      '/dsh-invest/trading/runs/r1/start',
+      '/dsh-invest/trading/runs/r1/start',
+      '/dsh-invest/trading/runs/r1/pause',
+      '/dsh-invest/trading/runs/r1/stop',
+      '/dsh-invest/trading/runs/r1/resume',
+      '/dsh-invest/trading/runs/r1/resume',
+      '/dsh-invest/trading/orders',
+    ]);
+    expect(calls[0]?.init?.body).toBe(JSON.stringify({ approval: 'allowed-once' }));
+  });
+
+  it('rejects a run response without a run and falls back on an HTTP message', async () => {
+    const missing = apiWith({ ok: true });
+    await expect(missing.api.createRun({ portfolioId: 'p', accountId: 'a', name: 'R' })).rejects.toThrow('缺 run');
+    const noMessage = apiWith({ code: 'nope' }, { ok: false, status: 500 });
+    await expect(noMessage.api.stopRun('r1')).rejects.toThrow('HTTP 500');
+  });
+
+  it('surfaces host error messages and non-JSON responses', async () => {
+    const failed = apiWith({ message: 'nope' }, { ok: false, status: 409 });
+    await expect(failed.api.pauseRun('r1')).rejects.toThrow('nope');
+    const notJson: FetchLike = async () => ({ ok: true, status: 200, json: async () => { throw new Error('x'); } });
+    await expect(createTradingApi({ fetchImpl: notJson }).readState()).rejects.toThrow('不是 JSON');
+  });
+});
