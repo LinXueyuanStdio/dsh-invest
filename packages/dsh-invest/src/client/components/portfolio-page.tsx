@@ -439,6 +439,8 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }, `trading.run.${action}`);
   }
 
+  const activePortfolio = state?.portfolios.items.find((portfolio) => portfolio.id === portfolioId);
+  const runAccounts = state === undefined ? [] : state.accounts.items.filter((account) => activePortfolio === undefined || activePortfolio.accountIds.includes(account.id));
   return (
     <div className="dsh-invest-root dsh-invest-trade-root">
       <header className="dsh-invest-header">
@@ -535,9 +537,15 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <h3>{t('trading.runs')}</h3>
             <form className="dsh-invest-trade-form" onSubmit={onCreateRun}>
               <select aria-label={t('trading.run.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }}>
-                {state.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
+                {runAccounts.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
               </select>
-              <select aria-label={t('trading.run.portfolio')} value={portfolioId} onChange={(event) => { setPortfolioId(event.target.value); }}>
+              <select aria-label={t('trading.run.portfolio')} value={portfolioId} onChange={(event) => {
+                const nextId = event.target.value;
+                setPortfolioId(nextId);
+                const portfolio = state.portfolios.items.find((item) => item.id === nextId);
+                const nextAccount = portfolio?.activeAccountId ?? portfolio?.accountIds[0];
+                if (nextAccount !== undefined) setAccountId(nextAccount);
+              }}>
                 {state.portfolios.items.map((portfolio) => <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>)}
               </select>
               <input aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
@@ -546,7 +554,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 <option value="autonomous">{t('trading.risk.autonomous')}</option>
                 <option value="human-approval">{t('trading.risk.human')}</option>
               </select>
-              <button type="submit" disabled={busy}>{t('trading.run.create')}</button>
+              <button type="submit" disabled={busy || runAccounts.length === 0}>{t('trading.run.create')}</button>
             </form>
             <ul className="dsh-invest-trade-list">
               {state.runs.map((run) => (
