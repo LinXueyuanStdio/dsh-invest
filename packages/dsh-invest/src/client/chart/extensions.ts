@@ -14,9 +14,13 @@ import {
   registerLegendAction,
   registerSidePanel,
   registerWidgetAction,
+  registerWidgetAttachment,
   type SidePanelDescriptor,
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
+import { basicSetup } from 'codemirror';
+import { StreamLanguage } from '@codemirror/language';
+import { EditorView } from '@codemirror/view';
 
 /** 面板 id —— 页面/动作只认这些字符串。 */
 export const VELA_PANELS = {
@@ -34,10 +38,28 @@ let installed = false;
 
 /** `WidgetContext` 的公开类型还没补上 replay,但文档/运行时给了它;这里按形状取。 */
 interface ReplayContext {
-  readonly state: { readonly active: boolean };
+  readonly state: {
+    readonly active: boolean;
+    readonly playing: boolean;
+    readonly cursorTime: number | null;
+    readonly remaining: number;
+    readonly intervalMs: number;
+  };
   readonly bounds: { readonly first: number } | null;
   start(opts: { from: number }): Promise<void>;
+  step(): boolean;
+  play(intervalMs?: number): void;
+  pause(): void;
   stop(): void;
+  on(event: string, handler: () => void): () => void;
+}
+
+/** 回放条的默认值;设置页保存后由页面推进来。 */
+let replayDefaults = { intervalMs: 1000, autoPlay: false };
+
+/** 更新回放默认值。 */
+export function configureVelaReplay(next: { intervalMs: number; autoPlay: boolean }): void {
+  replayDefaults = { ...next };
 }
 
 /** 取 context 上的 replay。 */
@@ -109,6 +131,36 @@ function renderOrders(list: HTMLElement): void {
   }
 }
 
+/** Pine 的轻量高亮:没有社区 grammar 时,按词法给编辑器着色。 */
+const pineLanguage = StreamLanguage.define({
+  token(stream) {
+    if (stream.match(/\/\/.*/)) return 'comment';
+    if (stream.match(/"(?:[^"\\]|\\.)*"/)) return 'string';
+    if (stream.match(/\b(?:indicator|strategy|plot|plotshape|plotchar|plotcandle|hline|fill|if|else|for|while|switch|var|varip|input|export|import|type|method|library)\b/)) return 'keyword';
+    if (stream.match(/\b(?:open|high|low|close|volume|time|na|ta|math|str|request|barstate|syminfo|color|line|label|box|table|array|matrix|map)\b/)) return 'variableName.special';
+    if (stream.match(/\b(?:true|false)\b/)) return 'bool';
+    if (stream.match(/\b\d+(?:\.\d+)?\b/)) return 'number';
+    if (stream.match(/[+\-*/%<>=!?:]+/)) return 'operator';
+    stream.next();
+    return null;
+  },
+});
+
+/** 编辑器主题:颜色全部走宿主令牌,透明背景让它融进面板。 */
+const pineTheme = EditorView.theme({
+  '&': { backgroundColor: 'transparent', color: 'var(--dsw-alias-label-primary, inherit)', fontSize: '11px' },
+  '.cm-content': { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' },
+  '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--dsw-alias-label-tertiary, inherit)', border: 'none' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-keyword': { color: 'var(--dsw-alias-brand-primary, #2962ff)' },
+  '.cm-string': { color: 'var(--dsw-alias-brand-primary, #2962ff)' },
+  '.cm-number': { color: 'var(--dsw-alias-state-warn-primary, #b26a00)' },
+  '.cm-comment': { color: 'var(--dsw-alias-label-tertiary, inherit)' },
+});
+
+/** Pine 编辑器的初始脚本。 */
+const DEFAULT_PINE = '//@version=5\nindicator("My indicator", overlay=true)\nplot(close, "Close", color=color.blue)';
+
 /** 注册面板/按钮;只在第一次调用时生效。 */
 export function installVelaExtensions(): void {
   if (installed) return;
@@ -119,9 +171,6 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-watchlist', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h7"/></svg>');
   registerIcon('dsh-orders', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M5 6h6M5 9h4"/></svg>');
   registerIcon('dsh-journal', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2.5h7.5v11H4z"/><path d="M6 5h4M6 8h4M6 11h2"/></svg>');
-
-  /** 打开/关闭一个面板。 */
-  const toggle = (ctx: WidgetContext, id: string): void => { ctx.togglePanel(id); };
 
   registerWidgetAction({
     id: 'dsh-invest.replay',
@@ -144,57 +193,15 @@ export function installVelaExtensions(): void {
         ctx.toast('No history to replay yet', 'error');
         return;
       }
-      void replay.start({ from: bounds.first });
+      void replay.start({ from: bounds.first }).then(() => {
+        if (replayDefaults.autoPlay) replay.play(replayDefaults.intervalMs);
+      });
     },
   });
 
-  registerWidgetAction({
-    id: 'dsh-invest.pine',
-    target: 'topbar',
-    label: 'Pine Editor',
-    icon: 'dsh-pine',
-    iconOnly: true,
-    align: 'left',
-    order: -9,
-    mobile: 'bar',
-    run: (ctx) => { toggle(ctx, VELA_PANELS.pine); },
-  });
 
-  registerWidgetAction({
-    id: 'dsh-invest.watchlist',
-    target: 'topbar',
-    label: 'Watchlist',
-    icon: 'dsh-watchlist',
-    iconOnly: true,
-    align: 'right',
-    order: -8,
-    mobile: 'bar',
-    run: (ctx) => { toggle(ctx, VELA_PANELS.watchlist); },
-  });
 
-  registerWidgetAction({
-    id: 'dsh-invest.orders',
-    target: 'topbar',
-    label: 'Order Panel',
-    icon: 'dsh-orders',
-    iconOnly: true,
-    align: 'right',
-    order: -7,
-    mobile: 'bar',
-    run: (ctx) => { toggle(ctx, VELA_PANELS.orders); },
-  });
 
-  registerWidgetAction({
-    id: 'dsh-invest.journal',
-    target: 'topbar',
-    label: 'Journal',
-    icon: 'dsh-journal',
-    iconOnly: true,
-    align: 'right',
-    order: -6,
-    mobile: 'menu',
-    run: (ctx) => { toggle(ctx, VELA_PANELS.journal); },
-  });
 
   registerWidgetAction({
     id: 'dsh-invest.replay-from-here',
@@ -217,6 +224,93 @@ export function installVelaExtensions(): void {
     run: (ctx, indicator) => {
       pendingPineSource = indicator.source;
       ctx.togglePanel(VELA_PANELS.pine, true);
+    },
+  });
+
+  registerWidgetAttachment({
+    id: 'dsh-invest.replay-bar',
+    mount(ctx) {
+      const replay = replayOf(ctx);
+      const strip = el('div', 'dsh-invest-ext-replaybar');
+      strip.hidden = true;
+      const restart = button('↺', () => {
+        const bounds = replay.bounds;
+        if (bounds === null) return;
+        void replay.start({ from: bounds.first }).then(() => {
+          if (replayDefaults.autoPlay) replay.play(replayDefaults.intervalMs);
+        });
+      });
+      restart.title = 'Restart replay';
+      const step = button('›|', () => { replay.step(); });
+      step.title = 'Step forward';
+      const play = button('▶', () => {
+        if (replay.state.playing) replay.pause();
+        else replay.play(replayDefaults.intervalMs);
+      });
+      play.title = 'Play / pause';
+      const speed = el('select', 'dsh-invest-ext-input dsh-invest-ext-speed');
+      for (const [value, label] of [['500', '0.5s'], ['1000', '1s'], ['2000', '2s']] as const) {
+        const option = el('option', undefined, label);
+        option.value = value;
+        speed.append(option);
+      }
+      speed.value = String(replayDefaults.intervalMs);
+      speed.addEventListener('change', () => {
+        replayDefaults = { ...replayDefaults, intervalMs: Number(speed.value) };
+        if (replay.state.playing) replay.play(replayDefaults.intervalMs);
+      });
+      const jump = el('input', 'dsh-invest-ext-input dsh-invest-ext-jump');
+      jump.type = 'datetime-local';
+      const jumpButton = button('Go', () => {
+        const at = Date.parse(jump.value);
+        if (!Number.isFinite(at)) return;
+        void replay.start({ from: at });
+      });
+      jumpButton.title = 'Jump to date/time';
+      const live = button('Live', () => { replay.stop(); });
+      live.title = 'Go to real-time';
+      const status = el('span', 'dsh-invest-ext-muted');
+      strip.append(restart, step, play, speed, jump, jumpButton, live, status);
+      const undock = ctx.dockStrip(strip);
+
+      const render = (): void => {
+        const state = replay.state;
+        strip.hidden = !state.active;
+        play.textContent = state.playing ? '❚❚' : '▶';
+        play.title = state.playing ? 'Pause replay' : 'Play replay';
+        step.disabled = !state.active || state.remaining === 0;
+        status.textContent = state.cursorTime === null
+          ? 'Preparing…'
+          : `${new Date(state.cursorTime).toLocaleString()} · ${state.remaining} bars left`;
+      };
+      const offs = [
+        replay.on('replay:start', render),
+        replay.on('replay:step', render),
+        replay.on('replay:tick', render),
+        replay.on('replay:play', render),
+        replay.on('replay:pause', render),
+        replay.on('replay:end', render),
+      ];
+      const onKey = (event: KeyboardEvent): void => {
+        if (!replay.state.active) return;
+        const target = event.target as HTMLElement | null;
+        if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+        if (event.key === ' ') {
+          event.preventDefault();
+          if (replay.state.playing) replay.pause();
+          else replay.play(replayDefaults.intervalMs);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          replay.step();
+        }
+      };
+      document.addEventListener('keydown', onKey, true);
+      render();
+      return () => {
+        document.removeEventListener('keydown', onKey, true);
+        for (const off of offs) off();
+        undock();
+      };
     },
   });
 
@@ -315,12 +409,13 @@ export function installVelaExtensions(): void {
     resizable: true,
     maximizable: true,
     mount(ctx, body) {
-      const area = el('textarea', 'dsh-invest-ext-textarea dsh-invest-ext-code');
-      area.spellcheck = false;
-      area.value = '//@version=5\nindicator("My indicator", overlay=true)\nplot(close, "Close", color=color.blue)';
+      const view = new EditorView({
+        doc: DEFAULT_PINE,
+        extensions: [basicSetup, pineLanguage, pineTheme, EditorView.lineWrapping],
+      });
       const status = muted('');
-      body.append(area, button('添加到图表', () => {
-        const source = area.value.trim();
+      body.append(view.dom, button('添加到图表', () => {
+        const source = view.state.doc.toString().trim();
         if (source === '') return;
         try {
           ctx.addIndicator({ name: 'Custom indicator', script: source });
@@ -332,11 +427,14 @@ export function installVelaExtensions(): void {
       return {
         onOpen: () => {
           if (pendingPineSource !== undefined) {
-            area.value = pendingPineSource;
+            view.dispatch({
+              changes: { from: 0, to: view.state.doc.length, insert: pendingPineSource },
+            });
             pendingPineSource = undefined;
             status.textContent = '';
           }
         },
+        destroy: () => { view.destroy(); },
       };
     },
   };

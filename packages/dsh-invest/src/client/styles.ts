@@ -791,60 +791,9 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
 }
 
-.dsh-invest-chart-replay {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  flex: none;
-  gap: 5px;
-  padding: 0 10px;
-}
-
-.dsh-invest-chart-replay-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font: inherit;
-  font-size: 10.5px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.dsh-invest-chart-replay-button:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-chart-replay-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.dsh-invest-chart-replay-button:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
-}
-
-.dsh-invest-chart-replay-state {
-  min-width: 0;
-  font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  overflow-wrap: anywhere;
-}
-
 .dsh-invest-chart-compact .dsh-invest-chart-header {
   gap: 4px;
   padding: 4px 8px 0;
-}
-
-.dsh-invest-chart-compact .dsh-invest-chart-replay {
-  padding: 0 8px;
 }
 
 .dsh-invest-chart-compact .dsh-invest-chart-canvas {
