@@ -607,6 +607,17 @@ describe('指标与图表类型也写回文档', () => {
     await microtasks();
   });
 
+  it('损坏的 view(from===to)被忽略,不会把图压成一根 bar', async () => {
+    mountServer({
+      document: { ...DEFAULT_CHART_DOCUMENT, view: { from: 100, to: 100 } },
+    });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(controller().options['visibleRange']).toBeUndefined();
+    view.unmount();
+    await microtasks();
+  });
+
   it('文档里的 view / config 会传给 Vela', async () => {
     mountServer({
       document: {

@@ -18,6 +18,25 @@ import {
   type SidePanelDescriptor,
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
+import {
+  CalendarClock,
+  ChevronLeft,
+  CodeXml,
+  History,
+  List,
+  LoaderCircle,
+  NotebookPen,
+  Pause,
+  Play,
+  Radio,
+  RotateCcw,
+  Search,
+  SkipForward,
+  Square,
+  TriangleAlert,
+  X,
+  createElement as lucideElement,
+} from 'lucide';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
@@ -121,16 +140,47 @@ export function configureVelaReplay(next: { intervalMs: number; autoPlay: boolea
 }
 
 /** 回放的界面阶段;Vela 的 state 只有 active/playing,loading/error 是宿主补的。 */
-type ReplayPhase = 'idle' | 'loading' | 'paused' | 'playing' | 'finished' | 'error';
+type ReplayPhase = 'idle' | 'selecting' | 'loading' | 'paused' | 'playing' | 'finished' | 'error';
 
 /** 共享的回放界面状态。 */
 const replayUi: { phase: ReplayPhase; error?: string; lastFrom?: number } = { phase: 'idle' };
 const replayUiSubs = new Set<() => void>();
 
+/** 顶栏 Replay 按钮;状态变化时同步图标和 aria-label。 */
+let topbarReplayButton: HTMLButtonElement | undefined;
+
+/** 找到顶栏 Replay 按钮(第一次运行时)。 */
+function topbarReplay(): HTMLButtonElement | undefined {
+  if (topbarReplayButton?.isConnected === true) return topbarReplayButton;
+  const labels = [copy('回放', 'Replay'), '回放', 'Replay'];
+  topbarReplayButton = labels
+    .map((label) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`))
+    .find((button): button is HTMLButtonElement => button !== null);
+  return topbarReplayButton;
+}
+
+/** 顶栏图标状态。 */
+function replayIconFor(phase: ReplayPhase): unknown {
+  if (phase === 'selecting') return CalendarClock;
+  if (phase === 'loading') return LoaderCircle;
+  if (phase === 'paused' || phase === 'playing') return Pause;
+  if (phase === 'finished') return RotateCcw;
+  if (phase === 'error') return TriangleAlert;
+  return History;
+}
+
 /** 更新并通知回放条。 */
 function setReplayUi(phase: ReplayPhase, error?: string): void {
   replayUi.phase = phase;
   replayUi.error = error;
+  const button = topbarReplay();
+  if (button !== undefined) {
+    button.replaceChildren(icon(replayIconFor(phase)));
+    const active = phase !== 'idle';
+    button.setAttribute('aria-label', active ? copy('停止回放', 'Stop replay') : copy('回放', 'Replay'));
+    button.title = active ? copy('停止回放', 'Stop replay') : copy('回放', 'Replay');
+    button.dataset['replayState'] = phase;
+  }
   for (const cb of [...replayUiSubs]) cb();
 }
 
@@ -187,6 +237,32 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (className !== undefined) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/** 把 Lucide 图标节点渲染成注册表要的 SVG 字符串。 */
+function iconMarkup(node: unknown): string {
+  const svg = lucideElement(node as Parameters<typeof lucideElement>[0]);
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  return svg.outerHTML;
+}
+
+/** 一个 DOM 里的 Lucide 图标。 */
+function icon(node: unknown): SVGSVGElement {
+  const svg = lucideElement(node as Parameters<typeof lucideElement>[0]) as SVGSVGElement;
+  svg.classList.add('dsh-invest-ext-icon');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  return svg;
+}
+
+/** 一个图标按钮。 */
+function iconButton(node: unknown, label: string, onClick: () => void): HTMLButtonElement {
+  const nodeButton = button('', onClick);
+  nodeButton.append(icon(node));
+  nodeButton.title = label;
+  nodeButton.setAttribute('aria-label', label);
+  return nodeButton;
 }
 
 /** 一个按钮。 */
@@ -268,11 +344,15 @@ export function installVelaExtensions(): void {
   if (installed) return;
   installed = true;
 
-  registerIcon('dsh-replay', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5.5A5.5 5.5 0 1 1 2.5 8"/><path d="M3 2.5v3h3"/></svg>');
-  registerIcon('dsh-pine', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4"/></svg>');
-  registerIcon('dsh-watchlist', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h7"/></svg>');
-  registerIcon('dsh-orders', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M5 6h6M5 9h4"/></svg>');
-  registerIcon('dsh-journal', '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2.5h7.5v11H4z"/><path d="M6 5h4M6 8h4M6 11h2"/></svg>');
+  registerIcon('dsh-replay', iconMarkup(History));
+  registerIcon('dsh-pine', iconMarkup(CodeXml));
+  registerIcon('dsh-watchlist', iconMarkup(List));
+  registerIcon('dsh-orders', iconMarkup(CalendarClock));
+  registerIcon('dsh-journal', iconMarkup(NotebookPen));
+  registerIcon('dsh-search', iconMarkup(Search));
+  registerIcon('dsh-close', iconMarkup(X));
+  registerIcon('dsh-loader', iconMarkup(LoaderCircle));
+  registerIcon('dsh-alert', iconMarkup(TriangleAlert));
 
   registerWidgetAction({
     id: 'dsh-invest.replay',
@@ -285,7 +365,7 @@ export function installVelaExtensions(): void {
     mobile: 'bar',
     run: (ctx) => {
       const replay = replayOf(ctx);
-      if (replay.state.active || replayUi.phase === 'loading') {
+      if (replay.state.active || replayUi.phase === 'loading' || replayUi.phase === 'selecting') {
         replay.stop();
         setReplayUi('idle');
         ctx.toast(copy('已回到实时。', 'Back to real-time.'));
@@ -297,7 +377,8 @@ export function installVelaExtensions(): void {
         ctx.toast(copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'), 'error');
         return;
       }
-      void startReplay(ctx, bounds.first);
+      setReplayUi('selecting');
+      ctx.toast(copy('点击图表选择回放起点。', 'Click the chart to pick a replay start.'));
     },
   });
 
@@ -331,7 +412,7 @@ export function installVelaExtensions(): void {
       const replay = replayOf(ctx);
       const strip = el('div', 'dsh-invest-ext-replaybar');
       strip.hidden = true;
-      const restart = button('↺', () => {
+      const restart = iconButton(RotateCcw, copy('重新回放', 'Restart replay'), () => {
         const wasPlaying = replay.state.playing;
         const bounds = replay.bounds;
         if (bounds === null) {
@@ -342,17 +423,11 @@ export function installVelaExtensions(): void {
           if (wasPlaying && replay.state.active) replay.play(replayDefaults.intervalMs);
         });
       });
-      restart.title = copy('重新回放', 'Restart replay');
-      restart.setAttribute('aria-label', copy('重新回放', 'Restart replay'));
-      const step = button('›|', () => { replay.step(); });
-      step.title = copy('前进一步', 'Step forward');
-      step.setAttribute('aria-label', copy('前进一步', 'Step forward'));
-      const play = button('▶', () => {
+      const step = iconButton(SkipForward, copy('前进一步', 'Step forward'), () => { replay.step(); });
+      const play = iconButton(Play, copy('播放', 'Play'), () => {
         if (replay.state.playing) replay.pause();
         else replay.play(replayDefaults.intervalMs);
       });
-      play.title = copy('播放/暂停', 'Play / pause');
-      play.setAttribute('aria-label', copy('播放或暂停回放', 'Play or pause replay'));
       const speed = el('select', 'dsh-invest-ext-input dsh-invest-ext-speed');
       for (const [value, label] of [['500', '0.5s'], ['1000', '1s'], ['2000', '2s']] as const) {
         const option = el('option', undefined, label);
@@ -383,16 +458,17 @@ export function installVelaExtensions(): void {
         void startReplay(ctx, from);
       });
       const live = button(copy('实时', 'Live'), () => { replay.stop(); setReplayUi('idle'); });
+      live.prepend(icon(Radio));
       live.title = copy('回到实时', 'Go to real-time');
       live.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
       live.setAttribute('aria-label', copy('回到实时', 'Go to real-time'));
       const status = el('span', 'dsh-invest-ext-status');
-      const retry = button(copy('重试', 'Retry'), () => {
+      const retry = iconButton(RotateCcw, copy('重试', 'Retry'), () => {
         if (replayUi.lastFrom === undefined) return;
         void startReplay(ctx, replayUi.lastFrom);
       });
       retry.hidden = true;
-      const close = button(copy('关闭', 'Close'), () => {
+      const close = iconButton(X, copy('关闭', 'Close'), () => {
         replay.stop();
         setReplayUi('idle');
       });
@@ -416,15 +492,20 @@ export function installVelaExtensions(): void {
         const phase = replayUi.phase;
         const state = replay.state;
         strip.hidden = phase === 'idle';
-        const busy = phase === 'loading' || phase === 'error';
+        const busy = phase === 'loading' || phase === 'error' || phase === 'selecting';
         restart.disabled = busy;
         step.disabled = busy || state.remaining === 0;
         play.disabled = busy || phase === 'finished';
-        play.textContent = state.playing ? '❚❚' : '▶';
+        play.replaceChildren(icon(state.playing ? Pause : Play));
+        play.setAttribute('aria-label', state.playing ? copy('暂停', 'Pause') : copy('播放', 'Play'));
+        play.title = state.playing ? copy('暂停', 'Pause') : copy('播放', 'Play');
         live.disabled = phase === 'loading';
         retry.hidden = phase !== 'error';
-        close.hidden = phase !== 'error';
-        if (phase === 'loading') {
+        close.hidden = phase !== 'error' && phase !== 'selecting';
+        if (phase === 'selecting') {
+          status.dataset['kind'] = undefined;
+          status.textContent = copy('点击图表选择回放起点,或输入日期。', 'Click the chart to pick a start, or enter a date.');
+        } else if (phase === 'loading') {
           status.dataset['kind'] = undefined;
           status.textContent = copy('正在加载回放历史…', 'Loading replay history…');
         } else if (phase === 'error') {
@@ -480,12 +561,18 @@ export function installVelaExtensions(): void {
           replay.step();
         }
       };
+      const offClick = ctx.chart.renderer.onClick((event) => {
+        if (replayUi.phase !== 'selecting') return;
+        if (event.time === null) return;
+        void startReplay(ctx, event.time);
+      });
       document.addEventListener('keydown', onKey, true);
       render();
       return () => {
         document.removeEventListener('keydown', onKey, true);
         unsubscribe();
         for (const off of offs) off();
+        offClick();
         undock();
       };
     },
