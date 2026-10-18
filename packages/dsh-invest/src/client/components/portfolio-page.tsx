@@ -46,6 +46,22 @@ const ERROR_KEYS: Record<string, string> = {
   'executor-missing': 'trading.error.executorMissing',
   'stale-revision': 'trading.error.staleRevision',
   'account-in-use': 'trading.error.accountInUse',
+  'account-not-in-portfolio': 'trading.error.accountNotInPortfolio',
+  'account-not-found': 'trading.error.accountNotFound',
+  'portfolio-not-found': 'trading.error.portfolioNotFound',
+  'run-not-found': 'trading.error.runNotFound',
+  'mode-unsupported': 'trading.error.modeUnsupported',
+  'approval-rejected': 'trading.error.approvalRejected',
+  'approval-unavailable': 'trading.error.approvalUnavailable',
+  'max-order-notional': 'trading.error.maxOrder',
+  'max-daily-notional': 'trading.error.maxDailyNotional',
+  'max-daily-orders': 'trading.error.maxDailyOrders',
+  'max-position-notional': 'trading.error.maxPosition',
+  'max-daily-loss': 'trading.error.maxDailyLoss',
+  'max-drawdown': 'trading.error.maxDrawdown',
+  'consecutive-losses': 'trading.error.consecutiveLosses',
+  'symbol-not-allowed': 'trading.error.symbolNotAllowed',
+  'kill-switch': 'trading.error.killLatched',
 };
 
 /** 读错误的一句话；已知失败码翻成可操作提示。 */

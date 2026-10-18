@@ -217,6 +217,17 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('translates a risk rejection', async () => {
+    const { api } = fakeApi();
+    api.placeOrder = async () => { throw new Error('max-drawdown'); };
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const order = [...view.queryAll('button')].find((button) => button.textContent === 'Place order')!;
+    await click(order);
+    expect(view.text()).toContain('The drawdown limit was reached.');
+    view.unmount();
+  });
+
   test('cancels a pending human order', async () => {
     const { api, calls } = fakeApi({ pending: true });
     const view = mount(<PortfolioPage t={t} api={api} />);
