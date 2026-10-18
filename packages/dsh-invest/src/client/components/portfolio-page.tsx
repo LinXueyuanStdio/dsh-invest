@@ -326,6 +326,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }, latched ? 'trading.kill.latched' : 'trading.kill.resetDone');
   }
 
+  function removeFromPortfolio(portfolio: { id: string; activeAccountId?: string }): void {
+    const accountId = portfolio.activeAccountId;
+    if (accountId === undefined) return;
+    void perform(() => client!.removeAccountFromPortfolio(portfolio.id, accountId), 'trading.portfolio.accountRemoved');
+  }
+
   function setActiveAccount(portfolioId: string, accountId: string): void {
     void perform(() => client!.setActiveAccount(portfolioId, accountId), 'trading.portfolio.activeSaved');
   }
@@ -460,6 +466,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                       <option key={account.id} value={account.id}>{account.label}</option>
                     ))}
                   </select>
+                  <button type="button" disabled={busy || portfolio.activeAccountId === undefined} onClick={() => { removeFromPortfolio(portfolio); }}>{t('trading.portfolio.removeAccount')}</button>
                   <span className="dsh-invest-trade-attach">
                     <button type="button" disabled={busy} onClick={() => { toggleAttach(portfolio); }}>{t(portfolio.attachedSessionId === undefined ? 'trading.portfolio.attach' : 'trading.portfolio.detach')}</button>
                   </span>

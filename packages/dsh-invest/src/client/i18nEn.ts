@@ -360,6 +360,9 @@ export const DICT_EN = {
   'trading.error.staleRevision': 'The data is stale; refresh and retry.',
   'trading.error.accountInUse': 'The account is still used by a run or portfolio.',
 
+  'trading.portfolio.removeAccount': 'Remove from portfolio',
+  'trading.portfolio.accountRemoved': 'Removed from portfolio.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

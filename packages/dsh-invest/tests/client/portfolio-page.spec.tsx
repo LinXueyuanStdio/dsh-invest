@@ -32,7 +32,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async createAccount() { if (options.failWrite === 'string') throw 'write failed string'; if (options.failWrite === true) throw new Error('write failed'); calls.push('account'); return {}; },
     async updateAccount() { calls.push('update-account'); return {}; },
     async removeAccount() { calls.push('remove-account'); return {}; },
-    async removeAccountFromPortfolio() { return {}; },
+    async removeAccountFromPortfolio() { calls.push('remove-from-portfolio'); return {}; },
     async readAudit() { return []; },
     async listExecutors() { return [{ id: 'paper', modes: ['paper'] }]; },
     async listTriggers() { return []; },
@@ -295,6 +295,18 @@ describe('PortfolioPage', () => {
     expect(second.calls).toContain('detach');
     attached.unmount();
     setSessionId(undefined);
+  });
+
+  test('removes the active account from a portfolio', async () => {
+    const { api, calls } = fakeApi();
+    const base = state();
+    api.readState = async () => ({ ...base, portfolios: { items: [{ ...base.portfolios.items[0]!, activeAccountId: 'a1' }], revision: 1 } } as TradingState);
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const button = [...view.queryAll('button')].find((item) => item.textContent === 'Remove from portfolio');
+    await click(button!);
+    expect(calls).toContain('remove-from-portfolio');
+    view.unmount();
   });
 
   test('updates an account risk mode from the list', async () => {
