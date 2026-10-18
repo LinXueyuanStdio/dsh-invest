@@ -948,7 +948,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const positionsValue = paper.positions(accountId).reduce((sum, position) => sum + position.qty * (marks.get(position.instrumentId) ?? position.avgPrice), 0);
       const cash = paper.cash(accountId, account.balance ?? 10_000);
       const equity = cash + positionsValue;
-      return { cash, positionsValue, equity, pnl: equity - (account.balance ?? 10_000) };
+      const stats = await accountStats(account);
+      return { cash, positionsValue, equity, pnl: equity - (account.balance ?? 10_000), dayPnl: stats.pnl };
     },
 
     async accountPositions(accountId) {

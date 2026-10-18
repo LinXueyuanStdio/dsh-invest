@@ -657,7 +657,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <h3>{t('trading.positions')}</h3>
             {summary === undefined ? null : (
               <p className="dsh-invest-trade-muted">
-                {t('trading.account.cash')} {summary.cash.toFixed(2)} · {t('trading.account.equity')} {summary.equity.toFixed(2)} · {t('trading.account.pnl')} {summary.pnl.toFixed(2)}
+                {t('trading.account.cash')} {summary.cash.toFixed(2)} · {t('trading.account.equity')} {summary.equity.toFixed(2)} · {t('trading.account.pnl')} {summary.pnl.toFixed(2)} · {t('trading.account.dayPnl')} {summary.dayPnl.toFixed(2)}
               </p>
             )}
             <ul className="dsh-invest-trade-list">
