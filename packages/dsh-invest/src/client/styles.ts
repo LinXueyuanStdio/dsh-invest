@@ -1789,6 +1789,12 @@ const CSS = `
     font-size: 10.5px;
   }
 }
+
+@container dsh-invest-chart (min-width: 640px) {
+  .dsh-invest-ext-replay-picker {
+    top: 48px;
+  }
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
