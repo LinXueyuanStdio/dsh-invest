@@ -153,7 +153,7 @@ describe('结构与打开', () => {
     await click(q('.dsh-invest-dialog-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(2);
     // 面板内部的点击会冒泡到遮罩,但不能关闭。
-    await click(q('.dsh-invest-dialog-title'));
+    await click(q('.dsh-invest-dialog-section-title'));
     expect(onClose).toHaveBeenCalledTimes(2);
     view.unmount();
   });

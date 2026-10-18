@@ -740,16 +740,16 @@ const CSS = `
   container: dsh-invest-dialog / inline-size;
   display: flex;
   flex-direction: column;
-  width: min(760px, 100%);
-  height: min(600px, 100%);
+  width: min(720px, 100%);
+  height: min(560px, 100%);
   max-height: 100%;
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--dsw-alias-bg-layer-1, #fff);
   color: var(--dsw-alias-label-primary, inherit);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
   font-size: 13px;
   line-height: 1.55;
 }
@@ -764,59 +764,11 @@ const CSS = `
   display: flex;
   flex-direction: column;
   flex: none;
-  width: 176px;
+  width: 168px;
   min-height: 0;
-  padding: 14px 8px;
+  padding: 14px 10px;
   border-right: 1px solid var(--dsw-alias-border-l2, currentColor);
   background: var(--dsw-alias-bg-layer-2, transparent);
-}
-
-.dsh-invest-dialog-sidebar-head {
-  flex: none;
-  padding: 0 9px 10px;
-}
-
-.dsh-invest-dialog-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.dsh-invest-dialog-main {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  position: relative;
-}
-
-.dsh-invest-dialog-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  cursor: pointer;
-}
-
-.dsh-invest-dialog-close:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-dialog-close:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
 }
 
 .dsh-invest-dialog-tabs {
@@ -831,24 +783,31 @@ const CSS = `
 .dsh-invest-dialog-tab {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
-  padding: 6px 9px;
+  min-height: 34px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
+}
+
+.dsh-invest-dialog-tab:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
 }
 
 .dsh-invest-dialog-tab[data-active="true"] {
   background: var(--dsw-alias-button-ghost-active-fill, rgba(0, 0, 0, 0.06));
   color: var(--dsw-alias-label-primary, inherit);
   font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary, currentColor);
 }
 
 .dsh-invest-dialog-tab:focus-visible {
@@ -858,19 +817,244 @@ const CSS = `
 
 .dsh-invest-dialog-tab-icon {
   flex: none;
-  opacity: 0.8;
+  opacity: 0.78;
+}
+
+.dsh-invest-dialog-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.dsh-invest-dialog-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-dialog-close:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
 }
 
 .dsh-invest-dialog-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 18px 20px;
+  padding: 22px 26px 24px;
 }
 
 .dsh-invest-dialog-panel {
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+.dsh-invest-dialog-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 2px;
+  padding-right: 24px;
+}
+
+.dsh-invest-dialog-section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.dsh-invest-dialog-section-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-dialog-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-dialog-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-dialog-toggle-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dsh-invest-dialog-toggle-desc {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-dialog-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dsw-alias-border-l2, #999);
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+.dsh-invest-dialog-switch:checked {
+  background: var(--dsw-alias-button-primary-fill, #4d6bfe);
+}
+
+.dsh-invest-dialog-switch:checked::after {
+  transform: translateX(14px);
+}
+
+.dsh-invest-dialog-switch:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 2px;
+}
+
+.dsh-invest-dialog-provider-switch {
+  width: 30px;
+  height: 18px;
+}
+
+.dsh-invest-dialog-provider-switch::after {
+  width: 14px;
+  height: 14px;
+}
+
+.dsh-invest-dialog-provider-switch:checked::after {
+  transform: translateX(12px);
+}
+
+.dsh-invest-dialog-note-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+}
+
+.dsh-invest-dialog-note-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-dialog-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-dialog-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 10.5px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.dsh-invest-dialog-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-dialog-provider[data-active="true"] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary, transparent);
+}
+
+.dsh-invest-dialog-provider-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsh-invest-dialog-provider-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dsh-invest-dialog-provider-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.dsh-invest-dialog-provider-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
   gap: 10px;
 }
 
@@ -878,13 +1062,13 @@ const CSS = `
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px 14px;
+  padding: 40px 28px;
 }
 
 .dsh-invest-dialog-field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary, inherit);
@@ -892,14 +1076,26 @@ const CSS = `
 
 .dsh-invest-dialog-input {
   min-width: 0;
+  height: 30px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
   color: var(--dsw-alias-label-primary, inherit);
   font: inherit;
   font-size: 12px;
-  line-height: 1.5;
-  padding: 4px 7px;
+  line-height: 1.4;
+  padding: 0 8px;
+}
+
+.dsh-invest-dialog-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dsh-invest-dialog-input:focus-visible {
+  outline: none;
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent);
 }
 
 .dsh-invest-dialog-check {
@@ -912,7 +1108,8 @@ const CSS = `
 
 .dsh-invest-dialog-hint {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 11px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
@@ -923,50 +1120,34 @@ const CSS = `
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-dialog-provider {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 9px 10px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-}
-
-.dsh-invest-dialog-provider[data-active="true"] {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
-}
-
-.dsh-invest-dialog-provider-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.dsh-invest-dialog-provider-name {
-  font-weight: 600;
-}
-
 .dsh-invest-dialog-kind {
   flex: none;
   padding: 0 6px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 9.5px;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-dialog-use {
-  margin-left: auto;
-  padding: 1px 8px;
+.dsh-invest-dialog-use,
+.dsh-invest-dialog-remove {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
-  color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
   font-size: 11px;
+  line-height: 1;
   cursor: pointer;
+}
+
+.dsh-invest-dialog-use {
+  color: var(--dsw-alias-label-secondary, inherit);
 }
 
 .dsh-invest-dialog-use[aria-pressed="true"] {
@@ -974,31 +1155,39 @@ const CSS = `
   color: var(--dsw-alias-brand-primary, inherit);
 }
 
-.dsh-invest-dialog-remove {
-  flex: none;
-  padding: 1px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
-  background: transparent;
+.dsh-invest-dialog-use:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-dialog-remove { /* dup-ok: 基础盒模型来自上面同组，这里只补危险色 */
   color: var(--dsw-alias-state-error-primary, inherit);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
+}
+
+.dsh-invest-dialog-remove:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-dialog-use:focus-visible,
+.dsh-invest-dialog-remove:focus-visible,
+.dsh-invest-dialog-button:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
 }
 
 .dsh-invest-dialog-add {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px;
+  gap: 9px;
+  margin-top: 2px;
+  padding: 14px;
   border: 1px dashed var(--dsw-alias-border-l2, currentColor);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .dsh-invest-dialog-subtitle {
   margin: 0;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .dsh-invest-dialog-actions {
@@ -1009,19 +1198,24 @@ const CSS = `
 .dsh-invest-dialog-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   margin: 0;
+  padding: 4px 0;
   font-size: 12px;
 }
 
 .dsh-invest-dialog-meta-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
   gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-dialog-meta-row:last-child {
+  border-bottom: 0;
 }
 
 .dsh-invest-dialog-meta-row dt {
-  flex: none;
-  width: 76px;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
@@ -1031,12 +1225,54 @@ const CSS = `
   overflow-wrap: anywhere;
 }
 
+.dsh-invest-dialog-hero {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-dialog-hero-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--dsw-alias-button-primary-fill, #4d6bfe);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-dialog-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-dialog-hero-name {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.dsh-invest-dialog-hero-version {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
 .dsh-invest-dialog-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px 16px;
   margin: 0;
-  font-size: 12px;
+  padding: 8px 0 2px;
+  font-size: 11.5px;
 }
 
 .dsh-invest-dialog-link {
@@ -1050,11 +1286,11 @@ const CSS = `
 
 .dsh-invest-dialog-update {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
 }
 
 .dsh-invest-dialog-footer {
@@ -1062,15 +1298,17 @@ const CSS = `
   justify-content: flex-end;
   flex: none;
   gap: 8px;
-  padding: 10px 14px 12px;
+  padding: 10px 16px;
   border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  background: var(--dsw-alias-bg-layer-2, transparent);
 }
 
 .dsh-invest-dialog-button {
-  padding: 3px 12px;
+  height: 30px;
+  padding: 0 14px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: transparent;
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
   color: var(--dsw-alias-label-primary, inherit);
   font: inherit;
   font-size: 12px;
@@ -1086,10 +1324,6 @@ const CSS = `
   cursor: default;
 }
 
-.dsh-invest-dialog-button:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
-}
-
 .dsh-invest-dialog-primary {
   border-color: var(--dsw-alias-button-primary-fill, currentColor);
   background: var(--dsw-alias-button-primary-fill, transparent);
@@ -1098,6 +1332,21 @@ const CSS = `
 
 .dsh-invest-dialog-primary:hover {
   background: var(--dsw-alias-button-primary-hover, transparent);
+}
+
+@container dsh-invest-dialog (max-width: 620px) {
+  .dsh-invest-dialog-sidebar {
+    width: 148px;
+    padding: 12px 8px;
+  }
+
+  .dsh-invest-dialog-body {
+    padding: 18px;
+  }
+
+  .dsh-invest-dialog-provider-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @container dsh-invest-chart (max-width: 420px) {
