@@ -222,8 +222,8 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 8,
-  '404 响应里列出可用路由(含 /chart、/settings、update-check 与行情路由)',
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 11,
+  '404 响应里列出可用路由(含 /chart、/settings、watchlist、update-check 与行情路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -371,9 +371,9 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 一条是回测动作的注册,一条是最后那条清理链;顺序就是 apply 里的注册顺序。
-  check(cleanups.length === 2 && typeof cleanups[0] === 'function',
-    'apply 登记了清理函数(回测动作 + 路由那条)', String(cleanups.length));
+  // 一条是交易动作,一条是回测动作,一条是最后那条清理链;顺序就是 apply 里的注册顺序。
+  check(cleanups.length === 3 && typeof cleanups[0] === 'function',
+    'apply 登记了清理函数(交易动作 + 回测动作 + 路由那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
@@ -479,8 +479,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
       return { dispose() {} };
     },
   });
-  // 回测动作 + 路由 + 存储。
-  check(cleanups.length === 3, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // 交易动作 + 回测动作 + 路由 + 存储。
+  check(cleanups.length === 4, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
@@ -488,8 +488,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
     JSON.stringify(health?.storage));
   check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
     JSON.stringify(health?.storage));
-  // cleanups[0] 是回测动作,store 的 effect 在它之后。
-  cleanups[1]?.();
+  // cleanups[0] 是交易动作,cleanups[1] 是回测动作,store 的 effect 在它之后。
+  cleanups[2]?.();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   check(closed === 1, '清理时关闭了 storage domain', String(closed));
 }
