@@ -698,11 +698,21 @@ describe('trading runtime', () => {
       async place() { return {}; },
       async snapshot() { return { cash: 5000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 90, markPrice: 100, notional: 100 }] }; },
     });
-    const external = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    const base = account();
+    const external = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet', limits: { ...base.limits, maxPositionNotional: 150 } });
     if (!external.ok) throw new Error(external.message);
     await runtime.accounts.create(external.value, 0);
+    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['sim1'], activeAccountId: 'sim1' });
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    await runtime.portfolios.create(portfolio.value, 0);
     await expect(runtime.accountSummary('sim1')).resolves.toMatchObject({ cash: 5000, positionsValue: 100, equity: 5100 });
     await expect(runtime.accountPositions('sim1')).resolves.toMatchObject([{ instrumentId: 'BTC/USDT', notional: 100 }]);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'sim1', name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
   });
 
   it('refuses to start a live account on a paper executor', async () => {
