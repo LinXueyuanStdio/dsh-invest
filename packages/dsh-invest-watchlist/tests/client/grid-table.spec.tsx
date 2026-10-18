@@ -20,7 +20,7 @@ vi.mock('../../src/client/grid-vendor.ts', async () => {
   };
 });
 
-const t = (key: string): string => key;
+const t = (key: string, params?: { n?: number }): string => (params?.n === undefined ? key : `${key}:${params.n}`);
 
 /** 一行。 */
 function item(index: number): WatchlistItem {
@@ -69,6 +69,9 @@ describe('GridTable', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(gridFake.instances).toHaveLength(1);
     expect(gridFake.options[0]?.rendering).toMatchObject({ rows: { virtualization: true } });
+    // 排序只有 surface 一个权威:Grid 全局与列级都不许自己排。
+    expect(gridFake.options[0]?.columnDefaults).toMatchObject({ sorting: { enabled: false } });
+    expect(gridFake.options[0]?.columns?.every((column) => column.sorting?.enabled === false)).toBe(true);
     expect(gridFake.options[0]?.credits).toMatchObject({ enabled: true, text: 'Highcharts Grid Lite' });
     expect(gridFake.setColumnsCalls).toBeGreaterThan(0);
     expect(view.query('tbody tr')).not.toBeNull();
@@ -184,6 +187,100 @@ describe('GridTable', () => {
     await flush(async () => { await Promise.resolve(); });
 
     expect((view.query('tbody') as HTMLElement).scrollTop).toBe(34);
+    view.unmount();
+  });
+
+  it('表头排序:当前列 aria-sort + 可见 ▲/▼,点击标题交给 onSort', async () => {
+    const onSort = vi.fn();
+    const view = mount(createElement(GridTable, props({
+      onSort,
+      sort: { key: 'price', dir: 'desc' },
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    const header = (id: string): HTMLElement => view.query(`th[data-column-id="${id}"]`) as HTMLElement;
+    expect(header('price').getAttribute('aria-sort')).toBe('descending');
+    expect(header('price').querySelector('.dsh-invest-watchlist-sort-caret')?.textContent).toBe('▼');
+    expect(header('price').getAttribute('title')).toBe('chrome.sort');
+    expect(header('name').getAttribute('aria-sort')).toBe('none');
+    expect(header('name').querySelector('.dsh-invest-watchlist-sort-caret')).toBeNull();
+
+    header('price').querySelector('.hcg-header-cell-content')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSort).toHaveBeenCalledWith('price');
+    // 点 th 的空白(内边距)也算点了表头。
+    header('price').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSort).toHaveBeenCalledTimes(2);
+    // 列宽拖拽手柄上松手不该换排序。
+    header('price').querySelector('.hcg-column-resizer')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSort).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  it('排序方向换成 asc:aria-sort=ascending + ▲;换列后旧箭头消失', async () => {
+    const view = mount(createElement(GridTable, props({ sort: { key: 'price', dir: 'desc' } })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('th[data-column-id="price"]')?.getAttribute('aria-sort')).toBe('descending');
+
+    view.rerender(createElement(GridTable, props({ sort: { key: 'price', dir: 'asc' } })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('th[data-column-id="price"]')?.getAttribute('aria-sort')).toBe('ascending');
+    expect(view.query('th[data-column-id="price"] .dsh-invest-watchlist-sort-caret')?.textContent).toBe('▲');
+
+    view.rerender(createElement(GridTable, props({ sort: { key: 'name', dir: 'asc' } })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('th[data-column-id="price"]')?.getAttribute('aria-sort')).toBe('none');
+    expect(view.query('th[data-column-id="price"] .dsh-invest-watchlist-sort-caret')).toBeNull();
+    expect(view.query('th[data-column-id="name"] .dsh-invest-watchlist-sort-caret')?.textContent).toBe('▲');
+    view.unmount();
+  });
+
+  it('没有排序语义的列(分时)点表头不调用 onSort', async () => {
+    const onSort = vi.fn();
+    const mixed = resolveColumns([
+      { id: 'name', title: 'Name', width: 176, cell: () => '' },
+      { id: 'spark', title: 'Spark', width: 88, cell: () => '' },
+    ], undefined);
+    const view = mount(createElement(GridTable, props({ columns: mixed, onSort })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('th[data-column-id="spark"]')?.getAttribute('aria-sort')).toBeNull();
+    view.query('th[data-column-id="spark"] .hcg-header-cell-content')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    view.query('th[data-column-id="spark"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSort).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('排序后的行按下标对应新视图:点第 1 行拿到新顺序的第一只', async () => {
+    const onSelect = vi.fn();
+    const order = [item(2), item(1), item(0)];
+    const view = mount(createElement(GridTable, props({
+      onSelect,
+      sort: { key: 'price', dir: 'desc' },
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    // surface 已经按排序结果把 items 交回来;Grid 不排序,行号 = 视图下标。
+    view.rerender(createElement(GridTable, props({
+      onSelect,
+      items: order,
+      sort: { key: 'price', dir: 'desc' },
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    view.query('tr[data-row-index="0"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'i-2' }));
+    view.unmount();
+  });
+
+  it('读屏摘要跟着行数更新:搜索到 1 行时不再念建表时的行数', async () => {
+    const view = mount(createElement(GridTable, props()));
+    await flush(async () => { await Promise.resolve(); });
+    const caption = (): string =>
+      view.query('[id^="grid-screen-reader-region-before-"] > div')?.textContent ?? '';
+    expect(caption()).toBe('surface.count:2');
+
+    view.rerender(createElement(GridTable, props({ items: [item(0)] })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(caption()).toBe('surface.count:1');
     view.unmount();
   });
 

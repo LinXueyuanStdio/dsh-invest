@@ -91,6 +91,44 @@ function visibleByDefault(id: string): boolean {
   return !isBuiltInColumnId(id) || !HIDDEN_BY_DEFAULT.has(columnKind(id));
 }
 
+/**
+ * 表头点击能排序的列(短名)。
+ *
+ * `spark` 只有一条序列、`status` 是派生的词,两者都没有可比较的值 —— 让它们可排
+ * 只会把顺序退回 `order`,而用户看不出这一下点了什么。
+ */
+const SORTABLE_KINDS: ReadonlySet<string> = new Set([
+  'name',
+  'price',
+  'pct',
+  'chg',
+  'amount',
+  'turnover',
+  'vr',
+]);
+
+/**
+ * 这个列短名有没有排序语义。
+ * @param kind - 列短名。
+ * @returns 是否可排序。
+ */
+export function isSortableKind(kind: string): boolean {
+  return SORTABLE_KINDS.has(kind);
+}
+
+/**
+ * 点表头第一次排序的方向。
+ *
+ * 涨跌幅/涨跌额/成交额是「最值得先看的排最前」——它们的基本问题是「今天谁最强」,
+ * 所以默认降序;名称是查找,默认升序。其余数值沿用降序(大的在前)。
+ * @param kind - 列短名。
+ * @returns 默认方向。
+ */
+export function defaultSortDir(kind: string): 'asc' | 'desc' {
+  if (kind === 'name' || kind === 'order' || kind === 'pinned') return 'asc';
+  return 'desc';
+}
+
 /** 取一段文本。 */
 function textOf(label: string | (() => string)): string {
   return typeof label === 'function' ? label() : label;

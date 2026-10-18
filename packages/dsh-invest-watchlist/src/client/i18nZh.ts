@@ -29,6 +29,7 @@ export const DICT_ZH = {
   'surface.unique': '{n} 只',
   'surface.search': '搜索代码 / 名称',
   'surface.columns': '列',
+  'surface.width': '宽度',
   'surface.groups': '分组',
   'surface.selectHint': '选中一行查看详情',
   'surface.close': '关闭',
@@ -50,7 +51,6 @@ export const DICT_ZH = {
   'chrome.columns': '列',
   'chrome.refresh': '刷新',
   'chrome.sort': '排序',
-  'chrome.sortDir': '排序方向',
 
   'column.name': '名称 / 代码',
   'column.price': '最新价',
@@ -88,6 +88,10 @@ export const DICT_ZH = {
   'action.unpin': '取消置顶',
   'action.moveTo': '移到分组…',
   'action.copyCode': '复制代码',
+
+  'confirm.remove': '从自选移除 {code}?',
+  'confirm.cancel': '取消',
+  'confirm.removeAction': '移除',
 
   'notice.added': '已添加 {name}',
   'notice.removed': '已移除',

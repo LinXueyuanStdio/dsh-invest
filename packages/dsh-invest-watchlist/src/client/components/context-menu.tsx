@@ -20,6 +20,9 @@ export interface ContextMenuProps {
   readonly label: string;
 }
 
+/** 菜单与视口边缘留的空隙。 */
+const VIEWPORT_MARGIN = 8;
+
 /**
  * 菜单。
  * @param props - 位置、动作与关闭回调。
@@ -50,12 +53,68 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
     };
   }, [props]);
 
+  /*
+   * 视口夹取:菜单是 fixed 定位,坐标来自鼠标或选中行的 rect,右下角的行会把菜单
+   * 推出屏幕。先量再改 left/top —— 用 style 直接写,不需要为一次布局再渲染一遍。
+   * 尺寸为 0(jsdom、或还没排版)时跳过,免得把坐标改成 8。
+   */
+  useEffect(() => {
+    const node = menuRef.current;
+    if (node === null) return;
+    const viewportWidth = globalThis.innerWidth;
+    const viewportHeight = globalThis.innerHeight;
+    if (typeof viewportWidth !== 'number' || typeof viewportHeight !== 'number'
+      || viewportWidth <= 0 || viewportHeight <= 0) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.width <= 0 && rect.height <= 0) return;
+    let left = props.x;
+    let top = props.y;
+    if (rect.width > 0 && left + rect.width > viewportWidth - VIEWPORT_MARGIN) {
+      left = Math.max(VIEWPORT_MARGIN, viewportWidth - rect.width - VIEWPORT_MARGIN);
+    }
+    if (rect.height > 0 && top + rect.height > viewportHeight - VIEWPORT_MARGIN) {
+      // 放不下就翻到锚点上方;上方也放不下就贴住底边。
+      top = props.y - rect.height - 4;
+      if (top < VIEWPORT_MARGIN) top = Math.max(VIEWPORT_MARGIN, viewportHeight - rect.height - VIEWPORT_MARGIN);
+    }
+    node.style.left = `${Math.round(left)}px`;
+    node.style.top = `${Math.round(top)}px`;
+  }, [props.x, props.y, props.items.length]);
+
+  /*
+   * 打开即聚焦第一项:右键之后键盘用户直接按 ↑/↓ 就能动,不用先 Tab。
+   * 用 tabIndex=-1 让菜单项可被脚本聚焦但不进入页面 Tab 序列 —— Tab 是「离开菜单」,
+   * 不该在菜单项之间绕圈。
+   */
+  useEffect(() => {
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, []);
+
+  /** ↑/↓/Home/End 在菜单项之间移动焦点(原生按钮负责 Enter/Space 触发)。 */
+  const onMenuKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp'
+      && event.key !== 'Home' && event.key !== 'End') return;
+    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : event.key === 'ArrowUp'
+          ? (current <= 0 ? items.length - 1 : current - 1)
+          : (current + 1) % items.length;
+    items[next]?.focus();
+  };
+
   const item = (action: RowAction, level: number): ReactElement => createElement('button', {
     key: action.id,
     type: 'button',
     role: 'menuitem',
     className: 'dsh-invest-watchlist-menu-item',
     'data-level': level,
+    tabIndex: -1,
     style: level > 0 ? { paddingLeft: `${8 + level * 12}px`, opacity: 0.9 } : undefined,
     onClick: () => {
       void action.run();
@@ -69,6 +128,7 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
     role: 'menu',
     'aria-label': props.label,
     style: { left: `${props.x}px`, top: `${props.y}px` },
+    onKeyDown: onMenuKeyDown,
   }, ...props.items.flatMap((action) => [
     item(action, 0),
     ...(action.children ?? []).map((child) => item(child, 1)),

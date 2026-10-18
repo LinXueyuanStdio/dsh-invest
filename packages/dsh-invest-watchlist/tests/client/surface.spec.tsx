@@ -15,26 +15,48 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
   const { createElement: h, useEffect } = await import('react');
   return {
     GridTable: (props: {
-      items: readonly { id: string }[];
+      items: readonly { id: string; instrumentId?: string }[];
       columns: readonly { contribution: { id: string } }[];
+      sort?: { key: string; dir: 'asc' | 'desc' };
       onSelect(item: { id: string }): void;
       onVisibleRange(ids: readonly string[]): void;
       selectedId: string | null;
       onContextMenu(item: { id: string }, x: number, y: number): void;
       onKeyDown(event: KeyboardEvent, item: { id: string }): void;
+      onSort(kind: string): void;
     }) => {
       useEffect(() => {
-        props.onVisibleRange(props.items.map((one) => String((one as { instrumentId?: unknown }).instrumentId ?? one.id)));
+        props.onVisibleRange(props.items.map((one) => String(one.instrumentId ?? one.id)));
       }, [props.items]);
-      return h('div', { 'data-testid': 'grid-stub' },
+      /** 按下的键交给 surface(和真实 GridTable 一样带一个 item)。 */
+      const key = (name: string, patch: KeyboardEventInit = {}) => {
+        const first = props.items[0];
+        props.onKeyDown(new KeyboardEvent('keydown', { key: name, bubbles: true, ...patch }), first as never);
+      };
+      return h('div', { 'data-testid': 'watchlist-grid', tabIndex: 0 },
       h('span', { 'data-testid': 'rows' }, String(props.items.length)),
       h('span', { 'data-testid': 'column-ids' }, props.columns.map((one) => one.contribution.id).join(',')),
       h('span', { 'data-testid': 'selected' }, props.selectedId ?? ''),
+      h('span', { 'data-testid': 'sort' }, JSON.stringify(props.sort ?? null)),
+      /*
+       * 行的 data-row-index 就是视图下标(真实 Grid 被禁止排序,所以成立)。
+       * surface 用它把选中行滚进视口。
+       */
+      h('table', null, h('tbody', null, ...props.items.map((one, index) => h('tr', {
+        key: `${one.id}-${index}`,
+        'data-row-index': index,
+        'data-id': one.id,
+      })))),
       h('button', {
         type: 'button',
         'data-testid': 'select-first',
         onClick: () => { const first = props.items[0]; if (first !== undefined) props.onSelect(first); },
       }, 'select'),
+      h('button', {
+        type: 'button',
+        'data-testid': 'select-second',
+        onClick: () => { const second = props.items[1]; if (second !== undefined) props.onSelect(second); },
+      }, 'select-second'),
       h('button', {
         type: 'button',
         'data-testid': 'visible',
@@ -47,23 +69,68 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       }, 'context'),
       h('button', {
         type: 'button',
+        'data-testid': 'context-second',
+        onClick: () => { const second = props.items[1]; if (second !== undefined) props.onContextMenu(second, 10, 20); },
+      }, 'context-second'),
+      h('button', {
+        type: 'button',
+        'data-testid': 'sort-pct',
+        onClick: () => props.onSort('pct'),
+      }, 'sort-pct'),
+      h('button', {
+        type: 'button',
+        'data-testid': 'sort-name',
+        onClick: () => props.onSort('name'),
+      }, 'sort-name'),
+      h('button', {
+        type: 'button',
+        'data-testid': 'sort-spark',
+        onClick: () => props.onSort('spark'),
+      }, 'sort-spark'),
+      h('button', {
+        type: 'button',
         'data-testid': 'key-down',
-        onClick: () => { const first = props.items[0]; if (first !== undefined) props.onKeyDown(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }), first); },
+        onClick: () => key('ArrowDown'),
       }, 'key'),
       h('button', {
         type: 'button',
+        'data-testid': 'key-up',
+        onClick: () => key('ArrowUp'),
+      }, 'key-up'),
+      h('button', {
+        type: 'button',
+        'data-testid': 'key-home',
+        onClick: () => key('Home'),
+      }, 'key-home'),
+      h('button', {
+        type: 'button',
+        'data-testid': 'key-end',
+        onClick: () => key('End'),
+      }, 'key-end'),
+      h('button', {
+        type: 'button',
         'data-testid': 'key-delete',
-        onClick: () => { const first = props.items[0]; if (first !== undefined) props.onKeyDown(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }), first); },
+        onClick: () => key('Delete'),
       }, 'delete'),
       h('button', {
         type: 'button',
+        'data-testid': 'key-escape',
+        onClick: () => key('Escape'),
+      }, 'escape'),
+      h('button', {
+        type: 'button',
         'data-testid': 'key-context',
-        onClick: () => { const first = props.items[0]; if (first !== undefined) props.onKeyDown(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }), first); },
+        onClick: () => key('ContextMenu'),
       }, 'key-context'),
       h('button', {
         type: 'button',
+        'data-testid': 'key-shift-f10',
+        onClick: () => key('F10', { shiftKey: true }),
+      }, 'key-shift-f10'),
+      h('button', {
+        type: 'button',
         'data-testid': 'key-slash',
-        onClick: () => { const first = props.items[0]; if (first !== undefined) props.onKeyDown(new KeyboardEvent('keydown', { key: '/', bubbles: true }), first); },
+        onClick: () => key('/'),
       }, 'slash'));
     },
   };
@@ -297,6 +364,21 @@ async function openMore(view: ReturnType<typeof mount>): Promise<void> {
 /** 「更多」菜单里的一项。 */
 function menuItem(view: ReturnType<typeof mount>, action: string): HTMLElement | undefined {
   return (view.query(`[data-testid="more-menu"] [data-action="${action}"]`) ?? undefined) as HTMLElement | undefined;
+}
+
+/**
+ * 移除确认:Delete 与右键菜单都先弹出它,点「移除」才真的写。
+ * @param view - 已挂载的界面。
+ * @param accept - 点「移除」还是「取消」。
+ */
+async function answerRemove(view: ReturnType<typeof mount>, accept = true): Promise<void> {
+  expect(part(view, 'confirm-remove')).not.toBeUndefined();
+  await flush(async () => {
+    part(view, accept ? 'confirm-accept' : 'confirm-cancel')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 }
 
 /** 等行情:可见窗口 → 80ms 防抖 → 取一次行情 → 渲染。 */
@@ -618,10 +700,9 @@ describe('状态行', () => {
     expect(metaText(view)).toContain(DICT_EN['status.stale']);
 
     await click(part(view, 'select-first'));
-    await flush(async () => {
-      part(view, 'key-delete')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await new Promise((resolve) => { setTimeout(resolve, 140); });
-    });
+    await click(part(view, 'key-delete'));
+    await answerRemove(view);
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 140); }); });
     await flush(async () => { await Promise.resolve(); });
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
     // Store 的行情 Map 仍留着被删那行的行情(它只增不删)—— 状态行不该再读它。
@@ -832,28 +913,82 @@ describe('更多菜单', () => {
   });
 });
 
-describe('视图弹层(列与排序)', () => {
-  it('列设置:切显隐与改宽度都写回 view;Esc 把焦点还给「列」', async () => {
+describe('视图弹层(列)', () => {
+  it('一行一列:勾选框 + 名称 + 宽度 + ↑/↓;排序控件已从弹层移除', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'columns-button'));
+    expect(part(view, 'columns-popover')).not.toBeUndefined();
+    expect(part(view, 'sort-select')).toBeUndefined();
+    expect(part(view, 'sort-dir')).toBeUndefined();
+    const rows = view.queryAll('.dsh-invest-watchlist-check');
+    expect(rows).toHaveLength(9);
+    for (const row of rows) {
+      expect(row.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+      expect(row.querySelectorAll('input[type="number"]')).toHaveLength(1);
+      expect(row.querySelectorAll('button')).toHaveLength(2);
+    }
+    view.unmount();
+  });
+
+  it('宽度:每敲一键不写,blur 才提交一次;空值不写', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'columns-button'));
+    const afterOpen = fake.calls.filter((call) => call.method === 'PUT').length;
+
+    const width = (): HTMLInputElement => view.queryAll('input[type="number"]')[0] as HTMLInputElement;
+    await typeInto(width(), '200');
+    expect(width().value).toBe('200');
+    // 打字不写:每按一键一次 PUT 会把「2」夹成 40。
+    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(afterOpen);
+
+    await flush(() => {
+      width().focus();
+      width().blur();
+    });
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts).toHaveLength(afterOpen + 1);
+    expect(puts.at(-1)?.body).toMatchObject({
+      ops: [{
+        kind: 'view',
+        view: {
+          columns: expect.arrayContaining([
+            expect.objectContaining({ id: 'dsh-invest-watchlist:name', width: 200 }),
+          ]),
+        },
+      }],
+    });
+
+    // 空值不写 0/40:清空再 blur,PUT 数量不变,值回到当前宽度。
+    await typeInto(width(), '');
+    await flush(() => {
+      width().focus();
+      width().blur();
+    });
+    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(afterOpen + 1);
+    expect(width().value).toBe('200');
+    view.unmount();
+  });
+
+  it('Escape 丢掉草稿(不写盘),也不关整个弹层;再按一次 Esc 才关并还焦点', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     const trigger = part(view, 'columns-button') as HTMLElement;
     await click(trigger);
+    const width = view.queryAll('input[type="number"]')[0] as HTMLInputElement;
+    await typeInto(width, '300');
+    expect(width.value).toBe('300');
+    await flush(() => {
+      width.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(width.value).not.toBe('300');
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
     expect(part(view, 'columns-popover')).not.toBeUndefined();
-    expect(view.queryAll('input[type="checkbox"]').length).toBeGreaterThan(0);
-    await flush(async () => {
-      view.queryAll('input[type="checkbox"]')[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(true);
-    const width = view.queryAll('input[type="number"]')[0];
-    await flush(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(width, '200');
-      width?.dispatchEvent(new Event('input', { bubbles: true }));
-      await Promise.resolve();
-    });
-    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBeGreaterThan(1);
+
     await flush(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
@@ -881,20 +1016,41 @@ describe('视图弹层(列与排序)', () => {
     expect(part(view, 'more-menu')).toBeUndefined();
     view.unmount();
   });
+});
 
-  it('排序切换写回 view(含方向)', async () => {
+describe('表头排序', () => {
+  /** stub 收到的当前排序。 */
+  function currentSort(view: ReturnType<typeof mount>): unknown {
+    return JSON.parse(part(view, 'sort')?.textContent ?? 'null');
+  }
+
+  it('点涨跌幅默认降序,再点一次升序;换列按该列默认方向', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'columns-button'));
-    const sort = part(view, 'sort-select') as HTMLSelectElement;
-    await choose(sort, 'pct');
-    const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { key: 'pct', dir: 'asc' } } }] });
+    expect(currentSort(view)).toMatchObject({ key: 'order', dir: 'asc' });
 
-    await click(part(view, 'sort-dir'));
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts.at(-1)?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { dir: 'desc' } } }] });
+    await click(part(view, 'sort-pct'));
+    let puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts.at(-1)?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { key: 'pct', dir: 'desc' } } }] });
+    expect(currentSort(view)).toMatchObject({ key: 'pct', dir: 'desc' });
+
+    await click(part(view, 'sort-pct'));
+    puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts.at(-1)?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { key: 'pct', dir: 'asc' } } }] });
+
+    await click(part(view, 'sort-name'));
+    puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts.at(-1)?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { key: 'name', dir: 'asc' } } }] });
+    view.unmount();
+  });
+
+  it('没有排序语义的列(分时/状态)点了不写', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'sort-spark'));
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
     view.unmount();
   });
 });
@@ -997,49 +1153,199 @@ describe('交互', () => {
 });
 
 describe('更多交互', () => {
-  it('右键菜单:出现;点「从自选移除」发 remove', async () => {
+  it('右键先选中该行;菜单移除要确认后才写,删的是右键那一行', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await flush(() => {
-      view.query('[data-testid="context"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await click(part(view, 'context-second'));
+    // 关键:菜单开在第二行,选中态必须跟着它,而不是留在第一行。
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
     expect(view.query('[role="menu"]')).not.toBeNull();
+
     await flush(async () => {
       view.queryAll('[role="menuitem"]').find((one) => one.textContent === DICT_EN['action.remove'])
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
     });
-    const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({ ops: [{ kind: 'remove' }] });
+    // 菜单收起,弹层出现,但还没写。
     expect(view.query('[role="menu"]')).toBeNull();
+    expect(part(view, 'confirm-remove')).not.toBeUndefined();
+    expect(part(view, 'confirm-remove')?.textContent)
+      .toContain(interpolate(DICT_EN['confirm.remove'], { code: '1' }));
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
+
+    await answerRemove(view);
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({ ops: [{ kind: 'remove', itemIds: ['i-1'] }] });
     view.unmount();
   });
 
-  it('键盘:↓ 选中 / Delete 删除 / / 聚焦搜索 / ContextMenu 开菜单', async () => {
+  it('确认弹层:取消与 Escape 都不写,焦点回到网格', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await flush(() => {
-      view.query('[data-testid="key-down"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
+    const grid = part(view, 'watchlist-grid') as HTMLElement;
+    grid.focus();
+    await click(part(view, 'select-first'));
+    await click(part(view, 'key-delete'));
+    expect(part(view, 'confirm-remove')?.getAttribute('role')).toBe('dialog');
+    await answerRemove(view, false);
+    expect(part(view, 'confirm-remove')).toBeUndefined();
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
+    expect(document.activeElement).toBe(grid);
 
-    await flush(async () => {
-      view.query('[data-testid="key-delete"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
+    await click(part(view, 'key-delete'));
+    expect(part(view, 'confirm-remove')).not.toBeUndefined();
+    await flush(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(true);
+    expect(part(view, 'confirm-remove')).toBeUndefined();
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
+    expect(document.activeElement).toBe(grid);
+    view.unmount();
+  });
+
+  it('确认弹层:role=dialog + aria-modal + 标题;Tab/Shift+Tab 不离开弹层', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'select-first'));
+    await click(part(view, 'key-delete'));
+    const dialog = part(view, 'confirm-remove') as HTMLElement;
+    expect(dialog.getAttribute('role')).toBe('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const labelId = dialog.getAttribute('aria-labelledby') ?? '';
+    expect(document.getElementById(labelId)?.textContent)
+      .toBe(interpolate(DICT_EN['confirm.remove'], { code: '0' }));
+
+    const cancel = part(view, 'confirm-cancel');
+    const accept = part(view, 'confirm-accept');
+    // 打开即聚焦「取消」(默认安全的一侧)。
+    expect(document.activeElement).toBe(cancel);
+    const tab = async (shiftKey = false): Promise<void> => {
+      await flush(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Tab', shiftKey, bubbles: true, cancelable: true,
+        }));
+      });
+    };
+    await tab();
+    expect(document.activeElement).toBe(accept);
+    await tab();
+    expect(document.activeElement).toBe(cancel);
+    await tab(true);
+    expect(document.activeElement).toBe(accept);
+    await answerRemove(view, false);
+    view.unmount();
+  });
+
+  it('Delete 只作用于选中行:右键过的第二行,即使回调带的是第一行', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'context-second'));
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
+    // 菜单开着时 Esc 先关菜单;stub 的 key-delete 故意传第一行,删除仍按选中行。
+    await click(part(view, 'key-escape'));
+    expect(view.query('[role="menu"]')).toBeNull();
+    await click(part(view, 'key-delete'));
+    expect(part(view, 'confirm-remove')?.textContent)
+      .toContain(interpolate(DICT_EN['confirm.remove'], { code: '1' }));
+    await answerRemove(view);
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({ ops: [{ kind: 'remove', itemIds: ['i-1'] }] });
+    view.unmount();
+  });
+
+  it('键盘:↓/↑/Home/End 移动选中并滚进视口;Esc 关菜单并回网格;/ 聚焦搜索;ContextMenu 开菜单', async () => {
+    makeFetch();
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const grid = part(view, 'watchlist-grid') as HTMLElement;
+    grid.focus();
+
+    await click(part(view, 'key-down'));
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
+    expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest' });
+    await click(part(view, 'key-down'));
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
+    await click(part(view, 'key-up'));
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
+    await click(part(view, 'key-end'));
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
+    await click(part(view, 'key-home'));
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
+    expect(scroll).toHaveBeenCalledTimes(5);
 
     await flush(() => {
       view.query('[data-testid="key-slash"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(document.activeElement?.getAttribute('type')).toBe('search');
 
+    // ContextMenu 开菜单,随后 Esc 收起并把焦点还给网格。
     await flush(() => {
       view.query('[data-testid="key-context"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(view.query('[role="menu"]')).not.toBeNull();
+    grid.focus();
+    await click(part(view, 'key-escape'));
+    expect(view.query('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(grid);
+    view.unmount();
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it('Shift+F10 把菜单锚在选中行下沿,不再用写死的坐标', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const row = view.query('tr[data-row-index="1"]') as HTMLElement;
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+      left: 10,
+      top: 40,
+      right: 210,
+      bottom: 60,
+      width: 200,
+      height: 20,
+      x: 10,
+      y: 40,
+      toJSON: () => ({}),
+    } as DOMRect);
+    await click(part(view, 'select-second'));
+    await click(part(view, 'key-shift-f10'));
+    const menu = view.query('[role="menu"]') as HTMLElement | null;
+    expect(menu).not.toBeNull();
+    expect(menu?.style.left).toBe('18px');
+    expect(menu?.style.top).toBe('58px');
+    view.unmount();
+  });
+
+  it('Tab 顺序:搜索 → 刷新 → 列 → 更多 → 网格 → 添加', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const add = view.queryAll('input')
+      .find((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder']);
+    const order = [
+      view.query('input[type="search"]'),
+      part(view, 'refresh-button'),
+      part(view, 'columns-button'),
+      part(view, 'more-button'),
+      part(view, 'watchlist-grid'),
+      add,
+    ];
+    for (const node of order) expect(node).not.toBeNull();
+    for (let index = 1; index < order.length; index += 1) {
+      const previous = order[index - 1] as Node;
+      const current = order[index] as Node;
+      expect(previous.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
+    }
     view.unmount();
   });
 });
@@ -1225,5 +1531,43 @@ describe('表格样式契约', () => {
   it('所有可点控件都有键盘焦点环', () => {
     expect(WATCHLIST_CSS).toContain(':focus-visible');
     expect(WATCHLIST_CSS).toMatch(/:focus-visible[^{]*\{[^}]*outline: 2px solid var\(--wl-accent\)/);
+  });
+
+  it('单元格不再有焦点框;焦点环落在网格容器与行首竖条上', () => {
+    // Grid 的单元格焦点环是 box-shadow: inset ... —— 点一下数字就留在那里。
+    expect(WATCHLIST_CSS).toMatch(/hcg-cell:focus[^{]*\{[^}]*box-shadow: none/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-grid:focus-visible/);
+    expect(WATCHLIST_CSS).toMatch(/tr:focus-within td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
+    // 选中的左侧竖条仍在(行样式,而不是单元格框)。
+    expect(WATCHLIST_CSS).toMatch(/tr\.is-selected td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
+  });
+
+  it('表头排序:可排序列有指针与 ▲/▼ 的类', () => {
+    expect(WATCHLIST_CSS).toMatch(/th\.is-sortable \{[^}]*cursor: pointer/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-sort-caret \{[^}]*color: var\(--wl-accent\)/);
+  });
+
+  it('列弹层 ~220px、一行一列;排序控件与样式都已删除', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-columns \{[^}]*width: 220px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-check \{[^}]*grid-template-columns: 14px minmax\(0, 1fr\) 44px 20px 20px/);
+    expect(WATCHLIST_CSS).not.toContain('.dsh-invest-watchlist-columns-sort');
+    expect(WATCHLIST_CSS).not.toContain('.dsh-invest-watchlist-sort-select');
+  });
+
+  it('窄于 400px 时 placeholder 让位给搜索图标;下拉收窄', () => {
+    const block = WATCHLIST_CSS.slice(WATCHLIST_CSS.indexOf('@container (max-width: 399px)'));
+    expect(block).toMatch(/\.dsh-invest-watchlist-search-icon \{\s*display: inline-flex/);
+    expect(block).toMatch(/::placeholder \{\s*color: transparent/);
+  });
+
+  it('横向滚动条可达但不吃行高(thin / 9px)', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table \{[^}]*scrollbar-width: thin/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table::-webkit-scrollbar \{[^}]*height: 9px/);
+  });
+
+  it('移除确认是面板内的一层 role=dialog(不是原生 confirm)', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-confirm \{[^}]*position: absolute/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-confirm \{[^}]*inset: 0/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*border-color: var\(--wl-up\)/);
   });
 });

@@ -2,10 +2,15 @@
  * 右键菜单:层级、点击执行并关闭、Escape/点外部关闭。
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { ContextMenu } from '../../src/client/components/context-menu.tsx';
 import { mount } from './helpers/kit.ts';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('ContextMenu', () => {
   it('顶层与子项都渲染;点击执行并关闭', () => {
@@ -30,6 +35,64 @@ describe('ContextMenu', () => {
     expect(close).toHaveBeenCalled();
     items[2]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(runChild).toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('打开即聚焦第一项;↑/↓/Home/End 在菜单项之间移动', () => {
+    const view = mount(createElement(ContextMenu, {
+      x: 0,
+      y: 0,
+      label: 'm',
+      onClose: () => undefined,
+      items: Array.from({ length: 3 }, (_, index) => ({
+        id: `a-${index}`,
+        label: `A${index}`,
+        run: () => undefined,
+      })),
+    }));
+    const menu = view.query('[role="menu"]') as HTMLElement;
+    const items = view.queryAll('[role="menuitem"]') as HTMLElement[];
+    expect(document.activeElement).toBe(items[0]);
+
+    const press = (key: string): void => {
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    };
+    press('ArrowDown');
+    expect(document.activeElement).toBe(items[1]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(items[2]);
+    // 到底回卷到第一项。
+    press('ArrowDown');
+    expect(document.activeElement).toBe(items[0]);
+    press('ArrowUp');
+    expect(document.activeElement).toBe(items[2]);
+    press('Home');
+    expect(document.activeElement).toBe(items[0]);
+    press('End');
+    expect(document.activeElement).toBe(items[2]);
+    // 菜单项不进入页面的 Tab 序列(Tab 是离开菜单,不是在项之间绕圈)。
+    for (const item of items) expect(item.getAttribute('tabindex')).toBe('-1');
+    view.unmount();
+  });
+
+  it('靠近视口右下角时把菜单夹回视口内', () => {
+    vi.stubGlobal('innerWidth', 300);
+    vi.stubGlobal('innerHeight', 200);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 200, bottom: 150, width: 200, height: 150, x: 0, y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const view = mount(createElement(ContextMenu, {
+      x: 200,
+      y: 150,
+      label: 'm',
+      onClose: () => undefined,
+      items: [{ id: 'a', label: 'A', run: () => undefined }],
+    }));
+    const menu = view.query('[role="menu"]') as HTMLElement;
+    // 右/下都放不下:左边贴住右边界(300 - 200 - 8),上方翻不过去就贴住底边。
+    expect(menu.style.left).toBe('92px');
+    expect(menu.style.top).toBe('42px');
     view.unmount();
   });
 

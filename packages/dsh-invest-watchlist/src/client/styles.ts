@@ -154,6 +154,20 @@ const CSS = `
 }
 
 /*
+ * 窄到连 placeholder 都放不下时(< 400px),placeholder 让位给这枚放大镜:
+ * 输入框仍在、仍可聚焦,只是不再用一句话解释它是什么。
+ */
+.dsh-invest-watchlist-search-icon {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--wl-text-mute);
+}
+
+/*
  * 分组下拉只在分组栏隐藏时出现(见文件末尾的容器查询)。默认隐藏:宽面板里
  * 分组栏已经回答了同一个问题。
  */
@@ -223,6 +237,18 @@ const CSS = `
   color: #fff;
   background: var(--wl-accent);
   border-color: var(--wl-accent);
+}
+
+/* 破坏性动作:红边框,且只在确认弹层里出现。 */
+.dsh-invest-watchlist-button.is-danger {
+  color: var(--wl-up);
+  border-color: var(--wl-up);
+}
+
+.dsh-invest-watchlist-button.is-danger:hover {
+  color: #fff;
+  background: var(--wl-up);
+  border-color: var(--wl-up);
 }
 
 .dsh-invest-watchlist-status {
@@ -370,6 +396,26 @@ const CSS = `
   min-height: 120px;
   /* 列放不下时横向滚动,而不是裁掉数字。 */
   overflow: auto;
+  /*
+   * 横向滚动条是可达性的一部分:列多时它必须看得见、抓得住,但 15px 的默认高度
+   * 会吃掉一行。9px 是「能抓住」与「不抢空间」的折中,颜色取自面板边框。
+   */
+  scrollbar-width: thin;
+  scrollbar-color: var(--wl-border) transparent;
+}
+
+.dsh-invest-watchlist-table::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+.dsh-invest-watchlist-table::-webkit-scrollbar-thumb {
+  background: var(--wl-border);
+  border-radius: 5px;
+}
+
+.dsh-invest-watchlist-table::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .dsh-invest-watchlist-grid {
@@ -394,6 +440,8 @@ const CSS = `
   --hcg-cell-hover-color: var(--wl-text);
   --hcg-cell-hovered-row-background: var(--wl-bg-hover);
   --hcg-cell-hovered-row-color: var(--wl-text);
+  /* 键盘焦点环用本插件强调色,而不是 Grid 的默认蓝。 */
+  --hcg-focus-ring-color: var(--wl-accent);
 }
 
 .dsh-invest-watchlist-grid .hcg-container,
@@ -482,6 +530,39 @@ const CSS = `
   text-overflow: clip;
 }
 
+/*
+ * 表头排序:可点的列显示指针,当前排序列在标题后面带一枚 ▲/▼。
+ * 箭头是 GridTable 插进 .hcg-header-cell-content 的真实元素(不是 ::after)——
+ * 读屏/测试与可见性走同一条路径,也省得跟 Grid 的表头重绘抢伪元素。
+ */
+.dsh-invest-watchlist-grid .hcg-table thead th.is-sortable {
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-grid .hcg-table thead th.is-sortable:hover {
+  color: var(--wl-text) !important;
+}
+
+.dsh-invest-watchlist-sort-caret {
+  margin-left: 3px;
+  color: var(--wl-accent);
+  font-size: 8px;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+/*
+ * 点一下数字就留下的那一圈蓝框是 Grid 的单元格焦点环(box-shadow: inset ...):
+ * 它表达的是「焦点在这个格子上」,而用户读到的是「这个格子被选中了」。选中由行
+ * 样式(is-selected + 左侧竖条)表达;键盘焦点由网格容器上的 :focus-visible 环
+ * 表达,所以这里把单元格的框整个去掉。
+ */
+.dsh-invest-watchlist-grid .hcg-table tbody .hcg-cell:focus,
+.dsh-invest-watchlist-grid .hcg-table tbody .hcg-cell:focus-visible {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
 /* 数值列的数字与表头同向(右对齐):表头左对齐、数字右对齐时列会读歪。 */
 .dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:price"] .hcg-header-cell-content,
 .dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:pct"] .hcg-header-cell-content,
@@ -542,6 +623,11 @@ const CSS = `
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td {
   background: rgba(77, 107, 254, 0.08) !important;
+}
+
+/* 键盘焦点在行里时,用与选中行同一条左侧竖条标记它 —— 单元格自己的框已经去掉。 */
+.dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td:first-child {
+  box-shadow: inset 2px 0 0 var(--wl-accent);
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr {
@@ -774,7 +860,11 @@ const CSS = `
   right: 0;
   top: calc(100% + 4px);
   z-index: 55;
-  min-width: 208px;
+  /*
+   * 一行一列:勾选框 + 名称 + 宽度 + 上/下。220px 是这五件东西加得下的宽度 ——
+   * 再宽会在 360px 的面板里溢出,再窄名称就被裁成省略号,而名称是这一行的主键。
+   */
+  width: 220px;
   max-height: 340px;
   overflow: auto;
   padding: 6px;
@@ -784,36 +874,80 @@ const CSS = `
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
-/* 排序是「视图」的一部分:它跟列显隐共用一个弹层。 */
-.dsh-invest-watchlist-columns-sort {
-  display: flex;
+/* 一行一列:勾选框 · 名称 · 宽度 · 上移 · 下移(排序已移到表头,不再占一行)。 */
+.dsh-invest-watchlist-check {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) 44px 20px 20px;
   align-items: center;
   gap: 4px;
-  margin-bottom: 4px;
-  padding: 2px 2px 6px;
-  border-bottom: 1px solid var(--wl-border);
+  padding: 2px 3px;
+  color: var(--wl-text-soft);
+  font-size: 12px;
 }
 
-.dsh-invest-watchlist-sort-select {
-  flex: 1 1 auto;
+.dsh-invest-watchlist-check-label {
   min-width: 0;
-  height: 24px;
-  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-watchlist-columns .dsh-invest-watchlist-icon-button {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+}
+
+.dsh-invest-watchlist-width {
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 0 3px;
   color: var(--wl-text-soft);
   background: var(--wl-bg-hover);
   border: 1px solid var(--wl-border);
-  border-radius: 6px;
+  border-radius: 4px;
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-watchlist-check {
+/*
+ * 移除确认:覆盖在面板内的一块半透明幕布 + 一个小弹层。根是 position: relative,
+ * 所以 absolute 就够 —— 不用 fixed(容器查询的根会变成 fixed 的包含块)。
+ */
+.dsh-invest-watchlist-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 5px;
-  color: var(--wl-text-soft);
+  justify-content: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.dsh-invest-watchlist-confirm-box {
+  width: min(280px, 100%);
+  padding: 12px;
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+}
+
+.dsh-invest-watchlist-confirm-title {
+  margin-bottom: 10px;
+  color: var(--wl-text);
   font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-watchlist-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .dsh-invest-watchlist-toast {
@@ -863,6 +997,28 @@ const CSS = `
   }
 }
 
+/*
+ * 更窄(< 400px):工具栏已经放不下「搜索代码 / 名称」这句话。占位文字让位给
+ * 放大镜,下拉收窄 —— 搜索仍然是第一个可聚焦的控件,只是不再用一行字占地方。
+ */
+@container (max-width: 399px) {
+  .dsh-invest-watchlist-search-icon {
+    display: inline-flex;
+  }
+
+  .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
+    flex: 1 1 40px;
+  }
+
+  .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search::placeholder {
+    color: transparent;
+  }
+
+  .dsh-invest-watchlist-group-select {
+    max-width: 72px;
+  }
+}
+
 /* 只给读屏看的文本(刷新状态):不占位、不可见,但仍然是 live region 的内容。 */
 .dsh-invest-watchlist-sr {
   position: absolute;
@@ -873,7 +1029,11 @@ const CSS = `
   white-space: nowrap;
 }
 
-/* 键盘可见的焦点环:宿主没有全局焦点样式,不给的话 Tab 走一遍看不出在哪。 */
+/*
+ * 键盘可见的焦点环:宿主没有全局焦点样式,不给的话 Tab 走一遍看不出在哪。
+ * 网格本身(而不是单元格)是这里的焦点面:单元格的焦点框见上面的覆盖 —— 鼠标点过
+ * 的数字不该一直挂着蓝框。
+ */
 .dsh-invest-watchlist-button:focus-visible,
 .dsh-invest-watchlist-icon-button:focus-visible,
 .dsh-invest-watchlist-menu-item:focus-visible,
@@ -881,9 +1041,9 @@ const CSS = `
 .dsh-invest-watchlist-detail-tab:focus-visible,
 .dsh-invest-watchlist-search:focus-visible,
 .dsh-invest-watchlist-group-select:focus-visible,
-.dsh-invest-watchlist-sort-select:focus-visible,
+.dsh-invest-watchlist-width:focus-visible,
 .dsh-invest-watchlist-check input:focus-visible,
-.dsh-invest-watchlist-grid .hcg-table tbody td:focus-visible {
+.dsh-invest-watchlist-grid:focus-visible {
   outline: 2px solid var(--wl-accent);
   outline-offset: -1px;
 }
