@@ -463,8 +463,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                   <span className="dsh-invest-trade-actions">
                     {run.status === 'running'
                       ? <button type="button" disabled={busy} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
-                      : <button type="button" disabled={busy} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
-                    <button type="button" disabled={busy} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>
+                      : run.status === 'stopped'
+                        ? <button type="button" disabled>{t('trading.run.stopped')}</button>
+                        : <button type="button" disabled={busy} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
+                    <button type="button" disabled={busy || run.status === 'stopped'} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>
                     <button type="button" disabled={busy} onClick={() => { toggleKill(run); }}>{t(run.killSwitch === true || killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>
                   </span>
                 </li>

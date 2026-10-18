@@ -337,6 +337,12 @@ export const DICT_ZH = {
 
   'activity.filter': '过滤时间线',
 
+  'trading.portfolio.active': 'Active 账户',
+  'trading.portfolio.noActive': '未设置',
+  'trading.portfolio.activeSaved': 'Active 账户已切换。',
+
+  'trading.run.stopped': '已停止',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

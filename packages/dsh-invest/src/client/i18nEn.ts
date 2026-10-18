@@ -341,6 +341,12 @@ export const DICT_EN = {
 
   'activity.filter': 'Filter timeline',
 
+  'trading.portfolio.active': 'Active account',
+  'trading.portfolio.noActive': 'Not set',
+  'trading.portfolio.activeSaved': 'Active account updated.',
+
+  'trading.run.stopped': 'Stopped',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
