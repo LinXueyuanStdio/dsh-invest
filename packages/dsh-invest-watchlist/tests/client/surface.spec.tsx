@@ -651,6 +651,20 @@ describe('窄表面裁列', () => {
     view.unmount();
   });
 
+  it('换档重建后选中项还是同一个(selectedId 不被丢)', async () => {
+    makeFetch();
+    const resize = stubResizeObserver();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => {
+      view.query('[data-testid="select-first"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
+    await flush(() => { resize.resize(400); });
+    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
+    view.unmount();
+  });
+
   it('用户隐藏的列在任何宽度都不回来', async () => {
     makeFetch({
       ...baseDocument(),
@@ -675,5 +689,14 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-table\s*\{[^}]*overflow:\s*hidden/);
     expect(WATCHLIST_CSS).toContain('position: sticky');
     expect(WATCHLIST_CSS).toContain('white-space: nowrap');
+  });
+
+  it('吸附底色取自面板自己的 --wl-bg,不引宿主没声明的令牌', () => {
+    expect(WATCHLIST_CSS).toMatch(/--wl-surface:\s*var\(--wl-bg\)\s*;/);
+    expect(WATCHLIST_CSS).not.toMatch(/--wl-surface:[^;]*--dsw-alias-bg-elevated/);
+  });
+
+  it('紧凑密度用 26px 行高', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-grid\.is-compact \.hcg-table tbody td \{[^}]*height:\s*26px/);
   });
 });

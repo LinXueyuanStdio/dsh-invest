@@ -19,7 +19,7 @@
 
 import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 import type { GridColumnOptions } from './grid-vendor.ts';
-import { columnKind, type ResolvedColumn } from './columns.ts';
+import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { Translate } from './i18n.ts';
 import { displayNameOf } from './query.ts';
 
@@ -208,24 +208,28 @@ export function formatCompact(value: unknown, locale?: string, suffix = ''): str
  * 响应式裁列(见 {@link fitColumnsToWidth})之后,留在屏幕上的列必须真的放得下。
  */
 export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
-  name: 148,
-  price: 92,
-  pct: 80,
-  chg: 84,
+  /*
+   * 默认面板的表格视口约 498px:第二档(≤5)的六列加起来必须 <= 498,否则最后
+   * 一列会被 Grid 的容器裁掉(它自己 overflow:hidden)。第一档(≤3)按 360px 算。
+   */
+  name: 132,
+  price: 84,
+  pct: 72,
+  chg: 76,
   amount: 96,
   turnover: 72,
   vr: 60,
-  spark: 88,
+  spark: 64,
   status: 56,
 };
 
 /**
- * 列的最小宽度。注入列没有约定,返回 0(不改插件的显式宽度)。
+ * 列的最小宽度。只有内建列有约定;注入列(kind 撞名也)返回 0,不改插件的显式宽度。
  * @param id - 贡献 id。
  * @returns 最小宽度(px)。
  */
 export function columnMinWidth(id: string): number {
-  return COLUMN_MIN_WIDTHS[columnKind(id)] ?? 0;
+  return isBuiltInColumnId(id) ? (COLUMN_MIN_WIDTHS[columnKind(id)] ?? 0) : 0;
 }
 
 /**
@@ -250,11 +254,12 @@ export const COLUMN_PRIORITY: Readonly<Record<string, number>> = {
 export const INJECTED_COLUMN_PRIORITY = 4;
 
 /**
- * 一列的保留优先级。
+ * 一列的保留优先级。注入列(哪怕短名撞上 `price`/`amount`)一律按注入列处理。
  * @param id - 贡献 id。
  * @returns 优先级。
  */
 export function columnPriority(id: string): number {
+  if (!isBuiltInColumnId(id)) return INJECTED_COLUMN_PRIORITY;
   return COLUMN_PRIORITY[columnKind(id)] ?? INJECTED_COLUMN_PRIORITY;
 }
 
@@ -339,12 +344,19 @@ function formatNumeric(kind: string, value: unknown, locale: string | undefined)
  * @param column - 解析后的列。
  * @param t - 翻译。
  * @param locale - 插件语言(数字区域)。
+ * @param pctKey - 可见的 pct 数据列在 `row.data` 里的键(内建列是全名)。
  * @returns Grid 列选项。
  */
-function gridColumnOf(column: ResolvedColumn, t: Translate, locale: string | undefined): GridColumnOptions {
+function gridColumnOf(
+  column: ResolvedColumn,
+  t: Translate,
+  locale: string | undefined,
+  pctKey: string | undefined,
+): GridColumnOptions {
   const { contribution } = column;
   const id = contribution.id;
-  const kind = columnKind(id);
+  // 只有内建列有格式化契约;注入列(哪怕短名撞上 price/amount)按纯文本渲染。
+  const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
   const title = typeof contribution.title === 'function' ? contribution.title() : contribution.title;
   const base: GridColumnOptions = {
     id,
@@ -421,10 +433,13 @@ function gridColumnOf(column: ResolvedColumn, t: Translate, locale: string | und
         style(this: { value: unknown; row: { data: Record<string, unknown> } }) {
           /*
            * 价格是绝对水平,它的符号说明不了涨跌:方向只能来自**可见的** pct 数据列
-           * (不是 `__pct`,也不是价格自身)。pct 列被用户隐藏时保持中性 —— 猜一个
-           * 方向比不上色更糟。pct/chg 的方向就是它们自己的符号。
+           * (不是 `__pct`,也不是价格自身),键要从那一列的贡献 id 取 —— 内建列的
+           * 数据键是带命名空间的全名。pct 列被隐藏时保持中性:猜一个方向比不上色
+           * 更糟。pct/chg 的方向就是它们自己的符号。
            */
-          const direction = kind === 'price' ? signOf(this.row.data['pct']) : signOf(this.value);
+          const direction = kind === 'price'
+            ? signOf(pctKey === undefined ? undefined : this.row.data[pctKey])
+            : signOf(this.value);
           return {
             textAlign: 'right',
             fontVariantNumeric: 'tabular-nums',
@@ -465,6 +480,12 @@ export function buildGridPayload(
   locale?: string,
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
+  const kindOf = (id: string): string => (isBuiltInColumnId(id) ? columnKind(id) : '');
+  /*
+   * 价格配色要读的键是「可见 pct 列」的数据键。`row.data` 用贡献 id 作键,内建
+   * 列是 `dsh-invest-watchlist:pct` 而不是 `pct`。
+   */
+  const pctKey = visible.find((column) => kindOf(column.contribution.id) === 'pct')?.contribution.id;
   const data: Record<string, unknown[]> = {};
   for (const column of visible) data[column.contribution.id] = [];
 
@@ -475,7 +496,7 @@ export function buildGridPayload(
       const id = column.contribution.id;
       const list = data[id];
       if (list === undefined) continue;
-      const kind = columnKind(id);
+      const kind = kindOf(id);
       if (kind === 'name') {
         list.push([display.name, display.code, display.market ?? ''].join('\u0000'));
       } else if (kind === 'price') {
@@ -503,7 +524,7 @@ export function buildGridPayload(
   }
   return {
     data,
-    columns: visible.map((column) => gridColumnOf(column, t, locale)),
+    columns: visible.map((column) => gridColumnOf(column, t, locale, pctKey)),
   };
 }
 

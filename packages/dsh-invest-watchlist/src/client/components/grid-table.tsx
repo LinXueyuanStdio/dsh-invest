@@ -51,6 +51,8 @@ export function GridTable(props: GridTableProps): ReactElement {
   const gridRef = useRef<GridInstance | undefined>(undefined);
   const itemsRef = useRef(props.items);
   const callbacksRef = useRef(props);
+  /** 重建会清空 DOM;滚动位置先记下来,新表建好后放回去。 */
+  const scrollTopRef = useRef(0);
   const [failed, setFailed] = useState(false);
   itemsRef.current = props.items;
   callbacksRef.current = props;
@@ -68,6 +70,27 @@ export function GridTable(props: GridTableProps): ReactElement {
   // 列 id/宽度变了就重建表(Grid 没有稳定的"就地改列"公开面)。
   const columnKey = payload.columns.map((column) => `${column.id}:${column.width}`).join('|');
 
+  /**
+   * 把选中状态写回当前 DOM 的行。
+   *
+   * 重建(宽度换档、列显隐)会换掉所有行,而行上只有 `data-row-index`;不重放的话
+   * 新行既没有 `aria-selected` 也没有 `is-selected`,键盘还按 aria 找选中行 ——
+   * 于是方向键拿到 undefined。
+   */
+  const applySelection = (): void => {
+    const container = containerRef.current;
+    if (container === null) return;
+    const selectedId = callbacksRef.current.selectedId;
+    const target = selectedId === null
+      ? -1
+      : itemsRef.current.findIndex((item) => item.id === selectedId);
+    container.querySelectorAll('tr[data-row-index]').forEach((row) => {
+      const selected = Number(row.getAttribute('data-row-index')) === target;
+      row.setAttribute('aria-selected', String(selected));
+      row.classList.toggle('is-selected', selected);
+    });
+  };
+
   /** 把最新数据推给数据表。 */
   const pushData = (grid: GridInstance): void => {
     try {
@@ -77,6 +100,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       grid.querying.shouldBeUpdated = true;
       if (grid.viewport?.updateRows !== undefined) grid.viewport.updateRows();
       else grid.redraw?.();
+      applySelection();
       callbacksRef.current.onVisibleRange(
         visibleInstrumentIds(itemsRef.current, rangeOf(containerRef.current)),
       );
@@ -119,6 +143,8 @@ export function GridTable(props: GridTableProps): ReactElement {
     }
     gridRef.current = grid;
     setFailed(false);
+    const freshBody = container.querySelector('tbody');
+    if (freshBody !== null && scrollTopRef.current > 0) freshBody.scrollTop = scrollTopRef.current;
 
     const onClick = (event: Event): void => {
       const target = event.target;
@@ -155,8 +181,12 @@ export function GridTable(props: GridTableProps): ReactElement {
     const tbody = container.querySelector('tbody');
     tbody?.addEventListener('scroll', onScroll, { passive: true });
 
-    // 首帧的可见窗口:DOM 刚建好时 clientHeight 可能还是 0,下一次宏任务再报一次。
+    /*
+     * 首帧的可见窗口:DOM 刚建好时 clientHeight 可能还是 0,下一次宏任务再报一次。
+     * 选中也在这时补一遍 —— Grid 的行可能是异步渲染的,建表当下还没有行。
+     */
     const first = setTimeout(() => {
+      applySelection();
       callbacksRef.current.onVisibleRange(
         visibleInstrumentIds(itemsRef.current, rangeOf(container)),
       );
@@ -164,6 +194,7 @@ export function GridTable(props: GridTableProps): ReactElement {
 
     return () => {
       clearTimeout(first);
+      scrollTopRef.current = container.querySelector('tbody')?.scrollTop ?? scrollTopRef.current;
       tbody?.removeEventListener('scroll', onScroll);
       container.removeEventListener('click', onClick);
       container.removeEventListener('contextmenu', onContext);
@@ -186,27 +217,27 @@ export function GridTable(props: GridTableProps): ReactElement {
   }, [props.items, props.quotes, props.columns, props.t, columnKey]);
 
   useEffect(() => {
-    const container = containerRef.current;
-    if (container === null) return;
-    const rows = container.querySelectorAll('tr[data-row-index]');
-    const target = props.selectedId === null
-      ? -1
-      : itemsRef.current.findIndex((item) => item.id === props.selectedId);
-    rows.forEach((row) => {
-      const selected = Number(row.getAttribute('data-row-index')) === target;
-      row.setAttribute('aria-selected', String(selected));
-      row.classList.toggle('is-selected', selected);
-    });
-  }, [props.selectedId, props.items]);
+    applySelection();
+    // `columnKey` 在依赖里:换档/改列会重建表,新行必须重放选中状态。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.selectedId, props.items, columnKey]);
 
   if (failed) {
     return createElement('div', { className: 'dsh-invest-watchlist-empty', role: 'alert' },
       props.t('error.unavailable'));
   }
 
+  /*
+   * 列宽之和就是表的最小宽度。给容器一个 min-width,窄面板上由外层 `overflow:
+   * auto` 出横向滚动条(首列 sticky),而不是让 Grid 的 `overflow: hidden` 把最后
+   * 一列裁成不可达。
+   */
+  const gridMinWidth = payload.columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
+
   return createElement('div', {
     ref: containerRef,
     className: `dsh-invest-watchlist-grid${props.density === 'compact' ? ' is-compact' : ''}`,
+    style: gridMinWidth > 0 ? { minWidth: `${gridMinWidth}px` } : undefined,
     'data-testid': 'watchlist-grid',
     role: 'table',
     'aria-label': props.t('tab.title'),
