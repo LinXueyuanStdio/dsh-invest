@@ -1,0 +1,90 @@
+# dsh-invest-watchlist
+
+**自选股主表**：DSH 右侧栏「自选」tab + 投资工作台 `watchlist:table` 窗口。
+数据与扩展点由核心 `dsh-invest` 拥有；本包是**主表的唯一实现**。
+
+- 0 / 1 / 1,234 / 10,000 行都能用，表格只渲染可见行（Grid Lite 虚拟化）。
+- 自选文档落**本地 JSON 文件**，原子写、备份、revision CAS、版本迁移、损坏不覆盖。
+- 刷新由 `refreshSec`（默认 **5 秒**）决定，窗口隐藏时暂停，提供「立即刷新」。
+- **没有** demo 的 1 Hz / 4 Hz / 10 Hz / 暂停控件，也没有 1,000 行上限。
+
+## 运行
+
+```bash
+pnpm install
+pnpm --filter dsh-invest-watchlist run check:all   # build + typecheck + verify + verify:plugin + coverage
+pnpm dev:register                                  # 把核心与子插件注册进 profile（见根 README）
+pnpm dev:web                                       # 重启 dsh web
+```
+
+`dev:register` 注册的是**包目录**（`packages/dsh-invest-watchlist`），不是仓库根；
+仓库根没有 `dsh` 元数据，宿主会跳过整个 bundle。
+
+## 数据与文件
+
+| 作用域 | 路径 |
+|---|---|
+| 工作区 | `<workspace>/.dsh-invest/watchlist.json` |
+| 全局 | `~/.dsh-invest/watchlist.json` |
+
+- 形状 `{ schemaVersion: 2, revision, createdAt, updatedAt, groups[], items[], labels?, view? }`；
+  v1 会迁移，`>2` 返回 `not-implemented` 且**不写入**。
+- `items[]` 是 **membership**（`id / instrumentId / groupId / order / addedAt`，可选
+  `pinned / note / tags`）。同一只票可以在多个组；同一 `(groupId, instrumentId)` 唯一。
+- 文档只存**用户意图**，不含任何价格/涨跌/成交字段；行情来自核心的 quote source。
+- 写入 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
+- 主文件损坏/不可读时**不覆盖、不建默认文档**：能读 `.bak` 就展示并提示；本次进程内
+  拒绝提交，直到修好/删除文件后重试。
+- 安全上限：`items` 50,000、`groups` 1,000、文件 8 MB（远大于 1,000，不是分页上限）。
+
+## 刷新策略
+
+- 间隔来自宿主机设置卡片里的 `refreshSec`（1–300 秒，默认 5）。
+- 定时器是一条 `setTimeout` 链：上一次请求结束后才安排下一次，慢网络下不叠加请求。
+- 窗口 `visible === false`（最小化）时**完全停表**；恢复时立即刷新一次，然后按间隔继续。
+- 手动「立即刷新」只刷新，不改变节奏。
+- 行情只取**可见窗口**（表格把当前可见范围的 instrumentId 交给 store，去重后取），
+  所以 10,000 行的自选不会一打开就发 10,000 条请求。
+- 状态行显示 `lastUpdated / 已过期`；来自 `.bak` 或空文档时有明确横幅。
+
+## agent tools
+
+| 工具 | 作用 |
+|---|---|
+| `watchlist_list` | 分页列出分组与 membership（默认 100，最大 500；**不返回全量**） |
+| `watchlist_add` | 加 membership（`baseRevision` 必填；同组重复被拒） |
+| `watchlist_remove` | 按 membership id 删；只给 `instrumentId` 时删它所有 membership |
+| `watchlist_move` | 改 membership 的 groupId（不复制） |
+
+作用域由 host 从 `exec.agent.session.header.cwd` 解析（绝对路径）；拿不到就是全局自选。
+写冲突返回 `stale-revision`，模型必须重读后再做。
+
+## 扩展面（给其他插件）
+
+主表的列、行动作、详情页、行情来源都来自核心注册表；第三方插件**只改自己的包**就能加：
+`ctx.invest.watchlist.registerColumn/registerRowAction/registerDetailTab`（浏览器半）与
+`ctx.investWatchlist.registerQuoteSource`（host 半）。贡献 id 必须 `<plugin>:<local>`，
+同 id 第二次注册抛错。详见核心 `README.md` 的「自选」一节与
+`docs/superpowers/plans/2026-10-19-dsh-invest-watchlist/WATCHLIST-SCHEMA.md`。
+
+## 已知限制
+
+- **模拟盘口/日 K**：详情页的五档与日 K 是从行情派生的模拟视图，带「模拟」标注；
+  分时画的是 host 给的 `spark`（48 点）。
+- 内置的 `core:simulated` 行情来源是**确定性 fixture**，只用于没有真实 provider 的部署；
+  真实 provider 注册后（后注册优先）自动接管。
+- 分组只支持**两级**；UI 不提供新建/重命名分组（文件里可以手写，工具可移动 membership）。
+- 列的顺序/宽度/显隐写回 `view.columns`；未知列 id 会保留（插件卸载后不丢），但不渲染。
+- 导入/导出的 JSON 只含用户意图；导入在客户端做结构校验，服务端再做一次。
+- 没有多端同步：文件在本地，两个 DSH 实例同时写同一文件时后写者会拿到 `stale-revision`。
+
+## Credit
+
+- 主表使用 **Highcharts Grid Lite v3.2.0**（本地 `vendor/` 副本，运行时零 CDN），
+  © 2009–2026 Highsoft AS，见 `THIRD-PARTY-NOTICES.md` 与
+  <https://www.highcharts.com/license>。界面保留 Highcharts credit。
+- React / React DOM 由 DSH 宿主提供，不打进本包。
+
+## License
+
+MIT（见 `LICENSE`）。

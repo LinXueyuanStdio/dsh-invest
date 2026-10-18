@@ -1,0 +1,238 @@
+/**
+ * 自选的纯查询函数:分组过滤、搜索、排序与统计。
+ *
+ * 全部是纯函数,因为它们是 10,000 行路径上**唯一值得单测**的部分:DOM 虚拟化
+ * 只能证明"渲染得少",不能证明"过滤/去重/排序对"。
+ *
+ * ## 「全部」按 instrumentId 去重,分组视图按 membership
+ *
+ * 同一只票可以在多个组(membership 语义)。「全部」显示一行(取第一条 membership
+ * 的备注,`pinned` 取任一为真);组视图保留 membership,所以从半导体移除不影响
+ * 核心自选。
+ *
+ * @module dsh-invest-watchlist/client/query
+ */
+
+import type {
+  WatchlistDocument,
+  WatchlistGroup,
+  WatchlistItem,
+  WatchlistLabel,
+  WatchlistQuote,
+} from 'dsh-invest/client/service';
+
+/** 「全部」分组的哨兵 id。 */
+export const GROUP_ALL = '__all__';
+
+/** 查询条件。 */
+export interface WatchlistQuery {
+  /** 搜索词(代码/名称/备注/标签/instrumentId)。 */
+  readonly q: string;
+  /** 分组 id;`GROUP_ALL` 表示全部。 */
+  readonly groupId: string;
+}
+
+/** 显示名/代码的解析结果。 */
+export interface DisplayName {
+  readonly name: string;
+  readonly code: string;
+  readonly market?: string;
+}
+
+/**
+ * 显示名:行情优先,labels 兜底,最后回落到 instrumentId。
+ * @param item - membership。
+ * @param quote - 行情(可缺席)。
+ * @param labels - 显示缓存(可缺席)。
+ * @returns 名称/代码。
+ */
+export function displayNameOf(
+  item: WatchlistItem,
+  quote: WatchlistQuote | undefined,
+  labels: Readonly<Record<string, WatchlistLabel>> | undefined,
+): DisplayName {
+  const label = labels?.[String(item.instrumentId)];
+  const raw = String(item.instrumentId);
+  const fallbackCode = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;
+  return {
+    name: quote?.name ?? label?.name ?? raw,
+    code: quote?.code ?? label?.code ?? fallbackCode,
+    ...((quote?.market ?? label?.market) === undefined
+      ? {}
+      : { market: (quote?.market ?? label?.market) as string }),
+  };
+}
+
+/**
+ * 一个分组(含它的直接子分组)里的 membership。
+ * @param items - 全部 membership。
+ * @param groups - 全部分组。
+ * @param groupId - 选中的分组。
+ * @returns 过滤后的 membership(保持原顺序)。
+ */
+function itemsOfGroup(
+  items: readonly WatchlistItem[],
+  groups: readonly WatchlistGroup[],
+  groupId: string,
+): readonly WatchlistItem[] {
+  if (groupId === GROUP_ALL) return items;
+  const childIds = new Set(groups.filter((group) => group.parentId === groupId).map((group) => group.id));
+  return items.filter((item) => item.groupId === groupId || childIds.has(item.groupId));
+}
+
+/**
+ * 「全部」视图去重:同一 instrumentId 取第一条 membership,`pinned` 取任一为真。
+ * @param items - 全部 membership。
+ * @returns 每个 instrument 一条。
+ */
+export function dedupeAll(items: readonly WatchlistItem[]): readonly WatchlistItem[] {
+  const byInstrument = new Map<string, WatchlistItem>();
+  for (const item of items) {
+    const key = String(item.instrumentId);
+    const existing = byInstrument.get(key);
+    if (existing === undefined) {
+      byInstrument.set(key, item);
+      continue;
+    }
+    if (item.pinned === true && existing.pinned !== true) {
+      byInstrument.set(key, { ...existing, pinned: true });
+    }
+  }
+  return [...byInstrument.values()];
+}
+
+/**
+ * 过滤出当前视图的 membership。
+ * @param document - 文档(取 items/groups/labels)。
+ * @param query - 搜索词与分组。
+ * @param quotes - 行情(搜索名称用)。
+ * @returns 过滤后的 membership。
+ */
+export function filterItems(
+  document: Pick<WatchlistDocument, 'items' | 'groups' | 'labels'>,
+  query: WatchlistQuery,
+  quotes: ReadonlyMap<string, WatchlistQuote> = new Map(),
+): readonly WatchlistItem[] {
+  const scoped = query.groupId === GROUP_ALL
+    ? dedupeAll(document.items)
+    : itemsOfGroup(document.items, document.groups, query.groupId);
+  const q = query.q.trim().toLowerCase();
+  if (q === '') return scoped;
+  return scoped.filter((item) => {
+    const quote = quotes.get(String(item.instrumentId));
+    const display = displayNameOf(item, quote, document.labels);
+    const haystack = [
+      display.name,
+      display.code,
+      String(item.instrumentId),
+      item.note ?? '',
+      ...(item.tags ?? []),
+    ].join('\n').toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+/** 排序键。 */
+export type WatchlistSortKey = string;
+
+/**
+ * 稳定排序。相同值按原顺序(用 index 兜底),所以 10,000 行不会在每次刷新时抖动。
+ * @param items - 已过滤的 membership。
+ * @param quotes - 行情。
+ * @param labels - 显示缓存。
+ * @param key - 列 id。
+ * @param dir - 方向。
+ * @returns 新数组。
+ */
+export function sortItems(
+  items: readonly WatchlistItem[],
+  quotes: ReadonlyMap<string, WatchlistQuote>,
+  labels: Readonly<Record<string, WatchlistLabel>> | undefined,
+  key: WatchlistSortKey,
+  dir: 'asc' | 'desc',
+): readonly WatchlistItem[] {
+  const factor = dir === 'desc' ? -1 : 1;
+  const index = new Map(items.map((item, at) => [item.id, at]));
+  const valueOf = (item: WatchlistItem): string | number | undefined => {
+    const quote = quotes.get(String(item.instrumentId));
+    if (key === 'order') return item.order;
+    if (key === 'pinned') return item.pinned === true ? 1 : 0;
+    if (key === 'name') return displayNameOf(item, quote, labels).name;
+    if (key === 'price') return quote?.price;
+    if (key === 'pct') return quote?.pct;
+    if (key === 'chg') return quote?.chg;
+    if (key === 'amount') return quote?.amount;
+    if (key === 'turnover') return quote?.turnover;
+    if (key === 'vr') return quote?.vr;
+    return item.order;
+  };
+  return [...items].sort((a, b) => {
+    const av = valueOf(a);
+    const bv = valueOf(b);
+    // 没有行情的行**永远排在最后**(升序时不要因为 -Infinity 跑到最上面)。
+    if (av === undefined && bv === undefined) {
+      return (index.get(a.id) ?? 0) - (index.get(b.id) ?? 0);
+    }
+    if (av === undefined) return 1;
+    if (bv === undefined) return -1;
+    if (av < bv) return -1 * factor;
+    if (av > bv) return 1 * factor;
+    return (index.get(a.id) ?? 0) - (index.get(b.id) ?? 0);
+  });
+}
+
+/** 一个分组的统计。 */
+export interface GroupStat {
+  readonly count: number;
+  /** 平均涨跌幅;没有一条有行情时为 undefined。 */
+  readonly avgPct?: number;
+}
+
+/**
+ * 每个分组(含「全部」)的计数与平均涨跌幅。
+ *
+ * 「全部」按 instrumentId 去重,与表格「全部」视图一致 —— 否则计数会比表格多。
+ * @param document - 文档。
+ * @param quotes - 行情。
+ * @returns `分组 id -> 统计`;`GROUP_ALL` 也在里面。
+ */
+export function groupStats(
+  document: Pick<WatchlistDocument, 'items' | 'groups'>,
+  quotes: ReadonlyMap<string, WatchlistQuote>,
+): ReadonlyMap<string, GroupStat> {
+  const counts = new Map<string, number>();
+  const sums = new Map<string, number>();
+  const measured = new Map<string, number>();
+  for (const item of document.items) {
+    counts.set(item.groupId, (counts.get(item.groupId) ?? 0) + 1);
+    const quote = quotes.get(String(item.instrumentId));
+    if (quote === undefined) continue;
+    sums.set(item.groupId, (sums.get(item.groupId) ?? 0) + quote.pct);
+    measured.set(item.groupId, (measured.get(item.groupId) ?? 0) + 1);
+  }
+  const stats = new Map<string, GroupStat>();
+  for (const group of document.groups) {
+    let count = counts.get(group.id) ?? 0;
+    let sum = sums.get(group.id) ?? 0;
+    let hits = measured.get(group.id) ?? 0;
+    for (const child of document.groups) {
+      if (child.parentId !== group.id) continue;
+      count += counts.get(child.id) ?? 0;
+      sum += sums.get(child.id) ?? 0;
+      hits += measured.get(child.id) ?? 0;
+    }
+    stats.set(group.id, { count, ...(hits === 0 ? {} : { avgPct: sum / hits }) });
+  }
+  // 「全部」用去重后的集合,与表格「全部」视图一致。
+  const unique = dedupeAll(document.items);
+  let sum = 0;
+  let hits = 0;
+  for (const item of unique) {
+    const quote = quotes.get(String(item.instrumentId));
+    if (quote === undefined) continue;
+    sum += quote.pct;
+    hits += 1;
+  }
+  stats.set(GROUP_ALL, { count: unique.length, ...(hits === 0 ? {} : { avgPct: sum / hits }) });
+  return stats;
+}

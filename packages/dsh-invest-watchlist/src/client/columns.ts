@@ -1,0 +1,244 @@
+/**
+ * 内建列 + 核心注册表合并 + 视图持久化。
+ *
+ * 内建列**也走核心的 `ctx.invest.watchlist` 注册表**(插件 `apply` 时注册),所以
+ * 「另一个插件只改自己的包就能加一列」不是一条特殊路径 —— 内建列与注入列在
+ * 主表看来完全一样。区别只在单元格格式:内建列由 Grid 适配器按 id 上色/画 spark。
+ *
+ * `view.columns` 里**未知列 id 保留**:插件卸载后那一列的宽度/显隐还在,重新装上
+ * 就恢复,而不是被下一次写视图时静默删掉。
+ *
+ * @module dsh-invest-watchlist/client/columns
+ */
+
+import type {
+  WatchlistColumnContribution,
+  WatchlistDocument,
+  WatchlistItem,
+  WatchlistQuote,
+  WatchlistView,
+} from 'dsh-invest/client/service';
+import type { Translate } from './i18n.ts';
+import { displayNameOf } from './query.ts';
+
+/** 列的允许宽度(与核心解析一致)。 */
+export const COLUMN_WIDTH_MIN = 40;
+export const COLUMN_WIDTH_MAX = 600;
+
+/** 夹一次列宽。 */
+export function clampWidth(width: number): number {
+  if (!Number.isFinite(width)) return 120;
+  return Math.min(COLUMN_WIDTH_MAX, Math.max(COLUMN_WIDTH_MIN, width));
+}
+
+/** 内建列的 id(顺序即默认显示顺序)。 */
+export const BUILT_IN_COLUMN_IDS = [
+  'name',
+  'price',
+  'pct',
+  'chg',
+  'amount',
+  'turnover',
+  'vr',
+  'spark',
+  'status',
+] as const;
+
+/** 取一段文本。 */
+function textOf(label: string | (() => string)): string {
+  return typeof label === 'function' ? label() : label;
+}
+export { textOf as columnTitle };
+
+/**
+ * 内建列定义。
+ *
+ * `t` 是**取翻译函数的函数**:列在 `apply` 时注册一次,而语言可能在之后切换 ——
+ * 所以 title 写成 thunk,每次读当前语言。
+ * @param t - 取当前翻译函数。
+ * @returns 9 个内建列。
+ */
+export function builtInColumns(t: () => Translate): WatchlistColumnContribution[] {
+  /** 内建列的 cell 只给非表格消费者(详情/测试)用;Grid 用 formatter。 */
+  const cellText = (
+    key: string,
+    value: (props: { item: WatchlistItem; quote?: WatchlistQuote }) => string,
+    width: number,
+    align: 'left' | 'right' = 'right',
+  ): WatchlistColumnContribution => ({
+    id: key,
+    title: () => t()(`column.${key}`),
+    width,
+    align,
+    cell: (props) => value(props),
+  });
+
+  return [
+    {
+      id: 'name',
+      title: () => t()('column.name'),
+      width: 176,
+      align: 'left',
+      cell: ({ item, quote }) => displayNameOf(item, quote, undefined).name,
+    },
+    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 94),
+    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 88),
+    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 82),
+    cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 104),
+    cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 74),
+    cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 66),
+    cellText('spark', () => '', 140),
+    cellText('status', ({ quote }) => (quote === undefined ? '—' : t()(quote.stale ? 'status.stale' : 'status.normal')), 64, 'left'),
+  ];
+}
+
+/** 一列解析后的呈现状态。 */
+export interface ResolvedColumn {
+  readonly contribution: WatchlistColumnContribution;
+  readonly width: number;
+  readonly visible: boolean;
+  readonly order: number;
+}
+
+/**
+ * 把注册表里的列与 `view.columns` 合并。
+ *
+ * 没有 view 条目时按注册顺序;有 view 时按它排;view 里多出来的未知 id 不渲染
+ * (但没有贡献就无从渲染),它们仍留在 `view` 里(见 {@link syncViewColumns})。
+ * @param contributions - 注册表快照。
+ * @param view - 文档里的视图(可缺席)。
+ * @returns 排好序的列。
+ */
+export function resolveColumns(
+  contributions: readonly WatchlistColumnContribution[],
+  view: WatchlistView | undefined,
+): ResolvedColumn[] {
+  const entries = new Map((view?.columns ?? []).map((entry) => [entry.id, entry]));
+  return contributions
+    .map((contribution, index) => {
+      const entry = entries.get(contribution.id);
+      return {
+        contribution,
+        width: clampWidth(entry?.width ?? contribution.width),
+        visible: entry?.visible ?? true,
+        order: entry?.order ?? 1000 + index,
+      };
+    })
+    .sort((a, b) => (a.order - b.order) || a.contribution.id.localeCompare(b.contribution.id));
+}
+
+/**
+ * 写回视图:已知列按当前顺序写,未知列原样保留在末尾之前。
+ * @param view - 旧视图(可缺席)。
+ * @param columns - 当前解析后的列。
+ * @returns 新视图的 columns 数组。
+ */
+export function syncViewColumns(
+  view: WatchlistView | undefined,
+  columns: readonly ResolvedColumn[],
+): WatchlistView['columns'] {
+  const known = new Set(columns.map((column) => column.contribution.id));
+  const unknown = (view?.columns ?? []).filter((entry) => !known.has(entry.id));
+  return [
+    ...columns.map((column, index) => ({
+      id: column.contribution.id,
+      order: index,
+      width: column.width,
+      visible: column.visible,
+    })),
+    ...unknown,
+  ];
+}
+
+/**
+ * 改一列的显隐。
+ * @param view - 旧视图。
+ * @param columns - 当前列。
+ * @param id - 列 id。
+ * @param visible - 新显隐。
+ * @returns 新视图。
+ */
+export function withColumnVisibility(
+  view: WatchlistView | undefined,
+  columns: readonly ResolvedColumn[],
+  id: string,
+  visible: boolean,
+): WatchlistView {
+  const next = columns.map((column) => ({
+    ...column,
+    visible: column.contribution.id === id ? visible : column.visible,
+  }));
+  return {
+    sort: view?.sort ?? { key: 'order', dir: 'asc' },
+    columns: syncViewColumns(view, next),
+  };
+}
+
+/**
+ * 改一列的宽度。
+ * @param view - 旧视图。
+ * @param columns - 当前列。
+ * @param id - 列 id。
+ * @param width - 新宽度。
+ * @returns 新视图。
+ */
+export function withColumnWidth(
+  view: WatchlistView | undefined,
+  columns: readonly ResolvedColumn[],
+  id: string,
+  width: number,
+): WatchlistView {
+  const next = columns.map((column) => ({
+    ...column,
+    width: column.contribution.id === id ? clampWidth(width) : column.width,
+  }));
+  return {
+    sort: view?.sort ?? { key: 'order', dir: 'asc' },
+    columns: syncViewColumns(view, next),
+  };
+}
+
+/**
+ * 把一列上移/下移一位。
+ * @param view - 旧视图。
+ * @param columns - 当前列。
+ * @param id - 列 id。
+ * @param delta - -1 上移,1 下移。
+ * @returns 新视图。
+ */
+export function moveColumn(
+  view: WatchlistView | undefined,
+  columns: readonly ResolvedColumn[],
+  id: string,
+  delta: -1 | 1,
+): WatchlistView {
+  const index = columns.findIndex((column) => column.contribution.id === id);
+  const target = index + delta;
+  if (index < 0 || target < 0 || target >= columns.length) {
+    return { sort: view?.sort ?? { key: 'order', dir: 'asc' }, columns: syncViewColumns(view, columns) };
+  }
+  const next = [...columns];
+  const [moved] = next.splice(index, 1);
+  if (moved === undefined) {
+    return { sort: view?.sort ?? { key: 'order', dir: 'asc' }, columns: syncViewColumns(view, columns) };
+  }
+  next.splice(target, 0, moved);
+  return { sort: view?.sort ?? { key: 'order', dir: 'asc' }, columns: syncViewColumns(view, next) };
+}
+
+/**
+ * 改排序。
+ * @param view - 旧视图。
+ * @param key - 列 id。
+ * @param dir - 方向。
+ * @returns 新视图。
+ */
+export function withSort(view: WatchlistView | undefined, key: string, dir: 'asc' | 'desc'): WatchlistView {
+  return {
+    sort: { key, dir },
+    columns: view?.columns ? [...view.columns] : [],
+  };
+}
+
+/** 文档里一次视图写入需要的形状。 */
+export type WatchlistViewInput = NonNullable<WatchlistDocument['view']>;

@@ -1,0 +1,155 @@
+/**
+ * 核心 `/dsh-invest/watchlist` 的 wire 层。
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import { createWatchlistApi, type FetchInitLike, type FetchResponseLike } from '../../src/client/api.ts';
+
+/** 一个响应。 */
+function response(status: number, body: unknown): FetchResponseLike {
+  return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
+
+/** 记录调用的 fetch。 */
+function fakeFetch(handler: (url: string, init?: FetchInitLike) => FetchResponseLike | Promise<FetchResponseLike>) {
+  const calls: Array<{ url: string; init?: FetchInitLike }> = [];
+  return {
+    calls,
+    fetcher: async (url: string, init?: FetchInitLike) => {
+      calls.push({ url, ...(init === undefined ? {} : { init }) });
+      return handler(url, init);
+    },
+  };
+}
+
+describe('读文档', () => {
+  it('工作区 + 会话头;返回 document/revision/source', async () => {
+    const fetch = fakeFetch(() => response(200, {
+      document: { schemaVersion: 2, revision: 3, items: [] },
+      revision: 3,
+      source: 'file',
+    }));
+    const api = createWatchlistApi({ fetcher: fetch.fetcher, sessionId: () => 's-1' });
+    const result = await api.read('workspace');
+    expect(result).toMatchObject({ ok: true, revision: 3, source: 'file' });
+    expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist');
+    expect(fetch.calls[0]?.init?.headers).toMatchObject({ 'x-dsh-invest-session': 's-1' });
+  });
+
+  it('全局作用域走 ?scope=global;没有会话就不带 header', async () => {
+    const fetch = fakeFetch(() => response(200, { document: { revision: 0 }, source: 'default' }));
+    const api = createWatchlistApi({ fetcher: fetch.fetcher, sessionId: () => '' });
+    const result = await api.read('global');
+    expect(result.ok).toBe(true);
+    expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist?scope=global');
+    expect(fetch.calls[0]?.init?.headers).not.toHaveProperty('x-dsh-invest-session');
+  });
+
+  it('revision 缺失时从 document 取;未知 source 归为 file', async () => {
+    const fetch = fakeFetch(() => response(200, { document: { revision: 9 }, source: 'weird' }));
+    const api = createWatchlistApi({ fetcher: fetch.fetcher });
+    const result = await api.read('workspace');
+    expect(result).toMatchObject({ ok: true, revision: 9, source: 'file' });
+  });
+
+  it('失败:使用核心的 code/message,5xx 可重试', async () => {
+    const fetch = fakeFetch(() => response(409, { code: 'invalid', message: '文件坏了' }));
+    const api = createWatchlistApi({ fetcher: fetch.fetcher });
+    const result = await api.read('workspace');
+    expect(result).toMatchObject({ ok: false, code: 'invalid', message: '文件坏了', retryable: false });
+
+    const down = fakeFetch(() => response(503, {}));
+    const unavailable = await createWatchlistApi({ fetcher: down.fetcher }).read('workspace');
+    expect(unavailable).toMatchObject({ ok: false, code: 'network', retryable: true });
+  });
+
+  it('网络异常折成 code=network 且可重试', async () => {
+    const api = createWatchlistApi({
+      fetcher: async () => { throw new Error('offline'); },
+    });
+    expect(await api.read('workspace')).toMatchObject({
+      ok: false, code: 'network', retryable: true, message: 'Error: offline',
+    });
+  });
+
+  it('响应体不是对象 → invalid-response(可重试)', async () => {
+    const fetch = fakeFetch(() => response(200, { document: null }));
+    const result = await createWatchlistApi({ fetcher: fetch.fetcher }).read('workspace');
+    expect(result).toMatchObject({ ok: false, code: 'invalid-response', retryable: true });
+  });
+
+  it('JSON 解析失败也按失败处理', async () => {
+    const api = createWatchlistApi({
+      fetcher: async () => ({ ok: false, status: 500, json: async () => { throw new Error('not json'); } }),
+    });
+    expect(await api.read('workspace')).toMatchObject({ ok: false, code: 'network' });
+  });
+});
+
+describe('写文档', () => {
+  it('PUT + baseRevision + ops,成功返回新文档', async () => {
+    const fetch = fakeFetch(() => response(200, { document: { revision: 2 }, revision: 2 }));
+    const api = createWatchlistApi({ fetcher: fetch.fetcher, sessionId: () => 's' });
+    const result = await api.write('workspace', {
+      baseRevision: 1,
+      ops: [{ kind: 'remove', itemIds: [] }],
+    });
+    expect(result).toMatchObject({ ok: true, revision: 2 });
+    expect(fetch.calls[0]?.init?.method).toBe('PUT');
+    expect(fetch.calls[0]?.init?.headers?.['content-type']).toBe('application/json');
+    expect(JSON.parse(String(fetch.calls[0]?.init?.body))).toEqual({
+      baseRevision: 1,
+      ops: [{ kind: 'remove', itemIds: [] }],
+    });
+  });
+
+  it('409 stale 带上当前 revision', async () => {
+    const fetch = fakeFetch(() => response(409, { code: 'stale-revision', message: '冲突', revision: 7 }));
+    const result = await createWatchlistApi({ fetcher: fetch.fetcher }).write('workspace', { baseRevision: 1 });
+    expect(result).toMatchObject({ ok: false, code: 'stale-revision', message: '冲突', revision: 7 });
+  });
+
+  it('响应体形状不对 → invalid-response', async () => {
+    const fetch = fakeFetch(() => response(200, { document: 1 }));
+    expect(await createWatchlistApi({ fetcher: fetch.fetcher }).write('workspace', { baseRevision: 0 }))
+      .toMatchObject({ ok: false, code: 'invalid-response' });
+  });
+});
+
+describe('行情', () => {
+  it('空 ids 不发请求;否则编码逗号分隔的 ids', async () => {
+    const fetch = fakeFetch(() => response(200, { quotes: [] }));
+    const api = createWatchlistApi({ fetcher: fetch.fetcher });
+    expect(await api.quotes('workspace', [])).toEqual({ ok: true, quotes: [] });
+    expect(fetch.calls).toHaveLength(0);
+    await api.quotes('workspace', ['cn:600519', 'cn:1']);
+    expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist/quotes?ids=cn%3A600519,cn%3A1');
+  });
+
+  it('全局作用域追加 scope=global;成功返回 quotes', async () => {
+    const fetch = fakeFetch(() => response(200, {
+      quotes: [{ instrumentId: 'cn:1', price: 1 }],
+    }));
+    const result = await createWatchlistApi({ fetcher: fetch.fetcher }).quotes('global', ['cn:1']);
+    expect(result).toMatchObject({ ok: true });
+    expect(fetch.calls[0]?.url).toContain('scope=global');
+  });
+
+  it('失败与形状不对', async () => {
+    const missing = fakeFetch(() => response(503, { code: 'quote-source-missing', message: '没有源' }));
+    expect(await createWatchlistApi({ fetcher: missing.fetcher }).quotes('workspace', ['a']))
+      .toMatchObject({ ok: false, code: 'quote-source-missing', message: '没有源' });
+
+    const bad = fakeFetch(() => response(200, { quotes: 'x' }));
+    expect(await createWatchlistApi({ fetcher: bad.fetcher }).quotes('workspace', ['a']))
+      .toMatchObject({ ok: false, code: 'invalid-response' });
+  });
+});
+
+describe('测试替身自身的约束', () => {
+  it('每次请求都被记录(防止用例写了个不存在的断言)', async () => {
+    const fetch = vi.fn(async () => response(200, { document: { revision: 0 } }));
+    await createWatchlistApi({ fetcher: fetch }).read('workspace');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});

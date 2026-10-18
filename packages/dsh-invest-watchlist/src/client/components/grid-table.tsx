@@ -1,0 +1,212 @@
+/**
+ * Grid Lite 主表的 React 接线。
+ *
+ * 组件只做四件事:建/拆表、把新数据推给数据表、把可见范围与交互回调出去、
+ * 给选中行加类。**不渲染任何行** —— 10,000 行时 DOM 由 Grid 的虚拟化决定,
+ * 我们唯一能保证的是「不把 items 映射成 JSX」。
+ *
+ * Grid 的加载点在 `grid-vendor.ts`(测试可整体替换);jsdom 里没有真实尺寸,
+ * 所以这一层的用例用替身验证接线,真实虚拟化由 DSH 里的验收覆盖。
+ *
+ * @module dsh-invest-watchlist/client/components/grid-table
+ */
+
+import { createElement, useEffect, useRef, useState, type ReactElement } from 'react';
+import type { WatchlistItem, WatchlistQuote, WatchlistLabel } from 'dsh-invest/client/service';
+import type { ResolvedColumn } from '../columns.ts';
+import type { Translate } from '../i18n.ts';
+import { buildGridPayload, DEFAULT_ROW_HEIGHT, visibleInstrumentIds, visibleRange } from '../grid.ts';
+import { createGrid, GRID_CREDIT_TEXT, type GridInstance } from '../grid-vendor.ts';
+
+/** GridTable 的 props。 */
+export interface GridTableProps {
+  readonly items: readonly WatchlistItem[];
+  readonly quotes: ReadonlyMap<string, WatchlistQuote>;
+  readonly labels?: Readonly<Record<string, WatchlistLabel>>;
+  readonly columns: readonly ResolvedColumn[];
+  readonly selectedId: string | null;
+  readonly density: 'compact' | 'comfortable';
+  readonly t: Translate;
+  onSelect(item: WatchlistItem): void;
+  onVisibleRange(instrumentIds: readonly string[]): void;
+  onContextMenu(item: WatchlistItem, x: number, y: number): void;
+  onKeyDown?(event: KeyboardEvent, item: WatchlistItem | undefined): void;
+}
+
+/** 行索引 → item(超出范围时 undefined)。 */
+function itemAt(items: readonly WatchlistItem[], index: number): WatchlistItem | undefined {
+  if (!Number.isInteger(index) || index < 0 || index >= items.length) return undefined;
+  return items[index];
+}
+
+/**
+ * 主表。
+ * @param props - 行、行情、列与回调。
+ * @returns 表格容器。
+ */
+export function GridTable(props: GridTableProps): ReactElement {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<GridInstance | undefined>(undefined);
+  const itemsRef = useRef(props.items);
+  const callbacksRef = useRef(props);
+  const [failed, setFailed] = useState(false);
+  itemsRef.current = props.items;
+  callbacksRef.current = props;
+
+  const payload = buildGridPayload(
+    props.items,
+    props.quotes,
+    props.columns,
+    props.t,
+    props.labels,
+  );
+  const payloadRef = useRef(payload);
+  payloadRef.current = payload;
+  // 列 id/宽度变了就重建表(Grid 没有稳定的"就地改列"公开面)。
+  const columnKey = payload.columns.map((column) => `${column.id}:${column.width}`).join('|');
+
+  /** 把最新数据推给数据表。 */
+  const pushData = (grid: GridInstance): void => {
+    try {
+      const table = grid.dataProvider.getDataTable();
+      if (table.rowCount > 0) table.deleteRows(0, table.rowCount);
+      table.setColumns(payloadRef.current.data, 0);
+      grid.querying.shouldBeUpdated = true;
+      if (grid.viewport?.updateRows !== undefined) grid.viewport.updateRows();
+      else grid.redraw?.();
+      callbacksRef.current.onVisibleRange(
+        visibleInstrumentIds(itemsRef.current, rangeOf(containerRef.current)),
+      );
+    } catch {
+      setFailed(true);
+    }
+  };
+
+  /** 当前可见范围。 */
+  const rangeOf = (container: HTMLDivElement | null): ReturnType<typeof visibleRange> => {
+    const tbody = container?.querySelector('tbody');
+    const rowHeight = tbody?.querySelector('tr')?.getBoundingClientRect().height
+      || (props.density === 'compact' ? 28 : DEFAULT_ROW_HEIGHT);
+    return visibleRange(
+      tbody?.scrollTop ?? 0,
+      rowHeight,
+      tbody?.clientHeight ?? container?.clientHeight ?? 0,
+      itemsRef.current.length,
+    );
+  };
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container === null) return undefined;
+    container.innerHTML = '';
+    let grid: GridInstance;
+    try {
+      grid = createGrid(container, {
+        data: { columns: payloadRef.current.data },
+        columns: payloadRef.current.columns,
+        rendering: {
+          rows: { virtualization: true, bufferSize: 8, strictHeights: true },
+        },
+        credits: { enabled: true, text: GRID_CREDIT_TEXT, href: 'https://www.highcharts.com' },
+        lang: { noData: props.t('surface.empty') },
+      });
+    } catch {
+      setFailed(true);
+      return undefined;
+    }
+    gridRef.current = grid;
+    setFailed(false);
+
+    const onClick = (event: Event): void => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const row = target.closest('tr[data-row-index]');
+      if (!(row instanceof HTMLElement)) return;
+      const item = itemAt(itemsRef.current, Number(row.getAttribute('data-row-index')));
+      if (item !== undefined) callbacksRef.current.onSelect(item);
+    };
+    const onContext = (event: MouseEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const row = target.closest('tr[data-row-index]');
+      if (!(row instanceof HTMLElement)) return;
+      const item = itemAt(itemsRef.current, Number(row.getAttribute('data-row-index')));
+      if (item === undefined) return;
+      event.preventDefault();
+      callbacksRef.current.onContextMenu(item, event.clientX, event.clientY);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      const row = container.querySelector('tr[data-row-index][aria-selected="true"]');
+      const index = row === null ? -1 : Number(row.getAttribute('data-row-index'));
+      callbacksRef.current.onKeyDown?.(event, itemAt(itemsRef.current, index));
+    };
+    const onScroll = (): void => {
+      callbacksRef.current.onVisibleRange(
+        visibleInstrumentIds(itemsRef.current, rangeOf(container)),
+      );
+    };
+
+    container.addEventListener('click', onClick);
+    container.addEventListener('contextmenu', onContext);
+    container.addEventListener('keydown', onKey);
+    const tbody = container.querySelector('tbody');
+    tbody?.addEventListener('scroll', onScroll, { passive: true });
+
+    // 首帧的可见窗口:DOM 刚建好时 clientHeight 可能还是 0,下一次宏任务再报一次。
+    const first = setTimeout(() => {
+      callbacksRef.current.onVisibleRange(
+        visibleInstrumentIds(itemsRef.current, rangeOf(container)),
+      );
+    }, 0);
+
+    return () => {
+      clearTimeout(first);
+      tbody?.removeEventListener('scroll', onScroll);
+      container.removeEventListener('click', onClick);
+      container.removeEventListener('contextmenu', onContext);
+      container.removeEventListener('keydown', onKey);
+      try {
+        grid.destroy?.();
+      } catch {
+        /* 已销毁 */
+      }
+      gridRef.current = undefined;
+    };
+    // 列结构变化才重建;数据变化走下面的 update effect。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [columnKey, props.density]);
+
+  useEffect(() => {
+    if (gridRef.current !== undefined) pushData(gridRef.current);
+    // 只在这些输入真的换了时推数据;`payload.data` 每次渲染都是新对象,不能当依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.items, props.quotes, props.columns, props.t, columnKey]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container === null) return;
+    const rows = container.querySelectorAll('tr[data-row-index]');
+    const target = props.selectedId === null
+      ? -1
+      : itemsRef.current.findIndex((item) => item.id === props.selectedId);
+    rows.forEach((row) => {
+      const selected = Number(row.getAttribute('data-row-index')) === target;
+      row.setAttribute('aria-selected', String(selected));
+      row.classList.toggle('is-selected', selected);
+    });
+  }, [props.selectedId, props.items]);
+
+  if (failed) {
+    return createElement('div', { className: 'dsh-invest-watchlist-empty', role: 'alert' },
+      props.t('error.unavailable'));
+  }
+
+  return createElement('div', {
+    ref: containerRef,
+    className: `dsh-invest-watchlist-grid${props.density === 'compact' ? ' is-compact' : ''}`,
+    'data-testid': 'watchlist-grid',
+    role: 'table',
+    'aria-label': props.t('tab.title'),
+    tabIndex: 0,
+  });
+}

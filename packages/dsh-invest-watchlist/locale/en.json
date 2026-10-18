@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Watchlist",
+    "description": "A watchlist table with groups, search, sorting, details and quotes; data lives in this workspace's watchlist.json."
+  }
+}

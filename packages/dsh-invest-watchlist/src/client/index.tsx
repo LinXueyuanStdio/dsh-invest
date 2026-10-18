@@ -1,0 +1,387 @@
+/**
+ * 浏览器半入口:右侧栏「自选」tab、`watchlist:table` 窗口、语言/偏好/命令/快捷键。
+ *
+ * ## 静态 inject 只有 `slots`
+ *
+ * 与核心同一条判据:`slots` 是外壳核心服务,任何部署都有;`sidebarRightTabs`、
+ * `locale`、`configForms`、`invest`、`commands`、`shortcuts`、`notifications`
+ * 都可能晚到或不存在,一律动态注入 + 形状再证。缺了只降级。
+ *
+ * ## 两阶段注册
+ *
+ * 1. `sidebarRightTabs.register({ id, kind, title, guide })` —— 类型声明;
+ * 2. `slots.inject('sidebar.right.pane.tab', ...) → slots.register(...)` —— 正文。
+ *
+ * 外加 `sidebar.right.pane.tab.title` 席位画 chip 的图标与名字(类型注册里没有
+ * `icon` 字段,那是 `guide` 条目的)。
+ *
+ * @module dsh-invest-watchlist/client
+ */
+
+import { createElement, useSyncExternalStore, type ReactElement } from 'react';
+import type {
+  InvestScope,
+  InvestWorkbenchServiceLike,
+  WindowComponentProps,
+} from 'dsh-invest/client/service';
+import {
+  BODY_SLOT,
+  NAMESPACE,
+  SETTINGS_SLOT,
+  TITLE_SLOT,
+  WATCHLIST_TAB_ID,
+  WATCHLIST_WINDOW_ID,
+} from './constants.ts';
+import { makeSettingsCard } from './components/settings-card.tsx';
+import { WatchlistSurface } from './components/watchlist-surface.tsx';
+import { makeWatchlistWindow } from './window.tsx';
+import { builtInColumns } from './columns.ts';
+import { boundTranslate, translateWith, createLocaleSource, type LocaleSource } from './i18n.ts';
+import { DICT_EN, DICT_ZH } from './i18n.ts';
+import {
+  commandsOf,
+  configFormsFaceOf,
+  entrySeated,
+  investOf,
+  localeFaceOf,
+  notificationsOf,
+  shortcutsOf,
+  sidebarTabsOf,
+  slotsOf,
+} from './services.ts';
+import { createWatchlistSettings, type WatchlistSettingsStore } from './settings.ts';
+import { ensureStyles } from './styles.ts';
+import type {
+  ClientCtx,
+  CommandsLike,
+  NotificationsLike,
+  SidebarRightTabsLike,
+  SlotsLike,
+  TabSessionProps,
+} from './types.ts';
+
+/** Cordis 插件名。 */
+export const name = 'dsh-invest-watchlist';
+
+/** 静态依赖:只有外壳核心服务。 */
+export const inject = ['slots'];
+
+/** 一个可观察的单值持有者(晚到的服务要让已经渲染的面重渲染)。 */
+interface ValueStore<T> {
+  subscribe(listener: () => void): () => void;
+  getSnapshot(): T | undefined;
+  set(value: T | undefined): void;
+}
+
+/**
+ * 造一个单值持有者。
+ * @returns 持有者。
+ */
+function createValueStore<T>(): ValueStore<T> {
+  let value: T | undefined;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    getSnapshot: () => value,
+    set(next) {
+      if (next === value) return;
+      value = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+/** 已经注册过窗口类型的 invest 实例(HMR/重注入时不重复注册)。 */
+const windowOwners = new WeakSet<object>();
+
+/** 自选图标(行内 SVG,不依赖宿主图标包)。 */
+function watchlistIcon(size: number): ReactElement {
+  return createElement('svg', {
+    width: size,
+    height: size,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    'aria-hidden': 'true',
+    style: { flex: 'none' },
+  },
+  createElement('path', {
+    d: 'M8 1.8 9.9 5.6l4.2.6-3 3 .7 4.2L8 11.4 4.2 13.4l.7-4.2-3-3 4.2-.6L8 1.8Z',
+    stroke: 'currentColor',
+    strokeWidth: 1.2,
+    strokeLinejoin: 'round',
+  }));
+}
+
+/**
+ * 把内建列注册进核心的扩展注册表。
+ *
+ * 已经存在的 id 跳过(HMR/重注入),所以「注册一次」与「服务重新出现」都安全。
+ * @param invest - 核心服务面。
+ * @param localeSource - 语言面(列标题是 thunk,跟随语言)。
+ * @returns 本次注册的 disposer。
+ */
+function registerBuiltInColumns(
+  invest: InvestWorkbenchServiceLike,
+  localeSource: LocaleSource,
+): Array<() => void> {
+  const disposers: Array<() => void> = [];
+  const existing = new Set(invest.watchlist.snapshot().columns.map((column) => column.id));
+  for (const column of builtInColumns(() => boundTranslate(localeSource.getSnapshot()))) {
+    if (existing.has(column.id)) continue;
+    try {
+      disposers.push(invest.watchlist.registerColumn(column));
+    } catch (error) {
+      console.warn(`[dsh-invest-watchlist] 内建列 '${column.id}' 注册失败:${String(error)}`);
+    }
+  }
+  return disposers;
+}
+
+/**
+ * 浏览器半入口。
+ * @param ctx - 浏览器插件上下文。
+ */
+export function apply(ctx: ClientCtx): void {
+  ensureStyles();
+  const slots: SlotsLike | undefined = slotsOf(ctx);
+  if (slots === undefined) {
+    console.warn('[dsh-invest-watchlist] slots 形状不符,自选 tab 未注册。');
+    return;
+  }
+  if (entrySeated(ctx, BODY_SLOT, WATCHLIST_TAB_ID)) {
+    console.info('[dsh-invest-watchlist] 本页已挂载过本插件,跳过重复注册。');
+    return;
+  }
+  if (typeof ctx.inject !== 'function') {
+    console.warn('[dsh-invest-watchlist] ctx.inject 不可用,自选 tab 未注册。');
+    return;
+  }
+
+  const localeSource = createLocaleSource();
+  const settings: WatchlistSettingsStore = createWatchlistSettings();
+  const investHolder = createValueStore<InvestWorkbenchServiceLike>();
+  const notificationsHolder = createValueStore<NotificationsLike>();
+  const tabsHolder = createValueStore<SidebarRightTabsLike>();
+
+  const t = (key: string, params?: Record<string, string | number>): string =>
+    translateWith(localeSource, key, params);
+  const notify = (message: string): void => {
+    const notifications = notificationsHolder.getSnapshot();
+    try {
+      notifications?.notify({ title: t('tab.title'), body: message, level: 'success' });
+    } catch {
+      /* 通知是可选面 */
+    }
+  };
+
+  /** 打开 tab(命令/快捷键用)。 */
+  const openTab = (): void => {
+    try {
+      tabsHolder.getSnapshot()?.openTab?.(WATCHLIST_TAB_ID);
+    } catch {
+      /* 宿主没有 openTab:只是少一个入口 */
+    }
+  };
+
+  // 语言:注册字典 + 把服务面交给界面。缺了走本地默认语言。
+  ctx.inject(['locale'], (injected) => {
+    const face = localeFaceOf(injected.get('locale'));
+    if (face === undefined) {
+      console.warn('[dsh-invest-watchlist] locale 形状不符,界面回退默认语言。');
+      return;
+    }
+    localeSource.set(face);
+    let disposeDictionaries = (): void => { /* 未注册成功时无事可撤 */ };
+    try {
+      disposeDictionaries = face.register(NAMESPACE, { zh: DICT_ZH, en: DICT_EN });
+    } catch (error) {
+      console.warn(`[dsh-invest-watchlist] 字典注册被拒(界面回退默认语言):${String(error)}`);
+    }
+    return () => {
+      localeSource.set(undefined);
+      disposeDictionaries();
+    };
+  });
+
+  // 偏好:cards 由 host 的 Config 提供命名空间;缺服务时 store 停在默认值。
+  ctx.inject(['configForms'], (injected) => {
+    const forms = configFormsFaceOf(injected.get('configForms'));
+    if (forms === undefined) {
+      console.warn('[dsh-invest-watchlist] configForms 形状不符,偏好停在默认值。');
+      return;
+    }
+    ctx.effect(() => settings.attach(forms.get(NAMESPACE)), 'dsh-invest-watchlist: settings scope');
+    ctx.effect(() => forms.whileServed([NAMESPACE], () => slots.inject(SETTINGS_SLOT, () => slots.register(
+      { name: SETTINGS_SLOT, key: NAMESPACE, locale: NAMESPACE },
+      makeSettingsCard(settings, localeSource),
+    ))), 'dsh-invest-watchlist: settings card');
+  });
+
+  // 通知:只持有服务面,不注册任何东西。
+  ctx.inject(['notifications'], (injected) => {
+    const face = notificationsOf(injected.get('notifications'));
+    notificationsHolder.set(face);
+    return () => {
+      if (notificationsHolder.getSnapshot() === face) notificationsHolder.set(undefined);
+    };
+  });
+
+  // 命令与快捷键:缺了 tab 与主表照常工作。
+  ctx.inject(['commands'], (injected) => {
+    const commands: CommandsLike | undefined = commandsOf(injected.get('commands'));
+    if (commands === undefined) return;
+    try {
+      return commands.register({
+        name: 'watchlist',
+        description: t('command.open'),
+        run: openTab,
+      });
+    } catch (error) {
+      console.warn(`[dsh-invest-watchlist] /watchlist 注册被拒:${String(error)}`);
+      return;
+    }
+  });
+  ctx.inject(['shortcuts'], (injected) => {
+    const shortcuts = shortcutsOf(injected.get('shortcuts'));
+    if (shortcuts === undefined) return;
+    try {
+      return shortcuts.register({
+        key: 'mod+shift+w',
+        description: t('shortcut.open'),
+        run: openTab,
+      });
+    } catch (error) {
+      console.warn(`[dsh-invest-watchlist] 快捷键注册被拒:${String(error)}`);
+      return;
+    }
+  });
+
+  // 核心工作台:窗口类型 + 内建列。核心太老(没有 windowType/watchlist)就只少窗口。
+  ctx.inject(['invest'], (injected) => {
+    const invest = investOf(injected.get('invest'));
+    if (invest === undefined) {
+      console.warn('[dsh-invest-watchlist] invest 形状不符,窗口与扩展面未接。');
+      return;
+    }
+    investHolder.set(invest);
+    const disposers: Array<() => void> = [];
+    if (invest.features.includes('windowType') && !windowOwners.has(invest)) {
+      windowOwners.add(invest);
+      try {
+        disposers.push(invest.registerWindowType({
+          id: WATCHLIST_WINDOW_ID,
+          title: () => t('window.title'),
+          singleton: true,
+          instrumentAware: false,
+          geometry: { w: 900, h: 560 },
+          component: makeWatchlistWindow({
+            localeSource,
+            settings,
+            onNotify: (message) => notify(message),
+          }),
+        }));
+      } catch (error) {
+        console.warn(`[dsh-invest-watchlist] 窗口类型注册被拒:${String(error)}`);
+      }
+    }
+    if (Array.isArray(invest.features) && invest.features.includes('watchlist')) {
+      disposers.push(...registerBuiltInColumns(invest, localeSource));
+    } else {
+      console.warn('[dsh-invest-watchlist] 核心没有 watchlist 能力面:主表只用内建列。');
+    }
+    return () => {
+      if (investHolder.getSnapshot() === invest) investHolder.set(undefined);
+      for (const dispose of disposers.reverse()) {
+        try {
+          dispose();
+        } catch {
+          /* 已清理 */
+        }
+      }
+    };
+  });
+
+  // 右侧栏 tab:类型 + 正文 + 标题,三处都包 ctx.effect。
+  ctx.inject(['sidebarRightTabs'], (injected) => {
+    const tabs = sidebarTabsOf(injected.get('sidebarRightTabs'));
+    if (tabs === undefined) {
+      console.warn('[dsh-invest-watchlist] sidebarRightTabs 形状不符,tab 未注册。');
+      return;
+    }
+    if (entrySeated(ctx, BODY_SLOT, WATCHLIST_TAB_ID)) return;
+    tabsHolder.set(tabs);
+
+    const disposeType = tabs.register({
+      id: WATCHLIST_TAB_ID,
+      kind: WATCHLIST_TAB_ID,
+      priority: 'extension',
+      title: () => t('tab.title'),
+      guide: [{
+        order: 70,
+        title: () => t('tab.guide'),
+        description: () => t('tab.guideDescription'),
+        icon: (props: { size?: number }) => watchlistIcon(props?.size ?? 16),
+      }],
+    });
+
+    /** tab 正文:会话作用域 + 当前 invest/通知。 */
+    function TabBody(props?: TabSessionProps): ReactElement {
+      const invest = useSyncExternalStore(
+        investHolder.subscribe,
+        investHolder.getSnapshot,
+        investHolder.getSnapshot,
+      );
+      const notifications = useSyncExternalStore(
+        notificationsHolder.subscribe,
+        notificationsHolder.getSnapshot,
+        notificationsHolder.getSnapshot,
+      );
+      const fromHook = typeof props?.useSession === 'function'
+        ? props.useSession((snapshot) => snapshot.sessionId)
+        : undefined;
+      const sessionId = typeof props?.sessionId === 'string'
+        ? props.sessionId
+        : typeof fromHook === 'string' ? fromHook : undefined;
+      const scope: InvestScope = { kind: 'session', workspaceId: null, sessionId: sessionId ?? null };
+      return createElement(WatchlistSurface, {
+        ctx,
+        scope,
+        visible: true,
+        localeSource,
+        settings,
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(invest === undefined ? {} : { invest }),
+        onNotify: (message) => {
+          try {
+            notifications?.notify({ title: t('tab.title'), body: message, level: 'success' });
+          } catch {
+            /* 可选面 */
+          }
+        },
+      });
+    }
+
+    const disposeBody = slots.inject(BODY_SLOT, () => slots.register(
+      { name: BODY_SLOT, key: WATCHLIST_TAB_ID, locale: NAMESPACE },
+      TabBody,
+    ));
+    const disposeTitle = slots.inject(TITLE_SLOT, () => slots.register(
+      { name: TITLE_SLOT, key: WATCHLIST_TAB_ID },
+      () => createElement('span', {
+        className: 'dsh-invest-watchlist-tab-title',
+        style: { color: 'var(--dsw-alias-label-tertiary)', display: 'flex', flex: 'none', gap: '6px' },
+      }, watchlistIcon(16), t('tab.title')),
+    ));
+    return () => {
+      if (tabsHolder.getSnapshot() === tabs) tabsHolder.set(undefined);
+      disposeTitle();
+      disposeBody();
+      disposeType();
+    };
+  });
+}
+
+export type { WindowComponentProps };
