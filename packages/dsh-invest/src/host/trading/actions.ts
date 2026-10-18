@@ -177,7 +177,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { runId: string; id?: string; instrumentId: string; kind: 'price.cross' | 'pct.change'; threshold: number; direction?: 'above' | 'below'; referencePrice?: number; cooldownMs?: number };
-      return (await runtime(context)).addTrigger({
+      return await (await runtime(context)).addTrigger({
         id: value.id ?? `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: value.runId, instrumentId: value.instrumentId, kind: value.kind,
         threshold: value.threshold, ...(value.direction === undefined ? {} : { direction: value.direction }),
@@ -189,7 +189,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'trigger.remove', side: 'host', title: '删除触发器', idempotency: 'mutable',
     args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).removeTrigger((args as { id: string }).id),
+    run: async (args, context) => await (await runtime(context)).removeTrigger((args as { id: string }).id),
   });
   add({
     name: 'trigger.list', side: 'host', title: '列出触发器', idempotency: 'pure',

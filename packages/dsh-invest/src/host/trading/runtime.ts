@@ -79,8 +79,8 @@ export interface TradingRuntime {
   readLog(runId: string): Promise<string>;
   recover(): Promise<void>;
   emitSignal(signal: Signal): Promise<AdmissionAck>;
-  addTrigger(spec: TriggerSpec): TriggerSpec;
-  removeTrigger(id: string): boolean;
+  addTrigger(spec: TriggerSpec): Promise<TriggerSpec>;
+  removeTrigger(id: string): Promise<boolean>;
   listTriggers(runId?: string): readonly TriggerSpec[];
   listTriggerStates(runId?: string): readonly TriggerState[];
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
@@ -243,6 +243,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
   async function save(run: TradingRun, lastSeq: Record<string, number> = {}): Promise<void> {
     await journalOf(run).replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
+  }
+
+  async function saveTriggers(run: TradingRun): Promise<void> {
+    await store.replace(`${pathOf(run)}/triggers.json`, `${JSON.stringify({ schemaVersion: 1, triggers: triggers.list(run.id) }, null, 2)}\n`);
   }
 
   async function savePaper(): Promise<void> {
@@ -455,13 +459,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return store.readText(`${pathOf(runOrThrow(runId))}/run.log`);
     },
 
-    addTrigger(spec) {
-      runOrThrow(spec.runId);
-      return triggers.add(spec);
+    async addTrigger(spec) {
+      const run = runOrThrow(spec.runId);
+      const added = triggers.add(spec);
+      await saveTriggers(run);
+      return added;
     },
 
-    removeTrigger(id) {
-      return triggers.remove(id);
+    async removeTrigger(id) {
+      const spec = triggers.list().find((item) => item.id === id);
+      const removed = triggers.remove(id);
+      if (removed && spec !== undefined) await saveTriggers(runOrThrow(spec.runId));
+      return removed;
     },
 
     listTriggers(runId) {
@@ -680,6 +689,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             await journal.replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
           }
           runs.set(run.id, run);
+          try {
+            const triggerText = await store.readText(`${dir}/triggers.json`);
+            const triggerDoc = JSON.parse(triggerText) as { schemaVersion?: unknown; triggers?: unknown };
+            if (triggerDoc.schemaVersion !== 1 || !Array.isArray(triggerDoc.triggers)) throw new Error('triggers corrupt');
+            for (const spec of triggerDoc.triggers) {
+              try { triggers.add(spec as TriggerSpec); } catch (error) { throw new Error(`triggers corrupt: ${error instanceof Error ? error.message : String(error)}`); }
+            }
+          } catch (error) {
+            if (errorCodeOf(error) !== 'ENOENT') throw error;
+          }
         }
       }
     },
