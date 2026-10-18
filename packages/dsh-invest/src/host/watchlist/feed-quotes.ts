@@ -7,8 +7,14 @@
  *  · venue / ticker 来自 `instrumentId`(`binance:BTCUSDT`);没有冒号时用当前
  *    工作区 settings 里的 `activeProvider` 补上 —— 与服务面/图表用的是同一份设置。
  *  · 最新价 = 最近一根 **1 分钟** 收盘价(日线收盘是「昨天的价」,标成最新价就是
- *    在骗人);前收 = 上一根**日线**收盘价,所以涨跌幅是 24h 变化。开高低与量来自
- *    最后一根日线。分时用 1 分钟收盘(48 点),分钟线读不到才退回小时线。
+ *    在骗人);前收 = **上一交易日**日线收盘价,所以涨跌幅是相对昨收的当日涨跌
+ *    (不是 24 小时滑动窗口)。开高低与量来自**今天正在形成的那根**日线。
+ *  · 日线必须取一个**显式窗口** `[今天-1 天, 今天+1 天]`:`HostFeed` 的缺省窗口
+ *    以 `floor(now/DAY)` 为 `to`、以 `limit` 往前推,而 Binance 的 `limit` 是从
+ *    `startTime`(含)往后数 —— `limit:2` + 缺省窗口只会拿到 D-2 与 D-1,前收随即
+ *    变成 D-2 收盘、开高低变成 D-1,整行比其他列晚一天。窗口显式写死,答案与
+ *    「现在几点」无关。
+ *  · 分时用 1 分钟收盘(48 点),分钟线读不到才退回小时线。
  *  · `asOf` 是**最后一根 bar 的开盘时间**,不是取数时间;`stale` 按它到现在的
  *    距离算。行情健康时必须显示「实时」,而不是常年「过期」。
  *  · 两次读取都走 `HostFeed` 的 LRU/单飞/代理/限速,所以自选不会成为绕过服务面
@@ -55,6 +61,9 @@ const HOURLY = '60';
 
 /** 前收 / 开高低 / 成交量都来自日线。 */
 const DAILY = 'D';
+
+/** 一天的毫秒数:日线窗口按 UTC 日界对齐。 */
+const DAY = 86_400_000;
 
 /** 构造参数。 */
 export interface FeedQuoteSourceOptions {
@@ -116,6 +125,7 @@ async function readBars(
   limit: number,
   label: string,
   warn: (message: string) => void,
+  window?: { readonly from: number; readonly to: number },
 ): Promise<BarRead> {
   try {
     const result = await feed.bars({
@@ -123,6 +133,7 @@ async function readBars(
       ticker: parsed.ticker,
       timeframe,
       limit,
+      ...(window ?? {}),
     });
     return { ok: true, bars: result.bars };
   } catch (error) {
@@ -152,9 +163,14 @@ async function quoteOf(
   fetchedAt: number,
   warn: (message: string) => void,
 ): Promise<WatchlistQuote> {
+  /*
+   * 今天的日界。窗口必须**显式**给:`HostFeed` 的缺省 `from` 是 `to - limit*DAY`,
+   * 而 `to` 又被取整到今天开盘,所以 `limit:2` 从 D-2 开始数,永远不含今天。
+   */
+  const today = Math.floor(fetchedAt / DAY) * DAY;
   const [minuteRead, dailyRead] = await Promise.all([
     readBars(feed, parsed, MINUTE, SPARK_BARS, '分钟线', warn),
-    readBars(feed, parsed, DAILY, 2, '日线', warn),
+    readBars(feed, parsed, DAILY, 3, '日线', warn, { from: today - DAY, to: today + DAY }),
   ]);
   if (!dailyRead.ok) throw new Error(dailyRead.message);
   const dailyBars = dailyRead.bars;
@@ -162,7 +178,14 @@ async function quoteOf(
   if (lastDaily === undefined) {
     throw new Error(`${parsed.venue}:${parsed.ticker} 没有日线数据`);
   }
-  const previousDaily = dailyBars.at(-2) ?? lastDaily;
+  const previousDaily = dailyBars.at(-2);
+  /*
+   * 前收只能来自 D-1、开高低量只能来自 D:窗口不完整时**失败**而不是拿手里那根
+   * 顶替。拿 D-1 当「今天」会让整行晚一天;拿 D-1 当「前收」则把昨天涨跌写成今天。
+   */
+  if (previousDaily === undefined || lastDaily.time < today) {
+    throw new Error(`${parsed.venue}:${parsed.ticker} 日线窗口不完整(缺少上一交易日或今日)`);
+  }
   const minuteBars = minuteRead.ok ? minuteRead.bars : [];
   const lastMinute = minuteBars.at(-1);
   /*

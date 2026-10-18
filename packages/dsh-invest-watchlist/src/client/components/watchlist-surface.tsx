@@ -1059,7 +1059,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-watchlist-icon-button',
-    'aria-label': `${column.contribution.id} up`,
+    'aria-label': `${t('column.moveUp')} ${typeof column.contribution.title === 'function'
+      ? column.contribution.title()
+      : column.contribution.title}`,
     onClick: () => {
       if (document === undefined) return;
       void store.setView(moveColumn(view, columns, column.contribution.id, -1));
@@ -1068,7 +1070,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-watchlist-icon-button',
-    'aria-label': `${column.contribution.id} down`,
+    'aria-label': `${t('column.moveDown')} ${typeof column.contribution.title === 'function'
+      ? column.contribution.title()
+      : column.contribution.title}`,
     onClick: () => {
       if (document === undefined) return;
       void store.setView(moveColumn(view, columns, column.contribution.id, 1));

@@ -61,6 +61,8 @@ export const DICT_ZH = {
   'column.vr': '量比',
   'column.spark': '分时',
   'column.status': '状态',
+  'column.moveUp': '上移',
+  'column.moveDown': '下移',
 
   'status.live': '实时',
   'status.delayed': '延迟',
@@ -71,7 +73,7 @@ export const DICT_ZH = {
   'detail.empty': '选中一行查看详情。',
   'detail.overview': '概览',
   'detail.intraday': '分时',
-  'detail.daily': '日 K',
+  'detail.daily': '派生',
   'detail.prevClose': '前收',
   'detail.open': '开盘',
   'detail.high': '最高',
@@ -81,7 +83,7 @@ export const DICT_ZH = {
   'detail.updated': '更新时间',
   'detail.noSpark': '暂无分时数据。',
   'detail.noQuote': '暂无行情。',
-  'detail.derived': '由分时收盘价派生,不是真实日 K。',
+  'detail.derived': '由 48 根 1 分钟收盘价聚合,不是日 K。',
 
   'action.remove': '从自选移除',
   'action.pin': '置顶',

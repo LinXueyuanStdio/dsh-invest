@@ -78,7 +78,7 @@ describe('详情', () => {
     view.unmount();
   });
 
-  it('默认概览:venue 徽标、最新价与涨跌、七行真实字段', () => {
+  it('默认概览:venue 徽标、最新价与涨跌、八行真实字段(含状态)', () => {
     const view = render();
     // 内建 tab 只有三个,默认停在概览。
     expect(tabTexts(view)).toEqual([
@@ -100,9 +100,23 @@ describe('详情', () => {
     expect(rowText(view, 'volume')).toContain(formatCompact(12.5, 'zh'));
     expect(rowText(view, 'amount')).toContain(formatCompact(251_175, 'zh'));
     // 更新时间是 bar 的时间(同一天只写时分秒),不是取数时间。
+    expect(rowText(view, 'status')).toContain(DICT_ZH['column.status']);
+    // 夹具的 asOf 是 2023 年:按「现在」判断就是过期,不是拿取数时间冒充新鲜。
+    expect(rowText(view, 'status')).toContain(DICT_ZH['status.stale']);
     expect(rowText(view, 'updated')).toContain(DICT_ZH['detail.updated']);
     expect(rowText(view, 'updated')).toMatch(/\d{2}:\d{2}:\d{2}/);
     view.unmount();
+  });
+
+  it('状态行用与表格相同的 quoteStatusOf:新鲜是实时,超过 30 分钟是过期', () => {
+    const freshAt = Date.now() - 20_000;
+    const fresh = render({ quote: { ...quote(), asOf: freshAt, fetchedAt: Date.now() } });
+    expect(rowText(fresh, 'status')).toContain(DICT_ZH['status.live']);
+    fresh.unmount();
+
+    const old = render({ quote: { ...quote(), asOf: Date.now() - 31 * 60_000, fetchedAt: Date.now() } });
+    expect(rowText(old, 'status')).toContain(DICT_ZH['status.stale']);
+    old.unmount();
   });
 
   it('更新时间跨天时带上月日,不把昨天的收盘写成今天', () => {
@@ -185,7 +199,7 @@ describe('详情', () => {
     view.unmount();
   });
 
-  it('名称与代码不同时第二行是代码;两行同值就干脆不写第二行', () => {
+  it('名称与代码不同时第二行是场所 · 代码;没有市场时不写第二行', () => {
     const named = render({
       item: { ...item, instrumentId: 'cn:600519' as never },
       quote: {
@@ -197,13 +211,24 @@ describe('详情', () => {
       },
     });
     expect(named.query('[data-testid="detail-title"]')?.textContent).toBe('贵州茅台');
-    expect(named.query('[data-testid="detail-identity"]')?.textContent).toBe('600519');
+    // 行情没给 market 时回落到 instrumentId 的 venue(CN),代码仍必须出现。
+    expect(named.query('[data-testid="detail-identity"]')?.textContent).toBe('CN · 600519');
     named.unmount();
 
-    const duplicate = render({ quote: { ...quote(), market: undefined } });
-    expect(duplicate.query('[data-testid="detail-title"]')?.textContent).toBe('BTCUSDT');
-    expect(duplicate.query('[data-testid="detail-identity"]')).toBeNull();
-    duplicate.unmount();
+    // instrumentId 自带 venue(BINANCE):行情没给 market 也不能让第二行消失。
+    const fallbackVenue = render({ quote: { ...quote(), market: undefined } });
+    expect(fallbackVenue.query('[data-testid="detail-title"]')?.textContent).toBe('BTCUSDT');
+    expect(fallbackVenue.query('[data-testid="detail-identity"]')?.textContent).toBe('BINANCE');
+    fallbackVenue.unmount();
+
+    // 裸 ticker + 无 market:两行会完全相同,干脆不写第二行。
+    const bare = render({
+      item: { ...item, instrumentId: 'BTCUSDT' as never },
+      quote: { ...quote(), instrumentId: 'BTCUSDT' as never, market: undefined },
+    });
+    expect(bare.query('[data-testid="detail-title"]')?.textContent).toBe('BTCUSDT');
+    expect(bare.query('[data-testid="detail-identity"]')).toBeNull();
+    bare.unmount();
   });
 
   it('分时:48 点画一条 polyline;没有 spark 显示提示', async () => {
@@ -222,12 +247,16 @@ describe('详情', () => {
     empty.unmount();
   });
 
-  it('日 K:派生 8 根并标注「派生」;spark 不足时提示', async () => {
+  it('派生 tab:8 根蜡烛并明确「不是日 K」;spark 不足时提示', async () => {
     const view = render();
     await flush(() => {
       view.queryAll('.dsh-invest-watchlist-detail-tab')[2]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(view.queryAll('svg rect')).toHaveLength(8);
+    // 标题与提示都不能说「日 K」:它是 48 根 1 分钟收盘价聚合出来的假蜡烛。
+    expect(tabTexts(view)[2]).toBe('派生');
+    expect(tabTexts(view)[2]).not.toBe('日 K');
+    expect(view.text()).toContain('48 根 1 分钟收盘价');
     expect(view.text()).toContain(DICT_ZH['detail.derived']);
     view.unmount();
     const short = render({ quote: { ...quote(), spark: [1, 2] } });

@@ -60,6 +60,8 @@ export const DICT_EN = {
   'column.vr': 'Vol ratio',
   'column.spark': 'Intraday',
   'column.status': 'Status',
+  'column.moveUp': 'Move up',
+  'column.moveDown': 'Move down',
 
   /*
    * 状态列只有 56px(见 grid.ts 的 COLUMN_MIN_WIDTHS):`Delayed` / `No quote` 会
@@ -74,7 +76,7 @@ export const DICT_EN = {
   'detail.empty': 'Select a row to see details.',
   'detail.overview': 'Overview',
   'detail.intraday': 'Intraday',
-  'detail.daily': 'Daily',
+  'detail.daily': 'Derived',
   'detail.prevClose': 'Prev close',
   'detail.open': 'Open',
   'detail.high': 'High',
@@ -84,7 +86,7 @@ export const DICT_EN = {
   'detail.updated': 'Updated',
   'detail.noSpark': 'No intraday data.',
   'detail.noQuote': 'No quote yet.',
-  'detail.derived': 'Derived from intraday closes; not real daily candles.',
+  'detail.derived': 'Derived from 48 one-minute closes, not daily candles.',
 
   'action.remove': 'Remove from watchlist',
   'action.pin': 'Pin',

@@ -255,6 +255,35 @@ describe('GridTable', () => {
     view.unmount();
   });
 
+  it('可排序表头可 Tab 聚焦:Enter / Space 与点击走同一条 onSort', async () => {
+    const onSort = vi.fn();
+    const onKeyDown = vi.fn();
+    const view = mount(createElement(GridTable, props({ ...localized('zh'), onSort, onKeyDown })));
+    await flush(async () => { await Promise.resolve(); });
+    const header = (kind: string): HTMLElement => view.query(
+      `th[data-column-id="dsh-invest-watchlist:${kind}"]`,
+    ) as HTMLElement;
+    // 可排序的 th 进入 Tab 序列;不可排序的(状态)退出,别多一次空聚焦。
+    expect(header('price').tabIndex).toBe(0);
+    expect(header('status').tabIndex).toBe(-1);
+    expect(header('price').className).toContain('is-sortable');
+
+    for (const key of ['Enter', ' ']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      header('price').dispatchEvent(event);
+      expect(event.defaultPrevented, key).toBe(true);
+    }
+    expect(onSort.mock.calls.map((call) => call[0])).toEqual(['price', 'price']);
+    // 表头按键不是行导航:不落到 onKeyDown。
+    expect(onKeyDown).not.toHaveBeenCalled();
+
+    header('status').dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', bubbles: true, cancelable: true,
+    }));
+    expect(onSort).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
   it('排序方向换成 asc:aria-sort=ascending + ▲;换列后旧箭头消失', async () => {
     const view = mount(createElement(GridTable, props({ sort: { key: 'price', dir: 'desc' } })));
     await flush(async () => { await Promise.resolve(); });

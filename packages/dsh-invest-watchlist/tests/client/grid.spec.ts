@@ -271,12 +271,12 @@ describe('名称单元格', () => {
   const payload = payloadOf('en');
   const nameOf = (value: string): string => format(payload, 'name', value);
 
-  it('名称与代码相同:符号只写一次,第二行是 市场 · 代码', () => {
+  it('名称与代码相同:符号只写一次,第二行是市场(不再重复 ticker)', () => {
     const html = nameOf('BTCUSDT\u0000BTCUSDT\u0000BINANCE');
     expect(html).toContain('>BTCUSDT<');
-    expect(html).toContain('BINANCE · BTCUSDT');
-    // 纯 ticker 只出现一次(BTCUSDT 的第二次出现带市场前缀)。
-    expect(html.match(/>BTCUSDT</g)).toHaveLength(1);
+    expect(html).toContain('>BINANCE<');
+    expect(html).not.toContain('BINANCE · BTCUSDT');
+    expect(html.match(/BTCUSDT/g)).toHaveLength(1);
   });
 
   it('同名且没有市场:不写重复的第二行', () => {
@@ -349,12 +349,14 @@ describe('宽度裁列', () => {
   const resolved = resolveColumns(builtInColumns(() => t), undefined);
   const injected: WatchlistColumnContribution = { id: 'alert:pe', title: 'PE', width: 60, cell: () => '—' };
 
-  it('档位边界:0 不裁、<430 保留到 2、<560 保留到 4、其余全开', () => {
+  it('档位边界:0 不裁、<430 保留到 2、<552 保留到 4、其余全开', () => {
     expect(maxPriorityForWidth(0)).toBe(Number.POSITIVE_INFINITY);
     expect(maxPriorityForWidth(429)).toBe(2);
     expect(maxPriorityForWidth(430)).toBe(4);
-    expect(maxPriorityForWidth(559)).toBe(4);
-    expect(maxPriorityForWidth(560)).toBe(Number.POSITIVE_INFINITY);
+    expect(maxPriorityForWidth(551)).toBe(4);
+    // 552 正好放得下 status(552px 的内容宽度),552–559 不该再被误藏。
+    expect(maxPriorityForWidth(552)).toBe(Number.POSITIVE_INFINITY);
+    expect(maxPriorityForWidth(559)).toBe(Number.POSITIVE_INFINITY);
   });
 
   it('窄档只剩 name/price/pct;中档加 spark/chg(不含 status);全开才加 status', () => {
@@ -377,19 +379,66 @@ describe('宽度裁列', () => {
     expect(kinds(fitColumnsToWidth(hidden, 700))).not.toContain('pct');
   });
 
-  it('按内容宽度分档:360px→name+price+pct=324,498px→+spark+chg=496,560px→+status=552', () => {
+  it('显式勾选的列越过档位:窄表面仍保留成交额,未勾选时被裁掉', () => {
+    const untouched = resolveColumns(builtInColumns(() => t), undefined);
+    expect(kinds(fitColumnsToWidth(untouched, 400))).not.toContain('amount');
+    // 用户列菜单里勾上 amount(默认隐藏)→ 显式选择优先于自动裁列。
+    const explicit = resolveColumns(builtInColumns(() => t), {
+      sort: { key: 'order', dir: 'asc' },
+      columns: [{ id: 'dsh-invest-watchlist:amount', order: 4, width: 96, visible: true }],
+    });
+    const fitted = fitColumnsToWidth(explicit, 400);
+    expect(kinds(fitted)).toContain('amount');
+    // 放不下时横向滚动的依据:列宽之和大于视口,由 Grid 容器的 min-width 承担。
+    const sum = fitted.reduce((total, column) => total + (COLUMN_MIN_WIDTHS[columnKind(column.contribution.id)] ?? 0), 0);
+    expect(sum).toBeGreaterThan(400);
+    // 用户取消勾选 → 显式选择是「不显示」,自动裁列也不会把它拉回来。
+    const hidden = resolveColumns(builtInColumns(() => t), {
+      sort: { key: 'order', dir: 'asc' },
+      columns: [{ id: 'dsh-invest-watchlist:amount', order: 4, width: 96, visible: false }],
+    });
+    expect(kinds(fitColumnsToWidth(hidden, 400))).not.toContain('amount');
+  });
+
+  it('状态列被自动隐藏(500px)时,名字格的状态点仍能区分过期行', () => {
+    // 生产默认(amount/turnover/vr 默认隐藏,其余按档位裁),不是本文件那个全显列集。
+    const fitted = fitColumnsToWidth(resolveColumns(builtInColumns(() => t), undefined), 500);
+    expect(kinds(fitted)).not.toContain('status');
+    const nameId = fitted.find((column) => columnKind(column.contribution.id) === 'name')!.contribution.id;
+    const payloadOfQuote = (patch: Partial<WatchlistQuote>): GridPayload => buildGridPayload(
+      [item(0)],
+      new Map([['cn:0', { ...quote(0), ...patch }]]),
+      fitted,
+      t,
+      undefined,
+      'en',
+      NOW,
+    );
+    const nameCell = (payload: GridPayload): string =>
+      format(payload, nameId, payload.data[nameId]?.[0]);
+    const stale = nameCell(payloadOfQuote({ asOf: NOW - 31 * 60_000 }));
+    expect(stale).toContain('dsh-invest-watchlist-row-status is-stale');
+    expect(stale).toContain('data-status="stale"');
+    expect(stale).toContain('title="status.stale"');
+    expect(stale).toContain('aria-label="status.stale"');
+    const live = nameCell(payloadOfQuote({}));
+    expect(live).toContain('dsh-invest-watchlist-row-status is-live');
+    expect(live).not.toContain('is-stale');
+  });
+
+  it('按内容宽度分档:360px→name+price+pct=324,498px→+spark+chg=496,552px→+status=552', () => {
     const widthOf = (kind: string): number => COLUMN_MIN_WIDTHS[kind] ?? 0;
     const sumOf = (list: readonly string[]): number => list.reduce((sum, kind) => sum + widthOf(kind), 0);
     // 12px 等宽 + 8px 内边距下的真实内容宽度(不是算术凑数):
     // 360 档:name 152(两行代码) + price 92(104,291.55) + pct 80(+1,234.56%);
     // 498 档:再加 spark 88(INTRADAY 表头) + chg 84(-1,234.56);
-    // 560 档:再加 status 56(STATUS 表头)。
+    // 552 档:再加 status 56(STATUS 表头)。
     expect(sumOf(['name', 'price', 'pct'])).toBe(324);
     expect(sumOf(['name', 'price', 'pct', 'chg', 'spark'])).toBe(496);
     expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBe(552);
     expect(sumOf(['name', 'price', 'pct'])).toBeLessThanOrEqual(360);
     expect(sumOf(['name', 'price', 'pct', 'chg', 'spark'])).toBeLessThanOrEqual(498);
-    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBeLessThanOrEqual(560);
+    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBeLessThanOrEqual(552);
   });
 });
 
@@ -468,17 +517,20 @@ describe('buildGridPayload', () => {
     expect(payload.data['vr']?.[0]).toBe(0.88);
     expect(payload.data['spark']?.[0]).toBe('1,2,3');
     expect(payload.data['status']?.[0]).toBe('status.live');
-    expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000');
+    expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN\u0000live');
   });
 
-  it('名称单元格带市场(第三段)', () => {
+  it('名称单元格带市场与状态(第三、四段)', () => {
     const payload = buildGridPayload(
       [item(0)],
       new Map([['cn:0', { ...quote(0), market: 'CN' }]]),
       columns(),
       t,
+      undefined,
+      undefined,
+      NOW,
     );
-    expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN');
+    expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN\u0000live');
   });
 
   it('没有行情时给出占位,不伪造价格', () => {

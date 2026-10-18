@@ -21,7 +21,12 @@ import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 import type { GridColumnOptions } from './grid-vendor.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { Translate } from './i18n.ts';
-import { displayNameOf, quoteStatusKey, quoteStatusOf } from './query.ts';
+import {
+  displayNameOf,
+  quoteStatusKey,
+  quoteStatusOf,
+  type QuoteStatus,
+} from './query.ts';
 
 /** 可见窗口的默认行高(Grid Lite 舒适密度约 34px)。 */
 export const DEFAULT_ROW_HEIGHT = 34;
@@ -271,8 +276,9 @@ export function columnPriority(id: string): number {
  * 宽度 → 保留到哪一级。档位由**内容宽度**决定,而不是「尽量多塞一列」:
  *
  *  · `<430`(最窄视口 ~360):name+price+pct = 324,其余交给详情/元信息行;
- *  · `<560`(默认表格视口 498):再加 spark+chg = 496,**不含** status(那是 552);
- *  · `>=560`:加 status = 552,正好放得下。
+ *  · `<552`(默认表格视口 498):再加 spark+chg = 496,**不含** status;
+ *  · `>=552`:加 status = 552,正好放得下 —— 552–559 这一段以前被 `560` 的档位
+ *    误伤,明明放得下状态列却把它藏掉,只能靠名字格的小圆点看每行新鲜度。
  *
  * `0` 表示还没量到(首帧、或 `ResizeObserver` 缺席),此时**不隐藏任何列** ——
  * 宁可横向滚动,也不要因为测量缺失把列静默吞掉。
@@ -282,15 +288,17 @@ export function columnPriority(id: string): number {
 export function maxPriorityForWidth(width: number): number {
   if (!Number.isFinite(width) || width <= 0) return Number.POSITIVE_INFINITY;
   if (width < 430) return 2;
-  if (width < 560) return 4;
+  if (width < 552) return 4;
   return Number.POSITIVE_INFINITY;
 }
 
 /**
  * 按优先级裁列。
  *
- * 只裁**用户已经隐藏**之外的列:用户显隐永远优先,自动隐藏也不写回 `view`
- * (列菜单仍然列出全部列)。
+ * 只裁**没有显式选择**的列:用户隐藏的列永远不回来;用户在 `view.columns` 里勾上
+ * 的列即使优先级高于当前档位也保留 —— 列菜单里的勾选必须真的能看到结果,否则
+ * 成交额/换手/量比/涨跌额/分时就是永远的 no-op。放不下时由表格视口的横向滚动
+ * 承担(列宽之和已经写成 Grid 容器的 min-width)。
  * @param columns - 解析后的列。
  * @param maxPriority - 允许显示的最大优先级;`Infinity` 表示全部。
  * @returns 要交给 Grid 的列。
@@ -300,7 +308,8 @@ export function fitColumnsToPriority(
   maxPriority: number,
 ): ResolvedColumn[] {
   return columns.filter((column) => column.visible
-    && (maxPriority === Number.POSITIVE_INFINITY
+    && (column.explicit
+      || maxPriority === Number.POSITIVE_INFINITY
       || columnPriority(column.contribution.id) <= maxPriority));
 }
 
@@ -402,18 +411,29 @@ function gridColumnOf(
       ...base,
       cells: {
         formatter(this: { value: unknown }) {
-          // 名称/代码/市场用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动生成
-          // 列,额外的 `__code`/`__market` 列会变成第 10、11 列。
-          const [name = '', code = '', market = ''] = String(this.value ?? '').split('\u0000');
+          // 名称/代码/市场/状态用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动
+          // 生成列,额外的 `__code`/`__market` 列会变成第 10、11 列。
+          const [name = '', code = '', market = '', status = ''] = String(this.value ?? '').split('\u0000');
           const symbol = name !== '' ? name : code;
           /*
            * 行情来源的 name 就是 ticker(BTCUSDT),所以「名称 + 代码」两行会是同一
-           * 串写两遍。同名时第一行只写一次 symbol,第二行换成 `市场 · 代码` —— 那
-           * 是来源信息,不是重复的标题;没有市场时干脆不写第二行。
+           * 串写两遍。同名时第一行只写一次 symbol,第二行只换 `市场` —— 它是来源
+           * 信息,不是重复的标题(与详情面板的身份行同一个判断);没有市场时不写。
            */
           const sameSymbol = name === '' || name === code;
-          const second = joinParts(sameSymbol ? [market, code] : [code, market]);
-          return `<div class="dsh-invest-watchlist-name">${escapeHtml(symbol)}</div>`
+          const second = sameSymbol ? market : joinParts([code, market]);
+          /*
+           * 每行的状态点。状态列(优先级 5)在窄表面会被裁掉,而状态行只回答整屏
+           * 最坏状态 —— 没有它,过期行与实时行长得一模一样。判据仍是 `quoteStatusOf`,
+           * 这里只负责把状态词写进 title/aria-label。
+           */
+          const statusWord = status === '' ? '' : t(quoteStatusKey(status as QuoteStatus));
+          const dot = statusWord === ''
+            ? ''
+            : `<span class="dsh-invest-watchlist-row-status is-${escapeHtml(status)}"`
+              + ` data-status="${escapeHtml(status)}" role="img"`
+              + ` aria-label="${escapeHtml(statusWord)}" title="${escapeHtml(statusWord)}"></span>`;
+          return `<div class="dsh-invest-watchlist-name">${dot}${escapeHtml(symbol)}</div>`
             + (second === '' || second === symbol
               ? ''
               : `<div class="dsh-invest-watchlist-code">${escapeHtml(second)}</div>`);
@@ -502,13 +522,15 @@ export function buildGridPayload(
   for (const item of items) {
     const quote = quotes.get(String(item.instrumentId));
     const display = displayNameOf(item, quote, labels);
+    // 一行只判一次新鲜度:名字格的小圆点与 status 列必须是同一个答案。
+    const status = quoteStatusOf(quote, now);
     for (const column of visible) {
       const id = column.contribution.id;
       const list = data[id];
       if (list === undefined) continue;
       const kind = kindOf(id);
       if (kind === 'name') {
-        list.push([display.name, display.code, display.market ?? ''].join('\u0000'));
+        list.push([display.name, display.code, display.market ?? '', status].join('\u0000'));
       } else if (kind === 'price') {
         list.push(quote === undefined ? '—' : quote.price);
       } else if (kind === 'pct') {
@@ -530,7 +552,7 @@ export function buildGridPayload(
          * 状态在**取数时**定稿成文本(与其他单元格一致:数字原样、格式化在 formatter)。
          * `now` 在这里取一次,一行内的所有列看到同一个时刻。
          */
-        list.push(t(quoteStatusKey(quoteStatusOf(quote, now))));
+        list.push(t(quoteStatusKey(status)));
       } else {
         list.push(nodeToText(column.contribution.cell({ item, quote, t })));
       }

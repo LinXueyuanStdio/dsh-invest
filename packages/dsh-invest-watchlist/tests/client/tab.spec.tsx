@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { apply, name } from '../../src/client/index.tsx';
-import { WATCHLIST_TAB_ID } from '../../src/client/constants.ts';
+import { WATCHLIST_TAB_ID, WATCHLIST_WINDOW_ID } from '../../src/client/constants.ts';
 import { DICT_EN } from '../../src/client/i18nEn.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { makeHost } from './helpers/host.ts';
@@ -164,7 +164,7 @@ describe('正文', () => {
 });
 
 describe('其它 Cordis 能力', () => {
-  it('命令与快捷键各注册一次,run 先展开右侧栏再开 tab', async () => {
+  it('命令与快捷键各注册一次:有 windowType 时直接开全局工作台窗口', async () => {
     const host = makeHost();
     apply(host.ctx as never);
     expect(host.commandUiCommands).toHaveLength(1);
@@ -175,9 +175,40 @@ describe('其它 Cordis 能力', () => {
     (host.commands[0]?.['run'] as () => void)();
     const ui = host.commandUiCommands[0] as { ui: { run(): void } };
     ui.ui.run();
+    const shortcut = host.shortcuts[0] as { resolve(): { status: string; run(): void } };
+    shortcut.resolve().run();
     await new Promise((resolve) => { setTimeout(resolve, 80); });
-    expect((host.services['sidebarRightTabs'] as { openTab: { mock: { calls: unknown[] } } }).openTab.mock.calls).toHaveLength(2);
-    expect((host.services['layout'] as { openRightbar: { mock: { calls: unknown[] } } }).openRightbar.mock.calls).toHaveLength(2);
+
+    const openWindow = (host.invest as { openWindow: { mock: { calls: unknown[][] } } }).openWindow;
+    const expected = [
+      [{ typeId: WATCHLIST_WINDOW_ID }, { kind: 'global', workspaceId: null, sessionId: null }],
+    ];
+    expect(openWindow.mock.calls).toEqual([expected[0], expected[0], expected[0]]);
+    // 工作台窗口是 product surface,不依赖会话 adopt:不该再去开 tab/展开右栏。
+    expect((host.services['sidebarRightTabs'] as { openTab: { mock: { calls: unknown[] } } }).openTab.mock.calls).toHaveLength(0);
+    expect((host.services['layout'] as { openRightbar: { mock: { calls: unknown[] } } }).openRightbar.mock.calls).toHaveLength(0);
+  });
+
+  it('没有 windowType:命令退回 tab(先展开右侧栏)', async () => {
+    const host = makeHost({ investFeatures: ['watchlist', 'linkInstrument'] });
+    apply(host.ctx as never);
+    (host.commands[0]?.['run'] as () => void)();
+    const ui = host.commandUiCommands[0] as { ui: { run(): void } };
+    ui.ui.run();
+    (host.shortcuts[0] as { resolve(): { run(): void } }).resolve().run();
+    await new Promise((resolve) => { setTimeout(resolve, 80); });
+    expect((host.invest as { openWindow: { mock: { calls: unknown[] } } }).openWindow.mock.calls).toHaveLength(0);
+    expect((host.services['sidebarRightTabs'] as { openTab: { mock: { calls: unknown[] } } }).openTab.mock.calls).toHaveLength(3);
+    expect((host.services['layout'] as { openRightbar: { mock: { calls: unknown[] } } }).openRightbar.mock.calls).toHaveLength(3);
+  });
+
+  it('窗口打开抛错:退回 tab,命令不抛', async () => {
+    const host = makeHost();
+    (host.invest as { openWindow: () => string }).openWindow = () => { throw new Error('no layer'); };
+    apply(host.ctx as never);
+    expect(() => (host.commands[0]?.['run'] as () => void)()).not.toThrow();
+    await new Promise((resolve) => { setTimeout(resolve, 80); });
+    expect((host.services['sidebarRightTabs'] as { openTab: { mock: { calls: unknown[] } } }).openTab.mock.calls).toHaveLength(1);
   });
 
   it('缺少 commandUi/commands/shortcuts/notifications 不影响 tab', () => {
