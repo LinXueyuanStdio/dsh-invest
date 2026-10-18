@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { ROUTE_PREFIX, apply, createInvestHandler, name } from '../../src/index.ts';
 import { createTradingRuntime } from '../../src/host/trading/runtime.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parsePortfolio } from '../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
 
@@ -659,5 +660,39 @@ describe('交易路由接线', () => {
 
   test('没有 trading 时回 503', () => {
     expect(call(handler, { url: '/trading/state' }).statusCode).toBe(503);
+  });
+});
+
+
+describe('行情到触发器的接线', () => {
+  test('bars 结果喂给 observePrice，穿越时写 signal', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-invest-bars-trigger-'));
+    try {
+      const runtime = createTradingRuntime({ root });
+      const account = parseAccount({ id: 'a1', label: 'P', executorId: 'paper', mode: 'paper', balance: 1000, limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['binance:BTCUSDT'] } });
+      if (!account.ok) throw new Error(account.message);
+      await runtime.accounts.create(account.value, 0);
+      const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'] });
+      if (!portfolio.ok) throw new Error(portfolio.message);
+      await runtime.portfolios.create(portfolio.value, 0);
+      const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+      await runtime.startRun(run.id);
+      runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
+      let price = 99;
+      const feed = { async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; } };
+      const handler = createInvestHandler(DEFAULT_PREFS, undefined, { feed, trading: () => runtime });
+      const send = async (): Promise<void> => {
+        await (handler as unknown as (req: unknown, res: unknown) => Promise<void>)({
+          method: 'GET', url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60', socket: { remoteAddress: '127.0.0.1' },
+        }, { statusCode: 0, setHeader() {}, end() {} });
+      };
+      await send();
+      price = 101;
+      await send();
+      const events = await runtime.readJournal(run.id, 'events');
+      expect(events.records.some((record) => record.type === 'signal')).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

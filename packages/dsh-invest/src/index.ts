@@ -678,7 +678,16 @@ export function createInvestHandler(
         sendError(res, route, 502, 'upstream-error', `行情配置不可用:${describeError(error)}`);
         return;
       }
-      if (await handleBarsRoute(req, res, feed)) return;
+      if (await handleBarsRoute(req, res, feed, async (query, result) => {
+        const last = result.bars.at(-1);
+        if (last === undefined || extras?.trading === undefined) return;
+        const runtime = await extras.trading(sessionHintOf(req));
+        await runtime.observePrice({
+          instrumentId: `${query.venue}:${query.ticker}`,
+          price: last.close,
+          at: Date.now(),
+        });
+      })) return;
     }
     /*
      * 自选:前缀已经由本处理器接住,所以它不能再注册一条 `/watchlist` 前缀

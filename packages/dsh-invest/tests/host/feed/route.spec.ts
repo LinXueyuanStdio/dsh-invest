@@ -87,13 +87,14 @@ function fakeFeed(result: FeedResult | Error): { feed: HostFeed; queries: FeedQu
 async function bars(
   options: { url?: string; method?: string },
   feed: HostFeed,
+  onResult?: (query: FeedQuery, result: FeedResult) => void | Promise<void>,
 ): Promise<{ handled: boolean; res: FakeResponse }> {
   const req: BarsRequest = {
     url: options.url ?? '/',
     method: options.method ?? 'GET',
   };
   const res = makeResponse();
-  const handled = await handleBarsRoute(req, res, feed);
+  const handled = await handleBarsRoute(req, res, feed, onResult);
   return { handled, res };
 }
 
@@ -173,6 +174,16 @@ describe('handleBarsRoute:成功响应', () => {
     const { feed, queries } = fakeFeed({ bars: [], asOf: 1 });
     await bars({ url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' }, feed);
     expect(queries).toEqual([{ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }]);
+  });
+
+  it('observes the result without changing the response', async () => {
+    const seen: Array<{ ticker: string; close: number }> = [];
+    const { res } = await bars({ url: BARS_PATH }, realFeed().feed, (query, result) => {
+      seen.push({ ticker: query.ticker, close: result.bars[0]?.close ?? 0 });
+      throw new Error('observer failed');
+    });
+    expect(res.statusCode).toBe(200);
+    expect(seen).toEqual([{ ticker: 'BTCUSDT', close: 1.5 }]);
   });
 
   it('ticker 与 venue 都做 URL 解码', async () => {
