@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { createTriggerEngine } from '../../../src/host/trading/triggers.ts';
+import type { TriggerSpec } from '../../../src/shared/trading/index.ts';
+
+const spec = (overrides: Partial<TriggerSpec> = {}): TriggerSpec => ({
+  id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross',
+  threshold: 100, direction: 'above', cooldownMs: 0, ...overrides,
+});
+
+describe('trigger engine', () => {
+  it('adds, lists, removes and rejects bad specs', () => {
+    const triggers = createTriggerEngine();
+    triggers.add(spec());
+    expect(triggers.list('r1')).toHaveLength(1);
+    expect(triggers.list('other')).toHaveLength(0);
+    expect(() => triggers.add(spec())).toThrow('duplicate');
+    expect(() => triggers.add(spec({ id: 'bad', threshold: 0 }))).toThrow('threshold');
+    expect(() => triggers.add(spec({ id: 'bad2', direction: undefined }))).toThrow('direction');
+    expect(triggers.remove('t1')).toBe(true);
+    expect(triggers.remove('t1')).toBe(false);
+  });
+
+  it('fires price.cross only on a real crossing', () => {
+    const triggers = createTriggerEngine();
+    triggers.add(spec({ cooldownMs: 0 }));
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 99, at: 1 })).toEqual([]);
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 100, at: 2 })).toHaveLength(1);
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 101, at: 3 })).toEqual([]);
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 100, at: 4 })).toEqual([]);
+    expect(triggers.observe({ instrumentId: 'ETH/USDT', price: 100, at: 5 })).toEqual([]);
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 0, at: 6 })).toEqual([]);
+  });
+
+  it('fires below and percent-change triggers', () => {
+    const triggers = createTriggerEngine();
+    triggers.add(spec({ id: 'below', direction: 'below', threshold: 100 }));
+    triggers.add(spec({ id: 'pct', kind: 'pct.change', threshold: 10, referencePrice: 100 }));
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 101, at: 1 })).toEqual([]);
+    const below = triggers.observe({ instrumentId: 'BTC/USDT', price: 99, at: 2 });
+    expect(below.map((signal) => signal.kind)).toContain('price.cross');
+    const pct = triggers.observe({ instrumentId: 'BTC/USDT', price: 111, at: 3 });
+    expect(pct.map((signal) => signal.kind)).toContain('pct.change');
+    expect(pct[0]?.digest).toContain('BTC/USDT');
+  });
+
+  it('honors disabled and cooldown', () => {
+    const triggers = createTriggerEngine();
+    triggers.add(spec({ id: 'off', enabled: false }));
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 101, at: 1 })).toEqual([]);
+    triggers.add(spec({ id: 'cd', cooldownMs: 1000 }));
+    triggers.observe({ instrumentId: 'BTC/USDT', price: 99, at: 2 });
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 100, at: 3 })).toHaveLength(1);
+    triggers.observe({ instrumentId: 'BTC/USDT', price: 99, at: 4 });
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 100, at: 5 })).toEqual([]);
+  });
+});

@@ -107,6 +107,21 @@ describe('trading actions', () => {
     expect(ack).toMatchObject({ ok: true, result: { delivery: 'queued', reason: 'agent_absent' } });
   });
 
+  it('adds, observes and removes a trigger', async () => {
+    const created = await broker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
+    if (!created.ok) throw new Error('run.create failed');
+    const run = created.result as { id: string };
+    await broker.dispatch('run.start', { runId: run.id }, {});
+    const added = await broker.dispatch('trigger.add', {
+      id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0,
+    }, {});
+    expect(added).toMatchObject({ ok: true });
+    await expect(broker.dispatch('trigger.list', { runId: run.id }, {})).resolves.toMatchObject({ ok: true, result: [{ id: 't1' }] });
+    expect(await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 99 }, {})).toMatchObject({ ok: true });
+    expect(await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 101 }, {})).toMatchObject({ ok: true });
+    await expect(broker.dispatch('trigger.remove', { id: 't1' }, {})).resolves.toMatchObject({ ok: true, result: true });
+  });
+
   it('lists risk presets', async () => {
     await expect(broker.dispatch('risk.presets', {}, {})).resolves.toMatchObject({ ok: true, result: ['autonomous', 'human-approval'] });
   });

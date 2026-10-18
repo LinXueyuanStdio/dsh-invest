@@ -154,6 +154,46 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).readLog((args as { runId: string }).runId),
   });
   add({
+    name: 'trigger.add', side: 'host', title: '给 Run 加一条价格触发器', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['runId', 'instrumentId', 'kind', 'threshold'],
+      properties: {
+        runId: { type: 'string' }, id: { type: 'string' }, instrumentId: { type: 'string' },
+        kind: { type: 'string', enum: ['price.cross', 'pct.change'] },
+        threshold: { type: 'number' }, direction: { type: 'string', enum: ['above', 'below'] },
+        referencePrice: { type: 'number' }, cooldownMs: { type: 'number' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as { runId: string; id?: string; instrumentId: string; kind: 'price.cross' | 'pct.change'; threshold: number; direction?: 'above' | 'below'; referencePrice?: number; cooldownMs?: number };
+      return (await runtime(context)).addTrigger({
+        id: value.id ?? `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+        runId: value.runId, instrumentId: value.instrumentId, kind: value.kind,
+        threshold: value.threshold, ...(value.direction === undefined ? {} : { direction: value.direction }),
+        ...(value.referencePrice === undefined ? {} : { referencePrice: value.referencePrice }),
+        cooldownMs: value.cooldownMs ?? 60_000,
+      });
+    },
+  });
+  add({
+    name: 'trigger.remove', side: 'host', title: '删除触发器', idempotency: 'mutable',
+    args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).removeTrigger((args as { id: string }).id),
+  });
+  add({
+    name: 'trigger.list', side: 'host', title: '列出触发器', idempotency: 'pure',
+    args: { type: 'object', properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listTriggers((args as { runId?: string }).runId),
+  });
+  add({
+    name: 'trigger.observe', side: 'host', title: '喂一次价格观察', idempotency: 'mutable',
+    args: { type: 'object', required: ['instrumentId', 'price'], properties: { instrumentId: { type: 'string' }, price: { type: 'number' }, at: { type: 'number' } } },
+    run: async (args, context) => {
+      const value = args as { instrumentId: string; price: number; at?: number };
+      return (await runtime(context)).observePrice({ instrumentId: value.instrumentId, price: value.price, at: value.at ?? Date.now() });
+    },
+  });
+  add({
     name: 'signal.emit', side: 'host', title: '发一条信号给准入门', idempotency: 'mutable',
     args: {
       type: 'object', required: ['runId', 'instrumentId', 'kind', 'digest', 'severity'],
