@@ -134,6 +134,7 @@ export interface TradingApi {
   addTrigger(input: AddTriggerInput): Promise<TriggerSpec>;
   removeTrigger(id: string): Promise<boolean>;
   decideApproval(id: string, outcome: 'allowed-once' | 'rejected'): Promise<PendingApproval>;
+  cancelApproval(id: string): Promise<boolean>;
   readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number, fromSeq?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
 
@@ -313,6 +314,11 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const approval = recordOf(body['approval']);
       if (approval === null) throw new Error('审批响应缺 approval。');
       return approval as unknown as PendingApproval;
+    },
+
+    async cancelApproval(id) {
+      const body = await request(`/approvals/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return body['cancelled'] === true;
     },
 
     async readRunReport(runId) {

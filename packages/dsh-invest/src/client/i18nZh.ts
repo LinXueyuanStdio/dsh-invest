@@ -331,6 +331,8 @@ export const DICT_ZH = {
   'trading.trigger.added': '触发器已添加。',
   'trading.trigger.removed': '触发器已删除。',
 
+  'trading.order.dismissed': '待审批已取消。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

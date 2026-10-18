@@ -335,6 +335,8 @@ export const DICT_EN = {
   'trading.trigger.added': 'Trigger added.',
   'trading.trigger.removed': 'Trigger removed.',
 
+  'trading.order.dismissed': 'Pending approval cancelled.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

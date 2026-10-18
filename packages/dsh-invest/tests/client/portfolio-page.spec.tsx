@@ -48,6 +48,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async stopRun() { calls.push('stop'); return run({ status: 'stopped' }); },
     async resumeRun() { calls.push('resume'); return run(); },
     async placeOrder(input?: { approvalId?: string }) { calls.push(input?.approvalId === undefined ? 'order' : 'order-approved'); return input?.approvalId === undefined && options.pending === true ? { approval: { id: 'ap1', runId: 'r1', summary: 'buy', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 } } : {}; },
+    async cancelApproval() { calls.push('cancel'); return true; },
     async decideApproval() { calls.push('decide'); return { id: 'ap1', runId: 'r1', summary: 'buy', order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 1 }, createdAt: 1, status: 'approved', expiresAt: Date.now() + 60_000 }; },
     async listApprovals() { return []; },
     async setKillSwitch() { calls.push('kill'); return undefined; },
@@ -181,6 +182,17 @@ describe('PortfolioPage', () => {
     await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
     expect(view.text()).toContain('expired');
     await click(view.queryAll('.dsh-invest-trade-pending button')[0]!);
+    expect(view.query('.dsh-invest-trade-pending')).toBeNull();
+    view.unmount();
+  });
+
+  test('cancels a pending human order', async () => {
+    const { api, calls } = fakeApi({ pending: true });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
+    await click(view.queryAll('.dsh-invest-trade-pending button')[2]!);
+    expect(calls).toContain('cancel');
     expect(view.query('.dsh-invest-trade-pending')).toBeNull();
     view.unmount();
   });

@@ -158,6 +158,10 @@ describe('trading routes', () => {
     await call(`/trading/approvals/${thirdId}/decide`, { method: 'POST', body: { outcome: 'rejected' } });
     await expect(call('/trading/orders', { method: 'POST', body: { ...order, approvalId: thirdId } })).resolves.toMatchObject({ status: 403 });
     await expect(call('/trading/orders', { method: 'POST', body: { ...order, qty: 0.001, approval: 'allowed-once' } })).resolves.toMatchObject({ status: 200 });
+    const cancellable = await call('/trading/orders', { method: 'POST', body: order });
+    const cancelId = cancellable.body.approval.id as string;
+    await expect(call(`/trading/approvals/${cancelId}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { cancelled: true } });
+    await expect(call(`/trading/approvals/${cancelId}`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
   });
 
   it('removes an account from portfolios and exposes the workspace audit', async () => {
