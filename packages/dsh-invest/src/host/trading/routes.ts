@@ -10,11 +10,13 @@
 import { randomUUID } from 'node:crypto';
 import { parseAccount, parsePortfolio, parseOrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingRuntime } from './runtime.ts';
+import { SESSION_HEADER } from '../../shared/session.ts';
 
 /** 请求最小面。 */
 interface TradingRequest {
   readonly method?: string;
   readonly url?: string;
+  readonly headers?: Record<string, string | string[] | undefined>;
   on?(event: string, listener: (...args: unknown[]) => void): unknown;
   destroy?(): void;
 }
@@ -30,6 +32,13 @@ interface TradingResponse {
 type Body = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly message: string };
 
 const MAX_BODY = 1024 * 1024;
+
+/** 取调用方会话。 */
+function sessionOf(req: TradingRequest): string | undefined {
+  const raw = req.headers?.[SESSION_HEADER];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
 
 /** 写 JSON。 */
 function send(res: TradingResponse, status: number, body: unknown): void {
@@ -554,6 +563,11 @@ export async function handleTradingRoute(
       });
       if (!parsed.ok) {
         send(res, 400, { code: 'bad-args', message: parsed.message });
+        return true;
+      }
+      const caller = sessionOf(req);
+      if (run.sessionId !== '' && caller !== run.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can trade this run' });
         return true;
       }
       let approval: 'allowed-once' | 'rejected' | 'unavailable' | undefined;
