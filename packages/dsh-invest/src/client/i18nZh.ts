@@ -59,6 +59,10 @@ export const DICT_ZH = {
   'workspace.mine': '我的布局',
   'workspace.empty': '还没有保存的布局。',
   'workspace.delete': '删除布局 {name}',
+  'workspace.publish': '发布当前工作区',
+  'workspace.localOnly': '复制 JSON',
+  'workspace.published': '工作区 JSON 已复制,可分享给其他会话。',
+  'workspace.publishFailed': '发布失败:{message}',
   'workspace.explore': '探索布局',
   'workspace.soon': '即将推出',
   'workspace.defaultName': '布局 {count}',
@@ -234,6 +238,11 @@ export const DICT_ZH = {
   'trading.done': '完成。',
   'trading.unavailable': '交易客户端不可用。',
   'chart.action.portfolio': '交易',
+
+  'trading.account.riskMode': '默认风控模式',
+  'trading.run.riskMode': '风控模式',
+  'trading.risk.autonomous': '自主',
+  'trading.risk.human': '人类审批',
 
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',

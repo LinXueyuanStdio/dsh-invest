@@ -50,10 +50,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
 
   const [accountId, setAccountId] = useState('paper');
   const [accountLabel, setAccountLabel] = useState('Paper');
+  const [defaultRiskMode, setDefaultRiskMode] = useState<'autonomous' | 'human-approval'>('autonomous');
   const [portfolioId, setPortfolioId] = useState('main');
   const [portfolioName, setPortfolioName] = useState('Main');
   const [runName, setRunName] = useState('BTC breakout');
   const [runSlug, setRunSlug] = useState('btc-breakout');
+  const [runRiskMode, setRunRiskMode] = useState<'autonomous' | 'human-approval'>('autonomous');
   const [selectedRun, setSelectedRun] = useState('');
   const [instrumentId, setInstrumentId] = useState('BTC/USDT');
   const [qty, setQty] = useState('0.01');
@@ -97,7 +99,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     event.preventDefault();
     void perform(() => client!.createAccount({
       id: accountId, label: accountLabel, executorId: 'paper', mode: 'paper',
-      balance: 10_000, limits: PAPER_LIMITS, baseRevision: state?.accounts.revision ?? 0,
+      balance: 10_000, defaultRiskMode, limits: PAPER_LIMITS, baseRevision: state?.accounts.revision ?? 0,
     }), 'trading.account.created');
   }
 
@@ -113,7 +115,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   function onCreateRun(event: FormEvent): void {
     event.preventDefault();
     void perform(() => client!.createRun({
-      portfolioId, accountId, name: runName,
+      portfolioId, accountId, name: runName, riskMode: runRiskMode,
       ...(runSlug === '' ? {} : { slug: runSlug }),
       ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
     }), 'trading.run.created');
@@ -155,13 +157,17 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <h3>{t('trading.accounts')}</h3>
             <ul className="dsh-invest-trade-list">
               {state.accounts.items.map((account) => (
-                <li key={account.id}>{account.label} <span className="dsh-invest-trade-muted">{account.mode}</span></li>
+                <li key={account.id}>{account.label} <span className="dsh-invest-trade-muted">{account.mode} · {account.defaultRiskMode}</span></li>
               ))}
               {state.accounts.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
             </ul>
             <form className="dsh-invest-trade-form" onSubmit={onCreateAccount}>
               <input aria-label={t('trading.account.id')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }} />
               <input aria-label={t('trading.account.label')} value={accountLabel} onChange={(event) => { setAccountLabel(event.target.value); }} />
+              <select aria-label={t('trading.account.riskMode')} value={defaultRiskMode} onChange={(event) => { setDefaultRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
+                <option value="autonomous">{t('trading.risk.autonomous')}</option>
+                <option value="human-approval">{t('trading.risk.human')}</option>
+              </select>
               <button type="submit" disabled={busy}>{t('trading.account.create')}</button>
             </form>
           </section>
@@ -186,12 +192,16 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <form className="dsh-invest-trade-form" onSubmit={onCreateRun}>
               <input aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
               <input aria-label={t('trading.run.slug')} value={runSlug} onChange={(event) => { setRunSlug(event.target.value); }} />
+              <select aria-label={t('trading.run.riskMode')} value={runRiskMode} onChange={(event) => { setRunRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
+                <option value="autonomous">{t('trading.risk.autonomous')}</option>
+                <option value="human-approval">{t('trading.risk.human')}</option>
+              </select>
               <button type="submit" disabled={busy}>{t('trading.run.create')}</button>
             </form>
             <ul className="dsh-invest-trade-list">
               {state.runs.map((run) => (
                 <li key={run.id} className="dsh-invest-trade-run">
-                  <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {run.status}</span></span>
+                  <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {run.status} · {run.riskMode}</span></span>
                   <span className="dsh-invest-trade-actions">
                     {run.status === 'running'
                       ? <button type="button" disabled={busy} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
