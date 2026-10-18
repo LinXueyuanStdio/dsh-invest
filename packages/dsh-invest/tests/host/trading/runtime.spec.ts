@@ -371,8 +371,10 @@ describe('trading runtime', () => {
     const next = createTradingRuntime({ root, now: () => 2000 });
     await next.recover();
     expect(next.listTriggers(run.id)).toMatchObject([{ id: 't1', threshold: 100 }]);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'trigger.added')).toBe(true);
     expect(next.listTriggerStates(run.id)).toMatchObject([{ id: 't1', fireCount: 1, lastFiredAt: 2 }]);
     await next.removeTrigger('t1');
+    expect((await next.readAudit()).some((entry) => entry.type === 'trigger.removed')).toBe(true);
     const third = createTradingRuntime({ root, now: () => 3000 });
     await third.recover();
     expect(third.listTriggers(run.id)).toEqual([]);
@@ -514,6 +516,7 @@ describe('trading runtime', () => {
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
     expect((await runtime.readJournal(run.id, 'audit')).records.some((record) => record.type === 'kill_switch')).toBe(true);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'run.kill_switch')).toBe(true);
     const restarted = createTradingRuntime({ root, now: () => 2000 });
     await restarted.recover();
     expect(restarted.status(run.id).killSwitch).toBe(true);
