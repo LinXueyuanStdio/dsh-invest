@@ -95,6 +95,12 @@ describe('trading runtime', () => {
     expect(next.positions('a1')[0]).toMatchObject({ qty: 0.01, avgPrice: 60000 });
     await expect(next.removeAccount('a1')).rejects.toThrow('run-active');
     await next.startRun(run.id);
+    const duplicate = await next.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    expect(duplicate).toMatchObject({ ok: true, duplicate: true });
+    expect((await next.readJournal(run.id, 'transactions')).records).toHaveLength(2);
     await next.placeOrder({
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
