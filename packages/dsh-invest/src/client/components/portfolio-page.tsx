@@ -128,7 +128,7 @@ function AccountRow({ account, t, busy, executors, onRisk, onTest, onRemove, onS
           <input aria-label={t('trading.account.credential')} value={credentialName} placeholder={t('trading.account.credentialHint')} onChange={(event) => { setCredentialName(event.target.value); }} />
           <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
           <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
-          <button type="button" disabled={busy} onClick={() => {
+          <button type="button" disabled={busy || !executors.some((executor) => executor.modes.includes(mode))} onClick={() => {
             onSave({
               label,
               mode,
