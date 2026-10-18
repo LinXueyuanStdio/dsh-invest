@@ -46,6 +46,9 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const [approvals, setApprovals] = useState<readonly PendingApproval[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
+  const [auditLimit, setAuditLimit] = useState(100);
+  const [eventLimit, setEventLimit] = useState(20);
+  const [runAuditLimit, setRunAuditLimit] = useState(20);
 
   const load = useCallback(async () => {
     if (client === undefined) {
@@ -55,7 +58,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     }
     setLoading(true);
     try {
-      const [entries, state, pending] = await Promise.all([client.readAudit(100), client.readState(), client.listApprovals()]);
+      const [entries, state, pending] = await Promise.all([client.readAudit(auditLimit), client.readState(), client.listApprovals()]);
       setAudit(entries);
       setApprovals(pending.filter((entry) => entry.status === 'pending'));
       setRuns(state.runs);
@@ -66,7 +69,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     } finally {
       setLoading(false);
     }
-  }, [client, t]);
+  }, [client, t, auditLimit]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -92,9 +95,9 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       try {
         const [result, auditResult, nextTriggers, nextStates] = await Promise.all([
           focusSeq === undefined
-            ? client.readRunJournal(selectedRun, 'events', 20)
-            : client.readRunJournal(selectedRun, 'events', 10, Math.max(1, focusSeq - 2)),
-          client.readRunJournal(selectedRun, 'audit', 20),
+            ? client.readRunJournal(selectedRun, 'events', eventLimit)
+            : client.readRunJournal(selectedRun, 'events', eventLimit, Math.max(1, focusSeq - 2)),
+          client.readRunJournal(selectedRun, 'audit', runAuditLimit),
           client.listTriggers(selectedRun),
           client.listTriggerStates(selectedRun),
         ]);
@@ -109,7 +112,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       }
     })();
     return () => { cancelled = true; };
-  }, [client, selectedRun, focusSeq]);
+  }, [client, selectedRun, focusSeq, eventLimit, runAuditLimit]);
 
   const timeline = [
     ...audit.map((entry) => ({ at: typeof entry['at'] === 'number' ? entry['at'] : 0, label: String(entry['type'] ?? 'audit') })),
@@ -179,6 +182,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
           ))}
           {audit.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.empty')}</li> : null}
         </ul>
+        <button type="button" className="dsh-invest-trade-link" onClick={() => { setAuditLimit((value) => value + 100); }}>{t('activity.loadMore')}</button>
       </section>
       {focusSeq === undefined ? null : (
         <p className="dsh-invest-trade-muted">
@@ -206,6 +210,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
 
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.runAudit')}</h3>
+        <button type="button" className="dsh-invest-trade-link" onClick={() => { setRunAuditLimit((value) => value + 20); }}>{t('activity.loadMore')}</button>
         <ul className="dsh-invest-trade-list">
           {runAudit.map((entry, index) => (
             <li key={index} className="dsh-invest-trade-muted">
@@ -221,6 +226,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
         <select className="dsh-invest-activity-select" aria-label={t('activity.selectRun')} value={selectedRun} onChange={(event) => { setSelectedRun(event.target.value); }}>
           {runs.map((run) => <option key={run.id} value={run.id}>{run.name}</option>)}
         </select>
+        <button type="button" className="dsh-invest-trade-link" onClick={() => { setEventLimit((value) => value + 20); }}>{t('activity.loadMore')}</button>
         <ul className="dsh-invest-trade-list">
           {events.map((record, index) => (
             <li key={index} className="dsh-invest-trade-muted">

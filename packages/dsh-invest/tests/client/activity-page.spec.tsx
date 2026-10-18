@@ -167,6 +167,18 @@ describe('ActivityPage', () => {
     none.unmount();
   });
 
+  test('loads more audit rows', async () => {
+    const client = api();
+    const limits: number[] = [];
+    client.readAudit = async (limit = 100) => { limits.push(limit); return []; };
+    const view = mount(<ActivityPage t={t} api={client} />);
+    await flush(() => {});
+    const auditSection = [...view.queryAll('.dsh-invest-trade-section')].find((section) => section.querySelector('h3')?.textContent === 'Audit')!;
+    await flush(() => { (auditSection.querySelector('button') as HTMLButtonElement).click(); });
+    expect(limits).toEqual([100, 200]);
+    view.unmount();
+  });
+
   test('shows trigger fire state', async () => {
     const client = api();
     client.listTriggers = async () => [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }, { id: 't2', runId: 'r1', instrumentId: 'ETH/USDT', kind: 'pct.change', threshold: 5, cooldownMs: 0 }];
