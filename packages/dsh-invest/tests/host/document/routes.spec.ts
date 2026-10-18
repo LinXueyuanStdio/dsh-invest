@@ -623,6 +623,9 @@ describe('404 路由清单', () => {
       `POST ${ROUTE_PREFIX}/chart`,
       `GET ${ROUTE_PREFIX}/settings`,
       `PUT ${ROUTE_PREFIX}/settings`,
+      `GET ${ROUTE_PREFIX}/watchlist`,
+      `PUT ${ROUTE_PREFIX}/watchlist`,
+      `GET ${ROUTE_PREFIX}/watchlist/quotes`,
       `GET ${ROUTE_PREFIX}/update-check`,
       `GET ${ROUTE_PREFIX}/data/:venue/bars`,
     ]);

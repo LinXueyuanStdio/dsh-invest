@@ -15,4 +15,5 @@ export * from './scope.ts';
 export * from './types.ts';
 export * from './geometry.ts';
 export * from './service.ts';
+export * from './watchlist.ts';
 export * from './window-layer.tsx';

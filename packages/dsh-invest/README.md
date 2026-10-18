@@ -130,6 +130,83 @@ curl http://127.0.0.1:<port>/dsh-invest/update-check
 `<workspace>/.dsh-invest/settings.json`；代理只作用于 host 侧的行情与更新检查，
 且只支持 HTTP 代理（SOCKS 不在范围内）。
 
+## 自选（watchlist，核心能力面）
+
+自选的数据属于**核心**，主表属于子插件 `dsh-invest-watchlist`。这样同一份自选只有
+一个真源：其他插件通过注册表加列/行动作/详情页/行情，不拥有第二份数据。
+
+### 文件
+
+| 作用域 | 路径 |
+|---|---|
+| 工作区 | `<workspace>/.dsh-invest/watchlist.json` |
+| 全局 | `~/.dsh-invest/watchlist.json` |
+
+- `schemaVersion: 2`；v1 会被迁移，`>2` 返回 `not-implemented` 并且**不写入**。
+- `items[]` 是 **membership**（`id/instrumentId/groupId/order/addedAt`，可选
+  `pinned/note/tags`）；同一只票可以在多个分组，同一 `(groupId, instrumentId)` 唯一。
+- 只存用户意图：**任何价格/涨跌/成交字段都不允许出现**（解析时 `invalid`）。
+- 写入 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
+- 主文件损坏/不可读时**不覆盖、不建默认文档**：读回 `.bak`（界面据此提示），
+  本次进程内拒绝提交，直到用户修好/删除文件后重试。
+- 安全上限：`items` 50,000、`groups` 1,000、文件 8 MB —— 远大于 1,000，不是分页上限。
+
+### 路由（loopback）
+
+```bash
+curl http://127.0.0.1:<port>/dsh-invest/watchlist
+curl 'http://127.0.0.1:<port>/dsh-invest/watchlist?scope=global'
+curl http://127.0.0.1:<port>/dsh-invest/watchlist/quotes?ids=cn:600519,cn:000001
+# PUT { baseRevision, ops } | { baseRevision, patch } | { baseRevision, document }
+```
+
+工作区由**服务端**按 `x-dsh-invest-session` 解析（会话 cwd），客户端从不发路径；
+`scope=global` 才读写全局文件。写冲突返回 `409 { code: 'stale-revision', revision }`。
+
+### 扩展面
+
+host 半用 `ctx.provide('investWatchlist', service)` 提供：
+
+```ts
+ctx.inject(['investWatchlist'], (injected) => {
+  const watchlist = injected.get('investWatchlist') as WatchlistHostService;
+  const off = watchlist.registerQuoteSource({
+    id: 'my-provider:quotes',
+    async quote({ instrumentIds, labels }) { /* 只查传入的标的 */ return [] },
+  });
+  return off;
+});
+```
+
+浏览器半通过 `ctx.invest.watchlist`（**只 `import type`**）：
+
+```ts
+ctx.inject(['invest'], (injected) => {
+  const invest = injected.get('invest') as InvestWorkbenchServiceLike;
+  if (!invest.features.includes('watchlist')) return;
+  return invest.watchlist.registerColumn({
+    id: 'alert:pe',
+    title: () => 'PE',
+    width: 72,
+    cell: ({ quote }) => quote?.price ?? '—',
+  });
+});
+```
+
+四个注册表：`registerColumn` / `registerRowAction` / `registerDetailTab` / `on(event)`，
+能力清单见 `WATCHLIST_FEATURES`。贡献 id 必须 `<plugin>:<local>`；同 id 第二次注册抛错；
+`requires` 不满足时抛 `unsupported feature`（调用方在 `ctx.effect` 里 `try/catch` 降级）。
+
+核心内置一个**确定性的模拟行情来源**（`core:simulated`），让没有任何 provider 的部署
+也能看到表；它返回的 `providerId` 让界面能标注「模拟行情」。真实 provider 注册后
+（后注册优先）自动接管，不需要卸载。
+
+子插件的类型入口是 `src/client/service.ts`（`export type *` only）。它没有发布为
+运行期 export：本仓库的子插件在 `tsconfig.json` 里用 `paths` 把它映射到
+`../dsh-invest/src/client/service.ts`，与 `dsh-invest` 主入口同一套做法。任何
+value-import 都会把核心打进子插件产物（两份注册表），构建期由
+`tests/build/watchlist-entry.spec.ts` 拦下。
+
 ## 会话绑定（P0a 的边界）
 
 `invest_action` 的动作按 **agent 会话**路由：host 从工具上下文取

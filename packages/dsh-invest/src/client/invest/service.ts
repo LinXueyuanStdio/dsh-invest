@@ -21,6 +21,7 @@ import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
+import { createWatchlistRegistry } from './watchlist.ts';
 import type {
   DataViewDescriptor,
   InvestWindow,
@@ -60,6 +61,8 @@ export const INVEST_FEATURES = [
   'linkInstrument',
   /** 全局作用域(`scope.kind === 'global'`)。 */
   'scopeGlobal',
+  /** `ctx.invest.watchlist`:自选列/行动作/详情页扩展面。 */
+  'watchlist',
 ] as const;
 
 /** 窗口的默认几何。 */
@@ -137,6 +140,12 @@ export function createInvestWorkbenchService(
   const windowTypes: Registry<WindowTypeDescriptor> = createRegistry('窗口类型', warn);
   const widgets: Registry<WidgetDescriptor> = createRegistry('widget', warn);
   const dataViews: Registry<DataViewDescriptor> = createRegistry('数据视图', warn);
+  /*
+   * 自选扩展面与窗口注册表是两个生命周期:窗口的注册表变化会让所有快照换新
+   * (见 `onRegistryChange`),而加一列自选不应该让所有窗口重渲染 —— 主表自己
+   * 订阅 `watchlist.subscribe`。所以它**不**并进下面那三条订阅。
+   */
+  const watchlist = createWatchlistRegistry({ warn });
   const listeners = new Set<() => void>();
   const scopes = new Map<string, ScopeState>();
 
@@ -287,6 +296,7 @@ export function createInvestWorkbenchService(
   return {
     version: options.version ?? INVEST_SERVICE_VERSION,
     features: INVEST_FEATURES,
+    watchlist,
     registerWindowType: (descriptor) => windowTypes.register(descriptor),
     registerWidget: (descriptor) => widgets.register(descriptor),
     registerDataView: (descriptor) => dataViews.register(descriptor),

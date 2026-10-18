@@ -17,6 +17,7 @@ import type { AsOf, Resolution } from '../../shared/market/time.ts';
 import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestScope, InvestScopeKind } from './scope.ts';
+import type { WatchlistRegistry } from './watchlist.ts';
 
 /** 窗口几何。坐标是**帧坐标**(相对宿主 frame),不是视口坐标。 */
 export interface WindowGeometry {
@@ -239,6 +240,13 @@ export interface InvestWorkbenchServiceLike {
   readonly version: string;
   /** **单调不减**的能力清单。子插件按它探测,不比较版本号。 */
   readonly features: readonly string[];
+  /**
+   * 自选扩展面:列 / 行动作 / 详情页 / 事件。
+   *
+   * 数据(文档/文件/行情)在 **host** 的 `ctx.investWatchlist`;这里只有扩展点,
+   * 所以第三方插件不需要(也不允许)拥有第二份自选数据。
+   */
+  readonly watchlist: WatchlistRegistry;
   /** 注册一种窗口。 */
   registerWindowType(descriptor: WindowTypeDescriptor): () => void;
   /** 注册一种 widget。 */

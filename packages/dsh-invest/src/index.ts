@@ -33,6 +33,7 @@
  * @module dsh-invest
  */
 
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
@@ -57,6 +58,10 @@ import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
+import { createSimulatedQuoteSource } from './host/watchlist/quotes.ts';
+import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
+import { createWatchlistService, type WatchlistService } from './host/watchlist/service.ts';
+import { createWatchlistStore } from './host/watchlist/store.ts';
 import type { SettingsStore } from './host/settings/store.ts';
 import type { UpdateCheckResult } from './shared/about.ts';
 import { BUILD_STAMP, PLUGIN_VERSION } from './shared/about.ts';
@@ -71,6 +76,7 @@ import {
   type WorkspaceRegistryLike,
 } from './host/workspace.ts';
 import type { ChartDocument } from './shared/document.ts';
+import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts';
 import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { SESSION_HEADER } from './shared/session.ts';
@@ -333,6 +339,13 @@ export interface InvestHandlerExtras {
   updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
+  /**
+   * 自选 host 服务。缺席时 `/watchlist` 回 503(而不是 404):「这个部署没接
+   * 自选存储」与「没这条路由」是两件事。
+   */
+  watchlist?: WatchlistHostService;
+  /** 服务端解析自选作用域(工作区来自会话 cwd;全局来自固定目录)。 */
+  watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
 }
 
 /** GET|HEAD /chart。 */
@@ -597,7 +610,8 @@ function sendError(
   code: string,
   message: string,
 ): void {
-  if (route === '/chart' || route === '/settings' || route === '/update-check') {
+  if (route === '/chart' || route === '/settings' || route === '/update-check'
+    || route === '/watchlist' || route.startsWith('/watchlist/')) {
     sendJson(res, status, { code, message });
     return;
   }
@@ -655,6 +669,22 @@ export function createInvestHandler(
         return;
       }
       if (await handleBarsRoute(req, res, feed)) return;
+    }
+    /*
+     * 自选:前缀已经由本处理器接住,所以它不能再注册一条 `/watchlist` 前缀
+     * (webServer 的同一路径注册两次会冲突/丢失一条)。分派放在这里,与其它
+     * 子路径同一张路由表。
+     */
+    if (route === '/watchlist' || route.startsWith('/watchlist/')) {
+      if (extras?.watchlist === undefined || extras.watchlistScope === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接自选存储。');
+        return;
+      }
+      await handleWatchlistRoute(req, res, route, {
+        service: extras.watchlist,
+        resolveScope: extras.watchlistScope,
+      });
+      return;
     }
     // `/chart` 与 `/settings` 是仅有的两条有写方法的路由,方法门在它们这里单独判。
     if (route === '/chart') {
@@ -747,6 +777,9 @@ export function createInvestHandler(
           `POST ${ROUTE_PREFIX}/chart`,
           `GET ${ROUTE_PREFIX}/settings`,
           `PUT ${ROUTE_PREFIX}/settings`,
+          `GET ${ROUTE_PREFIX}/watchlist`,
+          `PUT ${ROUTE_PREFIX}/watchlist`,
+          `GET ${ROUTE_PREFIX}/watchlist/quotes`,
           `GET ${ROUTE_PREFIX}/update-check`,
           `GET ${ROUTE_PREFIX}/data/:venue/bars`,
         ],
@@ -790,6 +823,26 @@ function provideSources(ctx: HostCtx, sources: ReturnType<typeof createSourceReg
     ctx.provide('investSources', sources);
   } catch (error) {
     console.warn(`[dsh-invest] investSources 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
+ * 把自选 host 服务提供出去。
+ *
+ * 与 `investEngines` / `investSources` 同一条纪律:已被提供时 cordis 会抛,
+ * 那是重装/多实例共用的正常路径 —— 告警并跳过,绝不让它挡住界面。
+ * @param ctx - 宿主上下文。
+ * @param service - 自选服务。
+ */
+function provideWatchlist(ctx: HostCtx, service: WatchlistService): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investWatchlist 未提供(子插件拿不到自选服务)。');
+    return;
+  }
+  try {
+    ctx.provide('investWatchlist', service);
+  } catch (error) {
+    console.warn(`[dsh-invest] investWatchlist 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -875,6 +928,36 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => console.warn(message),
   });
   /*
+   * 自选:数据 + 文件存储由核心拥有。按**路径**缓存 store —— 同一个文件上的内存
+   * 文档、队列与 CAS 必须在同一个实例上;不同工作区/全局各一个文件,互不相通。
+   *
+   * 内置的模拟行情 source 让「没装任何 provider」的部署也能看到表;真实 provider
+   * 注册后服务取最后注册的 source,自动接管。
+   */
+  const watchlistStores = new Map<string, ReturnType<typeof createWatchlistStore>>();
+  const watchlistStoreFor = (scope: WatchlistScope): ReturnType<typeof createWatchlistStore> => {
+    const file = scope.kind === 'global'
+      ? join(homedir(), '.dsh-invest', 'watchlist.json')
+      : join(scope.workspace, '.dsh-invest', 'watchlist.json');
+    let store = watchlistStores.get(file);
+    if (store === undefined) {
+      store = createWatchlistStore({ file });
+      watchlistStores.set(file, store);
+    }
+    return store;
+  };
+  const watchlist = createWatchlistService({
+    storeFor: watchlistStoreFor,
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
+  watchlist.registerQuoteSource(createSimulatedQuoteSource());
+  provideWatchlist(ctx, watchlist);
+  /** 服务端解析自选作用域:客户端只声明会话/global,从不发路径。 */
+  const watchlistScope = async (hints: WatchlistScopeHints): Promise<WatchlistScope> => {
+    if (hints.wantsGlobal) return { kind: 'global' };
+    return { kind: 'workspace', workspace: await resolveWorkspace.resolve({ sessionId: hints.sessionId }) };
+  };
+  /*
    * 文档存储**按工作区**缓存:第一次 `/chart` 请求才建,apply 期间不碰磁盘 ——
    * 插件加载不该因为一个只读的工作区目录变成一个会抛错的启动步骤。
    *
@@ -956,6 +1039,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           settings: (hints) => runtime.settings(hints),
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
+          watchlist,
+          watchlistScope,
         }),
       });
       if (typeof dispose === 'function') {
