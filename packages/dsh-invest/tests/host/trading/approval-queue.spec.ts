@@ -41,6 +41,22 @@ describe('approval queue', () => {
     expect(broken.open({ runId: 'r', summary: 'y' }).status).toBe('pending');
   });
 
+  it('snapshots and restores live entries only', () => {
+    let at = 1000;
+    const queue = createApprovalQueue({ now: () => at, ttlMs: 100 });
+    const entry = queue.open({ runId: 'r', summary: 'x' });
+    const snapshot = queue.snapshot();
+    const restored = createApprovalQueue({ now: () => at, ttlMs: 100 });
+    restored.restore(snapshot);
+    expect(restored.list()).toHaveLength(1);
+    restored.restore(snapshot);
+    expect(restored.list()).toHaveLength(1);
+    expect(restored.consume(entry.id)?.status).toBe('pending');
+    at = 2000;
+    restored.restore(snapshot);
+    expect(restored.list()).toEqual([]);
+  });
+
   it('truncates the summary', () => {
     const queue = createApprovalQueue({ now: () => 1 });
     expect(queue.open({ runId: 'r', summary: 'x'.repeat(1000) }).summary).toHaveLength(500);

@@ -14,6 +14,12 @@ import { randomUUID } from 'node:crypto';
 export type ApprovalDecision = 'allowed-once' | 'rejected';
 
 /** 待审批条目。 */
+/** 持久化条目：比公开形态多一个过期时刻。 */
+export interface StoredApproval extends PendingApproval {
+  readonly expiresAt: number;
+}
+
+/** 待审批公开形态。 */
 export interface PendingApproval {
   readonly id: string;
   readonly runId: string;
@@ -28,6 +34,8 @@ export interface ApprovalQueue {
   list(): readonly PendingApproval[];
   decide(id: string, decision: ApprovalDecision): PendingApproval | undefined;
   consume(id: string): PendingApproval | undefined;
+  snapshot(): readonly StoredApproval[];
+  restore(entries: readonly StoredApproval[]): void;
 }
 
 /** 构造参数。 */
@@ -48,7 +56,7 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
   const now = options.now ?? (() => Date.now());
   const ttlMs = options.ttlMs ?? 5 * 60_000;
   const limit = options.limit ?? 100;
-  const entries = new Map<string, PendingApproval & { readonly expiresAt: number }>();
+  const entries = new Map<string, StoredApproval>();
 
   function prune(): void {
     const at = now();
@@ -94,6 +102,20 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
       if (entry === undefined) return undefined;
       if (entry.status !== 'pending') entries.delete(id);
       return { id: entry.id, runId: entry.runId, summary: entry.summary, createdAt: entry.createdAt, status: entry.status };
+    },
+
+    snapshot() {
+      prune();
+      return [...entries.values()];
+    },
+
+    restore(entriesToRestore) {
+      prune();
+      for (const entry of entriesToRestore) {
+        if (entry.expiresAt <= now()) continue;
+        if (entries.has(entry.id)) continue;
+        entries.set(entry.id, { ...entry, summary: String(entry.summary).slice(0, 500) });
+      }
     },
   };
 }

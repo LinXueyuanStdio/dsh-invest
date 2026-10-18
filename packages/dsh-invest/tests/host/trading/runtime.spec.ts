@@ -188,6 +188,14 @@ describe('trading runtime', () => {
     expect(() => rt.addTrigger({ id: 't2', runId: 'missing', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 1, direction: 'above', cooldownMs: 0 })).toThrow('run-not-found');
   });
 
+  it('persists pending approvals across a restart', async () => {
+    const pending = runtime.approvals.open({ runId: 'r1', summary: 'buy BTC' });
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    const restarted = createTradingRuntime({ root, now: () => 3000 });
+    await restarted.recover();
+    expect(restarted.approvals.list()).toEqual([expect.objectContaining({ id: pending.id, status: 'pending' })]);
+  });
+
   it('rejects restarting a running run, lists runs and reads the log', async () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
