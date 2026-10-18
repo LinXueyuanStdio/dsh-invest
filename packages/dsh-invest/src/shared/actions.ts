@@ -30,6 +30,7 @@ export type ActionErrorCode =
   | 'script-error'
   | 'stale-revision'
   | 'superseded'
+  | 'human-only'
   | 'not-implemented';
 
 /** 参数 schema。刻意不引入 JSON Schema 依赖:第一版只需要形状,由消费方解释。 */
@@ -58,6 +59,8 @@ export interface InvestActionInfo {
   readonly name: string;
   /** 在哪一侧执行。 */
   readonly side: ActionSide;
+  /** 谁可以发起；缺省 agent。human 不进 list_actions，工具调用回 human-only。 */
+  readonly audience?: 'agent' | 'human';
   /** 一句话说明,进 `list_actions` 与工具描述。 */
   readonly title: string;
   /** 参数 schema,agent 靠它自检,宿主靠它预校验。 */
@@ -107,6 +110,7 @@ const RETRYABLE: Readonly<Record<ActionErrorCode, boolean>> = {
   'script-error': false,
   'stale-revision': false,
   superseded: false,
+  'human-only': false,
   'not-implemented': false,
 };
 
@@ -153,6 +157,7 @@ export function actionInfo(action: InvestAction): InvestActionInfo {
     title: action.title,
     args: action.args,
     idempotency: action.idempotency,
+    ...(action.audience === undefined ? {} : { audience: action.audience }),
     ...(action.autoOpen === undefined ? {} : { autoOpen: action.autoOpen }),
     ...(action.timeoutMs === undefined ? {} : { timeoutMs: action.timeoutMs }),
   };
