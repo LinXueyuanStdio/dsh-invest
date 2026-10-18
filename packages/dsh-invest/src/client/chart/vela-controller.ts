@@ -260,8 +260,18 @@ export interface VelaControllerOptions {
   readonly onStudiesChange?: (studies: Study[]) => void;
   /** 图表类型变化时上报新的 priceStyle。 */
   readonly onPriceStyleChange?: (priceStyle: string) => void;
+  /** 初始布局;多 cell 模式默认 `'1'`(仍有布局选择器),单图测试可传 `false`。 */
+  readonly initialLayout?: string | false;
+  /** Vela 状态文档的存储适配器;页面把它接到 chart.json。 */
+  readonly workspaceStorage?: {
+    get(key: string): string | null | Promise<string | null>;
+    set(key: string, value: string): void | Promise<void>;
+  };
   /** 批引擎(`run_script` 用);缺席时 `runScript` 报 `engine-missing`。 */
   readonly engine?: InvestEngine;
+  /** active cell 切换时上报(只更新 host header)。 */
+  readonly onActiveCellChange?: (symbol: string, timeframe: string) => void;
+
   /**
    * 用户在**图表自己的工具栏**里换了标的/周期(Vela 的 `market:changed`)。
    * 没有它,顶栏切市场就只改了画布、没改文档 —— 刷新一次就丢。
@@ -291,6 +301,10 @@ export function createVelaController(
   let unsubscribeConfig: (() => void) | undefined;
   let unsubscribeReplay: (() => void) | undefined;
   let unsubscribeMarket: (() => void) | undefined;
+  let unsubscribeActive: (() => void) | undefined;
+  let unsubscribeCreated: (() => void) | undefined;
+  let statusOff: (() => void) | undefined;
+  const statusListeners = new Set<(status: ChartStatus) => void>();
   let currentTheme: VelaThemeName = options.theme;
   let mounted = false;
   let destroyed = false;
@@ -350,19 +364,26 @@ export function createVelaController(
     return () => { for (const off of offs) off(); };
   }
 
-  /** 订阅三个装载事件,合成一个退订。 */
-  function watchStatus(callback: (status: ChartStatus) => void): () => void {
-    const chart = currentCell().chart;
+  /** 给所有状态监听者发一份快照。 */
+  function emitStatus(status: ChartStatus): void {
+    for (const callback of [...statusListeners]) callback(status);
+  }
+
+  /** 只订阅 active cell 的状态;切 cell 时旧订阅必须拆掉。 */
+  function attachStatus(): void {
+    statusOff?.();
+    statusOff = undefined;
+    if (cell === undefined) return;
+    const chart = cell.chart;
     const offs = [
-      chart.on('load:start', () => { callback({ kind: 'loading' }); }),
+      chart.on('load:start', () => { emitStatus({ kind: 'loading' }); }),
       chart.on(
         'load:end',
-        // 0 根 bar 不是"就绪但空":数据源没给出任何东西,重试才有意义。
-        ({ bars }) => { callback(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用' }); },
+        ({ bars }) => { emitStatus(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用' }); },
       ),
-      chart.on('data:unresolved', ({ symbol }) => { callback({ kind: 'unresolved', symbol }); }),
+      chart.on('data:unresolved', ({ symbol }) => { emitStatus({ kind: 'unresolved', symbol }); }),
     ];
-    return () => { for (const off of offs) off(); };
+    statusOff = () => { for (const off of offs) off(); };
   }
 
   /** 把文档里的一条指标铺回图上;原生指标与脚本指标走不同入口。 */
@@ -423,7 +444,10 @@ export function createVelaController(
       }
       installVelaExtensions();
       workspace = new VelaWorkspace(element, {
-        layout: false,
+        layout: options.initialLayout ?? '1',
+        ...(options.workspaceStorage === undefined
+          ? {}
+          : { persist: 'dsh-invest-workspace', storage: options.workspaceStorage }),
         symbol: options.symbol,
         timeframe: options.timeframe,
         theme: options.theme,
@@ -434,9 +458,8 @@ export function createVelaController(
           ? {}
           : { visibleRange: options.visibleRange }),
       });
-      // `layout: false` 固定一个槽位,它的身份就是 `c1` —— 这里没有"找不到"这种
-      // 可恢复的情况,拿不到就是 Vela 的构造契约变了(应该在测试里炸掉)。
-      cell = workspace.cell(CELL_ID)!;
+      // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
+      cell = workspace.active ?? workspace.cell(CELL_ID)!;
       mounted = true;
       for (const key of Object.keys(options.providers)) registeredProviders.add(key.toLowerCase());
 
@@ -448,14 +471,35 @@ export function createVelaController(
       if (options.config !== undefined) cell.chart.renderer.applyConfig(options.config);
       startThemeObserver();
 
-      if (options.onMarketChange !== undefined) {
+      const reportActive = (): void => {
+        if (cell === undefined) return;
+        options.onActiveCellChange?.(cell.symbol, cell.timeframe);
+        options.onMarketChange?.(cell.symbol, cell.timeframe);
+      };
+      if (typeof workspace.on === 'function') {
+        unsubscribeActive = workspace.on('cell:active', ({ id }) => {
+          cell = workspace?.cell(id) ?? cell;
+          attachMarket();
+          attachStatus();
+          emitStatus({ kind: 'loading' });
+          reportActive();
+        });
+        unsubscribeCreated = workspace.on('cell:created', () => {
+          // 新 cell 的 provider 已由共享 feed 提供;这里只让页面重新读 active 身份。
+          reportActive();
+        });
+      }
+
+      function attachMarket(): void {
+        if (options.onMarketChange === undefined || cell === undefined) return;
+        unsubscribeMarket?.();
         const report = options.onMarketChange;
-        // 只上报 Vela 真的换了市场(工具栏/键盘/上下文菜单都会走到这里);自己调
-        // `setMarket` 的恢复路径也会触发它,但那时标的没变,页面按值比较后不会重复提交。
         unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
           report(symbol, timeframe);
         });
       }
+      attachMarket();
+      options.onActiveCellChange?.(cell.symbol, cell.timeframe);
       if (options.onStudiesChange !== undefined) {
         const report = options.onStudiesChange;
         const offs = [
@@ -502,6 +546,13 @@ export function createVelaController(
       observer = undefined;
       unsubscribeMarket?.();
       unsubscribeMarket = undefined;
+      unsubscribeActive?.();
+      unsubscribeActive = undefined;
+      unsubscribeCreated?.();
+      unsubscribeCreated = undefined;
+      statusOff?.();
+      statusOff = undefined;
+      statusListeners.clear();
       unsubscribeStudies?.();
       unsubscribeStudies = undefined;
       unsubscribePriceStyle?.();
@@ -604,7 +655,15 @@ export function createVelaController(
     },
 
     onStatus(callback) {
-      return watchStatus(callback);
+      statusListeners.add(callback);
+      if (statusListeners.size === 1) attachStatus();
+      return () => {
+        statusListeners.delete(callback);
+        if (statusListeners.size === 0) {
+          statusOff?.();
+          statusOff = undefined;
+        }
+      };
     },
 
     screenshot() {
@@ -643,7 +702,11 @@ export function createVelaController(
     },
 
     setReplayWatermark(visible) {
-      workspace?.cell(CELL_ID)?.setReplayWatermarkVisible(visible);
+      (workspace?.active ?? cell)?.setReplayWatermarkVisible(visible);
+    },
+
+    getWorkspaceState() {
+      return workspace?.getState();
     },
 
     retry() {

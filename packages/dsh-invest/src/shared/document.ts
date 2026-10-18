@@ -84,6 +84,8 @@ export interface ChartDocument {
   priceStyle?: string;
   /** Vela 设置面板的外观配置(`renderer.getConfig()`)。 */
   config?: unknown;
+  /** Vela workspace 的完整状态(多 cell / 布局 / 同步 / 每格指标与画线)。 */
+  workspace?: unknown;
   /** 未知字段读取时保留(见文件头)。 */
   [key: string]: unknown;
 }

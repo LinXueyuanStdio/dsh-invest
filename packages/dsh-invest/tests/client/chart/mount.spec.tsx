@@ -118,6 +118,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
     destroyed = 0;
     cellArg: string | undefined;
     readonly cellObject: MockCell;
+    active: MockCell;
+    readonly handlers = new Map<string, Set<(payload?: unknown) => void>>();
 
     constructor(container: HTMLElement, options: Record<string, unknown>) {
       this.container = container;
@@ -127,6 +129,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
         String(options['symbol'] ?? ''),
         String(options['timeframe'] ?? ''),
       );
+      this.active = this.cellObject;
       vela.workspaces.push(this);
     }
 
@@ -137,6 +140,21 @@ vi.mock('@luxalgo/vela/workspace', () => {
 
     setTheme(theme: unknown): void {
       this.themes.push(theme);
+    }
+
+    on(event: string, cb: (payload?: unknown) => void): () => void {
+      const set = this.handlers.get(event) ?? new Set();
+      set.add(cb);
+      this.handlers.set(event, set);
+      return () => { set.delete(cb); };
+    }
+
+    emit(event: string, payload?: unknown): void {
+      for (const cb of this.handlers.get(event) ?? []) cb(payload);
+    }
+
+    getState(): unknown {
+      return { version: 1, layout: '1', charts: [] };
     }
 
     screenshot(): string | null {
@@ -189,6 +207,10 @@ interface MockWorkspaceLike {
   themes: unknown[];
   destroyed: number;
   cellArg: string | undefined;
+  active: MockWorkspaceLike['cellObject'];
+  handlers: Map<string, Set<(payload?: unknown) => void>>;
+  emit(event: string, payload?: unknown): void;
+  getState(): unknown;
   cellObject: {
     symbol: string;
     timeframe: string;
@@ -280,8 +302,41 @@ describe('挂载', () => {
     expect(ws.options['symbol']).toBe('BINANCE:ETHUSDT');
     expect(ws.options['timeframe']).toBe('240');
     expect(ws.options['theme']).toBe('dark');
-    // 单元 id 是约定:所有端口方法都作用在 `c1` 上。
-    expect(ws.cellArg).toBe('c1');
+    // 多 cell 后端口作用在 active cell;单图时 active 就是 `c1`。
+    expect(ws.active).toBe(ws.cellObject);
+    controller.destroy();
+  });
+
+  it('workspace 状态存储/active cell/状态订阅接到控制器', () => {
+    const storage = {
+      get: vi.fn(() => null),
+      set: vi.fn(),
+    };
+    const active = vi.fn();
+    const market = vi.fn();
+    const controller = createVelaController(container(), {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      workspaceStorage: storage,
+      onActiveCellChange: active,
+      onMarketChange: market,
+    });
+    controller.mount(container());
+    const ws = workspace();
+    expect(ws.options['persist']).toBe('dsh-invest-workspace');
+    expect(ws.options['storage']).toBe(storage);
+    expect(controller.getWorkspaceState()).toEqual({ version: 1, layout: '1', charts: [] });
+    expect(active).toHaveBeenLastCalledWith('BINANCE:BTCUSDT', '60');
+
+    const listener = vi.fn();
+    controller.onStatus(listener);
+    ws.emit('cell:active', { id: 'c1' });
+    expect(listener).toHaveBeenCalledWith({ kind: 'loading' });
+    ws.emit('cell:created', { id: 'c2' });
+    expect(market).toHaveBeenCalled();
     controller.destroy();
   });
 
