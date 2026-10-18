@@ -92,6 +92,8 @@ describe('trading actions', () => {
     expect(pause).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
     const cancel = await broker.dispatch('trade.cancel', { runId: run.id, clientOrderId: 'c1' }, {});
     expect(cancel).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    const signal = await broker.dispatch('signal.emit', { runId: run.id, instrumentId: 'BTC/USDT', kind: 'bar.close', digest: 'close', severity: 'info' }, {});
+    expect(signal).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
     const reconcile = await broker.dispatch('run.reconcile', { runId: run.id }, {});
     expect(reconcile).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
     await expect(broker.dispatch('run.reconcile', { runId: run.id }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });

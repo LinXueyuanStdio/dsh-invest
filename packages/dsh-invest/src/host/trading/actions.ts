@@ -256,7 +256,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { runId: string; instrumentId: string; kind: SignalKind; digest: string; severity: SignalSeverity; dedupeKey?: string; cooldownMs?: number };
-      return (await runtime(context)).emitSignal({
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      if (denied !== undefined) return denied;
+      return rt.emitSignal({
         id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: value.runId,
         instrumentId: value.instrumentId, kind: value.kind, at: Date.now(),
         pointer: { fromSeq: 0, toSeq: 0 }, digest: value.digest,
