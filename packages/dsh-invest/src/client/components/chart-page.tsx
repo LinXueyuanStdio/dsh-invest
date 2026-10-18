@@ -24,7 +24,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { LayoutGrid, Settings as SettingsIcon } from 'lucide-react';
+import { LayoutGrid, Settings as SettingsIcon, Wallet } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
@@ -837,6 +837,15 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
             </div>
           ) : null}
         </div>
+        <button
+          type="button"
+          className="dsh-invest-chart-trade"
+          aria-label={t('chart.action.portfolio')}
+          title={t('chart.action.portfolio')}
+          onClick={() => { getShell()?.navigate('portfolio'); }}
+        >
+          <Wallet size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>
         <button
           type="button"
           className="dsh-invest-chart-layout"
