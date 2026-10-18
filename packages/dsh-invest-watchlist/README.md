@@ -67,6 +67,25 @@ pnpm dev:web                                       # 重启 dsh web
 同 id 第二次注册抛错。详见核心 `README.md` 的「自选」一节与
 `docs/superpowers/plans/2026-10-19-dsh-invest-watchlist/WATCHLIST-SCHEMA.md`。
 
+## Cordis / DSH 能力对照
+
+| 能力 | 用法 |
+|---|---|
+| `ctx.effect` | 所有注册(tab、窗口、列、命令、快捷键、设置卡片)都返回 disposer;卸载时逐条撤销 |
+| `ctx.inject` | `sidebarRightTabs` / `locale` / `configForms` / `layout` / `invest` / `commandUi` / `shortcuts` / `notifications` / `tools` 全部动态注入,缺席只降级 |
+| `ctx.slots` | 静态注入;两阶段注册正文与标题席位(`sidebar.right.pane.tab` / `.title`) |
+| `ctx.invest` | 窗口类型 `watchlist:table`、内建列、行点击联动 `setActiveInstrument` |
+| `ctx.investWatchlist`(host) | 文档/文件/行情/订阅;四个 agent tools 从这里取数 |
+| `ctx.tools`(host) | `watchlist_list/add/remove/move`(默认 100 条分页,最大 500) |
+| `commandUi`(client) | `/watchlist`:先展开右侧栏再开 tab。host 的 `ctx.commands` 管命令执行文本,不是输入框 UI 动作,所以这里用 `commandUi`(旧部署保留 `commands` 降级) |
+| `shortcuts`(client) | `Mod+Shift+W`;已出现在宿主的快捷键速查里 |
+| `configForms` | 偏好卡片(刷新/密度/配色/默认分组);字段名与 host `Config` 由测试逐项比对 |
+| `locale` | 命名空间 `dsh-invest-watchlist`;中英字典 key/占位符由测试钉住 |
+| `theme` | 不直接调服务:样式全部用宿主主题令牌 + fallback,明暗切换由宿主令牌驱动(已用真实深色主题验证) |
+| `notifications` | 该部署没有全局通知服务;面板内有 `role=status` 提示。若服务存在,额外交给它 |
+| `webServer` / `workspaceRegistry` / `sessions` | 由核心持有:路由、工作区解析与访问门都在核心;插件只调 `/dsh-invest/watchlist` |
+| `ctx.authorization` | 不使用:自选路由沿用核心的 loopback + 会话门,没有额外的权限面 |
+
 ## 已知限制
 
 - **模拟盘口/日 K**：详情页的五档与日 K 是从行情派生的模拟视图，带「模拟」标注；
