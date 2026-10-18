@@ -383,6 +383,14 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('falls back to ids when run relations are missing', async () => {
+    const { api } = fakeApi({ runs: [run({ accountId: 'gone', portfolioId: 'lost' })] });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('gone · lost');
+    view.unmount();
+  });
+
   test('shows the run report timestamp', async () => {
     const { api } = fakeApi();
     api.readRunReport = async () => ({ asOf: 1000, metrics: { trades: 1 } });
