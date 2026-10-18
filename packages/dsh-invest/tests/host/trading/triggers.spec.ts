@@ -45,7 +45,7 @@ describe('trigger engine', () => {
     expect(triggers.states('r1')).toEqual([{ id: 't1', fireCount: 0 }]);
     triggers.observe({ instrumentId: 'BTC/USDT', price: 99, at: 1 });
     triggers.observe({ instrumentId: 'BTC/USDT', price: 100, at: 2 });
-    expect(triggers.states('r1')).toEqual([{ id: 't1', fireCount: 1, lastFiredAt: 2 }]);
+    expect(triggers.states('r1')).toEqual([{ id: 't1', fireCount: 1, lastFiredAt: 2, recentFires: [2] }]);
     expect(triggers.states('other')).toEqual([]);
     triggers.remove('t1');
     expect(triggers.states('r1')).toEqual([]);
@@ -58,6 +58,7 @@ describe('trigger engine', () => {
     expect(triggers.states('r1')).toEqual([{ id: 't1', fireCount: 2, lastFiredAt: 5 }]);
     expect(() => triggers.restoreStates([{ id: 't1', fireCount: -1 }])).toThrow('corrupt');
     expect(() => triggers.restoreStates([{ id: 't1', fireCount: 1, lastFiredAt: Number.NaN }])).toThrow('corrupt');
+    expect(() => triggers.restoreStates([{ id: 't1', fireCount: 1, recentFires: [1, Number.NaN] }])).toThrow('corrupt');
     const fresh = createTriggerEngine({ now: () => 1 });
     fresh.add(spec());
     fresh.restoreStates([{ id: 't1', fireCount: 0 }]);

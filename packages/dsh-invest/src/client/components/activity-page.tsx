@@ -190,11 +190,16 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.triggers')}</h3>
         <ul className="dsh-invest-trade-list">
-          {triggers.map((trigger) => (
-            <li key={trigger.id} className="dsh-invest-trade-muted">
-              {trigger.instrumentId} · {trigger.kind} · {trigger.threshold} · {t('trading.trigger.fired', { count: triggerStates.find((state) => state.id === trigger.id)?.fireCount ?? 0 })}
-            </li>
-          ))}
+          {triggers.map((trigger) => {
+            const state = triggerStates.find((item) => item.id === trigger.id);
+            const recent = state?.recentFires?.slice(-3).map((at) => new Date(at).toISOString().slice(11, 19)).join(', ') ?? '';
+            return (
+              <li key={trigger.id} className="dsh-invest-trade-muted">
+                {trigger.instrumentId} · {trigger.kind} · {trigger.threshold} · {t('trading.trigger.fired', { count: state?.fireCount ?? 0 })}
+                {recent === '' ? '' : ` · ${recent}`}
+              </li>
+            );
+          })}
           {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.noTriggers')}</li> : null}
         </ul>
       </section>

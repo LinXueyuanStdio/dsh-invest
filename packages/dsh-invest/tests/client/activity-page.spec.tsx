@@ -170,10 +170,10 @@ describe('ActivityPage', () => {
   test('shows trigger fire state', async () => {
     const client = api();
     client.listTriggers = async () => [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }, { id: 't2', runId: 'r1', instrumentId: 'ETH/USDT', kind: 'pct.change', threshold: 5, cooldownMs: 0 }];
-    client.listTriggerStates = async () => [{ id: 't1', fireCount: 2 }];
+    client.listTriggerStates = async () => [{ id: 't1', fireCount: 2, recentFires: [0] }];
     const view = mount(<ActivityPage t={t} api={client} />);
     await flush(() => {});
-    expect(view.text()).toContain('BTC/USDT · price.cross · 100 · fired {count}×');
+    expect(view.text()).toContain('BTC/USDT · price.cross · 100 · fired {count}× · 00:00:00');
     view.unmount();
   });
 
