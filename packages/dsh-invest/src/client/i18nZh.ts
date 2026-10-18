@@ -303,6 +303,9 @@ export const DICT_ZH = {
   'activity.approvals': '待审批',
   'activity.noApprovals': '没有待审批订单。',
 
+  'trading.account.mode': '执行模式',
+  'trading.account.executor': '执行器',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

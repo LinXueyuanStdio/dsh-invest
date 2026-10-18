@@ -3,7 +3,7 @@ import { PortfolioPage } from '../../src/client/components/portfolio-page.tsx';
 import { setSessionId } from '../../src/client/shell.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
-import { DEFAULT_RISK_LIMITS, type TradingRun } from '../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, type TradingAccount, type TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string): string => (DICT_EN as Record<string, string>)[key] ?? key;
@@ -34,6 +34,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async removeAccount() { calls.push('remove-account'); return {}; },
     async removeAccountFromPortfolio() { return {}; },
     async readAudit() { return []; },
+    async listExecutors() { return ['paper']; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
     async attachPortfolio() { calls.push('attach'); return {}; },
@@ -192,6 +193,28 @@ describe('PortfolioPage', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(calls).toContain('update-account');
+    view.unmount();
+  });
+
+  test('falls back to paper when no executor is registered', async () => {
+    const { api } = fakeApi();
+    api.listExecutors = async () => [];
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const select = view.query('select[aria-label="Executor"]') as HTMLSelectElement;
+    expect(select.value).toBe('paper');
+    view.unmount();
+  });
+
+  test('defaults a missing account risk mode to autonomous', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    const { defaultRiskMode: _ignored, ...accountWithoutRisk } = base.accounts.items[0]!;
+    api.readState = async () => ({ ...base, accounts: { items: [accountWithoutRisk as unknown as TradingAccount], revision: 1 } } as TradingState);
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const select = view.query('select[aria-label="Default risk mode"]') as HTMLSelectElement;
+    expect(select.value).toBe('autonomous');
     view.unmount();
   });
 

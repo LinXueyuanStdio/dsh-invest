@@ -101,6 +101,12 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts', { method: 'POST', rawBody: 'x'.repeat(1024 * 1024 + 1) })).resolves.toMatchObject({ status: 400 });
   });
 
+  it('lists registered executors', async () => {
+    await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: ['paper'] } });
+    await expect(call('/trading/executors', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/executors', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+  });
+
   it('probes an account connection', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1/test', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200, body: { ok: true, state: 'connected' } });

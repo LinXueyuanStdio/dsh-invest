@@ -109,6 +109,15 @@ export async function handleTradingRoute(
   const path = (route.split('?')[0] ?? route).slice('/trading'.length) || '/';
 
   try {
+    if (path === '/executors') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, { executors: runtime.executors.list().map((executor) => executor.id) });
+      return true;
+    }
+
     if (path === '/approvals') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
