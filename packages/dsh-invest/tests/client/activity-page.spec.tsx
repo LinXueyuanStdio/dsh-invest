@@ -19,6 +19,8 @@ function api(options: { fail?: boolean } = {}): TradingApi {
     },
     async readState() { return state; },
     async readRunJournal() { return { records: [{ type: 'signal', signal: { digest: 'B crossed 100' } }], lastSeq: 1, badTail: false }; },
+    async listTriggers() { return []; },
+    async listTriggerStates() { return []; },
     async listApprovals() { return []; },
   } as unknown as TradingApi;
 }
@@ -92,6 +94,8 @@ describe('ActivityPage', () => {
       async readAudit() { return [{}]; },
       async readState() { return { accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] }; },
     async readRunJournal() { return { records: [], lastSeq: 0, badTail: false }; },
+    async listTriggers() { return []; },
+    async listTriggerStates() { return []; },
     async listApprovals() { return []; },
     } as unknown as TradingApi;
     const view = mount(<ActivityPage t={t} api={empty} />);
@@ -161,6 +165,16 @@ describe('ActivityPage', () => {
     await flush(() => {});
     expect(none.text()).toContain('unavailable');
     none.unmount();
+  });
+
+  test('shows trigger fire state', async () => {
+    const client = api();
+    client.listTriggers = async () => [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }, { id: 't2', runId: 'r1', instrumentId: 'ETH/USDT', kind: 'pct.change', threshold: 5, cooldownMs: 0 }];
+    client.listTriggerStates = async () => [{ id: 't1', fireCount: 2 }];
+    const view = mount(<ActivityPage t={t} api={client} />);
+    await flush(() => {});
+    expect(view.text()).toContain('BTC/USDT · price.cross · 100 · fired {count}×');
+    view.unmount();
   });
 
   test('renders run audit separately and typed records', async () => {

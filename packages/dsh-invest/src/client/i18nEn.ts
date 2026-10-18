@@ -396,6 +396,9 @@ export const DICT_EN = {
 
   'trading.riskPolicies': 'Active risk policies',
 
+  'activity.triggers': 'Triggers',
+  'activity.noTriggers': 'No triggers for this run.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
