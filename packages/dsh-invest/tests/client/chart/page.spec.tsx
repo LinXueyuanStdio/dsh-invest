@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
 import { ChartPage, tickerForProvider } from '../../../src/client/components/chart-page.tsx';
+import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
 import { DICT_ZH } from '../../../src/client/i18n.ts';
@@ -445,6 +446,29 @@ describe('卸载', () => {
     resolveRead?.(okDocument(DEFAULT_CHART_DOCUMENT));
     await settle();
     expect(fake.created).toHaveLength(0);
+  });
+});
+
+describe('布局菜单', () => {
+  it('打开布局 popover;选预设/切同步都调控制器;onWorkspaceChange 更新计数', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    await flush(() => { (view.query('.dsh-invest-chart-layout') as HTMLButtonElement).click(); });
+    expect(document.querySelector('.dsh-invest-layout-popover')).not.toBeNull();
+    const preset = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-layout-preset')[4]!;
+    await flush(() => { preset.click(); });
+    expect(controller().calls.layouts).toContain('g2x2');
+    const toggle = document.querySelector<HTMLInputElement>('.dsh-invest-layout-sync-row input')!;
+    await flush(() => { toggle.click(); });
+    expect(controller().calls.sync).toContainEqual(['symbol', true]);
+    await flush(() => {
+      (controller().options['onWorkspaceChange'] as (info: WorkspaceInfo) => void)({
+        id: 'g2x2', label: '4', rows: 2, cols: 2, cells: 4, sync: {},
+      });
+    });
+    expect(view.query('.dsh-invest-chart-layout')?.textContent).toContain('4');
+    view.unmount();
   });
 });
 

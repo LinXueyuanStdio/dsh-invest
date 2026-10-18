@@ -558,6 +558,7 @@ const CSS = `
  * 那一个:图表页没有 .dsh-invest-root 这层包装,而 @container 不能作用于容器自己。
  */
 .dsh-invest-chart-root {
+  position: relative;
   container: dsh-invest-chart / inline-size;
   display: flex;
   flex-direction: column;
@@ -599,6 +600,155 @@ const CSS = `
   font-size: 11px;
   letter-spacing: 0.02em;
   color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-layout {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-chart-layout:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-layout-popover {
+  position: absolute;
+  top: 36px;
+  right: 10px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(370px, calc(100% - 20px));
+  max-height: min(520px, calc(100% - 48px));
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, #1b1b1b);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-layout-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-layout-popover-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dsh-invest-layout-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-layout-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-layout-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dsh-invest-layout-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-layout-preset:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-layout-preset[data-active="true"] {
+  border-color: var(--dsw-alias-brand-primary, #2962ff);
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-layout-preview {
+  display: grid;
+  gap: 2px;
+  width: 44px;
+  height: 30px;
+}
+
+.dsh-invest-layout-cell {
+  border: 1px solid var(--dsw-alias-label-tertiary, currentColor);
+  border-radius: 2px;
+}
+
+.dsh-invest-layout-count {
+  font-size: 10px;
+}
+
+.dsh-invest-layout-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-layout-subtitle {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  text-transform: uppercase;
+}
+
+.dsh-invest-layout-sync-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+
+.dsh-invest-layout-sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
 }
 
 .dsh-invest-chart-settings {

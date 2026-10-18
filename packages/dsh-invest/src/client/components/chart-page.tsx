@@ -24,7 +24,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { Settings as SettingsIcon } from 'lucide-react';
+import { LayoutGrid, Settings as SettingsIcon } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
@@ -38,12 +38,13 @@ import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
-import type { ChartController, ChartStatus } from '../chart/controller.ts';
+import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import { getShell, type ReadResult } from '../shell.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
+import { LayoutDialog } from './layout-dialog.tsx';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
 export interface ChartPageProps {
@@ -227,6 +228,10 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   /** 每次 +1 触发一次重新读取(对话框的重试入口)。 */
   const [settingsReload, setSettingsReload] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo>({
+    id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {},
+  });
   /** 一次性的告警文本(画线没保存、内容没恢复);比文档来源更该被看见。 */
   const [notice, setNotice] = useState<string | undefined>(undefined);
   /**
@@ -241,6 +246,8 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [detail, setDetail] = useState<string | undefined>(undefined);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
+  /** true 之后 Vela 的 workspace 文档是唯一写入者,root 字段不再重复提交。 */
+  const workspaceReadyRef = useRef(false);
   /** 平移/缩放与外观配置都是高频事件:合并成一次写盘。 */
   const viewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const configTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -327,6 +334,11 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     }
 
     let workspaceWrite: Promise<void> = Promise.resolve();
+    const queueWorkspaceWrite = (state: unknown): Promise<void> => {
+      const next = workspaceWrite.then(() => writeWorkspace(state));
+      workspaceWrite = next;
+      return next;
+    };
     const workspaceStorage = {
       async get() {
         try {
@@ -339,14 +351,11 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         }
       },
       set(_key: string, value: string) {
-        workspaceWrite = workspaceWrite.then(async () => {
-          try {
-            await writeWorkspace(JSON.parse(value) as unknown);
-          } catch (error) {
-            setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
-          }
+        const next = queueWorkspaceWrite(JSON.parse(value) as unknown).catch((error: unknown) => {
+          setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
         });
-        return workspaceWrite;
+        workspaceWrite = next;
+        return next;
       },
     };
 
@@ -519,6 +528,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
 
       const document = read.document;
       const hasWorkspace = document.workspace !== undefined;
+      workspaceReadyRef.current = hasWorkspace;
       let created: ChartController | undefined;
       try {
         const vela = await import('../chart/vela-controller.ts');
@@ -550,15 +560,25 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
               ...(viewIsUsable(document.view, document.timeframe) ? { visibleRange: document.view } : {}),
               ...(document.config === undefined ? {} : { config: document.config }),
             }),
-          onViewportChange: (from, to) => { scheduleView(from, to); },
-          onConfigChange: (config) => { scheduleConfig(config); },
-          onStudiesChange: (studies) => { void persistStudies(studies); },
+          onViewportChange: (from, to) => {
+            if (workspaceReadyRef.current) return;
+            scheduleView(from, to);
+          },
+          onConfigChange: (config) => {
+            if (workspaceReadyRef.current) return;
+            scheduleConfig(config);
+          },
+          onStudiesChange: (studies) => {
+            if (workspaceReadyRef.current) return;
+            void persistStudies(studies);
+          },
           onPriceStyleChange: (style) => {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
             setDocumentState(documentStateRef.current);
-            void persistPriceStyle(style);
+            if (!workspaceReadyRef.current) void persistPriceStyle(style);
           },
           engine: engines.get('pine'),
+          onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
           onActiveCellChange: (symbol, timeframe) => {
             documentStateRef.current = { ...documentStateRef.current, symbol, timeframe };
             setDocumentState(documentStateRef.current);
@@ -574,7 +594,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
              * 真正的那份。所以只有"确实换了市场"才提交。
              */
             if (previous.symbol === symbol && previous.timeframe === timeframe) return;
-            void persistMarket(symbol, timeframe);
+            if (!workspaceReadyRef.current) void persistMarket(symbol, timeframe);
           },
         });
         /*
@@ -617,6 +637,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         controller = created;
         controllerRef.current = created;
         created.mount(canvas);
+        setWorkspaceInfo(created.workspaceInfo());
       } catch (error) {
         created?.destroy();
         controller = undefined;
@@ -650,7 +671,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
        * 可能已经恢复),然后把整块 drawings 提交进一份从没读到过的文档 —— 真实的
        * 画线被静默覆盖。降级启动只画图,状态行会一直说明画线暂不保存。
        */
-      if (!degraded) {
+      if (!degraded && !hasWorkspace) {
         sync = createDrawingSync({
           controller: created,
           documents,
@@ -668,7 +689,12 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           try {
             await restore(created, document.drawings, document.studies);
             const state = created?.getWorkspaceState();
-            if (state !== undefined) await writeWorkspace(state);
+            if (state !== undefined) {
+              await queueWorkspaceWrite(state);
+              workspaceReadyRef.current = true;
+              sync?.stop();
+              sync = undefined;
+            }
           } catch (error) {
             setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
           }
@@ -813,6 +839,16 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         </div>
         <button
           type="button"
+          className="dsh-invest-chart-layout"
+          aria-label={t('layout.title')}
+          title={t('layout.title')}
+          onClick={() => { setLayoutOpen((open) => !open); }}
+        >
+          <LayoutGrid size={14} strokeWidth={1.8} aria-hidden="true" />
+          <span>{workspaceInfo.cells}</span>
+        </button>
+        <button
+          type="button"
           className="dsh-invest-chart-settings"
           aria-label={t('chart.toolbar.settings')}
           title={t('chart.toolbar.settings')}
@@ -821,6 +857,21 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
+      {layoutOpen ? (
+        <LayoutDialog
+          t={t}
+          layout={workspaceInfo}
+          onSelect={(id) => {
+            controllerRef.current?.setLayout(id);
+            setWorkspaceInfo((current) => controllerRef.current?.workspaceInfo() ?? current);
+          }}
+          onSync={(kind, enabled) => {
+            controllerRef.current?.setSync(kind, enabled);
+            setWorkspaceInfo((current) => controllerRef.current?.workspaceInfo() ?? current);
+          }}
+          onClose={() => { setLayoutOpen(false); }}
+        />
+      ) : null}
       <div className="dsh-invest-chart-canvas" ref={canvasRef} />
       {dialogOpen ? (
         <PreferencesDialog

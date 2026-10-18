@@ -505,6 +505,16 @@ describe('workspace 文档', () => {
     await microtasks();
   });
 
+  it('首次写 workspace 成功:状态提交后 root 同步停止', async () => {
+    fake.workspaceState = { layout: '1' };
+    const server = mountServer();
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(server.commits.some((commit) => commit.patch['workspace'] !== undefined)).toBe(true);
+    view.unmount();
+    await microtasks();
+  });
+
   it('首次写 workspace 失败:第一行提示,不假装已保存', async () => {
     fake.workspaceState = { layout: '1' };
     mountServer({ failCommit: true });
