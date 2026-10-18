@@ -6,6 +6,9 @@
  * @module tests/host/handler
  */
 
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { ROUTE_PREFIX, apply, createInvestHandler, name } from '../../src/index.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
@@ -231,6 +234,9 @@ describe('方法门与 404', () => {
       `POST ${ROUTE_PREFIX}/chart`,
       `GET ${ROUTE_PREFIX}/settings`,
       `PUT ${ROUTE_PREFIX}/settings`,
+      `GET ${ROUTE_PREFIX}/watchlist`,
+      `PUT ${ROUTE_PREFIX}/watchlist`,
+      `GET ${ROUTE_PREFIX}/watchlist/quotes`,
       `GET ${ROUTE_PREFIX}/update-check`,
       `GET ${ROUTE_PREFIX}/data/:venue/bars`,
     ]);
@@ -257,7 +263,7 @@ describe('apply 的接线', () => {
           const off = fn();
           if (typeof off === 'function') cleanups.push(off);
         },
-        inject(deps, fn) {
+        inject(deps: readonly string[], fn: (server: { get(name: string): unknown }) => void) {
           /*
            * Cordis 的语义是**依赖都在**才跑回调。替身必须照做:无条件调用会把
            * "服务缺席"这条路悄悄测成"服务在场",而那条路恰恰是降级逻辑的所在
@@ -268,7 +274,7 @@ describe('apply 的接线', () => {
             storageDomain: options.storageDomain,
           };
           if (deps.every((dep) => services[dep] !== undefined)) {
-            fn({ get: (name) => services[name] });
+            fn({ get: (name: string) => services[name] });
           }
           return { dispose() { /* 单条撤销 */ } };
         },
@@ -496,3 +502,131 @@ describe('插件数据源清单', () => {
     await Promise.resolve();
   });
 });
+
+describe('自选接线', () => {
+  test('没有接自选存储时 /watchlist 回 503(不是 404)', async () => {
+    const res = await callAsync(createInvestHandler(DEFAULT_PREFS) as Handler, { url: '/watchlist' });
+    expect(res.statusCode).toBe(503);
+    expect(json(res)['code']).toBe('not-implemented');
+  });
+
+  test('provide 抛错时 apply 不抛(服务提供失败只少一个能力面)', () => {
+    const ctx = {
+      effect() { /* 无 */ },
+      inject() { return { dispose() { /* 无 */ } }; },
+      provide() { throw new Error('already provided'); },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
+  });
+
+  test('apply 后用真实文件走一遍工作区 + 全局自选', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-wl-apply-'));
+    const home = await mkdtemp(join(tmpdir(), 'dsh-wl-home-'));
+    const previousWorkspace = process.env.DSH_INVEST_WORKSPACE;
+    const previousHome = process.env.HOME;
+    process.env.DSH_INVEST_WORKSPACE = root;
+    process.env.HOME = home;
+    try {
+      const { ctx, routes } = makeApplyCtx();
+      apply(ctx);
+      const handler = routes[0]!.handler;
+      // 工作区 GET:建文件并返回空文档。
+      const read = await callAsync(handler, { url: '/watchlist' });
+      expect(read.statusCode).toBe(200);
+      expect(json(read)['revision']).toBe(0);
+      const workspaceFile = join(root, '.dsh-invest', 'watchlist.json');
+      expect(JSON.parse(await readFile(workspaceFile, 'utf8'))).toMatchObject({ schemaVersion: 2 });
+
+      // 工作区 PUT:加一条,走真 store。
+      const body = JSON.stringify({
+        baseRevision: 0,
+        ops: [{ kind: 'add', items: [{ instrumentId: 'cn:600519', groupId: 'g-default' }] }],
+      });
+      const written = await callAsync(handler, { method: 'PUT', url: '/watchlist', body });
+      expect(written.statusCode).toBe(200);
+      expect(json(written)['revision']).toBe(1);
+      const disk = JSON.parse(await readFile(workspaceFile, 'utf8')) as { items: unknown[] };
+      expect(disk.items).toHaveLength(1);
+
+      // 全局 GET:落在 ~/.dsh-invest,不碰工作区文件。
+      const global = await callAsync(handler, { url: '/watchlist?scope=global' });
+      expect(global.statusCode).toBe(200);
+      const globalFile = join(home, '.dsh-invest', 'watchlist.json');
+      expect(JSON.parse(await readFile(globalFile, 'utf8'))).toMatchObject({ items: [] });
+
+      // 有 source(内置模拟)时 quotes 可用。
+      const quotes = await callAsync(handler, { url: '/watchlist/quotes?ids=cn:600519' });
+      expect(quotes.statusCode).toBe(200);
+      expect((json(quotes)['quotes'] as unknown as unknown[] | undefined)?.length).toBe(1);
+    } finally {
+      if (previousWorkspace === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previousWorkspace;
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+      await rm(root, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    }
+  }, 20_000);
+});
+
+/** 一张会灌 body 的异步请求。 */
+function callAsync(
+  handler: Handler,
+  options: { method?: string; url?: string; body?: string } = {},
+): Promise<FakeResponse> {
+  const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
+  const response = {
+    set statusCode(value: number) { res.statusCode = value; },
+    get statusCode() { return res.statusCode; },
+    setHeader(key: string, value: string) { res.headers[key] = value; },
+    end(body?: string) { res.body = body ?? ''; },
+  };
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const req = {
+    method: options.method ?? 'GET',
+    url: options.url ?? '/',
+    socket: { remoteAddress: '127.0.0.1' },
+    headers: {},
+    on(event: string, listener: (...args: unknown[]) => void) {
+      const list = listeners.get(event) ?? [];
+      list.push(listener);
+      listeners.set(event, list);
+      return undefined;
+    },
+  };
+  const done = (handler as unknown as (req: unknown, res: unknown) => Promise<void>)(req, response);
+  queueMicrotask(() => {
+    if (options.body !== undefined) {
+      for (const listener of listeners.get('data') ?? []) listener(options.body);
+    }
+    for (const listener of listeners.get('end') ?? []) listener();
+  });
+  return Promise.resolve(done).then(() => new Promise((resolve) => { setTimeout(() => resolve(res), 5); }));
+}
+
+/** 一个只提供 webServer 的 ctx(与 apply 段的 makeCtx 同形)。 */
+function makeApplyCtx(): {
+  ctx: Parameters<typeof apply>[0];
+  routes: Array<{ kind: string; path: string; handler: Handler }>;
+} {
+  const routes: Array<{ kind: string; path: string; handler: Handler }> = [];
+  return {
+    routes,
+    ctx: {
+      effect() { /* 无 */ },
+      provide() { /* 无 */ },
+      inject(deps: readonly string[], fn: (server: { get(name: string): unknown }) => void) {
+        if (!deps.includes('webServer')) return { dispose() { /* 无 */ } };
+        fn({
+          get: () => ({
+            register(route: { kind: string; path: string; handler: Handler }) {
+              routes.push(route);
+              return () => { /* 撤销 */ };
+            },
+          }),
+        });
+        return { dispose() { /* 无 */ } };
+      },
+    } as never,
+  };
+}

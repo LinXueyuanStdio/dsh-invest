@@ -343,3 +343,28 @@ describe('快照与订阅', () => {
     expect(warnings[0]).toContain('工作空间: 订阅者抛错,已隔离(读错字段)');
   });
 });
+
+describe('自选扩展面', () => {
+  it('能力清单含 watchlist,服务面暴露同一个注册表', () => {
+    const { service } = makeService();
+    expect(service.features).toContain('watchlist');
+    expect(service.watchlist.features).toContain('watchlist:columns');
+    const dispose = service.watchlist.registerColumn({
+      id: 'test:pe',
+      title: 'PE',
+      width: 64,
+      cell: () => null,
+    });
+    expect(service.watchlist.snapshot().columns.map((one) => one.id)).toEqual(['test:pe']);
+    dispose();
+    expect(service.watchlist.snapshot().columns).toEqual([]);
+  });
+
+  it('加一列不会让所有窗口快照换新(自选与窗口两个生命周期)', () => {
+    const { service } = makeService();
+    const scope = globalScope();
+    const first = service.getSnapshot(scope);
+    service.watchlist.registerColumn({ id: 'test:pe', title: 'PE', width: 64, cell: () => null });
+    expect(service.getSnapshot(scope)).toBe(first);
+  });
+});

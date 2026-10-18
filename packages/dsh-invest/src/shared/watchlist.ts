@@ -1,0 +1,439 @@
+/**
+ * 自选(观察列表)的共享契约。
+ *
+ * ## 这里存的是**用户意图**,不是行情
+ *
+ * `WatchlistDocument` 只回答「用户把哪些标的放进了哪些分组、顺序/备注/置顶/列宽
+ * 是什么」。价格、涨跌幅、成交额、盘口、分时/K 线全部在 `WatchlistQuote` 里,
+ * 由 host 的 quote source 现取,永远不落进 `watchlist.json`。
+ *
+ * 这条边界不是洁癖:价格一旦进文件,「昨天收盘」与「今天最新」就会在同一个字段上
+ * 打架,而文件是用户可编辑、可迁移、可导入导出的 —— 一份带价格的文档在任何一次
+ * 导入之后都会变成一份**看起来可信的假行情**。
+ *
+ * ## membership 而不是「股票列表」
+ *
+ * `WatchlistItem` 是 membership(某只票在某个分组里的一条记录),`id` 是它自己的
+ * 稳定 id。同一只票可以在「核心自选」与「半导体」各有一条 membership:
+ * 从半导体删掉它不该把它从核心自选里一起删掉。详情见 `WATCHLIST-SCHEMA.md`。
+ *
+ * @module dsh-invest/shared/watchlist
+ */
+
+import type { InstrumentId } from './market/ids.ts';
+
+/**
+ * `watchlist.json` 的当前 schema 版本。
+ *
+ * `1` 是早期形状(没有 membership id / labels / view),由 host 的 `shape.ts` 迁移;
+ * `>2` 一律 `not-implemented`,**不猜**向前兼容。
+ */
+export const WATCHLIST_SCHEMA_VERSION = 2;
+
+/**
+ * 客户端扩展面(`ctx.invest.watchlist`)的能力清单。
+ *
+ * 与 `INVEST_FEATURES` 同样的纪律:**只增不减**;子插件按它探测,不比较版本号。
+ */
+export const WATCHLIST_FEATURES = [
+  /** `registerColumn`:给主表加一列。 */
+  'watchlist:columns',
+  /** `registerRowAction`:给右键/行菜单加一个动作。 */
+  'watchlist:rowActions',
+  /** `registerDetailTab`:给详情面板加一个 tab。 */
+  'watchlist:detailTabs',
+  /** `registerQuoteSource`(host):给自选提供行情。 */
+  'watchlist:quoteSources',
+  /** `on(...)`:订阅 select/add/remove/move/import 事件。 */
+  'watchlist:events',
+] as const;
+
+/**
+ * host 服务的能力清单。
+ *
+ * 与客户端面分开:一个部署可能有文档存储而没有 quote source(反之亦然),
+ * 子插件要看的是**它需要的那一个**能力,而不是服务在不在。
+ */
+export const WATCHLIST_HOST_FEATURES = [
+  /** `get` / `replace` / `commit`。 */
+  'watchlist:document',
+  /** `getQuotes` + `registerQuoteSource`。 */
+  'watchlist:quotes',
+  /** `subscribe`(doc 变更通知)。 */
+  'watchlist:changes',
+] as const;
+
+/**
+ * 文档的安全上限。
+ *
+ * 刻意**不是** 1,000:自选可以很长,10,000 行必须能读写。上限只是防止一次
+ * 误导入把 JSON 变成几百 MB 的护栏,默认值远大于任何真实自选。
+ */
+export const WATCHLIST_LIMITS = {
+  /** `items[]` 上限。 */
+  items: 50_000,
+  /** `groups[]` 上限。 */
+  groups: 1_000,
+  /** 文件字节上限(8 MB)。 */
+  bytes: 8 * 1024 * 1024,
+  /** 行情一次请求的 instrument 数上限(可见窗口远小于它)。 */
+  quoteBatch: 500,
+} as const;
+
+/** 分组颜色。用语义 token,不存 hex —— hex 在宿主换主题后就不对了。 */
+export type WatchlistGroupColor = 'accent' | 'blue' | 'green' | 'red' | 'muted';
+
+/** 一个分组。最多两级;`parentId` 必须指向同文件的另一个分组。 */
+export interface WatchlistGroup {
+  /** 稳定 id,不可复用。 */
+  readonly id: string;
+  /** 显示名。 */
+  readonly name: string;
+  /** 二级分组的父 id;顶层为 `null`。 */
+  readonly parentId: string | null;
+  /** 同层排序。 */
+  readonly order: number;
+  /** 可选颜色 token。 */
+  readonly color?: WatchlistGroupColor;
+}
+
+/** membership id。React key / remove / move 都用它,而不是 `instrumentId`。 */
+export type WatchlistMembershipId = string;
+
+/** 一条自选记录(某只票在某个分组里的一次 membership)。 */
+export interface WatchlistItem {
+  /** membership id。 */
+  readonly id: WatchlistMembershipId;
+  /** 标的身份(不可读的稳定 id,不是代码)。 */
+  readonly instrumentId: InstrumentId;
+  /** 所属分组;必须存在。 */
+  readonly groupId: string;
+  /** 组内排序。 */
+  readonly order: number;
+  /** 组内置顶。缺省 false。 */
+  readonly pinned?: boolean;
+  /** 备注;只属于这条 membership。 */
+  readonly note?: string;
+  /** 用户标签;不是行情分类。 */
+  readonly tags?: readonly string[];
+  /** 加入时间(epoch ms)。 */
+  readonly addedAt: number;
+}
+
+/**
+ * 显示名缓存。
+ *
+ * 行情还没到时界面先显示名字/代码;行情到了以行情为准。它**不是**权威,
+ * 可以丢、可以重建,而且**不允许**出现任何价格字段。
+ */
+export interface WatchlistLabel {
+  /** 代码,例如 `600519`。 */
+  readonly code: string;
+  /** 名称,例如 `贵州茅台`。 */
+  readonly name: string;
+  /** 市场,例如 `SH`。 */
+  readonly market?: string;
+  /** 缓存时间(epoch ms)。 */
+  readonly updatedAt: number;
+}
+
+/** 排序方向。 */
+export type WatchlistSortDirection = 'asc' | 'desc';
+
+/** 本自选自己的排序。 */
+export interface WatchlistSort {
+  /** 列 id;未知 id 由界面回落到默认。 */
+  readonly key: string;
+  readonly dir: WatchlistSortDirection;
+}
+
+/** 一列的视图状态。 */
+export interface WatchlistColumnView {
+  /** 列 id(内建列或插件列)。未知 id **保留**,插件卸载后不丢。 */
+  readonly id: string;
+  /** 非负的显示顺序。 */
+  readonly order: number;
+  /** 宽度;界面夹到 40–600。 */
+  readonly width: number;
+  /** 是否显示。 */
+  readonly visible: boolean;
+}
+
+/** 本自选自己的视图状态(列 + 排序)。 */
+export interface WatchlistView {
+  readonly sort: WatchlistSort;
+  readonly columns: readonly WatchlistColumnView[];
+}
+
+/** `watchlist.json` 的完整形状。 */
+export interface WatchlistDocument {
+  readonly schemaVersion: 2;
+  /** 每次写 +1;CAS 用它。 */
+  readonly revision: number;
+  /** 创建时间(epoch ms)。 */
+  readonly createdAt: number;
+  /** 最后一次写的时间(epoch ms)。 */
+  readonly updatedAt: number;
+  readonly groups: readonly WatchlistGroup[];
+  /** membership 列表,不是「股票主数据」。 */
+  readonly items: readonly WatchlistItem[];
+  /** 显示名缓存;可选。 */
+  readonly labels?: Readonly<Record<string, WatchlistLabel>>;
+  /** 本自选的列/排序;可选。 */
+  readonly view?: WatchlistView;
+}
+
+/**
+ * 一次行情读取的结果条目。
+ *
+ * `providerId` / `asOf` / `fetchedAt` / `stale` 是**元数据**,不是文档字段:
+ * 界面据它们显示「刷新于 / 已过期」,但它们永远不落盘。
+ */
+export interface WatchlistQuote {
+  readonly instrumentId: InstrumentId;
+  /** 代码(行情优先于 labels)。 */
+  readonly code?: string;
+  /** 名称(行情优先于 labels)。 */
+  readonly name?: string;
+  /** 市场。 */
+  readonly market?: string;
+  readonly price: number;
+  readonly prevClose: number;
+  /** 涨跌幅(百分数,例如 1.23 表示 +1.23%)。 */
+  readonly pct: number;
+  /** 涨跌额。 */
+  readonly chg: number;
+  readonly amount?: number;
+  readonly turnover?: number;
+  readonly vr?: number;
+  /** 分时序列(收盘价),只取可见窗口。 */
+  readonly spark?: readonly number[];
+  /** 行情来源 id(`<plugin>:<local>`)。 */
+  readonly providerId: string;
+  /** 行情自身的时间。 */
+  readonly asOf: number;
+  /** 取到这份行情的时间。 */
+  readonly fetchedAt: number;
+  /** 是否过期。 */
+  readonly stale: boolean;
+}
+
+/** 自选文档的作用域。`workspace` 是绝对路径(服务端解析,不信客户端)。 */
+export type WatchlistScope =
+  | { readonly kind: 'workspace'; readonly workspace: string }
+  | { readonly kind: 'global' };
+
+/** 一次行情查询。 */
+export interface WatchlistQuoteQuery {
+  readonly scope: WatchlistScope;
+  readonly instrumentIds: readonly InstrumentId[];
+  /** 这个 scope 的文档里有哪些 membership(quote source 可据此补 code/name)。 */
+  readonly items?: readonly WatchlistItem[];
+  readonly labels?: Readonly<Record<string, WatchlistLabel>>;
+}
+
+/**
+ * 行情来源。
+ *
+ * `quote` 是必需的最小面;`panel` 给详情页的盘口/五档用,可选 —— 缺了详情页
+ * 只显示「暂无盘口」,而不是整块失效。
+ */
+export interface WatchlistQuoteSource {
+  /** 必须 `<plugin>:<local>`。 */
+  readonly id: string;
+  /** 批量行情。只应查询传入的 instrument(通常是可见窗口)。 */
+  quote(query: WatchlistQuoteQuery): Promise<readonly WatchlistQuote[]>;
+  /** 可选:单只标的的盘口快照。 */
+  panel?(query: WatchlistQuoteQuery): Promise<readonly WatchlistQuote[]>;
+}
+
+/** 文档来源。界面据此说清「现在这份是从哪来的」。 */
+export type WatchlistDocumentSource = 'file' | 'backup' | 'default';
+
+/** 文档读取结果(三态 + 来源)。 */
+export type WatchlistReadResult =
+  | {
+      readonly ok: true;
+      readonly document: WatchlistDocument;
+      readonly source: WatchlistDocumentSource;
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'invalid' | 'unreadable' | 'not-implemented' | 'too-large';
+      readonly message: string;
+      /** 是否可以「修好文件/恢复备份后重试」。 */
+      readonly retryable: boolean;
+    };
+
+/** 一次写入的结论。 */
+export type WatchlistCommit =
+  | { readonly ok: true; readonly document: WatchlistDocument }
+  | {
+      readonly ok: false;
+      readonly code: 'stale-revision' | 'invalid' | 'too-large' | 'io-error' | 'unavailable';
+      readonly message: string;
+      /** 冲突时文件当前的 revision(调用方据此重读)。 */
+      readonly revision?: number;
+    };
+
+/** 行情读取结果。 */
+export type WatchlistQuoteResult =
+  | { readonly ok: true; readonly quotes: readonly WatchlistQuote[] }
+  | {
+      readonly ok: false;
+      readonly code: 'quote-source-missing' | 'quote-failed';
+      readonly message: string;
+    };
+
+/** 新增一条 membership 的入参(服务端分配 id/order/addedAt)。 */
+export interface WatchlistAddition {
+  readonly instrumentId: InstrumentId;
+  readonly groupId: string;
+  readonly note?: string;
+  readonly tags?: readonly string[];
+  readonly pinned?: boolean;
+}
+
+/** 一次批量写入的操作。所有操作在**同一把 revision 锁**下原子应用。 */
+export type WatchlistOp =
+  | { readonly kind: 'add'; readonly items: readonly WatchlistAddition[] }
+  | { readonly kind: 'remove'; readonly itemIds: readonly string[] }
+  | { readonly kind: 'remove-instrument'; readonly instrumentId: InstrumentId }
+  | { readonly kind: 'move'; readonly itemIds: readonly string[]; readonly groupId: string }
+  | { readonly kind: 'pin'; readonly itemIds: readonly string[]; readonly pinned: boolean }
+  | { readonly kind: 'view'; readonly view: WatchlistView }
+  | {
+      /** 浅合并(导入/整表编辑/一次改多项)。数组字段整块替换。 */
+      readonly kind: 'patch';
+      readonly patch: Partial<Pick<WatchlistDocument, 'groups' | 'items' | 'labels' | 'view'>>;
+    };
+
+/**
+ * host 半的自选服务面(`ctx.investWatchlist`)。
+ *
+ * 所有写操作都带 `baseRevision`:两个窗口同时编辑时,后到的那个拿到
+ * `stale-revision`,必须重读而不是覆盖。
+ */
+export interface WatchlistHostService {
+  /** 能力清单(见 {@link WATCHLIST_HOST_FEATURES})。 */
+  readonly features: readonly string[];
+  /** 读文档(三态 + 来源)。 */
+  get(scope: WatchlistScope): Promise<WatchlistReadResult>;
+  /** 整份替换(导入/重置)。 */
+  replace(
+    scope: WatchlistScope,
+    document: WatchlistDocument,
+    baseRevision: number,
+  ): Promise<WatchlistCommit>;
+  /** 新增 membership;`(groupId,instrumentId)` 重复会被拒。 */
+  add(
+    scope: WatchlistScope,
+    items: readonly WatchlistAddition[],
+    baseRevision: number,
+  ): Promise<WatchlistCommit>;
+  /** 按 membership id 删除。 */
+  remove(
+    scope: WatchlistScope,
+    itemIds: readonly string[],
+    baseRevision: number,
+  ): Promise<WatchlistCommit>;
+  /** 删除一只标的的**所有** membership。 */
+  removeInstrument(
+    scope: WatchlistScope,
+    instrumentId: InstrumentId,
+    baseRevision: number,
+  ): Promise<WatchlistCommit>;
+  /** 改 membership 的 groupId(不是复制)。 */
+  move(
+    scope: WatchlistScope,
+    itemIds: readonly string[],
+    groupId: string,
+    baseRevision: number,
+  ): Promise<WatchlistCommit>;
+  /** 一次应用多个操作(HTTP 的 PUT 用这条,保证顺序与原子性)。 */
+  commit(
+    scope: WatchlistScope,
+    ops: readonly WatchlistOp[],
+    baseRevision: number,
+  ): Promise<WatchlistCommit>;
+  /** 订阅某个作用域的文档变更。 */
+  subscribe(scope: WatchlistScope, listener: () => void): () => void;
+  /** 注册行情来源;同 id 第二次注册抛错。 */
+  registerQuoteSource(source: WatchlistQuoteSource): () => void;
+  /** 取行情;没有 source 时返回 `quote-source-missing`。 */
+  getQuotes(scope: WatchlistScope, instrumentIds: readonly InstrumentId[]): Promise<WatchlistQuoteResult>;
+}
+
+/**
+ * 价格类字段名。
+ *
+ * 文档里出现其中任何一个就是 `invalid` —— 包括 `labels` 里。故意把 `volume`
+ * 也列进来:成交量同样不是用户意图。
+ */
+export const WATCHLIST_PRICE_FIELDS = [
+  'price',
+  'pct',
+  'chg',
+  'amount',
+  'turnover',
+  'vr',
+  'prevClose',
+  'open',
+  'high',
+  'low',
+  'volume',
+  'bid',
+  'ask',
+] as const;
+
+/** 贡献 id 的命名空间规则:`<plugin>:<local>`,两段都非空。 */
+const CONTRIBUTION_ID = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/;
+
+/**
+ * 一个贡献 id 是否带合法命名空间。
+ * @param id - 待检查的 id。
+ * @returns 合法时为 true。
+ */
+export function isWatchlistContributionId(id: string): boolean {
+  return CONTRIBUTION_ID.test(id);
+}
+
+/**
+ * 递归找出对象里出现的价格类字段名(fixture 审计与解析共用)。
+ *
+ * 只认**键名**,不做数值校验:一个叫 `price` 的字符串同样危险 —— 它会在下一次
+ * 有人把它当数字用的时候变成 `NaN`。
+ * @param value - 待检查的值。
+ * @param path - 递归路径(错误消息用)。
+ * @returns 第一个命中的 `路径.字段`,没有时为 undefined。
+ */
+export function findPriceField(value: unknown, path = '$'): string | undefined {
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const hit = findPriceField(value[index], `${path}[${index}]`);
+      if (hit !== undefined) return hit;
+    }
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  for (const [key, inner] of Object.entries(value)) {
+    if ((WATCHLIST_PRICE_FIELDS as readonly string[]).includes(key)) return `${path}.${key}`;
+    const hit = findPriceField(inner, `${path}.${key}`);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
+/**
+ * 审计一份值,发现价格字段就抛错。
+ *
+ * 生产路径**不**在渲染期调用它(那是解析器的职责);它是测试与导入前的最后一道
+ * 断言:任何一份即将落盘的文档都不该带价格。
+ * @param raw - 待审计的值。
+ */
+export function assertNoPriceFields(raw: unknown): void {
+  const hit = findPriceField(raw);
+  if (hit !== undefined) {
+    throw new TypeError(`自选文档不允许包含行情字段(${hit})`);
+  }
+}

@@ -275,8 +275,8 @@ describe('挂载', () => {
     expect(vela.workspaces).toHaveLength(1);
     const ws = workspace();
     expect(ws.container).toBe(el);
-    // 单图模式:网格不能变(否则用户会把画线拖到不存在的第二格里)。
-    expect(ws.options['layout']).toBe(false);
+    // 默认是 `'1'`(单 cell,但仍保留布局选择器);单图模式需显式传 false。
+    expect(ws.options['layout']).toBe('1');
     expect(ws.options['symbol']).toBe('BINANCE:ETHUSDT');
     expect(ws.options['timeframe']).toBe('240');
     expect(ws.options['theme']).toBe('dark');
