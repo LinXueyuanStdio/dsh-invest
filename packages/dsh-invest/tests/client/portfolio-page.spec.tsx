@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { PortfolioPage } from '../../src/client/components/portfolio-page.tsx';
 import { setSessionId } from '../../src/client/shell.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
-import type { CreateAccountInput, TradingApi, TradingState } from '../../src/client/trading-api.ts';
+import type { CreateAccountInput, PlaceOrderInput, TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import { DEFAULT_RISK_LIMITS, type TradingAccount, type TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -53,7 +53,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async pauseRun() { calls.push('pause'); return run({ status: 'paused' }); },
     async stopRun() { calls.push('stop'); return run({ status: 'stopped' }); },
     async resumeRun() { calls.push('resume'); return run(); },
-    async placeOrder(input?: { approvalId?: string }) { calls.push(input?.approvalId === undefined ? 'order' : 'order-approved'); return input?.approvalId === undefined && options.pending === true ? { approval: { id: 'ap1', runId: 'r1', summary: 'buy', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 } } : {}; },
+    async placeOrder(input?: PlaceOrderInput) { calls.push(input?.approvalId === undefined ? 'order' : 'order-approved'); return input?.approvalId === undefined && options.pending === true ? { approval: { id: 'ap1', runId: 'r1', summary: 'buy', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 } } : {}; },
     async cancelApproval() { calls.push('cancel'); return true; },
     async decideApproval() { calls.push('decide'); return { id: 'ap1', runId: 'r1', summary: 'buy', order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 1 }, createdAt: 1, status: 'approved', expiresAt: Date.now() + 60_000 }; },
     async listApprovals() { return []; },
@@ -383,11 +383,34 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('sends reduceOnly with the order', async () => {
+    const { api } = fakeApi();
+    let captured: PlaceOrderInput | undefined;
+    api.placeOrder = async (input) => { captured = input; return {}; };
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const checkbox = view.query('input[type="checkbox"]') as HTMLInputElement;
+    await flush(() => { checkbox.click(); });
+    const order = [...view.queryAll('button')].find((button) => button.textContent === 'Place order')!;
+    await click(order);
+    expect(captured).toMatchObject({ reduceOnly: true });
+    view.unmount();
+  });
+
   test('falls back to ids when run relations are missing', async () => {
     const { api } = fakeApi({ runs: [run({ accountId: 'gone', portfolioId: 'lost' })] });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
     expect(view.text()).toContain('gone · lost');
+    view.unmount();
+  });
+
+  test('shows an empty risk policy list', async () => {
+    const { api } = fakeApi();
+    api.listRiskPolicies = async () => [];
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('Nothing yet.');
     view.unmount();
   });
 
