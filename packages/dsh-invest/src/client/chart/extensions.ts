@@ -277,7 +277,7 @@ export function installVelaExtensions(): void {
   registerWidgetAction({
     id: 'dsh-invest.replay',
     target: 'topbar',
-    label: 'Replay',
+    label: copy('回放', 'Replay'),
     icon: 'dsh-replay',
     iconOnly: true,
     align: 'left',
@@ -304,7 +304,7 @@ export function installVelaExtensions(): void {
   registerWidgetAction({
     id: 'dsh-invest.replay-from-here',
     target: 'context:body',
-    label: 'Replay from here',
+    label: copy('从这里回放', 'Replay from here'),
     icon: 'dsh-replay',
     order: -20,
     run: (ctx) => {
@@ -317,7 +317,7 @@ export function installVelaExtensions(): void {
   registerLegendAction({
     id: 'dsh-invest.indicator-source',
     icon: 'dsh-pine',
-    tooltip: 'Open source in Pine Editor',
+    tooltip: copy('在 Pine 编辑器中打开源码', 'Open source in Pine Editor'),
     when: (indicator) => indicator.source !== undefined,
     run: (ctx, indicator) => {
       pendingPineSource = indicator.source;
