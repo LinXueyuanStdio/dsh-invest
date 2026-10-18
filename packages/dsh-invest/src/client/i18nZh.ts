@@ -417,6 +417,8 @@ export const DICT_ZH = {
 
   'trading.readOnly': '只读：这个 Portfolio 挂在另一个会话，交易按钮已禁用。',
 
+  'activity.expired': '已过期',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
