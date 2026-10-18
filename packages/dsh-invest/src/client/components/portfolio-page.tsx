@@ -190,6 +190,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     event.preventDefault();
     void perform(() => client!.placeOrder({
       runId: selectedRun, instrumentId, side, qty: Number(qty), limitPrice: Number(price),
+      approval: 'allowed-once',
     }), 'trading.order.placed');
   }
 

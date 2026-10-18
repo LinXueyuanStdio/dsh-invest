@@ -362,7 +362,9 @@ export async function handleTradingRoute(
       const result = await runtime.placeOrder({
         runId,
         intent: parsed.value,
-        approval: raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : 'allowed-once',
+        approval: raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable'
+          ? raw.approval
+          : 'unavailable',
       });
       send(res, result.ok ? 200 : statusOf(result.code), result);
       return true;
