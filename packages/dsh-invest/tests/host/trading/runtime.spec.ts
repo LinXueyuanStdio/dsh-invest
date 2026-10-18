@@ -257,6 +257,7 @@ describe('trading runtime', () => {
     await seed();
     await expect(runtime.updateAccount('a1', { defaultRiskMode: 'human-approval' })).resolves.toMatchObject({ value: { defaultRiskMode: 'human-approval' } });
     expect((await runtime.accounts.read()).items[0]?.defaultRiskMode).toBe('human-approval');
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'account.updated')).toBe(true);
     await expect(runtime.updateAccount('missing', { label: 'x' })).rejects.toThrow('account-not-found');
   });
 
@@ -266,6 +267,7 @@ describe('trading runtime', () => {
     expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBe('s1');
     await expect(runtime.detachPortfolio('pf1')).resolves.toMatchObject({ revision: expect.any(Number) });
     expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBeUndefined();
+    expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['portfolio.attached', 'portfolio.detached']));
     await expect(runtime.attachPortfolio('missing', 's1')).rejects.toThrow('portfolio-not-found');
     await expect(runtime.detachPortfolio('missing')).rejects.toThrow('portfolio-not-found');
   });

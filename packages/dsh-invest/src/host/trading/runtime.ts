@@ -441,7 +441,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (current === undefined) throw new Error('account-not-found');
       const parsed = parseAccount({ ...current, ...patch });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
-      return accounts.update(accountId, patch, snapshot.revision);
+      const result = await accounts.update(accountId, patch, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.updated', accountId, fields: Object.keys(patch), at: now() })}\n`);
+      return result;
     },
 
     async testAccount(accountId) {
@@ -490,10 +492,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         ...(current.activeAccountId === accountId ? { activeAccountId: undefined } : {}),
       });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
-      return portfolios.update(portfolioId, {
+      const result = await portfolios.update(portfolioId, {
         accountIds,
         ...(current.activeAccountId === accountId ? { activeAccountId: undefined } : {}),
       }, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.account.removed', portfolioId, accountId, at: now() })}\n`);
+      return result;
     },
 
     async readAudit(limit = 100) {
@@ -519,14 +523,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (current === undefined) throw new Error('portfolio-not-found');
       const parsed = parsePortfolio({ ...current, attachedSessionId: sessionId });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
-      return portfolios.update(portfolioId, { attachedSessionId: sessionId }, snapshot.revision);
+      const result = await portfolios.update(portfolioId, { attachedSessionId: sessionId }, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.attached', portfolioId, sessionId, at: now() })}\n`);
+      return result;
     },
 
     async detachPortfolio(portfolioId) {
       const snapshot = await portfolios.read();
       const current = snapshot.items.find((item) => item.id === portfolioId);
       if (current === undefined) throw new Error('portfolio-not-found');
-      return portfolios.update(portfolioId, { attachedSessionId: undefined }, snapshot.revision);
+      const result = await portfolios.update(portfolioId, { attachedSessionId: undefined }, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.detached', portfolioId, at: now() })}\n`);
+      return result;
     },
 
     async setKillSwitch(runId, latched) {
