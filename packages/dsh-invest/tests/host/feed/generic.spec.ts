@@ -97,6 +97,30 @@ describe('createVenues', () => {
   });
 });
 
+describe('每个源自己的代理', () => {
+  it('全局 / 不使用 / 专用代理分别生效', async () => {
+    const endpoints: string[] = [];
+    const settings = normalizeSettings({
+      proxy: { enabled: true, url: 'http://global.test:7890' },
+      builtins: [
+        { id: 'binance', proxy: { mode: 'custom', url: 'http://binance.test:1111' } },
+        { id: 'coinbase', proxy: { mode: 'none' } },
+      ],
+    });
+    const feed = createHostFeedFor(settings, {
+      fetchImpl: async () => ({ status: 200, json: async () => [] }),
+      createProxy: (endpoint) => {
+        endpoints.push(`${endpoint.host}:${endpoint.port}`);
+        return async () => ({ status: 200, json: async () => [] });
+      },
+    });
+    for (const venue of ['binance', 'coinbase', 'hyperliquid']) {
+      await feed.bars({ venue, ticker: 'BTC', timeframe: '60', limit: 2 }).catch(() => undefined);
+    }
+    expect(endpoints).toEqual(['binance.test:1111', 'global.test:7890']);
+  });
+});
+
 describe('renderUrlTemplate', () => {
   const query = { ticker: 'BTC/USD', timeframe: 'D', from: 10, to: 20, limit: 30 };
 
