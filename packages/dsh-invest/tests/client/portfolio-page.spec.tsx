@@ -330,6 +330,17 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('disables starting a stopped run', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    api.readState = async () => ({ ...base, runs: base.runs.map((run) => ({ ...run, status: 'stopped' as const })) } as TradingState);
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('Stopped');
+    expect([...view.queryAll('button')].some((button) => button.textContent === 'Start')).toBe(false);
+    view.unmount();
+  });
+
   test('shows a latched kill switch from the persisted run', async () => {
     const { api } = fakeApi();
     const base = state();
@@ -507,12 +518,23 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
-  test('starts a stopped run', async () => {
+  test('starts a created run', async () => {
+    const created = fakeApi({ runs: [run({ status: 'created' })] });
+    const view = mount(<PortfolioPage t={t} api={created.api} />);
+    await flush(() => {});
+    await click(view.queryAll('.dsh-invest-trade-actions button')[0]!);
+    expect(created.calls).toContain('start');
+    view.unmount();
+  });
+
+  test('keeps a stopped run stopped', async () => {
     const stopped = fakeApi({ runs: [run({ status: 'stopped' })] });
     const view = mount(<PortfolioPage t={t} api={stopped.api} />);
     await flush(() => {});
     await click(view.queryAll('.dsh-invest-trade-actions button')[0]!);
-    expect(stopped.calls).toContain('start');
+    expect(stopped.calls).not.toContain('start');
+    expect(view.text()).toContain('Stopped');
+    expect((view.queryAll('.dsh-invest-trade-actions button')[1] as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
 
