@@ -108,6 +108,29 @@ describe('PortfolioPage', () => {
     setSessionId(undefined);
   });
 
+  test('reports a missing session and detaches an attached portfolio', async () => {
+    setSessionId(undefined);
+    const first = fakeApi();
+    const missing = mount(<PortfolioPage t={t} api={first.api} />);
+    await flush(() => {});
+    await click(missing.query('.dsh-invest-trade-attach button'));
+    expect(missing.text()).toContain('no session id');
+    missing.unmount();
+
+    setSessionId('s1');
+    const second = fakeApi();
+    second.api.readState = async () => {
+      const base = state();
+      return { ...base, portfolios: { items: [{ ...base.portfolios.items[0]!, attachedSessionId: 's1' }], revision: 1 } } as TradingState;
+    };
+    const attached = mount(<PortfolioPage t={t} api={second.api} />);
+    await flush(() => {});
+    await click(attached.query('.dsh-invest-trade-attach button'));
+    expect(second.calls).toContain('detach');
+    attached.unmount();
+    setSessionId(undefined);
+  });
+
   test('creates a portfolio and a run', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
