@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createRiskRegistry } from '../../../src/host/trading/risk.ts';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import type { Signal } from '../../../src/shared/trading/index.ts';
 import {
@@ -299,6 +300,18 @@ describe('trading runtime', () => {
     await runtime.portfolios.create(second.value, 1);
     const run = await runtime.createRun({ portfolioId: 'pf2', accountId: 'a2', name: 'two', slug: 'two' });
     await expect(runtime.startRun(run.id)).rejects.toThrow('executor-missing');
+  });
+
+  it('runs plugin risk policies registered through the shared registry', async () => {
+    await seed();
+    const registry = createRiskRegistry();
+    registry.register({ id: 'test:deny', evaluate: () => ({ decision: 'deny', code: 'plugin-deny', detail: 'nope' }) });
+    const rt = createTradingRuntime({ root, now: () => 1000, riskPolicies: registry });
+    await expect(rt.riskPolicies.list().map((policy) => policy.id)).toContain('test:deny');
+    const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    await rt.startRun(run.id);
+    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'plugin-deny' });
   });
 
   it('rejects a second unfinished run on the same account', async () => {

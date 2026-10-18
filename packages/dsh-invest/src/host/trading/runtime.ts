@@ -34,7 +34,7 @@ import { createRunJournal, type JournalKind, type RunJournal } from './journal.t
 import { createTriggerEngine } from './triggers.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperExecutor, type PaperPosition } from './paper.ts';
-import { createCoreLimitsPolicy } from './risk.ts';
+import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
 
 /** 建 Run 的输入。 */
 export interface CreateRunInput {
@@ -61,6 +61,7 @@ export interface TradingRuntime {
   readonly accounts: CollectionStore<TradingAccount>;
   readonly portfolios: CollectionStore<Portfolio>;
   readonly executors: ExecutorRegistry;
+  readonly riskPolicies: RiskRegistry;
   createRun(input: CreateRunInput): Promise<TradingRun>;
   startRun(runId: string, approval?: ApprovalOutcome): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
@@ -96,6 +97,8 @@ export interface TradingRuntimeOptions {
   readonly wakeup?: () => WakeupSink | undefined;
   /** 共享执行器注册表；缺省时每个 runtime 自己建一个（测试/单工作区）。 */
   readonly executors?: ExecutorRegistry;
+  /** 共享风控注册表；缺省时每个 runtime 自己建一个并注入 core:limits。 */
+  readonly riskPolicies?: RiskRegistry;
 }
 
 /** Run 的 resume 元信息。 */
@@ -171,6 +174,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     idOf: (portfolio) => portfolio.id,
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
+  const riskPolicies = options.riskPolicies ?? createRiskRegistry();
+  if (!riskPolicies.list().some((policy) => policy.id === 'core:limits')) {
+    riskPolicies.register(createCoreLimitsPolicy());
+  }
   const executors = options.executors ?? createExecutorRegistry();
   if (executors.get('paper') === undefined) {
     executors.register({
@@ -252,6 +259,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     accounts,
     portfolios,
     executors,
+    riskPolicies,
 
     async createRun(input) {
       const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);
@@ -313,7 +321,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
       runs.set(next.id, next);
       await save(next);
-      gates.set(next.id, createOrderGate({ policies: [createCoreLimitsPolicy()], executor, journal: journalOf(next), now }));
+      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor, journal: journalOf(next), now }));
       await journalOf(next).log(`run.started run=${next.id}`);
       return next;
     },
