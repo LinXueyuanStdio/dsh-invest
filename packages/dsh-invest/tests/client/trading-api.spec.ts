@@ -103,8 +103,8 @@ describe('trading api', () => {
   });
 
   it('reads an account summary', async () => {
-    const { api } = apiWith({ summary: { cash: 1, positionsValue: 2, equity: 3, pnl: 2 } });
-    await expect(api.accountSummary('a1')).resolves.toEqual({ cash: 1, positionsValue: 2, equity: 3, pnl: 2 });
+    const { api } = apiWith({ summary: { cash: 1, positionsValue: 2, equity: 3, pnl: 2, dayPnl: 1 } });
+    await expect(api.accountSummary('a1')).resolves.toEqual({ cash: 1, positionsValue: 2, equity: 3, pnl: 2, dayPnl: 1 });
     await expect(apiWith({}).api.accountSummary('a1')).rejects.toThrow('缺 summary');
   });
 

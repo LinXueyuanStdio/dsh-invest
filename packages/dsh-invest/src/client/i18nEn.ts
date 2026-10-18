@@ -406,6 +406,8 @@ export const DICT_EN = {
   'trading.error.reduceOnlyNoPosition': 'A reduce-only order needs an existing position.',
   'trading.error.reduceOnlyNoShort': 'Paper does not support shorts, so a reduce-only buy is rejected.',
 
+  'trading.account.dayPnl': 'Today',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

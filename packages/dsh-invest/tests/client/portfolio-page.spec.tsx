@@ -42,7 +42,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async addTrigger() { calls.push('add-trigger'); return { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, cooldownMs: 0 }; },
     async removeTrigger() { calls.push('remove-trigger'); return true; },
     async accountPositions() { return []; },
-    async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0 }; },
+    async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
     async setActiveAccount() { calls.push('active'); return {}; },
@@ -432,10 +432,10 @@ describe('PortfolioPage', () => {
 
   test('shows cash, equity and pnl', async () => {
     const { api } = fakeApi();
-    api.accountSummary = async () => ({ cash: 400, positionsValue: 660, equity: 1060, pnl: 60 });
+    api.accountSummary = async () => ({ cash: 400, positionsValue: 660, equity: 1060, pnl: 60, dayPnl: 5 });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    expect(view.text()).toContain('Cash 400.00 · Equity 1060.00 · PnL 60.00');
+    expect(view.text()).toContain('Cash 400.00 · Equity 1060.00 · PnL 60.00 · Today 5.00');
     view.unmount();
   });
 

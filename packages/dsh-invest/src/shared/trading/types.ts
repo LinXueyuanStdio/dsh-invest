@@ -148,4 +148,6 @@ export interface AccountSummary {
   readonly positionsValue: number;
   readonly equity: number;
   readonly pnl: number;
+  /** 当日盈亏，按 UTC 日切。 */
+  readonly dayPnl: number;
 }
