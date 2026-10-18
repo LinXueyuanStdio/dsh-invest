@@ -550,6 +550,16 @@ describe('trading runtime', () => {
     await expect(runtime.testAccount('a3')).resolves.toMatchObject({ ok: false, code: 'probe-unsupported' });
   });
 
+  it('returns empty orders when the run account is gone', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'gone', slug: 'gone' });
+    await runtime.startRun(run.id);
+    await runtime.stopRun(run.id);
+    await runtime.removeAccount('a1');
+    await expect(runtime.openOrders(run.id)).resolves.toEqual([]);
+    await expect(runtime.cancelOrder(run.id, 'c1')).resolves.toBe(false);
+  });
+
   it('removes an idle account from portfolios and audits it', async () => {
     await seed();
     await expect(runtime.readAudit()).resolves.toEqual([]);
@@ -697,6 +707,8 @@ describe('trading runtime', () => {
       id: 'sim', modes: ['testnet', 'live'],
       async place() { return {}; },
       async snapshot() { return { cash: 5000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 90, markPrice: 100, notional: 100 }] }; },
+      async openOrders() { return [{ id: 'o1' }]; },
+      async cancel() { return true; },
     });
     const base = account();
     const external = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet', limits: { ...base.limits, maxPositionNotional: 150 } });
@@ -713,6 +725,9 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
+    await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
+    await expect(runtime.cancelOrder(run.id, 'o1')).resolves.toBe(true);
+    await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
   });
 
   it('refuses to start a live account on a paper executor', async () => {

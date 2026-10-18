@@ -99,6 +99,8 @@ export interface TradingRuntime {
   positions(accountId: string): readonly PaperPosition[];
   accountPositions(accountId: string): Promise<readonly PositionView[]>;
   accountSummary(accountId: string): Promise<AccountSummary>;
+  openOrders(runId: string): Promise<readonly unknown[]>;
+  cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
 }
 
 /** 构造参数。 */
@@ -945,6 +947,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     positions(accountId) {
       return paper.positions(accountId);
+    },
+
+    async openOrders(runId) {
+      const run = runOrThrow(runId);
+      const snapshot = await accounts.read();
+      const account = snapshot.items.find((item) => item.id === run.accountId);
+      if (account === undefined) return [];
+      const executor = executors.get(account.executorId);
+      return executor?.openOrders === undefined ? [] : await executor.openOrders(account);
+    },
+
+    async cancelOrder(runId, clientOrderId) {
+      const run = runOrThrow(runId);
+      const snapshot = await accounts.read();
+      const account = snapshot.items.find((item) => item.id === run.accountId);
+      if (account === undefined) return false;
+      const executor = executors.get(account.executorId);
+      return executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId);
     },
 
     async accountSummary(accountId) {

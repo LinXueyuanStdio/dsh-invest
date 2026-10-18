@@ -65,6 +65,8 @@ describe('trading actions', () => {
     expect(reduced).toMatchObject({ ok: true, result: { ok: true } });
     const history = await broker.dispatch('trade.history', { runId: run.id }, {}) as { result: { records: Array<{ type: string; intent?: { reduceOnly?: boolean } }> } };
     expect(history.result.records.some((record) => record.type === 'intent' && record.intent?.reduceOnly === true)).toBe(true);
+    await expect(broker.dispatch('trade.open_orders', { runId: run.id }, {})).resolves.toMatchObject({ ok: true, result: [] });
+    await expect(broker.dispatch('trade.cancel', { runId: run.id, clientOrderId: 'c1' }, {})).resolves.toMatchObject({ ok: true, result: false });
     const status = await broker.dispatch('run.status', { runId: run.id }, {});
     expect(status).toMatchObject({ ok: true, result: { status: 'running' } });
   });
