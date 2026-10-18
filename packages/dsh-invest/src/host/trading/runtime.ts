@@ -109,7 +109,7 @@ function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<
 }
 
 /** 初始 result。 */
-function emptyResult(run: TradingRun): Record<string, unknown> {
+function emptyResult(run: TradingRun, startingEquity = 0): Record<string, unknown> {
   return {
     schemaVersion: 1,
     runId: run.id,
@@ -117,8 +117,8 @@ function emptyResult(run: TradingRun): Record<string, unknown> {
     lastTransactionSeq: 0,
     data: { providerId: run.dataProviderId, from: run.createdAt, to: run.createdAt },
     metrics: {
-      startingEquity: 0,
-      equity: 0,
+      startingEquity,
+      equity: startingEquity,
       pnl: 0,
       returnPct: 0,
       maxDrawdownPct: 0,
@@ -197,6 +197,28 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     await journalOf(run).replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
   }
 
+  async function refreshResult(run: TradingRun, account: TradingAccount): Promise<void> {
+    const journal = journalOf(run);
+    const transactions = await journal.read('transactions');
+    const fills = transactions.records.filter((record) => record.type === 'fill');
+    const positions = paper.positions(run.accountId);
+    const cost = positions.reduce((sum, position) => sum + position.qty * position.avgPrice, 0);
+    const cash = paper.cash(run.accountId);
+    const equity = cash + cost;
+    const startingEquity = account.balance ?? 0;
+    const pnl = equity - startingEquity;
+    await journal.replaceSnapshot('result.json', {
+      schemaVersion: 1, runId: run.id, asOf: now(), lastTransactionSeq: transactions.lastSeq,
+      data: { providerId: run.dataProviderId, from: run.createdAt, to: now() },
+      metrics: {
+        startingEquity, equity, pnl,
+        returnPct: startingEquity === 0 ? 0 : (pnl / startingEquity) * 100,
+        maxDrawdownPct: 0, trades: fills.length, winRate: 0, fees: 0,
+        exposurePct: equity === 0 ? 0 : (cost / equity) * 100,
+      },
+    });
+  }
+
   function runOrThrow(runId: string): TradingRun {
     const run = runs.get(runId);
     if (run === undefined) throw new Error('run-not-found');
@@ -241,7 +263,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       for (const kind of ['events', 'transactions', 'positions', 'audit'] as const) {
         await store.append(`${pathOf(run)}/${kind}.jsonl`, '');
       }
-      await journal.replaceSnapshot('result.json', emptyResult(run));
+      await journal.replaceSnapshot('result.json', emptyResult(run, account.balance ?? 0));
       await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
       await save(run, { events: 0, transactions: 0, positions: 0, audit: 0 });
       await journal.append('audit', { type: 'run.created', runId: run.id, accountId: account.id });
@@ -319,6 +341,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           dedupeKey: `fill:${input.intent.clientOrderId}`, cooldownMs: 0, severity: 'attention',
         });
       }
+      if (input.dryRun !== true) await refreshResult(run, account);
       if (input.dryRun !== true && !result.ok && result.code !== 'run-not-running') {
         await this.emitSignal({
           id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: run.id,
