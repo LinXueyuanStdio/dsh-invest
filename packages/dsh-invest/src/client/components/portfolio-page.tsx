@@ -387,6 +387,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     void perform(() => client!.removeAccountFromPortfolio(portfolio.id, accountId), 'trading.portfolio.accountRemoved');
   }
 
+  function reconcileRun(run: TradingRun): void {
+    void perform(async () => {
+      const result = await client!.reconcileRun(run.id);
+      if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed'));
+    }, 'trading.reconcile.done');
+  }
+
   function setActiveAccount(portfolioId: string, accountId: string): void {
     void perform(() => client!.setActiveAccount(portfolioId, accountId), 'trading.portfolio.activeSaved');
   }
@@ -575,6 +582,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                         ? <button type="button" disabled>{t('trading.run.stopped')}</button>
                         : <button type="button" disabled={busy} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
                     {run.status === 'stopped' ? null : <button type="button" disabled={busy} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>}
+                    <button type="button" disabled={busy} onClick={() => { reconcileRun(run); }}>{t('trading.reconcile')}</button>
                     <button type="button" disabled={busy} onClick={() => { toggleKill(run); }}>{t(run.killSwitch === true || killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>
                   </span>
                 </li>
