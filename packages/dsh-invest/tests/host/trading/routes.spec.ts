@@ -70,6 +70,12 @@ describe('trading routes', () => {
     await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 403, body: { code: 'not-operator' } });
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+    const triggerBody = { runId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' };
+    await expect(call('/trading/triggers', { method: 'POST', body: triggerBody })).resolves.toMatchObject({ status: 403 });
+    const addedTrigger = await call('/trading/triggers', { method: 'POST', body: triggerBody, headers: { 'x-dsh-invest-session': 's1' } });
+    const triggerId = addedTrigger.body.trigger.id as string;
+    await expect(call(`/trading/triggers/${triggerId}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/triggers/${triggerId}`, { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
     const summary = await call('/trading/accounts/a1/summary');
     expect(summary).toMatchObject({ status: 200, body: { summary: { cash: 400, equity: 1000, pnl: 0, dayPnl: 0 } } });
     await expect(call('/trading/accounts/a1/summary', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
@@ -82,7 +88,8 @@ describe('trading routes', () => {
     await expect(call(`/trading/runs/${runId}/open-orders`)).resolves.toMatchObject({ status: 200, body: { orders: [] } });
     await expect(call(`/trading/runs/${runId}/reconcile`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { result: { ok: true } } });
     await expect(call(`/trading/runs/${runId}/reconcile`)).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/orders/c1`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { cancelled: false } });
+    await expect(call(`/trading/runs/${runId}/orders/c1`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/runs/${runId}/orders/c1`, { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { cancelled: false } });
     await expect(call(`/trading/runs/${runId}/orders/c1`)).resolves.toMatchObject({ status: 405 });
     await expect(call(`/trading/runs/${runId}/open-orders`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
     const journal = await call(`/trading/runs/${runId}/journal?kind=transactions&limit=1`);
@@ -200,6 +207,20 @@ describe('trading routes', () => {
     const cancelId = cancellable.body.approval.id as string;
     await expect(call(`/trading/approvals/${cancelId}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { cancelled: true } });
     await expect(call(`/trading/approvals/${cancelId}`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+  });
+
+  it('restricts approval decisions to the operator session', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'Session', slug: 'session-run', riskMode: 'human-approval', sessionId: 's1' } });
+    const runId = created.body.run.id as string;
+    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200 });
+    const pending = await call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } });
+    const approvalId = pending.body.approval.id as string;
+    await expect(call(`/trading/approvals/${approvalId}/decide`, { method: 'POST', body: { outcome: 'allowed-once' } })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/approvals/${approvalId}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/approvals/${approvalId}/decide`, { method: 'POST', body: { outcome: 'allowed-once' }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
   });
 
   it('removes an account from portfolios and exposes the workspace audit', async () => {

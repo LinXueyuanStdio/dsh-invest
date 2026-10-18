@@ -204,7 +204,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { runId: string; id?: string; instrumentId: string; kind: 'price.cross' | 'pct.change'; threshold: number; direction?: 'above' | 'below'; referencePrice?: number; cooldownMs?: number };
-      return await (await runtime(context)).addTrigger({
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      if (denied !== undefined) return denied;
+      return await rt.addTrigger({
         id: value.id ?? `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: value.runId, instrumentId: value.instrumentId, kind: value.kind,
         threshold: value.threshold, ...(value.direction === undefined ? {} : { direction: value.direction }),

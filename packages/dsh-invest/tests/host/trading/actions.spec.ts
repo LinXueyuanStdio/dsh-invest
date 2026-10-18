@@ -127,7 +127,7 @@ describe('trading actions', () => {
     if (!created.ok) throw new Error('create failed');
     const run = created.result as { id: string; sessionId: string };
     expect(run.sessionId).toBe('s1');
-    const trigger = await broker.dispatch('trigger.add', { runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }, {});
+    const trigger = await broker.dispatch('trigger.add', { runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }, { sessionId: 's1' });
     expect(trigger).toMatchObject({ ok: true, result: { id: expect.stringMatching(/^trig_/) } });
   });
 
