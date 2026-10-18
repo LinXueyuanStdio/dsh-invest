@@ -102,6 +102,12 @@ describe('trading api', () => {
     await expect(empty.api.accountPositions('a1')).resolves.toEqual([]);
   });
 
+  it('reads an account summary', async () => {
+    const { api } = apiWith({ summary: { cash: 1, positionsValue: 2, equity: 3, pnl: 2 } });
+    await expect(api.accountSummary('a1')).resolves.toEqual({ cash: 1, positionsValue: 2, equity: 3, pnl: 2 });
+    await expect(apiWith({}).api.accountSummary('a1')).rejects.toThrow('缺 summary');
+  });
+
   it('lists, adds and removes triggers', async () => {
     const list = apiWith({ triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC', kind: 'price.cross', threshold: 1, cooldownMs: 0 }] });
     await expect(list.api.listTriggers('r1')).resolves.toHaveLength(1);

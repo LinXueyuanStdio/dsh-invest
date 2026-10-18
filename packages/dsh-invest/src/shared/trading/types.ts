@@ -141,3 +141,11 @@ export interface PositionView {
   readonly markPrice: number;
   readonly notional: number;
 }
+
+/** 账户聚合视图。 */
+export interface AccountSummary {
+  readonly cash: number;
+  readonly positionsValue: number;
+  readonly equity: number;
+  readonly pnl: number;
+}

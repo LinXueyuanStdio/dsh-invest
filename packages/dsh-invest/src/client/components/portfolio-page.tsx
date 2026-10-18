@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
-import type { PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
+import type { AccountSummary, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
@@ -165,6 +165,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
   const [positions, setPositions] = useState<readonly PositionView[]>([]);
+  const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   const [triggerInstrument, setTriggerInstrument] = useState('BTC/USDT');
   const [triggerThreshold, setTriggerThreshold] = useState('100');
   const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
@@ -218,10 +219,15 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     const run = state?.runs.find((item) => item.id === selectedRun);
     if (run === undefined) {
       setPositions([]);
+      setSummary(undefined);
       return undefined;
     }
     let cancelled = false;
-    void client.accountPositions(run.accountId).then((next) => { if (!cancelled) setPositions(next); }).catch(() => { if (!cancelled) setPositions([]); });
+    void Promise.all([client.accountPositions(run.accountId), client.accountSummary(run.accountId)]).then(([nextPositions, nextSummary]) => {
+      if (cancelled) return;
+      setPositions(nextPositions);
+      setSummary(nextSummary);
+    }).catch(() => { if (!cancelled) { setPositions([]); setSummary(undefined); } });
     return () => { cancelled = true; };
   }, [client, selectedRun, state?.runs]);
 
@@ -629,6 +635,11 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
 
           <section className="dsh-invest-trade-section">
             <h3>{t('trading.positions')}</h3>
+            {summary === undefined ? null : (
+              <p className="dsh-invest-trade-muted">
+                {t('trading.account.cash')} {summary.cash.toFixed(2)} · {t('trading.account.equity')} {summary.equity.toFixed(2)} · {t('trading.account.pnl')} {summary.pnl.toFixed(2)}
+              </p>
+            )}
             <ul className="dsh-invest-trade-list">
               {positions.map((position) => (
                 <li key={position.instrumentId} className="dsh-invest-trade-muted">

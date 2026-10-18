@@ -70,6 +70,8 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true });
+    await expect(runtime.accountSummary('a1')).resolves.toMatchObject({ cash: 9400, equity: 10000, pnl: 0 });
+    await expect(runtime.accountSummary('missing')).rejects.toThrow('account-not-found');
   });
 
   it('enforces position and daily limits with live paper exposure', async () => {

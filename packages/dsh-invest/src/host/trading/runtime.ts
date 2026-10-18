@@ -24,6 +24,7 @@ import {
   type Signal,
   type TradingAccount,
   type TradingRun,
+  type AccountSummary,
   type PositionView,
   type TriggerSpec,
   type TriggerState,
@@ -97,6 +98,7 @@ export interface TradingRuntime {
   observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
   positions(accountId: string): readonly PaperPosition[];
   accountPositions(accountId: string): Promise<readonly PositionView[]>;
+  accountSummary(accountId: string): Promise<AccountSummary>;
 }
 
 /** 构造参数。 */
@@ -267,7 +269,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const cash = paper.cash(run.accountId, account.balance ?? 10_000);
     const equity = cash + cost;
     const stats = await accountStats(account);
-    const startingEquity = account.balance ?? 0;
+    const startingEquity = account.balance ?? 10_000;
     const pnl = equity - startingEquity;
     await journal.replaceSnapshot('result.json', {
       schemaVersion: 1, runId: run.id, asOf: now(), lastTransactionSeq: transactions.lastSeq,
@@ -333,7 +335,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
     }
     fills.sort((a, b) => a.at - b.at);
-    let cash = account.balance ?? 0;
+    let cash = account.balance ?? 10_000;
     const open = new Map<string, { qty: number; avgPrice: number }>();
     const last = new Map<string, number>();
     let peak = cash;
@@ -383,7 +385,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       consecutiveLosses,
       filledNotional,
       acceptedOrders,
-      pnl: equity - (account.balance ?? 0),
+      pnl: equity - (account.balance ?? 10_000),
       wins,
       losses,
     };
@@ -460,7 +462,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       for (const kind of ['events', 'transactions', 'positions', 'audit'] as const) {
         await store.append(`${pathOf(run)}/${kind}.jsonl`, '');
       }
-      await journal.replaceSnapshot('result.json', emptyResult(run, account.balance ?? 0));
+      await journal.replaceSnapshot('result.json', emptyResult(run, account.balance ?? 10_000));
       await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
       await save(run, { events: 0, transactions: 0, positions: 0, audit: 0 });
       await journal.append('audit', { type: 'run.created', runId: run.id, accountId: account.id });
@@ -874,6 +876,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     positions(accountId) {
       return paper.positions(accountId);
+    },
+
+    async accountSummary(accountId) {
+      const snapshot = await accounts.read();
+      const account = snapshot.items.find((item) => item.id === accountId);
+      if (account === undefined) throw new Error('account-not-found');
+      const positionsValue = paper.positions(accountId).reduce((sum, position) => sum + position.qty * (marks.get(position.instrumentId) ?? position.avgPrice), 0);
+      const cash = paper.cash(accountId, account.balance ?? 10_000);
+      const equity = cash + positionsValue;
+      return { cash, positionsValue, equity, pnl: equity - (account.balance ?? 10_000) };
     },
 
     async accountPositions(accountId) {
