@@ -25,7 +25,7 @@ function state(runs: TradingRun[] = [run()]): TradingState {
   } as unknown as TradingState;
 }
 
-function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs?: TradingRun[] } = {}) {
+function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs?: TradingRun[]; pending?: boolean } = {}) {
   const calls: string[] = [];
   const api = {
     async readState() { if (options.fail === true) throw new Error('offline'); return state(options.runs); },
@@ -43,7 +43,9 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async pauseRun() { calls.push('pause'); return run({ status: 'paused' }); },
     async stopRun() { calls.push('stop'); return run({ status: 'stopped' }); },
     async resumeRun() { calls.push('resume'); return run(); },
-    async placeOrder() { calls.push('order'); return {}; },
+    async placeOrder(input?: { approvalId?: string }) { calls.push(input?.approvalId === undefined ? 'order' : 'order-approved'); return input?.approvalId === undefined && options.pending === true ? { approval: { id: 'ap1', runId: 'r1', summary: 'buy', createdAt: 1, status: 'pending' } } : {}; },
+    async decideApproval() { calls.push('decide'); return { id: 'ap1', runId: 'r1', summary: 'buy', createdAt: 1, status: 'approved' }; },
+    async listApprovals() { return []; },
     async setKillSwitch() { calls.push('kill'); return undefined; },
     async readRunReport() { return { metrics: { trades: 1, equity: 1000, pnl: 0, exposurePct: 60 } }; },
     async readRunJournal() { return { records: [{ type: 'fill', fill: { clientOrderId: 'c1' } }], lastSeq: 2, badTail: false }; },
@@ -93,6 +95,29 @@ describe('PortfolioPage', () => {
     const create = view.queryAll('form.dsh-invest-trade-form button')[0]!;
     await click(create);
     expect(calls).toContain('account');
+    view.unmount();
+  });
+
+  test('waits for and approves a pending human order', async () => {
+    const { api, calls } = fakeApi({ pending: true });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.queryAll('form.dsh-invest-trade-form button').at(-1)!);
+    expect(view.text()).toContain('Waiting for approval');
+    await click(view.queryAll('.dsh-invest-trade-pending button')[0]!);
+    expect(calls).toContain('decide');
+    expect(calls).toContain('order-approved');
+    view.unmount();
+  });
+
+  test('rejects a pending human order', async () => {
+    const { api, calls } = fakeApi({ pending: true });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.queryAll('form.dsh-invest-trade-form button').at(-1)!);
+    await click(view.queryAll('.dsh-invest-trade-pending button')[1]!);
+    expect(calls).toContain('decide');
+    expect(calls).not.toContain('order-approved');
     view.unmount();
   });
 
@@ -167,6 +192,19 @@ describe('PortfolioPage', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(calls).toContain('update-account');
+    view.unmount();
+  });
+
+  test('shows a connected account state', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    api.readState = async () => ({
+      ...base,
+      accounts: { items: [{ ...base.accounts.items[0]!, state: 'connected' }], revision: 1 },
+    } as TradingState);
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('connected');
     view.unmount();
   });
 

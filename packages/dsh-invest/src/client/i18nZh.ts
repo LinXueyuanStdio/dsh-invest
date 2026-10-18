@@ -295,6 +295,11 @@ export const DICT_ZH = {
   'trading.account.saveLimits': '保存限额',
   'trading.account.limitsSaved': '账户限额已保存。',
 
+  'trading.order.pending': '等待确认:',
+  'trading.order.approve': '批准',
+  'trading.order.reject': '拒绝',
+  'trading.order.rejected': '订单已拒绝。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

@@ -109,6 +109,36 @@ export async function handleTradingRoute(
   const path = (route.split('?')[0] ?? route).slice('/trading'.length) || '/';
 
   try {
+    if (path === '/approvals') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, { approvals: runtime.approvals.list() });
+      return true;
+    }
+
+    const approvalMatch = /^\/approvals\/([^/]+)\/decide$/.exec(path);
+    if (approvalMatch !== null) {
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const body = await readJson(req);
+      const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+      if (raw.outcome !== 'allowed-once' && raw.outcome !== 'rejected') {
+        send(res, 400, { code: 'bad-args', message: 'outcome must be allowed-once/rejected' });
+        return true;
+      }
+      const decided = runtime.approvals.decide(decodeURIComponent(approvalMatch[1]!), raw.outcome);
+      if (decided === undefined) {
+        send(res, 404, { code: 'approval-not-found', message: 'approval not found' });
+        return true;
+      }
+      send(res, 200, { approval: decided });
+      return true;
+    }
+
     if (path === '/audit') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
@@ -359,12 +389,38 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: parsed.message });
         return true;
       }
+      let approval: 'allowed-once' | 'rejected' | 'unavailable' | undefined;
+      if (run.riskMode === 'human-approval') {
+        if (typeof raw.approvalId === 'string') {
+          const pending = runtime.approvals.consume(raw.approvalId);
+          if (pending === undefined) {
+            send(res, 404, { code: 'approval-not-found', message: 'approval not found or expired' });
+            return true;
+          }
+          if (pending.status === 'rejected') {
+            send(res, 403, { code: 'approval-rejected', message: 'approval was rejected' });
+            return true;
+          }
+          if (pending.status !== 'approved') {
+            send(res, 409, { code: 'approval-pending', message: 'approval has not been decided' });
+            return true;
+          }
+          approval = 'allowed-once';
+        } else if (raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable') {
+          approval = raw.approval;
+        } else {
+          const pending = runtime.approvals.open({
+            runId,
+            summary: `${String(raw.side)} ${String(raw.qty)} ${String(raw.instrumentId)} @ ${String(raw.limitPrice)}`,
+          });
+          send(res, 202, { approval: pending });
+          return true;
+        }
+      }
       const result = await runtime.placeOrder({
         runId,
         intent: parsed.value,
-        approval: raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable'
-          ? raw.approval
-          : 'unavailable',
+        approval: approval ?? 'unavailable',
       });
       send(res, result.ok ? 200 : statusOf(result.code), result);
       return true;

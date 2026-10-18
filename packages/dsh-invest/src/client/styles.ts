@@ -2423,6 +2423,18 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 11px;
 }
+
+.dsh-invest-trade-pending {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-state-warn-secondary, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.dsh-invest-trade-pending p {
+  margin: 0 0 6px;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

@@ -72,6 +72,16 @@ export interface PlaceOrderInput {
   readonly basis?: string;
   readonly clientOrderId?: string;
   readonly approval?: 'allowed-once' | 'rejected' | 'unavailable';
+  readonly approvalId?: string;
+}
+
+/** 待审批条目。 */
+export interface PendingApproval {
+  readonly id: string;
+  readonly runId: string;
+  readonly summary: string;
+  readonly createdAt: number;
+  readonly status: 'pending' | 'approved' | 'rejected';
 }
 
 /** 交易客户端。 */
@@ -94,6 +104,8 @@ export interface TradingApi {
   placeOrder(input: PlaceOrderInput): Promise<unknown>;
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   readRunReport(runId: string): Promise<Record<string, unknown>>;
+  listApprovals(): Promise<readonly PendingApproval[]>;
+  decideApproval(id: string, outcome: 'allowed-once' | 'rejected'): Promise<PendingApproval>;
   readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
 
@@ -236,6 +248,19 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     async setKillSwitch(runId, latched) {
       await post(`/runs/${encodeURIComponent(runId)}/kill-switch`, { latched });
+    },
+
+    async listApprovals() {
+      const body = await request('/approvals');
+      const approvals = Array.isArray(body['approvals']) ? body['approvals'] : [];
+      return approvals.filter((entry): entry is PendingApproval => typeof entry === 'object' && entry !== null) as PendingApproval[];
+    },
+
+    async decideApproval(id, outcome) {
+      const body = await post(`/approvals/${encodeURIComponent(id)}/decide`, { outcome });
+      const approval = recordOf(body['approval']);
+      if (approval === null) throw new Error('审批响应缺 approval。');
+      return approval as unknown as PendingApproval;
     },
 
     async readRunReport(runId) {
