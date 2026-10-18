@@ -63,8 +63,6 @@ const INITIAL_DOCUMENT: PageDocument = {
 };
 
 /** 宿主标的的后缀。文档里的 `BINANCE.HOST:BTCUSDT` 表示"数据来自本地文件"。 */
-const HOST_MARK = '.HOST:';
-
 /** 标的的 provider 段(`BINANCE.HOST:BTCUSDT` → `BINANCE.HOST`)。 */
 function providerOf(symbol: string): string {
   const at = symbol.indexOf(':');
@@ -85,24 +83,6 @@ function tickerOf(symbol: string): string {
  * 内存里(它的 ResizeObserver/事件订阅会一直活着)。
  */
 const FLUSH_TIMEOUT_MS = 1000;
-
-/**
- * 从标的里取宿主 venue(`BINANCE.HOST:BTCUSDT` → `binance`)。
- *
- * **不**只认三个内置 venue:自定义数据源的 provider 名同样是 `<id>.HOST`,而
- * 「认不出就不给 asOf」会把它说成没有缓存。venue 的合法性由 provider 表回答
- * (认不出的 id 在 `lastAsOfOf` 里读不到值)。
- * @param symbol - 文档里的标的。
- * @returns venue id;不是宿主标的时 undefined。
- */
-export function hostVenueOf(symbol: string): string | undefined {
-  // provider 段的大小写由用户/文档决定(`BINANCE.HOST:` 与 `binance.host:` 都合法),
-  // 所以先归一化再判;Vela 的 provider 解析本身也是大小写不敏感的。
-  if (!symbol.toUpperCase().includes(HOST_MARK)) return undefined;
-  // `:` 之前的段是 provider 名,`BINANCE.HOST` 的主段是 venue。
-  const venue = symbol.slice(0, symbol.indexOf('.')).toLowerCase();
-  return venue === '' ? undefined : venue;
-}
 
 /**
  * 标的里的 provider id(`BINANCE.HOST:BTCUSDT` → `binance`)。
@@ -174,20 +154,6 @@ function engineFactories(engines: {
   return factories;
 }
 
-/** 状态行的一句话。 */
-function statusText(status: ChartStatus, t: Translate): string {
-  switch (status.kind) {
-    case 'loading':
-      return t('chart.status.loading');
-    case 'ready':
-      return t('chart.status.ready');
-    case 'unavailable':
-      return t('chart.status.unavailable');
-    case 'unresolved':
-      return t('chart.status.unresolved');
-  }
-}
-
 /** 文档来源的说明;正常读到文件时不加噪音。 */
 function documentNote(document: PageDocument, t: Translate): string | undefined {
   if (document.degraded) return t('chart.document.degraded');
@@ -204,10 +170,6 @@ function documentNote(document: PageDocument, t: Translate): string | undefined 
 export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactElement {
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
-  /** 宿主 adapter 的 `lastAsOf` 查找(模块级单例在 Vela 加载之后才拿到)。 */
-  const [hostLastAsOf, setHostLastAsOf] = useState<((venue: string) => number | undefined) | undefined>(
-    undefined,
-  );
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
   const [settings, setSettings] = useState<InvestSettings | undefined>(undefined);
   /** 设置读取失败的原因;对话框据此画一行可重试的说明。 */
@@ -227,8 +189,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [marketFailed, setMarketFailed] = useState(false);
   /** 初始化失败的**翻译后**明细;技术原因留在 `status.message` 里,不直接上屏。 */
   const [detail, setDetail] = useState<string | undefined>(undefined);
-  /** 控制器真的挂上了没有:没有控制器时"重试"是个死按钮,不该画出来。 */
-  const [canRetry, setCanRetry] = useState(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
   /**
@@ -394,7 +354,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       try {
         const vela = await import('../chart/vela-controller.ts');
         if (disposed) return;
-        setHostLastAsOf(() => (venue: string) => vela.lastAsOfOf(venue));
         documentStateRef.current = {
           symbol: document.symbol,
           timeframe: document.timeframe,
@@ -449,8 +408,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         return;
       }
 
-      // 控制器真的挂上了,重试才有对象;init 失败时按钮不该出现(点了也没反应)。
-      setCanRetry(true);
       unsubscribeStatus = created.onStatus((next) => {
         setStatus(next);
         // 一次成功装载之后,上一条"没保存/没恢复"的告警就过期了 —— 它不该继续盖住
@@ -511,23 +468,33 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     };
   }, []);
 
-  // 徽标的判据是后缀本身:大小写的 `.HOST:` 都表示"来自宿主"(Vela 的 provider
-  // 解析也是大小写不敏感的),即使 venue 认不出。
-  const isHost = documentState.symbol.toUpperCase().includes(HOST_MARK);
-  const venue = isHost ? hostVenueOf(documentState.symbol) : undefined;
-  const asOf = venue === undefined ? undefined : hostLastAsOf?.(venue);
-  const activeProvider = settings?.activeProvider ?? providerIdOf(documentState.symbol);
   const hintProvider = providerHintOf(settings, documentState.symbol);
-  const source = isHost ? t('chart.source.host') : t('chart.source.direct');
-  // 顺序:最近一次失败的告警 > 初始化明细 > 文档来源(它只是背景信息)。
+  /*
+   * 第一行同时是状态行。这里刻意不显示「直连 / 宿主缓存」这种实现细节:
+   * 用户只需要知道当前是哪个数据源、现在能不能用、下一步该做什么。
+   *
+   * 顺序:加载/不可用的引导 > 一次性告警 > 初始化明细 > 文档来源。
+   */
   const note = notice
     ?? (detail === undefined ? undefined : t('chart.status.detail', { message: detail }))
     ?? documentNote(documentState, t);
-  // 降级启动时同步器没有起(见 effect)。这条必须**一直在**,不能被一次成功装载
-  // 清掉:它描述的是"这次页面不会保存画线",不是一次已经过期的失败。
   const drawingsDisabled = documentState.degraded;
-  // 没有控制器时重试没有对象(init 失败),按钮藏起来而不是给一个死按钮。
-  const retryable = canRetry && (status.kind === 'unavailable' || status.kind === 'unresolved');
+  const stateText = status.kind === 'loading'
+    ? t('chart.status.loading')
+    : status.kind === 'unavailable'
+      ? t('chart.status.unavailable')
+      : status.kind === 'unresolved'
+        ? t('chart.status.unresolved')
+        : undefined;
+  const guide = status.kind === 'unavailable'
+    ? t('chart.guide.unavailable')
+    : status.kind === 'unresolved'
+      ? t('chart.guide.unresolved')
+      : note;
+  const actionable = status.kind === 'unavailable' || status.kind === 'unresolved';
+  const refresh = (): void => {
+    window.location.reload();
+  };
 
   /**
    * 保存设置,并把图表切到选中的数据源。
@@ -566,10 +533,41 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
 
   return (
     <div className="dsh-invest-chart-root">
-      <div className="dsh-invest-chart-sourcebar">
-        <span className="dsh-invest-chart-provider">
-          {t('chart.toolbar.provider', { provider: hintProvider })}
-        </span>
+      <div className="dsh-invest-chart-header">
+        <div className="dsh-invest-chart-header-info">
+          <span className="dsh-invest-chart-provider">
+            {t('chart.toolbar.provider', { provider: hintProvider })}
+          </span>
+          {stateText === undefined ? null : (
+            <span className="dsh-invest-chart-state" data-state={status.kind}>
+              {stateText}
+            </span>
+          )}
+          {guide === undefined ? null : <span className="dsh-invest-chart-guide">{guide}</span>}
+          {note === undefined || note === guide ? null : (
+            <span className="dsh-invest-chart-guide">{note}</span>
+          )}
+          {drawingsDisabled ? (
+            <span className="dsh-invest-chart-guide">{t('chart.notice.drawingsDisabled')}</span>
+          ) : null}
+          {marketFailed ? (
+            <span className="dsh-invest-chart-guide">{t('chart.notice.marketFailed')}</span>
+          ) : null}
+          {actionable ? (
+            <div className="dsh-invest-chart-guide-actions">
+              <button
+                type="button"
+                className="dsh-invest-chart-guide-action"
+                onClick={() => { setDialogOpen(true); }}
+              >
+                {t('chart.action.settings')}
+              </button>
+              <button type="button" className="dsh-invest-chart-guide-action" onClick={refresh}>
+                {t('chart.action.refresh')}
+              </button>
+            </div>
+          ) : null}
+        </div>
         <button
           type="button"
           className="dsh-invest-chart-settings"
@@ -579,29 +577,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         >
           <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
-      </div>
-      <div className="dsh-invest-chart-status" role="status" data-state={status.kind}>
-        <span className="dsh-invest-chart-source">
-          {source}
-          {asOf === undefined ? '' : t('chart.source.asOf', { asOf: new Date(asOf).toISOString() })}
-        </span>
-        <span className="dsh-invest-chart-state">{statusText(status, t)}</span>
-        {note === undefined ? null : <span className="dsh-invest-chart-note">{note}</span>}
-        {drawingsDisabled ? (
-          <span className="dsh-invest-chart-note">{t('chart.notice.drawingsDisabled')}</span>
-        ) : null}
-        {marketFailed ? (
-          <span className="dsh-invest-chart-note">{t('chart.notice.marketFailed')}</span>
-        ) : null}
-        {retryable ? (
-          <button
-            type="button"
-            className="dsh-invest-chart-retry"
-            onClick={() => { controllerRef.current?.retry(); }}
-          >
-            {t('chart.status.retry')}
-          </button>
-        ) : null}
       </div>
       <div className="dsh-invest-chart-canvas" ref={canvasRef} />
       {dialogOpen ? (

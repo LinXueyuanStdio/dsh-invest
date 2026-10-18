@@ -212,7 +212,7 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
 
     const view = mount(createElement(ChartPage, { t }));
     expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-header')).not.toBeNull();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
     expect(fake.created).toHaveLength(0);
@@ -223,7 +223,7 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
     // 数据后到:状态行停在"加载中",直到 Vela 报 load:end。
     expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 2 }); });
-    expect(view.text()).toContain(DICT_ZH['chart.status.ready']);
+    expect(view.text()).not.toContain(DICT_ZH['chart.status.ready']);
     view.unmount();
   });
 
@@ -236,17 +236,16 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
     await microtasks();
   });
 
-  it('数据源失败 → 状态行含「重试」,点它调 retry', async () => {
+  it('数据源失败 → 第一行给引导与设置/刷新,不再有「重试」', async () => {
     mountServer();
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
-    expect(view.text()).toContain(DICT_ZH['chart.status.retry']);
-    const retry = view.query('.dsh-invest-chart-retry');
-    await flush(() => { (retry as HTMLButtonElement).click(); });
-    expect(controller().calls.retry).toBe(1);
+    expect(view.text()).toContain(DICT_ZH['chart.guide.unavailable']);
+    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
     view.unmount();
   });
 });
@@ -341,7 +340,7 @@ describe('画线:防抖落盘', () => {
     // 失败会上报成一条告警(state 更新),所以要包在 act 里推进计时器。
     await flush(async () => { await vi.advanceTimersByTimeAsync(1000); });
 
-    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain('画线未能保存');
+    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain('画线未能保存');
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     view.unmount();
     await microtasks();
@@ -449,11 +448,9 @@ describe('失败面:不留在永恒的转圈', () => {
     await settle();
 
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
-    // 没有控制器时"重试"没有对象:按钮必须缺席,而不是给一个点了没反应的死按钮。
-    expect(view.query('.dsh-invest-chart-retry')).toBeNull();
-    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain(
-      DICT_ZH['chart.notice.initFailed'].replace('{reason}', ''),
-    );
+    // 没有控制器时给的是设置/刷新引导,而不是一个点了没反应的图内重试。
+    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
+    expect(view.text()).toContain(DICT_ZH['chart.notice.initFailed'].replace('{reason}', ''));
     expect(fake.created).toHaveLength(0);
     view.unmount();
     await microtasks();
@@ -468,7 +465,7 @@ describe('失败面:不留在永恒的转圈', () => {
     expect(fake.created).toHaveLength(1);
     expect(controller().calls.destroy).toBe(1);
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
-    expect(view.query('.dsh-invest-chart-retry')).toBeNull();
+    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
     view.unmount();
     await microtasks();
   });
@@ -479,7 +476,7 @@ describe('失败面:不留在永恒的转圈', () => {
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
-    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain('未能恢复');
+    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain('未能恢复');
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     view.unmount();
     await microtasks();
@@ -624,7 +621,7 @@ describe('顶栏换市场要落盘', () => {
     expect(server.commits).toHaveLength(1);
     expect(server.document.symbol).toBe('COINBASE:BTC-USD');
     expect(server.document.timeframe).toBe('D');
-    expect(view.query('.dsh-invest-chart-note')).toBeNull();
+    expect(view.query('.dsh-invest-chart-guide')).toBeNull();
     view.unmount();
     await microtasks();
   });
@@ -640,13 +637,13 @@ describe('顶栏换市场要落盘', () => {
 
     expect(server.posts).toBe(2);
     expect(server.commits).toHaveLength(0);
-    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain(
+    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain(
       DICT_ZH['chart.notice.marketFailed'],
     );
     // 换市场会触发一次重载,而 ready 几乎一定在提交失败之后到:这条告警不能被
     // 一次成功装载清掉,否则"没保存"又变回静默。
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 2 }); });
-    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain(
+    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain(
       DICT_ZH['chart.notice.marketFailed'],
     );
     expect(warn).toHaveBeenCalled();
@@ -665,12 +662,12 @@ describe('告警的生命周期', () => {
 
     controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
     await flush(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(view.query('.dsh-invest-chart-note')?.textContent).toContain(
+    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain(
       DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''),
     );
 
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 3 }); });
-    expect(view.query('.dsh-invest-chart-note')).toBeNull();
+    expect(view.query('.dsh-invest-chart-guide')).toBeNull();
     view.unmount();
     await microtasks();
   });
@@ -680,7 +677,7 @@ describe('告警的生命周期', () => {
     mountServer({ source: 'default' });
     const view = mount(createElement(ChartPage, { t }));
     await settle();
-    const note = view.query('.dsh-invest-chart-note');
+    const note = view.query('.dsh-invest-chart-guide');
     expect(note?.textContent).toBe(DICT_ZH['chart.document.default']);
     view.unmount();
     await microtasks();
