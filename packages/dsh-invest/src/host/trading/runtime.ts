@@ -845,7 +845,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         storedSignal = { ...signal, pointer: { fromSeq: seq, toSeq: seq } };
         await journalOf(run).append('events', { type: 'signal', signal: storedSignal });
       }
-      const ack = await admission.admit(signal, { ...(run?.sessionId === undefined || run.sessionId === '' ? {} : { sessionId: run.sessionId }) });
+      let sessionId = run?.sessionId;
+      if (run !== undefined && run.sessionId !== '') {
+        const portfoliosSnapshot = await portfolios.read();
+        const portfolio = portfoliosSnapshot.items.find((item) => item.id === run.portfolioId);
+        if (portfolio?.attachedSessionId !== run.sessionId) sessionId = undefined;
+      }
+      const ack = await admission.admit(signal, sessionId === undefined || sessionId === '' ? {} : { sessionId });
       if (run !== undefined) {
         await journalOf(run).append('audit', { type: 'admission', signalId: signal.id, ack });
       }

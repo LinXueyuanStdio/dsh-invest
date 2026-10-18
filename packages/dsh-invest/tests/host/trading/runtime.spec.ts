@@ -399,6 +399,7 @@ describe('trading runtime', () => {
       }),
     });
     const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
+    await rt.attachPortfolio('pf1', 's1');
     await rt.startRun(run.id);
     const signal: Signal = {
       id: 'sig1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'bar.close', at: 1000,
@@ -444,10 +445,17 @@ describe('trading runtime', () => {
     })).resolves.toMatchObject({ id: 't1' });
     expect(rt.listTriggers(run.id)).toHaveLength(1);
     await expect(rt.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 })).resolves.toEqual([]);
+    await rt.attachPortfolio('pf1', 's1');
     await rt.startRun(run.id);
     const acks = await rt.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
     expect(acks).toHaveLength(1);
     expect(acks[0]).toMatchObject({ delivery: 'delivered', effectiveRoute: 'steer' });
+    expect(delivered).toHaveLength(1);
+    await rt.detachPortfolio('pf1');
+    await rt.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 3 });
+    const detachedAcks = await rt.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 4 });
+    expect(detachedAcks).toHaveLength(1);
+    expect(detachedAcks[0]).not.toMatchObject({ delivery: 'delivered' });
     expect(delivered).toHaveLength(1);
     await expect(rt.removeTrigger('t1')).resolves.toBe(true);
     await expect(rt.addTrigger({ id: 't2', runId: 'missing', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 1, direction: 'above', cooldownMs: 0 })).rejects.toThrow('run-not-found');
