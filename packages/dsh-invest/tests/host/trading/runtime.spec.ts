@@ -208,10 +208,10 @@ describe('trading runtime', () => {
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { delivered.push(signal.id); return true; } }),
     });
     const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
-    expect(rt.addTrigger({
+    await expect(rt.addTrigger({
       id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross',
       threshold: 100, direction: 'above', cooldownMs: 0,
-    })).toMatchObject({ id: 't1' });
+    })).resolves.toMatchObject({ id: 't1' });
     expect(rt.listTriggers(run.id)).toHaveLength(1);
     await expect(rt.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 })).resolves.toEqual([]);
     await rt.startRun(run.id);
@@ -219,8 +219,24 @@ describe('trading runtime', () => {
     expect(acks).toHaveLength(1);
     expect(acks[0]).toMatchObject({ delivery: 'delivered', effectiveRoute: 'steer' });
     expect(delivered).toHaveLength(1);
-    expect(rt.removeTrigger('t1')).toBe(true);
-    expect(() => rt.addTrigger({ id: 't2', runId: 'missing', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 1, direction: 'above', cooldownMs: 0 })).toThrow('run-not-found');
+    await expect(rt.removeTrigger('t1')).resolves.toBe(true);
+    await expect(rt.addTrigger({ id: 't2', runId: 'missing', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 1, direction: 'above', cooldownMs: 0 })).rejects.toThrow('run-not-found');
+  });
+
+  it('persists triggers across a restart', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.listTriggers(run.id)).toMatchObject([{ id: 't1', threshold: 100 }]);
+    await next.removeTrigger('t1');
+    const third = createTradingRuntime({ root, now: () => 3000 });
+    await third.recover();
+    expect(third.listTriggers(run.id)).toEqual([]);
+    await expect(third.removeTrigger('missing')).resolves.toBe(false);
+    await writeFile(join(root, 'runs', 'main', 'one', 'triggers.json'), '{bad');
+    await expect(createTradingRuntime({ root, now: () => 4000 }).recover()).rejects.toThrow();
   });
 
   it('persists pending approvals across a restart', async () => {

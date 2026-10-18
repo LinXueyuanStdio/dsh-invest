@@ -443,7 +443,7 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: 'kind must be price.cross/pct.change' });
         return true;
       }
-      const spec = runtime.addTrigger({
+      const spec = await runtime.addTrigger({
         id: typeof raw.id === 'string' ? raw.id : `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: raw.runId, instrumentId: raw.instrumentId, kind: raw.kind, threshold: raw.threshold,
         ...(raw.direction === 'above' || raw.direction === 'below' ? { direction: raw.direction } : {}),
@@ -460,7 +460,7 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      send(res, 200, { removed: runtime.removeTrigger(decodeURIComponent(triggerMatch[1]!)) });
+      send(res, 200, { removed: await runtime.removeTrigger(decodeURIComponent(triggerMatch[1]!)) });
       return true;
     }
 

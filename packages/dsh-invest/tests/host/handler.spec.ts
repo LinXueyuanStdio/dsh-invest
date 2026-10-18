@@ -677,7 +677,7 @@ describe('行情到触发器的接线', () => {
       await runtime.portfolios.create(portfolio.value, 0);
       const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
       await runtime.startRun(run.id);
-      runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
+      await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;
       const feed = { async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; } };
       const handler = createInvestHandler(DEFAULT_PREFS, undefined, { feed, trading: () => runtime });
