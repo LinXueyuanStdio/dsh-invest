@@ -28,6 +28,8 @@ const vela = vi.hoisted(() => ({
     provider: 'binance',
     ticker: symbol.replace(/^[A-Z]+:/, ''),
   }),
+  /** 运行时登记的 provider(`data.registerProvider` 的记账)。 */
+  registered: [] as Array<{ name: string; provider: unknown }>,
 }));
 
 vi.mock('@luxalgo/vela', () => ({
@@ -48,6 +50,9 @@ vi.mock('@luxalgo/vela/workspace', () => {
 
     data = {
       resolve: (symbol: string) => vela.resolve(symbol),
+      registerProvider: (name: string, provider: unknown) => {
+        vela.registered.push({ name, provider });
+      },
     };
 
     drawings = {
@@ -167,6 +172,7 @@ import {
   createVelaProviders,
   fromVela,
   hostProviders,
+  lastAsOfOf,
   readDocumentTheme,
   seriesKey,
   toVela,
@@ -349,6 +355,44 @@ describe('providers', () => {
   it('内置 provider 每次造新的(它们各自持有交易所缓存)', () => {
     const providers = createVelaProviders();
     expect(providers['binance']?.()).not.toBe(providers['binance']?.());
+  });
+
+  it('自定义 provider id 进表:注册名是 `<id>.host`,实例唯一', () => {
+    const providers = createVelaProviders(['myapi', 'BINANCE']);
+    expect(Object.keys(providers).sort()).toEqual([
+      'binance',
+      'binance.host',
+      'coinbase',
+      'coinbase.host',
+      'hyperliquid',
+      'hyperliquid.host',
+      'myapi.host',
+    ]);
+    expect(providers['myapi.host']?.()).toBe(providers['myapi.host']?.());
+    // 内置宿主适配器不能被自定义 id 覆盖(它就是那条唯一实例的承诺)。
+    expect(providers['binance.host']?.()).toBe(hostProviders.binance);
+  });
+
+  it('lastAsOfOf 只读已存在的适配器:未知 id 是 undefined', () => {
+    expect(lastAsOfOf('binance')).toBe(hostProviders.binance.lastAsOf());
+    expect(lastAsOfOf('kraken')).toBeUndefined();
+    // 大小写不敏感:.HOST 标的里的写法由用户/文档决定。
+    expect(lastAsOfOf('BINANCE')).toBe(lastAsOfOf('binance'));
+  });
+
+  it('ensureProviders:只登记新的、幂等、销毁后是空操作', () => {
+    vela.registered.length = 0;
+    const { controller } = mounted();
+    controller.ensureProviders(['myapi', 'binance']);
+    expect(vela.registered.map((one) => one.name)).toEqual(['myapi.host']);
+    // 内置三个已经在构造时进了表,重复传不会重复注册。
+    controller.ensureProviders(['myapi', 'coinbase']);
+    expect(vela.registered.map((one) => one.name)).toEqual(['myapi.host']);
+    expect(vela.registered[0]?.provider).toBe(createVelaProviders(['myapi'])['myapi.host']?.());
+    // 销毁之后设置请求可能才回来:不能碰已经拆掉的 workspace。
+    controller.destroy();
+    expect(() => { controller.ensureProviders(['extra']); }).not.toThrow();
+    expect(vela.registered.map((one) => one.name)).toEqual(['myapi.host']);
   });
 });
 

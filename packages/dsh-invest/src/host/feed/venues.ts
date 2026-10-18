@@ -12,6 +12,11 @@
  * @module dsh-invest/host/feed/venues
  */
 
+import type {
+  BuiltinProviderSettings,
+  CustomProviderSettings,
+  InvestSettings,
+} from '../../shared/settings.ts';
 import type { FeedBar } from './index.ts';
 
 /** 一次上游请求的初始化面(`fetch` 的子集)。 */
@@ -148,127 +153,272 @@ const HYPERLIQUID_INTERVALS: Record<string, string> = {
   M: '1M',
 };
 
-/** Binance 现货 K 线。 */
-export const BINANCE: Venue = {
-  id: 'binance',
-  provider: 'binance',
-  timeframes: Object.keys(BINANCE_INTERVALS),
-  maxLimit: 1000,
-  // 参数已校验;Binance 对不认识的 symbol 回 400。
-  notCoveredStatus: [400],
+/**
+ * Binance 现货 K 线。
+ * @param baseUrl - 接口 origin(设置页可改,默认公共数据端点)。
+ */
+export function binanceVenue(baseUrl: string): Venue {
+  return {
+    id: 'binance',
+    provider: 'binance',
+    timeframes: Object.keys(BINANCE_INTERVALS),
+    maxLimit: 1000,
+    // 参数已校验;Binance 对不认识的 symbol 回 400。
+    notCoveredStatus: [400],
 
-  request(query) {
-    const params = new URLSearchParams({
-      symbol: query.ticker,
-      interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
-      limit: String(query.limit),
-      startTime: String(query.from),
-      endTime: String(query.to),
-    });
-    /*
-     * 用 Binance 的**公共数据端点**而不是 api.binance.com:
-     * 后者的地域限制/风控更严,在本机与部分 VPN 下会直接超时;前者是 Binance
-     * 官方给公开行情用的镜像,同样的 klines 形状。真实交易 API 不在这里,也不该
-     * 由核心持有凭据。
-     */
-    return { url: `https://data-api.binance.vision/api/v3/klines?${params.toString()}` };
-  },
+    request(query) {
+      const params = new URLSearchParams({
+        symbol: query.ticker,
+        interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
+        limit: String(query.limit),
+        startTime: String(query.from),
+        endTime: String(query.to),
+      });
+      /*
+       * 默认用 Binance 的**公共数据端点**而不是 api.binance.com:
+       * 后者的地域限制/风控更严,在本机与部分 VPN 下会直接超时;前者是 Binance
+       * 官方给公开行情用的镜像,同样的 klines 形状。真实交易 API 不在这里,也不该
+       * 由核心持有凭据。
+       */
+      return { url: `${baseUrl}/api/v3/klines?${params.toString()}` };
+    },
 
-  parse(payload) {
-    return normalizeBars(rowsOf(payload).map((row, index) => {
-      const where = `Binance 第 ${index} 行`;
+    parse(payload) {
+      return normalizeBars(rowsOf(payload).map((row, index) => {
+        const where = `Binance 第 ${index} 行`;
+        return {
+          time: numberOf(row[0], `${where}的 openTime`),
+          open: numberOf(row[1], `${where}的 open`),
+          high: numberOf(row[2], `${where}的 high`),
+          low: numberOf(row[3], `${where}的 low`),
+          close: numberOf(row[4], `${where}的 close`),
+          volume: numberOf(row[5], `${where}的 volume`),
+        };
+      }));
+    },
+  };
+}
+
+/** Binance 的出厂配置(测试与 `createVenues` 的默认值都读它)。 */
+export const BINANCE: Venue = binanceVenue('https://data-api.binance.vision');
+
+/**
+ * Coinbase 交易所 K 线(列序与 Binance 不同)。
+ * @param baseUrl - 接口 origin。
+ */
+export function coinbaseVenue(baseUrl: string): Venue {
+  return {
+    id: 'coinbase',
+    provider: 'coinbase',
+    timeframes: Object.keys(COINBASE_GRANULARITY),
+    maxLimit: 300,
+    // 未知 product 回 404。
+    notCoveredStatus: [404],
+
+    request(query) {
+      const params = new URLSearchParams({
+        granularity: String(COINBASE_GRANULARITY[query.timeframe] ?? 60),
+        start: new Date(query.from).toISOString(),
+        end: new Date(query.to).toISOString(),
+      });
       return {
-        time: numberOf(row[0], `${where}的 openTime`),
-        open: numberOf(row[1], `${where}的 open`),
-        high: numberOf(row[2], `${where}的 high`),
-        low: numberOf(row[3], `${where}的 low`),
-        close: numberOf(row[4], `${where}的 close`),
-        volume: numberOf(row[5], `${where}的 volume`),
+        url: `${baseUrl}/products/${encodeURIComponent(query.ticker)}/candles?${params.toString()}`,
       };
-    }));
-  },
-};
+    },
 
-/** Coinbase 交易所 K 线(列序与 Binance 不同)。 */
-export const COINBASE: Venue = {
-  id: 'coinbase',
-  provider: 'coinbase',
-  timeframes: Object.keys(COINBASE_GRANULARITY),
-  maxLimit: 300,
-  // 未知 product 回 404。
-  notCoveredStatus: [404],
+    parse(payload) {
+      return normalizeBars(rowsOf(payload).map((row, index) => {
+        const where = `Coinbase 第 ${index} 行`;
+        // Coinbase 的顺序是 [time, low, high, open, close, volume],时间单位是秒。
+        return {
+          time: numberOf(row[0], `${where}的 time`) * 1000,
+          low: numberOf(row[1], `${where}的 low`),
+          high: numberOf(row[2], `${where}的 high`),
+          open: numberOf(row[3], `${where}的 open`),
+          close: numberOf(row[4], `${where}的 close`),
+          volume: numberOf(row[5], `${where}的 volume`),
+        };
+      }));
+    },
+  };
+}
 
-  request(query) {
-    const params = new URLSearchParams({
-      granularity: String(COINBASE_GRANULARITY[query.timeframe] ?? 60),
-      start: new Date(query.from).toISOString(),
-      end: new Date(query.to).toISOString(),
-    });
-    return {
-      url: `https://api.exchange.coinbase.com/products/${encodeURIComponent(query.ticker)}/candles?${params.toString()}`,
-    };
-  },
+/** Coinbase 的出厂配置。 */
+export const COINBASE: Venue = coinbaseVenue('https://api.exchange.coinbase.com');
 
-  parse(payload) {
-    return normalizeBars(rowsOf(payload).map((row, index) => {
-      const where = `Coinbase 第 ${index} 行`;
-      // Coinbase 的顺序是 [time, low, high, open, close, volume],时间单位是秒。
+/**
+ * Hyperliquid 永续 K 线。
+ * @param baseUrl - 接口 origin(它的端点是 `POST <baseUrl>/info`)。
+ */
+export function hyperliquidVenue(baseUrl: string): Venue {
+  return {
+    id: 'hyperliquid',
+    provider: 'hyperliquid',
+    timeframes: Object.keys(HYPERLIQUID_INTERVALS),
+    maxLimit: 5000,
+    // Hyperliquid 对未知 coin 回 200 + 空数组,没有可判定的 4xx。
+    notCoveredStatus: [],
+
+    request(query) {
       return {
-        time: numberOf(row[0], `${where}的 time`) * 1000,
-        low: numberOf(row[1], `${where}的 low`),
-        high: numberOf(row[2], `${where}的 high`),
-        open: numberOf(row[3], `${where}的 open`),
-        close: numberOf(row[4], `${where}的 close`),
-        volume: numberOf(row[5], `${where}的 volume`),
+        url: `${baseUrl}/info`,
+        init: {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            type: 'candleSnapshot',
+            req: {
+              coin: query.ticker,
+              interval: HYPERLIQUID_INTERVALS[query.timeframe] ?? query.timeframe,
+              startTime: query.from,
+              endTime: query.to,
+            },
+          }),
+        },
       };
-    }));
-  },
-};
+    },
 
-/** Hyperliquid 永续 K 线。 */
-export const HYPERLIQUID: Venue = {
-  id: 'hyperliquid',
-  provider: 'hyperliquid',
-  timeframes: Object.keys(HYPERLIQUID_INTERVALS),
-  maxLimit: 5000,
-  // Hyperliquid 对未知 coin 回 200 + 空数组,没有可判定的 4xx。
-  notCoveredStatus: [],
+    parse(payload) {
+      if (!Array.isArray(payload)) throw new Error('上游响应不是数组。');
+      return normalizeBars(payload.map((item, index) => {
+        const row = recordOf(item);
+        const where = `Hyperliquid 第 ${index} 根`;
+        return {
+          time: numberOf(row['t'], `${where}的 t`),
+          open: numberOf(row['o'], `${where}的 o`),
+          high: numberOf(row['h'], `${where}的 h`),
+          low: numberOf(row['l'], `${where}的 l`),
+          close: numberOf(row['c'], `${where}的 c`),
+          volume: numberOf(row['v'], `${where}的 v`),
+        };
+      }));
+    },
+  };
+}
 
-  request(query) {
-    return {
-      url: 'https://api.hyperliquid.xyz/info',
-      init: {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          type: 'candleSnapshot',
-          req: {
-            coin: query.ticker,
-            interval: HYPERLIQUID_INTERVALS[query.timeframe] ?? query.timeframe,
-            startTime: query.from,
-            endTime: query.to,
-          },
-        }),
-      },
-    };
-  },
-
-  parse(payload) {
-    if (!Array.isArray(payload)) throw new Error('上游响应不是数组。');
-    return normalizeBars(payload.map((item, index) => {
-      const row = recordOf(item);
-      const where = `Hyperliquid 第 ${index} 根`;
-      return {
-        time: numberOf(row['t'], `${where}的 t`),
-        open: numberOf(row['o'], `${where}的 o`),
-        high: numberOf(row['h'], `${where}的 h`),
-        low: numberOf(row['l'], `${where}的 l`),
-        close: numberOf(row['c'], `${where}的 c`),
-        volume: numberOf(row['v'], `${where}的 v`),
-      };
-    }));
-  },
-};
+/** Hyperliquid 的出厂配置。 */
+export const HYPERLIQUID: Venue = hyperliquidVenue('https://api.hyperliquid.xyz');
 
 /** 默认注册的三个 venue(顺序即诊断输出顺序)。 */
 export const VENUES: readonly Venue[] = [BINANCE, COINBASE, HYPERLIQUID];
+
+/**
+ * 通用数据源支持的周期。
+ *
+ * 与三个内置源不同,这里没有「上游实际支持哪些」的信息 —— 通用契约本身不包含
+ * 能力声明。放宽到 Vela 的全集,让用户自己按上游的脾气填;上游不支持时它会回
+ * 4xx,由 `notCoveredStatus` 折成 `not-covered`。
+ */
+export const GENERIC_TIMEFRAMES: readonly string[] = ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'];
+
+/**
+ * 把 URL 模板里的占位符换成实际值。
+ *
+ * ticker/timeframe 必须做 URL 编码:`BTC-USD` 没事,但一个带 `?` 或 `/` 的
+ * ticker(某些聚合源的写法)会直接把查询串截断。数值参数原样拼。
+ * @param template - 含 `{ticker}` / `{timeframe}` / `{from}` / `{to}` / `{limit}` 的模板。
+ * @param query - 已校验的请求参数。
+ * @returns 实际请求的 URL。
+ */
+export function renderUrlTemplate(template: string, query: VenueQuery): string {
+  const values: Record<string, string> = {
+    ticker: encodeURIComponent(query.ticker),
+    timeframe: encodeURIComponent(query.timeframe),
+    from: String(query.from),
+    to: String(query.to),
+    limit: String(query.limit),
+  };
+  // 不认识的 `{...}` 原样保留:模板里可能有上游自己的模板语法,静默替换成空串
+  // 会让请求指向一个少了一段路径的地址。
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    (Object.hasOwn(values, name) ? values[name]! : match));
+}
+
+/** 通用响应的 `{ bars: [...] }` 形态;数组形态由调用方先判。 */
+function barsOf(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (typeof payload === 'object' && payload !== null) {
+    const bars = (payload as { bars?: unknown }).bars;
+    if (Array.isArray(bars)) return bars;
+  }
+  throw new Error('通用数据源响应既不是数组,也没有 bars 数组。');
+}
+
+/**
+ * 解析通用数据源的一行。
+ *
+ * 契约是 `[time, open, high, low, close, volume]`:time 是 epoch **毫秒**,与宿主
+ * 出站统一(不猜秒/毫秒 —— 猜错的表现是整张图跑回 1970 年)。volume 可缺省:
+ * 不是每个数据源都给成交量,而 Vela 的 OHLCV 不要求它。
+ * @param row - 上游的一行。
+ * @param index - 行号(错误信息用)。
+ * @returns 一根 K 线。
+ */
+function genericBar(row: unknown, index: number): FeedBar {
+  if (!Array.isArray(row)) throw new Error(`通用数据源第 ${index} 行不是数组。`);
+  const where = `通用数据源第 ${index} 行`;
+  const bar: FeedBar = {
+    time: numberOf(row[0], `${where}的 time`),
+    open: numberOf(row[1], `${where}的 open`),
+    high: numberOf(row[2], `${where}的 high`),
+    low: numberOf(row[3], `${where}的 low`),
+    close: numberOf(row[4], `${where}的 close`),
+  };
+  const volume = row[5];
+  if (volume !== undefined && volume !== null) bar.volume = numberOf(volume, `${where}的 volume`);
+  return bar;
+}
+
+/**
+ * 解析通用数据源的响应。
+ * @param payload - 上游 JSON:数组,或 `{ bars: [...] }`。
+ * @returns 升序、去重的 K 线。
+ */
+export function parseGenericBars(payload: unknown): FeedBar[] {
+  return normalizeBars(barsOf(payload).map(genericBar));
+}
+
+/** 一个内置源的工厂表。缺一个 id 就会让设置里那一项变成死开关,所以用满键映射。 */
+const BUILTIN_FACTORIES: Record<string, (baseUrl: string) => Venue> = {
+  binance: binanceVenue,
+  coinbase: coinbaseVenue,
+  hyperliquid: hyperliquidVenue,
+};
+
+/**
+ * 造一个通用 venue。
+ * @param provider - 用户配置的数据源。
+ * @returns venue。
+ */
+function genericVenue(provider: CustomProviderSettings): Venue {
+  return {
+    id: provider.id,
+    provider: provider.id,
+    timeframes: GENERIC_TIMEFRAMES,
+    maxLimit: 5000,
+    // 参数已由 HostFeed 校验,4xx 只可能是「上游不认识这个 ticker/周期」。
+    notCoveredStatus: [400, 404],
+    request(query) {
+      return { url: renderUrlTemplate(provider.urlTemplate, query) };
+    },
+    parse: parseGenericBars,
+  };
+}
+
+/**
+ * 把设置折成交给 `HostFeed` 的 venue 集合。
+ *
+ * 只收**启用**的:关掉一个源必须让它从路由上消失(否则图表会继续取它的数,
+ * 而「关掉」看起来什么都没发生)。顺序即设置页顺序 —— 诊断输出与桥接行为一致。
+ * @param settings - 规整后的设置。
+ * @returns venue 列表(可能为空:用户把所有源都关了)。
+ */
+export function createVenues(settings: InvestSettings): Venue[] {
+  const builtins = settings.builtins
+    .filter((provider: BuiltinProviderSettings) => provider.enabled)
+    .map((provider) => BUILTIN_FACTORIES[provider.id]!(provider.baseUrl));
+  const custom = settings.custom
+    .filter((provider) => provider.enabled)
+    .map(genericVenue);
+  return [...builtins, ...custom];
+}

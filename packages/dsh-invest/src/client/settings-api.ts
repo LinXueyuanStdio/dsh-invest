@@ -1,0 +1,150 @@
+/**
+ * 设置与更新检查的浏览器侧 HTTP 客户端。
+ *
+ * 与 `shell.ts` 里的文档客户端同一条纪律:请求头里的会话 id 在**调用时**读(不是
+ * 构造时),响应先做形状再证、失败折成一句可读的 Error。区别是这里**不**做回滚或
+ * 乐观回显 —— 设置对话框是「保存后以宿主返回的为准」:宿主会规整(非法值退回默认、
+ * 当前源必须启用),客户端不重复实现那套规则,否则两边迟早分叉。
+ *
+ * `normalizeSettings` 仍然在读取时再跑一次:它只保证「客户端拿到的永远是一份完整
+ * 设置」,不改变宿主已经做出的决定。
+ *
+ * @module dsh-invest/client/settings-api
+ */
+
+import type { UpdateCheckResult } from '../shared/about.ts';
+import { normalizeSettings, type InvestSettings } from '../shared/settings.ts';
+import { withSessionHeader } from './session.ts';
+import type { FetchLike, FetchResponseLike } from './shell.ts';
+
+/** 设置面的读取/保存/更新检查。 */
+export interface SettingsApi {
+  /** 读当前工作区的设置(宿主不可用时 reject)。 */
+  read(): Promise<InvestSettings>;
+  /** 保存设置;返回宿主规整后的那一份。 */
+  write(settings: InvestSettings): Promise<InvestSettings>;
+  /**
+   * 检查更新。**网络/HTTP 失败**会 reject;检查本身失败(上游读不到版本)以
+   * `ok:false` 的结果返回 —— 前者是「请求没成」,后者是「检查有结论」。
+   */
+  checkUpdate(): Promise<UpdateCheckResult>;
+}
+
+/** 构造参数。 */
+export interface SettingsApiOptions {
+  /** 注入 fetch(测试/壳)。 */
+  readonly fetchImpl?: FetchLike;
+  /** 单次请求时限;缺省 10 秒。 */
+  readonly timeoutMs?: number;
+}
+
+/** 与文档客户端同一个缺省时限。 */
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** 把一段 JSON 收成普通对象;失败/不是对象时 null。 */
+async function jsonOf(response: FetchResponseLike): Promise<Record<string, unknown> | null> {
+  try {
+    const body = await response.json();
+    return typeof body === 'object' && body !== null && !Array.isArray(body)
+      ? body as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 从扁平 `{message}` 或 `{error:{message}}` 信封里取说明。 */
+function messageOf(body: Record<string, unknown> | null): string | undefined {
+  if (body === null) return undefined;
+  if (typeof body['message'] === 'string') return body['message'];
+  const error = body['error'];
+  if (typeof error === 'object' && error !== null) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return undefined;
+}
+
+/** 从 `{settings}` 里取设置;缺失时抛一句形状错误。 */
+function settingsOf(body: Record<string, unknown> | null): InvestSettings {
+  const settings = body?.['settings'];
+  if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) {
+    throw new Error('设置响应形状不符:缺 settings 对象。');
+  }
+  return normalizeSettings(settings);
+}
+
+/** 把 `{ok:false,...}` 折成可显示的结果;字段不合法时给一句兜底说明。 */
+function updateOf(body: Record<string, unknown>): UpdateCheckResult {
+  const current = typeof body['current'] === 'string' ? body['current'] : '';
+  if (body['ok'] !== true) {
+    return {
+      ok: false,
+      current,
+      message: typeof body['message'] === 'string' ? body['message'] : '检查更新失败。',
+    };
+  }
+  const latest = typeof body['latest'] === 'string' ? body['latest'] : undefined;
+  const url = typeof body['url'] === 'string' ? body['url'] : undefined;
+  return {
+    ok: true,
+    current,
+    ...(latest === undefined ? {} : { latest }),
+    ...(url === undefined ? {} : { url }),
+    upToDate: body['upToDate'] === true,
+    ...(typeof body['checkedAt'] === 'number' ? { checkedAt: body['checkedAt'] } : {}),
+  };
+}
+
+/**
+ * 造设置客户端。
+ * @param options - 注入面。
+ * @returns 客户端。
+ */
+export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi {
+  const doFetch: FetchLike = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  return {
+    async read() {
+      const response = await doFetch('/dsh-invest/settings', {
+        method: 'GET',
+        headers: withSessionHeader(),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await jsonOf(response);
+      if (!response.ok) {
+        throw new Error(messageOf(body) ?? `读取设置失败(HTTP ${response.status})`);
+      }
+      return settingsOf(body);
+    },
+
+    async write(settings) {
+      const response = await doFetch('/dsh-invest/settings', {
+        method: 'PUT',
+        headers: withSessionHeader({ 'content-type': 'application/json' }),
+        body: JSON.stringify(settings),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await jsonOf(response);
+      if (!response.ok) {
+        throw new Error(messageOf(body) ?? `保存设置失败(HTTP ${response.status})`);
+      }
+      return settingsOf(body);
+    },
+
+    async checkUpdate() {
+      const response = await doFetch('/dsh-invest/update-check', {
+        method: 'GET',
+        headers: withSessionHeader(),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await jsonOf(response);
+      if (!response.ok) {
+        throw new Error(messageOf(body) ?? `检查更新失败(HTTP ${response.status})`);
+      }
+      if (body === null) throw new Error('检查更新失败:响应不是 JSON 对象。');
+      return updateOf(body);
+    },
+  };
+}

@@ -1,0 +1,341 @@
+/**
+ * HTTP 代理(CONNECT 隧道)的单测。
+ *
+ * 全部用**本机回环**:一个真实的 CONNECT 代理 + 真实的上游,经我们的实现走一遍。
+ * 这比替身 socket 更能证明「隧道之后 Node 的 http 客户端真的能解析响应」—— 那正是
+ * 自己实现这条链路时唯一说不准的地方。
+ *
+ * TLS 用一份自签证书夹具:`NODE_TLS_REJECT_UNAUTHORIZED=0` 只在这一条用例里打开
+ * (为了走通「握手成功」),关掉之后的那条用例证明失败会以 reject 表达。
+ * @module tests/host/feed/proxy
+ */
+
+import { readFile } from 'node:fs/promises';
+import http from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import net from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createProxyFetch, parseProxyUrl } from '../../../src/host/feed/proxy.ts';
+
+/** 一个本机回环服务器。 */
+interface Server {
+  readonly port: number;
+  close(): Promise<void>;
+}
+
+/** 起一个监听随机端口的 TCP/HTTP 服务器。 */
+function listen(server: net.Server | http.Server): Promise<Server> {
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address() as net.AddressInfo;
+      resolve({
+        port: address.port,
+        close: async () => {
+          await new Promise<void>((done) => { server.close(() => { done(); }); });
+        },
+      });
+    });
+  });
+}
+
+/** 一个记录 CONNECT 行并转发到目标的代理。 */
+interface Proxy extends Server {
+  readonly connects: string[];
+  readonly authorizations: Array<string | undefined>;
+}
+
+/**
+ * 起一个 CONNECT 代理。
+ * @param options.mode - `tunnel` 正常转发;`deny` 回 407;`hang` 不回话(超时用)。
+ * @param options.extraHead - 非空时在 CONNECT 200 之后紧跟一段字节(模拟隧道残留)。
+ * @param options.sniff - 是否记录 `proxy-authorization`。
+ */
+async function proxyServer(options: {
+  readonly mode?: 'tunnel' | 'deny' | 'hang';
+  readonly extraHead?: string;
+} = {}): Promise<Proxy> {
+  const connects: string[] = [];
+  const authorizations: Array<string | undefined> = [];
+  const sockets = new Set<net.Socket>();
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on('close', () => { sockets.delete(socket); });
+    socket.once('data', (chunk) => {
+      const head = chunk.toString('utf8');
+      const lines = head.split('\r\n');
+      const [line = ''] = lines;
+      connects.push(line);
+      const authorization = lines
+        .map((one) => /^proxy-authorization:\s*(.*)$/i.exec(one))
+        .find((match) => match !== null);
+      authorizations.push(authorization?.[1]);
+      if (options.mode === 'hang') return;
+      if (options.mode === 'deny') {
+        socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n');
+        return;
+      }
+      const authority = line.split(' ')[1] ?? '';
+      const separator = authority.lastIndexOf(':');
+      const host = authority.slice(0, separator);
+      const port = Number(authority.slice(separator + 1));
+      const upstream = net.connect(port, host, () => {
+        socket.write(`HTTP/1.1 200 Connection Established\r\n\r\n${options.extraHead ?? ''}`);
+        upstream.pipe(socket);
+        socket.pipe(upstream);
+      });
+      // 两条 socket 都跟踪:目标侧的连接没人关的话,`server.close()` 会一直等着。
+      sockets.add(upstream);
+      upstream.on('close', () => { sockets.delete(upstream); });
+      upstream.on('error', () => { socket.destroy(); });
+    });
+  });
+  const { port, close } = await listen(server);
+  return {
+    port,
+    connects,
+    authorizations,
+    close: async () => {
+      for (const socket of sockets) socket.destroy();
+      await close();
+    },
+  };
+}
+
+/** 起一个返回固定 JSON 的上游。 */
+async function jsonTarget(status = 200, body: unknown = { ok: true }): Promise<Server> {
+  return listen(http.createServer((request, response) => {
+    let received = '';
+    request.on('data', (chunk) => { received += String(chunk); });
+    request.on('end', () => {
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ body, method: request.method, received }));
+    });
+  }));
+}
+
+/** 读一次响应体。 */
+async function bodyOf(response: { json(): Promise<unknown> }): Promise<unknown> {
+  return response.json();
+}
+
+afterEach(() => {
+  delete process.env['NODE_TLS_REJECT_UNAUTHORIZED'];
+});
+
+describe('parseProxyUrl', () => {
+  it('http:// 地址:主机 + 端口', () => {
+    expect(parseProxyUrl('http://127.0.0.1:7890')).toEqual({ host: '127.0.0.1', port: 7890 });
+    expect(parseProxyUrl('  http://proxy.local:3128  ')).toEqual({ host: 'proxy.local', port: 3128 });
+  });
+
+  it('缺省端口是 80', () => {
+    expect(parseProxyUrl('http://proxy.local')).toEqual({ host: 'proxy.local', port: 80 });
+  });
+
+  it('用户名/密码编成 Proxy-Authorization', () => {
+    expect(parseProxyUrl('http://user:pa%20ss@127.0.0.1:8080')).toEqual({
+      host: '127.0.0.1',
+      port: 8080,
+      authorization: `Basic ${btoa('user:pa ss')}`,
+    });
+  });
+
+  it('IPv6 字面量去掉方括号(net.connect 要裸地址)', () => {
+    expect(parseProxyUrl('http://[::1]:8080')).toEqual({ host: '::1', port: 8080 });
+  });
+
+  it('非 http:// / 非法 / 端口越界 → undefined(调用方回退直连)', () => {
+    for (const raw of [
+      'socks5://127.0.0.1:1080',
+      'https://127.0.0.1:443',
+      'not a url',
+      '',
+      'http://127.0.0.1:0',
+      'http://127.0.0.1:70000',
+      'http://:8080',
+    ]) {
+      expect(parseProxyUrl(raw), raw).toBeUndefined();
+    }
+  });
+});
+
+describe('createProxyFetch:HTTP 目标', () => {
+  it('经代理 CONNECT 到上游,方法/头/体都到位', async () => {
+    const target = await jsonTarget();
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      const response = await fetch(`http://127.0.0.1:${target.port}/bars?symbol=BTC`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-test': 'yes' },
+        body: '{"a":1}',
+      });
+      expect(response.status).toBe(200);
+      expect(await bodyOf(response)).toEqual({
+        body: { ok: true },
+        method: 'POST',
+        received: '{"a":1}',
+      });
+      // CONNECT 行用的是目标的 authority,不是代理的。
+      expect(proxy.connects).toEqual([`CONNECT 127.0.0.1:${target.port} HTTP/1.1`]);
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('代理凭据出现在 Proxy-Authorization 里', async () => {
+    const target = await jsonTarget();
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://user:secret@127.0.0.1:${proxy.port}`)!);
+      await fetch(`http://127.0.0.1:${target.port}/`);
+      expect(proxy.authorizations).toEqual([`Basic ${btoa('user:secret')}`]);
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('CONNECT 不是 200 → 一句可读的 reject', async () => {
+    const proxy = await proxyServer({ mode: 'deny' });
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      await expect(fetch('http://example.test/')).rejects.toThrow(/代理拒绝 CONNECT\(HTTP 407\)/);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it('代理不可达 → reject(不挂住)', async () => {
+    const probe = await proxyServer();
+    const port = probe.port;
+    await probe.close();
+    const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${port}`)!);
+    await expect(fetch('http://example.test/')).rejects.toThrow();
+  });
+
+  it('等 CONNECT 时超时 → AbortError(由 createFetchJson 折成「超时」)', async () => {
+    const proxy = await proxyServer({ mode: 'hang' });
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      await expect(fetch('http://example.test/', { signal: AbortSignal.timeout(50) }))
+        .rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it('隧道通了但目标立刻断开 → reject(不能留下一个永远 pending 的请求)', async () => {
+    const target = await listen(net.createServer((socket) => { socket.destroy(); }));
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      await expect(fetch(`http://127.0.0.1:${target.port}/`)).rejects.toThrow();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('响应中途断开 → reject(半份 JSON 不是「空数据」)', async () => {
+    const target = await listen(net.createServer((socket) => {
+      socket.once('data', () => {
+        socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{"partial":');
+        setTimeout(() => { socket.destroy(); }, 10);
+      });
+    }));
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      await expect(fetch(`http://127.0.0.1:${target.port}/`)).rejects.toThrow();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('响应不是 JSON → json() reject(与直连时的「读不出 body」同义)', async () => {
+    const target = await listen(http.createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.end('not json');
+    }));
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      const response = await fetch(`http://127.0.0.1:${target.port}/`);
+      await expect(response.json()).rejects.toThrow();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+});
+
+describe('createProxyFetch:HTTPS 目标', () => {
+  /** 自签证书夹具(IP SAN + localhost)。 */
+  async function tlsTarget(): Promise<Server> {
+    const key = await readFile(new URL('./fixtures/localhost-key.pem', import.meta.url), 'utf8');
+    const cert = await readFile(new URL('./fixtures/localhost-cert.pem', import.meta.url), 'utf8');
+    const server = createHttpsServer({ key, cert }, (request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ secure: true, path: request.url }));
+    });
+    server.on('tlsClientError', () => { /* 握手失败是下面那条用例的断言对象 */ });
+    return listen(server);
+  }
+
+  it('IP 目标:CONNECT 之后再做 TLS(不发 SNI)', async () => {
+    const target = await tlsTarget();
+    const proxy = await proxyServer();
+    process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0';
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      const response = await fetch(`https://127.0.0.1:${target.port}/secure`);
+      expect(response.status).toBe(200);
+      expect(await bodyOf(response)).toEqual({ secure: true, path: '/secure' });
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('域名目标:带上 SNI(RFC 6066 允许的写法)', async () => {
+    const target = await tlsTarget();
+    const proxy = await proxyServer();
+    process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0';
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      const response = await fetch(`https://localhost:${target.port}/`);
+      expect(response.status).toBe(200);
+      expect(await bodyOf(response)).toEqual({ secure: true, path: '/' });
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('证书校验失败 → reject(失败不能被吞成空数据)', async () => {
+    const target = await tlsTarget();
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      await expect(fetch(`https://127.0.0.1:${target.port}/`)).rejects.toThrow();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('HTTPS URL 走 443 缺省端口(CONNECT 行里能看到)', async () => {
+    const proxy = await proxyServer({ mode: 'deny' });
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      await expect(fetch('https://example.test/')).rejects.toThrow();
+      expect(proxy.connects).toEqual(['CONNECT example.test:443 HTTP/1.1']);
+    } finally {
+      await proxy.close();
+    }
+  });
+});

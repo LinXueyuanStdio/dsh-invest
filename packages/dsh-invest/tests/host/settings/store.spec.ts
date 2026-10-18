@@ -1,0 +1,148 @@
+/**
+ * 设置文件存储:读的降级链与原子写。
+ *
+ * 每条用例都用一个临时目录 —— 断言的是**磁盘上的事实**(文件在不在、内容是什么、
+ * 临时文件有没有留下),而不是 store 的内存视图。
+ * @module tests/host/settings/store
+ */
+
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createSettingsStore, type SettingsStore } from '../../../src/host/settings/store.ts';
+import {
+  DEFAULT_SETTINGS,
+  normalizeSettings,
+  type InvestSettings,
+} from '../../../src/shared/settings.ts';
+
+/** 用例的临时工作区。 */
+let root = '';
+
+/** 设置文件路径。 */
+function file(): string {
+  return join(root, '.dsh-invest', 'settings.json');
+}
+
+/** 造一个带告警收集的 store。 */
+function makeStore(): { store: SettingsStore; warnings: string[] } {
+  const warnings: string[] = [];
+  return {
+    store: createSettingsStore({ file: file(), warn: (message) => { warnings.push(message); } }),
+    warnings,
+  };
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-settings-'));
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('读', () => {
+  it('文件不存在 → 出厂设置,并且不建文件(第一次用工作区不是错误)', async () => {
+    const { store, warnings } = makeStore();
+    await expect(store.read()).resolves.toEqual(DEFAULT_SETTINGS);
+    expect(warnings).toEqual([]);
+    await expect(readdir(join(root, '.dsh-invest'))).rejects.toThrow();
+  });
+
+  it('读到合法文件 → 规整后的设置', async () => {
+    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await writeFile(file(), JSON.stringify({
+      schemaVersion: 1,
+      activeProvider: 'myapi',
+      custom: [{ id: 'myapi', urlTemplate: 'https://example.test/bars' }],
+      proxy: { enabled: true, url: 'http://127.0.0.1:7890' },
+    }), 'utf8');
+    const { store } = makeStore();
+    const settings = await store.read();
+    expect(settings.activeProvider).toBe('myapi');
+    expect(settings.custom).toHaveLength(1);
+    expect(settings.proxy).toEqual({ enabled: true, url: 'http://127.0.0.1:7890' });
+  });
+
+  it('坏 JSON → 出厂设置 + 一条告警,文件原样留着', async () => {
+    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await writeFile(file(), '{ 这不是 JSON', 'utf8');
+    const { store, warnings } = makeStore();
+    await expect(store.read()).resolves.toEqual(DEFAULT_SETTINGS);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('已用默认设置');
+    // 坏文件不能被一次读覆盖掉:用户可能还想手工修它。
+    expect(await readFile(file(), 'utf8')).toBe('{ 这不是 JSON');
+  });
+
+  it('读不出来(路径是目录)→ 出厂设置 + 告警', async () => {
+    await mkdir(file(), { recursive: true });
+    const { store, warnings } = makeStore();
+    await expect(store.read()).resolves.toEqual(DEFAULT_SETTINGS);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('第二次读走内存(外部改动要等进程重启)', async () => {
+    const { store } = makeStore();
+    await store.read();
+    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await writeFile(file(), JSON.stringify({ activeProvider: 'coinbase' }), 'utf8');
+    // 内存是权威:第一次读之后的文件变化不会在本进程内被看见。
+    await expect(store.read()).resolves.toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('写', () => {
+  it('建目录、原子落盘,并返回规整后的那份', async () => {
+    const { store } = makeStore();
+    const input = {
+      proxy: { enabled: true, url: ' http://127.0.0.1:7890 ' },
+      activeProvider: 'COINBASE',
+      builtins: [{ id: 'binance', enabled: false, baseUrl: 'https://mirror.test' }],
+    };
+    const saved = await store.write(input);
+    expect(saved).toEqual(normalizeSettings(input));
+    expect(saved.activeProvider).toBe('coinbase');
+    expect(saved.builtins[0]).toMatchObject({ enabled: false, baseUrl: 'https://mirror.test' });
+    // 磁盘上是同一份(带缩进与结尾换行,便于人读 diff)。
+    const onDisk = await readFile(file(), 'utf8');
+    expect(onDisk.endsWith('\n')).toBe(true);
+    expect(JSON.parse(onDisk)).toEqual(saved);
+    // 没有留下临时文件。
+    const names = await readdir(join(root, '.dsh-invest'));
+    expect(names.filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('写到一半失败:不留下半份文件,临时文件被清掉', async () => {
+    // 目标路径被一个目录占着 → rename 失败;这条走的是 catch 里的清理路径。
+    await mkdir(file(), { recursive: true });
+    const { store } = makeStore();
+    await expect(store.write({})).rejects.toThrow();
+    const names = await readdir(join(root, '.dsh-invest'));
+    expect(names.filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    expect(names).toEqual(['settings.json']);
+  });
+
+  it('写成功之后内存里是新值(内存是权威)', async () => {
+    const { store } = makeStore();
+    await store.read();
+    const saved = await store.write({ proxy: { enabled: false, url: '' } });
+    await expect(store.read()).resolves.toEqual(saved);
+  });
+
+  it('非对象输入也能写(规整成出厂值),不抛错', async () => {
+    const { store } = makeStore();
+    const saved: InvestSettings = await store.write('nope');
+    expect(saved).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('并发写按调用顺序落盘', async () => {
+    const { store } = makeStore();
+    const first = store.write({ activeProvider: 'coinbase' });
+    const second = store.write({ activeProvider: 'hyperliquid' });
+    await Promise.all([first, second]);
+    expect(JSON.parse(await readFile(file(), 'utf8')).activeProvider).toBe('hyperliquid');
+    await expect(store.read()).resolves.toMatchObject({ activeProvider: 'hyperliquid' });
+  });
+});

@@ -567,6 +567,58 @@ const CSS = `
   gap: 6px;
 }
 
+/*
+ * 第一行:当前数据源(只读)+ 设置齿轮。它取代了原来的数据源下拉 —— 换源是
+ * 设置对话框的职责,工具栏只回答「现在用的是哪个」。
+ */
+.dsh-invest-chart-sourcebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 8px;
+  padding: 2px 2px 0;
+}
+
+.dsh-invest-chart-provider {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-settings {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-chart-settings:hover {
+  border-color: var(--dsw-alias-border-l2, currentColor);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-chart-settings:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+
+.dsh-invest-chart-settings-icon {
+  display: block;
+}
+
 .dsh-invest-chart-toolbar {
   display: flex;
   align-items: end;
@@ -588,7 +640,6 @@ const CSS = `
   flex: 1 1 90px;
 }
 
-.dsh-invest-chart-source-select,
 .dsh-invest-chart-symbol-input {
   min-width: 0;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -690,6 +741,341 @@ const CSS = `
   min-width: 0;
   position: relative;
   overflow: hidden;
+}
+
+/*
+ * 偏好对话框。portal 到 document.body(见 preferences-dialog.tsx):图表根开了
+ * container-type,它会让根成为 fixed 后代的包含块,留在这里就只盖住侧栏。
+ *
+ * 尺寸不写视口 media query:面板宽度用 min() 直接跟着视口算,与「侧栏多宽」无关。
+ */
+.dsh-invest-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.dsh-invest-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  color: var(--dsw-alias-label-primary, inherit);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.dsh-invest-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+
+.dsh-invest-dialog-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dsh-invest-dialog-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-dialog-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-dialog-tab {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-tab[data-active="true"] {
+  border-bottom-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 600;
+}
+
+.dsh-invest-dialog-tab:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
+.dsh-invest-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+}
+
+.dsh-invest-dialog-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-invest-dialog-state {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 14px;
+}
+
+.dsh-invest-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-dialog-input {
+  min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 4px 7px;
+}
+
+.dsh-invest-dialog-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-dialog-error {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--dsw-alias-state-error-primary, inherit);
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-dialog-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-dialog-provider[data-active="true"] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-dialog-provider-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsh-invest-dialog-provider-name {
+  font-weight: 600;
+}
+
+.dsh-invest-dialog-kind {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-dialog-use {
+  margin-left: auto;
+  padding: 1px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-use[aria-pressed="true"] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-primary, inherit);
+}
+
+.dsh-invest-dialog-remove {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-state-error-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-add {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+}
+
+.dsh-invest-dialog-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dsh-invest-dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.dsh-invest-dialog-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.dsh-invest-dialog-meta-row {
+  display: flex;
+  gap: 10px;
+}
+
+.dsh-invest-dialog-meta-row dt {
+  flex: none;
+  width: 76px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-dialog-meta-row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-dialog-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.dsh-invest-dialog-link {
+  color: var(--dsw-alias-brand-primary, inherit);
+  text-decoration: none;
+}
+
+.dsh-invest-dialog-link:hover {
+  text-decoration: underline;
+}
+
+.dsh-invest-dialog-update {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-dialog-button {
+  padding: 3px 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-dialog-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-dialog-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dsh-invest-dialog-button:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+
+.dsh-invest-dialog-primary {
+  border-color: var(--dsw-alias-button-primary-fill, currentColor);
+  background: var(--dsw-alias-button-primary-fill, transparent);
+  color: var(--dsw-alias-label-primary-foreground, inherit);
+}
+
+.dsh-invest-dialog-primary:hover {
+  background: var(--dsw-alias-button-primary-hover, transparent);
 }
 
 @container dsh-invest-chart (max-width: 420px) {

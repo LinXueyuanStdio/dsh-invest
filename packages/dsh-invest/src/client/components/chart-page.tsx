@@ -24,16 +24,19 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
+import type { InvestSettings } from '../../shared/settings.ts';
+import { DEFAULT_SETTINGS, hostProviderLabel } from '../../shared/settings.ts';
 import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import type { ChartController, ChartStatus } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
-import type { HostProvider } from '../chart/host-provider.ts';
-import type { HostVenue } from '../chart/vela-controller.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
+import type { SettingsApi } from '../settings-api.ts';
 import { getShell, type ReadResult } from '../shell.ts';
+import { PreferencesDialog } from './preferences-dialog.tsx';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
 export interface ChartPageProps {
@@ -61,22 +64,6 @@ const INITIAL_DOCUMENT: PageDocument = {
 /** 宿主标的的后缀。文档里的 `BINANCE.HOST:BTCUSDT` 表示"数据来自本地文件"。 */
 const HOST_MARK = '.HOST:';
 
-/**
- * 数据源下拉里的选项。
- *
- * 直连与宿主是两条**不同**的数据路径(见设计 §05):直连由 Vela 自己的 provider
- * 取数,宿主由 `/dsh-invest/data` 取数并缓存。两者都列出来,让用户能明确选择;
- * 哪条路不可用由状态行回答,而不是从下拉里偷偷藏掉。
- */
-const SOURCE_OPTIONS: readonly { readonly provider: string; readonly label: string; readonly ticker: string }[] = [
-  { provider: 'BINANCE.HOST', label: 'BINANCE.HOST · 宿主', ticker: 'BTCUSDT' },
-  { provider: 'COINBASE.HOST', label: 'COINBASE.HOST · 宿主', ticker: 'BTC-USD' },
-  { provider: 'HYPERLIQUID.HOST', label: 'HYPERLIQUID.HOST · 宿主', ticker: 'BTC' },
-  { provider: 'BINANCE', label: 'BINANCE · 直连', ticker: 'BTCUSDT' },
-  { provider: 'COINBASE', label: 'COINBASE · 直连', ticker: 'BTC-USD' },
-  { provider: 'HYPERLIQUID', label: 'HYPERLIQUID · 直连', ticker: 'BTC' },
-];
-
 /** 标的的 provider 段(`BINANCE.HOST:BTCUSDT` → `BINANCE.HOST`)。 */
 function providerOf(symbol: string): string {
   const at = symbol.indexOf(':');
@@ -100,19 +87,63 @@ const FLUSH_TIMEOUT_MS = 1000;
 
 /**
  * 从标的里取宿主 venue(`BINANCE.HOST:BTCUSDT` → `binance`)。
+ *
+ * **不**只认三个内置 venue:自定义数据源的 provider 名同样是 `<id>.HOST`,而
+ * 「认不出就不给 asOf」会把它说成没有缓存。venue 的合法性由 provider 表回答
+ * (认不出的 id 在 `lastAsOfOf` 里读不到值)。
  * @param symbol - 文档里的标的。
- * @returns venue;不是宿主标的(或认不出 venue)时 undefined。
+ * @returns venue id;不是宿主标的时 undefined。
  */
-export function hostVenueOf(symbol: string): HostVenue | undefined {
+export function hostVenueOf(symbol: string): string | undefined {
   // provider 段的大小写由用户/文档决定(`BINANCE.HOST:` 与 `binance.host:` 都合法),
   // 所以先归一化再判;Vela 的 provider 解析本身也是大小写不敏感的。
   if (!symbol.toUpperCase().includes(HOST_MARK)) return undefined;
   // `:` 之前的段是 provider 名,`BINANCE.HOST` 的主段是 venue。
   const venue = symbol.slice(0, symbol.indexOf('.')).toLowerCase();
-  // 认不出的 venue 仍算"宿主缓存"(后缀就是承诺),只是没有 lastAsOf 可读。
-  return venue === 'binance' || venue === 'coinbase' || venue === 'hyperliquid'
-    ? venue
-    : undefined;
+  return venue === '' ? undefined : venue;
+}
+
+/**
+ * 标的里的 provider id(`BINANCE.HOST:BTCUSDT` → `binance`)。
+ *
+ * 与 {@link hostVenueOf} 的区别:直连标的(`BINANCE:BTCUSDT`)也要给出一个 id ——
+ * 设置还没读到时,工具栏的「切换」得知道该用哪个宿主源。
+ * @param symbol - 文档里的标的。
+ * @returns 小写 provider id。
+ */
+function providerIdOf(symbol: string): string {
+  const provider = providerOf(symbol).toUpperCase();
+  if (provider === '') return DEFAULT_SETTINGS.activeProvider;
+  const host = provider.endsWith('.HOST') ? provider.slice(0, provider.length - '.HOST'.length) : provider;
+  return host === '' ? DEFAULT_SETTINGS.activeProvider : host.toLowerCase();
+}
+
+/**
+ * 设置里**启用**的数据源 id —— 要注册进 Vela 的就是这一组。
+ * @param settings - 已读到的设置;未读到时为空(内置三个仍由 provider 表自带)。
+ * @returns provider id 列表。
+ */
+function providerIdsOf(settings: InvestSettings | undefined): string[] {
+  if (settings === undefined) return [];
+  return [
+    ...settings.builtins.filter((provider) => provider.enabled).map((provider) => provider.id),
+    ...settings.custom.filter((provider) => provider.enabled).map((provider) => provider.id),
+  ];
+}
+
+/**
+ * 第一行左侧的当前数据源文案。
+ *
+ * 设置读到之前按文档里的标的回答(而不是假装 `BINANCE.HOST`):一个直连的文档
+ * 说成宿主源,会让「为什么没走缓存」变成一个无解的问题。
+ * @param settings - 已读到的设置(可能还没到)。
+ * @param symbol - 文档里的标的。
+ * @returns provider 的展示名。
+ */
+function providerHintOf(settings: InvestSettings | undefined, symbol: string): string {
+  if (settings !== undefined) return hostProviderLabel(settings.activeProvider);
+  const provider = providerOf(symbol).toUpperCase();
+  return provider === '' ? hostProviderLabel(DEFAULT_SETTINGS.activeProvider) : provider;
 }
 
 /**
@@ -169,9 +200,17 @@ function documentNote(document: PageDocument, t: Translate): string | undefined 
 export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactElement {
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
-  const [hostProviders, setHostProviders] = useState<Record<HostVenue, HostProvider> | undefined>(
+  /** 宿主 adapter 的 `lastAsOf` 查找(模块级单例在 Vela 加载之后才拿到)。 */
+  const [hostLastAsOf, setHostLastAsOf] = useState<((venue: string) => number | undefined) | undefined>(
     undefined,
   );
+  /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
+  const [settings, setSettings] = useState<InvestSettings | undefined>(undefined);
+  /** 设置读取失败的原因;对话框据此画一行可重试的说明。 */
+  const [settingsError, setSettingsError] = useState<string | undefined>(undefined);
+  /** 每次 +1 触发一次重新读取(对话框的重试入口)。 */
+  const [settingsReload, setSettingsReload] = useState(0);
+  const [dialogOpen, setDialogOpen] = useState(false);
   /** 一次性的告警文本(画线没保存、内容没恢复);比文档来源更该被看见。 */
   const [notice, setNotice] = useState<string | undefined>(undefined);
   /**
@@ -186,8 +225,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const [detail, setDetail] = useState<string | undefined>(undefined);
   /** 控制器真的挂上了没有:没有控制器时"重试"是个死按钮,不该画出来。 */
   const [canRetry, setCanRetry] = useState(false);
-  /** 数据源/标的输入框的草稿;提交前不打扰当前图。 */
-  const [draftSource, setDraftSource] = useState(providerOf(INITIAL_DOCUMENT.symbol));
+  /** 标的输入框的草稿;提交前不打扰当前图。 */
   const [draftTicker, setDraftTicker] = useState(tickerOf(INITIAL_DOCUMENT.symbol));
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
@@ -196,12 +234,48 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
    * 同一帧里连续到达 —— 用它比较"这次事件是不是真的换了市场",而不是拿 state 闭包。
    */
   const documentStateRef = useRef<PageDocument>(INITIAL_DOCUMENT);
+  /**
+   * 最近一次读到的设置。控制器在 effect 里创建,而设置可能比它晚到(两条独立的
+   * 请求),所以创建时读 ref 而不是 state 闭包;晚到的设置再补注册 provider。
+   */
+  const settingsRef = useRef<InvestSettings | undefined>(undefined);
+  /** 设置客户端:读到设置之后保存/检查更新都走它(壳被销毁也不影响已拿到的实例)。 */
+  const settingsApiRef = useRef<SettingsApi | undefined>(undefined);
 
   // 文档里的市场变化(动作、工具栏、另一个标签页)都要把输入框拉回真实值。
   useEffect(() => {
-    setDraftSource(providerOf(documentState.symbol));
     setDraftTicker(tickerOf(documentState.symbol));
   }, [documentState.symbol]);
+
+  /*
+   * 设置读取独立于文档:两者都失败时页面仍然要能画(各自 fail open)。重新读取
+   * 只由对话框的重试驱动,所以这里以 `settingsReload` 为依赖,而不是每次渲染都读。
+   */
+  useEffect(() => {
+    const shell = getShell();
+    // 没有壳 = 没有 HTTP 客户端(组件被单独挂载)。这不是可重试的错误:不画错误,
+    // 对话框会停在「正在读取」,与没有设置源的部署表现一致。
+    if (shell === undefined) return undefined;
+    settingsApiRef.current = shell.settings;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const loaded = await shell.settings.read();
+        if (cancelled) return;
+        settingsRef.current = loaded;
+        setSettings(loaded);
+        setSettingsError(undefined);
+        // 控制器可能已经建好了(文档先到):把自定义数据源补进 Vela 的 provider 表。
+        // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
+        controllerRef.current?.ensureProviders(providerIdsOf(loaded));
+      } catch (error) {
+        if (cancelled) return;
+        // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
+        setSettingsError(describeError(error));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [settingsReload]);
 
   useEffect(() => {
     const shell = getShell();
@@ -307,7 +381,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       try {
         const vela = await import('../chart/vela-controller.ts');
         if (disposed) return;
-        setHostProviders(vela.hostProviders);
+        setHostLastAsOf(() => (venue: string) => vela.lastAsOfOf(venue));
         documentStateRef.current = {
           symbol: document.symbol,
           timeframe: document.timeframe,
@@ -320,7 +394,8 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         const canvas = canvasRef.current!;
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
-          providers: vela.createVelaProviders(),
+          // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>.HOST` 无人认领。
+          providers: vela.createVelaProviders(providerIdsOf(settingsRef.current)),
           engines: engineFactories(engines),
           symbol: document.symbol,
           timeframe: document.timeframe,
@@ -427,7 +502,10 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   // 解析也是大小写不敏感的),即使 venue 认不出。
   const isHost = documentState.symbol.toUpperCase().includes(HOST_MARK);
   const venue = isHost ? hostVenueOf(documentState.symbol) : undefined;
-  const asOf = venue === undefined ? undefined : hostProviders?.[venue].lastAsOf();
+  const asOf = venue === undefined ? undefined : hostLastAsOf?.(venue);
+  const activeProvider = settings?.activeProvider ?? providerIdOf(documentState.symbol);
+  const activeLabel = hostProviderLabel(activeProvider);
+  const hintProvider = providerHintOf(settings, documentState.symbol);
   const source = isHost ? t('chart.source.host') : t('chart.source.direct');
   // 顺序:最近一次失败的告警 > 初始化明细 > 文档来源(它只是背景信息)。
   const note = notice
@@ -439,14 +517,44 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   // 没有控制器时重试没有对象(init 失败),按钮藏起来而不是给一个死按钮。
   const retryable = canRetry && (status.kind === 'unavailable' || status.kind === 'unresolved');
 
-  /** 把下拉/输入框的选择交给画布;持久化由 `onMarketChange` 统一做。 */
+  /**
+   * 保存设置,并把图表切到选中的数据源。
+   *
+   * 顺序是刻意的:先 PUT(宿主规整后的那份才是准),再登记 provider,最后才
+   * `setSymbol` —— 反过来的话,切到一个刚加的自定义源会在 provider 还没登记时
+   * 解析失败,而那次失败看起来像「保存把图弄坏了」。
+   */
+  const saveSettings = async (next: InvestSettings): Promise<InvestSettings> => {
+    // 对话框只有在设置读到之后才允许保存,而设置只能经壳读到 —— 这里一定有实例。
+    const saved = await settingsApiRef.current!.write(next);
+    settingsRef.current = saved;
+    setSettings(saved);
+    setSettingsError(undefined);
+    const target = controllerRef.current;
+    if (target !== undefined) {
+      target.ensureProviders(providerIdsOf(saved));
+      // 保留当前 ticker:设置页换的是数据源,不是标的。
+      const ticker = tickerOf(documentStateRef.current.symbol);
+      const symbol = `${hostProviderLabel(saved.activeProvider)}:${ticker}`;
+      if (ticker !== '' && symbol !== documentStateRef.current.symbol) {
+        try {
+          await target.setSymbol(symbol);
+        } catch (error) {
+          setNotice(t('chart.notice.switchFailed', { reason: describeError(error) }));
+        }
+      }
+    }
+    return saved;
+  };
+
+  /** 把输入框的选择交给画布;持久化由 `onMarketChange` 统一做。 */
   const switchMarket = async (): Promise<void> => {
     const ticker = draftTicker.trim().toUpperCase();
     if (ticker === '') {
       setNotice(t('chart.notice.switchEmpty'));
       return;
     }
-    const symbol = `${draftSource.trim().toUpperCase()}:${ticker}`;
+    const symbol = `${activeLabel}:${ticker}`;
     if (symbol === documentState.symbol) return;
     const target = controllerRef.current;
     if (target === undefined) return;
@@ -459,24 +567,40 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
 
   return (
     <div className="dsh-invest-chart-root">
-      <div className="dsh-invest-chart-toolbar">
-        <label className="dsh-invest-chart-field">
-          <span>{t('chart.toolbar.source')}</span>
-          <select
-            className="dsh-invest-chart-source-select"
-            value={draftSource}
-            onChange={(event) => {
-              const next = event.currentTarget.value;
-              setDraftSource(next);
-              const option = SOURCE_OPTIONS.find((candidate) => candidate.provider === next);
-              if (option !== undefined) setDraftTicker(option.ticker);
-            }}
+      <div className="dsh-invest-chart-sourcebar">
+        <span className="dsh-invest-chart-provider">
+          {t('chart.toolbar.provider', { provider: hintProvider })}
+        </span>
+        <button
+          type="button"
+          className="dsh-invest-chart-settings"
+          aria-label={t('chart.toolbar.settings')}
+          title={t('chart.toolbar.settings')}
+          onClick={() => { setDialogOpen(true); }}
+        >
+          <svg
+            className="dsh-invest-chart-settings-icon"
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
           >
-            {SOURCE_OPTIONS.map((option) => (
-              <option key={option.provider} value={option.provider}>{option.label}</option>
-            ))}
-          </select>
-        </label>
+            <path
+              d="M8 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4Z"
+              stroke="currentColor"
+              strokeWidth="1.2"
+            />
+            <path
+              d="M13.1 9.7l1.1.6-1.2 2-1.2-.5c-.36.3-.77.54-1.2.71L10.4 14H7.6l-.2-1.4a4.6 4.6 0 0 1-1.2-.7l-1.2.5-1.2-2 1.1-.6a4.7 4.7 0 0 1 0-1.5l-1.1-.6 1.2-2 1.2.5c.36-.3.77-.54 1.2-.71L7.6 2h2.8l.2 1.5c.43.17.84.41 1.2.71l1.2-.5 1.2 2-1.1.6a4.7 4.7 0 0 1 0 1.5Z"
+              stroke="currentColor"
+              strokeWidth="1.1"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      </div>
+      <div className="dsh-invest-chart-toolbar">
         <label className="dsh-invest-chart-field dsh-invest-chart-field-grow">
           <span>{t('chart.toolbar.symbol')}</span>
           <input
@@ -525,6 +649,19 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         ) : null}
       </div>
       <div className="dsh-invest-chart-canvas" ref={canvasRef} />
+      {dialogOpen ? (
+        <PreferencesDialog
+          t={t}
+          settings={settings}
+          {...(settingsError === undefined ? {} : { error: settingsError })}
+          onRetry={() => { setSettingsReload((count) => count + 1); }}
+          onClose={() => { setDialogOpen(false); }}
+          onSave={saveSettings}
+          checkUpdate={() => settingsApiRef.current!.checkUpdate()}
+          version={PLUGIN_VERSION}
+          build={BUILD_STAMP}
+        />
+      ) : null}
     </div>
   );
 }

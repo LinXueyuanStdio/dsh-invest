@@ -26,6 +26,7 @@ import {
   type Shell,
 } from '../../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
+import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts';
 import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
@@ -111,7 +112,9 @@ function mountServer(options: {
     status: 200,
     json: async () => body,
   });
-  const fetchImpl: FetchLike = async (_input, init) => {
+  const fetchImpl: FetchLike = async (input, init) => {
+    // 设置与文档共用注入的传输层:设置请求不能被算进 /chart 的读计数。
+    if (input.includes('/settings')) return ok({ settings: DEFAULT_SETTINGS });
     if ((init?.method ?? 'GET') === 'GET') {
       if (options.hangRead === true) {
         return new Promise<FetchResponseLike>((_resolve, reject) => {

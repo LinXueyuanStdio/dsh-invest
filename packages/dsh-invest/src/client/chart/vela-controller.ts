@@ -69,29 +69,65 @@ export type HostVenue = (typeof HOST_VENUES)[number];
 export type VelaThemeName = 'dark' | 'light';
 
 /**
- * 三个宿主适配器的**唯一实例**。
+ * 宿主适配器的**唯一实例**表(按 provider id)。
  *
  * 必须是模块级单例:`lastAsOf()` 是实例上的记忆(最近一次成功响应的 `asOf`),
  * 每次给 Vela 一个新实例就等于每次都把「宿主缓存有多新」重置成"不知道"。状态行
  * 与 Vela 拿到的是同一个对象,这个值才有意义。
+ *
+ * 键是任意 provider id(内置三个 + 用户自定义),不是 `HostVenue` 联合 —— 自定义
+ * 数据源与内置源走的是同一条宿主路由。
  */
+const HOST_PROVIDERS = new Map<string, HostProvider>();
+
+/**
+ * 取某个 provider 的宿主适配器(没有就造一个并记住)。
+ * @param providerId - provider id(小写)。
+ * @returns 该 provider 的唯一适配器。
+ */
+export function hostProviderFor(providerId: string): HostProvider {
+  const id = providerId.toLowerCase();
+  let provider = HOST_PROVIDERS.get(id);
+  if (provider === undefined) {
+    provider = createHostProvider(id);
+    HOST_PROVIDERS.set(id, provider);
+  }
+  return provider;
+}
+
+/** 三个内置宿主适配器的兼容导出(状态行与既有测试都按名字读)。 */
 export const hostProviders: Record<HostVenue, HostProvider> = {
-  binance: createHostProvider('binance'),
-  coinbase: createHostProvider('coinbase'),
-  hyperliquid: createHostProvider('hyperliquid'),
+  binance: hostProviderFor('binance'),
+  coinbase: hostProviderFor('coinbase'),
+  hyperliquid: hostProviderFor('hyperliquid'),
 };
 
 /**
- * Vela 的数据源表:三个公共数据源 + 三个宿主适配器。
+ * 某个 provider 最近一次成功响应的 `asOf`。
+ *
+ * 只读**已存在**的适配器:状态行问的是一个可能没人认领的 venue(文档里手写的
+ * `KRAKEN.HOST:BTCUSD`),为它凭空造一个实例只会让「从没成功过」变成一次分配的
+ * 副作用。认不出就是 undefined。
+ * @param providerId - 标的里的 venue。
+ * @returns asOf;没有这个 provider 或还没成功过时 undefined。
+ */
+export function lastAsOfOf(providerId: string): number | undefined {
+  return HOST_PROVIDERS.get(providerId.toLowerCase())?.lastAsOf();
+}
+
+/**
+ * Vela 的数据源表:三个公共数据源 + 宿主适配器。
  *
  * 注册名刻意取小写并带 `.host` 后缀:文档里的标的写作 `BINANCE.HOST:BTCUSDT`,
  * Vela 按 `:` 前面的段匹配 provider(大小写不敏感),`.host` 让人一眼看出这份数据
  * 来自本地文件而不是交易所。
- *
+ * @param providerIds - 设置里启用的 provider id(含自定义);缺省只有内置三个。
  * @returns provider 工厂表(交给 `VelaWorkspace` 的 `providers` 选项)。
  */
-export function createVelaProviders(): Record<string, () => DataProvider> {
-  return {
+export function createVelaProviders(
+  providerIds: readonly string[] = HOST_VENUES,
+): Record<string, () => DataProvider> {
+  const providers: Record<string, () => DataProvider> = {
     binance: () => new BinanceProvider(),
     coinbase: () => new CoinbaseProvider(),
     hyperliquid: () => new HyperliquidProvider(),
@@ -99,6 +135,14 @@ export function createVelaProviders(): Record<string, () => DataProvider> {
     'coinbase.host': () => hostProviders.coinbase,
     'hyperliquid.host': () => hostProviders.hyperliquid,
   };
+  for (const providerId of providerIds) {
+    const id = providerId.toLowerCase();
+    const key = `${id}.host`;
+    // 内置三个已经在表里;重复赋值没有意义,而覆盖会换掉它们的唯一实例。
+    if (providers[key] !== undefined) continue;
+    providers[key] = () => hostProviderFor(id);
+  }
+  return providers;
 }
 
 /**
@@ -228,6 +272,8 @@ export function createVelaController(
   let currentTheme: VelaThemeName = options.theme;
   let mounted = false;
   let destroyed = false;
+  /** 已经交给 Vela 的 provider 键(小写,含 `.host` 后缀);避免重复注册。 */
+  const registeredProviders = new Set<string>();
 
   /** 取当前单元;没挂载是调用点的错误,不是"空图"。 */
   function currentCell(): ChartCell {
@@ -318,6 +364,7 @@ export function createVelaController(
       // 可恢复的情况,拿不到就是 Vela 的构造契约变了(应该在测试里炸掉)。
       cell = workspace.cell(CELL_ID)!;
       mounted = true;
+      for (const key of Object.keys(options.providers)) registeredProviders.add(key.toLowerCase());
 
       if (options.drawings !== undefined) applyDrawings(options.drawings);
       if (options.studies !== undefined) {
@@ -380,6 +427,24 @@ export function createVelaController(
 
     async setTimeframe(timeframe) {
       currentCell().setTimeframe(timeframe);
+    },
+
+    ensureProviders(providerIds) {
+      /*
+       * 设置是页面打开之后才到的(两条独立请求),所以自定义数据源可能在 workspace
+       * 已经建好之后才出现。`data.registerProvider` 支持运行时登记,并且登记本身会
+       * 解开「provider 还没到」而挂起的加载 —— 不需要重设标的。
+       *
+       * 已销毁就什么都不做:设置请求可能比页面卸载晚一拍,而那时 workspace 已经
+       * 拆掉了(在拆掉的图上注册 provider 会碰到已释放的内部表)。
+       */
+      if (destroyed) return;
+      for (const providerId of providerIds) {
+        const key = `${providerId.toLowerCase()}.host`;
+        if (registeredProviders.has(key)) continue;
+        registeredProviders.add(key);
+        currentCell().chart.data.registerProvider(key, hostProviderFor(providerId));
+      }
     },
 
     async runScript(source): Promise<EngineOutput> {

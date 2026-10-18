@@ -24,11 +24,19 @@ import { ChartPage } from '../../../src/client/components/chart-page.tsx';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
 import { DICT_ZH } from '../../../src/client/i18n.ts';
 import { interpolate } from '../../../src/client/i18n.ts';
-import { getShell, mountShell, type FetchLike, type FetchResponseLike, type Shell } from '../../../src/client/shell.ts';
+import {
+  getShell,
+  mountShell,
+  type FetchInitLike,
+  type FetchLike,
+  type FetchResponseLike,
+  type Shell,
+} from '../../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
+import { DEFAULT_SETTINGS, normalizeSettings, type InvestSettings } from '../../../src/shared/settings.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
-import { fake, lastController } from './fake-vela.ts';
+import { fake, lastController, providerIdsSeen } from './fake-vela.ts';
 
 /** 中文翻译:用例断言的是可见文案,不是 key。 */
 const t = (key: string, params?: Record<string, string | number>): string =>
@@ -62,13 +70,34 @@ function failed(): FetchResponseLike {
   return { ok: false, status: 500, json: async () => ({ message: '磁盘不可读' }) };
 }
 
-/** 挂一个真壳,并记下 fetch 的调用。 */
-function mountTestShell(responses: FetchResponseLike[]): {
+/** 设置响应。 */
+function okSettings(settings: InvestSettings = DEFAULT_SETTINGS): FetchResponseLike {
+  return { ok: true, status: 200, json: async () => ({ settings }) };
+}
+
+/**
+ * 挂一个真壳,并记下文档请求的调用次数。
+ *
+ * 设置请求按 URL 单独分派:它与文档共用注入的 fetch,而两条读的响应形状不同 ——
+ * 用同一个计数器会让「文档读到第几份」变成一个说不清的问题。
+ */
+function mountTestShell(
+  responses: FetchResponseLike[],
+  settingsResponse?: FetchResponseLike,
+  settingsImpl?: (init?: FetchInitLike) => FetchResponseLike | Promise<FetchResponseLike>,
+): {
   shell: Shell;
   fetchCalls: number;
+  settingsCalls: number;
 } {
   let calls = 0;
-  const fetchImpl: FetchLike = async () => {
+  let settingsCalls = 0;
+  const fetchImpl: FetchLike = async (input, init) => {
+    if (input.includes('/settings')) {
+      settingsCalls += 1;
+      if (settingsImpl !== undefined) return settingsImpl(init);
+      return settingsResponse ?? okSettings();
+    }
     const response = responses[Math.min(calls, responses.length - 1)] ?? failed();
     calls += 1;
     return response;
@@ -81,6 +110,9 @@ function mountTestShell(responses: FetchResponseLike[]): {
     shell,
     get fetchCalls() {
       return calls;
+    },
+    get settingsCalls() {
+      return settingsCalls;
     },
   };
 }
@@ -233,21 +265,51 @@ describe('文档来源与降级', () => {
   });
 });
 
-describe('数据源选择器', () => {
-  it('下拉选宿主源 + 输入 ticker,切换后控制器拿到带 .HOST 的标的', async () => {
+describe('第一行:当前数据源 + 设置入口', () => {
+  it('显示当前 provider,没有旧的数据源下拉', async () => {
     mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
-    const select = view.query('.dsh-invest-chart-source-select') as HTMLSelectElement;
+    const bar = view.query('.dsh-invest-chart-sourcebar');
+    expect(bar).not.toBeNull();
+    expect(bar?.textContent).toContain(interpolate(DICT_ZH['chart.toolbar.provider'], { provider: 'BINANCE.HOST' }));
+    expect(view.query('select')).toBeNull();
+    expect(view.query('.dsh-invest-chart-source-select')).toBeNull();
+
+    const gear = view.query('.dsh-invest-chart-settings') as HTMLButtonElement;
+    expect(gear).not.toBeNull();
+    expect(gear.getAttribute('aria-label')).toBe(DICT_ZH['chart.toolbar.settings']);
+    expect(gear.querySelector('svg')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('设置里当前源是自定义 provider 时,第一行跟着显示它', async () => {
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI.HOST:BTC' })],
+      okSettings({
+        ...DEFAULT_SETTINGS,
+        activeProvider: 'myapi',
+        custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars', enabled: true }],
+      }),
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(view.query('.dsh-invest-chart-provider')?.textContent)
+      .toContain('MYAPI.HOST');
+    view.unmount();
+  });
+});
+
+describe('切换标的', () => {
+  it('输入 ticker 后切换:控制器拿到当前数据源 + 新 ticker', async () => {
+    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
     const input = view.query('.dsh-invest-chart-symbol-input') as HTMLInputElement;
-    expect(select.value).toBe('BINANCE.HOST');
     expect(input.value).toBe('BTCUSDT');
 
-    await flush(() => {
-      select.value = 'HYPERLIQUID.HOST';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
     await flush(() => {
       // 绕过 React 对 value setter 的追踪:直接赋值不会让 onChange 认为值变了。
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -258,12 +320,10 @@ describe('数据源选择器', () => {
       (view.query('.dsh-invest-chart-apply') as HTMLButtonElement).click();
     });
 
-    expect(controller().getState().symbol).toBe('HYPERLIQUID.HOST:ETH');
+    expect(controller().getState().symbol).toBe('BINANCE.HOST:ETH');
     view.unmount();
   });
-});
 
-describe('数据源选择器的失败/键盘路径', () => {
   it('Enter 触发切换;空标的与 setSymbol 失败都有可见说明', async () => {
     mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
     const view = mount(createElement(ChartPage, { t }));
@@ -412,7 +472,9 @@ describe('状态行与重试', () => {
 
 describe('动作的注册与注销', () => {
   it('挂载时六个动作都在表里,卸载后一个都不留', async () => {
-    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    // 设置请求永不结算:这条断言的是「动作同步注册」,设置晚到引发的重渲染不属于它,
+    // 而让它在 act 之外发生只会刷一屏警告。
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, () => new Promise<FetchResponseLike>(() => {}));
     const shell = getShell()!;
     const view = mount(createElement(ChartPage, { t }));
 
@@ -443,7 +505,7 @@ describe('动作的注册与注销', () => {
   });
 
   it('动作读到的是当前控制器(挂载前 ui-not-ready,挂载后能读文档)', async () => {
-    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, () => new Promise<FetchResponseLike>(() => {}));
     const shell = getShell()!;
     const view = mount(createElement(ChartPage, { t }));
 
@@ -488,5 +550,183 @@ describe('卸载', () => {
     resolveRead?.(okDocument(DEFAULT_CHART_DOCUMENT));
     await settle();
     expect(fake.created).toHaveLength(0);
+  });
+});
+
+describe('设置对话框:打开、读取失败与保存', () => {
+  /**
+   * 点一下并把这次点击引发的异步链(设置 PUT/GET)在 act 作用域里跑完。
+   *
+   * 只 `click()` 然后断言会让 React 的后续 setState 落在 act 之外 —— 测试能过,
+   * 但控制台会刷一屏 act 警告,而警告里藏着的才是真问题。
+   */
+  const press = async (element: Element | null): Promise<void> => {
+    await flush(async () => {
+      (element as HTMLElement | null)?.click();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+  };
+
+  /** portal 在 document.body 里,所以查询走 document。 */
+  const q = (selector: string): HTMLElement => {
+    const found = document.querySelector(selector);
+    if (found === null) throw new Error(`找不到 ${selector}`);
+    return found as HTMLElement;
+  };
+
+  afterEach(() => {
+    // 失败用例可能留下一个 portal。
+    document.body.innerHTML = '';
+  });
+
+  it('点齿轮打开对话框;Esc 关闭', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await press(view.query('.dsh-invest-chart-settings'));
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(q('.dsh-invest-dialog').getAttribute('aria-modal')).toBe('true');
+
+    // 关于页的「检查更新」走壳的设置客户端(这里是同一个注入的 fetch)。
+    await press([...document.querySelectorAll('.dsh-invest-dialog-tab')].at(-1) ?? null);
+    await press(q('.dsh-invest-dialog-update .dsh-invest-dialog-button'));
+    expect(q('.dsh-invest-dialog-update').textContent).toContain('检查更新失败');
+
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    view.unmount();
+  });
+
+  it('设置读取失败:图表照常画,对话框给出可读错误;重试后恢复', async () => {
+    let settingsCalls = 0;
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'COINBASE.HOST:BTC-USD' })],
+      undefined,
+      () => {
+        settingsCalls += 1;
+        return settingsCalls === 1 ? failed() : okSettings();
+      },
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    // fail open:框架、画布与降级前的当前源都在。
+    expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    expect(controller().options['symbol']).toBe('COINBASE.HOST:BTC-USD');
+    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
+
+    await press(view.query('.dsh-invest-chart-settings'));
+    expect(q('.dsh-invest-dialog-state').textContent)
+      .toContain(interpolate(DICT_ZH['prefs.loadFailed'], { message: '磁盘不可读' }));
+
+    await press(q('.dsh-invest-dialog-state .dsh-invest-dialog-button'));
+    await settle();
+    expect(document.querySelectorAll('.dsh-invest-dialog-tab')).toHaveLength(3);
+    view.unmount();
+  });
+
+  it('保存:PUT 整份设置,图表切到当前源并保留 ticker,第一行跟着更新', async () => {
+    let put: InvestSettings | undefined;
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })],
+      undefined,
+      (init) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          put = JSON.parse(String(init?.body)) as InvestSettings;
+          return okSettings(put);
+        }
+        return okSettings(DEFAULT_SETTINGS);
+      },
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('BINANCE.HOST');
+
+    await press(view.query('.dsh-invest-chart-settings'));
+    const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
+    await press(tabs[1] ?? null);
+    // 第二行(Coinbase)的「设为当前」。
+    const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
+    await press(use[1] ?? null);
+    const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
+    await press(footer.at(-1) ?? null);
+
+    expect(put?.activeProvider).toBe('coinbase');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(controller().getState().symbol).toBe('COINBASE.HOST:BTCUSDT');
+    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
+    view.unmount();
+  });
+
+  it('保存成功但切图失败:设置已存,错误在状态行可见', async () => {
+    let put = false;
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })],
+      undefined,
+      (init) => {
+        if ((init?.method ?? 'GET') === 'PUT') put = true;
+        return okSettings(put
+          ? normalizeSettings({ activeProvider: 'coinbase' })
+          : DEFAULT_SETTINGS);
+      },
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    fake.failSetSymbol = true;
+
+    await press(view.query('.dsh-invest-chart-settings'));
+    const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
+    await press(use[1] ?? null);
+    const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
+    await press(footer.at(-1) ?? null);
+
+    expect(put).toBe(true);
+    // 设置已经保存,所以对话框关闭;切图失败折成状态行上的一条可读告警。
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(view.text()).toContain('交易所拒绝了这个标的');
+    view.unmount();
+  });
+
+  it('保存失败:对话框留在原地显示原因,图表不切换', async () => {
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })],
+      undefined,
+      (init) => ((init?.method ?? 'GET') === 'PUT' ? failed() : okSettings(DEFAULT_SETTINGS)),
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await press(view.query('.dsh-invest-chart-settings'));
+    const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
+    await press(footer.at(-1) ?? null);
+
+    expect(q('.dsh-invest-dialog-error').textContent).toContain('保存失败');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(controller().getState().symbol).toBe('BINANCE.HOST:BTCUSDT');
+    view.unmount();
+  });
+
+  it('设置晚到:自定义数据源在控制器建好之后补注册,并解开挂起的加载', async () => {
+    let release: ((response: FetchResponseLike) => void) | undefined;
+    const custom = normalizeSettings({
+      custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars' }],
+    });
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI.HOST:BTC' })],
+      undefined,
+      () => new Promise<FetchResponseLike>((resolve) => { release = resolve; }),
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    // 控制器已经建好,但设置还没到:provider 列表里还没有自定义源。
+    expect(providerIdsSeen.at(-1)).toEqual([]);
+
+    await flush(async () => {
+      release?.(okSettings(custom));
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    expect(controller().calls.ensureProviders.at(-1)).toEqual(['binance', 'coinbase', 'hyperliquid', 'myapi']);
+    view.unmount();
   });
 });

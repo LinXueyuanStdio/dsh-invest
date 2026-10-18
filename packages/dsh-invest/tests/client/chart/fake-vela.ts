@@ -28,6 +28,7 @@ export interface FakeVelaCalls {
   retry: number;
   readonly setDrawings: Drawing[][];
   readonly addStudy: Study[];
+  readonly ensureProviders: string[][];
 }
 
 /** 页面用例能读到的替身。 */
@@ -60,6 +61,7 @@ export const fake = {
   /** 清空(`beforeEach` 用)。 */
   reset(): void {
     fake.created.length = 0;
+    providerIdsSeen.length = 0;
     fake.asOf = undefined;
     fake.bars = [];
     fake.failAddStudy = false;
@@ -86,6 +88,7 @@ function makeController(
     retry: 0,
     setDrawings: [],
     addStudy: [],
+    ensureProviders: [],
   };
   const statusListeners = new Set<(status: ChartStatus) => void>();
   const drawingListeners = new Set<(drawings: Drawing[]) => void>();
@@ -121,6 +124,10 @@ function makeController(
 
     async setTimeframe(timeframe) {
       state.timeframe = timeframe;
+    },
+
+    ensureProviders(providerIds) {
+      calls.ensureProviders.push([...providerIds]);
     },
 
     async runScript(): Promise<EngineOutput> {
@@ -196,9 +203,13 @@ export function createVelaController(
 }
 
 /** 替身的 provider 表(页面只把它原样转交,不解释)。 */
-export function createVelaProviders(): Record<string, () => unknown> {
+export function createVelaProviders(providerIds: readonly string[] = []): Record<string, () => unknown> {
+  providerIdsSeen.push([...providerIds]);
   return { binance: () => ({}) };
 }
+
+/** 页面交给 `createVelaProviders` 的 provider id(断言「自定义源真的进了表」)。 */
+export const providerIdsSeen: string[][] = [];
 
 /** 替身的宿主 provider(状态行读 `lastAsOf`)。 */
 export const hostProviders = {
@@ -206,6 +217,12 @@ export const hostProviders = {
   coinbase: { lastAsOf: () => fake.asOf },
   hyperliquid: { lastAsOf: () => fake.asOf },
 };
+
+/** 状态行读的 `lastAsOf` 查找:只认真的注册进 Vela 的 provider(与真实现一致)。 */
+export function lastAsOfOf(providerId: string): number | undefined {
+  const known = new Set(['binance', 'coinbase', 'hyperliquid', ...providerIdsSeen.flat()]);
+  return known.has(providerId.toLowerCase()) ? fake.asOf : undefined;
+}
 
 /** 替身主题(页面只把它转交给工厂)。 */
 export function readDocumentTheme(): 'dark' | 'light' {

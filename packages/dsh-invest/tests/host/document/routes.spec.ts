@@ -621,6 +621,9 @@ describe('404 路由清单', () => {
       `GET ${ROUTE_PREFIX}/stages`,
       `GET ${ROUTE_PREFIX}/chart`,
       `POST ${ROUTE_PREFIX}/chart`,
+      `GET ${ROUTE_PREFIX}/settings`,
+      `PUT ${ROUTE_PREFIX}/settings`,
+      `GET ${ROUTE_PREFIX}/update-check`,
       `GET ${ROUTE_PREFIX}/data/:venue/bars`,
     ]);
   });
