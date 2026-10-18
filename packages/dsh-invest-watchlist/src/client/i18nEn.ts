@@ -34,9 +34,9 @@ export const DICT_EN = {
   'surface.openWindow': 'Open in invest workbench',
   'surface.close': 'Close',
   'surface.selected': 'Selected {name}',
-  'surface.addPlaceholder': 'Enter a code, e.g. 600519',
+  'surface.addPlaceholder': 'Enter a symbol, e.g. BTCUSDT or binance:BTCUSDT',
   'surface.add': 'Add',
-  'surface.addHint': 'The code joins the current group; the name is filled from quotes/cache.',
+  'surface.addHint': 'Bare symbols use the active data source; quotes come from the host provider.',
 
   'group.all': 'All',
   'group.count': '{n}',

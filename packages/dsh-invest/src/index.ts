@@ -58,7 +58,10 @@ import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
-import { createSimulatedQuoteSource } from './host/watchlist/quotes.ts';
+import { registerTradingActions } from './host/trading/actions.ts';
+import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './host/trading/risk.ts';
+import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
+import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
 import { createWatchlistService, type WatchlistService } from './host/watchlist/service.ts';
 import { createWatchlistStore } from './host/watchlist/store.ts';
@@ -789,6 +792,23 @@ export function createInvestHandler(
 }
 
 /**
+ * 把风控策略注册表提供出去。与 investSources 同一条纪律：已提供时告警并跳过。
+ * @param ctx - 宿主上下文。
+ * @param registry - 风控注册表。
+ */
+function provideRiskPolicies(ctx: HostCtx, registry: RiskRegistry): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investRiskPolicies 未提供(风控插件无法注册)。');
+    return;
+  }
+  try {
+    ctx.provide('investRiskPolicies', registry);
+  } catch (error) {
+    console.warn(`[dsh-invest] investRiskPolicies 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
  * 把引擎注册表作为 `investEngines` 服务提供出去。
  *
  * **不 import 任何引擎实现**:没有 Pine 包时清单里就没有 `pine`,而注册表本身照常
@@ -928,11 +948,35 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => console.warn(message),
   });
   /*
+   * 交易内核：按工作区根缓存 runtime，根是 `<workspace>/.dsh-invest`。
+   * Run 与 agent session 同进程；没有 ctx.jobs/子进程/IPC。
+   */
+  const tradingRuntimes = new Map<string, TradingRuntime>();
+  const tradingRuntimeFor = (root: string): TradingRuntime => {
+    const path = join(root, '.dsh-invest');
+    let runtime = tradingRuntimes.get(path);
+    if (runtime === undefined) {
+      runtime = createTradingRuntime({ root: path });
+      tradingRuntimes.set(path, runtime);
+    }
+    return runtime;
+  };
+  const riskPolicies = createRiskRegistry();
+  riskPolicies.register(createCoreLimitsPolicy());
+  provideRiskPolicies(ctx, riskPolicies);
+  ctx.effect(() => registerTradingActions(hostActions, async (context) => {
+    const root = await resolveWorkspace.resolve({
+      ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
+      ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+    });
+    return tradingRuntimeFor(root);
+  }), 'dsh-invest: trading actions');
+  /*
    * 自选:数据 + 文件存储由核心拥有。按**路径**缓存 store —— 同一个文件上的内存
    * 文档、队列与 CAS 必须在同一个实例上;不同工作区/全局各一个文件,互不相通。
    *
-   * 内置的模拟行情 source 让「没装任何 provider」的部署也能看到表;真实 provider
-   * 注册后服务取最后注册的 source,自动接管。
+   * 行情来源在下面 `runtime` 建好之后注册:自选与图表走**同一份** settings 与
+   * 同一个 HostFeed(代理/限速/缓存/选源一致),不再有模拟数据的兜底。
    */
   const watchlistStores = new Map<string, ReturnType<typeof createWatchlistStore>>();
   const watchlistStoreFor = (scope: WatchlistScope): ReturnType<typeof createWatchlistStore> => {
@@ -950,7 +994,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     storeFor: watchlistStoreFor,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
-  watchlist.registerQuoteSource(createSimulatedQuoteSource());
   provideWatchlist(ctx, watchlist);
   /** 服务端解析自选作用域:客户端只声明会话/global,从不发路径。 */
   const watchlistScope = async (hints: WatchlistScopeHints): Promise<WatchlistScope> => {
@@ -985,6 +1028,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     currentVersion: PLUGIN_VERSION,
     warn: (message) => console.warn(message),
   });
+  /*
+   * 自选的行情来自宿主真实数据面:与图表共用 settings(activeProvider / 代理 /
+   * 启用的 venue)和同一个按根缓存的 HostFeed。`cn:600519` 这类没有对应 venue 的
+   * instrument 会在 `/quotes` 里得到明确的失败,而不是一串看起来像价格的模拟数字。
+   */
+  watchlist.registerQuoteSource(createFeedQuoteSource({
+    runtime,
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  }));
   /*
    * 回测同样是宿主侧动作:它不依赖 webServer、tools 或客户端页面,所以注册在 apply
    * 里、由 ctx.effect 挂着 —— 关掉浏览器它照常能跑(设计 §16 的验收条件)。

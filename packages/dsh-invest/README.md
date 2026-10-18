@@ -197,9 +197,12 @@ ctx.inject(['invest'], (injected) => {
 能力清单见 `WATCHLIST_FEATURES`。贡献 id 必须 `<plugin>:<local>`；同 id 第二次注册抛错；
 `requires` 不满足时抛 `unsupported feature`（调用方在 `ctx.effect` 里 `try/catch` 降级）。
 
-核心内置一个**确定性的模拟行情来源**（`core:simulated`），让没有任何 provider 的部署
-也能看到表；它返回的 `providerId` 让界面能标注「模拟行情」。真实 provider 注册后
-（后注册优先）自动接管，不需要卸载。
+核心注册的行情来源是 **`dsh-invest:feed`**：它把 `venue:ticker` 翻译成宿主
+`HostFeed` 的一次读取，与图表共用同一份工作区 settings（`activeProvider`、代理、
+启用的 venue）和同一个按根缓存的行情实例。价格/涨跌幅来自日线最近两根，分时来自
+最近 48 根小时线；缓存命中、限速、单飞都在 `HostFeed` 里，自选不会成为绕过服务面
+的第二条出站路径。没有对应 venue 的 `instrumentId`（例如股票式 `cn:600519`）会得到
+明确的 `quote-failed`，而不是模拟数字。
 
 子插件的类型入口是 `src/client/service.ts`（`export type *` only）。它没有发布为
 运行期 export：本仓库的子插件在 `tsconfig.json` 里用 `paths` 把它映射到

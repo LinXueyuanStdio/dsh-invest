@@ -108,6 +108,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [toast, setToast] = useState<string | undefined>(undefined);
+  /** 裸代码补 venue:与服务面/图表同一份 `activeProvider`。 */
+  const [activeVenue, setActiveVenue] = useState('binance');
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const api = useMemo(() => createWatchlistApi({
@@ -115,6 +117,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     sessionId: () => props.sessionId,
   }), [props.sessionId]);
   const store = useMemo(() => createWatchlistStore({ api, refreshSec: prefs.refreshSec }), [api]);
+  useEffect(() => {
+    let cancelled = false;
+    void api.settings().then((settings) => {
+      if (cancelled || settings?.activeProvider === undefined) return;
+      const venue = settings.activeProvider
+        .toLowerCase()
+        .replace(/^direct:/, '')
+        .replace(/\.host$/, '');
+      if (venue !== '') setActiveVenue(venue);
+    });
+    return () => { cancelled = true; };
+  }, [api]);
   useEffect(() => () => store.dispose(), [store]);
   /*
    * 可见性 = 窗口可见 **且** 在线。离线时与最小化同一条路径:停表、无动画;
@@ -193,6 +207,24 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 服务)就在面板内落一条 `role=status` 的提示。两者都不做的话,「已添加」这类
    * 结果只存在于网络面板里。
    */
+  /**
+   * 把用户输入折成 `venue:ticker`。
+   *
+   * 支持 `BTCUSDT`(用当前 activeProvider 补 venue)、`binance:BTCUSDT`、
+   * 图表里的 `BINANCE.HOST:BTCUSDT`。股票式 `cn:600519` 原样保留 —— 这个部署
+   * 没有对应 venue,行情会明确失败,而不是伪造一个价格。
+   */
+  const normalizeInstrumentInput = (raw: string, venue: string): string => {
+    const text = raw.trim();
+    const colon = text.indexOf(':');
+    if (colon < 0) return `${venue}:${text.toUpperCase()}`;
+    const normalizedVenue = text.slice(0, colon).trim().toLowerCase()
+      .replace(/^direct:/, '')
+      .replace(/\.host$/, '');
+    const ticker = text.slice(colon + 1).trim();
+    return `${normalizedVenue}:${ticker.toUpperCase()}`;
+  };
+
   const notify = (message: string): void => {
     setToast(message);
     props.onNotify?.(message);
@@ -219,7 +251,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       notifyFailure('no group');
       return;
     }
-    const instrumentId = raw.includes(':') ? raw : `cn:${raw}`;
+    const instrumentId = normalizeInstrumentInput(raw, activeVenue);
     // 已经在同组里就别发请求:这不是错误,也不该在 devtools 里留下一条 400。
     if (document?.items.some((item) => String(item.instrumentId) === instrumentId && item.groupId === targetGroup)) {
       notify(t('notice.alreadyExists'));

@@ -88,10 +88,12 @@ pnpm dev:web                                       # 重启 dsh web
 
 ## 已知限制
 
-- **模拟盘口/日 K**：详情页的五档与日 K 是从行情派生的模拟视图，带「模拟」标注；
+- **派生盘口/日 K**：详情页的五档与日 K 是从真实行情派生的视图，带「模拟」标注；
   分时画的是 host 给的 `spark`（48 点）。
-- 内置的 `core:simulated` 行情来源是**确定性 fixture**，只用于没有真实 provider 的部署；
-  真实 provider 注册后（后注册优先）自动接管。
+- 行情来自核心的 **`dsh-invest:feed`**：`venue:ticker`（如 `binance:BTCUSDT`）走宿主
+  已有的数据面（settings 的 `activeProvider` / 代理 / 启用 venue + `HostFeed` 缓存）。
+  裸代码（如 `BTCUSDT`）用当前 `activeProvider` 补 venue；`cn:600519` 这类没有对应
+  venue 的 instrument 会明确报错，不会显示模拟价格。
 - 分组只支持**两级**；UI 不提供新建/重命名分组（文件里可以手写，工具可移动 membership）。
 - 列的顺序/宽度/显隐写回 `view.columns`；未知列 id 会保留（插件卸载后不丢），但不渲染。
 - 导入/导出的 JSON 只含用户意图；导入在客户端做结构校验，服务端再做一次。
