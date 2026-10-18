@@ -32,6 +32,9 @@ const CSS = `
   --wl-text: var(--dsw-alias-label-primary, #e6e8eb);
   --wl-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);
+  /* 吸附列必须是不透明的,否则横向滚动时数字会从它底下透出来。 */
+  --wl-surface: var(--dsw-alias-bg-elevated, #1e1f22);
+  --wl-surface-soft: color-mix(in srgb, var(--wl-text) 7%, var(--wl-surface));
   --wl-accent: #4d8dff;
   --wl-accent-strong: #3b6fe0;
   --wl-live: var(--dsw-alias-state-success-primary, #0ecb81);
@@ -212,7 +215,8 @@ const CSS = `
 .dsh-invest-watchlist-table {
   flex: 1 1 auto;
   min-height: 120px;
-  overflow: hidden;
+  /* 列放不下时横向滚动,而不是裁掉数字。 */
+  overflow: auto;
 }
 
 .dsh-invest-watchlist-grid {
@@ -292,7 +296,11 @@ const CSS = `
   border-color: var(--wl-border) !important;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  /* 列的真实最小宽度在列定义里(grid.ts 的 COLUMN_MIN_WIDTHS,唯一一处)。 */
+  min-width: 0;
   white-space: nowrap;
+  /* 数字被裁时给省略号等于告诉用户「后面还有」;列宽已经保证放得下,这里只兜底。 */
+  text-overflow: clip !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table thead th {
@@ -305,9 +313,48 @@ const CSS = `
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  min-width: 0;
+  white-space: nowrap;
   position: sticky;
   top: 0;
   z-index: 2;
+}
+
+.dsh-invest-watchlist-grid .hcg-table thead th .hcg-header-cell-content {
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+/* 数值列的数字与表头同向(右对齐):表头左对齐、数字右对齐时列会读歪。 */
+.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:price"] .hcg-header-cell-content,
+.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:pct"] .hcg-header-cell-content,
+.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:chg"] .hcg-header-cell-content,
+.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:amount"] .hcg-header-cell-content,
+.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:turnover"] .hcg-header-cell-content,
+.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:vr"] .hcg-header-cell-content {
+  text-align: right;
+}
+
+/* 第一列吸附:横向滚动时名称一直在。背景必须不透明。 */
+.dsh-invest-watchlist-grid .hcg-table > tbody > tr {
+  /*
+   * 库把行设成 overflow:hidden —— 那会让最近的滚动祖先变成行自己,td 的
+   * position:sticky 就永远不生效。横向滚动由 tbody/视口承担,行不需要裁剪。
+   */
+  overflow: visible;
+}
+
+.dsh-invest-watchlist-grid .hcg-table tbody td:first-child,
+.dsh-invest-watchlist-grid .hcg-table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--wl-surface) !important;
+}
+
+.dsh-invest-watchlist-grid .hcg-table thead th:first-child {
+  z-index: 3;
+  background: var(--wl-surface-soft) !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr:hover td {
@@ -321,6 +368,19 @@ const CSS = `
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td:first-child {
   box-shadow: inset 2px 0 0 var(--wl-accent);
+}
+
+/*
+ * 吸附列上的 hover/选中底色不能是半透明的 color-mix(…, transparent):横滚时
+ * 下面的数字会透出来。这里把同一份色叠到不透明的 --wl-surface 上。
+ */
+.dsh-invest-watchlist-grid .hcg-table tbody tr:hover td:first-child,
+.dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td:first-child {
+  background: color-mix(in srgb, var(--wl-text) 7%, var(--wl-surface)) !important;
+}
+
+.dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td:first-child {
+  background: color-mix(in srgb, var(--wl-accent) 14%, var(--wl-surface)) !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td {

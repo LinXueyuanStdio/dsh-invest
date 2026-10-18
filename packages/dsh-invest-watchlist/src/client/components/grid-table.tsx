@@ -27,6 +27,8 @@ export interface GridTableProps {
   readonly selectedId: string | null;
   readonly density: 'compact' | 'comfortable';
   readonly t: Translate;
+  /** 插件语言(决定数字区域,例如 `1.5亿` vs `150M`);缺省按英文区域。 */
+  readonly locale?: string;
   onSelect(item: WatchlistItem): void;
   onVisibleRange(instrumentIds: readonly string[]): void;
   onContextMenu(item: WatchlistItem, x: number, y: number): void;
@@ -59,6 +61,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     props.columns,
     props.t,
     props.labels,
+    props.locale,
   );
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
