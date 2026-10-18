@@ -1,0 +1,50 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createFileStore, type FileStore } from '../../../src/host/trading/file-store.ts';
+
+let root = '';
+let store: FileStore;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-file-store-'));
+  store = createFileStore({ root });
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('FileStore', () => {
+  it('appends JSONL, creates parents, and reads it back', async () => {
+    await store.append('runs/main/a/events.jsonl', '{"seq":1}\n');
+    await store.append('runs/main/a/events.jsonl', '{"seq":2}\n');
+    await expect(store.readText('runs/main/a/events.jsonl')).resolves.toBe('{"seq":1}\n{"seq":2}\n');
+  });
+
+  it('replaces a snapshot atomically without leaving temp files', async () => {
+    await store.replace('checkpoint.json', '{"status":"created"}\n');
+    await store.replace('checkpoint.json', '{"status":"running"}\n');
+    await expect(store.readText('checkpoint.json')).resolves.toBe('{"status":"running"}\n');
+    expect((await store.list('.')).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('lists and removes files', async () => {
+    await store.append('a/one.jsonl', '1\n');
+    await store.append('a/two.jsonl', '2\n');
+    expect((await store.list('a')).sort()).toEqual(['one.jsonl', 'two.jsonl']);
+    await store.remove('a/one.jsonl');
+    await expect(store.readText('a/one.jsonl')).rejects.toThrow();
+  });
+
+  it('rejects traversal and absolute paths', async () => {
+    await expect(store.append('../escape.jsonl', 'x')).rejects.toThrow('path escapes file store root');
+    await expect(store.append('/etc/passwd', 'x')).rejects.toThrow('path escapes file store root');
+  });
+
+  it('returns bytes for read', async () => {
+    await store.append('a.bin', new Uint8Array([1, 2, 3]));
+    await expect(store.read('a.bin')).resolves.toEqual(new Uint8Array([1, 2, 3]));
+  });
+});
