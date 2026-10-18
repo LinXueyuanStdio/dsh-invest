@@ -141,9 +141,12 @@ function providerIdsOf(settings: InvestSettings | undefined): string[] {
  * @returns provider 的展示名。
  */
 function providerHintOf(settings: InvestSettings | undefined, symbol: string): string {
-  if (settings !== undefined) return hostProviderLabel(settings.activeProvider);
-  const provider = providerOf(symbol).toUpperCase();
-  return provider === '' ? hostProviderLabel(DEFAULT_SETTINGS.activeProvider) : provider;
+  // 第一行是**当前图**的数据源,不是设置里「上次保存的当前源」。两者在刚打开
+  // 一份已有文档时可能不同(文档是 HYPERLIQUID.HOST,设置还是出厂 BINANCE);
+  // 把图说成 BINANCE 会让「为什么没有 asOf」变成一个无解的问题。
+  const provider = providerOf(symbol).toUpperCase().replace(/\.HOST$/, '');
+  if (provider !== '') return provider;
+  return (settings?.activeProvider ?? DEFAULT_SETTINGS.activeProvider).toUpperCase();
 }
 
 /**
@@ -246,6 +249,22 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   useEffect(() => {
     setDraftTicker(tickerOf(documentState.symbol));
   }, [documentState.symbol]);
+
+  /*
+   * 让设置里的「当前数据源」跟着图走,而不是反过来。
+   *
+   * 用户打开一份 `HYPERLIQUID.HOST` 的文档、只改代理就保存时,如果 active 还是
+   * 出厂的 `binance`,保存会把图切到 BINANCE.HOST —— 一个与设置页操作完全无关的
+   * 副作用。这里只改本地草稿(不写盘),用户显式点「设为当前」再保存才会真正换源。
+   */
+  useEffect(() => {
+    if (settings === undefined) return;
+    const provider = providerIdOf(documentState.symbol);
+    if (settings.activeProvider === provider) return;
+    const next = { ...settings, activeProvider: provider };
+    settingsRef.current = next;
+    setSettings(next);
+  }, [documentState.symbol, settings]);
 
   /*
    * 设置读取独立于文档:两者都失败时页面仍然要能画(各自 fail open)。重新读取
@@ -539,6 +558,11 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       if (ticker !== '' && symbol !== documentStateRef.current.symbol) {
         try {
           await target.setSymbol(symbol);
+          // 真实 Vela 会随后发 market:changed 落盘;先把页面身份更新掉,第一行
+          // 不必等下一帧。失败时保留旧身份。
+          const nextDocument = { ...documentStateRef.current, symbol };
+          documentStateRef.current = nextDocument;
+          setDocumentState(nextDocument);
         } catch (error) {
           setNotice(t('chart.notice.switchFailed', { reason: describeError(error) }));
         }
