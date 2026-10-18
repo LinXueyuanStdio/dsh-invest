@@ -26,6 +26,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
+import { Database, Info, Network, X } from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import {
   PLUGIN_AUTHOR,
@@ -49,9 +50,9 @@ import type { Translate } from '../i18n.ts';
 
 /** 三个 tab;顺序即渲染顺序。 */
 const TABS = [
-  { id: 'proxy', label: 'prefs.tab.proxy' },
-  { id: 'data', label: 'prefs.tab.data' },
-  { id: 'about', label: 'prefs.tab.about' },
+  { id: 'proxy', label: 'prefs.tab.proxy', Icon: Network },
+  { id: 'data', label: 'prefs.tab.data', Icon: Database },
+  { id: 'about', label: 'prefs.tab.about', Icon: Info },
 ] as const;
 
 /** tab id。 */
@@ -537,62 +538,78 @@ export function PreferencesDialog({
         aria-modal="true"
         aria-label={t('prefs.title')}
       >
-        <div className="dsh-invest-dialog-head">
-          <h3 className="dsh-invest-dialog-title">{t('prefs.title')}</h3>
-          <button
-            type="button"
-            className="dsh-invest-dialog-close"
-            aria-label={t('prefs.close')}
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-        {draft === undefined ? (
-          <div className="dsh-invest-dialog-state">
-            <p className="dsh-invest-dialog-hint">
-              {error === undefined ? t('prefs.loading') : t('prefs.loadFailed', { message: error })}
-            </p>
-            <div className="dsh-invest-dialog-actions">
-              <button type="button" className="dsh-invest-dialog-button" onClick={onRetry}>
-                {t('prefs.retry')}
-              </button>
+        <div className="dsh-invest-dialog-layout">
+          <aside className="dsh-invest-dialog-sidebar">
+            <div className="dsh-invest-dialog-sidebar-head">
+              <h3 className="dsh-invest-dialog-title">{t('prefs.title')}</h3>
             </div>
-          </div>
-        ) : (
-          <>
-            <div className="dsh-invest-dialog-tabs" role="tablist" aria-label={t('prefs.tabs')}>
-              {TABS.map((entry, index) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  role="tab"
-                  className="dsh-invest-dialog-tab"
-                  aria-selected={tab === entry.id}
-                  data-active={tab === entry.id}
-                  ref={index === 0 ? firstControl : undefined}
-                  onClick={() => { setTab(entry.id); }}
-                >
-                  {t(entry.label)}
-                </button>
-              ))}
-            </div>
-            <div className="dsh-invest-dialog-body">{panel}</div>
-            {saveError === undefined ? null : <p className="dsh-invest-dialog-error">{saveError}</p>}
-            <div className="dsh-invest-dialog-footer">
-              <button type="button" className="dsh-invest-dialog-button" onClick={onClose}>
-                {t('prefs.cancel')}
-              </button>
-              <button
-                type="button"
-                className="dsh-invest-dialog-button dsh-invest-dialog-primary"
-                disabled={saving}
-                onClick={() => { void save(); }}
+            {draft === undefined ? null : (
+              <div
+                className="dsh-invest-dialog-tabs"
+                role="tablist"
+                aria-label={t('prefs.tabs')}
+                aria-orientation="vertical"
               >
-                {saving ? t('prefs.saving') : t('prefs.save')}
-              </button>
-            </div>
-          </>
+                {TABS.map((entry, index) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    role="tab"
+                    className="dsh-invest-dialog-tab"
+                    aria-selected={tab === entry.id}
+                    data-active={tab === entry.id}
+                    ref={index === 0 ? firstControl : undefined}
+                    onClick={() => { setTab(entry.id); }}
+                  >
+                    <entry.Icon className="dsh-invest-dialog-tab-icon" size={14} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{t(entry.label)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </aside>
+          <section className="dsh-invest-dialog-main">
+            <button
+              type="button"
+              className="dsh-invest-dialog-close"
+              aria-label={t('prefs.close')}
+              onClick={onClose}
+            >
+              <X size={15} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            {draft === undefined ? (
+              <div className="dsh-invest-dialog-state">
+                <p className="dsh-invest-dialog-hint">
+                  {error === undefined ? t('prefs.loading') : t('prefs.loadFailed', { message: error })}
+                </p>
+                <div className="dsh-invest-dialog-actions">
+                  <button type="button" className="dsh-invest-dialog-button" onClick={onRetry}>
+                    {t('prefs.retry')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="dsh-invest-dialog-body">
+                {panel}
+                {saveError === undefined ? null : <p className="dsh-invest-dialog-error">{saveError}</p>}
+              </div>
+            )}
+          </section>
+        </div>
+        {draft === undefined ? null : (
+          <div className="dsh-invest-dialog-footer">
+            <button type="button" className="dsh-invest-dialog-button" onClick={onClose}>
+              {t('prefs.cancel')}
+            </button>
+            <button
+              type="button"
+              className="dsh-invest-dialog-button dsh-invest-dialog-primary"
+              disabled={saving}
+              onClick={() => { void save(); }}
+            >
+              {saving ? t('prefs.saving') : t('prefs.save')}
+            </button>
+          </div>
         )}
       </div>
     </div>,

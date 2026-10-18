@@ -24,6 +24,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { Settings as SettingsIcon } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import { DEFAULT_SETTINGS, hostProviderLabel } from '../../shared/settings.ts';
@@ -576,26 +577,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           title={t('chart.toolbar.settings')}
           onClick={() => { setDialogOpen(true); }}
         >
-          <svg
-            className="dsh-invest-chart-settings-icon"
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M8 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4Z"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-            <path
-              d="M13.1 9.7l1.1.6-1.2 2-1.2-.5c-.36.3-.77.54-1.2.71L10.4 14H7.6l-.2-1.4a4.6 4.6 0 0 1-1.2-.7l-1.2.5-1.2-2 1.1-.6a4.7 4.7 0 0 1 0-1.5l-1.1-.6 1.2-2 1.2.5c.36-.3.77-.54 1.2-.71L7.6 2h2.8l.2 1.5c.43.17.84.41 1.2.71l1.2-.5 1.2 2-1.1.6a4.7 4.7 0 0 1 0 1.5Z"
-              stroke="currentColor"
-              strokeWidth="1.1"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
       <div className="dsh-invest-chart-status" role="status" data-state={status.kind}>

@@ -566,6 +566,13 @@ const Fragment = Symbol('Fragment');
  * 这里只需要它能被 extends(以及 setState 存在),不需要真的渲染 ——
  * 真渲染归 vitest 的 jsdom 用例(见 tests/client/)。
  */
+/**
+ * 图标库(lucide-react)在模块求值时就调用 `forwardRef`。这里给一个最小替身:
+ * 它不是渲染器,只让产物能被加载;真渲染仍归 vitest 的 jsdom 用例。
+ * @param {Function} render - 组件渲染函数。
+ * @returns {Function} 同一个函数。
+ */
+const forwardRef = render => render;
 class Component {
   constructor(props) {
     this.props = props ?? {};
@@ -582,7 +589,8 @@ const platformModules = {
     createElement,
     Fragment,
     Component,
-    default: { createElement, Fragment, Component },
+    forwardRef,
+    default: { createElement, Fragment, Component, forwardRef },
   },
   'react/jsx-runtime': { jsx, jsxs: jsx, Fragment, default: { jsx, jsxs: jsx } },
   'react-dom': {},
