@@ -142,7 +142,16 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      send(res, 200, { cancelled: runtime.approvals.cancel(decodeURIComponent(cancelApprovalMatch[1]!)) });
+      const cancelId = decodeURIComponent(cancelApprovalMatch[1]!);
+      const cancelEntry = runtime.approvals.list().find((item) => item.id === cancelId);
+      if (cancelEntry !== undefined) {
+        const approvalRun = runtime.status(cancelEntry.runId);
+        if (approvalRun.sessionId !== '' && sessionOf(req) !== approvalRun.sessionId) {
+          send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel this approval' });
+          return true;
+        }
+      }
+      send(res, 200, { cancelled: runtime.approvals.cancel(cancelId) });
       return true;
     }
 
@@ -158,7 +167,16 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: 'outcome must be allowed-once/rejected' });
         return true;
       }
-      const decided = runtime.approvals.decide(decodeURIComponent(approvalMatch[1]!), raw.outcome);
+      const decideId = decodeURIComponent(approvalMatch[1]!);
+      const decideEntry = runtime.approvals.list().find((item) => item.id === decideId);
+      if (decideEntry !== undefined) {
+        const approvalRun = runtime.status(decideEntry.runId);
+        if (approvalRun.sessionId !== '' && sessionOf(req) !== approvalRun.sessionId) {
+          send(res, 403, { code: 'not-operator', message: 'only the operator session can decide this approval' });
+          return true;
+        }
+      }
+      const decided = runtime.approvals.decide(decideId, raw.outcome);
       if (decided === undefined) {
         send(res, 404, { code: 'approval-not-found', message: 'approval not found' });
         return true;
@@ -390,7 +408,12 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      send(res, 200, { cancelled: await runtime.cancelOrder(decodeURIComponent(cancelOrderMatch[1]!), decodeURIComponent(cancelOrderMatch[2]!)) });
+      const cancelRun = runtime.status(decodeURIComponent(cancelOrderMatch[1]!));
+      if (cancelRun.sessionId !== '' && sessionOf(req) !== cancelRun.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel this order' });
+        return true;
+      }
+      send(res, 200, { cancelled: await runtime.cancelOrder(cancelRun.id, decodeURIComponent(cancelOrderMatch[2]!)) });
       return true;
     }
 
@@ -526,6 +549,11 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: 'kind must be price.cross/pct.change' });
         return true;
       }
+      const triggerRun = runtime.status(raw.runId);
+      if (triggerRun.sessionId !== '' && sessionOf(req) !== triggerRun.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can add triggers' });
+        return true;
+      }
       const spec = await runtime.addTrigger({
         id: typeof raw.id === 'string' ? raw.id : `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: raw.runId, instrumentId: raw.instrumentId, kind: raw.kind, threshold: raw.threshold,
@@ -543,7 +571,16 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      send(res, 200, { removed: await runtime.removeTrigger(decodeURIComponent(triggerMatch[1]!)) });
+      const triggerId = decodeURIComponent(triggerMatch[1]!);
+      const trigger = runtime.listTriggers().find((item) => item.id === triggerId);
+      if (trigger !== undefined) {
+        const triggerRun = runtime.status(trigger.runId);
+        if (triggerRun.sessionId !== '' && sessionOf(req) !== triggerRun.sessionId) {
+          send(res, 403, { code: 'not-operator', message: 'only the operator session can remove triggers' });
+          return true;
+        }
+      }
+      send(res, 200, { removed: await runtime.removeTrigger(triggerId) });
       return true;
     }
 
