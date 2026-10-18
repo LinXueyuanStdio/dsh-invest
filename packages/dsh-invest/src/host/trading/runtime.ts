@@ -112,6 +112,7 @@ function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<
     riskPolicies: run.riskPolicies,
     riskLimitsSnapshot: run.riskLimitsSnapshot,
     dataProviderId: run.dataProviderId,
+    killSwitch: run.killSwitch === true,
     createdAt: run.createdAt,
     startedAt: run.startedAt,
     stoppedAt: run.stoppedAt,
@@ -359,7 +360,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         intent: input.intent,
         approval: input.approval,
         ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
-        killSwitch: killSwitches.has(run.id) || input.killSwitch === true,
+        killSwitch: killSwitches.has(run.id) || run.killSwitch === true || input.killSwitch === true,
       });
       if (input.dryRun !== true && result.ok) {
         await this.emitSignal({
@@ -486,6 +487,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const run = runOrThrow(runId);
       if (latched) killSwitches.add(run.id);
       else killSwitches.delete(run.id);
+      const next = { ...run, killSwitch: latched };
+      runs.set(run.id, next);
+      await save(next);
       await journalOf(run).append('audit', { type: 'kill_switch', latched });
       await journalOf(run).log(`kill_switch latched=${String(latched)}`);
     },
@@ -546,6 +550,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           if (!parsed.ok) throw new Error(`run-corrupt: ${parsed.message}`);
           let run = parsed.value;
           paths.set(run.id, dir);
+          if (run.killSwitch === true) killSwitches.add(run.id);
           const journal = journalOf(run);
           if (run.status === 'running') {
             run = { ...run, status: 'interrupted' };

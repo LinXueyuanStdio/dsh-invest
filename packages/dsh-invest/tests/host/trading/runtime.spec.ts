@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import type { Signal } from '../../../src/shared/trading/index.ts';
 import {
   DEFAULT_RISK_LIMITS,
@@ -197,10 +198,14 @@ describe('trading runtime', () => {
 
   it('removes an idle account from portfolios and audits it', async () => {
     await seed();
+    await expect(runtime.readAudit()).resolves.toEqual([]);
     await expect(runtime.removeAccount('a1')).resolves.toMatchObject({ revision: expect.any(Number) });
     expect((await runtime.accounts.read()).items).toHaveLength(0);
     expect((await runtime.portfolios.read()).items[0]?.accountIds).toEqual([]);
     expect((await runtime.readAudit()).some((entry) => entry.type === 'account.removed')).toBe(true);
+    const store = createFileStore({ root });
+    await store.append('audit.jsonl', '{bad}\n{"type":"kept"}\n');
+    expect((await runtime.readAudit()).map((entry) => entry.type)).toContain('kept');
     await expect(runtime.removeAccount('a1')).rejects.toThrow('account-not-found');
   });
 
@@ -251,6 +256,11 @@ describe('trading runtime', () => {
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
     expect((await runtime.readJournal(run.id, 'audit')).records.some((record) => record.type === 'kill_switch')).toBe(true);
+    const restarted = createTradingRuntime({ root, now: () => 2000 });
+    await restarted.recover();
+    expect(restarted.status(run.id).killSwitch).toBe(true);
+    await restarted.startRun(run.id);
+    await expect(restarted.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
     await runtime.setKillSwitch(run.id, false);
     await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
     await expect(runtime.setKillSwitch('missing', true)).rejects.toThrow('run-not-found');
