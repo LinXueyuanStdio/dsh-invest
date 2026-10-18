@@ -692,6 +692,19 @@ describe('trading runtime', () => {
     })).resolves.toMatchObject({ ok: false, code: 'portfolio-not-found' });
   });
 
+  it('uses an executor snapshot for external account views', async () => {
+    runtime.executors.register({
+      id: 'sim', modes: ['testnet', 'live'],
+      async place() { return {}; },
+      async snapshot() { return { cash: 5000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 90, markPrice: 100, notional: 100 }] }; },
+    });
+    const external = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!external.ok) throw new Error(external.message);
+    await runtime.accounts.create(external.value, 0);
+    await expect(runtime.accountSummary('sim1')).resolves.toMatchObject({ cash: 5000, positionsValue: 100, equity: 5100 });
+    await expect(runtime.accountPositions('sim1')).resolves.toMatchObject([{ instrumentId: 'BTC/USDT', notional: 100 }]);
+  });
+
   it('refuses to start a live account on a paper executor', async () => {
     const live = parseAccount({ ...account(), id: 'live1', executorId: 'paper', mode: 'live' });
     if (!live.ok) throw new Error(live.message);

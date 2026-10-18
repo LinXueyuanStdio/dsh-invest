@@ -945,8 +945,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
-      const positionsValue = paper.positions(accountId).reduce((sum, position) => sum + position.qty * (marks.get(position.instrumentId) ?? position.avgPrice), 0);
-      const cash = paper.cash(accountId, account.balance ?? 10_000);
+      const executor = executors.get(account.executorId);
+      const external = executor?.snapshot === undefined ? undefined : await executor.snapshot(account);
+      const positionsValue = external === undefined
+        ? paper.positions(accountId).reduce((sum, position) => sum + position.qty * (marks.get(position.instrumentId) ?? position.avgPrice), 0)
+        : external.positions.reduce((sum, position) => sum + position.notional, 0);
+      const cash = external?.cash ?? paper.cash(accountId, account.balance ?? 10_000);
       const equity = cash + positionsValue;
       const stats = await accountStats(account);
       return { cash, positionsValue, equity, pnl: equity - (account.balance ?? 10_000), dayPnl: stats.pnl };
@@ -954,7 +958,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async accountPositions(accountId) {
       const snapshot = await accounts.read();
-      if (!snapshot.items.some((account) => account.id === accountId)) throw new Error('account-not-found');
+      const account = snapshot.items.find((item) => item.id === accountId);
+      if (account === undefined) throw new Error('account-not-found');
+      const executor = executors.get(account.executorId);
+      if (executor?.snapshot !== undefined) return (await executor.snapshot(account)).positions;
       return paper.positions(accountId).map((position) => {
         const markPrice = marks.get(position.instrumentId) ?? position.avgPrice;
         return { ...position, markPrice, notional: position.qty * markPrice };
