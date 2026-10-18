@@ -253,6 +253,17 @@ describe('trading runtime', () => {
     await expect(runtime.removeAccount('a1')).rejects.toThrow('position-open');
   });
 
+  it('audits account and portfolio creation', async () => {
+    const acc = parseAccount({ ...account(), id: 'a9' });
+    if (!acc.ok) throw new Error(acc.message);
+    await runtime.createAccount(acc.value, 0);
+    const pf = parsePortfolio({ id: 'pf9', name: 'P9', slug: 'nine', accountIds: ['a9'] });
+    if (!pf.ok) throw new Error(pf.message);
+    await runtime.createPortfolio(pf.value, 0);
+    const types = (await runtime.readAudit()).map((entry) => entry.type);
+    expect(types).toEqual(expect.arrayContaining(['account.created', 'portfolio.created']));
+  });
+
   it('updates an account risk mode and limits, rejecting unknown ids', async () => {
     await seed();
     await expect(runtime.updateAccount('a1', { defaultRiskMode: 'human-approval' })).resolves.toMatchObject({ value: { defaultRiskMode: 'human-approval' } });
