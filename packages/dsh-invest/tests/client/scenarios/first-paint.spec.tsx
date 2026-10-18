@@ -543,10 +543,10 @@ describe('指标与图表类型也写回文档', () => {
     await settle();
 
     await flush(async () => {
-      controller().emitViewport(100, 200);
+      controller().emitViewport(1_700_000_000_000, 1_700_000_000_000 + 20 * 3_600_000);
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
-    expect(server.commits.at(-1)?.patch).toEqual({ view: { from: 100, to: 200 } });
+    expect(server.commits.at(-1)?.patch).toEqual({ view: { from: 1_700_000_000_000, to: 1_700_000_000_000 + 20 * 3_600_000 } });
     view.unmount();
     await microtasks();
   });
@@ -557,7 +557,7 @@ describe('指标与图表类型也写回文档', () => {
     await settle();
 
     await flush(async () => {
-      controller().emitViewport(1, 2);
+      controller().emitViewport(1_700_000_000_000, 1_700_000_000_000 + 20 * 3_600_000);
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
     expect(view.text()).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
@@ -571,7 +571,7 @@ describe('指标与图表类型也写回文档', () => {
     await settle();
 
     await flush(async () => {
-      controller().emitViewport(3, 4);
+      controller().emitViewport(1_700_000_000_000, 1_700_000_000_000 + 20 * 3_600_000);
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
     expect(view.text()).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
@@ -622,13 +622,13 @@ describe('指标与图表类型也写回文档', () => {
     mountServer({
       document: {
         ...DEFAULT_CHART_DOCUMENT,
-        view: { from: 10, to: 20 },
+        view: { from: 1_700_000_000_000, to: 1_700_000_000_000 + 20 * 3_600_000 },
         config: { grid: false },
       },
     });
     const view = mount(createElement(ChartPage, { t }));
     await settle();
-    expect(controller().options['visibleRange']).toEqual({ from: 10, to: 20 });
+    expect(controller().options['visibleRange']).toEqual({ from: 1_700_000_000_000, to: 1_700_000_000_000 + 20 * 3_600_000 });
     expect(controller().options['config']).toEqual({ grid: false });
     view.unmount();
     await microtasks();

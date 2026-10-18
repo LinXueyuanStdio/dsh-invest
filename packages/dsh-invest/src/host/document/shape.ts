@@ -16,6 +16,7 @@
  * @module dsh-invest/host/document/shape
  */
 
+import { viewIsUsable } from '../../shared/timeframe.ts';
 import type {
   ChartDocument,
   ChartView,
@@ -79,7 +80,7 @@ function booleanOf(value: unknown, path: string): Checked<boolean> {
   return typeof value === 'boolean' ? { ok: true, value } : malformed(`${path} 必须是布尔值`);
 }
 
-function parseView(raw: unknown): Checked<ChartView> {
+function parseView(raw: unknown, timeframe: string): Checked<ChartView> {
   const object = objectOf(raw, 'view');
   if (!object.ok) return object;
   const from = finiteNumber(object.value.from, 'view.from');
@@ -88,7 +89,7 @@ function parseView(raw: unknown): Checked<ChartView> {
   if (!to.ok) return to;
   // 一根 bar / 空视窗曾经被写进 chart.json,恢复时会把整张图压成一根。旧文件
   // 读到这种值时归零,让界面回到默认的完整历史;下一次提交会写回可用值。
-  if (to.value <= from.value) {
+  if (!viewIsUsable({ from: from.value, to: to.value }, timeframe)) {
     return { ok: true, value: { ...object.value, from: 0, to: 0 } };
   }
   return { ok: true, value: { ...object.value, from: from.value, to: to.value } };
@@ -282,7 +283,7 @@ export function parseDocument(raw: unknown): DocumentParseResult {
   if (!symbol.ok) return { ok: false, code: 'malformed-source', message: symbol.message };
   const timeframe = requiredText(raw.timeframe, 'timeframe');
   if (!timeframe.ok) return { ok: false, code: 'malformed-source', message: timeframe.message };
-  const view = parseView(raw.view);
+  const view = parseView(raw.view, timeframe.value);
   if (!view.ok) return { ok: false, code: 'malformed-source', message: view.message };
   const studies = parseArray<Study>(raw.studies, 'studies', parseStudy);
   if (!studies.ok) return { ok: false, code: 'malformed-source', message: studies.message };
