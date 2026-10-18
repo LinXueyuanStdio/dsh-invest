@@ -81,6 +81,35 @@ describe('trading runtime', () => {
     await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
   });
 
+  it('restores paper positions and cash after a host restart', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'paper', slug: 'paper' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    expect(runtime.positions('a1')[0]).toMatchObject({ qty: 0.01 });
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.positions('a1')[0]).toMatchObject({ qty: 0.01, avgPrice: 60000 });
+    await expect(next.removeAccount('a1')).rejects.toThrow('run-active');
+    await next.startRun(run.id);
+    await next.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await next.stopRun(run.id);
+    await expect(next.removeAccount('a1')).resolves.toBeDefined();
+    expect(next.positions('a1')).toEqual([]);
+  });
+
+  it('rejects a corrupt paper snapshot', async () => {
+    await writeFile(join(root, 'paper.json'), '{bad');
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await expect(next.recover()).rejects.toThrow('paper-corrupt');
+  });
+
   it('recovers runs after a host restart and marks running as interrupted', async () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
