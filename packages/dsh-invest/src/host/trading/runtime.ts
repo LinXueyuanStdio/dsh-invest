@@ -356,7 +356,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
       runs.set(next.id, next);
       await save(next);
-      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor, journal: journalOf(next), now }));
+      const journal = journalOf(next);
+      const transactions = await journal.read('transactions');
+      const seen = transactions.records
+        .filter((record) => record['type'] === 'fill')
+        .map((record) => {
+          const fill = record['fill'];
+          if (typeof fill !== 'object' || fill === null) return undefined;
+          const clientOrderId = (fill as { clientOrderId?: unknown }).clientOrderId;
+          return typeof clientOrderId === 'string' ? { clientOrderId, fill } : undefined;
+        })
+        .filter((item): item is { clientOrderId: string; fill: object } => item !== undefined);
+      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor, journal, now, seen }));
       await journalOf(next).log(`run.started run=${next.id}`);
       return next;
     },

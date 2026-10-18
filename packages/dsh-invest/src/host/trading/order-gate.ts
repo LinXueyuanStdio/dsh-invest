@@ -50,6 +50,8 @@ export interface OrderGateDeps {
   readonly journal: RunJournal;
   readonly timeoutMs?: number;
   readonly now?: () => number;
+  /** 重启后从 journal 恢复的已成交订单。 */
+  readonly seen?: ReadonlyArray<{ readonly clientOrderId: string; readonly fill: unknown }>;
 }
 
 /** 失败。 */
@@ -65,6 +67,7 @@ function failure(code: string, message: string): OrderResult {
 export function createOrderGate(deps: OrderGateDeps) {
   const now = deps.now ?? (() => Date.now());
   const seen = new Map<string, unknown>();
+  for (const item of deps.seen ?? []) seen.set(item.clientOrderId, item.fill);
 
   function riskInput(input: PlaceOrderInput): RiskInput {
     return {
