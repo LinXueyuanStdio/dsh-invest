@@ -421,6 +421,8 @@ export const DICT_EN = {
 
   'trading.readOnly': 'Read-only: this portfolio is attached to another session; trading controls are disabled.',
 
+  'activity.expired': 'expired',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

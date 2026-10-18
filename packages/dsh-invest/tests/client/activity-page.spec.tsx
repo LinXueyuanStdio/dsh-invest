@@ -136,6 +136,18 @@ describe('ActivityPage', () => {
     view.unmount();
   });
 
+  test('disables an expired approval', async () => {
+    const client = api();
+    const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };
+    client.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1', order, createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000 }];
+    const view = mount(<ActivityPage t={t} api={client} />);
+    await flush(() => {});
+    expect(view.text()).toContain('expired');
+    const approve = [...view.queryAll('.dsh-invest-trade-actions button')].find((button) => button.textContent === 'Approve') as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    view.unmount();
+  });
+
   test('disables approval controls for an observer session', async () => {
     const client = api({ attachedSessionId: 'other' });
     const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };

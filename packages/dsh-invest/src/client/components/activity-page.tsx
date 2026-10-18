@@ -38,6 +38,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const [audit, setAudit] = useState<Array<Record<string, unknown>>>([]);
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
   const [portfolios, setPortfolios] = useState<readonly Portfolio[]>([]);
+  const [clock, setClock] = useState(Date.now());
   const [selectedRun, setSelectedRun] = useState('');
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [runAudit, setRunAudit] = useState<Array<Record<string, unknown>>>([]);
@@ -90,6 +91,12 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       }
     })();
   }
+
+  useEffect(() => {
+    if (approvals.length === 0) return undefined;
+    const timer = setInterval(() => { setClock(Date.now()); }, 1000);
+    return () => { clearInterval(timer); };
+  }, [approvals.length]);
 
   const operatorOfRun = (runId: string): boolean => {
     const run = runs.find((item) => item.id === runId);
@@ -181,11 +188,11 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
         <ul className="dsh-invest-trade-list">
           {approvals.map((approval) => (
             <li key={approval.id} className="dsh-invest-trade-muted">
-              {approval.summary}
+              {approval.summary}{approval.expiresAt <= clock ? ` · ${t('activity.expired')}` : ''}
               <span className="dsh-invest-trade-actions">
-                <button type="button" disabled={!operatorOfRun(approval.runId)} onClick={() => { decide(approval, 'allowed-once'); }}>{t('trading.order.approve')}</button>
-                <button type="button" disabled={!operatorOfRun(approval.runId)} onClick={() => { decide(approval, 'rejected'); }}>{t('trading.order.reject')}</button>
-                <button type="button" disabled={!operatorOfRun(approval.runId)} onClick={() => { cancel(approval); }}>{t('trading.order.dismiss')}</button>
+                <button type="button" disabled={!operatorOfRun(approval.runId) || approval.expiresAt <= clock} onClick={() => { decide(approval, 'allowed-once'); }}>{t('trading.order.approve')}</button>
+                <button type="button" disabled={!operatorOfRun(approval.runId) || approval.expiresAt <= clock} onClick={() => { decide(approval, 'rejected'); }}>{t('trading.order.reject')}</button>
+                <button type="button" disabled={!operatorOfRun(approval.runId) || approval.expiresAt <= clock} onClick={() => { cancel(approval); }}>{t('trading.order.dismiss')}</button>
               </span>
             </li>
           ))}
