@@ -27,6 +27,7 @@ import {
 } from '../../shared/trading/index.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
+import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
 import { createTriggerEngine } from './triggers.ts';
@@ -58,6 +59,7 @@ export interface PlaceInput {
 export interface TradingRuntime {
   readonly accounts: CollectionStore<TradingAccount>;
   readonly portfolios: CollectionStore<Portfolio>;
+  readonly executors: ExecutorRegistry;
   createRun(input: CreateRunInput): Promise<TradingRun>;
   startRun(runId: string, approval?: ApprovalOutcome): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
@@ -87,6 +89,8 @@ export interface TradingRuntimeOptions {
   readonly now?: () => number;
   /** 延迟读 agents 服务；没有时信号只落盘、不唤醒。 */
   readonly wakeup?: () => WakeupSink | undefined;
+  /** 共享执行器注册表；缺省时每个 runtime 自己建一个（测试/单工作区）。 */
+  readonly executors?: ExecutorRegistry;
 }
 
 /** Run 的 resume 元信息。 */
@@ -161,6 +165,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     idOf: (portfolio) => portfolio.id,
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
+  const executors = options.executors ?? createExecutorRegistry();
+  if (executors.get('paper') === undefined) {
+    executors.register({ id: 'paper', place: (intent, account) => paper.place(intent, account) });
+  }
   const triggers = createTriggerEngine();
   const killSwitches = new Set<string>();
   const admission = createAdmissionGate({
@@ -233,6 +241,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   return {
     accounts,
     portfolios,
+    executors,
 
     async createRun(input) {
       const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);
@@ -286,10 +295,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         if (approval === undefined || approval === 'rejected') throw new Error('approval-rejected');
         if (approval === 'unavailable') throw new Error('approval-unavailable');
       }
+      const accountSnapshot = await accounts.read();
+      const account = accountSnapshot.items.find((item) => item.id === run.accountId);
+      if (account === undefined) throw new Error('account-not-found');
+      const executor = executors.get(account.executorId);
+      if (executor === undefined) throw new Error('executor-missing');
       const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
       runs.set(next.id, next);
       await save(next);
-      gates.set(next.id, createOrderGate({ policies: [createCoreLimitsPolicy()], executor: paper, journal: journalOf(next), now }));
+      gates.set(next.id, createOrderGate({ policies: [createCoreLimitsPolicy()], executor, journal: journalOf(next), now }));
       await journalOf(next).log(`run.started run=${next.id}`);
       return next;
     },

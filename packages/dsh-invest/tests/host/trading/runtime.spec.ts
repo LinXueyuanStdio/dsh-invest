@@ -235,6 +235,18 @@ describe('trading runtime', () => {
     await expect(runtime.setKillSwitch('missing', true)).rejects.toThrow('run-not-found');
   });
 
+  it('refuses to start a run whose account executor is missing', async () => {
+    await seed();
+    const custom = parseAccount({ ...account(), id: 'a2', executorId: 'missing' });
+    if (!custom.ok) throw new Error(custom.message);
+    await runtime.accounts.create(custom.value, 1);
+    const second = parsePortfolio({ id: 'pf2', name: 'P2', slug: 'second', accountIds: ['a2'] });
+    if (!second.ok) throw new Error(second.message);
+    await runtime.portfolios.create(second.value, 1);
+    const run = await runtime.createRun({ portfolioId: 'pf2', accountId: 'a2', name: 'two', slug: 'two' });
+    await expect(runtime.startRun(run.id)).rejects.toThrow('executor-missing');
+  });
+
   it('rejects a second unfinished run on the same account', async () => {
     await seed();
     await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
@@ -243,6 +255,7 @@ describe('trading runtime', () => {
 
   it('requires a run-level approval for live autonomous', async () => {
     await seed(account('live1', 'live'));
+    runtime.executors.register({ id: 'hyperliquid', async place() { return {}; } });
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'live1', name: 'live', slug: 'live-one', riskMode: 'autonomous' });
     await expect(runtime.startRun(run.id)).rejects.toThrow('approval-rejected');
     await expect(runtime.startRun(run.id, 'allowed-once')).resolves.toMatchObject({ status: 'running' });
@@ -250,6 +263,7 @@ describe('trading runtime', () => {
 
   it('does not require run-level approval for live human-approval', async () => {
     await seed(account('live1', 'live'));
+    runtime.executors.register({ id: 'hyperliquid', async place() { return {}; } });
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'live1', name: 'live', slug: 'live-two', riskMode: 'human-approval' });
     await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
   });

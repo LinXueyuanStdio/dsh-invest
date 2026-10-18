@@ -1,0 +1,44 @@
+/**
+ * 执行器注册表。
+ *
+ * 核心只内置 paper；testnet/live 由插件注册。这张表是「谁能真正 place」的唯一
+ * 入口 —— Run 的账户 `executorId` 决定它用哪一个，缺失时启动 Run 直接失败，
+ * 不会静默退回 paper。
+ *
+ * @module dsh-invest/host/trading/executors
+ */
+
+import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
+
+/** 执行器最小面。 */
+export interface TradingExecutor {
+  readonly id: string;
+  place(intent: OrderIntent, account: TradingAccount): Promise<unknown>;
+}
+
+/** 注册表。 */
+export interface ExecutorRegistry {
+  register(executor: TradingExecutor): () => void;
+  get(id: string): TradingExecutor | undefined;
+  list(): readonly TradingExecutor[];
+}
+
+/**
+ * 造一个执行器注册表。
+ * @returns 空表。
+ */
+export function createExecutorRegistry(): ExecutorRegistry {
+  const entries = new Map<string, TradingExecutor>();
+  return {
+    register(executor) {
+      if (executor.id.trim() === '') throw new Error('executor id is required');
+      if (entries.has(executor.id)) throw new Error(`duplicate executor: ${executor.id}`);
+      entries.set(executor.id, executor);
+      return () => {
+        if (entries.get(executor.id) === executor) entries.delete(executor.id);
+      };
+    },
+    get: (id) => entries.get(id),
+    list: () => [...entries.values()],
+  };
+}
