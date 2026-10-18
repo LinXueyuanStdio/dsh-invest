@@ -64,14 +64,14 @@ function quote(index: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuo
 /** 九个内建列;显式全部可见,格式化用例不受默认显隐影响。 */
 function columns(): ResolvedColumn[] {
   const contributions: WatchlistColumnContribution[] = [
-    { id: 'name', title: 'Name', width: 132, cell: () => '' },
-    { id: 'price', title: 'Price', width: 84, cell: () => '' },
-    { id: 'pct', title: 'Pct', width: 72, cell: () => '' },
-    { id: 'chg', title: 'Chg', width: 76, cell: () => '' },
+    { id: 'name', title: 'Name', width: 152, cell: () => '' },
+    { id: 'price', title: 'Price', width: 92, cell: () => '' },
+    { id: 'pct', title: 'Pct', width: 80, cell: () => '' },
+    { id: 'chg', title: 'Chg', width: 84, cell: () => '' },
     { id: 'amount', title: 'Amount', width: 96, cell: () => '' },
     { id: 'turnover', title: 'Turnover', width: 72, cell: () => '' },
-    { id: 'vr', title: 'VR', width: 60, cell: () => '' },
-    { id: 'spark', title: 'Spark', width: 64, cell: () => '' },
+    { id: 'vr', title: 'VR', width: 68, cell: () => '' },
+    { id: 'spark', title: 'Spark', width: 88, cell: () => '' },
     { id: 'status', title: 'Status', width: 56, cell: () => '' },
   ];
   return resolveColumns(contributions, {
@@ -150,12 +150,12 @@ describe('sparkline', () => {
 describe('数值格式化', () => {
   const payload = payloadOf('en');
 
-  it('价格:千分位、>=1 两位小数、<1 四位小数;字符串也认', () => {
+  it('价格:千分位、0 与 >=1 两位小数、<1 四位小数;字符串也认', () => {
     expect(format(payload, 'price', 81_491.04)).toBe('81,491.04');
     expect(format(payload, 'price', '81491.04')).toBe('81,491.04');
     expect(format(payload, 'price', 1_000)).toBe('1,000.00');
     expect(format(payload, 'price', 0.123_45)).toBe('0.1235');
-    expect(format(payload, 'price', 0)).toBe('0.0000');
+    expect(format(payload, 'price', 0)).toBe('0.00');
     expect(format(payload, 'price', '—')).toBe('—');
     expect(format(payload, 'price', undefined)).toBe('—');
   });
@@ -305,17 +305,17 @@ describe('列定义', () => {
       expect(column.sorting).toEqual({ enabled: false });
       expect(column.width).toBeGreaterThanOrEqual(columnMinWidth(column.id));
     }
-    expect(payload.columns.find((column) => column.id === 'price')?.width).toBe(84);
-    expect(COLUMN_MIN_WIDTHS['name']).toBe(132);
+    expect(payload.columns.find((column) => column.id === 'price')?.width).toBe(92);
+    expect(COLUMN_MIN_WIDTHS['name']).toBe(152);
   });
 
   it('用户把列改得比最小宽度还窄时,Grid 仍按最小宽度画', () => {
     const resolved = resolveColumns(
-      [{ id: 'price', title: 'Price', width: 84, cell: () => '' }],
+      [{ id: 'price', title: 'Price', width: 92, cell: () => '' }],
       { sort: { key: 'order', dir: 'asc' }, columns: [{ id: 'price', order: 0, width: 40, visible: true }] },
     );
     const payload = buildGridPayload([item(0)], new Map(), resolved, t);
-    expect(payload.columns[0]?.width).toBe(84);
+    expect(payload.columns[0]?.width).toBe(92);
   });
 });
 
@@ -346,17 +346,17 @@ describe('宽度裁列', () => {
   const resolved = resolveColumns(builtInColumns(() => t), undefined);
   const injected: WatchlistColumnContribution = { id: 'alert:pe', title: 'PE', width: 60, cell: () => '—' };
 
-  it('档位边界:0 不裁、<430 保留到 3、<560 保留到 5、其余全开', () => {
+  it('档位边界:0 不裁、<430 保留到 2、<560 保留到 4、其余全开', () => {
     expect(maxPriorityForWidth(0)).toBe(Number.POSITIVE_INFINITY);
-    expect(maxPriorityForWidth(429)).toBe(3);
-    expect(maxPriorityForWidth(430)).toBe(5);
-    expect(maxPriorityForWidth(559)).toBe(5);
+    expect(maxPriorityForWidth(429)).toBe(2);
+    expect(maxPriorityForWidth(430)).toBe(4);
+    expect(maxPriorityForWidth(559)).toBe(4);
     expect(maxPriorityForWidth(560)).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it('窄档只留 name/price/pct/spark;中档加 chg/status', () => {
-    expect(kinds(fitColumnsToWidth(resolved, 400))).toEqual(['name', 'price', 'pct', 'spark']);
-    expect(kinds(fitColumnsToWidth(resolved, 500))).toEqual(['name', 'price', 'pct', 'chg', 'spark', 'status']);
+  it('窄档只剩 name/price/pct;中档加 spark/chg(不含 status);全开才加 status', () => {
+    expect(kinds(fitColumnsToWidth(resolved, 400))).toEqual(['name', 'price', 'pct']);
+    expect(kinds(fitColumnsToWidth(resolved, 500))).toEqual(['name', 'price', 'pct', 'chg', 'spark']);
     expect(kinds(fitColumnsToWidth(resolved, 700))).toEqual(['name', 'price', 'pct', 'chg', 'spark', 'status']);
   });
 
@@ -374,14 +374,19 @@ describe('宽度裁列', () => {
     expect(kinds(fitColumnsToWidth(hidden, 700))).not.toContain('pct');
   });
 
-  it('每一档的最小宽度真的放得进它的断点', () => {
+  it('按内容宽度分档:360px→name+price+pct=324,498px→+spark+chg=496,560px→+status=552', () => {
     const widthOf = (kind: string): number => COLUMN_MIN_WIDTHS[kind] ?? 0;
     const sumOf = (list: readonly string[]): number => list.reduce((sum, kind) => sum + widthOf(kind), 0);
-    // 第一档(<430)按 360px 的表宽算;第二档(<560)按真实默认面板的表格视口
-    // (498px,controller 实测)与 500px 两个口径都要放得下。
-    expect(sumOf(['name', 'price', 'pct', 'spark'])).toBeLessThanOrEqual(360);
-    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBeLessThanOrEqual(498);
-    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBeLessThanOrEqual(500);
+    // 12px 等宽 + 8px 内边距下的真实内容宽度(不是算术凑数):
+    // 360 档:name 152(两行代码) + price 92(104,291.55) + pct 80(+1,234.56%);
+    // 498 档:再加 spark 88(INTRADAY 表头) + chg 84(-1,234.56);
+    // 560 档:再加 status 56(STATUS 表头)。
+    expect(sumOf(['name', 'price', 'pct'])).toBe(324);
+    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark'])).toBe(496);
+    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBe(552);
+    expect(sumOf(['name', 'price', 'pct'])).toBeLessThanOrEqual(360);
+    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark'])).toBeLessThanOrEqual(498);
+    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBeLessThanOrEqual(560);
   });
 });
 

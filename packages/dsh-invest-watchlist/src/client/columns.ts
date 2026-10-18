@@ -124,17 +124,17 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     {
       id: `${BUILT_IN_PREFIX}name`,
       title: () => t()('column.name'),
-      width: 132,
+      width: 152,
       align: 'left',
       cell: ({ item, quote }) => displayNameOf(item, quote, undefined).name,
     },
-    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 84),
-    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 72),
-    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 76),
+    cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92),
+    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 80),
+    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 84),
     cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 96),
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72),
-    cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 60),
-    cellText('spark', () => '', 64),
+    cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68),
+    cellText('spark', () => '', 88),
     cellText('status', ({ quote }) => (quote === undefined ? '—' : t()(quote.stale ? 'status.stale' : 'status.normal')), 56, 'left'),
   ];
 }

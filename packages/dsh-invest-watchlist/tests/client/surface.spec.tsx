@@ -602,7 +602,7 @@ describe('窄表面裁列', () => {
     return text === '' ? [] : text.split(',');
   }
 
-  it('400px 只留 name/price/pct/spark;500px 加上 chg/status', async () => {
+  it('400px 只留 name/price/pct;500px 加上 spark/chg(不含 status)', async () => {
     makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -612,7 +612,6 @@ describe('窄表面裁列', () => {
       'dsh-invest-watchlist:name',
       'dsh-invest-watchlist:price',
       'dsh-invest-watchlist:pct',
-      'dsh-invest-watchlist:spark',
     ]);
     await flush(() => { resize.resize(500); });
     expect(columnIds(view)).toEqual([
@@ -621,8 +620,9 @@ describe('窄表面裁列', () => {
       'dsh-invest-watchlist:pct',
       'dsh-invest-watchlist:chg',
       'dsh-invest-watchlist:spark',
-      'dsh-invest-watchlist:status',
     ]);
+    await flush(() => { resize.resize(700); });
+    expect(columnIds(view)).toContain('dsh-invest-watchlist:status');
     view.unmount();
   });
 
@@ -694,6 +694,12 @@ describe('表格样式契约', () => {
   it('吸附底色取自面板自己的 --wl-bg,不引宿主没声明的令牌', () => {
     expect(WATCHLIST_CSS).toMatch(/--wl-surface:\s*var\(--wl-bg\)\s*;/);
     expect(WATCHLIST_CSS).not.toMatch(/--wl-surface:[^;]*--dsw-alias-bg-elevated/);
+  });
+
+  it('柔和底色用宿主声明过的 --dsw-alias-bg-layer-1(带半透明 fallback)', () => {
+    expect(WATCHLIST_CSS).toContain('--wl-bg-soft: var(--dsw-alias-bg-layer-1,');
+    expect(WATCHLIST_CSS).toContain('--wl-bg-soft: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06))');
+    expect(WATCHLIST_CSS).not.toMatch(/--wl-bg-soft:[^;]*--dsw-alias-bg-elevated/);
   });
 
   it('紧凑密度用 26px 行高', () => {
