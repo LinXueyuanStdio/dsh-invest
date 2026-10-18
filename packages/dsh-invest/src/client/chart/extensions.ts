@@ -721,11 +721,28 @@ export function installVelaExtensions(): void {
         }
       };
       document.addEventListener('keydown', onSelectionKey, true);
-      const offClick = ctx.chart.renderer.onClick((event) => {
+      const handleClick = (event: { time: number | null }): void => {
         if (event.time === null) return;
         if (replayUi.phase === 'selecting-start') commitStart(event.time);
         else if (replayUi.phase === 'selecting-end') commitEnd(event.time);
-      });
+      };
+      const clickOffs = new Map<object, () => void>();
+      const bindClicks = (): void => {
+        const cells = (ctx as unknown as {
+          cells?: ReadonlyArray<{ chart: { renderer: { onClick(cb: typeof handleClick): () => void } } }>;
+        }).cells;
+        if (cells === undefined) {
+          if (!clickOffs.has(ctx.chart)) clickOffs.set(ctx.chart, ctx.chart.renderer.onClick(handleClick));
+          return;
+        }
+        for (const cell of cells) {
+          if (clickOffs.has(cell.chart)) continue;
+          clickOffs.set(cell.chart, cell.chart.renderer.onClick(handleClick));
+        }
+      };
+      const clickObserver = new MutationObserver(bindClicks);
+      clickObserver.observe(ctx.host, { childList: true, subtree: true });
+      bindClicks();
       document.addEventListener('keydown', onKey, true);
       render();
       return () => {
@@ -733,7 +750,8 @@ export function installVelaExtensions(): void {
         document.removeEventListener('keydown', onSelectionKey, true);
         unsubscribe();
         for (const off of offs) off();
-        offClick();
+        clickObserver.disconnect();
+        for (const off of clickOffs.values()) off();
         clearMarks();
         picker.remove();
         undock();
