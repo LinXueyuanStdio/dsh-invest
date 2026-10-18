@@ -57,8 +57,9 @@ describe('trading routes', () => {
   it('creates account, portfolio, run, starts and places an order', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: '主组合', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
-    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' } });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout', sessionId: 's1' } });
     expect(created.status).toBe(200);
+    expect(created.body.run.sessionId).toBe('s1');
     const runId = created.body.run.id as string;
     await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 200, body: { ok: true } });

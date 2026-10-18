@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactElement } f
 import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
 import type { TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
-import { getShell } from '../shell.ts';
+import { getSessionId, getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
 
 /** 页面入参。 */
@@ -115,6 +115,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     void perform(() => client!.createRun({
       portfolioId, accountId, name: runName,
       ...(runSlug === '' ? {} : { slug: runSlug }),
+      ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
     }), 'trading.run.created');
   }
 
