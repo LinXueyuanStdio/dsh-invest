@@ -44,6 +44,7 @@ function render(overrides: {
   error?: string;
   onSave?: (next: InvestSettings) => Promise<InvestSettings>;
   checkUpdate?: () => Promise<UpdateCheckResult>;
+  loadSources?: () => Promise<readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]>;
 } = {}): Rendered {
   const onSave = vi.fn(overrides.onSave ?? (async (next: InvestSettings) => next));
   const onClose = vi.fn();
@@ -53,6 +54,7 @@ function render(overrides: {
     current: '0.1.0',
     upToDate: true,
   })));
+  const loadSources = vi.fn(overrides.loadSources ?? (async () => []));
   // 显式传 `settings: undefined` 才是「还没读到」;不传 = 用默认设置。
   const explicit = 'settings' in overrides;
   const settings = explicit ? overrides.settings : baseSettings();
@@ -64,6 +66,7 @@ function render(overrides: {
     onClose,
     onSave,
     checkUpdate,
+    loadSources,
     version: '1.2.3',
     build: '2026-01-01 00:00:00',
   }));
@@ -288,6 +291,46 @@ describe('金融数据页', () => {
     await click(coinbase.querySelector('.dsh-invest-dialog-use'));
     await save();
     expect((onSave.mock.calls[0]![0] as InvestSettings).activeProvider).toBe('coinbase');
+    view.unmount();
+  });
+
+  it('显示其他 DSH 插件注册的数据源(只读)', async () => {
+    const { view } = render({
+      loadSources: async () => [{ id: 'plugin-x', label: 'Plugin X', description: '插件自己的行情' }],
+    });
+    await tab(DICT_ZH['prefs.tab.data']);
+    const text = q('.dsh-invest-dialog-panel').textContent ?? '';
+    expect(text).toContain(DICT_ZH['prefs.data.pluginTitle']);
+    expect(text).toContain('Plugin X');
+    expect(text).toContain('插件自己的行情');
+    expect(qa('.dsh-invest-dialog-plugin')).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('插件数据源可以没有说明文字', async () => {
+    const { view } = render({
+      loadSources: async () => [{ id: 'plugin-x', label: 'Plugin X' }],
+    });
+    await tab(DICT_ZH['prefs.tab.data']);
+    expect(qa('.dsh-invest-dialog-plugin')).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('插件数据源读取失败:显示可重试说明,点重试后恢复', async () => {
+    let calls = 0;
+    const { view } = render({
+      loadSources: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('插件还没就绪');
+        return [{ id: 'plugin-x', label: 'Plugin X' }];
+      },
+    });
+    await flush(async () => { await Promise.resolve(); });
+    await tab(DICT_ZH['prefs.tab.data']);
+    expect(q('.dsh-invest-dialog-panel').textContent).toContain('插件还没就绪');
+    await click(q('.dsh-invest-dialog-note-card .dsh-invest-dialog-button'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(qa('.dsh-invest-dialog-plugin')).toHaveLength(1);
     view.unmount();
   });
 

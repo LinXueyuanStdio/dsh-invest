@@ -996,6 +996,16 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
+.dsh-invest-dialog-plugin {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
 .dsh-invest-dialog-list-head {
   display: flex;
   align-items: center;

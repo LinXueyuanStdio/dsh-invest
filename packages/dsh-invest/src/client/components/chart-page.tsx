@@ -592,6 +592,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           onClose={() => { setDialogOpen(false); }}
           onSave={saveSettings}
           checkUpdate={() => settingsApiRef.current!.checkUpdate()}
+          loadSources={() => settingsApiRef.current!.listSources()}
           version={PLUGIN_VERSION}
           build={BUILD_STAMP}
         />

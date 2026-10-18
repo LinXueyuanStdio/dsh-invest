@@ -56,6 +56,7 @@ import { createEngineRegistry } from './host/engines/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
+import { createSourceRegistry } from './host/sources/registry.ts';
 import type { SettingsStore } from './host/settings/store.ts';
 import type { UpdateCheckResult } from './shared/about.ts';
 import { BUILD_STAMP, PLUGIN_VERSION } from './shared/about.ts';
@@ -74,6 +75,7 @@ import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { SESSION_HEADER } from './shared/session.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
+import type { PluginSourceInfo } from './shared/sources.ts';
 
 /** 插件名(loader 诊断用)。 */
 export const name = 'dsh-invest';
@@ -329,6 +331,8 @@ export interface InvestHandlerExtras {
    * 请求线索。缺席时回 503。
    */
   updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
+  /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
+  pluginSources?: () => readonly PluginSourceInfo[];
 }
 
 /** GET|HEAD /chart。 */
@@ -665,6 +669,22 @@ export function createInvestHandler(
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
+    if (route === '/sources') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      if (extras?.pluginSources === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接插件数据源注册表。');
+        return;
+      }
+      try {
+        sendJson(res, 200, { sources: extras.pluginSources() });
+      } catch (error) {
+        sendError(res, route, 500, 'not-implemented', `读取插件数据源失败:${describeError(error)}`);
+      }
+      return;
+    }
     if (route === '/update-check') {
       if (method !== 'GET' && method !== 'HEAD') {
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
@@ -757,6 +777,23 @@ function provideEngines(ctx: HostCtx, engines: ReturnType<typeof createEngineReg
 }
 
 /**
+ * 把插件数据源注册表提供给其他 DSH 插件。
+ * @param ctx - 宿主上下文。
+ * @param sources - 注册表。
+ */
+function provideSources(ctx: HostCtx, sources: ReturnType<typeof createSourceRegistry>): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investSources 未提供(插件数据源无法注册)。');
+    return;
+  }
+  try {
+    ctx.provide('investSources', sources);
+  } catch (error) {
+    console.warn(`[dsh-invest] investSources 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
  * 插件入口。
  *
  * `webServer` 走**可选注入**(不是静态 `inject` 数组):拿不到也只是没有 HTTP 接缝,
@@ -772,6 +809,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const hostEngines = createEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
   provideEngines(ctx, hostEngines);
+  const sourceRegistry = createSourceRegistry();
+  provideSources(ctx, sourceRegistry);
   if (typeof ctx.inject !== 'function') {
     console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
@@ -916,6 +955,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           feed: (hints) => runtime.feed(hints),
           settings: (hints) => runtime.settings(hints),
           updateCheck: (hints) => runtime.updateCheck(hints),
+          pluginSources: () => sourceRegistry.list(),
         }),
       });
       if (typeof dispose === 'function') {

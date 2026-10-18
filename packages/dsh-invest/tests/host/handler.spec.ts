@@ -473,3 +473,26 @@ describe('apply 的接线', () => {
     expect(cleanups).toHaveLength(0);
   });
 });
+
+describe('插件数据源清单', () => {
+  test('GET /sources 返回注册的插件数据源;没接注册表 503;POST 405;抛错 500', async () => {
+    const h = createInvestHandler(DEFAULT_PREFS, undefined, {
+      pluginSources: () => [{ id: 'plugin-x', label: 'Plugin X' }],
+    });
+    const res = call(h as Handler, { url: '/sources' });
+    expect(res.statusCode).toBe(200);
+    expect(json(res)['sources']).toEqual([{ id: 'plugin-x', label: 'Plugin X' }]);
+
+    const missing = call(createInvestHandler(DEFAULT_PREFS) as Handler, { url: '/sources' });
+    expect(missing.statusCode).toBe(503);
+
+    const post = call(h as Handler, { method: 'POST', url: '/sources' });
+    expect(post.statusCode).toBe(405);
+
+    const broken = call(createInvestHandler(DEFAULT_PREFS, undefined, {
+      pluginSources: () => { throw new Error('注册表坏了'); },
+    }) as Handler, { url: '/sources' });
+    expect(broken.statusCode).toBe(500);
+    await Promise.resolve();
+  });
+});

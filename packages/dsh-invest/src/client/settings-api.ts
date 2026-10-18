@@ -14,6 +14,7 @@
 
 import type { UpdateCheckResult } from '../shared/about.ts';
 import { normalizeSettings, type InvestSettings } from '../shared/settings.ts';
+import type { PluginSourceInfo } from '../shared/sources.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -23,6 +24,8 @@ export interface SettingsApi {
   read(): Promise<InvestSettings>;
   /** 保存设置;返回宿主规整后的那一份。 */
   write(settings: InvestSettings): Promise<InvestSettings>;
+  /** 读取其他 DSH 插件注册的数据源元数据。 */
+  listSources(): Promise<readonly PluginSourceInfo[]>;
   /**
    * 检查更新。**网络/HTTP 失败**会 reject;检查本身失败(上游读不到版本)以
    * `ok:false` 的结果返回 —— 前者是「请求没成」,后者是「检查有结论」。
@@ -131,6 +134,28 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
         throw new Error(messageOf(body) ?? `保存设置失败(HTTP ${response.status})`);
       }
       return settingsOf(body);
+    },
+
+    async listSources() {
+      const response = await doFetch('/dsh-invest/sources', {
+        method: 'GET',
+        headers: withSessionHeader(),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await jsonOf(response);
+      if (!response.ok) {
+        throw new Error(messageOf(body) ?? `读取插件数据源失败(HTTP ${response.status})`);
+      }
+      const sources = body?.['sources'];
+      if (!Array.isArray(sources)) throw new Error('插件数据源响应形状不符:缺 sources 数组。');
+      return sources
+        .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
+        .map((value) => ({
+          id: typeof value['id'] === 'string' ? value['id'] : '',
+          label: typeof value['label'] === 'string' ? value['label'] : '',
+          ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
+        }))
+        .filter((source) => source.id !== '');
     },
 
     async checkUpdate() {

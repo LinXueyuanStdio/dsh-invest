@@ -28,6 +28,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Database, Info, Network, X } from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
+import type { PluginSourceInfo } from '../../shared/sources.ts';
 import {
   PLUGIN_AUTHOR,
   PLUGIN_CHANGELOG,
@@ -97,6 +98,8 @@ export interface PreferencesDialogProps {
   readonly onSave: (next: InvestSettings) => Promise<InvestSettings>;
   /** 检查更新;网络失败会 reject。 */
   readonly checkUpdate: () => Promise<UpdateCheckResult>;
+  /** 读取其他 DSH 插件注册的数据源。 */
+  readonly loadSources: () => Promise<readonly PluginSourceInfo[]>;
   /** 插件版本(构建注入)。 */
   readonly version: string;
   /** 构建时间戳(构建注入)。 */
@@ -116,6 +119,7 @@ export function PreferencesDialog({
   onClose,
   onSave,
   checkUpdate,
+  loadSources,
   version,
   build,
 }: PreferencesDialogProps): ReactElement {
@@ -126,10 +130,30 @@ export function PreferencesDialog({
   const [update, setUpdate] = useState<UpdateState>({ kind: 'idle' });
   const [add, setAdd] = useState<AddDraft>(EMPTY_ADD);
   const [addError, setAddError] = useState<string | undefined>(undefined);
+  const [pluginSources, setPluginSources] = useState<readonly PluginSourceInfo[]>([]);
+  const [pluginError, setPluginError] = useState<string | undefined>(undefined);
+  const [pluginReload, setPluginReload] = useState(0);
   const firstControl = useRef<HTMLButtonElement | null>(null);
 
   // 重新读取成功后把草稿换成宿主给的那份(失败时不会走到这里)。
   useEffect(() => { setDraft(settings); }, [settings]);
+
+  // 插件数据源由别的插件异步注册:打开对话框时读一次,失败给可重试说明。
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const sources = await loadSources();
+        if (cancelled) return;
+        setPluginSources(sources);
+        setPluginError(undefined);
+      } catch (failure) {
+        if (cancelled) return;
+        setPluginError(describeError(failure));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [loadSources, pluginReload]);
 
   // 打开即聚焦第一个控件(键盘用户不必先 Tab 一圈才能离开 Esc 之外的路径)。
   useEffect(() => { firstControl.current?.focus(); }, []);
@@ -553,6 +577,41 @@ export function PreferencesDialog({
       </div>
       {current.builtins.map(builtinRow)}
       {current.custom.map(customRow)}
+      <div className="dsh-invest-dialog-list-head">
+        <span>{t('prefs.data.pluginTitle')}</span>
+        <span className="dsh-invest-dialog-count">{pluginSources.length}</span>
+      </div>
+      {pluginError === undefined ? null : (
+        <div className="dsh-invest-dialog-note-card">
+          <p className="dsh-invest-dialog-error">
+            {t('prefs.data.pluginError', { message: pluginError })}
+          </p>
+          <div className="dsh-invest-dialog-actions">
+            <button
+              type="button"
+              className="dsh-invest-dialog-button"
+              onClick={() => { setPluginReload((count) => count + 1); }}
+            >
+              {t('prefs.retry')}
+            </button>
+          </div>
+        </div>
+      )}
+      {pluginSources.length === 0 && pluginError === undefined ? (
+        <p className="dsh-invest-dialog-hint">{t('prefs.data.pluginEmpty')}</p>
+      ) : null}
+      {pluginSources.map((source) => (
+        <div className="dsh-invest-dialog-plugin" key={source.id}>
+          <div className="dsh-invest-dialog-provider-head">
+            <span className="dsh-invest-dialog-provider-name">{source.label}</span>
+            <span className="dsh-invest-dialog-kind">{t('prefs.data.plugin')}</span>
+            <code className="dsh-invest-dialog-provider-code">{source.id}</code>
+          </div>
+          {source.description === undefined ? null : (
+            <p className="dsh-invest-dialog-hint">{source.description}</p>
+          )}
+        </div>
+      ))}
       <div className="dsh-invest-dialog-list-head">
         <span>{t('prefs.data.directTitle')}</span>
         <span className="dsh-invest-dialog-count">
