@@ -689,6 +689,16 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('disables ordering on a stopped run', async () => {
+    const stopped = fakeApi({ runs: [run({ status: 'stopped' })] });
+    const view = mount(<PortfolioPage t={t} api={stopped.api} />);
+    await flush(() => {});
+    const place = [...view.queryAll('button')].find((button) => button.textContent === 'Place order') as HTMLButtonElement;
+    expect(place.disabled).toBe(true);
+    expect(view.text()).toContain('The run is not running.');
+    view.unmount();
+  });
+
   test('keeps a stopped run stopped', async () => {
     const stopped = fakeApi({ runs: [run({ status: 'stopped' })] });
     const view = mount(<PortfolioPage t={t} api={stopped.api} />);
