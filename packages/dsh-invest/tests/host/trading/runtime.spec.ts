@@ -272,6 +272,13 @@ describe('trading runtime', () => {
     await expect(runtime.updateAccount('missing', { label: 'x' })).rejects.toThrow('account-not-found');
   });
 
+  it('switches the active account inside a portfolio', async () => {
+    await seed();
+    await expect(runtime.setActiveAccount('pf1', 'a1')).resolves.toMatchObject({ value: { activeAccountId: 'a1' } });
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'portfolio.active')).toBe(true);
+    await expect(runtime.setActiveAccount('pf1', 'missing')).rejects.toThrow('account-not-in-portfolio');
+  });
+
   it('attaches and detaches a portfolio session', async () => {
     await seed();
     await expect(runtime.attachPortfolio('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });

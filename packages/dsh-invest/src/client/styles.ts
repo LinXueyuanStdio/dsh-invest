@@ -2499,6 +2499,18 @@ const CSS = `
   font: inherit;
   font-size: 12px;
 }
+
+.dsh-invest-portfolio-active {
+  flex: none;
+  max-width: 130px;
+  padding: 3px 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
