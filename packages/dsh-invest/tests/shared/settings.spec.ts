@@ -10,6 +10,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_PROVIDERS,
+  DIRECT_PROVIDERS,
+  providerSymbol,
   DEFAULT_SETTINGS,
   MAX_CUSTOM_PROVIDERS,
   SETTINGS_SCHEMA_VERSION,
@@ -33,7 +35,7 @@ describe('出厂设置', () => {
   it('每次规整都给新数组(表单原地改不能污染下一份)', () => {
     const first = normalizeSettings(undefined);
     first.builtins[0]!.label = '改了';
-    first.custom.push({ id: 'x', label: 'X', urlTemplate: 'https://x.test', enabled: true });
+    first.custom.push({ id: 'x', label: 'X', urlTemplate: 'https://x.test', enabled: true, proxy: { mode: 'global', url: '' } });
     const second = normalizeSettings(undefined);
     expect(second.builtins[0]!.label).not.toBe('改了');
     expect(second.custom).toEqual([]);
@@ -107,8 +109,8 @@ describe('自定义源', () => {
       ],
     });
     expect(settings.custom).toEqual([
-      { id: 'myapi', label: 'myapi', urlTemplate: 'https://example.test/bars?symbol={ticker}', enabled: true },
-      { id: 'second-api', label: 'Second', urlTemplate: 'http://localhost:9/bars', enabled: true },
+      { id: 'myapi', label: 'myapi', urlTemplate: 'https://example.test/bars?symbol={ticker}', enabled: true, proxy: { mode: 'global', url: '' } },
+      { id: 'second-api', label: 'Second', urlTemplate: 'http://localhost:9/bars', enabled: true, proxy: { mode: 'global', url: '' } },
     ]);
   });
 
@@ -127,7 +129,7 @@ describe('自定义源', () => {
       ],
     });
     expect(settings.custom).toEqual([
-      { id: 'ok3', label: 'ok3', urlTemplate: 'https://a.test', enabled: true },
+      { id: 'ok3', label: 'ok3', urlTemplate: 'https://a.test', enabled: true, proxy: { mode: 'global', url: '' } },
     ]);
   });
 
@@ -177,7 +179,7 @@ describe('当前数据源', () => {
       activeProvider: 'binance',
       builtins: BUILTIN_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
     });
-    expect(settings.activeProvider).toBe('binance');
+    expect(settings.activeProvider).toBe('direct:binance');
   });
 
   it('全部禁用且指认一个不存在的 id → 内置第一个', () => {
@@ -185,7 +187,7 @@ describe('当前数据源', () => {
       activeProvider: 'nope',
       builtins: BUILTIN_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
     });
-    expect(settings.activeProvider).toBe('binance');
+    expect(settings.activeProvider).toBe('direct:binance');
   });
 });
 
@@ -229,5 +231,33 @@ describe('isHttpUrl / isCustomProviderId / hostProviderLabel', () => {
   it('provider 标签是 `<ID>.HOST`', () => {
     expect(hostProviderLabel('binance')).toBe('BINANCE.HOST');
     expect(hostProviderLabel('myapi')).toBe('MYAPI.HOST');
+  });
+});
+
+
+describe('providerSymbol', () => {
+  it('host 加 .HOST,direct 不加', () => {
+    expect(providerSymbol('binance')).toBe('BINANCE.HOST');
+    expect(providerSymbol('direct:binance')).toBe('BINANCE');
+  });
+});
+
+describe('全部源(含直连)都禁用', () => {
+  it('保留请求的那个合法 id', () => {
+    const settings = normalizeSettings({
+      activeProvider: 'coinbase',
+      builtins: BUILTIN_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
+      direct: DIRECT_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
+    });
+    expect(settings.activeProvider).toBe('coinbase');
+  });
+
+  it('全部禁用且 id 不存在 → 回内置第一个', () => {
+    const settings = normalizeSettings({
+      activeProvider: 'nope',
+      builtins: BUILTIN_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
+      direct: DIRECT_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
+    });
+    expect(settings.activeProvider).toBe('binance');
   });
 });

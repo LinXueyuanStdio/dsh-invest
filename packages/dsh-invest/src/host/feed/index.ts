@@ -23,10 +23,11 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
-import type { InvestSettings } from '../../shared/settings.ts';
+import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
 import { createLru } from './lru.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import { createVenues, normalizeBars, VENUES, type Venue } from './venues.ts';
+import { hostProviderOf, providerProxyOf } from '../../shared/settings.ts';
 
 export { BINANCE, COINBASE, HYPERLIQUID, VENUES } from './venues.ts';
 export type { Venue, VenueInit, VenueQuery } from './venues.ts';
@@ -168,19 +169,26 @@ export interface FeedTransportOptions {
  * @param options - 注入面。
  * @returns 上游读取面。
  */
-export function createFetchJsonFor(
-  settings: InvestSettings,
+export function createFetchJsonForProxy(
+  proxy: ProxySettings,
   options: FeedTransportOptions = {},
 ): FetchJson {
-  const endpoint = settings.proxy.enabled ? parseProxyUrl(settings.proxy.url) : undefined;
+  const endpoint = proxy.enabled ? parseProxyUrl(proxy.url) : undefined;
   if (endpoint === undefined) {
-    if (settings.proxy.enabled) {
-      options.warn?.(`[dsh-invest] 代理地址不可用(只支持 http://),已回退直连:${settings.proxy.url}`);
+    if (proxy.enabled) {
+      options.warn?.(`[dsh-invest] 代理地址不可用(只支持 http://),已回退直连:${proxy.url}`);
     }
     return createFetchJson(options.fetchImpl, options.timeoutMs);
   }
   const proxied = (options.createProxy ?? createProxyFetch)(endpoint);
   return createFetchJson(proxied, options.timeoutMs);
+}
+
+export function createFetchJsonFor(
+  settings: InvestSettings,
+  options: FeedTransportOptions = {},
+): FetchJson {
+  return createFetchJsonForProxy(settings.proxy, options);
 }
 
 /**
@@ -196,9 +204,21 @@ export function createHostFeedFor(
   settings: InvestSettings,
   options: FeedTransportOptions = {},
 ): HostFeed {
+  const venues = createVenues(settings);
+  const transports = new Map<string, FetchJson>();
+  const transportFor = (venueId: string): FetchJson => {
+    let transport = transports.get(venueId);
+    if (transport === undefined) {
+      // createVenues() 与设置来自同一份 providers,所以每个 venue 都有对应配置。
+      const provider = hostProviderOf(settings, venueId)!;
+      transport = createFetchJsonForProxy(providerProxyOf(settings, provider), options);
+      transports.set(venueId, transport);
+    }
+    return transport;
+  };
   return createHostFeed({
-    fetchJson: createFetchJsonFor(settings, options),
-    venues: createVenues(settings),
+    fetchJsonForVenue: transportFor,
+    venues,
   });
 }
 
@@ -210,8 +230,10 @@ export interface HostFeed {
 
 /** 构造参数。 */
 export interface HostFeedOptions {
-  /** 上游读取面。 */
-  readonly fetchJson: FetchJson;
+  /** 上游读取面(没有 per-venue 时的缺省)。 */
+  readonly fetchJson?: FetchJson;
+  /** 按 venue 选上游读取面;用于每个源自己的代理。 */
+  readonly fetchJsonForVenue?: (venueId: string) => FetchJson;
   /** 覆盖 venue 集合(测试/扩展用),缺省是三个内置 venue。 */
   readonly venues?: readonly Venue[];
   /** 时钟(测试注入)。 */
@@ -393,7 +415,10 @@ async function fetchBars(
  * @returns 缓存面。
  */
 export function createHostFeed(options: HostFeedOptions): HostFeed {
-  const fetchJson = options.fetchJson;
+  const fallbackFetchJson = options.fetchJson;
+  const fetchJsonFor = options.fetchJsonForVenue
+    ?? (() => fallbackFetchJson
+      ?? (() => { throw new Error('HostFeed 没有配置上游读取面。'); }));
   const venues = options.venues ?? VENUES;
   const now = options.now ?? (() => Date.now());
   const cache = createLru<string, CacheEntry>({ capacity: options.capacity ?? DEFAULT_CAPACITY });
@@ -409,7 +434,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       const flightKey = `${request.cacheKey}\u0000${request.windowKey}`;
       const existing = flights.get(flightKey);
       if (existing !== undefined) return existing;
-      const flight = fetchBars(request, fetchJson, now)
+      const flight = fetchBars(request, fetchJsonFor(request.venue.id), now)
         .then((result) => {
           // 存副本:调用方拿到的数组与缓存里的是两份,改哪一份都不影响另一份。
           cache.set(request.cacheKey, {

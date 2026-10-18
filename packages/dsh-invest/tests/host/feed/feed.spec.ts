@@ -324,6 +324,14 @@ describe('createHostFeed:缓存与单飞', () => {
 });
 
 describe('createHostFeed:错误映射', () => {
+  it('既没有缺省读取面、也没有 per-venue 时,折成 upstream-error 而不是裸异常', async () => {
+    const feed = createHostFeed({ now: () => 1_700_000_000_000 });
+    await expect(feed.bars(query())).rejects.toMatchObject({
+      code: 'upstream-error',
+      message: expect.stringContaining('没有配置上游读取面'),
+    });
+  });
+
   it('429 → rate-limited,且失败不进缓存(重试会再打上游)', async () => {
     let status = 429;
     const { feed, calls } = makeFeed({

@@ -291,7 +291,7 @@ describe('第一行:当前数据源 + 设置入口', () => {
       okSettings({
         ...DEFAULT_SETTINGS,
         activeProvider: 'myapi',
-        custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars', enabled: true }],
+        custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars', enabled: true, proxy: { mode: 'global', url: '' } }],
       }),
     );
     const view = mount(createElement(ChartPage, { t }));

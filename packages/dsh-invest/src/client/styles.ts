@@ -1052,6 +1052,14 @@ const CSS = `
   margin-left: auto;
 }
 
+.dsh-invest-dialog-provider-proxy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 10px;
+  padding-top: 2px;
+  border-top: 1px dashed var(--dsw-alias-border-l2, currentColor);
+}
+
 .dsh-invest-dialog-provider-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
@@ -1351,7 +1359,8 @@ const CSS = `
     padding: 18px;
   }
 
-  .dsh-invest-dialog-provider-fields {
+  .dsh-invest-dialog-provider-fields,
+  .dsh-invest-dialog-provider-proxy {
     grid-template-columns: minmax(0, 1fr);
   }
 }

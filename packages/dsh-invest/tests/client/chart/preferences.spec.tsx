@@ -91,6 +91,15 @@ async function type(input: HTMLInputElement, value: string): Promise<void> {
   });
 }
 
+/** 下拉框写值。 */
+async function choose(select: HTMLSelectElement, value: string): Promise<void> {
+  await flush(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+    setter?.call(select, value);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
 /** 点一下。 */
 async function click(element: Element | null): Promise<void> {
   await flush(() => { (element as HTMLElement).click(); });
@@ -239,7 +248,7 @@ describe('金融数据页', () => {
     const { view } = render();
     await tab(DICT_ZH['prefs.tab.data']);
     const rows = providerRows();
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(7);
     expect(rows[0]?.textContent).toContain('Binance');
     expect(rows[0]?.textContent).toContain(DICT_ZH['prefs.data.builtin']);
     expect(rows[0]?.getAttribute('data-active')).toBe('true');
@@ -282,6 +291,44 @@ describe('金融数据页', () => {
     view.unmount();
   });
 
+  it('宿主源可选跟随全局 / 不使用 / 专用代理,保存时带上 proxy', async () => {
+    const { view, onSave } = render();
+    await tab(DICT_ZH['prefs.tab.data']);
+    const row = providerRows()[0]!;
+    const select = row.querySelector('select') as HTMLSelectElement;
+    await choose(select, 'custom');
+    const inputs = [...row.querySelectorAll('input')] as HTMLInputElement[];
+    // 启用开关 / label / baseUrl / 专用代理地址
+    expect(inputs).toHaveLength(4);
+    await type(inputs[3]!, 'http://127.0.0.1:7891');
+    await save();
+    const saved = onSave.mock.calls[0]![0] as InvestSettings;
+    expect(saved.builtins[0]!.proxy).toEqual({ mode: 'custom', url: 'http://127.0.0.1:7891' });
+    view.unmount();
+  });
+
+  it('浏览器直连源的启用开关能改并保存', async () => {
+    const { view, onSave } = render();
+    await tab(DICT_ZH['prefs.tab.data']);
+    const direct = providerRows()[4]!;
+    await click(direct.querySelector('input[type="checkbox"]'));
+    await save();
+    const saved = onSave.mock.calls[0]![0] as InvestSettings;
+    expect(saved.direct[0]).toMatchObject({ id: 'binance', enabled: false });
+    view.unmount();
+  });
+
+  it('浏览器直连源也能设为当前,activeProvider 用 direct: 前缀', async () => {
+    const { view, onSave } = render();
+    await tab(DICT_ZH['prefs.tab.data']);
+    // 3 个宿主内置 + 1 个自定义 + 3 个直连;直连从第 5 个卡片开始。
+    const direct = providerRows()[4]!;
+    await click(direct.querySelector('.dsh-invest-dialog-use'));
+    await save();
+    expect((onSave.mock.calls[0]![0] as InvestSettings).activeProvider).toBe('direct:binance');
+    view.unmount();
+  });
+
   it('添加自定义源:填 id / 名称 / 模板 → 出现在列表里并能保存', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
@@ -291,7 +338,7 @@ describe('金融数据页', () => {
     await type(label!, 'Extra');
     await type(template!, 'https://extra.test/bars?symbol={ticker}');
     await click(add.querySelector('.dsh-invest-dialog-button'));
-    expect(providerRows()).toHaveLength(5);
+    expect(providerRows()).toHaveLength(8);
     expect(q('.dsh-invest-dialog-add').textContent).not.toContain(DICT_ZH['prefs.data.invalidId']);
 
     await save();
@@ -301,6 +348,7 @@ describe('金融数据页', () => {
       label: 'Extra',
       urlTemplate: 'https://extra.test/bars?symbol={ticker}',
       enabled: true,
+      proxy: { mode: 'global', url: '' },
     });
     view.unmount();
   });
@@ -339,7 +387,7 @@ describe('金融数据页', () => {
     expect(q('.dsh-invest-dialog-add .dsh-invest-dialog-error').textContent)
       .toBe(interpolate(DICT_ZH['prefs.data.tooMany'], { max: MAX_CUSTOM_PROVIDERS }));
     // 名称留空时用 id(与宿主规整一致)。
-    expect(providerRows()).toHaveLength(3 + MAX_CUSTOM_PROVIDERS);
+    expect(providerRows()).toHaveLength(3 + MAX_CUSTOM_PROVIDERS + 3);
     view.unmount();
   });
 
@@ -359,6 +407,7 @@ describe('金融数据页', () => {
       label: 'Renamed',
       urlTemplate: 'https://example.test/bars?symbol={ticker}',
       enabled: true,
+      proxy: { mode: 'global', url: '' },
     });
     view.unmount();
   });
@@ -379,9 +428,37 @@ describe('金融数据页', () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
     await click(providerRows()[3]!.querySelector('.dsh-invest-dialog-remove'));
-    expect(providerRows()).toHaveLength(3);
+    expect(providerRows()).toHaveLength(6);
     await save();
     expect((onSave.mock.calls[0]![0] as InvestSettings).custom).toEqual([]);
+    view.unmount();
+  });
+
+  it('宿主内置源的专用代理非法时保存被拦下', async () => {
+    const { view, onSave } = render();
+    await tab(DICT_ZH['prefs.tab.data']);
+    const row = providerRows()[0]!;
+    await choose(row.querySelector('select') as HTMLSelectElement, 'custom');
+    const inputs = [...row.querySelectorAll('input')] as HTMLInputElement[];
+    await type(inputs[3]!, 'socks5://127.0.0.1:1080');
+    await save();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(q('.dsh-invest-dialog-error').textContent)
+      .toBe(interpolate(DICT_ZH['prefs.invalidProviderProxy'], { id: 'binance' }));
+    view.unmount();
+  });
+
+  it('自定义源的专用代理非法时保存被拦下', async () => {
+    const { view, onSave } = render();
+    await tab(DICT_ZH['prefs.tab.data']);
+    const row = providerRows()[3]!;
+    await choose(row.querySelector('select') as HTMLSelectElement, 'custom');
+    const inputs = [...row.querySelectorAll('input')] as HTMLInputElement[];
+    await type(inputs[3]!, 'socks5://127.0.0.1:1080');
+    await save();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(q('.dsh-invest-dialog-error').textContent)
+      .toBe(interpolate(DICT_ZH['prefs.invalidProviderProxy'], { id: 'myapi' }));
     view.unmount();
   });
 

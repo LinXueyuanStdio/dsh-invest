@@ -39,12 +39,17 @@ import {
 } from '../../shared/about.ts';
 import { describeError } from '../../shared/errors.ts';
 import {
+  DEFAULT_PROVIDER_PROXY,
+  DIRECT_PREFIX,
+  DIRECT_PROVIDERS,
   isCustomProviderId,
   isHttpUrl,
   MAX_CUSTOM_PROVIDERS,
   type BuiltinProviderSettings,
   type CustomProviderSettings,
+  type DirectProviderSettings,
   type InvestSettings,
+  type ProviderProxySettings,
 } from '../../shared/settings.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -177,6 +182,15 @@ export function PreferencesDialog({
     }
   };
 
+  /** 只改一项浏览器直连源。 */
+  const patchDirect = (id: string, patch: Partial<DirectProviderSettings>): void => {
+    setDraft((current) => current === undefined ? current : {
+      ...current,
+      direct: current.direct.map((provider) =>
+        provider.id === id ? { ...provider, ...patch } : provider),
+    });
+  };
+
   /** 删除一项自定义源;如果它正好是当前源,交给宿主在保存时重新选。 */
   const removeCustom = (id: string): void => {
     setDraft((current) => current === undefined ? current : {
@@ -215,6 +229,7 @@ export function PreferencesDialog({
         label: label === '' ? id : label,
         urlTemplate,
         enabled: add.enabled,
+        proxy: { ...DEFAULT_PROVIDER_PROXY },
       }],
     });
     setAdd(EMPTY_ADD);
@@ -230,10 +245,16 @@ export function PreferencesDialog({
       if (provider.enabled && !isHttpUrl(provider.baseUrl)) {
         return t('prefs.invalidProvider', { id: provider.id });
       }
+      if (provider.enabled && provider.proxy.mode === 'custom' && !isHttpUrl(provider.proxy.url)) {
+        return t('prefs.invalidProviderProxy', { id: provider.id });
+      }
     }
     for (const provider of candidate.custom) {
       if (provider.enabled && !isHttpUrl(provider.urlTemplate)) {
         return t('prefs.invalidProvider', { id: provider.id });
+      }
+      if (provider.enabled && provider.proxy.mode === 'custom' && !isHttpUrl(provider.proxy.url)) {
+        return t('prefs.invalidProviderProxy', { id: provider.id });
       }
     }
     return undefined;
@@ -320,6 +341,42 @@ export function PreferencesDialog({
     </div>
   );
 
+  /** 一个宿主源的代理选择:跟随全局 / 不使用 / 自定义。 */
+  const proxyEditor = (
+    proxy: ProviderProxySettings,
+    onChange: (next: ProviderProxySettings) => void,
+  ): ReactElement => (
+    <div className="dsh-invest-dialog-provider-proxy">
+      <label className="dsh-invest-dialog-field">
+        <span>{t('prefs.data.proxy')}</span>
+        <select
+          className="dsh-invest-dialog-input"
+          value={proxy.mode}
+          onChange={(event) => {
+            const mode = event.currentTarget.value;
+            onChange({ ...proxy, mode: mode === 'none' || mode === 'custom' ? mode : 'global' });
+          }}
+        >
+          <option value="global">{t('prefs.data.proxyGlobal')}</option>
+          <option value="none">{t('prefs.data.proxyNone')}</option>
+          <option value="custom">{t('prefs.data.proxyCustom')}</option>
+        </select>
+      </label>
+      {proxy.mode === 'custom' ? (
+        <label className="dsh-invest-dialog-field">
+          <span>{t('prefs.data.proxyUrl')}</span>
+          <input
+            className="dsh-invest-dialog-input"
+            value={proxy.url}
+            placeholder="http://127.0.0.1:7890"
+            spellCheck={false}
+            onChange={(event) => { onChange({ ...proxy, url: event.currentTarget.value }); }}
+          />
+        </label>
+      ) : null}
+    </div>
+  );
+
   /** 一项内置源。 */
   const builtinRow = (provider: BuiltinProviderSettings): ReactElement => (
     <div
@@ -372,6 +429,7 @@ export function PreferencesDialog({
           />
         </label>
       </div>
+      {proxyEditor(provider.proxy, (proxy) => { patchBuiltin(provider.id, { proxy }); })}
     </div>
   );
 
@@ -435,6 +493,49 @@ export function PreferencesDialog({
           />
         </label>
       </div>
+      {proxyEditor(provider.proxy, (proxy) => { patchCustom(provider.id, { proxy }); })}
+    </div>
+  );
+
+  /** 一项浏览器直连源。 */
+  const directRow = (provider: DirectProviderSettings): ReactElement => (
+    <div
+      className="dsh-invest-dialog-provider"
+      key={`direct:${provider.id}`}
+      data-active={`${DIRECT_PREFIX}${provider.id}` === draft?.activeProvider}
+    >
+      <div className="dsh-invest-dialog-provider-head">
+        <label className="dsh-invest-dialog-check">
+          <input
+            type="checkbox"
+            className="dsh-invest-dialog-switch dsh-invest-dialog-provider-switch"
+            checked={provider.enabled}
+            aria-label={`${provider.label} ${t('prefs.data.enabled')}`}
+            onChange={(event) => { patchDirect(provider.id, { enabled: event.currentTarget.checked }); }}
+          />
+          <span className="dsh-invest-dialog-provider-name">{provider.label}</span>
+        </label>
+        <span className="dsh-invest-dialog-kind">{t('prefs.data.direct')}</span>
+        <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}</code>
+        <div className="dsh-invest-dialog-provider-actions">
+          <button
+            type="button"
+            className="dsh-invest-dialog-use"
+            aria-pressed={`${DIRECT_PREFIX}${provider.id}` === draft?.activeProvider}
+            onClick={() => {
+              setDraft((current) => current === undefined ? current : {
+                ...current,
+                activeProvider: `${DIRECT_PREFIX}${provider.id}`,
+              });
+            }}
+          >
+            {`${DIRECT_PREFIX}${provider.id}` === draft?.activeProvider
+              ? t('prefs.data.active')
+              : t('prefs.data.setActive')}
+          </button>
+        </div>
+      </div>
+      <p className="dsh-invest-dialog-hint">{t('prefs.data.directHint')}</p>
     </div>
   );
 
@@ -444,7 +545,7 @@ export function PreferencesDialog({
       {sectionHead(t('prefs.tab.data'), t('prefs.data.desc'))}
       <p className="dsh-invest-dialog-hint">{t('prefs.data.intro')}</p>
       <div className="dsh-invest-dialog-list-head">
-        <span>{t('prefs.data.configured')}</span>
+        <span>{t('prefs.data.hostTitle')}</span>
         <span className="dsh-invest-dialog-count">
           {current.builtins.filter((provider) => provider.enabled).length
             + current.custom.filter((provider) => provider.enabled).length}
@@ -452,6 +553,14 @@ export function PreferencesDialog({
       </div>
       {current.builtins.map(builtinRow)}
       {current.custom.map(customRow)}
+      <div className="dsh-invest-dialog-list-head">
+        <span>{t('prefs.data.directTitle')}</span>
+        <span className="dsh-invest-dialog-count">
+          {current.direct.filter((provider) => provider.enabled).length}
+        </span>
+      </div>
+      <p className="dsh-invest-dialog-hint">{t('prefs.data.directDesc')}</p>
+      {current.direct.map(directRow)}
       {current.builtins.every((provider) => !provider.enabled)
         && current.custom.every((provider) => !provider.enabled)
         ? <p className="dsh-invest-dialog-error">{t('prefs.data.empty')}</p>

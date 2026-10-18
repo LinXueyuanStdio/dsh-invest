@@ -27,7 +27,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
-import { DEFAULT_SETTINGS, hostProviderLabel } from '../../shared/settings.ts';
+import { DEFAULT_SETTINGS, DIRECT_PREFIX, providerSymbol } from '../../shared/settings.ts';
 import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -95,8 +95,12 @@ const FLUSH_TIMEOUT_MS = 1000;
 function providerIdOf(symbol: string): string {
   const provider = providerOf(symbol).toUpperCase();
   if (provider === '') return DEFAULT_SETTINGS.activeProvider;
-  const host = provider.endsWith('.HOST') ? provider.slice(0, provider.length - '.HOST'.length) : provider;
-  return host === '' ? DEFAULT_SETTINGS.activeProvider : host.toLowerCase();
+  if (provider.endsWith('.HOST')) {
+    const host = provider.slice(0, provider.length - '.HOST'.length);
+    return host === '' ? DEFAULT_SETTINGS.activeProvider : host.toLowerCase();
+  }
+  // 没有 .HOST 的是浏览器直连;activeProvider 用 direct: 前缀与同名宿主源区分。
+  return provider === '' ? DEFAULT_SETTINGS.activeProvider : `${DIRECT_PREFIX}${provider.toLowerCase()}`;
 }
 
 /**
@@ -514,7 +518,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
       target.ensureProviders(providerIdsOf(saved));
       // 保留当前 ticker:设置页换的是数据源,不是标的。
       const ticker = tickerOf(documentStateRef.current.symbol);
-      const symbol = `${hostProviderLabel(saved.activeProvider)}:${ticker}`;
+      const symbol = `${providerSymbol(saved.activeProvider)}:${ticker}`;
       if (ticker !== '' && symbol !== documentStateRef.current.symbol) {
         try {
           await target.setSymbol(symbol);

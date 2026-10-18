@@ -215,7 +215,7 @@ describe('PUT /settings', () => {
     expect(saved['activeProvider']).toBe('coinbase');
     expect(saved['proxy']).toEqual({ enabled: true, url: 'http://127.0.0.1:7890' });
     expect(saved['custom']).toEqual([
-      { id: 'myapi', label: 'myapi', urlTemplate: 'https://example.test/bars', enabled: true },
+      { id: 'myapi', label: 'myapi', urlTemplate: 'https://example.test/bars', enabled: true, proxy: { mode: 'global', url: '' } },
     ]);
     // 再 GET 一次走内存,拿到的就是刚存的那份。
     const again = await invoke(handler, { url: '/settings' });

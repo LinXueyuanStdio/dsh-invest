@@ -48,6 +48,28 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [
   },
 ];
 
+/**
+ * 浏览器直连(Vela 自带 provider)的出厂项。
+ *
+ * 它们与内置宿主源**同名但不同路**:`binance` 是宿主 `BINANCE.HOST`,这里是
+ * 浏览器直连 `BINANCE`。设置里用 `direct:` 前缀把两者分开,图表标的不带 `.HOST`。
+ */
+export const DIRECT_PROVIDERS: readonly BuiltinProviderPreset[] = [
+  { id: 'binance', label: 'Binance', baseUrl: 'https://api.binance.com' },
+  { id: 'coinbase', label: 'Coinbase', baseUrl: 'https://api.exchange.coinbase.com' },
+  { id: 'hyperliquid', label: 'Hyperliquid', baseUrl: 'https://api.hyperliquid.xyz' },
+];
+
+/** 一个浏览器直连源。 */
+export interface DirectProviderSettings {
+  id: string;
+  label: string;
+  enabled: boolean;
+}
+
+/** 直连 provider 的 activeProvider 前缀。 */
+export const DIRECT_PREFIX = 'direct:';
+
 /** 自定义 provider id 的形状:小写字母开头,便于直接当 URL 段与标的段。 */
 const CUSTOM_ID = /^[a-z][a-z0-9_-]{0,23}$/;
 
@@ -72,6 +94,8 @@ export interface BuiltinProviderSettings {
   label: string;
   baseUrl: string;
   enabled: boolean;
+  /** 这个源自己的代理选择;缺省跟随全局。 */
+  proxy: ProviderProxySettings;
 }
 
 /** 一个通用数据源(用户自己加的)。 */
@@ -81,11 +105,24 @@ export interface CustomProviderSettings {
   /** `GET <urlTemplate>`,占位符见 `renderUrlTemplate`。 */
   urlTemplate: string;
   enabled: boolean;
+  /** 这个源自己的代理选择;缺省跟随全局。 */
+  proxy: ProviderProxySettings;
 }
 
 /** 代理设置(只支持 HTTP 代理,见 host/feed/proxy)。 */
 export interface ProxySettings {
   enabled: boolean;
+  url: string;
+}
+
+/** 单个宿主数据源如何选代理。 */
+export type ProviderProxyMode = 'global' | 'none' | 'custom';
+
+/** 一个宿主数据源的代理设置。 */
+export interface ProviderProxySettings {
+  /** 跟随全局、不使用、或使用下面的自定义地址。 */
+  mode: ProviderProxyMode;
+  /** 仅 `mode === 'custom'` 时使用。 */
   url: string;
 }
 
@@ -97,6 +134,7 @@ export interface InvestSettings {
   activeProvider: string;
   builtins: BuiltinProviderSettings[];
   custom: CustomProviderSettings[];
+  direct: DirectProviderSettings[];
 }
 
 /**
@@ -114,8 +152,14 @@ export const DEFAULT_SETTINGS: InvestSettings = {
     label: preset.label,
     baseUrl: preset.baseUrl,
     enabled: true,
+    proxy: { mode: 'global', url: '' },
   })),
   custom: [],
+  direct: DIRECT_PROVIDERS.map((preset) => ({
+    id: preset.id,
+    label: preset.label,
+    enabled: true,
+  })),
 };
 
 /** 把任意值收成普通对象;其余形状(含数组)返回 undefined。 */
@@ -157,6 +201,20 @@ function urlOf(value: unknown, fallback: string): string {
   return candidate !== '' && isHttpUrl(candidate) ? candidate : fallback;
 }
 
+/** 一个源缺省的代理选择:跟随全局。 */
+export const DEFAULT_PROVIDER_PROXY: ProviderProxySettings = { mode: 'global', url: '' };
+
+/** 规整单个源的代理设置。 */
+function normalizeProviderProxy(raw: unknown): ProviderProxySettings {
+  const item = asRecord(raw);
+  if (item === undefined) return { ...DEFAULT_PROVIDER_PROXY };
+  const mode = item['mode'];
+  return {
+    mode: mode === 'none' || mode === 'custom' || mode === 'global' ? mode : 'global',
+    url: textOf(item['url']),
+  };
+}
+
 /** 规整内置数据源:每一项都从出厂值出发,只接受合法的覆盖值。 */
 function normalizeBuiltins(raw: unknown): BuiltinProviderSettings[] {
   const entries = Array.isArray(raw) ? raw : [];
@@ -171,6 +229,7 @@ function normalizeBuiltins(raw: unknown): BuiltinProviderSettings[] {
       label: label === '' ? preset.label : label,
       baseUrl: urlOf(item?.['baseUrl'], preset.baseUrl),
       enabled: flagOf(item?.['enabled'], true),
+      proxy: normalizeProviderProxy(item?.['proxy']),
     };
   });
 }
@@ -196,9 +255,26 @@ function normalizeCustom(raw: unknown): CustomProviderSettings[] {
       label: label === '' ? id : label,
       urlTemplate,
       enabled: flagOf(item['enabled'], true),
+      proxy: normalizeProviderProxy(item['proxy']),
     });
   }
   return custom;
+}
+
+/** 规整浏览器直连源:只认三个内置 id;其余手改项丢弃。 */
+function normalizeDirect(raw: unknown): DirectProviderSettings[] {
+  const entries = Array.isArray(raw) ? raw : [];
+  return DIRECT_PROVIDERS.map((preset) => {
+    const item = entries
+      .map((entry) => asRecord(entry))
+      .find((entry) => entry !== undefined && textOf(entry['id']).toLowerCase() === preset.id);
+    const label = item === undefined ? '' : textOf(item['label']);
+    return {
+      id: preset.id,
+      label: label === '' ? preset.label : label,
+      enabled: flagOf(item?.['enabled'], true),
+    };
+  });
 }
 
 /** 规整代理:enabled 只认布尔;url 保留原文(合法性由使用方判断并告警)。 */
@@ -216,29 +292,36 @@ function normalizeProxy(raw: unknown): ProxySettings {
 /**
  * 选择当前数据源。
  *
- * 规则只有一条:**当前数据源必须是已启用的**。否则用户取消勾选一个正在用的源之后,
- * 图表会指向一个宿主不再服务的 venue —— 而错误会出现在离操作很远的地方(图上一片
- * 空白)。全部禁用时保留一个合法 id,让界面仍能显示「当前」并提示没有可用数据源。
+ * 规则只有一条:**当前数据源必须是已启用的**。宿主源用裸 id,浏览器直连用
+ * `direct:<id>`;两者同名但不同路,不能混。全部禁用时保留一个合法 id,让界面
+ * 仍能显示「当前」并提示没有可用数据源。
  * @param raw - 请求的 provider id。
- * @param builtins - 规整后的内置源。
- * @param custom - 规整后的自定义源。
+ * @param builtins - 规整后的宿主内置源。
+ * @param custom - 规整后的自定义宿主源。
+ * @param direct - 规整后的浏览器直连源。
  * @returns 生效的 provider id。
  */
 function normalizeActive(
   raw: unknown,
   builtins: readonly BuiltinProviderSettings[],
   custom: readonly CustomProviderSettings[],
+  direct: readonly DirectProviderSettings[],
 ): string {
   const requested = textOf(raw).toLowerCase();
-  const all = [...builtins, ...custom];
-  const enabled = all.filter((provider) => provider.enabled);
-  if (enabled.some((provider) => provider.id === requested)) return requested;
-  if (enabled.length > 0) return enabled[0]!.id;
-  if (all.some((provider) => provider.id === requested)) return requested;
+  const host = [...builtins, ...custom];
+  const directIds = direct.map((provider) => `${DIRECT_PREFIX}${provider.id}`);
+  const allIds = [...host.map((provider) => provider.id), ...directIds];
+  const enabledIds = [
+    ...host.filter((provider) => provider.enabled).map((provider) => provider.id),
+    ...direct.filter((provider) => provider.enabled).map((provider) => `${DIRECT_PREFIX}${provider.id}`),
+  ];
+  if (enabledIds.includes(requested)) return requested;
+  if (enabledIds.length > 0) return enabledIds[0]!;
+  if (allIds.includes(requested)) return requested;
   return builtins[0]!.id;
 }
 
-/** 深拷贝出厂设置(设置对象会被表单原地改,共享常量不能交给调用方)。 */
+/** 深拷贝出厂设置/** 深拷贝出厂设置(设置对象会被表单原地改,共享常量不能交给调用方)。 */
 function defaultSettings(): InvestSettings {
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
@@ -246,6 +329,7 @@ function defaultSettings(): InvestSettings {
     activeProvider: DEFAULT_SETTINGS.activeProvider,
     builtins: DEFAULT_SETTINGS.builtins.map((provider) => ({ ...provider })),
     custom: [],
+    direct: DEFAULT_SETTINGS.direct.map((provider) => ({ ...provider })),
   };
 }
 
@@ -259,13 +343,15 @@ export function normalizeSettings(raw: unknown): InvestSettings {
   if (record === undefined) return defaultSettings();
   const builtins = normalizeBuiltins(record['builtins']);
   const custom = normalizeCustom(record['custom']);
+  const direct = normalizeDirect(record['direct']);
   return {
     // 版本号由代码决定:让调用方写它等于允许把文件写成一个我们不认识的版本。
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     proxy: normalizeProxy(record['proxy']),
-    activeProvider: normalizeActive(record['activeProvider'], builtins, custom),
+    activeProvider: normalizeActive(record['activeProvider'], builtins, custom, direct),
     builtins,
     custom,
+    direct,
   };
 }
 
@@ -276,4 +362,43 @@ export function normalizeSettings(raw: unknown): InvestSettings {
  */
 export function hostProviderLabel(providerId: string): string {
   return `${providerId.toUpperCase()}.HOST`;
+}
+
+/** activeProvider 是不是浏览器直连。 */
+export function isDirectProvider(providerId: string): boolean {
+  return providerId.startsWith(DIRECT_PREFIX);
+}
+
+/**
+ * 把 activeProvider 变成图表标的的 provider 段。
+ *
+ * `binance` → `BINANCE.HOST`(宿主),`direct:binance` → `BINANCE`(浏览器直连)。
+ * @param providerId - 设置里的 activeProvider。
+ * @returns 标的的 provider 段。
+ */
+export function providerSymbol(providerId: string): string {
+  return isDirectProvider(providerId)
+    ? providerId.slice(DIRECT_PREFIX.length).toUpperCase()
+    : hostProviderLabel(providerId);
+}
+
+/** 一个宿主源最终使用的代理(解析 global/none/custom)。 */
+export function providerProxyOf(
+  settings: InvestSettings,
+  provider: { readonly proxy: ProviderProxySettings },
+): ProxySettings {
+  if (provider.proxy.mode === 'none') return { enabled: false, url: '' };
+  if (provider.proxy.mode === 'custom') {
+    return { enabled: provider.proxy.url.trim() !== '', url: provider.proxy.url };
+  }
+  return settings.proxy;
+}
+
+/** 取宿主源(内置或自定义)的配置;直连源返回 undefined。 */
+export function hostProviderOf(
+  settings: InvestSettings,
+  providerId: string,
+): BuiltinProviderSettings | CustomProviderSettings | undefined {
+  return settings.builtins.find((provider) => provider.id === providerId)
+    ?? settings.custom.find((provider) => provider.id === providerId);
 }
