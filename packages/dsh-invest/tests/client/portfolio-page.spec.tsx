@@ -397,6 +397,17 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('disables run creation when the portfolio has no accounts', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    api.readState = async () => ({ ...base, portfolios: { items: [{ ...base.portfolios.items[0]!, accountIds: [] }], revision: 1 } } as TradingState);
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const button = [...view.queryAll('form.dsh-invest-trade-form button')].find((item) => item.textContent === 'Create run') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    view.unmount();
+  });
+
   test('falls back to ids when run relations are missing', async () => {
     const { api } = fakeApi({ runs: [run({ accountId: 'gone', portfolioId: 'lost' })] });
     const view = mount(<PortfolioPage t={t} api={api} />);
@@ -455,7 +466,7 @@ describe('PortfolioPage', () => {
     api.readState = async () => ({
       ...base,
       accounts: { items: [base.accounts.items[0]!, { ...base.accounts.items[0]!, id: 'a2', label: 'Second' }], revision: 2 },
-      portfolios: { items: [base.portfolios.items[0]!, { ...base.portfolios.items[0]!, id: 'p2', name: 'Second' }], revision: 2 },
+      portfolios: { items: [base.portfolios.items[0]!, { ...base.portfolios.items[0]!, id: 'p2', name: 'Second', accountIds: ['a2'], activeAccountId: 'a2' }], revision: 2 },
     } as TradingState);
     api.createRun = async (input) => { captured = input; return run(); };
     const view = mount(<PortfolioPage t={t} api={api} />);
