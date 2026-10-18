@@ -55,6 +55,19 @@ describe('ActivityPage', () => {
     view.unmount();
   });
 
+  test('merges audit and event records into a timeline', async () => {
+    const merged = api();
+    merged.readAudit = async () => [{ type: 'later', at: 2000 }, { type: 'earlier', at: 1000 }];
+    merged.readRunJournal = async () => ({ records: [{ type: 'event', seq: 4, at: 1500 }], lastSeq: 4, badTail: false });
+    const view = mount(<ActivityPage t={t} api={merged} />);
+    await flush(() => {});
+    const labels = view.queryAll('.dsh-invest-trade-list li').slice(0, 3).map((node) => node.textContent ?? '');
+    expect(labels[0]).toContain('later');
+    expect(labels[1]).toContain('event #4');
+    expect(labels[2]).toContain('earlier');
+    view.unmount();
+  });
+
   test('shows empty state', async () => {
     const empty = {
       ...api(),

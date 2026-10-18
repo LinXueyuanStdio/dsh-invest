@@ -316,6 +316,8 @@ export const DICT_ZH = {
   'trading.account.credential': '凭据引用',
   'trading.account.credentialHint': '只填引用名,不填密钥',
 
+  'activity.timeline': '时间线',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
