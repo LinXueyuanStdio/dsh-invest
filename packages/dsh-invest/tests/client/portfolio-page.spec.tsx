@@ -100,6 +100,25 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('switches credential references with the account mode', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    api.readState = async () => ({ ...base, accounts: { items: [{ ...base.accounts.items[0]!, mode: 'testnet', credentialRef: { testnet: 't-key', live: 'l-key' } }], revision: 1 } });
+    api.listExecutors = async () => [{ id: 'paper', modes: ['paper'] }, { id: 'testnet', modes: ['testnet', 'live'] }];
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const credential = view.query('.dsh-invest-trade-limits input[aria-label="Credential reference"]') as HTMLInputElement;
+    expect(credential.value).toBe('t-key');
+    const mode = view.query('.dsh-invest-trade-limits select[aria-label="Execution mode"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(mode, 'live');
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(credential.value).toBe('l-key');
+    view.unmount();
+  });
+
   test('saves a testnet credential from the account editor', async () => {
     const { api, calls } = fakeApi();
     api.listExecutors = async () => [{ id: 'paper', modes: ['paper'] }, { id: 'testnet', modes: ['testnet'] }];

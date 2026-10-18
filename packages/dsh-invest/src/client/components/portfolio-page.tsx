@@ -99,6 +99,10 @@ function AccountRow({ account, t, busy, executors, onRisk, onTest, onRemove, onS
   const [credentialName, setCredentialName] = useState(account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet'] ?? '');
   const [maxOrder, setMaxOrder] = useState(String(account.limits.maxOrderNotional));
   const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
+  useEffect(() => {
+    const key = mode === 'live' ? 'live' : mode === 'testnet' ? 'testnet' : undefined;
+    setCredentialName(key === undefined ? '' : account.credentialRef?.[key] ?? '');
+  }, [mode, account.credentialRef]);
   const credentialRef = account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet'];
   return (
     <li className="dsh-invest-trade-run">
