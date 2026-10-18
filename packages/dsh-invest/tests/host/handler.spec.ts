@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { ROUTE_PREFIX, apply, createInvestHandler, name } from '../../src/index.ts';
+import { createTradingRuntime } from '../../src/host/trading/runtime.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
 
@@ -631,3 +632,32 @@ function makeApplyCtx(): {
     } as never,
   };
 }
+
+
+describe('交易路由接线', () => {
+  test('createInvestHandler 把 /trading/* 交给运行时', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-invest-route-trading-'));
+    try {
+      const runtime = createTradingRuntime({ root });
+      const tradingHandler = createInvestHandler(DEFAULT_PREFS, undefined, { trading: () => runtime });
+      let status = 0;
+      let body = '';
+      const response = {
+        statusCode: 0,
+        setHeader() {},
+        end(value?: string) { status = response.statusCode; body = value ?? ''; },
+      };
+      await (tradingHandler as unknown as (req: unknown, res: unknown) => Promise<void>)({
+        method: 'GET', url: '/trading/state', socket: { remoteAddress: '127.0.0.1' },
+      }, response);
+      expect(status).toBe(200);
+      expect(JSON.parse(body).runs).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test('没有 trading 时回 503', () => {
+    expect(call(handler, { url: '/trading/state' }).statusCode).toBe(503);
+  });
+});

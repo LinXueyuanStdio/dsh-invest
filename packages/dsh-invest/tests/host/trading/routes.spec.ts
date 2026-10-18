@@ -1,0 +1,162 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
+import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
+
+let root = '';
+let runtime: TradingRuntime;
+
+interface CallResult {
+  status: number;
+  body: any;
+}
+
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string } = {}): Promise<CallResult> {
+  const listeners = new Map<string, (...args: unknown[]) => void>();
+  const req = {
+    method: options.method ?? 'GET',
+    url: route,
+    on(event: string, listener: (...args: unknown[]) => void) { listeners.set(event, listener); },
+    destroy() {},
+  };
+  let status = 0;
+  let text = '';
+  const res = {
+    statusCode: 0,
+    setHeader() {},
+    end(body?: string) { status = res.statusCode; text = body ?? ''; },
+    get statusCodeValue() { return status; },
+  };
+  const promise = handleTradingRoute(req as never, res as never, route, runtime);
+  if (options.rawBody !== undefined || options.body !== undefined) {
+    listeners.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(options.body)));
+    listeners.get('end')?.();
+  }
+  await promise;
+  return { status: res.statusCode, body: text === '' ? undefined : JSON.parse(text) };
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-routes-'));
+  runtime = createTradingRuntime({ root, now: () => 1000 });
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const account = {
+  id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000,
+  limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
+};
+
+describe('trading routes', () => {
+  it('creates account, portfolio, run, starts and places an order', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: '主组合', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' } });
+    expect(created.status).toBe(200);
+    const runId = created.body.run.id as string;
+    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+    const state = await call('/trading/state');
+    expect(state.status).toBe(200);
+    expect(state.body.accounts.items).toHaveLength(1);
+    expect(state.body.runs).toHaveLength(1);
+    expect((await call(`/trading/runs/${runId}`)).body.run.status).toBe('running');
+  });
+
+  it('covers method, body and invalid-arg branches', async () => {
+    const req = { method: 'GET', url: '/other' };
+    const res = { statusCode: 0, setHeader() {}, end() {} };
+    await expect(handleTradingRoute(req as never, res as never, '/other', runtime)).resolves.toBe(false);
+    await expect(call('/trading')).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/state', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/state', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/accounts', { method: 'POST', body: account })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/accounts', { method: 'POST', body: { id: 'x' } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'x' } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/runs', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/orders', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/orders', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/accounts', { method: 'POST', rawBody: 'x'.repeat(1024 * 1024 + 1) })).resolves.toMatchObject({ status: 400 });
+  });
+
+  it('covers run subroute methods and pause/stop', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'R', slug: 'r-one' } });
+    const runId = created.body.run.id as string;
+    await expect(call(`/trading/runs/${runId}`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/runs/${runId}/start`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/runs/${runId}/pause`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/runs/${runId}/resume`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/orders', { method: 'POST', body: { runId } })).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/runs/${runId}/stop`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/runs/${runId}/orders`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
+  });
+
+  it('defaults a missing method to GET', async () => {
+    const res = { statusCode: 0, setHeader() {}, end() {} };
+    await handleTradingRoute({ url: '/trading/state' } as never, res as never, '/trading/state', runtime);
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('accepts a string body chunk', async () => {
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const req = { method: 'POST', url: '/trading/accounts', on(event: string, listener: (...args: unknown[]) => void) { listeners.set(event, listener); }, destroy() {} };
+    const res = { statusCode: 0, setHeader() {}, end() {} };
+    const promise = handleTradingRoute(req as never, res as never, '/trading/accounts', runtime);
+    listeners.get('data')?.('{');
+    listeners.get('end')?.();
+    await promise;
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('maps a non-Error throw to 500', async () => {
+    const req = { method: 'GET', url: '/trading/runs/x' };
+    const res = { statusCode: 0, setHeader() {}, end() {} };
+    await handleTradingRoute(req as never, res as never, '/trading/runs/x', { status() { throw 'boom'; } } as never);
+    expect(res.statusCode).toBe(500);
+  });
+
+  it('returns 403 for live autonomous start without approval', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, id: 'live1', mode: 'live', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['live1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'live1', name: 'L', slug: 'live-one', riskMode: 'autonomous' } });
+    await expect(call(`/trading/runs/${created.body.run.id}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/runs/${created.body.run.id}/start`, { method: 'POST', body: { approval: 'unavailable' } })).resolves.toMatchObject({ status: 403 });
+  });
+
+  it('maps unknown runtime errors to 500', async () => {
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf', name: 'P', slug: 'main', baseRevision: 1 } })).resolves.toMatchObject({ status: 500 });
+  });
+
+  it('maps bad JSON, stale revision, missing run and unknown route', async () => {
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const req = { method: 'POST', url: '/trading/accounts', on(event: string, listener: (...args: unknown[]) => void) { listeners.set(event, listener); }, destroy() {} };
+    let status = 0;
+    const res = { statusCode: 0, setHeader() {}, end() { status = res.statusCode; } };
+    const promise = handleTradingRoute(req as never, res as never, '/trading/accounts', runtime);
+    listeners.get('data')?.(new TextEncoder().encode('{'));
+    listeners.get('end')?.();
+    await promise;
+    expect(status).toBe(400);
+
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf', name: 'P', slug: 'main', baseRevision: 99 } })).resolves.toMatchObject({ status: 409 });
+    await expect(call('/trading/runs/nope')).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/nope')).resolves.toMatchObject({ status: 404 });
+  });
+
+  it('returns 405 for wrong methods and 400 for invalid args', async () => {
+    await expect(call('/trading/accounts', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/runs', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/orders', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
+  });
+});
