@@ -907,6 +907,10 @@ const CSS = `
   border-radius: 2px;
 }
 
+.dsh-invest-layout-preset[data-layout="dsh-5"] .dsh-invest-layout-cell:first-child {
+  grid-column: span 2;
+}
+
 .dsh-invest-layout-count {
   font-size: 10px;
 }

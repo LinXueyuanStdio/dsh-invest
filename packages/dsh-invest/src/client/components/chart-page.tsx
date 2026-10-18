@@ -640,6 +640,17 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
 
         controller = created;
         controllerRef.current = created;
+        // 先订阅状态再 mount:数据源命中的第一次 load:start/end 可能在 mount 内
+        // 同步发生,晚订阅会永远停在"加载中"。
+        unsubscribeStatus = created.onStatus((next) => {
+          setStatus(next);
+          // 一次成功装载之后,上一条"没保存/没恢复"的告警就过期了 —— 它不该继续盖住
+          // 文档来源,否则用户会把一次已恢复的失败当成当前状态。
+          if (next.kind === 'ready') {
+            setNotice(undefined);
+            setDetail(undefined);
+          }
+        });
         created.mount(canvas);
         setWorkspaceInfo(created.workspaceInfo());
       } catch (error) {
@@ -655,16 +666,6 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         setDetail(t('chart.notice.initFailed', { reason }));
         return;
       }
-
-      unsubscribeStatus = created.onStatus((next) => {
-        setStatus(next);
-        // 一次成功装载之后,上一条"没保存/没恢复"的告警就过期了 —— 它不该继续盖住
-        // 文档来源,否则用户会把一次已恢复的失败当成当前状态。
-        if (next.kind === 'ready') {
-          setNotice(undefined);
-          setDetail(undefined);
-        }
-      });
 
       /*
        * 画线先起同步器、再铺文档:铺图走 `setDrawings`,它**不**触发变化订阅,
@@ -970,6 +971,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           onSelect={(id) => {
             controllerRef.current?.setLayout(id);
             setWorkspaceInfo((current) => controllerRef.current?.workspaceInfo() ?? current);
+            setLayoutOpen(false);
           }}
           onSync={(kind, enabled) => {
             controllerRef.current?.setSync(kind, enabled);

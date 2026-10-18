@@ -459,6 +459,8 @@ describe('布局菜单', () => {
     const preset = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-layout-preset')[4]!;
     await flush(() => { preset.click(); });
     expect(controller().calls.layouts).toContain('g2x2');
+    expect(document.querySelector('.dsh-invest-layout-popover')).toBeNull();
+    await flush(() => { (view.query('.dsh-invest-chart-layout') as HTMLButtonElement).click(); });
     const toggle = document.querySelector<HTMLInputElement>('.dsh-invest-layout-sync-row input')!;
     await flush(() => { toggle.click(); });
     expect(controller().calls.sync).toContainEqual(['symbol', true]);

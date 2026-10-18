@@ -308,6 +308,7 @@ export function createVelaController(
   let unsubscribeCreated: (() => void) | undefined;
   let unsubscribeWorkspace: (() => void) | undefined;
   let statusOff: (() => void) | undefined;
+  let statusFallback: ReturnType<typeof setTimeout> | undefined;
   const statusListeners = new Set<(status: ChartStatus) => void>();
   let currentTheme: VelaThemeName = options.theme;
   let mounted = false;
@@ -379,15 +380,41 @@ export function createVelaController(
     statusOff = undefined;
     if (cell === undefined) return;
     const chart = cell.chart;
+    const armFallback = (delay: number): void => {
+      if (statusFallback !== undefined) clearTimeout(statusFallback);
+      statusFallback = setTimeout(() => {
+        statusFallback = undefined;
+        emitStatus({ kind: 'ready', bars: 0 });
+      }, delay);
+    };
     const offs = [
-      chart.on('load:start', () => { emitStatus({ kind: 'loading' }); }),
+      chart.on('load:start', () => {
+        emitStatus({ kind: 'loading' });
+        // 数据源缓存命中时 Vela 会在挂载订阅之前就把 load:end 发完;没有后续
+        // 事件的"加载中"必须自己收口,否则状态行永远停在转圈。
+        armFallback(5000);
+      }),
       chart.on(
         'load:end',
-        ({ bars }) => { emitStatus(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用' }); },
+        ({ bars }) => {
+          if (statusFallback !== undefined) clearTimeout(statusFallback);
+          statusFallback = undefined;
+          emitStatus(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用' });
+        },
       ),
-      chart.on('data:unresolved', ({ symbol }) => { emitStatus({ kind: 'unresolved', symbol }); }),
+      chart.on('data:unresolved', ({ symbol }) => {
+        if (statusFallback !== undefined) clearTimeout(statusFallback);
+        statusFallback = undefined;
+        emitStatus({ kind: 'unresolved', symbol });
+      }),
     ];
-    statusOff = () => { for (const off of offs) off(); };
+    // 首次挂载可能已经错过 load:end;给一个短兜底,不把页面钉在加载中。
+    armFallback(1500);
+    statusOff = () => {
+      if (statusFallback !== undefined) clearTimeout(statusFallback);
+      statusFallback = undefined;
+      for (const off of offs) off();
+    };
   }
 
   /** 把文档里的一条指标铺回图上;原生指标与脚本指标走不同入口。 */
@@ -518,6 +545,7 @@ export function createVelaController(
         });
       }
       attachMarket();
+      if (statusListeners.size > 0) attachStatus();
       options.onActiveCellChange?.(cell.symbol, cell.timeframe);
       options.onWorkspaceChange?.(controller.workspaceInfo());
       if (options.onStudiesChange !== undefined) {
