@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
 import { ChartPage, tickerForProvider } from '../../../src/client/components/chart-page.tsx';
+import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
 import { DICT_ZH } from '../../../src/client/i18n.ts';
 import { interpolate } from '../../../src/client/i18n.ts';
@@ -444,6 +445,21 @@ describe('卸载', () => {
     resolveRead?.(okDocument(DEFAULT_CHART_DOCUMENT));
     await settle();
     expect(fake.created).toHaveLength(0);
+  });
+});
+
+describe('扩展桥的失败路径', () => {
+  it('回放调速写设置失败:第一行给出保存失败', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, (init) => {
+      if ((init?.method ?? 'GET') === 'PUT') throw new Error('磁盘满');
+      return okSettings();
+    });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    currentVelaExtensionsBridge()!.saveReplayInterval(500);
+    await settle();
+    expect(view.text()).toContain(interpolate(DICT_ZH['chart.notice.saveFailed'], { message: '磁盘满' }));
+    view.unmount();
   });
 });
 

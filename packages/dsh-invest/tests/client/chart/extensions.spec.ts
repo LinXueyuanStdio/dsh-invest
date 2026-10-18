@@ -20,30 +20,37 @@ vi.mock('@luxalgo/vela/plugin', () => ({
   registerWidgetAttachment: (att: unknown) => { captured.attachments.push(att); return () => {}; },
 }));
 
-import { configureVelaReplay, installVelaExtensions, VELA_PANELS } from '../../../src/client/chart/extensions.ts';
+import {
+  configureVelaExtensions,
+  configureVelaReplay,
+  installVelaExtensions,
+  VELA_PANELS,
+} from '../../../src/client/chart/extensions.ts';
 
 /** 假 context。 */
 function fakeContext(overrides: Record<string, unknown> = {}) {
-  const listeners = new Map<string, Set<() => void>>();
+  const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const replay = {
     active: false,
     state: {
       active: false, playing: false, cursorTime: null as number | null,
       remaining: 0, intervalMs: 1000,
     },
-    bounds: { first: 100 } as { first: number } | null,
+    bounds: { first: 100, last: 200 } as { first: number; last: number } | null,
     start: vi.fn(async () => { replay.state.active = true; replay.active = true; }),
     stop: vi.fn(() => { replay.state.active = false; replay.active = false; }),
     step: vi.fn(() => { replay.state.cursorTime = 101; }),
     play: vi.fn(() => { replay.state.playing = true; }),
     pause: vi.fn(() => { replay.state.playing = false; }),
-    on: vi.fn((event: string, cb: () => void) => {
-      const set = listeners.get(event) ?? new Set();
+    on: vi.fn((event: string, cb: (payload?: unknown) => void) => {
+      const set = listeners.get(event) ?? new Set<(payload?: unknown) => void>();
       set.add(cb);
       listeners.set(event, set);
       return () => { set.delete(cb); };
     }),
-    emit(event: string) { for (const cb of listeners.get(event) ?? []) cb(); },
+    emit(event: string, payload?: unknown) {
+      for (const cb of listeners.get(event) ?? []) cb(payload);
+    },
   };
   const ctx = {
     symbol: 'BINANCE:BTCUSDT',
@@ -74,7 +81,7 @@ describe('installVelaExtensions', () => {
     const noHistory = fakeContext();
     noHistory.replay.bounds = null;
     replayAction.run(noHistory.ctx);
-    expect(noHistory.ctx.toast).toHaveBeenCalledWith('No history to replay yet', 'error');
+    expect(noHistory.ctx.toast).toHaveBeenCalledWith('当前标的没有可回放的历史。', 'error');
 
     replayAction.run(ctx);
     expect(replay.start).toHaveBeenCalledWith({ from: 100 });
@@ -97,6 +104,7 @@ describe('installVelaExtensions', () => {
       dockStrip: (node: HTMLElement) => { document.body.append(node); return () => { node.remove(); }; },
     });
     const strip = document.querySelector('.dsh-invest-ext-replaybar') as HTMLElement;
+    barCtx.replay.emit('replay:end');
     expect(strip.hidden).toBe(true);
     void barCtx.replay.start();
     barCtx.replay.state.remaining = 2;
@@ -106,6 +114,7 @@ describe('installVelaExtensions', () => {
     const replayButtons = strip.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button');
     replayButtons[0]!.click();
     expect(barCtx.replay.start).toHaveBeenCalledWith({ from: 100 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     replayButtons[1]!.click();
     expect(barCtx.replay.step).toHaveBeenCalled();
     replayButtons[2]!.click();
@@ -116,7 +125,7 @@ describe('installVelaExtensions', () => {
     const jump = strip.querySelector<HTMLInputElement>('.dsh-invest-ext-jump')!;
     jump.value = '2024-01-01T00:00';
     replayButtons[3]!.click();
-    expect(barCtx.replay.start).toHaveBeenCalledWith({ from: Date.parse(jump.value) });
+    expect(barCtx.replay.start).toHaveBeenCalledWith({ from: 200 });
 
     barCtx.replay.state.active = true;
     barCtx.replay.state.playing = false;
@@ -140,17 +149,15 @@ describe('installVelaExtensions', () => {
 
     const watchBody = document.createElement('div');
     const watch = byId(VELA_PANELS.watchlist)!.mount(ctx, watchBody, {});
-    (watchBody.querySelector('.dsh-invest-ext-row-button') as HTMLButtonElement).click();
+    (watchBody.querySelector('.dsh-invest-ext-list-row') as HTMLButtonElement).click();
     expect(ctx.setSymbol).toHaveBeenCalledWith('BTCUSDT');
     watch?.onChart?.({});
 
     const orderBody = document.createElement('div');
     byId(VELA_PANELS.orders)!.mount(ctx, orderBody, {});
-    const inputs = orderBody.querySelectorAll<HTMLInputElement>('input');
-    inputs[0]!.value = '1';
-    inputs[1]!.value = '100';
-    (orderBody.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
-    expect(orderBody.textContent).toContain('BUY');
+    const submit = orderBody.querySelector<HTMLButtonElement>('.dsh-invest-ext-button')!;
+    expect(submit.disabled).toBe(true);
+    expect(orderBody.textContent).toContain('回放中不能提交 paper 订单。');
 
     const journalBody = document.createElement('div');
     byId(VELA_PANELS.journal)!.mount(ctx, journalBody, {});
@@ -167,7 +174,260 @@ describe('installVelaExtensions', () => {
     (pineBody.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
     expect(pineBody.textContent).toContain('引擎拒绝');
     pine?.onOpen?.();
-    expect(pineBody.textContent).toContain('plot(close)');
     pine?.destroy?.();
+  });
+
+  it('Journal 保存与旧 localStorage 迁移都写进 chart.json 桥', async () => {
+    let ext: any = {};
+    const update = vi.fn(async (mutator: (current: any) => any) => { ext = mutator(ext); });
+    configureVelaExtensions({
+      async read() { return { extensions: ext, revision: 1 }; },
+      update,
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+    });
+    const byId = (id: string) => captured.panels.find((p) => p.id === id);
+    const { ctx } = fakeContext();
+    window.localStorage.setItem('dsh-invest.journal', '旧日记');
+    const body = document.createElement('div');
+    byId(VELA_PANELS.journal)!.mount(ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ext.journal?.entries?.[0]?.body).toBe('旧日记');
+    expect(window.localStorage.getItem('dsh-invest.journal')).toBeNull();
+
+    const area = body.querySelector('textarea')!;
+    area.value = '新记录';
+    (body.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ext.journal.entries.at(-1).body).toBe('新记录');
+  });
+
+  it('回放六态:loading/paused/playing/finished/error 与重试/关闭', async () => {
+    configureVelaReplay({ intervalMs: 1000, autoPlay: false });
+    const { ctx, replay } = fakeContext();
+    replay.state.remaining = 2;
+    replay.state.cursorTime = 100;
+    const host = document.createElement('div');
+    const dispose = captured.attachments[0].mount({
+      ...ctx,
+      dockStrip: (node: HTMLElement) => { host.append(node); return () => {}; },
+    });
+    const strip = host.querySelector('.dsh-invest-ext-replaybar') as HTMLElement;
+    const action = captured.actions.find((a) => a.id === 'dsh-invest.replay');
+    action.run(ctx);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(strip.textContent).toContain('回放已暂停');
+
+    const buttons = strip.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button');
+    buttons[2]!.click();
+    replay.emit('replay:play');
+    expect(strip.textContent).toContain('回放中');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    expect(replay.pause).toHaveBeenCalled();
+    replay.state.playing = false;
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    expect(replay.play).toHaveBeenCalled();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(replay.step).toHaveBeenCalled();
+
+    const jump = strip.querySelector<HTMLInputElement>('.dsh-invest-ext-jump')!;
+    jump.value = '';
+    buttons[3]!.click();
+    expect(strip.textContent).toContain('请输入有效的日期时间。');
+
+    replay.bounds = null;
+    buttons[0]!.click();
+    expect(strip.textContent).toContain('当前标的没有可回放的历史。');
+    replay.bounds = { first: 100, last: 200 };
+
+    replay.emit('replay:end', { reason: 'finished' });
+    expect(strip.textContent).toContain('回放结束。');
+    replay.emit('replay:end', { reason: 'market' });
+    expect(ctx.toast).toHaveBeenCalledWith('已切换标的,回放结束。');
+
+    const failing = fakeContext();
+    failing.replay.start.mockRejectedValueOnce(new Error('加载失败'));
+    const failingHost = document.createElement('div');
+    captured.attachments[0].mount({
+      ...failing.ctx,
+      dockStrip: (node: HTMLElement) => { failingHost.append(node); return () => {}; },
+    });
+    action.run(failing.ctx);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(failingHost.textContent).toContain('加载失败');
+    const failStrip = failingHost.querySelector('.dsh-invest-ext-replaybar') as HTMLElement;
+    const failButtons = failStrip.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button');
+    failButtons[5]!.click();
+    expect(failing.ctx.replay.start).toHaveBeenCalledTimes(2);
+    failButtons[6]!.click();
+    expect(failStrip.hidden).toBe(true);
+    dispose();
+  });
+
+  it('Journal 空内容/未接文档/保存失败与读取失败都有文案', async () => {
+    const byId = (id: string) => captured.panels.find((p) => p.id === id);
+    configureVelaExtensions(undefined);
+    const noBridge = document.createElement('div');
+    byId(VELA_PANELS.journal)!.mount(fakeContext().ctx, noBridge, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const area = noBridge.querySelector('textarea')!;
+    area.value = '只在本页';
+    (noBridge.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(noBridge.textContent).toContain('记录只留在本页');
+    area.value = '';
+    (noBridge.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
+    expect(noBridge.textContent).toContain('先写一点内容');
+
+    configureVelaExtensions({
+      async read() { return { extensions: {}, revision: 1 }; },
+      async update() { throw new Error('磁盘满'); },
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+    });
+    const failing = document.createElement('div');
+    byId(VELA_PANELS.journal)!.mount(fakeContext().ctx, failing, {});
+    (failing.querySelector('textarea') as HTMLTextAreaElement).value = '失败记录';
+    (failing.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(failing.textContent).toContain('磁盘满');
+
+    configureVelaExtensions({
+      async read() { throw new Error('读取坏了'); },
+      async update() {},
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+    });
+    const readFail = document.createElement('div');
+    byId(VELA_PANELS.journal)!.mount(fakeContext().ctx, readFail, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readFail.textContent).toContain('读取坏了');
+  });
+
+  it('Watchlist 空列表/读取失败,Order Panel 非回放 gate', async () => {
+    const byId = (id: string) => captured.panels.find((p) => p.id === id);
+    const emptyCtx: any = fakeContext().ctx;
+    emptyCtx.chart = { data: { ready: async () => {}, resolve: () => null, symbols: () => [] } };
+    const empty = document.createElement('div');
+    byId(VELA_PANELS.watchlist)!.mount(emptyCtx, empty, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(empty.textContent).toContain('当前数据源列表为空');
+
+    const badCtx: any = fakeContext().ctx;
+    badCtx.chart = { data: { ready: async () => { throw new Error('索引坏了'); } } };
+    const bad = document.createElement('div');
+    byId(VELA_PANELS.watchlist)!.mount(badCtx, bad, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(bad.textContent).toContain('索引坏了');
+
+    const filtered = document.createElement('div');
+    byId(VELA_PANELS.watchlist)!.mount(fakeContext().ctx, filtered, {});
+    const filterInput = filtered.querySelector('input')!;
+    filterInput.value = 'NOPE';
+    filterInput.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(filtered.textContent).toContain('当前数据源还没有可用标的。');
+
+    const inactive = fakeContext();
+    inactive.replay.state.active = false;
+    const order = document.createElement('div');
+    byId(VELA_PANELS.orders)!.mount(inactive.ctx, order, {});
+    expect(order.textContent).toContain('需要先在设置');
+  });
+
+  it('Pine 草稿保存/保存失败/读取失败与模板切换', async () => {
+    const byId = (id: string) => captured.panels.find((p) => p.id === id);
+    const updates: any[] = [];
+    configureVelaExtensions({
+      async read() { return { extensions: {}, revision: 1 }; },
+      async update(mutator) { updates.push(mutator({})); },
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+    });
+    const body = document.createElement('div');
+    byId(VELA_PANELS.pine)!.mount(fakeContext().ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const select = body.querySelector('select')!;
+    select.value = 'rsi';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    expect(updates.length).toBeGreaterThan(0);
+    expect(body.textContent).toContain('草稿已保存');
+
+    configureVelaExtensions({
+      async read() { return { extensions: {}, revision: 1 }; },
+      async update() { throw new Error('写不进'); },
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+    });
+    const failBody = document.createElement('div');
+    byId(VELA_PANELS.pine)!.mount(fakeContext().ctx, failBody, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const failSelect = failBody.querySelector('select')!;
+    failSelect.value = 'ema';
+    failSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    expect(failBody.textContent).toContain('写不进');
+
+    configureVelaExtensions({
+      async read() { throw new Error('读不到草稿'); },
+      async update() {},
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+    });
+    const readFail = document.createElement('div');
+    byId(VELA_PANELS.pine)!.mount(fakeContext().ctx, readFail, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readFail.textContent).toContain('草稿读取失败');
+
+    const clearBody = document.createElement('div');
+    byId(VELA_PANELS.pine)!.mount(fakeContext().ctx, clearBody, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const clearButtons = clearBody.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button');
+    clearButtons[1]!.click();
+    clearButtons[0]!.click();
+    expect(clearBody.textContent).toContain('先写一段 Pine 脚本');
+  });
+
+  it('Pine 恢复草稿,Watchlist 使用 provider 列表,回放失败进入 error', async () => {
+    let ext: any = { pine: { draft: '//@version=5\nindicator("Draft")' } };
+    configureVelaExtensions({
+      async read() { return { extensions: ext, revision: 1 }; },
+      async update(mutator) { ext = mutator(ext); },
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+    });
+    const byId = (id: string) => captured.panels.find((p) => p.id === id);
+    const ctx: any = fakeContext().ctx;
+    ctx.chart = {
+      data: {
+        ready: async () => {},
+        resolve: () => ({ provider: 'binance.host', ticker: 'BTCUSDT' }),
+        symbols: () => [{ ticker: 'ETHUSDT' }, { ticker: 'SOLUSDT' }],
+      },
+    };
+    const warm = document.createElement('div');
+    byId(VELA_PANELS.pine)!.mount(ctx, warm, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const body = document.createElement('div');
+    byId(VELA_PANELS.pine)!.mount(ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(body.textContent).toContain('已恢复上次未添加的草稿。');
+
+    const watchBody = document.createElement('div');
+    byId(VELA_PANELS.watchlist)!.mount(ctx, watchBody, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(watchBody.textContent).toContain('ETHUSDT');
+
+    const replayAction = captured.actions.find((a) => a.id === 'dsh-invest.replay');
+    const failing = fakeContext();
+    failing.replay.start.mockRejectedValueOnce(new Error('加载失败'));
+    replayAction.run(failing.ctx);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const barBody = document.createElement('div');
+    captured.attachments[0].mount({
+      ...failing.ctx,
+      dockStrip: (node: HTMLElement) => { barBody.append(node); return () => {}; },
+    });
+    expect(barBody.textContent).toContain('加载失败');
   });
 });
