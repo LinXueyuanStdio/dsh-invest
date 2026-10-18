@@ -1025,6 +1025,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     return runtime;
   };
+  const tradingFor = async (hints: WorkspaceHints): Promise<TradingRuntime> => {
+    const root = await resolveWorkspace.resolve({
+      ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
+      ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
+    });
+    const runtime = tradingRuntimeFor(root);
+    await runtime.recover();
+    return runtime;
+  };
   const riskPolicies = createRiskRegistry();
   riskPolicies.register(createCoreLimitsPolicy());
   provideRiskPolicies(ctx, riskPolicies);
@@ -1156,6 +1165,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: (hints) => runtime.feed(hints),
           settings: (hints) => runtime.settings(hints),
+          trading: tradingFor,
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
           watchlist,

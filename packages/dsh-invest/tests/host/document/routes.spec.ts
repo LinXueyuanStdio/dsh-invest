@@ -19,6 +19,7 @@ import type { CommitResult, LoadResult } from '../../../src/host/document/store.
 import type { HostFeed } from '../../../src/host/feed/index.ts';
 import type { WorkspaceHints } from '../../../src/host/workspace.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
+import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
 import { SESSION_HEADER } from '../../../src/shared/session.ts';
 
@@ -73,6 +74,8 @@ interface InvokeOptions {
   headers?: Record<string, string>;
   /** 流结束的方式。 */
   ending?: 'end' | 'error' | 'aborted';
+  /** 延迟到下一个宏任务再灌数据(处理器先 await 过别的异步时才收得到)。 */
+  deferred?: boolean;
 }
 
 /**
@@ -105,9 +108,13 @@ async function invoke(handler: Handler, options: InvokeOptions = {}): Promise<Fa
     req,
     response,
   );
+  const pump = (): void => {
+    for (const chunk of options.chunks ?? []) emitter!.emit('data', chunk);
+    emitter!.emit(options.ending ?? 'end');
+  };
   if (emitter !== undefined) {
-    for (const chunk of options.chunks ?? []) emitter.emit('data', chunk);
-    emitter.emit(options.ending ?? 'end');
+    if (options.deferred === true) setTimeout(pump, 100);
+    else pump();
   }
   if (outcome !== undefined) await outcome;
   return res;
@@ -683,6 +690,33 @@ describe('apply 的接线', () => {
       // 第二次复用同一个存储(于是 source 变成 file)。
       const second = await invoke(routes[0]!.handler, { url: '/chart' });
       expect(json(second)).toMatchObject({ revision: 0, source: 'file' });
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test('POST /trading/accounts 穿过 apply 的接线', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-ws-trading-'));
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    process.env.DSH_INVEST_WORKSPACE = workspace;
+    try {
+      const routes: Array<{ handler: Handler }> = [];
+      apply(makeCtx(routes));
+      const created = await invoke(routes[0]!.handler, {
+        method: 'POST',
+        url: `${ROUTE_PREFIX}/trading/accounts`,
+        deferred: true,
+        headers: { 'x-dsh-invest-session': 's1' },
+        chunks: [JSON.stringify({
+          id: 'paper', label: 'Paper', executorId: 'paper', mode: 'paper', balance: 10_000,
+          defaultRiskMode: 'autonomous',
+          limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100_000, symbolAllowlist: ['BTC/USDT'] },
+          baseRevision: 0,
+        })],
+      });
+      expect(created.statusCode).toBe(200);
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;

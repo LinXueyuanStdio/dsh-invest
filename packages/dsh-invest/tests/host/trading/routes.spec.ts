@@ -15,11 +15,13 @@ interface CallResult {
 }
 
 async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string } = {}): Promise<CallResult> {
-  const listeners = new Map<string, (...args: unknown[]) => void>();
   const req = {
     method: options.method ?? 'GET',
     url: route,
-    on(event: string, listener: (...args: unknown[]) => void) { listeners.set(event, listener); },
+    _events: new Map<string, (...args: unknown[]) => void>(),
+    on(this: { _events: Map<string, (...args: unknown[]) => void> }, event: string, listener: (...args: unknown[]) => void) {
+      this._events.set(event, listener);
+    },
     destroy() {},
   };
   let status = 0;
@@ -32,8 +34,8 @@ async function call(route: string, options: { method?: string; body?: unknown; r
   };
   const promise = handleTradingRoute(req as never, res as never, route, runtime);
   if (options.rawBody !== undefined || options.body !== undefined) {
-    listeners.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(options.body)));
-    listeners.get('end')?.();
+    req._events.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(options.body)));
+    req._events.get('end')?.();
   }
   await promise;
   return { status: res.statusCode, body: text === '' ? undefined : JSON.parse(text) };
@@ -85,6 +87,16 @@ describe('trading routes', () => {
     expect((await call(`/trading/runs/${runId}`)).body.run.status).toBe('running');
   });
 
+  it('rejects a request without a readable body stream', async () => {
+    let status = 0;
+    let text = '';
+    const req = { method: 'POST', url: '/trading/accounts' };
+    const res = { statusCode: 0, setHeader() {}, end(body?: string) { status = res.statusCode; text = body ?? ''; } };
+    await handleTradingRoute(req as never, res as never, '/trading/accounts', runtime);
+    expect(status).toBe(400);
+    expect(JSON.parse(text)).toMatchObject({ code: 'bad-args' });
+  });
+
   it('covers method, body and invalid-arg branches', async () => {
     const req = { method: 'GET', url: '/other' };
     const res = { statusCode: 0, setHeader() {}, end() {} };
@@ -104,14 +116,19 @@ describe('trading routes', () => {
 
   it('creates, lists and removes triggers', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/accounts', { method: 'POST', body: 1 })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, id: 'a2', baseRevision: 1 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'T', slug: 'trig-one' } });
     const runId = created.body.run.id as string;
+    const minimal = await call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'pct.change', threshold: 5 } });
+    expect(minimal).toMatchObject({ status: 200 });
+    expect(minimal.body.trigger.id).toMatch(/^trig_/);
     const added = await call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' } });
     expect(added).toMatchObject({ status: 200, body: { trigger: { threshold: 100 } } });
     const id = added.body.trigger.id as string;
-    await expect(call(`/trading/triggers?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { triggers: [{ id }] } });
-    await expect(call(`/trading/trigger-states?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { states: [{ id, fireCount: 0 }] } });
+    await expect(call(`/trading/triggers?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { triggers: expect.arrayContaining([expect.objectContaining({ id })]) } });
+    await expect(call(`/trading/trigger-states?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { states: expect.arrayContaining([expect.objectContaining({ id, fireCount: 0 })]) } });
     await expect(call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'nope', threshold: 1 } })).resolves.toMatchObject({ status: 400 });
     await expect(call(`/trading/triggers/${id}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { removed: true } });
     await expect(call('/trading/triggers', { method: 'PUT' })).resolves.toMatchObject({ status: 405 });
@@ -199,6 +216,15 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts/a1', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'x' } })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/accounts/missing', { method: 'PATCH', body: { label: 'x', baseRevision: 1 } })).resolves.toMatchObject({ status: 404 });
+  });
+
+  it('sets the active portfolio account', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios/pf1/active-account', { method: 'POST', body: { accountId: 'a1' } })).resolves.toMatchObject({ status: 200, body: { value: { activeAccountId: 'a1' } } });
+    await expect(call('/trading/portfolios/pf1/active-account', { method: 'PUT', body: { accountId: 'a1' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios/pf1/active-account', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios/pf1/active-account', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
   });
 
   it('attaches and detaches a portfolio', async () => {
