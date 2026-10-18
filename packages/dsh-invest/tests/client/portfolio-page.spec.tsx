@@ -101,6 +101,7 @@ describe('PortfolioPage', () => {
 
   test('saves a testnet credential from the account editor', async () => {
     const { api, calls } = fakeApi();
+    api.listExecutors = async () => [{ id: 'paper', modes: ['paper'] }, { id: 'testnet', modes: ['testnet'] }];
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
     const mode = view.query('.dsh-invest-trade-limits select[aria-label="Execution mode"]') as HTMLSelectElement;
@@ -523,6 +524,21 @@ describe('PortfolioPage', () => {
     await flush(() => {});
     expect(view.text()).toContain('Stopped');
     expect([...view.queryAll('button')].some((button) => button.textContent === 'Start')).toBe(false);
+    view.unmount();
+  });
+
+  test('disables saving an account mode without an executor', async () => {
+    const { api } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const mode = view.query('.dsh-invest-trade-limits select[aria-label="Execution mode"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(mode, 'testnet');
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const save = [...view.queryAll('.dsh-invest-trade-limits button')].find((button) => button.textContent === 'Save limits') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
     view.unmount();
   });
 
