@@ -31,6 +31,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async readState() { if (options.fail === true) throw new Error('offline'); return state(options.runs); },
     async createAccount() { if (options.failWrite === 'string') throw 'write failed string'; if (options.failWrite === true) throw new Error('write failed'); calls.push('account'); return {}; },
     async updateAccount() { calls.push('update-account'); return {}; },
+    async removeAccount() { calls.push('remove-account'); return {}; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
     async attachPortfolio() { calls.push('attach'); return {}; },
     async detachPortfolio() { calls.push('detach'); return {}; },
@@ -148,6 +149,15 @@ describe('PortfolioPage', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(calls).toContain('update-account');
+    view.unmount();
+  });
+
+  test('removes an account from the list', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    await click(view.query('.dsh-invest-trade-remove'));
+    expect(calls).toContain('remove-account');
     view.unmount();
   });
 

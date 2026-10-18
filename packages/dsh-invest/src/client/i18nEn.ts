@@ -73,6 +73,12 @@ export const DICT_EN = {
   'layout.title': 'Layout',
   'layout.close': 'Close layout menu',
   'layout.preset': '{count}-cell layout',
+  'layout.splits': 'SPLITS',
+  'layout.custom': 'CUSTOM',
+  'layout.on': 'ON',
+  'layout.off': 'OFF',
+  'layout.sync.time': 'Time',
+  'layout.customCell': 'Row {row}, column {col}',
   'layout.sync': 'Sync',
   'layout.sync.symbol': 'Symbol',
   'layout.sync.timeframe': 'Interval',
@@ -267,6 +273,9 @@ export const DICT_EN = {
   'trading.kill.reset': 'Reset kill',
   'trading.kill.latched': 'Kill switch latched; all new orders are denied.',
   'trading.kill.resetDone': 'Kill switch reset.',
+
+  'trading.account.remove': 'Remove account',
+  'trading.account.removed': 'Account removed.',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
