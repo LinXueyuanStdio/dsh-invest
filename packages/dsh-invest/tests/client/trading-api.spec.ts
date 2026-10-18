@@ -91,6 +91,14 @@ describe('trading api', () => {
     await expect(bad.readRunReport('r1')).rejects.toThrow('缺 report');
   });
 
+  it('lists and decides approvals', async () => {
+    const list = apiWith({ approvals: [{ id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending' }] });
+    await expect(list.api.listApprovals()).resolves.toHaveLength(1);
+    const decide = apiWith({ approval: { id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'approved' } });
+    await expect(decide.api.decideApproval('ap1', 'allowed-once')).resolves.toMatchObject({ status: 'approved' });
+    expect(decide.calls[0]?.url).toBe('/dsh-invest/trading/approvals/ap1/decide');
+  });
+
   it('surfaces host error messages and non-JSON responses', async () => {
     const failed = apiWith({ message: 'nope' }, { ok: false, status: 409 });
     await expect(failed.api.pauseRun('r1')).rejects.toThrow('nope');

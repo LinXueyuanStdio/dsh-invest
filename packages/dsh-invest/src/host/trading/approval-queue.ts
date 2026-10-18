@@ -1,0 +1,95 @@
+/**
+ * 人类待审批队列。
+ *
+ * HTTP 下单在 human-approval 模式下先入队，人决定后再用 approvalId 消费；队列
+ * 只在宿主内存里，TTL 到期即失效。它是“人点了按钮”这一路径的显式凭据，不是
+ * 第二个订单门 —— 真正下单仍只走 runtime.placeOrder。
+ *
+ * @module dsh-invest/host/trading/approval-queue
+ */
+
+import { randomUUID } from 'node:crypto';
+
+/** 审批决定。 */
+export type ApprovalDecision = 'allowed-once' | 'rejected';
+
+/** 待审批条目。 */
+export interface PendingApproval {
+  readonly id: string;
+  readonly runId: string;
+  readonly summary: string;
+  readonly createdAt: number;
+  readonly status: 'pending' | 'approved' | 'rejected';
+}
+
+/** 队列。 */
+export interface ApprovalQueue {
+  open(input: { runId: string; summary: string }): PendingApproval;
+  list(): readonly PendingApproval[];
+  decide(id: string, decision: ApprovalDecision): PendingApproval | undefined;
+  consume(id: string): PendingApproval | undefined;
+}
+
+/** 构造参数。 */
+export interface ApprovalQueueOptions {
+  readonly now?: () => number;
+  readonly ttlMs?: number;
+  readonly limit?: number;
+}
+
+/**
+ * 造一个待审批队列。
+ * @param options - 时钟/ttl/容量。
+ * @returns 队列。
+ */
+export function createApprovalQueue(options: ApprovalQueueOptions = {}): ApprovalQueue {
+  const now = options.now ?? (() => Date.now());
+  const ttlMs = options.ttlMs ?? 5 * 60_000;
+  const limit = options.limit ?? 100;
+  const entries = new Map<string, PendingApproval & { readonly expiresAt: number }>();
+
+  function prune(): void {
+    const at = now();
+    for (const [id, entry] of entries) {
+      if (entry.expiresAt <= at) entries.delete(id);
+    }
+  }
+
+  return {
+    open(input) {
+      prune();
+      const pending = [...entries.values()].filter((entry) => entry.status === 'pending');
+      if (pending.length >= limit) throw new Error('approval-queue-full');
+      const at = now();
+      const entry = {
+        id: `appr_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+        runId: input.runId,
+        summary: input.summary.slice(0, 500),
+        createdAt: at,
+        expiresAt: at + ttlMs,
+        status: 'pending' as const,
+      };
+      entries.set(entry.id, entry);
+      return { id: entry.id, runId: entry.runId, summary: entry.summary, createdAt: entry.createdAt, status: entry.status };
+    },
+    list() {
+      prune();
+      return [...entries.values()].map(({ expiresAt: _expiresAt, ...entry }) => entry);
+    },
+    decide(id, decision) {
+      prune();
+      const entry = entries.get(id);
+      if (entry === undefined || entry.status !== 'pending') return undefined;
+      const next = { ...entry, status: decision === 'allowed-once' ? 'approved' as const : 'rejected' as const };
+      entries.set(id, next);
+      return { id: next.id, runId: next.runId, summary: next.summary, createdAt: next.createdAt, status: next.status };
+    },
+    consume(id) {
+      prune();
+      const entry = entries.get(id);
+      if (entry === undefined) return undefined;
+      if (entry.status !== 'pending') entries.delete(id);
+      return { id: entry.id, runId: entry.runId, summary: entry.summary, createdAt: entry.createdAt, status: entry.status };
+    },
+  };
+}

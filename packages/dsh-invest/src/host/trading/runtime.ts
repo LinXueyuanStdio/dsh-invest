@@ -27,6 +27,7 @@ import {
   type TriggerSpec,
 } from '../../shared/trading/index.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
+import { createApprovalQueue, type ApprovalQueue } from './approval-queue.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
 import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
@@ -62,6 +63,7 @@ export interface TradingRuntime {
   readonly portfolios: CollectionStore<Portfolio>;
   readonly executors: ExecutorRegistry;
   readonly riskPolicies: RiskRegistry;
+  readonly approvals: ApprovalQueue;
   createRun(input: CreateRunInput): Promise<TradingRun>;
   startRun(runId: string, approval?: ApprovalOutcome): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
@@ -174,6 +176,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     idOf: (portfolio) => portfolio.id,
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
+  const approvals = createApprovalQueue({ now });
   const riskPolicies = options.riskPolicies ?? createRiskRegistry();
   if (!riskPolicies.list().some((policy) => policy.id === 'core:limits')) {
     riskPolicies.register(createCoreLimitsPolicy());
@@ -260,6 +263,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     portfolios,
     executors,
     riskPolicies,
+    approvals,
 
     async createRun(input) {
       const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);

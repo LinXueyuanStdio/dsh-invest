@@ -115,8 +115,25 @@ describe('trading routes', () => {
     const runId = created.body.run.id as string;
     await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} });
     const order = { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 };
-    await expect(call('/trading/orders', { method: 'POST', body: order })).resolves.toMatchObject({ status: 403 });
-    await expect(call('/trading/orders', { method: 'POST', body: { ...order, approval: 'allowed-once' } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+    const pending = await call('/trading/orders', { method: 'POST', body: order });
+    expect(pending).toMatchObject({ status: 202, body: { approval: { status: 'pending' } } });
+    const approvalId = pending.body.approval.id as string;
+    await expect(call('/trading/approvals')).resolves.toMatchObject({ status: 200, body: { approvals: [{ id: approvalId }] } });
+    await expect(call('/trading/approvals', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/approvals/${approvalId}/decide`, { method: 'POST', body: { outcome: 'allowed-once' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/orders', { method: 'POST', body: { ...order, approvalId } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+    const third = await call('/trading/orders', { method: 'POST', body: order });
+    expect(third).toMatchObject({ status: 202 });
+    const thirdId = third.body.approval.id as string;
+    await expect(call('/trading/approvals', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/approvals/${thirdId}/decide`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/approvals/${thirdId}/decide`, { method: 'POST', body: { outcome: 'nope' } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/approvals/missing/decide', { method: 'POST', body: { outcome: 'allowed-once' } })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/orders', { method: 'POST', body: { ...order, approvalId: 'missing' } })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/orders', { method: 'POST', body: { ...order, approvalId: thirdId } })).resolves.toMatchObject({ status: 409 });
+    await call(`/trading/approvals/${thirdId}/decide`, { method: 'POST', body: { outcome: 'rejected' } });
+    await expect(call('/trading/orders', { method: 'POST', body: { ...order, approvalId: thirdId } })).resolves.toMatchObject({ status: 403 });
+    await expect(call('/trading/orders', { method: 'POST', body: { ...order, qty: 0.001, approval: 'allowed-once' } })).resolves.toMatchObject({ status: 200 });
   });
 
   it('removes an account from portfolios and exposes the workspace audit', async () => {

@@ -13,7 +13,7 @@ import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
 import type { TradingAccount, TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
-import type { TradingApi, TradingState } from '../trading-api.ts';
+import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 页面入参。 */
 export interface PortfolioPageProps {
@@ -92,6 +92,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [activity, setActivity] = useState<Array<Record<string, unknown>>>([]);
   const [factsNonce, setFactsNonce] = useState(0);
   const [killed, setKilled] = useState<ReadonlySet<string>>(new Set());
+  const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
 
   const [accountId, setAccountId] = useState('paper');
   const [accountLabel, setAccountLabel] = useState('Paper');
@@ -243,10 +244,25 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
 
   function onOrder(event: FormEvent): void {
     event.preventDefault();
-    void perform(() => client!.placeOrder({
+    const order: PlaceOrderInput = {
       runId: selectedRun, instrumentId, side, qty: Number(qty), limitPrice: Number(price),
-      approval: 'allowed-once',
-    }), 'trading.order.placed');
+    };
+    void perform(async () => {
+      const result = await client!.placeOrder(order) as { approval?: PendingApproval };
+      setPending(result.approval === undefined ? undefined : { approval: result.approval, order });
+    }, 'trading.order.placed');
+  }
+
+  function decidePending(outcome: 'allowed-once' | 'rejected'): void {
+    const current = pending;
+    if (current === undefined) return;
+    void perform(async () => {
+      await client!.decideApproval(current.approval.id, outcome);
+      if (outcome === 'allowed-once') {
+        await client!.placeOrder({ ...current.order, approvalId: current.approval.id });
+      }
+      setPending(undefined);
+    }, outcome === 'allowed-once' ? 'trading.order.placed' : 'trading.order.rejected');
   }
 
   function runAction(run: TradingRun, action: 'start' | 'pause' | 'stop' | 'resume'): void {
@@ -371,6 +387,15 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               <input aria-label={t('trading.order.price')} value={price} onChange={(event) => { setPrice(event.target.value); }} />
               <button type="submit" disabled={busy || selectedRun === ''}>{t('trading.order.place')}</button>
             </form>
+            {pending === undefined ? null : (
+              <div className="dsh-invest-trade-pending" role="status">
+                <p>{t('trading.order.pending')} {pending.approval.summary}</p>
+                <div className="dsh-invest-trade-actions">
+                  <button type="button" disabled={busy} onClick={() => { decidePending('allowed-once'); }}>{t('trading.order.approve')}</button>
+                  <button type="button" disabled={busy} onClick={() => { decidePending('rejected'); }}>{t('trading.order.reject')}</button>
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="dsh-invest-trade-section">
