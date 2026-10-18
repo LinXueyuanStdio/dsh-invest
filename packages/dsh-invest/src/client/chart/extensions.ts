@@ -19,7 +19,9 @@ import {
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
 import {
+  CalendarCheck,
   CalendarClock,
+  CalendarRange,
   ChevronLeft,
   CodeXml,
   History,
@@ -140,11 +142,18 @@ export function configureVelaReplay(next: { intervalMs: number; autoPlay: boolea
 }
 
 /** 回放的界面阶段;Vela 的 state 只有 active/playing,loading/error 是宿主补的。 */
-type ReplayPhase = 'idle' | 'selecting' | 'loading' | 'paused' | 'playing' | 'finished' | 'error';
+type ReplayPhase = 'idle' | 'selecting-start' | 'selecting-end' | 'ready' | 'loading' | 'paused' | 'playing' | 'finished' | 'error';
 
 /** 共享的回放界面状态。 */
 const replayUi: { phase: ReplayPhase; error?: string; lastFrom?: number } = { phase: 'idle' };
 const replayUiSubs = new Set<() => void>();
+
+/** 当前选择的区间;结束时间是宿主侧停止点,Vela 没有原生 end 参数。 */
+const replayRange: { start?: number; end?: number } = {};
+
+/** 区间选择的 timeline mark id。 */
+const RANGE_START_MARK = 'dsh-invest-replay-start';
+const RANGE_END_MARK = 'dsh-invest-replay-end';
 
 /** 顶栏 Replay 按钮;状态变化时同步图标和 aria-label。 */
 let topbarReplayButton: HTMLButtonElement | undefined;
@@ -161,7 +170,8 @@ function topbarReplay(): HTMLButtonElement | undefined {
 
 /** 顶栏图标状态。 */
 function replayIconFor(phase: ReplayPhase): unknown {
-  if (phase === 'selecting') return CalendarClock;
+  if (phase === 'selecting-start' || phase === 'selecting-end') return CalendarRange;
+  if (phase === 'ready') return CalendarCheck;
   if (phase === 'loading') return LoaderCircle;
   if (phase === 'paused' || phase === 'playing') return Pause;
   if (phase === 'finished') return RotateCcw;
@@ -185,9 +195,11 @@ function setReplayUi(phase: ReplayPhase, error?: string): void {
 }
 
 /** 开始回放;loading/error 都由这里统一收口。 */
-async function startReplay(ctx: WidgetContext, from: number): Promise<void> {
+async function startReplay(ctx: WidgetContext, from: number, end?: number): Promise<void> {
   const replay = replayOf(ctx);
   replayUi.lastFrom = from;
+  replayRange.start = from;
+  replayRange.end = end;
   setReplayUi('loading');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -339,6 +351,13 @@ const PINE_TEMPLATES: Record<string, string> = {
   rsi: '//@version=5\nindicator("RSI", overlay=false)\nrsi = ta.rsi(close, 14)\nplot(rsi, "RSI", color=color.purple)',
 };
 
+/** datetime-local 需要的本地时间字符串。 */
+function toLocalInput(time: number): string {
+  const date = new Date(time);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** 注册面板/按钮;只在第一次调用时生效。 */
 export function installVelaExtensions(): void {
   if (installed) return;
@@ -365,8 +384,17 @@ export function installVelaExtensions(): void {
     mobile: 'bar',
     run: (ctx) => {
       const replay = replayOf(ctx);
-      if (replay.state.active || replayUi.phase === 'loading' || replayUi.phase === 'selecting') {
+      const selecting = replayUi.phase === 'selecting-start'
+        || replayUi.phase === 'selecting-end'
+        || replayUi.phase === 'ready';
+      if (replay.state.active || replayUi.phase === 'loading' || selecting) {
         replay.stop();
+        replayRange.start = undefined;
+        replayRange.end = undefined;
+        try {
+          ctx.chart.marks.remove(RANGE_START_MARK);
+          ctx.chart.marks.remove(RANGE_END_MARK);
+        } catch { /* 没有 marks 能力也不影响取消 */ }
         setReplayUi('idle');
         ctx.toast(copy('已回到实时。', 'Back to real-time.'));
         return;
@@ -377,8 +405,10 @@ export function installVelaExtensions(): void {
         ctx.toast(copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'), 'error');
         return;
       }
-      setReplayUi('selecting');
-      ctx.toast(copy('点击图表选择回放起点。', 'Click the chart to pick a replay start.'));
+      replayRange.start = undefined;
+      replayRange.end = undefined;
+      setReplayUi('selecting-start');
+      ctx.toast(copy('选择回放开始:点击图表或输入日期。', 'Pick a replay start: click the chart or enter a date.'));
     },
   });
 
@@ -391,7 +421,18 @@ export function installVelaExtensions(): void {
     run: (ctx) => {
       const from = ctx.pointer?.time;
       if (from === null || from === undefined) return;
-      void startReplay(ctx, from);
+      replayRange.start = from;
+      replayRange.end = undefined;
+      try {
+        ctx.chart.marks.add({
+          id: RANGE_START_MARK,
+          time: from,
+          title: copy('开始', 'Start'),
+          glyph: { shape: 'circle', color: '#2962ff', letter: 'S' },
+        });
+      } catch { /* 没有 marks 能力也不影响选择 */ }
+      setReplayUi('selecting-end');
+      ctx.toast(copy('已选开始,再选择结束日期。', 'Start picked; now pick the end.'));
     },
   });
 
@@ -410,16 +451,46 @@ export function installVelaExtensions(): void {
     id: 'dsh-invest.replay-bar',
     mount(ctx) {
       const replay = replayOf(ctx);
+      const host = ctx.host;
+      const picker = el('div', 'dsh-invest-ext-replay-picker');
+      picker.hidden = true;
+      const pickerLabel = el('span', 'dsh-invest-ext-replay-pick-label');
+      const startInput = el('input', 'dsh-invest-ext-input dsh-invest-ext-jump');
+      startInput.type = 'datetime-local';
+      startInput.setAttribute('aria-label', copy('开始日期', 'Start date'));
+      const endInput = el('input', 'dsh-invest-ext-input dsh-invest-ext-jump');
+      endInput.type = 'datetime-local';
+      endInput.setAttribute('aria-label', copy('结束日期', 'End date'));
+      const apply = button(copy('开始回放', 'Start replay'), () => {
+        if (replayRange.start === undefined || replayRange.end === undefined) return;
+        void startReplay(ctx, replayRange.start, replayRange.end);
+      });
+      apply.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
+      const latest = button(copy('到最新', 'Latest'), () => {
+        const last = replay.bounds?.last;
+        if (last === undefined) return;
+        if (replayRange.start === undefined) {
+          pickerLabel.dataset['kind'] = 'error';
+          pickerLabel.textContent = copy('先选择开始 bar。', 'Pick a start bar first.');
+          return;
+        }
+        commitEnd(last);
+      });
+      const cancel = iconButton(X, copy('取消选择', 'Cancel selection'), () => {
+        clearMarks();
+        replayRange.start = undefined;
+        replayRange.end = undefined;
+        setReplayUi('idle');
+      });
+      picker.append(icon(CalendarRange), pickerLabel, startInput, endInput, latest, apply, cancel);
+      host.append(picker);
+
       const strip = el('div', 'dsh-invest-ext-replaybar');
       strip.hidden = true;
       const restart = iconButton(RotateCcw, copy('重新回放', 'Restart replay'), () => {
+        if (replayRange.start === undefined) return;
         const wasPlaying = replay.state.playing;
-        const bounds = replay.bounds;
-        if (bounds === null) {
-          setReplayUi('error', copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'));
-          return;
-        }
-        void startReplay(ctx, bounds.first).then(() => {
+        void startReplay(ctx, replayRange.start, replayRange.end).then(() => {
           if (wasPlaying && replay.state.active) replay.play(replayDefaults.intervalMs);
         });
       });
@@ -443,20 +514,6 @@ export function installVelaExtensions(): void {
         bridgeOf()?.saveReplayInterval(intervalMs);
         if (replay.state.playing) replay.play(intervalMs);
       });
-      const jump = el('input', 'dsh-invest-ext-input dsh-invest-ext-jump');
-      jump.type = 'datetime-local';
-      jump.setAttribute('aria-label', copy('跳转到日期时间', 'Jump to date and time'));
-      const jumpButton = button(copy('跳转', 'Go'), () => {
-        const at = Date.parse(jump.value);
-        if (!Number.isFinite(at)) {
-          status.dataset['kind'] = 'error';
-          status.textContent = copy('请输入有效的日期时间。', 'Enter a valid date and time.');
-          return;
-        }
-        const bounds = replay.bounds;
-        const from = bounds === null ? at : Math.max(bounds.first, Math.min(bounds.last, at));
-        void startReplay(ctx, from);
-      });
       const live = button(copy('实时', 'Live'), () => { replay.stop(); setReplayUi('idle'); });
       live.prepend(icon(Radio));
       live.title = copy('回到实时', 'Go to real-time');
@@ -465,11 +522,12 @@ export function installVelaExtensions(): void {
       const status = el('span', 'dsh-invest-ext-status');
       const retry = iconButton(RotateCcw, copy('重试', 'Retry'), () => {
         if (replayUi.lastFrom === undefined) return;
-        void startReplay(ctx, replayUi.lastFrom);
+        void startReplay(ctx, replayUi.lastFrom, replayRange.end);
       });
       retry.hidden = true;
       const close = iconButton(X, copy('关闭', 'Close'), () => {
         replay.stop();
+        clearMarks();
         setReplayUi('idle');
       });
       close.hidden = true;
@@ -479,8 +537,6 @@ export function installVelaExtensions(): void {
         step,
         play,
         speed,
-        jump,
-        jumpButton,
         live,
         retry,
         close,
@@ -488,12 +544,91 @@ export function installVelaExtensions(): void {
       );
       const undock = ctx.dockStrip(strip);
 
+      const clearMarks = (): void => {
+        try {
+          ctx.chart.marks.remove(RANGE_START_MARK);
+          ctx.chart.marks.remove(RANGE_END_MARK);
+        } catch { /* renderer 不支持 timeline marks */ }
+      };
+      const addMark = (id: string, time: number, letter: string, title: string): void => {
+        try {
+          ctx.chart.marks.add({
+            id,
+            time,
+            title,
+            glyph: { shape: 'circle', color: '#2962ff', letter },
+          });
+        } catch { /* 不支持也不影响选择 */ }
+      };
+      const format = (time: number): string => new Date(time).toLocaleString();
+      const validRange = (): boolean => replayRange.start !== undefined
+        && replayRange.end !== undefined
+        && replayRange.end > replayRange.start;
+
+      const syncInputs = (): void => {
+        startInput.value = replayRange.start === undefined ? '' : toLocalInput(replayRange.start);
+        endInput.value = replayRange.end === undefined ? '' : toLocalInput(replayRange.end);
+      };
+      const renderPicker = (): void => {
+        const phase = replayUi.phase;
+        picker.hidden = phase !== 'selecting-start' && phase !== 'selecting-end' && phase !== 'ready';
+        if (picker.hidden) return;
+        if (phase === 'selecting-start') {
+          pickerLabel.dataset['kind'] = undefined;
+          pickerLabel.textContent = copy('选择回放开始:点击图表,或输入开始日期。', 'Pick a replay start: click the chart or enter a start date.');
+        } else if (phase === 'selecting-end') {
+          pickerLabel.dataset['kind'] = undefined;
+          const start = replayRange.start ?? 0;
+          pickerLabel.textContent = copy(`开始:${format(start)}。再选择结束日期。`, `Start: ${format(start)}. Now pick the end.`);
+        } else {
+          pickerLabel.dataset['kind'] = undefined;
+          const start = replayRange.start ?? 0;
+          const end = replayRange.end ?? start;
+          pickerLabel.textContent = copy(`区间:${format(start)} → ${format(end)}`, `Range: ${format(start)} → ${format(end)}`);
+        }
+        apply.disabled = !validRange();
+        syncInputs();
+      };
+
+      const commitStart = (time: number): void => {
+        replayRange.start = time;
+        replayRange.end = undefined;
+        clearMarks();
+        addMark(RANGE_START_MARK, time, 'S', copy('开始', 'Start'));
+        setReplayUi('selecting-end');
+      };
+      const commitEnd = (time: number): void => {
+        if (replayRange.start === undefined) {
+          replayRange.end = time;
+          addMark(RANGE_END_MARK, time, 'E', copy('结束', 'End'));
+          setReplayUi('selecting-start');
+          return;
+        }
+        if (time <= replayRange.start) {
+          pickerLabel.dataset['kind'] = 'error';
+          pickerLabel.textContent = copy('结束必须晚于开始。', 'End must be after start.');
+          return;
+        }
+        replayRange.end = time;
+        addMark(RANGE_END_MARK, time, 'E', copy('结束', 'End'));
+        setReplayUi('ready');
+      };
+
+      startInput.addEventListener('change', () => {
+        const value = Date.parse(startInput.value);
+        if (Number.isFinite(value)) commitStart(value);
+      });
+      endInput.addEventListener('change', () => {
+        const value = Date.parse(endInput.value);
+        if (Number.isFinite(value)) commitEnd(value);
+      });
+
       const render = (): void => {
         const phase = replayUi.phase;
         const state = replay.state;
-        strip.hidden = phase === 'idle';
-        const busy = phase === 'loading' || phase === 'error' || phase === 'selecting';
-        restart.disabled = busy;
+        strip.hidden = phase === 'idle' || phase === 'selecting-start' || phase === 'selecting-end' || phase === 'ready';
+        const busy = phase === 'loading' || phase === 'error';
+        restart.disabled = busy || !validRange();
         step.disabled = busy || state.remaining === 0;
         play.disabled = busy || phase === 'finished';
         play.replaceChildren(icon(state.playing ? Pause : Play));
@@ -501,11 +636,8 @@ export function installVelaExtensions(): void {
         play.title = state.playing ? copy('暂停', 'Pause') : copy('播放', 'Play');
         live.disabled = phase === 'loading';
         retry.hidden = phase !== 'error';
-        close.hidden = phase !== 'error' && phase !== 'selecting';
-        if (phase === 'selecting') {
-          status.dataset['kind'] = undefined;
-          status.textContent = copy('点击图表选择回放起点,或输入日期。', 'Click the chart to pick a start, or enter a date.');
-        } else if (phase === 'loading') {
+        close.hidden = phase !== 'error';
+        if (phase === 'loading') {
           status.dataset['kind'] = undefined;
           status.textContent = copy('正在加载回放历史…', 'Loading replay history…');
         } else if (phase === 'error') {
@@ -524,16 +656,28 @@ export function installVelaExtensions(): void {
             ? copy(`回放中 · ${time} · 剩余 ${state.remaining} 根`, `Replaying · ${time} · ${state.remaining} bars left`)
             : copy(`回放已暂停 · ${time} · 剩余 ${state.remaining} 根`, `Replay paused · ${time} · ${state.remaining} bars left`);
         }
+        renderPicker();
+      };
+
+      const checkEnd = (): void => {
+        if (replayRange.end === undefined) return;
+        const cursor = replay.state.cursorTime;
+        if (cursor === null || cursor < replayRange.end) return;
+        if (!replay.state.active) return;
+        replay.pause();
+        setReplayUi('finished');
+        ctx.toast(copy('到达区间结束,已暂停。', 'Range end reached; replay paused.'));
       };
       const offs = [
         replay.on('replay:start', () => { setReplayUi(replay.state.playing ? 'playing' : 'paused'); }),
-        replay.on('replay:step', () => { render(); }),
-        replay.on('replay:tick', () => { render(); }),
+        replay.on('replay:step', () => { render(); checkEnd(); }),
+        replay.on('replay:tick', () => { render(); checkEnd(); }),
         replay.on('replay:play', () => { setReplayUi('playing'); }),
         replay.on('replay:pause', () => { setReplayUi('paused'); }),
         replay.on('replay:end', (payload) => {
           const reason = payload?.reason;
           if (reason === 'market') {
+            clearMarks();
             setReplayUi('idle');
             ctx.toast(copy('已切换标的,回放结束。', 'Symbol changed; replay ended.'));
           } else if (reason === 'finished') {
@@ -561,18 +705,37 @@ export function installVelaExtensions(): void {
           replay.step();
         }
       };
+      const onSelectionKey = (event: KeyboardEvent): void => {
+        if (replayUi.phase !== 'selecting-start' && replayUi.phase !== 'selecting-end' && replayUi.phase !== 'ready') return;
+        const target = event.target as HTMLElement | null;
+        if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          clearMarks();
+          replayRange.start = undefined;
+          replayRange.end = undefined;
+          setReplayUi('idle');
+        } else if (event.key === 'Enter' && validRange()) {
+          event.preventDefault();
+          (apply as HTMLButtonElement).click();
+        }
+      };
+      document.addEventListener('keydown', onSelectionKey, true);
       const offClick = ctx.chart.renderer.onClick((event) => {
-        if (replayUi.phase !== 'selecting') return;
         if (event.time === null) return;
-        void startReplay(ctx, event.time);
+        if (replayUi.phase === 'selecting-start') commitStart(event.time);
+        else if (replayUi.phase === 'selecting-end') commitEnd(event.time);
       });
       document.addEventListener('keydown', onKey, true);
       render();
       return () => {
         document.removeEventListener('keydown', onKey, true);
+        document.removeEventListener('keydown', onSelectionKey, true);
         unsubscribe();
         for (const off of offs) off();
         offClick();
+        clearMarks();
+        picker.remove();
         undock();
       };
     },

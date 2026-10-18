@@ -55,6 +55,7 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
   const clickHandlers: Array<(event: { time: number | null }) => void> = [];
   const ctx = {
     symbol: 'BINANCE:BTCUSDT',
+    host: document.createElement('div'),
     pointer: { time: 123 },
     replay,
     togglePanel: vi.fn(),
@@ -103,7 +104,7 @@ describe('installVelaExtensions', () => {
 
     const contextReplay = captured.actions.find((a) => a.id === 'dsh-invest.replay-from-here');
     contextReplay.run(ctx);
-    expect(replay.start).toHaveBeenCalledWith({ from: 123 });
+    expect(ctx.toast).toHaveBeenCalledWith('已选开始,再选择结束日期。');
 
     const attachment = captured.attachments[0];
     const barCtx = fakeContext().ctx;
@@ -119,38 +120,6 @@ describe('installVelaExtensions', () => {
     barCtx.replay.state.cursorTime = 100;
     barCtx.replay.emit('replay:start');
     expect(strip.hidden).toBe(false);
-    const replayButtons = strip.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button');
-    replayButtons[0]!.click();
-    expect(barCtx.replay.start).toHaveBeenCalledWith({ from: 100 });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    replayButtons[1]!.click();
-    expect(barCtx.replay.step).toHaveBeenCalled();
-    replayButtons[2]!.click();
-    expect(barCtx.replay.play).toHaveBeenCalled();
-    replayButtons[4]!.click();
-    expect(barCtx.replay.stop).toHaveBeenCalled();
-
-    const jump = strip.querySelector<HTMLInputElement>('.dsh-invest-ext-jump')!;
-    jump.value = '2024-01-01T00:00';
-    replayButtons[3]!.click();
-    expect(barCtx.replay.start).toHaveBeenCalledWith({ from: 200 });
-
-    barCtx.replay.state.active = true;
-    barCtx.replay.state.playing = false;
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
-    expect(barCtx.replay.play).toHaveBeenCalled();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    expect(barCtx.replay.step).toHaveBeenCalled();
-    const input = document.createElement('input');
-    document.body.append(input);
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
-    input.remove();
-
-    const select = strip.querySelector<HTMLSelectElement>('.dsh-invest-ext-speed')!;
-    barCtx.replay.state.playing = true;
-    select.value = '2000';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(barCtx.replay.play).toHaveBeenLastCalledWith(2000);
     dispose();
 
     const byId = (id: string) => captured.panels.find((p) => p.id === id);
@@ -165,7 +134,7 @@ describe('installVelaExtensions', () => {
     byId(VELA_PANELS.orders)!.mount(ctx, orderBody, {});
     const submit = orderBody.querySelector<HTMLButtonElement>('.dsh-invest-ext-button')!;
     expect(submit.disabled).toBe(true);
-    expect(orderBody.textContent).toContain('回放中不能提交 paper 订单。');
+    expect(orderBody.textContent).toContain('需要先在设置');
 
     const journalBody = document.createElement('div');
     byId(VELA_PANELS.journal)!.mount(ctx, journalBody, {});
@@ -224,8 +193,14 @@ describe('installVelaExtensions', () => {
     const action = captured.actions.find((a) => a.id === 'dsh-invest.replay');
     replay.emit('replay:end', { reason: 'stopped' });
     action.run(ctx);
-    expect(strip.textContent).toContain('点击图表选择回放起点');
+    const picker = ctx.host.querySelector('.dsh-invest-ext-replay-picker') as HTMLElement;
+    expect(picker.textContent).toContain('选择回放开始');
+    expect(strip.hidden).toBe(true);
     ctx.click(100);
+    expect(picker.textContent).toContain('再选择结束日期');
+    ctx.click(200);
+    expect(picker.textContent).toContain('区间');
+    (picker.querySelector('.dsh-invest-ext-button-primary') as HTMLButtonElement).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(strip.textContent).toContain('回放已暂停');
 
@@ -240,16 +215,6 @@ describe('installVelaExtensions', () => {
     expect(replay.play).toHaveBeenCalled();
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(replay.step).toHaveBeenCalled();
-
-    const jump = strip.querySelector<HTMLInputElement>('.dsh-invest-ext-jump')!;
-    jump.value = '';
-    buttons[3]!.click();
-    expect(strip.textContent).toContain('请输入有效的日期时间。');
-
-    replay.bounds = null;
-    buttons[0]!.click();
-    expect(strip.textContent).toContain('当前标的没有可回放的历史。');
-    replay.bounds = { first: 100, last: 200 };
 
     replay.emit('replay:end', { reason: 'finished' });
     expect(strip.textContent).toContain('回放结束。');
@@ -267,13 +232,15 @@ describe('installVelaExtensions', () => {
     failing.replay.emit('replay:end', { reason: 'stopped' });
     action.run(failing.ctx);
     failing.ctx.click(100);
+    failing.ctx.click(200);
+    (failing.ctx.host.querySelector('.dsh-invest-ext-button-primary') as HTMLButtonElement).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(failingHost.textContent).toContain('加载失败');
     const failStrip = failingHost.querySelector('.dsh-invest-ext-replaybar') as HTMLElement;
     const failButtons = failStrip.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button');
-    failButtons[5]!.click();
+    failButtons[4]!.click();
     expect(failing.ctx.replay.start).toHaveBeenCalledTimes(2);
-    failButtons[6]!.click();
+    failButtons[5]!.click();
     expect(failStrip.hidden).toBe(true);
     dispose();
   });
@@ -365,8 +332,12 @@ describe('installVelaExtensions', () => {
     replay.emit('replay:end', { reason: 'stopped' });
     const action = captured.actions.find((a) => a.id === 'dsh-invest.replay');
     action.run(ctx);
-    expect(top.dataset['replayState']).toBe('selecting');
+    expect(top.dataset['replayState']).toBe('selecting-start');
     ctx.click(100);
+    expect(top.dataset['replayState']).toBe('selecting-end');
+    ctx.click(200);
+    expect(top.dataset['replayState']).toBe('ready');
+    (ctx.host.querySelector('.dsh-invest-ext-button-primary') as HTMLButtonElement).click();
     expect(top.dataset['replayState']).toBe('loading');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(top.dataset['replayState']).toBe('paused');
@@ -378,9 +349,85 @@ describe('installVelaExtensions', () => {
     replay.state.active = false;
     action.run(ctx);
     ctx.click(100);
+    ctx.click(200);
+    (ctx.host.querySelector('.dsh-invest-ext-button-primary') as HTMLButtonElement).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(top.dataset['replayState']).toBe('error');
     top.remove();
+  });
+
+  it('区间输入/到最新/键盘/结束暂停与订单 gate', async () => {
+    configureVelaReplay({ intervalMs: 1000, autoPlay: true });
+    const { ctx, replay } = fakeContext();
+    replay.bounds = { first: 100, last: Date.parse('2024-01-02T00:00') };
+    replay.state.remaining = 2;
+    replay.state.cursorTime = 100;
+    const host = document.createElement('div');
+    captured.attachments[0].mount({
+      ...ctx,
+      dockStrip: (node: HTMLElement) => { host.append(node); return () => {}; },
+    });
+    const picker = ctx.host.querySelector('.dsh-invest-ext-replay-picker') as HTMLElement;
+    const action = captured.actions.find((a) => a.id === 'dsh-invest.replay');
+    replay.state.active = false;
+    replay.emit('replay:end', { reason: 'stopped' });
+    action.run(ctx);
+    const inputs = picker.querySelectorAll<HTMLInputElement>('input');
+    const buttons = picker.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button');
+    buttons[0]!.click();
+    expect(picker.textContent).toContain('先选择开始 bar');
+    buttons[2]!.click();
+    action.run(ctx);
+    const strip = host.querySelector('.dsh-invest-ext-replaybar') as HTMLElement;
+    strip.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button')[0]!.click();
+    expect(replay.start).not.toHaveBeenCalled();
+
+    inputs[1]!.value = '2024-01-02T00:00';
+    inputs[1]!.dispatchEvent(new Event('change', { bubbles: true }));
+    inputs[0]!.value = '2024-01-01T00:00';
+    inputs[0]!.dispatchEvent(new Event('change', { bubbles: true }));
+    buttons[0]!.click();
+    inputs[1]!.value = '2023-12-31T00:00';
+    inputs[1]!.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(picker.textContent).toContain('结束必须晚于开始');
+    inputs[1]!.value = '2024-01-02T00:00';
+    inputs[1]!.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(picker.textContent).toContain('区间');
+    buttons[1]!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(replay.play).toHaveBeenCalled();
+    const speed = strip.querySelector<HTMLSelectElement>('.dsh-invest-ext-speed')!;
+    replay.state.playing = true;
+    speed.value = '2000';
+    speed.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(replay.play).toHaveBeenLastCalledWith(2000);
+    strip.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button')[0]!.click();
+    expect(replay.start).toHaveBeenCalled();
+
+    const end = Date.parse('2024-01-02T00:00');
+    replay.state.cursorTime = end;
+    replay.emit('replay:step');
+    expect(replay.pause).toHaveBeenCalled();
+    expect(ctx.toast).toHaveBeenCalledWith('到达区间结束,已暂停。');
+
+    replay.state.active = false;
+    action.run(ctx);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(picker.hidden).toBe(true);
+
+    action.run(ctx);
+    inputs[0]!.value = '2024-01-01T00:00';
+    inputs[0]!.dispatchEvent(new Event('change', { bubbles: true }));
+    inputs[1]!.value = '2024-01-02T00:00';
+    inputs[1]!.dispatchEvent(new Event('change', { bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(replay.start).toHaveBeenCalled();
+
+    const orderCtx = fakeContext();
+    orderCtx.replay.state.active = true;
+    const order = document.createElement('div');
+    captured.panels.find((p) => p.id === VELA_PANELS.orders)!.mount(orderCtx.ctx, order, {});
+    expect(order.textContent).toContain('回放中不能提交 paper 订单。');
   });
 
   it('Pine 草稿保存/保存失败/读取失败与模板切换', async () => {
@@ -479,6 +526,8 @@ describe('installVelaExtensions', () => {
     failing.replay.emit('replay:end', { reason: 'stopped' });
     replayAction.run(failing.ctx);
     failing.ctx.click(100);
+    failing.ctx.click(200);
+    (failing.ctx.host.querySelector('.dsh-invest-ext-button-primary') as HTMLButtonElement).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(barBody.textContent).toContain('加载失败');
   });

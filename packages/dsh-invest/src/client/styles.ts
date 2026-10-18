@@ -1000,6 +1000,51 @@ const CSS = `
   overflow: auto;
 }
 
+.dsh-invest-ext-replay-picker {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 10.5px;
+  transform: translateX(-50%);
+}
+
+.dsh-invest-ext-replay-picker[hidden] {
+  display: none;
+}
+
+.dsh-invest-ext-replay-pick-label {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  line-height: 1.4;
+}
+
+.dsh-invest-ext-replay-pick-label[data-kind="error"] {
+  color: var(--dsw-alias-state-error-primary, #d93025);
+}
+
+.dsh-invest-ext-replay-picker .dsh-invest-ext-jump {
+  width: 148px;
+  min-height: 26px;
+  font-size: 10px;
+}
+
+.dsh-invest-ext-replay-picker .dsh-invest-ext-button {
+  min-height: 26px;
+}
+
 .dsh-invest-ext-replaybar {
   display: flex;
   align-items: center;
