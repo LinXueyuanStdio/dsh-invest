@@ -35,6 +35,8 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const [audit, setAudit] = useState<Array<Record<string, unknown>>>([]);
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
+  const [selectedRun, setSelectedRun] = useState('');
+  const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
 
@@ -49,6 +51,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       const [entries, state] = await Promise.all([client.readAudit(100), client.readState()]);
       setAudit(entries);
       setRuns(state.runs);
+      setSelectedRun((current) => current === '' ? (state.runs[0]?.id ?? '') : current);
       setError(undefined);
     } catch (caught) {
       setError(messageOf(caught));
@@ -58,6 +61,20 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   }, [client, t]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (client === undefined || selectedRun === '') return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await client.readRunJournal(selectedRun, 'events', 20);
+        if (!cancelled) setEvents(result.records);
+      } catch (caught) {
+        if (!cancelled) setError(messageOf(caught));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [client, selectedRun]);
 
   return (
     <div className="dsh-invest-root dsh-invest-activity-root">
@@ -85,6 +102,23 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
           {audit.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.empty')}</li> : null}
         </ul>
       </section>
+      <section className="dsh-invest-trade-section">
+        <h3>{t('activity.events')}</h3>
+        <select className="dsh-invest-activity-select" aria-label={t('activity.selectRun')} value={selectedRun} onChange={(event) => { setSelectedRun(event.target.value); }}>
+          {runs.map((run) => <option key={run.id} value={run.id}>{run.name}</option>)}
+        </select>
+        <ul className="dsh-invest-trade-list">
+          {events.map((record, index) => (
+            <li key={index} className="dsh-invest-trade-muted">
+              {String(record['type'] ?? 'event')}
+              {' '}
+              {String((record['signal'] as Record<string, unknown> | undefined)?.['digest'] ?? record['clientOrderId'] ?? '')}
+            </li>
+          ))}
+          {events.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.noEvents')}</li> : null}
+        </ul>
+      </section>
+
       <section className="dsh-invest-trade-section">
         <h3>{t('activity.runs')}</h3>
         <ul className="dsh-invest-trade-list">

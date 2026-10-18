@@ -18,6 +18,7 @@ function api(options: { fail?: boolean } = {}): TradingApi {
       return [{ type: 'account.removed', accountId: 'a1' }, { type: 'kill_switch', latched: true }];
     },
     async readState() { return state; },
+    async readRunJournal() { return { records: [{ type: 'signal', signal: { digest: 'B crossed 100' } }], lastSeq: 1, badTail: false }; },
   } as unknown as TradingApi;
 }
 
@@ -28,6 +29,28 @@ describe('ActivityPage', () => {
     expect(view.text()).toContain('account.removed');
     expect(view.text()).toContain('kill_switch');
     expect(view.text()).toContain('BTC');
+    expect(view.text()).toContain('B crossed 100');
+    view.unmount();
+  });
+
+  test('switches the selected run', async () => {
+    const switching = api();
+    switching.readState = async () => ({
+      accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 },
+      runs: [
+        { id: 'r1', name: 'A', status: 'running', riskMode: 'autonomous' },
+        { id: 'r2', name: 'B', status: 'paused', riskMode: 'human-approval' },
+      ],
+    }) as unknown as TradingState;
+    const view = mount(<ActivityPage t={t} api={switching} />);
+    await flush(() => {});
+    const select = view.query('.dsh-invest-activity-select') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      setter?.call(select, 'r2');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(select.value).toBe('r2');
     view.unmount();
   });
 
@@ -36,11 +59,36 @@ describe('ActivityPage', () => {
       ...api(),
       async readAudit() { return [{}]; },
       async readState() { return { accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] }; },
+    async readRunJournal() { return { records: [], lastSeq: 0, badTail: false }; },
     } as unknown as TradingApi;
     const view = mount(<ActivityPage t={t} api={empty} />);
     await flush(() => {});
     expect(view.text()).toContain('No records yet.');
     expect(view.text()).toContain('event');
+    view.unmount();
+  });
+
+  test('shows non-Error failures and an event without ids', async () => {
+    const odd = api();
+    odd.readState = async () => { throw 'plain failure'; };
+    const first = mount(<ActivityPage t={t} api={odd} />);
+    await flush(() => {});
+    expect(first.text()).toContain('plain failure');
+    first.unmount();
+    const events = api();
+    events.readRunJournal = async () => ({ records: [{ type: 'bar' }], lastSeq: 1, badTail: false });
+    const second = mount(<ActivityPage t={t} api={events} />);
+    await flush(() => {});
+    expect(second.text()).toContain('bar');
+    second.unmount();
+  });
+
+  test('shows a journal read failure', async () => {
+    const failing = api();
+    failing.readRunJournal = async () => { throw new Error('journal offline'); };
+    const view = mount(<ActivityPage t={t} api={failing} />);
+    await flush(() => {});
+    expect(view.text()).toContain('journal offline');
     view.unmount();
   });
 

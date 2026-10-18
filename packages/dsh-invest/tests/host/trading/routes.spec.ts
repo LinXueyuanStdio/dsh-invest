@@ -115,6 +115,7 @@ describe('trading routes', () => {
     expect((await call('/trading/state')).body.accounts.items).toEqual([]);
     expect((await call('/trading/state')).body.portfolios.items[0].accountIds).toEqual([]);
     await expect(call('/trading/audit', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/audit', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     const audit = await call('/trading/audit');
     expect(audit).toMatchObject({ status: 200 });
     expect((audit.body.entries as Array<{ type?: string }>).some((entry) => entry.type === 'account.removed')).toBe(true);
