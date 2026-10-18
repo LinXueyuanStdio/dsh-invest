@@ -108,6 +108,17 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts/missing/test', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
   });
 
+  it('requires explicit approval for HTTP orders in human-approval mode', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'H', slug: 'human-one', riskMode: 'human-approval' } });
+    const runId = created.body.run.id as string;
+    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} });
+    const order = { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 };
+    await expect(call('/trading/orders', { method: 'POST', body: order })).resolves.toMatchObject({ status: 403 });
+    await expect(call('/trading/orders', { method: 'POST', body: { ...order, approval: 'allowed-once' } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+  });
+
   it('removes an account from portfolios and exposes the workspace audit', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
