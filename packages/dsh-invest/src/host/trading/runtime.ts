@@ -262,6 +262,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const cost = positions.reduce((sum, position) => sum + position.qty * (marks.get(position.instrumentId) ?? position.avgPrice), 0);
     const cash = paper.cash(run.accountId, account.balance ?? 10_000);
     const equity = cash + cost;
+    const stats = await accountStats(account);
     const startingEquity = account.balance ?? 0;
     const pnl = equity - startingEquity;
     await journal.replaceSnapshot('result.json', {
@@ -270,10 +271,108 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       metrics: {
         startingEquity, equity, pnl,
         returnPct: startingEquity === 0 ? 0 : (pnl / startingEquity) * 100,
-        maxDrawdownPct: 0, trades: fills.length, winRate: 0, fees: 0,
+        maxDrawdownPct: stats.drawdownPct, trades: fills.length, winRate: 0, fees: 0,
         exposurePct: equity === 0 ? 0 : (cost / equity) * 100,
       },
     });
+  }
+
+  interface FillRow {
+    readonly instrumentId: string;
+    readonly side: 'buy' | 'sell';
+    readonly qty: number;
+    readonly price: number;
+    readonly notional: number;
+    readonly at: number;
+  }
+
+  interface AccountStats {
+    readonly drawdownPct: number;
+    readonly consecutiveLosses: number;
+    readonly filledNotional: number;
+    readonly acceptedOrders: number;
+    readonly pnl: number;
+  }
+
+  async function accountStats(account: TradingAccount): Promise<AccountStats> {
+    const start = new Date(now());
+    start.setUTCHours(0, 0, 0, 0);
+    const since = start.getTime();
+    const fills: FillRow[] = [];
+    let filledNotional = 0;
+    let acceptedOrders = 0;
+    for (const run of runs.values()) {
+      if (run.accountId !== account.id) continue;
+      const transactions = await journalOf(run).read('transactions');
+      for (const record of transactions.records) {
+        const at = typeof record['at'] === 'number' ? record['at'] : 0;
+        if (record['type'] === 'intent' && at >= since) acceptedOrders += 1;
+        if (record['type'] !== 'fill') continue;
+        const fill = record['fill'] as Record<string, unknown> | undefined;
+        if (fill === undefined || (fill['side'] !== 'buy' && fill['side'] !== 'sell')) continue;
+        if (typeof fill['instrumentId'] !== 'string' || typeof fill['qty'] !== 'number'
+          || typeof fill['price'] !== 'number' || typeof fill['notional'] !== 'number') continue;
+        const row: FillRow = {
+          instrumentId: fill['instrumentId'],
+          side: fill['side'],
+          qty: fill['qty'],
+          price: fill['price'],
+          notional: fill['notional'],
+          at,
+        };
+        fills.push(row);
+        if (at >= since) filledNotional += row.notional;
+      }
+    }
+    fills.sort((a, b) => a.at - b.at);
+    let cash = account.balance ?? 0;
+    const open = new Map<string, { qty: number; avgPrice: number }>();
+    const last = new Map<string, number>();
+    let peak = cash;
+    let maxDrawdownPct = 0;
+    let consecutiveLosses = 0;
+    for (const fill of fills) {
+      const current = open.get(fill.instrumentId);
+      if (fill.side === 'buy') {
+        cash -= fill.notional;
+        const qty = (current?.qty ?? 0) + fill.qty;
+        const avgPrice = current === undefined
+          ? fill.price
+          : (current.qty * current.avgPrice + fill.notional) / qty;
+        open.set(fill.instrumentId, { qty, avgPrice });
+      } else {
+        cash += fill.notional;
+        if (current !== undefined && current.qty >= fill.qty) {
+          const realized = (fill.price - current.avgPrice) * fill.qty;
+          consecutiveLosses = realized < 0 ? consecutiveLosses + 1 : 0;
+          const qty = current.qty - fill.qty;
+          if (qty === 0) open.delete(fill.instrumentId);
+          else open.set(fill.instrumentId, { ...current, qty });
+        }
+      }
+      last.set(fill.instrumentId, fill.price);
+      let value = 0;
+      for (const [instrumentId, position] of open) {
+        value += position.qty * (last.get(instrumentId) ?? position.avgPrice);
+      }
+      const equity = cash + value;
+      peak = Math.max(peak, equity);
+      if (peak > 0) maxDrawdownPct = Math.max(maxDrawdownPct, ((peak - equity) / peak) * 100);
+    }
+    let currentValue = 0;
+    for (const [instrumentId, position] of open) {
+      currentValue += position.qty * (marks.get(instrumentId) ?? last.get(instrumentId) ?? position.avgPrice);
+    }
+    const equity = cash + currentValue;
+    peak = Math.max(peak, equity);
+    if (peak > 0) maxDrawdownPct = Math.max(maxDrawdownPct, ((peak - equity) / peak) * 100);
+    return {
+      drawdownPct: maxDrawdownPct,
+      consecutiveLosses,
+      filledNotional,
+      acceptedOrders,
+      pnl: equity - (account.balance ?? 0),
+    };
   }
 
   async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; acceptedOrders: number; pnl: number } }> {
@@ -281,30 +380,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       instrumentId: position.instrumentId,
       notional: position.qty * (marks.get(position.instrumentId) ?? position.avgPrice),
     }));
-    const start = new Date(now());
-    start.setUTCHours(0, 0, 0, 0);
-    const since = start.getTime();
-    let filledNotional = 0;
-    let acceptedOrders = 0;
-    for (const other of runs.values()) {
-      if (other.accountId !== account.id) continue;
-      const transactions = await journalOf(other).read('transactions');
-      for (const record of transactions.records) {
-        const at = typeof record['at'] === 'number' ? record['at'] : 0;
-        if (at < since) continue;
-        if (record['type'] === 'fill') {
-          const fill = record['fill'] as { notional?: unknown } | undefined;
-          if (typeof fill?.notional === 'number') filledNotional += fill.notional;
-        }
-        if (record['type'] === 'intent') acceptedOrders += 1;
-      }
-    }
-    const cost = positions.reduce((sum, position) => sum + position.notional, 0);
-    const equity = paper.cash(account.id, account.balance ?? 10_000) + cost;
-    const pnl = equity - (account.balance ?? 0);
+    const stats = await accountStats(account);
     return {
-      exposure: { positions, drawdownPct: 0, consecutiveLosses: 0 },
-      day: { filledNotional, acceptedOrders, pnl },
+      exposure: { positions, drawdownPct: stats.drawdownPct, consecutiveLosses: stats.consecutiveLosses },
+      day: { filledNotional: stats.filledNotional, acceptedOrders: stats.acceptedOrders, pnl: stats.pnl },
     };
   }
 
