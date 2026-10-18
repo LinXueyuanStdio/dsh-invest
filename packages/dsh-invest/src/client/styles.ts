@@ -2396,6 +2396,10 @@ const CSS = `
   font-size: 11px;
   cursor: pointer;
 }
+
+.dsh-invest-activity-root {
+  gap: 10px;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

@@ -209,6 +209,9 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
         <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('chart')}>
           <ArrowLeft size={13} aria-hidden="true" /> {t('trading.back')}
         </button>
+        <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('activity')}>
+          {t('trading.activity')}
+        </button>
         <button type="button" className="dsh-invest-trade-link" onClick={() => { void load(); }}>
           <RefreshCw size={13} aria-hidden="true" /> {t('trading.refresh')}
         </button>
