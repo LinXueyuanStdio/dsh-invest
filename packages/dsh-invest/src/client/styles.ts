@@ -734,13 +734,43 @@ const CSS = `
 /*
  * 画布容器必须能缩:flex:1 + min-height:0 是 Vela 的 ResizeObserver 拿到非零尺寸的
  * 前提。少了 min-height,内容会把容器撑开,而 Vela 画到视口之外(看起来像"没渲染")。
+ *
+ * 但**不在这里裁**(没有 overflow:hidden):Vela 的浮层(菜单/提示/对话框)都挂在工作区
+ * 根节点上,而工作区根就在这个画布里 —— 画布一裁,它就成了那些浮层的裁剪祖先,
+ * 顶部按钮的提示会被切掉、下拉会被夹在画布内(靠边的行直接没了)。图表自身的裁剪
+ * 由 Vela 的单元格(overflow:hidden)负责,这一层不需要。
  */
 .dsh-invest-chart-canvas {
   flex: 1;
   min-height: 0;
   min-width: 0;
   position: relative;
-  overflow: hidden;
+}
+
+/*
+ * 浮层的层级必须压过图表。
+ *
+ * 图表库的定位包装把内容元素的 z-index 复制到浮层容器上,写法是
+ * --z-index:50 加 z-index:var(--z-index),而且**只复制一次**;此后任何一次
+ * 机器通知都会重新投影定位样式,把内联的 z-index 清掉、只留下 --z-index。结果:
+ *
+ *   - tooltip:首次打开就被清掉,提示一直被 K 线图盖住(单元格背景 + 状态行
+ *     z-index:10 都在它上面);
+ *   - 菜单:点开的那一帧还在最上面,鼠标移进选项时高亮变化触发一次重投影,容器
+ *     掉回 z-index:auto —— 于是它被图表盖住,看起来就是"下拉框一移进去就消失"。
+ *
+ * 这里把那个还活着的 --z-index 用 CSS 接回来;内联属性存在时优先级仍归内联,
+ * 且两者取值相同。只命中装着 tooltip/菜单的容器 —— 对话框、抽屉、弹层的层级来自
+ * 它们自己的样式表(类上的 z-index,不会被清),不动。
+ *
+ * 上游修好后这两条规则变成冗余(不会改变任何行为),删除前先确认图表库版本。
+ */
+.dsh-invest-chart-canvas .vela-ui-layer:has(> .vela-tooltip) {
+  z-index: var(--z-index, var(--vela-z-tooltip, 60));
+}
+
+.dsh-invest-chart-canvas .vela-ui-layer:has(> .vela-menu) {
+  z-index: var(--z-index, var(--vela-z-menu, 50));
 }
 
 /*
