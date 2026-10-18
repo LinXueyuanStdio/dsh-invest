@@ -41,6 +41,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async removeTrigger() { calls.push('remove-trigger'); return true; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
+    async setActiveAccount() { calls.push('active'); return {}; },
     async attachPortfolio() { calls.push('attach'); return {}; },
     async detachPortfolio() { calls.push('detach'); return {}; },
     async createRun() { calls.push('run'); return run(); },
@@ -326,6 +327,30 @@ describe('PortfolioPage', () => {
     await click(triggerForm.querySelector('button'));
     expect(calls).toContain('add-trigger');
     expect(view.text()).toContain('No triggers for this run yet.');
+    view.unmount();
+  });
+
+  test('shows a latched kill switch from the persisted run', async () => {
+    const { api } = fakeApi();
+    const base = state();
+    api.readState = async () => ({ ...base, runs: base.runs.map((run) => ({ ...run, killSwitch: true })) } as TradingState);
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('Reset kill');
+    view.unmount();
+  });
+
+  test('switches the active account', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const select = view.query('.dsh-invest-portfolio-active') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      setter?.call(select, 'a1');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(calls).toContain('active');
     view.unmount();
   });
 

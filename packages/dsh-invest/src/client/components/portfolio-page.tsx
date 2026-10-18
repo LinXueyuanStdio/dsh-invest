@@ -290,7 +290,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   }
 
   function toggleKill(run: TradingRun): void {
-    const latched = !killed.has(run.id);
+    const latched = !(run.killSwitch === true || killed.has(run.id));
     void perform(async () => {
       await client!.setKillSwitch(run.id, latched);
       setKilled((current) => {
@@ -300,6 +300,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
         return next;
       });
     }, latched ? 'trading.kill.latched' : 'trading.kill.resetDone');
+  }
+
+  function setActiveAccount(portfolioId: string, accountId: string): void {
+    void perform(() => client!.setActiveAccount(portfolioId, accountId), 'trading.portfolio.activeSaved');
   }
 
   function toggleAttach(portfolio: { id: string; attachedSessionId?: string }): void {
@@ -421,6 +425,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               {state.portfolios.items.map((portfolio) => (
                 <li key={portfolio.id} className="dsh-invest-trade-run">
                   <span>{portfolio.name} <span className="dsh-invest-trade-muted">{portfolio.slug}{portfolio.attachedSessionId === undefined ? '' : ' · attached'}</span></span>
+                  <select className="dsh-invest-portfolio-active" aria-label={t('trading.portfolio.active')} value={portfolio.activeAccountId ?? ''} onChange={(event) => { setActiveAccount(portfolio.id, event.target.value); }}>
+                    <option value="">{t('trading.portfolio.noActive')}</option>
+                    {state.accounts.items.filter((account) => portfolio.accountIds.includes(account.id)).map((account) => (
+                      <option key={account.id} value={account.id}>{account.label}</option>
+                    ))}
+                  </select>
                   <span className="dsh-invest-trade-attach">
                     <button type="button" disabled={busy} onClick={() => { toggleAttach(portfolio); }}>{t(portfolio.attachedSessionId === undefined ? 'trading.portfolio.attach' : 'trading.portfolio.detach')}</button>
                   </span>
@@ -455,7 +465,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                       ? <button type="button" disabled={busy} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
                       : <button type="button" disabled={busy} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
                     <button type="button" disabled={busy} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>
-                    <button type="button" disabled={busy} onClick={() => { toggleKill(run); }}>{t(killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>
+                    <button type="button" disabled={busy} onClick={() => { toggleKill(run); }}>{t(run.killSwitch === true || killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>
                   </span>
                 </li>
               ))}
