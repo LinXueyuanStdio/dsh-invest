@@ -19,14 +19,17 @@ import {
   type RiskLimits,
   type AdmissionAck,
   type RiskMode,
+  type PriceObservation,
   type Signal,
   type TradingAccount,
   type TradingRun,
+  type TriggerSpec,
 } from '../../shared/trading/index.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
+import { createTriggerEngine } from './triggers.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperExecutor, type PaperPosition } from './paper.ts';
 import { createCoreLimitsPolicy } from './risk.ts';
@@ -67,6 +70,10 @@ export interface TradingRuntime {
   readLog(runId: string): Promise<string>;
   recover(): Promise<void>;
   emitSignal(signal: Signal): Promise<AdmissionAck>;
+  addTrigger(spec: TriggerSpec): TriggerSpec;
+  removeTrigger(id: string): boolean;
+  listTriggers(runId?: string): readonly TriggerSpec[];
+  observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
   positions(accountId: string): readonly PaperPosition[];
 }
 
@@ -150,6 +157,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     idOf: (portfolio) => portfolio.id,
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
+  const triggers = createTriggerEngine();
   const admission = createAdmissionGate({
     sink: {
       status: (sessionId) => options.wakeup?.()?.status(sessionId),
@@ -332,6 +340,29 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async readLog(runId) {
       return store.readText(`${pathOf(runOrThrow(runId))}/run.log`);
+    },
+
+    addTrigger(spec) {
+      runOrThrow(spec.runId);
+      return triggers.add(spec);
+    },
+
+    removeTrigger(id) {
+      return triggers.remove(id);
+    },
+
+    listTriggers(runId) {
+      return triggers.list(runId);
+    },
+
+    async observePrice(input) {
+      const acks: AdmissionAck[] = [];
+      for (const signal of triggers.observe(input)) {
+        const run = runs.get(signal.runId ?? '');
+        if (run?.status !== 'running') continue;
+        acks.push(await this.emitSignal(signal));
+      }
+      return acks;
     },
 
     async emitSignal(signal) {

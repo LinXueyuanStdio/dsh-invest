@@ -158,6 +158,29 @@ describe('trading runtime', () => {
     expect(kinds).toContain('order.rejected');
   });
 
+  it('observes prices through triggers and only fires for running runs', async () => {
+    await seed();
+    const delivered: string[] = [];
+    const rt = createTradingRuntime({
+      root, now: () => 1000,
+      wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { delivered.push(signal.id); return true; } }),
+    });
+    const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
+    expect(rt.addTrigger({
+      id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross',
+      threshold: 100, direction: 'above', cooldownMs: 0,
+    })).toMatchObject({ id: 't1' });
+    expect(rt.listTriggers(run.id)).toHaveLength(1);
+    await expect(rt.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 })).resolves.toEqual([]);
+    await rt.startRun(run.id);
+    const acks = await rt.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
+    expect(acks).toHaveLength(1);
+    expect(acks[0]).toMatchObject({ delivery: 'delivered', effectiveRoute: 'steer' });
+    expect(delivered).toHaveLength(1);
+    expect(rt.removeTrigger('t1')).toBe(true);
+    expect(() => rt.addTrigger({ id: 't2', runId: 'missing', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 1, direction: 'above', cooldownMs: 0 })).toThrow('run-not-found');
+  });
+
   it('rejects restarting a running run, lists runs and reads the log', async () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
