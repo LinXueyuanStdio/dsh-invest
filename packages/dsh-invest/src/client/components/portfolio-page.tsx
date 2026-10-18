@@ -440,6 +440,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   }
 
   const activePortfolio = state?.portfolios.items.find((portfolio) => portfolio.id === portfolioId);
+  const selectedRunStatus = state?.runs.find((run) => run.id === selectedRun)?.status;
   const runAccounts = state === undefined ? [] : state.accounts.items.filter((account) => activePortfolio === undefined || activePortfolio.accountIds.includes(account.id));
   return (
     <div className="dsh-invest-root dsh-invest-trade-root">
@@ -593,8 +594,9 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 <input type="checkbox" checked={reduceOnly} onChange={(event) => { setReduceOnly(event.target.checked); }} />
                 {' '}{t('trading.order.reduceOnly')}
               </label>
-              <button type="submit" disabled={busy || selectedRun === ''}>{t('trading.order.place')}</button>
+              <button type="submit" disabled={busy || selectedRun === '' || selectedRunStatus !== 'running'}>{t('trading.order.place')}</button>
             </form>
+            {selectedRun !== '' && selectedRunStatus !== 'running' ? <p className="dsh-invest-trade-muted">{t('trading.error.runNotRunning')}</p> : null}
             {pending === undefined ? null : (
               <div className="dsh-invest-trade-pending" role="status" data-expired={pending.approval.expiresAt <= clock ? 'true' : 'false'}>
                 <p>{t('trading.order.pending')} {pending.approval.summary}</p>
