@@ -56,6 +56,67 @@ describe('trading runtime', () => {
     expect(checkpoint).not.toHaveProperty('orders');
   });
 
+  it('accepts an account without a balance and a run without a slug', async () => {
+    const parsed = parseAccount({
+      id: 'a1', label: 'a1', executorId: 'paper', mode: 'paper',
+      limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
+    });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'No Slug' });
+    expect(run.slug).toBe('no-slug');
+    await runtime.startRun(run.id);
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: true });
+  });
+
+  it('enforces position and daily limits with live paper exposure', async () => {
+    const base = account();
+    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxPositionNotional: 600, maxDailyOrders: 10 } });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'limit', slug: 'limit' });
+    await runtime.startRun(run.id);
+    const buy = (id: string) => runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await expect(buy('c1')).resolves.toMatchObject({ ok: true });
+    await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
+  });
+
+  it('enforces the daily order count', async () => {
+    const base = account();
+    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyOrders: 1, maxPositionNotional: 100000, maxDailyNotional: 100000 } });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'orders', slug: 'orders' });
+    await runtime.startRun(run.id);
+    const buy = (id: string) => runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await expect(buy('c1')).resolves.toMatchObject({ ok: true });
+    await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-daily-orders' });
+  });
+
+  it('enforces the daily notional cap', async () => {
+    const base = account();
+    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyOrders: 10, maxPositionNotional: 100000, maxDailyNotional: 600 } });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'notional', slug: 'notional' });
+    await runtime.startRun(run.id);
+    const buy = (id: string) => runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await expect(buy('c1')).resolves.toMatchObject({ ok: true });
+    await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-daily-notional' });
+  });
+
   it('starts a paper run, places an order, pauses and stops', async () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' });

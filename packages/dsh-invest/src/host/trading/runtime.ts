@@ -275,6 +275,38 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     });
   }
 
+  async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; acceptedOrders: number; pnl: number } }> {
+    const positions = paper.positions(account.id).map((position) => ({
+      instrumentId: position.instrumentId,
+      notional: position.qty * position.avgPrice,
+    }));
+    const start = new Date(now());
+    start.setUTCHours(0, 0, 0, 0);
+    const since = start.getTime();
+    let filledNotional = 0;
+    let acceptedOrders = 0;
+    for (const other of runs.values()) {
+      if (other.accountId !== account.id) continue;
+      const transactions = await journalOf(other).read('transactions');
+      for (const record of transactions.records) {
+        const at = typeof record['at'] === 'number' ? record['at'] : 0;
+        if (at < since) continue;
+        if (record['type'] === 'fill') {
+          const fill = record['fill'] as { notional?: unknown } | undefined;
+          if (typeof fill?.notional === 'number') filledNotional += fill.notional;
+        }
+        if (record['type'] === 'intent') acceptedOrders += 1;
+      }
+    }
+    const cost = positions.reduce((sum, position) => sum + position.notional, 0);
+    const equity = paper.cash(account.id, account.balance ?? 10_000) + cost;
+    const pnl = equity - (account.balance ?? 0);
+    return {
+      exposure: { positions, drawdownPct: 0, consecutiveLosses: 0 },
+      day: { filledNotional, acceptedOrders, pnl },
+    };
+  }
+
   function runOrThrow(runId: string): TradingRun {
     const run = runs.get(runId);
     if (run === undefined) throw new Error('run-not-found');
@@ -418,11 +450,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === run.accountId);
       if (account === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
+      const risk = await riskSnapshot(run, account);
       const result = await gate.place({
         account,
         run,
         intent: input.intent,
         approval: input.approval,
+        exposure: risk.exposure,
+        day: risk.day,
         ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
         killSwitch: killSwitches.has(run.id) || run.killSwitch === true || input.killSwitch === true,
       });
