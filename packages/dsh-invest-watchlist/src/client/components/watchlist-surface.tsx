@@ -1,6 +1,12 @@
 /**
  * 自选主表:右侧栏 tab 与 `watchlist:table` 窗口共用的同一份表面。
  *
+ * ## tab 与 Vela 面板共享数据、不共享布局
+ *
+ * tab/窗口是完整工作区:自己的工具栏 + 表格 + 底部详情。挂进 Vela 图表侧栏时,
+ * 工具栏 portal 到 Vela 的 `header.slot`,body 只留表格;选中行走 `onSelectInstrument`
+ * 切图表,底部详情交给图表面,不在侧栏里再挤一块。
+ *
  * 这一层只做组合:store(数据/刷新)、core 的扩展注册表(列/行动作/详情页)、
  * 纯查询函数(过滤/排序/统计)与 Grid 适配器。所有写都经 store → 核心
  * `/dsh-invest/watchlist`,没有第二条数据通路。
@@ -60,6 +66,18 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Columns3,
+  Filter,
+  LayoutGrid,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+} from 'lucide-react';
 import type {
   InvestScope,
   InvestWorkbenchServiceLike,
@@ -154,6 +172,10 @@ export interface WatchlistSurfaceProps {
   readonly showAddBar?: boolean;
   /** 图表页侧栏不显示「选中一行查看详情」提示。 */
   readonly showDetailHint?: boolean;
+  /** 图表页侧栏不渲染底部详情;选中行只联动图表,详情由 Vela 的图表面承担。 */
+  readonly showDetail?: boolean;
+  /** Vela 面板的 header.slot:把工具栏挂进宿主 header,而不是再叠一行自绘 chrome。 */
+  readonly chromeTarget?: HTMLElement;
 }
 
 /** 一个打开着的右键菜单。 */
@@ -308,124 +330,68 @@ function matchesFilter(item: WatchlistItem, filter: ListFilter): boolean {
   return true;
 }
 
-/** 刷新图标:空闲是圆箭头,刷新中是缺口圆环(CSS 让它转起来)。 */
+/** 第三方图标统一尺寸/线宽;所有 glyph 复用 lucide,不再手画 SVG。 */
+const GLYPH_SIZE = 16;
+
+/** 刷新图标:空闲是 RefreshCw,刷新中同一图标由 CSS 旋转。 */
 function RefreshGlyph(props: { spinning: boolean }): ReactElement {
-  if (props.spinning) {
-    return createElement('svg', {
-      className: 'dsh-invest-watchlist-icon is-spinning',
-      viewBox: '0 0 16 16',
-      'aria-hidden': 'true',
-      'data-testid': 'refresh-spinner',
-    },
-    createElement('circle', {
-      cx: 8,
-      cy: 8,
-      r: 5.6,
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth: 1.8,
-      strokeDasharray: '26 10',
-      strokeLinecap: 'round',
-    }));
-  }
-  return createElement('svg', {
-    className: 'dsh-invest-watchlist-icon',
-    viewBox: '0 0 16 16',
+  return createElement(RefreshCw, {
+    className: `dsh-invest-watchlist-icon${props.spinning ? ' is-spinning' : ''}`,
+    size: GLYPH_SIZE,
+    strokeWidth: 1.75,
     'aria-hidden': 'true',
-  },
-  createElement('path', {
-    d: 'M13.2 8a5.2 5.2 0 1 1-1.7-3.9',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.6,
-    strokeLinecap: 'round',
-  }),
-  createElement('path', {
-    d: 'M13.4 2.6v3.2H10.2',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.6,
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-  }));
+    ...(props.spinning ? { 'data-testid': 'refresh-spinner' } : {}),
+  });
 }
 
-/** 列图标:三根竖条。 */
+/** 列设置。 */
 function ColumnsGlyph(): ReactElement {
-  return createElement('svg', {
+  return createElement(Columns3, {
     className: 'dsh-invest-watchlist-icon',
-    viewBox: '0 0 16 16',
+    size: GLYPH_SIZE,
+    strokeWidth: 1.75,
     'aria-hidden': 'true',
-  },
-  createElement('rect', { x: 2, y: 3, width: 3, height: 10, rx: 1, fill: 'currentColor' }),
-  createElement('rect', { x: 6.5, y: 3, width: 3, height: 10, rx: 1, fill: 'currentColor', opacity: 0.65 }),
-  createElement('rect', { x: 11, y: 3, width: 3, height: 10, rx: 1, fill: 'currentColor', opacity: 0.4 }));
+  });
 }
 
 /** 加号。 */
 function PlusGlyph(): ReactElement {
-  return createElement('svg', {
+  return createElement(Plus, {
     className: 'dsh-invest-watchlist-icon',
-    viewBox: '0 0 16 16',
+    size: GLYPH_SIZE,
+    strokeWidth: 1.75,
     'aria-hidden': 'true',
-  },
-  createElement('path', {
-    d: 'M8 2.5v11M2.5 8h11',
-    fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round',
-  }));
+  });
 }
 
-/** 设置齿轮。 */
+/** 设置。 */
 function SettingsGlyph(): ReactElement {
-  return createElement('svg', {
+  return createElement(Settings2, {
     className: 'dsh-invest-watchlist-icon',
-    viewBox: '0 0 16 16',
+    size: GLYPH_SIZE,
+    strokeWidth: 1.75,
     'aria-hidden': 'true',
-  },
-  createElement('circle', {
-    cx: 8, cy: 8, r: 2.2, fill: 'none', stroke: 'currentColor', strokeWidth: 1.4,
-  }),
-  createElement('path', {
-    d: 'M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1',
-    fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round',
-  }));
+  });
 }
 
-/** 筛选图标(漏斗)。 */
+/** 筛选(漏斗)。 */
 function FilterGlyph(): ReactElement {
-  return createElement('svg', {
+  return createElement(Filter, {
     className: 'dsh-invest-watchlist-icon',
-    viewBox: '0 0 16 16',
+    size: GLYPH_SIZE,
+    strokeWidth: 1.75,
     'aria-hidden': 'true',
-  },
-  createElement('path', {
-    d: 'M2 3h12l-4.6 5.2V13l-2.8-1.4V8.2Z',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.4,
-    strokeLinejoin: 'round',
-  }));
+  });
 }
 
-/** 行模式图标:2×2 的网格(表示「表怎么排」)+ 展开方向的箭头。 */
-function RowModeGlyph(props: { open: boolean }): ReactElement {
-  return createElement('svg', {
+/** 行模式:网格视图。 */
+function RowModeGlyph(_props: { open: boolean }): ReactElement {
+  return createElement(LayoutGrid, {
     className: 'dsh-invest-watchlist-icon',
-    viewBox: '0 0 16 16',
+    size: GLYPH_SIZE,
+    strokeWidth: 1.75,
     'aria-hidden': 'true',
-  },
-  createElement('rect', { x: 1.5, y: 3, width: 4, height: 4, rx: 1, fill: 'currentColor' }),
-  createElement('rect', { x: 6.5, y: 3, width: 4, height: 4, rx: 1, fill: 'currentColor', opacity: 0.65 }),
-  createElement('rect', { x: 1.5, y: 8, width: 4, height: 4, rx: 1, fill: 'currentColor', opacity: 0.65 }),
-  createElement('rect', { x: 6.5, y: 8, width: 4, height: 4, rx: 1, fill: 'currentColor', opacity: 0.35 }),
-  createElement('path', {
-    d: props.open ? 'M11 12.6 12.8 10.8 14.6 12.6' : 'M11 10.8 12.8 12.6 14.6 10.8',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.3,
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-  }));
+  });
 }
 
 /** 行模式菜单的宽度(px);窄面板里按面板宽度夹小。 */
@@ -450,26 +416,12 @@ const MODE_LABEL_KEYS: Readonly<Record<RowMode, string>> = {
 
 /** 搜索图标:窄到放不下 placeholder 时,它是「这里能搜」的唯一提示。 */
 function SearchGlyph(): ReactElement {
-  return createElement('svg', {
+  return createElement(Search, {
     className: 'dsh-invest-watchlist-icon',
-    viewBox: '0 0 16 16',
+    size: GLYPH_SIZE,
+    strokeWidth: 1.75,
     'aria-hidden': 'true',
-  },
-  createElement('circle', {
-    cx: 7,
-    cy: 7,
-    r: 4.2,
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.5,
-  }),
-  createElement('path', {
-    d: 'M10.2 10.2 13.4 13.4',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.5,
-    strokeLinecap: 'round',
-  }));
+  });
 }
 
 /**
@@ -1314,7 +1266,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       if (document === undefined) return;
       void store.setView(moveColumn(view, columns, column.contribution.id, -1));
     },
-  }, '↑'),
+  }, createElement(ArrowUp, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })),
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-watchlist-icon-button',
@@ -1325,7 +1277,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       if (document === undefined) return;
       void store.setView(moveColumn(view, columns, column.contribution.id, 1));
     },
-  }, '↓'))));
+  }, createElement(ArrowDown, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })))));
 
   const moreMenu = createElement('div', {
     ref: morePanelRef,
@@ -1488,18 +1440,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       .map((item) => String(item.instrumentId)),
   );
 
-  return createElement('div', {
-    ref: rootRef,
-    className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}`
-      + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}${showIcons ? '' : ' is-hide-icons'}`
-      + `${(Object.keys(hotbar) as Array<keyof HotbarVisibility>)
-        .filter((key) => !hotbar[key]).map((key) => ` hotbar-no-${key}`).join('')}`,
-    'data-testid': 'watchlist-surface',
-  },
-  toast === undefined
-    ? null
-    : createElement('div', { className: 'dsh-invest-watchlist-toast', role: 'status' }, toast),
-  createElement('div', {
+  /** 完整工具栏:tab/窗口留在 body;Vela 面板 portal 到宿主 header.slot。 */
+  const toolbar = createElement('div', {
     className: 'dsh-invest-watchlist-toolbar',
     role: 'toolbar',
     'aria-label': t('tab.title'),
@@ -1536,7 +1478,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ? t('group.all')
       : (groups.find((group) => group.id === activeGroup)?.name ?? activeGroup)),
     createElement('span', { className: 'dsh-invest-watchlist-group-count' }, String(viewItems.length)),
-    createElement('span', { className: 'dsh-invest-watchlist-group-chevron', 'aria-hidden': 'true' }, '⌄')),
+    createElement(ChevronDown, {
+      className: 'dsh-invest-watchlist-group-chevron',
+      size: 12,
+      strokeWidth: 1.8,
+      'aria-hidden': 'true',
+    })),
     groupOpen
       ? createElement('div', {
         ref: groupPanelRef,
@@ -1763,7 +1710,28 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'aria-label': t('tableSettings.title'),
       title: t('tableSettings.title'),
       onClick: () => { setSettingsOpen(true); },
-    }, createElement(SettingsGlyph, null)))),
+    }, createElement(SettingsGlyph, null))));
+
+
+
+  return createElement('div', {
+    ref: rootRef,
+    className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}`
+      + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}${showIcons ? '' : ' is-hide-icons'}`
+      + `${props.chromeTarget === undefined ? '' : ' is-vela-panel'}`
+      + `${(Object.keys(hotbar) as Array<keyof HotbarVisibility>)
+        .filter((key) => !hotbar[key]).map((key) => ` hotbar-no-${key}`).join('')}`,
+    'data-testid': 'watchlist-surface',
+  },
+  props.chromeTarget === undefined
+    ? null
+    : createPortal(createElement('div', {
+      className: 'dsh-invest-watchlist-root is-chrome',
+    }, toolbar), props.chromeTarget),
+  toast === undefined
+    ? null
+    : createElement('div', { className: 'dsh-invest-watchlist-toast', role: 'status' }, toast),
+  (props.chromeTarget === undefined ? toolbar : null),
   /*
    * 刷新中只说给读屏听:spinner 是 aria-hidden,按钮禁用也不播报。live region
    * 必须**先存在**再改文本才会被念出来,所以它一直挂着,空的时候没有视觉占位。
@@ -1823,9 +1791,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
        * 没选中时只留一条 28px 的提示:空白详情区会占掉表格近一半高度,而它一个
        * 字都没说。选中后仍交给 DetailPanel(它的内容是详情页自己的事)。
        */
-      selectedItem === undefined
-        ? props.showDetailHint === false
-          ? null
+      props.showDetail === false
+        ? null
+        : selectedItem === undefined
+          ? props.showDetailHint === false
+            ? null
           : createElement('div', {
             className: 'dsh-invest-watchlist-detail-hint',
             'data-testid': 'detail-hint',

@@ -8,6 +8,7 @@
  */
 
 import { createElement, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { ArrowDown, ArrowUp, Lock, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type {
   WatchlistDocument,
@@ -154,7 +155,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
             className: 'dsh-invest-watchlist-settings-lock',
             title: t('tableSettings.locked'),
             'aria-label': t('tableSettings.locked'),
-          }, '🔒')
+          }, createElement(Lock, { className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' }))
           : createElement('input', {
             type: 'checkbox',
             checked: true,
@@ -167,13 +168,13 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           className: 'dsh-invest-watchlist-icon-button',
           'aria-label': `${t('column.moveUp')} ${titleOf(column)}`,
           onClick: () => move(column, -1),
-        }, '↑'),
+        }, createElement(ArrowUp, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })),
         createElement('button', {
           type: 'button',
           className: 'dsh-invest-watchlist-icon-button',
           'aria-label': `${t('column.moveDown')} ${titleOf(column)}`,
           onClick: () => move(column, 1),
-        }, '↓'))),
+        }, createElement(ArrowDown, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })))),
         createElement('button', {
           type: 'button',
           className: 'dsh-invest-watchlist-settings-reset',
@@ -307,7 +308,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       className: 'dsh-invest-watchlist-settings-close',
       'aria-label': t('tableSettings.close'),
       onClick: props.onClose,
-    }, '×'),
+    }, createElement(X, { className: 'dsh-invest-watchlist-icon', size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
     tab === 'columns' ? columnsPane
       : tab === 'appearance' ? appearancePane
         : tab === 'hotbar' ? hotbarPane

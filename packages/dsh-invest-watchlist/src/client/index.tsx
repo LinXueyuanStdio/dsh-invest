@@ -19,6 +19,7 @@
  */
 
 import { createElement, useSyncExternalStore, type ReactElement } from 'react';
+import { ListChecks } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
 import type {
   InvestScope,
@@ -102,20 +103,12 @@ const windowOwners = new WeakSet<object>();
 
 /** 自选图标(行内 SVG,不依赖宿主图标包)。 */
 function watchlistIcon(size: number): ReactElement {
-  return createElement('svg', {
-    width: size,
-    height: size,
-    viewBox: '0 0 16 16',
-    fill: 'none',
+  return createElement(ListChecks, {
+    size,
+    strokeWidth: 1.75,
     'aria-hidden': 'true',
     style: { flex: 'none' },
-  },
-  createElement('path', {
-    d: 'M8 1.8 9.9 5.6l4.2.6-3 3 .7 4.2L8 11.4 4.2 13.4l.7-4.2-3-3 4.2-.6L8 1.8Z',
-    stroke: 'currentColor',
-    strokeWidth: 1.2,
-    strokeLinejoin: 'round',
-  }));
+  });
 }
 
 /**
@@ -415,6 +408,8 @@ export function apply(ctx: ClientCtx): void {
                   ...(api.sessionId === undefined ? {} : { sessionId: api.sessionId }),
                   showAddBar: false,
                   showDetailHint: false,
+                  showDetail: false,
+                  ...(api.headerSlot === undefined ? {} : { chromeTarget: api.headerSlot }),
                   onNotify: (message) => notify(message),
                   onSelectInstrument: (instrumentId) => {
                     const [venue, ticker] = instrumentId.split(':');

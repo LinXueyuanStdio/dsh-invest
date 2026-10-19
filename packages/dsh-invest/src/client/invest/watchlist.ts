@@ -107,6 +107,8 @@ export interface WatchlistPanelApi {
   readonly workspace?: string;
   /** 点击一行时切换图表标的(完整 Vela 写法,如 `BINANCE.HOST:BTCUSDT`)。 */
   onSelectSymbol(symbol: string): void;
+  /** Vela 面板标题栏的插槽;面板的紧凑控制件应挂在这里,而不是再画一条自己的 chrome。 */
+  readonly headerSlot?: HTMLElement;
 }
 
 /** 一个可以挂进核心图表侧栏的富自选视图。 */

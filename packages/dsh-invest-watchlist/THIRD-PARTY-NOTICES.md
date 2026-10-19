@@ -14,3 +14,9 @@ The Highcharts credit rendered by the grid is kept visible.
 
 React and React DOM are peer dependencies provided by the DSH host; they are not
 bundled.
+
+## Lucide
+
+This package bundles icons from **Lucide** (<https://lucide.dev>),
+© Lucide Contributors, distributed under the ISC License. Only the icons used by
+the watchlist UI are included; they are not loaded from a CDN at runtime.

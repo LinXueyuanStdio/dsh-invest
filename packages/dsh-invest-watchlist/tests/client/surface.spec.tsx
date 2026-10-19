@@ -964,6 +964,31 @@ describe('更多菜单', () => {
   });
 });
 
+describe('Vela 面板布局', () => {
+  it('工具栏挂到宿主 header.slot,选中行只联动图表、不画底部详情', async () => {
+    makeFetch();
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const { view } = render({
+      showDetail: false,
+      showDetailHint: false,
+      showAddBar: false,
+      chromeTarget: slot,
+    });
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(slot.querySelector('[data-testid="watchlist-toolbar"]')).not.toBeNull();
+    expect(view.query('.dsh-invest-watchlist-toolbar')).toBeNull();
+
+    await click(part(view, 'select-first'));
+    expect(view.query('.dsh-invest-watchlist-detail')).toBeNull();
+    expect(view.query('.dsh-invest-watchlist-detail-hint')).toBeNull();
+
+    view.unmount();
+    slot.remove();
+  });
+});
+
 describe('视图弹层(列)', () => {
   it('一行一列:勾选框 + 名称 + 宽度 + ↑/↓;排序控件已从弹层移除', async () => {
     makeFetch();
@@ -1648,7 +1673,7 @@ describe('表格样式契约', () => {
   });
 
   it('工具栏 32px 不换行;图标按钮 28×28;状态行单行省略;空详情 28px', () => {
-    const toolbarBlocks = [...WATCHLIST_CSS.matchAll(/\.dsh-invest-watchlist-toolbar \{([^}]*)\}/g)]
+    const toolbarBlocks = [...WATCHLIST_CSS.matchAll(/(?:^|\n)\.dsh-invest-watchlist-toolbar \{([^}]*)\}/g)]
       .map((match) => match[1] ?? '');
     // 曾经有过一块没人用的旧规则(位置更靠后),它靠级联把新规则整条盖掉了。
     expect(toolbarBlocks).toHaveLength(1);
