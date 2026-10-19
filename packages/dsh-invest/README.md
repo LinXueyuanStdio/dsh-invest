@@ -167,8 +167,13 @@ curl http://127.0.0.1:<port>/dsh-invest/watchlist/quotes?ids=cn:600519,cn:000001
 
 「投资」tab 的 Vela 图表侧栏「自选」读的是**同一份**文档：浏览器用
 `withSessionHeader()` 请求 `/dsh-invest/watchlist`，按 `venue:ticker` 去重后
-列出标的；点击行调用 `ctx.setSymbol(ticker)` 切换图表。读不到时显示可重试错误，
-**没有**硬编码 demo 标的；搜索框只筛当前自选，「搜索全部标的」仍走 Vela 的搜索。
+列出标的；点击行调用 `ctx.setSymbol()` 切换图表。读不到时显示可重试错误，
+**没有**硬编码 demo 标的。
+
+`dsh-invest-watchlist` 通过 `ctx.invest.watchlist.registerPanelView()` 注入**富自选
+视图**（分组、带走势的表格、增删改查、详情）。有视图时侧栏直接挂载它，首次打开
+铺满图表区（可恢复为并排）；没有视图时才退回上面的标的列表。视图的点击联动走
+同一个 `onSelectSymbol`。
 
 ### 扩展面
 

@@ -43,6 +43,8 @@ import {
 import type { LayoutDefinition } from '@luxalgo/vela/workspace';
 import { registerLayoutPresets } from './layout-presets.ts';
 import { withSessionHeader } from '../session.ts';
+import { getShell } from '../shell.ts';
+import { currentWatchlistPanelView } from '../invest/panel-host.ts';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
@@ -837,9 +839,36 @@ export function installVelaExtensions(): void {
     title: copy('自选', 'Watchlist'),
     icon: 'dsh-watchlist',
     order: 10,
-    width: 240,
+    width: 520,
+    minWidth: 320,
+    maxWidth: 760,
     resizable: true,
-    mount(ctx, body) {
+    maximizable: true,
+    mount(ctx, body, header) {
+      const rich = currentWatchlistPanelView();
+      if (rich !== undefined) {
+        const host = el('div', 'dsh-invest-ext-rich');
+        host.style.height = '100%';
+        host.style.overflow = 'hidden';
+        body.append(host);
+        const binding = getShell()?.getBinding();
+        const dispose = rich.mount(host, {
+          ...(binding?.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
+          ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
+          onSelectSymbol: (symbol) => { ctx.setSymbol(symbol); },
+        });
+        let opened = false;
+        return {
+          onOpen: () => {
+            if (opened) return;
+            opened = true;
+            // 富表在 520px 侧栏里只能挤下 127px 图表;首次打开直接铺满图表区,
+            // 用户仍可用标题栏的恢复按钮回到并排。
+            header.setMaximized(true);
+          },
+          destroy: dispose,
+        };
+      }
       panelBody(body);
       const root = section(copy('自选', 'Watchlist'), copy('来自你的自选；点击切换标的。', 'From your watchlist; click to switch.'));
       const search = el('input', 'dsh-invest-ext-input');

@@ -99,6 +99,27 @@ export interface WatchlistDetailTabContribution {
   render(props: { item: WatchlistItem; quote?: WatchlistQuote }): ReactNode;
 }
 
+/** 图表「投资」tab 的侧栏宿主提供给自选面板的上下文。 */
+export interface WatchlistPanelApi {
+  /** 当前会话 id(面板里的请求带同一个会话头)。 */
+  readonly sessionId?: string;
+  /** 当前会话工作区;缺席时面板按全局自选处理。 */
+  readonly workspace?: string;
+  /** 点击一行时切换图表标的(完整 Vela 写法,如 `BINANCE.HOST:BTCUSDT`)。 */
+  onSelectSymbol(symbol: string): void;
+}
+
+/** 一个可以挂进核心图表侧栏的富自选视图。 */
+export interface WatchlistPanelView {
+  /** `<plugin>:<local>`。 */
+  readonly id: string;
+  /**
+   * 把视图挂到 `container`。
+   * @returns 卸载函数;面板销毁时调用。
+   */
+  mount(container: HTMLElement, api: WatchlistPanelApi): () => void;
+}
+
 /** 主表会发布的事件。 */
 export type WatchlistEvent = 'select' | 'add' | 'remove' | 'move' | 'import';
 
@@ -116,6 +137,13 @@ export interface WatchlistRegistry {
   registerColumn(contribution: WatchlistColumnContribution): () => void;
   registerRowAction(contribution: WatchlistRowActionContribution): () => void;
   registerDetailTab(contribution: WatchlistDetailTabContribution): () => void;
+  /**
+   * 注册富自选视图(核心「投资」tab 的侧栏用)。
+   * 同一个 id 再注册会抛错;返回幂等 disposer。
+   */
+  registerPanelView(view: WatchlistPanelView): () => void;
+  /** 最后注册的富自选视图(没有时 undefined)。 */
+  panelView(): WatchlistPanelView | undefined;
   /**
    * 订阅一种事件。
    * @param event - 事件名。
@@ -167,6 +195,7 @@ export function createWatchlistRegistry(options: WatchlistRegistryOptions = {}):
   const columns: Registry<WatchlistColumnContribution> = createRegistry('自选列', warn);
   const rowActions: Registry<WatchlistRowActionContribution> = createRegistry('自选行动作', warn);
   const detailTabs: Registry<WatchlistDetailTabContribution> = createRegistry('自选详情页', warn);
+  const panelViews: Registry<WatchlistPanelView> = createRegistry('自选面板视图', warn);
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -181,6 +210,7 @@ export function createWatchlistRegistry(options: WatchlistRegistryOptions = {}):
   columns.subscribe(notify);
   rowActions.subscribe(notify);
   detailTabs.subscribe(notify);
+  panelViews.subscribe(notify);
 
   /**
    * 公共校验:命名空间、必需函数、能力。
@@ -223,6 +253,16 @@ export function createWatchlistRegistry(options: WatchlistRegistryOptions = {}):
         throw new TypeError(`自选详情页 '${contribution.id}' 缺少 render()`);
       }
       return detailTabs.register(contribution);
+    },
+    registerPanelView(view) {
+      accept('自选面板视图', view);
+      if (typeof view.mount !== 'function') {
+        throw new TypeError(`自选面板视图 '${view.id}' 缺少 mount()`);
+      }
+      return panelViews.register(view);
+    },
+    panelView() {
+      return panelViews.list().at(-1);
     },
     on(event, listener) {
       let set = eventListeners.get(event);
