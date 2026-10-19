@@ -210,6 +210,14 @@ export const DICT_ZH = {
   'prefs.about.failed': '检查更新失败:{message}',
 
   'trading.title': '交易',
+  'trading.workspace.root': '策略',
+  'trading.workspace.newStrategy': '新建策略',
+  'trading.workspace.editStrategy': '编辑策略',
+  'trading.workspace.runStrategy': '运行新实例',
+  'trading.workspace.switchStrategy': '切换策略',
+  'trading.workspace.switchRun': '切换 Run',
+  'trading.session.attached': 'Session attached',
+
   'trading.back': '返回图表',
   'trading.refresh': '刷新',
   'trading.intro': '账户在「设置 → 交易账户」里管理；这里把账户挂进 Portfolio、建 Run，并起停/下单。',

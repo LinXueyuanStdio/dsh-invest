@@ -2944,6 +2944,195 @@ const CSS = `
   }
 }
 
+
+.dsh-invest-workspace-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-workspace-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dsh-invest-workspace-root {
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 2px;
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-root:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-workspace-slash {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 11px;
+}
+
+.dsh-invest-workspace-segment {
+  position: relative;
+  min-width: 0;
+}
+
+.dsh-invest-workspace-segment-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-segment-button:hover {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-workspace-segment-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-workspace-menu {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 5px);
+  left: 0;
+  width: 240px;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1, white);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 18%);
+}
+
+.dsh-invest-workspace-menu-right {
+  left: auto;
+  right: 0;
+}
+
+.dsh-invest-workspace-menu-label {
+  margin: 3px 6px 4px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-workspace-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-option:hover {
+  background: var(--dsw-alias-bg-layer-2, rgb(127 127 127 / 10%));
+}
+
+.dsh-invest-workspace-option span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-workspace-option strong,
+.dsh-invest-workspace-option small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-workspace-option strong {
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.dsh-invest-workspace-option small {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
+}
+
+.dsh-invest-workspace-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.dsh-invest-workspace-session {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.dsh-invest-workspace-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-action:hover {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-workspace-action.is-primary {
+  background: var(--dsw-alias-brand-primary, currentColor);
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-label-on-brand, white);
+}
+
+.dsh-invest-workspace-muted {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
+}
+
 .dsh-invest-trade-root {
   gap: 10px;
 }
