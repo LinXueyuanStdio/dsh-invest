@@ -301,7 +301,7 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
             </div>
             <footer className="dsh-invest-account-dialog-foot">
               <button type="button" className="dsh-invest-account-cancel" onClick={() => { setEditing(false); }}>{t('trading.account.cancel')}</button>
-              <button type="submit" disabled={busy || !executors.some((item) => item.modes.includes(mode))}>{t('trading.account.save')}</button>
+              <button type="submit" disabled={busy || label.trim() === '' || !executors.some((item) => item.modes.includes(mode))}>{t('trading.account.save')}</button>
             </footer>
           </form>
         </div>

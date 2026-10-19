@@ -293,6 +293,16 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
+  test('disables saving an edited account with an empty label', async () => {
+    const { api } = fakeApi({ accounts: [account()] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openEditor(view);
+    await setInputValue(view.query('input[aria-label="Account label"]') as HTMLInputElement, '');
+    expect((view.query('.dsh-invest-account-dialog button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+    view.unmount();
+  });
+
   test('keeps the edit dialog open when saving fails', async () => {
     const { api } = fakeApi({ accounts: [account()] });
     api.updateAccount = async () => { throw new Error('save rejected'); };
