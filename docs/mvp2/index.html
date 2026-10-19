@@ -1329,7 +1329,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
   <h2>读前五分钟</h2>
   <ol>
     <li><b>交易账户是一等对象，Portfolio 是它的组合，Run 是一次交易运行。</b>
-      账户 = <code>执行器 + 执行模式 + 凭据引用 + 硬上限 + 默认风控模式</code>；Portfolio 把账户组织成
+      账户 = <code>执行器 + 执行模式 + 提供商密钥 + 硬上限 + 默认风控模式</code>；Portfolio 把账户组织成
       一个可挂到当前会话的工作集；Run 有名字与 slug，落到一个可恢复、可审计、coding agent 能直接读的目录。
       agent 只能对「当前会话挂载的 Portfolio」的 active 账户、且在 running 的 Run 里下单。</li>
     <li><b>行情来源与执行场所正交。</b>Hyperliquid、Binance 现货、Binance 永续是不同的
@@ -4583,8 +4583,11 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
 
 <p>
 第一版的设置对话框有四页：通用、代理、金融数据、关于（<code>src/client/components/preferences-dialog.tsx</code>）。
-第二版加第五页：<b>交易账户</b>。它不是把账户塞进「金融数据」里，而是一页独立的管理面：
-创建、测试、编辑、删除都在这里；Portfolio 的连接与 active 在 §13 的 Portfolio 页。凭据值不在这里。
+第二版加第六页：<b>交易账户</b>。它不是把账户塞进「金融数据」里，而是一页独立的管理面：
+创建、测试、编辑、删除都在这里；Portfolio 的连接与 active 在 §13 的 Portfolio 页。
+密钥字段按执行器协议渲染（例如 Binance 的 API Key / API Secret），值存在独立的
+<code>credentials.json</code>，不进入账户文件、journal 或审计。实现说明见
+<a href="./trading-accounts.md">交易账户与凭据</a>。
 </p>
 
 <div class="doc-tablewrap"><table>
@@ -4593,7 +4596,7 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
     <tr><td>通用</td><td>回放速度、紧凑布局、语言</td><td><code>settings.json</code></td><td>底部「保存」</td></tr>
     <tr><td>代理</td><td>HTTP 代理、按源代理</td><td><code>settings.json</code></td><td>开关即时、文本框底部保存</td></tr>
     <tr><td>金融数据</td><td>内置源、自定义源、直连源</td><td><code>settings.json</code></td><td>选择即时、文本框底部保存</td></tr>
-    <tr><td><b>交易账户</b></td><td>账户、执行器、执行模式、凭据引用、上限、默认风控模式</td><td><code>accounts.json</code></td><td><b>每个动作即时生效</b>（独立 CAS）</td></tr>
+    <tr><td><b>交易账户</b></td><td>账户、执行器、执行模式、按提供商协议声明的密钥字段、上限、默认风控模式</td><td><code>accounts.json</code> + <code>credentials.json</code>（0600）</td><td><b>每个动作即时生效</b>（独立 CAS）</td></tr>
     <tr><td>关于</td><td>版本、构建、许可证、更新检查</td><td>—</td><td>只读</td></tr>
   </tbody>
 </table></div>
@@ -4622,7 +4625,7 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
     </aside>
     <section class="doc-wire-main">
       <div class="doc-wire-h">交易账户</div>
-      <p class="doc-wire-sub">账户 = 执行器 + 执行模式 + 凭据引用 + 硬上限 + 默认风控模式。凭据值不在这里，只存引用名；所属组合与 active 由 Portfolio 页决定。</p>
+      <p class="doc-wire-sub">账户 = 执行器 + 执行模式 + 提供商密钥 + 硬上限 + 默认风控模式。密钥按执行器声明的字段填写，存在 0600 的 credentials.json；所属组合与 active 由 Portfolio 页决定。</p>
 
       <div class="doc-wire-list">
         <div class="doc-wire-account active">
@@ -4671,8 +4674,8 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
           <input class="doc-wire-input" value="Binance 永续 · 模拟" readonly>
         </div>
         <div class="doc-wire-field">
-          <span class="doc-wire-label">凭据引用</span>
-          <select class="doc-wire-input"><option>BINANCE_TESTNET_KEY</option><option>BINANCE_LIVE_KEY</option></select>
+          <span class="doc-wire-label">API Key / API Secret</span>
+          <input class="doc-wire-input" placeholder="按执行器协议填写；留空表示不修改">
         </div>
         <div class="doc-wire-field full">
           <span class="doc-wire-label">默认行情源（与执行器无关）</span>
