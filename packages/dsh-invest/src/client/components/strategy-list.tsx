@@ -30,7 +30,7 @@ function riskLabel(t: Translate, mode: string): string {
 
 /** 日期只到天:列表里不需要制造「刚刚」这种无法复核的说法。 */
 function dateOf(value: number): string {
-  return new Date(value).toISOString().slice(0, 10);
+  return value > 0 ? new Date(value).toISOString().slice(0, 10) : '—';
 }
 
 /**
@@ -52,8 +52,7 @@ export function StrategyList({ t, strategies, onOpenStrategy, onOpenRun, onRunSt
   return (
     <section className="dsh-invest-strategy-list">
       <header className="dsh-invest-strategy-list-head">
-        <span className="dsh-invest-strategy-list-title">{t('trading.strategies.title')}</span>
-        <span className="dsh-invest-strategy-list-count">{t('trading.strategies.count', { count: strategies.length, runs: runCount })}</span>
+        <span className="dsh-invest-strategy-list-title">{t('trading.strategies.all')}</span>
         <div className="dsh-invest-strategy-list-tools">
           <label className="dsh-invest-strategy-search">
             <Search size={12} aria-hidden="true" />
@@ -63,7 +62,6 @@ export function StrategyList({ t, strategies, onOpenStrategy, onOpenRun, onRunSt
           <button type="button" className="dsh-invest-strategy-tool" aria-disabled="true">{t('trading.strategies.sort')}</button>
           <button type="button" className="dsh-invest-strategy-tool" aria-disabled="true">{t('trading.strategies.columns')}</button>
           {onManage === undefined ? null : <button type="button" className="dsh-invest-strategy-tool" data-testid="trading-manage-workspace" onClick={onManage}>{t('trading.workspace.manage')}</button>}
-          <button type="button" className="dsh-invest-strategy-primary" data-testid="trading-list-new-strategy" onClick={onNewStrategy}>{t('trading.workspace.newStrategy')}</button>
         </div>
       </header>
       <div className="dsh-invest-strategy-table-wrap">

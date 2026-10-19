@@ -216,6 +216,7 @@ export const DICT_EN = {
   'trading.title': 'Trading',
   'trading.workspace.root': 'Strategies',
   'trading.strategies.title': 'Strategies',
+  'trading.strategies.all': 'All strategies',
   'trading.runs.empty': 'No runs yet.',
   'trading.files.title': 'Files',
   'trading.files.unavailable': 'strategy.md is not stored yet; this phase shows strategy and run data only.',
