@@ -586,6 +586,7 @@ export const DICT_ZH = {
   'trading.run.status': '状态',
   'trading.metric.exposure': '敞口',
   'trading.mode.paper': '模拟盘',
+  'trading.run.open': '打开',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

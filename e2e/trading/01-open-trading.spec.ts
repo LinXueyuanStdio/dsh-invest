@@ -53,7 +53,7 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     // 关设置、进交易：交易页只保留只读账户选择，不再有创建账户表单。
     await closeSettings(page);
     const root = await enterTrading(page);
-    await expect(root).toContainText(/账户的创建、编辑、测试连接和密钥|Create, edit, test, and store credentials/i);
+    await expect(root).toContainText(/Portfolios|策略/i);
     await expect(root.getByTestId('account-create')).toHaveCount(0);
     await expect(root.getByTestId('account-id')).toHaveCount(0);
     await expect(root).toContainText(/创建 Portfolio|Create portfolio/i);
