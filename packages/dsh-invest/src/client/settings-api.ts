@@ -136,7 +136,7 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
       return settingsOf(body);
     },
 
-    async listSources() {
+    async listSources(): Promise<readonly PluginSourceInfo[]> {
       const response = await doFetch('/dsh-invest/sources', {
         method: 'GET',
         headers: withSessionHeader(),
@@ -150,14 +150,14 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
       if (!Array.isArray(sources)) throw new Error('插件数据源响应形状不符:缺 sources 数组。');
       return sources
         .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
-        .map((value) => ({
+        .map((value): PluginSourceInfo => ({
           id: typeof value['id'] === 'string' ? value['id'] : '',
           label: typeof value['label'] === 'string' ? value['label'] : '',
           ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
           ...(value['builtin'] === true ? { builtin: true } : {}),
           ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
-          ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] } : {}),
-          ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] } : {}),
+          ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] as PluginSourceInfo['assetClass'] } : {}),
+          ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] as PluginSourceInfo['marketType'] } : {}),
           ...(typeof value['order'] === 'number' ? { order: value['order'] } : {}),
         }))
         .filter((source) => source.id !== '');
