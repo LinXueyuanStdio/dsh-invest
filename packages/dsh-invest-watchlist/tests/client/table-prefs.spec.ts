@@ -53,6 +53,7 @@ const CUSTOM: TablePrefs = {
   chartTarget: true,
   hotbar: { group: false, search: true, filter: false, rowmode: true, columns: false, more: true },
   hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns', 'group'],
+  openGroupId: 'g2',
 };
 
 describe('表格呈现偏好', () => {
@@ -67,6 +68,8 @@ describe('表格呈现偏好', () => {
       group: true, search: true, filter: true, rowmode: true, columns: true, more: true,
     });
     expect(HOTBAR_KEYS).toEqual(DEFAULT_TABLE_PREFS.hotbarOrder);
+    // 「首先打开」的缺省是空串 = 全部,与「没有选过」是同一件事(不需要哨兵值)。
+    expect(DEFAULT_TABLE_PREFS.openGroupId).toBe('');
     // 归一化返回的是副本:调用方改它不该污染导出的默认值。
     const copy = normalizeTablePrefs(null);
     expect(copy).toEqual(DEFAULT_TABLE_PREFS);
@@ -114,6 +117,15 @@ describe('表格呈现偏好', () => {
     // 每个键都只能出现一次:工具栏重复渲染会画出两个 search 框。
     const order = normalizeTablePrefs({ hotbarOrder: ['search', 'search', 'search'] }).hotbarOrder;
     expect(new Set(order).size).toBe(HOTBAR_KEYS.length);
+  });
+
+  it('「首先打开」的分组 id 只接受字符串,写坏的值退回「全部」', () => {
+    expect(normalizeTablePrefs({ openGroupId: 'g2' }).openGroupId).toBe('g2');
+    expect(normalizeTablePrefs({ openGroupId: '' }).openGroupId).toBe('');
+    // 存储里可能是别的版本/别的分支写下的值:非字符串一律当成「没选过」。
+    expect(normalizeTablePrefs({ openGroupId: 7 }).openGroupId).toBe('');
+    expect(normalizeTablePrefs({ openGroupId: null }).openGroupId).toBe('');
+    expect(normalizeTablePrefs({ openGroupId: { id: 'g2' } }).openGroupId).toBe('');
   });
 
   it('坏 JSON 与空串都退回默认', () => {

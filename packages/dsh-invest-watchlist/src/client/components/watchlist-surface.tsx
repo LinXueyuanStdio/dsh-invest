@@ -360,6 +360,40 @@ function viewGroupIds(groups: readonly WatchlistGroup[], groupId: string): Reado
 }
 
 /**
+ * 把「显示顺序的分组 id」折成一份新的分组数组。
+ *
+ * 写回时以**文档**为权威,而不是调用方交上来的那串 id:未知 id 与重复项直接丢掉,
+ * 漏掉的分组按当前顺序补在后面 —— 一次排序拖动绝不能让某个分组在文档里消失。
+ * 顺序没有实际变化时返回 `undefined`,调用方据此不写盘:一次什么都没改变的拖动
+ * 不该产生一次 revision 变更(以及一次会打断其它窗口的写)。
+ * @param groups - 当前文档的分组,已按显示顺序排好。
+ * @param ids - 目标顺序。
+ * @returns 新数组(`order` = 下标,其余字段原样),或 `undefined`(不需要写)。
+ */
+export function applyGroupOrder(
+  groups: readonly WatchlistGroup[],
+  ids: readonly string[],
+): WatchlistGroup[] | undefined {
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const seen = new Set<string>();
+  const ordered: WatchlistGroup[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    const group = byId.get(id);
+    if (group === undefined) continue;
+    seen.add(id);
+    ordered.push(group);
+  }
+  for (const group of groups) {
+    if (!seen.has(group.id)) ordered.push(group);
+  }
+  const unchanged = ordered.length === groups.length
+    && ordered.every((group, index) => group.id === groups[index]!.id);
+  if (unchanged) return undefined;
+  return ordered.map((group, index) => ({ ...group, order: index }));
+}
+
+/**
  * 动态分组的上次更新时间：当天只显示时分，跨天显示日期+时分。
  * @param at - epoch ms。
  * @param locale - 语言。
@@ -737,6 +771,43 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : groupId === GROUP_ALL || groups.some((group) => group.id === groupId)
       ? groupId
       : GROUP_ALL;
+  /*
+   * 显示顺序:order 相同按名字 —— 与分组下拉、分组树同一判据。设置面板里的分组
+   * 列表与拖动排序都读它,所以「看到的顺序」就是「写回的下标顺序」。
+   */
+  const orderedGroups = useMemo(
+    () => [...groups].sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name)),
+    [groups],
+  );
+  /**
+   * 「首先打开」只应用一次。
+   *
+   * 用 ref 而不是让 effect 依赖 openGroupId:每次刷新都会换一份文档对象,只按依赖
+   * 看的话,用户之后手动选定的分组会被反复抢回存储里的那个。存着的分组已经不在了
+   * (被删掉、或被导入覆盖):回到「全部」,并把这条过期 id 清掉。
+   */
+  const openGroupApplied = useRef(false);
+  useEffect(() => {
+    if (openGroupApplied.current || document === undefined) return;
+    openGroupApplied.current = true;
+    const wanted = tablePrefsRef.current.openGroupId;
+    if (wanted === '') return;
+    if (document.groups.some((group) => group.id === wanted)) {
+      setGroupId(wanted);
+      return;
+    }
+    setTablePrefs({ openGroupId: '' });
+  }, [document, setTablePrefs]);
+  /**
+   * 分组排序:以**当前文档**为权威重排,`order` = 下标,整份经 `store.replace`
+   * 写回。items 与分组其它字段原样带过去 —— 排序不该碰到任何 membership。
+   */
+  const reorderGroups = useCallback((ids: readonly string[]): void => {
+    if (document === undefined) return;
+    const next = applyGroupOrder(orderedGroups, ids);
+    if (next === undefined) return;
+    void store.replace({ ...document, groups: next, revision: document.revision });
+  }, [document, orderedGroups, store]);
   const view = document?.view;
   const sort = view?.sort ?? { key: 'order', dir: 'asc' as const };
   /*
@@ -2305,6 +2376,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onSetView: (next) => { void store.setView(next); },
       onResetColumns: () => { void store.setView({ sort, columns: [] }); },
       onCreateGroup: (name) => { void store.createGroup(name); },
+      onReorderGroups: reorderGroups,
       onClose: () => { setSettingsOpen(false); },
     })
     : null,
