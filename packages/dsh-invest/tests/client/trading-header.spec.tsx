@@ -35,8 +35,18 @@ describe('TradingHeader', () => {
     expect(view.text()).toContain('trading.session.attached');
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     expect(view.query('[data-testid="trading-strategy-menu"]')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="trading-strategy-menu"]')).toBeNull();
+    await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-strategy-option-main"]') as HTMLButtonElement).click(); });
     expect(onNavigate).toHaveBeenCalledWith({ kind: 'strategy', strategyId: 'main' });
+    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="trading-run-menu"]')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="trading-run-menu"]')).toBeNull();
+    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-run-option-r1"]') as HTMLButtonElement).click(); });
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'run', strategyId: 'main', runId: 'r1' });
     view.unmount();
   });
 });

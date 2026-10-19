@@ -22,6 +22,18 @@ describe('StrategyDetail', () => {
     view.unmount();
   });
 
+  test('renders human risk mode, started date, and run action', () => {
+    const onRunStrategy = vi.fn();
+    const human = { ...strategy, accounts: [], dataProviderIds: [], runs: [{ ...strategy.runs[0]!, riskMode: 'human-approval', startedAt: 5 }] } as unknown as StrategyView;
+    const view = mount(<StrategyDetail t={t} strategy={human} onOpenRun={vi.fn()} onRunStrategy={onRunStrategy} onBack={vi.fn()} />);
+    expect(view.text()).toContain('trading.risk.human');
+    expect(view.text()).toContain('1970-01-01');
+    expect(view.text()).toContain('trading.strategy.noAccounts');
+    (view.query('[data-testid="detail-run-strategy"]') as HTMLButtonElement).click();
+    expect(onRunStrategy).toHaveBeenCalled();
+    view.unmount();
+  });
+
   test('shows zero-run and unavailable strategy.md states honestly', () => {
     const empty = { ...strategy, runs: [] } as StrategyView;
     const view = mount(<StrategyDetail t={t} strategy={empty} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onBack={vi.fn()} />);

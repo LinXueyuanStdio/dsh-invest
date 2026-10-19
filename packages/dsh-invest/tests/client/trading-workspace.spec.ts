@@ -45,5 +45,6 @@ describe('trading workspace model', () => {
     expect(resolveView(state, { kind: 'strategy', strategyId: 'missing' })).toEqual({ kind: 'list' });
     expect(resolveView(state, { kind: 'run', strategyId: 'main', runId: 'r1' })).toEqual({ kind: 'run', strategyId: 'main', runId: 'r1' });
     expect(resolveView(state, { kind: 'run', strategyId: 'main', runId: 'lost' })).toEqual({ kind: 'list' });
+    expect(resolveView(state, { kind: 'run', strategyId: 'empty', runId: 'r1' })).toEqual({ kind: 'list' });
   });
 });
