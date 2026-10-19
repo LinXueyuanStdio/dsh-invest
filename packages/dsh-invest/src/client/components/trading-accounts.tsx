@@ -246,7 +246,7 @@ function AccountRow({ account, t, api, busy, executors, onTest, onRemove, onSave
       <div className="dsh-invest-account-row-head">
         <span>
           {account.label}
-          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {account.state ?? '未连接'}</span>
+          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {account.state === undefined ? t('trading.account.state.none') : t(`trading.account.state.${account.state}`)}</span>
         </span>
         <span className="dsh-invest-trade-actions">
           <button type="button" onClick={() => { setEditing(true); }}><Pencil size={11} aria-hidden="true" /> {t('trading.account.edit')}</button>

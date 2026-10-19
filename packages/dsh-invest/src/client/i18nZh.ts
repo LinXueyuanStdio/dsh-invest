@@ -482,6 +482,13 @@ export const DICT_ZH = {
 
   'trading.account.cancel': '取消',
 
+  'trading.account.state.none': '未连接',
+  'trading.account.state.connected': '已连接',
+  'trading.account.state.degraded': '已降级',
+  'trading.account.state.unauthorized': '未授权',
+  'trading.account.state.unreachable': '不可达',
+  'trading.account.state.read-only': '只读',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
