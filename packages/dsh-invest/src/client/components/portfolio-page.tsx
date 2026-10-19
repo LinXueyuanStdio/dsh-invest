@@ -331,6 +331,14 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const selectedRunPortfolioId = state?.runs.find((run) => run.id === selectedRun)?.portfolioId;
   const selectedIsOperator = selectedRunPortfolioId === undefined || operatorOf(selectedRunPortfolioId);
   const runAccounts = state === undefined ? [] : state.accounts.items.filter((account) => activePortfolio === undefined || activePortfolio.accountIds.includes(account.id));
+  const unknownOrder = activity.find((record) => record['type'] === 'order-unknown');
+  const unknownOrderId = (() => {
+    const intent = unknownOrder?.['intent'];
+    return typeof intent === 'object' && intent !== null && typeof (intent as { clientOrderId?: unknown }).clientOrderId === 'string'
+      ? (intent as { clientOrderId: string }).clientOrderId
+      : undefined;
+  })();
+  const selectedRunValue = state?.runs.find((run) => run.id === selectedRun);
   return (
     <div className="dsh-invest-root dsh-invest-trade-root">
       {selectedIsOperator ? null : <p className="dsh-invest-trade-notice">{t('trading.readOnly')}</p>}
@@ -349,6 +357,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       <p className="dsh-invest-intro">{t('trading.intro')}</p>
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
       {notice === undefined ? null : <p className="dsh-invest-trade-notice" role="status">{notice}</p>}
+      {unknownOrder === undefined ? null : (
+        <div className="dsh-invest-trade-unknown" role="alert">
+          <span>{t('trading.unknownOrder', { id: unknownOrderId ?? '—' })}</span>
+          {selectedRunValue === undefined ? null : <button type="button" onClick={() => { reconcileRun(selectedRunValue); }}>{t('trading.reconcile')}</button>}
+        </div>
+      )}
       {state === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
         <>
           <section className="dsh-invest-trade-section">
