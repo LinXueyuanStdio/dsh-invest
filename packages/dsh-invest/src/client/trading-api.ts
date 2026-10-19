@@ -130,6 +130,8 @@ export interface PendingApproval {
 /** 交易客户端。 */
 export interface TradingApi {
   readState(): Promise<TradingState>;
+  readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
+  writeStrategyDocument?(portfolioId: string, markdown: string): Promise<{ path: string; markdown: string }>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   removeAccount(accountId: string): Promise<unknown>;
@@ -247,6 +249,18 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     createAccount(input) {
       return post('/accounts', input);
+    },
+
+    async readStrategyDocument(portfolioId) {
+      const body = await request(`/portfolios/${encodeURIComponent(portfolioId)}/strategy`);
+      if (typeof body['path'] !== 'string' || typeof body['markdown'] !== 'string') throw new Error('策略文档响应形状不符。');
+      return { path: body['path'], markdown: body['markdown'] };
+    },
+
+    writeStrategyDocument(portfolioId, markdown) {
+      return request(`/portfolios/${encodeURIComponent(portfolioId)}/strategy`, {
+        method: 'PUT', body: JSON.stringify({ markdown }), headers: { 'content-type': 'application/json' },
+      }) as Promise<{ path: string; markdown: string }>;
     },
 
     updateAccount(accountId, input) {

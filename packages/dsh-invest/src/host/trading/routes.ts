@@ -97,7 +97,7 @@ function readJson(req: TradingRequest): Promise<Body> {
 
 /** 错误状态码。 */
 function statusOf(code: string): number {
-  if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found') return 404;
+  if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found' || code === 'unknown-not-found') return 404;
   if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached'
     || code === 'position-open' || code === 'account-in-use' || code === 'portfolio-in-use') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
@@ -389,6 +389,34 @@ export async function handleTradingRoute(
       return true;
     }
 
+    const strategyDocumentMatch = /^\/portfolios\/([^/]+)\/strategy$/.exec(path);
+    if (strategyDocumentMatch !== null) {
+      const portfolioId = strategyDocumentMatch[1] as string;
+      if (method === 'GET' || method === 'HEAD') {
+        const document = await runtime.readStrategyDocument(portfolioId);
+        send(res, 200, document);
+        return true;
+      }
+      if (method === 'PUT') {
+        const body = await readJson(req);
+        if (!body.ok) {
+          send(res, 400, { code: 'bad-args', message: body.message });
+          return true;
+        }
+        if (typeof body.value !== 'object' || body.value === null || Array.isArray(body.value)
+          || typeof (body.value as Record<string, unknown>)['markdown'] !== 'string') {
+          send(res, 400, { code: 'bad-args', message: 'markdown 必须是非空字符串。' });
+          return true;
+        }
+        const markdown = (body.value as Record<string, string>)['markdown'] as string;
+        const document = await runtime.writeStrategyDocument(portfolioId, markdown);
+        send(res, 200, document);
+        return true;
+      }
+      send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+      return true;
+    }
+
     const activeAccountMatch = /^\/portfolios\/([^/]+)\/active-account$/.exec(path);
     if (activeAccountMatch !== null) {
       if (method !== 'POST' && method !== 'PUT') {
@@ -466,6 +494,24 @@ export async function handleTradingRoute(
         return true;
       }
       send(res, 200, { cancelled: await runtime.cancelOrder(cancelRun.id, decodeURIComponent(cancelOrderMatch[2]!)) });
+      return true;
+    }
+
+    const unknownMatch = /^\/runs\/([^/]+)\/unknown-orders\/([^/]+)\/resolve$/.exec(path);
+    if (unknownMatch !== null) {
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const runId = decodeURIComponent(unknownMatch[1]!);
+      const clientOrderId = decodeURIComponent(unknownMatch[2]!);
+      const run = runtime.status(runId);
+      if (run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can resolve an unknown order' });
+        return true;
+      }
+      const next = await runtime.resolveUnknownOrder(runId, clientOrderId);
+      send(res, 200, { run: next });
       return true;
     }
 

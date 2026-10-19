@@ -24,6 +24,16 @@ describe('trading api', () => {
     await expect(array.readState()).rejects.toThrow('形状不符');
   });
 
+  it('reads and writes the strategy document endpoint', async () => {
+    const { api, calls } = apiWith({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
+    await expect(api.readStrategyDocument?.('p1')).resolves.toEqual({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/portfolios/p1/strategy');
+    await expect(api.writeStrategyDocument?.('p1', '# Next')).resolves.toEqual({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
+    expect(calls[1]?.init?.method).toBe('PUT');
+    const bad = apiWith({ path: 1 }).api;
+    await expect(bad.readStrategyDocument?.('p1')).rejects.toThrow('策略文档响应形状不符');
+  });
+
   it('posts account/portfolio/run and reads the run back', async () => {
     const { api, calls } = apiWith({ revision: 1, run: { id: 'r1' } });
     await api.createAccount({ id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper' });

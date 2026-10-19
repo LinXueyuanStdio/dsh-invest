@@ -40,6 +40,7 @@ import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
+import { ensureStrategyDocument, readStrategyDocument, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
 
 /** 建 Run 的输入。 */
 export interface CreateRunInput {
@@ -68,6 +69,8 @@ export interface TradingRuntime {
   readonly executors: ExecutorRegistry;
   createAccount(account: TradingAccount, baseRevision: number, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
   createPortfolio(portfolio: Portfolio, baseRevision: number): Promise<{ value: Portfolio; revision: number }>;
+  readStrategyDocument(portfolioId: string): Promise<StrategyDocument>;
+  writeStrategyDocument(portfolioId: string, markdown: string): Promise<StrategyDocument>;
   readonly riskPolicies: RiskRegistry;
   readonly approvals: ApprovalQueue;
   createRun(input: CreateRunInput): Promise<TradingRun>;
@@ -507,11 +510,26 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async createPortfolio(portfolio, baseRevision) {
       const result = await portfolios.create(portfolio, baseRevision);
+      await ensureStrategyDocument(store, result.value);
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.created', portfolioId: portfolio.id, at: now() })}\n`);
       return result;
     },
     riskPolicies,
     approvals,
+
+    async readStrategyDocument(portfolioId) {
+      const snapshot = await portfolios.read();
+      const portfolio = snapshot.items.find((item) => item.id === portfolioId);
+      if (portfolio === undefined) throw new Error('portfolio-not-found');
+      return readStrategyDocument(store, portfolio);
+    },
+
+    async writeStrategyDocument(portfolioId, markdown) {
+      const snapshot = await portfolios.read();
+      const portfolio = snapshot.items.find((item) => item.id === portfolioId);
+      if (portfolio === undefined) throw new Error('portfolio-not-found');
+      return writeStrategyDocument(store, portfolio, markdown);
+    },
 
     async createRun(input) {
       const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);

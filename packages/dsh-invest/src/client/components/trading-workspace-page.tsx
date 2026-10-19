@@ -127,6 +127,7 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
         <StrategyDetail
           t={t}
           strategy={strategy!}
+          {...(client === undefined ? {} : { api: client })}
           onOpenRun={(runId) => { setView({ kind: 'run', strategyId: strategy!.id, runId }); }}
           onRunStrategy={() => { setLegacy(true); }}
           onBack={() => { setView({ kind: 'list' }); }}

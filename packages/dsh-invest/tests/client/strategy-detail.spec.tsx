@@ -34,6 +34,22 @@ describe('StrategyDetail', () => {
     view.unmount();
   });
 
+  test('renders strategy.md from the API when available', async () => {
+    const api = { async readStrategyDocument() { return { path: 'strategies/main/strategy.md', markdown: '# Main plan\n' }; } } as never;
+    const view = mount(<StrategyDetail t={t} strategy={strategy} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onBack={vi.fn()} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('# Main plan');
+    view.unmount();
+  });
+
+  test('shows a strategy.md read failure', async () => {
+    const failing = { async readStrategyDocument() { throw new Error('disk down'); } } as never;
+    const view = mount(<StrategyDetail t={t} strategy={strategy} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onBack={vi.fn()} api={failing} />);
+    await flush(() => {});
+    expect(view.text()).toContain('disk down');
+    view.unmount();
+  });
+
   test('shows zero-run and unavailable strategy.md states honestly', () => {
     const empty = { ...strategy, runs: [] } as StrategyView;
     const view = mount(<StrategyDetail t={t} strategy={empty} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onBack={vi.fn()} />);
