@@ -486,6 +486,13 @@ export const DICT_EN = {
 
   'trading.account.cancel': 'Cancel',
 
+  'trading.account.state.none': 'Not connected',
+  'trading.account.state.connected': 'Connected',
+  'trading.account.state.degraded': 'Degraded',
+  'trading.account.state.unauthorized': 'Unauthorized',
+  'trading.account.state.unreachable': 'Unreachable',
+  'trading.account.state.read-only': 'Read-only',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
