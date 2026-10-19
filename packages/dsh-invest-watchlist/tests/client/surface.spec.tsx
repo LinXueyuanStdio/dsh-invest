@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { WatchlistSurface } from '../../src/client/components/watchlist-surface.tsx';
+import { WatchlistSurface, applyGroupOrder } from '../../src/client/components/watchlist-surface.tsx';
 import { createLocaleSource, DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import { createWatchlistSettings } from '../../src/client/settings.ts';
 import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
@@ -17,7 +17,7 @@ import {
   writeTablePrefs,
   type HotbarKey,
 } from '../../src/client/table-prefs.ts';
-import type { WatchlistDocument } from 'dsh-invest/client/service';
+import type { WatchlistDocument, WatchlistGroup } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
 vi.mock('../../src/client/components/grid-table.tsx', async () => {
@@ -3132,5 +3132,357 @@ describe('行模式菜单', () => {
     const second = await renderGrouped();
     expect(sectionLabels(second.view)).toEqual(['BINANCE', 'FX', 'HYPERLIQUID']);
     second.view.unmount();
+  });
+});
+
+describe('动态分组', () => {
+  it('分组菜单有「新建动态分组」;动态组显示更新时间条并隐藏手动添加', async () => {
+    const base = baseDocument();
+    const doc = {
+      ...base,
+      groups: [{
+        ...base.groups[0]!,
+        dynamic: {
+          prompt: '成交额前 5',
+          provider: 'deepseek-account',
+          model: 'deepseek-flash',
+          autoRefresh: false,
+          intervalSec: 3600,
+          lastRunAt: 1_700_000_000_000,
+          lastStatus: 'ok' as const,
+        },
+      }, ...base.groups.slice(1)],
+    };
+    makeFetch(doc);
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'group-select'));
+    expect(part(view, 'group-dynamic-new')?.textContent).toContain(DICT_EN['dynamic.new']);
+    await chooseGroup(view, 'g1');
+    expect(part(view, 'dynamic-bar')).not.toBeUndefined();
+    expect(view.text()).toContain(DICT_EN['dynamic.bar']);
+    expect(view.text()).toContain(DICT_EN['dynamic.lastUpdate']);
+    expect(part(view, 'dynamic-refresh')?.textContent).toBe(DICT_EN['dynamic.refresh']);
+    expect(view.query('.dsh-invest-watchlist-add')).toBeNull();
+    view.unmount();
+  });
+
+  it('刷新按钮跑一次动态选股并重读文档', async () => {
+    const base = baseDocument();
+    const doc = {
+      ...base,
+      groups: [{
+        ...base.groups[0]!,
+        dynamic: {
+          prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
+          autoRefresh: false, intervalSec: 3600, lastRunAt: 1, lastStatus: 'ok' as const,
+        },
+      }, ...base.groups.slice(1)],
+    };
+    const mock = makeFetch(doc);
+    const baseFetch = mock.fetch;
+    const dynamicFetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes('/dynamic/models')) {
+        return { ok: true, status: 200, json: async () => ({ models: [{ provider: 'deepseek-account', id: 'deepseek-flash', name: 'Flash' }] }) };
+      }
+      if (url.includes('/dynamic/run')) {
+        return { ok: true, status: 200, json: async () => ({ groupId: 'g1' }) };
+      }
+      if (url.includes('exchangeInfo')) {
+        return { ok: true, status: 200, json: async () => ({ symbols: [{ symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', status: 'TRADING' }] }) };
+      }
+      return baseFetch(url, init);
+    });
+    vi.stubGlobal('fetch', dynamicFetch);
+    const { view } = render({ scope: { kind: 'workspace', workspace: '/w', sessionId: 's' } });
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, 'g1');
+    await click(part(view, 'dynamic-refresh'));
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(dynamicFetch.mock.calls.some(([url]) => String(url).includes('/dynamic/run'))).toBe(true);
+    expect(part(view, 'dynamic-bar')).not.toBeUndefined();
+    view.unmount();
+  });
+
+
+
+  it('面板可见且到期时自动跑一次,上次更新时间推进后不再连跑', async () => {
+    const base = baseDocument();
+    const doc = {
+      ...base,
+      groups: [{
+        ...base.groups[0]!,
+        dynamic: {
+          prompt: 'p', provider: 'deepseek-account', model: 'deepseek-flash',
+          autoRefresh: true, intervalSec: 60, lastRunAt: Date.now() - 120_000, lastStatus: 'ok' as const,
+        },
+      }, ...base.groups.slice(1)],
+    };
+    const mock = makeFetch(doc);
+    const baseFetch = mock.fetch;
+    let runs = 0;
+    const dynamicFetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes('/dynamic/run')) {
+        runs += 1;
+        // 真实 host 会写回 lastRunAt;这里模拟这次推进,避免同一 due 触发下一轮。
+        (doc.groups[0]!.dynamic as { lastRunAt?: number }).lastRunAt = Date.now();
+        return { ok: true, status: 200, json: async () => ({ groupId: 'g1' }) };
+      }
+      if (url.includes('exchangeInfo')) {
+        return { ok: true, status: 200, json: async () => ({ symbols: [{ symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', status: 'TRADING' }] }) };
+      }
+      return baseFetch(url, init);
+    });
+    vi.stubGlobal('fetch', dynamicFetch);
+    const { view } = render({ scope: { kind: 'workspace', workspace: '/w', sessionId: 's' } });
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(runs).toBe(1);
+    view.unmount();
+  });
+
+});
+
+/**
+ * 三个顶层分组 + 每个分组一条 membership。分组排序用例要能证明:换的只是顺序,
+ * 分组 id/名称与每条自选都还是原来那条。
+ */
+function orderingDocument(): WatchlistDocument {
+  return {
+    schemaVersion: 2,
+    revision: 7,
+    createdAt: 1,
+    updatedAt: 1,
+    groups: [
+      { id: 'g1', name: '核心', parentId: null, order: 0 },
+      { id: 'g2', name: '科技', parentId: null, order: 1 },
+      { id: 'g3', name: '能源', parentId: null, order: 2 },
+    ],
+    items: [
+      { id: 'i-0', instrumentId: 'cn:0' as never, groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'i-1', instrumentId: 'cn:1' as never, groupId: 'g2', order: 0, addedAt: 1 },
+      { id: 'i-2', instrumentId: 'cn:2' as never, groupId: 'g3', order: 0, addedAt: 1 },
+    ],
+  };
+}
+
+/** 设置面板里的分组行(顺序就是显示顺序)。 */
+function groupRows(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>('.dsh-invest-watchlist-settings-watchlist')];
+}
+
+/** 设置面板里某个分组的那一行。 */
+function groupRow(id: string): HTMLElement | null {
+  return groupRows().find((one) => one.getAttribute('data-group-id') === id) ?? null;
+}
+
+/** 分组行的 id 顺序。 */
+function groupRowIds(): Array<string | null> {
+  return groupRows().map((one) => one.getAttribute('data-group-id'));
+}
+
+/** 「首先打开」下拉。 */
+function opensFirstSelect(): HTMLSelectElement | null {
+  return document.querySelector('[data-testid="settings-open-group"]');
+}
+
+/**
+ * 一次 HTML5 拖动。
+ *
+ * 与工具栏排序同款:Firefox 只有在 dragstart 里真写过数据才开始拖,所以替身
+ * dataTransfer 必须存在,顺便把写入的载荷钉住。
+ */
+async function dragGroup(from: HTMLElement | null, to: HTMLElement | null) {
+  const dataTransfer = { effectAllowed: '', setData: vi.fn() };
+  await flush(() => {
+    const event = new Event('dragstart', { bubbles: true });
+    Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+    from?.dispatchEvent(event);
+  });
+  await flush(() => {
+    to?.dispatchEvent(new Event('dragover', { bubbles: true }));
+    to?.dispatchEvent(new Event('drop', { bubbles: true }));
+  });
+  return dataTransfer;
+}
+
+/** 最近一次「整份替换」写进服务端的文档(分组排序只该走这一条写路径)。 */
+function lastDocumentBody(fake: ReturnType<typeof makeFetch>): WatchlistDocument | undefined {
+  for (const call of [...fake.calls].reverse()) {
+    if (call.method !== 'PUT') continue;
+    const body = call.body as { document?: WatchlistDocument } | undefined;
+    if (body?.document !== undefined) return body.document;
+  }
+  return undefined;
+}
+
+describe('自选分组:首先打开', () => {
+  it('存着的分组存在时,挂着就选中它', async () => {
+    seedTablePrefs({ openGroupId: 'g2' });
+    makeFetch(baseDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    // 选中的是 g2:分组按钮显示它的名字,表格里只剩 g2 那一行。
+    expect(part(view, 'group-select')?.textContent).toContain('科技');
+    expect(part(view, 'rows')?.textContent).toBe('1');
+    view.unmount();
+  });
+
+  it('存着的分组不在了就回到全部,并把那条过期的 id 清掉', async () => {
+    seedTablePrefs({ openGroupId: 'g-gone' });
+    makeFetch(baseDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(part(view, 'group-select')?.textContent).toContain(DICT_EN['group.all']);
+    expect(part(view, 'rows')?.textContent).toBe('2');
+    // 「忽略」不够:再打开一次也不该继续拿着一只已经不存在的手去指。
+    expect(readTablePrefs().openGroupId).toBe('');
+    view.unmount();
+  });
+
+  it('只应用一次:用户之后换分组,下一次文档刷新不会把它抢回去', async () => {
+    seedTablePrefs({ openGroupId: 'g2' });
+    const fake = makeFetch(baseDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'group-select')?.textContent).toContain('科技');
+
+    await chooseGroup(view, 'g1');
+    /*
+     * 一次刷新会换一份文档对象(引用变),effect 因此真的会再跑一遍 ——
+     * 没有「只应用一次」的闸门时,这里会被抢回 g2。
+     */
+    fake.setNextRead({
+      ok: true,
+      status: 200,
+      json: async () => ({ document: baseDocument(), revision: 1, source: 'file' }),
+    });
+    await click(part(view, 'refresh-button'));
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(part(view, 'group-select')?.textContent).toContain('核心');
+    view.unmount();
+  });
+});
+
+describe('自选分组:设置面板', () => {
+  it('「首先打开」下拉绑定 openGroupId,也可以选回全部;分组计数不变', async () => {
+    makeFetch(baseDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.watchlists');
+
+    const select = opensFirstSelect();
+    expect(select).not.toBeNull();
+    expect(select?.value).toBe('');
+    // 第一项是「全部分组」,后面每个分组一项(显示顺序 = order/name)。
+    expect([...(select?.options ?? [])].map((one) => one.textContent))
+      .toEqual([DICT_EN['tableSettings.opensFirstAll'], '核心', '科技']);
+    // 每个分组各有一条自选:计数照旧,排序与下拉都不该动它。
+    for (const [index, name] of ['核心', '科技'].entries()) {
+      expect(groupRows()[index]?.textContent).toContain(name);
+      expect(groupRows()[index]?.textContent).toContain('1');
+    }
+
+    await choose(select as Element, 'g2');
+    expect(readTablePrefs().openGroupId).toBe('g2');
+    await choose(select as Element, '');
+    expect(readTablePrefs().openGroupId).toBe('');
+    view.unmount();
+  });
+
+  it('存着的分组已经没了:下拉显示「全部分组」,不画一个不存在的选中项', async () => {
+    seedTablePrefs({ openGroupId: 'g-gone' });
+    makeFetch(baseDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.watchlists');
+
+    expect(opensFirstSelect()?.value).toBe('');
+    view.unmount();
+  });
+
+  it('拖动分组行:按落点顺序整份写回,分组字段与每条自选原封不动', async () => {
+    const fake = makeFetch(orderingDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.watchlists');
+    expect(groupRowIds()).toEqual(['g1', 'g2', 'g3']);
+
+    // 把「能源」拖到第一行:落点是目标的位置,不是目标前面/后面。
+    const dataTransfer = await dragGroup(groupRow('g3'), groupRow('g1'));
+    expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'g3');
+    expect(dataTransfer.effectAllowed).toBe('move');
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+    const written = lastDocumentBody(fake);
+    expect(written).not.toBeUndefined();
+    // 顺序 = 落点顺序,order = 下标。
+    expect(written?.groups.map((group) => group.id)).toEqual(['g3', 'g1', 'g2']);
+    expect(written?.groups.map((group) => group.order)).toEqual([0, 1, 2]);
+    // 换的只是顺序:id/名称/父级都还是原来那条。
+    expect(written?.groups.map((group) => [group.id, group.name, group.parentId])).toEqual([
+      ['g3', '能源', null],
+      ['g1', '核心', null],
+      ['g2', '科技', null],
+    ]);
+    // 每条 membership 一字不动(membership id、所属分组、组内顺序都不变)。
+    expect(written?.items).toEqual(orderingDocument().items);
+    // revision 原样带上,不在本地自增 —— 它同时是这次写入的 baseRevision。
+    expect(written?.revision).toBe(7);
+    expect(written?.schemaVersion).toBe(2);
+
+    // 面板跟着新顺序画。
+    expect(groupRowIds()).toEqual(['g3', 'g1', 'g2']);
+    view.unmount();
+  });
+
+  it('Alt+↑/↓ 也能排序;两端不越界', async () => {
+    const fake = makeFetch(orderingDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.watchlists');
+
+    const nudge = async (id: string, key: 'ArrowUp' | 'ArrowDown'): Promise<void> => {
+      await flush(() => {
+        groupRow(id)?.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true }));
+      });
+    };
+
+    // 第一项再上移、最后一项再下移都不写。
+    await nudge('g1', 'ArrowUp');
+    await nudge('g3', 'ArrowDown');
+    expect(lastDocumentBody(fake)).toBeUndefined();
+
+    await nudge('g2', 'ArrowUp');
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(lastDocumentBody(fake)?.groups.map((group) => group.id)).toEqual(['g2', 'g1', 'g3']);
+    expect(groupRowIds()).toEqual(['g2', 'g1', 'g3']);
+    view.unmount();
+  });
+
+  it('拖到原位不写;applyGroupOrder 忽略未知 id 与重复、顺序没变时返回 undefined', async () => {
+    const fake = makeFetch(orderingDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.watchlists');
+
+    await dragGroup(groupRow('g2'), groupRow('g2'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(lastDocumentBody(fake)).toBeUndefined();
+
+    const groups: readonly WatchlistGroup[] = orderingDocument().groups;
+    // 顺序没变(含重复 id)→ 不写:一次没改变任何东西的拖动不该产生一次写入。
+    expect(applyGroupOrder(groups, ['g1', 'g2', 'g3'])).toBeUndefined();
+    expect(applyGroupOrder(groups, ['g1', 'g2', 'g3', 'g3'])).toBeUndefined();
+    // 未知 id 被丢掉,重复只认第一次出现。
+    const reordered = applyGroupOrder(groups, ['g2', 'nope', 'g2', 'g1', 'g3']);
+    expect(reordered?.map((group) => group.id)).toEqual(['g2', 'g1', 'g3']);
+    expect(reordered?.map((group) => group.order)).toEqual([0, 1, 2]);
+    // 只给一部分时,漏掉的分组按当前顺序补在后面:整组消失比顺序难看糟得多。
+    expect(applyGroupOrder(groups, ['g3'])?.map((group) => group.id))
+      .toEqual(['g3', 'g1', 'g2']);
+    view.unmount();
   });
 });

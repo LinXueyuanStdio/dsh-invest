@@ -165,6 +165,9 @@ import {
   type TablePrefs,
 } from '../table-prefs.ts';
 import { AddSymbolDialog } from './add-symbol-dialog.tsx';
+import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
+import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
+import { loadDynamicCandidates } from '../candidates.ts';
 import { ContextMenu } from './context-menu.tsx';
 import {
   createRowActions,
@@ -322,14 +325,14 @@ const META_SEPARATOR = ' · ';
  * @param groups - 全部分组。
  * @returns `id` 与显示名。
  */
-function groupOptions(groups: readonly WatchlistGroup[]): Array<{ id: string; label: string }> {
-  const options: Array<{ id: string; label: string }> = [];
+function groupOptions(groups: readonly WatchlistGroup[]): Array<{ id: string; label: string; dynamic: boolean }> {
+  const options: Array<{ id: string; label: string; dynamic: boolean }> = [];
   const layer = (parentId: string | null, depth: number): void => {
     const level = groups
       .filter((group) => (group.parentId ?? null) === parentId)
       .sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name));
     for (const group of level) {
-      options.push({ id: group.id, label: `${depth === 0 ? '' : '└ '}${group.name}` });
+      options.push({ id: group.id, label: `${depth === 0 ? '' : '└ '}${group.dynamic === undefined ? '' : '⚡ '}${group.name}`, dynamic: group.dynamic !== undefined });
       layer(group.id, depth + 1);
     }
   };
@@ -354,6 +357,23 @@ function viewGroupIds(groups: readonly WatchlistGroup[], groupId: string): Reado
     if (group.parentId === groupId) ids.add(group.id);
   }
   return ids;
+}
+
+/**
+ * 动态分组的上次更新时间：当天只显示时分，跨天显示日期+时分。
+ * @param at - epoch ms。
+ * @param locale - 语言。
+ * @returns 展示文本。
+ */
+function dynamicTime(at: number, locale: string): string {
+  const date = new Date(at);
+  const now = new Date();
+  const sameDay = date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate();
+  return date.toLocaleString(locale === 'zh' ? 'zh-CN' : 'en-US', sameDay
+    ? { hour: '2-digit', minute: '2-digit' }
+    : { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 /** 表格筛选(资产类别/交易所/市场类型/置顶)。 */
@@ -552,6 +572,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [rowModeLayout, setRowModeLayout] = useState({ left: 0, width: ROW_MODE_MENU_WIDTH });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [dynamicOpen, setDynamicOpen] = useState(false);
+  const [dynamicBusy, setDynamicBusy] = useState(false);
+  const [dynamicError, setDynamicError] = useState<string | undefined>(undefined);
   /**
    * 表格呈现偏好(外观 + 工具栏):挂载时读一次 `localStorage`,每次改都写回。
    *
@@ -656,6 +679,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     sessionId: () => props.sessionId,
   }), [props.sessionId]);
   const store = useMemo(() => createWatchlistStore({ api, refreshSec: prefs.refreshSec }), [api]);
+  const dynamicApi = useMemo(() => createDynamicApi({
+    fetcher: browserFetch,
+    sessionId: () => props.sessionId,
+  }), [props.sessionId]);
+
   useEffect(() => {
     let cancelled = false;
     void api.settings().then((settings) => {
@@ -741,6 +769,65 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       .filter((item) => matchesFilter(item, filter));
     return sortItems(filtered, state.quotes, document.labels, sortKind, sort.dir);
   }, [document, q, activeGroup, state.quotes, sortKind, sort.dir, filter]);
+
+  /** 当前选中的动态分组定义（普通分组为 undefined）。 */
+  const activeDynamic = useMemo(() => {
+    const group = (document?.groups ?? []).find((one) => one.id === groupId);
+    return group?.dynamic;
+  }, [document, groupId]);
+
+  /**
+   * 跑一次指定动态分组。候选池每次都重新读真实行情；模型只从候选池里选，
+   * 服务端再校验一次。auto 与手动共用这一条路径。
+   */
+  const runGroupDynamic = useCallback(async (group: WatchlistGroup | undefined): Promise<void> => {
+    const dynamic = group?.dynamic;
+    if (group === undefined || dynamic === undefined || dynamicBusy) return;
+    setDynamicBusy(true);
+    setDynamicError(undefined);
+    try {
+      const candidates = await loadDynamicCandidates(
+        api,
+        props.scope.kind === 'global' ? 'global' : 'workspace',
+      );
+      if (candidates.length === 0) {
+        setDynamicError(t('dynamic.candidatesFailed'));
+        return;
+      }
+      const result = await dynamicApi.run({
+        ...inputFromDynamic(dynamic, candidates),
+        groupId: group.id,
+      });
+      if (!result.ok) setDynamicError(result.message);
+      await store.refresh();
+    } finally {
+      setDynamicBusy(false);
+    }
+  }, [api, dynamicApi, dynamicBusy, props.scope.kind, store, t]);
+
+  /** 当前分组的刷新按钮。 */
+  const refreshDynamic = useCallback(async (): Promise<void> => {
+    const group = (document?.groups ?? []).find((one) => one.id === activeGroup);
+    await runGroupDynamic(group);
+  }, [activeGroup, document, runGroupDynamic]);
+
+  /**
+   * 自动更新：面板可见时，为**所有**到期的动态分组排一个最近的定时器。
+   * 这样切到别的分组也继续更新；面板关闭/离线时停表（不补发错过的周期）。
+   */
+  useEffect(() => {
+    if (!props.visible) return undefined;
+    const due = (document?.groups ?? []).flatMap((group): Array<{ group: WatchlistGroup; at: number }> => {
+      const dynamic = group.dynamic;
+      if (dynamic === undefined || !dynamic.autoRefresh) return [];
+      return [{ group, at: (dynamic.lastRunAt ?? 0) + dynamic.intervalSec * 1_000 }];
+    }).sort((a, b) => a.at - b.at);
+    const first = due[0];
+    if (first === undefined) return undefined;
+    if (first.at <= Date.now()) { void runGroupDynamic(first.group); return undefined; }
+    const timer = setTimeout(() => { void runGroupDynamic(first.group); }, Math.max(1_000, first.at - Date.now()));
+    return () => { clearTimeout(timer); };
+  }, [document, props.visible, runGroupDynamic]);
   /*
    * 行模式是**视图层**的变换,排在排序之后:聚合/分组都不改变 membership,也不
    * 改文档。聚合的代表行是第一行(视图顺序),见 grouping.ts 的规则。
@@ -1748,11 +1835,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
           role: 'menuitemradio',
           'data-group-id': option.id,
           'aria-checked': activeGroup === option.id,
-          className: `dsh-invest-watchlist-group-menu-item${activeGroup === option.id ? ' is-active' : ''}`,
+          className: `dsh-invest-watchlist-group-menu-item${activeGroup === option.id ? ' is-active' : ''}${option.dynamic ? ' is-dynamic' : ''}`,
           onClick: () => { setGroupId(option.id); closeGroup(false); },
         }, createElement('span', null, option.label),
         createElement('span', null, String(document?.items.filter((item) => item.groupId === option.id).length ?? 0)))),
         createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }),
+        createElement('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'dsh-invest-watchlist-group-menu-item is-action',
+          'data-testid': 'group-dynamic-new',
+          onClick: () => { closeGroup(false); setDynamicOpen(true); },
+        }, `+ ${t('dynamic.new')}`),
         groupDraft === null
           ? createElement('button', {
             type: 'button',
@@ -2063,6 +2157,36 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClick: () => { void store.refresh(); },
     }, t('surface.retry'))
     : null),
+  activeDynamic === undefined ? null : createElement('div', {
+    className: 'dsh-invest-watchlist-dynamic-bar',
+    'data-testid': 'dynamic-bar',
+  },
+  createElement('span', {
+    className: 'dsh-invest-watchlist-dynamic-bar-title',
+    title: activeDynamic.rationale,
+  }, `⚡ ${t('dynamic.bar')}`),
+  createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-time' },
+    `${t('dynamic.lastUpdate')}: ${activeDynamic.lastRunAt === undefined
+      ? t('dynamic.never')
+      : dynamicTime(activeDynamic.lastRunAt, locale)}`),
+  activeDynamic.autoRefresh
+    ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-auto' },
+      t('dynamic.autoEvery', { period: activeDynamic.intervalSec >= 86_400
+        ? '24h'
+        : activeDynamic.intervalSec >= 21_600 ? '6h' : activeDynamic.intervalSec >= 3_600 ? '1h' : '15m' }))
+    : null,
+  activeDynamic.lastStatus === 'error'
+    ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error', title: activeDynamic.lastError },
+      t('dynamic.failed'))
+    : null,
+  dynamicError === undefined ? null : createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error' }, dynamicError),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-button',
+    'data-testid': 'dynamic-refresh',
+    disabled: dynamicBusy,
+    onClick: () => { void refreshDynamic(); },
+  }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh'))),
   createElement('div', { className: 'dsh-invest-watchlist-content' },
     createElement('div', { className: 'dsh-invest-watchlist-main' },
       createElement('div', { className: 'dsh-invest-watchlist-table', ref: tableRef },
@@ -2106,7 +2230,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
               'data-testid': 'detail-hint',
             }, t('surface.selectHint'))
           : detailContent)),
-  props.showAddBar === false ? null : createElement('div', { className: 'dsh-invest-watchlist-add' },
+  props.showAddBar === false || activeDynamic !== undefined ? null : createElement('div', { className: 'dsh-invest-watchlist-add' },
     createElement('input', {
       className: 'dsh-invest-watchlist-search',
       value: draft,
@@ -2133,6 +2257,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       // 菜单关掉后焦点回网格:否则按一次 Esc 焦点就掉到 body 上,方向键没人接。
       onClose: () => { setMenu(null); focusGrid(); },
     }),
+  dynamicOpen
+    ? createPortal(createElement(DynamicGroupDialog, {
+      t,
+      api,
+      dynamicApi,
+      scope: props.scope.kind === 'global' ? 'global' : 'workspace',
+      onCreated: (id) => {
+        setDynamicOpen(false);
+        setGroupId(id);
+        notify(t('dynamic.created'));
+        void store.refresh();
+      },
+      onClose: () => setDynamicOpen(false),
+    }), globalThis.document.body)
+    : null,
   addOpen
     ? createPortal(createElement(AddSymbolDialog, {
       t,
