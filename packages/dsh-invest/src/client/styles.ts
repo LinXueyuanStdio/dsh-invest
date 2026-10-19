@@ -3302,6 +3302,32 @@ const CSS = `
 
 
 
+
+.dsh-invest-run-trigger-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dsh-invest-run-trigger-form input,
+.dsh-invest-run-trigger-form select {
+  min-width: 0;
+  flex: 1;
+  height: 24px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 10px;
+}
+
+.dsh-invest-run-trigger-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .dsh-invest-run-page {
   display: grid;
   gap: 8px;

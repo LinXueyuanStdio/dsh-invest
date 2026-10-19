@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import type { AccountSummary, PositionView, TradingRun } from '../../shared/trading/index.ts';
+import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
@@ -72,6 +72,12 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
   const [log, setLog] = useState<readonly Record<string, unknown>[]>([]);
   const [decisions, setDecisions] = useState<readonly Record<string, unknown>[]>([]);
   const [openOrders, setOpenOrders] = useState<readonly Record<string, unknown>[]>([]);
+  const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
+  const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
+  const [triggerInstrument, setTriggerInstrument] = useState('BTC/USDT');
+  const [triggerThreshold, setTriggerThreshold] = useState('100');
+  const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
+  const [triggerDirection, setTriggerDirection] = useState<'above' | 'below'>('above');
   const [killed, setKilled] = useState(false);
   const [tab, setTab] = useState<'log' | 'decisions'>('log');
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
@@ -122,12 +128,16 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
       client.readRunJournal(runId, 'transactions', 20),
       client.readRunJournal(runId, 'events', 20),
       client.openOrders(runId),
-    ]).then(([nextReport, nextLog, nextDecisions, nextOrders]) => {
+      client.listTriggers(runId),
+      client.listTriggerStates(runId),
+    ]).then(([nextReport, nextLog, nextDecisions, nextOrders, nextTriggers, nextStates]) => {
       if (cancelled) return;
       setReport(nextReport);
       setLog(nextLog.records);
       setDecisions(nextDecisions.records);
       setOpenOrders(nextOrders as Array<Record<string, unknown>>);
+      setTriggers(nextTriggers);
+      setTriggerStates(nextStates);
     }).catch((caught: unknown) => { if (!cancelled) setError(messageOf(caught, t)); });
     return () => { cancelled = true; };
   }, [client, runId, factsNonce, t]);
@@ -186,6 +196,14 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
     }, outcome === 'allowed-once' ? 'trading.order.placed' : 'trading.order.rejected');
   }
 
+  function addTrigger(event: FormEvent): void {
+    event.preventDefault();
+    void perform(() => client!.addTrigger({
+      runId, instrumentId: triggerInstrument, kind: triggerKind, threshold: Number(triggerThreshold),
+      ...(triggerKind === 'price.cross' ? { direction: triggerDirection } : {}), cooldownMs: 60_000,
+    }), 'trading.trigger.added');
+  }
+
   function toggleKill(): void {
     /* v8 ignore next -- 按钮只在 run 存在时渲染。 */
     if (run === undefined) return;
@@ -241,6 +259,24 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
                     {positions.length === 0 ? <tr><td colSpan={4} className="dsh-invest-trade-muted">{t('trading.positions.empty')}</td></tr> : null}
                   </tbody>
                 </table>
+              </section>
+
+              <section className="dsh-invest-run-card">
+                <h3>{t('trading.triggers')}</h3>
+                <form className="dsh-invest-run-trigger-form" onSubmit={addTrigger}>
+                  <input aria-label={t('trading.order.instrument')} value={triggerInstrument} onChange={(event) => { setTriggerInstrument(event.target.value); }} />
+                  <select aria-label={t('trading.trigger.kind')} value={triggerKind} onChange={(event) => { setTriggerKind(event.target.value as 'price.cross' | 'pct.change'); }}><option value="price.cross">price.cross</option><option value="pct.change">pct.change</option></select>
+                  <input aria-label={t('trading.trigger.threshold')} value={triggerThreshold} inputMode="decimal" onChange={(event) => { setTriggerThreshold(event.target.value); }} />
+                  {triggerKind === 'price.cross' ? <select aria-label={t('trading.trigger.direction')} value={triggerDirection} onChange={(event) => { setTriggerDirection(event.target.value as 'above' | 'below'); }}><option value="above">above</option><option value="below">below</option></select> : null}
+                  <button type="submit" disabled={busy || triggerInstrument.trim() === '' || Number(triggerThreshold) <= 0}>{t('trading.trigger.add')}</button>
+                </form>
+                <ul className="dsh-invest-run-list">
+                  {triggers.map((trigger) => {
+                    const state = triggerStates.find((item) => item.id === trigger.id);
+                    return <li key={trigger.id}><span>{trigger.instrumentId} · {trigger.kind} {String(trigger.threshold)}</span><span className="dsh-invest-run-trigger-actions">{state === undefined ? null : <span className="dsh-invest-trade-muted">{t('trading.trigger.fired', { count: state.fireCount })}</span>}<button type="button" disabled={busy} onClick={() => { void perform(() => client!.removeTrigger(trigger.id), 'trading.trigger.removed'); }}>{t('trading.trigger.remove')}</button></span></li>;
+                  })}
+                  {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.trigger.empty')}</li> : null}
+                </ul>
               </section>
 
               <section className="dsh-invest-run-card">
