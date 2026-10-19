@@ -21,8 +21,14 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await addSymbol(page, 'BTCUSDT');
     await addSymbol(page, 'ETHUSDT');
 
-    // 切到核心图表页。
-    await page.getByText('投资', { exact: true }).first().click();
+    // 切到核心图表页:右侧栏可能只有「自选」tab,先点「+」再选「投资」。
+    const investTab = page.getByText(/^投资$|^Invest$/).first();
+    if (await investTab.count() === 0) {
+      const addTab = page.getByRole('button', { name: /新标签页|New tab/ }).first();
+      if (await addTab.count()) await addTab.click();
+      await page.waitForTimeout(500);
+    }
+    await page.getByText(/^投资$|^Invest$/).first().click();
     await expect(page.locator('body')).toContainText(/数据源|Data source/, { timeout: 20_000 });
 
     // 图表工具栏上的「自选」侧栏按钮（不是自选 tab 里的分组按钮）。
