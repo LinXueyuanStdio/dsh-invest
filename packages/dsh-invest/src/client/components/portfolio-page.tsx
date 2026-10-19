@@ -344,6 +344,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     void perform(async () => {
       const result = await client!.testAccount(accountId);
       if (!result.ok) throw new Error(result.message ?? result.code ?? 'probe failed');
+      if (result.state !== 'connected') throw new Error(t('trading.account.notConnected', { state: result.state ?? 'unknown' }));
     }, 'trading.account.tested');
   }
 
