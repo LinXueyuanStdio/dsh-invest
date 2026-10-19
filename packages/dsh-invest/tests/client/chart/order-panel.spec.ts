@@ -1199,3 +1199,46 @@ it('标的还没读到时不发单', async () => {
   expect(body.textContent).toContain('还没有读到当前标的');
   expect(calls.some((call) => call.startsWith('placeOrder'))).toBe(false);
 });
+
+it('高级菜单展示合约订单类型但都不可用', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const menu = body.querySelector('[data-testid="order-panel-advanced-menu"]') as HTMLElement;
+  expect(menu.hidden).toBe(true);
+  (body.querySelector('[data-testid="order-panel-advanced"]') as HTMLButtonElement).click();
+  expect(menu.hidden).toBe(false);
+  expect(menu.textContent).toContain('止损限价');
+  expect(menu.textContent).toContain('当前执行器只支持限价单');
+  expect([...menu.querySelectorAll('button')].every((item) => (item as HTMLButtonElement).disabled)).toBe(true);
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  expect(menu.hidden).toBe(true);
+  (body.querySelector('[data-testid="order-panel-advanced"]') as HTMLButtonElement).click();
+  expect(menu.hidden).toBe(false);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  expect(menu.hidden).toBe(true);
+  (body.querySelector('[data-testid="order-panel-advanced"]') as HTMLButtonElement).click();
+  expect(menu.hidden).toBe(false);
+  (body.querySelector('[data-testid="order-panel-advanced"]') as HTMLButtonElement).click();
+  expect(menu.hidden).toBe(true);
+});
+
+it('止盈止损与订单选项是禁用行', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const tpsl = body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLElement;
+  const options = body.querySelector('[data-testid="order-panel-options"]') as HTMLElement;
+  expect(tpsl.getAttribute('aria-disabled')).toBe('true');
+  expect(tpsl.textContent).toContain('止盈 / 止损');
+  expect(options.getAttribute('aria-disabled')).toBe('true');
+  expect(options.textContent).toContain('订单选项');
+});
