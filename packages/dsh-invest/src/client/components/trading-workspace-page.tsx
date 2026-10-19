@@ -15,6 +15,7 @@ import { getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { PortfolioPage } from './portfolio-page.tsx';
+import { RunWorkspace } from './run-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
 import { StrategyList } from './strategy-list.tsx';
 import { TradingHeader } from './trading-header.tsx';
@@ -78,7 +79,7 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
 
   if (view.kind === 'run' && found !== undefined && strategy !== undefined) {
     return (
-      <div className="dsh-invest-workspace-page">
+      <div className="dsh-invest-workspace-page dsh-invest-trade-root">
         <TradingHeader
           t={t}
           view={view}
@@ -94,7 +95,7 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
             }
           }}
         />
-        <PortfolioPage t={t} api={client} initialRunId={view.runId} embedded />
+        <RunWorkspace t={t} api={client} runId={view.runId} />
       </div>
     );
   }

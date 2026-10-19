@@ -33,7 +33,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
-    expect(view.query('.dsh-invest-trade-section')).not.toBeNull();
+    expect(view.query('.dsh-invest-run-page')).not.toBeNull();
     expect(view.query('[data-testid="trading-activity"]')).not.toBeNull();
     expect(view.query('[data-testid="trading-manual-order"]')).not.toBeNull();
     (view.query('[data-testid="trading-activity"]') as HTMLButtonElement).click();

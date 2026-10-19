@@ -568,6 +568,24 @@ export const DICT_ZH = {
 
   'window.close': '关闭窗口',
   'window.orphan': '这个窗口的类型已经被注销了。窗口本身留着 —— 里面的状态还在,把它拖到一边或关掉都行。',
+  'trading.instrument': '标的',
+  'trading.side': '方向',
+  'trading.buy': '买入',
+  'trading.sell': '卖出',
+  'trading.price': '价格',
+  'trading.qty': '数量',
+  'trading.avgPrice': '均价',
+  'trading.pnl': '盈亏',
+  'trading.reduceOnly': '只减仓',
+  'trading.kill.switch': '熔断开关',
+  'trading.run.log': '日志',
+  'trading.run.decision': '决策',
+  'trading.run.noEvents': '还没有事件。',
+  'trading.run.notRunning': 'Run 未运行。',
+  'trading.run.executionMode': '执行方式',
+  'trading.run.status': '状态',
+  'trading.metric.exposure': '敞口',
+  'trading.mode.paper': '模拟盘',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */
