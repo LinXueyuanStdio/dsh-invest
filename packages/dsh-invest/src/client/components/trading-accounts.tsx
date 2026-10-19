@@ -246,9 +246,12 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
   return (
     <li className="dsh-invest-account-row">
       <div className="dsh-invest-account-row-head">
-        <span>
-          {account.label}
-          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {account.state === undefined ? t('trading.account.state.none') : t(`trading.account.state.${account.state}`)}</span>
+        <span className="dsh-invest-account-meta">
+          <span>{account.label}</span>
+          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode}</span>
+          <span className={`dsh-invest-account-state is-${account.state ?? 'none'}`}>
+            {account.state === undefined ? t('trading.account.state.none') : t(`trading.account.state.${account.state}`)}
+          </span>
         </span>
         <span className="dsh-invest-trade-actions">
           <button type="button" onClick={() => { setConfirmingRemove(false); setEditing(true); }}><Pencil size={11} aria-hidden="true" /> {t('trading.account.edit')}</button>
