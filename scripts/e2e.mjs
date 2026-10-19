@@ -21,7 +21,6 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startMarketServer } from '../e2e/watchlist/market-server.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
@@ -139,7 +138,6 @@ async function main() {
   // 这样默认工作区自动创建且隔离，不需要用户手选工作区。
   const documents = join(home, 'documents');
   const workspace = join(documents, 'deepseek-harness', 'default-workspace');
-  const market = await startMarketServer();
   let dsh;
   let exitCode = 1;
   try {
@@ -151,7 +149,7 @@ async function main() {
         builtins: [{
           id: 'binance',
           label: 'Binance',
-          baseUrl: market.url,
+          baseUrl: 'https://data-api.binance.vision',
           enabled: true,
           proxy: { mode: 'none', url: '' },
         }],
@@ -176,7 +174,6 @@ async function main() {
     const appUrl = await dsh.url;
     console.log(`\n[e2e] DSH: ${appUrl}`);
     console.log(`[e2e] workspace: ${workspace}`);
-    console.log(`[e2e] market: ${market.url}`);
 
     const playwrightArgs = ['exec', 'playwright', 'test', '--config', join(ROOT, 'playwright.config.ts')];
     // 只跑某个目录（CI 的 watchlist workflow 用），不传则跑 e2e/ 下全部故事。
@@ -201,7 +198,6 @@ async function main() {
     if (dsh !== undefined) console.error(`\n[e2e] dsh 输出:\n${dsh.output()}`);
   } finally {
     await stopChild(dsh?.child);
-    await market.close();
     if (process.env.DSH_E2E_KEEP === '1') {
       console.log(`[e2e] 保留现场: home=${home} workspace=${workspace}`);
     } else {
