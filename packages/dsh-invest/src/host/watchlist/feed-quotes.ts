@@ -203,6 +203,7 @@ async function quoteOf(
   const pct = prevClose === 0 ? 0 : (chg / prevClose) * 100;
   const asOf = lastMinute?.time ?? lastDaily.time;
   const volume = lastDaily.volume;
+  const quoteVolume = lastDaily.quoteVolume;
 
   return {
     instrumentId: requested as never,
@@ -217,8 +218,10 @@ async function quoteOf(
     high: lastDaily.high,
     low: lastDaily.low,
     ...(volume === undefined ? {} : { volume }),
-    // 成交额是**近似**值:feed 只给基础货币量,换算成计价货币要靠当前价。
-    ...(volume === undefined ? {} : { amount: volume * price }),
+    // 优先用交易所的计价货币成交额(Binance quoteVolume);没有才用 volume×price 近似。
+    ...(quoteVolume !== undefined
+      ? { amount: quoteVolume }
+      : volume === undefined ? {} : { amount: volume * price }),
     ...(spark.length === 0 ? {} : { spark }),
     providerId: FEED_QUOTE_SOURCE_ID,
     asOf,

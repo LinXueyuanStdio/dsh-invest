@@ -75,6 +75,8 @@ function makeFeed(options: {
   readonly dailyCloses?: readonly [number, number, number];
   readonly emptyDaily?: boolean;
   readonly noVolume?: boolean;
+  /** 今日日线的计价货币成交额(Binance quoteVolume)。 */
+  readonly dailyQuoteVolume?: number;
   readonly calls?: FeedQuery[];
 } = {}): HostFeed {
   const calls = options.calls ?? [];
@@ -92,7 +94,9 @@ function makeFeed(options: {
         const closes = options.dailyCloses;
         const bars = (options.emptyDaily === true
           ? []
-          : dailyBars().map((bar) => (options.noVolume === true ? { ...bar, volume: undefined } : bar)))
+          : dailyBars().map((bar) => (options.dailyQuoteVolume !== undefined && bar.time === BASE
+            ? { ...bar, quoteVolume: options.dailyQuoteVolume }
+            : options.noVolume === true ? { ...bar, volume: undefined } : bar)))
           .map((bar, index) => (closes === undefined ? bar : { ...bar, close: closes[index] ?? bar.close }));
         if (options.todayOnlyDaily === true) return { asOf: FRESH, bars: bars.slice(-1) };
         /*
@@ -183,6 +187,14 @@ describe('真实行情', () => {
     expect(quote.low).toBe(19_800);
     expect(quote.volume).toBe(12.5);
     expect(quote.amount).toBeCloseTo(12.5 * 20_094, 6);
+  });
+
+  it('优先用交易所给的计价成交额,而不是 volume×price', async () => {
+    const { runtime } = makeRuntime({ feed: makeFeed({ dailyQuoteVolume: 999_999 }) });
+    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
+    expect(quote.volume).toBe(12.5);
+    expect(quote.amount).toBe(999_999);
   });
 
   it('asOf 是最后一根 bar 的开盘时间,不是取数时间', async () => {

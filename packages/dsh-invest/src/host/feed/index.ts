@@ -40,6 +40,8 @@ export interface FeedBar {
   low: number;
   close: number;
   volume?: number;
+  /** 计价货币成交额(交易所给的原生字段;没有时由调用方按 volume×price 近似)。 */
+  quoteVolume?: number;
 }
 
 /** 一次读取请求。`venue` 是 venue id(路由里的 `:venue`)。 */
