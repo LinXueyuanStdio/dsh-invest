@@ -286,12 +286,20 @@ export async function createRun(
 /** 启动最新创建的 Run；start 按钮有 testid 时优先用它，没有时按名字找。 */
 export async function startRun(page: Page): Promise<void> {
   await page.waitForTimeout(600);
-  const root = page.locator('.dsh-invest-trade-root');
-  const byTestId = page.locator('[data-testid$="-start"]').first();
-  if (await byTestId.count() > 0) {
-    await byTestId.click({ timeout: 8000 });
+  // 新工作区在管理工作区里只建 Run；先打开 Run 页，再点它自己的 Start。
+  const open = page.locator('[data-testid^="manage-run-open-"]').last();
+  if (await open.isVisible().catch(() => false)) {
+    await open.click();
+    await expect(page.getByTestId('run-start')).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('run-start').click();
   } else {
-    await root.getByRole('button', { name: /^(启动|Start)$/i }).first().click({ timeout: 8000 });
+    const root = page.locator('.dsh-invest-trade-root');
+    const byTestId = page.locator('[data-testid$="-start"]').first();
+    if (await byTestId.count() > 0) {
+      await byTestId.click({ timeout: 8000 });
+    } else {
+      await root.getByRole('button', { name: /^(启动|Start)$/i }).first().click({ timeout: 8000 });
+    }
   }
   // running 的唯一可靠标志是 Pause 出现；Stop 在 created 状态就已经在 DOM 里。
   await expect(page.locator('[data-testid$="-pause"]').first()).toBeVisible({ timeout: 15_000 });
@@ -299,8 +307,11 @@ export async function startRun(page: Page): Promise<void> {
 
 /** 在手工下单里选中新 Run（故事共享工作区时，默认选中的可能是上一个 Run）。 */
 export async function selectRun(page: Page, name: string): Promise<void> {
+  // 旧平铺页有 Run 选择器；新 Run 页已经按 runId 定域，不需要再选。
   const picker = page.getByLabel(/Select a run|选择 Run/i).first();
+  if (!(await picker.count() > 0)) return;
   await picker.selectOption({ label: name });
+  await page.waitForTimeout(300);
 }
 
 /** 下 paper 单。 */

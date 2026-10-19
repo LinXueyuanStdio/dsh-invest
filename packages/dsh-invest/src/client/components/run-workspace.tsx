@@ -285,7 +285,7 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
                 </div>
                 <ul className="dsh-invest-run-list">
                   {(tab === 'log' ? log : decisionRecords).slice(0, 12).map((record, index) => (
-                    <li key={index}><span>{String(record['type'] ?? 'event')}</span><span className="dsh-invest-trade-muted">{String((record['fill'] as Record<string, unknown> | undefined)?.['clientOrderId'] ?? record['signalId'] ?? '')}</span></li>
+                    <li key={index}><span>{String(record['type'] ?? 'event')}</span><span className="dsh-invest-trade-muted">{String((record['intent'] as Record<string, unknown> | undefined)?.['instrumentId'] ?? (record['fill'] as Record<string, unknown> | undefined)?.['instrumentId'] ?? (record['fill'] as Record<string, unknown> | undefined)?.['clientOrderId'] ?? record['signalId'] ?? '')} {String((record['intent'] as Record<string, unknown> | undefined)?.['qty'] ?? '')}</span></li>
                   ))}
                   {(tab === 'log' ? log : decisionRecords).length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.noEvents')}</li> : null}
                 </ul>
