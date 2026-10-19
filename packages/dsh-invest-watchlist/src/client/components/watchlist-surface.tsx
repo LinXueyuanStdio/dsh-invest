@@ -1856,10 +1856,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         value: q,
         placeholder: t('surface.search'),
         'aria-label': t('surface.search'),
+        'data-hotbar-key': 'search',
         onChange: (event: { target: { value: string } }) => setQ(event.target.value),
       }),
     ),
-    group: createElement('div', { key: 'group', className: 'dsh-invest-watchlist-toolbar-anchor is-group-anchor' },
+    group: createElement('div', {
+      key: 'group',
+      className: 'dsh-invest-watchlist-toolbar-anchor is-group-anchor',
+      'data-hotbar-key': 'group',
+    },
       createElement('button', {
         type: 'button',
         ref: groupButtonRef,
@@ -1951,7 +1956,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
           className: 'dsh-invest-watchlist-group-menu-item is-action',
           onClick: () => { closeGroup(false); void importDocument(); },
         }, t('group.import'))) : null),
-    filter: createElement('div', { key: 'filter', className: 'dsh-invest-watchlist-toolbar-anchor is-filter-anchor' },
+    filter: createElement('div', {
+      key: 'filter',
+      className: 'dsh-invest-watchlist-toolbar-anchor is-filter-anchor',
+      'data-hotbar-key': 'filter',
+    },
       createElement('button', {
         type: 'button',
         ref: filterButtonRef,
@@ -2048,7 +2057,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
           onClick: () => setFilter((current) => ({ ...current, favoritesOnly: !current.favoritesOnly })),
         }, createElement('span', null, t('filter.favourites')))) : null,
     ),
-    rowmode: createElement('div', { key: 'rowmode', className: 'dsh-invest-watchlist-toolbar-anchor is-rowmode-anchor' },
+    rowmode: createElement('div', {
+      key: 'rowmode',
+      className: 'dsh-invest-watchlist-toolbar-anchor is-rowmode-anchor',
+      'data-hotbar-key': 'rowmode',
+    },
       createElement('button', {
         type: 'button',
         ref: rowModeButtonRef,
@@ -2061,7 +2074,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onClick: toggleRowMode,
       }, createElement(RowModeGlyph, { open: rowModeOpen })),
       rowModeOpen ? rowModeMenu : null),
-    columns: createElement('div', { key: 'columns', className: 'dsh-invest-watchlist-toolbar-anchor is-columns-anchor' },
+    columns: createElement('div', {
+      key: 'columns',
+      className: 'dsh-invest-watchlist-toolbar-anchor is-columns-anchor',
+      'data-hotbar-key': 'columns',
+    },
       createElement('button', {
         type: 'button',
         ref: columnsButtonRef,
@@ -2074,7 +2091,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onClick: toggleColumns,
       }, createElement(ColumnsGlyph, null)),
       columnsOpen ? columnsPopover : null),
-    more: createElement('div', { key: 'more', className: 'dsh-invest-watchlist-toolbar-anchor is-more-anchor' },
+    more: createElement('div', {
+      key: 'more',
+      className: 'dsh-invest-watchlist-toolbar-anchor is-more-anchor',
+      'data-hotbar-key': 'more',
+    },
       createElement('button', {
         type: 'button',
         ref: moreButtonRef,
