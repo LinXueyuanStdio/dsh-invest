@@ -88,6 +88,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [killed, setKilled] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
   const [confirmingUnknown, setConfirmingUnknown] = useState(false);
+  const [confirmLive, setConfirmLive] = useState<string | undefined>(undefined);
   const [clock, setClock] = useState(() => Date.now());
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
@@ -315,13 +316,21 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }, outcome === 'allowed-once' ? 'trading.order.placed' : 'trading.order.rejected');
   }
 
-  function runAction(run: TradingRun, action: 'start' | 'pause' | 'stop' | 'resume'): void {
+  function runAction(run: TradingRun, action: 'start' | 'pause' | 'stop' | 'resume', approval?: 'allowed-once'): void {
+    setConfirmLive(undefined);
     void perform(() => {
-      if (action === 'start') return client!.startRun(run.id);
+      if (action === 'start') return client!.startRun(run.id, approval);
       if (action === 'pause') return client!.pauseRun(run.id);
       if (action === 'stop') return client!.stopRun(run.id);
-      return client!.resumeRun(run.id);
+      return client!.resumeRun(run.id, approval);
     }, `trading.run.${action}`);
+  }
+
+  function startOrResume(run: TradingRun): void {
+    const action = run.status === 'paused' || run.status === 'interrupted' ? 'resume' : 'start';
+    const needsLiveConfirmation = run.executionMode === 'live' && run.riskMode === 'autonomous' && confirmLive !== run.id;
+    if (needsLiveConfirmation) { setConfirmLive(run.id); return; }
+    runAction(run, action, run.executionMode === 'live' && run.riskMode === 'autonomous' ? 'allowed-once' : undefined);
   }
 
   const activePortfolio = state?.portfolios.items.find((portfolio) => portfolio.id === portfolioId);
@@ -452,7 +461,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                       ? <button data-testid={`run-${run.id}-pause`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
                       : run.status === 'stopped'
                         ? <button type="button" disabled>{t('trading.run.stopped')}</button>
-                        : <button data-testid={`run-${run.id}-start`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, run.status === 'paused' || run.status === 'interrupted' ? 'resume' : 'start'); }}>{t(run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>}
+                        : <button data-testid={`run-${run.id}-start`} type="button" disabled={busy || !operatorOf(run.portfolioId)} className={confirmLive === run.id ? 'is-danger' : undefined} onClick={() => { startOrResume(run); }}>{t(confirmLive === run.id ? 'trading.run.confirmLive' : run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>}
                     {run.status === 'stopped' ? null : <button data-testid={`run-${run.id}-stop`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>}
                     <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { reconcileRun(run); }}>{t('trading.reconcile')}</button>
                     <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { toggleKill(run); }}>{t(run.killSwitch === true || killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>

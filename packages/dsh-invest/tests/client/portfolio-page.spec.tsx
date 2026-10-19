@@ -476,6 +476,20 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('requires a second click before starting a live autonomous run', async () => {
+    const { api, calls } = fakeApi({ runs: [run({ status: 'created', executionMode: 'live', riskMode: 'autonomous' })] });
+    api.startRun = async (_id, approval) => { calls.push(`start:${approval ?? 'none'}`); return run({ status: 'running', executionMode: 'live' }); };
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const start = view.query('[data-testid="run-r1-start"]') as HTMLButtonElement;
+    await click(start);
+    expect(view.text()).toContain(t('trading.run.confirmLive'));
+    expect(calls.some((call) => call.startsWith('start:'))).toBe(false);
+    await click(start);
+    expect(calls).toContain('start:allowed-once');
+    view.unmount();
+  });
+
   test('stops a run and resumes a paused run', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
