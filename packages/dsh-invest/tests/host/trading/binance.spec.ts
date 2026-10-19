@@ -121,6 +121,25 @@ describe('Binance Spot executor', () => {
     await expect(executor.place({ ...intent, qty: 0.0005, limitPrice: 60000 }, account('testnet'))).rejects.toThrow('binance-order-too-small');
   });
 
+  it('handles integer exchange steps', async () => {
+    let orderUrl = '';
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => {
+        if (url.includes('/api/v3/exchangeInfo')) return reply({ symbols: [{ filters: [
+          { filterType: 'LOT_SIZE', stepSize: '1', minQty: '1' },
+          { filterType: 'PRICE_FILTER', tickSize: '1' },
+        ] }] });
+        orderUrl = url;
+        return reply({ status: 'FILLED', executedQty: '1', cummulativeQuoteQty: '60000' });
+      },
+    });
+    await expect(executor.place({ ...intent, qty: 1.9, limitPrice: 60000.9 }, account('testnet'))).resolves.toMatchObject({ qty: 1 });
+    const query = new URL(orderUrl).searchParams;
+    expect(query.get('quantity')).toBe('1');
+    expect(query.get('price')).toBe('60000');
+  });
+
   it('tolerates malformed exchange filters and enforces minNotional', async () => {
     let minNotional = '5';
     const executor = createBinanceExecutor({
@@ -308,6 +327,14 @@ describe('Binance Spot executor', () => {
       fetch: async (url) => url.includes('/sapi/v1/account/apiRestrictions') ? reply({}) : reply({ balances: [], canWithdraw: true }),
     });
     await expect(withdrawing.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'degraded' });
+  });
+
+  it('keeps a probe connected when the restrictions endpoint is unavailable', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => { if (url.includes('/sapi/')) throw new Error('no sapi'); return reply({ balances: [] }); },
+    });
+    await expect(executor.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'connected' });
   });
 
   it('falls back when the probe throws a non-error', async () => {
