@@ -35,7 +35,7 @@
 import { createElement, type ReactElement } from 'react';
 import { BUILD_STAMP } from '../shared/about.ts';
 import { ChartPage } from './components/chart-page.tsx';
-import { PortfolioPage } from './components/portfolio-page.tsx';
+import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { ActivityPage } from './components/activity-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
@@ -115,7 +115,7 @@ export function apply(ctx: ClientCtx): void {
    * 激活时执行图表库。
    */
   shell.setPage('chart', ChartPage);
-  shell.setPage('portfolio', PortfolioPage);
+  shell.setPage('portfolio', TradingWorkspacePage);
   shell.setPage('activity', ActivityPage);
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
 

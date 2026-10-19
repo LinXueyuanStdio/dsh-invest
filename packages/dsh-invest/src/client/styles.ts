@@ -2945,6 +2945,21 @@ const CSS = `
 }
 
 
+
+.dsh-invest-workspace-page {
+  gap: 8px;
+}
+
+.dsh-invest-workspace-legacy {
+  display: grid;
+  gap: 7px;
+}
+
+.dsh-invest-workspace-legacy-bar {
+  display: flex;
+  align-items: center;
+}
+
 .dsh-invest-workspace-header {
   display: flex;
   align-items: center;

@@ -20,6 +20,7 @@ export interface StrategyListProps {
   readonly onOpenRun: (strategyId: string, runId: string) => void;
   readonly onRunStrategy: (strategyId: string) => void;
   readonly onNewStrategy: () => void;
+  readonly onManage?: () => void;
 }
 
 /** 风险模式文案。 */
@@ -37,7 +38,7 @@ function dateOf(value: number): string {
  * @param props - 见 {@link StrategyListProps}。
  * @returns 树形表格。
  */
-export function StrategyList({ t, strategies, onOpenStrategy, onOpenRun, onRunStrategy, onNewStrategy }: StrategyListProps): ReactElement {
+export function StrategyList({ t, strategies, onOpenStrategy, onOpenRun, onRunStrategy, onNewStrategy, onManage }: StrategyListProps): ReactElement {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState('');
   const visible = useMemo(() => {
@@ -61,6 +62,7 @@ export function StrategyList({ t, strategies, onOpenStrategy, onOpenRun, onRunSt
           <button type="button" className="dsh-invest-strategy-tool" aria-disabled="true">{t('trading.strategies.filter')}</button>
           <button type="button" className="dsh-invest-strategy-tool" aria-disabled="true">{t('trading.strategies.sort')}</button>
           <button type="button" className="dsh-invest-strategy-tool" aria-disabled="true">{t('trading.strategies.columns')}</button>
+          {onManage === undefined ? null : <button type="button" className="dsh-invest-strategy-tool" data-testid="trading-manage-workspace" onClick={onManage}>{t('trading.workspace.manage')}</button>}
           <button type="button" className="dsh-invest-strategy-primary" data-testid="trading-list-new-strategy" onClick={onNewStrategy}>{t('trading.workspace.newStrategy')}</button>
         </div>
       </header>
