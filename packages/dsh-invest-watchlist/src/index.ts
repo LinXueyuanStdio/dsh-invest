@@ -13,6 +13,14 @@ import {
   toolsServiceOf,
   watchlistServiceOf,
 } from './host/tools.ts';
+import {
+  DYNAMIC_PREFIX,
+  handleDynamicRoute,
+  type DynamicRequestLike,
+  type DynamicResponseLike,
+  type LlmLike,
+  type SessionsLike,
+} from './host/dynamic.ts';
 
 export { Config } from './config.ts';
 
@@ -22,10 +30,7 @@ export const name = 'dsh-invest-watchlist';
 /** host 半的 ctx 最小切面。 */
 export interface HostCtx {
   effect(fn: () => (() => void) | void, label?: string): void;
-  inject?(
-    deps: readonly string[],
-    fn: (injected: { get(name: string): unknown }) => (() => void) | void,
-  ): { dispose?: () => void } | void;
+  inject?(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => (() => void) | void): { dispose?: () => void } | void;
 }
 
 /**
@@ -48,6 +53,43 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     console.info('[dsh-invest-watchlist] ctx.inject 不可用,watchlist_* 工具未注册。');
     return;
   }
+  ctx.inject(['webServer', 'investWatchlist', 'llm', 'sessions', 'agentDefaultModel'], (injected) => {
+    const webServer = injected.get('webServer') as {
+      register?: (route: {
+        kind: 'prefix';
+        path: string;
+        handler: (req: DynamicRequestLike, res: DynamicResponseLike) => Promise<boolean>;
+      }) => (() => void) | void;
+    } | undefined;
+    const service = watchlistServiceOf(injected.get('investWatchlist'));
+    if (webServer === undefined || typeof webServer.register !== 'function' || service === undefined) {
+      console.info('[dsh-invest-watchlist] webServer/investWatchlist 未就绪,动态分组路由未注册。');
+      return;
+    }
+    const dispose = webServer.register({
+      kind: 'prefix',
+      path: DYNAMIC_PREFIX,
+      handler: (req, res) => handleDynamicRoute(req, res, {
+        service,
+        llm: injected.get('llm') as LlmLike | undefined,
+        sessions: injected.get('sessions') as SessionsLike | undefined,
+        defaultModel: (() => {
+          try {
+            const selection = (injected.get('agentDefaultModel') as {
+              currentSelection?: () => { provider?: unknown; model?: unknown };
+            } | undefined)?.currentSelection?.();
+            return typeof selection?.provider === 'string' && typeof selection.model === 'string'
+              ? { provider: selection.provider, model: selection.model }
+              : undefined;
+          } catch { return undefined; }
+        })(),
+        warn: (message) => { console.warn(`[dsh-invest-watchlist] ${message}`); },
+      }),
+    });
+    console.info(`[dsh-invest-watchlist] 已注册 ${DYNAMIC_PREFIX}/dynamic/*`);
+    return typeof dispose === 'function' ? dispose : undefined;
+  });
+
   ctx.inject(['investWatchlist', 'tools'], (injected) => {
     const service = watchlistServiceOf(injected.get('investWatchlist'));
     const tools = toolsServiceOf(injected.get('tools'));
