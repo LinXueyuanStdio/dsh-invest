@@ -160,7 +160,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
                 <optgroup key={provider} label={provider}>
                   {list.map((model) => (
                     <option key={`${model.provider}::${model.id}`} value={`${model.provider}::${model.id}`}>
-                      {model.name} ({model.id})
+                      {model.name} · {model.provider} ({model.id})
                     </option>
                   ))}
                 </optgroup>
