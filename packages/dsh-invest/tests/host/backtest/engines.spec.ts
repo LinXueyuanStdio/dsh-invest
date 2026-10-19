@@ -30,6 +30,24 @@ describe('backtest engine registry', () => {
     await expect(engine.estimate({ sources: ['NASDAQ'] })).rejects.toThrow('does not cover');
     await expect(engine.estimate({ sources: ['BINANCE'] })).resolves.toMatchObject({ feeBps: 10, slippageBps: 5, fundingBps: 0 });
   });
+
+  test('builtin runs a deterministic buy-and-hold over supplied bars', async () => {
+    const engine = createBuiltinBacktestEngine();
+    const result = await engine.run({
+      sources: ['BINANCE'], initialCash: 1000,
+      bars: [
+        { time: 1, open: 100, high: 110, low: 90, close: 105 },
+        { time: 2, open: 105, high: 115, low: 100, close: 110 },
+      ],
+    });
+    expect(result.engineId).toBe('builtin:simple');
+    expect(result.finalEquity).toBeGreaterThan(1000);
+    expect(result.trades.map((trade) => trade.side)).toEqual(['buy', 'sell']);
+    expect(result.maxDrawdownPct).toBeGreaterThanOrEqual(0);
+    await expect(engine.run({ sources: ['NASDAQ'], initialCash: 1000, bars: result.trades.map(() => ({ time: 1, open: 1, high: 1, low: 1, close: 1 })) })).rejects.toThrow('does not cover');
+    await expect(engine.run({ sources: ['BINANCE'], initialCash: 0, bars: [] })).rejects.toThrow('initialCash');
+    await expect(engine.run({ sources: ['BINANCE'], initialCash: 1000, bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }] })).rejects.toThrow('two bars');
+  });
 });
 
 describe('apply provides investBacktestEngines', () => {

@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { BacktestEngineInfo } from '../shared/backtest/engines.ts';
+import type { BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
 import type { AccountSummary, CredentialField, ExecutionMode, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
@@ -132,6 +132,7 @@ export interface PendingApproval {
 export interface TradingApi {
   readState(): Promise<TradingState>;
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
+  runBacktest?(input: BacktestRunInput): Promise<BacktestRunResult>;
   readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(portfolioId: string, markdown: string): Promise<{ path: string; markdown: string }>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
@@ -257,6 +258,14 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const body = await request('/backtest-engines');
       if (!Array.isArray(body['engines'])) throw new Error('回测引擎响应形状不符。');
       return body['engines'] as BacktestEngineInfo[];
+    },
+
+    async runBacktest(input) {
+      const body = await request('/backtest/run', {
+        method: 'POST', body: JSON.stringify(input), headers: { 'content-type': 'application/json' },
+      });
+      if (typeof body['result'] !== 'object' || body['result'] === null) throw new Error('回测响应形状不符。');
+      return body['result'] as BacktestRunResult;
     },
 
     async readStrategyDocument(portfolioId) {

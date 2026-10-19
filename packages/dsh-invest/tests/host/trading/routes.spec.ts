@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from '../../../src/host/backtest/engines.ts';
 import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
 
 let root = '';
@@ -14,7 +15,7 @@ interface CallResult {
   body: any;
 }
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: () => readonly import('../../../src/shared/backtest/engines.ts').BacktestEngineInfo[] } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -128,10 +129,32 @@ async function readSecrets(): Promise<Record<string, any> | undefined> {
 
 describe('trading routes', () => {
   it('lists registered backtest engines and rejects methods', async () => {
-    const engines = [{ id: 'builtin:simple', label: 'Built-in spot', sources: ['BINANCE'], assetClasses: ['spot'] as const, capabilities: { fees: true, slippage: true, funding: false } }];
-    await expect(call('/trading/backtest-engines', { backtestEngines: () => engines })).resolves.toMatchObject({ status: 200, body: { engines } });
-    await expect(call('/trading/backtest-engines', { method: 'POST', backtestEngines: () => engines })).resolves.toMatchObject({ status: 405 });
+    const registry = createBacktestEngineRegistry();
+    registry.register(createBuiltinBacktestEngine());
+    await expect(call('/trading/backtest-engines', { backtestEngines: registry })).resolves.toMatchObject({ status: 200, body: { engines: registry.list() } });
+    await expect(call('/trading/backtest-engines', { method: 'POST', backtestEngines: registry })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/backtest-engines')).resolves.toMatchObject({ status: 503 });
+  });
+
+  it('runs a backtest through a registered engine', async () => {
+    const registry = createBacktestEngineRegistry();
+    registry.register(createBuiltinBacktestEngine());
+    const bars = [
+      { time: 1, open: 100, high: 110, low: 90, close: 105 },
+      { time: 2, open: 105, high: 115, low: 100, close: 110 },
+    ];
+    const result = await call('/trading/backtest/run', {
+      method: 'POST', backtestEngines: registry, body: { sources: ['BINANCE'], bars, initialCash: 1000 },
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.result).toMatchObject({ engineId: 'builtin:simple', initialCash: 1000 });
+    expect(result.body.result.trades).toHaveLength(2);
+    await expect(call('/trading/backtest/run', { method: 'POST', backtestEngines: registry, rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/run', { method: 'POST', backtestEngines: registry, body: { sources: [], bars, initialCash: 1000 } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/run', { method: 'POST', backtestEngines: registry, body: [] })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/run', { method: 'POST', backtestEngines: registry, body: { sources: ['NASDAQ'], bars, initialCash: 1000 } })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/backtest/run', { method: 'GET', backtestEngines: registry })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/backtest/run', { method: 'POST' })).resolves.toMatchObject({ status: 503 });
   });
 
   it('reads and writes the strategy document under strategies/<slug>', async () => {
