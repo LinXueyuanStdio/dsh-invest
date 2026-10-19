@@ -3566,6 +3566,55 @@ const CSS = `
 }
 
 
+
+.dsh-invest-editor-card {
+  width: min(560px, 100%);
+}
+
+.dsh-invest-editor-textarea {
+  width: 100%;
+  min-height: 260px;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.dsh-invest-editor-actions {
+  display: flex;
+  justify-content: end;
+  gap: 6px;
+}
+
+.dsh-invest-editor-actions button {
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-editor-actions button:last-child {
+  border: 0;
+  background: var(--dsw-alias-button-primary-fill, #111);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-editor-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .dsh-invest-backtest-overlay {
   position: fixed;
   inset: 0;
