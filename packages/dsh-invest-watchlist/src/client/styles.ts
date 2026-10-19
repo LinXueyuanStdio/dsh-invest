@@ -895,12 +895,13 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr:hover td {
-  background: var(--wl-bg-hover) !important;
+  /* 只能改 background-color:background 简写会把 spark 的内联 background-image 清掉。 */
+  background-color: var(--wl-bg-hover) !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td {
-  background: rgba(77, 107, 254, 0.12) !important;
-  background: color-mix(in srgb, var(--wl-accent) 14%, transparent) !important;
+  background-color: rgba(77, 107, 254, 0.12) !important;
+  background-color: color-mix(in srgb, var(--wl-accent) 14%, transparent) !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td:first-child {
@@ -913,15 +914,15 @@ const CSS = `
  */
 .dsh-invest-watchlist-grid .hcg-table tbody tr:hover td:first-child,
 .dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td:first-child {
-  background: color-mix(in srgb, var(--wl-text) 7%, var(--wl-surface)) !important;
+  background-color: color-mix(in srgb, var(--wl-text) 7%, var(--wl-surface)) !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr.is-selected td:first-child {
-  background: color-mix(in srgb, var(--wl-accent) 14%, var(--wl-surface)) !important;
+  background-color: color-mix(in srgb, var(--wl-accent) 14%, var(--wl-surface)) !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr:focus-within td {
-  background: rgba(77, 107, 254, 0.08) !important;
+  background-color: rgba(77, 107, 254, 0.08) !important;
 }
 
 /*

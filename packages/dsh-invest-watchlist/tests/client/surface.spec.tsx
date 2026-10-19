@@ -1701,6 +1701,11 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/:has\(\.hcg-cell:focus-visible\)[^{]*tr:focus-within td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
     // 选中的左侧竖条仍在(行样式,而不是单元格框)。
     expect(WATCHLIST_CSS).toMatch(/tr\.is-selected td:first-child \{[^}]*box-shadow: inset 2px 0 0 var\(--wl-accent\)/);
+    // 行背景只能用 background-color:background 简写会清掉 spark 单元格的内联
+    // background-image,表现为「选中/悬停后走势图消失」。
+    const rowBackgroundBlocks = [...WATCHLIST_CSS.matchAll(/\.hcg-table tbody tr[^{]*\{([^}]*)\}/g)];
+    const shorthand = rowBackgroundBlocks.filter((match) => /(^|;)\s*background\s*:/.test(match[1] ?? ''));
+    expect(shorthand.map((match) => match[0])).toEqual([]);
   });
 
   it('设计令牌也挂在 portal 到 body 的行菜单上(它不在面板根里)', () => {
