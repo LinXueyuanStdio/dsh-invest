@@ -2456,6 +2456,31 @@ const CSS = `
   font-size: 12px;
 }
 
+.dsh-invest-account-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-account-state {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-account-state.is-connected {
+  color: var(--dsw-alias-state-success-primary, inherit);
+}
+
+.dsh-invest-account-state.is-unauthorized,
+.dsh-invest-account-state.is-unreachable {
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
 .dsh-invest-account-row-head {
   display: flex;
   align-items: center;
