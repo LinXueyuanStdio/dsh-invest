@@ -21,10 +21,13 @@ import { columnKind, isBuiltInColumnId, isSortableKind, type ResolvedColumn } fr
 import type { Translate } from '../i18n.ts';
 import {
   buildGridPayload,
+  DEFAULT_GRID_PRESENTATION,
   DEFAULT_ROW_HEIGHT,
   isSectionRow,
+  presentationClass,
   visibleInstrumentIds,
   visibleRange,
+  type GridPresentation,
   type GridRow,
 } from '../grid.ts';
 import { createGrid, type GridInstance } from '../grid-vendor.ts';
@@ -49,8 +52,13 @@ export interface GridTableProps {
   readonly t: Translate;
   /** 插件语言(决定数字区域,例如 `1.5亿` vs `150M`);缺省按英文区域。 */
   readonly locale?: string;
-  /** 名字与代码不同时,在代码行里再显示完整名称(Bitcoin / BTC)。 */
-  readonly fullNames?: boolean;
+  /**
+   * 呈现选项(命名/配色/烛台配色)。
+   *
+   * 这些值被 `buildGridPayload` 在**建表时**烘进列的 formatter/style,所以它们变了
+   * 必须重建 Grid(见 `columnKey`),只推数据会让颜色停在上一次。
+   */
+  readonly presentation?: GridPresentation;
   /** 是否允许拖动表头边界改列宽(Grid 原生 resizer)。 */
   readonly resizable?: boolean;
   /**
@@ -159,6 +167,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     return () => observer.disconnect();
   }, []);
 
+  const presentation = props.presentation ?? DEFAULT_GRID_PRESENTATION;
   const layoutColumns = stretchColumnsToWidth(props.columns, availableWidth);
   const payload = buildGridPayload(
     props.rows,
@@ -169,7 +178,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     props.locale,
     Date.now(),
     props.venueCounts,
-    props.fullNames === true,
+    presentation,
   );
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
@@ -183,6 +192,12 @@ export function GridTable(props: GridTableProps): ReactElement {
   const columnKey = [
     props.locale ?? '',
     props.resizable === false ? 'fixed' : 'resizable',
+    // 配色/命名也是「列结构」的一部分:它们被烘进 cells.style/formatter,见 GridTableProps.presentation。
+    presentation.fullNames ? 'names' : '',
+    presentation.colorBySign ? 'sign' : '',
+    presentation.colorStrength ? 'strength' : '',
+    presentation.redNegativeFunding ? 'funding-red' : '',
+    presentation.candleColors ? 'candles' : '',
     ...payload.columns.map((column) => `${column.id}:${column.width}`),
   ].join('|');
 
@@ -575,7 +590,8 @@ export function GridTable(props: GridTableProps): ReactElement {
 
   return createElement('div', {
     ref: containerRef,
-    className: `dsh-invest-watchlist-grid${props.density === 'compact' ? ' is-compact' : ''}`,
+    className: `dsh-invest-watchlist-grid${props.density === 'compact' ? ' is-compact' : ''}`
+      + presentationClass(presentation),
     style: gridMinWidth > 0 ? { minWidth: `${gridMinWidth}px` } : undefined,
     'data-testid': 'watchlist-grid',
     role: 'table',

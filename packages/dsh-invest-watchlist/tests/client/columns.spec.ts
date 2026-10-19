@@ -8,6 +8,7 @@ import {
   builtInColumns,
   clampWidth,
   columnTitle,
+  isSortableKind,
   moveColumn,
   resolveColumns,
   syncViewColumns,
@@ -28,14 +29,29 @@ function injected(id = 'alert:pe'): WatchlistColumnContribution {
 }
 
 describe('内建列', () => {
-  it('9 列、顺序固定、标题跟随语言', () => {
+  it('10 列、顺序固定、标题跟随语言', () => {
     const columns = builtInColumns(() => t);
     expect(columns.map((column) => column.id)).toEqual([...BUILT_IN_COLUMN_IDS]);
-    expect(columns).toHaveLength(9);
+    expect(columns).toHaveLength(10);
     expect(columnTitle(columns[0]!.title)).toBe('名称 / 代码');
     expect(columnTitle(columns[0]!.title)).toBe(t('column.name'));
     // 没有行情时名字格显示解析后的 ticker,不是整串 instrumentId。
     expect(columns[0]!.cell({ item: { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 }, t })).toBe('1');
+  });
+
+  it('资金费率列:双语文案、宽度 84、可排序、默认隐藏', () => {
+    const columns = builtInColumns(() => t);
+    const funding = columns.find((column) => column.id === 'dsh-invest-watchlist:funding');
+    expect(funding).toBeDefined();
+    expect(columnTitle(funding!.title)).toBe(DICT_ZH['column.funding']);
+    expect(DICT_ZH['column.funding']).toBe('资金费率');
+    expect(DICT_EN['column.funding']).toBe('Funding');
+    expect(funding!.width).toBe(84);
+    expect(funding!.align).toBe('right');
+    expect(isSortableKind('funding')).toBe(true);
+    const resolved = resolveColumns(columns, undefined);
+    expect(resolved.find((column) => column.contribution.id === 'dsh-invest-watchlist:funding')?.visible)
+      .toBe(false);
   });
 
   it('内建列的 cell 对缺行情给出可读占位', () => {
@@ -44,8 +60,27 @@ describe('内建列', () => {
     const item = { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 };
     expect(byId.get('dsh-invest-watchlist:price')?.cell({ item, t })).toBe('—');
     expect(byId.get('dsh-invest-watchlist:spark')?.cell({ item, t })).toBe('');
+    expect(byId.get('dsh-invest-watchlist:funding')?.cell({ item, t })).toBe('—');
     // 没有行情时状态列说的是「无行情」,而不是一个看起来像数据的占位符。
     expect(byId.get('dsh-invest-watchlist:status')?.cell({ item, t })).toBe(DICT_ZH['status.noQuote']);
+  });
+
+  it('资金费率格:两位小数带百分号;有行情时读 funding', () => {
+    const item = { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 };
+    const quote = {
+      instrumentId: 'cn:1' as never,
+      price: 10,
+      prevClose: 9,
+      pct: 1,
+      chg: 1,
+      funding: 0.0123,
+      providerId: 'test:x',
+      asOf: 1,
+      fetchedAt: 1,
+      stale: false,
+    } satisfies WatchlistQuote;
+    const funding = builtInColumns(() => t).find((one) => one.id === 'dsh-invest-watchlist:funding');
+    expect(funding?.cell({ item, quote, t })).toBe('0.01%');
   });
 });
 

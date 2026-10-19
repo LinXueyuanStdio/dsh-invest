@@ -171,6 +171,7 @@ export const DICT_ZH = {
   'column.vr': '量比',
   'column.spark': '走势',
   'column.status': '状态',
+  'column.funding': '资金费率',
   'column.moveUp': '上移',
   'column.moveDown': '下移',
 

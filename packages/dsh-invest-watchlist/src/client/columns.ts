@@ -45,6 +45,7 @@ export const BUILT_IN_KINDS = [
   'turnover',
   'vr',
   'status',
+  'funding',
 ] as const;
 
 /**
@@ -79,8 +80,11 @@ export function isBuiltInColumnId(id: string): boolean {
  * 行情面现在只有价格/涨跌/分时:没有换手率与量比,成交额也只是一个近似值。
  * 把三列 `—` 摆在第一屏既占宽度又不提供信息;它们仍在列菜单里,打开即写回
  * `view.columns`(显隐的唯一真源)。
+ *
+ * 资金费率同理,而且更彻底:它只存在于永续合约,现货/股票/A 股每一行都会是 `—`。
+ * 想看的市场在列菜单里打开它(显式选择优先于自动裁列,见 grid.ts)。
  */
-const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['chg', 'turnover', 'vr']);
+const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['chg', 'turnover', 'vr', 'funding']);
 
 /**
  * 一列的默认显隐(没有 `view` 条目时)。注入列默认可见。
@@ -105,6 +109,7 @@ const SORTABLE_KINDS: ReadonlySet<string> = new Set([
   'amount',
   'turnover',
   'vr',
+  'funding',
 ]);
 
 /**
@@ -141,7 +146,7 @@ export { textOf as columnTitle };
  * `t` 是**取翻译函数的函数**:列在 `apply` 时注册一次,而语言可能在之后切换 ——
  * 所以 title 写成 thunk,每次读当前语言。
  * @param t - 取当前翻译函数。
- * @returns 9 个内建列。
+ * @returns 10 个内建列。
  */
 export function builtInColumns(t: () => Translate): WatchlistColumnContribution[] {
   /** 内建列的 cell 只给非表格消费者(详情/测试)用;Grid 用 formatter。 */
@@ -175,6 +180,11 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68),
     // 状态词由 `quoteStatusOf` 一个判据给出:这里只把状态翻成当前语言。
     cellText('status', ({ quote }) => t()(quoteStatusKey(quoteStatusOf(quote, Date.now()))), 56, 'left'),
+    /*
+     * 资金费率排在最后:它是只在永续合约上存在的派生量,默认隐藏(见
+     * HIDDEN_BY_DEFAULT)。宽度按 `-0.0100%` 这类最长文本留够。
+     */
+    cellText('funding', ({ quote }) => (quote?.funding === undefined ? '—' : `${quote.funding.toFixed(2)}%`), 84),
   ];
 }
 

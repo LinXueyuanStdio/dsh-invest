@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COLUMN_MIN_WIDTHS,
+  DEFAULT_GRID_PRESENTATION,
   DEFAULT_ROW_HEIGHT,
   buildGridPayload,
   columnMinWidth,
@@ -12,6 +13,7 @@ import {
   fitColumnsToWidth,
   isSectionRow,
   maxPriorityForWidth,
+  presentationClass,
   SECTION_MARK,
   nodeToText,
   signOf,
@@ -19,6 +21,7 @@ import {
   visibleInstrumentIds,
   visibleRange,
   type GridPayload,
+  type GridPresentation,
 } from '../../src/client/grid.ts';
 import {
   builtInColumns,
@@ -66,7 +69,7 @@ function quote(index: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuo
   };
 }
 
-/** 九个内建列;显式全部可见,格式化用例不受默认显隐影响。 */
+/** 十个内建列;显式全部可见,格式化用例不受默认显隐影响。 */
 function columns(): ResolvedColumn[] {
   const contributions: WatchlistColumnContribution[] = [
     { id: 'name', title: 'Name', width: 152, cell: () => '' },
@@ -78,6 +81,7 @@ function columns(): ResolvedColumn[] {
     { id: 'vr', title: 'VR', width: 68, cell: () => '' },
     { id: 'spark', title: 'Spark', width: 88, cell: () => '' },
     { id: 'status', title: 'Status', width: 56, cell: () => '' },
+    { id: 'funding', title: 'Funding', width: 84, cell: () => '' },
   ];
   return resolveColumns(contributions, {
     sort: { key: 'order', dir: 'asc' },
@@ -113,6 +117,44 @@ function payloadOf(locale = 'en'): GridPayload {
 function payloadWith(patch: Partial<WatchlistQuote>, locale = 'en'): GridPayload {
   const one = { ...quote(0), ...patch };
   return buildGridPayload([item(0)], new Map([['cn:0', one]]), columns(), t, undefined, locale);
+}
+
+/** 带呈现选项与一只行情的载荷。 */
+function presented(
+  presentation: Partial<GridPresentation>,
+  patch: Partial<WatchlistQuote> = {},
+  locale = 'en',
+): GridPayload {
+  return buildGridPayload(
+    [item(0)],
+    new Map([['cn:0', { ...quote(0), ...patch }]]),
+    columns(),
+    t,
+    undefined,
+    locale,
+    NOW,
+    undefined,
+    { ...DEFAULT_GRID_PRESENTATION, ...presentation },
+  );
+}
+
+/** 多行载荷(强度配色的分母来自整个载荷)。 */
+function presentedRows(
+  rows: readonly WatchlistItem[],
+  quotes: ReadonlyMap<string, WatchlistQuote>,
+  presentation: Partial<GridPresentation>,
+): GridPayload {
+  return buildGridPayload(
+    rows,
+    quotes,
+    columns(),
+    t,
+    undefined,
+    'en',
+    NOW,
+    undefined,
+    { ...DEFAULT_GRID_PRESENTATION, ...presentation },
+  );
 }
 
 /** 第一行在 `row.data` 里的样子(键就是数据表的列键)。 */
@@ -259,14 +301,102 @@ describe('数值配色', () => {
     expect(styleOf(payloadOf('en'), 'pct', '+0.15')).toMatchObject({ color: 'var(--wl-up)' });
   });
 
-  it('数值列右对齐 + tabular-nums;成交额/换手/量比是次要色', () => {
+  it('数值列右对齐 + tabular-nums;成交额/换手/量比/资金费率是次要色', () => {
     const payload = payloadOf('en');
-    for (const id of ['price', 'pct', 'chg', 'amount', 'turnover', 'vr']) {
+    for (const id of ['price', 'pct', 'chg', 'amount', 'turnover', 'vr', 'funding']) {
       expect(styleOf(payload, id, 1)).toMatchObject({ textAlign: 'right', fontVariantNumeric: 'tabular-nums' });
     }
     expect(styleOf(payload, 'amount', 1.5e8)).toMatchObject({ color: 'var(--wl-text-soft)' });
     expect(styleOf(payload, 'turnover', 1.23)).toMatchObject({ color: 'var(--wl-text-soft)' });
     expect(styleOf(payload, 'vr', 0.88)).toMatchObject({ color: 'var(--wl-text-soft)' });
+    expect(styleOf(payload, 'funding', 0.01)).toMatchObject({ color: 'var(--wl-text-soft)' });
+  });
+});
+
+describe('呈现选项', () => {
+  it('colorBySign:false 时价格/涨跌幅/涨跌额一律次要色,colorStrength 也救不回来', () => {
+    for (const presentation of [{ colorBySign: false }, { colorBySign: false, colorStrength: true }]) {
+      const payload = presented(presentation, { pct: 1.5, chg: 1.5 });
+      const row = rowDataOf(payload);
+      for (const id of ['price', 'pct', 'chg']) {
+        expect(styleOf(payload, id, row[id], row), `${id} ${JSON.stringify(presentation)}`)
+          .toMatchObject({ color: 'var(--wl-text-soft)' });
+      }
+    }
+  });
+
+  it('colorStrength:true 按行内 pct 相对强度取色阶:满格纯色、中间 color-mix、0 次要色', () => {
+    // 两行 pct 4 / 2:第二行正好是最大幅度的一半。
+    const rows = [item(0), item(1)];
+    const quotes = new Map([
+      ['cn:0', { ...quote(0), pct: 4, chg: 4 }],
+      ['cn:1', { ...quote(1), pct: 2, chg: 2 }],
+    ]);
+    const payload = presentedRows(rows, quotes, { colorStrength: true });
+
+    const top = rowDataOf(payload, 0);
+    for (const id of ['price', 'pct', 'chg']) {
+      expect(styleOf(payload, id, top[id], top)).toMatchObject({ color: 'var(--wl-up)' });
+    }
+    const half = rowDataOf(payload, 1);
+    for (const id of ['price', 'pct', 'chg']) {
+      expect(styleOf(payload, id, half[id], half))
+        .toMatchObject({ color: 'color-mix(in srgb, var(--wl-up) 50%, var(--wl-text-soft))' });
+    }
+    // 下跌用 down 的色阶。
+    const down = presented({ colorStrength: true }, { pct: -1.5, chg: -1.5 });
+    const downRow = rowDataOf(down);
+    expect(styleOf(down, 'pct', downRow['pct'], downRow)).toMatchObject({ color: 'var(--wl-down)' });
+
+    // 幅度 0 落回次要色:没涨也没跌,不该按满格上色。
+    const zero = presented({ colorStrength: true }, { pct: 0, chg: 0 });
+    const zeroRow = rowDataOf(zero);
+    for (const id of ['price', 'pct', 'chg']) {
+      expect(styleOf(zero, id, zeroRow[id], zeroRow)).toMatchObject({ color: 'var(--wl-text-soft)' });
+    }
+  });
+
+  it('资金费率:redNegativeFunding 只把**负**费率染成 down 色', () => {
+    const off = presented({ redNegativeFunding: false }, { funding: -0.01 });
+    const offRow = rowDataOf(off);
+    expect(offRow['funding']).toBe(-0.01);
+    expect(styleOf(off, 'funding', offRow['funding'], offRow))
+      .toMatchObject({ color: 'var(--wl-text-soft)' });
+
+    const on = presented({ redNegativeFunding: true }, { funding: -0.01 });
+    const onRow = rowDataOf(on);
+    expect(styleOf(on, 'funding', onRow['funding'], onRow)).toMatchObject({ color: 'var(--wl-down)' });
+
+    const positive = presented({ redNegativeFunding: true }, { funding: 0.01 });
+    expect(styleOf(positive, 'funding', 0.01, rowDataOf(positive)))
+      .toMatchObject({ color: 'var(--wl-text-soft)' });
+  });
+
+  it('资金费率:带符号与百分号;没有行情时是 —', () => {
+    const payload = presented({});
+    expect(format(payload, 'funding', 0.01)).toBe('+0.01%');
+    expect(format(payload, 'funding', -0.0123)).toBe('-0.01%');
+    expect(format(payload, 'funding', 0)).toBe('0.00%');
+    expect(format(payload, 'funding', undefined)).toBe('—');
+    // 没有行情时数据表里就是 undefined(formatter 落到占位),不伪造 0。
+    const missing = buildGridPayload([item(0)], new Map(), columns(), t);
+    expect(missing.data['funding']?.[0]).toBeUndefined();
+    expect(format(missing, 'funding', missing.data['funding']?.[0])).toBe('—');
+  });
+
+  it('candleColors:true 时表根挂 is-candle-colors;其余情况不挂', () => {
+    expect(presentationClass({ ...DEFAULT_GRID_PRESENTATION, candleColors: true }))
+      .toBe(' is-candle-colors');
+    expect(presentationClass(DEFAULT_GRID_PRESENTATION)).toBe('');
+    expect(presentationClass()).toBe('');
+  });
+
+  it('fullNames:代码下再显示完整名称', () => {
+    const off = presented({ fullNames: false });
+    expect(format(off, 'name', '比特币\u0000BTCUSDT\u0000BINANCE')).not.toContain('比特币 · BTCUSDT');
+    const on = presented({ fullNames: true });
+    const html = format(on, 'name', '比特币\u0000BTCUSDT\u0000BINANCE');
+    expect(html).toContain('比特币 · BTCUSDT · BINANCE');
   });
 });
 
@@ -307,7 +437,7 @@ describe('名称单元格', () => {
 describe('列定义', () => {
   it('全部关闭 Grid 自己的排序(surface 是唯一排序权威)并带最小宽度', () => {
     const payload = buildGridPayload([item(0)], new Map(), columns(), t);
-    expect(payload.columns).toHaveLength(9);
+    expect(payload.columns).toHaveLength(10);
     for (const column of payload.columns) {
       expect(column.sorting).toEqual({ enabled: false });
       expect(column.width).toBeGreaterThanOrEqual(columnMinWidth(column.id));
@@ -330,7 +460,7 @@ describe('默认显隐', () => {
   it('涨跌额/换手/量比默认隐藏;24H 成交额可见', () => {
     const resolved = resolveColumns(builtInColumns(() => t), undefined);
     expect(resolved.filter((column) => column.visible)).toHaveLength(6);
-    expect(kinds(resolved.filter((column) => !column.visible))).toEqual(['chg', 'turnover', 'vr']);
+    expect(kinds(resolved.filter((column) => !column.visible))).toEqual(['chg', 'turnover', 'vr', 'funding']);
     expect(kinds(resolved.filter((column) => column.visible)))
       .toEqual(['name', 'price', 'amount', 'pct', 'spark', 'status']);
   });
@@ -493,7 +623,7 @@ describe('buildGridPayload', () => {
       const items = Array.from({ length: count }, (_, index) => item(index));
       const quotes = new Map(items.map((one, index) => [String(one.instrumentId), quote(index)]));
       const payload = buildGridPayload(items, quotes, columns(), t);
-      expect(payload.columns).toHaveLength(9);
+      expect(payload.columns).toHaveLength(10);
       expect(payload.data['name']).toHaveLength(count);
     }
   });

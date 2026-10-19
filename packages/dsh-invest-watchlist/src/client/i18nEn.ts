@@ -170,6 +170,7 @@ export const DICT_EN = {
   'column.vr': 'Vol ratio',
   'column.spark': 'Trend',
   'column.status': 'Status',
+  'column.funding': 'Funding',
   'column.moveUp': 'Move up',
   'column.moveDown': 'Move down',
 

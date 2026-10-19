@@ -115,7 +115,13 @@ import {
 } from '../query.ts';
 import { useWatchlistKit, type LocaleSource } from '../viewkit.ts';
 import type { Translate } from '../i18n.ts';
-import { fitColumnsToPriority, isSectionRow, maxPriorityForWidth, type GridRow } from '../grid.ts';
+import {
+  DEFAULT_GRID_PRESENTATION,
+  fitColumnsToPriority,
+  isSectionRow,
+  maxPriorityForWidth,
+  type GridRow,
+} from '../grid.ts';
 import {
   aggregateRows,
   assetOf,
@@ -1801,7 +1807,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             density: prefs.density,
             t,
             locale,
-            fullNames,
+            /*
+             * 配色/烛台配色还没有本地面板偏好的来源,先按默认值画;这里只把已有的
+             * 「代码下显示全名」传进去。
+             */
+            presentation: { ...DEFAULT_GRID_PRESENTATION, fullNames },
             resizable,
             sort,
             onSort: handleSort,
