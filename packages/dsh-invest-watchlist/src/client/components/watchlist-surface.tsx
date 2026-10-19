@@ -159,11 +159,10 @@ import { createPortal } from 'react-dom';
 import { TableSettings } from './table-settings.tsx';
 import {
   HOTBAR_KEYS,
-  normalizeTablePrefs,
-  readTablePrefs,
-  writeTablePrefs,
+  getTablePrefsSnapshot,
+  setTablePrefs,
+  subscribeTablePrefs,
   type HotbarKey,
-  type TablePrefs,
 } from '../table-prefs.ts';
 import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
@@ -611,31 +610,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [dynamicBusy, setDynamicBusy] = useState(false);
   const [dynamicError, setDynamicError] = useState<string | undefined>(undefined);
   /**
-   * 表格呈现偏好(外观 + 工具栏):挂载时读一次 `localStorage`,每次改都写回。
+   * 表格呈现偏好(外观 + 工具栏):共享的模块级 store(见 `table-prefs.ts`)。
    *
-   * 与 `rowmode.ts` 同一条理由 —— 它们只改变这张表怎么画,不改变任何数据,也不是
-   * 别的插件要读的契约,所以按本地面板偏好处理,不进宿主设置。读不到存储时
-   * `readTablePrefs` 已经退到默认值,这里不再兜第二遍。
+   * 用 store 而不是本地 `useState`:tab 与工作台窗口会同时挂两个表面,各自一份
+   * 状态时后写的整份覆盖先写的,刷新后还会「退回」到某一方的旧值。读不到存储时
+   * store 内的 `readTablePrefs` 已经退到默认值,这里不再兜第二遍。
    */
-  const [tablePrefs, setTablePrefsState] = useState<TablePrefs>(() => readTablePrefs());
-  /**
-   * 最近一次写下的偏好。
-   *
-   * `setState` 的 updater 必须是纯的:在里面写 `localStorage` 会在 React 重放/丢弃
-   * 更新时多写一次或少写一次,而 StrictMode 之外根本看不出来。所以下一次值在
-   * updater **外面**算(同一次事件里连改两处也按顺序叠加),再一次性写盘;写盘
-   * 失败由 `writeTablePrefs` 自己吞掉,内存态不受影响(失败开放)。
-   */
-  const tablePrefsRef = useRef(tablePrefs);
-  useEffect(() => {
-    tablePrefsRef.current = tablePrefs;
-  }, [tablePrefs]);
-  const setTablePrefs = useCallback((patch: Partial<TablePrefs>): void => {
-    const next = normalizeTablePrefs({ ...tablePrefsRef.current, ...patch });
-    tablePrefsRef.current = next;
-    setTablePrefsState(next);
-    writeTablePrefs(next);
-  }, []);
+  const tablePrefs = useSyncExternalStore(
+    subscribeTablePrefs,
+    getTablePrefsSnapshot,
+    getTablePrefsSnapshot,
+  );
   const {
     iconStyle,
     fullNames,
@@ -650,6 +635,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [groupDraft, setGroupDraft] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [toast, setToast] = useState<string | undefined>(undefined);
+  /** 设置弹层里的导入结果(见 `announceImport`);关掉弹层就清空。 */
+  const [importNotice, setImportNotice] = useState<string | undefined>(undefined);
   /**
    * 等待确认的移除(条目 scope id,不是 instrumentId)。
    *
@@ -796,18 +783,20 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   useEffect(() => {
     if (openGroupApplied.current || document === undefined) return;
     openGroupApplied.current = true;
-    const wanted = tablePrefsRef.current.openGroupId;
+    // 现读 store 而不是闭包里的那一位:设置面板可能在这份文档到达之前就改过它。
+    const wanted = getTablePrefsSnapshot().openGroupId;
     if (wanted !== '' && document.groups.some((group) => group.id === wanted)) setGroupId(wanted);
   }, [document]);
   /**
-   * 分组排序:以**当前文档**为权威重排,`order` = 下标,整份经 `store.replace`
-   * 写回。items 与分组其它字段原样带过去 —— 排序不该碰到任何 membership。
+   * 分组排序:以**当前文档**为权威重排,`order` = 下标,只把 `groups` 走
+   * `store.patch` 写回。items 与其它字段不随这次写发出 —— 另一个窗口同时改的
+   * membership 不会被这份旧文档盖回去。
    */
   const reorderGroups = useCallback((ids: readonly string[]): void => {
     if (document === undefined) return;
     const next = applyGroupOrder(orderedGroups, ids);
     if (next === undefined) return;
-    void store.replace({ ...document, groups: next, revision: document.revision });
+    void store.patch({ groups: next });
   }, [document, orderedGroups, store]);
   const view = document?.view;
   const sort = view?.sort ?? { key: 'order', dir: 'asc' as const };
@@ -946,6 +935,30 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     });
   }, []);
 
+  /*
+   * 交给 Grid 的呈现选项全部来自本地面板偏好。默认值与引入这一层之前一致
+   * (符号按涨跌上色、其余四种不上色),所以没动过设置的用户看到的表不变。
+   * `fullNames` 变会让列结构重建,其余几位同理 —— 见 GridTableProps.presentation。
+   */
+  const presentation: GridPresentation = {
+    fullNames,
+    colorBySign: tablePrefs.colorBySign,
+    colorStrength: tablePrefs.colorStrength,
+    redNegativeFunding: tablePrefs.redNegativeFunding,
+    candleColors: tablePrefs.candleColors,
+    /*
+     * 宿主方向必须进呈现选项:单元格的颜色走 CSS 变量(根上的 is-intl),但
+     * sparkline 是 data URI 里的字面量,不传方向就会在 Intl 部署里画出反色的走势。
+     */
+    colorScheme: prefs.colorScheme,
+  };
+  /*
+   * 烛台配色只落在**读涨跌色的那几块**上,不是主根:表、汇总行、状态行、内联详情
+   * 与 Vela 详情条各读自己的 `var(--wl-up)`/`var(--wl-down)`,只给表挂类会出现同一
+   * 屏两套涨跌色。弹层详情页与图表不在这个范围里(它们没有自己的那一份类)。
+   */
+  const candleClass = presentationClass(presentation);
+
   const selectedItem = state.selected === null
     ? undefined
     : document?.items.find((item) => item.id === state.selected);
@@ -961,7 +974,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       tabs: registry?.snapshot().detailTabs ?? [],
       t,
       locale,
-      colorScheme: prefs.colorScheme,
+      // 内联详情与表/汇总行/状态行读同一对涨跌色;类挂在详情 section 自己身上,
+      // 不额外包一层 wrapper(那会改掉 `.dsh-invest-watchlist-detail` 的 flex 位置)。
+      className: candleClass,
     });
 
   // 停靠在 Vela strip 里的详情:没选中时把整条 strip 收起,避免空白占掉图表高度。
@@ -1011,6 +1026,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     return () => clearTimeout(timer);
   }, [toast]);
   const notifyFailure = (message: string): void => notify(t('notice.failed', { message }));
+  /**
+   * 导入结果:除了 toast,还写进设置弹层自己的一行。
+   *
+   * toast 在面板根上(z-index 55),而设置弹层的遮罩是 1200 —— 弹层开着时那条
+   * 提示整个被盖住,用户只看到表格变了却没有任何说明。所以导入这一路把同一句话
+   * 交给弹层(见 `importNotice`),导出的 toast 仍保留给弹层之外的场景。
+   */
+  const announceImport = (message: string): void => {
+    setImportNotice(message);
+    notify(message);
+  };
 
   /**
    * 新增/导入落到哪个分组:当前分组不是「全部」就用它,否则用默认分组(或第一个)。
@@ -1055,15 +1081,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   };
 
   const importDocument = async (): Promise<void> => {
+    // 上一次的结果不该留在下一次导入的面板上。
+    setImportNotice(undefined);
     const text = await pickJsonFile();
     if (text === null) return;
     const parsed = parseImportedDocument(text, Date.now());
     if (!parsed.ok) {
-      notify(t('notice.importInvalid'));
+      announceImport(t('notice.importInvalid'));
       return;
     }
     const ok = await store.replace(parsed.document);
-    if (ok) notify(t('notice.imported', { n: parsed.document.items.length }));
+    if (ok) announceImport(t('notice.imported', { n: parsed.document.items.length }));
   };
 
   /**
@@ -1078,16 +1106,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 看不到,而 `add` 失败时自选一行都没变。
    */
   const importTradingView = async (): Promise<void> => {
+    setImportNotice(undefined);
     const text = await pickTextFile();
     if (text === null) return;
     const parsed = parseTradingViewList(text);
     if (parsed.instrumentIds.length === 0) {
-      notify(t('notice.importTradingViewEmpty', { skipped: parsed.skipped }));
+      announceImport(t('notice.importTradingViewEmpty', { skipped: parsed.skipped }));
       return;
     }
     const targetGroup = addTargetGroup();
     if (targetGroup === undefined) {
-      notify(t('notice.noGroup'));
+      announceImport(t('notice.noGroup'));
       return;
     }
     const scoped = viewGroupIds(groups, targetGroup);
@@ -1099,15 +1128,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const fresh = parsed.instrumentIds.filter((instrumentId) => !present.has(instrumentId));
     const existing = parsed.instrumentIds.length - fresh.length;
     if (fresh.length === 0) {
-      notify(t('notice.importTradingViewExisting', { existing, skipped: parsed.skipped }));
+      announceImport(t('notice.importTradingViewExisting', { existing, skipped: parsed.skipped }));
       return;
     }
     const ok = await store.add(fresh.map((instrumentId) => ({ instrumentId, groupId: targetGroup })));
     if (!ok) {
-      notify(t('notice.importTradingViewFailed'));
+      announceImport(t('notice.importTradingViewFailed'));
       return;
     }
-    notify(t('notice.importTradingView', {
+    announceImport(t('notice.importTradingView', {
       added: fresh.length,
       existing,
       skipped: parsed.skipped,
@@ -1524,29 +1553,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ? t('surface.emptyGroup', { group: groups.find((group) => group.id === activeGroup)?.name ?? activeGroup })
       : t('surface.empty');
 
-  /*
-   * 交给 Grid 的呈现选项全部来自本地面板偏好。默认值与引入这一层之前一致
-   * (符号按涨跌上色、其余四种不上色),所以没动过设置的用户看到的表不变。
-   * `fullNames` 变会让列结构重建,其余几位同理 —— 见 GridTableProps.presentation。
-   */
-  const presentation: GridPresentation = {
-    fullNames,
-    colorBySign: tablePrefs.colorBySign,
-    colorStrength: tablePrefs.colorStrength,
-    redNegativeFunding: tablePrefs.redNegativeFunding,
-    candleColors: tablePrefs.candleColors,
-    /*
-     * 宿主方向必须进呈现选项:单元格的颜色走 CSS 变量(根上的 is-intl),但
-     * sparkline 是 data URI 里的字面量,不传方向就会在 Intl 部署里画出反色的走势。
-     */
-    colorScheme: prefs.colorScheme,
-  };
-  /*
-   * 烛台配色只落在**读涨跌色的那几块**上,不是主根:表、汇总行、状态行与 Vela
-   * 详情条各读自己的 `var(--wl-up)`/`var(--wl-down)`,只给表挂类会出现同一屏两套
-   * 涨跌色。弹层详情页与图表不在这个范围里(它们没有自己的那一份类)。
-   */
-  const candleClass = presentationClass(presentation);
   /*
    * 汇总行:只数说的是**网格里的数据行**(聚合后一行可能代表多个场所),所以用它
    * 自己的 keys 而不是状态行的 `surface.unique` —— 两条线各写一遍「N instruments」
@@ -2142,10 +2148,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         disabled: chartTargetItem === undefined,
         onClick: () => {
           if (chartTargetItem === undefined) return;
+          /*
+           * 与 `selectItem` 走**同一条**联动:核心的 `setActiveInstrument` 只写
+           * workspace 作用域,而图表读的是 session 桶;Vela 面板靠宿主注入的
+           * `onSelectInstrument` 把选中的代码翻成 `VENUE.HOST:TICKER`。只调前者
+           * 时按钮在 Vela 里点了什么都不会发生。
+           */
           try {
             props.invest?.setActiveInstrument(chartTargetItem.instrumentId, props.scope);
           } catch {
             /* 联动是可选面 */
+          }
+          try {
+            props.onSelectInstrument?.(chartTargetItem.instrumentId);
+          } catch {
+            /* 侧栏联动是可选面 */
           }
         },
       }, createElement(Crosshair, {
@@ -2180,7 +2197,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'data-testid': 'table-settings-button',
       'aria-label': t('tableSettings.title'),
       title: t('tableSettings.title'),
-      onClick: () => { setSettingsOpen(true); },
+      onClick: () => {
+        // 上次导入的提示不该在重新打开设置时继续挂着。
+        setImportNotice(undefined);
+        setSettingsOpen(true);
+      },
     }, createElement(SettingsGlyph, null))));
 
   /*
@@ -2393,13 +2414,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       tablePrefs,
       onTablePrefs: setTablePrefs,
       hasFunding,
+      hasChartTarget: props.invest !== undefined,
+      ...(importNotice === undefined ? {} : { importNotice }),
       onImport: () => { void importDocument(); },
       onImportTradingView: () => { void importTradingView(); },
       onSetView: (next) => { void store.setView(next); },
       onResetColumns: () => { void store.setView({ sort, columns: [] }); },
       onCreateGroup: (name) => { void store.createGroup(name); },
       onReorderGroups: reorderGroups,
-      onClose: () => { setSettingsOpen(false); },
+      onClose: () => {
+        setSettingsOpen(false);
+        setImportNotice(undefined);
+      },
     })
     : null,
   pendingRemove === null

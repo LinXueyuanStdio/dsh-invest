@@ -19,7 +19,6 @@ import type {
   WatchlistQuote,
 } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
-import type { WatchlistScopeKind } from '../api.ts';
 import { displayNameOf, quoteStatusKey, quoteStatusOf } from '../query.ts';
 import { formatCompact, formatPrice, formatSigned } from '../grid.ts';
 
@@ -31,7 +30,13 @@ export interface DetailPanelProps {
   readonly tabs: readonly WatchlistDetailTabContribution[];
   readonly t: Translate;
   readonly locale: string;
-  readonly colorScheme: WatchlistScopeKind | string;
+  /**
+   * 追加到详情 section 上的呈现类(内联详情用它挂 `is-candle-colors`)。
+   *
+   * 挂在这里而不是外面再包一层:`.dsh-invest-watchlist-detail` 是父级 flex 的
+   * 直接子项(`max-height: 46%` 就是相对它算的),外面多一层会改掉布局。
+   */
+  readonly className?: string;
 }
 
 /** 内建 tab id。 */
@@ -210,8 +215,9 @@ function safeRender(render: () => ReactNode, t: Translate): ReactNode {
 export function DetailPanel(props: DetailPanelProps): ReactElement {
   const [active, setActive] = useState<string>(OVERVIEW);
   const { item, quote, t, locale } = props;
+  const className = `dsh-invest-watchlist-detail${props.className ?? ''}`;
   if (item === undefined) {
-    return createElement('section', { className: 'dsh-invest-watchlist-detail' },
+    return createElement('section', { className },
       createElement('div', { className: 'dsh-invest-watchlist-detail-empty' }, t('detail.empty')));
   }
   const display = displayNameOf(item, quote, props.labels);
@@ -290,7 +296,7 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
       : safeRender(() => tab.render({ item, ...(quote === undefined ? {} : { quote }) }), t);
   }
 
-  return createElement('section', { className: 'dsh-invest-watchlist-detail', 'aria-label': t('detail.overview') },
+  return createElement('section', { className, 'aria-label': t('detail.overview') },
     createElement('div', { className: 'dsh-invest-watchlist-detail-title' },
       createElement('span', {
         className: 'dsh-invest-watchlist-detail-name',

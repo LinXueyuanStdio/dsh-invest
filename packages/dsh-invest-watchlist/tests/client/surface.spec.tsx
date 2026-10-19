@@ -14,6 +14,7 @@ import {
   DEFAULT_TABLE_PREFS,
   TABLE_PREFS_STORAGE_KEY,
   readTablePrefs,
+  resetTablePrefsStoreForTests,
   writeTablePrefs,
   type HotbarKey,
 } from '../../src/client/table-prefs.ts';
@@ -280,8 +281,15 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
       };
     }
     if (method === 'PUT') {
-      const body = JSON.parse(init?.body ?? '{}') as { ops?: Array<Record<string, unknown>>; document?: WatchlistDocument };
-      doc = body.document ?? applyOps(doc, body.ops ?? []);
+      const body = JSON.parse(init?.body ?? '{}') as {
+        ops?: Array<Record<string, unknown>>;
+        patch?: Partial<WatchlistDocument>;
+        document?: WatchlistDocument;
+      };
+      doc = body.document
+        ?? (body.patch === undefined
+          ? applyOps(doc, body.ops ?? [])
+          : { ...doc, ...body.patch });
       return { ok: true, status: 200, json: async () => ({ document: doc, revision: doc.revision }) };
     }
     return { ok: true, status: 200, json: async () => ({ document: doc, revision: doc.revision, source: 'file' }) };
@@ -418,6 +426,9 @@ function hotbarPart(view: ReturnType<typeof mount>, key: HotbarKey): Element | n
  */
 function seedTablePrefs(patch: Partial<typeof DEFAULT_TABLE_PREFS> = {}): void {
   writeTablePrefs({ ...DEFAULT_TABLE_PREFS, ...patch });
+  // 共享 store 的快照可能还停在上一个挂载上:种子写的是「挂载前」的存储,
+  // 不丢快照的话这次播种对已存在的快照无效。
+  resetTablePrefsStoreForTests();
 }
 
 /** 打开设置弹层并切到某个分区。 */
@@ -537,6 +548,8 @@ beforeEach(() => {
   // 两类偏好都落 localStorage:用例之间不能互相带状态。
   localStorage.removeItem(ROW_VIEW_STORAGE_KEY);
   localStorage.removeItem(TABLE_PREFS_STORAGE_KEY);
+  // 呈现偏好还有一份模块级快照:只清存储会留下上一个用例的值。
+  resetTablePrefsStoreForTests();
 });
 
 afterEach(() => {
@@ -1230,6 +1243,38 @@ describe('Vela 面板布局', () => {
     slot.remove();
     strip.remove();
   });
+
+  it('Vela:图表标的按钮也走 onSelectInstrument,不只写 workspace 作用域', async () => {
+    /*
+     * 图表读的是 session 桶,而核心的 `setActiveInstrument` 只写 workspace 作用域。
+     * 只调后者时按钮在 Vela 面板里点了什么都不会发生 —— 它必须与选中行走同一条
+     * `onSelectInstrument`(宿主把它翻成 `VENUE.HOST:TICKER`)。
+     */
+    makeFetch();
+    const onSelectInstrument = vi.fn();
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const { view, invest } = render({
+      showDetail: false,
+      showDetailHint: false,
+      showAddBar: false,
+      chromeTarget: slot,
+      onSelectInstrument,
+    });
+    await flush(async () => { await Promise.resolve(); });
+
+    await click(part(view, 'select-first'));
+    const target = slot.querySelector('[data-testid="chart-target-button"]') as HTMLButtonElement | null;
+    expect(target).not.toBeNull();
+    expect(target?.disabled).toBe(false);
+    await click(target);
+
+    expect(invest.setActiveInstrument).toHaveBeenCalledWith('cn:0', expect.anything());
+    expect(onSelectInstrument).toHaveBeenCalledWith('cn:0');
+
+    view.unmount();
+    slot.remove();
+  });
 });
 
 describe('视图弹层(列)', () => {
@@ -1728,9 +1773,16 @@ describe('导入 TradingView 列表', () => {
         ],
       }],
     });
-    expect(onNotify).toHaveBeenCalledWith(
-      copy('notice.importTradingView', { added: 3, existing: 0, skipped: 1 }),
-    );
+    const message = copy('notice.importTradingView', { added: 3, existing: 0, skipped: 1 });
+    expect(onNotify).toHaveBeenCalledWith(message);
+    /*
+     * 同一条结果还必须出现在**弹层里面**:toast 挂在面板根上(z-index 55),
+     * 设置遮罩是 1200,只发 toast 等于用户在弹层里什么都看不到。
+     */
+    const dialog = document.querySelector('[data-testid="table-settings"]');
+    expect(dialog).not.toBeNull();
+    const notice = dialog?.querySelector('[data-testid="settings-import-notice"]');
+    expect(notice?.textContent).toBe(message);
     view.unmount();
   });
 
@@ -2405,6 +2457,53 @@ describe('表格设置', () => {
     expect(fullNames(second.view)).toBe(true);
     second.view.unmount();
   });
+
+  it('两个表面共享同一份呈现偏好:一边改,另一边立刻重画且整份不被覆盖', async () => {
+    /*
+     * US-4:tab 与工作台窗口可能同时挂两个表面。各自一份 state 时,后写的会把
+     * 对方刚写下的字段整份盖回旧值 —— 界面上表现为「这边改了、那边没变,刷新后
+     * 又退回去」。共享 store + 与最新值合并之后,两边同时看到同一次写入。
+     */
+    seedTablePrefs({
+      openGroupId: 'g2',
+      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'],
+    });
+    makeFetch();
+    const first = render();
+    const second = render();
+    await flush(async () => { await Promise.resolve(); });
+    const fullNamesOf = (view: ReturnType<typeof mount>): boolean =>
+      (presentationOf(view)['fullNames'] ?? false);
+    expect(fullNamesOf(first.view)).toBe(false);
+    expect(fullNamesOf(second.view)).toBe(false);
+
+    await click(part(first.view, 'table-settings-button'));
+    await click([...document.querySelectorAll('button')]
+      .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
+    const toggle = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
+      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
+      ?.querySelector('input');
+    await click(toggle);
+
+    // 第二个表面**没有重新挂载**,只是订阅到了同一次写入。
+    expect(fullNamesOf(second.view)).toBe(true);
+    expect(fullNamesOf(first.view)).toBe(true);
+    // 合并写盘:种子里的开屏分组与工具栏顺序都还在,不是拿默认值整份覆盖。
+    expect(readTablePrefs()).toMatchObject({
+      fullNames: true,
+      openGroupId: 'g2',
+      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'],
+    });
+    first.view.unmount();
+    second.view.unmount();
+
+    // 落盘之后才「重启」:丢掉内存快照再挂,值仍从存储读回来。
+    resetTablePrefsStoreForTests();
+    const third = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(fullNamesOf(third.view)).toBe(true);
+    third.view.unmount();
+  });
 });
 
 describe('工具栏顺序与显隐', () => {
@@ -2579,6 +2678,25 @@ describe('表格设置:配色开关', () => {
     view.unmount();
   });
 
+  it('烛台配色也落在内联详情上(不只 Vela 的详情条)', async () => {
+    // tab/窗口里的详情贴在表格下方,是另一个读 `var(--wl-up)` 的块。Vela 详情条
+    // 已有同一份类;内联这份不挂的话,开关打开后表是烛台色、详情还是默认色。
+    injectStyles();
+    seedTablePrefs({ candleColors: true });
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'select-first'));
+
+    const detail = view.query('.dsh-invest-watchlist-detail') as HTMLElement | null;
+    expect(detail).not.toBeNull();
+    expect(detail?.className).toContain('is-candle-colors');
+    // 类真的匹配到规则(不是只挂了一个没人读的类名)。
+    expect(getComputedStyle(detail as HTMLElement).getPropertyValue('--wl-up'))
+      .toContain('state-success-primary');
+    view.unmount();
+  });
+
   it('资金费率开关:数据源不给费率时禁用并写出前提,仍留在原布局里', async () => {
     makeFetch();
     const { view } = render();
@@ -2604,6 +2722,8 @@ describe('表格设置:配色开关', () => {
 
     const sw = settingsSwitch(DICT_EN['tableSettings.redNegativeFunding']);
     expect(sw?.disabled).toBe(false);
+    // 能用的时候注解不该还在:它只解释「为什么现在不可用」。
+    expect(document.querySelector('[data-testid="settings-note-redNegativeFunding"]')).toBeNull();
     await click(sw);
     expect(readTablePrefs().redNegativeFunding).toBe(true);
     expect(presentationOf(view).redNegativeFunding).toBe(true);
@@ -2674,6 +2794,90 @@ describe('表格设置:配色开关', () => {
     expect(part(view, 'summary-row')).toBeUndefined();
     expect(part(view, 'chart-target-button')).toBeUndefined();
     expect(readTablePrefs()).toMatchObject({ summaryRow: false, chartTarget: false });
+    view.unmount();
+  });
+});
+
+describe('表格设置:宿主设置状态', () => {
+  /** 一份固定的宿主设置快照(状态/可写/值),写入记进 `writes`。 */
+  function customSettings(
+    snapshot: { status: 'loading' | 'ready' | 'unavailable'; value: Record<string, unknown>; writable: boolean },
+    writes: Array<[string, unknown]> = [],
+  ) {
+    const settings = createWatchlistSettings();
+    settings.attach({
+      getSnapshot: () => snapshot,
+      subscribe: () => () => undefined,
+      async set(field, value) { writes.push([field, value]); },
+    });
+    return settings;
+  }
+
+  it('宿主设置还没到时,密度只说「正在读取」,不把默认值画成当前值', async () => {
+    makeFetch();
+    const { view } = render({
+      settings: customSettings({ status: 'loading', value: { refreshSec: 300 }, writable: true }),
+    });
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+
+    expect(document.querySelector('[data-testid="settings-density-loading"]')?.textContent)
+      .toBe(DICT_EN['settings.loading']);
+    // 两个分段按钮都不该出现:出现就说明界面在拿默认值冒充当前设置。
+    expect(document.querySelector('[data-testid="settings-density-compact"]')).toBeNull();
+    expect(document.querySelector('[data-testid="settings-density-comfortable"]')).toBeNull();
+    view.unmount();
+  });
+
+  it('宿主设置不可写:密度标出真实值但禁用,点了不写', async () => {
+    const writes: Array<[string, unknown]> = [];
+    makeFetch();
+    const { view } = render({
+      settings: customSettings({
+        status: 'ready',
+        value: { refreshSec: 300, density: 'compact' },
+        writable: false,
+      }, writes),
+    });
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+
+    const compact = document.querySelector('[data-testid="settings-density-compact"]') as HTMLButtonElement;
+    const comfortable = document.querySelector('[data-testid="settings-density-comfortable"]') as HTMLButtonElement;
+    // 读到的是真实值,所以标出当前项;不可写,所以不能再点。
+    expect(compact.className).toContain('is-active');
+    expect(compact.disabled).toBe(true);
+    expect(comfortable.disabled).toBe(true);
+    await click(compact);
+    await click(comfortable);
+    expect(writes).toEqual([]);
+    expect(document.querySelector('[data-testid="settings-density-note"]')?.textContent)
+      .toBe(DICT_EN['tableSettings.densityUnavailable']);
+    view.unmount();
+  });
+
+  it('核心没有图表联动面:图表标的开关禁用并说明按钮不显示', async () => {
+    makeFetch();
+    const { view } = render({ invest: undefined });
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+
+    const sw = settingsSwitch(DICT_EN['tableSettings.chartTarget']);
+    expect(sw).not.toBeNull();
+    expect(sw?.disabled).toBe(true);
+    expect(document.querySelector('[data-testid="settings-note-chartTarget"]')?.textContent)
+      .toBe(DICT_EN['tableSettings.chartTargetUnavailable']);
+    view.unmount();
+  });
+
+  it('工具栏:写明隐藏搜索/筛选只藏控件,不会清掉已生效的条件', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.hotbar');
+
+    expect(document.querySelector('[data-testid="settings-hotbar-hidden-note"]')?.textContent)
+      .toBe(DICT_EN['tableSettings.hiddenControls']);
     view.unmount();
   });
 });
@@ -2916,9 +3120,10 @@ describe('汇总行', () => {
 });
 
 describe('图表标的按钮', () => {
-  it('没选中时禁用;选中后可点,点了把该标的交给图表', async () => {
+  it('没选中时禁用;选中后可点,点了把该标的交给图表(两条联动都走)', async () => {
     makeFetch();
-    const { view, invest } = render();
+    const onSelectInstrument = vi.fn();
+    const { view, invest } = render({ onSelectInstrument });
     await flush(async () => { await Promise.resolve(); });
 
     expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(true);
@@ -2928,8 +3133,11 @@ describe('图表标的按钮', () => {
 
     // 选中本身已经联动过一次;这里只关心按钮自己真的调了没有。
     invest.setActiveInstrument.mockClear();
+    onSelectInstrument.mockClear();
     await click(part(view, 'chart-target-button'));
     expect(invest.setActiveInstrument).toHaveBeenCalledWith('cn:0', expect.anything());
+    // 与选中行同一条路径:workspace 作用域之外还要通知 session 桶。
+    expect(onSelectInstrument).toHaveBeenCalledWith('cn:0');
     view.unmount();
   });
 
@@ -3308,12 +3516,14 @@ async function dragGroup(from: HTMLElement | null, to: HTMLElement | null) {
   return dataTransfer;
 }
 
-/** 最近一次「整份替换」写进服务端的文档(分组排序只该走这一条写路径)。 */
-function lastDocumentBody(fake: ReturnType<typeof makeFetch>): WatchlistDocument | undefined {
+/** 最近一次 `patch` 写进服务端的字段(分组排序只该走这一条写路径)。 */
+function lastPatchBody(
+  fake: ReturnType<typeof makeFetch>,
+): Partial<WatchlistDocument> | undefined {
   for (const call of [...fake.calls].reverse()) {
     if (call.method !== 'PUT') continue;
-    const body = call.body as { document?: WatchlistDocument } | undefined;
-    if (body?.document !== undefined) return body.document;
+    const body = call.body as { patch?: Partial<WatchlistDocument> } | undefined;
+    if (body?.patch !== undefined) return body.patch;
   }
   return undefined;
 }
@@ -3410,7 +3620,7 @@ describe('自选分组:设置面板', () => {
     view.unmount();
   });
 
-  it('拖动分组行:按落点顺序整份写回,分组字段与每条自选原封不动', async () => {
+  it('拖动分组行:只把分组按落点顺序 patch 写回,成员关系不随这次写发出', async () => {
     const fake = makeFetch(orderingDocument());
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -3423,22 +3633,20 @@ describe('自选分组:设置面板', () => {
     expect(dataTransfer.effectAllowed).toBe('move');
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-    const written = lastDocumentBody(fake);
+    const written = lastPatchBody(fake);
     expect(written).not.toBeUndefined();
+    // 只发 groups:items/labels/view 由服务端保留,另一个窗口同时改的成员关系
+    // 不会被这份旧文档盖回去。
+    expect(Object.keys(written ?? {})).toEqual(['groups']);
     // 顺序 = 落点顺序,order = 下标。
-    expect(written?.groups.map((group) => group.id)).toEqual(['g3', 'g1', 'g2']);
-    expect(written?.groups.map((group) => group.order)).toEqual([0, 1, 2]);
+    expect(written?.groups?.map((group) => group.id)).toEqual(['g3', 'g1', 'g2']);
+    expect(written?.groups?.map((group) => group.order)).toEqual([0, 1, 2]);
     // 换的只是顺序:id/名称/父级都还是原来那条(g2 仍在 g1 下面,没有因为排序变成顶层)。
-    expect(written?.groups.map((group) => [group.id, group.name, group.parentId])).toEqual([
+    expect(written?.groups?.map((group) => [group.id, group.name, group.parentId])).toEqual([
       ['g3', '能源', null],
       ['g1', '核心', null],
       ['g2', '科技', 'g1'],
     ]);
-    // 每条 membership 一字不动(membership id、所属分组、组内顺序都不变)。
-    expect(written?.items).toEqual(orderingDocument().items);
-    // revision 原样带上,不在本地自增 —— 它同时是这次写入的 baseRevision。
-    expect(written?.revision).toBe(7);
-    expect(written?.schemaVersion).toBe(2);
 
     // 面板跟着新顺序画。
     expect(groupRowIds()).toEqual(['g3', 'g1', 'g2']);
@@ -3460,11 +3668,11 @@ describe('自选分组:设置面板', () => {
     // 第一项再上移、最后一项再下移都不写。
     await nudge('g1', 'ArrowUp');
     await nudge('g3', 'ArrowDown');
-    expect(lastDocumentBody(fake)).toBeUndefined();
+    expect(lastPatchBody(fake)).toBeUndefined();
 
     await nudge('g2', 'ArrowUp');
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(lastDocumentBody(fake)?.groups.map((group) => group.id)).toEqual(['g2', 'g1', 'g3']);
+    expect(lastPatchBody(fake)?.groups?.map((group) => group.id)).toEqual(['g2', 'g1', 'g3']);
     expect(groupRowIds()).toEqual(['g2', 'g1', 'g3']);
     view.unmount();
   });
@@ -3477,7 +3685,7 @@ describe('自选分组:设置面板', () => {
 
     await dragGroup(groupRow('g2'), groupRow('g2'));
     await flush(async () => { await Promise.resolve(); });
-    expect(lastDocumentBody(fake)).toBeUndefined();
+    expect(lastPatchBody(fake)).toBeUndefined();
 
     const groups: readonly WatchlistGroup[] = orderingDocument().groups;
     // 顺序没变(含重复 id)→ 不写:一次没改变任何东西的拖动不该产生一次写入。

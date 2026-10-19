@@ -69,6 +69,8 @@ describe('样式表', () => {
     expect(selectors).toContain('.dsh-invest-watchlist-summary.is-candle-colors');
     expect(selectors).toContain('.dsh-invest-watchlist-meta.is-candle-colors');
     expect(selectors).toContain('.dsh-invest-watchlist-root.is-detail-strip.is-candle-colors');
+    // 内联详情(tab/窗口里贴在表格下方的那份)也是独立一块,和 Vela 的详情条同等对待。
+    expect(selectors).toContain('.dsh-invest-watchlist-detail.is-candle-colors');
     // 涨=success、跌=error,与 K 线同源;两处都带 fallback(全局令牌用例也兜着)。
     expect(rule?.[2]).toMatch(/--wl-up:\s*var\(--dsw-alias-state-success-primary,\s*#[0-9a-f]{6}\)/);
     expect(rule?.[2]).toMatch(/--wl-down:\s*var\(--dsw-alias-state-error-primary,\s*#[0-9a-f]{6}\)/);

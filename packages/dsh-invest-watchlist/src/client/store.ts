@@ -92,6 +92,14 @@ export interface WatchlistStore {
   pin(itemIds: readonly string[], pinned: boolean): Promise<boolean>;
   /** 持久化本自选的列/排序(不改文档其它字段)。 */
   setView(view: NonNullable<WatchlistDocument['view']>): Promise<boolean>;
+  /**
+   * 浅合并几个文档字段(分组排序等只改一处的写入)。
+   *
+   * 与 `replace` 的差别只在**发出去多少**:patch 只带改动的字段,服务端保留
+   * items/labels/view,另一个窗口同时改的成员关系不会被这份旧文档盖回去。
+   * @param patch - 要替换的字段(数组字段整块替换)。
+   */
+  patch(patch: Partial<Pick<WatchlistDocument, 'groups' | 'items' | 'labels' | 'view'>>): Promise<boolean>;
   /** 整份替换(导入/重置)。 */
   replace(document: WatchlistDocument): Promise<boolean>;
   /** 选中一条 membership;`null` 取消。 */
@@ -350,6 +358,9 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     },
     setView(view) {
       return write({ ops: [{ kind: 'view', view }] });
+    },
+    patch(patch) {
+      return write({ patch });
     },
     replace(document) {
       return write({ document });

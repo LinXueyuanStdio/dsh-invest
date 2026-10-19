@@ -316,7 +316,7 @@ describe('行情', () => {
 });
 
 describe('写', () => {
-  it('add/remove/move/pin/setView/replace 都带 baseRevision', async () => {
+  it('add/remove/move/pin/setView/patch/replace 都带 baseRevision', async () => {
     const { store, state } = makeStore();
     store.setVisible(true);
     await vi.waitFor(() => { expect(store.getSnapshot().document).toBeDefined(); });
@@ -326,10 +326,16 @@ describe('写', () => {
     expect(await store.move(['i-0'], 'g')).toBe(true);
     expect(await store.pin(['i-0'], true)).toBe(true);
     expect(await store.setView({ sort: { key: 'pct', dir: 'desc' }, columns: [] })).toBe(true);
+    expect(await store.patch({ groups: [] })).toBe(true);
     expect(await store.replace(documentOf(2))).toBe(true);
-    expect(state.writeCalls).toHaveLength(6);
+    expect(state.writeCalls).toHaveLength(7);
+    // 每次写都带 baseRevision(服务端每次成功写会推进 revision,所以只钉第一条)。
     expect(state.writeCalls[0]?.['baseRevision']).toBe(base);
-    expect(state.writeCalls[5]?.['document']).toBeDefined();
+    for (const call of state.writeCalls) expect(call['baseRevision']).toBeTypeOf('number');
+    // patch 只发改动的字段;整份替换才发 document。
+    expect(state.writeCalls[5]?.['patch']).toEqual({ groups: [] });
+    expect(state.writeCalls[5]?.['document']).toBeUndefined();
+    expect(state.writeCalls[6]?.['document']).toBeDefined();
     store.dispose();
   });
 

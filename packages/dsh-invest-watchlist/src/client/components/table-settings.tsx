@@ -32,7 +32,7 @@ import {
 } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
 import { byOrderThenName } from '../query.ts';
-import type { WatchlistPrefs, WatchlistSettingsStore } from '../settings.ts';
+import type { WatchlistSettings, WatchlistSettingsStore } from '../settings.ts';
 import {
   DEFAULT_TABLE_PREFS,
   HOTBAR_KEYS,
@@ -68,8 +68,13 @@ export interface TableSettingsProps {
   readonly columns: readonly ResolvedColumn[];
   readonly view: WatchlistView | undefined;
   readonly document: WatchlistDocument | undefined;
-  /** 宿主偏好(密度在这里)。 */
-  readonly prefs: WatchlistPrefs;
+  /**
+   * 宿主偏好(密度在这里)。
+   *
+   * 用完整的设置快照(含 `status`/`writable`),而不是只传值:宿主设置没到时
+   * `density` 是默认值 —— 把它画成「当前设置」是在告诉用户一个还没读到的答案。
+   */
+  readonly prefs: WatchlistSettings;
   readonly settings: WatchlistSettingsStore;
   /** 表格呈现偏好(本地,`table-prefs.ts`)。 */
   readonly tablePrefs: TablePrefs;
@@ -77,6 +82,20 @@ export interface TableSettingsProps {
   readonly onTablePrefs: (patch: Partial<TablePrefs>) => void;
   /** 当前行情里至少有一条带资金费率(funding 列才有东西可标)。 */
   readonly hasFunding: boolean;
+  /**
+   * 核心是否提供图表联动面(缺省视为没有)。
+   *
+   * 没有它时图表标的按钮**整个不画**;设置里也把它标成不可用并写明原因 ——
+   * 一个永远点不动的开关与一个点了没反应的按钮是同一类假控件。
+   */
+  readonly hasChartTarget?: boolean;
+  /**
+   * 最近一次导入的结果(JSON / TradingView)。
+   *
+   * 导入是从这个弹层里发起的,toast 却在弹层遮罩下面:不在这里再报一次,用户
+   * 只看到表格变了而不知道「新增了几条、跳过了几行」。
+   */
+  readonly importNotice?: string;
   /** 整份替换(自选 JSON)。 */
   readonly onImport: () => void;
   /** 追加一份 TradingView 纯文本列表。 */
@@ -487,6 +506,14 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           ? [createElement('p', { key: 'none', className: 'dsh-invest-watchlist-settings-empty' }, t('tableSettings.noColumns'))]
           : addGroups))));
 
+  /*
+   * 密度写的是**宿主设置**,所以先看它到底读到没有、写不写得动:
+   * loading 时不知道当前值 —— 画默认值等于把「还没读到」说成「当前设置」;
+   * 不可写时禁用并写明原因 —— 否则乐观回显一个永远不会落盘的值。
+   */
+  const densityLoading = props.prefs.status === 'loading';
+  const densityWritable = !densityLoading && props.prefs.writable;
+
   const appearancePane = createElement('div', null,
     createElement('div', { className: 'dsh-invest-watchlist-settings-heading' },
       createElement('h3', null, t('tableSettings.appearance')),
@@ -496,14 +523,30 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('h4', null, t('tableSettings.rows')),
       createElement('div', { className: 'dsh-invest-watchlist-settings-field' },
         createElement('span', null, t('tableSettings.density')),
-        createElement('div', { className: 'dsh-invest-watchlist-settings-segment' },
-          ...[['compact', t('tableSettings.compact')], ['comfortable', t('tableSettings.comfortable')]].map(([value, label]) =>
-            createElement('button', {
-              key: value,
-              type: 'button',
-              className: value === props.prefs.density ? 'is-active' : '',
-              onClick: () => props.settings.set('density', value === 'comfortable' ? 'comfortable' : 'compact'),
-            }, label)))),
+        densityLoading
+          ? createElement('p', {
+            className: 'dsh-invest-watchlist-settings-hint',
+            'data-testid': 'settings-density-loading',
+          }, t('settings.loading'))
+          : createElement('div', { className: 'dsh-invest-watchlist-settings-segment' },
+            ...[['compact', t('tableSettings.compact')], ['comfortable', t('tableSettings.comfortable')]].map(([value, label]) =>
+              createElement('button', {
+                key: value,
+                type: 'button',
+                className: value === props.prefs.density ? 'is-active' : '',
+                'data-testid': `settings-density-${value}`,
+                disabled: !densityWritable,
+                onClick: () => {
+                  if (!densityWritable) return;
+                  props.settings.set('density', value === 'comfortable' ? 'comfortable' : 'compact');
+                },
+              }, label))))),
+      densityLoading || densityWritable
+        ? null
+        : createElement('p', {
+          className: 'dsh-invest-watchlist-settings-note',
+          'data-testid': 'settings-density-note',
+        }, t('tableSettings.densityUnavailable')),
       createElement('div', { className: 'dsh-invest-watchlist-settings-field' },
         createElement('span', null, t('tableSettings.coinLogos')),
         createElement('div', { className: 'dsh-invest-watchlist-settings-segment' },
@@ -521,7 +564,14 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       toggleRow('fullNames', 'tableSettings.fullNames', 'tableSettings.fullNamesHint'),
       toggleRow('symbolPanel', 'tableSettings.symbolPanel', 'tableSettings.symbolPanelHint'),
       toggleRow('summaryRow', 'tableSettings.summaryRow', 'tableSettings.summaryRowHint'),
-      toggleRow('chartTarget', 'tableSettings.chartTarget', 'tableSettings.chartTargetHint')),
+      /*
+       * 没有图表联动面时按钮本来就不画(见 surface 的 chartTarget 分支),这里把
+       * 开关标成不可用并写明原因;不这样做的话开关能拨,拨完界面上什么都不会变。
+       */
+      toggleRow('chartTarget', 'tableSettings.chartTarget', 'tableSettings.chartTargetHint', {
+        disabled: props.hasChartTarget !== true,
+        ...(props.hasChartTarget === true ? {} : { noteKey: 'tableSettings.chartTargetUnavailable' }),
+      }),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       createElement('h4', null, t('tableSettings.colour')),
       toggleRow('colorBySign', 'tableSettings.colorBySign', 'tableSettings.colorBySignHint'),
@@ -542,7 +592,8 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
        */
       toggleRow('redNegativeFunding', 'tableSettings.redNegativeFunding', 'tableSettings.redNegativeFundingHint', {
         disabled: !props.hasFunding,
-        noteKey: 'tableSettings.redNegativeFundingUnavailable',
+        // 注解只解释「为什么现在不可用」;有 funding 时留着它就是一句噪音。
+        ...(props.hasFunding ? {} : { noteKey: 'tableSettings.redNegativeFundingUnavailable' }),
       }),
       toggleRow('candleColors', 'tableSettings.candleColors', 'tableSettings.candleColorsHint'),
       createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.colourHint'))));
@@ -645,7 +696,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('h4', null, t('tableSettings.controls')),
       createElement('div', {
         role: 'list',
-        className: 'dsh-invest-watchlist-settings-hotbar-list',
         'aria-label': t('tableSettings.controls'),
       }, ...hotbarRows),
       ...['addSymbol', 'tableSettings'].map((key) => createElement('div', {
@@ -655,6 +705,16 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('span', null, t(key === 'addSymbol' ? 'tableSettings.addSymbol' : 'tableSettings.title')),
       createElement('small', null, t('tableSettings.alwaysShown')),
       createElement(Lock, { className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' }))),
+      /*
+       * 隐藏搜索/筛选只藏**控件**,不会清掉已经生效的查询条件。不写这一句的话,
+       * 用户关掉搜索框后会看到一张「无缘无故少了几行」的表,而没有任何地方能
+       * 把那个条件清掉(得先把控件打开)。这里不把它做成一个清除按钮:那需要在
+       * 工具栏上再造一个条件可见的落点,超出这次的范围。
+       */
+      createElement('p', {
+        className: 'dsh-invest-watchlist-settings-hint',
+        'data-testid': 'settings-hotbar-hidden-note',
+      }, t('tableSettings.hiddenControls')),
       createElement('p', {
         id: dragHintId,
         className: 'dsh-invest-watchlist-settings-hint',
@@ -683,6 +743,18 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           'data-testid': 'settings-import-tradingview',
           onClick: props.onImportTradingView,
         }, t('tableSettings.importTradingView')))),
+    /*
+     * 导入结果落在弹层**里面**:toast 在面板根上(z-index 55),遮罩是 1200,
+     * 开着设置时那条提示整个被盖住。放在导入按钮正下方,读完计数还能直接看到
+     * 下面的分组列表。
+     */
+    props.importNotice === undefined
+      ? null
+      : createElement('p', {
+        className: 'dsh-invest-watchlist-settings-import-notice',
+        role: 'status',
+        'data-testid': 'settings-import-notice',
+      }, props.importNotice),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       /*
        * 「首先打开」只决定**打开时**先选中哪个分组,不跟着当前选中态走,也不在

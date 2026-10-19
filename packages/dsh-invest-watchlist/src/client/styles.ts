@@ -158,13 +158,14 @@ const CSS = `
  *
  * 为什么不是只挂表根:表下面的汇总行与上方的状态行各读自己的 var(--wl-up),
  * 都不在表根里。只给表挂类的话,开关打开后「表里绿涨、汇总行红涨」—— 同一屏两套
- * 涨跌色。Vela 的详情条是第三棵树(portal 到 dockStrip),同样要挂。
+ * 涨跌色。内联详情与 Vela 的详情条是另外两处,同样要挂。
  *
  * 声明在元素上也压过从根继承来的 .is-intl(继承值不是声明),所以烛台与
  * 宿主方向同时开时以烛台为准。
  */
 .dsh-invest-watchlist-grid.is-candle-colors,
 .dsh-invest-watchlist-root.is-detail-strip.is-candle-colors,
+.dsh-invest-watchlist-detail.is-candle-colors,
 .dsh-invest-watchlist-meta.is-candle-colors,
 .dsh-invest-watchlist-summary.is-candle-colors {
   --wl-up: var(--dsw-alias-state-success-primary, #0ecb81);
@@ -1830,6 +1831,20 @@ const CSS = `
   margin: 4px 0 0;
   padding-bottom: 8px;
   color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+/*
+ * 导入结果:在设置弹层里、遮罩之上。成功与失败共用这一条 —— 结果由文字说明,
+ * 不靠颜色(单色 / 色弱环境里颜色不携带信息)。
+ */
+.dsh-invest-watchlist-settings-import-notice {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  color: var(--wl-text);
+  background: var(--wl-surface-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
   font-size: 11px;
 }
 

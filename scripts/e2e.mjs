@@ -3,14 +3,15 @@
  *
  * 这个脚本回答 CI 的 vitest/verify 回答不了的问题：**用户在真的 DSH 页面里点，
  * 界面真的动吗？** 它启动一个隔离的 DSH_HOME + 临时工作区，把本仓库的两个包
- * 注册进 `web` profile，用本地确定性行情源（与生产 provider 同一条 HostFeed 链）
+ * 注册进 `web` profile，用**真实**的 Binance 公共行情端点（`settings.json` 里的
+ * `data-api.binance.vision`，走 settings → HostFeed → provider 的完整链路）
  * 启动 `dsh web --no-open`，再把带 token 的 URL 交给 Playwright。
  *
  * 为什么这样做：
  *  · DSH_HOME 隔离 —— 判据是“干净机器装出来能不能用”，不蹭开发机 profile；
  *  · 临时工作区 —— watchlist.json/settings.json 都在临时目录，测试不碰仓库；
- *  · 本地行情源 —— 不依赖公网、不等待交易所，但走的仍是 settings → HostFeed →
- *    provider 的真实路径（而不是 mock 浏览器 fetch）；
+ *  · 真实行情源 —— **需要公网**，价格与成交额随市场变化；断言只看“出现/消失/
+ *    顺序/计数”，不绑定某一刻的具体数字；
  *  · Chrome 用 runner 自带的 `channel: 'chrome'`，不下载浏览器。
  *
  * @module scripts/e2e
