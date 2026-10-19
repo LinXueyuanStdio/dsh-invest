@@ -41,7 +41,7 @@ UI 只按这份声明渲染：
 
 - 账户配置：`.dsh-invest/accounts.json`
 - 密钥：`.dsh-invest/credentials.json`，写入后 `chmod 0600`
-- 账户文件、journal、审计、`/trading/state` 都**不含**密钥
+- 账户文件、journal、审计、`/trading/state` 都**不含**密钥；凭据更新只审计字段名（`apiKey` 等）
 - 编辑时密钥输入框始终为空，留空 = 不修改
 - 环境变量仍是 fallback：`BINANCE_API_KEY` / `BINANCE_API_SECRET`，或账户里填前缀
 

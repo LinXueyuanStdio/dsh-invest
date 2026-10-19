@@ -496,7 +496,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async createAccount(account, baseRevision, credentials) {
       const result = await accounts.create(account, baseRevision);
-      if (credentials !== undefined) await secrets.set(account.id, account.mode, credentials);
+      if (credentials !== undefined) {
+        await secrets.set(account.id, account.mode, credentials);
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.credentials-updated', accountId: account.id, fields: Object.keys(credentials), at: now() })}\n`);
+      }
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.created', accountId: account.id, at: now() })}\n`);
       return result;
     },
@@ -714,7 +717,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const parsed = parseAccount({ ...current, ...patch });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
       const result = await accounts.update(accountId, patch, snapshot.revision);
-      if (credentials !== undefined) await secrets.set(accountId, result.value.mode, credentials);
+      if (credentials !== undefined) {
+        await secrets.set(accountId, result.value.mode, credentials);
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.credentials-updated', accountId, fields: Object.keys(credentials), at: now() })}\n`);
+      }
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.updated', accountId, fields: Object.keys(patch), at: now() })}\n`);
       return result;
     },
