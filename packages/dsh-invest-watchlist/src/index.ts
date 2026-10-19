@@ -20,6 +20,7 @@ import {
   type DynamicResponseLike,
   type LlmLike,
   type SessionsLike,
+  type SourcesLike,
 } from './host/dynamic.ts';
 
 export { Config } from './config.ts';
@@ -53,7 +54,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     console.info('[dsh-invest-watchlist] ctx.inject 不可用,watchlist_* 工具未注册。');
     return;
   }
-  ctx.inject(['webServer', 'investWatchlist', 'llm', 'sessions', 'agentDefaultModel'], (injected) => {
+  ctx.inject(['webServer', 'investWatchlist', 'llm', 'sessions', 'investSources', 'agentDefaultModel'], (injected) => {
     const webServer = injected.get('webServer') as {
       register?: (route: {
         kind: 'prefix';
@@ -72,6 +73,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       handler: (req, res) => handleDynamicRoute(req, res, {
         service,
         llm: injected.get('llm') as LlmLike | undefined,
+        sources: injected.get('investSources') as SourcesLike,
         sessions: injected.get('sessions') as SessionsLike | undefined,
         defaultModel: (() => {
           try {
