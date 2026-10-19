@@ -77,6 +77,7 @@
 | 17 | [全市场数据供应：插件化与候选源](17-data-source-plugins.md) | **数据源全部插件化**（一个源一个包）+ **候选包清单**（2026-10 逐包核实：版本 / 许可 / 下载量 / ★ **transport 可注入**，并标"代码 / README 声称 / 未查"三档核实等级）+ **三道闸**（transport 可注入 / 依赖重量 / 许可与 ToS）+ ★ **允许插件声明需要 API_KEY 的数据源**：落点是 config 的 `role('credential-ref')` **引用名字段** + 宿主**已有的凭据缝**（`@deepseek-ai/dsh-credentials` / `-local`：`resolve` 拿值 / `describe` 永不返回值 / `<owner>/<id>` 记录，含两条必须照抄的诚实条款）+ **值与出站的关系**（核心**不可能**统一注入鉴权：POST / HMAC 签名 / socket 三类反例 ⇒ 推荐"调用点解析" + 三条先例约束）+ 现状六条缺口与接入顺序 |
 | ★ | [基础设施缺口分析 · 对照 `dsh-context`](../infrastructure-gaps-vs-dsh-context.md) | **逐条结清账**：哪些旧缺口已结清、今天真正开着的是哪几条、每条的决定归属在哪 |
 | ★ | [基础设施缺口分析 · 对照 `DSH-better-sidebar`](../infrastructure-gaps-vs-dsh-better-sidebar.md) | **工具链与工程基础设施**：类型产物、真机挂载车道、发布链策略、命令面、门禁链顺序 |
+| ★ | [新增市场实现指南](../market/README.md) | **市场/venue 的落地手册**：数据层、图表接线、自选、测试、批量子 agent 任务拆分 |
 
 这两份**是台账，不是真源**（真源是 01–17 + [`COMPATIBILITY.md`](../../COMPATIBILITY.md)）；
 它们回答的是「我们相对某个成熟插件还差什么」，结论会随两边版本漂，读时注意各自文首的复核时间。

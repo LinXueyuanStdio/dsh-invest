@@ -29,6 +29,7 @@ references/             8 个参照项目的 symlink（只读）
 | 信任模型与路线图 | [`docs/architecture/07-trust-and-roadmap.md`](./docs/architecture/07-trust-and-roadmap.md) |
 | 工程约定与宿主接缝勘误 | [`docs/architecture/08-engineering.md`](./docs/architecture/08-engineering.md) |
 | 改代码的约定（**动手前必读**） | [`AGENTS.md`](./AGENTS.md) |
+| 新增一个市场要改什么 | [`docs/market/README.md`](./docs/market/README.md) |
 
 ## 开发
 
