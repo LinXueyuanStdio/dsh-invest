@@ -5,6 +5,10 @@
  * 导入先在本地做一次**结构校验**(schemaVersion/数组/无价格字段),再整份替换;
  * 失败不写、不覆盖。导出只有用户意图,不含任何行情字段。
  *
+ * 另一条导入路径是 TradingView 的纯文本列表:它在 `tradingview.ts` 里解析成
+ * instrumentId 再走 `store.add`(追加,不替换),所以两份文件不会互相覆盖。
+ * 选文件只有这一处(`pickFile`),两条路径共用它。
+ *
  * @module dsh-invest-watchlist/client/actions
  */
 
@@ -220,14 +224,19 @@ export function downloadJson(filename: string, text: string): void {
 }
 
 /**
- * 选一个 JSON 文件并读出文本。用户取消时返回 null。
+ * 选一个文件并读出文本。用户取消时返回 null。
+ *
+ * 选择器是唯一碰真文件的地方:解析层只收字符串,于是每一种坏输入都能在没有
+ * 浏览器的情况下被钉住。取消与读失败都折成 null —— 两者对界面是同一个结论
+ * (什么都不做),区别只在 devtools 里,不该让调用方各写一遍。
+ * @param accept - input 的 accept。
  * @returns 文件内容。
  */
-export function pickJsonFile(): Promise<string | null> {
+function pickFile(accept: string): Promise<string | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'application/json,.json';
+    input.accept = accept;
     input.style.display = 'none';
     input.addEventListener('change', () => {
       const file = input.files?.[0];
@@ -241,4 +250,23 @@ export function pickJsonFile(): Promise<string | null> {
     document.body.appendChild(input);
     input.click();
   });
+}
+
+/**
+ * 选一个 JSON 文件并读出文本。用户取消时返回 null。
+ * @returns 文件内容。
+ */
+export function pickJsonFile(): Promise<string | null> {
+  return pickFile('application/json,.json');
+}
+
+/**
+ * 选一个纯文本文件并读出文本(TradingView 导出的自选列表)。用户取消时返回 null。
+ *
+ * 不发任何请求:导入的解析与校验全在本地。
+ * @param accept - input 的 accept。
+ * @returns 文件内容。
+ */
+export function pickTextFile(accept = '.txt,.csv,text/plain'): Promise<string | null> {
+  return pickFile(accept);
 }
