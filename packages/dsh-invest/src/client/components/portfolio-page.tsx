@@ -8,7 +8,7 @@
  * @module dsh-invest/client/components/portfolio-page
  */
 
-import { useCallback, useEffect, useSyncExternalStore, useState, type FormEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore, useState, type FormEvent, type ReactElement } from 'react';
 import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
 import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
@@ -104,6 +104,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [runName, setRunName] = useState('BTC breakout');
   const [runSlug, setRunSlug] = useState('btc-breakout');
   const [runRiskMode, setRunRiskMode] = useState<'autonomous' | 'human-approval'>('autonomous');
+  const lastRunAccount = useRef<string | undefined>(undefined);
   const [selectedRun, setSelectedRun] = useState('');
   const [instrumentId, setInstrumentId] = useState('BTC/USDT');
   const [qty, setQty] = useState('0.01');
@@ -133,6 +134,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   }, [client, t]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    const account = state?.accounts.items.find((item) => item.id === accountId);
+    if (account === undefined || lastRunAccount.current === accountId) return;
+    lastRunAccount.current = accountId;
+    setRunRiskMode(account.defaultRiskMode);
+  }, [accountId, state?.accounts]);
 
   useEffect(() => {
     if (client === undefined) return undefined;
