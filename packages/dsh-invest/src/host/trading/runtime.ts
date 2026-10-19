@@ -728,7 +728,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if ([...runs.values()].some((run) => run.accountId === accountId && run.status !== 'stopped')) {
         throw new Error('run-active');
       }
-      if (paper.positions(accountId).length > 0) throw new Error('position-open');
+      let openPositions: readonly PositionView[];
+      try {
+        openPositions = await positionsOfAccount(current);
+      } catch {
+        // 读不到交易所持仓时不能删账户,否则可能在仍有仓位时失去管理入口。
+        throw new Error('position-check-failed');
+      }
+      if (openPositions.length > 0) throw new Error('position-open');
       const portfoliosSnapshot = await portfolios.read();
       for (const portfolio of portfoliosSnapshot.items) {
         if (!portfolio.accountIds.includes(accountId)) continue;
