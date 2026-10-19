@@ -708,7 +708,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
     await press(tabs[3] ?? null);
     // 第二行(Coinbase)的「设为当前」。
     const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
-    await press(use[1] ?? null);
+    await press(use[2] ?? null);
     const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
     await press(footer.at(-1) ?? null);
 
@@ -737,7 +737,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     await press(view.query('.dsh-invest-chart-settings'));
     const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
-    await press(use[1] ?? null);
+    await press(use[2] ?? null);
     const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
     await press(footer.at(-1) ?? null);
 
@@ -786,7 +786,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
       release?.(okSettings(custom));
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
-    expect(controller().calls.ensureProviders.at(-1)).toEqual(['binance', 'coinbase', 'hyperliquid', 'myapi']);
+    expect(controller().calls.ensureProviders.at(-1)).toEqual(['binance', 'binance-testnet', 'coinbase', 'hyperliquid', 'myapi']);
     view.unmount();
   });
 });

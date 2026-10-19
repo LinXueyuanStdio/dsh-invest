@@ -51,9 +51,9 @@ function settingsWith(patch: Record<string, unknown>): InvestSettings {
 }
 
 describe('createVenues', () => {
-  it('出厂设置 → 三个内置 venue(顺序即设置顺序)', () => {
+  it('出厂设置 → 四个内置 venue(顺序即设置顺序)', () => {
     expect(createVenues(DEFAULT_SETTINGS).map((venue) => venue.id))
-      .toEqual(['binance', 'coinbase', 'hyperliquid']);
+      .toEqual(['binance', 'binance-testnet', 'coinbase', 'hyperliquid']);
   });
 
   it('内置 baseUrl 被配置覆盖(只换 origin,路径不变)', () => {
@@ -75,7 +75,7 @@ describe('createVenues', () => {
     const settings = settingsWith({
       builtins: [{ id: 'coinbase', enabled: false }],
     });
-    expect(createVenues(settings).map((venue) => venue.id)).toEqual(['binance', 'hyperliquid']);
+    expect(createVenues(settings).map((venue) => venue.id)).toEqual(['binance', 'binance-testnet', 'hyperliquid']);
   });
 
   it('启用的自定义源出现在列表里,时间周期是全集', () => {

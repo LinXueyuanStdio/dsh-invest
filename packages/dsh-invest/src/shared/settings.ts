@@ -37,6 +37,11 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [
     baseUrl: 'https://data-api.binance.vision',
   },
   {
+    id: 'binance-testnet',
+    label: 'Binance Testnet',
+    baseUrl: 'https://testnet.binance.vision',
+  },
+  {
     id: 'coinbase',
     label: 'Coinbase',
     baseUrl: 'https://api.exchange.coinbase.com',

@@ -1,0 +1,248 @@
+/**
+ * Binance Spot 执行器。
+ *
+ * 现货 REST + HMAC-SHA256 签名,不引入任何第三方依赖。API Key/Secret **不进入
+ * 账户文件**:账户里的 `credentialRef` 只是一个环境变量前缀,真正的值在进程环境里
+ * 按 `<prefix>_API_KEY` / `<prefix>_API_SECRET` 读取。这样 journal、审计、UI 都不会
+ * 持有凭据。
+ *
+ * live 与 testnet 使用同一个实现,只换 base URL;`testnet` 走 Binance Spot Testnet。
+ *
+ * @module dsh-invest/host/trading/binance
+ */
+
+import { createHmac } from 'node:crypto';
+import type { OrderIntent, PositionView, TradingAccount } from '../../shared/trading/index.ts';
+import type { TradingExecutor } from './executors.ts';
+
+/** 最小 fetch 面,便于测试注入。 */
+export interface BinanceFetchResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  json(): Promise<unknown>;
+}
+
+/** fetch 形状。 */
+export type BinanceFetch = (url: string, init?: { method?: string; headers?: Record<string, string> }) => Promise<BinanceFetchResponse>;
+
+/** 构造参数。 */
+export interface BinanceExecutorOptions {
+  readonly env?: Record<string, string | undefined>;
+  readonly fetch?: BinanceFetch;
+  readonly now?: () => number;
+  readonly liveBaseUrl?: string;
+  readonly testnetBaseUrl?: string;
+  /** 只读快照里最多取多少个资产的价格。 */
+  readonly maxPositions?: number;
+}
+
+/** 一个账户的凭据。 */
+interface Credentials {
+  readonly key: string;
+  readonly secret: string;
+}
+
+const LIVE_BASE = 'https://api.binance.com';
+const TESTNET_BASE = 'https://testnet.binance.vision';
+const RECV_WINDOW = 5000;
+
+/** 把 `BTC/USDT` / `BINANCE:BTCUSDT` 折成 Binance 的 `BTCUSDT`。 */
+export function binanceSymbol(instrumentId: string): string {
+  return instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
+}
+
+/** 数字转成 Binance 接受的字符串,避免科学计数法。 */
+function numberText(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/** 从账户里找凭据前缀。 */
+export function binanceCredentialPrefix(account: TradingAccount): string {
+  const ref = account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet']?.trim();
+  const fallback = account.mode === 'testnet' ? 'BINANCE_TESTNET' : 'BINANCE';
+  return ref === undefined || ref === '' ? fallback : ref;
+}
+
+/**
+ * 造一个 Binance Spot 执行器。
+ * @param options - 注入点;生产环境用默认值。
+ * @returns 执行器。
+ */
+export function createBinanceExecutor(options: BinanceExecutorOptions = {}): TradingExecutor {
+  const env = options.env ?? process.env;
+  const fetchImpl = options.fetch ?? (globalThis.fetch as unknown as BinanceFetch);
+  const now = options.now ?? (() => Date.now());
+  const liveBase = options.liveBaseUrl ?? LIVE_BASE;
+  const testnetBase = options.testnetBaseUrl ?? TESTNET_BASE;
+  const maxPositions = options.maxPositions ?? 20;
+
+  function baseOf(account: TradingAccount): string {
+    return account.mode === 'testnet' ? testnetBase : liveBase;
+  }
+
+  function credentialsOf(account: TradingAccount): Credentials | undefined {
+    const prefix = binanceCredentialPrefix(account);
+    const key = env[`${prefix}_API_KEY`];
+    const secret = env[`${prefix}_API_SECRET`];
+    return key === undefined || key === '' || secret === undefined || secret === '' ? undefined : { key, secret };
+  }
+
+  async function request(
+    account: TradingAccount,
+    method: string,
+    path: string,
+    params: Record<string, string> = {},
+    credentials?: Credentials,
+  ): Promise<unknown> {
+    const query = new URLSearchParams(params);
+    if (credentials !== undefined) {
+      query.set('timestamp', String(now()));
+      query.set('recvWindow', String(RECV_WINDOW));
+      const signature = createHmac('sha256', credentials.secret).update(query.toString()).digest('hex');
+      query.set('signature', signature);
+    }
+    const url = `${baseOf(account)}${path}?${query.toString()}`;
+    const headers: Record<string, string> = {};
+    if (credentials !== undefined) headers['X-MBX-APIKEY'] = credentials.key;
+    const response = await fetchImpl(url, { method, headers });
+    const body = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const code = typeof record['code'] === 'number' ? record['code'] : response.status;
+      const message = typeof record['msg'] === 'string' ? record['msg'] : 'request failed';
+      throw new Error(`binance-error-${code}: ${message}`);
+    }
+    return body;
+  }
+
+  function rowsOf(value: unknown, key: string): Record<string, unknown>[] {
+    const record = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+    const rows = record[key];
+    return Array.isArray(rows) ? rows.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null) : [];
+  }
+
+  function numberField(record: Record<string, unknown>, key: string): number | undefined {
+    const value = record[key];
+    if (typeof value === 'number') return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return undefined;
+  }
+
+  async function tickerPrice(account: TradingAccount, asset: string): Promise<number | undefined> {
+    try {
+      const body = await request(account, 'GET', '/api/v3/ticker/price', { symbol: `${asset}USDT` });
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      return numberField(record, 'price');
+    } catch {
+      return undefined;
+    }
+  }
+
+  return {
+    id: 'binance',
+    modes: ['testnet', 'live'],
+
+    async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
+      const credentials = credentialsOf(account);
+      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      const symbol = binanceSymbol(intent.instrumentId);
+      const body = await request(account, 'POST', '/api/v3/order', {
+        symbol,
+        side: intent.side.toUpperCase(),
+        type: 'LIMIT',
+        timeInForce: 'GTC',
+        quantity: numberText(intent.qty),
+        price: numberText(intent.limitPrice),
+        newClientOrderId: intent.clientOrderId,
+        newOrderRespType: 'FULL',
+      }, credentials);
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const qty = numberField(record, 'executedQty') ?? 0;
+      if (qty <= 0) throw new Error('binance-order-not-filled');
+      const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * intent.limitPrice;
+      const price = quote / qty;
+      return {
+        clientOrderId: intent.clientOrderId,
+        accountId: account.id,
+        instrumentId: intent.instrumentId,
+        side: intent.side,
+        qty,
+        price,
+        notional: quote,
+        at: now(),
+        venueOrderId: typeof record['orderId'] === 'number' ? record['orderId'] : undefined,
+      };
+    },
+
+    async snapshot(account: TradingAccount): Promise<{ cash: number; positions: readonly PositionView[] }> {
+      const credentials = credentialsOf(account);
+      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      const body = await request(account, 'GET', '/api/v3/account', {}, credentials);
+      const balances = rowsOf(body, 'balances');
+      let cash = 0;
+      const assets: string[] = [];
+      for (const balance of balances) {
+        const asset = typeof balance['asset'] === 'string' ? balance['asset'] : '';
+        if (asset === '') continue;
+        const free = numberField(balance, 'free') ?? 0;
+        const locked = numberField(balance, 'locked') ?? 0;
+        const total = free + locked;
+        if (asset === 'USDT') cash += total;
+        else if (total > 0) assets.push(asset);
+      }
+      const positions: PositionView[] = [];
+      for (const asset of assets.slice(0, maxPositions)) {
+        const markPrice = await tickerPrice(account, asset);
+        if (markPrice === undefined) continue;
+        const entry = balances.find((balance) => balance['asset'] === asset);
+        const qty = entry === undefined ? 0 : (numberField(entry, 'free') ?? 0) + (numberField(entry, 'locked') ?? 0);
+        positions.push({ instrumentId: `${asset}/USDT`, qty, avgPrice: markPrice, markPrice, notional: qty * markPrice });
+      }
+      return { cash, positions };
+    },
+
+    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
+      const credentials = credentialsOf(account);
+      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      return rowsOf(await request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
+    },
+
+    async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
+      const credentials = credentialsOf(account);
+      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      const open = rowsOf(await request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
+      const order = open.find((row) => row['clientOrderId'] === clientOrderId);
+      if (order === undefined || typeof order['symbol'] !== 'string') return false;
+      await request(account, 'DELETE', '/api/v3/order', {
+        symbol: order['symbol'],
+        origClientOrderId: clientOrderId,
+      }, credentials);
+      return true;
+    },
+
+    async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
+      const credentials = credentialsOf(account);
+      if (credentials === undefined) return { ok: false, message: 'binance credentials are not configured' };
+      try {
+        await request(account, 'GET', '/api/v3/account', {}, credentials);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : 'binance reconcile failed' };
+      }
+    },
+
+    async probe(account: TradingAccount): Promise<{ state: 'connected' | 'unauthorized' | 'unreachable'; message?: string }> {
+      const credentials = credentialsOf(account);
+      if (credentials === undefined) return { state: 'unauthorized', message: 'binance credentials are not configured' };
+      try {
+        await request(account, 'GET', '/api/v3/account', {}, credentials);
+        return { state: 'connected' };
+      } catch (error) {
+        return { state: 'unreachable', message: error instanceof Error ? error.message : 'binance probe failed' };
+      }
+    },
+  };
+}

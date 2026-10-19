@@ -66,6 +66,7 @@ import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, type ExecutorRegistry } from './host/trading/executors.ts';
+import { createBinanceExecutor } from './host/trading/binance.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
@@ -998,6 +999,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
   const tradingExecutors: ExecutorRegistry = createExecutorRegistry();
+  tradingExecutors.register(createBinanceExecutor());
   let wakeupSink: WakeupSink | undefined;
   let approvalBroker: ApprovalBroker | undefined;
   try {
