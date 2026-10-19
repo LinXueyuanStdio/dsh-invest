@@ -1,9 +1,9 @@
 /**
- * 插件数据源注册表(只承载元数据)。
+ * 数据源注册表(内置源 + 插件源,只承载元数据)。
  *
  * 架构位置见 `docs/mvp/phase2-full-duplex.md` 的 `investSources`。这一版先让
- * 设置页**看得见**插件提供的数据源;取数适配器与 capabilities 留给后续阶段,
- * 不在设置页里伪造一个「点了就能取数」的假开关。
+ * 设置页与动态分组**看得见**有哪些源、哪些源可动态选股;取数适配器由各源
+ * 自己实现,注册表里不伪造一个「点了就能取数」的假开关。
  *
  * @module dsh-invest/host/sources/registry
  */
@@ -35,6 +35,11 @@ export function createSourceRegistry(): InvestSourcesRegistry {
         ...(source.description === undefined || source.description.trim() === ''
           ? {}
           : { description: source.description }),
+        ...(source.builtin === true ? { builtin: true } : {}),
+        ...(source.dynamicScreen === true ? { dynamicScreen: true } : {}),
+        ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+        ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
+        ...(source.order === undefined ? {} : { order: source.order }),
       };
       entries.set(source.id, entry);
       let disposed = false;

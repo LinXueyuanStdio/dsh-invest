@@ -1,14 +1,14 @@
 /**
- * 由其他 DSH 插件提供的数据源描述。
+ * 数据源描述:核心内置源与其它 DSH 插件注册的源共用这一形状。
  *
- * 这一层只承载「设置页要显示什么」,不承载取数协议:插件的数据源实现挂在
- * `ctx.investSources` 注册表上,设置页通过 Host 的只读路由拿到这份元数据。
- * 真正的行情接入仍由各插件自己的 host 半负责,核心不 import 它们。
+ * 这一层承载「有哪些源、能不能用于动态选股」的元数据,不承载取数协议:
+ * 数据源挂在 `ctx.investSources` 注册表上,设置页/动态分组通过 Host 只读路由读它。
+ * 真正的行情接入仍由各源自己的 host/client 适配器负责,核心不 import 它们。
  *
  * @module dsh-invest/shared/sources
  */
 
-/** 一条插件数据源的展示信息。 */
+/** 一条数据源。核心内置源与插件源共用同一形状。 */
 export interface PluginSourceInfo {
   /** 稳定 id;同一插件重复注册由注册表拒绝。 */
   readonly id: string;
@@ -16,4 +16,54 @@ export interface PluginSourceInfo {
   readonly label: string;
   /** 一句话说明(可选)。 */
   readonly description?: string;
+  /** 核心内置源。设置页的「插件数据源」不重复列它。 */
+  readonly builtin?: boolean;
+  /** 是否允许动态分组用它筛股;默认 false。 */
+  readonly dynamicScreen?: boolean;
+  /** 资产类别(动态分组展示用)。 */
+  readonly assetClass?: 'crypto' | 'equity' | 'etf' | 'fund' | 'index' | 'bond'
+    | 'convertible' | 'future' | 'option' | 'fx' | 'macro';
+  /** 市场类型(动态分组展示用)。 */
+  readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
+  /** 排序(小的在前);缺省按 label。 */
+  readonly order?: number;
 }
+
+/**
+ * 核心内置的公开行情源。
+ *
+ * 它们和插件源走同一个 `ctx.investSources` 注册表,所以动态分组不需要再维护
+ * 第二份「可用数据源」清单。
+ */
+export const BUILTIN_SOURCES: readonly PluginSourceInfo[] = [
+  {
+    id: 'binance',
+    label: 'Binance',
+    description: 'Binance USDT spot public data',
+    builtin: true,
+    dynamicScreen: true,
+    assetClass: 'crypto',
+    marketType: 'spot',
+    order: 0,
+  },
+  {
+    id: 'coinbase',
+    label: 'Coinbase',
+    description: 'Coinbase USD spot public data',
+    builtin: true,
+    dynamicScreen: true,
+    assetClass: 'crypto',
+    marketType: 'spot',
+    order: 1,
+  },
+  {
+    id: 'hyperliquid',
+    label: 'Hyperliquid',
+    description: 'Hyperliquid perpetual public data',
+    builtin: true,
+    dynamicScreen: true,
+    assetClass: 'crypto',
+    marketType: 'perp',
+    order: 2,
+  },
+];

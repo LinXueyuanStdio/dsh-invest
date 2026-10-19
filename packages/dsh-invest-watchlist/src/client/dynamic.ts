@@ -12,7 +12,7 @@ import type { WatchlistDynamicGroup } from 'dsh-invest/client/service';
 import {
   DEFAULT_DYNAMIC_SOURCES,
   normalizeDynamicSources,
-  type DynamicSourceId,
+  type DynamicSourceInfo,
 } from '../shared/dynamic.ts';
 
 export interface DynamicModelInfo {
@@ -35,7 +35,7 @@ export interface DynamicRunInput {
   readonly prompt: string;
   readonly provider: string;
   readonly model: string;
-  readonly sources?: readonly DynamicSourceId[];
+  readonly sources?: readonly string[];
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
   readonly groupId?: string;
@@ -43,6 +43,7 @@ export interface DynamicRunInput {
 }
 
 export interface DynamicApi {
+  sources(): Promise<{ ok: true; sources: DynamicSourceInfo[] } | { ok: false; message: string }>;
   models(): Promise<{
     ok: true;
     models: DynamicModelInfo[];
@@ -101,6 +102,13 @@ export function createDynamicApi(options: Options): DynamicApi {
     return typeof id === 'string' ? id : undefined;
   };
   return {
+    async sources() {
+      const result = await send('/sources', { method: 'GET', headers: headers() });
+      if (!result.ok) return result;
+      const sources = (result.payload as { sources?: unknown }).sources;
+      if (!Array.isArray(sources)) return { ok: false, message: '数据源列表形状不对' };
+      return { ok: true, sources: sources as DynamicSourceInfo[] };
+    },
     async models() {
       const result = await send('/models', { method: 'GET', headers: headers() });
       if (!result.ok) return result;

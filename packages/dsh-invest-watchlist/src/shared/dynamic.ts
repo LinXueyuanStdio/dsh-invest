@@ -1,42 +1,43 @@
 /**
- * 动态分组的数据源清单（host/client 共用）。
+ * 动态分组的数据源类型（host/client 共用）。
  *
- * 一个动态分组可以同时从多个**真实**数据源取候选池；选股问句只在这个并集里挑。
- * 清单是白名单：host 不接受客户端送来的任意 venue。
+ * **可用数据源列表不在这里**：它来自 core 的 `ctx.investSources`，host 通过
+ * `/dsh-invest-watchlist/dynamic/sources` 交给弹窗。这里只保留旧的默认值与
+ * 规整函数，供没有 sources 字段的历史分组做兼容。
  *
  * @module dsh-invest-watchlist/shared/dynamic
  */
 
-/** 当前支持动态候选池的数据源。 */
-export const DYNAMIC_SOURCES = [
-  { id: 'binance', label: 'Binance' },
-  { id: 'coinbase', label: 'Coinbase' },
-  { id: 'hyperliquid', label: 'Hyperliquid' },
-] as const;
-
-/** 数据源 id。 */
-export type DynamicSourceId = (typeof DYNAMIC_SOURCES)[number]['id'];
-
-/** 默认只开 Binance：保持与旧动态分组一致的候选池大小与延迟。 */
-export const DEFAULT_DYNAMIC_SOURCES: readonly DynamicSourceId[] = ['binance'];
-
-/** 支持的数据源 id 集合。 */
-const SOURCE_IDS: ReadonlySet<string> = new Set(DYNAMIC_SOURCES.map((source) => source.id));
-
-/** 判断一个字符串是不是支持的数据源。 */
-export function isDynamicSource(value: unknown): value is DynamicSourceId {
-  return typeof value === 'string' && SOURCE_IDS.has(value);
+/** 一个可筛选的数据源（来自 core registry 的投影）。 */
+export interface DynamicSourceInfo {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly assetClass?: string;
+  readonly marketType?: string;
 }
 
+/** 历史分组没有 sources 时的兼容默认值。 */
+export const DEFAULT_DYNAMIC_SOURCES: readonly string[] = ['binance'];
+
 /**
- * 规整数据源列表：去重、保序、只留白名单；空列表返回默认。
+ * 规整数据源列表：去重、保序；只保留 `allowed` 里出现的 id。
  * @param raw - 未校验的列表。
- * @returns 至少一个合法数据源。
+ * @param allowed - 允许的 id；缺省时只做字符串去重。
+ * @param fallback - 空列表时的回退值。
+ * @returns 至少包含 fallback 的列表。
  */
-export function normalizeDynamicSources(raw: unknown): DynamicSourceId[] {
+export function normalizeDynamicSources(
+  raw: unknown,
+  allowed?: readonly string[],
+  fallback: readonly string[] = DEFAULT_DYNAMIC_SOURCES,
+): string[] {
+  const allow = allowed === undefined ? undefined : new Set(allowed);
   const list = Array.isArray(raw)
-    ? raw.filter(isDynamicSource)
+    ? raw.filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+      .map((one) => one.trim())
+      .filter((one) => allow === undefined || allow.has(one))
     : [];
   const unique = [...new Set(list)];
-  return unique.length === 0 ? [...DEFAULT_DYNAMIC_SOURCES] : unique;
+  return unique.length === 0 ? [...fallback] : unique;
 }

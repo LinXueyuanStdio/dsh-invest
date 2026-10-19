@@ -185,6 +185,7 @@ export const DICT_ZH = {
   'dynamic.example2': '最近 7 天涨幅最强的 10 个 L1',
   'dynamic.example3': '价格低于 1 美元、成交额大于 5000 万的标的',
   'dynamic.sources': '数据源（可多选）',
+  'dynamic.noSources': '没有可用的动态数据源',
   'dynamic.sourcesRequired': '至少选择一个数据源。',
   'dynamic.model': '模型',
   'dynamic.noModels': '宿主没有可用模型',

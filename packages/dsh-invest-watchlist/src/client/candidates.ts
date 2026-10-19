@@ -13,14 +13,10 @@
 
 import type { WatchlistApi } from './api.ts';
 import type { DynamicCandidateInput } from './dynamic.ts';
-import {
-  DEFAULT_DYNAMIC_SOURCES,
-  normalizeDynamicSources,
-  type DynamicSourceId,
-} from '../shared/dynamic.ts';
+import { DEFAULT_DYNAMIC_SOURCES } from '../shared/dynamic.ts';
 
 interface CatalogEntry {
-  readonly venue: DynamicSourceId;
+  readonly venue: string;
   readonly ticker: string;
   readonly base: string;
   readonly quote: string;
@@ -31,7 +27,7 @@ interface CatalogCache {
   entries: readonly CatalogEntry[];
 }
 
-const catalogs = new Map<DynamicSourceId, CatalogCache>();
+const catalogs = new Map<string, CatalogCache>();
 
 /** 每个源至少留多少候选；总预算 300，源少时单源可占满。 */
 const TOTAL_LIMIT = 300;
@@ -41,7 +37,7 @@ const PER_SOURCE_LIMIT = 120;
 const QUOTE_BATCH = 400;
 
 /** 内置 fallback：网络失败时仍是真实市场代码。 */
-const FALLBACK: Readonly<Record<DynamicSourceId, readonly CatalogEntry[]>> = {
+const FALLBACK: Readonly<Record<string, readonly CatalogEntry[]>> = {
   binance: [
     ['BTCUSDT', 'BTC', 'USDT'], ['ETHUSDT', 'ETH', 'USDT'], ['SOLUSDT', 'SOL', 'USDT'],
     ['BNBUSDT', 'BNB', 'USDT'], ['XRPUSDT', 'XRP', 'USDT'], ['DOGEUSDT', 'DOGE', 'USDT'],
@@ -118,29 +114,31 @@ async function loadHyperliquid(): Promise<readonly CatalogEntry[]> {
   });
 }
 
-const LOADERS: Readonly<Record<DynamicSourceId, () => Promise<readonly CatalogEntry[]>>> = {
+const LOADERS: Readonly<Record<string, () => Promise<readonly CatalogEntry[]>>> = {
   binance: loadBinance,
   coinbase: loadCoinbase,
   hyperliquid: loadHyperliquid,
 };
 
 /** 读一个源的目录，带 5 分钟缓存与真实 fallback。 */
-async function loadCatalog(source: DynamicSourceId): Promise<readonly CatalogEntry[]> {
-  const cached = catalogs.get(source);
+async function loadCatalog(source: string, adapter: string): Promise<readonly CatalogEntry[]> {
+  const cached = catalogs.get(`${source}|${adapter}`);
   if (cached !== undefined && Date.now() - cached.at < 5 * 60_000) return cached.entries;
+  const loader = LOADERS[adapter];
+  if (loader === undefined) return [];
   try {
-    const entries = await LOADERS[source]();
+    const entries = await loader();
     if (entries.length > 0) {
-      catalogs.set(source, { at: Date.now(), entries });
+      catalogs.set(`${source}|${adapter}`, { at: Date.now(), entries });
       return entries;
     }
-    return source === 'binance' ? FALLBACK.binance : [];
+    return adapter === 'binance' ? (FALLBACK.binance ?? []) : [];
   } catch {
     /*
      * 非 Binance 源不可达时不回退固定大票：那些票在该源上也可能取不到行情，
      * 会把「多选」变成一次几十秒的等待。Binance 保留少量真实大票作为冷启动。
      */
-    return source === 'binance' ? FALLBACK.binance : [];
+    return adapter === 'binance' ? (FALLBACK.binance ?? []) : [];
   }
 }
 
@@ -161,16 +159,18 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
  * 读候选池（最多 300 个，按真实成交额排序）。
  * @param api - 自选行情 API。
  * @param scope - workspace/global。
- * @param selected - 用户勾选的数据源；空/未知回退 Binance。
+ * @param selected - 用户勾选的数据源；空回退 Binance。
+ * @param adapters - 每个 source 对应的目录适配器；缺省 source id 就是适配器。
  * @returns 真实候选；没有行情的标的不返回。
  */
 export async function loadDynamicCandidates(
   api: WatchlistApi,
   scope: 'workspace' | 'global',
   selected: readonly string[] = DEFAULT_DYNAMIC_SOURCES,
+  adapters: Readonly<Record<string, string>> = {},
 ): Promise<readonly DynamicCandidateInput[]> {
-  const sources = normalizeDynamicSources(selected);
-  const lists = await Promise.all(sources.map(loadCatalog));
+  const sources = selected.length === 0 ? [...DEFAULT_DYNAMIC_SOURCES] : [...new Set(selected)];
+  const lists = await Promise.all(sources.map((source) => loadCatalog(source, adapters[source] ?? source)));
   // 只有**真的有目录**的源参与预算；某个源挂了不会把可用源的候选数减半。
   const available = lists.filter((list) => list.length > 0).length;
   const perSource = Math.max(PER_SOURCE_LIMIT, Math.ceil(TOTAL_LIMIT / Math.max(1, available)));
