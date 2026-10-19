@@ -93,6 +93,99 @@ describe('v2 正常形状', () => {
     }
   });
 
+  it('动态分组元数据往返并保留 origin', () => {
+    const parsed = parseWatchlist(v2({
+      groups: [{
+        id: 'g-dyn', name: '成交额前 5', parentId: null, order: 0,
+        dynamic: {
+          prompt: '24h 成交额前 5',
+          provider: 'deepseek-account',
+          model: 'deepseek-flash',
+          autoRefresh: true,
+          intervalSec: 3600,
+          lastRunAt: 123,
+          lastStatus: 'ok',
+          rationale: '按成交额排序',
+        },
+      }],
+      items: [{
+        id: 'i1', instrumentId: 'binance:BTCUSDT', groupId: 'g-dyn', order: 0, addedAt: 1, origin: 'dynamic',
+      }],
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.doc.groups[0]?.dynamic).toMatchObject({
+      prompt: '24h 成交额前 5',
+      autoRefresh: true,
+      intervalSec: 3600,
+      lastStatus: 'ok',
+    });
+    expect(parsed.doc.items[0]?.origin).toBe('dynamic');
+  });
+
+  it('动态分组可选字段缺省时不造键', () => {
+    const parsed = parseWatchlist(v2({
+      groups: [{
+        id: 'g-dyn', name: 'd', parentId: null, order: 0,
+        dynamic: { prompt: 'p', provider: 'p', model: 'm', autoRefresh: false, intervalSec: 60 },
+      }],
+    }));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastRunAt');
+      expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastStatus');
+      expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastError');
+      expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('rationale');
+    }
+  });
+
+  it('动态分组每个坏字段都有定位错误', () => {
+    const base = { prompt: 'p', provider: 'p', model: 'm', autoRefresh: false, intervalSec: 3600 };
+    const withDynamic = (dynamic: unknown, parentId: string | null = null): Record<string, unknown> => v2({
+      groups: [{ id: 'g', name: 'd', parentId, order: 0, dynamic }],
+    });
+    expectInvalid(withDynamic('x'), 'dynamic 必须是对象');
+    expectInvalid(withDynamic({ ...base, prompt: 'x'.repeat(4_001) }), '超过');
+    expectInvalid(withDynamic({ ...base, provider: '' }), 'provider');
+    expectInvalid(withDynamic({ ...base, model: '' }), 'model');
+    expectInvalid(withDynamic({ ...base, autoRefresh: 'yes' }), 'autoRefresh');
+    expectInvalid(withDynamic({ ...base, intervalSec: 30 }), 'intervalSec');
+    expectInvalid(withDynamic({ ...base, intervalSec: 31 * 86_400 }), 'intervalSec');
+    expectInvalid(withDynamic({ ...base, lastRunAt: -1 }), 'lastRunAt');
+    expectInvalid(withDynamic({ ...base, lastStatus: 'bad' }), 'lastStatus');
+    expectInvalid(withDynamic({ ...base, lastError: 1 }), 'lastError');
+    expectInvalid(withDynamic({ ...base, rationale: 1 }), 'rationale');
+    expectInvalid(withDynamic(base, 'parent'), '顶层');
+    expectInvalid(v2({
+      groups: [
+        { id: 'p', name: 'p', parentId: null, order: 0 },
+        { id: 'g', name: 'd', parentId: 'p', order: 0, dynamic: base },
+      ],
+    }), '顶层');
+  });
+
+  it('origin 只接受 manual/dynamic', () => {
+    expectInvalid(v2({
+      groups: [{ id: 'g', name: 'A', parentId: null, order: 0 }],
+      items: [{ id: 'i', instrumentId: 'x:y', groupId: 'g', order: 0, addedAt: 1, origin: 'other' }],
+    }), 'origin');
+  });
+
+  it('动态分组必须顶层,且字段非法时拒绝', () => {
+    expectInvalid(v2({
+      groups: [{
+        id: 'g1', name: 'p', parentId: null, order: 0,
+        dynamic: { prompt: '', provider: 'p', model: 'm', autoRefresh: false, intervalSec: 3600 },
+      }],
+    }), 'prompt 不能为空');
+    expectInvalid(v2({
+      groups: [{
+        id: 'g1', name: 'p', parentId: null, order: 0,
+        dynamic: { prompt: 'x', provider: 'p', model: 'm', autoRefresh: false, intervalSec: 10 },
+      }],
+    }), 'intervalSec');
+  });
+
   it('同一只票可以在两个组(两条 membership)', () => {
     const parsed = parseWatchlist(v2({
       groups: [
