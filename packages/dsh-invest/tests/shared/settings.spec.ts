@@ -159,6 +159,7 @@ describe('当前数据源', () => {
   it('合法的已启用 id 原样保留(含自定义源)', () => {
     expect(normalizeSettings({ activeProvider: 'myapi', custom }).activeProvider).toBe('myapi');
     expect(normalizeSettings({ activeProvider: 'COINBASE', custom }).activeProvider).toBe('coinbase');
+    expect(normalizeSettings({ activeProvider: 'binance-testnet', custom }).activeProvider).toBe('binance-testnet');
   });
 
   it('指向已禁用的源 → 第一个启用的源', () => {
