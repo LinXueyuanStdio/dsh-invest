@@ -436,7 +436,6 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
    * 本面板的类(标题栏也跟着变暗)。
    */
   options.body.style.padding = '0';
-  options.body.style.background = '#181a20';
   options.body.style.overflow = 'hidden';
   const panelShell = options.body.closest('.vela-panel');
   panelShell?.classList.add('dsh-invest-order-panel');

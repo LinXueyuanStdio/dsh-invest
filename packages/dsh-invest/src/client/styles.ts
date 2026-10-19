@@ -1566,15 +1566,16 @@ const CSS = `
  */
 
 /* 让 Vela 的侧栏标题栏与 body 跟着下单面板一起变暗,铺满整列。 */
+/* 让 Vela 的侧栏标题栏与 body 跟着下单面板一起走主题色,铺满整列。 */
 .dsh-invest-order-panel {
-  border-left-color: #2b3139;
-  background: #181a20;
+  border-left-color: var(--dsw-alias-border-l1, #e3e3e3);
+  background: var(--dsw-alias-bg-base, #fff);
 }
 
 .dsh-invest-order-panel .vela-panel-header {
-  border-bottom-color: #2b3139;
-  background: #181a20;
-  color: #eaecef;
+  border-bottom-color: var(--dsw-alias-border-l1, #e3e3e3);
+  background: var(--dsw-alias-bg-base, #fff);
+  color: var(--dsw-alias-label-primary, #202020);
 }
 
 .dsh-invest-order-panel .vela-panel-title {
@@ -1583,31 +1584,31 @@ const CSS = `
 }
 
 .dsh-invest-order-panel .vela-panel-close {
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
 }
 
 .dsh-invest-order-panel .vela-panel-close:hover {
-  background: #2b3139;
-  color: #eaecef;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, #202020);
 }
 
 .dsh-invest-order-panel .vela-panel-body {
   padding: 0;
-  background: #181a20;
+  background: var(--dsw-alias-bg-base, #fff);
 }
 
 .dsh-invest-order {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   height: 100%;
   min-height: 100%;
   overflow-y: auto;
   padding: 12px;
-  background: #181a20;
-  color: #eaecef;
-  font-size: 12px;
+  background: var(--dsw-alias-bg-base, #fff);
+  color: var(--dsw-alias-label-primary, #202020);
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -1628,6 +1629,17 @@ const CSS = `
   letter-spacing: 0.01em;
 }
 
+.dsh-invest-order-venue {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--dsw-alias-bg-layer-1, #f5f5f5);
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
 .dsh-invest-order-refresh {
   display: inline-flex;
   flex: none;
@@ -1640,26 +1652,15 @@ const CSS = `
   border: 0;
   border-radius: 3px;
   background: transparent;
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font: inherit;
   line-height: 1;
   cursor: pointer;
 }
 
 .dsh-invest-order-refresh:hover {
-  background: #2b3139;
-  color: #fcd535;
-}
-
-.dsh-invest-order-venue {
-  flex: none;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: #2b3139;
-  color: #848e9c;
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-state-warn-label, #b8860b);
 }
 
 .dsh-invest-order-account-field {
@@ -1680,7 +1681,7 @@ const CSS = `
 
 .dsh-invest-order-caption {
   flex: none;
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 11px;
 }
 
@@ -1689,23 +1690,23 @@ const CSS = `
   min-width: 0;
   min-height: 28px;
   padding: 0 6px;
-  border: 1px solid #2b3139;
+  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
   border-radius: 4px;
-  background: #2b3139;
-  color: #eaecef;
+  background: var(--dsw-alias-bg-layer-1, #f5f5f5);
+  color: var(--dsw-alias-label-primary, #202020);
   font: inherit;
   font-size: 11.5px;
 }
 
 .dsh-invest-order-hint {
   margin: 0;
-  color: #fcd535;
+  color: var(--dsw-alias-state-warn-label, #b8860b);
   font-size: 10.5px;
 }
 
 .dsh-invest-order-run {
   margin: 0;
-  color: #9aa4b2;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 10.5px;
 }
 
@@ -1721,7 +1722,7 @@ const CSS = `
   gap: 2px;
   padding: 2px;
   border-radius: 5px;
-  background: #2b3139;
+  background: var(--dsw-alias-bg-layer-1, #f5f5f5);
 }
 
 .dsh-invest-order-side {
@@ -1729,11 +1730,16 @@ const CSS = `
   border: 0;
   border-radius: 3px;
   background: transparent;
-  color: #848e9c;
+  color: var(--dsw-alias-label-primary, #202020);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
+  opacity: 0.62;
   cursor: pointer;
+}
+
+.dsh-invest-order-side[data-active="true"] {
+  opacity: 1;
 }
 
 .dsh-invest-order-side[data-side="buy"][data-active="true"] {
@@ -1758,15 +1764,15 @@ const CSS = `
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font: inherit;
   font-size: 11.5px;
   cursor: pointer;
 }
 
 .dsh-invest-order-type[data-active="true"] {
-  border-bottom-color: #fcd535;
-  color: #fcd535;
+  border-bottom-color: var(--dsw-alias-state-warn-label, #b8860b);
+  color: var(--dsw-alias-state-warn-label, #b8860b);
 }
 
 .dsh-invest-order-type:disabled {
@@ -1781,7 +1787,7 @@ const CSS = `
 }
 
 .dsh-invest-order-label {
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 11px;
 }
 
@@ -1791,13 +1797,13 @@ const CSS = `
   gap: 4px;
   min-height: 32px;
   padding: 0 8px;
-  border: 1px solid #2b3139;
+  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
   border-radius: 4px;
-  background: #2b3139;
+  background: var(--dsw-alias-bg-layer-1, #f5f5f5);
 }
 
 .dsh-invest-order-input-row:focus-within {
-  border-color: #fcd535;
+  border-color: var(--dsw-alias-state-warn-label, #b8860b);
 }
 
 .dsh-invest-order-input {
@@ -1805,7 +1811,7 @@ const CSS = `
   min-width: 0;
   border: 0;
   background: transparent;
-  color: #eaecef;
+  color: var(--dsw-alias-label-primary, #202020);
   font: inherit;
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
@@ -1813,12 +1819,12 @@ const CSS = `
 }
 
 .dsh-invest-order-input::placeholder {
-  color: #5e6673;
+  color: var(--dsw-alias-label-secondary, #606060);
 }
 
 .dsh-invest-order-unit {
   flex: none;
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 11px;
 }
 
@@ -1826,14 +1832,14 @@ const CSS = `
   flex: none;
   border: 0;
   background: transparent;
-  color: #fcd535;
+  color: var(--dsw-alias-state-warn-label, #b8860b);
   font: inherit;
   font-size: 10.5px;
   cursor: pointer;
 }
 
 .dsh-invest-order-last:disabled {
-  color: #5e6673;
+  color: var(--dsw-alias-label-secondary, #606060);
   cursor: default;
 }
 
@@ -1845,18 +1851,18 @@ const CSS = `
 
 .dsh-invest-order-percent {
   min-height: 20px;
-  border: 1px solid #2b3139;
+  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
   border-radius: 4px;
   background: transparent;
-  color: #9aa4b2;
+  color: var(--dsw-alias-label-secondary, #606060);
   font: inherit;
   font-size: 10.5px;
   cursor: pointer;
 }
 
 .dsh-invest-order-percent:hover {
-  border-color: #fcd535;
-  color: #fcd535;
+  border-color: var(--dsw-alias-state-warn-label, #b8860b);
+  color: var(--dsw-alias-state-warn-label, #b8860b);
 }
 
 .dsh-invest-order-meta {
@@ -1873,13 +1879,13 @@ const CSS = `
 }
 
 .dsh-invest-order-meta-key {
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 11px;
 }
 
 .dsh-invest-order-meta-value {
   margin: 0;
-  color: #eaecef;
+  color: var(--dsw-alias-label-primary, #202020);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1896,7 +1902,7 @@ const CSS = `
   font: inherit;
   font-size: 14px;
   font-weight: 600;
-  box-shadow: 0 -8px 12px rgba(24, 26, 32, 0.92);
+  box-shadow: 0 -8px 12px var(--dsw-alias-bg-base, #fff);
   cursor: pointer;
 }
 
@@ -1905,24 +1911,24 @@ const CSS = `
 }
 
 .dsh-invest-order-submit:disabled {
-  background: #2b3139;
-  color: #5e6673;
+  background: var(--dsw-alias-border-l1, #e3e3e3);
+  color: var(--dsw-alias-label-secondary, #606060);
   cursor: default;
 }
 
 .dsh-invest-order-status {
   margin: 0;
   min-height: 1.2em;
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 11px;
 }
 
 .dsh-invest-order-status[data-kind="error"] {
-  color: #f6465d;
+  color: var(--dsw-alias-state-error-primary, #d93025);
 }
 
 .dsh-invest-order-status[data-kind="success"] {
-  color: #0ecb81;
+  color: var(--dsw-alias-state-success-primary, #0a8f5c);
 }
 
 .dsh-invest-order-approval {
@@ -1930,24 +1936,25 @@ const CSS = `
   flex-direction: column;
   gap: 6px;
   padding: 9px;
-  border: 1px solid #fcd535;
+  border: 1px solid var(--dsw-alias-state-warn-label, #b8860b);
   border-radius: 5px;
-  background: rgba(252, 213, 53, 0.08);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #b8860b) 10%, var(--dsw-alias-bg-base, #fff));
 }
 
 .dsh-invest-order-approval-title {
-  color: #fcd535;
+  color: var(--dsw-alias-state-warn-label, #b8860b);
   font-size: 11px;
 }
 
 .dsh-invest-order-approval-summary {
   margin: 0;
+  color: var(--dsw-alias-label-primary, #202020);
   font-size: 10.5px;
 }
 
 .dsh-invest-order-approval-countdown {
   margin: 0;
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 10.5px;
 }
 
@@ -1961,8 +1968,8 @@ const CSS = `
   min-height: 26px;
   border: 0;
   border-radius: 3px;
-  color: #181a20;
-  background: #fcd535;
+  color: var(--dsw-alias-bg-base, #fff);
+  background: var(--dsw-alias-state-warn-label, #b8860b);
   font: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -1972,10 +1979,10 @@ const CSS = `
 .dsh-invest-order-reject {
   flex: 1;
   min-height: 26px;
-  border: 0;
+  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
   border-radius: 3px;
-  color: #eaecef;
-  background: #2b3139;
+  color: var(--dsw-alias-label-primary, #202020);
+  background: transparent;
   font: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -1994,17 +2001,18 @@ const CSS = `
   align-items: center;
   gap: 6px;
   padding: 18px 8px;
-  border: 1px dashed #2b3139;
+  border: 1px dashed var(--dsw-alias-border-l2, #d5d5d5);
   border-radius: 6px;
   text-align: center;
 }
 
 .dsh-invest-order-connect-title {
+  color: var(--dsw-alias-label-primary, #202020);
   font-size: 12px;
 }
 
 .dsh-invest-order-connect-desc {
-  color: #848e9c;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 10.5px;
   line-height: 1.55;
 }
@@ -2012,22 +2020,21 @@ const CSS = `
 .dsh-invest-order-connect-button {
   min-height: 28px;
   padding: 0 12px;
-  border: 1px solid #fcd535;
+  border: 0;
   border-radius: 4px;
-  background: transparent;
-  color: #fcd535;
+  background: var(--dsw-alias-label-primary, #202020);
+  color: var(--dsw-alias-bg-base, #fff);
   font: inherit;
   font-size: 11px;
   cursor: pointer;
 }
 
-.dsh-invest-order-button:focus-visible,
 .dsh-invest-order-submit:focus-visible,
 .dsh-invest-order-approve:focus-visible,
 .dsh-invest-order-reject:focus-visible,
 .dsh-invest-order-connect-button:focus-visible,
 .dsh-invest-order-account:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #fcd535);
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-warn-label, #b8860b));
   outline-offset: 1px;
 }
 
