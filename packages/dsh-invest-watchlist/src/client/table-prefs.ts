@@ -1,5 +1,6 @@
 /**
- * 表格的**呈现**偏好(外观 + 工具栏):符号/涨跌上色、列宽、工具栏显隐与顺序。
+ * 表格的**呈现**偏好(外观 + 工具栏 + 开屏分组):符号/涨跌上色、列宽、工具栏
+ * 显隐与顺序、打开时先选中哪个分组。
  *
  * ## 为什么不进宿主设置
  *
@@ -62,6 +63,14 @@ export interface TablePrefs {
   chartTarget: boolean;
   hotbar: HotbarVisibility;
   hotbarOrder: readonly HotbarKey[];
+  /**
+   * 「首先打开」的分组 id;空串 = 全部(没有选过)。
+   *
+   * 存的是**分组 id 而不是名字**:名字可以改,id 不可复用。分组被删掉之后这里会
+   * 留着一个孤儿 id —— 表面在挂载时发现指不到任何分组就回到「全部」,并把这条
+   * 过期值清掉,而不是让一个不存在的选择一直躺在存储里。
+   */
+  openGroupId: string;
 }
 
 /**
@@ -84,6 +93,7 @@ export const DEFAULT_TABLE_PREFS: TablePrefs = {
   chartTarget: true,
   hotbar: { group: true, search: true, filter: true, rowmode: true, columns: true, more: true },
   hotbarOrder: HOTBAR_KEYS,
+  openGroupId: '',
 };
 
 /** `localStorage` 里的一格;带前缀,不跟宿主或别的插件抢键。 */
@@ -197,6 +207,10 @@ export function normalizeTablePrefs(value: unknown): TablePrefs {
     ...booleans,
     hotbar: normalizeHotbar(value['hotbar']),
     hotbarOrder: normalizeHotbarOrder(value['hotbarOrder']),
+    // 只认字符串:分组 id 由持久化层分配,数字/null 都只能是别的版本写坏的值。
+    openGroupId: typeof value['openGroupId'] === 'string'
+      ? value['openGroupId']
+      : DEFAULT_TABLE_PREFS.openGroupId,
   };
 }
 

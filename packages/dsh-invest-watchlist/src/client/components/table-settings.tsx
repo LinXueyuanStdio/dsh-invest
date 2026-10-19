@@ -21,6 +21,7 @@ import { ArrowDown, ArrowUp, Lock, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type {
   WatchlistDocument,
+  WatchlistGroup,
   WatchlistView,
 } from 'dsh-invest/client/service';
 import {
@@ -82,6 +83,13 @@ export interface TableSettingsProps {
   readonly onSetView: (view: WatchlistView) => void;
   readonly onResetColumns: () => void;
   readonly onCreateGroup: (name: string) => void;
+  /**
+   * 分组排序:参数是**显示顺序**的分组 id。
+   *
+   * 这里不自己写文档:权威是表面手里的当前文档,面板只报告「用户把顺序拨成了
+   * 这样」。未知 id、重复 id 与没有任何变化的顺序都由表面消化掉。
+   */
+  readonly onReorderGroups: (ids: readonly string[]) => void;
   readonly onClose: () => void;
 }
 
@@ -160,9 +168,13 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const [dragId, setDragId] = useState<string | null>(null);
   /** 正在拖的工具栏键(拖动排序的源)。 */
   const [hotbarDrag, setHotbarDrag] = useState<HotbarKey | null>(null);
+  /** 正在拖的分组 id(拖动排序的源)。 */
+  const [groupDrag, setGroupDrag] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   /** 拖动/快捷键说明的锚点:可重排行用 aria-describedby 指回它。 */
   const dragHintId = useId();
+  /** 分组行的说明锚点(分组面板与工具栏面板不同屏,不能共用同一条说明)。 */
+  const groupHintId = useId();
   const { t } = props;
 
   useEffect(() => {
@@ -262,9 +274,83 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const move = (column: ResolvedColumn, delta: -1 | 1): void => {
     props.onSetView(moveColumn(props.view, props.columns, column.contribution.id, delta));
   };
-  const groups = props.document?.groups ?? [];
+  /**
+   * 分组列表按 order/名字排:与分组下拉、分组树同一判据。
+   *
+   * 排序拖动算出来的 id 顺序就是这个显示顺序;写回时 order 会被重写成下标,
+   * 所以「看到的顺序」与「存下来的顺序」是同一件事。
+   */
+  const groups = useMemo(
+    () => [...(props.document?.groups ?? [])]
+      .sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name)),
+    [props.document],
+  );
   const countOf = (groupId: string): number =>
     props.document?.items.filter((item) => item.groupId === groupId).length ?? 0;
+
+  /**
+   * 把一个分组挪到 `to` 位置(拖动与 Alt+↑/↓ 共用这一条写入路径)。
+   * @param id - 分组 id。
+   * @param to - 目标下标(越界夹回两端)。
+   */
+  const moveGroup = (id: string, to: number): void => {
+    const ids = groups.map((group) => group.id);
+    const from = ids.indexOf(id);
+    if (from < 0) return;
+    const target = Math.max(0, Math.min(ids.length - 1, to));
+    if (target === from) return;
+    ids.splice(from, 1);
+    ids.splice(target, 0, id);
+    props.onReorderGroups(ids);
+  };
+
+  /** 拖动落点:把正在拖的分组插到目标分组的位置。 */
+  const dropGroupOn = (target: string): void => {
+    if (groupDrag === null || groupDrag === target) return;
+    moveGroup(groupDrag, groups.findIndex((group) => group.id === target));
+    setGroupDrag(null);
+  };
+
+  /**
+   * 一行分组:可拖、可 Alt+↑/↓。
+   *
+   * 行是 focusable 的 div(`role="listitem"` 在 `role="list"` 里),不是 button:
+   * 键位改的是**列表顺序**,button 的读屏语义会让人以为它会触发一个动作。
+   */
+  const groupRow = (group: WatchlistGroup): ReactElement => createElement('div', {
+    key: group.id,
+    role: 'listitem',
+    className: `dsh-invest-watchlist-settings-watchlist is-draggable${groupDrag === group.id ? ' is-dragging' : ''}`,
+    'data-group-id': group.id,
+    tabIndex: 0,
+    draggable: true,
+    title: t('tableSettings.dragHint'),
+    'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
+    'aria-describedby': groupHintId,
+    onDragStart: (event: { dataTransfer: DataTransfer | null | undefined }) => {
+      setGroupDrag(group.id);
+      // Firefox 只有在 dragstart 里写过数据时才真的开始拖(与工具栏排序同一条坑)。
+      if (event.dataTransfer != null) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', group.id);
+      }
+    },
+    onDragEnd: () => setGroupDrag(null),
+    onDragOver: (event: { preventDefault(): void }) => event.preventDefault(),
+    onDrop: (event: { preventDefault(): void }) => {
+      event.preventDefault();
+      dropGroupOn(group.id);
+    },
+    onKeyDown: (event: { key: string; altKey: boolean; preventDefault(): void }) => {
+      if (!event.altKey) return;
+      const index = groups.findIndex((one) => one.id === group.id);
+      if (event.key === 'ArrowUp') { event.preventDefault(); moveGroup(group.id, index - 1); }
+      if (event.key === 'ArrowDown') { event.preventDefault(); moveGroup(group.id, index + 1); }
+    },
+  },
+  createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
+  createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, group.name),
+  createElement('span', { className: 'dsh-invest-watchlist-settings-count' }, String(countOf(group.id))));
 
   const nav = createElement('div', { className: 'dsh-invest-watchlist-settings-nav' },
     createElement('div', { className: 'dsh-invest-watchlist-settings-brand' }, t('tableSettings.title')),
@@ -581,12 +667,39 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           onClick: props.onImportTradingView,
         }, t('tableSettings.importTradingView')))),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      ...groups.map((group) => createElement('div', {
-        key: group.id,
-        className: 'dsh-invest-watchlist-settings-watchlist',
-      },
-      createElement('span', null, group.name),
-      createElement('span', null, String(countOf(group.id))))),
+      /*
+       * 「首先打开」只决定**打开时**先选中哪个分组,不跟着当前选中态走,也不在
+       * 选完立刻换分组 —— 它写的是本地面板偏好,回答的是「下一次打开看哪一组」。
+       *
+       * 显示值收窄到真实存在的分组:存储里可能留着一个已被删掉的 id,直接把它
+       * 交给原生 select 会画出一个不存在的选中项(浏览器退回第一项,值却仍是它)。
+       */
+      createElement('label', { className: 'dsh-invest-watchlist-settings-field' },
+        createElement('span', null, t('tableSettings.opensFirst')),
+        createElement('select', {
+          className: 'dsh-invest-watchlist-settings-select',
+          'data-testid': 'settings-open-group',
+          value: groups.some((group) => group.id === props.tablePrefs.openGroupId)
+            ? props.tablePrefs.openGroupId
+            : '',
+          'aria-label': t('tableSettings.opensFirst'),
+          onChange: (event: { target: { value: string } }) =>
+            props.onTablePrefs({ openGroupId: event.target.value }),
+        },
+        createElement('option', { value: '' }, t('tableSettings.opensFirstAll')),
+        ...groups.map((group) => createElement('option', {
+          key: group.id,
+          value: group.id,
+        }, group.name)))),
+      createElement('div', {
+        role: 'list',
+        className: 'dsh-invest-watchlist-settings-watchlists',
+        'aria-label': t('tableSettings.watchlists'),
+      }, ...groups.map(groupRow)),
+      createElement('p', {
+        id: groupHintId,
+        className: 'dsh-invest-watchlist-settings-hint',
+      }, t('tableSettings.dragHint')),
       createElement('div', { className: 'dsh-invest-watchlist-settings-new-group' },
         createElement('input', {
           className: 'dsh-invest-watchlist-settings-search',

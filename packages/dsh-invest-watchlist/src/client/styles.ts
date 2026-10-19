@@ -1987,12 +1987,52 @@ const CSS = `
   outline-offset: -1px;
 }
 
+.dsh-invest-watchlist-settings-watchlists {
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+}
+
 .dsh-invest-watchlist-settings-watchlist {
   display: flex;
-  justify-content: space-between;
-  padding: 9px 0;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--wl-border);
   font-size: 13px;
+}
+
+.dsh-invest-watchlist-settings-watchlist:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-watchlist-settings-watchlist.is-draggable {
+  cursor: grab;
+}
+
+.dsh-invest-watchlist-settings-watchlist.is-dragging {
+  opacity: 0.55;
+}
+
+.dsh-invest-watchlist-settings-watchlist:focus-visible {
+  outline: 1px solid var(--wl-accent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-watchlist-settings-count {
+  flex: none;
+  color: var(--wl-text-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-watchlist-settings-select {
+  height: 30px;
+  padding: 0 8px;
+  color: var(--wl-text);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
 }
 
 .dsh-invest-watchlist-settings-new-group {
