@@ -18,6 +18,7 @@ import { BacktestLauncher } from './backtest-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
 import { RunWorkspace } from './run-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
+import { StrategyEditor } from './strategy-editor.tsx';
 import { StrategyList } from './strategy-list.tsx';
 import { TradingHeader } from './trading-header.tsx';
 
@@ -38,6 +39,8 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
   const [view, setView] = useState<TradingWorkspaceView>({ kind: 'list' });
   const [legacy, setLegacy] = useState(false);
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
+  const [editing, setEditing] = useState<string | undefined>(undefined);
+  const [documentNonce, setDocumentNonce] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
 
   const load = useCallback(async (): Promise<TradingState | undefined> => {
@@ -115,7 +118,8 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
         onNavigate={(next) => { if (state !== undefined) setView(resolveView(state, next)); }}
         onAction={(action) => {
           if (action === 'run-strategy') setBacktest(strategy?.id);
-          if (action === 'new-strategy' || action === 'edit-strategy') setLegacy(true);
+          if (action === 'edit-strategy') setEditing(strategy?.id);
+          if (action === 'new-strategy') setLegacy(true);
         }}
       />
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
@@ -131,6 +135,7 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
         />
       ) : (
         <StrategyDetail
+          key={`${strategy!.id}-${documentNonce}`}
           t={t}
           strategy={strategy!}
           {...(client === undefined ? {} : { api: client })}
@@ -139,6 +144,7 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
           onBack={() => { setView({ kind: 'list' }); }}
         />
       )}
+      {editing === undefined || client === undefined ? null : <StrategyEditor t={t} api={client} strategyId={editing} onClose={() => { setEditing(undefined); }} onSaved={() => { setDocumentNonce((value) => value + 1); }} />}
       {backtest === undefined || client === undefined || state === undefined ? null : (() => {
         const chosen = findStrategy(state, backtest);
         return chosen === undefined ? null : <BacktestLauncher t={t} api={client} strategy={chosen} onClose={() => { setBacktest(undefined); }} />;

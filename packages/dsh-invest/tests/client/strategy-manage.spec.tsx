@@ -43,6 +43,24 @@ describe('StrategyManage', () => {
     expect(add).toHaveBeenCalledWith('p1', 'a1');
     await flush(() => { (view.query('[data-testid="portfolio-p1-attach"]') as HTMLButtonElement).click(); });
     expect(attach).toHaveBeenCalled();
+    await flush(() => {
+      const change = (testid: string, value: string): void => {
+        const input = view.query(`[data-testid="${testid}"]`) as HTMLInputElement;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      change('run-name', 'Run 2');
+      change('run-slug', '');
+    });
+    await flush(() => {
+      const portfolio = view.query('[data-testid="run-portfolio"]') as HTMLSelectElement;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(portfolio, 'p1');
+      portfolio.dispatchEvent(new Event('change', { bubbles: true }));
+      const risk = view.query('[data-testid="run-risk"]') as HTMLSelectElement;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(risk, 'human-approval');
+      risk.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flush(() => {});
     await flush(() => { (view.query('[data-testid="run-create"]') as HTMLButtonElement).click(); });
     expect(createRun).toHaveBeenCalled();
     await flush(() => { (view.query('[data-testid="manage-run-open-r1"]') as HTMLButtonElement).click(); });
