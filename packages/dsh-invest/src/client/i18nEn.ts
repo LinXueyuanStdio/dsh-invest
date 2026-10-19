@@ -214,6 +214,14 @@ export const DICT_EN = {
   'prefs.about.failed': 'Update check failed: {message}',
 
   'trading.title': 'Trading',
+  'trading.workspace.root': 'Strategies',
+  'trading.workspace.newStrategy': 'New strategy',
+  'trading.workspace.editStrategy': 'Edit strategy',
+  'trading.workspace.runStrategy': 'Run new instance',
+  'trading.workspace.switchStrategy': 'Switch strategy',
+  'trading.workspace.switchRun': 'Switch run',
+  'trading.session.attached': 'Session attached',
+
   'trading.back': 'Back to chart',
   'trading.refresh': 'Refresh',
   'trading.intro': 'Manage accounts under Settings → Trading accounts; attach one to a Portfolio, create a Run, and start/stop or order here.',
