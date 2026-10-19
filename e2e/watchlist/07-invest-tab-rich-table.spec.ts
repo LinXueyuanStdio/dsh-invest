@@ -50,6 +50,14 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await expect(rich).toContainText(/自选|Watchlist/);
     await expect(rich).toContainText('BTCUSDT');
 
+    // 专门留一张「投资 tab 侧栏里的自选面板」截图,并在截图前确认面板没有被裁成一条。
+    const panelBox = await rich.boundingBox();
+    expect(panelBox?.width ?? 0).toBeGreaterThan(320);
+    expect(panelBox?.height ?? 0).toBeGreaterThan(260);
+    // 等图表首屏行情到位,让截图同时包含「投资 tab + 自选侧栏 + 图表」而不是空白加载态。
+    await page.waitForTimeout(2_000);
+    await page.screenshot({ path: testInfo.outputPath('us7-invest-watchlist-panel.png'), fullPage: true });
+
     // 在侧栏里真的能增：加第三只并等行情。
     const input = rich.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]').first();
     await input.fill('SOLUSDT');
