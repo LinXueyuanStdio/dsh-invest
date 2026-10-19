@@ -2617,6 +2617,185 @@ const CSS = `
   cursor: not-allowed;
 }
 
+
+/* 动态分组：新建弹窗与列表上方的更新时间条。 */
+.dsh-invest-watchlist-dynamic-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.dsh-invest-watchlist-dynamic {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 48px));
+  max-height: min(760px, calc(100vh - 48px));
+  overflow: auto;
+  padding: 20px 22px;
+  color: var(--wl-text);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 12px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+}
+
+.dsh-invest-watchlist-dynamic-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-right: 28px;
+}
+
+.dsh-invest-watchlist-dynamic-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.dsh-invest-watchlist-dynamic-hint {
+  margin: 6px 0 14px;
+  color: var(--wl-text-mute);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dsh-invest-watchlist-dynamic-field {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+  color: var(--wl-text-soft);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-dynamic-field input[type='text'],
+.dsh-invest-watchlist-dynamic-field input:not([type]),
+.dsh-invest-watchlist-dynamic-field textarea,
+.dsh-invest-watchlist-dynamic-field select {
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--wl-text);
+  background: var(--wl-bg);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dsh-invest-watchlist-dynamic-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 12px;
+}
+
+.dsh-invest-watchlist-dynamic-chips button {
+  padding: 4px 8px;
+  color: var(--wl-text-soft);
+  background: var(--wl-bg-hover);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-dynamic-chips button:hover {
+  border-color: var(--wl-border);
+  color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-dynamic-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dsh-invest-watchlist-dynamic-row .dsh-invest-watchlist-dynamic-field {
+  min-width: 0;
+}
+
+.dsh-invest-watchlist-dynamic-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  color: var(--wl-text);
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-dynamic-auto-hint {
+  margin: -6px 0 8px;
+  color: var(--wl-text-mute);
+  font-size: 10px;
+}
+
+.dsh-invest-watchlist-dynamic-pool {
+  margin: 2px 0 10px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-dynamic-error {
+  margin: 0 0 10px;
+  color: var(--wl-down);
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-dynamic-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.dsh-invest-watchlist-dynamic-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  flex: none;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: var(--wl-text-soft);
+  background: color-mix(in srgb, var(--wl-accent) 9%, transparent);
+  border-top: 1px solid var(--wl-border);
+  border-bottom: 1px solid var(--wl-border);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-dynamic-bar-title {
+  color: var(--wl-text);
+  font-weight: 650;
+}
+
+.dsh-invest-watchlist-dynamic-bar-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-watchlist-dynamic-bar-auto {
+  color: var(--wl-text-mute);
+}
+
+.dsh-invest-watchlist-dynamic-bar-error {
+  color: var(--wl-down);
+}
+
+.dsh-invest-watchlist-dynamic-bar .dsh-invest-watchlist-button {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
 `;
 
 /** 注入过的标记(id 保证只注入一次)。 */

@@ -1,0 +1,126 @@
+/**
+ * 新建动态分组弹窗：模型默认项、候选池、自动更新、创建入参。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DynamicGroupDialog } from '../../src/client/components/dynamic-group-dialog.tsx';
+import { DICT_EN, interpolate, type Translate } from '../../src/client/i18n.ts';
+import type { WatchlistApi } from '../../src/client/api.ts';
+import type { DynamicApi } from '../../src/client/dynamic.ts';
+import { flush, mount } from './helpers/kit.ts';
+
+const t: Translate = (key, vars) => interpolate(DICT_EN[key as keyof typeof DICT_EN] ?? String(key), vars);
+
+const api = {
+  quotes: async () => ({
+    ok: true,
+    quotes: [{ instrumentId: 'binance:BTCUSDT', price: 100, pct: 1, amount: 5, name: 'Bitcoin' }],
+  }),
+} as unknown as WatchlistApi;
+
+function dynamicApi(overrides: Partial<DynamicApi> = {}): DynamicApi {
+  return {
+    models: async () => ({
+      ok: true,
+      models: [
+        { provider: 'p1', id: 'm1', name: 'Model 1' },
+        { provider: 'p2', id: 'm2', name: 'Model 2' },
+      ],
+      default: { provider: 'p2', id: 'm2' },
+    }),
+    create: vi.fn(async () => ({ ok: true as const, groupId: 'g-new' })),
+    run: vi.fn(async () => ({ ok: true as const, groupId: 'g-old' })),
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    json: async () => ({
+      symbols: [{ symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', status: 'TRADING' }],
+    }),
+  })));
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('动态分组弹窗', () => {
+  it('加载默认模型/候选池,创建时带 prompt/自动更新/周期', async () => {
+    const tokens: string[] = [];
+    const create = vi.fn(async () => ({ ok: true as const, groupId: 'g-new' }));
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        api={api}
+        dynamicApi={dynamicApi({ create })}
+        scope="workspace"
+        onCreated={(id) => tokens.push(id)}
+        onClose={() => tokens.push('close')}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const model = view.query('[data-testid="dynamic-model"]') as HTMLSelectElement;
+    expect(model.value).toBe('p2::m2');
+    expect(view.text()).toContain('1 real candidates');
+
+    await flush(async () => {
+      const prompt = view.query('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'top volume');
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+      const name = view.query('[data-testid="dynamic-name"]') as HTMLInputElement;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Volume');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+      const auto = view.query('[data-testid="dynamic-auto"]') as HTMLInputElement;
+      auto.click();
+      const interval = view.query('[data-testid="dynamic-interval"]') as HTMLSelectElement;
+      interval.value = '900';
+      interval.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.text()).not.toContain('Enter a screen prompt.');
+    const button = view.query('[data-testid="dynamic-create"]') as HTMLButtonElement;
+    button.click();
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Volume',
+      prompt: 'top volume',
+      provider: 'p2',
+      model: 'm2',
+      autoRefresh: true,
+      intervalSec: 900,
+      candidates: [expect.objectContaining({ instrumentId: 'binance:BTCUSDT' })],
+    }));
+    expect(tokens).toContain('g-new');
+    view.unmount();
+  });
+
+  it('没有模型时禁用创建;空 prompt 提交给可读错误', async () => {
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        api={api}
+        dynamicApi={dynamicApi({ models: async () => ({ ok: true, models: [] }) })}
+        scope="workspace"
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect((view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(view.text()).toContain('No host model available');
+    view.unmount();
+
+    const view2 = mount(
+      <DynamicGroupDialog
+        t={t}
+        api={api}
+        dynamicApi={dynamicApi()}
+        scope="workspace"
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    (view2.query('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
+    await flush(async () => {});
+    expect(view2.text()).toContain('Enter a screen prompt.');
+    view2.unmount();
+  });
+});

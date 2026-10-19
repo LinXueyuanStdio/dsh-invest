@@ -1,0 +1,143 @@
+/**
+ * 动态分组客户端 API。
+ *
+ * 模型列表/选股都在 host（`ctx.llm`）；浏览器只发 prompt、模型和真实候选池。
+ * 候选池由客户端从 provider 目录 + 核心 quotes 读，服务端只接受池里出现过的 id。
+ *
+ * @module dsh-invest-watchlist/client/dynamic
+ */
+
+import type { FetchLike } from './api.ts';
+import type { WatchlistDynamicGroup } from 'dsh-invest/client/service';
+
+export interface DynamicModelInfo {
+  readonly provider: string;
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface DynamicCandidateInput {
+  readonly instrumentId: string;
+  readonly code?: string;
+  readonly name?: string;
+  readonly price?: number;
+  readonly pct?: number;
+  readonly amount?: number;
+}
+
+export interface DynamicRunInput {
+  readonly name?: string;
+  readonly prompt: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly autoRefresh: boolean;
+  readonly intervalSec: number;
+  readonly groupId?: string;
+  readonly candidates: readonly DynamicCandidateInput[];
+}
+
+export interface DynamicApi {
+  models(): Promise<{
+    ok: true;
+    models: DynamicModelInfo[];
+    default?: { provider: string; id: string };
+  } | { ok: false; message: string }>;
+  create(input: DynamicRunInput): Promise<{ ok: true; groupId: string } | { ok: false; message: string }>;
+  run(input: DynamicRunInput): Promise<{ ok: true; groupId: string } | { ok: false; message: string }>;
+}
+
+interface Options {
+  readonly fetcher: FetchLike;
+  readonly sessionId?: () => string | undefined;
+  readonly basePath?: string;
+}
+
+function messageOf(payload: unknown, fallback: string): string {
+  if (typeof payload === 'object' && payload !== null) {
+    const message = (payload as { message?: unknown }).message;
+    if (typeof message === 'string' && message !== '') return message;
+  }
+  return fallback;
+}
+
+/** 造动态分组客户端。 */
+export function createDynamicApi(options: Options): DynamicApi {
+  const base = options.basePath ?? '/dsh-invest-watchlist/dynamic';
+  const headers = (extra: Record<string, string> = {}): Record<string, string> => {
+    const sessionId = options.sessionId?.();
+    return {
+      accept: 'application/json',
+      ...extra,
+      ...(sessionId === undefined || sessionId === '' ? {} : { 'x-dsh-invest-session': sessionId }),
+    };
+  };
+  const send = async (path: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<
+    { ok: true; payload: unknown } | { ok: false; message: string }
+  > => {
+    try {
+      const response = await options.fetcher(`${base}${path}`, init);
+      let payload: unknown;
+      try { payload = await response.json(); } catch { payload = undefined; }
+      if (response.ok) return { ok: true, payload };
+      return { ok: false, message: messageOf(payload, `HTTP ${response.status}`) };
+    } catch (error) {
+      return { ok: false, message: String(error) };
+    }
+  };
+  const post = async (path: string, input: DynamicRunInput) => send(path, {
+    method: 'POST',
+    headers: headers({ 'content-type': 'application/json' }),
+    body: JSON.stringify(input),
+  });
+  const groupOf = (payload: unknown): string | undefined => {
+    if (typeof payload !== 'object' || payload === null) return undefined;
+    const id = (payload as { groupId?: unknown }).groupId;
+    return typeof id === 'string' ? id : undefined;
+  };
+  return {
+    async models() {
+      const result = await send('/models', { method: 'GET', headers: headers() });
+      if (!result.ok) return result;
+      const models = (result.payload as { models?: unknown }).models;
+      if (!Array.isArray(models)) return { ok: false, message: '模型列表形状不对' };
+      const preferred = (result.payload as { default?: unknown }).default;
+      const fallback = typeof preferred === 'object' && preferred !== null
+        ? preferred as { provider?: unknown; id?: unknown }
+        : undefined;
+      return {
+        ok: true,
+        models: models as DynamicModelInfo[],
+        ...(typeof fallback?.provider === 'string' && typeof fallback.id === 'string'
+          ? { default: { provider: fallback.provider, id: fallback.id } }
+          : {}),
+      };
+    },
+    async create(input) {
+      const result = await post('/create', input);
+      if (!result.ok) return result;
+      const groupId = groupOf(result.payload);
+      return groupId === undefined ? { ok: false, message: '创建结果缺少 groupId' } : { ok: true, groupId };
+    },
+    async run(input) {
+      const result = await post('/run', input);
+      if (!result.ok) return result;
+      const groupId = groupOf(result.payload);
+      return groupId === undefined ? { ok: false, message: '刷新结果缺少 groupId' } : { ok: true, groupId };
+    },
+  };
+}
+
+/** 把动态定义转成 run 入参（groupId 由调用方补）。 */
+export function inputFromDynamic(
+  group: WatchlistDynamicGroup,
+  candidates: readonly DynamicCandidateInput[],
+): DynamicRunInput {
+  return {
+    prompt: group.prompt,
+    provider: group.provider,
+    model: group.model,
+    autoRefresh: group.autoRefresh,
+    intervalSec: group.intervalSec,
+    candidates,
+  };
+}
