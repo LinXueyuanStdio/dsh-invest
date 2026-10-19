@@ -10,7 +10,8 @@
  * 工具栏顺序真的换了、表格里真的出现/只剩那几只票。只改弹层自己状态而没落到
  * 表格上的开关，在这里会立刻红。
  *
- * 行情来自 runner 的行情源；这里只断言「出现/消失/顺序」，不绑定某一刻的价格。
+ * 行情来自 runner 配置的 Binance 公共端点（真实网络）；这里只断言「出现/消失/
+ * 顺序/计数」，不绑定某一刻的价格。
  */
 
 import { readFile } from 'node:fs/promises';
@@ -352,11 +353,11 @@ test.describe('US-10 表格设置与自选分组', () => {
       buffer: Buffer.from('BINANCE:SOLUSDT\nBINANCE:XRPUSDT\nNASDAQ:AAPL\n', 'utf8'),
     });
     /*
-     * 提示在**弹层之外**（surface 根上），3 秒后自动消失；这里先用一条断言把
-     * 「2 added + 1 skipped」这两个计数一起钉住，再看终态截图里的行与分组。
-     * 拆成两条会读第二次时已经读空。
+     * 结果提示必须在**弹层里面**：toast 挂在面板根上（z-index 55），设置遮罩是
+     * 1200 —— 只发 toast 的话它在弹层打开时是看不见的。两个计数一起钉住；这条
+     * 提示不会自动消失，所以可以稳妥地读两次。
      */
-    await expect(panel.locator('.dsh-invest-watchlist-toast')).toHaveText(
+    await expect(dialog.getByTestId('settings-import-notice')).toHaveText(
       /(2 added|新增 2 个).*(1 lines skipped|跳过 1 行)/,
       { timeout: 20_000 },
     );
@@ -409,7 +410,7 @@ test.describe('US-10 表格设置与自选分组', () => {
 
     /*
      * 终态截图（页面级）：弹层里新分组在最上面、计数是导入的 2 只；弹层外面
-     * 的表里还是 SOL/XRP。导入提示早已消失，它的证据是上面那条断言。
+     * 的表里还是 SOL/XRP。导入结果仍钉在弹层里（上面那条断言就是证据）。
      */
     await page.screenshot({ path: `${SHOTS}/settings-watchlists-final.png` });
 

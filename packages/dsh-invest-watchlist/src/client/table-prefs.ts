@@ -244,3 +244,79 @@ export function writeTablePrefs(prefs: TablePrefs, storage: Storage | null = sto
     /* 隐私模式/配额满:本次会话仍按内存里的值画,下次打开回到默认。 */
   }
 }
+
+/**
+ * 当前快照(延迟读到存储)。
+ *
+ * `null` = 还没读过。读到之后一直复用同一份对象 —— `useSyncExternalStore` 要求
+ * 两次通知之间 `getSnapshot()` 返回同一个引用,每次现读 `localStorage` 会让 React
+ * 认为状态一直在变,最终撞上「getSnapshot should be cached」并无限重渲染。
+ */
+let snapshot: TablePrefs | null = null;
+
+/**
+ * 同一页面里每个挂载的表面都在这里订阅。
+ *
+ * 一份 tab + 一个工作台窗口会同时挂两个表面(US-4)。之前每个表面各持一份
+ * `useState`,写盘时整份覆盖:后写的那个把先写的改动静默抹掉,刷新后又「退回」
+ * 到某一方的旧值。共享这一个 store 之后,写入与重画都只有一条路径。
+ */
+const listeners = new Set<() => void>();
+
+/** 字段逐个比较(够用且不用序列化);顺序表逐项比。 */
+function sameTablePrefs(a: TablePrefs, b: TablePrefs): boolean {
+  return a.iconStyle === b.iconStyle
+    && BOOLEAN_FIELDS.every((field) => a[field] === b[field])
+    && a.openGroupId === b.openGroupId
+    && HOTBAR_KEYS.every((key) => a.hotbar[key] === b.hotbar[key])
+    && a.hotbarOrder.length === b.hotbarOrder.length
+    && a.hotbarOrder.every((key, index) => key === b.hotbarOrder[index]);
+}
+
+/**
+ * 读当前呈现偏好。第一次调用读存储,之后返回同一份快照。
+ * @returns 合法偏好(不要就地改它)。
+ */
+export function getTablePrefsSnapshot(): TablePrefs {
+  snapshot ??= readTablePrefs();
+  return snapshot;
+}
+
+/**
+ * 订阅呈现偏好的变化。
+ * @param listener - 变更回调。
+ * @returns 取消订阅。
+ */
+export function subscribeTablePrefs(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/**
+ * 改呈现偏好:与**最新的**当前值合并、归一化、只写一次盘、通知所有表面。
+ *
+ * 合并必须发生在 store 里而不是调用方手里:两个表面各自拿着渲染时的那一份
+ * 去 `{ ...prefs, ...patch }`,就会把对方刚写下的字段整份盖回旧值。
+ * @param patch - 要改的字段(其余字段保持当前值)。
+ * @returns 归一化后的新快照。
+ */
+export function setTablePrefs(patch: Partial<TablePrefs>): TablePrefs {
+  const current = getTablePrefsSnapshot();
+  const next = normalizeTablePrefs({ ...current, ...patch });
+  // 没变就不写、不通知:一次空拖动/重复选中不该产生一次写盘与一轮重渲染。
+  if (sameTablePrefs(current, next)) return current;
+  snapshot = next;
+  writeTablePrefs(next);
+  for (const listener of [...listeners]) listener();
+  return next;
+}
+
+/**
+ * 丢掉内存里的快照,下次读重新取存储。
+ *
+ * 只给测试用:存储键是 origin 级共享的,生产代码没有「清空偏好」这个动作
+ * (清掉会连带抹掉另一个窗口的选择)。
+ */
+export function resetTablePrefsStoreForTests(): void {
+  snapshot = null;
+}

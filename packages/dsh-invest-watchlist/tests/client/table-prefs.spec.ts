@@ -1,18 +1,26 @@
 /**
- * 表格呈现偏好:默认值、归一化、以及 localStorage 失败时的降级。
+ * 表格呈现偏好:默认值、归一化、localStorage 失败时的降级,以及共享 store。
  *
- * 这里刻意不依赖 jsdom 的全局 `localStorage`:用例注入自己的 Storage,才能把
- * 「读抛错」「写抛错」「没有存储」三种环境各自钉住 —— 它们的失败形态不一样,
- * 而在浏览器里都表现为「设置没保存」。
+ * 纯函数(read/write/normalize)刻意不依赖 jsdom 的全局 `localStorage`:用例注入
+ * 自己的 Storage,才能把「读抛错」「写抛错」「没有存储」三种环境各自钉住 ——
+ * 它们的失败形态不一样,而在浏览器里都表现为「设置没保存」。
+ *
+ * store 那组用例反过来**必须**走全局存储:它就是绑在 `localStorage` 上的单例,
+ * 用替身注入会把「两个表面共享同一份快照」这件事测掉包。每条前后都清存储并
+ * 丢掉快照,避免用例互相带状态。
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_TABLE_PREFS,
   HOTBAR_KEYS,
   TABLE_PREFS_STORAGE_KEY,
+  getTablePrefsSnapshot,
   normalizeTablePrefs,
   readTablePrefs,
+  resetTablePrefsStoreForTests,
+  setTablePrefs,
+  subscribeTablePrefs,
   writeTablePrefs,
   type TablePrefs,
 } from '../../src/client/table-prefs.ts';
@@ -159,10 +167,70 @@ describe('表格呈现偏好', () => {
     getter.mockRestore();
   });
 
-  it('拿不到 localStorage 时写默认值到真实存储', () => {
+  it('写到注入的存储里:内容就是归一化后的完整偏好', () => {
     const storage = fakeStorage();
     writeTablePrefs(CUSTOM, storage);
     expect(JSON.parse(storage.getItem(TABLE_PREFS_STORAGE_KEY) ?? '{}'))
       .toMatchObject({ iconStyle: 'monochrome', hotbarOrder: CUSTOM.hotbarOrder });
+  });
+});
+
+describe('呈现偏好 store(同页两个表面共享)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(TABLE_PREFS_STORAGE_KEY);
+    resetTablePrefsStoreForTests();
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(TABLE_PREFS_STORAGE_KEY);
+    resetTablePrefsStoreForTests();
+  });
+
+  it('快照在两次通知之间是同一个引用(useSyncExternalStore 的前提)', () => {
+    expect(getTablePrefsSnapshot()).toBe(getTablePrefsSnapshot());
+    expect(getTablePrefsSnapshot()).toEqual(DEFAULT_TABLE_PREFS);
+  });
+
+  it('setTablePrefs 与最新值合并、归一化,并且一次写盘', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      setTablePrefs({ fullNames: true });
+      // 第二次只改工具栏顺序:fullNames 是**上一次写入之后**的值,不是默认值。
+      const next = setTablePrefs({ hotbarOrder: ['more'] });
+      expect(next.fullNames).toBe(true);
+      expect(next.hotbarOrder).toEqual(['more', 'group', 'search', 'filter', 'rowmode', 'columns']);
+      expect(setItem).toHaveBeenCalledTimes(2);
+      // 落盘的是归一化后的完整偏好,不是 patch。
+      const raw = JSON.parse(localStorage.getItem(TABLE_PREFS_STORAGE_KEY) ?? '{}');
+      expect(raw.fullNames).toBe(true);
+      expect(raw.hotbarOrder).toEqual(['more', 'group', 'search', 'filter', 'rowmode', 'columns']);
+      expect(readTablePrefs()).toEqual(next);
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
+  it('值没变就不写盘、不通知;变了才通知所有订阅者', () => {
+    const seen: string[] = [];
+    const off = subscribeTablePrefs(() => { seen.push(getTablePrefsSnapshot().iconStyle); });
+    setTablePrefs({ iconStyle: 'show' });
+    expect(seen).toEqual([]);
+    setTablePrefs({ iconStyle: 'monochrome' });
+    expect(seen).toEqual(['monochrome']);
+    off();
+    setTablePrefs({ iconStyle: 'hide' });
+    expect(seen).toEqual(['monochrome']);
+  });
+
+  it('reset 后重新从存储读:丢掉的是内存快照,不是用户写下的值', () => {
+    writeTablePrefs({ ...DEFAULT_TABLE_PREFS, fullNames: true });
+    // store 还没读过:第一次读就会拿到存储里的值。
+    expect(getTablePrefsSnapshot().fullNames).toBe(true);
+    // 模拟另一个上下文写盘:reset 之后取到的是存储里的新值,不是旧快照。
+    writeTablePrefs({ ...DEFAULT_TABLE_PREFS, fullNames: false, iconStyle: 'monochrome' });
+    expect(getTablePrefsSnapshot().fullNames).toBe(true);
+    resetTablePrefsStoreForTests();
+    expect(getTablePrefsSnapshot().fullNames).toBe(false);
+    expect(getTablePrefsSnapshot().iconStyle).toBe('monochrome');
   });
 });

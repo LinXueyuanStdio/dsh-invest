@@ -55,7 +55,7 @@ function quote(patch: Partial<WatchlistQuote> = {}): WatchlistQuote {
 
 /** 渲染。 */
 function render(patch: Partial<Parameters<typeof DetailPanel>[0]> = {}) {
-  const props: Record<string, unknown> = { t, locale: 'zh', colorScheme: 'cn', tabs: [], item, quote: quote() };
+  const props: Record<string, unknown> = { t, locale: 'zh', tabs: [], item, quote: quote() };
   if (Object.hasOwn(patch, 'item')) props['item'] = patch.item;
   if (Object.hasOwn(patch, 'quote')) props['quote'] = patch.quote;
   return mount(createElement(DetailPanel, { ...props, ...patch } as never));
@@ -73,7 +73,7 @@ function rowText(view: ReturnType<typeof render>, key: string): string {
 
 describe('详情', () => {
   it('没有选中:空态', () => {
-    const view = mount(createElement(DetailPanel, { t, locale: 'zh', colorScheme: 'cn', tabs: [] }));
+    const view = mount(createElement(DetailPanel, { t, locale: 'zh', tabs: [] }));
     expect(view.text()).toContain(DICT_ZH['detail.empty']);
     view.unmount();
   });
