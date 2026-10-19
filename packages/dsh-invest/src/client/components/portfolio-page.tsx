@@ -412,13 +412,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             <ul className="dsh-invest-trade-list">
               {state.runs.map((run) => (
                 <li key={run.id} className="dsh-invest-trade-run">
-                  <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {run.status} · {run.riskMode} · {state.accounts.items.find((account) => account.id === run.accountId)?.label ?? run.accountId} · {state.portfolios.items.find((portfolio) => portfolio.id === run.portfolioId)?.name ?? run.portfolioId}</span></span>
+                  <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {t(`trading.run.status.${run.status}`)} · {t(`trading.risk.${run.riskMode}`)} · {state.accounts.items.find((account) => account.id === run.accountId)?.label ?? run.accountId} · {state.portfolios.items.find((portfolio) => portfolio.id === run.portfolioId)?.name ?? run.portfolioId}</span></span>
                   <span className="dsh-invest-trade-actions">
                     {run.status === 'running'
                       ? <button data-testid={`run-${run.id}-pause`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
                       : run.status === 'stopped'
                         ? <button type="button" disabled>{t('trading.run.stopped')}</button>
-                        : <button data-testid={`run-${run.id}-start`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
+                        : <button data-testid={`run-${run.id}-start`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, run.status === 'paused' || run.status === 'interrupted' ? 'resume' : 'start'); }}>{t(run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>}
                     {run.status === 'stopped' ? null : <button data-testid={`run-${run.id}-stop`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>}
                     <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { reconcileRun(run); }}>{t('trading.reconcile')}</button>
                     <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { toggleKill(run); }}>{t(run.killSwitch === true || killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>

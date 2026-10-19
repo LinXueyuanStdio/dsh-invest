@@ -79,7 +79,7 @@ describe('PortfolioPage', () => {
     await flush(() => {});
     expect(view.text()).toContain('Paper');
     expect(view.text()).toContain('Main');
-    expect(view.text()).toContain('running');
+    expect(view.text()).toContain('Running');
     expect(view.text()).toContain('Trades');
     expect(view.text()).toContain('fill');
     const pause = view.queryAll('.dsh-invest-trade-actions button')[0]!;
@@ -488,6 +488,14 @@ describe('PortfolioPage', () => {
     await click(second.queryAll('.dsh-invest-trade-actions button')[0]!);
     expect(paused.calls).toContain('resume');
     second.unmount();
+    const interrupted = fakeApi({ runs: [run({ status: 'interrupted' })] });
+    const third = mount(<PortfolioPage t={t} api={interrupted.api} />);
+    await flush(() => {});
+    expect(third.text()).toContain('Interrupted');
+    expect(third.text()).toContain('Resume');
+    await click(third.queryAll('.dsh-invest-trade-actions button')[0]!);
+    expect(interrupted.calls).toContain('resume');
+    third.unmount();
   });
 
   test('shows unavailable without a client and a write error', async () => {
