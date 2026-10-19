@@ -287,6 +287,29 @@ describe('Binance Spot executor', () => {
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
   });
 
+  it('degrades a probe when withdrawals are enabled', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => url.includes('/sapi/v1/account/apiRestrictions')
+        ? reply({ enableWithdrawals: true })
+        : reply({ balances: [] }),
+    });
+    await expect(executor.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'degraded' });
+  });
+
+  it('reports read-only and withdrawal-enabled API keys', async () => {
+    const readOnly = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => url.includes('/sapi/v1/account/apiRestrictions') ? reply({}) : reply({ balances: [], canTrade: false }),
+    });
+    await expect(readOnly.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'read-only' });
+    const withdrawing = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => url.includes('/sapi/v1/account/apiRestrictions') ? reply({}) : reply({ balances: [], canWithdraw: true }),
+    });
+    await expect(withdrawing.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'degraded' });
+  });
+
   it('falls back when the probe throws a non-error', async () => {
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },

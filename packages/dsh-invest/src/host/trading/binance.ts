@@ -321,11 +321,23 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       }
     },
 
-    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'unauthorized' | 'unreachable'; message?: string }> {
+    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'degraded' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
       const credentials = credentialsOf(account, supplied);
       if (credentials === undefined) return { state: 'unauthorized', message: 'binance credentials are not configured' };
       try {
-        await request(account, 'GET', '/api/v3/account', {}, credentials);
+        const accountInfo = await request(account, 'GET', '/api/v3/account', {}, credentials);
+        const info = typeof accountInfo === 'object' && accountInfo !== null ? accountInfo as Record<string, unknown> : {};
+        if (info['canTrade'] === false) return { state: 'read-only', message: 'trading is disabled on this API key' };
+        if (info['canWithdraw'] === true) return { state: 'degraded', message: 'withdrawals are enabled on this API key' };
+        try {
+          const restrictions = await request(account, 'GET', '/sapi/v1/account/apiRestrictions', {}, credentials);
+          const record = typeof restrictions === 'object' && restrictions !== null ? restrictions as Record<string, unknown> : {};
+          if (record['enableWithdrawals'] === true) {
+            return { state: 'degraded', message: 'withdrawals are enabled on this API key' };
+          }
+        } catch {
+          // 这个 key 没有 sapi 权限时仍可交易;不要把 probe 判成失败。
+        }
         return { state: 'connected' };
       } catch (error) {
         return { state: 'unreachable', message: error instanceof Error ? error.message : 'binance probe failed' };
