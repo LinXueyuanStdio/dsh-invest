@@ -9,6 +9,7 @@
 
 import { useState, type ReactElement } from 'react';
 import { Check, ChevronDown, Pencil, Play, Plus } from 'lucide-react';
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { StrategyView, TradingWorkspaceView } from '../trading-workspace.ts';
@@ -48,39 +49,31 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
           <>
             <span className="dsh-invest-workspace-slash" aria-hidden="true">/</span>
             <div className="dsh-invest-workspace-segment">
-              <button
-                type="button"
-                className="dsh-invest-workspace-segment-button"
-                data-testid="trading-strategy-segment"
-                aria-expanded={open === 'strategy'}
-                onClick={() => { setOpen((current) => current === 'strategy' ? undefined : 'strategy'); }}
-              >
-                <span className="dsh-invest-workspace-segment-label">{strategyName}</span>
-                <ChevronDown size={10} aria-hidden="true" />
-              </button>
-              {open === 'strategy' ? (
-                <div className="dsh-invest-workspace-menu" data-testid="trading-strategy-menu">
-                  <p className="dsh-invest-workspace-menu-label">{t('trading.workspace.switchStrategy')}</p>
-                  {strategies.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="dsh-invest-workspace-option"
-                      data-testid={`trading-strategy-option-${item.id}`}
-                      onClick={() => {
-                        setOpen(undefined);
-                        onNavigate({ kind: 'strategy', strategyId: item.id });
-                      }}
-                    >
-                      <span>
-                        <strong>{item.name}</strong>
-                        <small>{item.slug} · {item.runs.length} runs</small>
-                      </span>
-                      {item.id === strategy?.id ? <Check size={11} aria-hidden="true" /> : null}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              <Menu
+                open={open === 'strategy'}
+                selectedId={strategy?.id}
+                onClose={() => { setOpen(undefined); }}
+                onSelect={(id) => {
+                  setOpen(undefined);
+                  onNavigate({ kind: 'strategy', strategyId: id });
+                }}
+                items={strategies.map((item) => ({
+                  id: item.id,
+                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {item.runs.length} runs</small></span>{item.id === strategy?.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
+                }))}
+                anchor={(
+                  <button
+                    type="button"
+                    className="dsh-invest-workspace-segment-button"
+                    data-testid="trading-strategy-segment"
+                    aria-expanded={open === 'strategy'}
+                    onClick={() => { setOpen((current) => current === 'strategy' ? undefined : 'strategy'); }}
+                  >
+                    <span className="dsh-invest-workspace-segment-label">{strategyName}</span>
+                    <ChevronDown size={10} aria-hidden="true" />
+                  </button>
+                )}
+              />
             </div>
           </>
         )}
@@ -88,36 +81,32 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
           <>
             <span className="dsh-invest-workspace-slash" aria-hidden="true">/</span>
             <div className="dsh-invest-workspace-segment">
-              <button
-                type="button"
-                className="dsh-invest-workspace-segment-button"
-                data-testid="trading-run-segment"
-                aria-expanded={open === 'run'}
-                onClick={() => { setOpen((current) => current === 'run' ? undefined : 'run'); }}
-              >
-                <span className="dsh-invest-workspace-segment-label">{run.name}</span>
-                <ChevronDown size={10} aria-hidden="true" />
-              </button>
-              {open === 'run' ? (
-                <div className="dsh-invest-workspace-menu dsh-invest-workspace-menu-right" data-testid="trading-run-menu">
-                  <p className="dsh-invest-workspace-menu-label">{t('trading.workspace.switchRun')}</p>
-                  {(strategy?.runs ?? []).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="dsh-invest-workspace-option"
-                      data-testid={`trading-run-option-${item.id}`}
-                      onClick={() => {
-                        setOpen(undefined);
-                        onNavigate({ kind: 'run', strategyId: view.strategyId, runId: item.id });
-                      }}
-                    >
-                      <span><strong>{item.name}</strong><small>{item.slug} · {item.status}</small></span>
-                      {item.id === run.id ? <Check size={11} aria-hidden="true" /> : null}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              <Menu
+                open={open === 'run'}
+                selectedId={run.id}
+                align="end"
+                onClose={() => { setOpen(undefined); }}
+                onSelect={(id) => {
+                  setOpen(undefined);
+                  onNavigate({ kind: 'run', strategyId: view.strategyId, runId: id });
+                }}
+                items={(strategy?.runs ?? []).map((item) => ({
+                  id: item.id,
+                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {item.status}</small></span>{item.id === run.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
+                }))}
+                anchor={(
+                  <button
+                    type="button"
+                    className="dsh-invest-workspace-segment-button"
+                    data-testid="trading-run-segment"
+                    aria-expanded={open === 'run'}
+                    onClick={() => { setOpen((current) => current === 'run' ? undefined : 'run'); }}
+                  >
+                    <span className="dsh-invest-workspace-segment-label">{run.name}</span>
+                    <ChevronDown size={10} aria-hidden="true" />
+                  </button>
+                )}
+              />
             </div>
           </>
         ) : null}

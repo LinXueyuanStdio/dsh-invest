@@ -31,7 +31,7 @@
  * @module tests/client/helpers/primitives-stub
  */
 
-import { createElement } from 'react';
+import { createElement, type ReactNode } from 'react';
 
 /** 与真身 `icons/props.ts` 的 `IconProps` 同形(只声明我们真的会传的两个)。 */
 export interface IconProps {
@@ -56,4 +56,31 @@ export function IconCloseOutlineRegular({ size = 16, className }: IconProps) {
     createElement('path', { key: 'a', d: 'M2.5 2.5L13.5 13.5', stroke: 'currentColor' }),
     createElement('path', { key: 'b', d: 'M13.5 2.5L2.5 13.5', stroke: 'currentColor' }),
   ]);
+}
+
+/** 菜单项的替身形状(只覆盖我们使用的 id/label)。 */
+export interface StubMenuItem {
+  readonly id: string;
+  readonly label: ReactNode;
+  readonly disabled?: boolean;
+}
+
+/**
+ * 宿主 `Menu` 的最小替身。测试只断言「锚点存在、打开后出现 menuitem、点选回调」,
+ * 不复制真身的光标/焦点逻辑;那部分由宿主自己的测试负责。
+ */
+export function Menu({ open, anchor, items = [], onSelect, onClose }: {
+  readonly open: boolean;
+  readonly anchor: ReactNode;
+  readonly items?: readonly StubMenuItem[];
+  readonly onSelect?: (id: string) => void;
+  readonly onClose?: () => void;
+}) {
+  return createElement('span', { className: 'stub-menu' }, anchor, open ? createElement('div', { role: 'menu' }, items.map((item) => createElement('button', {
+    key: item.id,
+    type: 'button',
+    role: 'menuitem',
+    disabled: item.disabled === true,
+    onClick: () => { onSelect?.(item.id); onClose?.(); },
+  }, item.label))) : null);
 }
