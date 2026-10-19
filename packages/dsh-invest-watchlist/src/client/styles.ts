@@ -115,6 +115,37 @@ const CSS = `
   min-height: 0;
 }
 
+/*
+ * Vela dockStrip 里的详情:全宽横条,放在图表和底部栏之间。概览行排成网格,
+ * 避免把一条 200px 的 strip 撑成纵向长表。
+ */
+.dsh-invest-watchlist-root.is-detail-strip {
+  height: auto;
+  max-height: 220px;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--wl-border);
+  background: var(--wl-bg);
+  container-type: normal;
+}
+
+.dsh-invest-watchlist-root.is-detail-strip .dsh-invest-watchlist-detail {
+  max-height: none;
+  min-height: 0;
+  border-top: 0;
+  padding: 6px 12px 8px;
+}
+
+.dsh-invest-watchlist-root.is-detail-strip .dsh-invest-watchlist-detail-rows {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+  gap: 0 18px;
+}
+
+.dsh-invest-watchlist-root.is-detail-strip .dsh-invest-watchlist-detail-tabs {
+  margin-bottom: 4px;
+}
+
 .dsh-invest-watchlist-root.is-intl {
   --wl-up: #0ecb81;
   --wl-down: #f6465d;
@@ -1071,6 +1102,15 @@ const CSS = `
   line-height: 1;
 }
 
+.dsh-invest-watchlist-asset-icon.is-logo {
+  display: inline-block;
+  padding: 0;
+  background-color: var(--wl-bg-soft);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
 .dsh-invest-watchlist-asset-icon.asset-btc { background: #f7931a; }
 .dsh-invest-watchlist-asset-icon.asset-eth { background: #627eea; }
 .dsh-invest-watchlist-asset-icon.asset-sol { background: linear-gradient(135deg, #9945ff, #14f195); color: #0b0b0f; }
@@ -1315,10 +1355,10 @@ const CSS = `
 /* 一行一列:勾选框 · 名称 · 宽度 · 上移 · 下移(排序已移到表头,不再占一行)。 */
 .dsh-invest-watchlist-check {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) 44px 20px 20px;
+  grid-template-columns: 16px minmax(0, 1fr) 48px 24px 24px;
   align-items: center;
-  gap: 4px;
-  padding: 2px 3px;
+  gap: 6px;
+  padding: 3px 4px;
   color: var(--wl-text-soft);
   font-size: 12px;
 }
@@ -2064,12 +2104,52 @@ const CSS = `
   background: var(--wl-bg-hover);
 }
 
+/*
+ * 多选按钮统一成 15px 的自绘方框。原生 checkbox 在 macOS/Windows 上尺寸和
+ * 基线差异很大,放在列设置这种三列网格里会把标签和宽度输入挤歪。
+ */
+.dsh-invest-watchlist-check input[type='checkbox'],
 .dsh-invest-watchlist-add-row input[type='checkbox'],
 .dsh-invest-watchlist-add-venue input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
   flex: none;
-  width: 18px;
-  height: 18px;
-  accent-color: var(--wl-accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+  background: var(--wl-bg);
+  border: 1.5px solid var(--wl-text-mute);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.dsh-invest-watchlist-check input[type='checkbox']:checked,
+.dsh-invest-watchlist-add-row input[type='checkbox']:checked,
+.dsh-invest-watchlist-add-venue input[type='checkbox']:checked {
+  background: var(--wl-accent);
+  border-color: var(--wl-accent);
+}
+
+.dsh-invest-watchlist-check input[type='checkbox']:checked::after,
+.dsh-invest-watchlist-add-row input[type='checkbox']:checked::after,
+.dsh-invest-watchlist-add-venue input[type='checkbox']:checked::after {
+  content: '';
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+.dsh-invest-watchlist-check input[type='checkbox']:focus-visible,
+.dsh-invest-watchlist-add-row input[type='checkbox']:focus-visible,
+.dsh-invest-watchlist-add-venue input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: 1px;
 }
 
 .dsh-invest-watchlist-add-icon {

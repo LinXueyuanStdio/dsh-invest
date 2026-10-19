@@ -857,6 +857,7 @@ export function installVelaExtensions(): void {
           ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
           onSelectSymbol: (symbol) => { ctx.setSymbol(symbol); },
           ...(header.slot === undefined ? {} : { headerSlot: header.slot }),
+          dockStrip: (element) => ctx.dockStrip(element),
         });
         let opened = false;
         return {
@@ -866,6 +867,7 @@ export function installVelaExtensions(): void {
             // 富表在 520px 侧栏里只能挤下 127px 图表;首次打开直接铺满图表区,
             // 用户仍可用标题栏的恢复按钮回到并排。
             header.setMaximized(true);
+            rich.onOpen?.();
           },
           destroy: dispose,
         };

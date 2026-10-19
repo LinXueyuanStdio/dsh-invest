@@ -109,12 +109,16 @@ export interface WatchlistPanelApi {
   onSelectSymbol(symbol: string): void;
   /** Vela 面板标题栏的插槽;面板的紧凑控制件应挂在这里,而不是再画一条自己的 chrome。 */
   readonly headerSlot?: HTMLElement;
+  /** Vela 的底部 dock strip:选中标的的详情面板应停在这里,而不是挤在自选 body 里。 */
+  dockStrip?(element: HTMLElement): () => void;
 }
 
 /** 一个可以挂进核心图表侧栏的富自选视图。 */
 export interface WatchlistPanelView {
   /** `<plugin>:<local>`。 */
   readonly id: string;
+  /** 面板第一次真正可见;此时 Vela 的 strip/dock 布局已经就绪。 */
+  onOpen?(): void;
   /**
    * 把视图挂到 `container`。
    * @returns 卸载函数;面板销毁时调用。

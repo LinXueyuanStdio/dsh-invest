@@ -176,6 +176,8 @@ export interface WatchlistSurfaceProps {
   readonly showDetail?: boolean;
   /** Vela 面板的 header.slot:把工具栏挂进宿主 header,而不是再叠一行自绘 chrome。 */
   readonly chromeTarget?: HTMLElement;
+  /** Vela 的底部 dock strip:把详情停在这里,列表 body 不再自己画详情。 */
+  readonly detailTarget?: HTMLElement;
 }
 
 /** 一个打开着的右键菜单。 */
@@ -710,6 +712,23 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const selectedQuote = selectedItem === undefined
     ? undefined
     : state.quotes.get(String(selectedItem.instrumentId));
+  const detailContent = selectedItem === undefined
+    ? null
+    : createElement(DetailPanel, {
+      item: selectedItem,
+      ...(selectedQuote === undefined ? {} : { quote: selectedQuote }),
+      ...(document?.labels === undefined ? {} : { labels: document.labels }),
+      tabs: registry?.snapshot().detailTabs ?? [],
+      t,
+      locale,
+      colorScheme: prefs.colorScheme,
+    });
+
+  // 停靠在 Vela strip 里的详情:没选中时把整条 strip 收起,避免空白占掉图表高度。
+  useEffect(() => {
+    if (props.detailTarget === undefined) return;
+    props.detailTarget.hidden = selectedItem === undefined;
+  }, [props.detailTarget, selectedItem]);
 
   // 文档刷新后选中项可能已经不在了:清掉,避免详情面板指着一个不存在的 membership。
   useEffect(() => {
@@ -1728,6 +1747,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : createPortal(createElement('div', {
       className: 'dsh-invest-watchlist-root is-chrome',
     }, toolbar), props.chromeTarget),
+  props.detailTarget === undefined
+    ? null
+    : createPortal(createElement('div', {
+      className: 'dsh-invest-watchlist-root is-detail-strip',
+    }, detailContent), props.detailTarget),
   toast === undefined
     ? null
     : createElement('div', { className: 'dsh-invest-watchlist-toast', role: 'status' }, toast),
@@ -1787,28 +1811,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             },
             onKeyDown,
           })),
-      /*
-       * 没选中时只留一条 28px 的提示:空白详情区会占掉表格近一半高度,而它一个
-       * 字都没说。选中后仍交给 DetailPanel(它的内容是详情页自己的事)。
-       */
-      props.showDetail === false
+      props.detailTarget !== undefined || props.showDetail === false
         ? null
         : selectedItem === undefined
           ? props.showDetailHint === false
             ? null
-          : createElement('div', {
-            className: 'dsh-invest-watchlist-detail-hint',
-            'data-testid': 'detail-hint',
-          }, t('surface.selectHint'))
-        : createElement(DetailPanel, {
-          item: selectedItem,
-          ...(selectedQuote === undefined ? {} : { quote: selectedQuote }),
-          ...(document?.labels === undefined ? {} : { labels: document.labels }),
-          tabs: registry?.snapshot().detailTabs ?? [],
-          t,
-          locale,
-          colorScheme: prefs.colorScheme,
-        }))),
+            : createElement('div', {
+              className: 'dsh-invest-watchlist-detail-hint',
+              'data-testid': 'detail-hint',
+            }, t('surface.selectHint'))
+          : detailContent)),
   props.showAddBar === false ? null : createElement('div', { className: 'dsh-invest-watchlist-add' },
     createElement('input', {
       className: 'dsh-invest-watchlist-search',
