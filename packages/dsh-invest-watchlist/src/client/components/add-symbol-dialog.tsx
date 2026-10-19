@@ -235,6 +235,27 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     }
   };
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') { props.onClose(); return; }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') return;
+     event.preventDefault();
+      const index = focusedSymbol === undefined
+        ? -1
+        : filtered.findIndex((symbol) => symbol.ticker === focusedSymbol.ticker);
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (filtered.length === 0) return;
+        const delta = event.key === 'ArrowDown' ? 1 : -1;
+        const next = (index + delta + filtered.length) % filtered.length;
+        setFocused(filtered[next]!.ticker);
+        return;
+      }
+      if (focusedSymbol !== undefined) toggleSymbol(focusedSymbol);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => { document.removeEventListener('keydown', onKey, true); };
+  }, [filtered, focusedSymbol, selected, props]);
+
   const count = selected.size;
   const submit = async (): Promise<void> => {
     if (count === 0 || props.groupId === undefined) return;
