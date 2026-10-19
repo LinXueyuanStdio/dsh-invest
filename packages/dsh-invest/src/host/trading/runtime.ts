@@ -39,6 +39,7 @@ import { createTriggerEngine } from './triggers.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
+import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
 
 /** 建 Run 的输入。 */
 export interface CreateRunInput {
@@ -65,7 +66,7 @@ export interface TradingRuntime {
   readonly accounts: CollectionStore<TradingAccount>;
   readonly portfolios: CollectionStore<Portfolio>;
   readonly executors: ExecutorRegistry;
-  createAccount(account: TradingAccount, baseRevision: number): Promise<{ value: TradingAccount; revision: number }>;
+  createAccount(account: TradingAccount, baseRevision: number, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
   createPortfolio(portfolio: Portfolio, baseRevision: number): Promise<{ value: Portfolio; revision: number }>;
   readonly riskPolicies: RiskRegistry;
   readonly approvals: ApprovalQueue;
@@ -86,7 +87,7 @@ export interface TradingRuntime {
   listTriggers(runId?: string): readonly TriggerSpec[];
   listTriggerStates(runId?: string): readonly TriggerState[];
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
-  updateAccount(accountId: string, patch: Partial<TradingAccount>): Promise<{ value: TradingAccount; revision: number }>;
+  updateAccount(accountId: string, patch: Partial<TradingAccount>, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
   addAccountToPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
@@ -176,6 +177,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const now = options.now ?? (() => Date.now());
   const root = options.root;
   const store: FileStore = createFileStore({ root });
+  const secrets: SecretStore = createSecretStore(store, root);
   const accounts = createCollectionStore({
     file: join(root, 'accounts.json'),
     key: 'accounts',
@@ -267,6 +269,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const journal = journalOf(run);
     const transactions = await journal.read('transactions');
     const fills = transactions.records.filter((record) => record.type === 'fill');
+    const fees = fills.reduce((sum, record) => {
+      const fill = record['fill'] as Record<string, unknown> | undefined;
+      return sum + (typeof fill?.['feeNotional'] === 'number' ? fill['feeNotional'] : 0);
+    }, 0);
     const accountSnapshot = await snapshotOf(account);
     const cost = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
     const cash = accountSnapshot.cash;
@@ -282,7 +288,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         returnPct: startingEquity === 0 ? 0 : (pnl / startingEquity) * 100,
         maxDrawdownPct: stats.drawdownPct, trades: fills.length,
         winRate: stats.wins + stats.losses === 0 ? 0 : (stats.wins / (stats.wins + stats.losses)) * 100,
-        fees: 0,
+        fees,
         exposurePct: equity === 0 ? 0 : (cost / equity) * 100,
       },
     });
@@ -312,9 +318,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     readonly positions: readonly PositionView[];
   }
 
+  async function credentialsOf(account: TradingAccount): Promise<SecretValues | undefined> {
+    return await secrets.get(account.id, account.mode);
+  }
+
   async function snapshotOf(account: TradingAccount): Promise<AccountSnapshot> {
     const executor = executors.get(account.executorId);
-    if (executor?.snapshot !== undefined) return await executor.snapshot(account);
+    if (executor?.snapshot !== undefined) return await executor.snapshot(account, await credentialsOf(account));
     const positions = paper.positions(account.id).map((position) => {
       const markPrice = marks.get(position.instrumentId) ?? position.avgPrice;
       return { ...position, markPrice, notional: position.qty * markPrice };
@@ -484,8 +494,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     portfolios,
     executors,
 
-    async createAccount(account, baseRevision) {
+    async createAccount(account, baseRevision, credentials) {
       const result = await accounts.create(account, baseRevision);
+      if (credentials !== undefined) await secrets.set(account.id, account.mode, credentials);
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.created', accountId: account.id, at: now() })}\n`);
       return result;
     },
@@ -556,6 +567,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const executor = executors.get(account.executorId);
       if (executor === undefined) throw new Error('executor-missing');
       if (!executor.modes.includes(account.mode)) throw new Error('mode-unsupported');
+      const boundExecutor = { place: async (intent: OrderIntent, target: TradingAccount) => executor.place(intent, target, await credentialsOf(target)) };
       const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
       runs.set(next.id, next);
       await save(next);
@@ -570,7 +582,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           return typeof clientOrderId === 'string' ? { clientOrderId, fill } : undefined;
         })
         .filter((item): item is { clientOrderId: string; fill: object } => item !== undefined);
-      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor, journal, now, seen }));
+      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor: boundExecutor, journal, now, seen }));
       await journalOf(next).log(`run.started run=${next.id}`);
       await store.append('audit.jsonl', `${JSON.stringify({ type: run.status === 'paused' ? 'run.resumed' : 'run.started', runId: next.id, at: now() })}\n`);
       return next;
@@ -691,13 +703,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return triggers.states(runId);
     },
 
-    async updateAccount(accountId, patch) {
+    async updateAccount(accountId, patch, credentials) {
       const snapshot = await accounts.read();
       const current = snapshot.items.find((item) => item.id === accountId);
       if (current === undefined) throw new Error('account-not-found');
       const parsed = parseAccount({ ...current, ...patch });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
       const result = await accounts.update(accountId, patch, snapshot.revision);
+      if (credentials !== undefined) await secrets.set(accountId, result.value.mode, credentials);
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.updated', accountId, fields: Object.keys(patch), at: now() })}\n`);
       return result;
     },
@@ -711,7 +724,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (!executor.modes.includes(current.mode)) return { ok: false, code: 'mode-unsupported', message: `executor ${current.executorId} does not support ${current.mode}` };
       if (executor.probe === undefined) return { ok: false, code: 'probe-unsupported', message: `executor ${current.executorId} has no probe` };
       try {
-        const result = await executor.probe(current);
+        const result = await executor.probe(current, await credentialsOf(current));
         await accounts.update(accountId, { state: result.state }, snapshot.revision);
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.tested', accountId, state: result.state, at: now() })}\n`);
         return { ok: true, state: result.state };
@@ -742,6 +755,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         await this.removeAccountFromPortfolio(portfolio.id, accountId);
       }
       const result = await accounts.remove(accountId, snapshot.revision);
+      await secrets.remove(accountId);
       paper.forget(accountId);
       await savePaper();
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, at: now() })}\n`);
@@ -976,7 +990,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const account = snapshot.items.find((item) => item.id === run.accountId);
       if (account === undefined) return [];
       const executor = executors.get(account.executorId);
-      return executor?.openOrders === undefined ? [] : await executor.openOrders(account);
+      return executor?.openOrders === undefined ? [] : await executor.openOrders(account, await credentialsOf(account));
     },
 
     async cancelOrder(runId, clientOrderId) {
@@ -985,7 +999,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const account = snapshot.items.find((item) => item.id === run.accountId);
       if (account === undefined) return false;
       const executor = executors.get(account.executorId);
-      return executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId);
+      return executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId, await credentialsOf(account));
     },
 
     async reconcileRun(runId) {
@@ -994,7 +1008,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const account = snapshot.items.find((item) => item.id === run.accountId);
       if (account === undefined) return { ok: false, message: 'account missing' };
       const executor = executors.get(account.executorId);
-      const result = executor?.reconcile === undefined ? { ok: true } : await executor.reconcile(account);
+      const result = executor?.reconcile === undefined ? { ok: true } : await executor.reconcile(account, await credentialsOf(account));
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.reconciled', runId: run.id, ok: result.ok, at: now() })}\n`);
       return result;
     },

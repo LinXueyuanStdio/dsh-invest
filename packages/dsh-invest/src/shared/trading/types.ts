@@ -53,6 +53,15 @@ export interface CredentialRefs {
   readonly live?: string;
 }
 
+/** 执行器声明的凭据字段（由提供商协议决定）。 */
+export interface CredentialField {
+  readonly key: string;
+  readonly label: string;
+  readonly secret?: boolean;
+  readonly required?: boolean;
+  readonly placeholder?: string;
+}
+
 /** 交易账户。 */
 export interface TradingAccount {
   readonly id: string;

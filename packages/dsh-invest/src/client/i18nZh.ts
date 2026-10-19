@@ -212,7 +212,7 @@ export const DICT_ZH = {
   'trading.title': '交易',
   'trading.back': '返回图表',
   'trading.refresh': '刷新',
-  'trading.intro': '先建 paper 账户，再把它挂进 Portfolio，然后建 Run；起停与下单都在这里。',
+  'trading.intro': '账户在「设置 → 交易账户」里管理；这里把账户挂进 Portfolio、建 Run，并起停/下单。',
   'trading.loading': '正在读取交易状态…',
   'trading.accounts': '账户',
   'trading.empty': '还没有。',
@@ -424,6 +424,20 @@ export const DICT_ZH = {
   'trading.error.positionCheckFailed': '读不到交易所持仓，暂时不能删账户。',
   'trading.error.binanceCredentials': '没有配置 Binance API Key / Secret。',
   'trading.error.binanceNotFilled': '交易所没有成交，已尝试撤掉余量。',
+
+  'prefs.tab.trading': '交易账户',
+  'prefs.trading.desc': '账户在这里创建与维护；交易页只负责 Run 与下单。密钥按执行器协议填写，只保存在本机工作区。',
+  'prefs.trading.unavailable': '交易运行时不可用，无法管理账户。',
+  'trading.account.edit': '编辑账户',
+  'trading.account.credentialsSaved': '已保存；留空表示不修改',
+  'trading.account.secretsNote': '密钥写入工作区 credentials.json（权限 0600），不会进入账户文件、journal 或审计。',
+  'trading.account.idRequired': '账户 id 与名称不能为空。',
+  'trading.account.noExecutor': '当前模式没有可用的执行器。',
+
+  'trading.accountsMoved': '账户的创建、编辑、测试连接和密钥都在「设置 → 交易账户」里管理。',
+  'trading.account.select': '选择账户',
+
+  'trading.account.save': '保存账户',
 
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',

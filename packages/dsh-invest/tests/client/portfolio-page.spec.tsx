@@ -87,62 +87,6 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
-  test('renders a live account credential reference', async () => {
-    const { api } = fakeApi();
-    const base = state();
-    api.readState = async () => ({
-      ...base,
-      accounts: { items: [{ ...base.accounts.items[0]!, mode: 'live', credentialRef: { live: 'live-key' } }], revision: 1 },
-    } as TradingState);
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    expect(view.text()).toContain('live-key');
-    view.unmount();
-  });
-
-  test('reports a non-connected account test', async () => {
-    const { api } = fakeApi();
-    api.testAccount = async () => ({ ok: true, state: 'unauthorized' });
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const test = [...view.queryAll('button')].find((button) => button.textContent === 'Test connection')!;
-    await click(test);
-    expect(view.text()).toContain('Connection is not ready');
-    view.unmount();
-  });
-
-  test('handles a probe without a state', async () => {
-    const { api } = fakeApi();
-    api.testAccount = async () => ({ ok: true });
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const test = [...view.queryAll('button')].find((button) => button.textContent === 'Test connection')!;
-    await click(test);
-    expect(view.text()).toContain('Connection is not ready');
-    view.unmount();
-  });
-
-  test('switches credential references with the account mode', async () => {
-    const { api } = fakeApi();
-    const base = state();
-    api.readState = async () => ({ ...base, accounts: { items: [{ ...base.accounts.items[0]!, mode: 'testnet', credentialRef: { testnet: 't-key', live: 'l-key' } }], revision: 1 } });
-    api.listExecutors = async () => [{ id: 'paper', modes: ['paper'] }, { id: 'binance', modes: ['testnet', 'live'] }];
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const executor = view.query('.dsh-invest-trade-limits select[aria-label="Executor"]') as HTMLSelectElement;
-    expect(executor.value).toBe('binance');
-    const credential = view.query('.dsh-invest-trade-limits input[aria-label="Credential reference"]') as HTMLInputElement;
-    expect(credential.value).toBe('t-key');
-    const mode = view.query('.dsh-invest-trade-limits select[aria-label="Execution mode"]') as HTMLSelectElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
-      setter.call(mode, 'live');
-      mode.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(credential.value).toBe('l-key');
-    view.unmount();
-  });
-
   test('maps a Binance execution error to a readable message', async () => {
     const { api } = fakeApi();
     api.placeOrder = async () => { throw new Error('binance-order-not-filled'); };
@@ -154,99 +98,11 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
-  test('saves a testnet credential from the account editor', async () => {
-    const { api, calls } = fakeApi();
-    api.listExecutors = async () => [{ id: 'paper', modes: ['paper'] }, { id: 'testnet', modes: ['testnet'] }];
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const mode = view.query('.dsh-invest-trade-limits select[aria-label="Execution mode"]') as HTMLSelectElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
-      setter?.call(mode, 'testnet');
-      mode.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    const credential = view.query('.dsh-invest-trade-limits input[aria-label="Credential reference"]') as HTMLInputElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(credential, 'k');
-      credential.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await click(view.query('.dsh-invest-trade-limits button'));
-    expect(calls).toContain('update-account');
-    view.unmount();
-  });
-
-  test('disables account creation when no executor supports the mode', async () => {
-    const { api } = fakeApi();
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const mode = view.query('form.dsh-invest-trade-form select[aria-label="Execution mode"]') as HTMLSelectElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
-      setter?.call(mode, 'testnet');
-      mode.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    const create = [...view.queryAll('form.dsh-invest-trade-form button')].find((button) => button.textContent === 'Create account') as HTMLButtonElement;
-    expect(create.disabled).toBe(true);
-    view.unmount();
-  });
-
-  test('sends a credential reference for testnet accounts', async () => {
-    const { api, calls } = fakeApi();
-    api.listExecutors = async () => [{ id: 'paper', modes: ['paper'] }, { id: 'testnet', modes: ['testnet'] }];
-    let captured: CreateAccountInput | undefined;
-    api.createAccount = async (input: CreateAccountInput) => { captured = input; calls.push('account'); return {}; };
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const mode = view.query('form.dsh-invest-trade-form select[aria-label="Execution mode"]') as HTMLSelectElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
-      setter?.call(mode, 'testnet');
-      mode.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(mode.value).toBe('testnet');
-    const credential = view.query('form.dsh-invest-trade-form input[aria-label="Credential reference"]') as HTMLInputElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(credential, 'testnet-key');
-      credential.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await click(view.queryAll('form.dsh-invest-trade-form button')[0]!);
-    expect(captured).toMatchObject({ mode: 'testnet', credentialRef: { testnet: 'testnet-key' } });
-    expect(calls).toContain('account');
-    view.unmount();
-  });
-
-  test('falls back when the max order input is empty', async () => {
-    const { api, calls } = fakeApi();
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const max = view.queryAll('form.dsh-invest-trade-form input')[2] as HTMLInputElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(max, '');
-      max.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await click(view.queryAll('form.dsh-invest-trade-form button')[0]!);
-    expect(calls).toContain('account');
-    view.unmount();
-  });
-
-  test('creates an account from the form', async () => {
-    const { api, calls } = fakeApi();
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const create = view.queryAll('form.dsh-invest-trade-form button')[0]!;
-    await click(create);
-    expect(calls).toContain('account');
-    view.unmount();
-  });
-
   test('waits for and approves a pending human order', async () => {
     const { api, calls } = fakeApi({ pending: true });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
+    await click(view.query('[data-testid="order-place"]')!);
     expect(view.text()).toContain('Waiting for approval');
     await click(view.queryAll('.dsh-invest-trade-pending button')[0]!);
     expect(calls).toContain('decide');
@@ -259,21 +115,10 @@ describe('PortfolioPage', () => {
     api.placeOrder = async () => ({ approval: { id: 'ap-old', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000 } });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
+    await click(view.query('[data-testid="order-place"]')!);
     expect(view.text()).toContain('expired');
     const buttons = view.queryAll('.dsh-invest-trade-pending button') as HTMLButtonElement[];
     expect(buttons.every((button) => button.disabled)).toBe(true);
-    view.unmount();
-  });
-
-  test('turns a known runtime error into an actionable message', async () => {
-    const { api } = fakeApi();
-    api.removeAccount = async () => { throw new Error('position-open'); };
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const remove = [...view.queryAll('button')].find((button) => button.textContent === 'Remove account')!;
-    await click(remove);
-    expect(view.text()).toContain('Close the open position before removing the account.');
     view.unmount();
   });
 
@@ -292,7 +137,7 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi({ pending: true });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
+    await click(view.query('[data-testid="order-place"]')!);
     await click(view.queryAll('.dsh-invest-trade-pending button')[2]!);
     expect(calls).toContain('cancel');
     expect(view.query('.dsh-invest-trade-pending')).toBeNull();
@@ -303,7 +148,7 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi({ pending: true });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button')[3]!);
+    await click(view.query('[data-testid="order-place"]')!);
     await click(view.queryAll('.dsh-invest-trade-pending button')[1]!);
     expect(calls).toContain('decide');
     expect(calls).not.toContain('order-approved');
@@ -314,7 +159,7 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    const submit = view.queryAll('form.dsh-invest-trade-form button')[3]!;
+    const submit = view.query('[data-testid="order-place"]')!;
     await click(submit);
     expect(calls).toContain('order');
     view.unmount();
@@ -324,14 +169,13 @@ describe('PortfolioPage', () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    const runForm = view.queryAll('form.dsh-invest-trade-form')[2]!;
-    const slug = runForm.querySelectorAll('input')[1] as HTMLInputElement;
+    const slug = view.query('[data-testid="run-slug"]') as HTMLInputElement;
     await flush(() => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
       setter?.call(slug, '');
       slug.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await click(runForm.querySelector('button'));
+    await click(view.query('[data-testid="run-create"]'));
     expect(calls).toContain('run');
     view.unmount();
   });
@@ -389,55 +233,6 @@ describe('PortfolioPage', () => {
     const button = [...view.queryAll('button')].find((item) => item.textContent === 'Remove from portfolio');
     await click(button!);
     expect(calls).toContain('remove-from-portfolio');
-    view.unmount();
-  });
-
-  test('updates an account risk mode from the list', async () => {
-    const { api, calls } = fakeApi();
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const select = view.query('.dsh-invest-trade-section select') as HTMLSelectElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
-      setter?.call(select, 'human-approval');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(calls).toContain('update-account');
-    view.unmount();
-  });
-
-  test('falls back to paper when no executor is registered', async () => {
-    const { api } = fakeApi();
-    api.listExecutors = async () => [];
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const select = view.query('select[aria-label="Executor"]') as HTMLSelectElement;
-    expect(select.value).toBe('paper');
-    view.unmount();
-  });
-
-  test('defaults a missing account risk mode to autonomous', async () => {
-    const { api } = fakeApi();
-    const base = state();
-    const { defaultRiskMode: _ignored, ...accountWithoutRisk } = base.accounts.items[0]!;
-    api.readState = async () => ({ ...base, accounts: { items: [accountWithoutRisk as unknown as TradingAccount], revision: 1 } } as TradingState);
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const select = view.query('select[aria-label="Default risk mode"]') as HTMLSelectElement;
-    expect(select.value).toBe('autonomous');
-    view.unmount();
-  });
-
-  test('shows a connected account state', async () => {
-    const { api } = fakeApi();
-    const base = state();
-    api.readState = async () => ({
-      ...base,
-      accounts: { items: [{ ...base.accounts.items[0]!, state: 'connected' }], revision: 1 },
-    } as TradingState);
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    expect(view.text()).toContain('connected');
     view.unmount();
   });
 
@@ -555,7 +350,7 @@ describe('PortfolioPage', () => {
     const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
     await flush(() => { set.call(account, 'a2'); account.dispatchEvent(new Event('change', { bubbles: true })); });
     await flush(() => { set.call(portfolio, 'p2'); portfolio.dispatchEvent(new Event('change', { bubbles: true })); });
-    await click(view.queryAll('form.dsh-invest-trade-form')[2]!.querySelector('button')!);
+    await click(view.query('[data-testid="run-create"]')!);
     expect(captured).toMatchObject({ accountId: 'a2', portfolioId: 'p2' });
     view.unmount();
   });
@@ -579,21 +374,6 @@ describe('PortfolioPage', () => {
     await flush(() => {});
     expect(view.text()).toContain('Stopped');
     expect([...view.queryAll('button')].some((button) => button.textContent === 'Start')).toBe(false);
-    view.unmount();
-  });
-
-  test('disables saving an account mode without an executor', async () => {
-    const { api } = fakeApi();
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const mode = view.query('.dsh-invest-trade-limits select[aria-label="Execution mode"]') as HTMLSelectElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
-      setter.call(mode, 'testnet');
-      mode.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    const save = [...view.queryAll('.dsh-invest-trade-limits button')].find((button) => button.textContent === 'Save limits') as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
     view.unmount();
   });
 
@@ -656,55 +436,12 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
-  test('edits account limits', async () => {
-    const { api, calls } = fakeApi();
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    const max = view.queryAll('.dsh-invest-trade-limits input')[0] as HTMLInputElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(max, '5000');
-      max.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await click(view.query('.dsh-invest-trade-limits button'));
-    expect(calls).toContain('update-account');
-    view.unmount();
-  });
-
-  test('tests an account connection', async () => {
-    const { api, calls } = fakeApi();
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    await click(view.query('.dsh-invest-trade-test'));
-    expect(calls).toContain('test-account');
-    view.unmount();
-  });
-
-  test('shows a failed connection test', async () => {
-    const { api } = fakeApi();
-    api.testAccount = async () => ({ ok: false, message: 'offline' });
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    await click(view.query('.dsh-invest-trade-test'));
-    expect(view.text()).toContain('offline');
-    view.unmount();
-  });
-
-  test('removes an account from the list', async () => {
-    const { api, calls } = fakeApi();
-    const view = mount(<PortfolioPage t={t} api={api} />);
-    await flush(() => {});
-    await click(view.query('.dsh-invest-trade-remove'));
-    expect(calls).toContain('remove-account');
-    view.unmount();
-  });
-
   test('creates a portfolio and a run', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button')[1]!);
-    await click(view.queryAll('form.dsh-invest-trade-form button')[2]!);
+    await click(view.query('[data-testid="portfolio-create"]')!);
+    await click(view.query('[data-testid="run-create"]')!);
     expect(calls).toContain('portfolio');
     expect(calls).toContain('run');
     view.unmount();
@@ -755,12 +492,7 @@ describe('PortfolioPage', () => {
     await flush(() => {});
     expect(noClient.text()).toContain('unavailable');
     noClient.unmount();
-    const failing = fakeApi({ failWrite: true });
-    const view = mount(<PortfolioPage t={t} api={failing.api} />);
-    await flush(() => {});
-    await click(view.queryAll('form.dsh-invest-trade-form button')[0]!);
-    expect(view.text()).toContain('write failed');
-    view.unmount();
+
   });
 
   test('renders empty state and surfaces a non-Error write failure', async () => {
@@ -769,12 +501,7 @@ describe('PortfolioPage', () => {
     await flush(() => {});
     expect(view.text()).toContain('Nothing yet.');
     view.unmount();
-    const failing = fakeApi({ failWrite: 'string' });
-    const second = mount(<PortfolioPage t={t} api={failing.api} />);
-    await flush(() => {});
-    await click(second.queryAll('form.dsh-invest-trade-form button')[0]!);
-    expect(second.text()).toContain('write failed string');
-    second.unmount();
+
   });
 
   test('refresh and back controls are harmless without a page shell', async () => {

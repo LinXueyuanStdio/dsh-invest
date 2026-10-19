@@ -1,0 +1,306 @@
+/**
+ * 交易用户故事共用的点击动作。
+ *
+ * 账户的创建/编辑/测试连接/密钥已经搬到「设置 → 交易账户」，所以真实用户的
+ * 轨迹比过去多一步：打开图表 → 设置 → 交易账户 → 建账户 → 关设置 → 钱包进交易。
+ * 这里只放这条轨迹上“人真的会做的那几步”；断言留在各故事文件里，读故事时应能
+ * 直接看到用户看到了什么。
+ *
+ * @module e2e/trading/helpers
+ */
+
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e.mjs 注入）。 */
+export function appUrl(): string {
+  const url = process.env.DSH_E2E_URL;
+  if (url === undefined || url === '') throw new Error('DSH_E2E_URL is not set');
+  return url;
+}
+
+/** 唯一后缀：故事之间共用一个工作区，资源 id 必须唯一。 */
+let seq = 0;
+export function unique(prefix: string): string {
+  seq += 1;
+  return `${prefix}-${Date.now().toString(36)}-${seq}`;
+}
+
+/**
+ * 过启动模态门：API key 引导 / 预览说明。
+ *
+ * 先处理 API key 引导：预览对话框的 Continue 在它后面可能已经存在但一直 disabled，
+ * 先点它会一直等到测试超时。每个点击都带短超时，门关不上时交给后面的断言报错。
+ */
+async function passModalGates(page: Page): Promise<void> {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
+    if (await later.count()) {
+      await later.first().click({ timeout: 4000 }).catch(() => {});
+      await page.waitForTimeout(500);
+      continue;
+    }
+    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
+    if (await preview.count()) {
+      if (await preview.first().isEnabled().catch(() => false)) {
+        await preview.first().click({ timeout: 4000 }).catch(() => {});
+      }
+      await page.waitForTimeout(500);
+      continue;
+    }
+    break;
+  }
+}
+
+/** 打开右侧栏，并从指南里点「投资」；标签跟随界面语言（投资 / Invest）。 */
+async function openInvestTab(page: Page): Promise<void> {
+  const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
+  if (await openSidebar.isVisible().catch(() => false)) {
+    await openSidebar.click({ timeout: 8000 });
+    await page.waitForTimeout(900);
+  }
+
+  // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
+  const guide = page.locator('[data-sidebar-right-guide]');
+  let invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
+  if (await invest.count() === 0) {
+    invest = page.getByRole('button', { name: /查看投资|投资|Invest/i }).first();
+  }
+  await expect(invest).toBeVisible({ timeout: 20_000 });
+  await invest.click();
+}
+
+/**
+ * 打开 DSH → 新会话 → 右侧栏「投资」→ 图表。
+ *
+ * 页面可能停在交易页（DSH 会恢复上次的 tab），所以先走「返回图表」，不再重复
+ * 新会话；只有两种面都不在时才走首次进入的那条路。
+ * @param page - Playwright 页面。
+ * @returns 图表根节点。
+ */
+async function openChart(page: Page): Promise<Locator> {
+  const chart = page.locator('.dsh-invest-chart-root');
+  if (await chart.isVisible().catch(() => false)) return chart;
+
+  // 已经进过交易页时，用户是点「返回图表」回来的。
+  const back = page.getByRole('button', { name: /返回图表|Back to chart/i }).first();
+  if (await back.isVisible().catch(() => false)) {
+    await back.click({ timeout: 8000 });
+    await expect(chart).toBeVisible({ timeout: 20_000 });
+    return chart;
+  }
+
+  await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
+  await page.waitForTimeout(1200);
+  await passModalGates(page);
+
+  if (await chart.isVisible().catch(() => false)) return chart;
+  if (await back.isVisible().catch(() => false)) {
+    await back.click({ timeout: 8000 });
+    await expect(chart).toBeVisible({ timeout: 20_000 });
+    return chart;
+  }
+
+  // 有默认工作区时直接就有会话；没有时先按「新会话」建一个再开右栏。
+  const hasSidebar = await page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).count() > 0;
+  if (!hasSidebar) {
+    const newSession = page.getByRole('button', { name: /^(new session|新建会话|新会话)$/i }).first();
+    if (await newSession.isVisible().catch(() => false)) {
+      await newSession.click({ timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+    }
+  }
+
+  await openInvestTab(page);
+  await expect(chart).toBeVisible({ timeout: 20_000 });
+  return chart;
+}
+
+/**
+ * 打开「设置 → 交易账户」并停在账户面板上。
+ *
+ * 设置对话框会先读设置草稿；草稿没到时只有「正在读取」，tab 还不存在。所以这里
+ * 等的是 tab，而不是点完齿轮就断言面板。
+ * @param page - Playwright 页面。
+ * @returns 交易账户面板。
+ */
+export async function openTradingAccounts(page: Page): Promise<Locator> {
+  const accounts = page.locator('.dsh-invest-trading-accounts');
+  if (await accounts.isVisible().catch(() => false)) return accounts;
+
+  await openChart(page);
+
+  const dialog = page.locator('.dsh-invest-dialog');
+  if (!(await dialog.isVisible().catch(() => false))) {
+    await page.locator('.dsh-invest-chart-settings').click({ timeout: 8000 });
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+  }
+
+  const tab = dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first();
+  await expect(tab).toBeVisible({ timeout: 20_000 });
+  await tab.click();
+  await expect(accounts).toBeVisible({ timeout: 20_000 });
+
+  // 执行器列表是异步读的；等创建按钮解除 disabled，避免在选项到达前操作表单。
+  const create = accounts.getByTestId('account-create');
+  await expect(create).toBeEnabled({ timeout: 20_000 });
+  return accounts;
+}
+
+/** 关闭设置对话框，回到图表。 */
+export async function closeSettings(page: Page): Promise<void> {
+  const dialog = page.locator('.dsh-invest-dialog');
+  if (!(await dialog.isVisible().catch(() => false))) return;
+  await dialog.getByRole('button', { name: /^(关闭|Close)$/i }).first().click({ timeout: 8000 });
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 15_000 });
+}
+
+/** 从图表右上角钱包进交易页。 */
+export async function enterTrading(page: Page): Promise<Locator> {
+  const root = page.locator('.dsh-invest-trade-root');
+  if (await root.isVisible().catch(() => false)) return root;
+
+  // 故事可能忘了先关设置；覆盖层留着会挡住钱包按钮。
+  await closeSettings(page);
+  await openChart(page);
+  await page.locator('.dsh-invest-chart-trade').click({ timeout: 8000 });
+  await expect(root).toBeVisible({ timeout: 20_000 });
+  return root;
+}
+
+/** `openTrading` 的落点选项。 */
+export interface OpenTradingOptions {
+  /**
+   * true 时先打开「设置 → 交易账户」并停在那里，返回账户面板；
+   * 默认直接进交易页，返回交易页根节点。
+   */
+  readonly accounts?: boolean;
+}
+
+/**
+ * 真实轨迹：打开 DSH → 右侧栏 → 投资 → 图表；按选项停在交易账户或交易页。
+ * @param page - Playwright 页面。
+ * @param options - 见 {@link OpenTradingOptions}。
+ * @returns 当前落点（账户面板或交易页根节点）。
+ */
+export async function openTrading(page: Page, options: OpenTradingOptions = {}): Promise<Locator> {
+  await openChart(page);
+  return options.accounts === true ? openTradingAccounts(page) : enterTrading(page);
+}
+
+/**
+ * 在「设置 → 交易账户」里创建一个 paper 账户。
+ *
+ * 账户面板没开时会先打开设置；创建成功后用列表行确认已经落盘（而不是只看提示）。
+ * @param page - Playwright 页面。
+ * @param id - 账户 id。
+ * @param label - 账户显示名。
+ * @param symbols - 标的白名单；空字符串表示谁都不许下。
+ * @returns 账户 id。
+ */
+export async function createPaperAccount(
+  page: Page,
+  id = unique('e2e-paper'),
+  label = 'E2E Paper',
+  symbols = 'BTC/USDT',
+): Promise<string> {
+  const accounts = await openTradingAccounts(page);
+  const form = accounts.locator('.dsh-invest-trade-account-create');
+
+  await form.getByTestId('account-id').fill(id);
+  await form.getByTestId('account-label').fill(label);
+  await form.getByTestId('account-mode').selectOption('paper');
+  await expect(form.getByTestId('account-mode')).toHaveValue('paper');
+  await expect(form.getByTestId('account-executor')).toHaveValue('paper');
+
+  // 默认白名单是空的（空 = 谁都不许下）；paper 故事要真的成交，必须先放行标的。
+  const allowlist = form.getByLabel(/标的白名单|Symbol allowlist/i).first();
+  if (await allowlist.count() > 0) await allowlist.fill(symbols);
+  await expect(form.getByTestId('account-create')).toBeEnabled({ timeout: 15_000 });
+  await form.getByTestId('account-create').click();
+
+  // 创建后表单会清空 id，所以用列表行而不是表单值确认结果。
+  const row = accounts.locator('.dsh-invest-trade-account').filter({ hasText: id }).first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await expect(row).toContainText(label);
+  return id;
+}
+
+/** 创建一个 Portfolio。 */
+export async function createPortfolio(page: Page, id = unique('e2e-pf'), name = 'E2E Portfolio'): Promise<string> {
+  await page.getByTestId('portfolio-id').fill(id);
+  await page.getByTestId('portfolio-name').fill(name);
+  await page.getByTestId('portfolio-create').click();
+  await expect(page.getByText(name, { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+  return id;
+}
+
+/** 把账户加进 Portfolio，并挂到当前会话。 */
+export async function addAccountAndAttach(page: Page, portfolioId: string, accountId: string): Promise<void> {
+  const picker = page.getByLabel(/Select account|选择账户/i).first();
+  if (await picker.count() > 0) await picker.selectOption(accountId);
+  await page.getByTestId(`portfolio-${portfolioId}-add`).click();
+  await expect(page.getByTestId(`portfolio-${portfolioId}-attach`)).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(500);
+  await page.getByTestId(`portfolio-${portfolioId}-attach`).click();
+  await expect(page.getByText(/取消挂载|^Detach$/i).first()).toBeVisible({ timeout: 15_000 });
+}
+
+/** 创建一个 Run。 */
+export async function createRun(
+  page: Page,
+  name = 'E2E Run',
+  riskMode: 'autonomous' | 'human-approval' = 'autonomous',
+): Promise<string> {
+  const slug = unique('e2e-run');
+  await page.getByTestId('run-name').fill(name);
+  await page.getByTestId('run-slug').fill(slug);
+  await page.getByTestId('run-risk').selectOption(riskMode);
+  await page.getByTestId('run-create').click();
+  await expect(page.getByText(name, { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+  return slug;
+}
+
+/** 启动最新创建的 Run；start 按钮有 testid 时优先用它，没有时按名字找。 */
+export async function startRun(page: Page): Promise<void> {
+  await page.waitForTimeout(600);
+  const root = page.locator('.dsh-invest-trade-root');
+  const byTestId = page.locator('[data-testid$="-start"]').first();
+  if (await byTestId.count() > 0) {
+    await byTestId.click({ timeout: 8000 });
+  } else {
+    await root.getByRole('button', { name: /^(启动|Start)$/i }).first().click({ timeout: 8000 });
+  }
+  // running 的唯一可靠标志是 Pause 出现；Stop 在 created 状态就已经在 DOM 里。
+  await expect(page.locator('[data-testid$="-pause"]').first()).toBeVisible({ timeout: 15_000 });
+}
+
+/** 在手工下单里选中新 Run（故事共享工作区时，默认选中的可能是上一个 Run）。 */
+export async function selectRun(page: Page, name: string): Promise<void> {
+  const picker = page.getByLabel(/Select a run|选择 Run/i).first();
+  await picker.selectOption({ label: name });
+}
+
+/** 下 paper 单。 */
+export async function placePaperOrder(page: Page, qty = '0.001', price = '10000'): Promise<void> {
+  await page.getByTestId('order-qty').fill(qty);
+  await page.getByTestId('order-price').fill(price);
+  await expect(page.getByTestId('order-place')).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId('order-place').click();
+  await expect(page.locator('.dsh-invest-trade-root')).toContainText(/订单已提交|成交数\s*1|Order submitted|Trades\s*1/i, { timeout: 15_000 });
+}
+
+/** 从交易页进活动页。 */
+export async function openActivity(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: /^活动$|^Activity$/i }).first().click();
+  await expect(page.getByText(/活动与审计|Activity and audit/i)).toBeVisible({ timeout: 15_000 });
+  return page.locator('.dsh-invest-activity-root');
+}
+
+/** 从活动页回交易。 */
+export async function backToTrading(page: Page): Promise<Locator> {
+  await page.getByText(/返回交易|Back to trading/i).first().click();
+  await expect(page.locator('.dsh-invest-trade-root')).toBeVisible({ timeout: 15_000 });
+  return page.locator('.dsh-invest-trade-root');
+}

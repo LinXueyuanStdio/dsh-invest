@@ -7,10 +7,10 @@
  * @module dsh-invest/client/components/activity-page
  */
 
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useSyncExternalStore, useState, type ReactElement } from 'react';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import type { Portfolio, TradingRun } from '../../shared/trading/index.ts';
-import { getSessionId } from '../shell.ts';
+import { getSessionId, subscribeSessionId } from '../shell.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, TradingApi } from '../trading-api.ts';
@@ -39,6 +39,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
   const [portfolios, setPortfolios] = useState<readonly Portfolio[]>([]);
   const [clock, setClock] = useState(Date.now());
+  const sessionId = useSyncExternalStore(subscribeSessionId, getSessionId, getSessionId);
   const [selectedRun, setSelectedRun] = useState('');
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [runAudit, setRunAudit] = useState<Array<Record<string, unknown>>>([]);
@@ -102,7 +103,7 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
     const run = runs.find((item) => item.id === runId);
     if (run === undefined) return true;
     const portfolio = portfolios.find((item) => item.id === run.portfolioId);
-    return portfolio?.attachedSessionId === undefined || portfolio.attachedSessionId === getSessionId();
+    return portfolio?.attachedSessionId === undefined || portfolio.attachedSessionId === sessionId;
   };
 
   const selectedIsOperator = selectedRun === '' || operatorOfRun(selectedRun);

@@ -26,7 +26,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { Database, History, Info, Network, SlidersHorizontal, X } from 'lucide-react';
+import { Database, History, Info, Network, SlidersHorizontal, Wallet, X } from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import {
@@ -54,6 +54,8 @@ import {
   type ProviderProxySettings,
 } from '../../shared/settings.ts';
 import type { Translate } from '../i18n.ts';
+import type { TradingApi } from '../trading-api.ts';
+import { TradingAccounts } from './trading-accounts.tsx';
 
 /** 三个 tab;顺序即渲染顺序。 */
 const TABS = [
@@ -61,6 +63,7 @@ const TABS = [
   { id: 'replay', label: 'prefs.tab.replay', Icon: History },
   { id: 'proxy', label: 'prefs.tab.proxy', Icon: Network },
   { id: 'data', label: 'prefs.tab.data', Icon: Database },
+  { id: 'trading', label: 'prefs.tab.trading', Icon: Wallet },
   { id: 'about', label: 'prefs.tab.about', Icon: Info },
 ] as const;
 
@@ -103,6 +106,8 @@ export interface PreferencesDialogProps {
   readonly checkUpdate: () => Promise<UpdateCheckResult>;
   /** 读取其他 DSH 插件注册的数据源。 */
   readonly loadSources: () => Promise<readonly PluginSourceInfo[]>;
+  /** 交易运行时；没有时交易账户页只显示不可用。 */
+  readonly trading?: TradingApi;
   /** 插件版本(构建注入)。 */
   readonly version: string;
   /** 构建时间戳(构建注入)。 */
@@ -123,6 +128,7 @@ export function PreferencesDialog({
   onSave,
   checkUpdate,
   loadSources,
+  trading,
   version,
   build,
 }: PreferencesDialogProps): ReactElement {
@@ -847,6 +853,13 @@ export function PreferencesDialog({
     </div>
   );
 
+  const tradingPanel = (
+    <div className="dsh-invest-dialog-section">
+      {sectionHead(t('prefs.tab.trading'), t('prefs.trading.desc'))}
+      <TradingAccounts t={t} {...(trading === undefined ? {} : { api: trading })} />
+    </div>
+  );
+
   const panel = draft === undefined
     ? undefined
     : tab === 'general'
@@ -857,7 +870,9 @@ export function PreferencesDialog({
       ? proxyPanel(draft)
       : tab === 'data'
         ? dataPanel(draft)
-        : aboutPanel();
+        : tab === 'trading'
+          ? tradingPanel
+          : aboutPanel();
 
   return createPortal(
     <div

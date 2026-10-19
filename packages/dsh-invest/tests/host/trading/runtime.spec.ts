@@ -563,6 +563,30 @@ describe('trading runtime', () => {
     await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: false, message: 'account missing' });
   });
 
+  it('reports missing relations for run and account mutations', async () => {
+    await seed();
+    await expect(runtime.createRun({ portfolioId: 'missing', accountId: 'a1', name: 'x' })).rejects.toThrow('portfolio-not-found');
+    await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'missing', name: 'x' })).rejects.toThrow('account-not-found');
+    const outsider = parseAccount({ ...account(), id: 'outsider' });
+    if (!outsider.ok) throw new Error(outsider.message);
+    await runtime.accounts.create(outsider.value, (await runtime.accounts.read()).revision);
+    await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'outsider', name: 'x' })).rejects.toThrow('account-not-in-portfolio');
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'gone', slug: 'gone' });
+    await runtime.accounts.remove('a1', (await runtime.accounts.read()).revision);
+    await expect(runtime.startRun(run.id)).rejects.toThrow('account-not-found');
+    const restored = parseAccount({ ...account(), id: 'a1' });
+    if (!restored.ok) throw new Error(restored.message);
+    await runtime.accounts.create(restored.value, (await runtime.accounts.read()).revision);
+    const started = await runtime.startRun(run.id);
+    expect(started.status).toBe('running');
+    await runtime.accounts.remove('a1', (await runtime.accounts.read()).revision);
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: false, code: 'account-not-found' });
+    await expect(runtime.updateAccount('a1', { label: 'x', limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: -1 } })).rejects.toThrow('account-not-found');
+  });
+
   it('removes an idle account from portfolios and audits it', async () => {
     await seed();
     await expect(runtime.readAudit()).resolves.toEqual([]);
@@ -764,7 +788,7 @@ describe('trading runtime', () => {
   it('writes external account snapshots into the run result', async () => {
     runtime.executors.register({
       id: 'simx', modes: ['testnet'],
-      async place(intent) { return { clientOrderId: intent.clientOrderId, accountId: 'sim2', instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: intent.limitPrice, notional: intent.qty * intent.limitPrice, at: 1 }; },
+      async place(intent) { return { clientOrderId: intent.clientOrderId, accountId: 'sim2', instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: intent.limitPrice, notional: intent.qty * intent.limitPrice, feeNotional: 1, at: 1 }; },
       async snapshot() { return { cash: 500, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }; },
     });
     const external = parseAccount({ ...account(), id: 'sim2', executorId: 'simx', mode: 'testnet' });
@@ -780,7 +804,7 @@ describe('trading runtime', () => {
       intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim2', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true });
     await expect(runtime.readSnapshot(run.id, 'result.json')).resolves.toMatchObject({
-      metrics: { equity: 600, pnl: -400, exposurePct: 100 / 600 * 100 },
+      metrics: { equity: 600, pnl: -400, fees: 1, exposurePct: 100 / 600 * 100 },
     });
   });
 

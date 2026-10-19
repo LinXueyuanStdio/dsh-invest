@@ -583,8 +583,12 @@ describe('富自选视图宿主', () => {
     const panel = captured.panels.find((one) => one.id === VELA_PANELS.watchlist)!;
     const ctx: any = fakeContext().ctx;
     const body = document.createElement('div');
-    const handle = panel.mount(ctx, body, {});
+    const setMaximized = vi.fn();
+    const handle = panel.mount(ctx, body, { setMaximized } as never);
     expect(mount).toHaveBeenCalledTimes(1);
+    handle?.onOpen?.();
+    handle?.onOpen?.();
+    expect(setMaximized).toHaveBeenCalledTimes(1);
     expect(body.querySelector('[data-rich="yes"]')).not.toBeNull();
     expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE.HOST:ETHUSDT');
     handle?.destroy?.();

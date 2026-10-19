@@ -8,24 +8,26 @@
  * @module dsh-invest/host/trading/executors
  */
 
-import type { AccountState, ExecutionMode, OrderIntent, PositionView, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, OrderIntent, PositionView, TradingAccount } from '../../shared/trading/index.ts';
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
   readonly id: string;
   /** 这个执行器支持哪些执行模式；一个 live 账户不能落到 paper 执行器上。 */
   readonly modes: readonly ExecutionMode[];
-  place(intent: OrderIntent, account: TradingAccount): Promise<unknown>;
+  /** 账户页按提供商协议渲染的凭据字段；不声明表示不需要密钥。 */
+  readonly credentialFields?: readonly CredentialField[];
+  place(intent: OrderIntent, account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<unknown>;
   /** 可选：真实账户的现金与持仓；testnet/live 插件实现后，账户页与风控使用同一视图。 */
-  snapshot?(account: TradingAccount): Promise<{ cash: number; positions: readonly PositionView[] }>;
+  snapshot?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly PositionView[] }>;
   /** 可选：真实账户的未成交订单。 */
-  openOrders?(account: TradingAccount): Promise<readonly unknown[]>;
+  openOrders?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<readonly unknown[]>;
   /** 可选：撤单；paper 立即成交，没有可撤订单。 */
-  cancel?(account: TradingAccount, clientOrderId: string): Promise<boolean>;
+  cancel?(account: TradingAccount, clientOrderId: string, credentials?: Readonly<Record<string, string>>): Promise<boolean>;
   /** 可选：启动/恢复前与交易所对账；paper 无外部状态，默认一致。 */
-  reconcile?(account: TradingAccount): Promise<{ ok: boolean; message?: string }>;
+  reconcile?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }>;
   /** 可选：人类点「测试」时探测连接；不实现则视为不支持测试。 */
-  probe?(account: TradingAccount): Promise<{ state: AccountState; message?: string }>;
+  probe?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ state: AccountState; message?: string }>;
 }
 
 /** 注册表。 */

@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { AccountSummary, ExecutionMode, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -28,6 +28,8 @@ export interface CreateAccountInput {
   readonly balance?: number;
   readonly defaultRiskMode?: 'autonomous' | 'human-approval';
   readonly limits?: Record<string, unknown>;
+  /** 提供商协议声明的密钥；只写不读。 */
+  readonly credentials?: Record<string, string>;
   readonly baseRevision?: number;
 }
 
@@ -42,6 +44,8 @@ export interface UpdateAccountInput {
   readonly credentialRef?: TradingAccount['credentialRef'];
   readonly defaultRiskMode?: 'autonomous' | 'human-approval';
   readonly limits?: TradingAccount['limits'];
+  /** 留空表示保持不变。 */
+  readonly credentials?: Record<string, string>;
   readonly baseRevision: number;
 }
 
@@ -70,6 +74,7 @@ export interface CreateRunInput {
 export interface ExecutorInfo {
   readonly id: string;
   readonly modes: readonly ExecutionMode[];
+  readonly credentialFields?: readonly CredentialField[];
 }
 
 /** 加触发器入参。 */

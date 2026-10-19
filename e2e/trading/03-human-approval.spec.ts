@@ -1,0 +1,40 @@
+/**
+ * 用户故事 3：human-approval 下，下单先停下来等人。
+ *
+ * 行为轨迹：设置 → 交易账户建 paper 账户 → 关设置 → 图表钱包进交易
+ * → 建 Portfolio/Run（human-approval）→ 启动 → 下单 → 看到「等待确认」
+ * → 点「批准」→ 订单提交 → 活动页留下审批记录。
+ */
+
+import { expect, test } from '@playwright/test';
+import {
+  addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
+  enterTrading, openActivity, openTrading, selectRun, startRun, unique,
+} from './helpers.ts';
+
+test.describe('US-3 人工审批', () => {
+  test('下单暂停，批准后继续', async ({ page }, testInfo) => {
+    await openTrading(page, { accounts: true });
+    const account = await createPaperAccount(page, unique('e2e-approval'));
+    await closeSettings(page);
+
+    await enterTrading(page);
+    const portfolio = await createPortfolio(page, unique('e2e-pf'), 'E2E Approval');
+    await addAccountAndAttach(page, portfolio, account);
+    await createRun(page, 'E2E Approval Run', 'human-approval');
+    await startRun(page);
+    await selectRun(page, 'E2E Approval Run');
+
+    await page.getByTestId('order-qty').fill('0.001');
+    await page.getByTestId('order-price').fill('10000');
+    await page.getByTestId('order-place').click();
+    await expect(page.getByText(/等待确认|Waiting for approval/i)).toBeVisible({ timeout: 15_000 });
+
+    await page.locator('.dsh-invest-trade-pending button').first().click();
+    await expect(page.locator('.dsh-invest-trade-root')).toContainText(/订单已提交|成交数|Order submitted|Trades/i, { timeout: 15_000 });
+
+    const activity = await openActivity(page);
+    await expect(activity).toContainText(/approval|审批|订单/i);
+    await page.screenshot({ path: testInfo.outputPath('us3-approval.png'), fullPage: true });
+  });
+});
