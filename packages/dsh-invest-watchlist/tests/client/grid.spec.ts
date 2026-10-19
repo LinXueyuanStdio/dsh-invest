@@ -194,6 +194,18 @@ describe('sparkline', () => {
     expect(sparkDataUri([5, 5, 5], true)).toContain('polyline');
     expect(sparkDataUri([5, 5, 5], true)).toContain('polygon');
   });
+
+  it('尺寸可覆盖(添加标的弹层用 96×26),缺省仍是 120×26', () => {
+    // SVG 在 data URI 里被 encodeURIComponent 转义,`width="96"` 写成 `width%3D%2296%22`。
+    expect(sparkDataUri([1, 2, 3], true, { width: 96 })).toContain('width%3D%2296%22');
+    expect(sparkDataUri([1, 2, 3], true)).toContain('width%3D%22120%22');
+  });
+
+  it('涨跌色对可注入:烛台配色用同一对状态色', () => {
+    const candle = { up: '#0ecb81', down: '#f6465d' };
+    expect(sparkDataUri([1, 2, 3], true, { palette: candle })).toContain('%230ecb81');
+    expect(sparkDataUri([1, 2, 3], false, { palette: candle })).toContain('%23f6465d');
+  });
 });
 
 describe('数值格式化', () => {
@@ -835,6 +847,25 @@ describe('buildGridPayload', () => {
       .toMatchObject({ backgroundRepeat: 'no-repeat' });
     expect(spark?.cells?.style?.call({ value: '', row: { data: {}, index: 0 }, column: { id: 'spark' } }))
       .toEqual({ backgroundImage: 'none' });
+  });
+
+  it('candleColors:true 时 sparkline 换成烛台那对涨跌色', () => {
+    /** 蜡烛配色的 spark 背景图(data URI 里颜色是 encodeURIComponent 转义过的)。 */
+    const sparkImage = (presentation: typeof DEFAULT_GRID_PRESENTATION): string => {
+      const payload = buildGridPayload(
+        [item(0)], new Map([['cn:0', quote(0)]]), columns(), t,
+        undefined, 'en', NOW, undefined, presentation,
+      );
+      const spark = payload.columns.find((column) => column.id === 'spark');
+      const style = spark?.cells?.style?.call({
+        value: '1,2,3', row: { data: {}, index: 0 }, column: { id: 'spark' },
+      }) as Record<string, string>;
+      return style['backgroundImage'] ?? '';
+    };
+    // 默认(红涨绿跌):上涨序列是红。
+    expect(sparkImage(DEFAULT_GRID_PRESENTATION)).toContain('%23f6465d');
+    // 烛台配色(绿涨红跌):同一段上涨序列换成绿 —— 与样式表 is-candle-colors 同一对。
+    expect(sparkImage({ ...DEFAULT_GRID_PRESENTATION, candleColors: true })).toContain('%230ecb81');
   });
 });
 

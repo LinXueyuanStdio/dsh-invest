@@ -1900,13 +1900,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }, createElement(SettingsGlyph, null))));
 
   /*
-   * 工具栏显隐的类。
+   * 根的呈现类(密度 / 涨跌配色 / 图标画法 / 工具栏显隐)。
    *
    * 只在主根上挂是不够的:Vela 里工具栏 portal 到宿主 header,成为**另一棵**
    * `.dsh-invest-watchlist-root.is-chrome` 树,主根上的类进不去 —— 开关会看起来
-   * 完全没生效。所以这份类串算一次,两个根都挂。顺序表保证键是全序,类名的出现
-   * 顺序不随偏好变化。
+   * 完全没生效。所以这两份类串各算一次,两个根都挂。顺序表保证键是全序,类名的
+   * 出现顺序不随偏好变化。
    */
+  const presentationClasses = `${prefs.density === 'compact' ? ' is-compact' : ''}`
+    + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}`
+    + `${iconStyle === 'hide' ? ' is-hide-icons' : ''}`
+    + `${iconStyle === 'monochrome' ? ' is-monochrome-icons' : ''}`;
   const hotbarHideSuffix = HOTBAR_KEYS
     .filter((key) => !hotbar[key])
     .map((key) => ` hotbar-no-${key}`)
@@ -1914,9 +1918,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   return createElement('div', {
     ref: rootRef,
-    className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}`
-      + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}${iconStyle === 'hide' ? ' is-hide-icons' : ''}`
-      + `${iconStyle === 'monochrome' ? ' is-monochrome-icons' : ''}`
+    className: `dsh-invest-watchlist-root${presentationClasses}`
       + `${props.chromeTarget === undefined ? '' : ' is-vela-panel'}`
       + hotbarHideSuffix,
     'data-testid': 'watchlist-surface',
@@ -1924,7 +1926,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   props.chromeTarget === undefined
     ? null
     : createPortal(createElement('div', {
-      className: `dsh-invest-watchlist-root is-chrome${hotbarHideSuffix}`,
+      className: `dsh-invest-watchlist-root is-chrome${presentationClasses}${hotbarHideSuffix}`,
     }, toolbar), props.chromeTarget),
   props.detailTarget === undefined || !symbolPanel
     ? null
@@ -2056,17 +2058,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       document,
       prefs,
       settings: props.settings,
-      iconStyle,
-      fullNames,
-      symbolPanel,
-      resizable,
-      hotbar,
-      onIconStyle: (style) => setTablePrefs({ iconStyle: style }),
-      onFullNames: (show) => setTablePrefs({ fullNames: show }),
-      onSymbolPanel: (show) => setTablePrefs({ symbolPanel: show }),
-      onResizable: (value) => setTablePrefs({ resizable: value }),
+      tablePrefs,
+      onTablePrefs: setTablePrefs,
       onImport: () => { void importDocument(); },
-      onHotbar: (next) => setTablePrefs({ hotbar: next }),
       onSetView: (next) => { void store.setView(next); },
       onResetColumns: () => { void store.setView({ sort, columns: [] }); },
       onCreateGroup: (name) => { void store.createGroup(name); },

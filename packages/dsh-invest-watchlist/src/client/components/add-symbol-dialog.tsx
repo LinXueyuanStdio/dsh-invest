@@ -130,7 +130,7 @@ function AssetMark({ base, size = 28 }: { base: string; size?: number }): ReactE
 
 /** 一行迷你走势。 */
 function Spark({ quote }: { quote?: WatchlistQuote }): ReactElement {
-  const uri = sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, 96, 26);
+  const uri = sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 });
   return (
     <span
       className="dsh-invest-watchlist-add-spark"

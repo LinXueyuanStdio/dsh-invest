@@ -22,7 +22,13 @@ import {
 } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
 import type { WatchlistPrefs, WatchlistSettingsStore } from '../settings.ts';
-import { DEFAULT_TABLE_PREFS, type HotbarVisibility } from '../table-prefs.ts';
+import {
+  DEFAULT_TABLE_PREFS,
+  HOTBAR_KEYS,
+  type HotbarKey,
+  type IconStyle,
+  type TablePrefs,
+} from '../table-prefs.ts';
 
 /**
  * 工具栏显隐的形状住在 `table-prefs.ts`(它同时决定顺序与持久化)。
@@ -30,25 +36,35 @@ import { DEFAULT_TABLE_PREFS, type HotbarVisibility } from '../table-prefs.ts';
  */
 export type { HotbarVisibility } from '../table-prefs.ts';
 
+/**
+ * 工具栏键的文案 key。
+ *
+ * 预览与设置列表都从这里取:两处各写一份标签,改一个键名就会有一处显示原始
+ * key(`surface.groups`)—— 而那条路径通常没人打开。
+ */
+const HOTBAR_LABELS: Readonly<Record<HotbarKey, string>> = {
+  group: 'surface.groups',
+  search: 'surface.search',
+  filter: 'filter.title',
+  rowmode: 'rowMode.title',
+  columns: 'chrome.columns',
+  more: 'chrome.more',
+};
+
 /** 弹层 props。 */
 export interface TableSettingsProps {
   readonly t: Translate;
   readonly columns: readonly ResolvedColumn[];
   readonly view: WatchlistView | undefined;
   readonly document: WatchlistDocument | undefined;
+  /** 宿主偏好(密度在这里)。 */
   readonly prefs: WatchlistPrefs;
   readonly settings: WatchlistSettingsStore;
-  readonly iconStyle: 'show' | 'hide' | 'monochrome';
-  readonly fullNames: boolean;
-  readonly symbolPanel: boolean;
-  readonly resizable: boolean;
-  readonly hotbar: HotbarVisibility;
-  readonly onIconStyle: (style: 'show' | 'hide' | 'monochrome') => void;
-  readonly onFullNames: (show: boolean) => void;
-  readonly onSymbolPanel: (show: boolean) => void;
-  readonly onResizable: (resizable: boolean) => void;
+  /** 表格呈现偏好(本地,`table-prefs.ts`)。 */
+  readonly tablePrefs: TablePrefs;
+  /** 一次写多个呈现字段;表面负责归一化、落盘与重画。 */
+  readonly onTablePrefs: (patch: Partial<TablePrefs>) => void;
   readonly onImport: () => void;
-  readonly onHotbar: (next: HotbarVisibility) => void;
   readonly onSetView: (view: WatchlistView) => void;
   readonly onResetColumns: () => void;
   readonly onCreateGroup: (name: string) => void;
@@ -128,6 +144,8 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const [q, setQ] = useState('');
   const [groupDraft, setGroupDraft] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
+  /** 正在拖的工具栏键(拖动排序的源)。 */
+  const [hotbarDrag, setHotbarDrag] = useState<HotbarKey | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const { t } = props;
 
@@ -138,6 +156,63 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     document.addEventListener('keydown', onKey, true);
     return () => { document.removeEventListener('keydown', onKey, true); };
   }, [props]);
+
+  /**
+   * 把一个布尔呈现开关画成一行。
+   *
+   * 每个开关都直接写回 `onTablePrefs`:设置面板里没有「先攒着、确定才生效」的值 ——
+   * 那些看着能点、关掉面板就丢的控件比没有更糟。
+   * @param key - 布尔字段名。
+   * @param labelKey - 标题文案 key。
+   * @param hintKey - 可选的一行说明。
+   * @returns 开关行。
+   */
+  const toggleRow = (
+    key: 'fullNames' | 'symbolPanel' | 'resizable' | 'summaryRow' | 'chartTarget'
+      | 'colorBySign' | 'colorStrength' | 'redNegativeFunding' | 'candleColors',
+    labelKey: string,
+    hintKey?: string,
+  ): ReactElement => createElement('label', {
+    key,
+    className: 'dsh-invest-watchlist-settings-toggle',
+  },
+  createElement('span', null,
+    t(labelKey),
+    hintKey === undefined ? null : createElement('small', null, t(hintKey))),
+  createElement('input', {
+    type: 'checkbox',
+    checked: props.tablePrefs[key],
+    onChange: (event: { target: { checked: boolean } }) =>
+      props.onTablePrefs({ [key]: event.target.checked } as Partial<TablePrefs>),
+  }));
+
+  /**
+   * 把某个工具栏键挪到 `to` 位置(拖动与 Alt+↑/↓ 共用这一条写入路径)。
+   * @param key - 键。
+   * @param to - 目标下标(越界夹回两端)。
+   */
+  const moveHotbar = (key: HotbarKey, to: number): void => {
+    const order = [...props.tablePrefs.hotbarOrder];
+    const from = order.indexOf(key);
+    if (from < 0) return;
+    const target = Math.max(0, Math.min(order.length - 1, to));
+    if (target === from) return;
+    order.splice(from, 1);
+    order.splice(target, 0, key);
+    props.onTablePrefs({ hotbarOrder: order });
+  };
+
+  /** Alt+↑/↓:与列的排序同一套键位。 */
+  const nudgeHotbar = (key: HotbarKey, delta: -1 | 1): void => {
+    moveHotbar(key, props.tablePrefs.hotbarOrder.indexOf(key) + delta);
+  };
+
+  /** 拖动落点:把正在拖的键插到目标键的位置。 */
+  const dropHotbarOn = (target: HotbarKey): void => {
+    if (hotbarDrag === null || hotbarDrag === target) return;
+    moveHotbar(hotbarDrag, props.tablePrefs.hotbarOrder.indexOf(target));
+    setHotbarDrag(null);
+  };
 
   const visible = props.columns.filter((column) => column.visible);
   const searched = useMemo(() => {
@@ -269,13 +344,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
         createElement('h4', null, `${t('tableSettings.inTable')} ${visible.length}`),
         ...visible.map(inTableRow),
         createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.dragHint')),
-        createElement('label', { className: 'dsh-invest-watchlist-settings-toggle' },
-          createElement('span', null, t('tableSettings.resizable')),
-          createElement('input', {
-            type: 'checkbox',
-            checked: props.resizable,
-            onChange: (event: { target: { checked: boolean } }) => props.onResizable(event.target.checked),
-          }))),
+        toggleRow('resizable', 'tableSettings.resizable')),
       createElement('section', null,
         createElement('h4', null, t('tableSettings.addColumns')),
         createElement('input', {
@@ -317,27 +386,82 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           ].map(([value, label]) => createElement('button', {
             key: value,
             type: 'button',
-            className: value === props.iconStyle ? 'is-active' : '',
-            onClick: () => props.onIconStyle(value as 'show' | 'hide' | 'monochrome'),
+            className: value === props.tablePrefs.iconStyle ? 'is-active' : '',
+            onClick: () => props.onTablePrefs({ iconStyle: value as IconStyle }),
           }, label)))),
-      createElement('label', { className: 'dsh-invest-watchlist-settings-toggle' },
-        createElement('span', null,
-          t('tableSettings.fullNames'),
-          createElement('small', null, t('tableSettings.fullNamesHint'))),
-        createElement('input', {
-          type: 'checkbox',
-          checked: props.fullNames,
-          onChange: (event: { target: { checked: boolean } }) => props.onFullNames(event.target.checked),
-        })),
-      createElement('label', { className: 'dsh-invest-watchlist-settings-toggle' },
-        createElement('span', null,
-          t('tableSettings.symbolPanel'),
-          createElement('small', null, t('tableSettings.symbolPanelHint'))),
-        createElement('input', {
-          type: 'checkbox',
-          checked: props.symbolPanel,
-          onChange: (event: { target: { checked: boolean } }) => props.onSymbolPanel(event.target.checked),
-        }))));
+      toggleRow('fullNames', 'tableSettings.fullNames', 'tableSettings.fullNamesHint'),
+      toggleRow('symbolPanel', 'tableSettings.symbolPanel', 'tableSettings.symbolPanelHint'),
+      toggleRow('summaryRow', 'tableSettings.summaryRow', 'tableSettings.summaryRowHint'),
+      toggleRow('chartTarget', 'tableSettings.chartTarget', 'tableSettings.chartTargetHint')),
+    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
+      createElement('h4', null, t('tableSettings.colour')),
+      toggleRow('colorBySign', 'tableSettings.colorBySign', 'tableSettings.colorBySignHint'),
+      toggleRow('colorStrength', 'tableSettings.colorStrength', 'tableSettings.colorStrengthHint'),
+      toggleRow('redNegativeFunding', 'tableSettings.redNegativeFunding', 'tableSettings.redNegativeFundingHint'),
+      toggleRow('candleColors', 'tableSettings.candleColors', 'tableSettings.candleColorsHint'),
+      createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.colourHint'))));
+
+  /*
+   * 工具栏预览:与真实工具栏**同一份**顺序表与同一批标签。它不接收点击 ——
+   * 编辑在下面那份列表里;预览只回答「现在这行控件长什么样」。
+   */
+  const hotbarPreview = createElement('div', {
+    className: 'dsh-invest-watchlist-settings-hotbar-preview',
+    'data-testid': 'hotbar-preview',
+    role: 'list',
+    'aria-label': t('tableSettings.preview'),
+  }, ...props.tablePrefs.hotbarOrder.map((key) => createElement('span', {
+    key,
+    role: 'listitem',
+    className: `dsh-invest-watchlist-settings-hotbar-chip${props.tablePrefs.hotbar[key] ? '' : ' is-off'}`,
+    'data-hotbar-key': key,
+    title: props.tablePrefs.hotbar[key]
+      ? t(HOTBAR_LABELS[key])
+      : `${t(HOTBAR_LABELS[key])} · ${t('tableSettings.hidden')}`,
+  }, t(HOTBAR_LABELS[key]))));
+
+  /*
+   * 工具栏设置列表:顺序就是真实工具栏的顺序(含行模式)。拖动与 Alt+↑/↓
+   * 改的是同一份 `hotbarOrder`;勾选框只改显隐,不动顺序。
+   */
+  const hotbarRows = props.tablePrefs.hotbarOrder.map((key) => createElement('div', {
+    key,
+    className: `dsh-invest-watchlist-settings-hotbar-row is-draggable${hotbarDrag === key ? ' is-dragging' : ''}`,
+    'data-hotbar-key': key,
+    tabIndex: 0,
+    draggable: true,
+    title: t('tableSettings.dragHint'),
+    onDragStart: (event: { dataTransfer: DataTransfer | null | undefined }) => {
+      setHotbarDrag(key);
+      if (event.dataTransfer != null) event.dataTransfer.effectAllowed = 'move';
+    },
+    onDragEnd: () => setHotbarDrag(null),
+    onDragOver: (event: { preventDefault(): void }) => event.preventDefault(),
+    onDrop: (event: { preventDefault(): void }) => {
+      event.preventDefault();
+      dropHotbarOn(key);
+    },
+    onKeyDown: (event: { key: string; altKey: boolean; preventDefault(): void }) => {
+      if (!event.altKey) return;
+      if (event.key === 'ArrowUp') { event.preventDefault(); nudgeHotbar(key, -1); }
+      if (event.key === 'ArrowDown') { event.preventDefault(); nudgeHotbar(key, 1); }
+    },
+  },
+  createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
+  /*
+   * 行文本与勾选框包进 label:点名字也能切换,与原来那行 `<label>` 的行为一致 ——
+   * 一条只有 13px 见方的勾选框能点的行,点起来是在找像素。
+   */
+  createElement('label', { className: 'dsh-invest-watchlist-settings-hotbar-label' },
+    createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, t(HOTBAR_LABELS[key])),
+    createElement('input', {
+      type: 'checkbox',
+      checked: props.tablePrefs.hotbar[key],
+      'aria-label': t(HOTBAR_LABELS[key]),
+      onChange: (event: { target: { checked: boolean } }) => props.onTablePrefs({
+        hotbar: { ...props.tablePrefs.hotbar, [key]: event.target.checked },
+      }),
+    }))));
 
   const hotbarPane = createElement('div', null,
     createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
@@ -347,29 +471,17 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('button', {
         type: 'button',
         className: 'dsh-invest-watchlist-settings-reset',
-        onClick: () => props.onHotbar({ ...DEFAULT_TABLE_PREFS.hotbar }),
+        onClick: () => props.onTablePrefs({
+          hotbar: { ...DEFAULT_TABLE_PREFS.hotbar },
+          hotbarOrder: [...HOTBAR_KEYS],
+        }),
       }, t('tableSettings.resetHotbar'))),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
+      createElement('h4', null, t('tableSettings.preview')),
+      hotbarPreview),
+    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       createElement('h4', null, t('tableSettings.controls')),
-      ...[
-        ['group', t('surface.groups')],
-        ['search', t('surface.search')],
-        ['filter', t('filter.title')],
-        ['columns', t('chrome.columns')],
-        ['more', t('chrome.more')],
-      ].map(([key, label]) => createElement('label', {
-        key: String(key),
-        className: 'dsh-invest-watchlist-settings-toggle',
-      },
-      createElement('span', null, label),
-      createElement('input', {
-        type: 'checkbox',
-        checked: props.hotbar[key as keyof HotbarVisibility],
-        onChange: (event: { target: { checked: boolean } }) => props.onHotbar({
-          ...props.hotbar,
-          [key as keyof HotbarVisibility]: event.target.checked,
-        }),
-      }))),
+      ...hotbarRows,
       ...['addSymbol', 'tableSettings'].map((key) => createElement('div', {
         key,
         className: 'dsh-invest-watchlist-settings-toggle is-locked',
