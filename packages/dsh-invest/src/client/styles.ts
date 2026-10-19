@@ -3066,19 +3066,18 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-workspace-option strong,
-.dsh-invest-workspace-option small {
+.dsh-invest-workspace-option strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.dsh-invest-workspace-option strong {
   font-size: 12px;
   font-weight: 550;
 }
 
 .dsh-invest-workspace-option small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--dsw-alias-label-tertiary, currentColor);
   font-size: 10px;
 }
@@ -3123,9 +3122,9 @@ const CSS = `
 }
 
 .dsh-invest-workspace-action.is-primary {
-  background: var(--dsw-alias-brand-primary, currentColor);
-  border-color: var(--dsw-alias-brand-primary, currentColor);
-  color: var(--dsw-alias-label-on-brand, white);
+  background: var(--dsw-alias-button-primary-fill, currentColor);
+  border-color: var(--dsw-alias-button-primary-fill, currentColor);
+  color: var(--dsw-alias-label-primary-foreground, white);
 }
 
 .dsh-invest-workspace-muted {
@@ -3210,9 +3209,9 @@ const CSS = `
 }
 
 .dsh-invest-strategy-primary {
-  background: var(--dsw-alias-brand-primary, currentColor);
-  border-color: var(--dsw-alias-brand-primary, currentColor);
-  color: var(--dsw-alias-label-on-brand, white);
+  background: var(--dsw-alias-button-primary-fill, currentColor);
+  border-color: var(--dsw-alias-button-primary-fill, currentColor);
+  color: var(--dsw-alias-label-primary-foreground, white);
 }
 
 .dsh-invest-strategy-table-wrap {
@@ -3320,7 +3319,7 @@ const CSS = `
   font-size: 9px;
 }
 
-.dsh-invest-strategy-run {
+.dsh-invest-strategy-table .dsh-invest-strategy-run {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -3374,10 +3373,10 @@ const CSS = `
   margin-left: auto;
   height: 27px;
   padding: 0 8px;
-  border: 1px solid var(--dsw-alias-brand-primary, currentColor);
+  border: 1px solid var(--dsw-alias-button-primary-fill, currentColor);
   border-radius: 6px;
-  background: var(--dsw-alias-brand-primary, currentColor);
-  color: var(--dsw-alias-label-on-brand, white);
+  background: var(--dsw-alias-button-primary-fill, currentColor);
+  color: var(--dsw-alias-label-primary-foreground, white);
   font: inherit;
   font-size: 10px;
   cursor: pointer;
