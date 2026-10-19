@@ -78,6 +78,12 @@ describe('trading api', () => {
     expect(calls[0]?.init?.body).toBe(JSON.stringify({ approval: 'allowed-once' }));
   });
 
+  it('keeps the host error code on the thrown Error', async () => {
+    const { api } = apiWith({ code: 'max-order-notional', message: '120 > 100' }, { ok: false, status: 500 });
+    await expect(api.placeOrder({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 120 }))
+      .rejects.toMatchObject({ code: 'max-order-notional', message: '120 > 100' });
+  });
+
   it('rejects a run response without a run and falls back on an HTTP message', async () => {
     const missing = apiWith({ ok: true });
     await expect(missing.api.createRun({ portfolioId: 'p', accountId: 'a', name: 'R' })).rejects.toThrow('缺 run');

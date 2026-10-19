@@ -33,6 +33,7 @@ import {
   configureVelaReplay,
   currentVelaExtensionsBridge,
   OPEN_LAYOUT_EVENT,
+  OPEN_TRADING_SETTINGS_EVENT,
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
 import { DEFAULT_SETTINGS, DIRECT_PREFIX, providerSymbol } from '../../shared/settings.ts';
@@ -861,6 +862,15 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     };
     window.addEventListener(OPEN_LAYOUT_EVENT, open);
     return () => { window.removeEventListener(OPEN_LAYOUT_EVENT, open); };
+  }, []);
+
+  useEffect(() => {
+    const open = (): void => {
+      setSettingsTab('trading');
+      setDialogOpen(true);
+    };
+    window.addEventListener(OPEN_TRADING_SETTINGS_EVENT, open);
+    return () => { window.removeEventListener(OPEN_TRADING_SETTINGS_EVENT, open); };
   }, []);
 
   useEffect(() => {

@@ -43,7 +43,8 @@ import {
 import type { LayoutDefinition } from '@luxalgo/vela/workspace';
 import { registerLayoutPresets } from './layout-presets.ts';
 import { withSessionHeader } from '../session.ts';
-import { getShell } from '../shell.ts';
+import { getSessionId, getShell } from '../shell.ts';
+import { mountOrderPanel } from './order-panel.ts';
 import { currentWatchlistPanelView } from '../invest/panel-host.ts';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
@@ -356,13 +357,6 @@ function section(title: string, caption?: string): HTMLElement {
   return root;
 }
 
-/** 一个带标签的字段。 */
-function field(label: string, control: HTMLElement): HTMLLabelElement {
-  const root = el('label', 'dsh-invest-ext-field');
-  root.append(el('span', 'dsh-invest-ext-field-label', label), control);
-  return root;
-}
-
 /** 一条状态文本。 */
 function statusLine(): HTMLParagraphElement {
   const node = el('p', 'dsh-invest-ext-status');
@@ -416,6 +410,9 @@ function toLocalInput(time: number): string {
 /** 注册面板/按钮;只在第一次调用时生效。 */
 /** 页面监听这个事件打开宿主布局菜单(Vela topbar 的布局按钮发出)。 */
 export const OPEN_LAYOUT_EVENT = 'dsh-invest:open-layout';
+
+/** 下单面板要求页面打开「设置 → 交易账户」。 */
+export const OPEN_TRADING_SETTINGS_EVENT = 'dsh-invest:open-trading-settings';
 
 export function installVelaExtensions(): void {
   if (installed) return;
@@ -955,47 +952,23 @@ export function installVelaExtensions(): void {
     title: copy('订单', 'Order Panel'),
     icon: 'dsh-orders',
     order: 11,
-    width: 260,
+    width: 320,
+    minWidth: 280,
+    resizable: true,
     mount(ctx, body) {
-      panelBody(body);
-      const root = section(copy('纸面订单', 'Paper order'), copy('模拟交易 · 未连接执行服务', 'Paper trading · execution service not connected'));
-      const card = el('div', 'dsh-invest-ext-card');
-      const symbolRow = el('div', 'dsh-invest-ext-row');
-      symbolRow.append(el('span', 'dsh-invest-ext-caption', copy('标的', 'Symbol')), el('span', 'dsh-invest-ext-title', ctx.symbol));
-      const segmented = el('div', 'dsh-invest-ext-segmented');
-      let side: 'buy' | 'sell' = 'buy';
-      const buy = el('button', 'dsh-invest-ext-segment', copy('买入', 'Buy'));
-      const sell = el('button', 'dsh-invest-ext-segment', copy('卖出', 'Sell'));
-      buy.type = 'button';
-      sell.type = 'button';
-      const paintSide = (): void => {
-        buy.dataset['active'] = String(side === 'buy');
-        sell.dataset['active'] = String(side === 'sell');
+      const panel = mountOrderPanel({
+        ctx,
+        body,
+        locale: bridgeOf()?.locale() ?? 'zh',
+        ...(getShell()?.trading === undefined ? {} : { api: getShell()!.trading }),
+        ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
+        openSettings: () => { window.dispatchEvent(new CustomEvent(OPEN_TRADING_SETTINGS_EVENT)); },
+      });
+      return {
+        onChart: () => { panel.onChart(); },
+        onOpen: () => { panel.onOpen(); },
+        destroy: () => { panel.destroy(); },
       };
-      buy.addEventListener('click', () => { side = 'buy'; paintSide(); });
-      sell.addEventListener('click', () => { side = 'sell'; paintSide(); });
-      paintSide();
-      segmented.append(buy, sell);
-      const qty = el('input', 'dsh-invest-ext-input');
-      qty.placeholder = copy('数量', 'Quantity');
-      qty.inputMode = 'decimal';
-      qty.setAttribute('aria-label', copy('数量', 'Quantity'));
-      const price = el('input', 'dsh-invest-ext-input');
-      price.placeholder = copy('价格', 'Price');
-      price.inputMode = 'decimal';
-      price.setAttribute('aria-label', copy('价格', 'Price'));
-      const submit = button(copy('提交 paper 订单', 'Submit paper order'), () => { /* gate 下不可达 */ });
-      submit.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
-      submit.disabled = true;
-      const reason = statusLine();
-      const replaying = replayOf(ctx).state.active;
-      reason.dataset['kind'] = 'error';
-      reason.textContent = replaying
-        ? copy('回放中不能提交 paper 订单。', 'Paper orders are disabled during replay.')
-        : copy('需要先在设置 → Paper 连接模拟账户。', 'Connect a paper account in Settings → Paper first.');
-      card.append(symbolRow, segmented, field(copy('数量', 'Quantity'), qty), field(copy('价格', 'Price'), price), submit, reason);
-      root.append(card);
-      body.append(root);
     },
   };
   registerSidePanel(orders);

@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
 import { ChartPage, tickerForProvider } from '../../../src/client/components/chart-page.tsx';
-import { OPEN_LAYOUT_EVENT } from '../../../src/client/chart/extensions.ts';
+import { OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
@@ -417,6 +417,18 @@ describe('第一行的状态与引导', () => {
     const settings = view.queryAll('.dsh-invest-chart-guide-action')[0] as HTMLButtonElement;
     await flush(() => { settings.click(); });
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('下单面板的设置事件直接打开交易账户页', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    await flush(() => { window.dispatchEvent(new CustomEvent(OPEN_TRADING_SETTINGS_EVENT)); });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    const tradingTab = [...document.querySelectorAll('.dsh-invest-dialog-tab')]
+      .find((tab) => tab.textContent === DICT_ZH['prefs.tab.trading']);
+    expect(tradingTab?.getAttribute('aria-selected')).toBe('true');
     view.unmount();
   });
 

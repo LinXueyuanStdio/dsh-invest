@@ -1559,6 +1559,435 @@ const CSS = `
   margin-top: 0;
 }
 
+
+/*
+ * Vela 侧栏的下单面板。配色按 Binance 现货下单表单(深色卡片 / 买绿卖红 /
+ * 黄色只用于「限价」与最新价这类强调),尺寸仍跟 DSH 的侧栏走。
+ */
+.dsh-invest-order {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  height: 100%;
+  min-height: 100%;
+  overflow-y: auto;
+  padding: 12px;
+  background: #181a20;
+  color: #eaecef;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dsh-invest-order-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-order-symbol {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.dsh-invest-order-refresh {
+  flex: none;
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #848e9c;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dsh-invest-order-refresh:hover {
+  background: #2b3139;
+  color: #fcd535;
+}
+
+.dsh-invest-order-venue {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #2b3139;
+  color: #848e9c;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-order-account-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-order-account-field[hidden],
+.dsh-invest-order-form[hidden],
+.dsh-invest-order-connect[hidden],
+.dsh-invest-order-hint[hidden],
+.dsh-invest-order-approval[hidden],
+.dsh-invest-order-status[hidden] {
+  display: none;
+}
+
+.dsh-invest-order-caption {
+  flex: none;
+  color: #848e9c;
+  font-size: 10.5px;
+}
+
+.dsh-invest-order-account {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid #2b3139;
+  border-radius: 4px;
+  background: #1e2329;
+  color: #eaecef;
+  font: inherit;
+  font-size: 11px;
+}
+
+.dsh-invest-order-hint {
+  margin: 0;
+  color: #fcd535;
+  font-size: 10px;
+}
+
+.dsh-invest-order-run {
+  margin: 0;
+  color: #848e9c;
+  font-size: 10px;
+}
+
+.dsh-invest-order-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dsh-invest-order-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 5px;
+  background: #2b3139;
+}
+
+.dsh-invest-order-side {
+  min-height: 28px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #848e9c;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dsh-invest-order-side[data-side="buy"][data-active="true"] {
+  background: #0ecb81;
+  color: #fff;
+}
+
+.dsh-invest-order-side[data-side="sell"][data-active="true"] {
+  background: #f6465d;
+  color: #fff;
+}
+
+.dsh-invest-order-types {
+  display: flex;
+  gap: 4px;
+}
+
+.dsh-invest-order-type {
+  flex: 1;
+  min-height: 22px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #848e9c;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-order-type[data-active="true"] {
+  border-bottom-color: #fcd535;
+  color: #fcd535;
+}
+
+.dsh-invest-order-type:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dsh-invest-order-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dsh-invest-order-label {
+  color: #848e9c;
+  font-size: 10.5px;
+}
+
+.dsh-invest-order-input-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid #2b3139;
+  border-radius: 4px;
+  background: #1e2329;
+}
+
+.dsh-invest-order-input-row:focus-within {
+  border-color: #fcd535;
+}
+
+.dsh-invest-order-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #eaecef;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.dsh-invest-order-input::placeholder {
+  color: #5e6673;
+}
+
+.dsh-invest-order-unit {
+  flex: none;
+  color: #848e9c;
+  font-size: 10.5px;
+}
+
+.dsh-invest-order-last {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: #fcd535;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-order-last:disabled {
+  color: #5e6673;
+  cursor: default;
+}
+
+.dsh-invest-order-percents {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.dsh-invest-order-percent {
+  min-height: 20px;
+  border: 1px solid #2b3139;
+  border-radius: 4px;
+  background: transparent;
+  color: #848e9c;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-order-percent:hover {
+  border-color: #fcd535;
+  color: #fcd535;
+}
+
+.dsh-invest-order-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+
+.dsh-invest-order-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-order-meta-key {
+  color: #848e9c;
+  font-size: 10.5px;
+}
+
+.dsh-invest-order-meta-value {
+  margin: 0;
+  color: #eaecef;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-order-submit {
+  min-height: 36px;
+  border: 0;
+  border-radius: 4px;
+  background: #0ecb81;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dsh-invest-order-submit[data-side="sell"] {
+  background: #f6465d;
+}
+
+.dsh-invest-order-submit:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-invest-order-status {
+  margin: 0;
+  min-height: 1.2em;
+  color: #848e9c;
+  font-size: 10.5px;
+}
+
+.dsh-invest-order-status[data-kind="error"] {
+  color: #f6465d;
+}
+
+.dsh-invest-order-status[data-kind="success"] {
+  color: #0ecb81;
+}
+
+.dsh-invest-order-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border: 1px solid #fcd535;
+  border-radius: 5px;
+  background: rgba(252, 213, 53, 0.08);
+}
+
+.dsh-invest-order-approval-title {
+  color: #fcd535;
+  font-size: 11px;
+}
+
+.dsh-invest-order-approval-summary {
+  margin: 0;
+  font-size: 10.5px;
+}
+
+.dsh-invest-order-approval-countdown {
+  margin: 0;
+  color: #848e9c;
+  font-size: 10.5px;
+}
+
+.dsh-invest-order-approval-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.dsh-invest-order-approve {
+  flex: 1;
+  min-height: 26px;
+  border: 0;
+  border-radius: 3px;
+  color: #181a20;
+  background: #fcd535;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dsh-invest-order-reject {
+  flex: 1;
+  min-height: 26px;
+  border: 0;
+  border-radius: 3px;
+  color: #eaecef;
+  background: #2b3139;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dsh-invest-order-approve:disabled,
+.dsh-invest-order-reject:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-invest-order-connect {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 8px;
+  border: 1px dashed #2b3139;
+  border-radius: 6px;
+  text-align: center;
+}
+
+.dsh-invest-order-connect-title {
+  font-size: 12px;
+}
+
+.dsh-invest-order-connect-desc {
+  color: #848e9c;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.dsh-invest-order-connect-button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid #fcd535;
+  border-radius: 4px;
+  background: transparent;
+  color: #fcd535;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-order-button:focus-visible,
+.dsh-invest-order-submit:focus-visible,
+.dsh-invest-order-approve:focus-visible,
+.dsh-invest-order-reject:focus-visible,
+.dsh-invest-order-connect-button:focus-visible,
+.dsh-invest-order-account:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #fcd535);
+  outline-offset: 1px;
+}
+
 .dsh-invest-chart-trading {
   flex: none;
   height: 238px;
