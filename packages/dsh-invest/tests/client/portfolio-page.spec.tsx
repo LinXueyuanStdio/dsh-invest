@@ -280,10 +280,12 @@ describe('PortfolioPage', () => {
 
   test('shows the run report timestamp', async () => {
     const { api } = fakeApi();
-    api.readRunReport = async () => ({ asOf: 1000, metrics: { trades: 1 } });
+    api.readRunReport = async () => ({ asOf: 1000, metrics: { trades: 1, fees: 2.5 } });
     const view = mount(<PortfolioPage t={t} api={api} />);
     await flush(() => {});
     expect(view.text()).toContain('Run facts · 00:00:01');
+    expect(view.text()).toContain('Fees');
+    expect(view.text()).toContain('2.5');
     view.unmount();
   });
 

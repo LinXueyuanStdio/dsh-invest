@@ -439,6 +439,8 @@ export const DICT_ZH = {
 
   'trading.account.save': '保存账户',
 
+  'trading.metric.fees': '手续费',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
