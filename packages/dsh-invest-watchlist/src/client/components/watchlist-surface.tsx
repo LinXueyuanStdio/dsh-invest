@@ -28,10 +28,17 @@
  *
  * 列弹层只剩显隐/宽度/顺序;每列一行,宽度先存草稿,blur 或 Enter 才写一次。
  *
+ * ## 行模式与分组只改「视图」,不改文档
+ *
+ * Normal/Aggregated 与分组方式是本地面板偏好(`rowmode.ts`,落 localStorage);
+ * 聚合按代码折叠跨场所的重复行(`grouping.ts` 的规则),分组在表格数据里插入
+ * 标题行。两者都不写 `watchlist.json`:删/移动/置顶仍作用在代表行那条 membership。
+ *
  * ## 0 / 1 / 1,234 / 10,000 行
  *
- * 行数只出现在 `items.length` 与可见窗口计算里,没有常量上限。表格只把当前视图
- * 交给 Grid 的虚拟化;行情只取可见窗口(store 的 `setQuotesVisible`)。
+ * 行数只出现在当前视图的行数与可见窗口计算里,没有常量上限。表格只把当前视图
+ * 交给 Grid 的虚拟化;行情只取可见窗口(store 的 `setQuotesVisible`)。分组标题
+ * 也是 Grid 的数据行,同样由虚拟化回收 —— 不额外渲染 React 行。
  *
  * ## 窗口隐藏
  *
@@ -90,7 +97,25 @@ import {
 } from '../query.ts';
 import { useWatchlistKit, type LocaleSource } from '../viewkit.ts';
 import type { Translate } from '../i18n.ts';
-import { fitColumnsToPriority, maxPriorityForWidth } from '../grid.ts';
+import { fitColumnsToPriority, isSectionRow, maxPriorityForWidth, type GridRow } from '../grid.ts';
+import {
+  aggregateRows,
+  assetOf,
+  groupRows,
+  marketOf,
+  rowsOf,
+  venueOf,
+} from '../grouping.ts';
+import {
+  GROUP_MODES,
+  ROW_MODES,
+  normalizeRowView,
+  readRowView,
+  writeRowView,
+  type GroupMode,
+  type RowMode,
+  type RowView,
+} from '../rowmode.ts';
 import {
   useWatchlistSettings,
   type WatchlistSettingsStore,
@@ -270,26 +295,6 @@ interface ListFilter {
 
 const EMPTY_FILTER: ListFilter = { asset: 'all', venue: 'all', market: 'all', favoritesOnly: false };
 
-/** 标的的 venue(身份里的前缀)。 */
-function venueOf(item: WatchlistItem): string {
-  const value = String(item.instrumentId);
-  const index = value.indexOf(':');
-  return index > 0 ? value.slice(0, index) : value;
-}
-
-/** 标的的资产类别;当前 provider 只覆盖 crypto。 */
-function assetOf(item: WatchlistItem): ListFilter['asset'] {
-  const venue = venueOf(item);
-  if (venue === 'binance' || venue === 'coinbase' || venue === 'hyperliquid') return 'crypto';
-  if (venue === 'fx') return 'fx';
-  return 'stocks';
-}
-
-/** 标的市场类型:Hyperliquid 是永续,其余现货。 */
-function marketOf(item: WatchlistItem): 'spot' | 'perp' {
-  return venueOf(item) === 'hyperliquid' ? 'perp' : 'spot';
-}
-
 /** 一个条目是否通过筛选。 */
 function matchesFilter(item: WatchlistItem, filter: ListFilter): boolean {
   if (filter.favoritesOnly && item.pinned !== true) return false;
@@ -398,6 +403,47 @@ function FilterGlyph(): ReactElement {
   }));
 }
 
+/** 行模式图标:2×2 的网格(表示「表怎么排」)+ 展开方向的箭头。 */
+function RowModeGlyph(props: { open: boolean }): ReactElement {
+  return createElement('svg', {
+    className: 'dsh-invest-watchlist-icon',
+    viewBox: '0 0 16 16',
+    'aria-hidden': 'true',
+  },
+  createElement('rect', { x: 1.5, y: 3, width: 4, height: 4, rx: 1, fill: 'currentColor' }),
+  createElement('rect', { x: 6.5, y: 3, width: 4, height: 4, rx: 1, fill: 'currentColor', opacity: 0.65 }),
+  createElement('rect', { x: 1.5, y: 8, width: 4, height: 4, rx: 1, fill: 'currentColor', opacity: 0.65 }),
+  createElement('rect', { x: 6.5, y: 8, width: 4, height: 4, rx: 1, fill: 'currentColor', opacity: 0.35 }),
+  createElement('path', {
+    d: props.open ? 'M11 12.6 12.8 10.8 14.6 12.6' : 'M11 10.8 12.8 12.6 14.6 10.8',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.3,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  }));
+}
+
+/** 行模式菜单的宽度(px);窄面板里按面板宽度夹小。 */
+const ROW_MODE_MENU_WIDTH = 300;
+
+/** 分组的显示文案 key(菜单与表格段标题共用同一份映射)。 */
+const GROUP_LABEL_KEYS: Readonly<Record<GroupMode, string>> = {
+  none: 'rowMode.noGrouping',
+  section: 'rowMode.section',
+  asset: 'rowMode.assetType',
+  venue: 'rowMode.venue',
+  market: 'rowMode.marketType',
+  sector: 'rowMode.sector',
+  manual: 'rowMode.manual',
+};
+
+/** 行模式的显示文案 key。 */
+const MODE_LABEL_KEYS: Readonly<Record<RowMode, string>> = {
+  normal: 'rowMode.normal',
+  aggregated: 'rowMode.aggregated',
+};
+
 /** 搜索图标:窄到放不下 placeholder 时,它是「这里能搜」的唯一提示。 */
 function SearchGlyph(): ReactElement {
   return createElement('svg', {
@@ -495,6 +541,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [groupOpen, setGroupOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [filter, setFilter] = useState<ListFilter>(EMPTY_FILTER);
+  /**
+   * 行模式/分组是**本地面板偏好**(见 `rowmode.ts`):初值来自 localStorage,
+   * 每次改都写回;拿不到存储时退化成内存状态。
+   */
+  const [rowView, setRowViewState] = useState<RowView>(() => readRowView());
+  const [rowModeOpen, setRowModeOpen] = useState(false);
+  /** 弹层左偏移(相对触发器)与宽度:窄面板里夹在面板内,宽面板里对齐按钮。 */
+  const [rowModeLayout, setRowModeLayout] = useState({ left: 0, width: ROW_MODE_MENU_WIDTH });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [showIcons, setShowIcons] = useState(true);
@@ -535,6 +589,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const columnsPanelRef = useRef<HTMLDivElement | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
   const morePanelRef = useRef<HTMLDivElement | null>(null);
+  const rowModeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const rowModePanelRef = useRef<HTMLDivElement | null>(null);
   const closeColumns = useCallback((returnFocus: boolean): void => {
     setColumnsOpen(false);
     if (returnFocus) columnsButtonRef.current?.focus();
@@ -552,10 +608,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setFilterOpen(false);
     if (returnFocus) filterButtonRef.current?.focus();
   }, []);
+  const closeRowMode = useCallback((returnFocus: boolean): void => {
+    setRowModeOpen(false);
+    if (returnFocus) rowModeButtonRef.current?.focus();
+  }, []);
   useDismiss(columnsOpen, columnsPanelRef, columnsButtonRef, closeColumns);
   useDismiss(moreOpen, morePanelRef, moreButtonRef, closeMore);
   useDismiss(groupOpen, groupPanelRef, groupButtonRef, closeGroup);
   useDismiss(filterOpen, filterPanelRef, filterButtonRef, closeFilter);
+  useDismiss(rowModeOpen, rowModePanelRef, rowModeButtonRef, closeRowMode);
 
   const api = useMemo(() => createWatchlistApi({
     fetcher: browserFetch,
@@ -640,12 +701,52 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     [columns, fitPriority],
   );
 
+  /** 当前视图顺序的 membership(搜索/分组/筛选/排序之后)。 */
   const items = useMemo(() => {
     if (document === undefined) return [];
     const filtered = filterItems(document, { q, groupId: activeGroup }, state.quotes)
       .filter((item) => matchesFilter(item, filter));
     return sortItems(filtered, state.quotes, document.labels, sortKind, sort.dir);
   }, [document, q, activeGroup, state.quotes, sortKind, sort.dir, filter]);
+  /*
+   * 行模式是**视图层**的变换,排在排序之后:聚合/分组都不改变 membership,也不
+   * 改文档。聚合的代表行是第一行(视图顺序),见 grouping.ts 的规则。
+   */
+  const viewRows = useMemo(
+    () => (rowView.mode === 'aggregated' ? aggregateRows(items) : rowsOf(items)),
+    [items, rowView.mode],
+  );
+  /** 表格真正画的数据行(聚合后);计数/均值/键盘移动都以它为准。 */
+  const viewItems = useMemo(() => viewRows.map((row) => row.item), [viewRows]);
+  const sections = useMemo(
+    () => groupRows(viewRows, rowView.group, { groups, t }),
+    [viewRows, rowView.group, groups, t],
+  );
+  /*
+   * 交给 Grid 的行:分组时在每组前插一条标题行,其余情况就是数据行。标题行是
+   * Grid 数据里的一行(带 `section` 标记),样式表把它画成全宽标签。
+   */
+  const gridRows = useMemo<GridRow[]>(() => {
+    if (rowView.group === 'none') return viewRows.map((row) => row.item);
+    return sections.flatMap((section) => [
+      { section: section.label, count: section.rows.length },
+      ...section.rows.map((row) => row.item),
+    ]);
+  }, [viewRows, sections, rowView.group]);
+  /** 聚合行代表的交易场所数:只有一个场所时不写(那与平表没有区别)。 */
+  const venueCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of viewRows) if (row.venues.length > 1) counts.set(row.item.id, row.venues.length);
+    return counts;
+  }, [viewRows]);
+  /** 换偏好:写 localStorage,并让当前面板立刻重画。 */
+  const setRowView = useCallback((patch: Partial<RowView>): void => {
+    setRowViewState((current) => {
+      const next = normalizeRowView({ ...current, ...patch });
+      writeRowView(next);
+      return next;
+    });
+  }, []);
 
   const selectedItem = state.selected === null
     ? undefined
@@ -794,7 +895,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 再存一份位置状态。
    */
   const gridRowOf = (itemId: string): HTMLElement | null => {
-    const index = items.findIndex((item) => item.id === itemId);
+    // 行号是 Grid 的数据行号(可能夹着分组标题行),不是 membership 下标。
+    const index = gridRows.findIndex((row) => !isSectionRow(row) && row.id === itemId);
     if (index < 0) return null;
     const row = rootRef.current
       ?.querySelector(`[data-testid="watchlist-grid"] tr[data-row-index="${index}"]`);
@@ -954,16 +1056,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * @param key - 四个移动键之一。
    */
   const moveSelection = (key: 'ArrowDown' | 'ArrowUp' | 'Home' | 'End'): void => {
-    if (items.length === 0) return;
-    const current = items.findIndex((item) => item.id === state.selected);
+    if (viewItems.length === 0) return;
+    const current = viewItems.findIndex((item) => item.id === state.selected);
     const next = key === 'Home'
       ? 0
       : key === 'End'
-        ? items.length - 1
+        ? viewItems.length - 1
         : key === 'ArrowDown'
-          ? (current < 0 ? 0 : (current + 1) % items.length)
-          : (current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length);
-    const target = items[next];
+          ? (current < 0 ? 0 : (current + 1) % viewItems.length)
+          : (current < 0 ? viewItems.length - 1 : (current - 1 + viewItems.length) % viewItems.length);
+    const target = viewItems[next];
     if (target === undefined) return;
     // 揭示交给 GridTable:虚拟化下目标行可能还没渲染,只有它能调 Grid 的滚动。
     selectItem(target.id);
@@ -1031,7 +1133,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const quoteStatus = useMemo<QuoteStatus>(() => {
     const now = Date.now();
     let worst: QuoteStatus | undefined;
-    for (const item of items) {
+    for (const item of viewItems) {
       const status = quoteStatusOf(state.quotes.get(String(item.instrumentId)), now);
       // 行还没有行情:它不是「一份旧行情」,不该把整屏拉成过期/延迟。
       if (status === 'noQuote') continue;
@@ -1044,7 +1146,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
      */
     const failed = state.error?.code === 'quote-failed' || state.error?.code === 'quote-source-missing';
     return failed && worst === 'live' ? 'delayed' : worst;
-  }, [items, state.quotes, state.error]);
+  }, [viewItems, state.quotes, state.error]);
   /*
    * 均值取**当前视图的行**(搜索/分组之后),与旁边那个只数同一个集合:筛选过的
    * 面板里,「3 只」旁边跟着整个文档的均值是在回答另一个问题。没有一条可用时整段
@@ -1054,14 +1156,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const now = Date.now();
     let sum = 0;
     let hits = 0;
-    for (const item of items) {
+    for (const item of viewItems) {
       const pct = averagePctOf(state.quotes.get(String(item.instrumentId)), now);
       if (pct === undefined) continue;
       sum += pct;
       hits += 1;
     }
     return hits === 0 ? undefined : sum / hits;
-  }, [items, state.quotes]);
+  }, [viewItems, state.quotes]);
   // 平均值永远带两位小数与符号(与表格里的涨跌幅同一种写法),零不带 +。
   const avgText = avgPct === undefined
     ? undefined
@@ -1112,7 +1214,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         }, t('surface.retry'))));
   }
 
-  const showEmpty = items.length === 0;
+  const showEmpty = viewItems.length === 0;
   const emptyText = q.trim() !== ''
     ? t('surface.emptySearch', { q: q.trim() })
     : activeGroup !== GROUP_ALL && groups.length > 1
@@ -1126,6 +1228,34 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const toggleMore = (): void => {
     setMoreOpen((open) => !open);
     setColumnsOpen(false);
+  };
+  /**
+   * 打开行模式菜单:量一次按钮与面板的位置,算出夹在面板内的左偏移与宽度。
+   *
+   * 量不到尺寸(jsdom / 首帧)时用「贴着触发器、默认宽度」:那是一个合法布局,
+   * 不是猜出来的坐标。
+   */
+  const openRowMode = (): void => {
+    const button = rowModeButtonRef.current?.getBoundingClientRect();
+    const root = rootRef.current?.getBoundingClientRect();
+    const rootWidth = root?.width ?? 0;
+    const width = rootWidth > 0
+      ? Math.min(ROW_MODE_MENU_WIDTH, Math.max(200, rootWidth - 16))
+      : ROW_MODE_MENU_WIDTH;
+    const anchorLeft = button !== undefined && root !== undefined ? button.left - root.left : 0;
+    const maxLeft = Math.max(0, rootWidth - width - 8);
+    const target = Math.max(0, Math.min(anchorLeft, maxLeft));
+    setRowModeLayout({ left: target - anchorLeft, width });
+    setRowModeOpen(true);
+  };
+  const toggleRowMode = (): void => {
+    if (rowModeOpen) setRowModeOpen(false);
+    else openRowMode();
+  };
+  /** 选一种分组方式:换偏好、收起菜单、把焦点还给触发器。 */
+  const chooseGroupMode = (mode: GroupMode): void => {
+    setRowView({ group: mode });
+    closeRowMode(true);
   };
 
   /*
@@ -1231,13 +1361,84 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     onClick: () => { closeMore(false); void reset(); },
   }, t('chrome.reset')));
 
+  /*
+   * 行模式弹层。位置与宽度在**打开时**量一次:按钮在工具栏里的位置随面板宽度变,
+   * 而参照布局是「菜单左缘对齐按钮」;窄面板里那个左边会跑到面板外,所以夹到
+   * 面板内(见 openRowMode)。inline style 只写 left/width —— 颜色/圆角/阴影全在
+   * 样式表里,主题切换不需要重新计算。
+   */
+  const rowModeMenu = createElement('div', {
+    ref: rowModePanelRef,
+    className: 'dsh-invest-watchlist-rowmode',
+    role: 'group',
+    'aria-label': t('rowMode.title'),
+    'data-testid': 'rowmode-menu',
+    style: { left: `${rowModeLayout.left}px`, width: `${rowModeLayout.width}px` },
+  },
+  createElement('div', { className: 'dsh-invest-watchlist-rowmode-section' }, t('rowMode.rowMode')),
+  createElement('div', {
+    className: 'dsh-invest-watchlist-rowmode-segment',
+    role: 'radiogroup',
+    'aria-label': t('rowMode.rowMode'),
+  },
+  ...ROW_MODES.map((mode) => createElement('button', {
+    key: mode,
+    type: 'button',
+    role: 'radio',
+    'aria-checked': rowView.mode === mode,
+    'data-row-mode': mode,
+    className: `dsh-invest-watchlist-rowmode-segment-button${rowView.mode === mode ? ' is-active' : ''}`,
+    onClick: () => setRowView({ mode }),
+  }, t(MODE_LABEL_KEYS[mode])))),
+  createElement('div', { className: 'dsh-invest-watchlist-rowmode-section' }, t('rowMode.group')),
+  ...GROUP_MODES.filter((mode) => mode !== 'manual').map((mode) => createElement('button', {
+    key: mode,
+    type: 'button',
+    role: 'menuitemradio',
+    'aria-checked': rowView.group === mode,
+    'data-group-mode': mode,
+    className: `dsh-invest-watchlist-rowmode-item${rowView.group === mode ? ' is-active' : ''}`,
+    onClick: () => { chooseGroupMode(mode); },
+  },
+  createElement('span', null, t(GROUP_LABEL_KEYS[mode])),
+  createElement('span', {
+    className: 'dsh-invest-watchlist-rowmode-check',
+    'aria-hidden': 'true',
+  }, rowView.group === mode ? '\u2713' : ''))),
+  createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }),
+  createElement('button', {
+    type: 'button',
+    role: 'menuitemradio',
+    'aria-checked': rowView.group === 'manual',
+    'data-group-mode': 'manual',
+    className: `dsh-invest-watchlist-rowmode-item${rowView.group === 'manual' ? ' is-active' : ''}`,
+    onClick: () => { chooseGroupMode('manual'); },
+  },
+  createElement('span', null, t('rowMode.manual')),
+  createElement('span', {
+    className: 'dsh-invest-watchlist-rowmode-check',
+    'aria-hidden': 'true',
+  }, rowView.group === 'manual' ? '\u2713' : '')),
+  /*
+   * 「不分组」本身就能清空;但菜单底部的这一行是**显式的清除入口**(带文字,
+   * 分组生效时才出现),不用让用户去列表里找哪一项是默认值。
+   */
+  rowView.group === 'none'
+    ? null
+    : createElement('button', {
+      type: 'button',
+      'data-testid': 'rowmode-clear',
+      className: 'dsh-invest-watchlist-rowmode-item is-clear',
+      onClick: () => { chooseGroupMode('none'); },
+    }, createElement('span', null, t('rowMode.clear'))));
+
   const metaSegments: ReactNode[] = [
     createElement('span', {
       key: 'state',
       className: 'dsh-invest-watchlist-meta-state',
       'data-freshness': quoteStatus,
     }, t(metaStatusKey(quoteStatus))),
-    createElement('span', { key: 'count' }, t('surface.unique', { n: items.length })),
+    createElement('span', { key: 'count' }, t('surface.unique', { n: viewItems.length })),
   ];
   if (avgText !== undefined) {
     metaSegments.push(createElement('span', {
@@ -1330,7 +1531,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     createElement('span', null, activeGroup === GROUP_ALL
       ? t('group.all')
       : (groups.find((group) => group.id === activeGroup)?.name ?? activeGroup)),
-    createElement('span', { className: 'dsh-invest-watchlist-group-count' }, String(items.length)),
+    createElement('span', { className: 'dsh-invest-watchlist-group-count' }, String(viewItems.length)),
     createElement('span', { className: 'dsh-invest-watchlist-group-chevron', 'aria-hidden': 'true' }, '⌄')),
     groupOpen
       ? createElement('div', {
@@ -1490,6 +1691,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onClick: () => setFilter((current) => ({ ...current, favoritesOnly: !current.favoritesOnly })),
       }, createElement('span', null, t('filter.favourites')))) : null,
   ),
+  createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor is-rowmode-anchor' },
+    createElement('button', {
+      type: 'button',
+      ref: rowModeButtonRef,
+      className: `dsh-invest-watchlist-icon-button is-rowmode${rowModeOpen ? ' is-open' : ''}`,
+      'data-testid': 'rowmode-button',
+      'aria-label': t('rowMode.title'),
+      title: t('rowMode.title'),
+      // 弹层里是单选组(行模式/分组),用 disclosure 语义而不是菜单。
+      'aria-expanded': rowModeOpen,
+      onClick: toggleRowMode,
+    }, createElement(RowModeGlyph, { open: rowModeOpen })),
+    rowModeOpen ? rowModeMenu : null),
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-watchlist-icon-button',
@@ -1578,7 +1792,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         showEmpty
           ? createElement('div', { className: 'dsh-invest-watchlist-empty' }, emptyText)
           : createElement(GridTable, {
-            items,
+            rows: gridRows,
+            venueCounts,
             quotes: state.quotes,
             ...(document?.labels === undefined ? {} : { labels: document.labels }),
             columns: fittedColumns,

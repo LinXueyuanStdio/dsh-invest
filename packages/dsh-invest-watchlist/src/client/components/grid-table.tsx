@@ -3,7 +3,8 @@
  *
  * 组件只做五件事:建/拆表、把新数据推给数据表、把可见范围与交互回调出去、
  * 给选中行加类、把排序指示器与读屏摘要写回 Grid 自己的 DOM。**不渲染任何行** ——
- * 10,000 行时 DOM 由 Grid 的虚拟化决定,我们唯一能保证的是「不把 items 映射成 JSX」。
+ * 10,000 行时 DOM 由 Grid 的虚拟化决定,我们唯一能保证的是「不把行映射成 JSX」。
+ * 分组标题也是数据行(`grid.ts` 的 `GridSectionRow`):类名与选中态一样按行号补。
  *
  * 排序不由 Grid 做(见 `gridColumnOf`):表头点击只回调 `onSort`,行序永远是
  * surface 的 `view.sort` 结果,行号才等于视图下标。
@@ -18,12 +19,28 @@ import { createElement, useEffect, useRef, useState, type ReactElement } from 'r
 import type { WatchlistItem, WatchlistQuote, WatchlistLabel } from 'dsh-invest/client/service';
 import { columnKind, isBuiltInColumnId, isSortableKind, type ResolvedColumn } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
-import { buildGridPayload, DEFAULT_ROW_HEIGHT, visibleInstrumentIds, visibleRange } from '../grid.ts';
+import {
+  buildGridPayload,
+  DEFAULT_ROW_HEIGHT,
+  isSectionRow,
+  visibleInstrumentIds,
+  visibleRange,
+  type GridRow,
+} from '../grid.ts';
 import { createGrid, type GridInstance } from '../grid-vendor.ts';
 
 /** GridTable 的 props。 */
 export interface GridTableProps {
-  readonly items: readonly WatchlistItem[];
+  /**
+   * 要画的行。
+   *
+   * 可以夹**分组标题行**(`{ section, count }`):Grid 没有跨列标题的能力,标题
+   * 作为一行数据写进第一列,样式表把该行其余单元格隐藏。行号因此是**数据行号**,
+   * 不是 membership 下标 —— 点击/右键/选中都必须先经过这里。
+   */
+  readonly rows: readonly GridRow[];
+  /** 聚合行代表的交易场所数(键是代表行 membership id)。 */
+  readonly venueCounts?: ReadonlyMap<string, number>;
   readonly quotes: ReadonlyMap<string, WatchlistQuote>;
   readonly labels?: Readonly<Record<string, WatchlistLabel>>;
   readonly columns: readonly ResolvedColumn[];
@@ -47,10 +64,23 @@ export interface GridTableProps {
   onSort?(kind: string): void;
 }
 
-/** 行索引 → item(超出范围时 undefined)。 */
-function itemAt(items: readonly WatchlistItem[], index: number): WatchlistItem | undefined {
-  if (!Number.isInteger(index) || index < 0 || index >= items.length) return undefined;
-  return items[index];
+/** 行索引 → membership(分组标题与超出范围都返回 undefined)。 */
+function itemAt(rows: readonly GridRow[], index: number): WatchlistItem | undefined {
+  if (!Number.isInteger(index) || index < 0 || index >= rows.length) return undefined;
+  const row = rows[index];
+  return row === undefined || isSectionRow(row) ? undefined : row;
+}
+
+/** 选中项所在的行号(含分组标题占的行;不在视图里返回 -1)。 */
+function rowIndexOf(rows: readonly GridRow[], itemId: string): number {
+  return rows.findIndex((row) => !isSectionRow(row) && row.id === itemId);
+}
+
+/** 数据行数(分组标题不算)。 */
+function dataRowCount(rows: readonly GridRow[]): number {
+  let count = 0;
+  for (const row of rows) if (!isSectionRow(row)) count += 1;
+  return count;
 }
 
 /**
@@ -74,23 +104,25 @@ function sortableKindOf(id: string): string {
 export function GridTable(props: GridTableProps): ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<GridInstance | undefined>(undefined);
-  const itemsRef = useRef(props.items);
+  const rowsRef = useRef(props.rows);
   const callbacksRef = useRef(props);
   /** 重建会清空 DOM;滚动位置先记下来,新表建好后放回去。 */
   const scrollTopRef = useRef(0);
   /** 下一帧重写一次表头/摘要的状态(见 {@link scheduleChrome})。 */
   const chromeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [failed, setFailed] = useState(false);
-  itemsRef.current = props.items;
+  rowsRef.current = props.rows;
   callbacksRef.current = props;
 
   const payload = buildGridPayload(
-    props.items,
+    props.rows,
     props.quotes,
     props.columns,
     props.t,
     props.labels,
     props.locale,
+    Date.now(),
+    props.venueCounts,
   );
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
@@ -117,13 +149,28 @@ export function GridTable(props: GridTableProps): ReactElement {
     const container = containerRef.current;
     if (container === null) return;
     const selectedId = callbacksRef.current.selectedId;
-    const target = selectedId === null
-      ? -1
-      : itemsRef.current.findIndex((item) => item.id === selectedId);
+    const target = selectedId === null ? -1 : rowIndexOf(rowsRef.current, selectedId);
     container.querySelectorAll('tr[data-row-index]').forEach((row) => {
       const selected = Number(row.getAttribute('data-row-index')) === target;
       row.setAttribute('aria-selected', String(selected));
       row.classList.toggle('is-selected', selected);
+    });
+  };
+
+  /**
+   * 把分组标题行标出来。
+   *
+   * Grid 没有「行类型」的公开面:标题是数据行里带标记的单元格,类名只能由这里
+   * 按行号补。虚拟化会复用 `<tr>`,所以每次滚动/更新后都要重放一遍(与选中态
+   * 同一个时机,见 {@link scheduleChrome})。
+   */
+  const applySections = (): void => {
+    const container = containerRef.current;
+    if (container === null) return;
+    const rows = rowsRef.current;
+    container.querySelectorAll('tr[data-row-index]').forEach((row) => {
+      const entry = rows[Number(row.getAttribute('data-row-index'))];
+      row.classList.toggle('is-section', entry !== undefined && isSectionRow(entry));
     });
   };
 
@@ -180,13 +227,14 @@ export function GridTable(props: GridTableProps): ReactElement {
     if (container === null) return;
     const caption = container.querySelector('[id^="grid-screen-reader-region-before-"] > div');
     if (caption === null) return;
-    const next = callbacksRef.current.t('surface.count', { n: itemsRef.current.length });
+    const next = callbacksRef.current.t('surface.count', { n: dataRowCount(rowsRef.current) });
     // 文本没变就别碰 DOM:改 textContent 会让部分读屏把同一句再念一遍。
     if (caption.textContent !== next) caption.textContent = next;
   };
 
   /** 把最新的行数/排序/选中一起写回 DOM。 */
   const applyChrome = (): void => {
+    applySections();
     applySelection();
     applySortHeaders();
     applyCaption();
@@ -218,7 +266,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       applyChrome();
       scheduleChrome();
       callbacksRef.current.onVisibleRange(
-        visibleInstrumentIds(itemsRef.current, rangeOf(containerRef.current)),
+        visibleInstrumentIds(rowsRef.current, rangeOf(containerRef.current)),
       );
     } catch {
       setFailed(true);
@@ -234,7 +282,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       tbody?.scrollTop ?? 0,
       rowHeight,
       tbody?.clientHeight ?? container?.clientHeight ?? 0,
-      itemsRef.current.length,
+      rowsRef.current.length,
     );
   };
 
@@ -294,7 +342,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       }
       const row = target.closest('tr[data-row-index]');
       if (!(row instanceof HTMLElement)) return;
-      const item = itemAt(itemsRef.current, Number(row.getAttribute('data-row-index')));
+      const item = itemAt(rowsRef.current, Number(row.getAttribute('data-row-index')));
       if (item !== undefined) callbacksRef.current.onSelect(item);
     };
     const onContext = (event: MouseEvent): void => {
@@ -302,7 +350,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       if (!(target instanceof Element)) return;
       const row = target.closest('tr[data-row-index]');
       if (!(row instanceof HTMLElement)) return;
-      const item = itemAt(itemsRef.current, Number(row.getAttribute('data-row-index')));
+      const item = itemAt(rowsRef.current, Number(row.getAttribute('data-row-index')));
       if (item === undefined) return;
       /*
        * 捕获阶段拦下来:Grid Lite 自己也会在 tbody 上开一个单元格右键菜单(复制
@@ -360,13 +408,13 @@ export function GridTable(props: GridTableProps): ReactElement {
           container.focus({ preventScroll: true });
         }
       }
-      callbacksRef.current.onKeyDown?.(event, itemAt(itemsRef.current, index));
+      callbacksRef.current.onKeyDown?.(event, itemAt(rowsRef.current, index));
     };
     const onScroll = (): void => {
       // 滚动会让新的行渲染进来:选中/排序指示器要跟着补上(下一帧合并成一次)。
       scheduleChrome();
       callbacksRef.current.onVisibleRange(
-        visibleInstrumentIds(itemsRef.current, rangeOf(container)),
+        visibleInstrumentIds(rowsRef.current, rangeOf(container)),
       );
     };
 
@@ -385,7 +433,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     const first = setTimeout(() => {
       applyChrome();
       callbacksRef.current.onVisibleRange(
-        visibleInstrumentIds(itemsRef.current, rangeOf(container)),
+        visibleInstrumentIds(rowsRef.current, rangeOf(container)),
       );
     }, 0);
 
@@ -414,13 +462,13 @@ export function GridTable(props: GridTableProps): ReactElement {
     if (gridRef.current !== undefined) pushData(gridRef.current);
     // 只在这些输入真的换了时推数据;`payload.data` 每次渲染都是新对象,不能当依赖。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.items, props.quotes, props.columns, props.t, columnKey]);
+  }, [props.rows, props.quotes, props.columns, props.t, columnKey, props.venueCounts]);
 
   useEffect(() => {
     applySelection();
     // `columnKey` 在依赖里:换档/改列会重建表,新行必须重放选中状态。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.selectedId, props.items, columnKey]);
+  }, [props.selectedId, props.rows, columnKey]);
 
   /*
    * 把选中行带进视口。
@@ -434,7 +482,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     const container = containerRef.current;
     const selectedId = props.selectedId;
     if (container === null || selectedId === null) return;
-    const index = itemsRef.current.findIndex((item) => item.id === selectedId);
+    const index = rowIndexOf(rowsRef.current, selectedId);
     if (index < 0) return;
     const row = container.querySelector(`tr[data-row-index="${index}"]`);
     if (row instanceof HTMLElement) {

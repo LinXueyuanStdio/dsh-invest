@@ -305,6 +305,118 @@ const CSS = `
   color: var(--wl-accent);
 }
 
+/* 行模式按钮:比单图标宽一点,给 2×2 网格 + 展开箭头留位置。 */
+.dsh-invest-watchlist-icon-button.is-rowmode {
+  width: 42px;
+  gap: 2px;
+}
+
+/*
+ * 行模式弹层:深色/次级面板 + 极小的分区标签 + 选中打勾。宽度与左偏移由
+ * surface 在打开时算(窄面板里夹在面板内),这里只负责外观。
+ */
+.dsh-invest-watchlist-rowmode {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+  color: var(--wl-text);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 10px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+}
+
+.dsh-invest-watchlist-rowmode-section {
+  padding: 7px 8px 4px;
+  color: var(--wl-text-mute);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-watchlist-rowmode-segment {
+  display: flex;
+  gap: 2px;
+  margin: 0 2px 4px;
+  padding: 2px;
+  background: var(--wl-bg-hover);
+  border-radius: 7px;
+}
+
+.dsh-invest-watchlist-rowmode-segment-button {
+  flex: 1 1 0;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--wl-text-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-rowmode-segment-button:hover {
+  color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-rowmode-segment-button.is-active {
+  color: var(--wl-text);
+  background: color-mix(in srgb, var(--wl-text) 18%, transparent);
+  font-weight: 600;
+}
+
+.dsh-invest-watchlist-rowmode-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  color: var(--wl-text-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-rowmode-item:hover {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+}
+
+.dsh-invest-watchlist-rowmode-item.is-active {
+  color: var(--wl-text);
+  font-weight: 600;
+}
+
+.dsh-invest-watchlist-rowmode-item.is-clear {
+  color: var(--wl-accent);
+}
+
+.dsh-invest-watchlist-rowmode-check {
+  flex: none;
+  min-width: 12px;
+  color: var(--wl-text);
+  font-size: 12px;
+  text-align: right;
+}
+
+.dsh-invest-watchlist-root.is-compact .dsh-invest-watchlist-rowmode-item,
+.dsh-invest-watchlist-root.is-compact .dsh-invest-watchlist-rowmode-segment-button {
+  font-size: 12px;
+}
+
 .dsh-invest-watchlist-group-menu-item.is-action {
   color: var(--wl-accent);
 }
@@ -646,6 +758,45 @@ const CSS = `
 
 .dsh-invest-watchlist-grid.is-compact .hcg-table tbody td {
   height: 26px !important;
+}
+
+/*
+ * 分组标题行。
+ *
+ * Grid Lite 的 table-layout 是 fixed,没有 colspan 的公开面;标题值写在第一个
+ * 可见列里,其余单元格隐藏,第一列改成 block + 100% 宽撑满整行。行高
+ * 不在这里改 —— 虚拟化按第一行实测高度排版,任何行高差异都会让滚动错位。
+ */
+.dsh-invest-watchlist-grid tr.is-section > td {
+  display: none !important;
+}
+
+.dsh-invest-watchlist-grid tr.is-section > td:first-child {
+  display: block !important;
+  width: 100% !important;
+  background-color: var(--wl-bg-hover) !important;
+  overflow: visible;
+}
+
+.dsh-invest-watchlist-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--wl-text-mute);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-section-count {
+  color: var(--wl-text-mute);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 .dsh-invest-watchlist-grid .hcg-table thead th {
@@ -2107,7 +2258,9 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-add-submit:disabled {
-  opacity: 0.45;
+  color: var(--wl-text-mute);
+  background: var(--wl-bg-hover);
+  border-color: var(--wl-border);
   cursor: not-allowed;
 }
 

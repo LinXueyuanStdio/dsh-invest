@@ -10,7 +10,9 @@ import {
   columnMinWidth,
   columnPriority,
   fitColumnsToWidth,
+  isSectionRow,
   maxPriorityForWidth,
+  SECTION_MARK,
   nodeToText,
   signOf,
   sparkDataUri,
@@ -576,6 +578,34 @@ describe('buildGridPayload', () => {
     expect(visible.data['alert:pe']?.[0]).toBe('PE=1');
   });
 
+  it('分组标题行:只写第一列;formatter 输出标签与计数,其它列不写值', () => {
+    const rows = [{ section: 'BINANCE', count: 2 }, item(0)];
+    const payload = buildGridPayload(rows, new Map(), columns(), t);
+    expect(payload.data['name']).toHaveLength(2);
+    expect(payload.data['name']?.[0]).toBe(`${SECTION_MARK}BINANCE\u00002`);
+    expect(payload.data['price']?.[0]).toBe('');
+    expect(payload.data['status']?.[0]).toBe('');
+    expect(isSectionRow(rows[0]!)).toBe(true);
+    expect(isSectionRow(rows[1]!)).toBe(false);
+    const html = format(payload, 'name', payload.data['name']?.[0]);
+    expect(html).toContain('dsh-invest-watchlist-section-label">BINANCE');
+    expect(html).toContain('dsh-invest-watchlist-section-count">2');
+  });
+
+  it('聚合行把真实场所数写进名字格的第五段;平表不写', () => {
+    const tWithParams = (key: string, params?: Record<string, string | number>): string =>
+      (params === undefined ? key : `${key}:${String(params['n'])}`);
+    const quotes = new Map([['cn:0', quote(0)]]);
+    const merged = buildGridPayload(
+      [item(0)], quotes, columns(), tWithParams, undefined, 'en', NOW, new Map([['i-0', 2]]),
+    );
+    expect(String(merged.data['name']?.[0]).split('\u0000')).toHaveLength(5);
+    expect(format(merged, 'name', merged.data['name']?.[0])).toContain('rowMode.venues:2');
+    const flat = buildGridPayload([item(0)], quotes, columns(), tWithParams, undefined, 'en', NOW);
+    expect(String(flat.data['name']?.[0]).split('\u0000')).toHaveLength(4);
+    expect(format(flat, 'name', flat.data['name']?.[0])).not.toContain('rowMode.venues');
+  });
+
   it('spark 用 backgroundImage;非法值退回 none', () => {
     const payload = buildGridPayload([item(0)], new Map([['cn:0', quote(0)]]), columns(), t);
     const spark = payload.columns.find((column) => column.id === 'spark');
@@ -599,5 +629,10 @@ describe('可见窗口', () => {
     expect(visibleInstrumentIds(items, { start: 0, end: 3 })).toEqual(['cn:1', 'cn:2', 'cn:3']);
     expect(visibleInstrumentIds(items, { start: 2, end: 99 })).toEqual(['cn:2', 'cn:3']);
     expect(visibleInstrumentIds([], { start: 0, end: 0 })).toEqual([]);
+  });
+
+  it('可见窗口跳过分组标题行,不为它取行情', () => {
+    const rows = [{ section: 'A', count: 1 }, item(1), { section: 'B', count: 1 }, item(2)];
+    expect(visibleInstrumentIds(rows, { start: 0, end: 3 })).toEqual(['cn:1', 'cn:2']);
   });
 });

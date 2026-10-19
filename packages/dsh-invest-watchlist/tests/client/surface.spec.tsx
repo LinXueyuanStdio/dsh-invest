@@ -8,6 +8,7 @@ import { WatchlistSurface } from '../../src/client/components/watchlist-surface.
 import { createLocaleSource, DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import { createWatchlistSettings } from '../../src/client/settings.ts';
 import { WATCHLIST_CSS } from '../../src/client/styles.ts';
+import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
 import type { WatchlistDocument } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -15,7 +16,8 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
   const { createElement: h, useEffect } = await import('react');
   return {
     GridTable: (props: {
-      items: readonly { id: string; instrumentId?: string }[];
+      rows: readonly ({ id: string; instrumentId?: string } | { section: string; count: number })[];
+      venueCounts?: ReadonlyMap<string, number>;
       columns: readonly { contribution: { id: string } }[];
       sort?: { key: string; dir: 'asc' | 'desc' };
       onSelect(item: { id: string }): void;
@@ -25,37 +27,41 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       onKeyDown(event: KeyboardEvent, item: { id: string }): void;
       onSort(kind: string): void;
     }) => {
+      const data = props.rows.filter((row): row is { id: string; instrumentId?: string } => 'id' in row);
       useEffect(() => {
-        props.onVisibleRange(props.items.map((one) => String(one.instrumentId ?? one.id)));
-      }, [props.items]);
+        props.onVisibleRange(data.map((one) => String(one.instrumentId ?? one.id)));
+      }, [props.rows]);
       /** 按下的键交给 surface(和真实 GridTable 一样带一个 item)。 */
       const key = (name: string, patch: KeyboardEventInit = {}) => {
-        const first = props.items[0];
+        const first = data[0];
         props.onKeyDown(new KeyboardEvent('keydown', { key: name, bubbles: true, ...patch }), first as never);
       };
       return h('div', { 'data-testid': 'watchlist-grid', tabIndex: 0 },
-      h('span', { 'data-testid': 'rows' }, String(props.items.length)),
+      h('span', { 'data-testid': 'rows' }, String(data.length)),
       h('span', { 'data-testid': 'column-ids' }, props.columns.map((one) => one.contribution.id).join(',')),
       h('span', { 'data-testid': 'selected' }, props.selectedId ?? ''),
       h('span', { 'data-testid': 'sort' }, JSON.stringify(props.sort ?? null)),
+      h('span', { 'data-testid': 'venue-counts' }, JSON.stringify([...(props.venueCounts ?? new Map())])),
       /*
-       * 行的 data-row-index 就是视图下标(真实 Grid 被禁止排序,所以成立)。
+       * 行的 data-row-index 就是交给 Grid 的行号(含分组标题行)。
        * surface 用它把选中行滚进视口。
        */
-      h('table', null, h('tbody', null, ...props.items.map((one, index) => h('tr', {
-        key: `${one.id}-${index}`,
-        'data-row-index': index,
-        'data-id': one.id,
-      })))),
+      h('table', null, h('tbody', null, ...props.rows.map((row, index) => ('section' in row
+        ? h('tr', { key: `section-${index}`, 'data-row-index': index, 'data-section-label': row.section })
+        : h('tr', {
+          key: `${row.id}-${index}`,
+          'data-row-index': index,
+          'data-id': row.id,
+        }))))),
       h('button', {
         type: 'button',
         'data-testid': 'select-first',
-        onClick: () => { const first = props.items[0]; if (first !== undefined) props.onSelect(first); },
+        onClick: () => { const first = data[0]; if (first !== undefined) props.onSelect(first); },
       }, 'select'),
       h('button', {
         type: 'button',
         'data-testid': 'select-second',
-        onClick: () => { const second = props.items[1]; if (second !== undefined) props.onSelect(second); },
+        onClick: () => { const second = data[1]; if (second !== undefined) props.onSelect(second); },
       }, 'select-second'),
       h('button', {
         type: 'button',
@@ -65,12 +71,12 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       h('button', {
         type: 'button',
         'data-testid': 'context',
-        onClick: () => { const first = props.items[0]; if (first !== undefined) props.onContextMenu(first, 10, 20); },
+        onClick: () => { const first = data[0]; if (first !== undefined) props.onContextMenu(first, 10, 20); },
       }, 'context'),
       h('button', {
         type: 'button',
         'data-testid': 'context-second',
-        onClick: () => { const second = props.items[1]; if (second !== undefined) props.onContextMenu(second, 10, 20); },
+        onClick: () => { const second = data[1]; if (second !== undefined) props.onContextMenu(second, 10, 20); },
       }, 'context-second'),
       h('button', {
         type: 'button',
@@ -429,6 +435,8 @@ function metaText(view: ReturnType<typeof mount>): string {
 
 beforeEach(() => {
   document.body.innerHTML = '';
+  // 行模式偏好落 localStorage:用例之间不能互相带状态。
+  localStorage.removeItem(ROW_VIEW_STORAGE_KEY);
 });
 
 afterEach(() => {
@@ -507,6 +515,7 @@ describe('顶栏', () => {
     expect(labels).toEqual([
       DICT_EN['surface.groups'],
       DICT_EN['filter.title'],
+      DICT_EN['rowMode.title'],
       DICT_EN['chrome.refresh'],
       DICT_EN['chrome.columns'],
       DICT_EN['chrome.more'],
@@ -1785,5 +1794,176 @@ describe('表格设置', () => {
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
     expect(part(view, 'watchlist-surface')?.className).toContain('hotbar-no-group');
     view.unmount();
+  });
+});
+
+/** 跨 venue 的同一代码 + 两个分组:聚合与分组用例的固定文档。 */
+function groupedDocument(): WatchlistDocument {
+  return {
+    schemaVersion: 2,
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    groups: [
+      { id: 'g1', name: '核心', parentId: null, order: 0 },
+      { id: 'g2', name: '科技', parentId: null, order: 1 },
+    ],
+    items: [
+      { id: 'btc-binance', instrumentId: 'binance:BTCUSDT' as never, groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'btc-hl', instrumentId: 'hyperliquid:BTC' as never, groupId: 'g1', order: 1, addedAt: 1 },
+      { id: 'eth', instrumentId: 'binance:ETHUSDT' as never, groupId: 'g2', order: 0, addedAt: 1 },
+      { id: 'eur', instrumentId: 'fx:EURUSD' as never, groupId: 'g2', order: 1, addedAt: 1 },
+    ],
+  };
+}
+
+/** 打开行模式菜单。 */
+async function openRowMode(view: ReturnType<typeof mount>): Promise<HTMLElement | undefined> {
+  if (part(view, 'rowmode-menu') === undefined) await click(part(view, 'rowmode-button'));
+  return part(view, 'rowmode-menu');
+}
+
+/** 菜单里某一项(分段按钮或分组行)。 */
+function rowModeOption(view: ReturnType<typeof mount>, attribute: string, value: string): HTMLElement | undefined {
+  return (view.query(`[data-testid="rowmode-menu"] [${attribute}="${value}"]`) ?? undefined) as HTMLElement | undefined;
+}
+
+/** 表格里的分组标题行文本。 */
+function sectionLabels(view: ReturnType<typeof mount>): string[] {
+  return view.queryAll('[data-section-label]').map((row) => row.getAttribute('data-section-label') ?? '');
+}
+
+/** 表格里的数据行(不含分组标题)。 */
+function dataRows(view: ReturnType<typeof mount>): Element[] {
+  return view.queryAll('tbody tr[data-id]');
+}
+
+/** 行模式用例的挂载(跨 venue 文档 + 等首帧)。 */
+async function renderGrouped() {
+  makeFetch(groupedDocument());
+  const mounted = render();
+  await flush(async () => { await Promise.resolve(); });
+  return mounted;
+}
+
+describe('行模式菜单', () => {
+  it('按钮在筛选旁;弹层有 ROW MODE / GROUP 两段、七个分组项、Normal 与 No grouping 选中', async () => {
+    const { view } = await renderGrouped();
+    expect(part(view, 'rowmode-button')?.getAttribute('aria-label')).toBe(DICT_EN['rowMode.title']);
+    expect(part(view, 'rowmode-button')?.getAttribute('aria-expanded')).toBe('false');
+    await openRowMode(view);
+    const menu = part(view, 'rowmode-menu');
+    expect(menu).not.toBeUndefined();
+    expect(part(view, 'rowmode-button')?.getAttribute('aria-expanded')).toBe('true');
+    expect(view.queryAll('[data-testid="rowmode-menu"] .dsh-invest-watchlist-rowmode-section')
+      .map((one) => one.textContent))
+      .toEqual([DICT_EN['rowMode.rowMode'], DICT_EN['rowMode.group']]);
+    expect(view.queryAll('[data-row-mode]').map((one) => one.getAttribute('data-row-mode')))
+      .toEqual(['normal', 'aggregated']);
+    expect(rowModeOption(view, 'data-row-mode', 'normal')?.getAttribute('aria-checked')).toBe('true');
+    expect(rowModeOption(view, 'data-row-mode', 'aggregated')?.getAttribute('aria-checked')).toBe('false');
+    // 分组项:No grouping → Manual order,与参照截图同序。
+    expect(view.queryAll('[data-group-mode]').map((one) => one.getAttribute('data-group-mode')))
+      .toEqual(['none', 'section', 'asset', 'venue', 'market', 'sector', 'manual']);
+    expect(rowModeOption(view, 'data-group-mode', 'none')?.getAttribute('aria-checked')).toBe('true');
+    expect(rowModeOption(view, 'data-group-mode', 'none')?.textContent)
+      .toContain(DICT_EN['rowMode.noGrouping']);
+    // 选中项右侧有可见的勾(不是只靠背景色)。
+    expect(rowModeOption(view, 'data-group-mode', 'none')?.textContent).toContain('\u2713');
+    expect(rowModeOption(view, 'data-group-mode', 'venue')?.textContent).not.toContain('\u2713');
+    // 没分组时不画「清除分组」。
+    expect(part(view, 'rowmode-clear')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('Esc 关闭弹层并把焦点还给按钮;外部 pointerdown 也关闭', async () => {
+    const { view } = await renderGrouped();
+    await openRowMode(view);
+    await flush(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(part(view, 'rowmode-menu')).toBeUndefined();
+    expect(document.activeElement).toBe(part(view, 'rowmode-button'));
+    await openRowMode(view);
+    await flush(async () => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(part(view, 'rowmode-menu')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('Aggregated:同一代码跨 venue 折成一行,并带上真实场所数', async () => {
+    const { view } = await renderGrouped();
+    expect(part(view, 'rows')?.textContent).toBe('4');
+    await openRowMode(view);
+    await click(rowModeOption(view, 'data-row-mode', 'aggregated'));
+    expect(rowModeOption(view, 'data-row-mode', 'aggregated')?.getAttribute('aria-checked')).toBe('true');
+    expect(rowModeOption(view, 'data-row-mode', 'normal')?.getAttribute('aria-checked')).toBe('false');
+    // BTCUSDT + hyperliquid BTC 折掉一条;ETH/EUR 各一条。
+    expect(part(view, 'rows')?.textContent).toBe('3');
+    expect(dataRows(view)).toHaveLength(3);
+    const counts = JSON.parse(part(view, 'venue-counts')?.textContent ?? '[]') as Array<[string, number]>;
+    expect(counts).toEqual([['btc-binance', 2]]);
+    // 切回 Normal 恢复平表。
+    await click(rowModeOption(view, 'data-row-mode', 'normal'));
+    expect(part(view, 'rows')?.textContent).toBe('4');
+    view.unmount();
+  });
+
+  it('Venue / Asset type / Market type 真的画出分组段;清除后回到平表', async () => {
+    const { view } = await renderGrouped();
+    await openRowMode(view);
+    await click(rowModeOption(view, 'data-group-mode', 'venue'));
+    expect(part(view, 'rowmode-menu')).toBeUndefined();
+    expect(sectionLabels(view)).toEqual(['BINANCE', 'FX', 'HYPERLIQUID']);
+    expect(dataRows(view)).toHaveLength(4);
+    // 分组段是标题行 + 数据行:行号随之变,但仍可选中(点单行只选中数据行)。
+    expect(view.query('[data-section-label]')?.getAttribute('data-row-index')).toBe('0');
+
+    await openRowMode(view);
+    await click(rowModeOption(view, 'data-group-mode', 'asset'));
+    expect(sectionLabels(view)).toEqual([DICT_EN['filter.crypto'], DICT_EN['filter.fx']]);
+
+    await openRowMode(view);
+    await click(rowModeOption(view, 'data-group-mode', 'market'));
+    expect(sectionLabels(view)).toEqual([DICT_EN['filter.spot'], DICT_EN['filter.perp']]);
+
+    // 清除入口只在分组生效时出现,点了就回到平表。
+    await openRowMode(view);
+    expect(part(view, 'rowmode-clear')?.textContent).toBe(DICT_EN['rowMode.clear']);
+    await click(part(view, 'rowmode-clear'));
+    expect(sectionLabels(view)).toEqual([]);
+    expect(dataRows(view)).toHaveLength(4);
+    expect(part(view, 'rowmode-menu')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('Section / Sector 只落「未分类」;Manual order 按文档分组顺序', async () => {
+    const { view } = await renderGrouped();
+    await openRowMode(view);
+    await click(rowModeOption(view, 'data-group-mode', 'section'));
+    expect(sectionLabels(view)).toEqual([DICT_EN['rowMode.unclassified']]);
+
+    await openRowMode(view);
+    await click(rowModeOption(view, 'data-group-mode', 'sector'));
+    expect(sectionLabels(view)).toEqual([DICT_EN['rowMode.unclassified']]);
+
+    await openRowMode(view);
+    await click(rowModeOption(view, 'data-group-mode', 'manual'));
+    expect(sectionLabels(view)).toEqual(['核心', '科技']);
+    view.unmount();
+  });
+
+  it('选择写进 localStorage:重新挂载后仍是同一个分组,不用再开菜单', async () => {
+    const first = await renderGrouped();
+    await openRowMode(first.view);
+    await click(rowModeOption(first.view, 'data-group-mode', 'venue'));
+    expect(JSON.parse(localStorage.getItem(ROW_VIEW_STORAGE_KEY) ?? '{}'))
+      .toEqual({ mode: 'normal', group: 'venue' });
+    first.view.unmount();
+
+    const second = await renderGrouped();
+    expect(sectionLabels(second.view)).toEqual(['BINANCE', 'FX', 'HYPERLIQUID']);
+    second.view.unmount();
   });
 });

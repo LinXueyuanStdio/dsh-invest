@@ -1,0 +1,209 @@
+/**
+ * 行/分组纯函数:聚合规则、分组顺序、本地面板偏好的降级。
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import {
+  aggregateRows,
+  assetOf,
+  groupRows,
+  marketOf,
+  rowsOf,
+  tickerKeyOf,
+  venueOf,
+} from '../../src/client/grouping.ts';
+import {
+  DEFAULT_ROW_VIEW,
+  ROW_VIEW_STORAGE_KEY,
+  normalizeRowView,
+  readRowView,
+  writeRowView,
+} from '../../src/client/rowmode.ts';
+import type { WatchlistGroup, WatchlistItem } from 'dsh-invest/client/service';
+
+/** 翻译透传:断言 key 比断言某一版文案稳。 */
+const t = (key: string): string => key;
+
+/** 一条 membership。 */
+function item(instrumentId: string, patch: Partial<WatchlistItem> = {}): WatchlistItem {
+  return {
+    id: `i-${instrumentId}`,
+    instrumentId: instrumentId as never,
+    groupId: 'g1',
+    order: 0,
+    addedAt: 1,
+    ...patch,
+  };
+}
+
+const GROUPS: readonly WatchlistGroup[] = [
+  { id: 'g1', name: '核心', parentId: null, order: 0 },
+  { id: 'g2', name: '科技', parentId: null, order: 1 },
+];
+
+describe('venue / asset / market', () => {
+  it('身份前缀是 venue;资产按 venue 分类;Hyperliquid 是永续', () => {
+    expect(venueOf(item('binance:BTCUSDT'))).toBe('binance');
+    expect(venueOf(item('cn:600519'))).toBe('cn');
+    expect(venueOf(item('noColon'))).toBe('noColon');
+    expect(assetOf(item('binance:BTCUSDT'))).toBe('crypto');
+    expect(assetOf(item('hyperliquid:BTC'))).toBe('crypto');
+    expect(assetOf(item('fx:EURUSD'))).toBe('fx');
+    expect(assetOf(item('cn:600519'))).toBe('stocks');
+    expect(marketOf(item('hyperliquid:BTC'))).toBe('perp');
+    expect(marketOf(item('binance:BTCUSDT'))).toBe('spot');
+  });
+});
+
+describe('聚合规则', () => {
+  it('crypto 去掉计价后缀;外汇的 USD 是身份的一部分', () => {
+    expect(tickerKeyOf(item('binance:BTCUSDT'))).toBe('BTC');
+    expect(tickerKeyOf(item('hyperliquid:BTC'))).toBe('BTC');
+    expect(tickerKeyOf(item('coinbase:ETH-USD'))).toBe('ETH');
+    expect(tickerKeyOf(item('fx:EURUSD'))).toBe('EURUSD');
+    expect(tickerKeyOf(item('cn:600519'))).toBe('600519');
+    // 畸形身份保持原样,不编一个空代码。
+    expect(tickerKeyOf(item('binance:'))).toBe('');
+    expect(tickerKeyOf(item('noColon'))).toBe('NOCOLON');
+    // 去后缀后什么都不剩时不清成空串。
+    expect(tickerKeyOf(item('binance:USDT'))).toBe('USDT');
+  });
+
+  it('同一代码跨场所折成一行;代表取视图里第一条;场所计数去重', () => {
+    const rows = aggregateRows([
+      item('binance:BTCUSDT', { id: 'a', order: 0 }),
+      item('hyperliquid:BTC', { id: 'b', order: 1 }),
+      item('binance:SOLUSDT', { id: 'c', order: 2 }),
+      item('binance:BTCUSDT', { id: 'd', order: 3 }),
+    ]);
+    expect(rows.map((row) => row.item.id)).toEqual(['a', 'c']);
+    expect(rows[0]?.venues).toEqual(['binance', 'hyperliquid']);
+    expect(rows[1]?.venues).toEqual(['binance']);
+  });
+
+  it('平表不聚合,每条 membership 一行', () => {
+    const rows = rowsOf([item('binance:BTCUSDT'), item('hyperliquid:BTC')]);
+    expect(rows.map((row) => row.item.instrumentId)).toEqual(['binance:BTCUSDT', 'hyperliquid:BTC']);
+    expect(rows[0]?.venues).toEqual(['binance']);
+  });
+
+  it('外汇/股票不跟 crypto 合并(USDT 与 USD 不是同一个代码)', () => {
+    const rows = aggregateRows([item('binance:EURUSDT'), item('fx:EURUSD')]);
+    expect(rows).toHaveLength(2);
+  });
+});
+
+describe('分组', () => {
+  const rows = rowsOf([
+    item('hyperliquid:BTC', { id: 'hl' }),
+    item('binance:BTCUSDT', { id: 'bn' }),
+    item('cn:600519', { id: 'cn' }),
+    item('fx:EURUSD', { id: 'fx' }),
+  ]);
+
+  it('不分组:一个无标题段,组内保持视图顺序', () => {
+    const sections = groupRows(rows, 'none', { groups: GROUPS, t });
+    expect(sections).toHaveLength(1);
+    expect(sections[0]?.label).toBe('');
+    expect(sections[0]?.rows.map((row) => row.item.id)).toEqual(['hl', 'bn', 'cn', 'fx']);
+  });
+
+  it('空视图没有组', () => {
+    expect(groupRows([], 'venue', { groups: GROUPS, t })).toEqual([]);
+  });
+
+  it('venue:按 venue 名称排序,组内保持视图顺序', () => {
+    const sections = groupRows(rows, 'venue', { groups: GROUPS, t });
+    expect(sections.map((section) => section.label)).toEqual(['BINANCE', 'CN', 'FX', 'HYPERLIQUID']);
+    expect(sections[0]?.rows.map((row) => row.item.id)).toEqual(['bn']);
+    expect(sections[3]?.rows.map((row) => row.item.id)).toEqual(['hl']);
+  });
+
+  it('asset:固定 crypto→stocks→fx 顺序(不是译名字典序)', () => {
+    const sections = groupRows(rows, 'asset', { groups: GROUPS, t });
+    expect(sections.map((section) => section.label))
+      .toEqual(['filter.crypto', 'filter.stocks', 'filter.fx']);
+  });
+
+  it('market:spot 在 perp 前', () => {
+    const sections = groupRows(rows, 'market', { groups: GROUPS, t });
+    expect(sections.map((section) => section.label)).toEqual(['filter.spot', 'filter.perp']);
+  });
+
+  it('section/sector:provider 没有元数据,只有一个未分类桶', () => {
+    for (const mode of ['section', 'sector'] as const) {
+      const sections = groupRows(rows, mode, { groups: GROUPS, t });
+      expect(sections).toHaveLength(1);
+      expect(sections[0]?.label).toBe('rowMode.unclassified');
+      expect(sections[0]?.rows).toHaveLength(4);
+    }
+  });
+
+  it('manual:按文档分组顺序;文档里没有的 groupId 显示原 id 排在最后', () => {
+    const mixed = rowsOf([
+      item('binance:BTCUSDT', { id: 'g2-1', groupId: 'g2' }),
+      item('binance:ETHUSDT', { id: 'ghost', groupId: 'ghost' }),
+      item('binance:SOLUSDT', { id: 'g1-1', groupId: 'g1' }),
+    ]);
+    const sections = groupRows(mixed, 'manual', { groups: GROUPS, t });
+    expect(sections.map((section) => section.label)).toEqual(['核心', '科技', 'ghost']);
+    expect(sections[0]?.rows.map((row) => row.item.id)).toEqual(['g1-1']);
+    // 没有 groupId 的行落到「未分类」,不显示一个空标题。
+    const orphan = groupRows(rowsOf([item('binance:BTCUSDT', { groupId: '' })]), 'manual', { groups: GROUPS, t });
+    expect(orphan[0]?.label).toBe('rowMode.unclassified');
+  });
+});
+
+/** 一个内存 Storage(不依赖 jsdom 全局)。 */
+function fakeStorage(initial: Record<string, string> = {}, throwOnWrite = false): Storage {
+  const map = new Map(Object.entries(initial));
+  return {
+    get length() { return map.size; },
+    clear: () => { map.clear(); },
+    getItem: (key: string) => map.get(key) ?? null,
+    key: (index: number) => [...map.keys()][index] ?? null,
+    removeItem: (key: string) => { map.delete(key); },
+    setItem: (key: string, value: string) => {
+      if (throwOnWrite) throw new Error('quota');
+      map.set(key, value);
+    },
+  } as Storage;
+}
+
+describe('行模式偏好', () => {
+  it('坏值降级到默认;未知枚举逐字段回退', () => {
+    expect(normalizeRowView(null)).toEqual(DEFAULT_ROW_VIEW);
+    expect(normalizeRowView('x')).toEqual(DEFAULT_ROW_VIEW);
+    expect(normalizeRowView({ mode: 'nope', group: 'venue' }))
+      .toEqual({ mode: 'normal', group: 'venue' });
+    expect(normalizeRowView({ mode: 'aggregated', group: 'nope' }))
+      .toEqual({ mode: 'aggregated', group: 'none' });
+  });
+
+  it('写入后读回;坏 JSON 与空值都退回默认', () => {
+    const storage = fakeStorage();
+    writeRowView({ mode: 'aggregated', group: 'venue' }, storage);
+    expect(readRowView(storage)).toEqual({ mode: 'aggregated', group: 'venue' });
+    expect(storage.getItem(ROW_VIEW_STORAGE_KEY)).toContain('aggregated');
+    expect(readRowView(fakeStorage({ [ROW_VIEW_STORAGE_KEY]: '{' }))).toEqual(DEFAULT_ROW_VIEW);
+    expect(readRowView(fakeStorage({ [ROW_VIEW_STORAGE_KEY]: '' }))).toEqual(DEFAULT_ROW_VIEW);
+  });
+
+  it('没有存储/存储抛错时失败开放', () => {
+    expect(readRowView(null)).toEqual(DEFAULT_ROW_VIEW);
+    expect(() => writeRowView(DEFAULT_ROW_VIEW, null)).not.toThrow();
+    const throwing = fakeStorage({}, true);
+    // getItem 正常但 setItem 抛:不能把「存不下」升级成界面错误。
+    expect(() => writeRowView({ mode: 'aggregated', group: 'none' }, throwing)).not.toThrow();
+    expect(readRowView(throwing)).toEqual(DEFAULT_ROW_VIEW);
+  });
+
+  it('localStorage 的读取本身抛错时也退到默认(不把隐私模式当错误)', () => {
+    const getter = vi.spyOn(globalThis, 'localStorage', 'get').mockImplementation(() => {
+      throw new Error('denied');
+    });
+    expect(readRowView()).toEqual(DEFAULT_ROW_VIEW);
+    expect(() => writeRowView(DEFAULT_ROW_VIEW)).not.toThrow();
+    getter.mockRestore();
+  });
+});
