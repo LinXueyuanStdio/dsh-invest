@@ -111,6 +111,7 @@ import {
 import {
   GROUP_ALL,
   averagePctOf,
+  byOrderThenName,
   displayNameOf,
   filterItems,
   quoteStatusKey,
@@ -330,7 +331,7 @@ function groupOptions(groups: readonly WatchlistGroup[]): Array<{ id: string; la
   const layer = (parentId: string | null, depth: number): void => {
     const level = groups
       .filter((group) => (group.parentId ?? null) === parentId)
-      .sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name));
+      .sort(byOrderThenName);
     for (const group of level) {
       options.push({ id: group.id, label: `${depth === 0 ? '' : '└ '}${group.dynamic === undefined ? '' : '⚡ '}${group.name}`, dynamic: group.dynamic !== undefined });
       layer(group.id, depth + 1);
@@ -776,28 +777,28 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 列表与拖动排序都读它,所以「看到的顺序」就是「写回的下标顺序」。
    */
   const orderedGroups = useMemo(
-    () => [...groups].sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name)),
+    () => [...groups].sort(byOrderThenName),
     [groups],
   );
   /**
    * 「首先打开」只应用一次。
    *
    * 用 ref 而不是让 effect 依赖 openGroupId:每次刷新都会换一份文档对象,只按依赖
-   * 看的话,用户之后手动选定的分组会被反复抢回存储里的那个。存着的分组已经不在了
-   * (被删掉、或被导入覆盖):回到「全部」,并把这条过期 id 清掉。
+   * 看的话,用户之后手动选定的分组会被反复抢回存储里的那个。
+   *
+   * 存着的分组已经不在了(被删掉、或被导入覆盖):回到「全部」,但**不写盘**。
+   * 偏好键 `table-prefs` 是 origin 级共享的,分组 id 却只属于某一份文档(工作区
+   * 文件);全局自选窗口看到的文档与工作区标签页可能不同,在这里清一次就会顺手
+   * 抹掉另一个窗口的选择。过期 id 只影响它指不到分组的那一次打开 —— 打开时不选
+   * 它,比重写别人的偏好便宜。
    */
   const openGroupApplied = useRef(false);
   useEffect(() => {
     if (openGroupApplied.current || document === undefined) return;
     openGroupApplied.current = true;
     const wanted = tablePrefsRef.current.openGroupId;
-    if (wanted === '') return;
-    if (document.groups.some((group) => group.id === wanted)) {
-      setGroupId(wanted);
-      return;
-    }
-    setTablePrefs({ openGroupId: '' });
-  }, [document, setTablePrefs]);
+    if (wanted !== '' && document.groups.some((group) => group.id === wanted)) setGroupId(wanted);
+  }, [document]);
   /**
    * 分组排序:以**当前文档**为权威重排,`order` = 下标,整份经 `store.replace`
    * 写回。items 与分组其它字段原样带过去 —— 排序不该碰到任何 membership。

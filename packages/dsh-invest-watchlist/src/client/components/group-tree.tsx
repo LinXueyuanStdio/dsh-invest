@@ -10,7 +10,7 @@
 import { createElement, type ReactElement } from 'react';
 import type { WatchlistGroup } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
-import { GROUP_ALL, type GroupStat } from '../query.ts';
+import { GROUP_ALL, byOrderThenName, type GroupStat } from '../query.ts';
 
 /** props。 */
 export interface GroupTreeProps {
@@ -38,7 +38,7 @@ export function showAllRow(groups: readonly WatchlistGroup[]): boolean {
 function sortLayer(groups: readonly WatchlistGroup[], parentId: string | null): WatchlistGroup[] {
   return groups
     .filter((group) => (group.parentId ?? null) === parentId)
-    .sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name));
+    .sort(byOrderThenName);
 }
 
 /**
