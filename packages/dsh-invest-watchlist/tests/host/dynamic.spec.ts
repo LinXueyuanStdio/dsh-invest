@@ -1,0 +1,254 @@
+/**
+ * 动态分组 host 半：模型只从真实候选池选、写入/失败状态、模型目录。
+ */
+import { describe, expect, it, vi } from 'vitest';
+import {
+  dynamicGroup,
+  dynamicGroupId,
+  listModels,
+  replaceGroupItems,
+  runDynamic,
+  runSelection,
+  type DynamicRunInput,
+  type LlmLike,
+} from '../../src/host/dynamic.ts';
+import * as dynamicRoute from '../../src/host/dynamic.ts';
+import type { WatchlistDocument, WatchlistHostService } from 'dsh-invest/client/service';
+
+const DOC: WatchlistDocument = {
+  schemaVersion: 2,
+  revision: 3,
+  createdAt: 1,
+  updatedAt: 1,
+  groups: [{ id: 'g-default', name: '自选', parentId: null, order: 0 }],
+  items: [],
+  labels: {},
+};
+
+const input: DynamicRunInput = {
+  name: '成交额前 2',
+  prompt: '成交额前 2',
+  provider: 'deepseek-account',
+  model: 'deepseek-flash',
+  autoRefresh: false,
+  intervalSec: 3600,
+  candidates: [
+    { instrumentId: 'binance:BTCUSDT', code: 'BTCUSDT', price: 100, pct: 1, amount: 500 },
+    { instrumentId: 'binance:ETHUSDT', code: 'ETHUSDT', price: 10, pct: 2, amount: 300 },
+  ],
+};
+
+function fakeLlm(reply: string): LlmLike {
+  return {
+    listProviders: () => [{ id: 'deepseek-account', name: 'DeepSeek' }],
+    listModels: async () => [{ provider: 'deepseek-account', id: 'deepseek-flash', name: 'Flash' }],
+    stream: () => (async function* () {
+      yield { type: 'text-delta', text: reply };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    })(),
+  };
+}
+
+function fakeService(document: WatchlistDocument = DOC) {
+  const commits: unknown[] = [];
+  let current = document;
+  const service = {
+    get: vi.fn(async () => ({ ok: true as const, document: current, source: 'file' as const })),
+    commit: vi.fn(async (_scope, ops: unknown) => {
+      commits.push(ops);
+      current = { ...current, revision: current.revision + 1 };
+      return { ok: true as const, document: current };
+    }),
+  };
+  return { service: service as unknown as WatchlistHostService, commits };
+}
+
+describe('runSelection', () => {
+  it('只接受候选池里的 id/code,拒绝模型编造的标的', async () => {
+    const llm = fakeLlm('```json\n{"symbols":["BTCUSDT","binance:FAKE"],"reason":"x"}\n```');
+    const result = await runSelection(llm, input);
+    expect(result.instruments).toEqual(['binance:BTCUSDT']);
+    expect(result.rationale).toBe('x');
+  });
+
+  it('候选列表放在 user 消息里,格式是 JSON', async () => {
+    let captured: Record<string, unknown> | undefined;
+    const llm: LlmLike = {
+      ...fakeLlm('{"symbols":[]}'),
+      stream: (options) => {
+        captured = options;
+        return (async function* () { yield { type: 'text-delta', text: '{"symbols":[]}' }; })();
+      },
+    };
+    await runSelection(llm, input);
+    expect(JSON.stringify(captured)).toContain('USER QUERY');
+    expect(JSON.stringify(captured)).toContain('binance:BTCUSDT');
+  });
+});
+
+describe('动态写入', () => {
+  it('创建顶层 group、替换 group items,并写 ok 状态', async () => {
+    const { service, commits } = fakeService();
+    const llm = fakeLlm('{"symbols":["binance:BTCUSDT"],"reason":"最大"}');
+    const result = await runDynamic({ service, llm }, { kind: 'workspace', workspace: '/w' }, input);
+    expect(result.groupId).toMatch(/^g-dyn-/);
+    expect(commits).toHaveLength(1);
+    const ops = commits[0] as Array<{ kind: string; patch: { groups: any[]; items: any[] } }>;
+    expect(ops[0]?.patch.groups.at(-1)?.dynamic.lastStatus).toBe('ok');
+    expect(ops[0]?.patch.items).toEqual([
+      expect.objectContaining({ instrumentId: 'binance:BTCUSDT', origin: 'dynamic', groupId: result.groupId }),
+    ]);
+  });
+
+  it('模型失败时保留旧 items,把 error 写进 group', async () => {
+    const existing = {
+      ...DOC,
+      groups: [dynamicGroup('g-dyn', 'd', 0, input)],
+      items: [{ id: 'old', instrumentId: 'binance:ETHUSDT' as never, groupId: 'g-dyn', order: 0, addedAt: 1 }],
+    };
+    const { service, commits } = fakeService(existing);
+    const llm: LlmLike = { ...fakeLlm(''), stream: () => (async function* () { throw new Error('upstream down'); })() };
+    await expect(runDynamic({ service, llm }, { kind: 'workspace', workspace: '/w' }, input, 'g-dyn'))
+      .rejects.toThrow('upstream down');
+    const ops = commits[0] as Array<{ patch: { groups: any[] } }>;
+    expect(ops[0]?.patch.groups[0]?.dynamic.lastStatus).toBe('error');
+    expect(ops[0]?.patch.groups[0]?.dynamic.lastError).toContain('upstream down');
+  });
+});
+
+describe('辅助', () => {
+  it('replaceGroupItems 只替换目标组', () => {
+    const doc = {
+      ...DOC,
+      groups: [...DOC.groups, { id: 'g2', name: 'B', parentId: null, order: 1 }],
+      items: [
+        { id: 'a', instrumentId: 'binance:BTCUSDT' as never, groupId: 'g-default', order: 0, addedAt: 1 },
+        { id: 'b', instrumentId: 'binance:ETHUSDT' as never, groupId: 'g2', order: 0, addedAt: 1 },
+      ],
+    };
+    const next = replaceGroupItems(doc, 'g2', ['binance:SOLUSDT'], 10);
+    expect(next.find((item) => item.id === 'a')).toBeDefined();
+    expect(next.find((item) => item.groupId === 'g2')?.instrumentId).toBe('binance:SOLUSDT');
+  });
+
+  it('dynamicGroupId 每次都不同', () => {
+    expect(dynamicGroupId(1)).not.toBe(dynamicGroupId(1));
+  });
+
+  it('listModels 按 provider 聚合,单个 provider 失败不影响其它', async () => {
+    const llm: LlmLike = {
+      listProviders: () => [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
+      listModels: async (provider) => provider === 'a'
+        ? [{ id: 'm1', name: 'M1' }]
+        : (() => { throw new Error('no key'); })(),
+      stream: () => (async function* () {})(),
+    };
+    const models = await listModels(llm);
+    expect(models).toEqual([{ provider: 'a', id: 'm1', name: 'M1' }]);
+  });
+});
+
+
+interface Captured { status: number; body: unknown }
+function response(): { res: dynamicRoute.DynamicResponseLike; captured: Captured } {
+  const captured: Captured = { status: 0, body: undefined };
+  const res: dynamicRoute.DynamicResponseLike = {
+    statusCode: 0,
+    setHeader: () => undefined,
+    end: (body?: string) => {
+      captured.status = res.statusCode;
+      captured.body = body === undefined ? undefined : JSON.parse(body);
+    },
+  };
+  return { res, captured };
+}
+
+function bodyRequest(body: unknown, path = '/dsh-invest-watchlist/dynamic/create', headers: Record<string, string> = { 'x-dsh-invest-session': 's' }): dynamicRoute.DynamicRequestLike {
+  const text = JSON.stringify(body);
+  return {
+    url: `http://127.0.0.1:3099${path}`,
+    method: 'POST',
+    socket: { remoteAddress: '127.0.0.1' },
+    headers,
+    on(event: string, listener: (...args: unknown[]) => void) {
+      if (event === 'data') queueMicrotask(() => listener(new TextEncoder().encode(text)));
+      if (event === 'end') queueMicrotask(() => listener());
+      return this;
+    },
+  };
+}
+
+describe('动态路由', () => {
+  it('非本机拒绝;未知路径不处理', async () => {
+    let res = response();
+    expect(await dynamicRoute.handleDynamicRoute({
+      url: '/dsh-invest-watchlist/dynamic/models', method: 'GET', socket: { remoteAddress: '10.0.0.1' },
+    }, res.res, { service: fakeService().service, llm: fakeLlm('{}') })).toBe(true);
+    expect(res.captured.status).toBe(403);
+
+    res = response();
+    expect(await dynamicRoute.handleDynamicRoute({
+      url: '/dsh-invest/other', method: 'GET', socket: { remoteAddress: '127.0.0.1' },
+    }, res.res, { service: fakeService().service, llm: fakeLlm('{}') })).toBe(false);
+  });
+
+  it('models 返回模型与默认项', async () => {
+    const res = response();
+    await dynamicRoute.handleDynamicRoute(
+      { url: '/dsh-invest-watchlist/dynamic/models', method: 'GET', socket: { remoteAddress: '127.0.0.1' } },
+      res.res,
+      { service: fakeService().service, llm: fakeLlm('{}'), defaultModel: { provider: 'deepseek-account', model: 'deepseek-flash' } },
+    );
+    expect(res.captured.status).toBe(200);
+    expect(res.captured.body).toMatchObject({ default: { provider: 'deepseek-account', id: 'deepseek-flash' } });
+  });
+
+  it('create 需要会话;缺会话给 400', async () => {
+    const res = response();
+    await dynamicRoute.handleDynamicRoute(bodyRequest(input, '/dsh-invest-watchlist/dynamic/create', {}), res.res, {
+      service: fakeService().service, llm: fakeLlm('{"symbols":[]}'),
+      sessions: { get: () => undefined },
+    });
+    expect(res.captured.status).toBe(400);
+    expect(res.captured.body).toMatchObject({ code: 'bad-scope' });
+  });
+
+  it('create 用 session cwd 写入并返回 groupId', async () => {
+    const { service, commits } = fakeService();
+    const res = response();
+    await dynamicRoute.handleDynamicRoute(
+      bodyRequest(input),
+      res.res,
+      {
+        service,
+        llm: fakeLlm('{"symbols":["BTCUSDT"]}'),
+        sessions: { get: () => ({ header: { cwd: '/w' } }) },
+      },
+    );
+    expect(res.captured.status).toBe(200);
+    expect(res.captured.body).toMatchObject({ groupId: expect.stringMatching(/^g-dyn-/) });
+    expect(commits).toHaveLength(1);
+  });
+
+  it('错误 body / 方法 / 无模型', async () => {
+    let res = response();
+    await dynamicRoute.handleDynamicRoute(bodyRequest({ prompt: 1 }, '/dsh-invest-watchlist/dynamic/create'), res.res, {
+      service: fakeService().service, llm: fakeLlm('{}'), sessions: { get: () => ({ header: { cwd: '/w' } }) },
+    });
+    expect(res.captured.status).toBe(400);
+
+    res = response();
+    await dynamicRoute.handleDynamicRoute(
+      { url: '/dsh-invest-watchlist/dynamic/create', method: 'GET', socket: { remoteAddress: '127.0.0.1' } },
+      res.res, { service: fakeService().service, llm: fakeLlm('{}') },
+    );
+    expect(res.captured.status).toBe(405);
+
+    res = response();
+    await dynamicRoute.handleDynamicRoute(
+      { url: '/dsh-invest-watchlist/dynamic/models', method: 'GET', socket: { remoteAddress: '127.0.0.1' } },
+      res.res, { service: fakeService().service, llm: undefined },
+    );
+    expect(res.captured.body).toMatchObject({ models: [] });
+  });
+});

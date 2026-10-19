@@ -1,0 +1,497 @@
+/**
+ * 动态分组：自然语言选股 + 宿主 LLM + 自选写入。
+ *
+ * host 半只做三件事：
+ *  1. 列宿主已注册的模型（`ctx.llm`）；
+ *  2. 用请求里的**真实候选池**（客户端从 provider 目录/行情取）让模型挑；
+ *  3. 把挑中的 instrument 写回 `watchlist.json` 的同一个 group。
+ *
+ * 模型不能凭空创造标的：服务端只接受 candidates 里出现过的 instrumentId/code。
+ * 自动更新由客户端在可见时调度（host 没有常驻 scheduler）。
+ *
+ * @module dsh-invest-watchlist/host/dynamic
+ */
+
+import type {
+  WatchlistDocument,
+  WatchlistDynamicGroup,
+  WatchlistGroup,
+  WatchlistHostService,
+  WatchlistItem,
+  WatchlistScope,
+} from 'dsh-invest/client/service';
+
+/** 路由前缀（与核心 `/dsh-invest` 分开，插件可独立卸载）。 */
+export const DYNAMIC_PREFIX = '/dsh-invest-watchlist';
+
+/** 请求体上限（候选池远小于它）。 */
+export const DYNAMIC_BODY_LIMIT = 1024 * 1024;
+
+/** 候选池上限：给模型足够选择，又不把上下文打爆。 */
+export const DYNAMIC_CANDIDATE_LIMIT = 400;
+
+/** 一次最多写入的标的数。 */
+export const DYNAMIC_SELECTION_LIMIT = 60;
+
+/** 模型信息。 */
+export interface DynamicModelInfo {
+  readonly provider: string;
+  readonly id: string;
+  readonly name: string;
+}
+
+/** 一个候选（真实行情）。 */
+export interface DynamicCandidate {
+  readonly instrumentId: string;
+  readonly code?: string;
+  readonly name?: string;
+  readonly price?: number;
+  readonly pct?: number;
+  readonly amount?: number;
+}
+
+/** 创建/运行请求。 */
+export interface DynamicRunInput {
+  readonly name?: string;
+  readonly prompt: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly autoRefresh: boolean;
+  readonly intervalSec: number;
+  readonly groupId?: string;
+  readonly candidates: readonly DynamicCandidate[];
+}
+
+/** host 半依赖。 */
+export interface DynamicHostDeps {
+  readonly service: WatchlistHostService;
+  readonly llm?: LlmLike;
+  readonly sessions?: SessionsLike;
+  readonly defaultModel?: { readonly provider: string; readonly model: string };
+  readonly warn?: (message: string) => void;
+}
+
+/** llm 服务的最小切面（结构类型，不依赖宿主包）。 */
+export interface LlmLike {
+  listProviders(): Array<{ id: string; name: string }>;
+  listModels(provider: string): Promise<Array<{ provider?: string; id: string; name: string }>>;
+  stream(options: Record<string, unknown>): AsyncIterable<Record<string, unknown>>;
+}
+
+/** sessions 服务的最小切面。 */
+export interface SessionsLike {
+  get(id: string): { header?: { cwd?: unknown } } | undefined;
+}
+
+/** 请求/响应面。 */
+export interface DynamicRequestLike {
+  readonly url?: string;
+  readonly method?: string;
+  readonly headers?: Record<string, string | string[] | undefined>;
+  readonly socket?: { readonly remoteAddress?: string };
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+  destroy?(): void;
+}
+
+export interface DynamicResponseLike {
+  statusCode: number;
+  setHeader(name: string, value: string): void;
+  end(body?: string): void;
+}
+
+/** 作用域解析失败。 */
+export class DynamicScopeError extends Error {}
+
+/** 只允许本机。 */
+export function isLoopback(req: DynamicRequestLike): boolean {
+  const address = req.socket?.remoteAddress ?? '';
+  return address === '127.0.0.1' || address === '::1'
+    || address === '::ffff:127.0.0.1' || address === '::ffff:7f00:1';
+}
+
+/** 发 JSON。 */
+function send(res: DynamicResponseLike, status: number, body: unknown): void {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  res.end(JSON.stringify(body));
+}
+
+/** 读 body（带硬上限）。 */
+async function readBody(req: DynamicRequestLike): Promise<string | undefined> {
+  if (typeof req.on !== 'function') return undefined;
+  const on = req.on.bind(req);
+  return new Promise((resolve) => {
+    let size = 0;
+    let done = false;
+    const chunks: Uint8Array[] = [];
+    const finish = (value: string | undefined): void => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    on('data', (chunk: unknown) => {
+      const bytes = chunk instanceof Uint8Array
+        ? chunk
+        : new TextEncoder().encode(typeof chunk === 'string' ? chunk : String(chunk));
+      size += bytes.byteLength;
+      if (size > DYNAMIC_BODY_LIMIT) { finish(undefined); return; }
+      chunks.push(bytes);
+    });
+    on('end', () => {
+      const merged = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+      finish(new TextDecoder().decode(merged));
+    });
+    on('error', () => finish(undefined));
+    on('aborted', () => finish(undefined));
+  });
+}
+
+/** 从 header 取第一个值。 */
+function headerOf(req: DynamicRequestLike, name: string): string | undefined {
+  const raw = req.headers?.[name];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+/** 由 session 解析 scope；`?scope=global` 走全局。 */
+export function scopeFor(req: DynamicRequestLike, sessions: SessionsLike | undefined): WatchlistScope {
+  const url = new URL(req.url ?? '/', 'http://dsh-invest.local');
+  if (url.searchParams.get('scope') === 'global') return { kind: 'global' };
+  const sessionId = headerOf(req, 'x-dsh-invest-session');
+  if (sessionId === undefined) throw new DynamicScopeError('缺少 x-dsh-invest-session');
+  const session = sessions?.get(sessionId);
+  const cwd = session?.header?.cwd;
+  if (typeof cwd !== 'string' || cwd.trim() === '') throw new DynamicScopeError('会话没有工作区 cwd');
+  return { kind: 'workspace', workspace: cwd };
+}
+
+/** 校验动态 group 输入。 */
+function normalizeInput(raw: unknown): { input: DynamicRunInput } | { error: string } {
+  if (typeof raw !== 'object' || raw === null) return { error: '请求体必须是对象' };
+  const body = raw as Record<string, unknown>;
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  if (prompt === '' || prompt.length > 4_000) return { error: 'prompt 不能为空且不超过 4000 字符' };
+  const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
+  const model = typeof body.model === 'string' ? body.model.trim() : '';
+  if (provider === '' || model === '') return { error: 'provider/model 不能为空' };
+  if (typeof body.autoRefresh !== 'boolean') return { error: 'autoRefresh 必须是布尔值' };
+  const intervalSec = typeof body.intervalSec === 'number' && Number.isFinite(body.intervalSec)
+    ? Math.floor(body.intervalSec)
+    : Number.NaN;
+  if (!Number.isFinite(intervalSec) || intervalSec < 60 || intervalSec > 30 * 86_400) {
+    return { error: 'intervalSec 必须在 60 秒到 30 天之间' };
+  }
+  if (!Array.isArray(body.candidates)) return { error: 'candidates 必须是数组' };
+  const candidates = body.candidates.flatMap((entry): DynamicCandidate[] => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const item = entry as Record<string, unknown>;
+    const instrumentId = typeof item.instrumentId === 'string' ? item.instrumentId.trim() : '';
+    if (instrumentId === '') return [];
+    return [{
+      instrumentId,
+      ...(typeof item.code === 'string' ? { code: item.code } : {}),
+      ...(typeof item.name === 'string' ? { name: item.name } : {}),
+      ...(typeof item.price === 'number' && Number.isFinite(item.price) ? { price: item.price } : {}),
+      ...(typeof item.pct === 'number' && Number.isFinite(item.pct) ? { pct: item.pct } : {}),
+      ...(typeof item.amount === 'number' && Number.isFinite(item.amount) ? { amount: item.amount } : {}),
+    }];
+  }).slice(0, DYNAMIC_CANDIDATE_LIMIT);
+  if (candidates.length === 0) return { error: 'candidates 不能为空' };
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const groupId = typeof body.groupId === 'string' ? body.groupId.trim() : undefined;
+  return {
+    input: {
+      ...(name === '' ? {} : { name }),
+      prompt,
+      provider,
+      model,
+      autoRefresh: body.autoRefresh,
+      intervalSec,
+      ...(groupId === undefined || groupId === '' ? {} : { groupId }),
+      candidates,
+    },
+  };
+}
+
+/** 解析模型回复里的 JSON。 */
+function selectionOf(text: string, candidates: readonly DynamicCandidate[]): {
+  instruments: string[];
+  rationale?: string;
+} {
+  const cleaned = text.replace(/```(?:json)?/gi, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('模型没有返回 JSON');
+  let parsed: unknown;
+  try { parsed = JSON.parse(cleaned.slice(start, end + 1)); } catch { throw new Error('模型返回的 JSON 无法解析'); }
+  const record = parsed as Record<string, unknown>;
+  const raw = Array.isArray(record.symbols) ? record.symbols : [];
+  const byId = new Map(candidates.map((candidate) => [candidate.instrumentId, candidate]));
+  const byCode = new Map(candidates.flatMap((candidate) =>
+    candidate.code === undefined ? [] : [[candidate.code.toUpperCase(), candidate] as const]));
+  const instruments: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== 'string') continue;
+    const candidate = byId.get(value) ?? byCode.get(value.toUpperCase());
+    if (candidate !== undefined && !instruments.includes(candidate.instrumentId)) {
+      instruments.push(candidate.instrumentId);
+    }
+  }
+  const rationale = typeof record.reason === 'string' ? record.reason.slice(0, 1_000) : undefined;
+  return { instruments: instruments.slice(0, DYNAMIC_SELECTION_LIMIT), ...(rationale === undefined ? {} : { rationale }) };
+}
+
+/** 让宿主模型跑一次选股。 */
+export async function runSelection(
+  llm: LlmLike,
+  input: DynamicRunInput,
+): Promise<{ instruments: string[]; rationale?: string }> {
+  const rows = input.candidates.slice(0, 300).map((candidate) => ({
+    id: candidate.instrumentId,
+    code: candidate.code,
+    name: candidate.name,
+    price: candidate.price,
+    pct: candidate.pct,
+    amount: candidate.amount,
+  }));
+  const system = [
+    'You are a watchlist screener. Select instruments ONLY from the CANDIDATES list.',
+    'Never invent a symbol. If nothing matches, return an empty symbols array.',
+    'Return strictly JSON: {"symbols":["<instrumentId>"],"reason":"short rationale"}.',
+  ].join(' ');
+  const user = `USER QUERY:\n${input.prompt}\n\nCANDIDATES:\n${JSON.stringify(rows)}`;
+  let text = '';
+  for await (const chunk of llm.stream({
+    provider: input.provider,
+    model: input.model,
+    system,
+    messages: [{ role: 'user', content: [{ type: 'text', text: user }] }],
+    temperature: 0.2,
+    maxTokens: 1_200,
+  })) {
+    if (chunk['type'] === 'text-delta' && typeof chunk['text'] === 'string') text += chunk['text'];
+    if (chunk['type'] === 'finish') {
+      const reason = chunk['reason'] as { kind?: string; failure?: { message?: string } } | undefined;
+      if (reason?.kind === 'error' || reason?.kind === 'aborted') {
+        throw new Error(reason.failure?.message ?? `模型结束:${reason.kind}`);
+      }
+    }
+  }
+  return selectionOf(text, input.candidates);
+}
+
+/** 模型目录缓存。 */
+let modelCache: { at: number; models: DynamicModelInfo[] } | undefined;
+
+/** 列模型。 */
+export async function listModels(llm: LlmLike | undefined): Promise<DynamicModelInfo[]> {
+  if (llm === undefined) return [];
+  if (modelCache !== undefined && Date.now() - modelCache.at < 60_000) return modelCache.models;
+  const providers = llm.listProviders();
+  const models: DynamicModelInfo[] = [];
+  for (const provider of providers) {
+    try {
+      const list = await llm.listModels(provider.id);
+      for (const model of list) {
+        models.push({
+          provider: model.provider ?? provider.id,
+          id: model.id,
+          name: model.name,
+        });
+      }
+    } catch {
+      /* 某个 provider 没配好：继续列其它模型 */
+    }
+  }
+  if (models.length > 0) modelCache = { at: Date.now(), models };
+  return models;
+}
+
+/** 生成稳定 group id。 */
+export function dynamicGroupId(now: number): string {
+  return `g-dyn-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** 替换 group 的 items（只动这个 group）。 */
+export function replaceGroupItems(
+  document: WatchlistDocument,
+  groupId: string,
+  instrumentIds: readonly string[],
+  now: number,
+): WatchlistItem[] {
+  const kept = document.items.filter((item) => item.groupId !== groupId);
+  const added: WatchlistItem[] = instrumentIds.map((instrumentId, index) => ({
+    id: `m-dyn-${now.toString(36)}-${index}`,
+    instrumentId: instrumentId as never,
+    groupId,
+    order: index,
+    addedAt: now,
+    origin: 'dynamic',
+  }));
+  return [...kept, ...added];
+}
+
+/** 生成动态 group。 */
+export function dynamicGroup(
+  id: string,
+  name: string,
+  order: number,
+  input: DynamicRunInput,
+  patch: Partial<WatchlistDynamicGroup> = {},
+): WatchlistGroup {
+  return {
+    id,
+    name,
+    parentId: null,
+    order,
+    color: 'accent',
+    dynamic: {
+      prompt: input.prompt,
+      provider: input.provider,
+      model: input.model,
+      autoRefresh: input.autoRefresh,
+      intervalSec: input.intervalSec,
+      ...patch,
+    },
+  };
+}
+
+/** 运行一次并写回 group。 */
+export async function runDynamic(
+  deps: DynamicHostDeps,
+  scope: WatchlistScope,
+  input: DynamicRunInput,
+  existingGroupId?: string,
+): Promise<{ document: WatchlistDocument; groupId: string }> {
+  const read = await deps.service.get(scope);
+  if (!read.ok) throw new Error(read.message ?? read.code);
+  const document = read.document;
+  const now = Date.now();
+  const groupId = existingGroupId ?? input.groupId ?? dynamicGroupId(now);
+  const existing = document.groups.find((group) => group.id === groupId);
+  if (existingGroupId !== undefined && existing === undefined) throw new Error('动态分组不存在');
+  const baseGroup = existing ?? dynamicGroup(
+    groupId,
+    input.name ?? input.prompt.slice(0, 28),
+    document.groups.length,
+    input,
+  );
+  const running: WatchlistGroup = {
+    ...baseGroup,
+    dynamic: {
+      ...(baseGroup.dynamic ?? {
+        prompt: input.prompt,
+        provider: input.provider,
+        model: input.model,
+        autoRefresh: input.autoRefresh,
+        intervalSec: input.intervalSec,
+      }),
+      prompt: input.prompt,
+      provider: input.provider,
+      model: input.model,
+      autoRefresh: input.autoRefresh,
+      intervalSec: input.intervalSec,
+      lastRunAt: now,
+      lastStatus: 'running',
+    },
+  };
+  try {
+    if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
+    const selection = await runSelection(deps.llm, input);
+    const { lastError: _previousError, ...dynamicBase } = running.dynamic!;
+    const completed: WatchlistGroup = {
+      ...running,
+      dynamic: {
+        ...dynamicBase,
+        lastStatus: 'ok',
+        lastRunAt: Date.now(),
+        ...(selection.rationale === undefined ? {} : { rationale: selection.rationale }),
+      },
+    };
+    let baseDocument = document;
+    let baseRevision = document.revision;
+    for (let attempt = 0; ; attempt += 1) {
+      // 每次重试都基于**最新文档**重建:只替换目标分组,不覆盖其它分组的新增。
+      const groups = existing === undefined
+        ? [...baseDocument.groups, completed]
+        : baseDocument.groups.map((group) => group.id === groupId ? completed : group);
+      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now());
+      const commit = await deps.service.commit(scope, [{
+        kind: 'patch',
+        patch: { groups, items },
+      }], baseRevision);
+      if (commit.ok) return { document: commit.document, groupId };
+      if (commit.code !== 'stale-revision' || attempt >= 2) throw new Error(commit.message ?? commit.code);
+      const fresh = await deps.service.get(scope);
+      if (!fresh.ok) throw new Error(fresh.message ?? fresh.code);
+      baseDocument = fresh.document;
+      baseRevision = fresh.document.revision;
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const failed: WatchlistGroup = {
+      ...running,
+      dynamic: {
+        ...running.dynamic!,
+        lastStatus: 'error',
+        lastRunAt: Date.now(),
+        lastError: message.slice(0, 1_000),
+      },
+    };
+    // 新建失败不落一个空 group：用户看到的是「创建失败」，不是一条坏的分组。
+    if (existing !== undefined) {
+      const groups = document.groups.map((group) => group.id === groupId ? failed : group);
+      const commit = await deps.service.commit(scope, [{ kind: 'patch', patch: { groups } }], document.revision);
+      if (!commit.ok) deps.warn?.(`动态分组失败状态未写入:${commit.message}`);
+    }
+    throw error;
+  }
+}
+
+/** 路由处理。 */
+export async function handleDynamicRoute(
+  req: DynamicRequestLike,
+  res: DynamicResponseLike,
+  deps: DynamicHostDeps,
+): Promise<boolean> {
+  const url = new URL(req.url ?? '/', 'http://dsh-invest.local');
+  if (!url.pathname.startsWith(`${DYNAMIC_PREFIX}/dynamic/`)) return false;
+  if (!isLoopback(req)) { send(res, 403, { code: 'forbidden', message: '动态分组路由只允许本机访问。' }); return true; }
+  const method = (req.method ?? 'GET').toUpperCase();
+  const route = url.pathname.slice(`${DYNAMIC_PREFIX}/dynamic/`.length);
+  if (route === 'models') {
+    if (method !== 'GET') { send(res, 405, { code: 'method-not-allowed' }); return true; }
+    const models = await listModels(deps.llm);
+    const preferred = deps.defaultModel;
+    send(res, 200, {
+      models,
+      ...(preferred === undefined ? {} : {
+        default: { provider: preferred.provider, id: preferred.model },
+      }),
+    });
+    return true;
+  }
+  if (route !== 'create' && route !== 'run') { send(res, 404, { code: 'not-found' }); return true; }
+  if (method !== 'POST') { send(res, 405, { code: 'method-not-allowed' }); return true; }
+  const text = await readBody(req);
+  if (text === undefined) { send(res, 413, { code: 'too-large' }); return true; }
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { send(res, 400, { code: 'bad-json' }); return true; }
+  const parsed = normalizeInput(raw);
+  if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }
+  let scope: WatchlistScope;
+  try { scope = scopeFor(req, deps.sessions); } catch (error) {
+    send(res, 400, { code: 'bad-scope', message: error instanceof Error ? error.message : String(error) });
+    return true;
+  }
+  try {
+    const result = await runDynamic(deps, scope, parsed.input, route === 'run' ? parsed.input.groupId : undefined);
+    send(res, 200, result);
+  } catch (error) {
+    send(res, 502, { code: 'dynamic-failed', message: error instanceof Error ? error.message : String(error) });
+  }
+  return true;
+}
