@@ -330,6 +330,15 @@ async function typeInto(element: Element, value: string): Promise<void> {
   });
 }
 
+/** 设置受控 textarea 的值并触发 React。 */
+async function typeIntoTextarea(element: Element, value: string): Promise<void> {
+  await flush(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    setter?.call(element, value);
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 /** 设置受控 select 的值并触发 React。 */
 async function choose(element: Element, value: string): Promise<void> {
   await flush(() => {
@@ -497,9 +506,12 @@ describe('顶栏', () => {
     const labels = [...(toolbar?.querySelectorAll('button') ?? [])].map((one) => one.getAttribute('aria-label'));
     expect(labels).toEqual([
       DICT_EN['surface.groups'],
+      DICT_EN['filter.title'],
       DICT_EN['chrome.refresh'],
       DICT_EN['chrome.columns'],
       DICT_EN['chrome.more'],
+      DICT_EN['batch.open'],
+      DICT_EN['tableSettings.title'],
     ]);
     for (const key of ['chrome.import', 'chrome.export', 'chrome.reset', 'chrome.openWindow'] as const) {
       expect(view.query(`[aria-label="${DICT_EN[key]}"]`)).toBeNull();
@@ -1700,5 +1712,77 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*color: var\(--dsw-alias-state-error-primary, #f6465d\)/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*border-color: var\(--dsw-alias-state-error-primary, #f6465d\)/);
     expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*var\(--wl-up\)/);
+  });
+});
+
+
+describe('批量加入', () => {
+  it('+ 打开多行输入,一次 PUT 加入多个代码并去重', async () => {
+    const fake = makeFetch();
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    const dialog = document.querySelector('[data-testid="batch-dialog"]');
+    expect(dialog).not.toBeNull();
+    const input = document.querySelector('[data-testid="batch-input"]');
+    expect(input).not.toBeNull();
+    await typeIntoTextarea(input!, 'ETHUSDT\nSOLUSDT, ETHUSDT');
+    await flush(async () => { await Promise.resolve(); });
+    const submit = document.querySelector('[data-testid="batch-submit"]') as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    await click(submit);
+    await flush(async () => { await Promise.resolve(); });
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({
+      ops: [{
+        kind: 'add',
+        items: [
+          { instrumentId: 'binance:ETHUSDT', groupId: 'g1' },
+          { instrumentId: 'binance:SOLUSDT', groupId: 'g1' },
+        ],
+      }],
+    });
+    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('2'));
+    expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
+    view.unmount();
+  });
+});
+
+describe('筛选菜单', () => {
+  it('资产类别与交易所筛选真的改变行数', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'filter-button'));
+    expect(document.querySelector('[data-testid="filter-menu"]')).not.toBeNull();
+    await click(document.querySelector('[data-filter="asset:stocks"]'));
+    expect(view.query('[data-testid="rows"]')?.textContent).toBe('2');
+    await click(document.querySelector('[data-filter="asset:crypto"]'));
+    expect(view.query('[data-testid="rows"]')?.textContent ?? '0').toBe('0');
+    await click(document.querySelector('[data-filter="asset:all"]'));
+    await click(document.querySelector('[data-filter="venue:cn"]'));
+    expect(view.query('[data-testid="rows"]')?.textContent).toBe('2');
+    view.unmount();
+  });
+});
+
+describe('表格设置', () => {
+  it('打开设置,切外观,并在工具栏开关后隐藏分组控件', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'table-settings-button'));
+    const dialog = document.querySelector('[data-testid="watchlist-surface"] .dsh-invest-watchlist-settings')
+      ?? document.querySelector('.dsh-invest-watchlist-settings');
+    expect(dialog).not.toBeNull();
+    await click([...document.querySelectorAll('button')].find((one) => one.textContent === DICT_EN['tableSettings.hotbar']));
+    const groupToggle = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
+      .find((row) => row.textContent?.includes(DICT_EN['surface.groups']))
+      ?.querySelector('input');
+    expect(groupToggle).not.toBeNull();
+    await click(groupToggle);
+    await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
+    expect(part(view, 'watchlist-surface')?.className).toContain('hotbar-no-group');
+    view.unmount();
   });
 });
