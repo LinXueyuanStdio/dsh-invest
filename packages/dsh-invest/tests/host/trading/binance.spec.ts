@@ -42,7 +42,7 @@ describe('Binance Spot executor', () => {
     await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
       clientOrderId: 'c1', qty: 0.01, price: 60000, notional: 600, at: 1000, venueOrderId: 7,
     });
-    const call = calls[0]!;
+    const call = calls.find((entry) => entry.init?.method === 'POST')!;
     expect(call.url.startsWith('https://testnet.binance.vision/api/v3/order?')).toBe(true);
     expect(call.init?.method).toBe('POST');
     expect(call.init?.headers?.['X-MBX-APIKEY']).toBe('key');
@@ -63,7 +63,7 @@ describe('Binance Spot executor', () => {
       now: () => 1,
     });
     await executor.place({ ...intent, qty: 1, limitPrice: 2 }, account('live', { live: 'MY_KEY' }));
-    expect(urls[0]!.startsWith('https://api.binance.com/api/v3/order?')).toBe(true);
+    expect(urls.some((url) => url.startsWith('https://api.binance.com/api/v3/order?'))).toBe(true);
   });
 
   it('rejects a missing credential and an unfilled order', async () => {
@@ -84,6 +84,61 @@ describe('Binance Spot executor', () => {
     await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
   });
 
+  it('normalizes quantity and price to exchange filters', async () => {
+    let orderUrl = '';
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url, init) => {
+        if (url.includes('/api/v3/exchangeInfo')) {
+          return reply({ symbols: [{ filters: [
+            { filterType: 'LOT_SIZE', stepSize: '0.001', minQty: '0.001' },
+            { filterType: 'PRICE_FILTER', tickSize: '0.1' },
+            { filterType: 'NOTIONAL', minNotional: '5' },
+          ] }] });
+        }
+        orderUrl = url;
+        return reply({ status: 'FILLED', executedQty: '0.012', cummulativeQuoteQty: '720' });
+      },
+    });
+    await expect(executor.place({ ...intent, qty: 0.0123, limitPrice: 60000.05 }, account('testnet'))).resolves.toMatchObject({ qty: 0.012 });
+    const query = new URL(orderUrl).searchParams;
+    expect(query.get('quantity')).toBe('0.012');
+    expect(query.get('price')).toBe('60000.0');
+    await expect(executor.place({ ...intent, qty: 0.0005, limitPrice: 60000 }, account('testnet'))).rejects.toThrow('binance-order-too-small');
+  });
+
+  it('tolerates malformed exchange filters and enforces minNotional', async () => {
+    let minNotional = '5';
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url, init) => {
+        if (url.includes('/api/v3/exchangeInfo')) {
+          return reply({ symbols: [{ filters: [
+            null,
+            { filterType: 'LOT_SIZE', minQty: '0.001' },
+            { filterType: 'LOT_SIZE', stepSize: 'abc' },
+            { filterType: 'LOT_SIZE', stepSize: '0' },
+            { filterType: 'PRICE_FILTER' },
+            { filterType: 'NOTIONAL', minNotional },
+          ] }] });
+        }
+        if (init?.method === 'POST') return reply({ status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' });
+        return reply({ balances: [{}], openOrders: [] });
+      },
+    });
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({ qty: 0.01 });
+    minNotional = '1000';
+    const strict = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url, init) => {
+        if (url.includes('/api/v3/exchangeInfo')) return reply({ symbols: [{ filters: [{ filterType: 'NOTIONAL', minNotional: '1000' }] }] });
+        if (init?.method === 'POST') return reply({ status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' });
+        return reply({});
+      },
+    });
+    await expect(strict.place(intent, account('testnet'))).rejects.toThrow('binance-order-too-small');
+  });
+
   it('cancels the remainder of a partial fill and keeps the filled qty', async () => {
     const methods: string[] = [];
     const executor = createBinanceExecutor({
@@ -96,7 +151,7 @@ describe('Binance Spot executor', () => {
       },
     });
     await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({ qty: 0.005, price: 60000, notional: 300 });
-    expect(methods).toEqual(['POST', 'DELETE']);
+    expect(methods.filter((method) => method !== 'GET')).toEqual(['POST', 'DELETE']);
   });
 
   it('surfaces a Binance API error', async () => {
@@ -225,6 +280,13 @@ describe('Binance Spot executor', () => {
     });
     await expect(executor.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable', message: 'binance probe failed' });
     await expect(executor.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'binance reconcile failed' });
+  });
+
+  it('requires credentials for snapshots and order queries', async () => {
+    const executor = createBinanceExecutor({ env: {}, fetch: async () => reply({}) });
+    await expect(executor.snapshot?.(account('testnet'))).rejects.toThrow('binance-credentials-missing');
+    await expect(executor.openOrders?.(account('testnet'))).rejects.toThrow('binance-credentials-missing');
+    await expect(executor.cancel?.(account('testnet'), 'c1')).rejects.toThrow('binance-credentials-missing');
   });
 
   it('probes, reconciles and explains missing credentials', async () => {
