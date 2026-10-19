@@ -52,6 +52,8 @@ export interface OrderGateDeps {
   readonly now?: () => number;
   /** 重启后从 journal 恢复的已成交订单。 */
   readonly seen?: ReadonlyArray<{ readonly clientOrderId: string; readonly fill: unknown }>;
+  /** 重启后仍处于 unknown 的订单；重试前必须先对账。 */
+  readonly unknowns?: readonly string[];
 }
 
 /** 失败。 */
@@ -68,6 +70,7 @@ export function createOrderGate(deps: OrderGateDeps) {
   const now = deps.now ?? (() => Date.now());
   const seen = new Map<string, unknown>();
   for (const item of deps.seen ?? []) seen.set(item.clientOrderId, item.fill);
+  const unknowns = new Set(deps.unknowns ?? []);
 
   function riskInput(input: PlaceOrderInput): RiskInput {
     return {
@@ -114,6 +117,7 @@ export function createOrderGate(deps: OrderGateDeps) {
       if (input.intent.runId !== input.run.id || input.intent.accountId !== input.account.id) {
         return failure('bad-args', 'intent does not belong to this run/account');
       }
+      if (unknowns.has(input.intent.clientOrderId)) return failure('order-unknown', 'previous attempt is unknown; reconcile before retrying');
       const duplicate = seen.get(input.intent.clientOrderId);
       if (duplicate !== undefined) return { ok: true, fill: duplicate, duplicate: true };
 
@@ -142,6 +146,16 @@ export function createOrderGate(deps: OrderGateDeps) {
         fill = await deps.executor.place(input.intent, input.account);
       } catch (error) {
         const code = error instanceof Error ? error.message : 'execution-failed';
+        /*
+         * 网络层失败不等于交易所拒绝：请求可能已经到了交易所。把它记成 unknown，
+         * 保留 clientOrderId，重启/重试时先对账，绝不自动重发。
+         */
+        if (/fetch failed|network|timeout|timed out|econn|etimedout|aborted|socket/i.test(code)) {
+          await deps.journal.append('transactions', { type: 'order-unknown', intent: input.intent, error: code });
+          unknowns.add(input.intent.clientOrderId);
+          await audit('order_unknown', input, verdict);
+          return failure('order-unknown', code);
+        }
         await audit('order_rejected', input, verdict);
         return failure(code, code);
       }

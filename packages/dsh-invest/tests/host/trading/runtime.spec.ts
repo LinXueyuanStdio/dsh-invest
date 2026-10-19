@@ -786,6 +786,36 @@ describe('trading runtime', () => {
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
   });
 
+  it('does not resend an unknown order after a restart', async () => {
+    let calls = 0;
+    runtime.executors.register({
+      id: 'flaky', modes: ['testnet'],
+      async place() { calls += 1; throw new Error('fetch failed'); },
+    });
+    const base = account();
+    const external = parseAccount({ ...base, id: 'flaky1', executorId: 'flaky', mode: 'testnet' });
+    if (!external.ok) throw new Error(external.message);
+    await runtime.accounts.create(external.value, 0);
+    const portfolio = parsePortfolio({ id: 'pfflaky', name: 'Flaky', slug: 'flaky', accountIds: ['flaky1'], activeAccountId: 'flaky1' });
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    await runtime.portfolios.create(portfolio.value, 0);
+    const run = await runtime.createRun({ portfolioId: 'pfflaky', accountId: 'flaky1', name: 'flaky', slug: 'flaky' });
+    await runtime.startRun(run.id);
+    const intentInput = {
+      runId: run.id, approval: 'allowed-once' as const,
+      intent: { clientOrderId: 'unknown-1', runId: run.id, accountId: 'flaky1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' },
+    };
+    await expect(runtime.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    expect(calls).toBe(1);
+
+    const restarted = createTradingRuntime({ root, now: () => 1000 });
+    await restarted.recover();
+    restarted.executors.register({ id: 'flaky', modes: ['testnet'], async place() { calls += 1; throw new Error('must not resend'); } });
+    await restarted.startRun(run.id);
+    await expect(restarted.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    expect(calls).toBe(1);
+  });
+
   it('writes external account snapshots into the run result', async () => {
     runtime.executors.register({
       id: 'simx', modes: ['testnet'],
