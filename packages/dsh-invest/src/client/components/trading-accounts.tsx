@@ -205,6 +205,7 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
   const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
   const [credentials, setCredentials] = useState<Secrets>({});
   const [editing, setEditing] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const executor = executors.find((item) => item.id === executorId);
 
   function changeMode(next: TradingAccount['mode']): void {
@@ -250,9 +251,13 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
           <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {account.state === undefined ? t('trading.account.state.none') : t(`trading.account.state.${account.state}`)}</span>
         </span>
         <span className="dsh-invest-trade-actions">
-          <button type="button" onClick={() => { setEditing(true); }}><Pencil size={11} aria-hidden="true" /> {t('trading.account.edit')}</button>
-          <button type="button" disabled={busy} onClick={onTest}>{t('trading.account.test')}</button>
-          <button type="button" disabled={busy} onClick={onRemove}>{t('trading.account.remove')}</button>
+          <button type="button" onClick={() => { setConfirmingRemove(false); setEditing(true); }}><Pencil size={11} aria-hidden="true" /> {t('trading.account.edit')}</button>
+          <button type="button" disabled={busy} onClick={() => { setConfirmingRemove(false); onTest(); }}>{t('trading.account.test')}</button>
+          <button type="button" className={confirmingRemove ? 'is-danger' : undefined} disabled={busy} onClick={() => {
+            if (!confirmingRemove) { setConfirmingRemove(true); return; }
+            setConfirmingRemove(false);
+            onRemove();
+          }}>{t(confirmingRemove ? 'trading.account.confirmRemove' : 'trading.account.remove')}</button>
         </span>
       </div>
       {editing ? (
