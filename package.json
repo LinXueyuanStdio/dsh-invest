@@ -16,9 +16,14 @@
     "check:all": "pnpm run build:all && pnpm --filter dsh-invest run check:all && pnpm --filter dsh-invest-pine run check:all && pnpm --filter dsh-invest-watchlist run check:all",
     "dev:watch": "pnpm --filter dsh-invest run dev:watch",
     "dev:web": "pnpm --filter dsh-invest run dev:web",
-    "dev:register": "pnpm --filter dsh-invest run dev:register"
+    "dev:register": "pnpm --filter dsh-invest run dev:register",
+    "e2e": "pnpm run build:all && node scripts/e2e.mjs",
+    "e2e:run": "node scripts/e2e.mjs"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59.1"
   }
 }
