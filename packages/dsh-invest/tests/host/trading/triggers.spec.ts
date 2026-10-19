@@ -39,6 +39,13 @@ describe('trigger engine', () => {
     expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 0, at: 6 })).toEqual([]);
   });
 
+  it('matches venue-prefixed observations to bare symbols', () => {
+    const triggers = createTriggerEngine();
+    triggers.add(spec({ instrumentId: 'BINANCE:BTCUSDT' }));
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 99, at: 1 })).toEqual([]);
+    expect(triggers.observe({ instrumentId: 'BTC/USDT', price: 100, at: 2 })).toHaveLength(1);
+  });
+
   it('tracks fire count and last fired time', () => {
     const triggers = createTriggerEngine();
     triggers.add(spec({ cooldownMs: 0 }));
