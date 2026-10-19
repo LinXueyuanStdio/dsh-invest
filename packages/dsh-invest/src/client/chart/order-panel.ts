@@ -328,8 +328,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   const limitType = button(text('限价', 'Limit'), 'dsh-invest-order-type', () => {});
   limitType.disabled = true;
   limitType.dataset['active'] = 'true';
-  const advancedType = button('', 'dsh-invest-order-type', () => {});
-  advancedType.disabled = true;
+  const advancedType = button('', 'dsh-invest-order-type', () => { toggleAdvanced(); });
+  advancedType.dataset['testid'] = 'order-panel-advanced';
+  advancedType.setAttribute('aria-haspopup', 'menu');
+  advancedType.setAttribute('aria-expanded', 'false');
   advancedType.append(document.createTextNode(text('高级', 'Advanced')), iconOf(ChevronDown, 12));
   types.append(marketType, limitType, advancedType);
 
@@ -417,6 +419,42 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   slider.addEventListener('input', () => { applyPercent(Number(slider.value)); });
   sliderRow.append(slider, sliderLabel);
 
+  const tpSlRow = el('div', 'dsh-invest-order-option-row');
+  tpSlRow.dataset['testid'] = 'order-panel-tpsl';
+  tpSlRow.setAttribute('aria-disabled', 'true');
+  tpSlRow.title = text('当前执行器只支持限价单。', 'The executor only supports limit orders.');
+  tpSlRow.append(el('span', 'dsh-invest-order-option-label', text('止盈 / 止损', 'TP / SL')));
+  const tpSlPill = el('span', 'dsh-invest-order-option-pill', text('关闭', 'Off'));
+  tpSlPill.append(el('span', 'dsh-invest-order-option-dot'));
+  tpSlRow.append(tpSlPill);
+
+  const optionsRow = el('div', 'dsh-invest-order-option-row');
+  optionsRow.dataset['testid'] = 'order-panel-options';
+  optionsRow.setAttribute('aria-disabled', 'true');
+  optionsRow.title = text('当前执行器只支持限价单。', 'The executor only supports limit orders.');
+  optionsRow.append(el('span', 'dsh-invest-order-option-label', text('订单选项', 'Order options')));
+  const optionsMeta = el('span', 'dsh-invest-order-option-meta', text('可选', 'Optional'));
+  optionsMeta.append(iconOf(ChevronDown, 12));
+  optionsRow.append(optionsMeta);
+
+  const advancedMenu = el('div', 'dsh-invest-order-advanced-menu');
+  advancedMenu.dataset['testid'] = 'order-panel-advanced-menu';
+  advancedMenu.hidden = true;
+  advancedMenu.setAttribute('role', 'menu');
+  for (const [zh, en] of [
+    ['止损限价', 'Stop-Limit'],
+    ['止损市价', 'Stop-Market'],
+    ['止盈限价', 'Take-Profit Limit'],
+    ['止盈市价', 'Take-Profit Market'],
+    ['阶梯', 'Trailing'],
+  ] as const) {
+    const item = button(text(zh, en), 'dsh-invest-order-advanced-item', () => {});
+    item.disabled = true;
+    item.setAttribute('role', 'menuitem');
+    advancedMenu.append(item);
+  }
+  advancedMenu.append(el('p', 'dsh-invest-order-advanced-note', text('当前执行器只支持限价单。', 'The executor only supports limit orders.')));
+
   const summaryEl = el('section', 'dsh-invest-order-summary');
   const summaryHead = el('div', 'dsh-invest-order-summary-head');
   const summaryTitle = el('strong', 'dsh-invest-order-summary-title', text('摘要', 'Summary'));
@@ -474,10 +512,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   footer.append(connectButton, submit);
 
   const scroll = el('div', 'dsh-invest-order-scroll');
-  scroll.append(head, accountRow, accountHint, types, sides, priceCard, amountCard, percents, sliderRow);
+  scroll.append(head, accountRow, accountHint, types, sides, priceCard, amountCard, percents, sliderRow, tpSlRow, optionsRow);
   const bottom = el('div', 'dsh-invest-order-bottom');
   bottom.append(status, approval, summaryEl, footer);
-  root.append(scroll, bottom);
+  root.append(scroll, bottom, advancedMenu);
 
   /*
    * Vela 的 panel body 自带 8px padding 和它自己的主题底色。下单面板要像 Binance
@@ -951,6 +989,45 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     }
   }
 
+  /** 高级订单类型菜单:视觉上对齐 Binance,当前执行器只支持限价,所以项都禁用。 */
+  function closeAdvanced(): void {
+    if (advancedMenu.hidden) return;
+    advancedMenu.hidden = true;
+    delete advancedType.dataset['open'];
+    advancedType.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', onAdvancedPointer, true);
+    document.removeEventListener('keydown', onAdvancedKey, true);
+    scroll.removeEventListener('scroll', closeAdvanced);
+  }
+
+  function onAdvancedPointer(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (advancedMenu.contains(target) || advancedType.contains(target)) return;
+    closeAdvanced();
+  }
+
+  function onAdvancedKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape') closeAdvanced();
+  }
+
+  function toggleAdvanced(): void {
+    if (!advancedMenu.hidden) {
+      closeAdvanced();
+      return;
+    }
+    const host = root.getBoundingClientRect();
+    const box = advancedType.getBoundingClientRect();
+    advancedMenu.style.left = `${Math.max(8, box.left - host.left)}px`;
+    advancedMenu.style.top = `${box.bottom - host.top + 4}px`;
+    advancedMenu.hidden = false;
+    advancedType.dataset['open'] = 'true';
+    advancedType.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', onAdvancedPointer, true);
+    document.addEventListener('keydown', onAdvancedKey, true);
+    scroll.addEventListener('scroll', closeAdvanced, { passive: true });
+  }
+
   /**
    * 把标的同步到最新的上下文。
    *
@@ -967,6 +1044,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       ? live
       : (typeof market === 'string' ? market : '');
     if (next === '' || next === currentSymbol) return;
+    closeAdvanced();
     currentSymbol = next;
     instrumentId = instrumentOfSymbol(next);
     price = '';
@@ -1056,6 +1134,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       for (const dispose of chartDisposers) dispose();
       chartDisposers = [];
       stopTimer();
+      closeAdvanced();
       root.remove();
       panelShell?.classList.remove('dsh-invest-order-panel');
     },

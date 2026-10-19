@@ -28,6 +28,14 @@ test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ pa
     await expect(accountSelect).toBeVisible({ timeout: 20_000 });
   }
 
+  // 参考图 2:高级订单类型菜单。当前执行器只支持限价,所以项都置灰。
+  await panel.getByTestId('order-panel-advanced').click();
+  await expect(panel.getByTestId('order-panel-advanced-menu')).toBeVisible();
+  await expect(panel.getByTestId('order-panel-advanced-menu')).toContainText(/止损限价|Stop-Limit/);
+  await page.screenshot({ path: testInfo.outputPath('order-panel-advanced.png'), fullPage: true });
+  await page.keyboard.press('Escape');
+  await expect(panel.getByTestId('order-panel-advanced-menu')).toBeHidden();
+
   const accountId = await createPaperAccount(page, unique('E2E Vela Order'));
   await closeSettings(page);
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
