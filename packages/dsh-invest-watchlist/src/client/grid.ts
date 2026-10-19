@@ -21,6 +21,7 @@ import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 import type { GridColumnOptions } from './grid-vendor.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { Translate } from './i18n.ts';
+import { CRYPTO_ICON_DATA_URI } from './crypto-icons.ts';
 import {
   displayNameOf,
   quoteStatusKey,
@@ -523,9 +524,13 @@ function gridColumnOf(
             : `<span class="dsh-invest-watchlist-row-status is-${escapeHtml(status)}" role="img"`
               + ` aria-label="${escapeHtml(statusWord)}" title="${escapeHtml(statusWord)}"></span>`;
           const glyph = escapeHtml(assetGlyphOf(symbol));
+          const logo = CRYPTO_ICON_DATA_URI[symbol.toUpperCase()];
+          const mark = logo === undefined
+            ? `<span class="dsh-invest-watchlist-asset-icon asset-${escapeHtml(symbol.toLowerCase())}" aria-hidden="true">${glyph}</span>`
+            : `<span class="dsh-invest-watchlist-asset-icon is-logo" aria-hidden="true" style="background-image:url('${logo}')"></span>`;
           const title = name !== '' && name !== full ? ` title="${escapeHtml(name)}"` : '';
           return `<div class="dsh-invest-watchlist-symbol"${title}>`
-            + `<span class="dsh-invest-watchlist-asset-icon asset-${escapeHtml(symbol.toLowerCase())}" aria-hidden="true">${glyph}</span>`
+            + mark
             + `<span class="dsh-invest-watchlist-symbol-text">`
             + `<span class="dsh-invest-watchlist-name">${dot}${escapeHtml(symbol)}</span>`
             + (second === ''

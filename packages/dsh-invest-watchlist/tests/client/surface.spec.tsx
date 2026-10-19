@@ -987,6 +987,33 @@ describe('Vela 面板布局', () => {
     view.unmount();
     slot.remove();
   });
+
+  it('Vela 的 detailTarget 把详情停靠到 dockStrip,选中前整条收起', async () => {
+    makeFetch();
+    const slot = document.createElement('div');
+    const strip = document.createElement('div');
+    document.body.append(slot, strip);
+    strip.hidden = true;
+    const { view } = render({
+      showDetail: false,
+      showDetailHint: false,
+      showAddBar: false,
+      chromeTarget: slot,
+      detailTarget: strip,
+    });
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(strip.hidden).toBe(true);
+    await click(part(view, 'select-first'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(strip.hidden).toBe(false);
+    expect(strip.querySelector('.dsh-invest-watchlist-detail')).not.toBeNull();
+    expect(strip.querySelector('[data-testid="detail-title"]')?.textContent).not.toBe('');
+
+    view.unmount();
+    slot.remove();
+    strip.remove();
+  });
 });
 
 describe('视图弹层(列)', () => {
@@ -1745,7 +1772,7 @@ describe('表格样式契约', () => {
 
   it('列弹层 ~220px、一行一列;排序控件与样式都已删除', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-columns \{[^}]*width: 220px/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-check \{[^}]*grid-template-columns: 14px minmax\(0, 1fr\) 44px 20px 20px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-check \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\) 48px 24px 24px/);
     expect(WATCHLIST_CSS).not.toContain('.dsh-invest-watchlist-columns-sort');
     expect(WATCHLIST_CSS).not.toContain('.dsh-invest-watchlist-sort-select');
   });

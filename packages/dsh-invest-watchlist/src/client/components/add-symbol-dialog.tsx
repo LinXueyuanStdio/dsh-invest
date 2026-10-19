@@ -13,6 +13,7 @@ import type { WatchlistQuote } from 'dsh-invest/client/service';
 import type { WatchlistApi, WatchlistScopeKind } from '../api.ts';
 import type { Translate } from '../i18n.ts';
 import { formatPrice, sparkDataUri } from '../grid.ts';
+import { CRYPTO_ICON_SVG } from '../crypto-icons.ts';
 
 /** 一个可添加的标的。 */
 interface CatalogSymbol {
@@ -87,6 +88,17 @@ function venuesOf(symbol: CatalogSymbol): VenueRow[] {
 
 /** 资产图标(真实 logo 资源未随包分发时的稳定替代)。 */
 function AssetMark({ base, size = 28 }: { base: string; size?: number }): ReactElement {
+  const logo = CRYPTO_ICON_SVG[base.toUpperCase()];
+  if (logo !== undefined) {
+    return (
+      <span
+        className="dsh-invest-watchlist-asset-icon is-logo"
+        style={{ width: size, height: size }}
+        aria-hidden="true"
+        dangerouslySetInnerHTML={{ __html: logo }}
+      />
+    );
+  }
   const glyph = (() => {
     if (base === 'BTC') {
       return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#f7931a" /><text x="16" y="23" textAnchor="middle" fill="#fff" fontSize="19" fontWeight="700">₿</text></svg>;

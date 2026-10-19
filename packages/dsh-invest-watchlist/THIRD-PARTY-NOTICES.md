@@ -20,3 +20,11 @@ bundled.
 This package bundles icons from **Lucide** (<https://lucide.dev>),
 © Lucide Contributors, distributed under the ISC License. Only the icons used by
 the watchlist UI are included; they are not loaded from a CDN at runtime.
+
+## cryptocurrency-icons
+
+The token marks in the asset column are generated from **cryptocurrency-icons
+v0.18.1** (<https://github.com/atomiclabs/cryptocurrency-icons>), released under
+CC0-1.0. The SVGs are inlined into `src/client/crypto-icons.ts` by
+`scripts/gen-crypto-icons.mjs` at development time; the package is a
+devDependency and is not shipped at runtime.
