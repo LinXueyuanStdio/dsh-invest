@@ -1623,6 +1623,18 @@ const CSS = `
   background: var(--wl-bg-hover);
 }
 
+.dsh-invest-watchlist-settings-heading.has-action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dsh-invest-watchlist-settings-heading.has-action .dsh-invest-watchlist-settings-reset {
+  flex: none;
+  margin-top: 0;
+}
+
 .dsh-invest-watchlist-settings-heading h3 {
   margin: 0;
   font-size: 18px;
@@ -1722,7 +1734,61 @@ const CSS = `
   text-overflow: ellipsis;
 }
 
+.dsh-invest-watchlist-settings-column-tag {
+  flex: none;
+  padding: 2px 6px;
+  color: var(--wl-text-mute);
+  background: var(--wl-bg-soft);
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-settings-column-group h5 {
+  margin: 12px 0 4px;
+  color: var(--wl-text-mute);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-watchlist-settings-column.is-add {
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-settings-column-check {
+  flex: none;
+  color: var(--wl-accent);
+  font-size: 13px;
+}
+
+.dsh-invest-watchlist-settings-hint {
+  margin: 8px 0 0;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-settings-toggle small {
+  display: block;
+  margin-top: 2px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-settings-toggle.is-locked {
+  color: var(--wl-text-mute);
+}
+
+.dsh-invest-watchlist-settings-toggle.is-locked > svg {
+  flex: none;
+}
+
 .dsh-invest-watchlist-settings-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin-top: 10px;
   padding: 6px 10px;
   color: var(--wl-text-soft);
@@ -1830,6 +1896,11 @@ const CSS = `
 }
 
 /* 本地呈现开关 */
+.dsh-invest-watchlist-root.is-monochrome-icons .dsh-invest-watchlist-asset-icon {
+  filter: grayscale(1);
+  opacity: 0.8;
+}
+
 .dsh-invest-watchlist-root.is-hide-icons .dsh-invest-watchlist-asset-icon {
   display: none;
 }
@@ -2109,6 +2180,7 @@ const CSS = `
  * 基线差异很大,放在列设置这种三列网格里会把标签和宽度输入挤歪。
  */
 .dsh-invest-watchlist-check input[type='checkbox'],
+.dsh-invest-watchlist-settings-column input[type='checkbox'],
 .dsh-invest-watchlist-add-row input[type='checkbox'],
 .dsh-invest-watchlist-add-venue input[type='checkbox'] {
   appearance: none;
@@ -2128,6 +2200,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-check input[type='checkbox']:checked,
+.dsh-invest-watchlist-settings-column input[type='checkbox']:checked,
 .dsh-invest-watchlist-add-row input[type='checkbox']:checked,
 .dsh-invest-watchlist-add-venue input[type='checkbox']:checked {
   background: var(--wl-accent);
@@ -2135,6 +2208,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-check input[type='checkbox']:checked::after,
+.dsh-invest-watchlist-settings-column input[type='checkbox']:checked::after,
 .dsh-invest-watchlist-add-row input[type='checkbox']:checked::after,
 .dsh-invest-watchlist-add-venue input[type='checkbox']:checked::after {
   content: '';
@@ -2146,6 +2220,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-check input[type='checkbox']:focus-visible,
+.dsh-invest-watchlist-settings-column input[type='checkbox']:focus-visible,
 .dsh-invest-watchlist-add-row input[type='checkbox']:focus-visible,
 .dsh-invest-watchlist-add-venue input[type='checkbox']:focus-visible {
   outline: 2px solid var(--wl-accent);

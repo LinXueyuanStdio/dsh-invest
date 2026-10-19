@@ -454,6 +454,7 @@ function gridColumnOf(
   t: Translate,
   locale: string | undefined,
   pctKey: string | undefined,
+  fullNames: boolean,
 ): GridColumnOptions {
   const { contribution } = column;
   const id = contribution.id;
@@ -517,7 +518,8 @@ function gridColumnOf(
           const merged = venues !== '' && Number.isFinite(venueCount) && venueCount > 1
             ? t('rowMode.venues', { n: venueCount })
             : '';
-          const second = joinParts([full === symbol ? '' : full, market, quote, merged]);
+          const longName = fullNames && name !== '' && name !== full && name !== symbol ? name : '';
+          const second = joinParts([longName, full === symbol ? '' : full, market, quote, merged]);
           const statusWord = status === '' ? '' : t(quoteStatusKey(status as QuoteStatus));
           const dot = statusWord === ''
             ? ''
@@ -610,6 +612,7 @@ export function buildGridPayload(
   locale?: string,
   now: number = Date.now(),
   venueCounts?: ReadonlyMap<string, number>,
+  fullNames = false,
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
   const kindOf = (id: string): string => (isBuiltInColumnId(id) ? columnKind(id) : '');
@@ -681,7 +684,7 @@ export function buildGridPayload(
   return {
     data,
     columns: visible.map((column, index) => {
-      const built = gridColumnOf(column, t, locale, pctKey);
+      const built = gridColumnOf(column, t, locale, pctKey, fullNames);
       // 分组标题只会出现在第一列的值里;只有那一列需要认标记。
       if (index !== 0) return built;
       const base = built.cells?.formatter;

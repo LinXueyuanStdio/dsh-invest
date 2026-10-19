@@ -311,8 +311,25 @@ export function moveColumn(
   delta: -1 | 1,
 ): WatchlistView {
   const index = columns.findIndex((column) => column.contribution.id === id);
-  const target = index + delta;
-  if (index < 0 || target < 0 || target >= columns.length) {
+  return moveColumnTo(view, columns, id, index + delta);
+}
+
+/**
+ * 把一列移到指定下标(拖放用)。
+ * @param view - 旧视图。
+ * @param columns - 当前列。
+ * @param id - 列 id。
+ * @param target - 目标下标。
+ * @returns 新视图。
+ */
+export function moveColumnTo(
+  view: WatchlistView | undefined,
+  columns: readonly ResolvedColumn[],
+  id: string,
+  target: number,
+): WatchlistView {
+  const index = columns.findIndex((column) => column.contribution.id === id);
+  if (index < 0 || target < 0 || target >= columns.length || target === index) {
     return { sort: view?.sort ?? { key: 'order', dir: 'asc' }, columns: syncViewColumns(view, columns) };
   }
   const next = [...columns];
