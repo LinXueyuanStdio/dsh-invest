@@ -82,7 +82,6 @@ import {
   averagePctOf,
   displayNameOf,
   filterItems,
-  groupStats,
   quoteStatusKey,
   quoteStatusOf,
   sortItems,
@@ -96,7 +95,6 @@ import {
   type WatchlistSettingsStore,
 } from '../settings.ts';
 import { GridTable } from './grid-table.tsx';
-import { GroupTree, showAllRow } from './group-tree.tsx';
 import { DetailPanel } from './detail-panel.tsx';
 import { ContextMenu } from './context-menu.tsx';
 import {
@@ -406,6 +404,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(false);
+  /** `null` = 没在新建;字符串 = 正在输入的分组名。 */
+  const [groupDraft, setGroupDraft] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [toast, setToast] = useState<string | undefined>(undefined);
   /**
@@ -431,6 +432,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * body 上 —— 用键盘的人按 Esc 之后要能继续从「⋯」往下走。
    */
   const columnsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const groupButtonRef = useRef<HTMLButtonElement | null>(null);
+  const groupPanelRef = useRef<HTMLDivElement | null>(null);
   const columnsPanelRef = useRef<HTMLDivElement | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
   const morePanelRef = useRef<HTMLDivElement | null>(null);
@@ -442,8 +445,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setMoreOpen(false);
     if (returnFocus) moreButtonRef.current?.focus();
   }, []);
+  const closeGroup = useCallback((returnFocus: boolean): void => {
+    setGroupOpen(false);
+    setGroupDraft(null);
+    if (returnFocus) groupButtonRef.current?.focus();
+  }, []);
   useDismiss(columnsOpen, columnsPanelRef, columnsButtonRef, closeColumns);
   useDismiss(moreOpen, morePanelRef, moreButtonRef, closeMore);
+  useDismiss(groupOpen, groupPanelRef, groupButtonRef, closeGroup);
 
   const api = useMemo(() => createWatchlistApi({
     fetcher: browserFetch,
@@ -494,16 +503,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   const document = state.document;
   const groups = document?.groups ?? [];
-  const activeGroup = groupId === GROUP_ALL || groups.some((group) => group.id === groupId)
-    ? groupId
-    : GROUP_ALL;
   /*
-   * 只有一个分组时,「全部」与它就是同一批 membership,分组树不画那一行。过滤仍走
-   * 「全部」(空态文案才说「自选为空」而不是「这个分组里没有」),但树与下拉要指到
-   * 那个分组 —— 不能让选中态指着一个画不出来的哨兵 id。
+   * 只有一个分组时它就是「全部」:下拉不该把选中态指着一个不存在的哨兵,
+   * 用户看到的组名与计数才是真正的过滤条件。
    */
-  const soleGroup = groups.length === 1 ? groups[0] : undefined;
-  const shownGroup = activeGroup === GROUP_ALL && soleGroup !== undefined ? soleGroup.id : activeGroup;
+  const activeGroup = groupId === GROUP_ALL && groups.length === 1
+    ? groups[0]!.id
+    : groupId === GROUP_ALL || groups.some((group) => group.id === groupId)
+      ? groupId
+      : GROUP_ALL;
   const view = document?.view;
   const sort = view?.sort ?? { key: 'order', dir: 'asc' as const };
   /*
@@ -534,11 +542,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const filtered = filterItems(document, { q, groupId: activeGroup }, state.quotes);
     return sortItems(filtered, state.quotes, document.labels, sortKind, sort.dir);
   }, [document, q, activeGroup, state.quotes, sortKind, sort.dir]);
-
-  const stats = useMemo(
-    () => groupStats(document ?? { items: [], groups: [] }, state.quotes),
-    [document, state.quotes],
-  );
 
   const selectedItem = state.selected === null
     ? undefined
@@ -1008,7 +1011,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const showEmpty = items.length === 0;
   const emptyText = q.trim() !== ''
     ? t('surface.emptySearch', { q: q.trim() })
-    : activeGroup !== GROUP_ALL
+    : activeGroup !== GROUP_ALL && groups.length > 1
       ? t('surface.emptyGroup', { group: groups.find((group) => group.id === activeGroup)?.name ?? activeGroup })
       : t('surface.empty');
 
@@ -1192,21 +1195,86 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'aria-label': t('surface.search'),
     onChange: (event: { target: { value: string } }) => setQ(event.target.value),
   }),
-  createElement('select', {
-    className: 'dsh-invest-watchlist-group-select',
-    'data-testid': 'group-select',
-    'aria-label': t('surface.groups'),
-    title: t('surface.groups'),
-    value: shownGroup,
-    onChange: (event: { target: { value: string } }) => setGroupId(event.target.value),
-  },
-  showAllRow(groups)
-    ? createElement('option', { key: GROUP_ALL, value: GROUP_ALL }, t('group.all'))
-    : null,
-  ...groupOptions(groups).map((option) => createElement('option', {
-    key: option.id,
-    value: option.id,
-  }, option.label))),
+  createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor is-group-anchor' },
+    createElement('button', {
+      type: 'button',
+      ref: groupButtonRef,
+      className: `dsh-invest-watchlist-group-button${groupOpen ? ' is-open' : ''}`,
+      'data-testid': 'group-select',
+      'aria-label': t('surface.groups'),
+      'aria-expanded': groupOpen,
+      onClick: () => {
+        setGroupOpen((open) => !open);
+        setColumnsOpen(false);
+        setMoreOpen(false);
+      },
+    },
+    createElement('span', null, activeGroup === GROUP_ALL
+      ? t('group.all')
+      : (groups.find((group) => group.id === activeGroup)?.name ?? activeGroup)),
+    createElement('span', { className: 'dsh-invest-watchlist-group-count' }, String(items.length)),
+    createElement('span', { className: 'dsh-invest-watchlist-group-chevron', 'aria-hidden': 'true' }, '⌄')),
+    groupOpen
+      ? createElement('div', {
+        ref: groupPanelRef,
+        className: 'dsh-invest-watchlist-group-menu',
+        role: 'menu',
+        'aria-label': t('surface.groups'),
+      },
+      groups.length !== 1
+        ? createElement('button', {
+          type: 'button',
+          role: 'menuitemradio',
+          'data-group-id': GROUP_ALL,
+          'aria-checked': activeGroup === GROUP_ALL,
+          className: `dsh-invest-watchlist-group-menu-item${activeGroup === GROUP_ALL ? ' is-active' : ''}`,
+          onClick: () => { setGroupId(GROUP_ALL); closeGroup(false); },
+        }, createElement('span', null, t('group.all')),
+        createElement('span', null, String(document?.items.length ?? 0)))
+        : null,
+      ...groupOptions(groups).map((option) => createElement('button', {
+        key: option.id,
+        type: 'button',
+        role: 'menuitemradio',
+        'data-group-id': option.id,
+        'aria-checked': activeGroup === option.id,
+        className: `dsh-invest-watchlist-group-menu-item${activeGroup === option.id ? ' is-active' : ''}`,
+        onClick: () => { setGroupId(option.id); closeGroup(false); },
+      }, createElement('span', null, option.label),
+      createElement('span', null, String(document?.items.filter((item) => item.groupId === option.id).length ?? 0)))),
+      createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }),
+      groupDraft === null
+        ? createElement('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'dsh-invest-watchlist-group-menu-item is-action',
+          onClick: () => setGroupDraft(''),
+        }, `+ ${t('group.new')}`)
+        : createElement('input', {
+          className: 'dsh-invest-watchlist-group-new',
+          autoFocus: true,
+          value: groupDraft,
+          placeholder: t('group.namePlaceholder'),
+          'aria-label': t('group.namePlaceholder'),
+          onChange: (event: { target: { value: string } }) => setGroupDraft(event.target.value),
+          onKeyDown: (event: { key: string }) => {
+            if (event.key === 'Escape') { setGroupDraft(null); return; }
+            if (event.key !== 'Enter') return;
+            const name = groupDraft.trim();
+            if (name === '') return;
+            void store.createGroup(name).then((id) => {
+              setGroupDraft(null);
+              closeGroup(false);
+              if (id !== undefined) setGroupId(id);
+            });
+          },
+        }),
+      createElement('button', {
+        type: 'button',
+        role: 'menuitem',
+        className: 'dsh-invest-watchlist-group-menu-item is-action',
+        onClick: () => { closeGroup(false); void importDocument(); },
+      }, t('group.import'))) : null),
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-watchlist-icon-button',
@@ -1272,13 +1340,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }, t('surface.retry'))
     : null),
   createElement('div', { className: 'dsh-invest-watchlist-content' },
-    createElement(GroupTree, {
-      groups,
-      stats,
-      activeGroup: shownGroup,
-      t,
-      onSelect: (id: string) => setGroupId(id),
-    }),
     createElement('div', { className: 'dsh-invest-watchlist-main' },
       createElement('div', { className: 'dsh-invest-watchlist-table', ref: tableRef },
         showEmpty
@@ -1339,8 +1400,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClick: () => { void addDraft(); },
     }, t('surface.add'))),
   /* 页脚只剩 Highcharts 的署名(许可证要求);计数已经在状态行里,不再写第二遍。 */
-  createElement('div', { className: 'dsh-invest-watchlist-footer' },
-    createElement('span', null, 'Powered by Highcharts Grid Lite')),
   menu === null
     ? null
     : createElement(ContextMenu, {

@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe('GridTable', () => {
-  it('建表时开虚拟化、保留 credit、把数据交给数据表', async () => {
+  it('建表时开虚拟化、关掉 credit、把数据交给数据表', async () => {
     const view = mount(createElement(GridTable, props()));
     await flush(async () => { await Promise.resolve(); });
     expect(gridFake.instances).toHaveLength(1);
@@ -88,7 +88,7 @@ describe('GridTable', () => {
     // 排序只有 surface 一个权威:Grid 全局与列级都不许自己排。
     expect(gridFake.options[0]?.columnDefaults).toMatchObject({ sorting: { enabled: false } });
     expect(gridFake.options[0]?.columns?.every((column) => column.sorting?.enabled === false)).toBe(true);
-    expect(gridFake.options[0]?.credits).toMatchObject({ enabled: true, text: 'Highcharts Grid Lite' });
+    expect(gridFake.options[0]?.credits).toMatchObject({ enabled: false });
     expect(gridFake.setColumnsCalls).toBeGreaterThan(0);
     expect(view.query('tbody tr')).not.toBeNull();
     view.unmount();

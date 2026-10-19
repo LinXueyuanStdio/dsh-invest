@@ -38,10 +38,10 @@ const BUILT_IN_PREFIX = 'dsh-invest-watchlist:';
 export const BUILT_IN_KINDS = [
   'name',
   'price',
+  'amount',
   'pct',
   'spark',
   'chg',
-  'amount',
   'turnover',
   'vr',
   'status',
@@ -80,7 +80,7 @@ export function isBuiltInColumnId(id: string): boolean {
  * 把三列 `—` 摆在第一屏既占宽度又不提供信息;它们仍在列菜单里,打开即写回
  * `view.columns`(显隐的唯一真源)。
  */
-const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['amount', 'turnover', 'vr']);
+const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['chg', 'turnover', 'vr']);
 
 /**
  * 一列的默认显隐(没有 `view` 条目时)。注入列默认可见。
@@ -167,10 +167,10 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
       cell: ({ item, quote }) => displayNameOf(item, quote, undefined).name,
     },
     cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92),
-    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 80),
-    cellText('spark', () => '', 88),
-    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 84),
-    cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 96),
+    cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 92),
+    cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 72),
+    cellText('spark', () => '', 84),
+    cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 80),
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72),
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68),
     // 状态词由 `quoteStatusOf` 一个判据给出:这里只把状态翻成当前语言。

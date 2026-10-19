@@ -339,6 +339,17 @@ async function choose(element: Element, value: string): Promise<void> {
   });
 }
 
+/** 打开分组下拉并选一个分组。 */
+async function chooseGroup(view: ReturnType<typeof mount>, groupId: string): Promise<void> {
+  let item = view.query(`[data-group-id="${groupId}"]`);
+  if (item === null) {
+    await click(part(view, 'group-select'));
+    item = view.query(`[data-group-id="${groupId}"]`);
+  }
+  if (item === null) throw new Error(`group ${groupId} not found`);
+  await click(item);
+}
+
 /** 按文本找按钮。 */
 function button(view: ReturnType<typeof mount>, text: string): HTMLElement | undefined {
   return view.queryAll('button').find((one) => one.textContent === text) as HTMLElement | undefined;
@@ -430,6 +441,7 @@ describe('数据态', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('2');
+    await click(part(view, 'group-select'));
     expect(view.text()).toContain('核心');
     view.unmount();
   });
@@ -484,6 +496,7 @@ describe('顶栏', () => {
     // 工具栏里的按钮只剩三个图标件:导入/导出/重置/在工作台打开 都收进了「更多」。
     const labels = [...(toolbar?.querySelectorAll('button') ?? [])].map((one) => one.getAttribute('aria-label'));
     expect(labels).toEqual([
+      DICT_EN['surface.groups'],
       DICT_EN['chrome.refresh'],
       DICT_EN['chrome.columns'],
       DICT_EN['chrome.more'],
@@ -558,10 +571,15 @@ describe('顶栏', () => {
     });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    const select = part(view, 'group-select') as HTMLSelectElement;
-    expect([...select.querySelectorAll('option')].map((one) => one.textContent))
-      .toEqual([DICT_EN['group.all'], '核心', '└ 半导体', '科技']);
-    await choose(select, 'g2');
+    await click(part(view, 'group-select'));
+    expect(view.queryAll('[role="menuitemradio"]').map((one) => one.textContent))
+      .toEqual([
+        `${DICT_EN['group.all']}2`,
+        `核心1`,
+        `└ 半导体0`,
+        `科技1`,
+      ]);
+    await chooseGroup(view, 'g2');
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
     view.unmount();
   });
@@ -574,13 +592,11 @@ describe('顶栏', () => {
     });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    const rows = view.queryAll('.dsh-invest-watchlist-group');
+    await click(part(view, 'group-select'));
+    const rows = view.queryAll('[role="menuitemradio"]');
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain('核心');
-    // 选中态落在这个唯一分组上(而不是树里画不出来的「全部」)
-    expect(rows[0]?.getAttribute('aria-pressed')).toBe('true');
-    const select = part(view, 'group-select') as HTMLSelectElement;
-    expect([...select.querySelectorAll('option')].map((one) => one.textContent)).toEqual(['核心']);
+    expect(rows[0]?.getAttribute('aria-checked')).toBe('true');
     expect(view.text()).not.toContain(DICT_EN['group.all']);
     view.unmount();
   });
@@ -634,7 +650,7 @@ describe('状态行', () => {
     expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-1.00%' }));
     expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 2 }));
 
-    await choose(part(view, 'group-select') as HTMLSelectElement, 'g2');
+    await chooseGroup(view, 'g2');
     // 筛选后:只剩 cn:1 → -3.00%;只数同时变成 1
     expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 1 }));
     expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-3.00%' }));
@@ -694,7 +710,7 @@ describe('状态行', () => {
     // 全部:两行都在视图里 → 最旧的那只说过期。
     expect(metaText(view)).toContain(DICT_EN['status.stale']);
 
-    await choose(part(view, 'group-select') as HTMLSelectElement, 'g2');
+    await chooseGroup(view, 'g2');
     // 只剩实时那行 → 状态行不能还挂着那个已经不在表里的过期。
     expect(metaText(view)).toContain(DICT_EN['status.live']);
     expect(metaText(view)).not.toContain(DICT_EN['status.stale']);
@@ -743,15 +759,14 @@ describe('状态行', () => {
     view.unmount();
   });
 
-  it('计数只在状态行出现一次,页脚只剩 Highcharts 署名', async () => {
+  it('计数只在状态行出现一次,页脚不再有 Highcharts 署名', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
     const count = interpolate(DICT_EN['surface.unique'], { n: 2 });
     expect(view.text().split(count)).toHaveLength(2);
-    const footer = view.query('.dsh-invest-watchlist-footer');
-    expect(footer?.textContent).toBe('Powered by Highcharts Grid Lite');
+    expect(view.query('.dsh-invest-watchlist-footer')).toBeNull();
     view.unmount();
   });
 });
@@ -1112,10 +1127,7 @@ describe('交互', () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await flush(() => {
-      view.queryAll('.dsh-invest-watchlist-group').find((one) => one.textContent?.includes('科技'))
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await chooseGroup(view, 'g2');
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
     view.unmount();
   });
@@ -1443,7 +1455,7 @@ describe('窄表面裁列', () => {
     return text === '' ? [] : text.split(',');
   }
 
-  it('400px 只留 name/price/spark;500px 加上 pct/chg(不含 status)', async () => {
+  it('400px 只留 name/price/pct;500px 加上 amount/spark(不含 status)', async () => {
     makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -1458,23 +1470,24 @@ describe('窄表面裁列', () => {
     expect(columnIds(view)).toEqual([
       'dsh-invest-watchlist:name',
       'dsh-invest-watchlist:price',
+      'dsh-invest-watchlist:amount',
       'dsh-invest-watchlist:pct',
       'dsh-invest-watchlist:spark',
-      'dsh-invest-watchlist:chg',
     ]);
     await flush(() => { resize.resize(700); });
     expect(columnIds(view)).toContain('dsh-invest-watchlist:status');
     view.unmount();
   });
 
-  it('700px 显示全部默认可见列(成交额/换手/量比仍是默认隐藏)', async () => {
+  it('700px 显示全部默认可见列(涨跌额/换手/量比仍是默认隐藏)', async () => {
     makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(700); });
     expect(columnIds(view)).toHaveLength(6);
-    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:amount');
+    expect(columnIds(view)).toContain('dsh-invest-watchlist:amount');
+    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:chg');
     view.unmount();
   });
 
@@ -1504,18 +1517,18 @@ describe('窄表面裁列', () => {
     view.unmount();
   });
 
-  it('窄表面勾上成交额:显式选择越过档位,表头出现;取消勾选后消失', async () => {
+  it('窄表面勾上涨跌额:显式选择越过档位,表头出现;取消勾选后消失', async () => {
     const fake = makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(400); });
-    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:amount');
+    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:chg');
     await click(part(view, 'columns-button'));
 
     /** 按列名找显隐复选框。 */
     const amountBox = (): HTMLInputElement => view.queryAll('input[type="checkbox"]')
-      .find((one) => one.getAttribute('aria-label') === DICT_EN['column.amount']) as HTMLInputElement;
+      .find((one) => one.getAttribute('aria-label') === DICT_EN['column.chg']) as HTMLInputElement;
     expect(amountBox().checked).toBe(false);
 
     await click(amountBox());
@@ -1525,11 +1538,11 @@ describe('窄表面裁列', () => {
       await Promise.resolve();
     });
     expect(fake.calls.some((call) => call.method === 'PUT')).toBe(true);
-    // 400px 档位本来会裁掉成交额(优先级 6);显式勾选必须真的出现。
-    expect(columnIds(view)).toContain('dsh-invest-watchlist:amount');
+    // 400px 档位本来会裁掉涨跌额;显式勾选必须真的出现。
+    expect(columnIds(view)).toContain('dsh-invest-watchlist:chg');
     // 放不下 → 由 Grid 容器的最小宽度触发横向滚动,而不是静默吞列。
     const minWidths: Record<string, number> = {
-      name: 152, price: 92, pct: 80, chg: 84, amount: 96, turnover: 72, vr: 68, spark: 88, status: 56,
+      name: 148, price: 92, pct: 72, chg: 80, amount: 92, turnover: 72, vr: 68, spark: 84, status: 56,
     };
     const sum = columnIds(view).reduce((total, id) => total + (minWidths[id.split(':').at(-1) ?? ''] ?? 0), 0);
     expect(sum).toBeGreaterThan(400);
@@ -1541,7 +1554,7 @@ describe('窄表面裁列', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:amount');
+    expect(columnIds(view)).not.toContain('dsh-invest-watchlist:chg');
     expect(amountBox().checked).toBe(false);
     view.unmount();
   });

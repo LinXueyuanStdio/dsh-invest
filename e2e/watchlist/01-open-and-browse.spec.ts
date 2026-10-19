@@ -24,7 +24,7 @@ test.describe('US-1 打开自选并浏览行情', () => {
     await expect(page.locator('tbody tr')).toHaveCount(2);
     await expect(page.locator('thead')).toContainText(/走势|Trend/);
     await expect(page.locator('thead')).toContainText(/最新价|Last/);
-    await expect(page.locator('thead')).toContainText(/涨跌幅|Change %/);
+    await expect(page.locator('thead')).toContainText(/24H/);
 
     const btc = page.locator('tbody tr').filter({ hasText: 'BTCUSDT' }).first();
     // 真实 Binance 行情：只断言形状/格式，不绑定某一刻的价格。
