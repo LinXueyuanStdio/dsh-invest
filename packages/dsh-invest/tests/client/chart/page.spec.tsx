@@ -432,6 +432,14 @@ describe('第一行的状态与引导', () => {
     view.unmount();
   });
 
+  it('Vela 扩展跟着 DSH locale,而不是 navigator', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { t, locale: 'zh' }));
+    await settle();
+    expect(currentVelaExtensionsBridge()?.locale()).toBe('zh');
+    view.unmount();
+  });
+
   it('ready 时不显示状态文案,也不显示引导按钮', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { t }));

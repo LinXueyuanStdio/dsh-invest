@@ -1564,6 +1564,38 @@ const CSS = `
  * Vela 侧栏的下单面板。配色按 Binance 现货下单表单(深色卡片 / 买绿卖红 /
  * 黄色只用于「限价」与最新价这类强调),尺寸仍跟 DSH 的侧栏走。
  */
+
+/* 让 Vela 的侧栏标题栏与 body 跟着下单面板一起变暗,铺满整列。 */
+.dsh-invest-order-panel {
+  border-left-color: #2b3139;
+  background: #181a20;
+}
+
+.dsh-invest-order-panel .vela-panel-header {
+  border-bottom-color: #2b3139;
+  background: #181a20;
+  color: #eaecef;
+}
+
+.dsh-invest-order-panel .vela-panel-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dsh-invest-order-panel .vela-panel-close {
+  color: #848e9c;
+}
+
+.dsh-invest-order-panel .vela-panel-close:hover {
+  background: #2b3139;
+  color: #eaecef;
+}
+
+.dsh-invest-order-panel .vela-panel-body {
+  padding: 0;
+  background: #181a20;
+}
+
 .dsh-invest-order {
   box-sizing: border-box;
   display: flex;
@@ -1852,7 +1884,11 @@ const CSS = `
 }
 
 .dsh-invest-order-submit {
-  min-height: 36px;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  flex: none;
+  min-height: 38px;
   border: 0;
   border-radius: 4px;
   background: #0ecb81;
@@ -1860,6 +1896,7 @@ const CSS = `
   font: inherit;
   font-size: 14px;
   font-weight: 600;
+  box-shadow: 0 -8px 12px rgba(24, 26, 32, 0.92);
   cursor: pointer;
 }
 
