@@ -40,6 +40,13 @@ describe('trading api', () => {
     await expect(apiWith({ result: null }).api.runBacktest?.(input)).rejects.toThrow('回测响应形状不符');
   });
 
+  it('reads bars from the data route and validates the response', async () => {
+    const { api, calls } = apiWith({ bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }] });
+    await expect(api.readBars?.({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 5 })).resolves.toHaveLength(1);
+    expect(calls[0]?.url).toContain('/dsh-invest/data/binance/bars?');
+    await expect(apiWith({ bars: null }).api.readBars?.({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 5 })).rejects.toThrow('行情响应形状不符');
+  });
+
   it('reads and writes the strategy document endpoint', async () => {
     const { api, calls } = apiWith({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
     await expect(api.readStrategyDocument?.('p1')).resolves.toEqual({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });

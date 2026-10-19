@@ -14,6 +14,7 @@ import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
+import { BacktestLauncher } from './backtest-launcher.tsx';
 import { PortfolioPage } from './portfolio-page.tsx';
 import { RunWorkspace } from './run-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
@@ -36,6 +37,7 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [view, setView] = useState<TradingWorkspaceView>({ kind: 'list' });
   const [legacy, setLegacy] = useState(false);
+  const [backtest, setBacktest] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
 
   const load = useCallback(async (): Promise<void> => {
@@ -110,7 +112,8 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
         {...(found === undefined ? {} : { run: found.run })}
         onNavigate={(next) => { if (state !== undefined) setView(resolveView(state, next)); }}
         onAction={(action) => {
-          if (action === 'new-strategy' || action === 'run-strategy' || action === 'edit-strategy') setLegacy(true);
+          if (action === 'run-strategy') setBacktest(strategy?.id);
+          if (action === 'new-strategy' || action === 'edit-strategy') setLegacy(true);
         }}
       />
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
@@ -120,7 +123,7 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
           strategies={strategies}
           onOpenStrategy={(strategyId) => { setView({ kind: 'strategy', strategyId }); }}
           onOpenRun={(strategyId, runId) => { setView({ kind: 'run', strategyId, runId }); }}
-          onRunStrategy={() => { setLegacy(true); }}
+          onRunStrategy={() => { setBacktest(strategy!.id); }}
           onNewStrategy={() => { setLegacy(true); }}
           onManage={() => { setLegacy(true); }}
         />
@@ -130,10 +133,14 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
           strategy={strategy!}
           {...(client === undefined ? {} : { api: client })}
           onOpenRun={(runId) => { setView({ kind: 'run', strategyId: strategy!.id, runId }); }}
-          onRunStrategy={() => { setLegacy(true); }}
+          onRunStrategy={() => { setBacktest(strategy!.id); }}
           onBack={() => { setView({ kind: 'list' }); }}
         />
       )}
+      {backtest === undefined || client === undefined || state === undefined ? null : (() => {
+        const chosen = findStrategy(state, backtest);
+        return chosen === undefined ? null : <BacktestLauncher t={t} api={client} strategy={chosen} onClose={() => { setBacktest(undefined); }} />;
+      })()}
     </div>
   );
 }

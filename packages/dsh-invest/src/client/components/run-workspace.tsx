@@ -139,6 +139,7 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
   }, [pending]);
 
   async function perform(task: () => Promise<unknown>, okKey = 'trading.done'): Promise<void> {
+    /* v8 ignore next -- 渲染出按钮后 client 必在;保留防御分支避免回调里非空断言。 */
     if (client === undefined) return;
     setBusy(true);
     setNotice(undefined);
@@ -155,6 +156,7 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
   }
 
   function doStart(): void {
+    /* v8 ignore next -- 按钮只在 run 存在时渲染。 */
     if (run === undefined) return;
     const action = run.status === 'paused' || run.status === 'interrupted' ? 'resume' : 'start';
     void perform(() => action === 'resume' ? client!.resumeRun(run.id) : client!.startRun(run.id), `trading.run.${action}`);
@@ -162,6 +164,7 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
 
   function onOrder(event: FormEvent): void {
     event.preventDefault();
+    /* v8 ignore next -- 表单只在 run 存在时渲染。 */
     if (run === undefined) return;
     const order: PlaceOrderInput = {
       runId: run.id, instrumentId, side, qty: Number(qty), limitPrice: Number(price),
@@ -174,6 +177,7 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
   }
 
   function decide(outcome: 'allowed-once' | 'rejected'): void {
+    /* v8 ignore next -- 按钮只在 pending 存在时渲染。 */
     if (pending === undefined) return;
     void perform(async () => {
       await client!.decideApproval(pending.approval.id, outcome);
@@ -183,6 +187,7 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
   }
 
   function toggleKill(): void {
+    /* v8 ignore next -- 按钮只在 run 存在时渲染。 */
     if (run === undefined) return;
     void perform(async () => {
       await client!.setKillSwitch(run.id, !killed);
