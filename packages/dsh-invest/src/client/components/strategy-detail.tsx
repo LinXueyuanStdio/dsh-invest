@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
-import { FileText, Folder, Play } from 'lucide-react';
+import { FileText, Folder } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -33,7 +33,7 @@ function dateOf(value: number): string {
  * @param props - 见 {@link StrategyDetailProps}。
  * @returns 详情页面。
  */
-export function StrategyDetail({ t, strategy, onOpenRun, onRunStrategy, api }: StrategyDetailProps): ReactElement {
+export function StrategyDetail({ t, strategy, onOpenRun, api }: StrategyDetailProps): ReactElement {
   const [document, setDocument] = useState<{ markdown: string; path: string } | undefined>(undefined);
   const [documentError, setDocumentError] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -53,9 +53,6 @@ export function StrategyDetail({ t, strategy, onOpenRun, onRunStrategy, api }: S
         <div className="dsh-invest-strategy-card-head">
           <span className="dsh-invest-strategy-card-title">{t('trading.runs')}</span>
           <span className="dsh-invest-strategy-card-count">{strategy.runs.length}</span>
-          <button type="button" className="dsh-invest-strategy-card-run" data-testid="detail-run-strategy" onClick={onRunStrategy}>
-            <Play size={10} aria-hidden="true" />{t('trading.workspace.runStrategy')}
-          </button>
         </div>
         {strategy.runs.length === 0 ? <p className="dsh-invest-strategy-empty">{t('trading.runs.empty')}</p> : (
           <div className="dsh-invest-strategy-table-wrap">

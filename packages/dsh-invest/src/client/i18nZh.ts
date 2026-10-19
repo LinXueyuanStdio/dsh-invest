@@ -212,6 +212,7 @@ export const DICT_ZH = {
   'trading.title': '交易',
   'trading.workspace.root': '策略',
   'trading.strategies.title': '策略',
+  'trading.strategies.all': '全部策略',
   'trading.runs.empty': '还没有 Run。',
   'trading.files.title': '文件',
   'trading.files.unavailable': 'strategy.md 尚未落盘；这一阶段只展示策略与 Run 数据。',

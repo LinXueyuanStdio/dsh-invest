@@ -31,7 +31,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="detail-run-strategy"]')).not.toBeNull();
+    expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
     expect(view.query('.dsh-invest-trade-section')).not.toBeNull();
     expect(view.query('[data-testid="trading-activity"]')).not.toBeNull();
@@ -76,8 +76,8 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="trading-strategy-option-main"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="detail-run-strategy"]')).not.toBeNull();
+    await flush(() => { ([...view.queryAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Main')) as HTMLButtonElement).click(); });
+    expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
     view.unmount();
   });
 });

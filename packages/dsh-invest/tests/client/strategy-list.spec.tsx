@@ -52,7 +52,7 @@ describe('StrategyList', () => {
     view.unmount();
   });
 
-  test('search filters, collapses, and exposes a new-strategy action', async () => {
+  test('search filters and collapses rows', async () => {
     const onNew = vi.fn();
     const view = mount(<StrategyList t={t} strategies={[strategy, empty]} onOpenStrategy={vi.fn()} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onNewStrategy={onNew} />);
     const input = view.query('input[aria-label="trading.strategies.search"]') as HTMLInputElement;
@@ -61,8 +61,6 @@ describe('StrategyList', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(view.queryAll('[data-testid^="strategy-row-"]')).toHaveLength(1);
-    await flush(() => { (view.query('[data-testid="trading-list-new-strategy"]') as HTMLButtonElement).click(); });
-    expect(onNew).toHaveBeenCalled();
     view.unmount();
   });
 
