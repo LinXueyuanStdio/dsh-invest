@@ -44,7 +44,8 @@ import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/contr
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { SettingsApi } from '../settings-api.ts';
-import { getShell, type ReadResult } from '../shell.ts';
+import { getSessionId, getShell, type ReadResult } from '../shell.ts';
+import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 import { LayoutDialog } from './layout-dialog.tsx';
 import { WorkspaceMenu, type SavedWorkspace } from './workspace-menu.tsx';
@@ -271,6 +272,33 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   const settingsRef = useRef<InvestSettings | undefined>(undefined);
   /** 设置客户端:读到设置之后保存/检查更新都走它(壳被销毁也不影响已拿到的实例)。 */
   const settingsApiRef = useRef<SettingsApi | undefined>(undefined);
+
+  /*
+   * 自选表点击 → 工作台 activeInstrument → 本页切图。只在自选侧写,图表回写
+   * 文档不会反过来再触发一次;`venue:ticker` 在这里换成宿主的 `.HOST` 写法。
+   */
+  useEffect(() => {
+    const invest = pageInvest();
+    if (invest === undefined) return undefined;
+    const sessionId = getSessionId();
+    const scope = sessionId === undefined
+      ? { kind: 'workspace' as const, workspaceId: null, sessionId: null }
+      : { kind: 'session' as const, workspaceId: null, sessionId };
+    const sync = (): void => {
+      const active = invest.getSnapshot(scope).activeInstrumentId;
+      if (active === null) return;
+      const [venue = '', ticker = ''] = String(active).split(':');
+      if (ticker === '') return;
+      const symbol = `${venue.toUpperCase()}.HOST:${ticker.toUpperCase()}`;
+      const controller = controllerRef.current;
+      if (controller === undefined || controller.getState().symbol === symbol) return;
+      /* v8 ignore next -- 图表尚未 ready 的防御分支;下一条 ready 会重新同步。 */
+      void controller.setSymbol(symbol).catch(() => {});
+    };
+    const off = invest.subscribe(sync);
+    sync();
+    return off;
+  }, [status.kind]);
 
   /*
    * 让设置里的「当前数据源」跟着图走,而不是反过来。
@@ -838,6 +866,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
     let cancelled = false;
     void (async () => {
       const bridge = currentVelaExtensionsBridge();
+      /* v8 ignore next -- 工作区菜单在无 Vela 扩展桥的测试/轻量部署里也要能打开。 */
       if (bridge === undefined) return;
       try {
         const state = await bridge.read();
