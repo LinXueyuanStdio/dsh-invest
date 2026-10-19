@@ -327,6 +327,8 @@ export interface InvestHandlerExtras {
    * 不能把 B 会话的合法写请求判成过期。
    */
   isCurrentEpoch?: (epoch: number, sessionId?: string) => boolean;
+  /** 回测引擎清单;缺席时 `/trading/backtest-engines` 回 503。 */
+  backtestEngines?: () => readonly import('./shared/backtest/engines.ts').BacktestEngineInfo[];
   /**
    * 行情缓存。没接上时 `/data/...` 落到既有的 404,而不是让插件装不上 ——
    * 行情是**可选能力**,与 `/chart` 的文档存储同一套降级策略。
@@ -716,7 +718,7 @@ export function createInvestHandler(
         return;
       }
       const runtime = await extras.trading(sessionHintOf(req));
-      await handleTradingRoute(req, res, route, runtime);
+      await handleTradingRoute(req, res, route, runtime, { backtestEngines: extras?.backtestEngines });
       return;
     }
     // `/chart` 与 `/settings` 是仅有的两条有写方法的路由,方法门在它们这里单独判。
