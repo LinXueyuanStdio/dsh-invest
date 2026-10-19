@@ -159,6 +159,11 @@ describe('venue 解析', () => {
     }]);
   });
 
+  it('BINANCE:有第 8 列时读出真实计价成交额', () => {
+    const row = [...kline(1_600_000_000_000), 1_600_000_059_999, '1234.5', 7, '600', '700', '0'];
+    expect(BINANCE.parse([row])[0]?.quoteVolume).toBe(1_234.5);
+  });
+
   it('COINBASE:秒转毫秒,并统一升序', () => {
     const bars = COINBASE.parse([
       [1_600_000_120, 0.5, 2, 1, 1.5, 100],
