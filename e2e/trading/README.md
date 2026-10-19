@@ -25,6 +25,8 @@
 | **US-5 图表底部交易面板** | 进入投资 tab 图表 → 看底部余额/持仓/当前订单/算法/交易历史/订单历史/投资组合 tab → 点连接 Binance | 面板真实挂在图表底部；空态显示连接文案；点击连接直接打开设置里的交易账户页；`us5-chart-trading-panel.png` |
 | **US-4 testnet 账户与密钥** | 设置 → 交易账户 → testnet / binance → 填 API Key/Secret → 创建 → 打开编辑弹窗 → 改名保存 → 移除 | `accounts.json` 不含密钥；`credentials.json` 权限 0600 且含密钥；编辑弹窗显示出口 IP；保存后 label 更新而 id 不变；移除后密钥被清理；`us4-edit-credentials.png` |
 
+US-5 的文件编号是 `00`：它要求临时工作区还是空的（没有前序故事创建的账户）。
+
 每个故事用唯一 id（`unique()` 带时间戳后缀），互不依赖执行顺序；Playwright
 `workers: 1` 因为 DSH 是单进程、单工作区，故事顺序共享同一份 profile/布局。
 
