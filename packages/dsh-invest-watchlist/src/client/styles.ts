@@ -1873,7 +1873,7 @@ const CSS = `
   background: rgba(0, 0, 0, 0.62);
 }
 
-.dsh-invest-watchlist-add {
+.dsh-invest-watchlist-adddialog {
   display: flex;
   flex-direction: column;
   width: min(1180px, calc(100vw - 48px));

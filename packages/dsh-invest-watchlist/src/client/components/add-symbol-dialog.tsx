@@ -299,7 +299,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       className="dsh-invest-watchlist-menu dsh-invest-watchlist-add-backdrop"
       onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}
     >
-      <div className="dsh-invest-watchlist-add" role="dialog" aria-modal="true" aria-label={t('add.title')} data-testid="batch-dialog">
+      <div className="dsh-invest-watchlist-adddialog" role="dialog" aria-modal="true" aria-label={t('add.title')} data-testid="batch-dialog">
         <header className="dsh-invest-watchlist-add-search">
           <span className="dsh-invest-watchlist-add-search-icon" aria-hidden="true">⌕</span>
           {focusedSymbol === undefined ? null : (
