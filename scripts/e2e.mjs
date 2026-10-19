@@ -18,8 +18,8 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -134,6 +134,18 @@ async function stopChild(child) {
 async function main() {
   requireDsh();
   const home = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
+  /*
+   * 真实模型 e2e 需要宿主的模型凭据。默认**不**复制，保证干净机器/CI 的隔离；
+   * 只有显式 `DSH_E2E_REUSE_CREDENTIALS=1` 才把本机凭据放进临时 HOME，退出即删。
+   */
+  if (process.env.DSH_E2E_REUSE_CREDENTIALS === '1') {
+    try {
+      await copyFile(join(homedir(), '.dsh', '.credentials.yaml'), join(home, '.credentials.yaml'));
+      console.info('[e2e] 已把本机模型凭据复制到临时 HOME（仅本次运行）');
+    } catch {
+      console.warn('[e2e] 读取本机模型凭据失败;真实模型用例会失败/跳过');
+    }
+  }
   // DSH 的默认工作区在 `<Documents>/deepseek-harness/default-workspace`。
   // 通过 profile patch 把 workspace-controller 的 documentsDirectory 指到临时目录；
   // 这样默认工作区自动创建且隔离，不需要用户手选工作区。
@@ -147,13 +159,22 @@ async function main() {
       join(workspace, '.dsh-invest', 'settings.json'),
       `${JSON.stringify({
         activeProvider: 'binance',
-        builtins: [{
-          id: 'binance',
-          label: 'Binance',
-          baseUrl: 'https://data-api.binance.vision',
-          enabled: true,
-          proxy: { mode: 'none', url: '' },
-        }],
+        builtins: [
+          {
+            id: 'binance',
+            label: 'Binance',
+            baseUrl: 'https://data-api.binance.vision',
+            enabled: true,
+            proxy: { mode: 'none', url: '' },
+          },
+          {
+            id: 'hyperliquid',
+            label: 'Hyperliquid',
+            baseUrl: 'https://api.hyperliquid.xyz',
+            enabled: true,
+            proxy: { mode: 'none', url: '' },
+          },
+        ],
       }, null, 2)}\n`,
       'utf8',
     );
