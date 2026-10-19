@@ -15,6 +15,8 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
     async attachPortfolio() { return {}; },
     async detachPortfolio() { return {}; },
     async createRun() { return run; },
+    async setActiveAccount() { return {}; },
+    async removeAccountFromPortfolio() { return {}; },
     ...overrides,
   } as unknown as TradingApi;
 }
@@ -41,6 +43,7 @@ describe('StrategyManage', () => {
     expect(createPortfolio).toHaveBeenCalled();
     await flush(() => { (view.query('[data-testid="portfolio-p1-add"]') as HTMLButtonElement).click(); });
     expect(add).toHaveBeenCalledWith('p1', 'a1');
+    await flush(() => { (view.query('[data-testid="portfolio-p1-remove"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="portfolio-p1-attach"]') as HTMLButtonElement).click(); });
     expect(attach).toHaveBeenCalled();
     await flush(() => {

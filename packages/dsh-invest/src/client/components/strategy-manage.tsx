@@ -106,6 +106,11 @@ export function StrategyManage({ t, api, onOpenRun }: StrategyManageProps): Reac
                   {state.accounts.items.filter((account) => !portfolio.accountIds.includes(account.id)).map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
                 </select>
                 <button type="button" data-testid={`portfolio-${portfolio.id}-add`} disabled={busy || accountId === ''} onClick={() => { void perform(() => client!.addAccountToPortfolio(portfolio.id, accountId), 'trading.portfolio.accountAdded'); }}>{t('trading.portfolio.addAccount')}</button>
+                <select aria-label={t('trading.portfolio.active')} value={portfolio.activeAccountId ?? ''} onChange={(event) => { void perform(() => client!.setActiveAccount(portfolio.id, event.target.value), 'trading.portfolio.activeSaved'); }}>
+                  <option value="">{t('trading.portfolio.noActive')}</option>
+                  {state.accounts.items.filter((account) => portfolio.accountIds.includes(account.id)).map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
+                </select>
+                <button type="button" data-testid={`portfolio-${portfolio.id}-remove`} disabled={busy || portfolio.activeAccountId === undefined} onClick={() => { void perform(() => client!.removeAccountFromPortfolio(portfolio.id, portfolio.activeAccountId!), 'trading.portfolio.accountRemoved'); }}>{t('trading.portfolio.removeAccount')}</button>
                 <button type="button" data-testid={`portfolio-${portfolio.id}-attach`} disabled={busy} onClick={() => {
                   const sessionId = getSessionId();
                   if (sessionId === undefined) { setError(t('trading.noSession')); return; }

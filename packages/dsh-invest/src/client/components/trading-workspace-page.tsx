@@ -1,9 +1,8 @@
 /**
  * /portfolio 的工作区壳:策略列表 → 策略详情 → Run 状态。
  *
- * Run 状态在本阶段复用既有的 `PortfolioPage`(它已经拥有下单、审批、触发器和
- * journal 行为),因此这里只负责导航和 Header。旧的平铺页保留为「管理工作区」,
- * 用于创建 Portfolio/Run —— 新策略向导还没有后端,不能假装存在。
+ * 列表/详情/Run 各自是独立组件;Run 页拥有下单、审批、触发器和 journal 行为。
+ * 管理工作区负责创建 Portfolio/Run,不再复用旧的平铺页。
  *
  * @module dsh-invest/client/components/trading-workspace-page
  */
