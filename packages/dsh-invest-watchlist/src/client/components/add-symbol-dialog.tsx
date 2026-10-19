@@ -37,6 +37,7 @@ export interface AddSymbolDialogProps {
   readonly groupId?: string;
   readonly quotes: ReadonlyMap<string, WatchlistQuote>;
   readonly watchlistIds: ReadonlySet<string>;
+  readonly existingIds: ReadonlySet<string>;
   readonly onAdd: (items: ReadonlyArray<{ instrumentId: string; groupId: string }>) => Promise<boolean>;
   readonly onClose: () => void;
 }
@@ -112,6 +113,7 @@ function Spark({ quote }: { quote?: WatchlistQuote }): ReactElement {
 /** 多选添加弹窗。 */
 export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   const { t } = props;
+  const existingIds = props.existingIds;
   const [catalog, setCatalog] = useState<readonly CatalogSymbol[]>(FALLBACK);
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('all');
@@ -341,7 +343,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                 >
                   <input
                     type="checkbox"
-                    checked={checked}
+                    checked={checked || existingIds.has(id)}
+                    disabled={existingIds.has(id)}
                     aria-label={symbol.ticker}
                     onClick={(event) => event.stopPropagation()}
                     onChange={() => toggleSymbol(symbol)}
@@ -393,7 +396,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                       <label key={row.instrumentId} className="dsh-invest-watchlist-add-venue">
                         <input
                           type="checkbox"
-                          checked={checked}
+                          checked={checked || props.existingIds.has(row.instrumentId)}
+                          disabled={props.existingIds.has(row.instrumentId)}
                           onChange={() => toggle(row.instrumentId)}
                         />
                         <span className="dsh-invest-watchlist-add-venue-mark" aria-hidden="true">◆</span>

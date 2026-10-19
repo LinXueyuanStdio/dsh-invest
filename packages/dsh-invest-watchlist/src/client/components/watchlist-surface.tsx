@@ -1272,6 +1272,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     metaChildren.push(segment);
   });
 
+  const addGroupId = activeGroup !== GROUP_ALL
+    ? activeGroup
+    : prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
+      ? prefs.defaultGroup
+      : groups[0]?.id;
+  const addExisting = new Set(
+    (document?.items ?? [])
+      .filter((item) => item.groupId === addGroupId)
+      .map((item) => String(item.instrumentId)),
+  );
+
   return createElement('div', {
     ref: rootRef,
     className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}`
@@ -1639,13 +1650,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       t,
       api,
       scope: props.scope.kind === 'global' ? 'global' : 'workspace',
-      ...(activeGroup !== GROUP_ALL
-        ? { groupId: activeGroup }
-        : prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
-          ? { groupId: prefs.defaultGroup }
-          : groups[0] === undefined ? {} : { groupId: groups[0].id }),
+      ...(addGroupId === undefined ? {} : { groupId: addGroupId }),
       quotes: state.quotes,
       watchlistIds: new Set((document?.items ?? []).map((item) => String(item.instrumentId))),
+      existingIds: addExisting,
       onAdd: async (list) => {
         const ok = await store.add(list);
         if (ok) notify(t('batch.added', { n: list.length }));
