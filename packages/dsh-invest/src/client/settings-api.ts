@@ -154,6 +154,11 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
           id: typeof value['id'] === 'string' ? value['id'] : '',
           label: typeof value['label'] === 'string' ? value['label'] : '',
           ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
+          ...(value['builtin'] === true ? { builtin: true } : {}),
+          ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
+          ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] } : {}),
+          ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] } : {}),
+          ...(typeof value['order'] === 'number' ? { order: value['order'] } : {}),
         }))
         .filter((source) => source.id !== '');
     },
