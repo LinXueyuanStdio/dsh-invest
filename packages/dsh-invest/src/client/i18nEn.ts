@@ -318,7 +318,7 @@ export const DICT_EN = {
   'trading.order.dismiss': 'Dismiss',
 
   'trading.account.credential': 'Credential reference',
-  'trading.account.credentialHint': 'Reference name only, never the secret',
+  'trading.account.credentialHint': 'Environment prefix, e.g. BINANCE; reads PREFIX_API_KEY / PREFIX_API_SECRET',
 
   'activity.timeline': 'Timeline',
 

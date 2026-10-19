@@ -314,7 +314,7 @@ export const DICT_ZH = {
   'trading.order.dismiss': '关闭',
 
   'trading.account.credential': '凭据引用',
-  'trading.account.credentialHint': '只填引用名,不填密钥',
+  'trading.account.credentialHint': '环境变量前缀，例如 BINANCE；读取 BINANCE_API_KEY / BINANCE_API_SECRET',
 
   'activity.timeline': '时间线',
 
