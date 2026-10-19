@@ -80,6 +80,14 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
   return { ctx, replay };
 }
 
+/** 让图表自选面板读到一份真实形状的文档。 */
+function stubWatchlist(items: string[]): void {
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    json: async () => ({ document: { schemaVersion: 2, revision: 1, items: items.map((instrumentId) => ({ instrumentId })) } }),
+  })));
+}
+
 describe('installVelaExtensions', () => {
   it('注册图标/按钮/面板/图例动作,并能驱动回放、面板与图例', async () => {
     configureVelaReplay({ intervalMs: 500, autoPlay: true });
@@ -133,10 +141,12 @@ describe('installVelaExtensions', () => {
 
     const byId = (id: string) => captured.panels.find((p) => p.id === id);
 
+    stubWatchlist(['binance:BTCUSDT']);
     const watchBody = document.createElement('div');
     const watch = byId(VELA_PANELS.watchlist)!.mount(ctx, watchBody, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
     (watchBody.querySelector('.dsh-invest-ext-list-row') as HTMLButtonElement).click();
-    expect(ctx.setSymbol).toHaveBeenCalledWith('BTCUSDT');
+    expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE.HOST:BTCUSDT');
     watch?.onChart?.({});
 
     const orderBody = document.createElement('div');
@@ -294,28 +304,29 @@ describe('installVelaExtensions', () => {
     expect(readFail.textContent).toContain('读取坏了');
   });
 
-  it('Watchlist 空列表/读取失败,Order Panel 非回放 gate', async () => {
+  it('Watchlist 空列表/读取失败/筛选,Order Panel 非回放 gate', async () => {
     const byId = (id: string) => captured.panels.find((p) => p.id === id);
-    const emptyCtx: any = fakeContext().ctx;
-    emptyCtx.chart = { data: { ready: async () => {}, resolve: () => null, symbols: () => [] } };
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ document: { items: [] } }) })));
     const empty = document.createElement('div');
-    byId(VELA_PANELS.watchlist)!.mount(emptyCtx, empty, {});
+    byId(VELA_PANELS.watchlist)!.mount(fakeContext().ctx, empty, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(empty.textContent).toContain('当前数据源列表为空');
+    expect(empty.textContent).toContain('自选为空');
 
-    const badCtx: any = fakeContext().ctx;
-    badCtx.chart = { data: { ready: async () => { throw new Error('索引坏了'); } } };
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('索引坏了'); }));
     const bad = document.createElement('div');
-    byId(VELA_PANELS.watchlist)!.mount(badCtx, bad, {});
+    byId(VELA_PANELS.watchlist)!.mount(fakeContext().ctx, bad, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(bad.textContent).toContain('自选读取失败');
     expect(bad.textContent).toContain('索引坏了');
 
+    stubWatchlist(['binance:BTCUSDT', 'binance:ETHUSDT']);
     const filtered = document.createElement('div');
     byId(VELA_PANELS.watchlist)!.mount(fakeContext().ctx, filtered, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const filterInput = filtered.querySelector('input')!;
     filterInput.value = 'NOPE';
     filterInput.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(filtered.textContent).toContain('当前数据源还没有可用标的。');
+    expect(filtered.textContent).toContain('没有匹配的标的');
 
     const inactive = fakeContext();
     inactive.replay.state.active = false;
@@ -526,6 +537,7 @@ describe('installVelaExtensions', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(body.textContent).toContain('已恢复上次未添加的草稿。');
 
+    stubWatchlist(['binance:ETHUSDT', 'binance:SOLUSDT']);
     const watchBody = document.createElement('div');
     byId(VELA_PANELS.watchlist)!.mount(ctx, watchBody, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
