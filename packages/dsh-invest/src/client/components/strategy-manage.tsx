@@ -73,7 +73,7 @@ export function StrategyManage({ t, api, onOpenRun }: StrategyManageProps): Reac
     event.preventDefault();
     void perform(() => client!.createPortfolio({
       id: portfolioId, name: portfolioName, slug: portfolioId, accountIds: [], baseRevision: state?.portfolios.revision ?? 0,
-    }), 'trading.portfolio.created');
+    }), 'trading.portfolio.created').then(() => { setRunPortfolio(portfolioId); });
   }
 
   function onCreateRun(event: FormEvent): void {

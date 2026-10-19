@@ -590,4 +590,5 @@ export const DICT_EN = {
   'trading.kill.switch': 'Kill switch',
   'window.close': 'Close window',
   'window.orphan': 'This window type has been unregistered. The window is kept — its state is still here, so move it aside or close it.',
+  'trading.run.open': 'Open',
 } satisfies Record<DictKey, string>;
