@@ -149,13 +149,60 @@ export async function handleTradingRoute(
   res: TradingResponse,
   route: string,
   runtime: TradingRuntime,
-  options: { readonly fetch?: typeof fetch } = {},
+  options: { readonly fetch?: typeof fetch; readonly backtestEngines?: import('../backtest/engines.ts').BacktestEngineRegistry } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
   const method = (req.method ?? 'GET').toUpperCase();
   const path = (route.split('?')[0] ?? route).slice('/trading'.length) || '/';
 
   try {
+    if (path === '/backtest-engines') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      if (options.backtestEngines === undefined) {
+        send(res, 503, { code: 'not-implemented', message: '这个部署没有接回测引擎。' });
+        return true;
+      }
+      send(res, 200, { engines: options.backtestEngines.list() });
+      return true;
+    }
+
+    if (path === '/backtest/run') {
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      if (options.backtestEngines === undefined) {
+        send(res, 503, { code: 'not-implemented', message: '这个部署没有接回测引擎。' });
+        return true;
+      }
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = typeof body.value === 'object' && body.value !== null && !Array.isArray(body.value)
+        ? body.value as Record<string, unknown>
+        : {};
+      const sources = Array.isArray(raw['sources']) ? raw['sources'].filter((source): source is string => typeof source === 'string') : [];
+      const bars = Array.isArray(raw['bars']) ? raw['bars'] : [];
+      const initialCash = typeof raw['initialCash'] === 'number' ? raw['initialCash'] : 0;
+      if (sources.length === 0 || bars.length < 2 || initialCash <= 0) {
+        send(res, 400, { code: 'bad-args', message: 'sources、bars(至少两根)和 initialCash 都必填。' });
+        return true;
+      }
+      const engine = options.backtestEngines.find(sources);
+      if (engine === undefined) {
+        send(res, 404, { code: 'engine-not-found', message: '没有引擎覆盖这组数据源。' });
+        return true;
+      }
+      const result = await engine.run({ sources, bars: bars as never, initialCash });
+      send(res, 200, { result });
+      return true;
+    }
+
     if (path === '/egress-ip') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });

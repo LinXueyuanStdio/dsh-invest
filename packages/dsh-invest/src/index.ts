@@ -59,6 +59,7 @@ import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
+import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
@@ -327,8 +328,8 @@ export interface InvestHandlerExtras {
    * 不能把 B 会话的合法写请求判成过期。
    */
   isCurrentEpoch?: (epoch: number, sessionId?: string) => boolean;
-  /** 回测引擎清单;缺席时 `/trading/backtest-engines` 回 503。 */
-  backtestEngines?: () => readonly import('./shared/backtest/engines.ts').BacktestEngineInfo[];
+  /** 回测引擎注册表;缺席时回测路由回 503。 */
+  backtestEngines?: import('./host/backtest/engines.ts').BacktestEngineRegistry;
   /**
    * 行情缓存。没接上时 `/data/...` 落到既有的 404,而不是让插件装不上 ——
    * 行情是**可选能力**,与 `/chart` 的文档存储同一套降级策略。
@@ -952,6 +953,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   backtestEngines.register(createBuiltinBacktestEngine());
   provideBacktestEngines(ctx, backtestEngines);
   const sourceRegistry = createSourceRegistry();
+  // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
+  for (const source of BUILTIN_SOURCES) sourceRegistry.register(source);
   provideSources(ctx, sourceRegistry);
   if (typeof ctx.inject !== 'function') {
     console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
