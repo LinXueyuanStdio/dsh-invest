@@ -20,15 +20,15 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     const tab = dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first();
     await expect(tab).toHaveAttribute('aria-selected', 'true');
 
-    // 默认 paper：执行器只有 paper。
-    await expect(accounts.getByTestId('account-mode')).toHaveValue('paper');
-    await expect(accounts.getByTestId('account-executor').locator('option')).toHaveCount(1);
-    await expect(accounts.getByTestId('account-executor')).toHaveValue('paper');
+    // 两张提供商卡：Paper 与真实宿主注册的 Binance。
+    await expect(accounts.getByTestId('provider-paper')).toBeVisible();
+    await expect(accounts.getByTestId('provider-binance')).toBeVisible();
+    await expect(accounts.getByTestId('provider-binance')).toContainText(/Binance/);
+    await page.screenshot({ path: testInfo.outputPath('us1-providers.png'), fullPage: true });
 
-    // 切到 testnet：真实宿主注册的 binance 执行器与它的密钥字段一起出现。
-    await accounts.getByTestId('account-mode').selectOption('testnet');
-    await expect(accounts.getByTestId('account-executor').locator('option', { hasText: 'binance' })).toHaveCount(1);
-    await expect(accounts.getByTestId('account-executor')).toHaveValue('binance');
+    // 点 Binance「连接」：testnet 模式与它的密钥字段一起出现。
+    await accounts.getByTestId('provider-binance-connect').click();
+    await expect(accounts.getByTestId('account-mode')).toHaveValue('testnet');
     await expect(accounts.getByLabel('API Key', { exact: true })).toBeVisible();
     await expect(accounts.getByLabel('API Secret', { exact: true })).toBeVisible();
     await expect(accounts.getByTestId('account-create')).toBeEnabled();

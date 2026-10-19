@@ -447,6 +447,18 @@ export const DICT_EN = {
 
   'trading.error.reconcileFailed': 'Reconciliation failed before start; resolve the venue state first.',
 
+  'trading.provider.title': '{provider} trading',
+  'trading.provider.connected': 'Connected',
+  'trading.provider.disconnected': 'Not connected',
+  'trading.provider.paper.desc': 'Local matching; no credentials needed. Use it to rehearse strategies and the order path.',
+  'trading.provider.binance.desc': 'Trade {provider} spot with the API Key / Secret stored in this workspace.',
+  'trading.provider.connect': 'Connect',
+  'trading.provider.add': 'Add account',
+  'trading.provider.more': 'More providers plug in as executors.',
+  'trading.connect.title': 'Connect {provider}',
+  'trading.connect.close': 'Close',
+  'trading.connect.warning': 'Enable trading for this key, never withdrawals: keys with withdrawal permission are rejected.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

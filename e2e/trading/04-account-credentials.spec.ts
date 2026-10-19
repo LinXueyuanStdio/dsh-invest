@@ -35,7 +35,7 @@ test.describe('US-4 testnet 账户与密钥', () => {
     await page.screenshot({ path: testInfo.outputPath('us4-credentials.png'), fullPage: true });
 
     const accounts = page.locator('.dsh-invest-trading-accounts');
-    const row = accounts.locator('.dsh-invest-trade-account').filter({ hasText: id }).first();
+    const row = accounts.locator('.dsh-invest-account-row').filter({ hasText: id }).first();
     await row.getByRole('button', { name: /移除账户|Remove account/i }).click();
     await expect(row).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(async () => (await readFile(credentialsPath, 'utf8')).includes(id)).toBe(false);

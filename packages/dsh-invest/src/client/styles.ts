@@ -2354,9 +2354,224 @@ const CSS = `
   gap: 10px;
 }
 
-.dsh-invest-trade-account-create {
-  padding-top: 8px;
+.dsh-invest-provider-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.dsh-invest-provider-card {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-provider-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.dsh-invest-provider-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.12));
+}
+
+.dsh-invest-provider-title {
+  flex: 1;
+  font-weight: 600;
+}
+
+.dsh-invest-provider-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-provider-status.is-connected {
+  color: var(--dsw-alias-state-success-primary, #2e7d32);
+}
+
+.dsh-invest-provider-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.dsh-invest-provider-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
   border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  padding-top: 10px;
+}
+
+.dsh-invest-provider-body p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-provider-body button,
+.dsh-invest-connect-modal button[type="submit"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--dsw-alias-brand-primary, #2962ff);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  cursor: pointer;
+}
+
+.dsh-invest-provider-accounts {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  display: grid;
+  gap: 6px;
+}
+
+.dsh-invest-account-row {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.dsh-invest-account-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-account-edit summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-provider-more {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-connect-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  padding: 24px;
+}
+
+.dsh-invest-trade-account-create {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.dsh-invest-connect-modal {
+  width: min(430px, 100%);
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  background: var(--dsw-alias-bg-layer-1, #1b1b1f);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.dsh-invest-connect-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dsh-invest-connect-head h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.dsh-invest-connect-head button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-connect-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-connect-fields {
+  display: grid;
+  gap: 8px;
+}
+
+.dsh-invest-connect-field {
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+.dsh-invest-connect-field input,
+.dsh-invest-connect-field select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: inherit;
+}
+
+.dsh-invest-connect-hint {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-connect-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-connect-submit {
+  justify-content: center;
+  width: 100%;
+  padding: 10px;
+}
+
+.dsh-invest-connect-later {
+  justify-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+  padding: 4px;
 }
 
 .dsh-invest-trade-form {
