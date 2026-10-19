@@ -161,7 +161,15 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = numberField(record, 'executedQty') ?? 0;
-      if (qty <= 0) throw new Error('binance-order-not-filled');
+      if (qty <= 0) {
+        // 没成交就撤掉,避免留下一个核心不知道的挂单。
+        try {
+          await request(account, 'DELETE', '/api/v3/order', { symbol, origClientOrderId: intent.clientOrderId }, credentials);
+        } catch {
+          // 撤单失败也只能报告未成交;下一次 reconcile 仍能看到它。
+        }
+        throw new Error('binance-order-not-filled');
+      }
       const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * intent.limitPrice;
       const price = quote / qty;
       return {
