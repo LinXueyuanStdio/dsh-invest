@@ -435,7 +435,7 @@ export const DICT_EN = {
   'trading.account.edit': 'Edit account',
   'trading.account.credentialsSaved': 'Saved; leave blank to keep',
   'trading.account.secretsNote': 'Secrets are written to workspace credentials.json (mode 0600) and never enter account files, journals, or audits.',
-  'trading.account.idRequired': 'Account id and label are required.',
+  'trading.account.idRequired': 'Account name is required.',
   'trading.account.noExecutor': 'No executor supports this mode.',
 
   'trading.accountsMoved': 'Create, edit, test, and store credentials under Settings → Trading accounts.',
@@ -471,6 +471,10 @@ export const DICT_EN = {
 
   'trading.account.idPlaceholder': 'e.g. binance-main',
   'trading.account.labelPlaceholder': 'e.g. Binance main',
+
+  'trading.account.idAuto': 'Account ID is generated:',
+
+  'trading.account.idHint': 'Account IDs use lowercase letters, numbers, and hyphens.',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',

@@ -15,7 +15,7 @@ import {
 test.describe('US-2 paper Run 下单闭环', () => {
   test('创建、启动、成交，并在活动页留下证据', async ({ page }, testInfo) => {
     await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page, unique('e2e-paper'));
+    const account = await createPaperAccount(page);
     await closeSettings(page);
 
     await enterTrading(page);

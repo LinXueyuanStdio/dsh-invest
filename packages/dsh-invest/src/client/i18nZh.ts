@@ -431,7 +431,7 @@ export const DICT_ZH = {
   'trading.account.edit': '编辑账户',
   'trading.account.credentialsSaved': '已保存；留空表示不修改',
   'trading.account.secretsNote': '密钥写入工作区 credentials.json（权限 0600），不会进入账户文件、journal 或审计。',
-  'trading.account.idRequired': '账户 id 与名称不能为空。',
+  'trading.account.idRequired': '请填写账户名称。',
   'trading.account.noExecutor': '当前模式没有可用的执行器。',
 
   'trading.accountsMoved': '账户的创建、编辑、测试连接和密钥都在「设置 → 交易账户」里管理。',
@@ -467,6 +467,10 @@ export const DICT_ZH = {
 
   'trading.account.idPlaceholder': '例如 binance-main',
   'trading.account.labelPlaceholder': '例如 Binance 主账户',
+
+  'trading.account.idAuto': '账户 ID 自动生成：',
+
+  'trading.account.idHint': '账户 ID 只含小写字母、数字和连字符。',
 
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',

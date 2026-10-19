@@ -13,13 +13,12 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { createTestnetBinanceAccount, openTrading, unique } from './helpers.ts';
+import { createTestnetBinanceAccount, openTrading } from './helpers.ts';
 
 test.describe('US-4 testnet 账户与密钥', () => {
   test('创建、落盘为 0600，并在移除时清理', async ({ page }, testInfo) => {
-    const id = unique('e2e-credentials');
     await openTrading(page, { accounts: true });
-    await createTestnetBinanceAccount(page, id, 'e2e-api-key', 'e2e-api-secret');
+    const id = await createTestnetBinanceAccount(page, 'E2E Credentials', 'e2e-api-key', 'e2e-api-secret');
 
     const workspace = process.env.DSH_E2E_WORKSPACE;
     if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
