@@ -35,6 +35,13 @@ test.describe('US-4 testnet 账户与密钥', () => {
 
     const accounts = page.locator('.dsh-invest-trading-accounts');
     const row = accounts.locator('.dsh-invest-account-row').filter({ hasText: id }).first();
+    await row.getByRole('button', { name: /编辑账户|Edit account/i }).click();
+    const dialog = page.locator('.dsh-invest-account-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel(/API Secret/i)).toHaveAttribute('placeholder', /留空|leave blank/i);
+    await expect(dialog.locator('.dsh-invest-connect-ip-row code')).toHaveText(/^\d{1,3}(?:\.\d{1,3}){3}$/);
+    await page.screenshot({ path: testInfo.outputPath('us4-edit-credentials.png'), fullPage: true });
+    await dialog.locator('.dsh-invest-account-cancel').click();
     await row.getByRole('button', { name: /移除账户|Remove account/i }).click();
     await expect(row).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(async () => (await readFile(credentialsPath, 'utf8')).includes(id)).toBe(false);
