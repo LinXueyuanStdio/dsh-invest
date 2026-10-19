@@ -42,6 +42,11 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     await expect(egressIp).toBeVisible({ timeout: 15_000 });
     await expect(egressIp).toHaveText(/^\d{1,3}(?:\.\d{1,3}){3}$/);
     await expect(accounts.getByLabel(/复制 IP|Copy IP/i)).toBeVisible();
+    const ipText = (await egressIp.textContent() ?? '').trim();
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await accounts.getByLabel(/复制 IP|Copy IP/i).click();
+    await expect(accounts.getByText(/已复制|Copied/i)).toBeVisible();
+    await expect.poll(async () => page.evaluate(async () => navigator.clipboard.readText())).toBe(ipText);
 
     await page.screenshot({ path: testInfo.outputPath('us1-settings-testnet.png'), fullPage: true });
 
