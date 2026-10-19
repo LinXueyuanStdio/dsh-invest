@@ -280,6 +280,25 @@ describe('GridTable', () => {
     view.unmount();
   });
 
+  it('宿主方向换了也重建:spark 的色对是建表时烘进 data URI 的', async () => {
+    const view = mount(createElement(GridTable, props({
+      presentation: { ...DEFAULT_GRID_PRESENTATION, colorScheme: 'cn' },
+    })));
+    await flush(async () => { await Promise.resolve(); });
+
+    const built = gridFake.instances.length;
+    view.rerender(createElement(GridTable, props({
+      presentation: { ...DEFAULT_GRID_PRESENTATION, colorScheme: 'intl' },
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    /*
+     * Grid 不会重跑 cells.style,所以方向不进 `columnKey` 的话,换掉宿主 colorScheme
+     * 之后 spark 会留在旧方向 —— 单元格已经是绿涨,走势还画成红涨。
+     */
+    expect(gridFake.instances.length).toBe(built + 1);
+    view.unmount();
+  });
+
   it('强度配色:空行情建表后推到有 pct 的行情,颜色不再是次要色;同一个桶内只推数据', async () => {
     const presentation = { ...DEFAULT_GRID_PRESENTATION, colorStrength: true };
     const withPct = allVisible('name', 'price', 'pct', 'chg');

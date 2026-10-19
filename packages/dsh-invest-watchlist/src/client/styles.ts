@@ -153,14 +153,20 @@ const CSS = `
 
 /*
  * 烛台配色:涨跌色改成与宿主 K 线同一对状态令牌(绿涨红跌),不再用这张表自己
- * 的默认色。它不是一个新的宿主偏好,而是 GridPresentation.candleColors 落在表根
- * 上的类(见 grid.ts 的 presentationClass)—— 规则挂 .dsh-invest-watchlist-grid
- * 而不是根:开关只该改这张表,详情页/图表不动。
+ * 的默认色。它不是一个新的宿主偏好,而是 GridPresentation.candleColors 落在
+ * **读涨跌色的每一块**上的类(见 grid.ts 的 presentationClass)。
  *
- * 写在 grid 元素上还有一层作用:自定义属性一旦在元素上声明,就压过从根继承来的
- * .is-intl(继承值不是声明),两个开关同时开时以烛台配色为准。
+ * 为什么不是只挂表根:表下面的汇总行与上方的状态行各读自己的 var(--wl-up),
+ * 都不在表根里。只给表挂类的话,开关打开后「表里绿涨、汇总行红涨」—— 同一屏两套
+ * 涨跌色。Vela 的详情条是第三棵树(portal 到 dockStrip),同样要挂。
+ *
+ * 声明在元素上也压过从根继承来的 .is-intl(继承值不是声明),所以烛台与
+ * 宿主方向同时开时以烛台为准。
  */
-.dsh-invest-watchlist-grid.is-candle-colors {
+.dsh-invest-watchlist-grid.is-candle-colors,
+.dsh-invest-watchlist-root.is-detail-strip.is-candle-colors,
+.dsh-invest-watchlist-meta.is-candle-colors,
+.dsh-invest-watchlist-summary.is-candle-colors {
   --wl-up: var(--dsw-alias-state-success-primary, #0ecb81);
   --wl-down: var(--dsw-alias-state-error-primary, #f6465d);
 }
@@ -1798,6 +1804,26 @@ const CSS = `
 
 .dsh-invest-watchlist-settings-toggle.is-locked > svg {
   flex: none;
+}
+
+/*
+ * 不可用的开关(今天的数据源给不出这一列):整行变次要色,勾选框保留在原位 ——
+ * 移除会让「暂时不可用」和「没有这个设置」看起来一样。
+ */
+.dsh-invest-watchlist-settings-toggle.is-disabled {
+  color: var(--wl-text-mute);
+}
+
+.dsh-invest-watchlist-settings-toggle input:disabled {
+  cursor: not-allowed;
+}
+
+/* 开关后面的一行注解(为什么不可用 / 需要先开哪一项)。 */
+.dsh-invest-watchlist-settings-note {
+  margin: 4px 0 0;
+  padding-bottom: 8px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
 }
 
 .dsh-invest-watchlist-settings-reset {

@@ -55,19 +55,28 @@ describe('样式表', () => {
     }
   });
 
-  it('烛台配色:表根的 is-candle-colors 用宿主状态令牌覆盖涨跌色', () => {
+  it('烛台配色:表/汇总行/状态行/详情条共用同一对宿主状态令牌', () => {
     const rule = [...WATCHLIST_CSS.matchAll(
-      /(?:^|\n)\.dsh-invest-watchlist-grid\.is-candle-colors \{([^}]*)\}/g,
+      /(?:^|\n)(\.dsh-invest-watchlist-grid\.is-candle-colors,[\s\S]*?)\{([^}]*)\}/g,
     )][0];
     expect(rule).toBeDefined();
-    // 涨=success、跌=error,与 K 线同源;两处都带 fallback(全局令牌用例也兜着)。
-    expect(rule?.[1]).toMatch(/--wl-up:\s*var\(--dsw-alias-state-success-primary,\s*#[0-9a-f]{6}\)/);
-    expect(rule?.[1]).toMatch(/--wl-down:\s*var\(--dsw-alias-state-error-primary,\s*#[0-9a-f]{6}\)/);
+    const selectors = rule?.[1] ?? '';
     /*
-     * 它必须是表根上的类,不能是根上的:开关只改这张表,详情/图表不动。挂在
-     * `.dsh-invest-watchlist-grid` 上还压过从 `.is-intl` 继承来的值。
+     * 汇总行与状态行读自己的 `var(--wl-up)`,都不在表根里:只给表挂类的话,
+     * 同一屏会出现「表里绿涨、汇总行红涨」。Vela 的详情条是第三棵树。
      */
-    expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-root\.is-candle-colors/);
+    expect(selectors).toContain('.dsh-invest-watchlist-grid.is-candle-colors');
+    expect(selectors).toContain('.dsh-invest-watchlist-summary.is-candle-colors');
+    expect(selectors).toContain('.dsh-invest-watchlist-meta.is-candle-colors');
+    expect(selectors).toContain('.dsh-invest-watchlist-root.is-detail-strip.is-candle-colors');
+    // 涨=success、跌=error,与 K 线同源;两处都带 fallback(全局令牌用例也兜着)。
+    expect(rule?.[2]).toMatch(/--wl-up:\s*var\(--dsw-alias-state-success-primary,\s*#[0-9a-f]{6}\)/);
+    expect(rule?.[2]).toMatch(/--wl-down:\s*var\(--dsw-alias-state-error-primary,\s*#[0-9a-f]{6}\)/);
+    /*
+     * 主根(面板本身)仍然不挂:弹层里的详情页与图表不跟这个开关走。声明在元素上
+     * 也压过从根继承来的 `.is-intl`,所以烛台与宿主方向同时开时以烛台为准。
+     */
+    expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-root\.is-candle-colors[\s,{]/);
   });
 
   it('菜单自带字号:13px,紧凑 12px(portal 后继承不到面板根)', () => {

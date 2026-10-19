@@ -150,8 +150,16 @@ export interface SparkPalette {
   readonly down: string;
 }
 
-/** 默认配色:与根上 `--wl-up`/`--wl-down` 的默认字面量一致。 */
+/** 默认配色:与根上 `--wl-up`/`--wl-down` 的默认字面量一致(红涨绿跌)。 */
 export const DEFAULT_SPARK_PALETTE: SparkPalette = { up: '#f6465d', down: '#0ecb81' };
+
+/**
+ * 国际配色(绿涨红跌):与根上 `.is-intl` 覆盖后的 `--wl-up`/`--wl-down` 同一对。
+ *
+ * 单独列一个常量而不是复用烛台那份:两者的**来源**不同(一个是宿主 colorScheme,
+ * 一个是 K 线配色),数值今天恰好相同,不代表明天还得相同。
+ */
+export const INTL_SPARK_PALETTE: SparkPalette = { up: '#0ecb81', down: '#f6465d' };
 
 /**
  * 烛台配色:与 `.is-candle-colors` 覆盖后的 `--wl-up`/`--wl-down` 同一对。
@@ -221,8 +229,8 @@ export type Sign = 'up' | 'down' | 'flat';
 /**
  * 表格的**呈现**选项:只改变这张表怎么画,不改变数据。
  *
- * 取值来自本地面板偏好(`table-prefs.ts` 的 `TablePrefs`);这里只留表真正会用到的
- * 五位,好让纯函数层不依赖存储。
+ * 取值来自本地面板偏好(`table-prefs.ts` 的 `TablePrefs`)与宿主偏好
+ * (`colorScheme`);这里只留表真正会用到的几位,好让纯函数层不依赖存储。
  */
 export interface GridPresentation {
   /** 名字与代码不同时,在代码行里再显示完整名称。 */
@@ -235,7 +243,18 @@ export interface GridPresentation {
   readonly redNegativeFunding: boolean;
   /** 用图表的烛台配色(样式层的别名,见 {@link presentationClass})。 */
   readonly candleColors: boolean;
+  /**
+   * 宿主偏好的涨跌方向(`cn` 红涨绿跌 / `intl` 绿涨红跌)。
+   *
+   * 单元格的颜色来自 CSS 变量(根上的 `.is-intl` 负责),只有 sparkline 例外:
+   * data URI 里的 SVG 读不到变量,必须在这里选好字面量色对 —— 不传的话,
+   * Intl 部署里会出现「绿色上涨的单元格 + 红色上涨的 spark」。
+   */
+  readonly colorScheme?: ColorScheme;
 }
+
+/** 宿主偏好的涨跌方向。 */
+export type ColorScheme = 'cn' | 'intl';
 
 /** 默认:与引入呈现选项之前画出来的表完全一致。 */
 export const DEFAULT_GRID_PRESENTATION: GridPresentation = Object.freeze({
@@ -244,16 +263,35 @@ export const DEFAULT_GRID_PRESENTATION: GridPresentation = Object.freeze({
   colorStrength: false,
   redNegativeFunding: false,
   candleColors: false,
+  // 与 shared/prefs.ts 的 DEFAULT_PREFS.colorScheme 同一个值。
+  colorScheme: 'cn',
 });
+
+/**
+ * sparkline 该用哪一对涨跌色。
+ *
+ * 优先级:烛台配色 > 宿主方向 > 默认(红涨绿跌)。烛台压过方向是有意的 ——
+ * 它明确写着「与图表同一对」,而 `cn`/`intl` 只是界面语言的默认约定。
+ * @param presentation - 呈现选项。
+ * @returns 色对。
+ */
+export function sparkPaletteOf(
+  presentation: GridPresentation = DEFAULT_GRID_PRESENTATION,
+): SparkPalette {
+  if (presentation.candleColors) return CANDLE_SPARK_PALETTE;
+  return presentation.colorScheme === 'intl' ? INTL_SPARK_PALETTE : DEFAULT_SPARK_PALETTE;
+}
 
 /** 烛台配色的表根类名(样式层的落点)。 */
 export const CANDLE_COLORS_CLASS = 'is-candle-colors';
 
 /**
- * 呈现选项落在**表根**上的类名。
+ * 呈现选项落在**承载涨跌色的元素**上的类名。
  *
- * 烛台配色不是一个新的宿主偏好,而是样式层的别名:开关打开时给表根挂
- * `is-candle-colors`,样式表据此把涨跌配色切到与 K 线同源。返回**带前导空格**的
+ * 烛台配色不是一个新的宿主偏好,而是样式层的别名:开关打开时给每个**读涨跌色**的
+ * 元素挂 `is-candle-colors`,样式表据此把涨跌配色切到与 K 线同源。表根不是它唯一
+ * 能落的地方:汇总行与状态行/详情条各自读 `var(--wl-up)` 而不在表根里,必须挂同一
+ * 份类,否则同一屏会出现两套涨跌色(表里绿涨、汇总行红涨)。返回**带前导空格**的
  * 片段,调用方可以直接拼进 `className`。
  * @param presentation - 呈现选项(缺省按默认)。
  * @returns 类名片段(`''` 表示没有)。
@@ -617,9 +655,7 @@ function gridColumnOf(
           const raw = typeof this.value === 'string' ? this.value : '';
           const values = raw.split(',').filter((one) => one !== '').map(Number);
           const up = values.length > 1 && (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
-          const image = sparkDataUri(values, up, {
-            palette: presentation.candleColors ? CANDLE_SPARK_PALETTE : DEFAULT_SPARK_PALETTE,
-          });
+          const image = sparkDataUri(values, up, { palette: sparkPaletteOf(presentation) });
           return image === undefined
             ? { backgroundImage: 'none' }
             : {

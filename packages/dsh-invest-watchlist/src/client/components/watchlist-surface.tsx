@@ -126,6 +126,7 @@ import {
   formatSigned,
   isSectionRow,
   maxPriorityForWidth,
+  presentationClass,
   type GridPresentation,
   type GridRow,
 } from '../grid.ts';
@@ -1217,6 +1218,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     return hits === 0 ? undefined : total;
   }, [viewItems, state.quotes]);
   /*
+   * 至少有一条行情带资金费率。
+   *
+   * 「资金费率为负标红」只改 funding 那一列,而 funding 是默认隐藏的、也只有永续
+   * 合约的数据源才给 —— 一条都没有时这个开关什么也改不了。设置里据此把它标成
+   * 不可用并写出原因,而不是让用户去点一个没有结果的控件。
+   */
+  const hasFunding = useMemo(
+    () => [...state.quotes.values()].some((quote) => Number.isFinite(quote.funding)),
+    [state.quotes],
+  );
+  /*
    * 平均值只有一种写法:与表格里的涨跌幅同一个 `formatSigned`(两位小数 + 符号,
    * 零不带 +)。状态行与汇总行都从这里取,两处各拼一次的话会在某个语言里分叉。
    */
@@ -1286,7 +1298,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     colorStrength: tablePrefs.colorStrength,
     redNegativeFunding: tablePrefs.redNegativeFunding,
     candleColors: tablePrefs.candleColors,
+    /*
+     * 宿主方向必须进呈现选项:单元格的颜色走 CSS 变量(根上的 is-intl),但
+     * sparkline 是 data URI 里的字面量,不传方向就会在 Intl 部署里画出反色的走势。
+     */
+    colorScheme: prefs.colorScheme,
   };
+  /*
+   * 烛台配色只落在**读涨跌色的那几块**上,不是主根:表、汇总行、状态行与 Vela
+   * 详情条各读自己的 `var(--wl-up)`/`var(--wl-down)`,只给表挂类会出现同一屏两套
+   * 涨跌色。弹层详情页与图表不在这个范围里(它们没有自己的那一份类)。
+   */
+  const candleClass = presentationClass(presentation);
   /*
    * 汇总行:只数说的是**网格里的数据行**(聚合后一行可能代表多个场所),所以用它
    * 自己的 keys 而不是状态行的 `surface.unique` —— 两条线各写一遍「N instruments」
@@ -1295,7 +1318,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const summaryNode = summaryRow && !showEmpty
     ? createElement('div', {
-      className: 'dsh-invest-watchlist-summary',
+      className: `dsh-invest-watchlist-summary${candleClass}`,
       'data-testid': 'summary-row',
     },
     createElement('span', {
@@ -1902,10 +1925,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /*
    * 根的呈现类(密度 / 涨跌配色 / 图标画法 / 工具栏显隐)。
    *
-   * 只在主根上挂是不够的:Vela 里工具栏 portal 到宿主 header,成为**另一棵**
-   * `.dsh-invest-watchlist-root.is-chrome` 树,主根上的类进不去 —— 开关会看起来
-   * 完全没生效。所以这两份类串各算一次,两个根都挂。顺序表保证键是全序,类名的
-   * 出现顺序不随偏好变化。
+   * 只在主根上挂是不够的:Vela 里工具栏 portal 到宿主 header、详情 portal 到
+   * dockStrip,各自成为**另一棵** `.dsh-invest-watchlist-root` 树,主根上的类进不去
+   * —— 开关会看起来完全没生效。所以这份类串算一次,三个根都挂。顺序表保证键是全序,
+   * 类名的出现顺序不随偏好变化。
+   *
+   * 烛台配色单独一份(见 candleClass):它只落在读涨跌色的块上,不跟着这份类串走到
+   * 每一棵根。
    */
   const presentationClasses = `${prefs.density === 'compact' ? ' is-compact' : ''}`
     + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}`
@@ -1931,7 +1957,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   props.detailTarget === undefined || !symbolPanel
     ? null
     : createPortal(createElement('div', {
-      className: 'dsh-invest-watchlist-root is-detail-strip',
+      className: `dsh-invest-watchlist-root is-detail-strip${presentationClasses}${candleClass}`,
     }, detailContent), props.detailTarget),
   toast === undefined
     ? null
@@ -1947,7 +1973,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'data-testid': 'refresh-status',
   }, state.refreshing ? t('surface.refreshing') : ''),
   createElement('div', {
-    className: 'dsh-invest-watchlist-meta',
+    className: `dsh-invest-watchlist-meta${candleClass}`,
     'data-testid': 'watchlist-meta',
   }, ...metaChildren),
   sourceBanner === undefined ? null : createElement('div', {
@@ -2060,6 +2086,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       settings: props.settings,
       tablePrefs,
       onTablePrefs: setTablePrefs,
+      hasFunding,
       onImport: () => { void importDocument(); },
       onSetView: (next) => { void store.setView(next); },
       onResetColumns: () => { void store.setView({ sort, columns: [] }); },
