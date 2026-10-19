@@ -170,6 +170,7 @@ describe('结构与打开', () => {
     await flush(() => {});
     expect(q('[data-testid="provider-paper"]')).not.toBeNull();
     expect(q('[data-testid="provider-paper-connect"]').textContent).toContain('连接');
+    expect(qa('.dsh-invest-dialog-footer')).toEqual([]);
   });
 
   it('取消 / 右上角关闭都调 onClose', async () => {
