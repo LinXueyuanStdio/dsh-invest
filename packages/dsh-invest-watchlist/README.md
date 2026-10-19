@@ -66,6 +66,26 @@ pnpm dev:web                                       # 重启 dsh web
 - 状态行按**行情年龄**说「实时 / 延迟（≤30 分钟）/ 过期 / 无行情」，来源自称模拟时说「模拟」；
   只统计**当前视图的行**。`.bak` / 空文档这类**文档来源**是单独一条横幅，不算行情状态。
 
+## 动态分组
+
+分组下拉里的「+ 新建动态分组」会打开弹窗：输入自然语言选股问句，选择宿主模型
+（`ctx.llm.listProviders/listModels` 的真实目录）、是否自动更新与周期（15m/1h/6h/24h）。
+
+- 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行；模型只允许从
+  请求携带的**真实候选池**里选，服务端会再校验一次，不接受模型编造的 instrumentId。
+- 候选池当前是 Binance USDT 现货：目录来自 `exchangeInfo`，价格/涨跌/成交额来自核心
+  `/watchlist/quotes`；没有行情的标的不进入候选池。
+- 选中的标的是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items，
+  不伪造行情，也不合成跨市场标的。
+- 动态分组元数据（prompt/provider/model/autoRefresh/intervalSec/lastRunAt/lastStatus）
+  存在 `watchlist.json` 的 group 上；刷新/自动更新会写回。
+- 表格上方显示「上次更新」与刷新按钮；自动更新在自选面板打开且可见时调度，
+  面板关闭/离线停表。
+- 模型调用失败时**不会**留下一个空分组（新建失败直接报错）；已存在的分组会记录
+  `lastStatus: 'error'` 与可读原因。
+- 已知限制：候选池目前只有 crypto；模型默认项来自宿主，如果 provider 凭据无效，
+  弹窗会显示错误，用户需换一个模型。
+
 ## agent tools
 
 | 工具 | 作用 |
