@@ -1892,6 +1892,68 @@ const CSS = `
   border-bottom: 0;
 }
 
+/*
+ * 工具栏预览:一行控件缩略。用与真实工具栏同一份键序画,只换字号与省略号 ——
+ * 它回答「这行现在长什么样」,不改任何东西。
+ */
+.dsh-invest-watchlist-settings-hotbar-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  background: var(--wl-bg);
+  border: 1px solid var(--wl-border);
+  border-radius: 7px;
+}
+
+.dsh-invest-watchlist-settings-hotbar-chip {
+  max-width: 140px;
+  padding: 4px 8px;
+  overflow: hidden;
+  color: var(--wl-text-soft);
+  background: var(--wl-bg-hover);
+  border-radius: 5px;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 隐藏的控件仍在顺序里:预览只是把它压暗,不假装它不存在。 */
+.dsh-invest-watchlist-settings-hotbar-chip.is-off {
+  color: var(--wl-text-mute);
+  background: transparent;
+  border: 1px dashed var(--wl-border);
+  text-decoration: line-through;
+}
+
+.dsh-invest-watchlist-settings-hotbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-settings-hotbar-row.is-dragging {
+  opacity: 0.55;
+}
+
+.dsh-invest-watchlist-settings-hotbar-label {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-settings-hotbar-row:focus-visible {
+  outline: 1px solid var(--wl-accent);
+  outline-offset: -1px;
+}
+
 .dsh-invest-watchlist-settings-watchlist {
   display: flex;
   justify-content: space-between;

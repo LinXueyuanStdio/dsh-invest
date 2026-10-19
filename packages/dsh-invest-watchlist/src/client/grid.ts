@@ -139,19 +139,53 @@ export function nodeToText(node: unknown): string {
 }
 
 /**
+ * sparkline 的涨跌色对。
+ *
+ * SVG 是 data URI,读不到 CSS 自定义属性,所以颜色只能以字面量带进去。两份取值与
+ * 样式表里 `--wl-up` / `--wl-down` 的两个默认值**同源**:默认那份是红涨绿跌,
+ * 烛台配色那份换成宿主状态令牌的 fallback 值(绿涨红跌)。
+ */
+export interface SparkPalette {
+  readonly up: string;
+  readonly down: string;
+}
+
+/** 默认配色:与根上 `--wl-up`/`--wl-down` 的默认字面量一致。 */
+export const DEFAULT_SPARK_PALETTE: SparkPalette = { up: '#f6465d', down: '#0ecb81' };
+
+/**
+ * 烛台配色:与 `.is-candle-colors` 覆盖后的 `--wl-up`/`--wl-down` 同一对。
+ *
+ * 局限:宿主把 `--dsw-alias-state-success/error-primary` 改成别的色值时,样式表里
+ * 的单元格会跟着改,而 data URI 里的 sparkline 仍用这两个 fallback 字面量 ——
+ * URL 里的 SVG 拿不到 CSS 变量。
+ */
+export const CANDLE_SPARK_PALETTE: SparkPalette = { up: '#0ecb81', down: '#f6465d' };
+
+/** 造 sparkline 的可选参数。 */
+export interface SparkOptions {
+  /** 宽;缺省 120。 */
+  readonly width?: number;
+  /** 高;缺省 26。 */
+  readonly height?: number;
+  /** 涨跌色对;缺省 {@link DEFAULT_SPARK_PALETTE}。 */
+  readonly palette?: SparkPalette;
+}
+
+/**
  * 造 sparkline 的 SVG data URI。
  * @param values - 分时序列。
- * @param up - 是否上涨(决定颜色)。
- * @param width - 宽。
- * @param height - 高。
+ * @param up - 是否上涨(决定用色对里的哪一支)。
+ * @param options - 尺寸与色对。
  * @returns data URI;序列不足两点时返回 undefined。
  */
 export function sparkDataUri(
   values: readonly number[] | undefined,
   up: boolean,
-  width = 120,
-  height = 26,
+  options: SparkOptions = {},
 ): string | undefined {
+  const width = options.width ?? 120;
+  const height = options.height ?? 26;
   if (values === undefined || values.length < 2) return undefined;
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
@@ -166,7 +200,8 @@ export function sparkDataUri(
     const y = height - ((value - min) / span) * height;
     return `${x.toFixed(2)},${y.toFixed(2)}`;
   }).join(' ');
-  const color = up ? '#f6465d' : '#0ecb81';
+  const palette = options.palette ?? DEFAULT_SPARK_PALETTE;
+  const color = up ? palette.up : palette.down;
   const last = points.split(' ').at(-1) ?? `0,${height}`;
   const [lastX, lastY] = last.split(',');
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height
@@ -582,7 +617,9 @@ function gridColumnOf(
           const raw = typeof this.value === 'string' ? this.value : '';
           const values = raw.split(',').filter((one) => one !== '').map(Number);
           const up = values.length > 1 && (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
-          const image = sparkDataUri(values, up);
+          const image = sparkDataUri(values, up, {
+            palette: presentation.candleColors ? CANDLE_SPARK_PALETTE : DEFAULT_SPARK_PALETTE,
+          });
           return image === undefined
             ? { backgroundImage: 'none' }
             : {

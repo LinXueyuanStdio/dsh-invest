@@ -299,11 +299,14 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
   };
 }
 
-/** 设置 store(300 秒刷新,避免用例里触发轮询)。 */
-function settingsStore() {
+/**
+ * 设置 store(300 秒刷新,避免用例里触发轮询)。
+ * @param value - 宿主快照里额外要声明的偏好(密度/配色等)。
+ */
+function settingsStore(value: Record<string, unknown> = {}) {
   const store = createWatchlistSettings();
   store.attach({
-    getSnapshot: () => ({ status: 'ready', value: { refreshSec: 300 }, writable: true }),
+    getSnapshot: () => ({ status: 'ready', value: { refreshSec: 300, ...value }, writable: true }),
     subscribe: () => () => undefined,
     async set() { return undefined; },
   });
@@ -415,6 +418,46 @@ function hotbarPart(view: ReturnType<typeof mount>, key: HotbarKey): Element | n
  */
 function seedTablePrefs(patch: Partial<typeof DEFAULT_TABLE_PREFS> = {}): void {
   writeTablePrefs({ ...DEFAULT_TABLE_PREFS, ...patch });
+}
+
+/** 打开设置弹层并切到某个分区。 */
+async function openSettingsTab(
+  view: ReturnType<typeof mount>,
+  key: 'tableSettings.appearance' | 'tableSettings.hotbar',
+): Promise<void> {
+  await click(part(view, 'table-settings-button'));
+  const tab = [...document.querySelectorAll('.dsh-invest-watchlist-settings-tab')]
+    .find((one) => one.textContent === DICT_EN[key]);
+  await click(tab);
+}
+
+/** 设置面板里某一行开关的 input(按行文本里的标签找)。 */
+function settingsSwitch(label: string): HTMLInputElement | null {
+  const row = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
+    .find((one) => one.textContent?.includes(label));
+  return (row?.querySelector('input') ?? null) as HTMLInputElement | null;
+}
+
+/** 当前交给 GridTable 的呈现选项(替身把它原样打印出来)。 */
+function presentationOf(view: ReturnType<typeof mount>): Record<string, boolean> {
+  return JSON.parse(part(view, 'presentation')?.textContent ?? 'null') as Record<string, boolean>;
+}
+
+/** 工具栏预览里的键序(与真实工具栏同一份顺序表)。 */
+function previewKeys(): Array<string | null> {
+  return [...document.querySelectorAll('[data-testid="hotbar-preview"] [data-hotbar-key]')]
+    .map((one) => one.getAttribute('data-hotbar-key'));
+}
+
+/** 工具栏设置列表里的键序。 */
+function hotbarRowKeys(): Array<string | null> {
+  return [...document.querySelectorAll('.dsh-invest-watchlist-settings-hotbar-row')]
+    .map((one) => one.getAttribute('data-hotbar-key'));
+}
+
+/** 工具栏设置列表里某个键的那一行。 */
+function hotbarRow(key: HotbarKey): HTMLElement | null {
+  return document.querySelector(`.dsh-invest-watchlist-settings-hotbar-row[data-hotbar-key="${key}"]`);
 }
 
 /**
@@ -1075,6 +1118,55 @@ describe('Vela 面板布局', () => {
     expect(getComputedStyle(slot.querySelector('.is-columns-anchor') as Element).display)
       .not.toBe('none');
 
+    view.unmount();
+    slot.remove();
+  });
+
+  it('Vela:图标画法与密度的根类也落在 chrome portal 那一层', async () => {
+    // 工具栏是另一棵根树:只给主根挂就是「设置改了、Vela 里看上去没变」。
+    seedTablePrefs({ iconStyle: 'hide' });
+    makeFetch();
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const { view } = render({
+      showDetail: false,
+      showDetailHint: false,
+      showAddBar: false,
+      chromeTarget: slot,
+      settings: settingsStore({ density: 'compact' }),
+    });
+    await flush(async () => { await Promise.resolve(); });
+
+    const chromeRoot = slot.querySelector('.dsh-invest-watchlist-root.is-chrome') as HTMLElement | null;
+    const mainRoot = part(view, 'watchlist-surface');
+    expect(chromeRoot).not.toBeNull();
+    expect(chromeRoot?.className).toContain('is-hide-icons');
+    expect(chromeRoot?.className).toContain('is-compact');
+    expect(chromeRoot?.className).not.toContain('is-monochrome-icons');
+    // 两棵树同源:同一份类串,不是各拼一遍。
+    expect(mainRoot?.className).toContain('is-hide-icons');
+    expect(mainRoot?.className).toContain('is-compact');
+
+    view.unmount();
+    slot.remove();
+  });
+
+  it('Vela:monochrome 也是同一份类串', async () => {
+    seedTablePrefs({ iconStyle: 'monochrome' });
+    makeFetch();
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const { view } = render({
+      showDetail: false,
+      showDetailHint: false,
+      showAddBar: false,
+      chromeTarget: slot,
+    });
+    await flush(async () => { await Promise.resolve(); });
+
+    const chromeRoot = slot.querySelector('.dsh-invest-watchlist-root.is-chrome');
+    expect(chromeRoot?.className).toContain('is-monochrome-icons');
+    expect(chromeRoot?.className).not.toContain('is-hide-icons');
     view.unmount();
     slot.remove();
   });
@@ -1950,9 +2042,8 @@ describe('表格设置', () => {
       ?? document.querySelector('.dsh-invest-watchlist-settings');
     expect(dialog).not.toBeNull();
     await click([...document.querySelectorAll('button')].find((one) => one.textContent === DICT_EN['tableSettings.hotbar']));
-    const groupToggle = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-      .find((row) => row.textContent?.includes(DICT_EN['surface.groups']))
-      ?.querySelector('input');
+    // 工具栏控件现在是带顺序/拖动的行(键名就是 data-hotbar-key),不再是普通 toggle。
+    const groupToggle = hotbarRow('group')?.querySelector('input');
     expect(groupToggle).not.toBeNull();
     await click(groupToggle);
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
@@ -2065,6 +2156,235 @@ describe('工具栏顺序与显隐', () => {
     expect(getComputedStyle(anchor as Element).display).toBe('none');
     // 只藏这一件:别的键不能跟着消失。
     expect(getComputedStyle(hotbarPart(view, 'columns') as Element).display).not.toBe('none');
+    view.unmount();
+  });
+});
+
+describe('表格设置:配色开关', () => {
+  it('四项配色开关都在,并各自写进 presentation 与本地存储', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+
+    for (const key of [
+      'tableSettings.colorBySign',
+      'tableSettings.colorStrength',
+      'tableSettings.redNegativeFunding',
+      'tableSettings.candleColors',
+    ] as const) {
+      expect(settingsSwitch(DICT_EN[key])).not.toBeNull();
+    }
+    expect(presentationOf(view)).toEqual({ ...DEFAULT_GRID_PRESENTATION });
+
+    await click(settingsSwitch(DICT_EN['tableSettings.colorBySign']));
+    await click(settingsSwitch(DICT_EN['tableSettings.colorStrength']));
+    await click(settingsSwitch(DICT_EN['tableSettings.redNegativeFunding']));
+    await click(settingsSwitch(DICT_EN['tableSettings.candleColors']));
+    await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
+
+    /*
+     * 每个开关都必须落到 GridTable 的呈现选项上:只改本地 state 的开关会在
+     * 这里显示成「点了没反应」。
+     */
+    expect(presentationOf(view)).toEqual({
+      ...DEFAULT_GRID_PRESENTATION,
+      colorBySign: false,
+      colorStrength: true,
+      redNegativeFunding: true,
+      candleColors: true,
+    });
+    expect(readTablePrefs()).toMatchObject({
+      colorBySign: false,
+      colorStrength: true,
+      redNegativeFunding: true,
+      candleColors: true,
+    });
+    view.unmount();
+  });
+
+  it('烛台配色只改表根的呈现偏好,不偷偷改写宿主的 colorScheme', async () => {
+    makeFetch();
+    /** 宿主设置面收到的写入(这条用例里应当一条都没有)。 */
+    const written: Array<[string, unknown]> = [];
+    const settings = createWatchlistSettings();
+    settings.attach({
+      getSnapshot: () => ({ status: 'ready', value: { refreshSec: 300 }, writable: true }),
+      subscribe: () => () => undefined,
+      async set(field, value) { written.push([field, value]); },
+    });
+    const { view } = render({ settings });
+    await flush(async () => { await Promise.resolve(); });
+
+    await openSettingsTab(view, 'tableSettings.appearance');
+    await click(settingsSwitch(DICT_EN['tableSettings.candleColors']));
+    expect(readTablePrefs().candleColors).toBe(true);
+    // 它是样式层的别名(`is-candle-colors`),不是宿主的 colorScheme。
+    expect(written).toEqual([]);
+    view.unmount();
+  });
+
+  it('汇总行与图表标的也在外观里:关掉真的少一行、少一个按钮', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(part(view, 'summary-row')).not.toBeUndefined();
+    expect(part(view, 'chart-target-button')).not.toBeUndefined();
+
+    await openSettingsTab(view, 'tableSettings.appearance');
+    await click(settingsSwitch(DICT_EN['tableSettings.summaryRow']));
+    await click(settingsSwitch(DICT_EN['tableSettings.chartTarget']));
+    await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
+
+    expect(part(view, 'summary-row')).toBeUndefined();
+    expect(part(view, 'chart-target-button')).toBeUndefined();
+    expect(readTablePrefs()).toMatchObject({ summaryRow: false, chartTarget: false });
+    view.unmount();
+  });
+});
+
+describe('表格设置:工具栏顺序', () => {
+  it('列表与预览同源:六个键都在(含行模式),预览按 hotbarOrder 画', async () => {
+    seedTablePrefs({ hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns', 'group'] });
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.hotbar');
+
+    const order = ['more', 'search', 'filter', 'rowmode', 'columns', 'group'];
+    expect(previewKeys()).toEqual(order);
+    // 预览不是另一份假清单:标签与工具栏同源(同一批字典 key)。
+    expect([...document.querySelectorAll('[data-testid="hotbar-preview"] [data-hotbar-key]')]
+      .map((one) => one.textContent)).toEqual([
+      DICT_EN['chrome.more'],
+      DICT_EN['surface.search'],
+      DICT_EN['filter.title'],
+      DICT_EN['rowMode.title'],
+      DICT_EN['chrome.columns'],
+      DICT_EN['surface.groups'],
+    ]);
+    // 设置列表也是这六个键、同一个顺序;行模式曾经漏在这里。
+    expect(hotbarRowKeys()).toEqual(order);
+    for (const key of order) expect(hotbarRow(key as HotbarKey)).not.toBeNull();
+    view.unmount();
+  });
+
+  it('Alt+ArrowUp 在列表里上移:顺序落盘,预览与工具栏都跟着换', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.hotbar');
+
+    await flush(() => {
+      hotbarRow('columns')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }),
+      );
+    });
+
+    const moved = ['group', 'search', 'filter', 'columns', 'rowmode', 'more'];
+    expect(readTablePrefs().hotbarOrder).toEqual(moved);
+    expect(previewKeys()).toEqual(moved);
+    expect(hotbarRowKeys()).toEqual(moved);
+
+    await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
+    // 关掉弹层后工具栏真的按新顺序画(不是只改了设置里的列表)。
+    const nodes = (['group', 'search', 'filter', 'columns', 'rowmode', 'more'] as HotbarKey[])
+      .map((key) => hotbarPart(view, key));
+    for (const node of nodes) expect(node).not.toBeNull();
+    for (let index = 1; index < nodes.length; index += 1) {
+      expect((nodes[index - 1] as Node).compareDocumentPosition(nodes[index] as Node)
+        & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    view.unmount();
+  });
+
+  it('Alt+ArrowDown 下移;两端不越界', async () => {
+    seedTablePrefs({ hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'] });
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.hotbar');
+
+    const nudge = async (key: HotbarKey, name: 'ArrowUp' | 'ArrowDown'): Promise<void> => {
+      await flush(() => {
+        hotbarRow(key)?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: name, altKey: true, bubbles: true }),
+        );
+      });
+    };
+
+    // 两端夹住:第一项再上移、最后一项再下移都不改变任何东西。
+    await nudge('more', 'ArrowUp');
+    await nudge('group', 'ArrowDown');
+    expect(readTablePrefs().hotbarOrder)
+      .toEqual(['more', 'columns', 'rowmode', 'filter', 'search', 'group']);
+
+    await nudge('rowmode', 'ArrowDown');
+    expect(readTablePrefs().hotbarOrder)
+      .toEqual(['more', 'columns', 'filter', 'rowmode', 'search', 'group']);
+    expect(previewKeys()).toEqual(['more', 'columns', 'filter', 'rowmode', 'search', 'group']);
+    view.unmount();
+  });
+
+  it('拖动排序:把「更多」拖到搜索前面', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.hotbar');
+
+    const from = hotbarRow('more');
+    const to = hotbarRow('search');
+    expect(from).not.toBeNull();
+    expect(to).not.toBeNull();
+    await flush(() => {
+      from?.dispatchEvent(new Event('dragstart', { bubbles: true }));
+    });
+    await flush(() => {
+      to?.dispatchEvent(new Event('dragover', { bubbles: true }));
+      to?.dispatchEvent(new Event('drop', { bubbles: true }));
+    });
+
+    expect(readTablePrefs().hotbarOrder).toEqual(['group', 'more', 'search', 'filter', 'rowmode', 'columns']);
+    expect(previewKeys()).toEqual(['group', 'more', 'search', 'filter', 'rowmode', 'columns']);
+    view.unmount();
+  });
+
+  it('行模式的显隐开关也在列表里;关掉后预览标记 is-off、工具栏藏掉', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.hotbar');
+
+    await click(hotbarRow('rowmode')?.querySelector('input'));
+    const chip = () => document.querySelector(
+      '[data-testid="hotbar-preview"] [data-hotbar-key="rowmode"]',
+    );
+    expect(chip()?.className).toContain('is-off');
+    expect(readTablePrefs().hotbar.rowmode).toBe(false);
+
+    await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
+    expect(part(view, 'watchlist-surface')?.className).toContain('hotbar-no-rowmode');
+    view.unmount();
+  });
+
+  it('恢复默认工具栏:顺序与显隐一起回到默认', async () => {
+    seedTablePrefs({
+      hotbar: { ...DEFAULT_TABLE_PREFS.hotbar, rowmode: false },
+      hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'],
+    });
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.hotbar');
+
+    await click(document.querySelector('.dsh-invest-watchlist-settings-reset'));
+    expect(readTablePrefs().hotbarOrder).toEqual([...DEFAULT_TABLE_PREFS.hotbarOrder]);
+    expect(readTablePrefs().hotbar).toEqual({ ...DEFAULT_TABLE_PREFS.hotbar });
+    expect(previewKeys()).toEqual([...DEFAULT_TABLE_PREFS.hotbarOrder]);
+    expect(
+      document.querySelector('[data-testid="hotbar-preview"] [data-hotbar-key="rowmode"]')?.className,
+    ).not.toContain('is-off');
     view.unmount();
   });
 });
