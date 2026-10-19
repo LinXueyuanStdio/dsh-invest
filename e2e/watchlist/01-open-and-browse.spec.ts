@@ -27,8 +27,9 @@ test.describe('US-1 打开自选并浏览行情', () => {
     await expect(page.locator('thead')).toContainText(/涨跌幅|Change %/);
 
     const btc = page.locator('tbody tr').filter({ hasText: 'BTCUSDT' }).first();
-    await expect(btc).toContainText('80,000.00');
-    await expect(btc).toContainText('+2.04%');
+    // 真实 Binance 行情：只断言形状/格式，不绑定某一刻的价格。
+    await expect(btc).toContainText(/[\d,]+\.[\d]{2}/);
+    await expect(btc).toContainText(/[+-]\d+\.\d{2}%/);
     await expect(btc).toContainText('BINANCE');
 
     // 走势是真正的 SVG 面积图，不是空白单元格。
@@ -44,7 +45,7 @@ test.describe('US-1 打开自选并浏览行情', () => {
     await btc.click();
     await expect(panel).toContainText(/概览|Overview/);
     await expect(panel).toContainText(/前收|Prev/);
-    await expect(panel).toContainText('78,400.00');
+    await expect(panel).toContainText(/[\d,]+\.[\d]{2}/);
     await expect(panel).toContainText(/成交量|Volume/);
     await expect(panel).not.toContainText(/盘口|Order book/);
 
