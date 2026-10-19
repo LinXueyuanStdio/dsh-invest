@@ -291,7 +291,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
             <div className="dsh-invest-watchlist-add-section">{t('add.cryptoSection')}</div>
             {filtered.length === 0 ? (
               <p className="dsh-invest-watchlist-add-empty">{t('add.empty')}</p>
-            ) : filtered.slice(0, expanded || query.trim() !== '' ? 40 : 6).map((symbol) => {
+            ) : filtered.slice(0, expanded || query.trim() !== '' ? 40 : 3).map((symbol) => {
               const id = `binance:${symbol.ticker}`;
               const quote = quoteOf(id);
               const checked = venuesOf(symbol).some((row) => selected.has(row.instrumentId));
@@ -324,7 +324,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                 </div>
               );
             })}
-            {filtered.length > (expanded || query.trim() !== '' ? 40 : 6) ? (
+            {filtered.length > (expanded || query.trim() !== '' ? 40 : 3) ? (
               <button type="button" className="dsh-invest-watchlist-add-more" onClick={() => setExpanded(true)}>
                 {t('add.viewAll')} ›
               </button>
