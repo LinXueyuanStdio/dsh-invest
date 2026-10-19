@@ -93,6 +93,7 @@ function AccountRow({ account, t, busy, executors, revision, onTest, onRemove, o
 
   function changeMode(next: TradingAccount['mode']): void {
     setMode(next);
+    if (next === 'live') setRisk('human-approval');
     const compatible = executors.find((item) => item.modes.includes(next));
     if (compatible !== undefined) setExecutorId(compatible.id);
     setCredentials({});
@@ -232,6 +233,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   function changeMode(next: TradingAccount['mode']): void {
     setMode(next);
     setCredentials({});
+    if (next === 'live') setRisk('human-approval');
     const compatible = executors.find((item) => item.modes.includes(next));
     if (compatible !== undefined) setExecutorId(compatible.id);
   }

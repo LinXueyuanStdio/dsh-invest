@@ -17,6 +17,9 @@ describe('trading contracts', () => {
       expect(ok.value.defaultRiskMode).toBe('autonomous');
       expect(ok.value.riskPolicyIds).toEqual([]);
     }
+    const live = parseAccount({ id: 'acct_live', label: 'Live', executorId: 'binance', mode: 'live' });
+    expect(live.ok).toBe(true);
+    if (live.ok) expect(live.value.defaultRiskMode).toBe('human-approval');
     expect(parseAccount({ id: 'acct_1', label: 'x', mode: 'paper' }).ok).toBe(false);
     expect(parseAccount({ id: 'acct_1', label: 'x', executorId: 'paper', mode: 'nope' }).ok).toBe(false);
   });

@@ -84,7 +84,7 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
       executorId,
       mode,
       limits: normalizeRiskLimits(value.limits),
-      defaultRiskMode: oneOf(value.defaultRiskMode, RISK_MODES) ?? 'autonomous',
+      defaultRiskMode: oneOf(value.defaultRiskMode, RISK_MODES) ?? (mode === 'live' ? 'human-approval' : 'autonomous'),
       riskPolicyIds: strings(value.riskPolicyIds),
       createdAt: amount(value.createdAt) ?? 0,
       updatedAt: amount(value.updatedAt) ?? 0,
