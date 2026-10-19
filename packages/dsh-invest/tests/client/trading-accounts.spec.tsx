@@ -245,6 +245,8 @@ describe('TradingAccounts', () => {
     await flush(() => { ([...view.queryAll('button')].find((button) => button.textContent === 'Test connection') as HTMLButtonElement).click(); });
     expect(calls).toContainEqual({ kind: 'test', value: 'a1' });
     await flush(() => { ([...view.queryAll('button')].find((button) => button.textContent === 'Remove account') as HTMLButtonElement).click(); });
+    expect(calls.some((call) => call.kind === 'remove')).toBe(false);
+    await flush(() => { ([...view.queryAll('button')].find((button) => button.textContent === 'Confirm remove') as HTMLButtonElement).click(); });
     expect(calls).toContainEqual({ kind: 'remove', value: 'a1' });
     view.unmount();
   });
@@ -478,6 +480,7 @@ describe('TradingAccounts', () => {
     const view = mount(<TradingAccounts t={t} api={api} onChanged={() => { changed += 1; }} />);
     await flush(() => {});
     await click(view, t('trading.account.remove'));
+    await click(view, t('trading.account.confirmRemove'));
     await flush(() => {});
     expect(calls).toContainEqual({ kind: 'remove', value: 'a1' });
     expect(changed).toBe(1);
@@ -489,6 +492,7 @@ describe('TradingAccounts', () => {
     const second = mount(<TradingAccounts t={t} api={failing.api} />);
     await flush(() => {});
     await click(second, t('trading.account.remove'));
+    await click(second, t('trading.account.confirmRemove'));
     await flush(() => {});
     expect(second.text()).toContain('remove rejected');
     second.unmount();

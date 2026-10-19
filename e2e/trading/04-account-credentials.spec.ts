@@ -47,6 +47,7 @@ test.describe('US-4 testnet 账户与密钥', () => {
     await expect(row).toContainText('E2E Credentials Renamed');
     await expect(row).toContainText(id);
     await row.getByRole('button', { name: /移除账户|Remove account/i }).click();
+    await row.getByRole('button', { name: /确认移除|Confirm remove/i }).click();
     await expect(row).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(async () => (await readFile(credentialsPath, 'utf8')).includes(id)).toBe(false);
   });

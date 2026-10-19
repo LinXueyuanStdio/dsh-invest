@@ -2423,6 +2423,11 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
+.dsh-invest-trade-actions button.is-danger {
+  border-color: var(--dsw-alias-state-error-primary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
 .dsh-invest-provider-body button,
 .dsh-invest-connect-modal button[type="submit"] {
   display: inline-flex;

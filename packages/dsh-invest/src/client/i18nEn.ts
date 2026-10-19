@@ -507,6 +507,8 @@ export const DICT_EN = {
   'trading.unknown.confirm': 'Click again to confirm',
   'trading.unknown.resolved': 'Unknown order cleared; retry with a new clientOrderId.',
 
+  'trading.account.confirmRemove': 'Confirm remove',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
