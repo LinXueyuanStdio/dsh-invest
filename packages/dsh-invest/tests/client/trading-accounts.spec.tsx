@@ -393,6 +393,21 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
+  test('changes the connect dialog mode to live', async () => {
+    const { api } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    const mode = view.query('[data-testid="account-mode"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(mode, 'live');
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect((view.query('[data-testid="account-mode"]') as HTMLSelectElement).value).toBe('live');
+    view.unmount();
+  });
+
   test('shows a connected provider status', async () => {
     const { api } = fakeApi({ accounts: [account({ state: 'connected' })] });
     const view = mount(<TradingAccounts t={t} api={api} />);
