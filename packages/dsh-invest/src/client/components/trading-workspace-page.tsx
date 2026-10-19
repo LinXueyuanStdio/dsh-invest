@@ -15,7 +15,7 @@ import { getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { BacktestLauncher } from './backtest-launcher.tsx';
-import { PortfolioPage } from './portfolio-page.tsx';
+import { StrategyManage } from './strategy-manage.tsx';
 import { RunWorkspace } from './run-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
 import { StrategyList } from './strategy-list.tsx';
@@ -40,18 +40,20 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
 
-  const load = useCallback(async (): Promise<void> => {
+  const load = useCallback(async (): Promise<TradingState | undefined> => {
     if (client === undefined) {
       setError(t('trading.unavailable'));
-      return;
+      return undefined;
     }
     try {
       const next = await client.readState();
       setState(next);
       setView((current) => resolveView(next, current));
       setError(undefined);
+      return next;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
+      return undefined;
     }
   }, [client, t]);
 
@@ -74,7 +76,7 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
             {t('trading.workspace.backToStrategies')}
           </button>
         </div>
-        <PortfolioPage t={t} api={client} />
+        <StrategyManage t={t} api={client} onOpenRun={(runId, portfolioId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'run', strategyId: portfolioId, runId }); } }); }} />
       </div>
     );
   }
