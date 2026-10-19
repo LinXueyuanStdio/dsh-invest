@@ -2626,8 +2626,35 @@ const CSS = `
 
 .dsh-invest-connect-meta {
   display: grid;
-  grid-template-columns: 1.05fr 1.05fr 0.8fr;
+  grid-template-columns: 1.35fr 0.65fr;
   gap: 10px;
+}
+
+.dsh-invest-connect-id {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: -4px 0 0;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-connect-required {
+  margin-left: 2px;
+  color: var(--dsw-alias-state-error-primary, currentColor);
+}
+
+.dsh-invest-connect-id-check {
+  color: var(--dsw-alias-state-success-primary, currentColor);
+}
+
+.dsh-invest-connect-id code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
 }
 
 .dsh-invest-connect-scope {

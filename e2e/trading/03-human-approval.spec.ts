@@ -15,7 +15,7 @@ import {
 test.describe('US-3 人工审批', () => {
   test('下单暂停，批准后继续', async ({ page }, testInfo) => {
     await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page, unique('e2e-approval'));
+    const account = await createPaperAccount(page, 'E2E Approval');
     await closeSettings(page);
 
     await enterTrading(page);

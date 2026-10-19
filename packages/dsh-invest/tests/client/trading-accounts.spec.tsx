@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { TradingAccounts } from '../../src/client/components/trading-accounts.tsx';
+import { accountSlug, suggestAccountId, TradingAccounts } from '../../src/client/components/trading-accounts.tsx';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import type { ExecutorInfo, TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../src/shared/trading/index.ts';
@@ -133,12 +133,31 @@ describe('TradingAccounts', () => {
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
     await openProvider(view, 'paper');
-    await fill(view, 'account-id', 'paper-1');
     await fill(view, 'account-label', 'Paper One');
     await flush(() => { (view.query('[data-testid="account-create"]') as HTMLButtonElement).click(); });
     expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
-      id: 'paper-1', label: 'Paper One', executorId: 'paper', mode: 'paper',
+      id: 'paper-one', label: 'Paper One', executorId: 'paper', mode: 'paper',
     });
+    view.unmount();
+  });
+
+  test('requires provider-declared credential fields', async () => {
+    const { api } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    await fill(view, 'account-label', 'Required Keys');
+    const submit = view.query('[data-testid="account-create"]') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await flush(() => {
+      for (const [label, value] of [['API Key', 'k'], ['API Secret', 's']] as const) {
+        const input = view.query(`input[aria-label="${label}"]`) as HTMLInputElement;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    expect((view.query('[data-testid="account-create"]') as HTMLButtonElement).disabled).toBe(false);
     view.unmount();
   });
 
@@ -159,11 +178,10 @@ describe('TradingAccounts', () => {
         input.dispatchEvent(new Event('input', { bubbles: true }));
       }
     });
-    await fill(view, 'account-id', 'binance-1');
     await fill(view, 'account-label', 'Binance');
     await submitModal(view);
     expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
-      executorId: 'binance', mode: 'testnet', credentials: { apiKey: 'k', apiSecret: 's' },
+      id: 'binance', executorId: 'binance', mode: 'testnet', credentials: { apiKey: 'k', apiSecret: 's' },
     });
     view.unmount();
   });
@@ -230,20 +248,25 @@ describe('TradingAccounts', () => {
     offline.unmount();
   });
 
-  test('validates id and label before creating', async () => {
+  test('disables create without a label and derives a legal id', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
     await openProvider(view, 'paper');
-    await submitModal(view);
+    expect((view.query('[data-testid="account-create"]') as HTMLButtonElement).disabled).toBe(true);
+    await submit(view);
     expect(view.text()).toContain(t('trading.account.idRequired'));
-    expect(view.query('.dsh-invest-connect-error')).not.toBeNull();
-    await fill(view, 'account-id', 'only-id');
-    await submitModal(view);
-    expect(view.text()).toContain(t('trading.account.idRequired'));
-    expect(view.query('.dsh-invest-connect-error')).not.toBeNull();
+    await fill(view, 'account-label', 'My Paper!');
+    expect((view.query('[data-testid="account-create"]') as HTMLButtonElement).disabled).toBe(false);
+    expect((view.query('[data-testid="account-id"]') as HTMLElement).textContent).toBe('my-paper');
     expect(calls.some((call) => call.kind === 'create')).toBe(false);
     view.unmount();
+  });
+
+  test('slugs labels and avoids id collisions', () => {
+    expect(accountSlug('Hello, World!', 'paper')).toBe('hello-world');
+    expect(accountSlug('币安 主账户', 'binance')).toBe('binance');
+    expect(suggestAccountId('Paper', 'paper', ['paper', 'paper-2'])).toBe('paper-3');
   });
 
   test('surfaces a create failure', async () => {
@@ -252,7 +275,6 @@ describe('TradingAccounts', () => {
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
     await openProvider(view, 'paper');
-    await fill(view, 'account-id', 'broken-1');
     await fill(view, 'account-label', 'Broken');
     await submitModal(view);
     await flush(() => {});
@@ -261,18 +283,17 @@ describe('TradingAccounts', () => {
   });
 
   test('creates with edited risk mode and limits, resetting the form', async () => {
-    const { api, calls } = fakeApi();
+    const { api, calls } = fakeApi({ executors: [{ id: 'binance', modes: ['testnet', 'live'], credentialFields: [{ key: 'apiKey', label: 'API Key' }] }] });
     let changed = 0;
     const view = mount(<TradingAccounts t={t} api={api} onChanged={() => { changed += 1; }} />);
     await flush(() => {});
     await openProvider(view, 'binance');
-    await fill(view, 'account-id', 'nc-1');
     await fill(view, 'account-label', 'No Secrets');
     await submitModal(view);
     await flush(() => {});
     const input = calls.find((call) => call.kind === 'create')?.value as Record<string, unknown>;
     expect(input).toMatchObject({
-      id: 'nc-1', label: 'No Secrets', executorId: 'binance', mode: 'testnet',
+      id: 'no-secrets', label: 'No Secrets', executorId: 'binance', mode: 'testnet',
       defaultRiskMode: 'autonomous',
       limits: { maxOrderNotional: 100_000, symbolAllowlist: ['BTC/USDT'] },
     });
@@ -479,7 +500,6 @@ describe('TradingAccounts', () => {
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
     await openProvider(view, 'paper-binance');
-    await fill(view, 'account-id', 'fallback-1');
     await fill(view, 'account-label', 'Fallback');
     await submitModal(view);
     expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({

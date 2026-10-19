@@ -31,6 +31,12 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     await expect(accounts.getByTestId('account-mode')).toHaveValue('testnet');
     await expect(accounts.getByLabel('API Key', { exact: true })).toBeVisible();
     await expect(accounts.getByLabel('API Secret', { exact: true })).toBeVisible();
+    await expect(accounts.getByTestId('account-create')).toBeDisabled();
+    await accounts.getByTestId('account-label').fill('US-1 Binance');
+    await expect(accounts.getByTestId('account-create')).toBeDisabled();
+    await expect(accounts.getByTestId('account-id')).toHaveText('us-1-binance');
+    await accounts.getByLabel('API Key', { exact: true }).fill('e2e-key');
+    await accounts.getByLabel('API Secret', { exact: true }).fill('e2e-secret');
     await expect(accounts.getByTestId('account-create')).toBeEnabled();
 
     await page.screenshot({ path: testInfo.outputPath('us1-settings-testnet.png'), fullPage: true });

@@ -203,26 +203,17 @@ export async function openTrading(page: Page, options: OpenTradingOptions = {}):
  * @param symbols - 标的白名单；空字符串表示谁都不许下。
  * @returns 账户 id。
  */
-export async function createPaperAccount(
-  page: Page,
-  id = unique('e2e-paper'),
-  label = 'E2E Paper',
-  symbols = 'BTC/USDT',
-): Promise<string> {
+export async function createPaperAccount(page: Page, label = 'E2E Paper'): Promise<string> {
   const accounts = await openTradingAccounts(page);
   await accounts.getByTestId('provider-paper-connect').click();
   const form = accounts.locator('.dsh-invest-trade-account-create');
-  await form.getByTestId('account-id').fill(id);
   await form.getByTestId('account-label').fill(label);
   await expect(form.getByTestId('account-mode')).toHaveValue('paper');
-
-  // 默认白名单是空的（空 = 谁都不许下）；paper 故事要真的成交，必须先放行标的。
-  const allowlist = form.getByLabel(/标的白名单|Symbol allowlist/i).first();
-  if (await allowlist.count() > 0) await allowlist.fill(symbols);
   await expect(form.getByTestId('account-create')).toBeEnabled({ timeout: 15_000 });
+  const id = (await form.getByTestId('account-id').textContent() ?? '').trim();
+  expect(id).not.toBe('');
   await form.getByTestId('account-create').click();
 
-  // 创建后表单会清空 id，所以用列表行而不是表单值确认结果。
   const row = accounts.locator('.dsh-invest-account-row').filter({ hasText: id }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await expect(row).toContainText(label);
@@ -232,18 +223,19 @@ export async function createPaperAccount(
 /** 在设置里创建一个 testnet Binance 账户（用于验证密钥字段与存储）。 */
 export async function createTestnetBinanceAccount(
   page: Page,
-  id = unique('e2e-testnet'),
+  label = 'E2E Testnet',
   apiKey = 'e2e-key',
   apiSecret = 'e2e-secret',
 ): Promise<string> {
   const accounts = await openTradingAccounts(page);
   await accounts.getByTestId('provider-binance-connect').click();
   const form = accounts.locator('.dsh-invest-trade-account-create');
-  await form.getByTestId('account-id').fill(id);
-  await form.getByTestId('account-label').fill('E2E Testnet');
+  await form.getByTestId('account-label').fill(label);
   await expect(form.getByTestId('account-mode')).toHaveValue('testnet');
   await form.getByLabel('API Key', { exact: true }).fill(apiKey);
   await form.getByLabel('API Secret', { exact: true }).fill(apiSecret);
+  const id = (await form.getByTestId('account-id').textContent() ?? '').trim();
+  expect(id).not.toBe('');
   await form.getByTestId('account-create').click();
   const row = accounts.locator('.dsh-invest-account-row').filter({ hasText: id }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
@@ -255,7 +247,7 @@ export async function createPortfolio(page: Page, id = unique('e2e-pf'), name = 
   await page.getByTestId('portfolio-id').fill(id);
   await page.getByTestId('portfolio-name').fill(name);
   await page.getByTestId('portfolio-create').click();
-  await expect(page.getByText(name, { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('li.dsh-invest-trade-run').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return id;
 }
 
@@ -281,7 +273,7 @@ export async function createRun(
   await page.getByTestId('run-slug').fill(slug);
   await page.getByTestId('run-risk').selectOption(riskMode);
   await page.getByTestId('run-create').click();
-  await expect(page.getByText(name, { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('li.dsh-invest-trade-run').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return slug;
 }
 
