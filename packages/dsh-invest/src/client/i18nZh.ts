@@ -426,7 +426,7 @@ export const DICT_ZH = {
   'trading.error.binanceNotFilled': '交易所没有成交，已尝试撤掉余量。',
 
   'prefs.tab.trading': '交易账户',
-  'prefs.trading.desc': '账户在这里创建与维护；交易页只负责 Run 与下单。密钥按执行器协议填写，只保存在本机工作区。',
+  'prefs.trading.desc': '账户在这里创建与维护，改动即时生效；交易页只负责 Run 与下单。密钥按执行器协议填写，只保存在本机工作区。',
   'prefs.trading.unavailable': '交易运行时不可用，无法管理账户。',
   'trading.account.edit': '编辑账户',
   'trading.account.credentialsSaved': '已保存；留空表示不修改',

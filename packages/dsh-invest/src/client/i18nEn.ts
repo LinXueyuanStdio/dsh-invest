@@ -430,7 +430,7 @@ export const DICT_EN = {
   'trading.error.binanceNotFilled': 'The venue did not fill the order; any remainder was cancelled.',
 
   'prefs.tab.trading': 'Trading accounts',
-  'prefs.trading.desc': 'Create and maintain accounts here; the trading page only runs and orders. Credential fields follow the executor protocol and stay in the local workspace.',
+  'prefs.trading.desc': 'Create and maintain accounts here; changes apply immediately. The trading page only runs and orders. Credential fields follow the executor protocol and stay in the local workspace.',
   'prefs.trading.unavailable': 'Trading runtime is unavailable; accounts cannot be managed.',
   'trading.account.edit': 'Edit account',
   'trading.account.credentialsSaved': 'Saved; leave blank to keep',

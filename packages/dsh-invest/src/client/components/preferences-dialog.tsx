@@ -943,7 +943,7 @@ export function PreferencesDialog({
             )}
           </section>
         </div>
-        {draft === undefined ? null : (
+        {draft === undefined || tab === 'trading' ? null : (
           <div className="dsh-invest-dialog-footer">
             <button type="button" className="dsh-invest-dialog-button" onClick={onClose}>
               {t('prefs.cancel')}
