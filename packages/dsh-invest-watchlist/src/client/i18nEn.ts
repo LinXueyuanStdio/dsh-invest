@@ -26,9 +26,10 @@ export const DICT_EN = {
   'surface.sourceDefault': 'No watchlist.json in this workspace yet; an empty one was created.',
   'surface.count': '{n} rows',
   'surface.unique': '{n} instruments',
-  // 汇总行:1 只时英文不能写 "1 instruments",所以单复数两条(中文同形)。
-  'summary.instrument': '{n} instrument',
-  'summary.instruments': '{n} instruments',
+  // 汇总行数的是**网格里的数据行**(聚合后一行可能代表多个场所),与状态行的
+  // 「N instruments」不是同一个数;两条线各写一遍同一句会让同一个数字说两遍。
+  'summary.row': '{n} row',
+  'summary.rows': '{n} rows',
   'surface.search': 'Search code / name',
   'surface.columns': 'Columns',
   'surface.width': 'Width',

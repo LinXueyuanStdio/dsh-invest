@@ -538,13 +538,23 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * `readTablePrefs` 已经退到默认值,这里不再兜第二遍。
    */
   const [tablePrefs, setTablePrefsState] = useState<TablePrefs>(() => readTablePrefs());
-  /** 写一处偏好:归一化后落盘,再让当前面板重画(内存态永远先于存储)。 */
+  /**
+   * 最近一次写下的偏好。
+   *
+   * `setState` 的 updater 必须是纯的:在里面写 `localStorage` 会在 React 重放/丢弃
+   * 更新时多写一次或少写一次,而 StrictMode 之外根本看不出来。所以下一次值在
+   * updater **外面**算(同一次事件里连改两处也按顺序叠加),再一次性写盘;写盘
+   * 失败由 `writeTablePrefs` 自己吞掉,内存态不受影响(失败开放)。
+   */
+  const tablePrefsRef = useRef(tablePrefs);
+  useEffect(() => {
+    tablePrefsRef.current = tablePrefs;
+  }, [tablePrefs]);
   const setTablePrefs = useCallback((patch: Partial<TablePrefs>): void => {
-    setTablePrefsState((current) => {
-      const next = normalizeTablePrefs({ ...current, ...patch });
-      writeTablePrefs(next);
-      return next;
-    });
+    const next = normalizeTablePrefs({ ...tablePrefsRef.current, ...patch });
+    tablePrefsRef.current = next;
+    setTablePrefsState(next);
+    writeTablePrefs(next);
   }, []);
   const {
     iconStyle,
@@ -719,6 +729,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   );
   /** 表格真正画的数据行(聚合后);计数/均值/键盘移动都以它为准。 */
   const viewItems = useMemo(() => viewRows.map((row) => row.item), [viewRows]);
+  /*
+   * 图表标的只认**当前视图**里还在的行。选中行被搜索/筛选/聚合换掉之后,按钮
+   * 必须跟着禁用 —— 否则点下去会把一只屏幕上已经看不到的票交给图表,而用户
+   * 看到的是另一屏。
+   */
+  const chartTargetItem = viewItems.find((item) => item.id === state.selected);
   const sections = useMemo(
     () => groupRows(viewRows, rowView.group, { groups, t }),
     [viewRows, rowView.group, groups, t],
@@ -1200,10 +1216,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     return hits === 0 ? undefined : total;
   }, [viewItems, state.quotes]);
-  // 平均值永远带两位小数与符号(与表格里的涨跌幅同一种写法),零不带 +。
-  const avgText = avgPct === undefined
-    ? undefined
-    : t('chrome.avg', { pct: `${avgPct > 0 ? '+' : ''}${avgPct.toFixed(2)}%` });
+  /*
+   * 平均值只有一种写法:与表格里的涨跌幅同一个 `formatSigned`(两位小数 + 符号,
+   * 零不带 +)。状态行与汇总行都从这里取,两处各拼一次的话会在某个语言里分叉。
+   */
+  const avgValue = avgPct === undefined ? undefined : formatSigned(avgPct, locale, '%');
+  const avgText = avgValue === undefined ? undefined : t('chrome.avg', { pct: avgValue });
   const avgSign = avgPct === undefined || avgPct === 0 ? 'flat' : (avgPct > 0 ? 'up' : 'down');
   /*
    * 数据源:行情自带 `market` 就用它;没有就退回 providerId 的本地段
@@ -1270,8 +1288,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     candleColors: tablePrefs.candleColors,
   };
   /*
-   * 汇总行:只数用单复数两份文案(英文写「1 instruments」是错的),涨跌幅与成交额
-   * 与表格用同一套格式化 —— 同一个数字在两条路径上写法不同,读起来像两个数。
+   * 汇总行:只数说的是**网格里的数据行**(聚合后一行可能代表多个场所),所以用它
+   * 自己的 keys 而不是状态行的 `surface.unique` —— 两条线各写一遍「N instruments」
+   * 是同一个数字说两遍;涨跌幅与成交额与表格用同一套格式化,同一个数字在两条
+   * 路径上写法不同,读起来像两个数。
    */
   const summaryNode = summaryRow && !showEmpty
     ? createElement('div', {
@@ -1280,13 +1300,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     },
     createElement('span', {
       className: 'dsh-invest-watchlist-summary-count',
-    }, t(viewItems.length === 1 ? 'summary.instrument' : 'summary.instruments', { n: viewItems.length })),
-    avgPct === undefined
+    }, t(viewItems.length === 1 ? 'summary.row' : 'summary.rows', { n: viewItems.length })),
+    avgValue === undefined
       ? null
       : createElement('span', {
         className: `dsh-invest-watchlist-summary-pct is-${avgSign}`,
         'data-testid': 'summary-avg',
-      }, formatSigned(avgPct, locale, '%')),
+      }, avgValue),
     summaryAmount === undefined
       ? null
       : createElement('span', {
@@ -1821,10 +1841,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   },
   ...hotbarOrder.map((key) => toolbarParts[key]),
   /*
-   * 图表标的:把选中行交给图表。没有选中行、或这个部署没有图表联动面(核心没注入
-   * `invest`)时禁用 —— 一个点了什么都不发生的按钮比没有这个按钮更糟。
+   * 图表标的:把**当前视图里**选中的那一行交给图表。
+   *
+   * 两条隐藏/禁用规则都是刻意的:没有图表联动面(核心没注入 `invest`)时整个按钮
+   * 不画 —— 一个永远禁用、点了什么都不发生的按钮比没有它更糟;有联动面但选中行
+   * 不在当前视图里时禁用 —— 它已经被搜索/筛选藏起来了,不能再被交给图表。
    */
-  chartTarget
+  chartTarget && props.invest !== undefined
     ? createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor' },
       createElement('button', {
         type: 'button',
@@ -1832,11 +1855,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         'data-testid': 'chart-target-button',
         'aria-label': t('chartTarget.title'),
         title: t('chartTarget.title'),
-        disabled: selectedItem === undefined || props.invest === undefined,
+        disabled: chartTargetItem === undefined,
         onClick: () => {
-          if (selectedItem === undefined) return;
+          if (chartTargetItem === undefined) return;
           try {
-            props.invest?.setActiveInstrument(selectedItem.instrumentId, props.scope);
+            props.invest?.setActiveInstrument(chartTargetItem.instrumentId, props.scope);
           } catch {
             /* 联动是可选面 */
           }
@@ -1876,23 +1899,32 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClick: () => { setSettingsOpen(true); },
     }, createElement(SettingsGlyph, null))));
 
+  /*
+   * 工具栏显隐的类。
+   *
+   * 只在主根上挂是不够的:Vela 里工具栏 portal 到宿主 header,成为**另一棵**
+   * `.dsh-invest-watchlist-root.is-chrome` 树,主根上的类进不去 —— 开关会看起来
+   * 完全没生效。所以这份类串算一次,两个根都挂。顺序表保证键是全序,类名的出现
+   * 顺序不随偏好变化。
+   */
+  const hotbarHideSuffix = HOTBAR_KEYS
+    .filter((key) => !hotbar[key])
+    .map((key) => ` hotbar-no-${key}`)
+    .join('');
+
   return createElement('div', {
     ref: rootRef,
     className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}`
       + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}${iconStyle === 'hide' ? ' is-hide-icons' : ''}`
       + `${iconStyle === 'monochrome' ? ' is-monochrome-icons' : ''}`
       + `${props.chromeTarget === undefined ? '' : ' is-vela-panel'}`
-      /*
-       * 显隐落在根上的 `hotbar-no-<key>`;顺序表保证键是全序,所以这里按
-       * `HOTBAR_KEYS` 遍历,类名的出现顺序不随偏好变化。
-       */
-      + `${HOTBAR_KEYS.filter((key) => !hotbar[key]).map((key) => ` hotbar-no-${key}`).join('')}`,
+      + hotbarHideSuffix,
     'data-testid': 'watchlist-surface',
   },
   props.chromeTarget === undefined
     ? null
     : createPortal(createElement('div', {
-      className: 'dsh-invest-watchlist-root is-chrome',
+      className: `dsh-invest-watchlist-root is-chrome${hotbarHideSuffix}`,
     }, toolbar), props.chromeTarget),
   props.detailTarget === undefined || !symbolPanel
     ? null
