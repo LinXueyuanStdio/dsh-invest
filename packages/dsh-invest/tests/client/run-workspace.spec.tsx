@@ -23,6 +23,7 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
     async setKillSwitch() { return undefined; },
     async placeOrder() { return {}; },
     async decideApproval() { return {}; },
+    async resolveUnknown() { return undefined; },
     ...overrides,
   } as unknown as TradingApi;
 }
@@ -36,6 +37,7 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('o1');
     expect(view.text()).toContain('price.cross 100');
     expect(view.text()).toContain('trading.trigger.fired');
+    expect(view.text()).toContain('trading.risk.none');
     expect(view.text()).toContain('c1');
     for (const id of ['run-start', 'run-pause', 'run-stop', 'run-reconcile', 'run-kill']) expect(view.query(`[data-testid="${id}"]`)).not.toBeNull();
     await flush(() => { (view.query('[data-testid="run-pause"]') as HTMLButtonElement).click(); });
@@ -89,6 +91,37 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     expect(noState.text()).toContain('price.cross 100');
     noState.unmount();
+  });
+
+  test('reconciles and resolves an unknown order', async () => {
+    const resolve = vi.fn(async () => undefined);
+    const view = mount(<RunWorkspace t={t} api={api({ async readRunJournal(_id: string, kind: string) { return { records: kind === 'events' ? [] : [{ type: 'order-unknown', intent: { clientOrderId: 'c9' } }], lastSeq: 1, badTail: false }; }, resolveUnknown: resolve })} runId="r1" />);
+    await flush(() => {});
+    expect(view.text()).toContain('trading.unknownOrder');
+    const buttons = view.queryAll('.dsh-invest-trade-unknown-actions button') as HTMLButtonElement[];
+    await flush(() => { buttons[0]!.click(); });
+    expect(view.text()).toContain('trading.reconcile.done');
+    await flush(() => { (view.queryAll('.dsh-invest-trade-unknown-actions button')[1] as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('trading.unknown.confirm');
+    await flush(() => { (view.queryAll('.dsh-invest-trade-unknown-actions button')[1] as HTMLButtonElement).click(); });
+    expect(resolve).toHaveBeenCalledWith('r1', 'c9');
+    view.unmount();
+  });
+
+  test('renders risk policies and fallback log records', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, riskPolicies: [{ id: 'core:limits', version: '1' }] }] } as never; }, async readRunJournal() { return { records: [{}], lastSeq: 1, badTail: false }; }, async listTriggerStates() { return []; } })} runId="r1" />);
+    await flush(() => {});
+    expect(view.text()).toContain('core:limits');
+    expect(view.text()).toContain('event');
+    view.unmount();
+  });
+
+  test('handles an unknown order without a client id', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({ async readRunJournal() { return { records: [{ type: 'order-unknown', intent: {} }], lastSeq: 1, badTail: false }; } })} runId="r1" />);
+    await flush(() => {});
+    expect(view.text()).toContain('trading.unknownOrder');
+    expect(view.queryAll('.dsh-invest-trade-unknown-actions button')).toHaveLength(1);
+    view.unmount();
   });
 
   test('places a manual order and approves the pending result', async () => {

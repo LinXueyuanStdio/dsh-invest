@@ -88,6 +88,7 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
   const [reduceOnly, setReduceOnly] = useState(false);
   const [factsNonce, setFactsNonce] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
+  const [confirmingUnknown, setConfirmingUnknown] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     if (client === undefined) { setError(t('trading.unavailable')); return; }
@@ -213,6 +214,19 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
     }, killed ? 'trading.kill.resetDone' : 'trading.kill.latched');
   }
 
+  const resolvedUnknown = new Set(log.filter((record) => record['type'] === 'order-resolved' && typeof record['clientOrderId'] === 'string').map((record) => record['clientOrderId'] as string));
+  const unknownOrder = log.find((record) => {
+    if (record['type'] !== 'order-unknown') return false;
+    const intent = record['intent'];
+    const id = typeof intent === 'object' && intent !== null ? (intent as { clientOrderId?: unknown }).clientOrderId : undefined;
+    return typeof id !== 'string' || !resolvedUnknown.has(id);
+  });
+  const unknownOrderId = (() => {
+    const intent = unknownOrder?.['intent'];
+    return typeof intent === 'object' && intent !== null && typeof (intent as { clientOrderId?: unknown }).clientOrderId === 'string'
+      ? (intent as { clientOrderId: string }).clientOrderId
+      : undefined;
+  })();
   const metrics = (report?.['metrics'] ?? {}) as Record<string, unknown>;
   const pendingExpired = pending !== undefined && pending.approval.expiresAt <= clock;
   const decisionRecords = pending === undefined ? decisions : [{ type: 'approval.pending', approval: pending.approval }, ...decisions];
@@ -221,6 +235,20 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
     <div className="dsh-invest-run-page">
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
       {notice === undefined ? null : <p className="dsh-invest-trade-notice" role="status">{notice}</p>}
+      {unknownOrder === undefined ? null : (
+        <div className="dsh-invest-trade-unknown" role="alert">
+          <span>{t('trading.unknownOrder', { id: unknownOrderId ?? '—' })}</span>
+          <span className="dsh-invest-trade-unknown-actions">
+            <button type="button" onClick={() => { void perform(async () => { const result = await client!.reconcileRun(runId); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
+            {unknownOrderId === undefined ? null : (
+              <button type="button" className="is-danger" onClick={() => {
+                if (!confirmingUnknown) { setConfirmingUnknown(true); return; }
+                void perform(() => client!.resolveUnknown(runId, unknownOrderId), 'trading.unknown.resolved').then(() => { setConfirmingUnknown(false); });
+              }}>{t(confirmingUnknown ? 'trading.unknown.confirm' : 'trading.unknown.resolve')}</button>
+            )}
+          </span>
+        </div>
+      )}
       {run === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
         <>
           <div className="dsh-invest-run-heading"><h2>{run.name}</h2><span>{run.slug}</span></div>
@@ -276,6 +304,14 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
                     return <li key={trigger.id}><span>{trigger.instrumentId} · {trigger.kind} {String(trigger.threshold)}</span><span className="dsh-invest-run-trigger-actions">{state === undefined ? null : <span className="dsh-invest-trade-muted">{t('trading.trigger.fired', { count: state.fireCount })}</span>}<button type="button" disabled={busy} onClick={() => { void perform(() => client!.removeTrigger(trigger.id), 'trading.trigger.removed'); }}>{t('trading.trigger.remove')}</button></span></li>;
                   })}
                   {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.trigger.empty')}</li> : null}
+                </ul>
+              </section>
+
+              <section className="dsh-invest-run-card">
+                <h3>{t('trading.risk.policies')}</h3>
+                <ul className="dsh-invest-run-list">
+                  {run.riskPolicies.map((policy) => <li key={policy.id}><span>{policy.id}</span><span className="dsh-invest-trade-muted">{policy.version ?? '—'}</span></li>)}
+                  {run.riskPolicies.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.risk.none')}</li> : null}
                 </ul>
               </section>
 
