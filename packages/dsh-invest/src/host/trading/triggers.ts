@@ -30,6 +30,12 @@ export interface TriggerEngineOptions {
   readonly now?: () => number;
 }
 
+/** 把 `BINANCE:BTCUSDT` 与 `BTC/USDT` 归一到同一个比较键。 */
+function instrumentKey(id: string): string {
+  const ticker = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  return ticker.replace(/[^a-z0-9]/gi, '').toUpperCase();
+}
+
 /** 校验。 */
 function validate(spec: TriggerSpec): void {
   if (spec.id.trim() === '') throw new Error('trigger id is required');
@@ -110,7 +116,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
       if (!Number.isFinite(input.price) || input.price <= 0) return [];
       const signals: Signal[] = [];
       for (const spec of specs.values()) {
-        if (spec.enabled === false || spec.instrumentId !== input.instrumentId) continue;
+        if (spec.enabled === false || instrumentKey(spec.instrumentId) !== instrumentKey(input.instrumentId)) continue;
         const key = spec.id;
         const before = previous.get(key);
         previous.set(key, input.price);
