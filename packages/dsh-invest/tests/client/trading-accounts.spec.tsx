@@ -254,6 +254,8 @@ describe('TradingAccounts', () => {
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
     await openEditor(view);
+    await flush(() => {});
+    expect(view.text()).toContain('203.0.113.7');
     const secret = view.query('input[aria-label="API Secret"]') as HTMLInputElement;
     expect(secret.value).toBe('');
     expect(secret.placeholder).toContain('leave blank to keep');
