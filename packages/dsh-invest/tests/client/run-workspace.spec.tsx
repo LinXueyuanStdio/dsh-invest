@@ -14,6 +14,10 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
     async readRunReport() { return { metrics: { trades: 1, exposurePct: 10 } }; },
     async readRunJournal(_id: string, kind: string) { return { records: kind === 'events' ? [{ type: 'decision', signalId: 's1' }] : [{ type: 'fill', fill: { clientOrderId: 'c1' } }], lastSeq: 1, badTail: false }; },
     async openOrders() { return [{ clientOrderId: 'o1', side: 'buy', qty: 1 }]; },
+    async listTriggers() { return [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 1 }]; },
+    async listTriggerStates() { return [{ id: 't1', fireCount: 2, lastFiredAt: 1 }]; },
+    async addTrigger() { return { id: 't2' }; },
+    async removeTrigger() { return true; },
     async startRun() { return run; }, async pauseRun() { return run; }, async stopRun() { return run; }, async resumeRun() { return run; },
     async reconcileRun() { return { ok: true }; },
     async setKillSwitch() { return undefined; },
@@ -30,6 +34,8 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('Run 1');
     expect(view.text()).toContain('BTC/USDT');
     expect(view.text()).toContain('o1');
+    expect(view.text()).toContain('price.cross 100');
+    expect(view.text()).toContain('trading.trigger.fired');
     expect(view.text()).toContain('c1');
     for (const id of ['run-start', 'run-pause', 'run-stop', 'run-reconcile', 'run-kill']) expect(view.query(`[data-testid="${id}"]`)).not.toBeNull();
     await flush(() => { (view.query('[data-testid="run-pause"]') as HTMLButtonElement).click(); });
@@ -45,6 +51,44 @@ describe('RunWorkspace', () => {
     await flush(() => { (view.queryAll('[role="tab"]')[1] as HTMLButtonElement).click(); });
     expect(view.text()).toContain('decision');
     view.unmount();
+  });
+
+  test('adds and removes a trigger', async () => {
+    const add = vi.fn(async () => ({ id: 't2' }));
+    const remove = vi.fn(async () => true);
+    const view = mount(<RunWorkspace t={t} api={api({ addTrigger: add, removeTrigger: remove })} runId="r1" />);
+    await flush(() => {});
+    const form = view.query('.dsh-invest-run-trigger-form')!;
+    const inputs = form.querySelectorAll('input');
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[0]!, 'ETH/USDT');
+      inputs[0]!.dispatchEvent(new Event('input', { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[1]!, '5');
+      inputs[1]!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const kind = form.querySelectorAll('select')[0] as HTMLSelectElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(kind, 'pct.change');
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(kind, 'price.cross');
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const direction = form.querySelectorAll('select')[1] as HTMLSelectElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(direction, 'below');
+      direction.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flush(() => { (view.query('.dsh-invest-run-trigger-form button') as HTMLButtonElement).click(); });
+    expect(add).toHaveBeenCalled();
+    await flush(() => { (view.query('.dsh-invest-run-trigger-actions button') as HTMLButtonElement).click(); });
+    expect(remove).toHaveBeenCalledWith('t1');
+    view.unmount();
+    const noState = mount(<RunWorkspace t={t} api={api({ async listTriggerStates() { return []; } })} runId="r1" />);
+    await flush(() => {});
+    expect(noState.text()).toContain('price.cross 100');
+    noState.unmount();
   });
 
   test('places a manual order and approves the pending result', async () => {
