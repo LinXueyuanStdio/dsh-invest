@@ -397,6 +397,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     setCredentials({});
   }
 
+  const orderedExecutors = [...executors].sort((a, b) => a.id === 'paper' ? -1 : b.id === 'paper' ? 1 : a.id.localeCompare(b.id));
   const autoId = suggestAccountId(label, connect?.id ?? 'account', accounts.map((account) => account.id));
   const missingRequired = fieldsOf(connect).some((field) => field.required === true && (credentials[field.key] ?? '').trim() === '');
 
@@ -424,7 +425,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
       {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null}
 
       <div className="dsh-invest-provider-grid">
-        {executors.map((executor) => {
+        {orderedExecutors.map((executor) => {
           const providerAccounts = accounts.filter((account) => account.executorId === executor.id);
           const connected = providerAccounts.some((account) => account.state === 'connected');
           const name = providerName(executor.id);
