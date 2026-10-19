@@ -53,7 +53,8 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     // 点击联动：选 ETH，然后关闭侧栏，图表应切到 ETH。
     await rich.locator('tbody tr').filter({ hasText: 'ETHUSDT' }).first().click();
     await page.waitForTimeout(1_500);
-    await expect(page.locator('body')).toContainText(/ETHUSDT\s*·\s*BINANCE\.HOST|ETHUSDT.*BINANCE\.HOST/, { timeout: 20_000 });
+    await expect(page.locator('body')).toContainText(/ETHUSDT\s*1h/, { timeout: 20_000 });
+    await expect(page.locator('body')).toContainText(/BINANCE\.HOST/);
 
     await page.screenshot({ path: testInfo.outputPath('us7-invest-rich-table.png') });
   });

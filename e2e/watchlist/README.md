@@ -5,8 +5,9 @@
 
 1. 建一个**临时 DSH_HOME** 和临时工作区；
 2. 把 `packages/dsh-invest` 与 `packages/dsh-invest-watchlist` 注册进 `web` profile；
-3. 起一个本地确定性行情服务，把临时工作区的 `settings.json` 指向它 ——
-   仍然走 `settings → HostFeed → /api/v3/klines → 自选行情源` 的真实链路；
+3. 临时工作区的 `settings.json` 直接指向 **Binance 公共行情端点**
+   （`https://data-api.binance.vision`）—— 真实 provider、真实 HostFeed、真实
+   1m/日线，不用本地模拟行情；
 4. `dsh web --no-open`，把带 token 的 URL 交给 Playwright；
 5. 按下面的用户故事逐条点击，截图存到 `artifacts/e2e/`。
 
@@ -14,13 +15,13 @@
 
 | 故事 | 用户行为轨迹 | 关键断言 / 证据 |
 |---|---|---|
-| **US-1 打开自选并浏览行情** | 展开右侧栏 → 打开「自选股」→ 输入 `BTCUSDT`/`ETHUSDT` → 添加 → 点行看概览 | 空态、两只行、`80,000.00`/`+1.01%`、`走势` SVG 面积图、实时/BINANCE、概览前收/开/高/低/量/额、没有“盘口”；`us1-market.png` |
+| **US-1 打开自选并浏览行情** | 展开右侧栏 → 打开「自选股」→ 输入 `BTCUSDT`/`ETHUSDT` → 添加 → 点行看概览 | 空态、两只行、`80,000.00`/`+2.04%`、`走势` SVG 面积图、实时/BINANCE、概览前收/开/高/低/量/额、没有“盘口”；`us1-market.png` |
 | **US-2 管理自选** | 加 BTC → 重复添加 → 读提示 → 选中 → Delete → 取消 → Delete → 确认移除 | 重复不产生第二行；删除弹窗出现两次；取消保留、确认后回到空态；`us2-remove-confirm.png` |
 | **US-3 排序 / 列 / 详情** | 加三只 → 点「涨跌幅」表头两次 → 列菜单关/开「走势」→ 选中 → 概览/分时/派生 | `aria-sort` 降序/升序且行序改变；走势列真实消失/回来；派生 tab 文案承认 48 根 1 分钟、没有“盘口”；`us3-detail.png` |
 | **US-4 持久化与工作台** | 加两只 → 刷新页面 → 再看自选 → 更多 → 在投资工作台打开 | 刷新后两行仍在；屏幕上同时有 tab 与窗口两个自选面；`us4-workbench.png` |
-| **US-5 窄屏 / 主题 / 语言** | 1024 视口 → 切深色 → 切 English → 看表头 | 窄屏出现分组下拉且仍保留「走势」；深色背景不是白底；`Name / Code`、`Trend`；`us5-narrow.png`/`us5-dark.png`/`us5-english.png` |
+| **US-5 窄屏 / 主题 / 语言** | 1024 视口 → 切深色 → 切中文 → 切回英文 → 看表头 | 窄屏出现分组下拉且仍保留「走势」；深色背景不是白底；中文 `名称 / 代码`、`走势` 与英文 `Name / Code`、`Trend` 都真的切换；`us5-narrow.png`/`us5-dark.png`/`us5-chinese.png`/`us5-english.png` |
 | **US-6 一万行长列表** | 更多 → 导入 10k JSON → 滚到底 → 搜 `TST9999` | 元信息 `10000 只`；DOM 行数 `<60`；底部命中最后一只；搜索只剩一行；`us6-10k.png` |
-| **US-7 投资 tab 富表** | 自选 tab 加 BTC/ETH → 投资 tab → 图表侧栏「自选」→ 看分组/表格/走势 → 侧栏里加 SOL → 点 ETH → 关侧栏 | 侧栏里是同一张富表（不是符号列表）；分组/走势/添加栏存在；侧栏内加第三只成功；点 ETH 后图表标题切到 ETHUSDT；`us7-invest-rich-table.png` |
+| **US-7 投资 tab 里的富自选表** | 建 BTC/ETH → 切「投资」→ 打开图表侧栏「自选」→ 加 SOL → 点 ETH | 富表在图表侧栏出现；三行/走势；点 ETH 后图表标题变 `ETHUSDT 1h` 且源为 `BINANCE.HOST`；`us7-invest-rich-table.png` |
 
 每个故事的 `beforeEach` 都会通过「重置自选 → 确认」回到空态，所以故事之间
 不靠执行顺序传状态；Playwright `workers: 1` 则是因为 DSH 本身是单进程单工作区。
