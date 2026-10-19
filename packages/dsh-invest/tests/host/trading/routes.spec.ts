@@ -14,7 +14,7 @@ interface CallResult {
   body: any;
 }
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -33,7 +33,7 @@ async function call(route: string, options: { method?: string; body?: unknown; r
     end(body?: string) { status = res.statusCode; text = body ?? ''; },
     get statusCodeValue() { return status; },
   };
-  const promise = handleTradingRoute(req as never, res as never, route, runtime, options.fetch === undefined ? {} : { fetch: options.fetch });
+  const promise = handleTradingRoute(req as never, res as never, route, options.runtime ?? runtime, options.fetch === undefined ? {} : { fetch: options.fetch });
   if (options.rawBody !== undefined || options.body !== undefined) {
     req._events.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(options.body)));
     req._events.get('end')?.();
@@ -88,6 +88,15 @@ describe('egress IP', () => {
 
   it('rejects non-GET', async () => {
     await expect(call('/trading/egress-ip', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+  });
+
+  it('validates unknown-order resolution requests', async () => {
+    await expect(call('/trading/runs/missing/unknown-orders/c1/resolve', { method: 'POST' })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/runs/missing/unknown-orders/c1/resolve')).resolves.toMatchObject({ status: 405 });
+    const stub = { status: () => ({ id: 'r1', sessionId: '' }), resolveUnknownOrder: async () => ({ id: 'r1' }) } as unknown as TradingRuntime;
+    await expect(call('/trading/runs/r1/unknown-orders/c1/resolve', { method: 'POST', runtime: stub })).resolves.toMatchObject({ status: 200, body: { run: { id: 'r1' } } });
+    const guarded = { status: () => ({ id: 'r1', sessionId: 's1' }), resolveUnknownOrder: async () => ({ id: 'r1' }) } as unknown as TradingRuntime;
+    await expect(call('/trading/runs/r1/unknown-orders/c1/resolve', { method: 'POST', runtime: guarded })).resolves.toMatchObject({ status: 403 });
   });
 });
 

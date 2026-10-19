@@ -103,6 +103,7 @@ export interface TradingRuntime {
   openOrders(runId: string): Promise<readonly unknown[]>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
+  resolveUnknownOrder(runId: string, clientOrderId: string): Promise<TradingRun>;
 }
 
 /** 构造参数。 */
@@ -598,7 +599,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           return typeof clientOrderId === 'string' ? clientOrderId : undefined;
         })
         .filter((item): item is string => item !== undefined);
-      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor: boundExecutor, journal, now, seen, unknowns }));
+      const resolved = new Set(transactions.records
+        .filter((record) => record['type'] === 'order-resolved')
+        .map((record) => typeof record['clientOrderId'] === 'string' ? record['clientOrderId'] : undefined)
+        .filter((item): item is string => item !== undefined));
+      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor: boundExecutor, journal, now, seen, unknowns: unknowns.filter((id) => !resolved.has(id)) }));
       await journalOf(next).log(`run.started run=${next.id}`);
       await store.append('audit.jsonl', `${JSON.stringify({ type: run.status === 'paused' ? 'run.resumed' : 'run.started', runId: next.id, at: now() })}\n`);
       return next;
@@ -625,6 +630,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       await journalOf(next).log(`run.stopped run=${next.id}`);
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.stopped', runId: next.id, at: now() })}\n`);
       return next;
+    },
+
+    async resolveUnknownOrder(runId, clientOrderId) {
+      const run = runOrThrow(runId);
+      const gate = gates.get(run.id);
+      if (gate === undefined) throw new Error('run-not-running');
+      if (!gate.resolveUnknown(clientOrderId)) throw new Error('unknown-not-found');
+      const journal = journalOf(run);
+      await journal.append('transactions', { type: 'order-resolved', clientOrderId, resolution: 'not-filled' });
+      await journal.append('audit', { type: 'order_resolved', clientOrderId, runId: run.id });
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'order.resolved', runId: run.id, clientOrderId, at: now() })}\n`);
+      return run;
     },
 
     status(runId) {

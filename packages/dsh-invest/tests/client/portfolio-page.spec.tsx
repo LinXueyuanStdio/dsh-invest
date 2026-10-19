@@ -46,6 +46,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async openOrders() { return []; },
     async cancelOrder() { calls.push('cancel-order'); return true; },
     async reconcileRun() { calls.push('reconcile'); return { ok: true }; },
+    async resolveUnknown() { calls.push('resolve-unknown'); },
     async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },
     async testAccount() { calls.push('test-account'); return { ok: true, state: 'connected' }; },
     async createPortfolio() { calls.push('portfolio'); return {}; },
@@ -507,6 +508,11 @@ describe('PortfolioPage', () => {
     expect(view.text()).toContain('unknown state');
     await click(view.query('.dsh-invest-trade-unknown button')!);
     expect(calls).toContain('reconcile');
+    const resolve = view.query('.dsh-invest-trade-unknown button.is-danger') as HTMLButtonElement;
+    await click(resolve);
+    expect(view.text()).toContain(t('trading.unknown.confirm'));
+    await click(resolve);
+    expect(calls).toContain('resolve-unknown');
     view.unmount();
   });
 

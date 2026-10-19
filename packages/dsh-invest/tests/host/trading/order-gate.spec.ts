@@ -125,6 +125,17 @@ describe('order gate', () => {
     await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
   });
 
+  it('passes a configured risk timeout through', async () => {
+    const timed = createOrderGate({
+      policies: [createCoreLimitsPolicy()],
+      executor: createPaperExecutor({ now: () => 1000 }),
+      journal,
+      now: () => 1000,
+      timeoutMs: 1000,
+    });
+    await expect(timed.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
+  });
+
   it('dry run does not write or place', async () => {
     const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once', dryRun: true });
     expect(result).toMatchObject({ ok: true, dryRun: true });

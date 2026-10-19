@@ -140,6 +140,13 @@ describe('trading api', () => {
     expect(remove.calls[0]?.init?.method).toBe('DELETE');
   });
 
+  it('resolves an unknown order through the run endpoint', async () => {
+    const { api, calls } = apiWith({ run: {} });
+    await expect(api.resolveUnknown('r 1', 'c/1')).resolves.toBeUndefined();
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/runs/r%201/unknown-orders/c%2F1/resolve');
+    expect(calls[0]?.init?.method).toBe('POST');
+  });
+
   it('reads the egress IP and rejects an incomplete response', async () => {
     const good = apiWith({ ip: '203.0.113.7', source: 'ifconfig', at: 1 });
     await expect(good.api.egressIp()).resolves.toEqual({ ip: '203.0.113.7', source: 'ifconfig', at: 1 });
