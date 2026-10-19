@@ -216,7 +216,7 @@ export const DICT_EN = {
   'trading.title': 'Trading',
   'trading.back': 'Back to chart',
   'trading.refresh': 'Refresh',
-  'trading.intro': 'Create a paper account, attach it to a Portfolio, then create a Run. Start/stop and orders live here.',
+  'trading.intro': 'Manage accounts under Settings → Trading accounts; attach one to a Portfolio, create a Run, and start/stop or order here.',
   'trading.loading': 'Loading trading state…',
   'trading.accounts': 'Accounts',
   'trading.empty': 'Nothing yet.',
@@ -428,6 +428,20 @@ export const DICT_EN = {
   'trading.error.positionCheckFailed': 'Cannot read venue positions, so the account cannot be removed.',
   'trading.error.binanceCredentials': 'Binance API key / secret are not configured.',
   'trading.error.binanceNotFilled': 'The venue did not fill the order; any remainder was cancelled.',
+
+  'prefs.tab.trading': 'Trading accounts',
+  'prefs.trading.desc': 'Create and maintain accounts here; the trading page only runs and orders. Credential fields follow the executor protocol and stay in the local workspace.',
+  'prefs.trading.unavailable': 'Trading runtime is unavailable; accounts cannot be managed.',
+  'trading.account.edit': 'Edit account',
+  'trading.account.credentialsSaved': 'Saved; leave blank to keep',
+  'trading.account.secretsNote': 'Secrets are written to workspace credentials.json (mode 0600) and never enter account files, journals, or audits.',
+  'trading.account.idRequired': 'Account id and label are required.',
+  'trading.account.noExecutor': 'No executor supports this mode.',
+
+  'trading.accountsMoved': 'Create, edit, test, and store credentials under Settings → Trading accounts.',
+  'trading.account.select': 'Select account',
+
+  'trading.account.save': 'Save account',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',

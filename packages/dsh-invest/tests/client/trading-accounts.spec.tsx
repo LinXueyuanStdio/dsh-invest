@@ -1,0 +1,419 @@
+import { describe, expect, test } from 'vitest';
+import { TradingAccounts } from '../../src/client/components/trading-accounts.tsx';
+import { DICT_EN } from '../../src/client/i18n.ts';
+import type { ExecutorInfo, TradingApi, TradingState } from '../../src/client/trading-api.ts';
+import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../src/shared/trading/index.ts';
+import { flush, mount } from './helpers/kit.ts';
+
+const t = (key: string, params?: Record<string, string | number>): string => {
+  let text = (DICT_EN as Record<string, string>)[key] ?? key;
+  for (const [name, value] of Object.entries(params ?? {})) text = text.replaceAll(`{${name}}`, String(value));
+  return text;
+};
+
+function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
+  return {
+    id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
+    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+    defaultRiskMode: 'autonomous', riskPolicyIds: ['core:limits'],
+    createdAt: 1, updatedAt: 1, ...overrides,
+  } as TradingAccount;
+}
+
+const EXECUTORS = [
+  { id: 'paper', modes: ['paper'] },
+  { id: 'binance', modes: ['testnet', 'live'], credentialFields: [
+    { key: 'apiKey', label: 'API Key', required: true },
+    { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
+  ] },
+  { id: 'kraken', modes: ['testnet'], credentialFields: [
+    { key: 'apiKey', label: 'API Key', required: true },
+  ] },
+] as const satisfies readonly ExecutorInfo[];
+
+function fakeApi(options: { accounts?: TradingAccount[]; fail?: boolean; executors?: readonly ExecutorInfo[] } = {}) {
+  const calls: Array<{ kind: string; value?: unknown }> = [];
+  const api = {
+    async readState() {
+      if (options.fail === true) throw new Error('offline');
+      return {
+        accounts: { items: options.accounts ?? [], revision: 3 },
+        portfolios: { items: [], revision: 0 },
+        runs: [],
+      } as unknown as TradingState;
+    },
+    async listExecutors() { return options.executors ?? EXECUTORS; },
+    async createAccount(value: unknown) { calls.push({ kind: 'create', value }); return {}; },
+    async updateAccount(id: string, value: unknown) { calls.push({ kind: 'update', value: { id, value } }); return {}; },
+    async removeAccount(id: string) { calls.push({ kind: 'remove', value: id }); return {}; },
+    async testAccount(id: string) { calls.push({ kind: 'test', value: id }); return { ok: true, state: 'connected' }; },
+    async readAudit() { return []; },
+    async accountPositions() { return []; },
+    async accountSummary() { return { cash: 0, positionsValue: 0, equity: 0, pnl: 0, dayPnl: 0 }; },
+    async listRiskPolicies() { return [{ id: 'core:limits', version: '1' }]; },
+    async listTriggers() { return []; },
+    async listTriggerStates() { return []; },
+    async openOrders() { return []; },
+    async cancelOrder() { return true; },
+    async reconcileRun() { return { ok: true }; },
+    async addTrigger() { return {}; },
+    async removeTrigger() { return true; },
+    async addAccountToPortfolio() { return {}; },
+    async removeAccountFromPortfolio() { return {}; },
+    async setActiveAccount() { return {}; },
+    async attachPortfolio() { return {}; },
+    async detachPortfolio() { return {}; },
+    async createPortfolio() { return {}; },
+    async createRun() { return {}; },
+    async startRun() { return {}; },
+    async pauseRun() { return {}; },
+    async stopRun() { return {}; },
+    async resumeRun() { return {}; },
+    async readRunReport() { return {}; },
+    async readRunJournal() { return { records: [], lastSeq: 0, badTail: false }; },
+    async placeOrder() { return {}; },
+    async decideApproval() { return {}; },
+    async cancelApproval() { return true; },
+    async listApprovals() { return []; },
+  } as unknown as TradingApi;
+  return { api, calls };
+}
+
+function setInputValue(input: HTMLInputElement, value: string): Promise<void> {
+  return flush(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+function setSelectValue(select: HTMLSelectElement, value: string): Promise<void> {
+  return flush(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+    setter.call(select, value);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+function fill(view: ReturnType<typeof mount>, testId: string, value: string): Promise<void> {
+  return setInputValue(view.query(`[data-testid="${testId}"]`) as HTMLInputElement, value);
+}
+
+function choose(view: ReturnType<typeof mount>, testId: string, value: string): Promise<void> {
+  return setSelectValue(view.query(`[data-testid="${testId}"]`) as HTMLSelectElement, value);
+}
+
+function click(view: ReturnType<typeof mount>, text: string): Promise<void> {
+  return flush(() => {
+    const button = [...view.queryAll('button')].find((item) => item.textContent === text);
+    if (button === undefined) throw new Error(`找不到按钮:${text}`);
+    (button as HTMLButtonElement).click();
+  });
+}
+
+function submit(view: ReturnType<typeof mount>): Promise<void> {
+  return flush(() => {
+    const form = view.query('form.dsh-invest-trade-account-create');
+    if (form === null) throw new Error('找不到创建表单');
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+}
+
+describe('TradingAccounts', () => {
+  test('creates a paper account', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await fill(view, 'account-id', 'paper-1');
+    await fill(view, 'account-label', 'Paper One');
+    await flush(() => { (view.query('[data-testid="account-create"]') as HTMLButtonElement).click(); });
+    expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
+      id: 'paper-1', label: 'Paper One', executorId: 'paper', mode: 'paper',
+    });
+    view.unmount();
+  });
+
+  test('shows provider credential fields for testnet and sends them', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await choose(view, 'account-mode', 'testnet');
+    expect(view.query('[data-testid="account-executor"]')).toMatchObject({ value: 'binance' });
+    const key = view.query('input[aria-label="API Key"]') as HTMLInputElement;
+    const secret = view.query('input[aria-label="API Secret"]') as HTMLInputElement;
+    expect(key.type).toBe('text');
+    expect(secret.type).toBe('password');
+    await flush(() => {
+      for (const [input, value] of [[key, 'k'], [secret, 's']] as const) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await fill(view, 'account-id', 'binance-1');
+    await fill(view, 'account-label', 'Binance');
+    await flush(() => { (view.query('[data-testid="account-create"]') as HTMLButtonElement).click(); });
+    expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
+      executorId: 'binance', mode: 'testnet', credentials: { apiKey: 'k', apiSecret: 's' },
+    });
+    view.unmount();
+  });
+
+  test('tests, edits and removes an account', async () => {
+    const { api, calls } = fakeApi({ accounts: [account()] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('Paper');
+    await flush(() => { ([...view.queryAll('button')].find((button) => button.textContent === 'Test connection') as HTMLButtonElement).click(); });
+    expect(calls).toContainEqual({ kind: 'test', value: 'a1' });
+    await flush(() => { ([...view.queryAll('button')].find((button) => button.textContent === 'Remove account') as HTMLButtonElement).click(); });
+    expect(calls).toContainEqual({ kind: 'remove', value: 'a1' });
+    view.unmount();
+  });
+
+  test('saves an edited Binance credential without exposing the old secret', async () => {
+    const { api, calls } = fakeApi({ accounts: [account({ mode: 'testnet', executorId: 'binance', credentialRef: { testnet: 'OLD' } })] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    const secret = view.query('input[aria-label="API Secret"]') as HTMLInputElement;
+    expect(secret.value).toBe('');
+    expect(secret.placeholder).toContain('leave blank to keep');
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(secret, 'new');
+      secret.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const save = [...view.queryAll('button')].find((button) => button.textContent === 'Save account') as HTMLButtonElement;
+    await flush(() => { save.click(); });
+    expect(calls.find((call) => call.kind === 'update')?.value).toMatchObject({
+      id: 'a1', value: { credentials: { apiSecret: 'new' } },
+    });
+    view.unmount();
+  });
+
+  test('surfaces a non-connected probe and a load failure', async () => {
+    const { api } = fakeApi({ accounts: [account()] });
+    api.testAccount = async () => ({ ok: true, state: 'unauthorized' });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await flush(() => { ([...view.queryAll('button')].find((button) => button.textContent === 'Test connection') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('Connection is not ready');
+    view.unmount();
+    const failed = fakeApi({ fail: true });
+    const second = mount(<TradingAccounts t={t} api={failed.api} />);
+    await flush(() => {});
+    expect(second.text()).toContain('offline');
+    second.unmount();
+  });
+
+  test('surfaces an executor listing failure and takes no api at all', async () => {
+    const { api } = fakeApi();
+    api.listExecutors = async () => { throw new Error('executors down'); };
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('executors down');
+    view.unmount();
+
+    const offline = mount(<TradingAccounts t={t} />);
+    await flush(() => {});
+    expect(offline.text()).toContain(t('prefs.trading.unavailable'));
+    expect(offline.query('form.dsh-invest-trade-account-create')).toBeNull();
+    offline.unmount();
+  });
+
+  test('validates id and label before creating', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await click(view, t('trading.account.create'));
+    expect(view.text()).toContain(t('trading.account.idRequired'));
+    await fill(view, 'account-id', 'only-id');
+    await click(view, t('trading.account.create'));
+    expect(view.text()).toContain(t('trading.account.idRequired'));
+    expect(calls.some((call) => call.kind === 'create')).toBe(false);
+    view.unmount();
+  });
+
+  test('surfaces a create failure', async () => {
+    const { api } = fakeApi();
+    api.createAccount = async () => { throw new Error('create rejected'); };
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await fill(view, 'account-id', 'broken-1');
+    await fill(view, 'account-label', 'Broken');
+    await click(view, t('trading.account.create'));
+    await flush(() => {});
+    expect(view.text()).toContain('create rejected');
+    view.unmount();
+  });
+
+  test('creates with edited risk mode and limits, resetting the form', async () => {
+    const { api, calls } = fakeApi();
+    let changed = 0;
+    const view = mount(<TradingAccounts t={t} api={api} onChanged={() => { changed += 1; }} />);
+    await flush(() => {});
+    await choose(view, 'account-mode', 'testnet');
+    await choose(view, 'account-executor', 'binance');
+    await setSelectValue(view.query('select[aria-label="Default risk mode"]') as HTMLSelectElement, 'human-approval');
+    await setInputValue(view.query('input[aria-label="Max order"]') as HTMLInputElement, '');
+    await setInputValue(view.query('input[aria-label="Symbol allowlist"]') as HTMLInputElement, 'BTC/USDT, , ETH/USDT ');
+    await fill(view, 'account-id', 'nc-1');
+    await fill(view, 'account-label', 'No Secrets');
+    await click(view, t('trading.account.create'));
+    await flush(() => {});
+    const input = calls.find((call) => call.kind === 'create')?.value as Record<string, unknown>;
+    expect(input).toMatchObject({
+      id: 'nc-1', label: 'No Secrets', executorId: 'binance', mode: 'testnet',
+      defaultRiskMode: 'human-approval',
+      limits: { maxOrderNotional: 100_000, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] },
+    });
+    // 密钥全空 → credentials 整个不发送,而不是发一串空串。
+    expect(input).not.toHaveProperty('credentials');
+    expect(changed).toBe(1);
+    expect(view.text()).toContain(t('trading.account.created'));
+    expect((view.query('[data-testid="account-id"]') as HTMLInputElement).value).toBe('');
+    expect((view.query('[data-testid="account-label"]') as HTMLInputElement).value).toBe('');
+    view.unmount();
+  });
+
+  test('edits label, mode, executor and limits, omitting blank secrets', async () => {
+    const { api, calls } = fakeApi({ accounts: [account()] });
+    let changed = 0;
+    const view = mount(<TradingAccounts t={t} api={api} onChanged={() => { changed += 1; }} />);
+    await flush(() => {});
+    const row = view.query('li.dsh-invest-trade-account')!;
+    const input = (selector: string): HTMLInputElement => row.querySelector(selector) as HTMLInputElement;
+    const select = (selector: string): HTMLSelectElement => row.querySelector(selector) as HTMLSelectElement;
+
+    // paper 执行器不声明 secret 字段:编辑区不该凭空长出密钥输入。
+    expect(row.querySelectorAll('input[type="password"]').length).toBe(0);
+
+    await setInputValue(input('input[aria-label="Account label"]'), 'Paper Renamed');
+    await setSelectValue(select('select[aria-label="Execution mode"]'), 'testnet');
+    expect(select('select[aria-label="Executor"]').value).toBe('binance');
+    // 两个 testnet 执行器之间切换:凭据输入随之重置。
+    await setSelectValue(select('select[aria-label="Executor"]'), 'kraken');
+    await setSelectValue(select('select[aria-label="Executor"]'), 'binance');
+    const secret = input('input[aria-label="API Secret"]');
+    expect(secret.value).toBe('');
+    expect(secret.placeholder).toContain('leave blank to keep');
+    await setSelectValue(select('select[aria-label="Default risk mode"]'), 'human-approval');
+    await setInputValue(input('input[aria-label="Max order"]'), '250');
+    await setInputValue(input('input[aria-label="Symbol allowlist"]'), 'ETH/USDT, SOL/USDT');
+    await click(view, t('trading.account.save'));
+    await flush(() => {});
+    const updates = calls.filter((call) => call.kind === 'update');
+    expect(updates).toHaveLength(1);
+    const first = updates[0]!.value as { id: string; value: Record<string, unknown> };
+    expect(first).toMatchObject({
+      id: 'a1',
+      value: {
+        label: 'Paper Renamed', mode: 'testnet', executorId: 'binance',
+        defaultRiskMode: 'human-approval',
+        limits: { maxOrderNotional: 250, symbolAllowlist: ['ETH/USDT', 'SOL/USDT'] },
+        baseRevision: 3,
+      },
+    });
+    // 密钥留空 → credentials 整个省略,而不是回发空串覆盖已存的密钥。
+    expect(first.value).not.toHaveProperty('credentials');
+
+    // 第二次保存:上限清空 → 回落到账户原值;这次填了密钥 → credentials 才出现。
+    await setInputValue(secret, 'brand-new');
+    await setInputValue(input('input[aria-label="Max order"]'), '');
+    await setInputValue(input('input[aria-label="Symbol allowlist"]'), '');
+    await click(view, t('trading.account.save'));
+    await flush(() => {});
+    const after = calls.filter((call) => call.kind === 'update');
+    expect(after).toHaveLength(2);
+    const second = after[1]!.value as { value: Record<string, unknown> };
+    expect(second.value).toMatchObject({ credentials: { apiSecret: 'brand-new' } });
+    expect(second.value['limits']).toMatchObject({
+      maxOrderNotional: DEFAULT_RISK_LIMITS.maxOrderNotional,
+      symbolAllowlist: [],
+    });
+    expect(changed).toBe(2);
+    view.unmount();
+  });
+
+  test('notifies the host after a removal and surfaces a removal failure', async () => {
+    let changed = 0;
+    const { api, calls } = fakeApi({ accounts: [account()] });
+    const view = mount(<TradingAccounts t={t} api={api} onChanged={() => { changed += 1; }} />);
+    await flush(() => {});
+    await click(view, t('trading.account.remove'));
+    await flush(() => {});
+    expect(calls).toContainEqual({ kind: 'remove', value: 'a1' });
+    expect(changed).toBe(1);
+    expect(view.text()).toContain(t('trading.account.removed'));
+    view.unmount();
+
+    const failing = fakeApi({ accounts: [account()] });
+    failing.api.removeAccount = async () => { throw new Error('remove rejected'); };
+    const second = mount(<TradingAccounts t={t} api={failing.api} />);
+    await flush(() => {});
+    await click(second, t('trading.account.remove'));
+    await flush(() => {});
+    expect(second.text()).toContain('remove rejected');
+    second.unmount();
+  });
+
+  test('reports probe failures from message, code and the fallback', async () => {
+    const cases: Array<[Awaited<ReturnType<TradingApi['testAccount']>>, string]> = [
+      [{ ok: false, message: 'bad key' }, 'bad key'],
+      [{ ok: false, code: 'E_KEY' }, 'E_KEY'],
+      [{ ok: false }, 'probe failed'],
+      [{ ok: true }, 'Connection is not ready: unknown'],
+    ];
+    for (const [result, expected] of cases) {
+      const { api } = fakeApi({ accounts: [account()] });
+      api.testAccount = async () => result;
+      const view = mount(<TradingAccounts t={t} api={api} />);
+      await flush(() => {});
+      await click(view, t('trading.account.test'));
+      await flush(() => {});
+      expect(view.text()).toContain(expected);
+      view.unmount();
+    }
+  });
+
+  test('folds a non-Error probe throw into a message', async () => {
+    const { api } = fakeApi({ accounts: [account()] });
+    api.testAccount = async () => { throw 'probe exploded'; };
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await click(view, t('trading.account.test'));
+    await flush(() => {});
+    expect(view.text()).toContain('probe exploded');
+    view.unmount();
+  });
+
+  test('disables create and reports noExecutor when no executor supports the mode', async () => {
+    const { api } = fakeApi({ executors: [{ id: 'paper', modes: ['paper'] }] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await fill(view, 'account-id', 'live-1');
+    await fill(view, 'account-label', 'Live One');
+    await choose(view, 'account-mode', 'testnet');
+    expect((view.query('[data-testid="account-create"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((view.query('[data-testid="account-executor"]') as HTMLSelectElement).value).toBe('');
+    // 禁用按钮挡不住回车提交:校验仍要给出可读的理由。
+    await submit(view);
+    expect(view.text()).toContain(t('trading.account.noExecutor'));
+    view.unmount();
+  });
+
+  test('falls back to the first executor compatible with the mode', async () => {
+    const { api, calls } = fakeApi({ executors: [{ id: 'paper-binance', modes: ['paper', 'testnet'] }] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    // 初始 executorId 是 paper,但列表里没有它 → 取第一个兼容项。
+    expect((view.query('[data-testid="account-executor"]') as HTMLSelectElement).value).toBe('paper-binance');
+    await fill(view, 'account-id', 'fallback-1');
+    await fill(view, 'account-label', 'Fallback');
+    await click(view, t('trading.account.create'));
+    expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
+      executorId: 'paper-binance', mode: 'paper',
+    });
+    view.unmount();
+  });
+});

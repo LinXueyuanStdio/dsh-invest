@@ -34,6 +34,14 @@ type Body = { readonly ok: true; readonly value: unknown } | { readonly ok: fals
 const MAX_BODY = 1024 * 1024;
 
 /** 取调用方会话。 */
+function credentialsOf(raw: Record<string, unknown>): Record<string, string> | undefined {
+  const value = raw['credentials'];
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+}
+
 function sessionOf(req: TradingRequest): string | undefined {
   const raw = req.headers?.[SESSION_HEADER];
   const value = Array.isArray(raw) ? raw[0] : raw;
@@ -123,7 +131,7 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      send(res, 200, { executors: runtime.executors.list().map((executor) => ({ id: executor.id, modes: executor.modes })) });
+      send(res, 200, { executors: runtime.executors.list().map((executor) => ({ id: executor.id, modes: executor.modes, ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }) })) });
       return true;
     }
 
@@ -222,7 +230,7 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: parsed.message });
         return true;
       }
-      const result = await runtime.createAccount(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
+      const result = await runtime.createAccount(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0, credentialsOf(raw));
       send(res, 200, result);
       return true;
     }
@@ -333,7 +341,7 @@ export async function handleTradingRoute(
       }
       if (raw.defaultRiskMode === 'autonomous' || raw.defaultRiskMode === 'human-approval') patch.defaultRiskMode = raw.defaultRiskMode;
       if (typeof raw.limits === 'object' && raw.limits !== null && !Array.isArray(raw.limits)) patch.limits = raw.limits as TradingAccount['limits'];
-      send(res, 200, await runtime.updateAccount(decodeURIComponent(accountMatch[1]!), patch));
+      send(res, 200, await runtime.updateAccount(decodeURIComponent(accountMatch[1]!), patch, credentialsOf(raw)));
       return true;
     }
 

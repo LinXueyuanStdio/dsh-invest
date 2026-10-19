@@ -1,0 +1,41 @@
+/**
+ * 用户故事 2：paper 账户走完整个交易闭环。
+ *
+ * 行为轨迹：设置 → 交易账户建 paper 账户 → 关设置 → 图表钱包进交易
+ * → 建 Portfolio → 加账户 → 挂当前会话 → 建 Run → 启动 → 下一笔 paper 多单
+ * → 看 Run 事实/持仓 → 进活动页看成交事件。
+ */
+
+import { expect, test } from '@playwright/test';
+import {
+  addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
+  enterTrading, openActivity, openTrading, placePaperOrder, selectRun, startRun, unique,
+} from './helpers.ts';
+
+test.describe('US-2 paper Run 下单闭环', () => {
+  test('创建、启动、成交，并在活动页留下证据', async ({ page }, testInfo) => {
+    await openTrading(page, { accounts: true });
+    const account = await createPaperAccount(page, unique('e2e-paper'));
+    await closeSettings(page);
+
+    await enterTrading(page);
+    const portfolio = await createPortfolio(page, unique('e2e-pf'), 'E2E Portfolio');
+    await addAccountAndAttach(page, portfolio, account);
+    await createRun(page, 'E2E Paper Run', 'autonomous');
+    await startRun(page);
+    await selectRun(page, 'E2E Paper Run');
+    await placePaperOrder(page);
+
+    const root = page.locator('.dsh-invest-trade-root');
+    await expect(root).toContainText(/成交数|Trades/i);
+    await expect(root).toContainText(/BTC\/USDT/);
+    await expect(root).toContainText('0.001');
+
+    const activity = await openActivity(page);
+    await expect(activity).toContainText(/order|fill|成交|订单/i);
+    await expect(activity).toContainText(/E2E Paper Run|order\.fill|fill/i);
+
+    await page.screenshot({ path: testInfo.outputPath('us2-paper-order.png'), fullPage: true });
+    expect(account).toContain('e2e-paper');
+  });
+});

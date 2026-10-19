@@ -97,7 +97,11 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     return account.mode === 'testnet' ? testnetBase : liveBase;
   }
 
-  function credentialsOf(account: TradingAccount): Credentials | undefined {
+  function credentialsOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Credentials | undefined {
+    if (supplied?.['apiKey'] !== undefined && supplied['apiSecret'] !== undefined
+      && supplied['apiKey'] !== '' && supplied['apiSecret'] !== '') {
+      return { key: supplied['apiKey'], secret: supplied['apiSecret'] };
+    }
     const prefix = binanceCredentialPrefix(account);
     const key = env[`${prefix}_API_KEY`];
     const secret = env[`${prefix}_API_SECRET`];
@@ -191,9 +195,13 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
   return {
     id: 'binance',
     modes: ['testnet', 'live'],
+    credentialFields: [
+      { key: 'apiKey', label: 'API Key', required: true },
+      { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
+    ],
 
-    async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
-      const credentials = credentialsOf(account);
+    async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
+      const credentials = credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const symbol = binanceSymbol(intent.instrumentId);
       const filters = await filtersFor(account, symbol);
@@ -230,6 +238,18 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       if (qty <= 0) throw new Error('binance-order-not-filled');
       const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * intent.limitPrice;
       const fillPrice = quote / qty;
+      const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
+      let feeNotional = 0;
+      const fills = Array.isArray(record['fills']) ? record['fills'] : [];
+      for (const row of fills) {
+        if (typeof row !== 'object' || row === null) continue;
+        const fill = row as Record<string, unknown>;
+        const commission = numberField(fill, 'commission') ?? 0;
+        const asset = typeof fill['commissionAsset'] === 'string' ? fill['commissionAsset'] : '';
+        const fillPriceValue = numberField(fill, 'price') ?? fillPrice;
+        if (asset === quoteAsset) feeNotional += commission;
+        else if (asset === baseAsset) feeNotional += commission * fillPriceValue;
+      }
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
@@ -238,13 +258,14 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         qty,
         price: fillPrice,
         notional: quote,
+        feeNotional,
         at: now(),
         venueOrderId: typeof record['orderId'] === 'number' ? record['orderId'] : undefined,
       };
     },
 
-    async snapshot(account: TradingAccount): Promise<{ cash: number; positions: readonly PositionView[] }> {
-      const credentials = credentialsOf(account);
+    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly PositionView[] }> {
+      const credentials = credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const body = await request(account, 'GET', '/api/v3/account', {}, credentials);
       const balances = rowsOf(body, 'balances');
@@ -270,14 +291,14 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       return { cash, positions };
     },
 
-    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
-      const credentials = credentialsOf(account);
+    async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
+      const credentials = credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       return rowsOf(await request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
     },
 
-    async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
-      const credentials = credentialsOf(account);
+    async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
+      const credentials = credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const open = rowsOf(await request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
@@ -289,8 +310,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       return true;
     },
 
-    async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
-      const credentials = credentialsOf(account);
+    async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }> {
+      const credentials = credentialsOf(account, supplied);
       if (credentials === undefined) return { ok: false, message: 'binance credentials are not configured' };
       try {
         await request(account, 'GET', '/api/v3/account', {}, credentials);
@@ -300,8 +321,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       }
     },
 
-    async probe(account: TradingAccount): Promise<{ state: 'connected' | 'unauthorized' | 'unreachable'; message?: string }> {
-      const credentials = credentialsOf(account);
+    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'unauthorized' | 'unreachable'; message?: string }> {
+      const credentials = credentialsOf(account, supplied);
       if (credentials === undefined) return { state: 'unauthorized', message: 'binance credentials are not configured' };
       try {
         await request(account, 'GET', '/api/v3/account', {}, credentials);

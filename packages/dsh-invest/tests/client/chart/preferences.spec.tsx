@@ -17,6 +17,7 @@ import {
   type InvestSettings,
 } from '../../../src/shared/settings.ts';
 import type { UpdateCheckResult } from '../../../src/shared/about.ts';
+import type { TradingApi } from '../../../src/client/trading-api.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 /** 断言用的中文翻译。 */
@@ -46,6 +47,7 @@ function render(overrides: {
   onSave?: (next: InvestSettings) => Promise<InvestSettings>;
   checkUpdate?: () => Promise<UpdateCheckResult>;
   loadSources?: () => Promise<readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]>;
+  trading?: TradingApi;
 } = {}): Rendered {
   const onSave = vi.fn(overrides.onSave ?? (async (next: InvestSettings) => next));
   const onClose = vi.fn();
@@ -68,6 +70,7 @@ function render(overrides: {
     onSave,
     checkUpdate,
     loadSources,
+    ...(overrides.trading === undefined ? {} : { trading: overrides.trading }),
     version: '1.2.3',
     build: '2026-01-01 00:00:00',
   }));
@@ -132,7 +135,7 @@ afterEach(() => {
 });
 
 describe('结构与打开', () => {
-  it('role=dialog + aria-modal,五个 tab,焦点在第一个控件上', async () => {
+  it('role=dialog + aria-modal,六个 tab,焦点在第一个控件上', async () => {
     const { view } = render();
     const dialog = q('[role="dialog"]');
     expect(dialog.getAttribute('aria-modal')).toBe('true');
@@ -143,6 +146,7 @@ describe('结构与打开', () => {
         DICT_ZH['prefs.tab.replay'],
         DICT_ZH['prefs.tab.proxy'],
         DICT_ZH['prefs.tab.data'],
+        DICT_ZH['prefs.tab.trading'],
         DICT_ZH['prefs.tab.about'],
       ]);
     expect(document.activeElement).toBe(qa('.dsh-invest-dialog-tab')[0]);
@@ -150,6 +154,22 @@ describe('结构与打开', () => {
     // portal:对话框不在挂载容器里,而在 body 下。
     expect(view.container.contains(dialog)).toBe(false);
     view.unmount();
+  });
+
+  it('交易账户 tab 打开账户管理面板', async () => {
+    const trading = {
+      async readState() {
+        return { accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] };
+      },
+      async listExecutors() {
+        return [{ id: 'paper', modes: ['paper'] }];
+      },
+    } as unknown as TradingApi;
+    render({ trading });
+    await click(qa('.dsh-invest-dialog-tab').find((tab) => tab.textContent === '交易账户') ?? null);
+    await flush(() => {});
+    expect(q('[data-testid="account-id"]')).not.toBeNull();
+    expect(q('[data-testid="account-create"]').textContent).toBe('创建账户');
   });
 
   it('取消 / 右上角关闭都调 onClose', async () => {

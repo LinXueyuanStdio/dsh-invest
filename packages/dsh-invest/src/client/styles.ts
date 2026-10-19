@@ -2326,6 +2326,39 @@ const CSS = `
   flex-wrap: wrap;
 }
 
+.dsh-invest-trade-account {
+  display: grid;
+  gap: 6px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-trade-account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-trade-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 132px;
+  font-size: 11px;
+}
+
+.dsh-invest-trading-accounts {
+  display: grid;
+  gap: 10px;
+}
+
+.dsh-invest-trade-account-create {
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
 .dsh-invest-trade-form {
   display: flex;
   gap: 5px;

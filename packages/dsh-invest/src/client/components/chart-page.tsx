@@ -1019,6 +1019,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           onSave={saveSettings}
           checkUpdate={() => settingsApiRef.current!.checkUpdate()}
           loadSources={() => settingsApiRef.current!.listSources()}
+          {...(getShell()?.trading === undefined ? {} : { trading: getShell()!.trading })}
           version={PLUGIN_VERSION}
           build={BUILD_STAMP}
         />

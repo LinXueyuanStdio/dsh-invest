@@ -8,12 +8,12 @@
  * @module dsh-invest/client/components/portfolio-page
  */
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useSyncExternalStore, useState, type FormEvent, type ReactElement } from 'react';
 import { Wallet, RefreshCw, ArrowLeft } from 'lucide-react';
-import type { AccountSummary, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
+import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
-import { getSessionId, getShell } from '../shell.ts';
-import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
+import { getSessionId, subscribeSessionId, getShell } from '../shell.ts';
+import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 页面入参。 */
 export interface PortfolioPageProps {
@@ -22,14 +22,6 @@ export interface PortfolioPageProps {
   /** 测试注入；缺省读页面壳里的客户端。 */
   readonly api?: TradingApi;
 }
-
-/** 默认 paper 账户限额：足够跑一次手工单，同时保留核心风控的意义。 */
-const PAPER_LIMITS = {
-  symbolAllowlist: ['BTC/USDT'],
-  maxOrderNotional: 100_000,
-  maxDailyNotional: 100_000,
-  maxPositionNotional: 100_000,
-} as const;
 
 /** 已知失败码到字典键。 */
 const ERROR_KEYS: Record<string, string> = {
@@ -77,84 +69,6 @@ function messageOf(error: unknown, t: Translate): string {
   return key === undefined ? raw : t(key);
 }
 
-/** 一行账户：风险模式、测试、限额/模式/凭据、移除。 */
-interface AccountRowProps {
-  readonly account: TradingAccount;
-  readonly t: Translate;
-  readonly busy: boolean;
-  readonly executors: readonly ExecutorInfo[];
-  readonly onRisk: (mode: 'autonomous' | 'human-approval') => void;
-  readonly onTest: () => void;
-  readonly onRemove: () => void;
-  readonly onSave: (patch: {
-    label: string;
-    mode: TradingAccount['mode'];
-    executorId: string;
-    credentialRef?: TradingAccount['credentialRef'];
-    limits: TradingAccount['limits'];
-  }) => void;
-}
-
-function AccountRow({ account, t, busy, executors, onRisk, onTest, onRemove, onSave }: AccountRowProps): ReactElement {
-  const [label, setLabel] = useState(account.label);
-  const [mode, setMode] = useState(account.mode);
-  const [executorId, setExecutorId] = useState(account.executorId);
-  const [credentialName, setCredentialName] = useState(account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet'] ?? '');
-  const [maxOrder, setMaxOrder] = useState(String(account.limits.maxOrderNotional));
-  const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
-  useEffect(() => {
-    const key = mode === 'live' ? 'live' : mode === 'testnet' ? 'testnet' : undefined;
-    setCredentialName(key === undefined ? '' : account.credentialRef?.[key] ?? '');
-  }, [mode, account.credentialRef]);
-  const credentialRef = account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet'];
-  return (
-    <li className="dsh-invest-trade-run">
-      <span>{account.label} <span className="dsh-invest-trade-muted">{account.mode}{credentialRef === undefined ? '' : ` · ${credentialRef}`}{account.state === undefined ? '' : ` · ${account.state}`}</span></span>
-      <select aria-label={t('trading.account.riskMode')} value={account.defaultRiskMode ?? 'autonomous'} onChange={(event) => { onRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
-        <option value="autonomous">{t('trading.risk.autonomous')}</option>
-        <option value="human-approval">{t('trading.risk.human')}</option>
-      </select>
-      <button type="button" className="dsh-invest-trade-test" disabled={busy} onClick={onTest}>{t('trading.account.test')}</button>
-      <button type="button" className="dsh-invest-trade-remove" disabled={busy} onClick={onRemove}>{t('trading.account.remove')}</button>
-      <details className="dsh-invest-trade-limits">
-        <summary>{t('trading.account.limits')}</summary>
-        <div className="dsh-invest-trade-form">
-          <input aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
-          <select aria-label={t('trading.account.mode')} value={mode} onChange={(event) => {
-              const nextMode = event.target.value as TradingAccount['mode'];
-              setMode(nextMode);
-              const compatible = executors.find((executor) => executor.modes.includes(nextMode));
-              if (compatible !== undefined) setExecutorId(compatible.id);
-            }}>
-            <option value="paper">paper</option>
-            <option value="testnet">testnet</option>
-            <option value="live">live</option>
-          </select>
-          <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); }}>
-            {executors.filter((executor) => executor.modes.includes(mode)).map((executor) => <option key={executor.id} value={executor.id}>{executor.id}</option>)}
-          </select>
-          <input aria-label={t('trading.account.credential')} value={credentialName} placeholder={t('trading.account.credentialHint')} onChange={(event) => { setCredentialName(event.target.value); }} />
-          <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
-          <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
-          <button type="button" disabled={busy || !executors.some((executor) => executor.modes.includes(mode))} onClick={() => {
-            onSave({
-              label,
-              mode,
-              executorId,
-              ...(credentialName.trim() === '' || mode === 'paper' ? {} : { credentialRef: { [mode]: credentialName.trim() } }),
-              limits: {
-                ...account.limits,
-                maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
-                symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
-              },
-            });
-          }}>{t('trading.account.saveLimits')}</button>
-        </div>
-      </details>
-    </li>
-  );
-}
-
 /**
  * 交易操作页。
  * @param props - 见 {@link PortfolioPageProps}。
@@ -184,14 +98,6 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [triggerDirection, setTriggerDirection] = useState<'above' | 'below'>('above');
 
   const [accountId, setAccountId] = useState('paper');
-  const [accountLabel, setAccountLabel] = useState('Paper');
-  const [defaultRiskMode, setDefaultRiskMode] = useState<'autonomous' | 'human-approval'>('autonomous');
-  const [maxOrder, setMaxOrder] = useState(String(PAPER_LIMITS.maxOrderNotional));
-  const [symbols, setSymbols] = useState('BTC/USDT');
-  const [executors, setExecutors] = useState<readonly ExecutorInfo[]>([{ id: 'paper', modes: ['paper'] }]);
-  const [executorId, setExecutorId] = useState('paper');
-  const [accountMode, setAccountMode] = useState<'paper' | 'testnet' | 'live'>('paper');
-  const [credentialName, setCredentialName] = useState('');
   const [portfolioId, setPortfolioId] = useState('main');
   const [portfolioName, setPortfolioName] = useState('Main');
   const [runName, setRunName] = useState('BTC breakout');
@@ -210,13 +116,12 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       return;
     }
     try {
-      const [next, available, policies] = await Promise.all([client.readState(), client.listExecutors(), client.listRiskPolicies()]);
+      const [next, policies] = await Promise.all([client.readState(), client.listRiskPolicies()]);
       setState(next);
       const firstAccount = next.accounts.items[0];
       setAccountId((current) => next.accounts.items.some((account) => account.id === current) ? current : firstAccount?.id ?? '');
       const firstPortfolio = next.portfolios.items[0];
       setPortfolioId((current) => next.portfolios.items.some((portfolio) => portfolio.id === current) ? current : firstPortfolio?.id ?? 'main');
-      setExecutors(available.length === 0 ? [{ id: 'paper', modes: ['paper'] }] : available);
       setRiskPolicies(policies);
       setError(undefined);
       const firstRun = next.runs.find((run) => run.status === 'running') ?? next.runs[0];
@@ -286,26 +191,11 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     }
   }
 
-  function onCreateAccount(event: FormEvent): void {
-    event.preventDefault();
-    void perform(() => client!.createAccount({
-      id: accountId, label: accountLabel, executorId, mode: accountMode,
-      balance: 10_000, defaultRiskMode,
-      ...(credentialName.trim() === '' || accountMode === 'paper' ? {} : { credentialRef: { [accountMode]: credentialName.trim() } }),
-      limits: {
-        ...PAPER_LIMITS,
-        maxOrderNotional: Number(maxOrder) || PAPER_LIMITS.maxOrderNotional,
-        symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
-      },
-      baseRevision: state?.accounts.revision ?? 0,
-    }), 'trading.account.created');
-  }
-
   function onCreatePortfolio(event: FormEvent): void {
     event.preventDefault();
     void perform(() => client!.createPortfolio({
       id: portfolioId, name: portfolioName, slug: portfolioId,
-      accountIds: [accountId], activeAccountId: accountId,
+      accountIds: [],
       baseRevision: state?.portfolios.revision ?? 0,
     }), 'trading.portfolio.created');
   }
@@ -317,38 +207,6 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       ...(runSlug === '' ? {} : { slug: runSlug }),
       ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
     }), 'trading.run.created');
-  }
-
-  function setAccountRisk(account: { id: string; label: string; defaultRiskMode?: 'autonomous' | 'human-approval' }, mode: 'autonomous' | 'human-approval'): void {
-    void perform(() => client!.updateAccount(account.id, {
-      label: account.label, defaultRiskMode: mode, baseRevision: state?.accounts.revision ?? 0,
-    }), 'trading.account.updated');
-  }
-
-  function saveAccount(account: TradingAccount, patch: {
-    label: string;
-    mode: TradingAccount['mode'];
-    executorId: string;
-    credentialRef?: TradingAccount['credentialRef'];
-    limits: TradingAccount['limits'];
-  }): void {
-    void perform(() => client!.updateAccount(account.id, {
-      label: patch.label,
-      mode: patch.mode,
-      executorId: patch.executorId,
-      ...(patch.credentialRef === undefined ? {} : { credentialRef: patch.credentialRef }),
-      defaultRiskMode: account.defaultRiskMode,
-      limits: patch.limits,
-      baseRevision: state?.accounts.revision ?? 0,
-    }), 'trading.account.limitsSaved');
-  }
-
-  function testAccount(accountId: string): void {
-    void perform(async () => {
-      const result = await client!.testAccount(accountId);
-      if (!result.ok) throw new Error(result.message ?? result.code ?? 'probe failed');
-      if (result.state !== 'connected') throw new Error(t('trading.account.notConnected', { state: result.state ?? 'unknown' }));
-    }, 'trading.account.tested');
   }
 
   function addTrigger(event: FormEvent): void {
@@ -367,10 +225,6 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
 
   function removeTrigger(id: string): void {
     void perform(() => client!.removeTrigger(id), 'trading.trigger.removed');
-  }
-
-  function removeAccount(accountId: string): void {
-    void perform(() => client!.removeAccount(accountId), 'trading.account.removed');
   }
 
   function toggleKill(run: TradingRun): void {
@@ -459,7 +313,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
 
   const activePortfolio = state?.portfolios.items.find((portfolio) => portfolio.id === portfolioId);
   const selectedRunStatus = state?.runs.find((run) => run.id === selectedRun)?.status;
-  const sessionId = getSessionId();
+  const sessionId = useSyncExternalStore(subscribeSessionId, getSessionId, getSessionId);
   const operatorOf = (portfolioId: string): boolean => {
     const portfolio = state?.portfolios.items.find((item) => item.id === portfolioId);
     return portfolio?.attachedSessionId === undefined || portfolio.attachedSessionId === sessionId;
@@ -489,47 +343,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
         <>
           <section className="dsh-invest-trade-section">
             <h3>{t('trading.accounts')}</h3>
-            <ul className="dsh-invest-trade-list">
-              {state.accounts.items.map((account) => (
-                <AccountRow
-                  key={account.id}
-                  account={account}
-                  t={t}
-                  busy={busy}
-                  executors={executors}
-                  onRisk={(mode) => { setAccountRisk(account, mode); }}
-                  onTest={() => { testAccount(account.id); }}
-                  onRemove={() => { removeAccount(account.id); }}
-                  onSave={(patch) => { saveAccount(account, patch); }}
-                />
-              ))}
-              {state.accounts.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
-            </ul>
-            <form className="dsh-invest-trade-form" onSubmit={onCreateAccount}>
-              <input aria-label={t('trading.account.id')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }} />
-              <input aria-label={t('trading.account.label')} value={accountLabel} onChange={(event) => { setAccountLabel(event.target.value); }} />
-              <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
-              <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
-              <select aria-label={t('trading.account.mode')} value={accountMode} onChange={(event) => {
-                const nextMode = event.target.value as 'paper' | 'testnet' | 'live';
-                setAccountMode(nextMode);
-                const compatible = executors.find((executor) => executor.modes.includes(nextMode));
-                if (compatible !== undefined) setExecutorId(compatible.id);
-              }}>
-                <option value="paper">paper</option>
-                <option value="testnet">testnet</option>
-                <option value="live">live</option>
-              </select>
-              <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); }}>
-                {executors.filter((executor) => executor.modes.includes(accountMode)).map((executor) => <option key={executor.id} value={executor.id}>{executor.id}</option>)}
-              </select>
-              <input aria-label={t('trading.account.credential')} value={credentialName} placeholder={t('trading.account.credentialHint')} onChange={(event) => { setCredentialName(event.target.value); }} />
-              <select aria-label={t('trading.account.riskMode')} value={defaultRiskMode} onChange={(event) => { setDefaultRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
-                <option value="autonomous">{t('trading.risk.autonomous')}</option>
-                <option value="human-approval">{t('trading.risk.human')}</option>
-              </select>
-              <button type="submit" disabled={busy || !executors.some((executor) => executor.modes.includes(accountMode))}>{t('trading.account.create')}</button>
-            </form>
+            <p className="dsh-invest-trade-muted">{t('trading.accountsMoved')}</p>
+            <select aria-label={t('trading.account.select')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }}>
+              {state.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
+            </select>
           </section>
 
           <section className="dsh-invest-trade-section">
@@ -544,19 +361,19 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                       <option key={account.id} value={account.id}>{account.label}</option>
                     ))}
                   </select>
-                  <button type="button" disabled={busy} onClick={() => { addToPortfolio(portfolio.id); }}>{t('trading.portfolio.addAccount')}</button>
+                  <button data-testid={`portfolio-${portfolio.id}-add`} type="button" disabled={busy} onClick={() => { addToPortfolio(portfolio.id); }}>{t('trading.portfolio.addAccount')}</button>
                   <button type="button" disabled={busy || portfolio.activeAccountId === undefined} onClick={() => { removeFromPortfolio(portfolio); }}>{t('trading.portfolio.removeAccount')}</button>
                   <span className="dsh-invest-trade-attach">
-                    <button type="button" disabled={busy} onClick={() => { toggleAttach(portfolio); }}>{t(portfolio.attachedSessionId === undefined ? 'trading.portfolio.attach' : 'trading.portfolio.detach')}</button>
+                    <button data-testid={`portfolio-${portfolio.id}-attach`} type="button" disabled={busy} onClick={() => { toggleAttach(portfolio); }}>{t(portfolio.attachedSessionId === undefined ? 'trading.portfolio.attach' : 'trading.portfolio.detach')}</button>
                   </span>
                 </li>
               ))}
               {state.portfolios.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
             </ul>
             <form className="dsh-invest-trade-form" onSubmit={onCreatePortfolio}>
-              <input aria-label={t('trading.portfolio.id')} value={portfolioId} onChange={(event) => { setPortfolioId(event.target.value); }} />
-              <input aria-label={t('trading.portfolio.name')} value={portfolioName} onChange={(event) => { setPortfolioName(event.target.value); }} />
-              <button type="submit" disabled={busy}>{t('trading.portfolio.create')}</button>
+              <input data-testid="portfolio-id" aria-label={t('trading.portfolio.id')} value={portfolioId} onChange={(event) => { setPortfolioId(event.target.value); }} />
+              <input data-testid="portfolio-name" aria-label={t('trading.portfolio.name')} value={portfolioName} onChange={(event) => { setPortfolioName(event.target.value); }} />
+              <button data-testid="portfolio-create" type="submit" disabled={busy}>{t('trading.portfolio.create')}</button>
             </form>
           </section>
 
@@ -575,13 +392,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
               }}>
                 {state.portfolios.items.map((portfolio) => <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>)}
               </select>
-              <input aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
-              <input aria-label={t('trading.run.slug')} value={runSlug} onChange={(event) => { setRunSlug(event.target.value); }} />
-              <select aria-label={t('trading.run.riskMode')} value={runRiskMode} onChange={(event) => { setRunRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
+              <input data-testid="run-name" aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
+              <input data-testid="run-slug" aria-label={t('trading.run.slug')} value={runSlug} onChange={(event) => { setRunSlug(event.target.value); }} />
+              <select data-testid="run-risk" aria-label={t('trading.run.riskMode')} value={runRiskMode} onChange={(event) => { setRunRiskMode(event.target.value as 'autonomous' | 'human-approval'); }}>
                 <option value="autonomous">{t('trading.risk.autonomous')}</option>
                 <option value="human-approval">{t('trading.risk.human')}</option>
               </select>
-              <button type="submit" disabled={busy || runAccounts.length === 0}>{t('trading.run.create')}</button>
+              <button data-testid="run-create" type="submit" disabled={busy || runAccounts.length === 0}>{t('trading.run.create')}</button>
             </form>
             <ul className="dsh-invest-trade-list">
               {state.runs.map((run) => (
@@ -589,11 +406,11 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                   <span>{run.name} <span className="dsh-invest-trade-muted">{run.slug} · {run.status} · {run.riskMode} · {state.accounts.items.find((account) => account.id === run.accountId)?.label ?? run.accountId} · {state.portfolios.items.find((portfolio) => portfolio.id === run.portfolioId)?.name ?? run.portfolioId}</span></span>
                   <span className="dsh-invest-trade-actions">
                     {run.status === 'running'
-                      ? <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
+                      ? <button data-testid={`run-${run.id}-pause`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'pause'); }}>{t('trading.run.pause')}</button>
                       : run.status === 'stopped'
                         ? <button type="button" disabled>{t('trading.run.stopped')}</button>
-                        : <button type="button" disabled={busy} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
-                    {run.status === 'stopped' ? null : <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>}
+                        : <button data-testid={`run-${run.id}-start`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, run.status === 'paused' ? 'resume' : 'start'); }}>{t(run.status === 'paused' ? 'trading.run.resume' : 'trading.run.start')}</button>}
+                    {run.status === 'stopped' ? null : <button data-testid={`run-${run.id}-stop`} type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { runAction(run, 'stop'); }}>{t('trading.run.stop')}</button>}
                     <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { reconcileRun(run); }}>{t('trading.reconcile')}</button>
                     <button type="button" disabled={busy || !operatorOf(run.portfolioId)} onClick={() => { toggleKill(run); }}>{t(run.killSwitch === true || killed.has(run.id) ? 'trading.kill.reset' : 'trading.kill.latch')}</button>
                   </span>
@@ -615,13 +432,13 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
                 <option value="buy">{t('trading.order.buy')}</option>
                 <option value="sell">{t('trading.order.sell')}</option>
               </select>
-              <input aria-label={t('trading.order.qty')} value={qty} onChange={(event) => { setQty(event.target.value); }} />
-              <input aria-label={t('trading.order.price')} value={price} onChange={(event) => { setPrice(event.target.value); }} />
+              <input data-testid="order-qty" aria-label={t('trading.order.qty')} value={qty} onChange={(event) => { setQty(event.target.value); }} />
+              <input data-testid="order-price" aria-label={t('trading.order.price')} value={price} onChange={(event) => { setPrice(event.target.value); }} />
               <label className="dsh-invest-trade-muted">
                 <input type="checkbox" checked={reduceOnly} onChange={(event) => { setReduceOnly(event.target.checked); }} />
                 {' '}{t('trading.order.reduceOnly')}
               </label>
-              <button type="submit" disabled={busy || selectedRun === '' || selectedRunStatus !== 'running' || !selectedIsOperator}>{t('trading.order.place')}</button>
+              <button data-testid="order-place" type="submit" disabled={busy || selectedRun === '' || selectedRunStatus !== 'running' || !selectedIsOperator}>{t('trading.order.place')}</button>
             </form>
             {selectedRun !== '' && selectedRunStatus !== 'running' ? <p className="dsh-invest-trade-muted">{t('trading.error.runNotRunning')}</p> : null}
             {pending === undefined ? null : (

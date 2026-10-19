@@ -33,14 +33,14 @@ describe('Binance Spot executor', () => {
     const calls: Array<{ url: string; init?: { method?: string; headers?: Record<string, string> } }> = [];
     const fetchImpl: BinanceFetch = async (url, init) => {
       calls.push({ url, init });
-      return reply({ orderId: 7, status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' });
+      return reply({ orderId: 7, status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600', fills: [{ price: '60000', commission: '0.00001', commissionAsset: 'BTC' }] });
     };
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
       fetch: fetchImpl, now: () => 1000,
     });
     await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
-      clientOrderId: 'c1', qty: 0.01, price: 60000, notional: 600, at: 1000, venueOrderId: 7,
+      clientOrderId: 'c1', qty: 0.01, price: 60000, notional: 600, feeNotional: expect.closeTo(0.6, 10), at: 1000, venueOrderId: 7,
     });
     const call = calls.find((entry) => entry.init?.method === 'POST')!;
     expect(call.url.startsWith('https://testnet.binance.vision/api/v3/order?')).toBe(true);
@@ -64,6 +64,19 @@ describe('Binance Spot executor', () => {
     });
     await executor.place({ ...intent, qty: 1, limitPrice: 2 }, account('live', { live: 'MY_KEY' }));
     expect(urls.some((url) => url.startsWith('https://api.binance.com/api/v3/order?'))).toBe(true);
+  });
+
+  it('prefers credentials supplied by the account store', async () => {
+    const headers: string[] = [];
+    const executor = createBinanceExecutor({
+      env: {}, now: () => 1,
+      fetch: async (_url, init) => {
+        if (init?.method === 'POST') headers.push(init.headers?.['X-MBX-APIKEY'] ?? '');
+        return reply({ status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' });
+      },
+    });
+    await expect(executor.place(intent, account('testnet'), { apiKey: 'stored-key', apiSecret: 'stored-secret' })).resolves.toMatchObject({ qty: 0.01 });
+    expect(headers).toEqual(['stored-key']);
   });
 
   it('rejects a missing credential and an unfilled order', async () => {

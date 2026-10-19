@@ -18,6 +18,7 @@ import { SESSION_HEADER } from '../shared/session.ts';
 
 /** 当前页面的会话 id;没有声明时 undefined。 */
 let currentSessionId: string | undefined;
+const listeners = new Set<() => void>();
 
 /**
  * 记录当前页面的会话 id。
@@ -27,7 +28,16 @@ let currentSessionId: string | undefined;
  * @param value - 槽位给的会话 id(来自 `sessionId` 或 `useSession` 选择器)。
  */
 export function setSessionId(value: unknown): void {
-  currentSessionId = typeof value === 'string' && value.trim() !== '' ? value : undefined;
+  const next = typeof value === 'string' && value.trim() !== '' ? value : undefined;
+  if (next === currentSessionId) return;
+  currentSessionId = next;
+  for (const listener of listeners) listener();
+}
+
+/** 订阅会话 id 变化；供 useSyncExternalStore 使用。 */
+export function subscribeSessionId(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 /** 当前页面的会话 id(测试与诊断用)。 */
