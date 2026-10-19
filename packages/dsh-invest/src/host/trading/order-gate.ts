@@ -110,6 +110,10 @@ export function createOrderGate(deps: OrderGateDeps) {
   }
 
   return {
+    resolveUnknown(clientOrderId: string): boolean {
+      return unknowns.delete(clientOrderId);
+    },
+
     async place(input: PlaceOrderInput): Promise<OrderResult> {
       if (input.run.status !== 'running') {
         return failure('run-not-running', `run is ${input.run.status}`);

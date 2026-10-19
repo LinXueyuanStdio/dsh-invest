@@ -499,6 +499,10 @@ export const DICT_ZH = {
 
   'trading.unknownOrder': '有一笔订单状态未知（{id}）。先对账，确认未成交后再用新的 clientOrderId 下单。',
 
+  'trading.unknown.resolve': '确认未成交',
+  'trading.unknown.confirm': '再点一次确认',
+  'trading.unknown.resolved': '已解除未知订单；可以用新的 clientOrderId 下单。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

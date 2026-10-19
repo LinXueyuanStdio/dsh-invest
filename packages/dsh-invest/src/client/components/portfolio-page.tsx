@@ -87,6 +87,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [factsNonce, setFactsNonce] = useState(0);
   const [killed, setKilled] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
+  const [confirmingUnknown, setConfirmingUnknown] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
@@ -185,8 +186,8 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
     return () => { cancelled = true; };
   }, [client, selectedRun, factsNonce]);
 
-  async function perform(task: () => Promise<unknown>, okKey = 'trading.done'): Promise<void> {
-    if (client === undefined) return;
+  async function perform(task: () => Promise<unknown>, okKey = 'trading.done'): Promise<boolean> {
+    if (client === undefined) return false;
     setBusy(true);
     setNotice(undefined);
     try {
@@ -194,8 +195,10 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       setNotice(t(okKey));
       await load();
       setFactsNonce((value) => value + 1);
+      return true;
     } catch (caught) {
       setError(messageOf(caught, t));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -331,7 +334,15 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const selectedRunPortfolioId = state?.runs.find((run) => run.id === selectedRun)?.portfolioId;
   const selectedIsOperator = selectedRunPortfolioId === undefined || operatorOf(selectedRunPortfolioId);
   const runAccounts = state === undefined ? [] : state.accounts.items.filter((account) => activePortfolio === undefined || activePortfolio.accountIds.includes(account.id));
-  const unknownOrder = activity.find((record) => record['type'] === 'order-unknown');
+  const resolvedUnknown = new Set(activity
+    .filter((record) => record['type'] === 'order-resolved' && typeof record['clientOrderId'] === 'string')
+    .map((record) => record['clientOrderId'] as string));
+  const unknownOrder = activity.find((record) => {
+    if (record['type'] !== 'order-unknown') return false;
+    const intent = record['intent'];
+    const id = typeof intent === 'object' && intent !== null ? (intent as { clientOrderId?: unknown }).clientOrderId : undefined;
+    return typeof id !== 'string' || !resolvedUnknown.has(id);
+  });
   const unknownOrderId = (() => {
     const intent = unknownOrder?.['intent'];
     return typeof intent === 'object' && intent !== null && typeof (intent as { clientOrderId?: unknown }).clientOrderId === 'string'
@@ -360,7 +371,15 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
       {unknownOrder === undefined ? null : (
         <div className="dsh-invest-trade-unknown" role="alert">
           <span>{t('trading.unknownOrder', { id: unknownOrderId ?? '—' })}</span>
-          {selectedRunValue === undefined ? null : <button type="button" onClick={() => { reconcileRun(selectedRunValue); }}>{t('trading.reconcile')}</button>}
+          <span className="dsh-invest-trade-unknown-actions">
+            <button type="button" onClick={() => { reconcileRun(selectedRunValue!); }}>{t('trading.reconcile')}</button>
+            {unknownOrderId === undefined || selectedRunValue === undefined ? null : (
+              <button type="button" className="is-danger" onClick={() => {
+                if (!confirmingUnknown) { setConfirmingUnknown(true); return; }
+                void perform(() => client!.resolveUnknown(selectedRunValue!.id, unknownOrderId), 'trading.unknown.resolved').then((ok) => { if (ok) setConfirmingUnknown(false); });
+              }}>{t(confirmingUnknown ? 'trading.unknown.confirm' : 'trading.unknown.resolve')}</button>
+            )}
+          </span>
         </div>
       )}
       {state === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (

@@ -139,6 +139,7 @@ export interface TradingApi {
   openOrders(runId: string): Promise<readonly unknown[]>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
+  resolveUnknown(runId: string, clientOrderId: string): Promise<void>;
   listRiskPolicies(): Promise<readonly { id: string; version?: string }[]>;
   addAccountToPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
@@ -256,6 +257,10 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async openOrders(runId) {
       const body = await request(`/runs/${encodeURIComponent(runId)}/open-orders`);
       return Array.isArray(body['orders']) ? body['orders'] : [];
+    },
+
+    async resolveUnknown(runId, clientOrderId) {
+      await request(`/runs/${encodeURIComponent(runId)}/unknown-orders/${encodeURIComponent(clientOrderId)}/resolve`, { method: 'POST' });
     },
 
     async reconcileRun(runId) {

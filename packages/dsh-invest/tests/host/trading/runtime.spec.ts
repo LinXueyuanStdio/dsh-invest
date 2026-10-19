@@ -810,10 +810,13 @@ describe('trading runtime', () => {
 
     const restarted = createTradingRuntime({ root, now: () => 1000 });
     await restarted.recover();
-    restarted.executors.register({ id: 'flaky', modes: ['testnet'], async place() { calls += 1; throw new Error('must not resend'); } });
+    restarted.executors.register({ id: 'flaky', modes: ['testnet'], async place() { calls += 1; throw new Error('fetch failed'); } });
     await restarted.startRun(run.id);
     await expect(restarted.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect(calls).toBe(1);
+    await expect(restarted.resolveUnknownOrder(run.id, 'unknown-1')).resolves.toMatchObject({ id: run.id });
+    await expect(restarted.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    expect(calls).toBe(2);
   });
 
   it('writes external account snapshots into the run result', async () => {

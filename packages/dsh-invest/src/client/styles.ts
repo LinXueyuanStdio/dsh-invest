@@ -3074,6 +3074,18 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
+.dsh-invest-trade-unknown-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.dsh-invest-trade-unknown button.is-danger {
+  border-color: var(--dsw-alias-state-error-primary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
 .dsh-invest-trade-unknown button {
   flex: none;
   padding: 4px 8px;
