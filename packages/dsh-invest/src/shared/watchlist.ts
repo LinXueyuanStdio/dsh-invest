@@ -392,7 +392,8 @@ export interface WatchlistHostService {
  * 价格类字段名。
  *
  * 文档里出现其中任何一个就是 `invalid` —— 包括 `labels` 里。故意把 `volume`
- * 也列进来:成交量同样不是用户意图。
+ * 也列进来:成交量同样不是用户意图。`funding` 同理:资金费率是行情,不是用户
+ * 写进自选文档的东西。
  */
 export const WATCHLIST_PRICE_FIELDS = [
   'price',
@@ -401,6 +402,7 @@ export const WATCHLIST_PRICE_FIELDS = [
   'amount',
   'turnover',
   'vr',
+  'funding',
   'prevClose',
   'open',
   'high',

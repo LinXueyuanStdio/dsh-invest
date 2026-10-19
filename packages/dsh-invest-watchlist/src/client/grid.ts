@@ -39,6 +39,13 @@ export const VISIBLE_BUFFER = 8;
 export interface GridPayload {
   readonly data: Record<string, unknown[]>;
   readonly columns: GridColumnOptions[];
+  /**
+   * 强度配色的分母桶(见 {@link strengthBucketOf});`colorStrength` 关闭时是 0。
+   *
+   * 它必须随载荷一起交给调用方:分母是**建表时**烘进 `cells.style` 的,换了分母
+   * 就得重建表(见 `grid-table.tsx` 的 `columnKey`),而「换没换」只能靠这个值判断。
+   */
+  readonly strengthBucket: number;
 }
 
 /**
@@ -187,7 +194,7 @@ export interface GridPresentation {
   readonly fullNames: boolean;
   /** 价格/涨跌幅/涨跌额按涨跌上色。 */
   readonly colorBySign: boolean;
-  /** 上色按幅度分强弱(涨得多的更显眼)。 */
+  /** 上色按幅度分强弱(涨得多的更显眼;分母见 {@link strengthBucketOf})。 */
   readonly colorStrength: boolean;
   /** 负资金费率染成下跌色。 */
   readonly redNegativeFunding: boolean;
@@ -196,13 +203,13 @@ export interface GridPresentation {
 }
 
 /** 默认:与引入呈现选项之前画出来的表完全一致。 */
-export const DEFAULT_GRID_PRESENTATION: GridPresentation = {
+export const DEFAULT_GRID_PRESENTATION: GridPresentation = Object.freeze({
   fullNames: false,
   colorBySign: true,
   colorStrength: false,
   redNegativeFunding: false,
   candleColors: false,
-};
+});
 
 /** 烛台配色的表根类名(样式层的落点)。 */
 export const CANDLE_COLORS_CLASS = 'is-candle-colors';
@@ -261,19 +268,34 @@ export function signOf(value: unknown): Sign {
 }
 
 /**
+ * 强度配色的分母桶:把本次载荷里最大的 pct 幅度向上取整到**整百分点**,至少 1。
+ *
+ * 分母为什么必须桶化:它被烘进列的 `cells.style`,分母一变就得重建整张表。直接取
+ * 载荷里的最大幅度,任何一个报价 tick 都可能改分母 —— 每个 tick 重建一张 10,000
+ * 行的表。桶化之后只有「最大幅度跨过整百分点」才改分母(见 `grid-table.tsx` 的
+ * `columnKey`),颜色在同一个百分点区间内的报价变化里保持稳定。
+ * @param maxMagnitude - 本次载荷里最大的 pct 幅度(绝对值)。
+ * @returns 分母(>= 1)。
+ */
+export function strengthBucketOf(maxMagnitude: number): number {
+  if (!Number.isFinite(maxMagnitude) || maxMagnitude <= 1) return 1;
+  return Math.ceil(maxMagnitude);
+}
+
+/**
  * 按**相对强度**取涨跌色(见 {@link GridPresentation.colorStrength})。
  *
- * 分母是本次载荷里最大的 pct 幅度,不是绝对涨跌幅:0.1% 对外汇是大涨、对山寨币
- * 是没动,绝对值跨标的不可比。0 → 次要色(不上色),满格 → 纯涨跌色,中间把涨跌色
+ * 分母是桶化后的最大 pct 幅度,不是绝对涨跌幅:0.1% 对外汇是大涨、对山寨币
+ * 是没动,绝对值跨标的不可比。0 → 次要色(不上色),满桶 → 纯涨跌色,中间把涨跌色
  * 按比例混到次要色上 —— 不用 opacity,那样连文字一起淡掉。
  * @param direction - 方向。
- * @param magnitude - 该行的 pct 幅度(绝对值)。
- * @param maxMagnitude - 本次载荷里最大的 pct 幅度。
+ * @param magnitude - 该行的幅度(绝对值)。
+ * @param bucket - 分母桶(见 {@link strengthBucketOf})。
  * @returns CSS 颜色。
  */
-function strengthColor(direction: Sign, magnitude: number, maxMagnitude: number): string {
+function strengthColor(direction: Sign, magnitude: number, bucket: number): string {
   if (direction === 'flat') return 'var(--wl-text-soft)';
-  const ratio = maxMagnitude > 0 ? Math.min(1, Math.abs(magnitude) / maxMagnitude) : 0;
+  const ratio = bucket > 0 ? Math.min(1, Math.abs(magnitude) / bucket) : 0;
   if (ratio <= 0) return 'var(--wl-text-soft)';
   if (ratio >= 1) return `var(--wl-${direction})`;
   // 夹在 1–99:color-mix 的 0% / 100% 就是「没混」,留给上面两个分支。
@@ -523,7 +545,7 @@ function directionalKind(kind: string): boolean {
  * @param locale - 插件语言(数字区域)。
  * @param pctKey - 可见的 pct 数据列在 `row.data` 里的键(内建列是全名)。
  * @param presentation - 呈现选项(命名/配色)。
- * @param maxMagnitude - 本次载荷里最大的 pct 幅度(强度配色的分母)。
+ * @param strengthBucket - 强度配色的分母桶(见 {@link strengthBucketOf};关闭时 0)。
  * @returns Grid 列选项。
  */
 function gridColumnOf(
@@ -532,7 +554,7 @@ function gridColumnOf(
   locale: string | undefined,
   pctKey: string | undefined,
   presentation: GridPresentation,
-  maxMagnitude: number,
+  strengthBucket: number,
 ): GridColumnOptions {
   const { contribution } = column;
   const id = contribution.id;
@@ -643,21 +665,27 @@ function gridColumnOf(
           /*
            * 价格是绝对水平,它的符号说明不了涨跌:方向只能来自**可见的** pct 数据列
            * (不是 `__pct`,也不是价格自身),键要从那一列的贡献 id 取 —— 内建列的
-           * 数据键是带命名空间的全名。pct 列被隐藏时保持中性:猜一个方向比不上色
+           * 数据键是带命名空间的全名。pct 列被隐藏时价格保持中性:猜一个方向比不上色
            * 更糟。pct/chg 的方向就是它们自己的符号。
            *
-           * 强度也取**行内 pct**:chg 是价差(量纲随标的变),跨标的不可比。
+           * 强度优先取**行内 pct**(chg 是价差,量纲随标的变,跨标的不可比);pct 列
+           * 被隐藏时 chg 退回自己的幅度 —— 它本身就是涨跌量,不比 pct 差,总比一律
+           * 不上色强。
            */
           const pctValue = pctKey === undefined ? undefined : this.row.data[pctKey];
           const direction = kind === 'price' ? signOf(pctValue) : signOf(this.value);
-          const magnitude = numericOf(kind === 'pct' ? this.value : pctValue) ?? 0;
+          const own = numericOf(this.value) ?? 0;
+          const pctMagnitude = numericOf(pctValue);
+          const magnitude = kind === 'pct'
+            ? own
+            : (pctMagnitude ?? (kind === 'chg' ? own : 0));
           let color = 'var(--wl-text-soft)';
           if (kind === 'funding') {
             // 只改资金费率这一列:负费率(空头收钱)才是要提醒的那一侧。
             if (presentation.redNegativeFunding && signOf(this.value) === 'down') color = 'var(--wl-down)';
           } else if (directionalKind(kind) && presentation.colorBySign) {
             color = presentation.colorStrength
-              ? strengthColor(direction, magnitude, maxMagnitude)
+              ? strengthColor(direction, magnitude, strengthBucket)
               : `var(--wl-${direction})`;
           }
           return { textAlign: 'right', fontVariantNumeric: 'tabular-nums', color };
@@ -724,8 +752,11 @@ export function buildGridPayload(
    * 列是 `dsh-invest-watchlist:pct` 而不是 `pct`。
    */
   const pctKey = visible.find((column) => kindOf(column.contribution.id) === 'pct')?.contribution.id;
-  // 强度配色的分母要扫一遍全部行;关掉分强度时不必付这份成本。
-  const maxMagnitude = presentation.colorStrength ? maxPctMagnitude(rows, quotes) : 0;
+  /*
+   * 强度配色的分母要扫一遍全部行;关掉分强度时不必付这份成本。桶化是**低 churn**
+   * 的关键:同一个桶内报价怎么动都不重建(分母被烘进列样式,见 GridPayload)。
+   */
+  const strengthBucket = presentation.colorStrength ? strengthBucketOf(maxPctMagnitude(rows, quotes)) : 0;
   const data: Record<string, unknown[]> = {};
   for (const column of visible) data[column.contribution.id] = [];
   /*
@@ -790,8 +821,9 @@ export function buildGridPayload(
   }
   return {
     data,
+    strengthBucket,
     columns: visible.map((column, index) => {
-      const built = gridColumnOf(column, t, locale, pctKey, presentation, maxMagnitude);
+      const built = gridColumnOf(column, t, locale, pctKey, presentation, strengthBucket);
       // 分组标题只会出现在第一列的值里;只有那一列需要认标记。
       if (index !== 0) return built;
       const base = built.cells?.formatter;

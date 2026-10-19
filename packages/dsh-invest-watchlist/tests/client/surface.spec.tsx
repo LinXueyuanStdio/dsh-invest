@@ -7,6 +7,7 @@ import { createElement } from 'react';
 import { WatchlistSurface } from '../../src/client/components/watchlist-surface.tsx';
 import { createLocaleSource, DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import { createWatchlistSettings } from '../../src/client/settings.ts';
+import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { WATCHLIST_CSS } from '../../src/client/styles.ts';
 import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
 import type { WatchlistDocument } from 'dsh-invest/client/service';
@@ -20,6 +21,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       venueCounts?: ReadonlyMap<string, number>;
       columns: readonly { contribution: { id: string } }[];
       sort?: { key: string; dir: 'asc' | 'desc' };
+      presentation?: Record<string, boolean>;
       onSelect(item: { id: string }): void;
       onVisibleRange(ids: readonly string[]): void;
       selectedId: string | null;
@@ -41,6 +43,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       h('span', { 'data-testid': 'column-ids' }, props.columns.map((one) => one.contribution.id).join(',')),
       h('span', { 'data-testid': 'selected' }, props.selectedId ?? ''),
       h('span', { 'data-testid': 'sort' }, JSON.stringify(props.sort ?? null)),
+      h('span', { 'data-testid': 'presentation' }, JSON.stringify(props.presentation ?? null)),
       h('span', { 'data-testid': 'venue-counts' }, JSON.stringify([...(props.venueCounts ?? new Map())])),
       /*
        * 行的 data-row-index 就是交给 Grid 的行号(含分组标题行)。
@@ -1867,6 +1870,32 @@ describe('表格设置', () => {
     await click(groupToggle);
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
     expect(part(view, 'watchlist-surface')?.className).toContain('hotbar-no-group');
+    view.unmount();
+  });
+
+  it('呈现选项真的交给 GridTable:外观开关写进 presentation,其余位按默认', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    /** GridTable 拿到的呈现选项(替身把它原样打印出来)。 */
+    const presentation = (): Record<string, boolean> => JSON.parse(
+      part(view, 'presentation')?.textContent ?? 'null',
+    ) as Record<string, boolean>;
+    expect(presentation()).toEqual({ ...DEFAULT_GRID_PRESENTATION });
+
+    await click(part(view, 'table-settings-button'));
+    await click([...document.querySelectorAll('button')]
+      .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
+    const fullNames = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
+      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
+      ?.querySelector('input');
+    expect(fullNames).not.toBeNull();
+    await click(fullNames);
+    await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
+
+    // fullNames 来自 surface 的本地状态,其余四位必须仍然按默认 —— 少传整个对象
+    // 就会让 GridTable 掉回默认值,外观开关看起来生效、实际没有任何变化。
+    expect(presentation()).toEqual({ ...DEFAULT_GRID_PRESENTATION, fullNames: true });
     view.unmount();
   });
 });

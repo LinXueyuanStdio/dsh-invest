@@ -90,9 +90,11 @@ describe('不允许行情字段', () => {
   });
 
   test('价格字段名单覆盖需求里点名的那些', () => {
-    for (const key of ['price', 'pct', 'chg', 'amount', 'turnover', 'vr']) {
+    for (const key of ['price', 'pct', 'chg', 'amount', 'turnover', 'vr', 'funding']) {
       expect(WATCHLIST_PRICE_FIELDS).toContain(key);
     }
+    // funding 与 vr 同一层:行情派生的字段,写进文档就是错。
+    expect(findPriceField({ funding: 0.01 })).toBe('$.funding');
   });
 
   test('非对象/数组/原始值不抛,也不误报', () => {

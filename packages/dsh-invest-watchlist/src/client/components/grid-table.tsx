@@ -195,7 +195,12 @@ export function GridTable(props: GridTableProps): ReactElement {
     // 配色/命名也是「列结构」的一部分:它们被烘进 cells.style/formatter,见 GridTableProps.presentation。
     presentation.fullNames ? 'names' : '',
     presentation.colorBySign ? 'sign' : '',
-    presentation.colorStrength ? 'strength' : '',
+    /*
+     * 强度配色的分母是**桶化**的最大 pct 幅度(见 `strengthBucketOf`):把它写进键,
+     * 报价跨过整百分点时才重建表。空行情建表时分母是 1;只推数据不重建会让
+     * 分母停在 1,而颜色按 1 算(不再是「全都不上色」,但满格会错)。
+     */
+    presentation.colorStrength ? `strength:${payload.strengthBucket}` : '',
     presentation.redNegativeFunding ? 'funding-red' : '',
     presentation.candleColors ? 'candles' : '',
     ...payload.columns.map((column) => `${column.id}:${column.width}`),
