@@ -124,6 +124,30 @@ async function readSecrets(): Promise<Record<string, any> | undefined> {
 }
 
 describe('trading routes', () => {
+  it('reads and writes the strategy document under strategies/<slug>', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', {
+      method: 'POST',
+      body: { id: 'pf1', name: 'BTC 突破', slug: 'btc-breakout', accountIds: ['a1'], baseRevision: 0 },
+    })).resolves.toMatchObject({ status: 200 });
+
+    const first = await call('/trading/portfolios/pf1/strategy');
+    expect(first).toMatchObject({ status: 200, body: { path: 'strategies/btc-breakout/strategy.md' } });
+    expect(first.body.markdown).toContain('# BTC 突破');
+    expect(await readFile(join(root, 'strategies/btc-breakout/strategy.md'), 'utf8')).toContain('# BTC 突破');
+
+    await expect(call('/trading/portfolios/pf1/strategy', {
+      method: 'PUT', body: { markdown: '# 新策略\n\n只做 BTC。' },
+    })).resolves.toMatchObject({ status: 200, body: { markdown: '# 新策略\n\n只做 BTC。\n' } });
+    await expect(call('/trading/portfolios/pf1/strategy')).resolves.toMatchObject({ status: 200, body: { markdown: '# 新策略\n\n只做 BTC。\n' } });
+
+    await expect(call('/trading/portfolios/pf1/strategy', { method: 'PUT', body: { markdown: '  ' } })).resolves.toMatchObject({ status: 500, body: { code: 'strategy document is empty' } });
+    await expect(call('/trading/portfolios/pf1/strategy', { method: 'PUT', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios/pf1/strategy', { method: 'PUT', body: { markdown: 1 } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios/missing/strategy')).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/portfolios/pf1/strategy', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+  });
+
   it('creates account, portfolio, run, starts and places an order', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: '主组合', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });

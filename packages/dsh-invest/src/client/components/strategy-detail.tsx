@@ -7,10 +7,11 @@
  * @module dsh-invest/client/components/strategy-detail
  */
 
-import type { ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { FileText, Folder, Play } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
 import type { StrategyView } from '../trading-workspace.ts';
+import type { TradingApi } from '../trading-api.ts';
 
 /** 详情入参。 */
 export interface StrategyDetailProps {
@@ -19,6 +20,7 @@ export interface StrategyDetailProps {
   readonly onOpenRun: (runId: string) => void;
   readonly onRunStrategy: () => void;
   readonly onBack: () => void;
+  readonly api?: TradingApi;
 }
 
 /** 日期只到天。 */
@@ -31,7 +33,19 @@ function dateOf(value: number): string {
  * @param props - 见 {@link StrategyDetailProps}。
  * @returns 详情页面。
  */
-export function StrategyDetail({ t, strategy, onOpenRun, onRunStrategy }: StrategyDetailProps): ReactElement {
+export function StrategyDetail({ t, strategy, onOpenRun, onRunStrategy, api }: StrategyDetailProps): ReactElement {
+  const [document, setDocument] = useState<{ markdown: string; path: string } | undefined>(undefined);
+  const [documentError, setDocumentError] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (api?.readStrategyDocument === undefined) { setDocument(undefined); return undefined; }
+    let cancelled = false;
+    void api.readStrategyDocument(strategy.id).then((next) => {
+      if (!cancelled) { setDocument(next); setDocumentError(undefined); }
+    }).catch((caught: unknown) => {
+      if (!cancelled) setDocumentError(caught instanceof Error ? caught.message : String(caught));
+    });
+    return () => { cancelled = true; };
+  }, [api, strategy.id]);
   const riskModes = [...new Set(strategy.runs.map((run) => run.riskMode))];
   return (
     <div className="dsh-invest-strategy-detail">
@@ -71,7 +85,7 @@ export function StrategyDetail({ t, strategy, onOpenRun, onRunStrategy }: Strate
           </section>
           <section className="dsh-invest-strategy-card">
             <div className="dsh-invest-strategy-card-head"><FileText size={11} aria-hidden="true" /><span className="dsh-invest-strategy-card-title">strategy.md</span></div>
-            <p className="dsh-invest-strategy-unavailable">{t('trading.files.unavailable')}</p>
+            {document === undefined ? <p className="dsh-invest-strategy-unavailable">{documentError ?? t('trading.files.unavailable')}</p> : <pre className="dsh-invest-strategy-markdown">{document.markdown}</pre>}
           </section>
         </div>
         <aside className="dsh-invest-strategy-about">
