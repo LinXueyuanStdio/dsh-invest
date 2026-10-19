@@ -1565,17 +1565,16 @@ const CSS = `
  * 黄色只用于「限价」与最新价这类强调),尺寸仍跟 DSH 的侧栏走。
  */
 
-/* 让 Vela 的侧栏标题栏与 body 跟着下单面板一起变暗,铺满整列。 */
 /* 让 Vela 的侧栏标题栏与 body 跟着下单面板一起走主题色,铺满整列。 */
 .dsh-invest-order-panel {
-  border-left-color: var(--dsw-alias-border-l1, #e3e3e3);
-  background: var(--dsw-alias-bg-base, #fff);
+  border-left-color: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
 }
 
 .dsh-invest-order-panel .vela-panel-header {
-  border-bottom-color: var(--dsw-alias-border-l1, #e3e3e3);
-  background: var(--dsw-alias-bg-base, #fff);
-  color: var(--dsw-alias-label-primary, #202020);
+  border-bottom-color: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
+  color: var(--vela-fg-bright, var(--vela-fg, var(--dsw-alias-label-primary, #202020)));
 }
 
 .dsh-invest-order-panel .vela-panel-title {
@@ -1584,17 +1583,17 @@ const CSS = `
 }
 
 .dsh-invest-order-panel .vela-panel-close {
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
 }
 
 .dsh-invest-order-panel .vela-panel-close:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
-  color: var(--dsw-alias-label-primary, #202020);
+  background: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
 }
 
 .dsh-invest-order-panel .vela-panel-body {
   padding: 0;
-  background: var(--dsw-alias-bg-base, #fff);
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
 }
 
 .dsh-invest-order {
@@ -1606,8 +1605,8 @@ const CSS = `
   min-height: 100%;
   overflow-y: auto;
   padding: 12px;
-  background: var(--dsw-alias-bg-base, #fff);
-  color: var(--dsw-alias-label-primary, #202020);
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -1633,8 +1632,8 @@ const CSS = `
   flex: none;
   padding: 1px 5px;
   border-radius: 3px;
-  background: var(--dsw-alias-bg-layer-1, #f5f5f5);
-  color: var(--dsw-alias-label-secondary, #606060);
+  background: var(--vela-surface-elev, var(--dsw-alias-bg-layer-1, #f5f5f5));
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -1652,15 +1651,15 @@ const CSS = `
   border: 0;
   border-radius: 3px;
   background: transparent;
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font: inherit;
   line-height: 1;
   cursor: pointer;
 }
 
 .dsh-invest-order-refresh:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
-  color: var(--dsw-alias-state-warn-label, #b8860b);
+  background: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
+  color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
 }
 
 .dsh-invest-order-account-field {
@@ -1681,7 +1680,7 @@ const CSS = `
 
 .dsh-invest-order-caption {
   flex: none;
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 11px;
 }
 
@@ -1690,23 +1689,23 @@ const CSS = `
   min-width: 0;
   min-height: 28px;
   padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
+  border: 1px solid var(--vela-border-strong, var(--dsw-alias-border-l2, #d5d5d5));
   border-radius: 4px;
-  background: var(--dsw-alias-bg-layer-1, #f5f5f5);
-  color: var(--dsw-alias-label-primary, #202020);
+  background: var(--vela-surface-elev, var(--dsw-alias-bg-layer-1, #f5f5f5));
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font: inherit;
   font-size: 11.5px;
 }
 
 .dsh-invest-order-hint {
   margin: 0;
-  color: var(--dsw-alias-state-warn-label, #b8860b);
+  color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
   font-size: 10.5px;
 }
 
 .dsh-invest-order-run {
   margin: 0;
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 10.5px;
 }
 
@@ -1722,7 +1721,7 @@ const CSS = `
   gap: 2px;
   padding: 2px;
   border-radius: 5px;
-  background: var(--dsw-alias-bg-layer-1, #f5f5f5);
+  background: var(--vela-surface-elev, var(--dsw-alias-bg-layer-1, #f5f5f5));
 }
 
 .dsh-invest-order-side {
@@ -1730,7 +1729,7 @@ const CSS = `
   border: 0;
   border-radius: 3px;
   background: transparent;
-  color: var(--dsw-alias-label-primary, #202020);
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -1743,12 +1742,12 @@ const CSS = `
 }
 
 .dsh-invest-order-side[data-side="buy"][data-active="true"] {
-  background: #0ecb81;
+  background: var(--vela-up, #0ecb81);
   color: #fff;
 }
 
 .dsh-invest-order-side[data-side="sell"][data-active="true"] {
-  background: #f6465d;
+  background: var(--vela-down, #f6465d);
   color: #fff;
 }
 
@@ -1764,15 +1763,15 @@ const CSS = `
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font: inherit;
   font-size: 11.5px;
   cursor: pointer;
 }
 
 .dsh-invest-order-type[data-active="true"] {
-  border-bottom-color: var(--dsw-alias-state-warn-label, #b8860b);
-  color: var(--dsw-alias-state-warn-label, #b8860b);
+  border-bottom-color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
+  color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
 }
 
 .dsh-invest-order-type:disabled {
@@ -1787,7 +1786,7 @@ const CSS = `
 }
 
 .dsh-invest-order-label {
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 11px;
 }
 
@@ -1797,13 +1796,13 @@ const CSS = `
   gap: 4px;
   min-height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
+  border: 1px solid var(--vela-border-strong, var(--dsw-alias-border-l2, #d5d5d5));
   border-radius: 4px;
-  background: var(--dsw-alias-bg-layer-1, #f5f5f5);
+  background: var(--vela-surface-elev, var(--dsw-alias-bg-layer-1, #f5f5f5));
 }
 
 .dsh-invest-order-input-row:focus-within {
-  border-color: var(--dsw-alias-state-warn-label, #b8860b);
+  border-color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
 }
 
 .dsh-invest-order-input {
@@ -1811,7 +1810,7 @@ const CSS = `
   min-width: 0;
   border: 0;
   background: transparent;
-  color: var(--dsw-alias-label-primary, #202020);
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font: inherit;
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
@@ -1819,12 +1818,12 @@ const CSS = `
 }
 
 .dsh-invest-order-input::placeholder {
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
 }
 
 .dsh-invest-order-unit {
   flex: none;
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 11px;
 }
 
@@ -1832,14 +1831,14 @@ const CSS = `
   flex: none;
   border: 0;
   background: transparent;
-  color: var(--dsw-alias-state-warn-label, #b8860b);
+  color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
   font: inherit;
   font-size: 10.5px;
   cursor: pointer;
 }
 
 .dsh-invest-order-last:disabled {
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   cursor: default;
 }
 
@@ -1851,18 +1850,18 @@ const CSS = `
 
 .dsh-invest-order-percent {
   min-height: 20px;
-  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
+  border: 1px solid var(--vela-border-strong, var(--dsw-alias-border-l2, #d5d5d5));
   border-radius: 4px;
   background: transparent;
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font: inherit;
   font-size: 10.5px;
   cursor: pointer;
 }
 
 .dsh-invest-order-percent:hover {
-  border-color: var(--dsw-alias-state-warn-label, #b8860b);
-  color: var(--dsw-alias-state-warn-label, #b8860b);
+  border-color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
+  color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
 }
 
 .dsh-invest-order-meta {
@@ -1879,13 +1878,13 @@ const CSS = `
 }
 
 .dsh-invest-order-meta-key {
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 11px;
 }
 
 .dsh-invest-order-meta-value {
   margin: 0;
-  color: var(--dsw-alias-label-primary, #202020);
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font-variant-numeric: tabular-nums;
 }
 
@@ -1897,38 +1896,38 @@ const CSS = `
   min-height: 38px;
   border: 0;
   border-radius: 4px;
-  background: #0ecb81;
+  background: var(--vela-up, #0ecb81);
   color: #fff;
   font: inherit;
   font-size: 14px;
   font-weight: 600;
-  box-shadow: 0 -8px 12px var(--dsw-alias-bg-base, #fff);
+  box-shadow: 0 -8px 12px var(--vela-bg, var(--dsw-alias-bg-base, #fff));
   cursor: pointer;
 }
 
 .dsh-invest-order-submit[data-side="sell"] {
-  background: #f6465d;
+  background: var(--vela-down, #f6465d);
 }
 
 .dsh-invest-order-submit:disabled {
-  background: var(--dsw-alias-border-l1, #e3e3e3);
-  color: var(--dsw-alias-label-secondary, #606060);
+  background: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   cursor: default;
 }
 
 .dsh-invest-order-status {
   margin: 0;
   min-height: 1.2em;
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 11px;
 }
 
 .dsh-invest-order-status[data-kind="error"] {
-  color: var(--dsw-alias-state-error-primary, #d93025);
+  color: var(--vela-down, var(--dsw-alias-state-error-primary, #d93025));
 }
 
 .dsh-invest-order-status[data-kind="success"] {
-  color: var(--dsw-alias-state-success-primary, #0a8f5c);
+  color: var(--vela-up, var(--dsw-alias-state-success-primary, #0a8f5c));
 }
 
 .dsh-invest-order-approval {
@@ -1936,25 +1935,25 @@ const CSS = `
   flex-direction: column;
   gap: 6px;
   padding: 9px;
-  border: 1px solid var(--dsw-alias-state-warn-label, #b8860b);
+  border: 1px solid var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
   border-radius: 5px;
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #b8860b) 10%, var(--dsw-alias-bg-base, #fff));
+  background: color-mix(in srgb, var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b)) 10%, var(--vela-bg, var(--dsw-alias-bg-base, #fff)));
 }
 
 .dsh-invest-order-approval-title {
-  color: var(--dsw-alias-state-warn-label, #b8860b);
+  color: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
   font-size: 11px;
 }
 
 .dsh-invest-order-approval-summary {
   margin: 0;
-  color: var(--dsw-alias-label-primary, #202020);
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font-size: 10.5px;
 }
 
 .dsh-invest-order-approval-countdown {
   margin: 0;
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 10.5px;
 }
 
@@ -1968,8 +1967,8 @@ const CSS = `
   min-height: 26px;
   border: 0;
   border-radius: 3px;
-  color: var(--dsw-alias-bg-base, #fff);
-  background: var(--dsw-alias-state-warn-label, #b8860b);
+  color: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
+  background: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
   font: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -1979,9 +1978,9 @@ const CSS = `
 .dsh-invest-order-reject {
   flex: 1;
   min-height: 26px;
-  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
+  border: 1px solid var(--vela-border-strong, var(--dsw-alias-border-l2, #d5d5d5));
   border-radius: 3px;
-  color: var(--dsw-alias-label-primary, #202020);
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   background: transparent;
   font: inherit;
   font-size: 11px;
@@ -2001,18 +2000,18 @@ const CSS = `
   align-items: center;
   gap: 6px;
   padding: 18px 8px;
-  border: 1px dashed var(--dsw-alias-border-l2, #d5d5d5);
+  border: 1px dashed var(--vela-border-strong, var(--dsw-alias-border-l2, #d5d5d5));
   border-radius: 6px;
   text-align: center;
 }
 
 .dsh-invest-order-connect-title {
-  color: var(--dsw-alias-label-primary, #202020);
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font-size: 12px;
 }
 
 .dsh-invest-order-connect-desc {
-  color: var(--dsw-alias-label-secondary, #606060);
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 10.5px;
   line-height: 1.55;
 }
@@ -2022,8 +2021,8 @@ const CSS = `
   padding: 0 12px;
   border: 0;
   border-radius: 4px;
-  background: var(--dsw-alias-label-primary, #202020);
-  color: var(--dsw-alias-bg-base, #fff);
+  background: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
+  color: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
   font: inherit;
   font-size: 11px;
   cursor: pointer;
@@ -2034,7 +2033,7 @@ const CSS = `
 .dsh-invest-order-reject:focus-visible,
 .dsh-invest-order-connect-button:focus-visible,
 .dsh-invest-order-account:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-warn-label, #b8860b));
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b)));
   outline-offset: 1px;
 }
 

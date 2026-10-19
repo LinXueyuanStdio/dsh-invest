@@ -1121,3 +1121,15 @@ it('没有 provider 账户也没有 Paper 时说明用了哪个账户', async ()
   await settle();
   expect(body.textContent).toContain('先用 Binance Live');
 });
+
+it('Vela 还没有活动 cell 时也能画出空态', async () => {
+  const ctx = fakeContext();
+  Object.defineProperty(ctx, 'chart', { get() { throw new Error('VelaWorkspace has no active cell yet'); } });
+  const { api } = fakeApi();
+  const body = document.createElement('div');
+  expect(() => mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' })).not.toThrow();
+  document.body.append(body);
+  await settle();
+  expect((body.querySelector('[data-testid="order-panel-connect"]') as HTMLElement).hidden).toBe(false);
+  expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
+});
