@@ -1153,6 +1153,15 @@ describe('交互', () => {
     view.unmount();
   });
 
+  it('showAddBar=false 时不渲染底部手动输入行,仍保留工具栏 +', async () => {
+    makeFetch();
+    const { view } = render({ showAddBar: false });
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.queryAll('input').some((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder'])).toBe(false);
+    expect(view.query('[data-testid="batch-add-button"]')).not.toBeNull();
+    view.unmount();
+  });
+
   it('添加:PUT ops add + 通知', async () => {
     const fake = makeFetch();
     const { view, onNotify } = render();

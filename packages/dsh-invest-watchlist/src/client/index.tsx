@@ -413,6 +413,7 @@ export function apply(ctx: ClientCtx): void {
                   settings,
                   invest,
                   ...(api.sessionId === undefined ? {} : { sessionId: api.sessionId }),
+                  showAddBar: false,
                   onNotify: (message) => notify(message),
                   onSelectInstrument: (instrumentId) => {
                     const [venue, ticker] = instrumentId.split(':');

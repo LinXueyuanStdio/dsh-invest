@@ -150,6 +150,8 @@ export interface WatchlistSurfaceProps {
   readonly onNotify?: (message: string) => void;
   /** 选中一行时额外通知宿主(图表页侧栏用它切图表);参数是 instrumentId。 */
   readonly onSelectInstrument?: (instrumentId: string) => void;
+  /** 图表页侧栏不显示底部的手动输入行;添加仍走工具栏的 +。 */
+  readonly showAddBar?: boolean;
 }
 
 /** 一个打开着的右键菜单。 */
@@ -1833,7 +1835,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
           locale,
           colorScheme: prefs.colorScheme,
         }))),
-  createElement('div', { className: 'dsh-invest-watchlist-add' },
+  props.showAddBar === false ? null : createElement('div', { className: 'dsh-invest-watchlist-add' },
     createElement('input', {
       className: 'dsh-invest-watchlist-search',
       value: draft,

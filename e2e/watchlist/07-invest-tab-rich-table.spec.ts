@@ -58,10 +58,16 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await page.waitForTimeout(2_000);
     await page.screenshot({ path: testInfo.outputPath('us7-invest-watchlist-panel.png'), fullPage: true });
 
-    // 在侧栏里真的能增：加第三只并等行情。
-    const input = rich.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]').first();
-    await input.fill('SOLUSDT');
-    await rich.getByRole('button', { name: /^添加$|^Add$/ }).click();
+    // 底部手动输入行在投资侧栏里已移除；添加走工具栏 + 的多选弹窗。
+    await expect(rich.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]')).toHaveCount(0);
+    await rich.getByTestId('batch-add-button').click();
+    const dialog = page.getByTestId('batch-dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId('batch-input').fill('SOLUSDT');
+    const solRow = dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'SOL' }).first();
+    await expect(solRow).toBeVisible({ timeout: 15_000 });
+    await solRow.locator('input[type="checkbox"]').check();
+    await dialog.getByTestId('batch-submit').click();
     await expect(rich.locator('tbody tr')).toHaveCount(3, { timeout: 20_000 });
     await expect(rowOf(page, 'SOLUSDT')).toBeVisible({ timeout: 20_000 });
 
