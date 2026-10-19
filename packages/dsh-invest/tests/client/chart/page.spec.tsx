@@ -30,6 +30,7 @@ import { interpolate } from '../../../src/client/i18n.ts';
 import {
   getShell,
   mountShell,
+  setSessionId,
   type FetchInitLike,
   type FetchLike,
   type FetchResponseLike,
@@ -40,6 +41,7 @@ import { DEFAULT_SETTINGS, normalizeSettings, type InvestSettings } from '../../
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
 import { fake, lastController, providerIdsSeen } from './fake-vela.ts';
+import { setPageInvest } from '../../../src/client/invest/page-link.ts';
 
 /** 中文翻译:用例断言的是可见文案,不是 key。 */
 const t = (key: string, params?: Record<string, string | number>): string =>
@@ -142,8 +144,70 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setPageInvest(undefined);
   getShell()?.dispose();
   vi.unstubAllGlobals();
+});
+
+describe('自选联动', () => {
+  it('工作台活动标的切换时,图表用 .HOST 写法切图', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    setSessionId('s-link');
+    let active: string | null = 'binance:ETHUSDT';
+    const listeners: Array<() => void> = [];
+    setPageInvest({
+      getSnapshot: () => ({ activeInstrumentId: active }),
+      subscribe: (fn: () => void) => {
+        listeners.push(fn);
+        return () => {
+          const index = listeners.indexOf(fn);
+          if (index >= 0) listeners.splice(index, 1);
+        };
+      },
+    } as never);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    active = 'binance:SOLUSDT';
+    for (const listener of [...listeners]) listener();
+    await settle();
+    expect(lastController().getState().symbol).toBe('BINANCE.HOST:SOLUSDT');
+    for (const listener of [...listeners]) listener();
+    await settle();
+    expect(lastController().getState().symbol).toBe('BINANCE.HOST:SOLUSDT');
+    active = null;
+    for (const listener of [...listeners]) listener();
+    await settle();
+    fake.failSetSymbol = true;
+    active = 'binance:XRPUSDT';
+    for (const listener of [...listeners]) listener();
+    await settle();
+    expect(lastController().getState().symbol).toBe('BINANCE.HOST:SOLUSDT');
+    fake.failSetSymbol = false;
+    view.unmount();
+    setPageInvest(undefined);
+    setSessionId(undefined);
+  });
+
+  it('没有会话时用工作区 scope,空 ticker 不切图', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    setSessionId(undefined);
+    let active: string | null = 'binance:ETHUSDT';
+    const listeners: Array<() => void> = [];
+    setPageInvest({
+      getSnapshot: () => ({ activeInstrumentId: active }),
+      subscribe: (fn: () => void) => {
+        listeners.push(fn);
+        return () => { listeners.splice(listeners.indexOf(fn), 1); };
+      },
+    } as never);
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    active = 'bad';
+    for (const listener of [...listeners]) listener();
+    await settle();
+    expect(lastController().getState().symbol).toBe('BINANCE:BTCUSDT');
+    view.unmount();
+  });
 });
 
 describe('首帧:框架先出来', () => {
