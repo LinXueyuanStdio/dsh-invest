@@ -87,7 +87,7 @@ function CredentialInputs({ t, fields, values, onChange, editing, showHint = tru
     <div className="dsh-invest-connect-fields">
       {fields.map((field) => (
         <label key={field.key} className="dsh-invest-connect-field">
-          <span>{field.label}{field.required === true ? <span className="dsh-invest-connect-required" aria-hidden="true">*</span> : null}</span>
+          <span>{field.label}{field.required === true && !editing ? <span className="dsh-invest-connect-required" aria-hidden="true">*</span> : null}</span>
           <span className="dsh-invest-connect-input-wrap">
             <input
               type={field.secret === true && revealed[field.key] !== true ? 'password' : 'text'}
