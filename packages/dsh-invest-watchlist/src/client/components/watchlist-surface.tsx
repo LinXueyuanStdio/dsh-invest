@@ -337,6 +337,25 @@ function groupOptions(groups: readonly WatchlistGroup[]): Array<{ id: string; la
   return options;
 }
 
+/**
+ * 一个分组视图覆盖的分组 id:分组自己 + 直接子分组。
+ *
+ * 与 `query.ts` 的 `itemsOfGroup` 同一判据:选中父分组时,子分组的行也画在表里。
+ * 导入前的去重必须按这个集合,而不是只比 `groupId === 目标分组` —— 否则从父分组
+ * 导入一份已经出现在子分组里的列表,会给同一只票再造一条 membership,表格里出现
+ * 两行一样的标的。
+ * @param groups - 全部分组。
+ * @param groupId - 目标分组。
+ * @returns 视图里会出现其 membership 的分组 id。
+ */
+function viewGroupIds(groups: readonly WatchlistGroup[], groupId: string): ReadonlySet<string> {
+  const ids = new Set([groupId]);
+  for (const group of groups) {
+    if (group.parentId === groupId) ids.add(group.id);
+  }
+  return ids;
+}
+
 /** 表格筛选(资产类别/交易所/市场类型/置顶)。 */
 interface ListFilter {
   readonly asset: 'all' | 'crypto' | 'stocks' | 'fx';
@@ -855,7 +874,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     const targetGroup = addTargetGroup();
     if (targetGroup === undefined) {
-      notifyFailure('no group');
+      notify(t('notice.noGroup'));
       return;
     }
     const instrumentId = normalizeInstrumentInput(raw, activeVenue);
@@ -892,8 +911,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 导入一份 TradingView 自选列表(追加,不替换)。
    *
    * `store.add` 是全有或全无的:只要有一条已经存在,整批都会被拒。所以先按
-   * **目标分组**滤掉已有的 instrumentId,再整批写;滤掉的、解析跳过的都要报给
-   * 用户 —— 静默少一行比报错更糟,而「已导入」单独一句会让人以为每行都进了表。
+   * **目标分组的视图**(它自己 + 直接子分组)滤掉已有的 instrumentId,再整批写;
+   * 滤掉的、解析跳过的都要报给用户 —— 静默少一行比报错更糟,而「已导入」单独
+   * 一句会让人以为每行都进了表。
+   *
+   * 写失败必须在这里说:设置弹层盖住了表格的状态行,只靠那一行等于用户什么都
+   * 看不到,而 `add` 失败时自选一行都没变。
    */
   const importTradingView = async (): Promise<void> => {
     const text = await pickTextFile();
@@ -905,22 +928,26 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     const targetGroup = addTargetGroup();
     if (targetGroup === undefined) {
-      notifyFailure('no group');
+      notify(t('notice.noGroup'));
       return;
     }
+    const scoped = viewGroupIds(groups, targetGroup);
     const present = new Set(
       (document?.items ?? [])
-        .filter((item) => item.groupId === targetGroup)
+        .filter((item) => scoped.has(item.groupId))
         .map((item) => String(item.instrumentId)),
     );
     const fresh = parsed.instrumentIds.filter((instrumentId) => !present.has(instrumentId));
     const existing = parsed.instrumentIds.length - fresh.length;
     if (fresh.length === 0) {
-      notify(t('notice.importTradingViewExisting'));
+      notify(t('notice.importTradingViewExisting', { existing, skipped: parsed.skipped }));
       return;
     }
     const ok = await store.add(fresh.map((instrumentId) => ({ instrumentId, groupId: targetGroup })));
-    if (!ok) return;
+    if (!ok) {
+      notify(t('notice.importTradingViewFailed'));
+      return;
+    }
     notify(t('notice.importTradingView', {
       added: fresh.length,
       existing,
