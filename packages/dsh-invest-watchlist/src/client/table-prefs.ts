@@ -64,7 +64,13 @@ export interface TablePrefs {
   hotbarOrder: readonly HotbarKey[];
 }
 
-/** 缺省:与引入这一层之前画出来的表完全一致(不出新颜色、不加新行)。 */
+/**
+ * 缺省:配色与引入这一层之前完全一致(符号按涨跌上色,其余四种不上色)。
+ *
+ * 汇总行与图表标的是例外:参照截图(`docs/watchlist/screenshots/`)里两项都是 ON,
+ * 而它们只是**多一行/多一个按钮**,不改变已有数字的画法 —— 默认关掉会让面板与
+ * 设计稿看起来不是同一个东西。
+ */
 export const DEFAULT_TABLE_PREFS: TablePrefs = {
   iconStyle: 'show',
   fullNames: false,
@@ -74,8 +80,8 @@ export const DEFAULT_TABLE_PREFS: TablePrefs = {
   colorStrength: false,
   redNegativeFunding: false,
   candleColors: false,
-  summaryRow: false,
-  chartTarget: false,
+  summaryRow: true,
+  chartTarget: true,
   hotbar: { group: true, search: true, filter: true, rowmode: true, columns: true, more: true },
   hotbarOrder: HOTBAR_KEYS,
 };

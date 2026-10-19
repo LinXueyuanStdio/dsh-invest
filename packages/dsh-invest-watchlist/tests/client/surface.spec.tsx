@@ -10,6 +10,12 @@ import { createWatchlistSettings } from '../../src/client/settings.ts';
 import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { WATCHLIST_CSS } from '../../src/client/styles.ts';
 import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
+import {
+  DEFAULT_TABLE_PREFS,
+  TABLE_PREFS_STORAGE_KEY,
+  writeTablePrefs,
+  type HotbarKey,
+} from '../../src/client/table-prefs.ts';
 import type { WatchlistDocument } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -378,6 +384,38 @@ function part(view: ReturnType<typeof mount>, testId: string): HTMLElement | und
   return (view.query(`[data-testid="${testId}"]`) ?? undefined) as HTMLElement | undefined;
 }
 
+/**
+ * 每个可重排键在工具栏里的落点。
+ *
+ * `search` 是图标 + 输入框两个兄弟节点(没有包裹元素),所以取输入框当锚点。
+ */
+const HOTBAR_SELECTOR: Readonly<Record<HotbarKey, string>> = {
+  group: '[data-testid="group-select"]',
+  search: 'input[type="search"]',
+  filter: '[data-testid="filter-button"]',
+  rowmode: '.is-rowmode-anchor',
+  columns: '[data-testid="columns-button"]',
+  more: '[data-testid="more-button"]',
+};
+
+/**
+ * 工具栏里某个键的节点(顺序用例按它取)。
+ * @param view - 已挂载的界面。
+ * @param key - 工具栏键。
+ * @returns 节点,或 null。
+ */
+function hotbarPart(view: ReturnType<typeof mount>, key: HotbarKey): Element | null {
+  return part(view, 'watchlist-toolbar')?.querySelector(HOTBAR_SELECTOR[key]) ?? null;
+}
+
+/**
+ * 把一份呈现偏好写进存储(表面在挂载时读一次)。
+ * @param patch - 要覆盖的字段。
+ */
+function seedTablePrefs(patch: Partial<typeof DEFAULT_TABLE_PREFS> = {}): void {
+  writeTablePrefs({ ...DEFAULT_TABLE_PREFS, ...patch });
+}
+
 /** 点一下。 */
 async function click(target: Element | null | undefined): Promise<void> {
   await flush(() => {
@@ -438,8 +476,9 @@ function metaText(view: ReturnType<typeof mount>): string {
 
 beforeEach(() => {
   document.body.innerHTML = '';
-  // 行模式偏好落 localStorage:用例之间不能互相带状态。
+  // 两类偏好都落 localStorage:用例之间不能互相带状态。
   localStorage.removeItem(ROW_VIEW_STORAGE_KEY);
+  localStorage.removeItem(TABLE_PREFS_STORAGE_KEY);
 });
 
 afterEach(() => {
@@ -513,15 +552,18 @@ describe('顶栏', () => {
     expect(toolbar).not.toBeUndefined();
     expect(toolbar?.querySelector('input[type="search"]')).not.toBeNull();
     expect(part(view, 'group-select')).not.toBeUndefined();
-    // 工具栏里的按钮只剩三个图标件:导入/导出/重置/在工作台打开 都收进了「更多」。
+    // 工具栏里的按钮只剩图标件:导入/导出/重置/在工作台打开 都收进了「更多」。
+    // 六个可重排的键按 hotbarOrder 画;图表标的/刷新/添加/设置没有可重排的键,
+    // 固定跟在后面(顺序见「工具栏顺序与显隐」)。
     const labels = [...(toolbar?.querySelectorAll('button') ?? [])].map((one) => one.getAttribute('aria-label'));
     expect(labels).toEqual([
       DICT_EN['surface.groups'],
       DICT_EN['filter.title'],
       DICT_EN['rowMode.title'],
-      DICT_EN['chrome.refresh'],
       DICT_EN['chrome.columns'],
       DICT_EN['chrome.more'],
+      DICT_EN['chartTarget.title'],
+      DICT_EN['chrome.refresh'],
       DICT_EN['batch.open'],
       DICT_EN['tableSettings.title'],
     ]);
@@ -789,7 +831,8 @@ describe('状态行', () => {
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
     const count = interpolate(DICT_EN['surface.unique'], { n: 2 });
-    expect(view.text().split(count)).toHaveLength(2);
+    // 汇总行有自己的文案(见「汇总行」),只数在状态行里仍然只写一遍。
+    expect(metaText(view).split(count)).toHaveLength(2);
     expect(view.query('.dsh-invest-watchlist-footer')).toBeNull();
     view.unmount();
   });
@@ -1497,7 +1540,7 @@ describe('更多交互', () => {
     view.unmount();
   });
 
-  it('Tab 顺序:搜索 → 刷新 → 列 → 更多 → 网格 → 添加', async () => {
+  it('Tab 顺序:搜索 → 列 → 更多 → 图表标的 → 刷新 → + → 网格 → 添加', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -1505,9 +1548,11 @@ describe('更多交互', () => {
       .find((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder']);
     const order = [
       view.query('input[type="search"]'),
-      part(view, 'refresh-button'),
       part(view, 'columns-button'),
       part(view, 'more-button'),
+      part(view, 'chart-target-button'),
+      part(view, 'refresh-button'),
+      part(view, 'batch-add-button'),
       part(view, 'watchlist-grid'),
       add,
     ];
@@ -1893,10 +1938,136 @@ describe('表格设置', () => {
     await click(fullNames);
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
 
-    // fullNames 来自 surface 的本地状态,其余四位必须仍然按默认 —— 少传整个对象
+    // fullNames 来自本地面板偏好,其余四位必须仍然按默认 —— 少传整个对象
     // 就会让 GridTable 掉回默认值,外观开关看起来生效、实际没有任何变化。
     expect(presentation()).toEqual({ ...DEFAULT_GRID_PRESENTATION, fullNames: true });
     view.unmount();
+  });
+});
+
+describe('工具栏顺序与显隐', () => {
+  it('按 hotbarOrder 画:顺序真的换了,每个控件仍只有一个', async () => {
+    seedTablePrefs({ hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns', 'group'] });
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    const order: HotbarKey[] = ['more', 'search', 'filter', 'rowmode', 'columns', 'group'];
+    const nodes = order.map((key) => hotbarPart(view, key));
+    for (const node of nodes) expect(node).not.toBeNull();
+    for (let index = 1; index < nodes.length; index += 1) {
+      const previous = nodes[index - 1] as Node;
+      const current = nodes[index] as Node;
+      expect(previous.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
+    }
+    /*
+     * 换顺序 ≠ 换控件:每个键只画一次。两个搜索框会共用同一份 state,两个「更多」
+     * 会各开各的弹层 —— 这正是去重归一化(review focus)要挡住的东西。
+     */
+    for (const key of order) {
+      expect(part(view, 'watchlist-toolbar')?.querySelectorAll(HOTBAR_SELECTOR[key]))
+        .toHaveLength(1);
+    }
+    view.unmount();
+  });
+
+  it('hotbar.rowmode=false:根上挂 hotbar-no-rowmode,样式表把 .is-rowmode-anchor 藏掉', async () => {
+    seedTablePrefs({ hotbar: { ...DEFAULT_TABLE_PREFS.hotbar, rowmode: false } });
+    // 把产物样式真的挂进文档:只断言字符串会漏掉「规则写了但选择器不匹配」。
+    const style = document.createElement('style');
+    style.textContent = WATCHLIST_CSS;
+    document.head.appendChild(style);
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(part(view, 'watchlist-surface')?.className).toContain('hotbar-no-rowmode');
+    // 控件仍在 DOM 里:显隐是 CSS 的事,顺序表与键集合不受影响。
+    const anchor = hotbarPart(view, 'rowmode');
+    expect(anchor).not.toBeNull();
+    expect(getComputedStyle(anchor as Element).display).toBe('none');
+    // 只藏这一件:别的键不能跟着消失。
+    expect(getComputedStyle(hotbarPart(view, 'columns') as Element).display).not.toBe('none');
+    view.unmount();
+    style.remove();
+  });
+});
+
+describe('汇总行', () => {
+  it('汇总当前视图的行:只数、均涨跌与总额;筛选后跟着变', async () => {
+    makeFetch(baseDocument(), {
+      quoteById: {
+        'cn:0': { pct: 2.5, amount: 1e8 },
+        'cn:1': { pct: 1.01, amount: 3e8 },
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+
+    const summary = (): HTMLElement | undefined => part(view, 'summary-row');
+    expect(summary()).not.toBeUndefined();
+    expect(summary()?.textContent).toContain(
+      interpolate(DICT_EN['summary.instruments'], { n: 2 }),
+    );
+    expect(summary()?.textContent).toContain('$400M');
+
+    // 只剩 g2 那一行:只数/均值/总额都换成视图里的这一只,而不是整个文档。
+    await chooseGroup(view, 'g2');
+    expect(summary()?.textContent).toContain(
+      interpolate(DICT_EN['summary.instrument'], { n: 1 }),
+    );
+    expect(summary()?.textContent).toContain('+1.01%');
+    expect(summary()?.textContent).toContain('$300M');
+    view.unmount();
+  });
+
+  it('summaryRow=false 不画汇总行', async () => {
+    seedTablePrefs({ summaryRow: false });
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    expect(part(view, 'summary-row')).toBeUndefined();
+    // 状态行照旧:关掉汇总行不该连带藏掉已经有的事实。
+    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 2 }));
+    view.unmount();
+  });
+});
+
+describe('图表标的按钮', () => {
+  it('没选中时禁用;选中后可点,点了把该标的交给图表', async () => {
+    makeFetch();
+    const { view, invest } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(true);
+
+    await click(part(view, 'select-first'));
+    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(false);
+
+    // 选中本身已经联动过一次;这里只关心按钮自己真的调了没有。
+    invest.setActiveInstrument.mockClear();
+    await click(part(view, 'chart-target-button'));
+    expect(invest.setActiveInstrument).toHaveBeenCalledWith('cn:0', expect.anything());
+    view.unmount();
+  });
+
+  it('核心没有联动面时保持禁用;chartTarget=false 时干脆不画', async () => {
+    makeFetch();
+    const { view } = render({ invest: undefined });
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'select-first'));
+    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(true);
+    view.unmount();
+
+    seedTablePrefs({ chartTarget: false });
+    makeFetch();
+    const second = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(second.view, 'chart-target-button')).toBeUndefined();
+    second.view.unmount();
   });
 });
 
