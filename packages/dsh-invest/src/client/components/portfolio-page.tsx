@@ -544,7 +544,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
             </h3>
             {report === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
               <dl className="dsh-invest-trade-metrics">
-                {(['trades', 'equity', 'pnl', 'exposurePct'] as const).map((key) => (
+                {(['trades', 'equity', 'pnl', 'fees', 'exposurePct'] as const).map((key) => (
                   <div key={key}>
                     <dt>{t(`trading.metric.${key}`)}</dt>
                     <dd>{String((report['metrics'] as Record<string, unknown> | undefined)?.[key] ?? '—')}</dd>
