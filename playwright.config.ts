@@ -16,7 +16,7 @@ export default defineConfig({
     ['list'],
     ['html', { outputFolder: 'artifacts/e2e/html', open: 'never' }],
   ],
-  outputDir: 'artifacts/e2e/results',
+  outputDir: `artifacts/e2e/results${process.env.DSH_E2E_RUN_ID ? `-${process.env.DSH_E2E_RUN_ID}` : ''}`,
   use: {
     // 用 runner 自带 Chrome，不下载 Playwright 浏览器（与 dsh-git 的部署测试一致）。
     channel: 'chrome',

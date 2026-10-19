@@ -250,3 +250,5 @@ node_modules/
 # 包内跑覆盖率时输出在 packages/*/coverage,所以三种写法都要有。
 /coverage/
 /packages/*/coverage/
+# E2E Playwright 截图/HTML 报告:派生证据,CI 以 artifact 上传。
+/artifacts/

@@ -70,6 +70,9 @@ export async function resetWatchlist(page: Page): Promise<void> {
   page.once('dialog', (dialog) => { void dialog.accept(); });
   await panel.getByRole('button', { name: /更多|More/ }).click();
   await page.getByRole('menuitem', { name: /重置自选|Reset watchlist/ }).click();
+  // 重置后搜索词还留着会显示「没有匹配」而不是空态；先清搜索。
+  const search = panel.locator('input[aria-label*="搜索代码"], input[aria-label*="Search"]').first();
+  if (await search.count()) await search.fill('');
   await expect(panel).toContainText(/自选为空|watchlist is empty/i, { timeout: 15_000 });
   await expect(page.locator('tbody tr')).toHaveCount(0);
 }
@@ -100,12 +103,13 @@ export async function rowTexts(page: Page): Promise<string[]> {
 /** 把列菜单里的某一列勾选/取消。 */
 export async function setColumn(page: Page, title: string | RegExp, checked: boolean): Promise<void> {
   const panel = surface(page);
-  const columns = panel.getByRole('button', { name: '列' });
+  const columns = panel.getByRole('button', { name: /^列$|^Columns$/ });
   if (await panel.locator('.dsh-invest-watchlist-columns').count() === 0) await columns.click();
   const entry = panel.locator('.dsh-invest-watchlist-check').filter({ hasText: title }).first();
   const box = entry.locator('input[type="checkbox"]');
-  if (checked) await box.check();
-  else await box.uncheck();
+  // 受控 checkbox 在服务端写回前不会立即翻转；点击后等状态/视图落定，不要用 check()。
+  await box.click();
+  await page.waitForTimeout(900);
   await page.keyboard.press('Escape');
 }
 

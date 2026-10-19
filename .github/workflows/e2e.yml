@@ -1,0 +1,77 @@
+name: E2E
+
+# 这条 workflow 只回答一个问题：**把包装进一台干净的 DSH 之后，用户真的点得动吗？**
+#
+# 它跑的是 e2e/watchlist/ 下按用户故事分组的 Playwright 轨迹：
+#   US-1 打开自选并浏览行情 → US-2 管理自选（重复/确认删除）→ US-3 排序/列/详情
+#   → US-4 刷新持久化与工作台 → US-5 窄屏/深色/英文 → US-6 一万行长列表
+#   → US-7 投资 tab 里的富自选表。
+#
+# 行情由 e2e/watchlist/market-server.mjs 在本地提供，但走的是**生产同一条链**：
+# 临时工作区 settings.json 把 binance 的 baseUrl 指到本地服务 → 核心 HostFeed →
+# `/api/v3/klines` → 自选行情源。不 mock 浏览器 fetch，也不依赖公网交易所。
+#
+# 每次运行都用全新的 DSH_HOME + 临时工作区；截图和 Playwright HTML 报告以
+# artifact 上传，失败也能拿到现场。
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一条 ref 只留最新一次：判的是当前提交，过时的运行只会烧额度。
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  user-stories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm 版本由根 package.json 的 `packageManager`（pnpm@11.8.0）钉住；
+      # 这里不再写版本，避免与开发者本机 corepack 漂移。
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # lockfile 与清单不一致时必须红，而不是悄悄改 lockfile。
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      # 宿主从公开 npm 装；`dsh plugin` 需要 PATH 上有 pnpm（上一步已提供）。
+      # 与 dsh-git 的部署测试一致用 `@next`：CLI 与 bundle 都对齐到同一 tag。
+      - name: 安装 DSH 宿主
+        run: npm i -g @deepseek-ai/dsh@next
+
+      # Playwright 只装 npm 包，不下载浏览器；launch 用 runner 自带的
+      # google-chrome（playwright.config.ts 的 channel: 'chrome'）。
+      - name: 确认 runner 自带 Chrome
+        run: google-chrome --version
+
+      # 先构建三个包，再启动隔离的 DSH + 本地行情源 + Playwright。
+      # 脚本会注册 core/watchlist 到临时 web profile，完成后清理 DSH_HOME/工作区。
+      - name: 真实 DSH 用户故事点击验证
+        run: pnpm run e2e
+        env:
+          CI: 'true'
+          # 本 workflow 只负责自选用户故事；交易故事由同一 runner 的另一条入口跑。
+          DSH_E2E_PATH: e2e/watchlist
+
+      # 截图是这次运行唯一“给人看”的证据（界面出得来、插件在跑），
+      # 失败时更要拿到现场，所以 always()。
+      - name: 上传截图与报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-user-stories
+          path: artifacts/e2e/
+          if-no-files-found: warn

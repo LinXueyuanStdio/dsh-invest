@@ -1,0 +1,211 @@
+/**
+ * 真实 DSH Web 的端到端点击验证。
+ *
+ * 这个脚本回答 CI 的 vitest/verify 回答不了的问题：**用户在真的 DSH 页面里点，
+ * 界面真的动吗？** 它启动一个隔离的 DSH_HOME + 临时工作区，把本仓库的两个包
+ * 注册进 `web` profile，用本地确定性行情源（与生产 provider 同一条 HostFeed 链）
+ * 启动 `dsh web --no-open`，再把带 token 的 URL 交给 Playwright。
+ *
+ * 为什么这样做：
+ *  · DSH_HOME 隔离 —— 判据是“干净机器装出来能不能用”，不蹭开发机 profile；
+ *  · 临时工作区 —— watchlist.json/settings.json 都在临时目录，测试不碰仓库；
+ *  · 本地行情源 —— 不依赖公网、不等待交易所，但走的仍是 settings → HostFeed →
+ *    provider 的真实路径（而不是 mock 浏览器 fetch）；
+ *  · Chrome 用 runner 自带的 `channel: 'chrome'`，不下载浏览器。
+ *
+ * @module scripts/e2e
+ */
+
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
+const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
+
+/** 本机/CI 的 dsh 命令是否存在。 */
+function requireDsh() {
+  try {
+    execFileSync('dsh', ['--version'], { stdio: 'ignore' });
+  } catch {
+    throw new Error(
+      'PATH 里找不到 `dsh`。请先 `npm i -g @deepseek-ai/dsh@next`（CI 的 e2e workflow 会装）。',
+    );
+  }
+}
+
+/** 跑一条命令，失败时抛出。 */
+function run(command, args, options = {}) {
+  console.log(`\n[e2e] $ ${command} ${args.join(' ')}`);
+  execFileSync(command, args, {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env: process.env,
+    ...options,
+  });
+}
+
+/** 异步跑一条命令：行情服务与 DSH 都在本进程的事件循环里，不能用 execFileSync 阻塞。 */
+function runAsync(command, args, options = {}) {
+  console.log(`\n[e2e] $ ${command} ${args.join(' ')}`);
+  return new Promise((resolveRun, reject) => {
+    const child = spawn(command, args, {
+      cwd: ROOT,
+      stdio: 'inherit',
+      env: process.env,
+      ...options,
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => {
+      if (code === 0) resolveRun();
+      else reject(new Error(`${command} 退出（code=${String(code)} signal=${String(signal)}）`));
+    });
+  });
+}
+
+/** 可选失败（remove 第一次安装时必然失败）。 */
+function runOptional(command, args, options = {}) {
+  try {
+    execFileSync(command, args, { cwd: ROOT, stdio: 'ignore', env: process.env, ...options });
+  } catch {
+    /* 预期失败 */
+  }
+}
+
+/** 启动 dsh web 并解析带 token 的 URL。 */
+function startDsh({ home, workspace }) {
+  const child = spawn('dsh', ['web', '--no-open', '--port', '0'], {
+    cwd: workspace,
+    env: {
+      ...process.env,
+      HOME: home,
+      DSH_HOME: home,
+      DSH_INVEST_WORKSPACE: workspace,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  let settled = false;
+  const url = new Promise((resolveUrl, reject) => {
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error(`dsh web 90 秒内没有打印 URL。输出:\n${output}`));
+      }
+    }, 90_000);
+    const onData = (chunk) => {
+      output += chunk.toString();
+      const match = /http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+/.exec(output);
+      if (match !== null && !settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolveUrl(match[0]);
+      }
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.once('exit', (code) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(`dsh web 提前退出（${String(code)}）。输出:\n${output}`));
+      }
+    });
+  });
+  return { child, url, output: () => output };
+}
+
+/** 等进程退出（先 SIGTERM，再兜底 SIGKILL）。 */
+async function stopChild(child) {
+  if (child === undefined || child.exitCode !== null) return;
+  child.kill('SIGTERM');
+  const deadline = Date.now() + 8_000;
+  while (child.exitCode === null && Date.now() < deadline) {
+    await new Promise((resolveWait) => { setTimeout(resolveWait, 100); });
+  }
+  if (child.exitCode === null) child.kill('SIGKILL');
+}
+
+/** 主流程。 */
+async function main() {
+  requireDsh();
+  const home = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
+  // DSH 的默认工作区在 `<Documents>/deepseek-harness/default-workspace`。
+  // 通过 profile patch 把 workspace-controller 的 documentsDirectory 指到临时目录；
+  // 这样默认工作区自动创建且隔离，不需要用户手选工作区。
+  const documents = join(home, 'documents');
+  const workspace = join(documents, 'deepseek-harness', 'default-workspace');
+  let dsh;
+  let exitCode = 1;
+  try {
+    await mkdir(join(workspace, '.dsh-invest'), { recursive: true });
+    await writeFile(
+      join(workspace, '.dsh-invest', 'settings.json'),
+      `${JSON.stringify({
+        activeProvider: 'binance',
+        builtins: [{
+          id: 'binance',
+          label: 'Binance',
+          baseUrl: 'https://data-api.binance.vision',
+          enabled: true,
+          proxy: { mode: 'none', url: '' },
+        }],
+      }, null, 2)}\n`,
+      'utf8',
+    );
+
+    // 注册必须是“包目录”，不是仓库根（仓库根没有 dsh 元数据）。
+    const env = { ...process.env, DSH_HOME: home };
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
+    run('dsh', ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
+    run('dsh', ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
+    // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
+    await writeFile(
+      join(home, 'profiles', 'web', 'cordis.patch.yml'),
+      `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n    documentsLookupTimeoutMs: 10000\n`,
+      'utf8',
+    );
+
+    dsh = startDsh({ home, workspace });
+    const appUrl = await dsh.url;
+    console.log(`\n[e2e] DSH: ${appUrl}`);
+    console.log(`[e2e] workspace: ${workspace}`);
+
+    const playwrightArgs = ['exec', 'playwright', 'test', '--config', join(ROOT, 'playwright.config.ts')];
+    // 只跑某个目录（CI 的 watchlist workflow 用），不传则跑 e2e/ 下全部故事。
+    if (process.env.DSH_E2E_PATH !== undefined && process.env.DSH_E2E_PATH !== '') {
+      playwrightArgs.push(...process.env.DSH_E2E_PATH.split(',').map((one) => one.trim()).filter(Boolean));
+    }
+    if (process.env.DSH_E2E_GREP !== undefined && process.env.DSH_E2E_GREP !== '') {
+      playwrightArgs.push('--grep', process.env.DSH_E2E_GREP);
+    }
+    await runAsync('pnpm', playwrightArgs, {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        DSH_E2E_URL: appUrl,
+        DSH_E2E_WORKSPACE: workspace,
+        DSH_E2E_RUN_ID: String(Date.now()),
+      },
+    });
+    exitCode = 0;
+  } catch (error) {
+    console.error(`\n[e2e] 失败: ${error instanceof Error ? error.message : String(error)}`);
+    if (dsh !== undefined) console.error(`\n[e2e] dsh 输出:\n${dsh.output()}`);
+  } finally {
+    await stopChild(dsh?.child);
+    if (process.env.DSH_E2E_KEEP === '1') {
+      console.log(`[e2e] 保留现场: home=${home} workspace=${workspace}`);
+    } else {
+      await rm(home, { recursive: true, force: true });
+      await rm(workspace, { recursive: true, force: true });
+    }
+  }
+  process.exitCode = exitCode;
+}
+
+await main();
