@@ -59,7 +59,7 @@ export const DICT_ZH = {
   'column.amount': '成交额',
   'column.turnover': '换手',
   'column.vr': '量比',
-  'column.spark': '分时',
+  'column.spark': '走势',
   'column.status': '状态',
   'column.moveUp': '上移',
   'column.moveDown': '下移',

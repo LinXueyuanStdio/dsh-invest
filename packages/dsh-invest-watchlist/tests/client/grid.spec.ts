@@ -147,6 +147,7 @@ describe('sparkline', () => {
     expect(sparkDataUri(undefined, true)).toBeUndefined();
     expect(sparkDataUri([1, Number.NaN], true)).toBeUndefined();
     expect(sparkDataUri([5, 5, 5], true)).toContain('polyline');
+    expect(sparkDataUri([5, 5, 5], true)).toContain('polygon');
   });
 });
 
@@ -328,7 +329,7 @@ describe('默认显隐', () => {
     expect(resolved.filter((column) => column.visible)).toHaveLength(6);
     expect(kinds(resolved.filter((column) => !column.visible))).toEqual(['amount', 'turnover', 'vr']);
     expect(kinds(resolved.filter((column) => column.visible)))
-      .toEqual(['name', 'price', 'pct', 'chg', 'spark', 'status']);
+      .toEqual(['name', 'price', 'pct', 'spark', 'chg', 'status']);
   });
 
   it('显式 view 优先于默认值', () => {
@@ -359,10 +360,10 @@ describe('宽度裁列', () => {
     expect(maxPriorityForWidth(559)).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it('窄档只剩 name/price/pct;中档加 spark/chg(不含 status);全开才加 status', () => {
-    expect(kinds(fitColumnsToWidth(resolved, 400))).toEqual(['name', 'price', 'pct']);
-    expect(kinds(fitColumnsToWidth(resolved, 500))).toEqual(['name', 'price', 'pct', 'chg', 'spark']);
-    expect(kinds(fitColumnsToWidth(resolved, 700))).toEqual(['name', 'price', 'pct', 'chg', 'spark', 'status']);
+  it('窄档只剩 name/price/spark;中档加 pct/chg(不含 status);全开才加 status', () => {
+    expect(kinds(fitColumnsToWidth(resolved, 400))).toEqual(['name', 'price', 'spark']);
+    expect(kinds(fitColumnsToWidth(resolved, 500))).toEqual(['name', 'price', 'pct', 'spark', 'chg']);
+    expect(kinds(fitColumnsToWidth(resolved, 700))).toEqual(['name', 'price', 'pct', 'spark', 'chg', 'status']);
   });
 
   it('注入列按优先级 4:窄档隐藏、中档回来', () => {
@@ -426,19 +427,19 @@ describe('宽度裁列', () => {
     expect(live).not.toContain('is-stale');
   });
 
-  it('按内容宽度分档:360px→name+price+pct=324,498px→+spark+chg=496,552px→+status=552', () => {
+  it('按内容宽度分档:360px→name+price+spark=332,498px→+pct+chg=496,552px→+status=552', () => {
     const widthOf = (kind: string): number => COLUMN_MIN_WIDTHS[kind] ?? 0;
     const sumOf = (list: readonly string[]): number => list.reduce((sum, kind) => sum + widthOf(kind), 0);
     // 12px 等宽 + 8px 内边距下的真实内容宽度(不是算术凑数):
-    // 360 档:name 152(两行代码) + price 92(104,291.55) + pct 80(+1,234.56%);
-    // 498 档:再加 spark 88(INTRADAY 表头) + chg 84(-1,234.56);
+    // 360 档:name 152(两行代码) + price 92(104,291.55) + spark 88(Trend 表头);
+    // 498 档:再加 pct 80(+1,234.56%) + chg 84(-1,234.56);
     // 552 档:再加 status 56(STATUS 表头)。
-    expect(sumOf(['name', 'price', 'pct'])).toBe(324);
-    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark'])).toBe(496);
-    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBe(552);
-    expect(sumOf(['name', 'price', 'pct'])).toBeLessThanOrEqual(360);
-    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark'])).toBeLessThanOrEqual(498);
-    expect(sumOf(['name', 'price', 'pct', 'chg', 'spark', 'status'])).toBeLessThanOrEqual(552);
+    expect(sumOf(['name', 'price', 'spark'])).toBe(332);
+    expect(sumOf(['name', 'price', 'spark', 'pct', 'chg'])).toBe(496);
+    expect(sumOf(['name', 'price', 'spark', 'pct', 'chg', 'status'])).toBe(552);
+    expect(sumOf(['name', 'price', 'spark'])).toBeLessThanOrEqual(360);
+    expect(sumOf(['name', 'price', 'spark', 'pct', 'chg'])).toBeLessThanOrEqual(498);
+    expect(sumOf(['name', 'price', 'spark', 'pct', 'chg', 'status'])).toBeLessThanOrEqual(552);
   });
 });
 

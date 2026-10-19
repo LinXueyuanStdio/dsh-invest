@@ -1068,7 +1068,7 @@ describe('表头排序', () => {
     view.unmount();
   });
 
-  it('没有排序语义的列(分时/状态)点了不写', async () => {
+  it('没有排序语义的列(走势/状态)点了不写', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -1443,7 +1443,7 @@ describe('窄表面裁列', () => {
     return text === '' ? [] : text.split(',');
   }
 
-  it('400px 只留 name/price/pct;500px 加上 spark/chg(不含 status)', async () => {
+  it('400px 只留 name/price/spark;500px 加上 pct/chg(不含 status)', async () => {
     makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -1452,15 +1452,15 @@ describe('窄表面裁列', () => {
     expect(columnIds(view)).toEqual([
       'dsh-invest-watchlist:name',
       'dsh-invest-watchlist:price',
-      'dsh-invest-watchlist:pct',
+      'dsh-invest-watchlist:spark',
     ]);
     await flush(() => { resize.resize(500); });
     expect(columnIds(view)).toEqual([
       'dsh-invest-watchlist:name',
       'dsh-invest-watchlist:price',
       'dsh-invest-watchlist:pct',
-      'dsh-invest-watchlist:chg',
       'dsh-invest-watchlist:spark',
+      'dsh-invest-watchlist:chg',
     ]);
     await flush(() => { resize.resize(700); });
     expect(columnIds(view)).toContain('dsh-invest-watchlist:status');

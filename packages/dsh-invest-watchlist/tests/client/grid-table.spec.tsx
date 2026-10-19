@@ -212,7 +212,7 @@ describe('GridTable', () => {
     const headers = (): string[] => view.queryAll('thead th').map((th) => th.textContent ?? '');
     expect(headers()).toContain('名称 / 代码');
     expect(headers()).toContain('最新价');
-    expect(headers()).toContain('分时');
+    expect(headers()).toContain('走势');
     const built = gridFake.instances.length;
 
     view.rerender(createElement(GridTable, props({ ...localized('en'), locale: 'en' })));
@@ -222,7 +222,7 @@ describe('GridTable', () => {
     expect(gridFake.instances.length).toBe(built + 1);
     expect(headers()).toContain('Name / Code');
     expect(headers()).toContain('Last');
-    expect(headers()).toContain('Intraday');
+    expect(headers()).toContain('Trend');
     expect(headers()).not.toContain('名称 / 代码');
     expect(headers()).not.toContain('最新价');
     view.unmount();
@@ -302,7 +302,7 @@ describe('GridTable', () => {
     view.unmount();
   });
 
-  it('没有排序语义的列(分时)点表头不调用 onSort', async () => {
+  it('没有排序语义的列(走势)点表头不调用 onSort', async () => {
     const onSort = vi.fn();
     const mixed = resolveColumns([
       { id: 'name', title: 'Name', width: 176, cell: () => '' },

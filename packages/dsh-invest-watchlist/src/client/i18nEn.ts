@@ -58,7 +58,7 @@ export const DICT_EN = {
   'column.amount': 'Amount',
   'column.turnover': 'Turnover',
   'column.vr': 'Vol ratio',
-  'column.spark': 'Intraday',
+  'column.spark': 'Trend',
   'column.status': 'Status',
   'column.moveUp': 'Move up',
   'column.moveDown': 'Move down',
