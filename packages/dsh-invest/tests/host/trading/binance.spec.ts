@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import { createHmac } from 'node:crypto';
+import { binanceCredentialPrefix, binanceSymbol, createBinanceExecutor, type BinanceFetch } from '../../../src/host/trading/binance.ts';
+import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
+
+function account(mode: TradingAccount['mode'] = 'testnet', credentialRef?: { testnet?: string; live?: string }): TradingAccount {
+  return {
+    id: 'a1', label: 'binance', executorId: 'binance', mode,
+    ...(credentialRef === undefined ? {} : { credentialRef }),
+    limits: DEFAULT_RISK_LIMITS, defaultRiskMode: 'autonomous', riskPolicyIds: ['core:limits'], state: 'connected', createdAt: 1, updatedAt: 1,
+  } as TradingAccount;
+}
+
+const intent = {
+  clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+  side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60_000, basis: 'sig',
+};
+
+function reply(body: unknown, status = 200): { ok: boolean; status: number; json(): Promise<unknown> } {
+  return { ok: status >= 200 && status < 300, status, async json() { return body; } };
+}
+
+describe('Binance Spot executor', () => {
+  it('maps symbols and credential prefixes', () => {
+    expect(binanceSymbol('BTC/USDT')).toBe('BTCUSDT');
+    expect(binanceSymbol('BINANCE:BTCUSDT')).toBe('BTCUSDT');
+    expect(binanceCredentialPrefix(account('testnet'))).toBe('BINANCE_TESTNET');
+    expect(binanceCredentialPrefix(account('live'))).toBe('BINANCE');
+    expect(binanceCredentialPrefix(account('live', { live: 'MY_KEY' }))).toBe('MY_KEY');
+  });
+
+  it('places a signed testnet limit order and returns a fill', async () => {
+    const calls: Array<{ url: string; init?: { method?: string; headers?: Record<string, string> } }> = [];
+    const fetchImpl: BinanceFetch = async (url, init) => {
+      calls.push({ url, init });
+      return reply({ orderId: 7, status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' });
+    };
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
+      fetch: fetchImpl, now: () => 1000,
+    });
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
+      clientOrderId: 'c1', qty: 0.01, price: 60000, notional: 600, at: 1000, venueOrderId: 7,
+    });
+    const call = calls[0]!;
+    expect(call.url.startsWith('https://testnet.binance.vision/api/v3/order?')).toBe(true);
+    expect(call.init?.method).toBe('POST');
+    expect(call.init?.headers?.['X-MBX-APIKEY']).toBe('key');
+    const query = new URL(call.url).searchParams;
+    const signature = query.get('signature')!;
+    query.delete('signature');
+    const expected = createHmac('sha256', 'secret').update(query.toString()).digest('hex');
+    expect(signature).toBe(expected);
+    expect(query.get('newClientOrderId')).toBe('c1');
+    expect(query.get('timeInForce')).toBe('GTC');
+  });
+
+  it('uses the live base URL and a custom credential prefix', async () => {
+    const urls: string[] = [];
+    const executor = createBinanceExecutor({
+      env: { MY_KEY_API_KEY: 'k', MY_KEY_API_SECRET: 's' },
+      fetch: async (url) => { urls.push(url); return reply({ executedQty: '1', cummulativeQuoteQty: '2' }); },
+      now: () => 1,
+    });
+    await executor.place({ ...intent, qty: 1, limitPrice: 2 }, account('live', { live: 'MY_KEY' }));
+    expect(urls[0]!.startsWith('https://api.binance.com/api/v3/order?')).toBe(true);
+  });
+
+  it('rejects a missing credential and an unfilled order', async () => {
+    const executor = createBinanceExecutor({ env: {}, fetch: async () => reply({}) });
+    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-credentials-missing');
+    const unfilled = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({ executedQty: '0' }),
+    });
+    await expect(unfilled.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
+  });
+
+  it('surfaces a Binance API error', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({ code: -2010, msg: 'insufficient balance' }, 400),
+    });
+    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-error--2010: insufficient balance');
+  });
+
+  it('reads balances as cash and priced positions', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => {
+        if (url.includes('/api/v3/account')) {
+          return reply({ balances: [{ asset: 'USDT', free: '100', locked: '0' }, { asset: 'BTC', free: '2', locked: '0' }] });
+        }
+        return reply({ symbol: 'BTCUSDT', price: '50' });
+      },
+    });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
+      cash: 100,
+      positions: [{ instrumentId: 'BTC/USDT', qty: 2, avgPrice: 50, markPrice: 50, notional: 100 }],
+    });
+  });
+
+  it('lists and cancels an open order', async () => {
+    const calls: string[] = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url, init) => {
+        calls.push(`${init?.method ?? 'GET'} ${url}`);
+        if ((init?.method ?? 'GET') === 'DELETE') return reply({ status: 'CANCELED' });
+        return reply({ openOrders: [{ clientOrderId: 'c1', symbol: 'BTCUSDT' }] });
+      },
+    });
+    await expect(executor.openOrders?.(account('testnet'))).resolves.toEqual([{ clientOrderId: 'c1', symbol: 'BTCUSDT' }]);
+    await expect(executor.cancel?.(account('testnet'), 'c1')).resolves.toBe(true);
+    expect(calls.some((call) => call.startsWith('DELETE '))).toBe(true);
+    await expect(executor.cancel?.(account('testnet'), 'missing')).resolves.toBe(false);
+  });
+
+  it('handles malformed upstream payloads', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url, init) => {
+        if (init?.method === 'POST') return reply(undefined, 500);
+        if (url.includes('/api/v3/openOrders')) return reply({ notOrders: [] });
+        if (url.includes('/api/v3/ticker/price')) return reply({ price: 'not-a-number' });
+        return reply({ balances: [{ asset: 'USDT' }, { asset: 'ETH', free: '1' }] });
+      },
+    });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
+    await expect(executor.openOrders?.(account('testnet'))).resolves.toEqual([]);
+    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-error-500: request failed');
+  });
+
+  it('skips a position when the ticker request fails', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => {
+        if (url.includes('/api/v3/ticker/price')) return reply({ code: -1121, msg: 'bad symbol' }, 400);
+        return reply({ balances: [{ asset: 'USDT', free: '5' }, { asset: 'ETH', free: '1' }] });
+      },
+    });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 5, positions: [] });
+  });
+
+  it('reads numeric balances and ignores an uncancellable order', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => {
+        if (url.includes('/api/v3/openOrders')) return reply({ openOrders: [{ clientOrderId: 'c1' }] });
+        if (url.includes('/api/v3/ticker/price')) return reply({ price: 50 });
+        return reply({ balances: [{ asset: 'USDT', free: 1, locked: 2 }, { asset: 'BTC', free: '1', locked: 0 }] });
+      },
+    });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toMatchObject({ cash: 3 });
+    await expect(executor.cancel?.(account('testnet'), 'c1')).resolves.toBe(false);
+  });
+
+  it('falls back to the status when the error body is not JSON', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => ({ ok: false, status: 503, async json() { throw new Error('not json'); } }),
+    });
+    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-error-503: request failed');
+  });
+
+  it('handles null and empty upstream bodies', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url, init) => {
+        if (init?.method === 'POST') return reply(null);
+        if (url.includes('/api/v3/openOrders')) return reply(null);
+        return reply(null);
+      },
+    });
+    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
+    await expect(executor.openOrders?.(account('testnet'))).resolves.toEqual([]);
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
+    const empty = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({ balances: [null] }),
+    });
+    await expect(empty.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
+  });
+
+  it('falls back to the limit price and a null ticker', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url, init) => {
+        if (init?.method === 'POST') return reply({ executedQty: '1' });
+        if (url.includes('/api/v3/ticker/price')) return reply(null);
+        return reply({ balances: [{ asset: 'USDT', free: '0' }, { asset: 'BTC', free: '1' }] });
+      },
+    });
+    await expect(executor.place({ ...intent, qty: 1, limitPrice: 2 }, account('testnet'))).resolves.toMatchObject({ price: 2, notional: 2 });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
+  });
+
+  it('falls back when the probe throws a non-error', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => { throw 'offline'; },
+    });
+    await expect(executor.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable', message: 'binance probe failed' });
+    await expect(executor.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'binance reconcile failed' });
+  });
+
+  it('probes, reconciles and explains missing credentials', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({ balances: [] }),
+    });
+    await expect(executor.probe?.(account('testnet'))).resolves.toEqual({ state: 'connected' });
+    await expect(executor.reconcile?.(account('testnet'))).resolves.toEqual({ ok: true });
+    const missing = createBinanceExecutor({ env: {}, fetch: async () => reply({}) });
+    await expect(missing.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unauthorized' });
+    await expect(missing.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false });
+    const unreachable = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => { throw new Error('offline'); },
+    });
+    await expect(unreachable.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable' });
+    await expect(unreachable.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'offline' });
+  });
+});

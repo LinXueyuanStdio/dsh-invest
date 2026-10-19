@@ -203,6 +203,17 @@ export function binanceVenue(baseUrl: string): Venue {
 export const BINANCE: Venue = binanceVenue('https://data-api.binance.vision');
 
 /**
+ * Binance Spot Testnet 的 K 线。
+ *
+ * 与 live 共用解析与周期表,只把 id/provider 分开,否则设置里两个源会互相覆盖。
+ * @param baseUrl - 接口 origin。
+ */
+export function binanceTestnetVenue(baseUrl: string): Venue {
+  const venue = binanceVenue(baseUrl);
+  return { ...venue, id: 'binance-testnet', provider: 'binance-testnet' };
+}
+
+/**
  * Coinbase 交易所 K 线(列序与 Binance 不同)。
  * @param baseUrl - 接口 origin。
  */
@@ -381,6 +392,7 @@ export function parseGenericBars(payload: unknown): FeedBar[] {
 /** 一个内置源的工厂表。缺一个 id 就会让设置里那一项变成死开关,所以用满键映射。 */
 const BUILTIN_FACTORIES: Record<string, (baseUrl: string) => Venue> = {
   binance: binanceVenue,
+  'binance-testnet': binanceTestnetVenue,
   coinbase: coinbaseVenue,
   hyperliquid: hyperliquidVenue,
 };

@@ -304,12 +304,12 @@ describe('金融数据页', () => {
     const { view } = render();
     await tab(DICT_ZH['prefs.tab.data']);
     const rows = providerRows();
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(8);
     expect(rows[0]?.textContent).toContain('Binance');
     expect(rows[0]?.textContent).toContain(DICT_ZH['prefs.data.builtin']);
     expect(rows[0]?.getAttribute('data-active')).toBe('true');
     expect(rows[0]?.textContent).toContain(DICT_ZH['prefs.data.active']);
-    const custom = rows[3]!;
+    const custom = rows[4]!;
     expect(custom.textContent).toContain('myapi');
     expect(custom.textContent).toContain(DICT_ZH['prefs.data.custom']);
     // 契约说明在面板里。
@@ -340,7 +340,7 @@ describe('金融数据页', () => {
   it('设为当前:把另一项标成当前', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    const coinbase = providerRows()[1]!;
+    const coinbase = providerRows()[2]!;
     await click(coinbase.querySelector('.dsh-invest-dialog-use'));
     await save();
     expect((onSave.mock.calls[0]![0] as InvestSettings).activeProvider).toBe('coinbase');
@@ -406,7 +406,7 @@ describe('金融数据页', () => {
   it('浏览器直连源的启用开关能改并保存', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    const direct = providerRows()[4]!;
+    const direct = providerRows()[5]!;
     await click(direct.querySelector('input[type="checkbox"]'));
     await save();
     const saved = onSave.mock.calls[0]![0] as InvestSettings;
@@ -418,7 +418,7 @@ describe('金融数据页', () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
     // 3 个宿主内置 + 1 个自定义 + 3 个直连;直连从第 5 个卡片开始。
-    const direct = providerRows()[4]!;
+    const direct = providerRows()[5]!;
     await click(direct.querySelector('.dsh-invest-dialog-use'));
     await save();
     expect((onSave.mock.calls[0]![0] as InvestSettings).activeProvider).toBe('direct:binance');
@@ -434,7 +434,7 @@ describe('金融数据页', () => {
     await type(label!, 'Extra');
     await type(template!, 'https://extra.test/bars?symbol={ticker}');
     await click(add.querySelector('.dsh-invest-dialog-button'));
-    expect(providerRows()).toHaveLength(8);
+    expect(providerRows()).toHaveLength(9);
     expect(q('.dsh-invest-dialog-add').textContent).not.toContain(DICT_ZH['prefs.data.invalidId']);
 
     await save();
@@ -483,14 +483,14 @@ describe('金融数据页', () => {
     expect(q('.dsh-invest-dialog-add .dsh-invest-dialog-error').textContent)
       .toBe(interpolate(DICT_ZH['prefs.data.tooMany'], { max: MAX_CUSTOM_PROVIDERS }));
     // 名称留空时用 id(与宿主规整一致)。
-    expect(providerRows()).toHaveLength(3 + MAX_CUSTOM_PROVIDERS + 3);
+    expect(providerRows()).toHaveLength(4 + MAX_CUSTOM_PROVIDERS + 3);
     view.unmount();
   });
 
   it('编辑自定义源的名称 / 模板,并把自定义源设为当前', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    const row = providerRows()[3]!;
+    const row = providerRows()[4]!;
     const [, label, template] = [...row.querySelectorAll('input')] as HTMLInputElement[];
     await type(label!, 'Renamed');
     await type(template!, 'https://example.test/bars?symbol={ticker}');
@@ -511,7 +511,7 @@ describe('金融数据页', () => {
   it('自定义源模板非法时保存被拦下', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    const template = [...providerRows()[3]!.querySelectorAll('input')][2] as HTMLInputElement;
+    const template = [...providerRows()[4]!.querySelectorAll('input')][2] as HTMLInputElement;
     await type(template, 'nope');
     await save();
     expect(onSave).not.toHaveBeenCalled();
@@ -523,8 +523,8 @@ describe('金融数据页', () => {
   it('删除自定义源', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    await click(providerRows()[3]!.querySelector('.dsh-invest-dialog-remove'));
-    expect(providerRows()).toHaveLength(6);
+    await click(providerRows()[4]!.querySelector('.dsh-invest-dialog-remove'));
+    expect(providerRows()).toHaveLength(7);
     await save();
     expect((onSave.mock.calls[0]![0] as InvestSettings).custom).toEqual([]);
     view.unmount();
@@ -547,7 +547,7 @@ describe('金融数据页', () => {
   it('自定义源的专用代理非法时保存被拦下', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    const row = providerRows()[3]!;
+    const row = providerRows()[4]!;
     await choose(row.querySelector('select') as HTMLSelectElement, 'custom');
     const inputs = [...row.querySelectorAll('input')] as HTMLInputElement[];
     await type(inputs[3]!, 'socks5://127.0.0.1:1080');
@@ -572,7 +572,7 @@ describe('金融数据页', () => {
 
   it('全部禁用时给出「拿不到行情」的说明', async () => {
     const allOff = normalizeSettings({
-      builtins: [{ id: 'binance', enabled: false }, { id: 'coinbase', enabled: false }, { id: 'hyperliquid', enabled: false }],
+      builtins: [{ id: 'binance', enabled: false }, { id: 'binance-testnet', enabled: false }, { id: 'coinbase', enabled: false }, { id: 'hyperliquid', enabled: false }],
     });
     const { view } = render({ settings: allOff });
     await tab(DICT_ZH['prefs.tab.data']);

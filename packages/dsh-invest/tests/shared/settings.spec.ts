@@ -77,7 +77,7 @@ describe('内置源', () => {
         'not-an-object',
       ],
     });
-    expect(settings.builtins.map((one) => one.id)).toEqual(['binance', 'coinbase', 'hyperliquid']);
+    expect(settings.builtins.map((one) => one.id)).toEqual(['binance', 'binance-testnet', 'coinbase', 'hyperliquid']);
     for (const provider of settings.builtins) {
       expect(provider.baseUrl).toBe(BUILTIN_PROVIDERS.find((one) => one.id === provider.id)!.baseUrl);
       expect(provider.enabled).toBe(true);
@@ -167,7 +167,7 @@ describe('当前数据源', () => {
       builtins: [{ id: 'binance', enabled: false }],
       custom,
     });
-    expect(settings.activeProvider).toBe('coinbase');
+    expect(settings.activeProvider).toBe('binance-testnet');
   });
 
   it('指向不存在的源 → 第一个启用的源', () => {
