@@ -489,6 +489,12 @@ export const DICT_ZH = {
   'trading.account.state.unreachable': '不可达',
   'trading.account.state.read-only': '只读',
 
+  'trading.run.status.created': '待启动',
+  'trading.run.status.running': '运行中',
+  'trading.run.status.paused': '已暂停',
+  'trading.run.status.stopped': '已停止',
+  'trading.run.status.interrupted': '已中断',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

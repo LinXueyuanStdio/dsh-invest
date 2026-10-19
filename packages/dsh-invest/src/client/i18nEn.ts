@@ -493,6 +493,12 @@ export const DICT_EN = {
   'trading.account.state.unreachable': 'Unreachable',
   'trading.account.state.read-only': 'Read-only',
 
+  'trading.run.status.created': 'Created',
+  'trading.run.status.running': 'Running',
+  'trading.run.status.paused': 'Paused',
+  'trading.run.status.stopped': 'Stopped',
+  'trading.run.status.interrupted': 'Interrupted',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
