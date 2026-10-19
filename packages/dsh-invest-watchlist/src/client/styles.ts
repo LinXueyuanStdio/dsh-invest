@@ -1923,9 +1923,46 @@ const CSS = `
 .dsh-invest-watchlist-root.hotbar-no-group .is-group-anchor,
 .dsh-invest-watchlist-root.hotbar-no-search .is-search,
 .dsh-invest-watchlist-root.hotbar-no-filter .is-filter-anchor,
+.dsh-invest-watchlist-root.hotbar-no-rowmode .is-rowmode-anchor,
 .dsh-invest-watchlist-root.hotbar-no-columns .is-columns-anchor,
 .dsh-invest-watchlist-root.hotbar-no-more .is-more-anchor {
   display: none !important;
+}
+
+/*
+ * 汇总行:表格下方、详情上方的一行合计。固定高度而不是弹性:它不该和表格抢
+ * 滚动空间,也不该在行数变化时让下方的详情抖动。
+ */
+.dsh-invest-watchlist-summary {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--wl-text-soft);
+  border-top: 1px solid var(--wl-border);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 只数靠左,数值靠右:同一个数字在折行时不会被拆成两段。 */
+.dsh-invest-watchlist-summary-count {
+  margin-right: auto;
+  color: var(--wl-text-mute);
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-summary-pct.is-up {
+  color: var(--wl-up);
+}
+
+.dsh-invest-watchlist-summary-pct.is-down {
+  color: var(--wl-down);
+}
+
+.dsh-invest-watchlist-summary-amount {
+  color: var(--wl-text);
 }
 
 
