@@ -56,6 +56,13 @@ describe('createVenues', () => {
       .toEqual(['binance', 'binance-testnet', 'coinbase', 'hyperliquid']);
   });
 
+  it('Binance Testnet 使用 testnet origin', () => {
+    const venue = createVenues(DEFAULT_SETTINGS).find((one) => one.id === 'binance-testnet')!;
+    expect(venue.provider).toBe('binance-testnet');
+    const request = venue.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 });
+    expect(request.url.startsWith('https://testnet.binance.vision/api/v3/klines?')).toBe(true);
+  });
+
   it('内置 baseUrl 被配置覆盖(只换 origin,路径不变)', () => {
     const settings = settingsWith({
       builtins: [{ id: 'binance', baseUrl: 'https://mirror.test' }],
