@@ -3062,6 +3062,30 @@ const CSS = `
   font-size: 12px;
 }
 
+.dsh-invest-trade-unknown {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-state-warn-primary, currentColor);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-trade-unknown button {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
 .dsh-invest-trade-notice {
   margin: 0;
   color: var(--dsw-alias-state-success-primary, var(--dsw-alias-label-secondary, inherit));
