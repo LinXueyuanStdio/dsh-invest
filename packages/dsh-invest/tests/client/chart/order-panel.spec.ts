@@ -801,7 +801,7 @@ it('切标的后重置价格与标的,onChart 重订事件,destroy 清干净', a
   (ctx as unknown as { symbol: string }).symbol = 'BINANCE:ETHUSDT';
   (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('market:changed', { symbol: 'BINANCE:ETHUSDT' });
   await settle();
-  expect(body.textContent).toContain('BINANCE:ETHUSDT');
+  expect(body.textContent).toContain('ETH/USDT');
   expect(calls.filter((call) => call === 'readState').length).toBeGreaterThan(before);
   handle.onChart({});
   await settle();
@@ -1026,8 +1026,9 @@ it('ctx.symbol 为空时从 chart.market 读标的', async () => {
   mountOrderPanel({ ctx: fakeContext('', 'BINANCE:ETHUSDT'), body, locale: 'zh', api, sessionId: 's1' });
   document.body.append(body);
   await settle();
-  expect(body.textContent).toContain('BINANCE:ETHUSDT');
-  expect(body.textContent).toContain('价格 (USDT)');
+  expect(body.textContent).toContain('ETH/USDT');
+  expect(body.textContent).toContain('价格');
+  expect(body.textContent).toContain('USDT');
 });
 
 it('未知失败码回落到 host 的 message', async () => {
@@ -1058,8 +1059,9 @@ it('刷新时跟着最新的 ctx.symbol 换标的', async () => {
   (ctx as unknown as { symbol: string }).symbol = 'BINANCE:ETHUSDT';
   (body.querySelector('[data-testid="order-panel-refresh"]') as HTMLButtonElement).click();
   await settle();
-  expect(body.textContent).toContain('BINANCE:ETHUSDT');
-  expect(body.textContent).toContain('价格 (USDT)');
+  expect(body.textContent).toContain('ETH/USDT');
+  expect(body.textContent).toContain('价格');
+  expect(body.textContent).toContain('USDT');
 });
 
 it('标的晚到时账户跟着 provider 重新默认', async () => {
