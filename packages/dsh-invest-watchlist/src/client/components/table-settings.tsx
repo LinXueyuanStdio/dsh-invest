@@ -16,6 +16,7 @@ import type {
 } from 'dsh-invest/client/service';
 import {
   moveColumn,
+  moveColumnTo,
   withColumnVisibility,
   type ResolvedColumn,
 } from '../columns.ts';
@@ -39,9 +40,16 @@ export interface TableSettingsProps {
   readonly document: WatchlistDocument | undefined;
   readonly prefs: WatchlistPrefs;
   readonly settings: WatchlistSettingsStore;
-  readonly showIcons: boolean;
+  readonly iconStyle: 'show' | 'hide' | 'monochrome';
+  readonly fullNames: boolean;
+  readonly symbolPanel: boolean;
+  readonly resizable: boolean;
   readonly hotbar: HotbarVisibility;
-  readonly onShowIcons: (show: boolean) => void;
+  readonly onIconStyle: (style: 'show' | 'hide' | 'monochrome') => void;
+  readonly onFullNames: (show: boolean) => void;
+  readonly onSymbolPanel: (show: boolean) => void;
+  readonly onResizable: (resizable: boolean) => void;
+  readonly onImport: () => void;
   readonly onHotbar: (next: HotbarVisibility) => void;
   readonly onSetView: (view: WatchlistView) => void;
   readonly onResetColumns: () => void;
@@ -56,6 +64,33 @@ function titleOf(column: ResolvedColumn): string {
   return typeof column.contribution.title === 'function'
     ? column.contribution.title()
     : column.contribution.title;
+}
+
+/** 列在设置里的分类(用于「添加列」的分组与行内 tag)。 */
+function categoryOf(column: ResolvedColumn): string {
+  const kind = column.contribution.id.split(':').at(-1) ?? '';
+  if (kind === 'name') return 'symbol';
+  if (kind === 'status') return 'status';
+  if (kind === 'price' || kind === 'pct' || kind === 'chg') return 'price';
+  if (kind === 'amount' || kind === 'turnover' || kind === 'vr') return 'volume';
+  if (kind === 'spark') return 'trend';
+  return 'other';
+}
+
+/** 分类顺序与文案 key。 */
+const CATEGORIES = ['symbol', 'price', 'volume', 'trend', 'status', 'other'] as const;
+
+/** 分类文案。 */
+function categoryLabel(t: Translate, category: string): string {
+  const keys: Record<string, Parameters<Translate>[0]> = {
+    symbol: 'tableSettings.catSymbol',
+    price: 'tableSettings.catPrice',
+    volume: 'tableSettings.catVolume',
+    trend: 'tableSettings.catTrend',
+    status: 'tableSettings.catStatus',
+    other: 'tableSettings.catOther',
+  };
+  return t(keys[category] ?? 'tableSettings.catOther');
 }
 
 /** 一张缩略预览(静态,只表达列顺序与密度)。 */
@@ -94,6 +129,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const [tab, setTab] = useState<Tab>('columns');
   const [q, setQ] = useState('');
   const [groupDraft, setGroupDraft] = useState('');
+  const [dragId, setDragId] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const { t } = props;
 
@@ -106,12 +142,17 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   }, [props]);
 
   const visible = props.columns.filter((column) => column.visible);
-  const hidden = props.columns.filter((column) => !column.visible);
   const searched = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (needle === '') return hidden;
-    return hidden.filter((column) => titleOf(column).toLowerCase().includes(needle));
-  }, [hidden, q]);
+    if (needle === '') return props.columns;
+    return props.columns.filter((column) => titleOf(column).toLowerCase().includes(needle));
+  }, [props.columns, q]);
+  const grouped = CATEGORIES
+    .map((category) => ({
+      category,
+      columns: searched.filter((column) => categoryOf(column) === category),
+    }))
+    .filter((group) => group.columns.length > 0);
 
   const setVisible = (column: ResolvedColumn, show: boolean): void => {
     props.onSetView(withColumnVisibility(props.view, props.columns, column.contribution.id, show));
@@ -137,49 +178,106 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       onClick: () => setTab(id as Tab),
     }, label)));
 
+  const inTableRow = (column: ResolvedColumn): ReactElement => createElement('div', {
+    key: column.contribution.id,
+    className: `dsh-invest-watchlist-settings-column is-draggable${dragId === column.contribution.id ? ' is-dragging' : ''}`,
+    tabIndex: 0,
+    title: t('tableSettings.dragHint'),
+    draggable: true,
+    onDragStart: (event: { dataTransfer: DataTransfer | null }) => {
+      setDragId(column.contribution.id);
+      if (event.dataTransfer !== null) event.dataTransfer.effectAllowed = 'move';
+    },
+    onDragEnd: () => setDragId(null),
+    onDragOver: (event: { preventDefault(): void }) => event.preventDefault(),
+    onDrop: (event: { preventDefault(): void }) => {
+      event.preventDefault();
+      if (dragId === null || dragId === column.contribution.id) return;
+      const target = props.columns.findIndex((one) => one.contribution.id === column.contribution.id);
+      props.onSetView(moveColumnTo(props.view, props.columns, dragId, target));
+      setDragId(null);
+    },
+    onKeyDown: (event: { key: string; altKey: boolean; preventDefault(): void }) => {
+      if (!event.altKey) return;
+      if (event.key === 'ArrowUp') { event.preventDefault(); move(column, -1); }
+      if (event.key === 'ArrowDown') { event.preventDefault(); move(column, 1); }
+    },
+  },
+  createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
+  column.contribution.id.endsWith(':name')
+    ? createElement('span', {
+      className: 'dsh-invest-watchlist-settings-lock',
+      title: t('tableSettings.locked'),
+      'aria-label': t('tableSettings.locked'),
+    }, createElement(Lock, { className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' }))
+    : createElement('input', {
+      type: 'checkbox',
+      checked: true,
+      'aria-label': titleOf(column),
+      onChange: () => setVisible(column, false),
+    }),
+  createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, titleOf(column)),
+  createElement('span', {
+    className: `dsh-invest-watchlist-settings-column-tag is-${categoryOf(column)}`,
+  }, categoryLabel(t, categoryOf(column))),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-icon-button',
+    'aria-label': `${t('column.moveUp')} ${titleOf(column)}`,
+    onClick: () => move(column, -1),
+  }, createElement(ArrowUp, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-icon-button',
+    'aria-label': `${t('column.moveDown')} ${titleOf(column)}`,
+    onClick: () => move(column, 1),
+  }, createElement(ArrowDown, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })));
+
+  const addRow = (column: ResolvedColumn): ReactElement => createElement('label', {
+    key: column.contribution.id,
+    className: 'dsh-invest-watchlist-settings-column is-add',
+  },
+  createElement('input', {
+    type: 'checkbox',
+    checked: column.visible,
+    'aria-label': titleOf(column),
+    onChange: () => setVisible(column, !column.visible),
+  }),
+  createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, titleOf(column)),
+  column.visible
+    ? createElement('span', { className: 'dsh-invest-watchlist-settings-column-check', 'aria-hidden': 'true' }, '✓')
+    : null);
+
+  const addGroups = grouped.map((group) => createElement('div', {
+    key: group.category,
+    className: 'dsh-invest-watchlist-settings-column-group',
+  },
+  createElement('h5', null, categoryLabel(t, group.category)),
+  ...group.columns.map(addRow)));
+
   const columnsPane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading' },
-      createElement('h3', null, t('tableSettings.columns')),
-      createElement('span', null, t('tableSettings.columnsHint'))),
+    createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
+      createElement('div', null,
+        createElement('h3', null, t('tableSettings.columns')),
+        createElement('span', null, t('tableSettings.columnsHint'))),
+      createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-watchlist-settings-reset',
+        onClick: props.onResetColumns,
+      }, t('tableSettings.resetColumns'))),
     createElement(Preview, { t, columns: props.columns }),
     createElement('div', { className: 'dsh-invest-watchlist-settings-columns' },
       createElement('section', null,
         createElement('h4', null, `${t('tableSettings.inTable')} ${visible.length}`),
-        ...visible.map((column) => createElement('div', {
-          key: column.contribution.id,
-          className: 'dsh-invest-watchlist-settings-column',
-        },
-        createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
-        column.contribution.id.endsWith(':name')
-          ? createElement('span', {
-            className: 'dsh-invest-watchlist-settings-lock',
-            title: t('tableSettings.locked'),
-            'aria-label': t('tableSettings.locked'),
-          }, createElement(Lock, { className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' }))
-          : createElement('input', {
+        ...visible.map(inTableRow),
+        createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.dragHint')),
+        createElement('label', { className: 'dsh-invest-watchlist-settings-toggle' },
+          createElement('span', null, t('tableSettings.resizable')),
+          createElement('input', {
             type: 'checkbox',
-            checked: true,
-            'aria-label': titleOf(column),
-            onChange: () => setVisible(column, false),
-          }),
-        createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, titleOf(column)),
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-watchlist-icon-button',
-          'aria-label': `${t('column.moveUp')} ${titleOf(column)}`,
-          onClick: () => move(column, -1),
-        }, createElement(ArrowUp, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })),
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-watchlist-icon-button',
-          'aria-label': `${t('column.moveDown')} ${titleOf(column)}`,
-          onClick: () => move(column, 1),
-        }, createElement(ArrowDown, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })))),
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-watchlist-settings-reset',
-          onClick: props.onResetColumns,
-        }, t('tableSettings.resetColumns'))),
+            checked: props.resizable,
+            onChange: (event: { target: { checked: boolean } }) => props.onResizable(event.target.checked),
+          }))),
       createElement('section', null,
         createElement('h4', null, t('tableSettings.addColumns')),
         createElement('input', {
@@ -190,19 +288,9 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           'aria-label': t('tableSettings.searchColumns'),
           onChange: (event: { target: { value: string } }) => setQ(event.target.value),
         }),
-        ...(searched.length === 0
+        ...(addGroups.length === 0
           ? [createElement('p', { key: 'none', className: 'dsh-invest-watchlist-settings-empty' }, t('tableSettings.noColumns'))]
-          : searched.map((column) => createElement('div', {
-            key: column.contribution.id,
-            className: 'dsh-invest-watchlist-settings-column',
-          },
-          createElement('input', {
-            type: 'checkbox',
-            checked: false,
-            'aria-label': titleOf(column),
-            onChange: () => setVisible(column, true),
-          }),
-          createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, titleOf(column))))))));
+          : addGroups))));
 
   const appearancePane = createElement('div', null,
     createElement('div', { className: 'dsh-invest-watchlist-settings-heading' },
@@ -224,18 +312,45 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('div', { className: 'dsh-invest-watchlist-settings-field' },
         createElement('span', null, t('tableSettings.coinLogos')),
         createElement('div', { className: 'dsh-invest-watchlist-settings-segment' },
-          ...[['show', t('tableSettings.show')], ['hide', t('tableSettings.hide')]].map(([value, label]) =>
-            createElement('button', {
-              key: value,
-              type: 'button',
-              className: (value === 'show') === props.showIcons ? 'is-active' : '',
-              onClick: () => props.onShowIcons(value === 'show'),
-            }, label))))));
+          ...[
+            ['show', t('tableSettings.show')],
+            ['hide', t('tableSettings.hide')],
+            ['monochrome', t('tableSettings.monochrome')],
+          ].map(([value, label]) => createElement('button', {
+            key: value,
+            type: 'button',
+            className: value === props.iconStyle ? 'is-active' : '',
+            onClick: () => props.onIconStyle(value as 'show' | 'hide' | 'monochrome'),
+          }, label)))),
+      createElement('label', { className: 'dsh-invest-watchlist-settings-toggle' },
+        createElement('span', null,
+          t('tableSettings.fullNames'),
+          createElement('small', null, t('tableSettings.fullNamesHint'))),
+        createElement('input', {
+          type: 'checkbox',
+          checked: props.fullNames,
+          onChange: (event: { target: { checked: boolean } }) => props.onFullNames(event.target.checked),
+        })),
+      createElement('label', { className: 'dsh-invest-watchlist-settings-toggle' },
+        createElement('span', null,
+          t('tableSettings.symbolPanel'),
+          createElement('small', null, t('tableSettings.symbolPanelHint'))),
+        createElement('input', {
+          type: 'checkbox',
+          checked: props.symbolPanel,
+          onChange: (event: { target: { checked: boolean } }) => props.onSymbolPanel(event.target.checked),
+        }))));
 
   const hotbarPane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading' },
-      createElement('h3', null, t('tableSettings.hotbar')),
-      createElement('span', null, t('tableSettings.hotbarHint'))),
+    createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
+      createElement('div', null,
+        createElement('h3', null, t('tableSettings.hotbar')),
+        createElement('span', null, t('tableSettings.hotbarHint'))),
+      createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-watchlist-settings-reset',
+        onClick: () => props.onHotbar({ group: true, search: true, filter: true, columns: true, more: true }),
+      }, t('tableSettings.resetHotbar'))),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       createElement('h4', null, t('tableSettings.controls')),
       ...[
@@ -256,12 +371,26 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           ...props.hotbar,
           [key as keyof HotbarVisibility]: event.target.checked,
         }),
-      })))));
+      }))),
+      ...['addSymbol', 'tableSettings'].map((key) => createElement('div', {
+        key,
+        className: 'dsh-invest-watchlist-settings-toggle is-locked',
+      },
+      createElement('span', null, t(key === 'addSymbol' ? 'tableSettings.addSymbol' : 'tableSettings.title')),
+      createElement('small', null, t('tableSettings.alwaysShown')),
+      createElement(Lock, { className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' }))),
+      createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.dragHint'))));
 
   const watchlistsPane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading' },
-      createElement('h3', null, t('tableSettings.watchlists')),
-      createElement('span', null, t('tableSettings.watchlistsHint'))),
+    createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
+      createElement('div', null,
+        createElement('h3', null, t('tableSettings.watchlists')),
+        createElement('span', null, t('tableSettings.watchlistsHint'))),
+      createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-watchlist-settings-reset',
+        onClick: props.onImport,
+      }, t('tableSettings.importJson'))),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       ...groups.map((group) => createElement('div', {
         key: group.id,

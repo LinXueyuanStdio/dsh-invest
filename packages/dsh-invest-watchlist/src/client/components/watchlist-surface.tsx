@@ -509,7 +509,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [rowModeLayout, setRowModeLayout] = useState({ left: 0, width: ROW_MODE_MENU_WIDTH });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [showIcons, setShowIcons] = useState(true);
+  const [iconStyle, setIconStyle] = useState<'show' | 'hide' | 'monochrome'>('show');
+  const [fullNames, setFullNames] = useState(false);
+  const [symbolPanel, setSymbolPanel] = useState(true);
+  const [resizable, setResizable] = useState(true);
   const [hotbar, setHotbar] = useState<HotbarVisibility>({
     group: true, search: true, filter: true, columns: true, more: true,
   });
@@ -727,8 +730,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   // 停靠在 Vela strip 里的详情:没选中时把整条 strip 收起,避免空白占掉图表高度。
   useEffect(() => {
     if (props.detailTarget === undefined) return;
-    props.detailTarget.hidden = selectedItem === undefined;
-  }, [props.detailTarget, selectedItem]);
+    props.detailTarget.hidden = !symbolPanel || selectedItem === undefined;
+  }, [props.detailTarget, selectedItem, symbolPanel]);
 
   // 文档刷新后选中项可能已经不在了:清掉,避免详情面板指着一个不存在的 membership。
   useEffect(() => {
@@ -1736,7 +1739,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   return createElement('div', {
     ref: rootRef,
     className: `dsh-invest-watchlist-root${prefs.density === 'compact' ? ' is-compact' : ''}`
-      + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}${showIcons ? '' : ' is-hide-icons'}`
+      + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}${iconStyle === 'hide' ? ' is-hide-icons' : ''}`
+      + `${iconStyle === 'monochrome' ? ' is-monochrome-icons' : ''}`
       + `${props.chromeTarget === undefined ? '' : ' is-vela-panel'}`
       + `${(Object.keys(hotbar) as Array<keyof HotbarVisibility>)
         .filter((key) => !hotbar[key]).map((key) => ` hotbar-no-${key}`).join('')}`,
@@ -1747,7 +1751,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : createPortal(createElement('div', {
       className: 'dsh-invest-watchlist-root is-chrome',
     }, toolbar), props.chromeTarget),
-  props.detailTarget === undefined
+  props.detailTarget === undefined || !symbolPanel
     ? null
     : createPortal(createElement('div', {
       className: 'dsh-invest-watchlist-root is-detail-strip',
@@ -1797,6 +1801,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             density: prefs.density,
             t,
             locale,
+            fullNames,
+            resizable,
             sort,
             onSort: handleSort,
             onSelect: (item: { id: string }) => selectItem(item.id),
@@ -1811,7 +1817,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             },
             onKeyDown,
           })),
-      props.detailTarget !== undefined || props.showDetail === false
+      props.detailTarget !== undefined || props.showDetail === false || !symbolPanel
         ? null
         : selectedItem === undefined
           ? props.showDetailHint === false
@@ -1873,9 +1879,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       document,
       prefs,
       settings: props.settings,
-      showIcons,
+      iconStyle,
+      fullNames,
+      symbolPanel,
+      resizable,
       hotbar,
-      onShowIcons: setShowIcons,
+      onIconStyle: setIconStyle,
+      onFullNames: setFullNames,
+      onSymbolPanel: setSymbolPanel,
+      onResizable: setResizable,
+      onImport: () => { void importDocument(); },
       onHotbar: setHotbar,
       onSetView: (next) => { void store.setView(next); },
       onResetColumns: () => { void store.setView({ sort, columns: [] }); },

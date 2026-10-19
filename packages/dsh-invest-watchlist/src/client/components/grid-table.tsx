@@ -49,6 +49,10 @@ export interface GridTableProps {
   readonly t: Translate;
   /** 插件语言(决定数字区域,例如 `1.5亿` vs `150M`);缺省按英文区域。 */
   readonly locale?: string;
+  /** 名字与代码不同时,在代码行里再显示完整名称(Bitcoin / BTC)。 */
+  readonly fullNames?: boolean;
+  /** 是否允许拖动表头边界改列宽(Grid 原生 resizer)。 */
+  readonly resizable?: boolean;
   /**
    * 当前的视图排序。
    *
@@ -165,6 +169,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     props.locale,
     Date.now(),
     props.venueCounts,
+    props.fullNames === true,
   );
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
@@ -177,6 +182,7 @@ export function GridTable(props: GridTableProps): ReactElement {
    */
   const columnKey = [
     props.locale ?? '',
+    props.resizable === false ? 'fixed' : 'resizable',
     ...payload.columns.map((column) => `${column.id}:${column.width}`),
   ].join('|');
 
@@ -339,6 +345,7 @@ export function GridTable(props: GridTableProps): ReactElement {
         columns: payloadRef.current.columns,
         rendering: {
           rows: { virtualization: true, bufferSize: 8, strictHeights: true },
+          columns: { resizing: { enabled: props.resizable !== false } },
         },
         credits: { enabled: false },
         /*
