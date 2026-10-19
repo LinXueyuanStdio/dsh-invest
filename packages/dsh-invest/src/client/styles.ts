@@ -2657,6 +2657,8 @@ const CSS = `
 .dsh-invest-connect-input-wrap {
   position: relative;
   display: block;
+  box-sizing: border-box;
+  width: 100%;
 }
 
 .dsh-invest-connect-reveal {
@@ -2687,6 +2689,7 @@ const CSS = `
 
 .dsh-invest-connect-field input,
 .dsh-invest-connect-field select {
+  box-sizing: border-box;
   width: 100%;
   height: 38px;
   padding: 8px 11px;
