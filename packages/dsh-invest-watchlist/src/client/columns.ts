@@ -39,11 +39,11 @@ export const BUILT_IN_KINDS = [
   'name',
   'price',
   'pct',
+  'spark',
   'chg',
   'amount',
   'turnover',
   'vr',
-  'spark',
   'status',
 ] as const;
 
@@ -168,11 +168,11 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     },
     cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92),
     cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 80),
+    cellText('spark', () => '', 88),
     cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 84),
     cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 96),
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72),
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68),
-    cellText('spark', () => '', 88),
     // 状态词由 `quoteStatusOf` 一个判据给出:这里只把状态翻成当前语言。
     cellText('status', ({ quote }) => t()(quoteStatusKey(quoteStatusOf(quote, Date.now()))), 56, 'left'),
   ];

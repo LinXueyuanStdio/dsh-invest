@@ -102,9 +102,13 @@ export function sparkDataUri(
     return `${x.toFixed(2)},${y.toFixed(2)}`;
   }).join(' ');
   const color = up ? '#f6465d' : '#0ecb81';
+  const last = points.split(' ').at(-1) ?? `0,${height}`;
+  const [lastX, lastY] = last.split(',');
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height
-    + '" viewBox="0 0 ' + width + ' ' + height + '"><polyline points="' + points
-    + '" fill="none" stroke="' + color + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    + '" viewBox="0 0 ' + width + ' ' + height + '"><polygon points="0,' + height + ' ' + points + ' ' + width + ',' + height
+    + '" fill="' + color + '" fill-opacity="0.12"/><polyline points="' + points
+    + '" fill="none" stroke="' + color + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<circle cx="' + lastX + '" cy="' + lastY + '" r="1.6" fill="' + color + '"/></svg>';
   return 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
 }
 
@@ -250,8 +254,8 @@ export function columnMinWidth(id: string): number {
 export const COLUMN_PRIORITY: Readonly<Record<string, number>> = {
   name: 0,
   price: 1,
-  pct: 2,
-  spark: 3,
+  pct: 3,
+  spark: 2,
   chg: 4,
   status: 5,
   amount: 6,
