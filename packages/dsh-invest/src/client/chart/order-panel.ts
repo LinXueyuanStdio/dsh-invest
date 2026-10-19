@@ -17,7 +17,7 @@ import type {
   TradingAccount,
   TradingRun,
 } from '../../shared/trading/index.ts';
-import { RefreshCw, createElement as lucideElement } from 'lucide';
+import { ArrowLeftRight, ChevronDown, Gem, RefreshCw, Settings, createElement as lucideElement } from 'lucide';
 import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 面板语言。 */
@@ -276,22 +276,22 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
 
   const root = el('div', 'dsh-invest-order');
 
+  /** 一个 Lucide 图标。 */
+  function iconOf(node: unknown, size = 14): SVGSVGElement {
+    const svg = lucideElement(node as Parameters<typeof lucideElement>[0]) as SVGSVGElement;
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('aria-hidden', 'true');
+    return svg;
+  }
+
   const head = el('div', 'dsh-invest-order-head');
+  const logo = el('span', 'dsh-invest-order-logo');
+  logo.append(iconOf(Gem, 20));
+  const symbolBlock = el('div', 'dsh-invest-order-symbol-block');
   const symbolEl = el('span', 'dsh-invest-order-symbol');
   const venueEl = el('span', 'dsh-invest-order-venue');
-  const refreshButton = button('', 'dsh-invest-order-refresh', () => { void load(); });
-  const refreshIcon = lucideElement(RefreshCw);
-  refreshIcon.setAttribute('width', '13');
-  refreshIcon.setAttribute('height', '13');
-  refreshIcon.setAttribute('aria-hidden', 'true');
-  refreshButton.append(refreshIcon);
-  refreshButton.dataset['testid'] = 'order-panel-refresh';
-  refreshButton.setAttribute('aria-label', text('刷新账户', 'Refresh accounts'));
-  refreshButton.title = text('刷新账户', 'Refresh accounts');
-  head.append(symbolEl, venueEl, refreshButton);
-
-  const accountField = el('label', 'dsh-invest-order-account-field');
-  accountField.append(el('span', 'dsh-invest-order-caption', text('账户', 'Account')));
+  symbolBlock.append(symbolEl, venueEl);
   const accountSelect = el('select', 'dsh-invest-order-account');
   accountSelect.dataset['testid'] = 'order-panel-account';
   accountSelect.setAttribute('aria-label', text('交易账户', 'Trading account'));
@@ -304,10 +304,34 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     notice = undefined;
     void refreshAccount();
   });
-  accountField.append(accountSelect);
-  const accountHint = el('span', 'dsh-invest-order-hint');
+  const accountRow = el('label', 'dsh-invest-order-account-row');
+  accountRow.append(el('span', 'dsh-invest-order-caption', text('账户', 'Account')), accountSelect);
+  accountRow.hidden = true;
+  const gear = button('', 'dsh-invest-order-gear', () => { options.openSettings?.(); });
+  gear.append(iconOf(Settings, 16));
+  gear.dataset['testid'] = 'order-panel-gear';
+  gear.setAttribute('aria-label', text('交易设置', 'Trading settings'));
+  gear.title = text('交易设置', 'Trading settings');
+  const refreshButton = button('', 'dsh-invest-order-refresh', () => { void load(); });
+  refreshButton.append(iconOf(RefreshCw, 14));
+  refreshButton.dataset['testid'] = 'order-panel-refresh';
+  refreshButton.setAttribute('aria-label', text('刷新账户', 'Refresh accounts'));
+  refreshButton.title = text('刷新账户', 'Refresh accounts');
+  head.append(logo, symbolBlock, gear, refreshButton);
 
-  const runEl = el('p', 'dsh-invest-order-run');
+  const accountHint = el('span', 'dsh-invest-order-hint');
+  accountHint.hidden = true;
+
+  const types = el('div', 'dsh-invest-order-types');
+  const marketType = button(text('市价', 'Market'), 'dsh-invest-order-type', () => {});
+  marketType.disabled = true;
+  const limitType = button(text('限价', 'Limit'), 'dsh-invest-order-type', () => {});
+  limitType.disabled = true;
+  limitType.dataset['active'] = 'true';
+  const advancedType = button('', 'dsh-invest-order-type', () => {});
+  advancedType.disabled = true;
+  advancedType.append(document.createTextNode(text('高级', 'Advanced')), iconOf(ChevronDown, 12));
+  types.append(marketType, limitType, advancedType);
 
   const sides = el('div', 'dsh-invest-order-sides');
   const buyButton = button(text('买入', 'Buy'), 'dsh-invest-order-side', () => { side = 'buy'; confirming = false; paint(); });
@@ -318,25 +342,14 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   sellButton.dataset['side'] = 'sell';
   sides.append(buyButton, sellButton);
 
-  const types = el('div', 'dsh-invest-order-types');
-  const limitButton = button(text('限价', 'Limit'), 'dsh-invest-order-type', () => {});
-  limitButton.dataset['active'] = 'true';
-  limitButton.disabled = true;
-  const marketButton = button(text('市价', 'Market'), 'dsh-invest-order-type', () => {});
-  marketButton.disabled = true;
-  marketButton.title = text('当前执行器只支持限价单。', 'The executor only supports limit orders.');
-  types.append(limitButton, marketButton);
-
-  const priceField = el('div', 'dsh-invest-order-field');
-  const priceLabel = el('span', 'dsh-invest-order-label');
-  priceField.append(priceLabel);
-  const priceRow = el('div', 'dsh-invest-order-input-row');
-  const priceInput = el('input', 'dsh-invest-order-input');
+  const priceCard = el('div', 'dsh-invest-order-card dsh-invest-order-price-card');
+  const priceLabel = el('span', 'dsh-invest-order-card-label');
+  const priceInput = el('input', 'dsh-invest-order-price-input');
   priceInput.type = 'text';
   priceInput.inputMode = 'decimal';
   priceInput.dataset['testid'] = 'order-panel-price';
-  priceInput.setAttribute('aria-label', text('价格', 'Price'));
-  priceInput.placeholder = text('价格', 'Price');
+  priceInput.setAttribute('aria-label', text('限价', 'Limit price'));
+  priceInput.placeholder = '0';
   priceInput.addEventListener('input', () => {
     price = priceInput.value;
     priceDirty = true;
@@ -344,6 +357,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     error = undefined;
     paintComputed();
   });
+  const priceUnit = el('span', 'dsh-invest-order-card-unit');
   const lastButton = button(text('最新价', 'Last'), 'dsh-invest-order-last', () => {
     if (lastPrice === undefined) return;
     price = formatAmount(lastPrice);
@@ -352,52 +366,85 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     paint();
   });
   lastButton.dataset['testid'] = 'order-panel-last';
-  const priceUnit = el('span', 'dsh-invest-order-unit');
-  priceRow.append(priceInput, priceUnit, lastButton);
-  priceField.append(priceRow);
+  priceCard.append(priceLabel, priceInput, priceUnit, lastButton);
 
-  const qtyField = el('div', 'dsh-invest-order-field');
-  const qtyLabel = el('span', 'dsh-invest-order-label');
-  qtyField.append(qtyLabel);
-  const qtyRow = el('div', 'dsh-invest-order-input-row');
-  const qtyInput = el('input', 'dsh-invest-order-input');
+  const amountCard = el('div', 'dsh-invest-order-card dsh-invest-order-amount-card');
+  const amountHead = el('div', 'dsh-invest-order-amount-head');
+  const qtyLabel = el('span', 'dsh-invest-order-card-label');
+  const currencyPill = el('span', 'dsh-invest-order-currency-pill');
+  const currencyText = el('span', 'dsh-invest-order-currency-text');
+  currencyPill.append(currencyText, iconOf(ArrowLeftRight, 12));
+  amountHead.append(qtyLabel, currencyPill);
+  const amountRow = el('div', 'dsh-invest-order-amount-row');
+  const qtyInput = el('input', 'dsh-invest-order-amount-input');
   qtyInput.type = 'text';
   qtyInput.inputMode = 'decimal';
   qtyInput.dataset['testid'] = 'order-panel-qty';
   qtyInput.setAttribute('aria-label', text('数量', 'Quantity'));
-  qtyInput.placeholder = text('数量', 'Amount');
+  qtyInput.placeholder = '0';
   qtyInput.addEventListener('input', () => {
     qty = qtyInput.value;
+    slider.value = '0';
+    sliderLabel.textContent = '0%';
     confirming = false;
     error = undefined;
     paintComputed();
   });
-  const qtyUnit = el('span', 'dsh-invest-order-unit');
-  qtyRow.append(qtyInput, qtyUnit);
-  qtyField.append(qtyRow);
+  const qtyUnit = el('span', 'dsh-invest-order-amount-unit');
+  amountRow.append(qtyInput, qtyUnit);
+  const amountSub = el('div', 'dsh-invest-order-amount-sub');
+  amountCard.append(amountHead, amountRow, amountSub);
 
   const percents = el('div', 'dsh-invest-order-percents');
+  const percentButtons: HTMLButtonElement[] = [];
   for (const percent of [25, 50, 75, 100] as const) {
-    const percentButton = button(`${percent}%`, 'dsh-invest-order-percent', () => { usePercent(percent); });
+    const percentButton = button(`${percent}%`, 'dsh-invest-order-percent', () => { applyPercent(percent); });
     percentButton.dataset['testid'] = `order-panel-percent-${percent}`;
+    percentButtons.push(percentButton);
     percents.append(percentButton);
   }
 
-  const meta = el('dl', 'dsh-invest-order-meta');
-  const totalRow = el('div', 'dsh-invest-order-meta-row');
-  const totalEl = el('dd', 'dsh-invest-order-meta-value');
-  totalEl.dataset['testid'] = 'order-panel-total';
-  totalRow.append(el('dt', 'dsh-invest-order-meta-key', text('总额', 'Total')), totalEl);
-  const availableRow = el('div', 'dsh-invest-order-meta-row');
-  const availableEl = el('dd', 'dsh-invest-order-meta-value');
-  availableEl.dataset['testid'] = 'order-panel-available';
-  availableRow.append(el('dt', 'dsh-invest-order-meta-key', text('可用', 'Available')), availableEl);
-  meta.append(totalRow, availableRow);
+  const sliderRow = el('div', 'dsh-invest-order-slider');
+  const slider = el('input', 'dsh-invest-order-range');
+  slider.type = 'range';
+  slider.min = '0';
+  slider.max = '100';
+  slider.step = '1';
+  slider.value = '0';
+  slider.dataset['testid'] = 'order-panel-range';
+  slider.setAttribute('aria-label', text('数量百分比', 'Amount percentage'));
+  const sliderLabel = el('span', 'dsh-invest-order-slider-value', '0%');
+  slider.addEventListener('input', () => { applyPercent(Number(slider.value)); });
+  sliderRow.append(slider, sliderLabel);
 
-  const submit = el('button', 'dsh-invest-order-submit');
-  submit.type = 'button';
-  submit.dataset['testid'] = 'order-panel-submit';
-  submit.addEventListener('click', () => { void submitOrder(); });
+  const summaryEl = el('section', 'dsh-invest-order-summary');
+  const summaryHead = el('div', 'dsh-invest-order-summary-head');
+  const summaryTitle = el('strong', 'dsh-invest-order-summary-title', text('摘要', 'Summary'));
+  const summaryKind = el('span', 'dsh-invest-order-summary-kind');
+  summaryHead.append(summaryTitle, summaryKind);
+  const summaryList = el('dl', 'dsh-invest-order-summary-list');
+
+  /** 摘要里的一行。 */
+  const summaryRow = (label: string): { row: HTMLElement; value: HTMLElement } => {
+    const row = el('div', 'dsh-invest-order-summary-row');
+    const value = el('dd', 'dsh-invest-order-summary-value');
+    row.append(el('dt', 'dsh-invest-order-summary-key', label), value);
+    return { row, value };
+  };
+
+  const totalRow = summaryRow(text('订单价值', 'Order value'));
+  const totalEl = totalRow.value;
+  totalEl.dataset['testid'] = 'order-panel-total';
+  const availableRow = summaryRow(text('可用', 'Available'));
+  const availableEl = availableRow.value;
+  availableEl.dataset['testid'] = 'order-panel-available';
+  const positionRow = summaryRow(text('当前仓位', 'Position'));
+  const positionEl = positionRow.value;
+  const runRow = summaryRow('Run');
+  const runEl = runRow.value;
+  runEl.classList.add('dsh-invest-order-run');
+  summaryList.append(totalRow.row, availableRow.row, positionRow.row, runRow.row);
+  summaryEl.append(summaryHead, summaryList);
 
   const status = el('p', 'dsh-invest-order-status');
   status.dataset['testid'] = 'order-panel-status';
@@ -417,23 +464,25 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   approvalActions.append(approveButton, rejectButton);
   approval.append(approvalTitle, approvalSummary, approvalCountdown, approvalActions);
 
-  const connect = el('div', 'dsh-invest-order-connect');
-  connect.dataset['testid'] = 'order-panel-connect-wrap';
-  connect.hidden = true;
-  const connectTitle = el('strong', 'dsh-invest-order-connect-title', text('连接交易账户', 'Connect a trading account'));
-  const connectDesc = el('span', 'dsh-invest-order-connect-desc', text('账户在「设置 → 交易账户」里创建；连接后这里就能下单。', 'Create an account in Settings → Trading accounts; then you can place orders here.'));
-  const connectButton = button(text('打开交易设置', 'Open trading settings'), 'dsh-invest-order-connect-button', () => { options.openSettings?.(); });
+  const footer = el('div', 'dsh-invest-order-footer');
+  const connectButton = button(text('连接 Binance', 'Connect Binance'), 'dsh-invest-order-connect-button', () => { options.openSettings?.(); });
   connectButton.dataset['testid'] = 'order-panel-connect';
-  connect.append(connectTitle, connectDesc, connectButton);
+  const submit = el('button', 'dsh-invest-order-submit');
+  submit.type = 'button';
+  submit.dataset['testid'] = 'order-panel-submit';
+  submit.addEventListener('click', () => { void submitOrder(); });
+  footer.append(connectButton, submit);
 
-  const form = el('div', 'dsh-invest-order-form');
-  form.append(sides, types, priceField, qtyField, percents, meta, status, approval, submit);
+  const scroll = el('div', 'dsh-invest-order-scroll');
+  scroll.append(head, accountRow, accountHint, types, sides, priceCard, amountCard, percents, sliderRow);
+  const bottom = el('div', 'dsh-invest-order-bottom');
+  bottom.append(status, approval, summaryEl, footer);
+  root.append(scroll, bottom);
 
-  root.append(head, accountField, accountHint, runEl, form, connect);
   /*
    * Vela 的 panel body 自带 8px padding 和它自己的主题底色。下单面板要像 Binance
    * 一样铺满整列,所以把 body 的内边距/底色接管掉,并给祖先 panel 一个只作用于
-   * 本面板的类(标题栏也跟着变暗)。
+   * 本面板的类(标题栏也跟着走主题色)。
    */
   options.body.style.padding = '0';
   options.body.style.overflow = 'hidden';
@@ -441,46 +490,15 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   panelShell?.classList.add('dsh-invest-order-panel');
   options.body.append(root);
 
-  /**
-   * 把标的同步到最新的上下文。
-   *
-   * Vela 在面板 mount 时可能还没有活动 cell,`ctx.symbol` 是空串;等真正的图表
-   * 起来后它才有值。所以每次画/下单前都再读一次,而不是只信 mount 那一刻。
-   */
-  function refreshSymbol(): void {
-    // 面板可能先于 Vela 的活动 cell 挂载;此时 `ctx.symbol` 的 getter 会抛。
-    let live = '';
-    try { live = ctx.symbol; } catch { /* 还没有活动 cell */ }
-    let market: string | undefined;
-    try { market = chartSource?.market?.symbol; } catch { /* 还没有活动 cell */ }
-    const next = typeof live === 'string' && live !== ''
-      ? live
-      : (typeof market === 'string' ? market : '');
-    if (next === '' || next === currentSymbol) return;
-    currentSymbol = next;
-    instrumentId = instrumentOfSymbol(next);
-    price = '';
-    priceDirty = false;
-    lastPrice = undefined;
-    pending = undefined;
-    confirming = false;
-    stopTimer();
-    if (!accountTouched && accounts.length > 0) {
-      const nextAccount = defaultAccountFor(accounts, next)?.id;
-      if (nextAccount !== accountId) {
-        accountId = nextAccount;
-        void load();
-      }
-    }
-  }
-
   /** 当前账户。 */
   function accountOf(): TradingAccount | undefined {
     return accounts.find((item) => item.id === accountId);
   }
 
-  /** 百分比按钮:按可用资金或持仓算数量。 */
-  function usePercent(percent: number): void {
+  /** 百分比/滑杆:按可用资金或持仓算数量。 */
+  function applyPercent(percent: number): void {
+    slider.value = String(percent);
+    sliderLabel.textContent = `${percent}%`;
     const priceValue = Number(price);
     if (!(priceValue > 0)) {
       error = text('先填价格。', 'Enter a price first.');
@@ -551,6 +569,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       }));
     }
     accountSelect.value = accountId ?? '';
+    accountRow.hidden = accounts.length <= 1;
+    accountSelect.disabled = accounts.length === 0;
     const account = accountOf();
     const venue = venueOfSymbol(currentSymbol).toUpperCase();
     const mismatched = account !== undefined && venue !== '' && account.executorId.toLowerCase() !== venue.toLowerCase();
@@ -562,13 +582,18 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     accountHint.hidden = accountHint.textContent === '';
   }
 
-  /** 提交按钮与两行数字。 */
+  /** 提交按钮、卡片数字与摘要。 */
   function paintComputed(): void {
     const { base, quote } = partsOf(instrumentId);
     const priceValue = Number(price);
     const qtyValue = Number(qty);
     const notional = priceValue > 0 && qtyValue > 0 ? priceValue * qtyValue : Number.NaN;
+    const account = accountOf();
+    const disabled = account === undefined;
     totalEl.textContent = formatTotal(notional);
+    amountSub.textContent = Number.isFinite(notional)
+      ? text(`≈ ${formatTotal(notional)} ${quote}`, `≈ ${formatTotal(notional)} ${quote}`)
+      : text('≈ —', '≈ —');
     if (side === 'buy') {
       availableEl.textContent = summary === undefined
         ? '—'
@@ -577,18 +602,29 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       const held = positions.find((position) => position.instrumentId === instrumentId)?.qty;
       availableEl.textContent = held === undefined ? '—' : `${formatAmount(held)}${base === '' ? '' : ` ${base}`}`;
     }
-    priceLabel.textContent = text('价格', 'Price');
-    qtyLabel.textContent = text('数量', 'Amount');
+    const held = positions.find((position) => position.instrumentId === instrumentId)?.qty;
+    positionEl.textContent = held === undefined ? '—' : `${formatAmount(held)}${base === '' ? '' : ` ${base}`}`;
+    priceLabel.textContent = text('限价', 'Limit');
+    qtyLabel.textContent = text('订单数量', 'Amount');
+    summaryKind.textContent = text('限价', 'Limit');
+    currencyText.textContent = base;
     priceUnit.textContent = quote;
     qtyUnit.textContent = base;
     if (document.activeElement !== priceInput) priceInput.value = price;
     if (document.activeElement !== qtyInput) qtyInput.value = qty;
-    lastButton.disabled = lastPrice === undefined;
+    priceInput.disabled = disabled;
+    qtyInput.disabled = disabled;
+    slider.disabled = disabled;
+    for (const percentButton of percentButtons) percentButton.disabled = disabled;
+    lastButton.disabled = disabled || lastPrice === undefined;
     const valid = priceValue > 0 && qtyValue > 0;
-    submit.disabled = api === undefined || accountOf() === undefined || busy || replayActive || pending !== undefined || !valid;
+    submit.disabled = api === undefined || account === undefined || busy || replayActive || pending !== undefined || !valid;
+    submit.hidden = accounts.length === 0 || api === undefined;
+    connectButton.hidden = accounts.length > 0 || api === undefined;
+    footer.hidden = connectButton.hidden && submit.hidden;
     if (pending !== undefined) {
       submit.textContent = text('等待审批', 'Awaiting approval');
-    } else if (accountOf()?.mode === 'live' && confirming) {
+    } else if (account?.mode === 'live' && confirming) {
       submit.textContent = text(`确认${side === 'buy' ? '买入' : '卖出'} ${base}`, `Confirm ${side === 'buy' ? 'buy' : 'sell'} ${base}`);
     } else {
       submit.textContent = text(`${side === 'buy' ? '买入' : '卖出'} ${base}`, `${side === 'buy' ? 'Buy' : 'Sell'} ${base}`);
@@ -618,6 +654,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       message = text('正在读取交易账户…', 'Loading trading accounts…');
     }
     status.textContent = message;
+    status.hidden = message === '';
     status.dataset['kind'] = kind;
   }
 
@@ -625,7 +662,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   function paint(): void {
     refreshSymbol();
     symbolEl.textContent = instrumentId === '' ? currentSymbol : instrumentId;
-    venueEl.textContent = venueOfSymbol(currentSymbol).toUpperCase() || '—';
+    const venue = venueOfSymbol(currentSymbol).toUpperCase();
+    venueEl.textContent = venue === '' ? '' : `${venue} · ${text('现货', 'Spot')}`;
     if (run === undefined) {
       runEl.textContent = text('随手单 · 下单时自动创建 Manual Run', 'Casual order · creates a Manual Run on submit');
     } else if (runKind === 'session') {
@@ -642,9 +680,6 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     paintComputed();
     paintStatus();
     paintApproval();
-    form.hidden = accounts.length === 0 || api === undefined;
-    accountField.hidden = accounts.length === 0;
-    connect.hidden = accounts.length > 0 || api === undefined;
   }
 
   /** 读账户汇总与持仓。 */
@@ -817,9 +852,15 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   async function submitOrder(): Promise<void> {
     /* v8 ignore next -- 按钮 disabled 之外的第二道闸。 */
     if (busy || replayActive || pending !== undefined) return;
+    refreshSymbol();
     const account = accountOf();
     /* v8 ignore next -- 按钮 disabled 之外的第二道闸。 */
     if (api === undefined || account === undefined) return;
+    if (instrumentId === '') {
+      error = text('还没有读到当前标的，等图表加载完再试。', 'No symbol yet; wait for the chart to load.');
+      paint();
+      return;
+    }
     const priceValue = Number(price);
     const qtyValue = Number(qty);
     if (!(priceValue > 0) || !(qtyValue > 0)) {
@@ -857,6 +898,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       } else {
         notice = text('订单已提交。', 'Order submitted.');
         qty = '';
+        slider.value = '0';
+        sliderLabel.textContent = '0%';
         confirming = false;
         pending = undefined;
         stopTimer();
@@ -888,6 +931,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
         } else {
           notice = text('订单已提交。', 'Order submitted.');
           qty = '';
+          slider.value = '0';
+          sliderLabel.textContent = '0%';
           confirming = false;
           pending = undefined;
           stopTimer();
@@ -903,6 +948,39 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     } finally {
       busy = false;
       paint();
+    }
+  }
+
+  /**
+   * 把标的同步到最新的上下文。
+   *
+   * Vela 在面板 mount 时可能还没有活动 cell,`ctx.symbol` 是空串;等真正的图表
+   * 起来后它才有值。所以每次画/下单前都再读一次,而不是只信 mount 那一刻。
+   */
+  function refreshSymbol(): void {
+    // 面板可能先于 Vela 的活动 cell 挂载;此时 `ctx.symbol` 的 getter 会抛。
+    let live = '';
+    try { live = ctx.symbol; } catch { /* 还没有活动 cell */ }
+    let market: string | undefined;
+    try { market = chartSource?.market?.symbol; } catch { /* 还没有活动 cell */ }
+    const next = typeof live === 'string' && live !== ''
+      ? live
+      : (typeof market === 'string' ? market : '');
+    if (next === '' || next === currentSymbol) return;
+    currentSymbol = next;
+    instrumentId = instrumentOfSymbol(next);
+    price = '';
+    priceDirty = false;
+    lastPrice = undefined;
+    pending = undefined;
+    confirming = false;
+    stopTimer();
+    if (!accountTouched && accounts.length > 0) {
+      const nextAccount = defaultAccountFor(accounts, next)?.id;
+      if (nextAccount !== accountId) {
+        accountId = nextAccount;
+        void load();
+      }
     }
   }
 
