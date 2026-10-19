@@ -31,6 +31,7 @@ import {
   type ResolvedColumn,
 } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
+import { byOrderThenName } from '../query.ts';
 import type { WatchlistPrefs, WatchlistSettingsStore } from '../settings.ts';
 import {
   DEFAULT_TABLE_PREFS,
@@ -127,6 +128,27 @@ function categoryLabel(t: Translate, category: string): string {
     other: 'tableSettings.catOther',
   };
   return t(keys[category] ?? 'tableSettings.catOther');
+}
+
+/**
+ * 把 `id` 挪到 `to`(越界夹回两端)。
+ *
+ * 工具栏排序与分组排序共用这一条:两处各写一遍的话,「越界夹回」与「原地不动就
+ * 不写」总有一处会漏,而漏掉后者的表现是一次空拖动也产生一次写入。
+ * @param ids - 当前顺序。
+ * @param id - 要挪的项。
+ * @param to - 目标下标(越界夹回两端)。
+ * @returns 新顺序;`id` 不在列表里或落点没变时 `undefined`(调用方据此不写)。
+ */
+function moveTo<T extends string>(ids: readonly T[], id: T, to: number): T[] | undefined {
+  const from = ids.indexOf(id);
+  if (from < 0) return undefined;
+  const target = Math.max(0, Math.min(ids.length - 1, to));
+  if (target === from) return undefined;
+  const next = [...ids];
+  next.splice(from, 1);
+  next.splice(target, 0, id);
+  return next;
 }
 
 /** 一张缩略预览(静态,只表达列顺序与密度)。 */
@@ -233,14 +255,8 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
    * @param to - 目标下标(越界夹回两端)。
    */
   const moveHotbar = (key: HotbarKey, to: number): void => {
-    const order = [...props.tablePrefs.hotbarOrder];
-    const from = order.indexOf(key);
-    if (from < 0) return;
-    const target = Math.max(0, Math.min(order.length - 1, to));
-    if (target === from) return;
-    order.splice(from, 1);
-    order.splice(target, 0, key);
-    props.onTablePrefs({ hotbarOrder: order });
+    const order = moveTo(props.tablePrefs.hotbarOrder, key, to);
+    if (order !== undefined) props.onTablePrefs({ hotbarOrder: order });
   };
 
   /** Alt+↑/↓:与列的排序同一套键位。 */
@@ -281,8 +297,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
    * 所以「看到的顺序」与「存下来的顺序」是同一件事。
    */
   const groups = useMemo(
-    () => [...(props.document?.groups ?? [])]
-      .sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name)),
+    () => [...(props.document?.groups ?? [])].sort(byOrderThenName),
     [props.document],
   );
   const countOf = (groupId: string): number =>
@@ -294,14 +309,8 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
    * @param to - 目标下标(越界夹回两端)。
    */
   const moveGroup = (id: string, to: number): void => {
-    const ids = groups.map((group) => group.id);
-    const from = ids.indexOf(id);
-    if (from < 0) return;
-    const target = Math.max(0, Math.min(ids.length - 1, to));
-    if (target === from) return;
-    ids.splice(from, 1);
-    ids.splice(target, 0, id);
-    props.onReorderGroups(ids);
+    const ids = moveTo(groups.map((group) => group.id), id, to);
+    if (ids !== undefined) props.onReorderGroups(ids);
   };
 
   /** 拖动落点:把正在拖的分组插到目标分组的位置。 */

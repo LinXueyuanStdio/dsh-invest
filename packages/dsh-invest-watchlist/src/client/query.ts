@@ -25,6 +25,20 @@ import type {
 export const GROUP_ALL = '__all__';
 
 /**
+ * 分组的显示顺序:先 `order`,同 order 按名称。
+ *
+ * 分组树、分组下拉、设置面板与「拖动排序写回的下标顺序」都读这一条 —— 四处各写
+ * 一份的话,「看到的顺序」和「存下来的顺序」会慢慢分岔,而那种分岔只在拖动之后
+ * 才看得见。
+ * @param a - 分组。
+ * @param b - 分组。
+ * @returns 比较结果(给 `Array#sort`)。
+ */
+export function byOrderThenName(a: WatchlistGroup, b: WatchlistGroup): number {
+  return (a.order - b.order) || a.name.localeCompare(b.name);
+}
+
+/**
  * 行情「实时」的边界:最后一根 bar 距现在不超过它。
  *
  * 与核心 feed 的 `QUOTE_LIVE_WINDOW_MS` 是**同一个数**,但这边不 import 那个常量:

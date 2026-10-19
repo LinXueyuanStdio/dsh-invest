@@ -3243,8 +3243,11 @@ describe('动态分组', () => {
 });
 
 /**
- * 三个顶层分组 + 每个分组一条 membership。分组排序用例要能证明:换的只是顺序,
- * 分组 id/名称与每条自选都还是原来那条。
+ * 三个分组 + 每个分组一条 membership,其中 `g2` 是 `g1` 的子分组。分组排序用例
+ * 要能证明:换的只是顺序,分组 id/名称/父级与每条自选都还是原来那条。
+ *
+ * 嵌套是刻意的:全都 `parentId: null` 的夹具里,「父级原样保留」这条断言是空的 ——
+ * 把父级丢掉或按顺序重算都能让它通过。
  */
 function orderingDocument(): WatchlistDocument {
   return {
@@ -3254,7 +3257,7 @@ function orderingDocument(): WatchlistDocument {
     updatedAt: 1,
     groups: [
       { id: 'g1', name: '核心', parentId: null, order: 0 },
-      { id: 'g2', name: '科技', parentId: null, order: 1 },
+      { id: 'g2', name: '科技', parentId: 'g1', order: 1 },
       { id: 'g3', name: '能源', parentId: null, order: 2 },
     ],
     items: [
@@ -3328,7 +3331,7 @@ describe('自选分组:首先打开', () => {
     view.unmount();
   });
 
-  it('存着的分组不在了就回到全部,并把那条过期的 id 清掉', async () => {
+  it('存着的分组不在了就回到全部,但不改写存储里的 id', async () => {
     seedTablePrefs({ openGroupId: 'g-gone' });
     makeFetch(baseDocument());
     const { view } = render();
@@ -3336,8 +3339,12 @@ describe('自选分组:首先打开', () => {
 
     expect(part(view, 'group-select')?.textContent).toContain(DICT_EN['group.all']);
     expect(part(view, 'rows')?.textContent).toBe('2');
-    // 「忽略」不够:再打开一次也不该继续拿着一只已经不存在的手去指。
-    expect(readTablePrefs().openGroupId).toBe('');
+    /*
+     * 只回退,不写盘。偏好键是 origin 级共享的,而分组 id 只属于这一份文档:
+     * 这个窗口里指不到它(全局窗口读到的文档不同、或这份文档刚被替换),不代表
+     * 另一个窗口/另一次打开该丢掉自己的「首先打开」。
+     */
+    expect(readTablePrefs().openGroupId).toBe('g-gone');
     view.unmount();
   });
 
@@ -3421,11 +3428,11 @@ describe('自选分组:设置面板', () => {
     // 顺序 = 落点顺序,order = 下标。
     expect(written?.groups.map((group) => group.id)).toEqual(['g3', 'g1', 'g2']);
     expect(written?.groups.map((group) => group.order)).toEqual([0, 1, 2]);
-    // 换的只是顺序:id/名称/父级都还是原来那条。
+    // 换的只是顺序:id/名称/父级都还是原来那条(g2 仍在 g1 下面,没有因为排序变成顶层)。
     expect(written?.groups.map((group) => [group.id, group.name, group.parentId])).toEqual([
       ['g3', '能源', null],
       ['g1', '核心', null],
-      ['g2', '科技', null],
+      ['g2', '科技', 'g1'],
     ]);
     // 每条 membership 一字不动(membership id、所属分组、组内顺序都不变)。
     expect(written?.items).toEqual(orderingDocument().items);
