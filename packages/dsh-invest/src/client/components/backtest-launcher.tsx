@@ -30,6 +30,7 @@ export function BacktestLauncher({ t, api, strategy, onClose }: BacktestLauncher
   const [engines, setEngines] = useState<readonly BacktestEngineInfo[]>([]);
   const [cash, setCash] = useState('10000');
   const [timeframe, setTimeframe] = useState('1h');
+  const [source, setSource] = useState<string | undefined>(() => strategy.dataProviderIds[0]?.toUpperCase());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [result, setResult] = useState<BacktestRunResult | undefined>(undefined);
@@ -43,8 +44,10 @@ export function BacktestLauncher({ t, api, strategy, onClose }: BacktestLauncher
     return () => { cancelled = true; };
   }, [api]);
 
-  const sources = strategy.dataProviderIds.map((source) => source.toUpperCase());
-  const engine = engines.find((item) => sources.length > 0 && sources.every((source) => item.sources.includes(source)));
+  const availableSources = [...new Set(engines.flatMap((item) => item.sources))];
+  const effectiveSource = source ?? availableSources[0];
+  const sources = effectiveSource === undefined ? [] : [effectiveSource];
+  const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
   const instrument = strategy.accounts.flatMap((account) => account.limits.symbolAllowlist ?? [])[0];
   const canRun = engine !== undefined && instrument !== undefined && api.readBars !== undefined && api.runBacktest !== undefined && Number(cash) > 0;
 
@@ -78,7 +81,7 @@ export function BacktestLauncher({ t, api, strategy, onClose }: BacktestLauncher
         {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
         <dl className="dsh-invest-backtest-facts">
           <div><dt>{t('trading.backtest.engine')}</dt><dd>{engine?.label ?? t('trading.backtest.noEngine')}</dd></div>
-          <div><dt>{t('trading.backtest.sources')}</dt><dd>{sources.length === 0 ? '—' : sources.join(', ')}</dd></div>
+          <div><dt>{t('trading.backtest.sources')}</dt><dd>{availableSources.length === 0 ? '—' : <select aria-label={t('trading.backtest.sources')} value={effectiveSource} onChange={(event) => { setSource(event.target.value); }}>{availableSources.map((entry) => <option key={entry} value={entry}>{entry}</option>)}</select>}</dd></div>
           <div><dt>{t('trading.backtest.instrument')}</dt><dd>{instrument ?? '—'}</dd></div>
         </dl>
         <div className="dsh-invest-backtest-form">

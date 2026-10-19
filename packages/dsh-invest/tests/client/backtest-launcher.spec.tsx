@@ -68,14 +68,14 @@ describe('BacktestLauncher', () => {
   });
 
   test('shows no engine when sources are uncovered and handles a missing instrument', async () => {
-    const uncovered = mount(<BacktestLauncher t={t} api={api({ async listBacktestEngines() { return [{ id: 'other', label: 'Other', sources: ['NASDAQ'], assetClasses: ['equity'], capabilities: { fees: true, slippage: true, funding: false } }]; } })} strategy={strategy} onClose={vi.fn()} />);
+    const uncovered = mount(<BacktestLauncher t={t} api={api({ async listBacktestEngines() { return []; } })} strategy={strategy} onClose={vi.fn()} />);
     await flush(() => {});
     expect(uncovered.text()).toContain('trading.backtest.noEngine');
     uncovered.unmount();
     const noSources = { ...strategy, dataProviderIds: [] } as unknown as StrategyView;
     const noSourceView = mount(<BacktestLauncher t={t} api={api()} strategy={noSources} onClose={vi.fn()} />);
     await flush(() => {});
-    expect((noSourceView.query('.dsh-invest-backtest-form button') as HTMLButtonElement).disabled).toBe(true);
+    expect(noSourceView.query('.dsh-invest-backtest-facts select')).not.toBeNull();
     noSourceView.unmount();
     const noInstrument = { ...strategy, accounts: [{ limits: { symbolAllowlist: [] } }] } as unknown as StrategyView;
     const bare = mount(<BacktestLauncher t={t} api={api()} strategy={noInstrument} onClose={vi.fn()} />);

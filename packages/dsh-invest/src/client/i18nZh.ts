@@ -587,6 +587,20 @@ export const DICT_ZH = {
   'trading.metric.exposure': '敞口',
   'trading.mode.paper': '模拟盘',
   'trading.run.open': '打开',
+  'trading.backtest.title': '回测',
+  'trading.backtest.close': '关闭回测',
+  'trading.backtest.engine': '引擎',
+  'trading.backtest.noEngine': '没有引擎覆盖这组数据源',
+  'trading.backtest.sources': '数据源',
+  'trading.backtest.instrument': '标的',
+  'trading.backtest.timeframe': '周期',
+  'trading.backtest.initialCash': '初始资金',
+  'trading.backtest.run': '开始回测',
+  'trading.backtest.running': '回测中…',
+  'trading.backtest.finalEquity': '期末权益',
+  'trading.backtest.maxDrawdown': '最大回撤',
+  'trading.backtest.trades': '成交数',
+  'trading.backtest.note': '内置引擎用本地 K 线做买入持有,只用于验证链路;不是策略收益承诺。',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

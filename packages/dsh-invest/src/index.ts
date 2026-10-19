@@ -1190,7 +1190,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         path: ROUTE_PREFIX,
         handler: createInvestHandler(prefs, () => store.status, {
           documents,
-          isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
+          backtestEngines,
+        isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: (hints) => runtime.feed(hints),
           settings: (hints) => runtime.settings(hints),
           trading: tradingFor,
