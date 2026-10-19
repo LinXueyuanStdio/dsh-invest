@@ -3334,6 +3334,172 @@ const CSS = `
   text-align: center;
 }
 
+
+.dsh-invest-strategy-detail {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-strategy-card {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-strategy-card-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+}
+
+.dsh-invest-strategy-card-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dsh-invest-strategy-card-count {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 10px;
+}
+
+.dsh-invest-strategy-card-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  height: 27px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-brand-primary, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-label-on-brand, white);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-strategy-github {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 8px;
+  align-items: start;
+}
+
+.dsh-invest-strategy-files,
+.dsh-invest-strategy-about {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-strategy-repo-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+}
+
+.dsh-invest-strategy-tag {
+  margin-left: auto;
+  padding: 1px 4px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 8px;
+}
+
+.dsh-invest-strategy-file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+}
+
+.dsh-invest-strategy-file-row span:last-child {
+  margin-left: auto;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9px;
+}
+
+.dsh-invest-strategy-unavailable {
+  margin: 0;
+  padding: 8px 0 2px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.dsh-invest-strategy-about-body {
+  display: grid;
+  gap: 5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+}
+
+.dsh-invest-strategy-about-body strong {
+  font-size: 12px;
+}
+
+.dsh-invest-strategy-about-body small {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9px;
+}
+
+.dsh-invest-strategy-about-body dl {
+  display: grid;
+  gap: 5px;
+  margin: 4px 0 0;
+}
+
+.dsh-invest-strategy-about-body dl > div {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.dsh-invest-strategy-about-body dt {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9px;
+}
+
+.dsh-invest-strategy-about-body dd {
+  margin: 0;
+  text-align: right;
+  font-size: 9px;
+}
+
+.dsh-invest-strategy-account-list {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-strategy-account-list li {
+  padding: 1px 4px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  font-size: 9px;
+}
+
+@container (max-width: 420px) {
+  .dsh-invest-strategy-github {
+    grid-template-columns: 1fr;
+  }
+}
+
 .dsh-invest-trade-root {
   gap: 10px;
 }
