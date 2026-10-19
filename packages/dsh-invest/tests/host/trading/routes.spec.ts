@@ -14,7 +14,7 @@ interface CallResult {
   body: any;
 }
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string> } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -33,7 +33,7 @@ async function call(route: string, options: { method?: string; body?: unknown; r
     end(body?: string) { status = res.statusCode; text = body ?? ''; },
     get statusCodeValue() { return status; },
   };
-  const promise = handleTradingRoute(req as never, res as never, route, runtime);
+  const promise = handleTradingRoute(req as never, res as never, route, runtime, options.fetch === undefined ? {} : { fetch: options.fetch });
   if (options.rawBody !== undefined || options.body !== undefined) {
     req._events.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(options.body)));
     req._events.get('end')?.();
@@ -57,6 +57,40 @@ const account = {
 };
 
 /** 带凭据字段的 testnet 执行器；核心只内置 paper，所以由用例自己注册。 */
+describe('egress IP', () => {
+  it('returns the probed public IP', async () => {
+    const result = await call('/trading/egress-ip', {
+      fetch: async () => ({ ok: true, text: async () => JSON.stringify({ ip: '203.0.113.9' }) }) as never,
+    });
+    expect(result).toMatchObject({ status: 200, body: { ip: '203.0.113.9' } });
+  });
+
+  it('accepts an IPv6 egress address', async () => {
+    const result = await call('/trading/egress-ip', {
+      fetch: async () => ({ ok: true, text: async () => '2001:db8::1' }) as never,
+    });
+    expect(result).toMatchObject({ status: 200, body: { ip: '2001:db8::1' } });
+  });
+
+  it('falls back to the text source and reports failures', async () => {
+    let calls = 0;
+    const fallback = await call('/trading/egress-ip', {
+      fetch: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('first down');
+        return { ok: true, text: async () => '198.51.100.4' } as never;
+      },
+    });
+    expect(fallback).toMatchObject({ status: 200, body: { ip: '198.51.100.4' } });
+    const failed = await call('/trading/egress-ip', { fetch: async () => { throw new Error('offline'); } });
+    expect(failed).toMatchObject({ status: 502, body: { code: 'egress-ip-unavailable' } });
+  });
+
+  it('rejects non-GET', async () => {
+    await expect(call('/trading/egress-ip', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+  });
+});
+
 const simcredFields = [
   { key: 'apiKey', label: 'API Key', required: true },
   { key: 'apiSecret', label: 'API Secret', secret: true, required: true },

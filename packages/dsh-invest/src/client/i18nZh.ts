@@ -472,6 +472,14 @@ export const DICT_ZH = {
 
   'trading.account.idHint': '账户 ID 只含小写字母、数字和连字符。',
 
+  'trading.connect.ipTitle': '当前出口 IP',
+  'trading.connect.ipHint': '把这段 IP 填进 Binance API Key 的 IP 白名单。',
+  'trading.connect.ipLoading': '正在探测当前 IP…',
+  'trading.connect.ipUnavailable': '无法自动获取当前 IP。',
+  'trading.connect.copyIp': '复制 IP',
+  'trading.connect.copied': '已复制',
+  'trading.connect.retry': '重试',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
