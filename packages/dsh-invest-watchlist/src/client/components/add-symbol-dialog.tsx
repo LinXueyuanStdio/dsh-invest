@@ -197,6 +197,23 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     });
   }, [filtered, props.api, props.quotes, props.scope]);
 
+  useEffect(() => {
+    if (focusedSymbol === undefined) return;
+    const ids = venuesOf(focusedSymbol)
+      .map((row) => row.instrumentId)
+      .filter((id) => !requested.current.has(id) && quoteOf(id) === undefined);
+    if (ids.length === 0) return;
+    for (const id of ids) requested.current.add(id);
+    void props.api.quotes(props.scope, ids).then((result) => {
+      if (!result.ok) return;
+      setQuotes((current) => {
+        const next = new Map(current);
+        for (const quote of result.quotes) next.set(String(quote.instrumentId), quote);
+        return next;
+      });
+    });
+  }, [focusedSymbol, props.api, props.quotes, props.scope]);
+
   const toggle = (instrumentId: string): void => {
     setSelected((current) => {
       const next = new Set(current);
@@ -316,7 +333,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                   <Spark quote={quote} />
                   <span className="dsh-invest-watchlist-add-price">
                     <strong>{quote === undefined ? '—' : formatPrice(quote.price)}</strong>
-                    <small className={(quote?.pct ?? 0) >= 0 ? 'is-up' : 'is-down'}>
+                    <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
                       {quote === undefined ? '—' : `${formatSigned(quote.pct)}%`}
                     </small>
                   </span>
@@ -349,7 +366,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                 </div>
                 <div className="dsh-invest-watchlist-add-venues">
                   {venueRows.map((row) => {
-                    const quote = quoteOf(row.instrumentId) ?? quoteOf(`binance:${focusedSymbol.ticker}`);
+                    const quote = quoteOf(row.instrumentId);
                     const checked = selected.has(row.instrumentId);
                     return (
                       <label key={row.instrumentId} className="dsh-invest-watchlist-add-venue">
@@ -366,7 +383,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                         <Spark quote={quote} />
                         <span className="dsh-invest-watchlist-add-price">
                           <strong>{quote === undefined ? '—' : formatPrice(quote.price)}</strong>
-                          <small className={(quote?.pct ?? 0) >= 0 ? 'is-up' : 'is-down'}>
+                          <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
                             {quote === undefined ? '—' : `${formatSigned(quote.pct)}%`}
                           </small>
                         </span>
