@@ -97,6 +97,31 @@ function sortableKindOf(id: string): string {
 }
 
 /**
+ * 把列宽之和补到可用宽度。
+ *
+ * Grid 是 `table-layout: fixed`,列宽之和小于容器时右侧会留一条空白;这里让名称列
+ * 吸收差额(没有名称列时给第一列)。窄面板上列宽之和更大,保持原样由外层横向滚动。
+ * 只影响渲染宽度,不写回用户的列宽偏好。
+ * @param columns - 当前可见列。
+ * @param availableWidth - 表格外层实测宽度(px)。
+ * @returns 用于建表的列(可能是原数组)。
+ */
+export function stretchColumnsToWidth(
+  columns: readonly ResolvedColumn[],
+  availableWidth: number,
+): readonly ResolvedColumn[] {
+  if (availableWidth <= 0 || columns.length === 0) return columns;
+  const total = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
+  if (total >= availableWidth) return columns;
+  const extra = availableWidth - total;
+  const nameIndex = columns.findIndex((column) => columnKind(column.contribution.id) === 'name');
+  const stretchedIndex = nameIndex >= 0 ? nameIndex : 0;
+  return columns.map((column, index) => (index === stretchedIndex
+    ? { ...column, width: (column.width ?? 0) + extra }
+    : column));
+}
+
+/**
  * 主表。
  * @param props - 行、行情、列与回调。
  * @returns 表格容器。
@@ -111,13 +136,30 @@ export function GridTable(props: GridTableProps): ReactElement {
   /** 下一帧重写一次表头/摘要的状态(见 {@link scheduleChrome})。 */
   const chromeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [failed, setFailed] = useState(false);
+  /** 表格外层可用宽度:列宽之和不足时由名称列吸收剩余空间,避免右侧留白。 */
+  const [availableWidth, setAvailableWidth] = useState(0);
   rowsRef.current = props.rows;
   callbacksRef.current = props;
 
+  useEffect(() => {
+    const parent = containerRef.current?.parentElement;
+    if (parent === null || parent === undefined) return;
+    const measure = (): void => {
+      const width = Math.max(0, Math.floor(parent.clientWidth));
+      setAvailableWidth((previous) => (previous === width ? previous : width));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+
+  const layoutColumns = stretchColumnsToWidth(props.columns, availableWidth);
   const payload = buildGridPayload(
     props.rows,
     props.quotes,
-    props.columns,
+    layoutColumns,
     props.t,
     props.labels,
     props.locale,

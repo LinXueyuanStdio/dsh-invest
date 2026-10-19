@@ -856,6 +856,7 @@ export function installVelaExtensions(): void {
           ...(binding?.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
           ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
           onSelectSymbol: (symbol) => { ctx.setSymbol(symbol); },
+          ...(header.slot === undefined ? {} : { headerSlot: header.slot }),
         });
         let opened = false;
         return {

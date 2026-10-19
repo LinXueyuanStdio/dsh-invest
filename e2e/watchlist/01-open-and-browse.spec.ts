@@ -22,6 +22,10 @@ test.describe('US-1 打开自选并浏览行情', () => {
     await addSymbol(page, 'ETHUSDT');
 
     await expect(page.locator('tbody tr')).toHaveCount(2);
+    // 表格必须占满自己的滚动视口,不能在右侧留下未使用的空白。
+    const tableWidth = await panel.locator('.dsh-invest-watchlist-table').evaluate((element) => element.clientWidth);
+    const gridWidth = await panel.getByTestId('watchlist-grid').evaluate((element) => element.getBoundingClientRect().width);
+    expect(gridWidth).toBeGreaterThanOrEqual(tableWidth - 4);
     await expect(page.locator('thead')).toContainText(/走势|Trend/);
     await expect(page.locator('thead')).toContainText(/最新价|Last/);
     await expect(page.locator('thead')).toContainText(/24H/);

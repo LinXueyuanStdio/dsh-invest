@@ -47,8 +47,15 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await rich.locator('tbody').evaluate((element) => { element.scrollTop = 0; });
     await expect(rich.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
     await expect(rich.locator('thead')).toContainText(/走势|Trend/);
-    await expect(rich).toContainText(/自选|Watchlist/);
+    await expect(page.locator('body')).toContainText(/Watchlist|自选/);
     await expect(rich).toContainText('BTCUSDT');
+
+    // Vela 面板用宿主 header.slot 放工具栏,body 只留表格;不再叠一条自己的 chrome。
+    await expect(rich.locator('[data-testid="watchlist-toolbar"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="watchlist-toolbar"]')).not.toHaveCount(0);
+    const tableWidth = await rich.locator('.dsh-invest-watchlist-table').evaluate((element) => element.clientWidth);
+    const gridWidth = await rich.getByTestId('watchlist-grid').evaluate((element) => element.getBoundingClientRect().width);
+    expect(gridWidth).toBeGreaterThanOrEqual(tableWidth - 4);
 
     // 专门留一张「投资 tab 侧栏里的自选面板」截图,并在截图前确认面板没有被裁成一条。
     const panelBox = await rich.boundingBox();
@@ -61,7 +68,7 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     // 底部手动输入行在投资侧栏里已移除；添加走工具栏 + 的多选弹窗。
     await expect(rich.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]')).toHaveCount(0);
     await expect(rich.locator('[data-testid="detail-hint"]')).toHaveCount(0);
-    await rich.getByTestId('batch-add-button').click();
+    await page.locator('[data-testid="batch-add-button"]:visible').last().click();
     const dialog = page.getByTestId('batch-dialog');
     await expect(dialog).toBeVisible();
     await dialog.getByTestId('batch-input').fill('SOLUSDT');
@@ -77,6 +84,8 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await page.waitForTimeout(1_500);
     await expect(page.locator('body')).toContainText(/ETHUSDT\s*1h/, { timeout: 20_000 });
     await expect(page.locator('body')).toContainText(/BINANCE\.HOST/);
+    // 详情属于图表面;Vela 侧栏里不再渲染底部详情。
+    await expect(rich.locator('.dsh-invest-watchlist-detail')).toHaveCount(0);
 
     await page.screenshot({ path: testInfo.outputPath('us7-invest-rich-table.png') });
   });

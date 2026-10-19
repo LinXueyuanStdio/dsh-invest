@@ -72,6 +72,49 @@ const CSS = `
   font-size: 13px;
 }
 
+/* Vela header.slot 里的工具栏:去掉自己的边框/底色,与宿主 header 共用一行。 */
+.dsh-invest-watchlist-root.is-chrome {
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  flex: none;
+  background: transparent;
+  container-type: normal;
+}
+
+.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-toolbar {
+  height: 28px;
+  padding: 0;
+  gap: 3px;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-search {
+  min-width: 72px;
+  height: 24px;
+}
+
+.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-icon-button {
+  width: 26px;
+  height: 26px;
+}
+
+.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-group-button {
+  max-width: 118px;
+  height: 24px;
+}
+
+/* 详情在 tab/窗口里贴在表格下方;Vela 面板把它交给图表,不再在 body 里挤一行。 */
+.dsh-invest-watchlist-root.is-vela-panel .dsh-invest-watchlist-content {
+  min-height: 0;
+}
+
 .dsh-invest-watchlist-root.is-intl {
   --wl-up: #0ecb81;
   --wl-down: #f6465d;
@@ -135,9 +178,10 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   display: block;
+  flex: none;
 }
 
 .dsh-invest-watchlist-icon.is-spinning {
@@ -670,6 +714,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-grid {
+  width: 100%;
   height: 100%;
   min-height: 120px;
   --hcg-font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
@@ -1289,6 +1334,11 @@ const CSS = `
   width: 20px;
   height: 20px;
   font-size: 10px;
+}
+
+.dsh-invest-watchlist-columns .dsh-invest-watchlist-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .dsh-invest-watchlist-width {
