@@ -22,6 +22,7 @@
 | **US-5 窄屏 / 主题 / 语言** | 1024 视口 → 切深色 → 切中文 → 切回英文 → 看表头 | 窄屏出现分组下拉且仍保留「走势」；深色背景不是白底；中文 `名称 / 代码`、`走势` 与英文 `Name / Code`、`Trend` 都真的切换；`us5-narrow.png`/`us5-dark.png`/`us5-chinese.png`/`us5-english.png` |
 | **US-6 一万行长列表** | 更多 → 导入 10k JSON → 滚到底 → 搜 `TST9999` | 元信息 `10000 只`；DOM 行数 `<60`；底部命中最后一只；搜索只剩一行；`us6-10k.png` |
 | **US-8 批量加入** | 自选「+」→ 一次输入 BTC/ETH/SOL → 加入 | 一次加入 3 只且都出现在表格；`us8-batch-link.png` |
+| **US-11 动态分组入口** | 分组下拉 → 新建动态分组 → 看自然语言问句/模型/自动更新/候选池 | 入口可点；弹窗出现；模型来自宿主（或明确“没有可用模型”）；候选池是真实 Binance 目录+行情；`us11-dynamic-dialog.png` |
 | **US-7 投资 tab 里的富自选表** | 建 BTC/ETH → 切「投资」→ 打开图表侧栏「自选」→ 加 SOL → 点 ETH | 富表在图表侧栏出现；三行/走势；点 ETH 后图表标题变 `ETHUSDT 1h` 且源为 `BINANCE.HOST`；侧栏面板截图 `us7-invest-watchlist-panel.png`、`us7-invest-rich-table.png` |
 
 每个故事的 `beforeEach` 都会通过「重置自选 → 确认」回到空态，所以故事之间
@@ -33,7 +34,7 @@
 
 ```bash
 pnpm run e2e        # 构建 core/watchlist/pine，然后跑 e2e/ 下全部故事（含交易）
-DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run   # 只跑本文件这 6 个自选故事
+DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run   # 只跑本目录这些自选故事
 ```
 
 保留现场（临时 DSH_HOME / 工作区路径会打印出来）：
