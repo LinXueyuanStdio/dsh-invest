@@ -514,7 +514,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [symbolPanel, setSymbolPanel] = useState(true);
   const [resizable, setResizable] = useState(true);
   const [hotbar, setHotbar] = useState<HotbarVisibility>({
-    group: true, search: true, filter: true, columns: true, more: true,
+    group: true, search: true, filter: true, rowmode: true, columns: true, more: true,
   });
   /** `null` = 没在新建;字符串 = 正在输入的分组名。 */
   const [groupDraft, setGroupDraft] = useState<string | null>(null);

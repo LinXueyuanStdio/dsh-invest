@@ -22,15 +22,13 @@ import {
 } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
 import type { WatchlistPrefs, WatchlistSettingsStore } from '../settings.ts';
+import { DEFAULT_TABLE_PREFS, type HotbarVisibility } from '../table-prefs.ts';
 
-/** 工具栏上可显隐的控件。 */
-export interface HotbarVisibility {
-  readonly group: boolean;
-  readonly search: boolean;
-  readonly filter: boolean;
-  readonly columns: boolean;
-  readonly more: boolean;
-}
+/**
+ * 工具栏显隐的形状住在 `table-prefs.ts`(它同时决定顺序与持久化)。
+ * 这里只负责再导出一次,让旧的 `HotbarVisibility` 导入点仍然成立。
+ */
+export type { HotbarVisibility } from '../table-prefs.ts';
 
 /** 弹层 props。 */
 export interface TableSettingsProps {
@@ -349,7 +347,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('button', {
         type: 'button',
         className: 'dsh-invest-watchlist-settings-reset',
-        onClick: () => props.onHotbar({ group: true, search: true, filter: true, columns: true, more: true }),
+        onClick: () => props.onHotbar({ ...DEFAULT_TABLE_PREFS.hotbar }),
       }, t('tableSettings.resetHotbar'))),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       createElement('h4', null, t('tableSettings.controls')),
