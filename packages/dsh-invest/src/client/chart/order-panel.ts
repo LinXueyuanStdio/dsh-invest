@@ -448,8 +448,11 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
    * 起来后它才有值。所以每次画/下单前都再读一次,而不是只信 mount 那一刻。
    */
   function refreshSymbol(): void {
-    const live = ctx.symbol;
-    const market = chartSource?.market?.symbol;
+    // 面板可能先于 Vela 的活动 cell 挂载;此时 `ctx.symbol` 的 getter 会抛。
+    let live = '';
+    try { live = ctx.symbol; } catch { /* 还没有活动 cell */ }
+    let market: string | undefined;
+    try { market = chartSource?.market?.symbol; } catch { /* 还没有活动 cell */ }
     const next = typeof live === 'string' && live !== ''
       ? live
       : (typeof market === 'string' ? market : '');
@@ -952,13 +955,18 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     chartDisposers.push(source.on('replay:end', () => { replayActive = false; paint(); }));
   }
 
-  bindChart(ctx.chart);
+  /*
+   * 面板可能先于 Vela 的活动 cell 挂载:这时 `ctx.chart` 的 getter 会抛
+   * `VelaWorkspace has no active cell yet`。不能让它把整个 mount 打断 ——
+   * 先把空态/表单画出来,等 `onChart` 再来绑事件。
+   */
+  try { bindChart(ctx.chart); } catch { /* 等 onChart */ }
   paint();
   void load();
 
   return {
     onChart(chart?: unknown) {
-      bindChart(chart ?? ctx.chart);
+      try { bindChart(chart ?? ctx.chart); } catch { /* 仍然没有活动 cell */ }
       paint();
       void load();
     },
