@@ -2532,7 +2532,8 @@ const CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-account-form .dsh-invest-connect-fields {
+.dsh-invest-account-form .dsh-invest-connect-fields,
+.dsh-invest-account-form .dsh-invest-connect-ip {
   grid-column: 1 / -1;
 }
 

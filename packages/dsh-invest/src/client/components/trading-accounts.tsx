@@ -115,10 +115,74 @@ function CredentialInputs({ t, fields, values, onChange, editing, showHint = tru
   );
 }
 
+/** 当前宿主出口 IP：Binance API Key 白名单要用的地址。 */
+function EgressIpPanel({ t, api }: { t: Translate; api?: TradingApi }): ReactElement {
+  const [ip, setIp] = useState<string | undefined>(undefined);
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+
+  const probe = useCallback(async (): Promise<void> => {
+    if (api === undefined) { setLoading(false); return; }
+    setLoading(true);
+    try {
+      const result = await api.egressIp();
+      setIp(result.ip);
+    } catch {
+      setIp(undefined);
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => { void probe(); }, [probe]);
+
+  async function copy(): Promise<void> {
+    if (ip === undefined) return;
+    try {
+      await navigator.clipboard.writeText(ip);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = ip;
+      document.body.append(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => { setCopied(false); }, 2000);
+  }
+
+  return (
+    <div className="dsh-invest-connect-ip">
+      <div className="dsh-invest-connect-ip-head">
+        <span className="dsh-invest-connect-section">{t('trading.connect.ipTitle')}</span>
+        <button type="button" className="dsh-invest-connect-ip-refresh" aria-label={t('trading.connect.retry')} onClick={() => { void probe(); }} disabled={loading}>
+          <RefreshCw size={12} aria-hidden="true" />
+        </button>
+      </div>
+      {loading ? <p className="dsh-invest-connect-ip-note">{t('trading.connect.ipLoading')}</p> : null}
+      {!loading && ip === undefined ? (
+        <p className="dsh-invest-connect-ip-note">{t('trading.connect.ipUnavailable')} <button type="button" className="dsh-invest-connect-ip-link" onClick={() => { void probe(); }}>{t('trading.connect.retry')}</button></p>
+      ) : null}
+      {ip === undefined ? null : (
+        <div className="dsh-invest-connect-ip-row">
+          <code>{ip}</code>
+          <button type="button" className="dsh-invest-connect-copy" onClick={() => { void copy(); }} aria-label={t('trading.connect.copyIp')}>
+            {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+            {copied ? t('trading.connect.copied') : t('trading.connect.copyIp')}
+          </button>
+        </div>
+      )}
+      <p className="dsh-invest-connect-ip-hint">{t('trading.connect.ipHint')}</p>
+    </div>
+  );
+}
+
 /** 一个已有账户：连接状态、测试、编辑、移除。 */
-function AccountRow({ account, t, busy, executors, onTest, onRemove, onSave }: {
+function AccountRow({ account, t, api, busy, executors, onTest, onRemove, onSave }: {
   account: TradingAccount;
   t: Translate;
+  api?: TradingApi;
   busy: boolean;
   executors: readonly ExecutorInfo[];
   onTest: () => void;
@@ -230,6 +294,7 @@ function AccountRow({ account, t, busy, executors, onTest, onRemove, onSave }: {
                   <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
                 </label>
                 <CredentialInputs t={t} fields={fieldsOf(executor)} values={credentials} editing onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
+                {executor?.id === 'binance' ? <EgressIpPanel t={t} api={api} /> : null}
               </div>
             </div>
             <footer className="dsh-invest-account-dialog-foot">
@@ -262,10 +327,6 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   const [mode, setMode] = useState<TradingAccount['mode']>('paper');
   const [risk, setRisk] = useState<'autonomous' | 'human-approval'>('autonomous');
   const [credentials, setCredentials] = useState<Secrets>({});
-  const [ip, setIp] = useState<string | undefined>(undefined);
-  const [ipLoading, setIpLoading] = useState(false);
-  const [ipError, setIpError] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     if (api === undefined) { setLoading(false); return; }
@@ -284,27 +345,6 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   }, [api]);
 
   useEffect(() => { void load(); }, [load]);
-
-  const probeIp = useCallback(async (): Promise<void> => {
-    if (api === undefined) return;
-    setIpLoading(true);
-    setIpError(false);
-    try {
-      const result = await api.egressIp();
-      setIp(result.ip);
-    } catch {
-      setIp(undefined);
-      setIpError(true);
-    } finally {
-      setIpLoading(false);
-    }
-  }, [api]);
-
-  useEffect(() => {
-    if (connect?.id !== 'binance') return;
-    setCopied(false);
-    void probeIp();
-  }, [connect, probeIp]);
 
   useEffect(() => {
     if (connect === undefined) return undefined;
@@ -346,22 +386,6 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     setConnect(undefined);
     setLabel('');
     setCredentials({});
-  }
-
-  async function copyIp(): Promise<void> {
-    if (ip === undefined) return;
-    try {
-      await navigator.clipboard.writeText(ip);
-    } catch {
-      const area = document.createElement('textarea');
-      area.value = ip;
-      document.body.append(area);
-      area.select();
-      document.execCommand('copy');
-      area.remove();
-    }
-    setCopied(true);
-    window.setTimeout(() => { setCopied(false); }, 2000);
   }
 
   const autoId = suggestAccountId(label, connect?.id ?? 'account', accounts.map((account) => account.id));
@@ -419,6 +443,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                       key={account.id}
                       account={account}
                       t={t}
+                      api={api}
                       busy={busy}
                       executors={executors}
                       onTest={() => {
@@ -498,30 +523,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                 </div>
                 <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
                 <p className="dsh-invest-connect-scope">{t('trading.connect.scope')}</p>
-                {connect.id === 'binance' ? (
-                  <div className="dsh-invest-connect-ip">
-                    <div className="dsh-invest-connect-ip-head">
-                      <span className="dsh-invest-connect-section">{t('trading.connect.ipTitle')}</span>
-                      <button type="button" className="dsh-invest-connect-ip-refresh" aria-label={t('trading.connect.retry')} onClick={() => { void probeIp(); }} disabled={ipLoading}>
-                        <RefreshCw size={12} aria-hidden="true" />
-                      </button>
-                    </div>
-                    {ipLoading ? <p className="dsh-invest-connect-ip-note">{t('trading.connect.ipLoading')}</p> : null}
-                    {!ipLoading && ip === undefined ? (
-                      <p className="dsh-invest-connect-ip-note">{t('trading.connect.ipUnavailable')} <button type="button" className="dsh-invest-connect-ip-link" onClick={() => { void probeIp(); }}>{t('trading.connect.retry')}</button></p>
-                    ) : null}
-                    {ip === undefined ? null : (
-                      <div className="dsh-invest-connect-ip-row">
-                        <code>{ip}</code>
-                        <button type="button" className="dsh-invest-connect-copy" onClick={() => { void copyIp(); }} aria-label={t('trading.connect.copyIp')}>
-                          {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                          {copied ? t('trading.connect.copied') : t('trading.connect.copyIp')}
-                        </button>
-                      </div>
-                    )}
-                    <p className="dsh-invest-connect-ip-hint">{t('trading.connect.ipHint')}</p>
-                  </div>
-                ) : null}
+                {connect.id === 'binance' ? <EgressIpPanel t={t} api={api} /> : null}
               </>
             )}
             <p className="dsh-invest-connect-warning"><ShieldAlert className="dsh-invest-connect-warning-icon" size={14} aria-hidden="true" /> {t('trading.connect.warning')}</p>
