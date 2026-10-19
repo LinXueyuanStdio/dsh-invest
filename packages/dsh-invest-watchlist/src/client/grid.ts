@@ -40,6 +40,41 @@ export interface GridPayload {
   readonly columns: GridColumnOptions[];
 }
 
+/**
+ * Grid 数据里的一行分组标题。
+ *
+ * 形状刻意与 `WatchlistItem` 不重叠(`section` 字段),这样数据数组可以是
+ * `(WatchlistItem | GridSectionRow)[]`,而**不聚合时**调用方仍然直接给
+ * `WatchlistItem[]` —— 旧的调用点与用例一行都不用改。
+ */
+export interface GridSectionRow {
+  /** 段标题(已经是当前语言的文案)。 */
+  readonly section: string;
+  /** 段里的数据行数。 */
+  readonly count: number;
+}
+
+/** Grid 的一行数据:要么是一条 membership,要么是一段分组标题。 */
+export type GridRow = WatchlistItem | GridSectionRow;
+
+/**
+ * 这一行是不是分组标题。
+ * @param row - 数据行。
+ * @returns 是否分组标题。
+ */
+export function isSectionRow(row: GridRow): row is GridSectionRow {
+  return 'section' in row;
+}
+
+/**
+ * 分组标题在数据表里的**标记前缀**。
+ *
+ * Grid 只把单元格的值交给 formatter,没有「行类型」这个概念;用第一个字符区分
+ * 标题行与数据行。U+0001 不会出现在任何代码/名称里(名称/代码已经用 U+0000
+ * 拼字段),所以它不会与真实数据混淆。
+ */
+export const SECTION_MARK = '\u0001';
+
 /** hex/rgba 转义,避免注入。 */
 function escapeHtml(text: string): string {
   return text
@@ -47,6 +82,28 @@ function escapeHtml(text: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/**
+ * 分组标题的单元格 HTML。
+ *
+ * 这一格是整行**唯一**可见的单元格(其余列在 `styles.ts` 里按 `tr.is-section`
+ * 隐藏),所以它自己就是那条「全宽标签行」。
+ * @param raw - 带标记的数据值。
+ * @returns HTML。
+ */
+function sectionHtml(raw: string): string {
+  const body = raw.slice(SECTION_MARK.length);
+  const nul = body.indexOf('\u0000');
+  const label = nul < 0 ? body : body.slice(0, nul);
+  const count = nul < 0 ? '' : body.slice(nul + 1);
+  const countHtml = count === '' || count === '0'
+    ? ''
+    : `<span class="dsh-invest-watchlist-section-count">${escapeHtml(count)}</span>`;
+  return '<div class="dsh-invest-watchlist-section-head" role="presentation">'
+    + `<span class="dsh-invest-watchlist-section-label">${escapeHtml(label)}</span>`
+    + countHtml
+    + '</div>';
 }
 
 /**
@@ -443,7 +500,7 @@ function gridColumnOf(
         formatter(this: { value: unknown }) {
           // 名称/代码/市场/状态用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动
           // 生成列,额外的 `__code`/`__market` 列会变成第 10、11 列。
-          const [name = '', code = '', market = '', status = ''] = String(this.value ?? '').split('\u0000');
+          const [name = '', code = '', market = '', status = '', venues = ''] = String(this.value ?? '').split('\u0000');
           const full = code !== '' ? code : name;
           const symbol = shortTickerOf(full);
           const quote = quoteCurrencyOf(full);
@@ -451,8 +508,15 @@ function gridColumnOf(
            * 第一行是短代码(BTC),第二行保留完整代码与市场(BTCUSDT · BINANCE):
            * 既像专业行情表,又不丢 venue/计价货币。name 是标签/行情给的展示名,
            * 与代码不同时放进 title 而不是再占一行。
+           *
+           * 聚合行在第二行写「N 个交易场所」:那是**行里真实合并掉的场所数**,
+           * 不是估的;只有一个场所时不写(那与平表是同一件事)。
            */
-          const second = joinParts([full === symbol ? '' : full, market, quote]);
+          const venueCount = Number(venues);
+          const merged = venues !== '' && Number.isFinite(venueCount) && venueCount > 1
+            ? t('rowMode.venues', { n: venueCount })
+            : '';
+          const second = joinParts([full === symbol ? '' : full, market, quote, merged]);
           const statusWord = status === '' ? '' : t(quoteStatusKey(status as QuoteStatus));
           const dot = statusWord === ''
             ? ''
@@ -522,23 +586,25 @@ function gridColumnOf(
 
 /**
  * 造一张表的数据与列。
- * @param items - 已过滤/排序的 membership。
+ * @param rows - 已过滤/排序的行;可以夹分组标题行。
  * @param quotes - 行情。
  * @param columns - 解析后的列(含显隐)。
  * @param t - 翻译。
  * @param labels - 显示缓存。
  * @param locale - 插件语言(数字区域);缺省按英文区域格式化。
  * @param now - 判断行情新鲜度的时刻;缺省取系统时间。
+ * @param venueCounts - 聚合行代表的交易场所数(键是代表行 membership id)。
  * @returns 数据与 Grid 列。
  */
 export function buildGridPayload(
-  items: readonly WatchlistItem[],
+  rows: readonly GridRow[],
   quotes: ReadonlyMap<string, WatchlistQuote>,
   columns: readonly ResolvedColumn[],
   t: Translate,
   labels?: Parameters<typeof displayNameOf>[2],
   locale?: string,
   now: number = Date.now(),
+  venueCounts?: ReadonlyMap<string, number>,
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
   const kindOf = (id: string): string => (isBuiltInColumnId(id) ? columnKind(id) : '');
@@ -549,19 +615,37 @@ export function buildGridPayload(
   const pctKey = visible.find((column) => kindOf(column.contribution.id) === 'pct')?.contribution.id;
   const data: Record<string, unknown[]> = {};
   for (const column of visible) data[column.contribution.id] = [];
+  /*
+   * 分组标题只写**第一个可见列**:Grid 会为每个数据键生成一列,标题写满所有列
+   * 没有意义;样式表把该行的其余单元格隐藏,第一列自己就是那条全宽标签。
+   */
+  const firstId = visible[0]?.contribution.id;
 
-  for (const item of items) {
+  for (const row of rows) {
+    if (isSectionRow(row)) {
+      const value = `${SECTION_MARK}${row.section}\u0000${row.count}`;
+      for (const column of visible) {
+        data[column.contribution.id]?.push(column.contribution.id === firstId ? value : '');
+      }
+      continue;
+    }
+    const item = row;
     const quote = quotes.get(String(item.instrumentId));
     const display = displayNameOf(item, quote, labels);
     // 一行只判一次新鲜度:名字格的小圆点与 status 列必须是同一个答案。
     const status = quoteStatusOf(quote, now);
+    // 聚合行才写场所数(>1 时);平表没有第二个场所可数。
+    const venues = venueCounts?.get(item.id);
     for (const column of visible) {
       const id = column.contribution.id;
       const list = data[id];
       if (list === undefined) continue;
       const kind = kindOf(id);
       if (kind === 'name') {
-        list.push([display.name, display.code, display.market ?? '', status].join('\u0000'));
+        const fields = [display.name, display.code, display.market ?? '', status];
+        // 第五段只在聚合时出现:平表的名字数据形状与引入分组之前完全一样。
+        if (venues !== undefined) fields.push(String(venues));
+        list.push(fields.join('\u0000'));
       } else if (kind === 'price') {
         list.push(quote === undefined ? '—' : quote.price);
       } else if (kind === 'pct') {
@@ -591,7 +675,33 @@ export function buildGridPayload(
   }
   return {
     data,
-    columns: visible.map((column) => gridColumnOf(column, t, locale, pctKey)),
+    columns: visible.map((column, index) => {
+      const built = gridColumnOf(column, t, locale, pctKey);
+      // 分组标题只会出现在第一列的值里;只有那一列需要认标记。
+      if (index !== 0) return built;
+      const base = built.cells?.formatter;
+      const style = built.cells?.style;
+      return {
+        ...built,
+        cells: {
+          ...built.cells,
+          formatter(this: { value: unknown }) {
+            const raw = typeof this.value === 'string' ? this.value : '';
+            if (raw.startsWith(SECTION_MARK)) return sectionHtml(raw);
+            return base?.call(this as never) ?? '';
+          },
+          ...(style === undefined
+            ? {}
+            : {
+              style(this: { value: unknown; row: { data: Record<string, unknown> } }) {
+                const raw = typeof this.value === 'string' ? this.value : '';
+                // 标题行的颜色由标题自己的类决定,不要继承数字的涨跌色。
+                return raw.startsWith(SECTION_MARK) ? {} : style.call(this as never);
+              },
+            }),
+        },
+      };
+    }),
   };
 }
 
@@ -629,18 +739,21 @@ export function visibleRange(
 
 /**
  * 取可见窗口里的 instrumentId(去重)。
- * @param items - 当前视图的行。
+ *
+ * 分组标题不是标的:跳过它们,否则 store 会为一个不存在的 `undefined` 取行情。
+ * @param rows - 当前视图的行(可夹分组标题)。
  * @param range - 可见窗口。
  * @returns instrumentId 列表。
  */
 export function visibleInstrumentIds(
-  items: readonly WatchlistItem[],
+  rows: readonly GridRow[],
   range: VisibleRange,
 ): readonly string[] {
   const ids = new Set<string>();
-  for (let index = range.start; index <= range.end && index < items.length; index += 1) {
-    const item = items[index];
-    if (item !== undefined) ids.add(String(item.instrumentId));
+  for (let index = range.start; index <= range.end && index < rows.length; index += 1) {
+    const row = rows[index];
+    if (row === undefined || isSectionRow(row)) continue;
+    ids.add(String(row.instrumentId));
   }
   return [...ids];
 }

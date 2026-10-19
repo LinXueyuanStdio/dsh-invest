@@ -41,7 +41,7 @@ const columns = resolveColumns([
 /** 默认 props。 */
 function props(patch: Record<string, unknown> = {}) {
   return {
-    items: [item(0), item(1)],
+    rows: [item(0), item(1)],
     quotes: new Map(),
     columns,
     selectedId: null,
@@ -91,6 +91,34 @@ describe('GridTable', () => {
     expect(gridFake.options[0]?.credits).toMatchObject({ enabled: false });
     expect(gridFake.setColumnsCalls).toBeGreaterThan(0);
     expect(view.query('tbody tr')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('分组标题行:标 is-section、点它不选中、选中/摘要都按数据行算', async () => {
+    const onSelect = vi.fn();
+    const onVisibleRange = vi.fn();
+    const view = mount(createElement(GridTable, props({
+      rows: [{ section: 'BINANCE', count: 2 }, item(0), item(1)],
+      onSelect,
+      onVisibleRange,
+      selectedId: 'i-1',
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('tr[data-row-index="0"]')?.classList.contains('is-section')).toBe(true);
+    expect(view.query('tr[data-row-index="1"]')?.classList.contains('is-section')).toBe(false);
+    // 选中项在标题行之后:行号是 2,不是 membership 下标 1。
+    expect(view.query('tr[data-row-index="2"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(view.query('tr[data-row-index="1"]')?.getAttribute('aria-selected')).toBe('false');
+    // 点标题行不选中任何票。
+    view.query('tr[data-row-index="0"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).not.toHaveBeenCalled();
+    view.query('tr[data-row-index="2"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'i-1' }));
+    // 可见窗口只报 membership;标题行不进行情请求。
+    expect(onVisibleRange).toHaveBeenLastCalledWith(['cn:0', 'cn:1']);
+    // 读屏摘要数的是数据行(2),不是 3 行。
+    expect(view.query('[id^="grid-screen-reader-region-before-"] > div')?.textContent)
+      .toBe('surface.count:2');
     view.unmount();
   });
 
@@ -148,7 +176,7 @@ describe('GridTable', () => {
     const view = mount(createElement(GridTable, props()));
     await flush(async () => { await Promise.resolve(); });
     const before = gridFake.setColumnsCalls;
-    view.rerender(createElement(GridTable, props({ items: [item(0), item(1), item(2)] })));
+    view.rerender(createElement(GridTable, props({ rows: [item(0), item(1), item(2)] })));
     await flush(async () => { await Promise.resolve(); });
     expect(gridFake.setColumnsCalls).toBeGreaterThan(before);
     view.unmount();
@@ -329,7 +357,7 @@ describe('GridTable', () => {
     // surface 已经按排序结果把 items 交回来;Grid 不排序,行号 = 视图下标。
     view.rerender(createElement(GridTable, props({
       onSelect,
-      items: order,
+      rows: order,
       sort: { key: 'price', dir: 'desc' },
     })));
     await flush(async () => { await Promise.resolve(); });
@@ -381,23 +409,35 @@ describe('GridTable', () => {
 
   it('虚拟化揭示:选中行不在 DOM 里时调 Grid 的 scrollToRow(End/回卷与 Home)', async () => {
     const many = Array.from({ length: 10 }, (_, index) => item(index));
-    const view = mount(createElement(GridTable, props({ items: many })));
+    const view = mount(createElement(GridTable, props({ rows: many })));
     await flush(async () => { await Promise.resolve(); });
     // 只有前 3 行在 DOM 里(替身默认窗口)。
     expect(view.queryAll('tbody tr')).toHaveLength(3);
 
     // End / ↓ 回卷:最后一行(下标 9)还没渲染 → 走滚动而不是静默不动。
-    view.rerender(createElement(GridTable, props({ items: many, selectedId: 'i-9' })));
+    view.rerender(createElement(GridTable, props({ rows: many, selectedId: 'i-9' })));
     await flush(async () => { await Promise.resolve(); });
     expect(gridFake.scrollToRowCalls).toEqual([9]);
 
     // 窗口挪到底部(模拟滚动之后);Home 回到第 0 行,同样不在 DOM 里。
     gridFake.windowStart = 9;
-    view.rerender(createElement(GridTable, props({ items: [...many], selectedId: 'i-9' })));
+    view.rerender(createElement(GridTable, props({ rows: [...many], selectedId: 'i-9' })));
     await flush(async () => { await Promise.resolve(); });
-    view.rerender(createElement(GridTable, props({ items: [...many], selectedId: 'i-0' })));
+    view.rerender(createElement(GridTable, props({ rows: [...many], selectedId: 'i-0' })));
     await flush(async () => { await Promise.resolve(); });
     expect(gridFake.scrollToRowCalls).toEqual([9, 0]);
+    view.unmount();
+  });
+
+  it('虚拟化揭示:夹着分组标题行时,scrollToRow 用的是数据行号', async () => {
+    const many = Array.from({ length: 10 }, (_, index) => item(index));
+    const rows = [{ section: 'A', count: 5 }, ...many];
+    const view = mount(createElement(GridTable, props({ rows })));
+    await flush(async () => { await Promise.resolve(); });
+    view.rerender(createElement(GridTable, props({ rows, selectedId: 'i-9' })));
+    await flush(async () => { await Promise.resolve(); });
+    // 标题行占掉第 0 行:i-9 是第 10 行。
+    expect(gridFake.scrollToRowCalls).toEqual([10]);
     view.unmount();
   });
 
@@ -436,7 +476,7 @@ describe('GridTable', () => {
       view.query('[id^="grid-screen-reader-region-before-"] > div')?.textContent ?? '';
     expect(caption()).toBe('surface.count:2');
 
-    view.rerender(createElement(GridTable, props({ items: [item(0)] })));
+    view.rerender(createElement(GridTable, props({ rows: [item(0)] })));
     await flush(async () => { await Promise.resolve(); });
     expect(caption()).toBe('surface.count:1');
     view.unmount();

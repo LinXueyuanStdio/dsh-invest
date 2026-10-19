@@ -14,16 +14,16 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
   const { createElement: h } = await import('react');
   return {
     GridTable: (props: {
-      items: readonly unknown[];
+      rows: readonly unknown[];
       onSelect(item: unknown): void;
       onVisibleRange(ids: readonly string[]): void;
       onKeyDown?(event: unknown, item: unknown): void;
     }) => h('div', { 'data-testid': 'grid-stub' },
-      h('span', null, `rows:${props.items.length}`),
+      h('span', null, `rows:${props.rows.length}`),
       h('button', {
         type: 'button',
         'data-testid': 'select-first',
-        onClick: () => { if (props.items[0] !== undefined) props.onSelect(props.items[0]); },
+        onClick: () => { if (props.rows[0] !== undefined) props.onSelect(props.rows[0]); },
       }, 'select'),
       h('button', {
         type: 'button',
