@@ -2289,7 +2289,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-auto' },
       t('dynamic.autoEvery', { period: activeDynamic.intervalSec >= 86_400
         ? '24h'
-        : activeDynamic.intervalSec >= 21_600 ? '6h' : activeDynamic.intervalSec >= 3_600 ? '1h' : '15m' }))
+        : activeDynamic.intervalSec >= 21_600 ? '6h'
+          : activeDynamic.intervalSec >= 3_600 ? '1h'
+            : `${Math.max(1, Math.round(activeDynamic.intervalSec / 60))}m` }))
     : null,
   activeDynamic.lastStatus === 'error'
     ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error', title: activeDynamic.lastError },
