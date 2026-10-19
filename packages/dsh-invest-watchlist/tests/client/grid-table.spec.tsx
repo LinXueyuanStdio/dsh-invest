@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { GridTable } from '../../src/client/components/grid-table.tsx';
 import { builtInColumns, resolveColumns, type ResolvedColumn } from '../../src/client/columns.ts';
+import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { gridFake } from './helpers/grid-fake.ts';
@@ -215,6 +216,29 @@ describe('GridTable', () => {
     await flush(async () => { await Promise.resolve(); });
     const grid = view.query('[data-testid="watchlist-grid"]') as HTMLElement;
     expect(grid.style.minWidth).toBe('270px');
+    view.unmount();
+  });
+
+  it('呈现选项交给建表的列:candleColors 挂表根类,colorBySign:false 换成次要色', async () => {
+    const view = mount(createElement(GridTable, props({
+      presentation: { ...DEFAULT_GRID_PRESENTATION, colorBySign: false, candleColors: true },
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    const grid = (): HTMLElement => view.query('[data-testid="watchlist-grid"]') as HTMLElement;
+    expect(grid().classList.contains('is-candle-colors')).toBe(true);
+    /** 最近一次建表时 price 列的配色。 */
+    const priceColor = (): unknown => gridFake.options.at(-1)?.columns
+      ?.find((column) => column.id === 'price')?.cells?.style
+      ?.call({ value: 12, row: { data: {}, index: 0 }, column: { id: 'price' } });
+    expect(priceColor()).toMatchObject({ color: 'var(--wl-text-soft)' });
+
+    // 配色样式是**建表时**定下的:换呈现选项必须重建,只推数据会让颜色停在上一次。
+    const built = gridFake.instances.length;
+    view.rerender(createElement(GridTable, props({ presentation: DEFAULT_GRID_PRESENTATION })));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.instances.length).toBe(built + 1);
+    expect(grid().classList.contains('is-candle-colors')).toBe(false);
+    expect(priceColor()).toMatchObject({ color: 'var(--wl-flat)' });
     view.unmount();
   });
 

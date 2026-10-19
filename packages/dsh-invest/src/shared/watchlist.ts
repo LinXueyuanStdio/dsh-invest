@@ -217,6 +217,13 @@ export interface WatchlistQuote {
   readonly amount?: number;
   readonly turnover?: number;
   readonly vr?: number;
+  /**
+   * 资金费率(永续合约,百分数:0.01 表示 +0.01%);现货/股票没有这一项。
+   *
+   * 只有 quote source 给得出的时候才有值。缺了就显示 `—`,不按 0 画 —— 费率未知
+   * 与费率为零是两件事(前者是「没有这个市场」,后者是「此刻多空平衡」)。
+   */
+  readonly funding?: number;
   /** 分时序列(1 分钟收盘价),只取可见窗口。 */
   readonly spark?: readonly number[];
   /** 行情来源 id(`<plugin>:<local>`)。 */

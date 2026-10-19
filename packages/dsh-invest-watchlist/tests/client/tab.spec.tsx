@@ -115,7 +115,7 @@ describe('注册', () => {
     const host = makeHost();
     apply(host.ctx as never);
     expect(host.windows).toHaveLength(1);
-    expect(host.columns).toHaveLength(9);
+    expect(host.columns).toHaveLength(10);
     host.disposeAll();
     expect(host.tabs).toHaveLength(0);
     expect(host.bodies.get(WATCHLIST_TAB_ID)).toEqual([]);

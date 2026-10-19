@@ -177,6 +177,50 @@ const MISSING = '—';
 export type Sign = 'up' | 'down' | 'flat';
 
 /**
+ * 表格的**呈现**选项:只改变这张表怎么画,不改变数据。
+ *
+ * 取值来自本地面板偏好(`table-prefs.ts` 的 `TablePrefs`);这里只留表真正会用到的
+ * 五位,好让纯函数层不依赖存储。
+ */
+export interface GridPresentation {
+  /** 名字与代码不同时,在代码行里再显示完整名称。 */
+  readonly fullNames: boolean;
+  /** 价格/涨跌幅/涨跌额按涨跌上色。 */
+  readonly colorBySign: boolean;
+  /** 上色按幅度分强弱(涨得多的更显眼)。 */
+  readonly colorStrength: boolean;
+  /** 负资金费率染成下跌色。 */
+  readonly redNegativeFunding: boolean;
+  /** 用图表的烛台配色(样式层的别名,见 {@link presentationClass})。 */
+  readonly candleColors: boolean;
+}
+
+/** 默认:与引入呈现选项之前画出来的表完全一致。 */
+export const DEFAULT_GRID_PRESENTATION: GridPresentation = {
+  fullNames: false,
+  colorBySign: true,
+  colorStrength: false,
+  redNegativeFunding: false,
+  candleColors: false,
+};
+
+/** 烛台配色的表根类名(样式层的落点)。 */
+export const CANDLE_COLORS_CLASS = 'is-candle-colors';
+
+/**
+ * 呈现选项落在**表根**上的类名。
+ *
+ * 烛台配色不是一个新的宿主偏好,而是样式层的别名:开关打开时给表根挂
+ * `is-candle-colors`,样式表据此把涨跌配色切到与 K 线同源。返回**带前导空格**的
+ * 片段,调用方可以直接拼进 `className`。
+ * @param presentation - 呈现选项(缺省按默认)。
+ * @returns 类名片段(`''` 表示没有)。
+ */
+export function presentationClass(presentation: GridPresentation = DEFAULT_GRID_PRESENTATION): string {
+  return presentation.candleColors ? ` ${CANDLE_COLORS_CLASS}` : '';
+}
+
+/**
  * 数字区域(插件只有 zh/en 两套文案,数字跟着文案走)。
  *
  * 不直接用运行环境的 locale:英文界面里出现 `1.5亿`、中文界面里出现 `150M`
@@ -214,6 +258,27 @@ export function signOf(value: unknown): Sign {
   const numeric = numericOf(value);
   if (numeric === undefined || numeric === 0) return 'flat';
   return numeric > 0 ? 'up' : 'down';
+}
+
+/**
+ * 按**相对强度**取涨跌色(见 {@link GridPresentation.colorStrength})。
+ *
+ * 分母是本次载荷里最大的 pct 幅度,不是绝对涨跌幅:0.1% 对外汇是大涨、对山寨币
+ * 是没动,绝对值跨标的不可比。0 → 次要色(不上色),满格 → 纯涨跌色,中间把涨跌色
+ * 按比例混到次要色上 —— 不用 opacity,那样连文字一起淡掉。
+ * @param direction - 方向。
+ * @param magnitude - 该行的 pct 幅度(绝对值)。
+ * @param maxMagnitude - 本次载荷里最大的 pct 幅度。
+ * @returns CSS 颜色。
+ */
+function strengthColor(direction: Sign, magnitude: number, maxMagnitude: number): string {
+  if (direction === 'flat') return 'var(--wl-text-soft)';
+  const ratio = maxMagnitude > 0 ? Math.min(1, Math.abs(magnitude) / maxMagnitude) : 0;
+  if (ratio <= 0) return 'var(--wl-text-soft)';
+  if (ratio >= 1) return `var(--wl-${direction})`;
+  // 夹在 1–99:color-mix 的 0% / 100% 就是「没混」,留给上面两个分支。
+  const percent = Math.min(99, Math.max(1, Math.round(ratio * 100)));
+  return `color-mix(in srgb, var(--wl-${direction}) ${percent}%, var(--wl-text-soft))`;
 }
 
 /** 固定小数位 + 千分位;`-0` 不显示成 `-0.00`。 */
@@ -292,6 +357,7 @@ export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
   turnover: 72,
   vr: 68,
   status: 56,
+  funding: 84,
 };
 
 /**
@@ -319,6 +385,8 @@ export const COLUMN_PRIORITY: Readonly<Record<string, number>> = {
   status: 6,
   turnover: 7,
   vr: 8,
+  // 资金费率排最后:只有永续合约有,而默认隐藏(见 columns.ts 的 HIDDEN_BY_DEFAULT)。
+  funding: 9,
 };
 
 /** 注入列的默认优先级(与 `chg` 同级)。 */
@@ -437,8 +505,15 @@ function formatNumeric(kind: string, value: unknown, locale: string | undefined)
   if (kind === 'chg') return formatSigned(value, locale);
   if (kind === 'turnover') return formatCompact(value, locale, '%');
   if (kind === 'amount') return Number.isFinite(value) ? `$${formatCompact(value, locale)}` : '—';
+  // 资金费率与涨跌幅同一套符号/百分号。
+  if (kind === 'funding') return formatSigned(value, locale, '%');
   // vr
   return formatCompact(value, locale);
+}
+
+/** 这些列的符号就是涨跌方向;其余数值列(成交额/换手/量比/费率)只用次要色。 */
+function directionalKind(kind: string): boolean {
+  return kind === 'price' || kind === 'pct' || kind === 'chg';
 }
 
 /**
@@ -447,6 +522,8 @@ function formatNumeric(kind: string, value: unknown, locale: string | undefined)
  * @param t - 翻译。
  * @param locale - 插件语言(数字区域)。
  * @param pctKey - 可见的 pct 数据列在 `row.data` 里的键(内建列是全名)。
+ * @param presentation - 呈现选项(命名/配色)。
+ * @param maxMagnitude - 本次载荷里最大的 pct 幅度(强度配色的分母)。
  * @returns Grid 列选项。
  */
 function gridColumnOf(
@@ -454,7 +531,8 @@ function gridColumnOf(
   t: Translate,
   locale: string | undefined,
   pctKey: string | undefined,
-  fullNames: boolean,
+  presentation: GridPresentation,
+  maxMagnitude: number,
 ): GridColumnOptions {
   const { contribution } = column;
   const id = contribution.id;
@@ -462,7 +540,7 @@ function gridColumnOf(
   const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
   const title = typeof contribution.title === 'function' ? contribution.title() : contribution.title;
   const numericKind = kind === 'price' || kind === 'pct' || kind === 'chg'
-    || kind === 'amount' || kind === 'turnover' || kind === 'vr';
+    || kind === 'amount' || kind === 'turnover' || kind === 'vr' || kind === 'funding';
   const base: GridColumnOptions = {
     id,
     width: Math.max(column.width, columnMinWidth(id)),
@@ -518,7 +596,7 @@ function gridColumnOf(
           const merged = venues !== '' && Number.isFinite(venueCount) && venueCount > 1
             ? t('rowMode.venues', { n: venueCount })
             : '';
-          const longName = fullNames && name !== '' && name !== full && name !== symbol ? name : '';
+          const longName = presentation.fullNames && name !== '' && name !== full && name !== symbol ? name : '';
           const second = joinParts([longName, full === symbol ? '' : full, market, quote, merged]);
           const statusWord = status === '' ? '' : t(quoteStatusKey(status as QuoteStatus));
           const dot = statusWord === ''
@@ -553,7 +631,8 @@ function gridColumnOf(
       },
     };
   }
-  if (kind === 'price' || kind === 'pct' || kind === 'chg' || kind === 'amount' || kind === 'turnover' || kind === 'vr') {
+  if (kind === 'price' || kind === 'pct' || kind === 'chg' || kind === 'amount'
+    || kind === 'turnover' || kind === 'vr' || kind === 'funding') {
     return {
       ...base,
       cells: {
@@ -566,17 +645,22 @@ function gridColumnOf(
            * (不是 `__pct`,也不是价格自身),键要从那一列的贡献 id 取 —— 内建列的
            * 数据键是带命名空间的全名。pct 列被隐藏时保持中性:猜一个方向比不上色
            * 更糟。pct/chg 的方向就是它们自己的符号。
+           *
+           * 强度也取**行内 pct**:chg 是价差(量纲随标的变),跨标的不可比。
            */
-          const direction = kind === 'price'
-            ? signOf(pctKey === undefined ? undefined : this.row.data[pctKey])
-            : signOf(this.value);
-          return {
-            textAlign: 'right',
-            fontVariantNumeric: 'tabular-nums',
-            color: kind === 'price' || kind === 'pct' || kind === 'chg'
-              ? `var(--wl-${direction})`
-              : 'var(--wl-text-soft)',
-          };
+          const pctValue = pctKey === undefined ? undefined : this.row.data[pctKey];
+          const direction = kind === 'price' ? signOf(pctValue) : signOf(this.value);
+          const magnitude = numericOf(kind === 'pct' ? this.value : pctValue) ?? 0;
+          let color = 'var(--wl-text-soft)';
+          if (kind === 'funding') {
+            // 只改资金费率这一列:负费率(空头收钱)才是要提醒的那一侧。
+            if (presentation.redNegativeFunding && signOf(this.value) === 'down') color = 'var(--wl-down)';
+          } else if (directionalKind(kind) && presentation.colorBySign) {
+            color = presentation.colorStrength
+              ? strengthColor(direction, magnitude, maxMagnitude)
+              : `var(--wl-${direction})`;
+          }
+          return { textAlign: 'right', fontVariantNumeric: 'tabular-nums', color };
         },
       },
     };
@@ -592,6 +676,24 @@ function gridColumnOf(
 }
 
 /**
+ * 本次载荷里最大的 pct 幅度(强度配色的分母)。
+ * @param rows - 当前视图的行(可夹分组标题)。
+ * @param quotes - 行情。
+ * @returns 最大绝对幅度;没有行情时是 0。
+ */
+function maxPctMagnitude(rows: readonly GridRow[], quotes: ReadonlyMap<string, WatchlistQuote>): number {
+  let max = 0;
+  for (const row of rows) {
+    if (isSectionRow(row)) continue;
+    const pct = numericOf(quotes.get(String(row.instrumentId))?.pct);
+    if (pct === undefined) continue;
+    const magnitude = Math.abs(pct);
+    if (magnitude > max) max = magnitude;
+  }
+  return max;
+}
+
+/**
  * 造一张表的数据与列。
  * @param rows - 已过滤/排序的行;可以夹分组标题行。
  * @param quotes - 行情。
@@ -601,6 +703,7 @@ function gridColumnOf(
  * @param locale - 插件语言(数字区域);缺省按英文区域格式化。
  * @param now - 判断行情新鲜度的时刻;缺省取系统时间。
  * @param venueCounts - 聚合行代表的交易场所数(键是代表行 membership id)。
+ * @param presentation - 呈现选项(命名/配色);缺省是引入这一层之前的画法。
  * @returns 数据与 Grid 列。
  */
 export function buildGridPayload(
@@ -612,7 +715,7 @@ export function buildGridPayload(
   locale?: string,
   now: number = Date.now(),
   venueCounts?: ReadonlyMap<string, number>,
-  fullNames = false,
+  presentation: GridPresentation = DEFAULT_GRID_PRESENTATION,
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
   const kindOf = (id: string): string => (isBuiltInColumnId(id) ? columnKind(id) : '');
@@ -621,6 +724,8 @@ export function buildGridPayload(
    * 列是 `dsh-invest-watchlist:pct` 而不是 `pct`。
    */
   const pctKey = visible.find((column) => kindOf(column.contribution.id) === 'pct')?.contribution.id;
+  // 强度配色的分母要扫一遍全部行;关掉分强度时不必付这份成本。
+  const maxMagnitude = presentation.colorStrength ? maxPctMagnitude(rows, quotes) : 0;
   const data: Record<string, unknown[]> = {};
   for (const column of visible) data[column.contribution.id] = [];
   /*
@@ -668,6 +773,8 @@ export function buildGridPayload(
         list.push(quote?.turnover);
       } else if (kind === 'vr') {
         list.push(quote?.vr);
+      } else if (kind === 'funding') {
+        list.push(quote?.funding);
       } else if (kind === 'spark') {
         list.push(quote?.spark === undefined ? '' : quote.spark.join(','));
       } else if (kind === 'status') {
@@ -684,7 +791,7 @@ export function buildGridPayload(
   return {
     data,
     columns: visible.map((column, index) => {
-      const built = gridColumnOf(column, t, locale, pctKey, fullNames);
+      const built = gridColumnOf(column, t, locale, pctKey, presentation, maxMagnitude);
       // 分组标题只会出现在第一列的值里;只有那一列需要认标记。
       if (index !== 0) return built;
       const base = built.cells?.formatter;

@@ -1026,7 +1026,7 @@ describe('视图弹层(列)', () => {
     expect(part(view, 'sort-select')).toBeUndefined();
     expect(part(view, 'sort-dir')).toBeUndefined();
     const rows = view.queryAll('.dsh-invest-watchlist-check');
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(10);
     for (const row of rows) {
       expect(row.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
       expect(row.querySelectorAll('input[type="number"]')).toHaveLength(1);
@@ -1581,7 +1581,7 @@ describe('窄表面裁列', () => {
     view.unmount();
   });
 
-  it('自动隐藏不写回 view:缩放不发 PUT;列菜单仍有全部 9 列', async () => {
+  it('自动隐藏不写回 view:缩放不发 PUT;列菜单仍有全部 10 列', async () => {
     const fake = makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -1589,7 +1589,7 @@ describe('窄表面裁列', () => {
     await flush(() => { resize.resize(400); });
     expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
     await click(part(view, 'columns-button'));
-    expect(view.queryAll('input[type="checkbox"]')).toHaveLength(9);
+    expect(view.queryAll('input[type="checkbox"]')).toHaveLength(10);
     view.unmount();
   });
 
