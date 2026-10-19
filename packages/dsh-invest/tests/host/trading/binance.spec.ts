@@ -84,6 +84,21 @@ describe('Binance Spot executor', () => {
     await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
   });
 
+  it('cancels the remainder of a partial fill and keeps the filled qty', async () => {
+    const methods: string[] = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (_url, init) => {
+        methods.push(init?.method ?? 'GET');
+        return init?.method === 'DELETE'
+          ? reply({ status: 'CANCELED' })
+          : reply({ status: 'PARTIALLY_FILLED', executedQty: '0.005', cummulativeQuoteQty: '300' });
+      },
+    });
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({ qty: 0.005, price: 60000, notional: 300 });
+    expect(methods).toEqual(['POST', 'DELETE']);
+  });
+
   it('surfaces a Binance API error', async () => {
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
