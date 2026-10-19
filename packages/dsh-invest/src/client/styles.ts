@@ -1597,16 +1597,19 @@ const CSS = `
 }
 
 .dsh-invest-order-refresh {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
   margin-left: auto;
   width: 20px;
   height: 20px;
+  padding: 0;
   border: 0;
   border-radius: 3px;
   background: transparent;
   color: #848e9c;
   font: inherit;
-  font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
@@ -1646,7 +1649,7 @@ const CSS = `
 .dsh-invest-order-caption {
   flex: none;
   color: #848e9c;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .dsh-invest-order-account {
@@ -1656,28 +1659,28 @@ const CSS = `
   padding: 0 6px;
   border: 1px solid #2b3139;
   border-radius: 4px;
-  background: #1e2329;
+  background: #2b3139;
   color: #eaecef;
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .dsh-invest-order-hint {
   margin: 0;
   color: #fcd535;
-  font-size: 10px;
+  font-size: 10.5px;
 }
 
 .dsh-invest-order-run {
   margin: 0;
-  color: #848e9c;
-  font-size: 10px;
+  color: #9aa4b2;
+  font-size: 10.5px;
 }
 
 .dsh-invest-order-form {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .dsh-invest-order-sides {
@@ -1696,6 +1699,7 @@ const CSS = `
   background: transparent;
   color: #848e9c;
   font: inherit;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1712,18 +1716,19 @@ const CSS = `
 
 .dsh-invest-order-types {
   display: flex;
-  gap: 4px;
+  gap: 16px;
 }
 
 .dsh-invest-order-type {
-  flex: 1;
+  flex: none;
   min-height: 22px;
+  padding: 0 2px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: #848e9c;
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
   cursor: pointer;
 }
 
@@ -1745,7 +1750,7 @@ const CSS = `
 
 .dsh-invest-order-label {
   color: #848e9c;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .dsh-invest-order-input-row {
@@ -1756,7 +1761,7 @@ const CSS = `
   padding: 0 8px;
   border: 1px solid #2b3139;
   border-radius: 4px;
-  background: #1e2329;
+  background: #2b3139;
 }
 
 .dsh-invest-order-input-row:focus-within {
@@ -1770,7 +1775,7 @@ const CSS = `
   background: transparent;
   color: #eaecef;
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   outline: none;
 }
@@ -1782,7 +1787,7 @@ const CSS = `
 .dsh-invest-order-unit {
   flex: none;
   color: #848e9c;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .dsh-invest-order-last {
@@ -1791,7 +1796,7 @@ const CSS = `
   background: transparent;
   color: #fcd535;
   font: inherit;
-  font-size: 10px;
+  font-size: 10.5px;
   cursor: pointer;
 }
 
@@ -1811,9 +1816,9 @@ const CSS = `
   border: 1px solid #2b3139;
   border-radius: 4px;
   background: transparent;
-  color: #848e9c;
+  color: #9aa4b2;
   font: inherit;
-  font-size: 10px;
+  font-size: 10.5px;
   cursor: pointer;
 }
 
@@ -1837,7 +1842,7 @@ const CSS = `
 
 .dsh-invest-order-meta-key {
   color: #848e9c;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .dsh-invest-order-meta-value {
@@ -1853,7 +1858,7 @@ const CSS = `
   background: #0ecb81;
   color: #fff;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1863,7 +1868,8 @@ const CSS = `
 }
 
 .dsh-invest-order-submit:disabled {
-  opacity: 0.45;
+  background: #2b3139;
+  color: #5e6673;
   cursor: default;
 }
 
@@ -1871,7 +1877,7 @@ const CSS = `
   margin: 0;
   min-height: 1.2em;
   color: #848e9c;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .dsh-invest-order-status[data-kind="error"] {

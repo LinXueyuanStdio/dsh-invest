@@ -17,6 +17,7 @@ import type {
   TradingAccount,
   TradingRun,
 } from '../../shared/trading/index.ts';
+import { RefreshCw, createElement as lucideElement } from 'lucide';
 import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 面板语言。 */
@@ -278,7 +279,12 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   const head = el('div', 'dsh-invest-order-head');
   const symbolEl = el('span', 'dsh-invest-order-symbol');
   const venueEl = el('span', 'dsh-invest-order-venue');
-  const refreshButton = button('↻', 'dsh-invest-order-refresh', () => { void load(); });
+  const refreshButton = button('', 'dsh-invest-order-refresh', () => { void load(); });
+  const refreshIcon = lucideElement(RefreshCw);
+  refreshIcon.setAttribute('width', '13');
+  refreshIcon.setAttribute('height', '13');
+  refreshIcon.setAttribute('aria-hidden', 'true');
+  refreshButton.append(refreshIcon);
   refreshButton.dataset['testid'] = 'order-panel-refresh';
   refreshButton.setAttribute('aria-label', text('刷新账户', 'Refresh accounts'));
   refreshButton.title = text('刷新账户', 'Refresh accounts');
@@ -359,7 +365,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   qtyInput.inputMode = 'decimal';
   qtyInput.dataset['testid'] = 'order-panel-qty';
   qtyInput.setAttribute('aria-label', text('数量', 'Quantity'));
-  qtyInput.placeholder = text('数量', 'Quantity');
+  qtyInput.placeholder = text('数量', 'Amount');
   qtyInput.addEventListener('input', () => {
     qty = qtyInput.value;
     confirming = false;
@@ -559,8 +565,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       const held = positions.find((position) => position.instrumentId === instrumentId)?.qty;
       availableEl.textContent = held === undefined ? '—' : `${formatAmount(held)}${base === '' ? '' : ` ${base}`}`;
     }
-    priceLabel.textContent = text(`价格${quote === '' ? '' : ` (${quote})`}`, `Price${quote === '' ? '' : ` (${quote})`}`);
-    qtyLabel.textContent = text(`数量${base === '' ? '' : ` (${base})`}`, `Amount${base === '' ? '' : ` (${base})`}`);
+    priceLabel.textContent = text('价格', 'Price');
+    qtyLabel.textContent = text('数量', 'Amount');
     priceUnit.textContent = quote;
     qtyUnit.textContent = base;
     if (document.activeElement !== priceInput) priceInput.value = price;
@@ -606,17 +612,17 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   /** 整块重画。 */
   function paint(): void {
     refreshSymbol();
-    symbolEl.textContent = currentSymbol;
+    symbolEl.textContent = instrumentId === '' ? currentSymbol : instrumentId;
     venueEl.textContent = venueOfSymbol(currentSymbol).toUpperCase() || '—';
     if (run === undefined) {
-      runEl.textContent = text('随手单 · 下单时自动创建 Manual Run', 'Casual order · creates a Manual run on submit');
+      runEl.textContent = text('随手单 · 下单时自动创建 Manual Run', 'Casual order · creates a Manual Run on submit');
     } else if (runKind === 'session') {
       runEl.textContent = text(
         `会话 Run · ${run.name}${run.status === 'running' ? '' : ` (${run.status})`}`,
         `Session run · ${run.name}${run.status === 'running' ? '' : ` (${run.status})`}`,
       );
     } else {
-      runEl.textContent = text(`随手单 · ${run.name}`, `Casual order · ${run.name}`);
+      runEl.textContent = text(`随手单 · ${run.name} Run`, `Casual order · ${run.name} Run`);
     }
     buyButton.dataset['active'] = String(side === 'buy');
     sellButton.dataset['active'] = String(side === 'sell');
