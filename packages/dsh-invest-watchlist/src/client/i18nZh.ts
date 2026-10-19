@@ -27,9 +27,9 @@ export const DICT_ZH = {
   'surface.sourceDefault': '工作区里还没有 watchlist.json,已创建空自选。',
   'surface.count': '{n} 条',
   'surface.unique': '{n} 只',
-  /* 汇总行:英文按单复数分两条,中文两份同形(占位符必须一致,见 i18nEn)。 */
-  'summary.instrument': '{n} 只标的',
-  'summary.instruments': '{n} 只标的',
+  /* 汇总行数的是网格里的数据行(英文按单复数分两条,中文同形)。 */
+  'summary.row': '{n} 行',
+  'summary.rows': '{n} 行',
   'surface.search': '搜索代码 / 名称',
   'surface.columns': '列',
   'surface.width': '宽度',

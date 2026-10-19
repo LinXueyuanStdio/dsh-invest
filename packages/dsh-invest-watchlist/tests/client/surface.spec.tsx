@@ -13,6 +13,7 @@ import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
 import {
   DEFAULT_TABLE_PREFS,
   TABLE_PREFS_STORAGE_KEY,
+  readTablePrefs,
   writeTablePrefs,
   type HotbarKey,
 } from '../../src/client/table-prefs.ts';
@@ -416,6 +417,20 @@ function seedTablePrefs(patch: Partial<typeof DEFAULT_TABLE_PREFS> = {}): void {
   writeTablePrefs({ ...DEFAULT_TABLE_PREFS, ...patch });
 }
 
+/**
+ * 把产物样式真的挂进文档(级联断言用)。
+ *
+ * 必须在 `afterEach` 里摘掉:一个用例留下的 `<style>` 会让后面的用例拿到它没
+ * 打算测的规则,失败还会指向错误的位置。
+ */
+const injectedStyles: HTMLStyleElement[] = [];
+function injectStyles(): void {
+  const style = document.createElement('style');
+  style.textContent = WATCHLIST_CSS;
+  document.head.appendChild(style);
+  injectedStyles.push(style);
+}
+
 /** 点一下。 */
 async function click(target: Element | null | undefined): Promise<void> {
   await flush(() => {
@@ -483,6 +498,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  // 见 injectStyles:样式表不能漏到下一个用例。
+  for (const style of injectedStyles.splice(0)) style.remove();
 });
 
 describe('数据态', () => {
@@ -1029,6 +1046,34 @@ describe('Vela 面板布局', () => {
     await click(part(view, 'select-first'));
     expect(view.query('.dsh-invest-watchlist-detail')).toBeNull();
     expect(view.query('.dsh-invest-watchlist-detail-hint')).toBeNull();
+
+    view.unmount();
+    slot.remove();
+  });
+
+  it('Vela:工具栏在 chrome portal 里,hotbar 显隐必须落在那一层', async () => {
+    seedTablePrefs({ hotbar: { ...DEFAULT_TABLE_PREFS.hotbar, rowmode: false } });
+    injectStyles();
+    makeFetch();
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const { view } = render({
+      showDetail: false,
+      showDetailHint: false,
+      showAddBar: false,
+      chromeTarget: slot,
+    });
+    await flush(async () => { await Promise.resolve(); });
+
+    // 工具栏是**另一棵**根树:显隐类只挂主根的话,Vela 里的开关什么也不做。
+    const chromeRoot = slot.querySelector('.dsh-invest-watchlist-root.is-chrome');
+    expect(chromeRoot?.className).toContain('hotbar-no-rowmode');
+    const anchor = slot.querySelector('.is-rowmode-anchor');
+    expect(anchor).not.toBeNull();
+    expect(getComputedStyle(anchor as Element).display).toBe('none');
+    // 只藏这一件,与主根那条用例同一个判据。
+    expect(getComputedStyle(slot.querySelector('.is-columns-anchor') as Element).display)
+      .not.toBe('none');
 
     view.unmount();
     slot.remove();
@@ -1775,9 +1820,7 @@ describe('表格样式契约', () => {
   it('工具栏的真实级联是不换行、不右对齐(jsdom 计算样式)', async () => {
     makeFetch();
     // 把产物样式真的挂进文档:重复块/被覆盖的声明在这里才会露出来。
-    const style = document.createElement('style');
-    style.textContent = WATCHLIST_CSS;
-    document.head.appendChild(style);
+    injectStyles();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     const computed = getComputedStyle(part(view, 'watchlist-toolbar') as HTMLElement);
@@ -1785,7 +1828,6 @@ describe('表格样式契约', () => {
     expect(computed.marginLeft).toBe('0px');
     expect(computed.height).toBe('32px');
     view.unmount();
-    style.remove();
   });
 
   it('所有可点控件都有键盘焦点环', () => {
@@ -1943,6 +1985,42 @@ describe('表格设置', () => {
     expect(presentation()).toEqual({ ...DEFAULT_GRID_PRESENTATION, fullNames: true });
     view.unmount();
   });
+
+  it('改一次偏好就落盘:卸载再挂载仍是改后的值', async () => {
+    makeFetch();
+    const first = render();
+    await flush(async () => { await Promise.resolve(); });
+    /** GridTable 拿到的呈现选项(替身把它原样打印出来)。 */
+    const fullNames = (view: ReturnType<typeof mount>): boolean => (JSON.parse(
+      part(view, 'presentation')?.textContent ?? 'null',
+    ) as Record<string, boolean>)['fullNames'] ?? false;
+    expect(fullNames(first.view)).toBe(false);
+
+    await click(part(first.view, 'table-settings-button'));
+    await click([...document.querySelectorAll('button')]
+      .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
+    const toggle = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
+      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
+      ?.querySelector('input');
+    expect(toggle).not.toBeNull();
+    await click(toggle);
+    await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
+
+    /*
+     * 写盘发生在**改的那一刻**,不是卸载时:直接读存储与再读一遍模块。
+     * `setTablePrefs` 绕过 read/write 模块(比如只 setState)时这里立刻红。
+     */
+    expect(JSON.parse(localStorage.getItem(TABLE_PREFS_STORAGE_KEY) ?? '{}'))
+      .toMatchObject({ fullNames: true });
+    expect(readTablePrefs().fullNames).toBe(true);
+    expect(fullNames(first.view)).toBe(true);
+    first.view.unmount();
+
+    const second = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(fullNames(second.view)).toBe(true);
+    second.view.unmount();
+  });
 });
 
 describe('工具栏顺序与显隐', () => {
@@ -1975,9 +2053,7 @@ describe('工具栏顺序与显隐', () => {
   it('hotbar.rowmode=false:根上挂 hotbar-no-rowmode,样式表把 .is-rowmode-anchor 藏掉', async () => {
     seedTablePrefs({ hotbar: { ...DEFAULT_TABLE_PREFS.hotbar, rowmode: false } });
     // 把产物样式真的挂进文档:只断言字符串会漏掉「规则写了但选择器不匹配」。
-    const style = document.createElement('style');
-    style.textContent = WATCHLIST_CSS;
-    document.head.appendChild(style);
+    injectStyles();
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -1990,7 +2066,6 @@ describe('工具栏顺序与显隐', () => {
     // 只藏这一件:别的键不能跟着消失。
     expect(getComputedStyle(hotbarPart(view, 'columns') as Element).display).not.toBe('none');
     view.unmount();
-    style.remove();
   });
 });
 
@@ -2009,17 +2084,41 @@ describe('汇总行', () => {
     const summary = (): HTMLElement | undefined => part(view, 'summary-row');
     expect(summary()).not.toBeUndefined();
     expect(summary()?.textContent).toContain(
-      interpolate(DICT_EN['summary.instruments'], { n: 2 }),
+      interpolate(DICT_EN['summary.rows'], { n: 2 }),
+    );
+    // 状态行已经说过「N instruments」:汇总行不再把同一句说第二遍。
+    expect(summary()?.textContent).not.toContain(
+      interpolate(DICT_EN['surface.unique'], { n: 2 }),
     );
     expect(summary()?.textContent).toContain('$400M');
 
     // 只剩 g2 那一行:只数/均值/总额都换成视图里的这一只,而不是整个文档。
     await chooseGroup(view, 'g2');
     expect(summary()?.textContent).toContain(
-      interpolate(DICT_EN['summary.instrument'], { n: 1 }),
+      interpolate(DICT_EN['summary.row'], { n: 1 }),
     );
     expect(summary()?.textContent).toContain('+1.01%');
     expect(summary()?.textContent).toContain('$300M');
+    view.unmount();
+  });
+
+  it('Aggregated:汇总按折后的数据行算(一行代表多个场所)', async () => {
+    makeFetch(groupedDocument(), {
+      quoteById: {
+        'binance:BTCUSDT': { pct: 2, amount: 2e8 },
+        'hyperliquid:BTC': { pct: 1, amount: 1e8 },
+        'fx:EURUSD': { pct: 0.5, amount: 3e8 },
+      },
+    });
+    localStorage.setItem(ROW_VIEW_STORAGE_KEY, JSON.stringify({ mode: 'aggregated', group: 'none' }));
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+
+    // 4 条 membership 折成 3 行:汇总跟着**画出来的行**走,不是文档条数。
+    const summary = part(view, 'summary-row');
+    expect(summary?.textContent).toContain(interpolate(DICT_EN['summary.rows'], { n: 3 }));
+    expect(summary?.textContent).toContain('$600M');
     view.unmount();
   });
 
@@ -2054,12 +2153,26 @@ describe('图表标的按钮', () => {
     view.unmount();
   });
 
-  it('核心没有联动面时保持禁用;chartTarget=false 时干脆不画', async () => {
+  it('选中行不在当前视图里(被分组/筛选换掉)时禁用', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    // i-0 在 g1;选中它之后切到 g2,它还在文档里,但已经不在这一屏。
+    await click(part(view, 'select-first'));
+    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(false);
+    await chooseGroup(view, 'g2');
+    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(true);
+    view.unmount();
+  });
+
+  it('核心没有联动面时整个按钮不画;chartTarget=false 时同样不画', async () => {
     makeFetch();
     const { view } = render({ invest: undefined });
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'select-first'));
-    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(true);
+    // 永远禁用、点了什么都不发生的按钮比没有它更糟:没有联动面就不占位。
+    expect(view.query('[data-testid="chart-target-button"]')).toBeNull();
     view.unmount();
 
     seedTablePrefs({ chartTarget: false });
