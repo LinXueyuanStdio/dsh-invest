@@ -43,6 +43,10 @@ test.describe('US-1 打开自选并浏览行情', () => {
 
     // 点行 → 概览显示前收/开/高/低/量/额，且没有伪造盘口。
     await btc.click();
+    // 选中行不能把 spark 的 background-image 清掉(行背景只能用 background-color)。
+    const selectedSpark = await btc.evaluate((row) =>
+      [...row.querySelectorAll('td')].some((cell) => getComputedStyle(cell).backgroundImage.includes('svg')));
+    expect(selectedSpark).toBe(true);
     await expect(panel).toContainText(/概览|Overview/);
     await expect(panel).toContainText(/前收|Prev/);
     await expect(panel).toContainText(/[\d,]+\.[\d]{2}/);
