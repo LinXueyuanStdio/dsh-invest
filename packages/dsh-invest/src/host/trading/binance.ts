@@ -56,6 +56,23 @@ function numberText(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
 }
 
+interface SymbolFilters {
+  readonly stepSize?: string;
+  readonly tickSize?: string;
+  readonly minQty?: number;
+  readonly minNotional?: number;
+}
+
+/** 按交易所步长向下取整。 */
+function formatStep(value: number, step: string | undefined): string {
+  if (step === undefined) return numberText(value);
+  const unit = Number(step);
+  if (!Number.isFinite(unit) || unit <= 0) return numberText(value);
+  const decimals = (step.split('.')[1] ?? '').length;
+  const floored = Math.floor(value / unit) * unit;
+  return floored.toFixed(Math.min(decimals, 12));
+}
+
 /** 从账户里找凭据前缀。 */
 export function binanceCredentialPrefix(account: TradingAccount): string {
   const ref = account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet']?.trim();
@@ -131,6 +148,36 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     return undefined;
   }
 
+  const filterCache = new Map<string, SymbolFilters>();
+
+  async function filtersFor(account: TradingAccount, symbol: string): Promise<SymbolFilters> {
+    const key = `${account.mode}:${symbol}`;
+    const cached = filterCache.get(key);
+    if (cached !== undefined) return cached;
+    let filters: SymbolFilters = {};
+    try {
+      const body = await request(account, 'GET', '/api/v3/exchangeInfo', { symbol });
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const symbols = Array.isArray(record['symbols']) ? record['symbols'] : [];
+      const first = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+      const rows = first !== undefined && Array.isArray(first['filters']) ? first['filters'] : [];
+      for (const row of rows) {
+        if (typeof row !== 'object' || row === null) continue;
+        const filter = row as Record<string, unknown>;
+        const type = filter['filterType'];
+        if (type === 'LOT_SIZE') {
+          filters = { ...filters, ...(typeof filter['stepSize'] === 'string' ? { stepSize: filter['stepSize'] } : {}), ...(typeof filter['minQty'] === 'string' ? { minQty: Number(filter['minQty']) } : {}) };
+        }
+        if (type === 'PRICE_FILTER' && typeof filter['tickSize'] === 'string') filters = { ...filters, tickSize: filter['tickSize'] };
+        if (type === 'NOTIONAL' && typeof filter['minNotional'] === 'string') filters = { ...filters, minNotional: Number(filter['minNotional']) };
+      }
+    } catch {
+      // 拿不到 exchangeInfo 时保留旧行为,由交易所自己校验精度。
+    }
+    filterCache.set(key, filters);
+    return filters;
+  }
+
   async function tickerPrice(account: TradingAccount, asset: string): Promise<number | undefined> {
     try {
       const body = await request(account, 'GET', '/api/v3/ticker/price', { symbol: `${asset}USDT` });
@@ -149,13 +196,19 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       const credentials = credentialsOf(account);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const symbol = binanceSymbol(intent.instrumentId);
+      const filters = await filtersFor(account, symbol);
+      const quantity = formatStep(intent.qty, filters.stepSize);
+      const price = formatStep(intent.limitPrice, filters.tickSize);
+      if (Number(quantity) <= 0) throw new Error('binance-order-too-small');
+      if (filters.minQty !== undefined && Number(quantity) < filters.minQty) throw new Error('binance-order-too-small');
+      if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw new Error('binance-order-too-small');
       const body = await request(account, 'POST', '/api/v3/order', {
         symbol,
         side: intent.side.toUpperCase(),
         type: 'LIMIT',
         timeInForce: 'GTC',
-        quantity: numberText(intent.qty),
-        price: numberText(intent.limitPrice),
+        quantity,
+        price,
         newClientOrderId: intent.clientOrderId,
         newOrderRespType: 'FULL',
       }, credentials);
@@ -176,14 +229,14 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       }
       if (qty <= 0) throw new Error('binance-order-not-filled');
       const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * intent.limitPrice;
-      const price = quote / qty;
+      const fillPrice = quote / qty;
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
         instrumentId: intent.instrumentId,
         side: intent.side,
         qty,
-        price,
+        price: fillPrice,
         notional: quote,
         at: now(),
         venueOrderId: typeof record['orderId'] === 'number' ? record['orderId'] : undefined,
