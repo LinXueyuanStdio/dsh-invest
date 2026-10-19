@@ -22,6 +22,8 @@ import {
   findPriceField,
   type WatchlistColumnView,
   type WatchlistDocument,
+  type WatchlistDynamicGroup,
+  type WatchlistDynamicStatus,
   type WatchlistGroup,
   type WatchlistGroupColor,
   type WatchlistItem,
@@ -138,6 +140,62 @@ export function migrateWatchlistV1(raw: Record<string, unknown>): Record<string,
   };
 }
 
+/** 动态分组允许的状态。 */
+const DYNAMIC_STATUSES: readonly WatchlistDynamicStatus[] = ['idle', 'running', 'ok', 'error'];
+
+/** 动态分组 prompt/失败原因的字符上限。 */
+const DYNAMIC_TEXT_MAX = 4_000;
+
+/**
+ * 校验动态分组元数据。
+ * @param raw - `group.dynamic` 的原始值。
+ * @returns 规整后的动态定义,或错误字符串。
+ */
+function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { error: string } {
+  if (!isRecord(raw)) return { error: 'dynamic 必须是对象' };
+  const prompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : '';
+  if (prompt === '') return { error: 'dynamic.prompt 不能为空' };
+  if (prompt.length > DYNAMIC_TEXT_MAX) return { error: `dynamic.prompt 超过 ${DYNAMIC_TEXT_MAX} 字符` };
+  const provider = nonEmptyString(raw.provider);
+  if (provider === undefined) return { error: 'dynamic.provider 必须是非空字符串' };
+  const model = nonEmptyString(raw.model);
+  if (model === undefined) return { error: 'dynamic.model 必须是非空字符串' };
+  if (typeof raw.autoRefresh !== 'boolean') return { error: 'dynamic.autoRefresh 必须是布尔值' };
+  const intervalSec = finite(raw.intervalSec);
+  if (intervalSec === undefined || intervalSec < 60 || intervalSec > 30 * 86_400) {
+    return { error: 'dynamic.intervalSec 必须在 60 秒到 30 天之间' };
+  }
+  const lastRunAt = raw.lastRunAt === undefined ? undefined : nonNegative(raw.lastRunAt);
+  if (raw.lastRunAt !== undefined && lastRunAt === undefined) {
+    return { error: 'dynamic.lastRunAt 必须是非负数' };
+  }
+  const lastStatus = raw.lastStatus === undefined
+    ? undefined
+    : DYNAMIC_STATUSES.includes(raw.lastStatus as WatchlistDynamicStatus)
+      ? raw.lastStatus as WatchlistDynamicStatus
+      : undefined;
+  if (raw.lastStatus !== undefined && lastStatus === undefined) {
+    return { error: 'dynamic.lastStatus 不在允许集合里' };
+  }
+  const lastError = raw.lastError === undefined ? undefined : typeof raw.lastError === 'string' ? raw.lastError.slice(0, DYNAMIC_TEXT_MAX) : undefined;
+  if (raw.lastError !== undefined && lastError === undefined) return { error: 'dynamic.lastError 必须是字符串' };
+  const rationale = raw.rationale === undefined ? undefined : typeof raw.rationale === 'string' ? raw.rationale.slice(0, DYNAMIC_TEXT_MAX) : undefined;
+  if (raw.rationale !== undefined && rationale === undefined) return { error: 'dynamic.rationale 必须是字符串' };
+  return {
+    dynamic: {
+      prompt,
+      provider,
+      model,
+      autoRefresh: raw.autoRefresh,
+      intervalSec,
+      ...(lastRunAt === undefined ? {} : { lastRunAt }),
+      ...(lastStatus === undefined ? {} : { lastStatus }),
+      ...(lastError === undefined ? {} : { lastError }),
+      ...(rationale === undefined ? {} : { rationale }),
+    },
+  };
+}
+
 /**
  * 校验分组:结构、父引用、最多两级、id 唯一、环。
  * @param raw - `groups` 数组。
@@ -168,6 +226,13 @@ function parseGroups(raw: readonly unknown[]): { groups: WatchlistGroup[] } | { 
     if (color !== undefined && !GROUP_COLORS.includes(color as WatchlistGroupColor)) {
       return { error: `groups[${index}].color 不在允许集合里` };
     }
+    let dynamic: WatchlistDynamicGroup | undefined;
+    if (entry.dynamic !== undefined) {
+      const parsed = parseDynamic(entry.dynamic);
+      if ('error' in parsed) return { error: `groups[${index}].${parsed.error}` };
+      dynamic = parsed.dynamic;
+      if (parentId !== null) return { error: `groups[${index}] 动态分组必须是顶层分组` };
+    }
     const group: WatchlistGroup = {
       ...(entry as unknown as WatchlistGroup),
       id,
@@ -175,6 +240,7 @@ function parseGroups(raw: readonly unknown[]): { groups: WatchlistGroup[] } | { 
       parentId,
       order,
       ...(color === undefined ? {} : { color: color as WatchlistGroupColor }),
+      ...(dynamic === undefined ? {} : { dynamic }),
     };
     groups.push(group);
     byId.set(id, group);
@@ -234,6 +300,9 @@ function parseItems(
         return { error: `items[${index}].tags 必须是字符串数组` };
       }
     }
+    if (entry.origin !== undefined && entry.origin !== 'manual' && entry.origin !== 'dynamic') {
+      return { error: `items[${index}].origin 必须是 manual 或 dynamic` };
+    }
     const pair = `${groupId}\u0000${instrumentId}`;
     if (pairs.has(pair)) {
       return { error: `items[${index}] 与同组另一条重复('${groupId}' + '${instrumentId}')` };
@@ -249,6 +318,7 @@ function parseItems(
       ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),
       ...(entry.note === undefined ? {} : { note: entry.note }),
       ...(entry.tags === undefined ? {} : { tags: entry.tags as readonly string[] }),
+      ...(entry.origin === undefined ? {} : { origin: entry.origin as 'manual' | 'dynamic' }),
       addedAt,
     });
   }

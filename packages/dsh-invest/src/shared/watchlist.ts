@@ -83,6 +83,36 @@ export const WATCHLIST_LIMITS = {
 /** 分组颜色。用语义 token,不存 hex —— hex 在宿主换主题后就不对了。 */
 export type WatchlistGroupColor = 'accent' | 'blue' | 'green' | 'red' | 'muted';
 
+/** 动态分组的最近一次运行状态。 */
+export type WatchlistDynamicStatus = 'idle' | 'running' | 'ok' | 'error';
+
+/**
+ * 动态分组的选股定义。
+ *
+ * 只存**用户意图 + 运行元数据**;选出来的 membership 仍是普通 items(带
+ * `origin: 'dynamic'`)。行情永远不落盘。
+ */
+export interface WatchlistDynamicGroup {
+  /** 自然语言选股问句。 */
+  readonly prompt: string;
+  /** 宿主 LLM 的 provider route。 */
+  readonly provider: string;
+  /** 宿主 LLM 的模型 id。 */
+  readonly model: string;
+  /** 是否按 `intervalSec` 自动重跑。 */
+  readonly autoRefresh: boolean;
+  /** 自动更新周期(秒);只在实际自动刷新时使用。 */
+  readonly intervalSec: number;
+  /** 最近一次成功/失败/开始运行的时间。 */
+  readonly lastRunAt?: number;
+  /** 最近一次运行状态。 */
+  readonly lastStatus?: WatchlistDynamicStatus;
+  /** 最近一次失败的可读原因(不存 stack)。 */
+  readonly lastError?: string;
+  /** LLM 给出的选股理由(可选,只展示)。 */
+  readonly rationale?: string;
+}
+
 /** 一个分组。最多两级;`parentId` 必须指向同文件的另一个分组。 */
 export interface WatchlistGroup {
   /** 稳定 id,不可复用。 */
@@ -95,6 +125,8 @@ export interface WatchlistGroup {
   readonly order: number;
   /** 可选颜色 token。 */
   readonly color?: WatchlistGroupColor;
+  /** 动态分组定义;普通分组没有。 */
+  readonly dynamic?: WatchlistDynamicGroup;
 }
 
 /** membership id。React key / remove / move 都用它,而不是 `instrumentId`。 */
@@ -118,6 +150,8 @@ export interface WatchlistItem {
   readonly tags?: readonly string[];
   /** 加入时间(epoch ms)。 */
   readonly addedAt: number;
+  /** 来源:用户手动加入,还是动态分组刷新写入。 */
+  readonly origin?: 'manual' | 'dynamic';
 }
 
 /**
