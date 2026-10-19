@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { Bitcoin, Check, Copy, Eye, EyeOff, Link2, RefreshCw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Bitcoin, Check, Copy, Eye, EyeOff, Link2, Pencil, RefreshCw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { DEFAULT_RISK_LIMITS, type CredentialField, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
@@ -139,6 +139,7 @@ function AccountRow({ account, t, busy, executors, onTest, onRemove, onSave }: {
   const [maxOrder, setMaxOrder] = useState(String(account.limits.maxOrderNotional));
   const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
   const [credentials, setCredentials] = useState<Secrets>({});
+  const [editing, setEditing] = useState(false);
   const executor = executors.find((item) => item.id === executorId);
 
   function changeMode(next: TradingAccount['mode']): void {
@@ -149,6 +150,33 @@ function AccountRow({ account, t, busy, executors, onTest, onRemove, onSave }: {
     setCredentials({});
   }
 
+  function save(): void {
+    onSave({
+      label,
+      mode,
+      executorId,
+      defaultRiskMode: risk,
+      limits: {
+        ...account.limits,
+        maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
+        symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+      },
+      credentials,
+    });
+    setEditing(false);
+  }
+
+  useEffect(() => {
+    if (!editing) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setEditing(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [editing]);
+
   return (
     <li className="dsh-invest-account-row">
       <div className="dsh-invest-account-row-head">
@@ -157,57 +185,60 @@ function AccountRow({ account, t, busy, executors, onTest, onRemove, onSave }: {
           <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {account.state ?? '未连接'}</span>
         </span>
         <span className="dsh-invest-trade-actions">
+          <button type="button" onClick={() => { setEditing(true); }}><Pencil size={11} aria-hidden="true" /> {t('trading.account.edit')}</button>
           <button type="button" disabled={busy} onClick={onTest}>{t('trading.account.test')}</button>
           <button type="button" disabled={busy} onClick={onRemove}>{t('trading.account.remove')}</button>
         </span>
       </div>
-      <details className="dsh-invest-account-edit">
-        <summary>{t('trading.account.edit')}</summary>
-        <div className="dsh-invest-trade-form">
-          <label className="dsh-invest-trade-field"><span>{t('trading.account.label')}</span>
-            <input aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
-          </label>
-          <label className="dsh-invest-trade-field"><span>{t('trading.account.mode')}</span>
-            <select aria-label={t('trading.account.mode')} value={mode} onChange={(event) => { changeMode(event.target.value as TradingAccount['mode']); }}>
-              <option value="paper">paper</option>
-              <option value="testnet">testnet</option>
-              <option value="live">live</option>
-            </select>
-          </label>
-          <label className="dsh-invest-trade-field"><span>{t('trading.account.executor')}</span>
-            <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); setCredentials({}); }}>
-              {executors.filter((item) => item.modes.includes(mode)).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-            </select>
-          </label>
-          <CredentialInputs t={t} fields={fieldsOf(executor)} values={credentials} editing onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
-          <label className="dsh-invest-trade-field"><span>{t('trading.account.riskMode')}</span>
-            <select aria-label={t('trading.account.riskMode')} value={risk} onChange={(event) => { setRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
-              <option value="autonomous">{t('trading.risk.autonomous')}</option>
-              <option value="human-approval">{t('trading.risk.human')}</option>
-            </select>
-          </label>
-          <label className="dsh-invest-trade-field"><span>{t('trading.account.maxOrder')}</span>
-            <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
-          </label>
-          <label className="dsh-invest-trade-field"><span>{t('trading.account.symbols')}</span>
-            <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
-          </label>
-          <button type="button" disabled={busy || !executors.some((item) => item.modes.includes(mode))} onClick={() => {
-            onSave({
-              label,
-              mode,
-              executorId,
-              defaultRiskMode: risk,
-              limits: {
-                ...account.limits,
-                maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
-                symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
-              },
-              credentials,
-            });
-          }}>{t('trading.account.save')}</button>
+      {editing ? (
+        <div className="dsh-invest-account-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setEditing(false); }}>
+          <form className="dsh-invest-account-dialog" role="dialog" aria-modal="true" aria-label={t('trading.account.edit')} onSubmit={(event) => { event.preventDefault(); save(); }}>
+            <header className="dsh-invest-account-dialog-head">
+              <span>
+                <h3>{t('trading.account.edit')}</h3>
+                <span className="dsh-invest-trade-muted">{account.label} · {account.id}</span>
+              </span>
+              <button type="button" className="dsh-invest-connect-close" aria-label={t('trading.account.cancel')} onClick={() => { setEditing(false); }}><X size={16} aria-hidden="true" /></button>
+            </header>
+            <div className="dsh-invest-account-dialog-body">
+              <div className="dsh-invest-account-form">
+                <label className="dsh-invest-trade-field"><span>{t('trading.account.label')}</span>
+                  <input aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
+                </label>
+                <label className="dsh-invest-trade-field"><span>{t('trading.account.mode')}</span>
+                  <select aria-label={t('trading.account.mode')} value={mode} onChange={(event) => { changeMode(event.target.value as TradingAccount['mode']); }}>
+                    <option value="paper">paper</option>
+                    <option value="testnet">testnet</option>
+                    <option value="live">live</option>
+                  </select>
+                </label>
+                <label className="dsh-invest-trade-field"><span>{t('trading.account.executor')}</span>
+                  <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); setCredentials({}); }}>
+                    {executors.filter((item) => item.modes.includes(mode)).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+                  </select>
+                </label>
+                <label className="dsh-invest-trade-field"><span>{t('trading.account.riskMode')}</span>
+                  <select aria-label={t('trading.account.riskMode')} value={risk} onChange={(event) => { setRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
+                    <option value="autonomous">{t('trading.risk.autonomous')}</option>
+                    <option value="human-approval">{t('trading.risk.human')}</option>
+                  </select>
+                </label>
+                <label className="dsh-invest-trade-field"><span>{t('trading.account.maxOrder')}</span>
+                  <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
+                </label>
+                <label className="dsh-invest-trade-field"><span>{t('trading.account.symbols')}</span>
+                  <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
+                </label>
+                <CredentialInputs t={t} fields={fieldsOf(executor)} values={credentials} editing onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
+              </div>
+            </div>
+            <footer className="dsh-invest-account-dialog-foot">
+              <button type="button" className="dsh-invest-account-cancel" onClick={() => { setEditing(false); }}>{t('trading.account.cancel')}</button>
+              <button type="submit" disabled={busy || !executors.some((item) => item.modes.includes(mode))}>{t('trading.account.save')}</button>
+            </footer>
+          </form>
         </div>
-      </details>
+      ) : null}
     </li>
   );
 }

@@ -16,6 +16,11 @@ test.describe('US-2 paper Run 下单闭环', () => {
   test('创建、启动、成交，并在活动页留下证据', async ({ page }, testInfo) => {
     await openTrading(page, { accounts: true });
     const account = await createPaperAccount(page);
+    const accountRow = page.locator('.dsh-invest-account-row').filter({ hasText: account }).first();
+    await accountRow.getByRole('button', { name: /编辑账户|Edit account/i }).click();
+    await expect(page.locator('.dsh-invest-account-dialog')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us2-edit-account.png'), fullPage: true });
+    await page.locator('.dsh-invest-account-dialog').locator('.dsh-invest-account-cancel').click();
     await closeSettings(page);
 
     await enterTrading(page);

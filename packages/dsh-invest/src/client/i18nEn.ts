@@ -484,6 +484,8 @@ export const DICT_EN = {
   'trading.connect.copied': 'Copied',
   'trading.connect.retry': 'Retry',
 
+  'trading.account.cancel': 'Cancel',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
