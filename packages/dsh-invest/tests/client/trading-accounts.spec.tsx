@@ -283,6 +283,29 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
+  test('closes the edit dialog from the backdrop', async () => {
+    const { api } = fakeApi({ accounts: [account()] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openEditor(view);
+    await flush(() => { (view.query('.dsh-invest-account-dialog-backdrop') as HTMLElement).click(); });
+    expect(view.query('.dsh-invest-account-dialog')).toBeNull();
+    view.unmount();
+  });
+
+  test('keeps the edit dialog open when saving fails', async () => {
+    const { api } = fakeApi({ accounts: [account()] });
+    api.updateAccount = async () => { throw new Error('save rejected'); };
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openEditor(view);
+    await flush(() => { (view.query('.dsh-invest-account-dialog button[type="submit"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(view.text()).toContain('save rejected');
+    expect(view.query('.dsh-invest-account-dialog')).not.toBeNull();
+    view.unmount();
+  });
+
   test('surfaces a non-connected probe and a load failure', async () => {
     const { api } = fakeApi({ accounts: [account()] });
     api.testAccount = async () => ({ ok: true, state: 'unauthorized' });
