@@ -276,9 +276,10 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
     if (raw === '') continue;
     const colon = raw.indexOf(':');
     const ticker = (colon < 0 ? raw : raw.slice(colon + 1)).trim().toUpperCase();
-    if (ticker === '' || seen.has(ticker)) continue;
-    seen.add(ticker);
     const venue = colon < 0 ? '' : raw.slice(0, colon).replace(/\.host$/i, '').toUpperCase();
+    const key = `${venue}:${ticker}`;
+    if (ticker === '' || seen.has(key)) continue;
+    seen.add(key);
     symbols.push({
       ticker,
       venue,
@@ -867,7 +868,7 @@ export function installVelaExtensions(): void {
         for (const symbol of matches.slice(0, 100)) {
           const row = el('button', 'dsh-invest-ext-list-row');
           row.type = 'button';
-          const active = ctx.symbol.endsWith(symbol.ticker);
+          const active = ctx.symbol === symbol.symbol || ctx.symbol === symbol.ticker;
           row.dataset['active'] = String(active);
           row.append(el('span', 'dsh-invest-ext-title', symbol.ticker));
           if (symbol.venue !== '') {
