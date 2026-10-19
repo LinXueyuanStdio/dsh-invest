@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { Bitcoin, Link2, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Bitcoin, Eye, EyeOff, Link2, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { DEFAULT_RISK_LIMITS, type CredentialField, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
@@ -57,20 +57,33 @@ function CredentialInputs({ t, fields, values, onChange, editing, showHint = tru
   editing: boolean;
   showHint?: boolean;
 }): ReactElement | null {
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   if (fields.length === 0) return null;
   return (
     <div className="dsh-invest-connect-fields">
       {fields.map((field) => (
         <label key={field.key} className="dsh-invest-connect-field">
           <span>{field.label}</span>
-          <input
-            type={field.secret === true ? 'password' : 'text'}
-            aria-label={field.label}
-            autoComplete="off"
-            placeholder={editing ? t('trading.account.credentialsSaved') : field.placeholder ?? ''}
-            value={values[field.key] ?? ''}
-            onChange={(event) => { onChange(field.key, event.target.value); }}
-          />
+          <span className="dsh-invest-connect-input-wrap">
+            <input
+              type={field.secret === true && revealed[field.key] !== true ? 'password' : 'text'}
+              aria-label={field.label}
+              autoComplete="off"
+              placeholder={editing ? t('trading.account.credentialsSaved') : field.placeholder ?? ''}
+              value={values[field.key] ?? ''}
+              onChange={(event) => { onChange(field.key, event.target.value); }}
+            />
+            {field.secret === true ? (
+              <button
+                type="button"
+                className="dsh-invest-connect-reveal"
+                aria-label={revealed[field.key] === true ? t('trading.account.hideSecret') : t('trading.account.showSecret')}
+                onClick={() => { setRevealed((current) => ({ ...current, [field.key]: current[field.key] !== true })); }}
+              >
+                {revealed[field.key] === true ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+              </button>
+            ) : null}
+          </span>
         </label>
       ))}
       {showHint ? <p className="dsh-invest-connect-hint">{t('trading.account.secretsNote')}</p> : null}
@@ -214,6 +227,17 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (connect === undefined) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      closeConnect();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [connect]);
+
   async function perform(run: () => Promise<unknown>, message: string): Promise<void> {
     setBusy(true);
     setError(undefined);
@@ -338,33 +362,53 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                 <span className="dsh-invest-connect-icon">{connect.id === 'binance' ? <Bitcoin size={20} aria-hidden="true" /> : <Wallet size={20} aria-hidden="true" />}</span>
                 <span>
                   <h3>{t('trading.connect.title', { provider: providerName(connect.id) })}</h3>
-                  <span className="dsh-invest-connect-subtitle">{providerName(connect.id)} · {connect.modes.join(' / ')}</span>
+                  <span className="dsh-invest-connect-subtitle">{providerName(connect.id)} · {mode}</span>
                 </span>
               </div>
               <button className="dsh-invest-connect-close" type="button" aria-label={t('trading.connect.close')} onClick={closeConnect}><X size={16} aria-hidden="true" /></button>
             </header>
+            <div className="dsh-invest-connect-body">
             <p className="dsh-invest-connect-note"><ShieldCheck size={14} aria-hidden="true" /> {t('trading.account.secretsNote')}</p>
-            <div className="dsh-invest-connect-grid">
+            {error === undefined ? null : <p className="dsh-invest-connect-error" role="alert">{error}</p>}
+            <div className="dsh-invest-connect-section">{t('trading.connect.accountSection')}</div>
+            <div className="dsh-invest-connect-meta">
               <label className="dsh-invest-connect-field"><span>{t('trading.account.id')}</span>
-                <input data-testid="account-id" aria-label={t('trading.account.id')} value={id} onChange={(event) => { setId(event.target.value); }} />
+                <input data-testid="account-id" aria-label={t('trading.account.id')} autoFocus placeholder={t('trading.account.idPlaceholder')} value={id} onChange={(event) => { setId(event.target.value); }} />
               </label>
               <label className="dsh-invest-connect-field"><span>{t('trading.account.label')}</span>
-                <input data-testid="account-label" aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
+                <input data-testid="account-label" aria-label={t('trading.account.label')} placeholder={t('trading.account.labelPlaceholder')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
+              </label>
+              <label className="dsh-invest-connect-field"><span>{t('trading.account.mode')}</span>
+                <select data-testid="account-mode" aria-label={t('trading.account.mode')} value={mode} onChange={(event) => {
+                  const next = event.target.value as TradingAccount['mode'];
+                  setMode(next);
+                  if (next === 'live') setRisk('human-approval');
+                }}>
+                  {connect.modes.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
               </label>
             </div>
-            <label className="dsh-invest-connect-field"><span>{t('trading.account.mode')}</span>
-              <select data-testid="account-mode" aria-label={t('trading.account.mode')} value={mode} onChange={(event) => {
-                const next = event.target.value as TradingAccount['mode'];
-                setMode(next);
-                if (next === 'live') setRisk('human-approval');
-              }}>
-                {connect.modes.map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
-            </label>
-            <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
+            {fieldsOf(connect).length === 0 ? null : (
+              <>
+                <div className="dsh-invest-connect-section-head">
+                  <span className="dsh-invest-connect-section">{t('trading.connect.credentialSection')}</span>
+                  {connect.id === 'binance' ? (
+                    <a className="dsh-invest-connect-link" href={mode === 'testnet' ? 'https://testnet.binance.vision/' : 'https://www.binance.com/en/my/settings/api-management'} target="_blank" rel="noreferrer">
+                      {t('trading.connect.createKey', { provider: providerName(connect.id) })}
+                    </a>
+                  ) : null}
+                </div>
+                <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
+                <p className="dsh-invest-connect-scope">{t('trading.connect.scope')}</p>
+              </>
+            )}
             <p className="dsh-invest-connect-warning"><ShieldAlert className="dsh-invest-connect-warning-icon" size={14} aria-hidden="true" /> {t('trading.connect.warning')}</p>
-            <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy}>{t('trading.provider.connect')}</button>
-            <button type="button" className="dsh-invest-connect-later" onClick={closeConnect}>{t('trading.connect.close')}</button>
+            {mode === 'live' ? <p className="dsh-invest-connect-live"><ShieldAlert size={14} aria-hidden="true" /> {t('trading.connect.liveWarning')}</p> : null}
+            </div>
+            <footer className="dsh-invest-connect-footer">
+              <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy}>{busy ? t('trading.connect.connecting') : t('trading.provider.connect')}</button>
+              <button type="button" className="dsh-invest-connect-later" onClick={closeConnect}>{t('trading.connect.close')}</button>
+            </footer>
           </form>
         </div>
       )}

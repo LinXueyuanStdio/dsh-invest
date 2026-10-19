@@ -455,6 +455,19 @@ export const DICT_ZH = {
   'trading.connect.close': '关闭',
   'trading.connect.warning': '请为密钥开启交易权限，不要开启提现：可以提现的密钥会被拒绝。',
 
+  'trading.connect.accountSection': '账户信息',
+  'trading.connect.credentialSection': 'API 凭据',
+  'trading.connect.createKey': '在 {provider} 创建密钥 ↗',
+  'trading.connect.scope': '仅交易权限 · 建议配置 IP 白名单',
+
+  'trading.account.showSecret': '显示密钥',
+  'trading.account.hideSecret': '隐藏密钥',
+  'trading.connect.liveWarning': '实盘模式：订单默认需要逐单人工批准。',
+  'trading.connect.connecting': '连接中…',
+
+  'trading.account.idPlaceholder': '例如 binance-main',
+  'trading.account.labelPlaceholder': '例如 Binance 主账户',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

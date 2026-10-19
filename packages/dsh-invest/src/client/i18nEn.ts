@@ -459,6 +459,19 @@ export const DICT_EN = {
   'trading.connect.close': 'Close',
   'trading.connect.warning': 'Enable trading for this key, never withdrawals: keys with withdrawal permission are rejected.',
 
+  'trading.connect.accountSection': 'Account',
+  'trading.connect.credentialSection': 'API credentials',
+  'trading.connect.createKey': 'Create a {provider} key ↗',
+  'trading.connect.scope': 'Trading-only key · use an IP allowlist',
+
+  'trading.account.showSecret': 'Show secret',
+  'trading.account.hideSecret': 'Hide secret',
+  'trading.connect.liveWarning': 'Live mode: orders require human approval by default.',
+  'trading.connect.connecting': 'Connecting…',
+
+  'trading.account.idPlaceholder': 'e.g. binance-main',
+  'trading.account.labelPlaceholder': 'e.g. Binance main',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',

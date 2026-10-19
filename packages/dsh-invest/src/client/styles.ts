@@ -2487,12 +2487,14 @@ const CSS = `
 }
 
 .dsh-invest-connect-modal {
-  width: min(470px, 100%);
+  width: min(490px, 100%);
+  container-type: inline-size;
   max-height: calc(100vh - 40px);
-  overflow-y: auto;
-  display: grid;
-  gap: 14px;
-  padding: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
   border-radius: 16px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   background: var(--dsw-alias-bg-layer-1, #1b1b1f);
@@ -2504,6 +2506,7 @@ const CSS = `
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  padding: 20px 20px 0;
 }
 
 .dsh-invest-connect-title {
@@ -2528,6 +2531,14 @@ const CSS = `
   margin: 0;
   font-size: 17px;
   line-height: 1.25;
+}
+
+.dsh-invest-connect-body {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 20px 14px;
 }
 
 .dsh-invest-connect-subtitle {
@@ -2571,16 +2582,64 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
+.dsh-invest-connect-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-state-error-primary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+  font-size: 11px;
+}
+
 .dsh-invest-connect-note svg,
 .dsh-invest-connect-warning svg {
   flex: none;
   margin-top: 1px;
 }
 
-.dsh-invest-connect-grid {
+.dsh-invest-connect-section {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-connect-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-connect-link {
+  color: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary, inherit));
+  font-size: 10.5px;
+  text-decoration: none;
+}
+
+.dsh-invest-connect-link:hover {
+  text-decoration: underline;
+}
+
+.dsh-invest-connect-meta {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1.05fr 1.05fr 0.8fr;
   gap: 10px;
+}
+
+.dsh-invest-connect-scope {
+  margin: -6px 0 0;
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+@container (max-width: 420px) {
+  .dsh-invest-connect-meta {
+    grid-template-columns: 1fr;
+  }
 }
 
 .dsh-invest-connect-fields {
@@ -2595,6 +2654,37 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
+.dsh-invest-connect-input-wrap {
+  position: relative;
+  display: block;
+}
+
+.dsh-invest-connect-reveal {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-connect-reveal:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-connect-input-wrap input {
+  padding-right: 38px;
+}
+
 .dsh-invest-connect-field input,
 .dsh-invest-connect-field select {
   width: 100%;
@@ -2606,6 +2696,11 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
   font: inherit;
   font-size: 12px;
+}
+
+.dsh-invest-connect-field input::placeholder {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  opacity: 0.7;
 }
 
 .dsh-invest-connect-field input:focus,
@@ -2636,6 +2731,28 @@ const CSS = `
   font-size: 11px;
   line-height: 1.5;
   color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-connect-live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--dsw-alias-state-error-secondary, currentColor);
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-state-error-primary, inherit);
+  font-size: 11px;
+}
+
+.dsh-invest-connect-footer {
+  display: grid;
+  gap: 5px;
+  flex: none;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
 .dsh-invest-connect-submit {
