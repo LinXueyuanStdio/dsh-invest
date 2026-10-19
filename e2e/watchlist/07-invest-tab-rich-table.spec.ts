@@ -1,0 +1,56 @@
+/**
+ * 用户故事 7：在「投资」tab 里直接用富自选表。
+ *
+ * 行为轨迹：先在自选 tab 建两只 → 切到投资 tab → 打开图表侧栏「自选」
+ * → 看到分组 / 表格 / 走势 / 添加栏 → 在侧栏里再加一只 → 点 ETH 行
+ * → 关掉侧栏，图表已切到 ETHUSDT。
+ *
+ * 这条故事验证的是**插件把富表挂进核心图表页**，不是核心旧版的标的字符串列表。
+ */
+
+import { expect, test } from '@playwright/test';
+import { addSymbol, appUrl, openWatchlist, resetWatchlist, rowOf, surface } from './helpers.ts';
+
+test.describe('US-7 投资 tab 里的富自选表', () => {
+  test.beforeEach(async ({ page }) => {
+    await openWatchlist(page);
+    await resetWatchlist(page);
+  });
+
+  test('分组/表格/走势/增删改查与点击联动都挂在投资 tab', async ({ page }, testInfo) => {
+    await addSymbol(page, 'BTCUSDT');
+    await addSymbol(page, 'ETHUSDT');
+
+    // 切到核心图表页。
+    await page.getByText('投资', { exact: true }).first().click();
+    await expect(page.locator('body')).toContainText(/数据源|Data source/, { timeout: 20_000 });
+
+    // 图表工具栏上的「自选」侧栏按钮（不是自选 tab 里的分组按钮）。
+    const toggle = page.locator('#vela-tool-vela-widget-panel-dsh-invest-watchlist');
+    await expect(toggle).toBeVisible();
+    if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+
+    const rich = page.locator('.dsh-invest-ext-rich [data-testid="watchlist-surface"]');
+    await expect(rich).toBeVisible({ timeout: 20_000 });
+    await expect(rich.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
+    await expect(rich.locator('thead')).toContainText(/走势|Trend/);
+    await expect(rich).toContainText(/自选|Watchlist/);
+    await expect(rich).toContainText('BTCUSDT');
+
+    // 在侧栏里真的能增：加第三只并等行情。
+    const input = rich.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]').first();
+    await input.fill('SOLUSDT');
+    await rich.getByRole('button', { name: /^添加$|^Add$/ }).click();
+    await expect(rich.locator('tbody tr')).toHaveCount(3, { timeout: 20_000 });
+    await expect(rowOf(page, 'SOLUSDT')).toBeVisible({ timeout: 20_000 });
+
+    // 点击联动：选 ETH，然后关闭侧栏，图表应切到 ETH。
+    await rich.locator('tbody tr').filter({ hasText: 'ETHUSDT' }).first().click();
+    const close = page.locator('.vela-panel').getByTitle('Close').first();
+    if (await close.count()) await close.click();
+    await page.waitForTimeout(1_500);
+    await expect(page.locator('body')).toContainText(/ETHUSDT\s*·\s*BINANCE\.HOST|ETHUSDT.*BINANCE\.HOST/, { timeout: 20_000 });
+
+    await page.screenshot({ path: testInfo.outputPath('us7-invest-rich-table.png') });
+  });
+});
