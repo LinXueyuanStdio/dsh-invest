@@ -1717,17 +1717,18 @@ describe('表格样式契约', () => {
 
 
 describe('批量加入', () => {
-  it('+ 打开多行输入,一次 PUT 加入多个代码并去重', async () => {
+  it('+ 打开多选器,一次 PUT 加入多个市场', async () => {
     const fake = makeFetch();
     const { view, onNotify } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     const dialog = document.querySelector('[data-testid="batch-dialog"]');
     expect(dialog).not.toBeNull();
-    const input = document.querySelector('[data-testid="batch-input"]');
-    expect(input).not.toBeNull();
-    await typeIntoTextarea(input!, 'ETHUSDT\nSOLUSDT, ETHUSDT');
-    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const rows = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
+    expect(rows.length).toBeGreaterThan(1);
+    await click(rows[0]?.querySelector('input[type="checkbox"]'));
+    await click(rows[1]?.querySelector('input[type="checkbox"]'));
     const submit = document.querySelector('[data-testid="batch-submit"]') as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
     await click(submit);
@@ -1737,8 +1738,8 @@ describe('批量加入', () => {
       ops: [{
         kind: 'add',
         items: [
+          { instrumentId: 'binance:BTCUSDT', groupId: 'g1' },
           { instrumentId: 'binance:ETHUSDT', groupId: 'g1' },
-          { instrumentId: 'binance:SOLUSDT', groupId: 'g1' },
         ],
       }],
     });
