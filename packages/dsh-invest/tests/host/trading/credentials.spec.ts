@@ -58,6 +58,7 @@ describe('account credentials', () => {
     });
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.createAccount(parsed.value, 0, { apiKey: 'key-value', apiSecret: 'super-secret' });
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'account.credentials-updated' && JSON.stringify(entry).includes('apiKey') && !JSON.stringify(entry).includes('key-value'))).toBe(true);
     const snapshot = await runtime.accounts.read();
     expect(JSON.stringify(snapshot)).not.toContain('super-secret');
     expect(JSON.stringify(snapshot)).not.toContain('key-value');
