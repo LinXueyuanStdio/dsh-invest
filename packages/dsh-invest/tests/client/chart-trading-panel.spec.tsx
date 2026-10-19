@@ -1,0 +1,178 @@
+import { describe, expect, test } from 'vitest';
+import { ChartTradingPanel } from '../../src/client/components/chart-trading-panel.tsx';
+import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
+import { flush, mount } from './helpers/kit.ts';
+
+const t = (key: string): string => key;
+const account = (id: string, label: string) => ({
+  id, label, executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [],
+  createdAt: 0, updatedAt: 0,
+}) as never;
+const summary = { cash: 1000, positionsValue: 0, equity: 1000, pnl: 2, dayPnl: 1 };
+const position = { instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 100, markPrice: 110, notional: 11 };
+const run = { id: 'r1', accountId: 'a1', portfolioId: 'p1', name: 'run', slug: 'run', executionMode: 'paper', status: 'running', riskMode: 'autonomous', sessionId: '', riskPolicies: [] } as never;
+const portfolio = { id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'], revision: 1 };
+
+function state(accounts: readonly unknown[], runs: readonly unknown[] = [run]): TradingState {
+  return {
+    accounts: { items: accounts, revision: 1 },
+    portfolios: { items: [portfolio], revision: 1 },
+    runs,
+  } as unknown as TradingState;
+}
+
+function fakeApi(options: {
+  state?: TradingState;
+  summary?: unknown;
+  positions?: readonly unknown[];
+  orders?: readonly unknown[];
+  triggers?: readonly unknown[];
+  records?: ReadonlyArray<Record<string, unknown>>;
+  failState?: boolean;
+  failAccount?: boolean;
+} = {}): TradingApi {
+  return {
+    async readState() { if (options.failState === true) throw new Error('state down'); return options.state ?? state([]); },
+    async accountSummary() { if (options.failAccount === true) throw new Error('summary down'); return options.summary ?? summary; },
+    async accountPositions() { return options.positions ?? []; },
+    async openOrders() { return options.orders ?? []; },
+    async listTriggers() { return options.triggers ?? []; },
+    async readRunJournal() { return { records: options.records ?? [], lastSeq: 0, badTail: false }; },
+  } as unknown as TradingApi;
+}
+
+function render(api: TradingApi | undefined = fakeApi()) {
+  let connects = 0;
+  let settings = 0;
+  const view = mount(<ChartTradingPanel t={t} {...(api === undefined ? {} : { api })} onConnect={() => { connects += 1; }} onSettings={() => { settings += 1; }} />);
+  return { view, connects: () => connects, settings: () => settings };
+}
+
+describe('ChartTradingPanel', () => {
+  test('renders the empty connect state, tabs, collapse and actions', async () => {
+    const { view, connects, settings } = render();
+    await flush(() => {});
+    expect(view.query('[data-testid="chart-trading-panel"]')).not.toBeNull();
+    expect(view.query('[data-testid="chart-trading-connect"]')).not.toBeNull();
+    for (const tab of ['balance', 'positions', 'orders', 'algos', 'trades', 'orderHistory', 'portfolios']) {
+      expect(view.query(`[data-testid="chart-trading-tab-${tab}"]`)).not.toBeNull();
+    }
+    await flush(() => { (view.query('[data-testid="chart-trading-connect"]') as HTMLButtonElement).click(); });
+    expect(connects()).toBe(1);
+    await flush(() => { (view.query('[aria-label="chart.trading.settings"]') as HTMLButtonElement).click(); });
+    expect(settings()).toBe(1);
+    await flush(() => { (view.query('[data-testid="chart-trading-collapse"]') as HTMLButtonElement).click(); });
+    expect(view.query('.dsh-invest-chart-trading-body')).toBeNull();
+    await flush(() => { (view.query('[data-testid="chart-trading-collapse"]') as HTMLButtonElement).click(); });
+    expect(view.query('.dsh-invest-chart-trading-body')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('renders balances, positions, orders, algos, portfolios and journals', async () => {
+    const records = [
+      { type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } },
+      { type: 'fill', fill: { clientOrderId: 'c1' } },
+      { type: 'order-resolved', clientOrderId: 'c2' },
+    ];
+    const api = fakeApi({
+      state: state([account('a1', 'Paper'), account('a2', 'Paper 2')]),
+      positions: [position],
+      orders: [{ id: 'o1', symbol: 'BTCUSDT', side: 'BUY', status: 'NEW' }, {}],
+      triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }],
+      records,
+    });
+    const { view } = render(api);
+    await flush(() => {});
+    expect(view.text()).toContain('1000.00');
+    const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
+    await flush(() => { tabs('positions').click(); });
+    expect(view.text()).toContain('BTC/USDT');
+    await flush(() => { tabs('orders').click(); });
+    expect(view.text()).toContain('o1');
+    await flush(() => { tabs('algos').click(); });
+    expect(view.text()).toContain('price.cross');
+    await flush(() => { tabs('trades').click(); });
+    expect(view.text()).toContain('intent');
+    await flush(() => { tabs('orderHistory').click(); });
+    expect(view.text()).toContain('fill');
+    await flush(() => { tabs('portfolios').click(); });
+    expect(view.text()).toContain('Main');
+    const select = view.query('select[aria-label="chart.trading.account"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(select, 'a2');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flush(() => {});
+    expect(view.text()).toContain('Paper 2');
+    await flush(() => { (view.query('button[aria-label="chart.trading.refresh"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    view.unmount();
+  });
+
+  test('shows the run/empty states when the account has no run or data', async () => {
+    const api = fakeApi({ state: state([account('a1', 'Paper')], []), positions: [], orders: [], triggers: [], records: [] });
+    const { view } = render(api);
+    await flush(() => {});
+    const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
+    for (const [id, text] of [['positions', 'trading.positions.empty'], ['orders', 'chart.trading.runRequired'], ['algos', 'chart.trading.runRequired'], ['trades', 'chart.trading.noTrades']] as const) {
+      await flush(() => { tabs(id).click(); });
+      expect(view.text()).toContain(t(text));
+    }
+    view.unmount();
+  });
+
+  test('renders empty order/algo/portfolio states and fallback cells', async () => {
+    const base = state([account('a1', 'Paper')]);
+    const noPortfolios = { ...base, portfolios: { items: [{ ...portfolio, attachedSessionId: 'session-1' }], revision: 1 } } as unknown as TradingState;
+    const api = fakeApi({
+      state: noPortfolios,
+      orders: [],
+      triggers: [],
+      records: [{ type: 'other' }, { type: 'fill', fill: {}, intent: {} }],
+    });
+    const { view } = render(api);
+    await flush(() => {});
+    const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
+    await flush(() => { tabs('orders').click(); });
+    expect(view.text()).toContain('chart.trading.noOrders');
+    await flush(() => { tabs('algos').click(); });
+    expect(view.text()).toContain('trading.trigger.empty');
+    await flush(() => { tabs('trades').click(); });
+    expect(view.text()).toContain('fill');
+    await flush(() => { tabs('portfolios').click(); });
+    expect(view.text()).toContain('session-');
+    view.unmount();
+
+    const emptyBase = state([account('a1', 'Paper')]);
+    const emptyPortfolios = { ...emptyBase, portfolios: { items: [], revision: 1 } } as unknown as TradingState;
+    const emptyPortfolioApi = fakeApi({
+      state: emptyPortfolios,
+      triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100 }],
+    });
+    const second = render(emptyPortfolioApi);
+    await flush(() => {});
+    const secondTabs = (id: string) => second.view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
+    await flush(() => { secondTabs('algos').click(); });
+    expect(second.view.text()).toContain('—');
+    await flush(() => { secondTabs('portfolios').click(); });
+    expect(second.view.text()).toContain('chart.trading.noPortfolios');
+    second.view.unmount();
+  });
+
+  test('surfaces state and account read failures', async () => {
+    const failedApi = fakeApi();
+    failedApi.readState = async () => { throw 'state down'; };
+    const failed = render(failedApi);
+    await flush(() => {});
+    expect(failed.view.query('[data-testid="chart-trading-connect"]')).not.toBeNull();
+    failed.view.unmount();
+
+    const accountApi = fakeApi({ state: state([account('a1', 'Paper')]) });
+    accountApi.accountSummary = async () => { throw 'summary down'; };
+    const accountFailed = render(accountApi);
+    await flush(() => {});
+    expect(accountFailed.view.text()).toContain('summary down');
+    accountFailed.view.unmount();
+  });
+});

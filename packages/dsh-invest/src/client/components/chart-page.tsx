@@ -47,6 +47,7 @@ import type { SettingsApi } from '../settings-api.ts';
 import { getSessionId, getShell, type ReadResult } from '../shell.ts';
 import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
+import { ChartTradingPanel } from './chart-trading-panel.tsx';
 import { LayoutDialog } from './layout-dialog.tsx';
 import { WorkspaceMenu, type SavedWorkspace } from './workspace-menu.tsx';
 
@@ -232,6 +233,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
   /** 每次 +1 触发一次重新读取(对话框的重试入口)。 */
   const [settingsReload, setSettingsReload] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'general' | 'trading'>('general');
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutOpenRef = useRef(false);
   const [layoutPosition, setLayoutPosition] = useState<{ left: number; top: number } | undefined>(undefined);
@@ -970,7 +972,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
               <button
                 type="button"
                 className="dsh-invest-chart-guide-action"
-                onClick={() => { setDialogOpen(true); }}
+                onClick={() => { setSettingsTab('general'); setDialogOpen(true); }}
               >
                 {t('chart.action.settings')}
               </button>
@@ -995,7 +997,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
           className="dsh-invest-chart-settings"
           aria-label={t('chart.toolbar.settings')}
           title={t('chart.toolbar.settings')}
-          onClick={() => { setDialogOpen(true); }}
+          onClick={() => { setSettingsTab('general'); setDialogOpen(true); }}
         >
           <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
@@ -1038,9 +1040,16 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
         />
       ) : null}
       <div className="dsh-invest-chart-canvas" ref={canvasRef} />
+      <ChartTradingPanel
+        t={t}
+        {...(getShell()?.trading === undefined ? {} : { api: getShell()!.trading })}
+        onConnect={() => { setSettingsTab('trading'); setDialogOpen(true); }}
+        onSettings={() => { setSettingsTab('general'); setDialogOpen(true); }}
+      />
       {dialogOpen ? (
         <PreferencesDialog
           t={t}
+          initialTab={settingsTab}
           settings={settings}
           {...(settingsError === undefined ? {} : { error: settingsError })}
           onRetry={() => { setSettingsReload((count) => count + 1); }}
