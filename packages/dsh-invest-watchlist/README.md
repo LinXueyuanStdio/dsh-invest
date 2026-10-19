@@ -73,8 +73,9 @@ pnpm dev:web                                       # 重启 dsh web
 
 - 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行；模型只允许从
   请求携带的**真实候选池**里选，服务端会再校验一次，不接受模型编造的 instrumentId。
-- 候选池当前是 Binance USDT 现货：目录来自 `exchangeInfo`，价格/涨跌/成交额来自核心
-  `/watchlist/quotes`；没有行情的标的不进入候选池。
+- 候选池来自用户勾选的数据源（Binance / Coinbase / Hyperliquid 多选）：目录分别来自
+  Binance `exchangeInfo`、Coinbase `products`、Hyperliquid `meta`，价格/涨跌/成交额
+  来自核心 `/watchlist/quotes`；没有行情的标的不进入候选池。
 - 选中的标的是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items，
   不伪造行情，也不合成跨市场标的。
 - 动态分组元数据（prompt/provider/model/autoRefresh/intervalSec/lastRunAt/lastStatus）
@@ -84,7 +85,8 @@ pnpm dev:web                                       # 重启 dsh web
 - 模型调用失败时**不会**留下一个空分组（新建失败直接报错）；已存在的分组会记录
   `lastStatus: 'error'` 与可读原因。
 - 已知限制：候选池目前只有 crypto；模型默认项来自宿主，如果 provider 凭据无效，
-  弹窗会显示错误，用户需换一个模型。
+  弹窗会显示错误，用户需换一个模型。某个数据源不可达时只回退该源的真实大票，
+  不会伪造代码。
 
 ## agent tools
 

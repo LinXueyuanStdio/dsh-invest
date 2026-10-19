@@ -160,6 +160,16 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
   if (provider === undefined) return { error: 'dynamic.provider 必须是非空字符串' };
   const model = nonEmptyString(raw.model);
   if (model === undefined) return { error: 'dynamic.model 必须是非空字符串' };
+  let sources: string[] | undefined;
+  if (raw.sources !== undefined) {
+    if (!Array.isArray(raw.sources) || raw.sources.length === 0 || raw.sources.length > 8) {
+      return { error: 'dynamic.sources 必须是 1..8 个数据源 id' };
+    }
+    if (raw.sources.some((one) => nonEmptyString(one) === undefined)) {
+      return { error: 'dynamic.sources 只能包含非空字符串' };
+    }
+    sources = [...new Set(raw.sources as string[])];
+  }
   if (typeof raw.autoRefresh !== 'boolean') return { error: 'dynamic.autoRefresh 必须是布尔值' };
   const intervalSec = finite(raw.intervalSec);
   if (intervalSec === undefined || intervalSec < 60 || intervalSec > 30 * 86_400) {
@@ -186,6 +196,7 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
       prompt,
       provider,
       model,
+      ...(sources === undefined ? {} : { sources }),
       autoRefresh: raw.autoRefresh,
       intervalSec,
       ...(lastRunAt === undefined ? {} : { lastRunAt }),

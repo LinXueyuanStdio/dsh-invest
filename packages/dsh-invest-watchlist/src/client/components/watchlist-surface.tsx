@@ -168,6 +168,7 @@ import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
 import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
 import { loadDynamicCandidates } from '../candidates.ts';
+import { DEFAULT_DYNAMIC_SOURCES } from '../../shared/dynamic.ts';
 import { ContextMenu } from './context-menu.tsx';
 import {
   createRowActions,
@@ -850,6 +851,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       const candidates = await loadDynamicCandidates(
         api,
         props.scope.kind === 'global' ? 'global' : 'workspace',
+        dynamic.sources ?? DEFAULT_DYNAMIC_SOURCES,
       );
       if (candidates.length === 0) {
         setDynamicError(t('dynamic.candidatesFailed'));

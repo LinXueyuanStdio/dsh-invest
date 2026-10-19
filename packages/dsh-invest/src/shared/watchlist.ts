@@ -99,6 +99,8 @@ export interface WatchlistDynamicGroup {
   readonly provider: string;
   /** 宿主 LLM 的模型 id。 */
   readonly model: string;
+  /** 候选池数据源 id(白名单由动态分组插件定义)。 */
+  readonly sources?: readonly string[];
   /** 是否按 `intervalSec` 自动重跑。 */
   readonly autoRefresh: boolean;
   /** 自动更新周期(秒);只在实际自动刷新时使用。 */

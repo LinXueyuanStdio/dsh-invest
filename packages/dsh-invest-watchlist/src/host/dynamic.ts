@@ -12,6 +12,12 @@
  * @module dsh-invest-watchlist/host/dynamic
  */
 
+import {
+  DEFAULT_DYNAMIC_SOURCES,
+  isDynamicSource,
+  normalizeDynamicSources,
+  type DynamicSourceId,
+} from '../shared/dynamic.ts';
 import type {
   WatchlistDocument,
   WatchlistDynamicGroup,
@@ -56,6 +62,7 @@ export interface DynamicRunInput {
   readonly prompt: string;
   readonly provider: string;
   readonly model: string;
+  readonly sources?: readonly DynamicSourceId[];
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
   readonly groupId?: string;
@@ -177,6 +184,13 @@ function normalizeInput(raw: unknown): { input: DynamicRunInput } | { error: str
   const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
   const model = typeof body.model === 'string' ? body.model.trim() : '';
   if (provider === '' || model === '') return { error: 'provider/model 不能为空' };
+  if (body.sources !== undefined) {
+    if (!Array.isArray(body.sources) || body.sources.length === 0 || body.sources.length > 8) {
+      return { error: 'sources 必须是 1..8 个数据源' };
+    }
+    if (!body.sources.some(isDynamicSource)) return { error: 'sources 没有受支持的数据源' };
+  }
+  const sources = normalizeDynamicSources(body.sources);
   if (typeof body.autoRefresh !== 'boolean') return { error: 'autoRefresh 必须是布尔值' };
   const intervalSec = typeof body.intervalSec === 'number' && Number.isFinite(body.intervalSec)
     ? Math.floor(body.intervalSec)
@@ -208,6 +222,7 @@ function normalizeInput(raw: unknown): { input: DynamicRunInput } | { error: str
       prompt,
       provider,
       model,
+      sources,
       autoRefresh: body.autoRefresh,
       intervalSec,
       ...(groupId === undefined || groupId === '' ? {} : { groupId }),
@@ -352,6 +367,7 @@ export function dynamicGroup(
       prompt: input.prompt,
       provider: input.provider,
       model: input.model,
+      sources: input.sources ?? DEFAULT_DYNAMIC_SOURCES,
       autoRefresh: input.autoRefresh,
       intervalSec: input.intervalSec,
       ...patch,
@@ -392,6 +408,7 @@ export async function runDynamic(
       prompt: input.prompt,
       provider: input.provider,
       model: input.model,
+      sources: input.sources ?? DEFAULT_DYNAMIC_SOURCES,
       autoRefresh: input.autoRefresh,
       intervalSec: input.intervalSec,
       lastRunAt: now,

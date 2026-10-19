@@ -2745,6 +2745,26 @@ const CSS = `
   resize: vertical;
 }
 
+.dsh-invest-watchlist-dynamic-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 2px 0;
+}
+
+.dsh-invest-watchlist-dynamic-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wl-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-dynamic-source input {
+  accent-color: var(--wl-accent);
+}
+
 .dsh-invest-watchlist-dynamic-chips {
   display: flex;
   flex-wrap: wrap;

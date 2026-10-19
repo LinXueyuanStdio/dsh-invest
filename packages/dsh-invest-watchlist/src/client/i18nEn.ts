@@ -184,6 +184,8 @@ export const DICT_EN = {
   'dynamic.example1': 'Top 20 by 24h volume',
   'dynamic.example2': '10 strongest L1s over 7 days',
   'dynamic.example3': 'Under $1 with more than $50M volume',
+  'dynamic.sources': 'Data sources (multi-select)',
+  'dynamic.sourcesRequired': 'Choose at least one data source.',
   'dynamic.model': 'Model',
   'dynamic.noModels': 'No host model available',
   'dynamic.autoRefresh': 'Auto refresh',

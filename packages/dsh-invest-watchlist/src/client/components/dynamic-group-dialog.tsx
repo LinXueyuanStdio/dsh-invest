@@ -11,6 +11,11 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { WatchlistApi } from '../api.ts';
 import type { DynamicApi, DynamicCandidateInput, DynamicModelInfo } from '../dynamic.ts';
 import { loadDynamicCandidates } from '../candidates.ts';
+import {
+  DEFAULT_DYNAMIC_SOURCES,
+  DYNAMIC_SOURCES,
+  type DynamicSourceId,
+} from '../../shared/dynamic.ts';
 import type { Translate } from '../i18n.ts';
 
 export interface DynamicGroupDialogProps {
@@ -38,10 +43,12 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const [prompt, setPrompt] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [intervalSec, setIntervalSec] = useState(3_600);
+  const [sources, setSources] = useState<readonly DynamicSourceId[]>([...DEFAULT_DYNAMIC_SOURCES]);
   const [models, setModels] = useState<readonly DynamicModelInfo[]>([]);
   const [modelKey, setModelKey] = useState('');
   const [candidates, setCandidates] = useState<readonly DynamicCandidateInput[]>([]);
   const [loading, setLoading] = useState(true);
+  const [modelLoading, setModelLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -55,11 +62,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
 
   useEffect(() => {
     let cancelled = false;
+    setModelLoading(true);
     void (async () => {
-      const [modelResult, list] = await Promise.all([
-        props.dynamicApi.models(),
-        loadDynamicCandidates(props.api, props.scope),
-      ]);
+      const modelResult = await props.dynamicApi.models();
       if (cancelled) return;
       if (modelResult.ok) {
         setModels(modelResult.models);
@@ -74,11 +79,25 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
       } else {
         setError(modelResult.message);
       }
+      setModelLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [props.dynamicApi]);
+
+  // 数据源变化时重载候选池；旧请求用 cancelled 丢弃，避免 A 源结果覆盖 B 源。
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setCandidates([]);
+    if (sources.length === 0) { setLoading(false); return undefined; }
+    void (async () => {
+      const list = await loadDynamicCandidates(props.api, props.scope, sources);
+      if (cancelled) return;
       setCandidates(list);
       setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [props.api, props.dynamicApi, props.scope]);
+  }, [props.api, props.scope, sources]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, DynamicModelInfo[]>();
@@ -95,6 +114,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     const [provider = '', model = ''] = modelKey.split('::');
     if (text === '') { setError(t('dynamic.promptRequired')); return; }
     if (provider === '' || model === '') { setError(t('dynamic.modelRequired')); return; }
+    if (sources.length === 0) { setError(t('dynamic.sourcesRequired')); return; }
     if (candidates.length === 0) { setError(t('dynamic.candidatesFailed')); return; }
     setBusy(true);
     setError(undefined);
@@ -104,6 +124,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         prompt: text,
         provider,
         model,
+        sources,
         autoRefresh,
         intervalSec,
         candidates,
@@ -148,6 +169,28 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
           ].map((example) => (
             <button key={example} type="button" onClick={() => setPrompt(example)}>{example}</button>
           ))}
+        </div>
+
+        <div className="dsh-invest-watchlist-dynamic-field">
+          <span>{t('dynamic.sources')}</span>
+          <div className="dsh-invest-watchlist-dynamic-sources" data-testid="dynamic-sources">
+            {DYNAMIC_SOURCES.map((source) => (
+              <label key={source.id} className="dsh-invest-watchlist-dynamic-source">
+                <input
+                  type="checkbox"
+                  data-testid={`dynamic-source-${source.id}`}
+                  checked={sources.includes(source.id)}
+                  onChange={(event) => {
+                    setSources((current) => event.target.checked
+                      ? [...current, source.id]
+                      : current.filter((one) => one !== source.id));
+                    setError(undefined);
+                  }}
+                />
+                <span>{source.label}</span>
+              </label>
+            ))}
+          </div>
         </div>
 
         <div className="dsh-invest-watchlist-dynamic-row">
@@ -197,7 +240,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
             {t('dynamic.cancel')}
           </button>
           <button type="button" className="dsh-invest-watchlist-button is-primary"
-            data-testid="dynamic-create" disabled={busy || loading || candidates.length === 0 || models.length === 0}
+            data-testid="dynamic-create"
+            disabled={busy || loading || modelLoading || sources.length === 0
+              || candidates.length === 0 || models.length === 0}
             onClick={() => { void submit(); }}>
             {busy ? t('dynamic.creating') : t('dynamic.create')}
           </button>
