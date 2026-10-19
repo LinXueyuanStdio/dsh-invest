@@ -763,7 +763,7 @@ describe('trading runtime', () => {
       async snapshot() { return { cash: 5000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 90, markPrice: 100, notional: 100 }] }; },
       async openOrders() { return [{ id: 'o1' }]; },
       async cancel() { return true; },
-      async reconcile() { return { ok: false, message: 'venue mismatch' }; },
+      async reconcile() { return { ok: true }; },
     });
     const base = account();
     const external = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet', limits: { ...base.limits, maxPositionNotional: 150 } });
@@ -782,7 +782,7 @@ describe('trading runtime', () => {
     })).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
     await expect(runtime.cancelOrder(run.id, 'o1')).resolves.toBe(true);
-    await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: false, message: 'venue mismatch' });
+    await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: true });
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
   });
 
@@ -807,6 +807,22 @@ describe('trading runtime', () => {
     await expect(runtime.readSnapshot(run.id, 'result.json')).resolves.toMatchObject({
       metrics: { equity: 600, pnl: -400, fees: 1, exposurePct: 100 / 600 * 100 },
     });
+  });
+
+  it('refuses to start a testnet run when reconciliation fails', async () => {
+    runtime.executors.register({
+      id: 'badrec', modes: ['testnet'],
+      async place() { return {}; },
+      async reconcile() { return { ok: false, message: 'venue mismatch' }; },
+    });
+    const external = parseAccount({ ...account(), id: 'bad1', executorId: 'badrec', mode: 'testnet' });
+    if (!external.ok) throw new Error(external.message);
+    await runtime.accounts.create(external.value, 0);
+    const portfolio = parsePortfolio({ id: 'pfbad', name: 'Bad', slug: 'badrec', accountIds: ['bad1'], activeAccountId: 'bad1' });
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    await runtime.portfolios.create(portfolio.value, 0);
+    const run = await runtime.createRun({ portfolioId: 'pfbad', accountId: 'bad1', name: 'bad', slug: 'bad' });
+    await expect(runtime.startRun(run.id)).rejects.toThrow('reconcile-failed');
   });
 
   it('refuses to start a live account on a paper executor', async () => {
