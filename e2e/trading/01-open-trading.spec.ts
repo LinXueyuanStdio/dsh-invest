@@ -38,6 +38,10 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     await accounts.getByLabel('API Key', { exact: true }).fill('e2e-key');
     await accounts.getByLabel('API Secret', { exact: true }).fill('e2e-secret');
     await expect(accounts.getByTestId('account-create')).toBeEnabled();
+    const egressIp = accounts.locator('.dsh-invest-connect-ip-row code');
+    await expect(egressIp).toBeVisible({ timeout: 15_000 });
+    await expect(egressIp).toHaveText(/^\d{1,3}(?:\.\d{1,3}){3}$/);
+    await expect(accounts.getByLabel(/复制 IP|Copy IP/i)).toBeVisible();
 
     await page.screenshot({ path: testInfo.outputPath('us1-settings-testnet.png'), fullPage: true });
 

@@ -2749,6 +2749,96 @@ const CSS = `
   color: var(--dsw-alias-state-warn-primary, currentColor);
 }
 
+.dsh-invest-connect-ip {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-connect-ip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dsh-invest-connect-ip-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-connect-ip-refresh:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-connect-ip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsh-invest-connect-ip-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.dsh-invest-connect-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-connect-copy:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-connect-ip-note,
+.dsh-invest-connect-ip-hint {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-connect-ip-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-brand-text, inherit);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
 .dsh-invest-connect-warning {
   display: flex;
   align-items: flex-start;

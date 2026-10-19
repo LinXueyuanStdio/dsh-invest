@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { Bitcoin, Check, Eye, EyeOff, Link2, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Bitcoin, Check, Copy, Eye, EyeOff, Link2, RefreshCw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { DEFAULT_RISK_LIMITS, type CredentialField, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
@@ -231,6 +231,10 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   const [mode, setMode] = useState<TradingAccount['mode']>('paper');
   const [risk, setRisk] = useState<'autonomous' | 'human-approval'>('autonomous');
   const [credentials, setCredentials] = useState<Secrets>({});
+  const [ip, setIp] = useState<string | undefined>(undefined);
+  const [ipLoading, setIpLoading] = useState(false);
+  const [ipError, setIpError] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     if (api === undefined) { setLoading(false); return; }
@@ -249,6 +253,27 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   }, [api]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const probeIp = useCallback(async (): Promise<void> => {
+    if (api === undefined) return;
+    setIpLoading(true);
+    setIpError(false);
+    try {
+      const result = await api.egressIp();
+      setIp(result.ip);
+    } catch {
+      setIp(undefined);
+      setIpError(true);
+    } finally {
+      setIpLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (connect?.id !== 'binance') return;
+    setCopied(false);
+    void probeIp();
+  }, [connect, probeIp]);
 
   useEffect(() => {
     if (connect === undefined) return undefined;
@@ -290,6 +315,22 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     setConnect(undefined);
     setLabel('');
     setCredentials({});
+  }
+
+  async function copyIp(): Promise<void> {
+    if (ip === undefined) return;
+    try {
+      await navigator.clipboard.writeText(ip);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = ip;
+      document.body.append(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => { setCopied(false); }, 2000);
   }
 
   const autoId = suggestAccountId(label, connect?.id ?? 'account', accounts.map((account) => account.id));
@@ -426,6 +467,30 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                 </div>
                 <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
                 <p className="dsh-invest-connect-scope">{t('trading.connect.scope')}</p>
+                {connect.id === 'binance' ? (
+                  <div className="dsh-invest-connect-ip">
+                    <div className="dsh-invest-connect-ip-head">
+                      <span className="dsh-invest-connect-section">{t('trading.connect.ipTitle')}</span>
+                      <button type="button" className="dsh-invest-connect-ip-refresh" aria-label={t('trading.connect.retry')} onClick={() => { void probeIp(); }} disabled={ipLoading}>
+                        <RefreshCw size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+                    {ipLoading ? <p className="dsh-invest-connect-ip-note">{t('trading.connect.ipLoading')}</p> : null}
+                    {!ipLoading && ip === undefined ? (
+                      <p className="dsh-invest-connect-ip-note">{t('trading.connect.ipUnavailable')} <button type="button" className="dsh-invest-connect-ip-link" onClick={() => { void probeIp(); }}>{t('trading.connect.retry')}</button></p>
+                    ) : null}
+                    {ip === undefined ? null : (
+                      <div className="dsh-invest-connect-ip-row">
+                        <code>{ip}</code>
+                        <button type="button" className="dsh-invest-connect-copy" onClick={() => { void copyIp(); }} aria-label={t('trading.connect.copyIp')}>
+                          {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                          {copied ? t('trading.connect.copied') : t('trading.connect.copyIp')}
+                        </button>
+                      </div>
+                    )}
+                    <p className="dsh-invest-connect-ip-hint">{t('trading.connect.ipHint')}</p>
+                  </div>
+                ) : null}
               </>
             )}
             <p className="dsh-invest-connect-warning"><ShieldAlert className="dsh-invest-connect-warning-icon" size={14} aria-hidden="true" /> {t('trading.connect.warning')}</p>

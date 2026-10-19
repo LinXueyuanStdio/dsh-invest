@@ -35,6 +35,7 @@ function fakeApi(options: { fail?: boolean; failWrite?: boolean | 'string'; runs
     async addAccountToPortfolio() { calls.push('add-to-portfolio'); return {}; },
     async removeAccountFromPortfolio() { calls.push('remove-from-portfolio'); return {}; },
     async readAudit() { return []; },
+    async egressIp() { return { ip: '203.0.113.7' }; },
     async listExecutors() { return [{ id: 'paper', modes: ['paper'] }]; },
     async listRiskPolicies() { return [{ id: 'core:limits', version: '1' }]; },
     async listTriggers() { return []; },

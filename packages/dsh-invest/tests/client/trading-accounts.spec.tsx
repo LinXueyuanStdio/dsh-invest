@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { accountSlug, suggestAccountId, TradingAccounts } from '../../src/client/components/trading-accounts.tsx';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import type { ExecutorInfo, TradingApi, TradingState } from '../../src/client/trading-api.ts';
@@ -42,6 +42,7 @@ function fakeApi(options: { accounts?: TradingAccount[]; fail?: boolean; executo
         runs: [],
       } as unknown as TradingState;
     },
+    async egressIp() { return { ip: '203.0.113.7' }; },
     async listExecutors() { return options.executors ?? EXECUTORS; },
     async createAccount(value: unknown) { calls.push({ kind: 'create', value }); return {}; },
     async updateAccount(id: string, value: unknown) { calls.push({ kind: 'update', value: { id, value } }); return {}; },
@@ -138,6 +139,52 @@ describe('TradingAccounts', () => {
     expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
       id: 'paper-one', label: 'Paper One', executorId: 'paper', mode: 'paper',
     });
+    view.unmount();
+  });
+
+  test('shows the current egress IP and copies it', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { api } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    await flush(() => {});
+    expect(view.text()).toContain('203.0.113.7');
+    await flush(() => { (view.query('button[aria-label="Copy IP"]') as HTMLButtonElement).click(); });
+    expect(writeText).toHaveBeenCalledWith('203.0.113.7');
+    expect(view.text()).toContain(t('trading.connect.copied'));
+    view.unmount();
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
+  test('falls back to execCommand when clipboard is unavailable', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('denied'); } }, configurable: true });
+    const exec = vi.fn(() => true);
+    Object.defineProperty(document, 'execCommand', { value: exec, configurable: true });
+    const { api } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    await flush(() => {});
+    await flush(() => { (view.query('button[aria-label="Copy IP"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(exec).toHaveBeenCalledWith('copy');
+    expect(view.text()).toContain(t('trading.connect.copied'));
+    view.unmount();
+    Reflect.deleteProperty(navigator, 'clipboard');
+    Reflect.deleteProperty(document, 'execCommand');
+  });
+
+  test('shows a retry when the egress IP probe fails', async () => {
+    const { api } = fakeApi();
+    api.egressIp = async () => { throw new Error('offline'); };
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    await flush(() => {});
+    expect(view.text()).toContain(t('trading.connect.ipUnavailable'));
+    expect(view.query('button[aria-label="Retry"]')).not.toBeNull();
     view.unmount();
   });
 

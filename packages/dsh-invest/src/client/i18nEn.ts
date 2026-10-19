@@ -476,6 +476,14 @@ export const DICT_EN = {
 
   'trading.account.idHint': 'Account IDs use lowercase letters, numbers, and hyphens.',
 
+  'trading.connect.ipTitle': 'Current egress IP',
+  'trading.connect.ipHint': 'Add this IP to the Binance API key allowlist.',
+  'trading.connect.ipLoading': 'Detecting current IP…',
+  'trading.connect.ipUnavailable': 'Could not detect the current IP.',
+  'trading.connect.copyIp': 'Copy IP',
+  'trading.connect.copied': 'Copied',
+  'trading.connect.retry': 'Retry',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
