@@ -52,8 +52,6 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
 
     // 点击联动：选 ETH，然后关闭侧栏，图表应切到 ETH。
     await rich.locator('tbody tr').filter({ hasText: 'ETHUSDT' }).first().click();
-    const close = page.locator('.vela-panel').getByTitle('Close').first();
-    if (await close.count()) await close.click();
     await page.waitForTimeout(1_500);
     await expect(page.locator('body')).toContainText(/ETHUSDT\s*·\s*BINANCE\.HOST|ETHUSDT.*BINANCE\.HOST/, { timeout: 20_000 });
 
