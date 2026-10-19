@@ -75,7 +75,10 @@ export interface TableSettingsProps {
   readonly onTablePrefs: (patch: Partial<TablePrefs>) => void;
   /** 当前行情里至少有一条带资金费率(funding 列才有东西可标)。 */
   readonly hasFunding: boolean;
+  /** 整份替换(自选 JSON)。 */
   readonly onImport: () => void;
+  /** 追加一份 TradingView 纯文本列表。 */
+  readonly onImportTradingView: () => void;
   readonly onSetView: (view: WatchlistView) => void;
   readonly onResetColumns: () => void;
   readonly onCreateGroup: (name: string) => void;
@@ -561,11 +564,22 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('div', null,
         createElement('h3', null, t('tableSettings.watchlists')),
         createElement('span', null, t('tableSettings.watchlistsHint'))),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-settings-reset',
-        onClick: props.onImport,
-      }, t('tableSettings.importJson'))),
+      /*
+       * 两个导入入口并列,而且**名字分开**:JSON 那份是整份替换(会覆盖现有自选),
+       * TradingView 那份是追加。把标题写成同一个词会让「覆盖」和「追加」看起来
+       * 是同一件事。
+       */
+      createElement('div', { className: 'dsh-invest-watchlist-settings-actions' },
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-watchlist-settings-reset',
+          onClick: props.onImport,
+        }, t('tableSettings.importJson')),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-watchlist-settings-reset',
+          onClick: props.onImportTradingView,
+        }, t('tableSettings.importTradingView')))),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       ...groups.map((group) => createElement('div', {
         key: group.id,

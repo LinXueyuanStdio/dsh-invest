@@ -172,9 +172,11 @@ import {
   emptyDocument,
   parseImportedDocument,
   pickJsonFile,
+  pickTextFile,
   serializeDocument,
   type RowAction,
 } from '../actions.ts';
+import { parseTradingViewList } from '../tradingview.ts';
 import type { ClientCtx } from '../types.ts';
 
 /** props。 */
@@ -832,17 +834,26 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, [toast]);
   const notifyFailure = (message: string): void => notify(t('notice.failed', { message }));
 
+  /**
+   * 新增/导入落到哪个分组:当前分组不是「全部」就用它,否则用默认分组(或第一个)。
+   *
+   * 手动添加、批量加入、导入必须走同一条规则:各写一份的结果是「+ 加到 A、导入
+   * 加到 B」,而用户只看到「已添加」。
+   * @returns 目标分组 id;文档里还没有分组时 undefined。
+   */
+  const addTargetGroup = (): string | undefined => (activeGroup === GROUP_ALL
+    ? (prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
+      ? prefs.defaultGroup
+      : groups[0]?.id)
+    : activeGroup);
+
   const addDraft = async (): Promise<void> => {
     const raw = draft.trim();
     if (raw === '') {
       notify(t('notice.addInvalid'));
       return;
     }
-    const targetGroup = activeGroup === GROUP_ALL
-      ? (prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
-        ? prefs.defaultGroup
-        : groups[0]?.id)
-      : activeGroup;
+    const targetGroup = addTargetGroup();
     if (targetGroup === undefined) {
       notifyFailure('no group');
       return;
@@ -875,6 +886,46 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     const ok = await store.replace(parsed.document);
     if (ok) notify(t('notice.imported', { n: parsed.document.items.length }));
+  };
+
+  /**
+   * 导入一份 TradingView 自选列表(追加,不替换)。
+   *
+   * `store.add` 是全有或全无的:只要有一条已经存在,整批都会被拒。所以先按
+   * **目标分组**滤掉已有的 instrumentId,再整批写;滤掉的、解析跳过的都要报给
+   * 用户 —— 静默少一行比报错更糟,而「已导入」单独一句会让人以为每行都进了表。
+   */
+  const importTradingView = async (): Promise<void> => {
+    const text = await pickTextFile();
+    if (text === null) return;
+    const parsed = parseTradingViewList(text);
+    if (parsed.instrumentIds.length === 0) {
+      notify(t('notice.importTradingViewEmpty', { skipped: parsed.skipped }));
+      return;
+    }
+    const targetGroup = addTargetGroup();
+    if (targetGroup === undefined) {
+      notifyFailure('no group');
+      return;
+    }
+    const present = new Set(
+      (document?.items ?? [])
+        .filter((item) => item.groupId === targetGroup)
+        .map((item) => String(item.instrumentId)),
+    );
+    const fresh = parsed.instrumentIds.filter((instrumentId) => !present.has(instrumentId));
+    const existing = parsed.instrumentIds.length - fresh.length;
+    if (fresh.length === 0) {
+      notify(t('notice.importTradingViewExisting'));
+      return;
+    }
+    const ok = await store.add(fresh.map((instrumentId) => ({ instrumentId, groupId: targetGroup })));
+    if (!ok) return;
+    notify(t('notice.importTradingView', {
+      added: fresh.length,
+      existing,
+      skipped: parsed.skipped,
+    }));
   };
 
   const reset = async (): Promise<void> => {
@@ -1590,11 +1641,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     metaChildren.push(segment);
   });
 
-  const addGroupId = activeGroup !== GROUP_ALL
-    ? activeGroup
-    : prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
-      ? prefs.defaultGroup
-      : groups[0]?.id;
+  const addGroupId = addTargetGroup();
   const addExisting = new Set(
     (document?.items ?? [])
       .filter((item) => item.groupId === addGroupId)
@@ -2088,6 +2135,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onTablePrefs: setTablePrefs,
       hasFunding,
       onImport: () => { void importDocument(); },
+      onImportTradingView: () => { void importTradingView(); },
       onSetView: (next) => { void store.setView(next); },
       onResetColumns: () => { void store.setView({ sort, columns: [] }); },
       onCreateGroup: (name) => { void store.createGroup(name); },

@@ -8,6 +8,8 @@ import {
   downloadJson,
   emptyDocument,
   parseImportedDocument,
+  pickJsonFile,
+  pickTextFile,
   serializeDocument,
 } from '../../src/client/actions.ts';
 import type { WatchlistDocument, WatchlistItem } from 'dsh-invest/client/service';
@@ -187,6 +189,48 @@ describe('导入', () => {
       expect(parsed.document.items.map((one) => one.id)).toEqual(['m-0', 'm-1']);
       expect(parsed.document.items[0]?.addedAt).toBe(7);
     }
+  });
+});
+
+describe('文件选择器', () => {
+  /** 刚建出来的文件 input(选文件器把它 append 到 body 再 click)。 */
+  function fileInput(): HTMLInputElement {
+    const input = [...document.querySelectorAll('input[type="file"]')].at(-1) as HTMLInputElement | undefined;
+    if (input === undefined) throw new Error('没有创建文件 input');
+    return input;
+  }
+
+  it('取消选择返回 null,并摘掉 input', async () => {
+    const pending = pickTextFile();
+    const input = fileInput();
+    expect(input.accept).toBe('.txt,.csv,text/plain');
+    input.dispatchEvent(new Event('change'));
+    await expect(pending).resolves.toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('读出所选文件的文本,accept 可覆盖', async () => {
+    const pending = pickTextFile('.watchlist');
+    const input = fileInput();
+    expect(input.accept).toBe('.watchlist');
+    Object.defineProperty(input, 'files', {
+      value: [{ text: async () => 'BINANCE:BTCUSDT\n' }],
+      configurable: true,
+    });
+    input.dispatchEvent(new Event('change'));
+    await expect(pending).resolves.toBe('BINANCE:BTCUSDT\n');
+  });
+
+  it('读文件失败折成 null(不抛),JSON 选择器仍是 JSON 类型', async () => {
+    const pending = pickJsonFile();
+    const input = fileInput();
+    expect(input.accept).toBe('application/json,.json');
+    Object.defineProperty(input, 'files', {
+      value: [{ text: async () => { throw new Error('读不出来'); } }],
+      configurable: true,
+    });
+    input.dispatchEvent(new Event('change'));
+    await expect(pending).resolves.toBeNull();
   });
 });
 

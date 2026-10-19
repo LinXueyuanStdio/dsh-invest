@@ -1656,6 +1656,13 @@ const CSS = `
   margin-top: 0;
 }
 
+/* 标题右侧的动作组:两个导入入口并排,间距由这里给。 */
+.dsh-invest-watchlist-settings-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
 .dsh-invest-watchlist-settings-heading h3 {
   margin: 0;
   font-size: 18px;

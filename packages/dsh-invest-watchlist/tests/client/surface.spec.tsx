@@ -423,7 +423,7 @@ function seedTablePrefs(patch: Partial<typeof DEFAULT_TABLE_PREFS> = {}): void {
 /** 打开设置弹层并切到某个分区。 */
 async function openSettingsTab(
   view: ReturnType<typeof mount>,
-  key: 'tableSettings.appearance' | 'tableSettings.hotbar',
+  key: 'tableSettings.appearance' | 'tableSettings.hotbar' | 'tableSettings.watchlists',
 ): Promise<void> {
   await click(part(view, 'table-settings-button'));
   const tab = [...document.querySelectorAll('.dsh-invest-watchlist-settings-tab')]
@@ -1491,6 +1491,167 @@ describe('交互', () => {
       await Promise.resolve();
     });
     expect(onNotify).toHaveBeenCalledWith(DICT_EN['notice.addInvalid']);
+    view.unmount();
+  });
+});
+
+describe('导入 TradingView 列表', () => {
+  /** 设置弹层 portal 到 body,不在 view 容器里。 */
+  function settingsButton(text: string): HTMLElement | undefined {
+    return [...document.querySelectorAll('button')].find((one) => one.textContent === text);
+  }
+
+  /** 与界面同一份字典与插值:通知文案不手抄。 */
+  function copy(key: keyof typeof DICT_EN, params?: Record<string, string | number>): string {
+    return interpolate(DICT_EN[key], params);
+  }
+
+  /** 在 baseDocument 上再加一条 membership。 */
+  function withItem(instrumentId: string, groupId: string): WatchlistDocument {
+    const doc = baseDocument();
+    return {
+      ...doc,
+      items: [...doc.items, {
+        id: `i-${instrumentId}`,
+        instrumentId: instrumentId as never,
+        groupId,
+        order: 9,
+        addedAt: 1,
+      }],
+    };
+  }
+
+  /**
+   * 走真实的文件选择器(和 `更多菜单 > 导入` 同一套办法):不弹原生文件框,
+   * 只把「选中了哪份文件」折成一次 change;`text` 缺省就是用户取消。
+   * @param text - 文件内容;不传表示没选文件。
+   * @returns 那次选择器的 accept 类型。
+   */
+  async function chooseFile(text?: string): Promise<string> {
+    const input = [...document.querySelectorAll('input[type="file"]')].at(-1) as
+      HTMLInputElement | undefined;
+    expect(input).toBeDefined();
+    if (text !== undefined) {
+      Object.defineProperty(input, 'files', {
+        value: [{ text: async () => text }],
+        configurable: true,
+      });
+    }
+    await flush(async () => {
+      input?.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    return input?.accept ?? '';
+  }
+
+  /** 点一次「导入 TradingView 列表」并给一份文件内容,等写入跑完。 */
+  async function importTradingView(
+    view: ReturnType<typeof mount>,
+    text?: string,
+  ): Promise<string> {
+    await openSettingsTab(view, 'tableSettings.watchlists');
+    await click(settingsButton(DICT_EN['tableSettings.importTradingView']));
+    return chooseFile(text);
+  }
+
+  it('取消选择:不写文档、不弹提示', async () => {
+    const fake = makeFetch();
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(await importTradingView(view)).toBe('.txt,.csv,text/plain');
+    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
+    expect(onNotify).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('只发分组里没有的标的:重复的算未加入', async () => {
+    const fake = makeFetch(withItem('binance:BTCUSDT', 'g1'));
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await importTradingView(
+      view,
+      '# my list\nBINANCE:BTCUSDT\nCOINBASE:ETH-USD\nNASDAQ:AAPL\nBINANCE:BTCUSDT\n',
+    );
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    // 一条 PUT:store.add 是全有或全无,所以已经存在的 id 必须在调用前滤掉。
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toMatchObject({
+      ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:ETH-USD', groupId: 'g1' }] }],
+    });
+    expect(onNotify).toHaveBeenCalledWith(
+      copy('notice.importTradingView', { added: 1, existing: 1, skipped: 2 }),
+    );
+    view.unmount();
+  });
+
+  it('每个标的都已在分组里:不发请求,提示已在分组', async () => {
+    const fake = makeFetch(withItem('binance:BTCUSDT', 'g1'));
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await importTradingView(view, 'BINANCE:BTCUSDT\n');
+    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
+    expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingViewExisting'));
+    view.unmount();
+  });
+
+  it('没有可导入的行:警告而不是成功', async () => {
+    const fake = makeFetch();
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await importTradingView(view, 'NASDAQ:AAPL\n');
+    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
+    expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingViewEmpty', { skipped: 1 }));
+    expect(onNotify).not.toHaveBeenCalledWith(copy('notice.importTradingView', {
+      added: 0, existing: 0, skipped: 1,
+    }));
+    view.unmount();
+  });
+
+  it('成功通知同时给出新增与跳过数(CRLF、BOM 也认)', async () => {
+    const fake = makeFetch();
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await importTradingView(
+      view,
+      '\uFEFFBINANCE:BTCUSDT\r\nCOINBASE:ETH-USD\r\nFX:EURUSD\r\nNASDAQ:AAPL\r\n',
+    );
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toMatchObject({
+      ops: [{
+        kind: 'add',
+        items: [
+          { instrumentId: 'binance:BTCUSDT', groupId: 'g1' },
+          { instrumentId: 'coinbase:ETH-USD', groupId: 'g1' },
+          { instrumentId: 'fx:EURUSD', groupId: 'g1' },
+        ],
+      }],
+    });
+    expect(onNotify).toHaveBeenCalledWith(
+      copy('notice.importTradingView', { added: 3, existing: 0, skipped: 1 }),
+    );
+    view.unmount();
+  });
+
+  it('原有的 JSON 导入仍走整份替换', async () => {
+    const fake = makeFetch();
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.watchlists');
+    await click(settingsButton(DICT_EN['tableSettings.importJson']));
+    expect(await chooseFile(JSON.stringify({
+      schemaVersion: 2,
+      groups: [{ id: 'g9', name: '导入', parentId: null, order: 0 }],
+      items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g9', order: 0 }],
+    }))).toBe('application/json,.json');
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toMatchObject({
+      document: { items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g9' }] },
+    });
+    expect(onNotify).toHaveBeenCalledWith(copy('notice.imported', { n: 1 }));
     view.unmount();
   });
 });
