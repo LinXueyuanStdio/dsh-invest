@@ -737,6 +737,29 @@ describe('trading runtime', () => {
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
   });
 
+  it('writes external account snapshots into the run result', async () => {
+    runtime.executors.register({
+      id: 'simx', modes: ['testnet'],
+      async place(intent) { return { clientOrderId: intent.clientOrderId, accountId: 'sim2', instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: intent.limitPrice, notional: intent.qty * intent.limitPrice, at: 1 }; },
+      async snapshot() { return { cash: 500, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }; },
+    });
+    const external = parseAccount({ ...account(), id: 'sim2', executorId: 'simx', mode: 'testnet' });
+    if (!external.ok) throw new Error(external.message);
+    await runtime.accounts.create(external.value, 0);
+    const portfolio = parsePortfolio({ id: 'pf2', name: 'P2', slug: 'second', accountIds: ['sim2'], activeAccountId: 'sim2' });
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    await runtime.portfolios.create(portfolio.value, 0);
+    const run = await runtime.createRun({ portfolioId: 'pf2', accountId: 'sim2', name: 'ext', slug: 'ext' });
+    await runtime.startRun(run.id);
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim2', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: true });
+    await expect(runtime.readSnapshot(run.id, 'result.json')).resolves.toMatchObject({
+      metrics: { equity: 600, pnl: -400, exposurePct: 100 / 600 * 100 },
+    });
+  });
+
   it('refuses to start a live account on a paper executor', async () => {
     const live = parseAccount({ ...account(), id: 'live1', executorId: 'paper', mode: 'live' });
     if (!live.ok) throw new Error(live.message);
