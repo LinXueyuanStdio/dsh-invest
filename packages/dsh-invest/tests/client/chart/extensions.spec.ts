@@ -20,6 +20,7 @@ vi.mock('@luxalgo/vela/plugin', () => ({
   registerWidgetAttachment: (att: unknown) => { captured.attachments.push(att); return () => {}; },
 }));
 
+import { setWatchlistPanelProvider } from '../../../src/client/invest/panel-host.ts';
 import {
   configureVelaExtensions,
   configureVelaReplay,
@@ -565,5 +566,29 @@ describe('installVelaExtensions', () => {
     (failing.ctx.host.querySelector('.dsh-invest-ext-button-primary') as HTMLButtonElement).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(barBody.textContent).toContain('加载失败');
+  });
+});
+
+
+describe('富自选视图宿主', () => {
+  it('注册的核心视图会挂进图表侧栏,点击行走 onSelectSymbol,销毁时卸载', () => {
+    installVelaExtensions();
+    const dispose = vi.fn();
+    const mount = vi.fn((host: HTMLElement, api: { onSelectSymbol(symbol: string): void }) => {
+      host.dataset['rich'] = 'yes';
+      api.onSelectSymbol('BINANCE.HOST:ETHUSDT');
+      return dispose;
+    });
+    const off = setWatchlistPanelProvider(() => ({ id: 'test:panel', mount }));
+    const panel = captured.panels.find((one) => one.id === VELA_PANELS.watchlist)!;
+    const ctx: any = fakeContext().ctx;
+    const body = document.createElement('div');
+    const handle = panel.mount(ctx, body, {});
+    expect(mount).toHaveBeenCalledTimes(1);
+    expect(body.querySelector('[data-rich="yes"]')).not.toBeNull();
+    expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE.HOST:ETHUSDT');
+    handle?.destroy?.();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    off();
   });
 });

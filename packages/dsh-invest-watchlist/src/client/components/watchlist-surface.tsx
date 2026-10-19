@@ -121,6 +121,8 @@ export interface WatchlistSurfaceProps {
   readonly settings: WatchlistSettingsStore;
   /** 成功动作的通知出口(缺省静默)。 */
   readonly onNotify?: (message: string) => void;
+  /** 选中一行时额外通知宿主(图表页侧栏用它切图表);参数是 instrumentId。 */
+  readonly onSelectInstrument?: (instrumentId: string) => void;
 }
 
 /** 一个打开着的右键菜单。 */
@@ -662,6 +664,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         props.invest?.setActiveInstrument(item.instrumentId, props.scope);
       } catch {
         /* 联动是可选面 */
+      }
+      try {
+        props.onSelectInstrument?.(item.instrumentId);
+      } catch {
+        /* 侧栏联动是可选面 */
       }
     }
   };

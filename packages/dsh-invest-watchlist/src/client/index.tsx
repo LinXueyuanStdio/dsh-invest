@@ -19,6 +19,7 @@
  */
 
 import { createElement, useSyncExternalStore, type ReactElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import type {
   InvestScope,
   InvestWorkbenchServiceLike,
@@ -378,6 +379,42 @@ export function apply(ctx: ClientCtx): void {
     }
     if (Array.isArray(invest.features) && invest.features.includes('watchlist')) {
       disposers.push(...registerBuiltInColumns(invest, localeSource));
+      /*
+       * 把富自选视图挂进核心「投资」tab 的图表侧栏。核心只提供宿主与联动位,
+       * 分组/表格/增删改查/详情都由本插件渲染,数据仍走同一份 `/watchlist`。
+       */
+      if (typeof invest.watchlist.registerPanelView === 'function') {
+        try {
+          disposers.push(invest.watchlist.registerPanelView({
+            id: 'dsh-invest-watchlist:panel',
+            mount(container, api) {
+              container.style.height = '100%';
+              container.style.overflow = 'hidden';
+              const root = createRoot(container);
+              root.render(createElement(WatchlistSurface, {
+                ctx,
+                scope: api.workspace === undefined
+                  ? { kind: 'global', workspaceId: null, sessionId: null }
+                  : { kind: 'workspace', workspaceId: null, sessionId: api.sessionId ?? null },
+                visible: true,
+                localeSource,
+                settings,
+                invest,
+                ...(api.sessionId === undefined ? {} : { sessionId: api.sessionId }),
+                onNotify: (message) => notify(message),
+                onSelectInstrument: (instrumentId) => {
+                  const [venue, ticker] = instrumentId.split(':');
+                  if (ticker === undefined || ticker === '') return;
+                  api.onSelectSymbol(`${(venue ?? '').toUpperCase()}.HOST:${ticker.toUpperCase()}`);
+                },
+              }));
+              return () => root.unmount();
+            },
+          }));
+        } catch (error) {
+          console.warn(`[dsh-invest-watchlist] 富自选视图注册被拒:${String(error)}`);
+        }
+      }
     } else {
       console.warn('[dsh-invest-watchlist] 核心没有 watchlist 能力面:主表只用内建列。');
     }

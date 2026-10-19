@@ -162,3 +162,23 @@ describe('文案 thunk', () => {
     expect(watchlistText(() => '动态')).toBe('动态');
   });
 });
+
+
+describe('富自选面板视图', () => {
+  it('注册/取最后视图/幂等 disposer;id 必须有命名空间', () => {
+    const registry = createWatchlistRegistry();
+    const first = { id: 'a:panel', mount: () => () => {} };
+    const second = { id: 'b:panel', mount: () => () => {} };
+    const offFirst = registry.registerPanelView(first);
+    const offSecond = registry.registerPanelView(second);
+    expect(registry.panelView()).toBe(second);
+    expect(() => registry.registerPanelView({ id: 'nope', mount: () => () => {} }))
+      .toThrow('没有命名空间');
+    expect(() => registry.registerPanelView({ id: 'c:panel' } as never))
+      .toThrow('缺少 mount');
+    offSecond();
+    expect(registry.panelView()).toBe(first);
+    offFirst();
+    expect(registry.panelView()).toBeUndefined();
+  });
+});

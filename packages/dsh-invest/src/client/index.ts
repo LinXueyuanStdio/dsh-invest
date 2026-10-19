@@ -43,6 +43,7 @@ import { NAMESPACE, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { DICT_EN, DICT_ZH } from './i18n.ts';
 import { createInvestWorkbenchService } from './invest/service.ts';
+import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { globalScope } from './invest/scope.ts';
 import { WindowLayer } from './invest/window-layer.tsx';
 import { createLocaleSource, type LocaleSource } from './locale-source.ts';
@@ -122,6 +123,11 @@ export function apply(ctx: ClientCtx): void {
   const invest = createInvestWorkbenchService({
     warn: (message) => { console.warn(`[dsh-invest] ${message}`); },
   });
+  /*
+   * 富自选视图由 dsh-invest-watchlist 注册;图表侧栏与主表共用这一份视图。
+   * 没有视图时侧栏退回标的列表(仍读同一份自选文档)。
+   */
+  setWatchlistPanelProvider(() => invest.watchlist.panelView());
 
   /*
    * 服务面:子插件通过 `ctx.invest` 拿到窗口/widget/数据视图的注册表。

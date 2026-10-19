@@ -68,7 +68,7 @@ import type { ClientCtx } from './types.ts';
  * 会话 id 的持有者与读写入口随 shell 一起导出:正文(tab)写它,HTTP 客户端读它。
  * 页面级单例的请求头必须在**调用时**读,所以这里是 re-export 而不是构造参数。
  */
-export { getSessionId, setSessionId } from './session.ts';
+export { getSessionId, setSessionId, subscribeSessionId } from './session.ts';
 
 /** `documents.read()` 的结果。 */
 export interface ReadResult {
@@ -127,6 +127,8 @@ export interface Shell {
   readonly epoch: number;
   /** 当前快照(同一引用直到真的变化)。 */
   getSnapshot(): ShellSnapshot;
+  /** 当前绑定的会话/工作区(给不经过 React 的侧栏宿主用)。 */
+  getBinding(): ShellBinding;
   /** 订阅路径/ready/只读的变化。 */
   subscribe(listener: () => void): () => void;
   /**
@@ -544,6 +546,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     epoch,
 
     getSnapshot: () => snapshot,
+    getBinding: () => binding,
 
     subscribe(listener) {
       listeners.add(listener);
