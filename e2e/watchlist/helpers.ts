@@ -1,0 +1,132 @@
+/**
+ * 用户故事共用的点击动作。
+ *
+ * 这里只放“人真的会做的那几步”：打开右侧栏、打开自选、清空、输入代码、点添加。
+ * 断言留在具体的故事文件里 —— 读故事时应能直接看到用户看到了什么。
+ *
+ * @module e2e/helpers/watchlist
+ */
+
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e.mjs 注入）。 */
+export function appUrl(): string {
+  const url = process.env.DSH_E2E_URL;
+  if (url === undefined || url === '') throw new Error('DSH_E2E_URL is not set');
+  return url;
+}
+
+/** 自选面板（tab 和窗口可能同时存在，默认取最后一个）。 */
+export function surface(page: Page): Locator {
+  return page.getByTestId('watchlist-surface').last();
+}
+
+/** 先看右栏是否已经开着；没有就点“打开右侧边栏”，再点“自选股”。 */
+export async function openWatchlist(page: Page): Promise<Locator> {
+  await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+  // 首屏会先画欢迎页/预览提示；等编辑器出现，避免在 React 挂载前点空。
+  await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
+
+  // 干净 profile 的首启弹窗：预览提示 → API key 引导（两步先后出现）。
+  const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
+  if (await preview.count()) {
+    await preview.first().click();
+    await page.waitForTimeout(1_200);
+  }
+  // ProviderEditor 的取消按钮；模态有遮罩/动画，文案定位 + force。
+  const configureLater = page.getByText(/^Configure later$|^稍后配置$/).first();
+  if (await configureLater.count()) {
+    await configureLater.click({ force: true });
+    await page.waitForTimeout(900);
+  }
+
+  // 预置的临时 workspace 需要一个会话；干净首启会先让用户选工作区。
+  const chooseHint = page.getByText(/Choose a workspace to start|选择一个工作区/);
+  if (await chooseHint.count()) {
+    await page.getByRole('button', { name: /Choose workspace|选择工作区/ }).first().click();
+    await page.waitForTimeout(500);
+    const menuItem = page.getByRole('menuitem', { name: /^e2e$/ }).first();
+    if (await menuItem.count()) {
+      await menuItem.click();
+      await page.waitForTimeout(1_000);
+    }
+  }
+  await page.waitForTimeout(400);
+
+  const panel = surface(page);
+  if (await panel.isVisible().catch(() => false)) return panel;
+
+  const openSidebar = page.getByLabel(/打开右侧边栏|Open right sidebar/);
+  if (await openSidebar.count()) await openSidebar.first().click();
+  await page.getByText(/自选股|Watchlist/).first().click();
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  return panel;
+}
+
+/** 清空当前工作区自选，让每个故事从同一状态开始。 */
+export async function resetWatchlist(page: Page): Promise<void> {
+  const panel = surface(page);
+  if (await panel.getByText(/自选为空|watchlist is empty/i).count()) return;
+  page.once('dialog', (dialog) => { void dialog.accept(); });
+  await panel.getByRole('button', { name: /更多|More/ }).click();
+  await page.getByRole('menuitem', { name: /重置自选|Reset watchlist/ }).click();
+  await expect(panel).toContainText(/自选为空|watchlist is empty/i, { timeout: 15_000 });
+  await expect(page.locator('tbody tr')).toHaveCount(0);
+}
+
+/** 一只票的表格行。 */
+export function rowOf(page: Page, symbol: string): Locator {
+  return page.locator('tbody tr').filter({ hasText: symbol }).first();
+}
+
+/** 通过底部输入框添加一只票，并等到行情行出现。 */
+export async function addSymbol(page: Page, symbol: string): Promise<Locator> {
+  const panel = surface(page);
+  const input = panel.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]').first();
+  await input.fill(symbol);
+  await panel.getByRole('button', { name: /^添加$|^Add$/ }).click();
+  const row = rowOf(page, symbol);
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await expect(row).not.toContainText('—', { timeout: 20_000 });
+  return row;
+}
+
+/** 当前所有行文本（用于断言顺序/唯一性）。 */
+export async function rowTexts(page: Page): Promise<string[]> {
+  return page.locator('tbody tr').evaluateAll((rows) => rows.map((row) =>
+    (row.textContent ?? '').replace(/\s+/g, ' ').trim()));
+}
+
+/** 把列菜单里的某一列勾选/取消。 */
+export async function setColumn(page: Page, title: string | RegExp, checked: boolean): Promise<void> {
+  const panel = surface(page);
+  const columns = panel.getByRole('button', { name: '列' });
+  if (await panel.locator('.dsh-invest-watchlist-columns').count() === 0) await columns.click();
+  const entry = panel.locator('.dsh-invest-watchlist-check').filter({ hasText: title }).first();
+  const box = entry.locator('input[type="checkbox"]');
+  if (checked) await box.check();
+  else await box.uncheck();
+  await page.keyboard.press('Escape');
+}
+
+/** 把界面恢复成干净 profile 的默认：英文 + 浅色（失败时也尽量恢复）。 */
+export async function restorePreferences(page: Page): Promise<void> {
+  try {
+    await page.getByText(/设置|Settings/, { exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    const lang = dialog.getByRole('button', { name: /中文|English/ }).first();
+    if (await lang.count()) {
+      const label = (await lang.textContent())?.trim();
+      // 当前按钮显示“中文”说明界面正处中文；切回 English。
+      if (label === '中文') {
+        await lang.click();
+        await page.getByText('English', { exact: true }).first().click();
+      }
+    }
+    const light = dialog.getByRole('button', { name: /浅色|Light/ }).first();
+    if (await light.count()) await light.click();
+    await page.keyboard.press('Escape');
+  } catch {
+    // 恢复失败不应盖住真正的断言错误。
+  }
+}
