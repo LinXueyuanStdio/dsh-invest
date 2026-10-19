@@ -498,6 +498,27 @@ describe('PortfolioPage', () => {
     third.unmount();
   });
 
+  test('warns about an unknown order and offers reconcile', async () => {
+    const { api, calls } = fakeApi();
+    api.readRunJournal = async () => ({ records: [{ type: 'order-unknown', intent: { clientOrderId: 'u1' } }], lastSeq: 1, badTail: false });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.text()).toContain('u1');
+    expect(view.text()).toContain('unknown state');
+    await click(view.query('.dsh-invest-trade-unknown button')!);
+    expect(calls).toContain('reconcile');
+    view.unmount();
+  });
+
+  test('renders an unknown order without a clientOrderId', async () => {
+    const { api } = fakeApi();
+    api.readRunJournal = async () => ({ records: [{ type: 'order-unknown' }], lastSeq: 0, badTail: false });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    expect(view.query('.dsh-invest-trade-unknown')?.textContent).toContain('unknown state');
+    view.unmount();
+  });
+
   test('shows unavailable without a client and a write error', async () => {
     const noClient = mount(<PortfolioPage t={t} />);
     await flush(() => {});

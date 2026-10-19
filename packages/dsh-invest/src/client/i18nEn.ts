@@ -501,6 +501,8 @@ export const DICT_EN = {
 
   'trading.error.orderUnknown': 'Order state is unknown; reconcile before retrying.',
 
+  'trading.unknownOrder': 'One order has an unknown state ({id}). Reconcile first; retry with a new clientOrderId only after confirming it did not fill.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
