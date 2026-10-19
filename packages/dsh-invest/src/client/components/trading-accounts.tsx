@@ -179,10 +179,11 @@ function EgressIpPanel({ t, api }: { t: Translate; api?: TradingApi }): ReactEle
 }
 
 /** 一个已有账户：连接状态、测试、编辑、移除。 */
-function AccountRow({ account, t, api, busy, executors, onTest, onRemove, onSave }: {
+function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove, onSave }: {
   account: TradingAccount;
   t: Translate;
   api?: TradingApi;
+  error?: string;
   busy: boolean;
   executors: readonly ExecutorInfo[];
   onTest: () => void;
@@ -194,7 +195,7 @@ function AccountRow({ account, t, api, busy, executors, onTest, onRemove, onSave
     defaultRiskMode: 'autonomous' | 'human-approval';
     limits: TradingAccount['limits'];
     credentials: Secrets;
-  }) => void;
+  }) => Promise<boolean> | boolean;
 }): ReactElement {
   const [label, setLabel] = useState(account.label);
   const [mode, setMode] = useState(account.mode);
@@ -214,8 +215,8 @@ function AccountRow({ account, t, api, busy, executors, onTest, onRemove, onSave
     setCredentials({});
   }
 
-  function save(): void {
-    onSave({
+  async function save(): Promise<void> {
+    const ok = await onSave({
       label,
       mode,
       executorId,
@@ -227,7 +228,7 @@ function AccountRow({ account, t, api, busy, executors, onTest, onRemove, onSave
       },
       credentials,
     });
-    setEditing(false);
+    if (ok) setEditing(false);
   }
 
   useEffect(() => {
@@ -256,7 +257,7 @@ function AccountRow({ account, t, api, busy, executors, onTest, onRemove, onSave
       </div>
       {editing ? (
         <div className="dsh-invest-account-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setEditing(false); }}>
-          <form className="dsh-invest-account-dialog" role="dialog" aria-modal="true" aria-label={t('trading.account.edit')} onSubmit={(event) => { event.preventDefault(); save(); }}>
+          <form className="dsh-invest-account-dialog" role="dialog" aria-modal="true" aria-label={t('trading.account.edit')} onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <header className="dsh-invest-account-dialog-head">
               <span>
                 <h3>{t('trading.account.edit')}</h3>
@@ -265,6 +266,7 @@ function AccountRow({ account, t, api, busy, executors, onTest, onRemove, onSave
               <button type="button" className="dsh-invest-connect-close" aria-label={t('trading.account.cancel')} onClick={() => { setEditing(false); }}><X size={16} aria-hidden="true" /></button>
             </header>
             <div className="dsh-invest-account-dialog-body">
+              {error === undefined ? null : <p className="dsh-invest-connect-error" role="alert">{error}</p>}
               <div className="dsh-invest-account-form">
                 <label className="dsh-invest-trade-field"><span>{t('trading.account.label')}</span>
                   <input aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
@@ -357,7 +359,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     return () => { document.removeEventListener('keydown', onKey); };
   }, [connect]);
 
-  async function perform(run: () => Promise<unknown>, message: string): Promise<void> {
+  async function perform(run: () => Promise<unknown>, message: string): Promise<boolean> {
     setBusy(true);
     setError(undefined);
     setNotice(undefined);
@@ -366,8 +368,10 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
       setNotice(message);
       await load();
       onChanged?.();
+      return true;
     } catch (failure) {
       setError(describeError(failure));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -444,6 +448,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                       account={account}
                       t={t}
                       api={api}
+                      error={error}
                       busy={busy}
                       executors={executors}
                       onTest={() => {
@@ -455,7 +460,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                       }}
                       onRemove={() => { void perform(() => api.removeAccount(account.id), t('trading.account.removed')); }}
                       onSave={(patch) => {
-                        void perform(() => api.updateAccount(account.id, {
+                        return perform(() => api.updateAccount(account.id, {
                           label: patch.label,
                           mode: patch.mode,
                           executorId: patch.executorId,
