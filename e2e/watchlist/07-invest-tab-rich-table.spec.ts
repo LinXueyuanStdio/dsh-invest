@@ -21,13 +21,18 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await addSymbol(page, 'BTCUSDT');
     await addSymbol(page, 'ETHUSDT');
 
-    // 切到核心图表页:右侧栏可能只有「自选」tab,先点「+」再选「投资」。
-    const investTab = page.getByText(/^投资$|^Invest$/).first();
-    if (await investTab.count() === 0) {
-      const addTab = page.getByRole('button', { name: /新标签页|New tab/ }).first();
-      if (await addTab.count()) await addTab.click();
-      await page.waitForTimeout(500);
+    // 首页没有活动会话时,投资 tab 只会显示占位;先建一个会话。
+    const newSession = page.getByRole('button', { name: /New Session|新会话/ }).first();
+    if (await newSession.count()) {
+      await newSession.click();
+      await page.waitForTimeout(1_200);
     }
+
+    // 切到核心图表页:建立会话后新开一个投资 tab(不复用上一故事留下的空 tab)。
+    const addTab = page.getByRole('button', { name: /新标签页|New tab/ }).first();
+    await expect(addTab).toBeVisible({ timeout: 10_000 });
+    await addTab.click();
+    await page.waitForTimeout(500);
     await page.getByText(/^投资$|^Invest$/).first().click();
     await expect(page.locator('body')).toContainText(/数据源|Data source|Source BINANCE|Data window/, { timeout: 20_000 });
 
