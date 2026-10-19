@@ -4,9 +4,12 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  CANDLE_SPARK_PALETTE,
   COLUMN_MIN_WIDTHS,
   DEFAULT_GRID_PRESENTATION,
   DEFAULT_ROW_HEIGHT,
+  DEFAULT_SPARK_PALETTE,
+  INTL_SPARK_PALETTE,
   buildGridPayload,
   columnMinWidth,
   columnPriority,
@@ -18,6 +21,7 @@ import {
   nodeToText,
   signOf,
   sparkDataUri,
+  sparkPaletteOf,
   strengthBucketOf,
   visibleInstrumentIds,
   visibleRange,
@@ -205,6 +209,22 @@ describe('sparkline', () => {
     const candle = { up: '#0ecb81', down: '#f6465d' };
     expect(sparkDataUri([1, 2, 3], true, { palette: candle })).toContain('%230ecb81');
     expect(sparkDataUri([1, 2, 3], false, { palette: candle })).toContain('%23f6465d');
+  });
+
+  it('色对随宿主 colorScheme:cn 红涨绿跌,intl 绿涨红跌', () => {
+    expect(sparkPaletteOf()).toBe(DEFAULT_SPARK_PALETTE);
+    expect(sparkPaletteOf({ ...DEFAULT_GRID_PRESENTATION, colorScheme: 'cn' }))
+      .toBe(DEFAULT_SPARK_PALETTE);
+    expect(sparkPaletteOf({ ...DEFAULT_GRID_PRESENTATION, colorScheme: 'intl' }))
+      .toBe(INTL_SPARK_PALETTE);
+    /*
+     * 烛台配色优先:它明确写着「与图表同一对」,而宿主方向只是界面语言的默认约定。
+     * 两份字面量今天相同,所以用**常量身份**钉住「选了哪一份」,而不是比颜色值。
+     */
+    expect(sparkPaletteOf({ ...DEFAULT_GRID_PRESENTATION, colorScheme: 'cn', candleColors: true }))
+      .toBe(CANDLE_SPARK_PALETTE);
+    expect(sparkPaletteOf({ ...DEFAULT_GRID_PRESENTATION, colorScheme: 'intl', candleColors: true }))
+      .toBe(CANDLE_SPARK_PALETTE);
   });
 });
 
@@ -866,6 +886,28 @@ describe('buildGridPayload', () => {
     expect(sparkImage(DEFAULT_GRID_PRESENTATION)).toContain('%23f6465d');
     // 烛台配色(绿涨红跌):同一段上涨序列换成绿 —— 与样式表 is-candle-colors 同一对。
     expect(sparkImage({ ...DEFAULT_GRID_PRESENTATION, candleColors: true })).toContain('%230ecb81');
+  });
+
+  it('Intl 部署的 spark 不反色:绿涨的那一段不是红的', () => {
+    /** 同上,但按宿主 direction 画。 */
+    const sparkImage = (presentation: typeof DEFAULT_GRID_PRESENTATION): string => {
+      const payload = buildGridPayload(
+        [item(0)], new Map([['cn:0', quote(0)]]), columns(), t,
+        undefined, 'en', NOW, undefined, presentation,
+      );
+      const spark = payload.columns.find((column) => column.id === 'spark');
+      const style = spark?.cells?.style?.call({
+        value: '1,2,3', row: { data: {}, index: 0 }, column: { id: 'spark' },
+      }) as Record<string, string>;
+      return style['backgroundImage'] ?? '';
+    };
+    // cn(默认):上涨是红。
+    expect(sparkImage({ ...DEFAULT_GRID_PRESENTATION, colorScheme: 'cn' })).toContain('%23f6465d');
+    // intl:同一个上涨序列必须是绿 —— 否则单元格(走 CSS 的 is-intl)与 spark 方向相反。
+    expect(sparkImage({ ...DEFAULT_GRID_PRESENTATION, colorScheme: 'intl' })).toContain('%230ecb81');
+    // 两个开关同时开:烛台那份仍然赢。
+    expect(sparkImage({ ...DEFAULT_GRID_PRESENTATION, colorScheme: 'cn', candleColors: true }))
+      .toContain('%230ecb81');
   });
 });
 

@@ -1197,6 +1197,39 @@ describe('Vela 面板布局', () => {
     slot.remove();
     strip.remove();
   });
+
+  it('Vela:详情条是三棵树之一,同一份呈现类也挂在它上面', async () => {
+    // 详情条 portal 到 dockStrip,是**另一棵**根:主根上的密度/方向/图标/烛台类
+    // 都进不去。不挂的话停靠的详情会用回默认配色,而表格已经是烛台色。
+    seedTablePrefs({ iconStyle: 'hide', candleColors: true });
+    makeFetch();
+    const slot = document.createElement('div');
+    const strip = document.createElement('div');
+    document.body.append(slot, strip);
+    strip.hidden = true;
+    const { view } = render({
+      showDetail: false,
+      showDetailHint: false,
+      showAddBar: false,
+      chromeTarget: slot,
+      detailTarget: strip,
+      settings: settingsStore({ density: 'compact', colorScheme: 'intl' }),
+    });
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'select-first'));
+    await flush(async () => { await Promise.resolve(); });
+
+    const root = strip.querySelector('.dsh-invest-watchlist-root.is-detail-strip') as HTMLElement | null;
+    expect(root).not.toBeNull();
+    expect(root?.className).toContain('is-compact');
+    expect(root?.className).toContain('is-intl');
+    expect(root?.className).toContain('is-hide-icons');
+    expect(root?.className).toContain('is-candle-colors');
+
+    view.unmount();
+    slot.remove();
+    strip.remove();
+  });
 });
 
 describe('视图弹层(列)', () => {
@@ -2162,9 +2195,11 @@ describe('工具栏顺序与显隐', () => {
 
 describe('表格设置:配色开关', () => {
   it('四项配色开关都在,并各自写进 presentation 与本地存储', async () => {
-    makeFetch();
+    // 资金费率开关只在行情真带 funding 时可用;这条用例要翻它,所以喂一条。
+    makeFetch(baseDocument(), { quote: { funding: -0.01 } });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
     await openSettingsTab(view, 'tableSettings.appearance');
 
     for (const key of [
@@ -2177,8 +2212,12 @@ describe('表格设置:配色开关', () => {
     }
     expect(presentationOf(view)).toEqual({ ...DEFAULT_GRID_PRESENTATION });
 
-    await click(settingsSwitch(DICT_EN['tableSettings.colorBySign']));
+    /*
+     * 顺序有讲究:colorStrength 在「按涨跌上色」关掉之后不可用(它只在方向上色时
+     * 才有可见结果),所以先把它打开,再关方向。
+     */
     await click(settingsSwitch(DICT_EN['tableSettings.colorStrength']));
+    await click(settingsSwitch(DICT_EN['tableSettings.colorBySign']));
     await click(settingsSwitch(DICT_EN['tableSettings.redNegativeFunding']));
     await click(settingsSwitch(DICT_EN['tableSettings.candleColors']));
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
@@ -2224,8 +2263,143 @@ describe('表格设置:配色开关', () => {
     view.unmount();
   });
 
-  it('汇总行与图表标的也在外观里:关掉真的少一行、少一个按钮', async () => {
+  it('宿主 colorScheme 进呈现选项:spark 与单元格用同一个方向', async () => {
     makeFetch();
+    const { view } = render({ settings: settingsStore({ colorScheme: 'intl' }) });
+    await flush(async () => { await Promise.resolve(); });
+    // 单元格的颜色走根上的 .is-intl;spark 只能靠这一位选字面量色对。
+    expect(presentationOf(view).colorScheme).toBe('intl');
+    expect(part(view, 'watchlist-surface')?.className).toContain('is-intl');
+    view.unmount();
+  });
+
+  it('烛台配色也落在汇总行与状态行上:均涨跌读的是同一对涨跌色', async () => {
+    // 把产物样式真的挂进文档:只断言类名会漏掉「类挂上了但选择器不匹配」。
+    injectStyles();
+    seedTablePrefs({ candleColors: true });
+    makeFetch(baseDocument(), {
+      quoteById: { 'cn:0': { pct: 2.5 }, 'cn:1': { pct: 1 } },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+
+    const summary = part(view, 'summary-row') as HTMLElement;
+    const meta = part(view, 'watchlist-meta') as HTMLElement;
+    /*
+     * 这两块都不在表根里(`summary` 在表格下方、`meta` 在根的直接子级),只给表挂
+     * `is-candle-colors` 的话它们会退回根上的红涨绿跌 —— 同一屏两套涨跌色。
+     */
+    expect(summary.className).toContain('is-candle-colors');
+    expect(meta.className).toContain('is-candle-colors');
+    for (const host of [summary, meta]) {
+      expect(getComputedStyle(host).getPropertyValue('--wl-up'))
+        .toContain('state-success-primary');
+      expect(getComputedStyle(host).getPropertyValue('--wl-down'))
+        .toContain('state-error-primary');
+    }
+    // 均值那一格的颜色确实读这对变量(实色值,不是写死的红/绿)。
+    const avg = part(view, 'summary-avg') as HTMLElement;
+    expect(avg.className).toContain('is-up');
+    expect(getComputedStyle(avg).color).toBe('var(--wl-up)');
+    view.unmount();
+  });
+
+  it('没开烛台配色时,汇总行与状态行不改写涨跌色', async () => {
+    injectStyles();
+    makeFetch(baseDocument(), { quoteById: { 'cn:0': { pct: 2.5 }, 'cn:1': { pct: 1 } } });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+
+    const summary = part(view, 'summary-row') as HTMLElement;
+    expect(summary.className).not.toContain('is-candle-colors');
+    // 没有本地声明 → 走根上的默认(jsdom 不解析继承,空串就是「这里没声明」)。
+    expect(getComputedStyle(summary).getPropertyValue('--wl-up')).toBe('');
+    view.unmount();
+  });
+
+  it('资金费率开关:数据源不给费率时禁用并写出前提,仍留在原布局里', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+
+    const sw = settingsSwitch(DICT_EN['tableSettings.redNegativeFunding']);
+    expect(sw).not.toBeNull();
+    expect(sw?.disabled).toBe(true);
+    // 行本身不能被藏掉:截图里它仍然是一行,只是不可用 + 注解。
+    expect(sw?.closest('.dsh-invest-watchlist-settings-toggle')).not.toBeNull();
+    expect(document.querySelector('[data-testid="settings-note-redNegativeFunding"]')?.textContent)
+      .toBe(DICT_EN['tableSettings.redNegativeFundingUnavailable']);
+    view.unmount();
+  });
+
+  it('资金费率开关:行情带 funding 时可用,并写进呈现选项', async () => {
+    makeFetch(baseDocument(), { quote: { funding: -0.012 } });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await settleQuotes();
+    await openSettingsTab(view, 'tableSettings.appearance');
+
+    const sw = settingsSwitch(DICT_EN['tableSettings.redNegativeFunding']);
+    expect(sw?.disabled).toBe(false);
+    await click(sw);
+    expect(readTablePrefs().redNegativeFunding).toBe(true);
+    expect(presentationOf(view).redNegativeFunding).toBe(true);
+    view.unmount();
+  });
+
+  it('按幅度分深浅:按涨跌上色关闭时禁用并注解,用户的选择不被悄悄清掉', async () => {
+    // 先存一个 true:禁用只是「此刻不生效」,不是「把它改成 false」。
+    seedTablePrefs({ colorStrength: true });
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+
+    const strength = (): HTMLInputElement | null =>
+      settingsSwitch(DICT_EN['tableSettings.colorStrength']);
+    expect(strength()?.disabled).toBe(false);
+    expect(document.querySelector('[data-testid="settings-note-colorStrength"]')).toBeNull();
+
+    await click(settingsSwitch(DICT_EN['tableSettings.colorBySign']));
+    expect(strength()?.disabled).toBe(true);
+    expect(document.querySelector('[data-testid="settings-note-colorStrength"]')?.textContent)
+      .toBe(DICT_EN['tableSettings.colorStrengthNeedsSign']);
+    expect(readTablePrefs().colorStrength).toBe(true);
+
+    // 重新打开上色:开关回到可用,存的 true 还在。
+    await click(settingsSwitch(DICT_EN['tableSettings.colorBySign']));
+    expect(strength()?.disabled).toBe(false);
+    expect(strength()?.checked).toBe(true);
+    view.unmount();
+  });
+
+  it('图标画法的分段控件真的落在主根上:hide → monochrome', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+
+    const segment = (label: string): HTMLElement | undefined =>
+      [...document.querySelectorAll<HTMLElement>('.dsh-invest-watchlist-settings-segment button')]
+        .find((one) => one.textContent === label);
+
+    await click(segment(DICT_EN['tableSettings.hide']));
+    const root = (): HTMLElement | undefined => part(view, 'watchlist-surface');
+    expect(root()?.className).toContain('is-hide-icons');
+    expect(root()?.className).not.toContain('is-monochrome-icons');
+    expect(readTablePrefs().iconStyle).toBe('hide');
+
+    await click(segment(DICT_EN['tableSettings.monochrome']));
+    expect(root()?.className).toContain('is-monochrome-icons');
+    expect(root()?.className).not.toContain('is-hide-icons');
+    expect(readTablePrefs().iconStyle).toBe('monochrome');
+    view.unmount();
+  });
+
+  it('汇总行与图表标的也在外观里:关掉真的少一行、少一个按钮', async () => {    makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
@@ -2337,9 +2511,18 @@ describe('表格设置:工具栏顺序', () => {
     const to = hotbarRow('search');
     expect(from).not.toBeNull();
     expect(to).not.toBeNull();
+    /*
+     * Firefox 只有在 dragstart 里 setData 过才真的开始拖;`new Event('dragstart')`
+     * 没有 dataTransfer,所以这里显式塞一个替身,顺便钉住写入的载荷。
+     */
+    const dataTransfer = { effectAllowed: '', setData: vi.fn() };
     await flush(() => {
-      from?.dispatchEvent(new Event('dragstart', { bubbles: true }));
+      const event = new Event('dragstart', { bubbles: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      from?.dispatchEvent(event);
     });
+    expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'more');
+    expect(dataTransfer.effectAllowed).toBe('move');
     await flush(() => {
       to?.dispatchEvent(new Event('dragover', { bubbles: true }));
       to?.dispatchEvent(new Event('drop', { bubbles: true }));
@@ -2347,6 +2530,23 @@ describe('表格设置:工具栏顺序', () => {
 
     expect(readTablePrefs().hotbarOrder).toEqual(['group', 'more', 'search', 'filter', 'rowmode', 'columns']);
     expect(previewKeys()).toEqual(['group', 'more', 'search', 'filter', 'rowmode', 'columns']);
+    view.unmount();
+  });
+
+  it('可重排的行带读屏提示:listitem + 键位 + 说明锚点', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.hotbar');
+
+    const row = hotbarRow('group') as HTMLElement;
+    expect(row.getAttribute('role')).toBe('listitem');
+    expect(row.getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp Alt+ArrowDown');
+    // 说明是列表下面那条 dragHint:aria-describedby 必须真的指到一段存在的文本。
+    const describedBy = row.getAttribute('aria-describedby');
+    expect(describedBy).not.toBeNull();
+    expect(document.getElementById(describedBy as string)?.textContent)
+      .toBe(DICT_EN['tableSettings.dragHint']);
     view.unmount();
   });
 

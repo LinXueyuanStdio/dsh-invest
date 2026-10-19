@@ -203,6 +203,8 @@ export function GridTable(props: GridTableProps): ReactElement {
     presentation.colorStrength ? `strength:${payload.strengthBucket}` : '',
     presentation.redNegativeFunding ? 'funding-red' : '',
     presentation.candleColors ? 'candles' : '',
+    // spark 的色对是烘进 data URI 的字面量,方向换了必须重建(Grid 不会重跑 style)。
+    presentation.colorScheme === 'intl' ? 'intl' : '',
     ...payload.columns.map((column) => `${column.id}:${column.width}`),
   ].join('|');
 

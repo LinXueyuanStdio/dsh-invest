@@ -7,7 +7,16 @@
  * @module dsh-invest-watchlist/client/components/table-settings
  */
 
-import { createElement, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import {
+  Fragment,
+  createElement,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
 import { ArrowDown, ArrowUp, Lock, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type {
@@ -64,6 +73,8 @@ export interface TableSettingsProps {
   readonly tablePrefs: TablePrefs;
   /** 一次写多个呈现字段;表面负责归一化、落盘与重画。 */
   readonly onTablePrefs: (patch: Partial<TablePrefs>) => void;
+  /** 当前行情里至少有一条带资金费率(funding 列才有东西可标)。 */
+  readonly hasFunding: boolean;
   readonly onImport: () => void;
   readonly onSetView: (view: WatchlistView) => void;
   readonly onResetColumns: () => void;
@@ -147,6 +158,8 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   /** 正在拖的工具栏键(拖动排序的源)。 */
   const [hotbarDrag, setHotbarDrag] = useState<HotbarKey | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  /** 拖动/快捷键说明的锚点:可重排行用 aria-describedby 指回它。 */
+  const dragHintId = useId();
   const { t } = props;
 
   useEffect(() => {
@@ -165,26 +178,39 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
    * @param key - 布尔字段名。
    * @param labelKey - 标题文案 key。
    * @param hintKey - 可选的一行说明。
-   * @returns 开关行。
+   * @param options - `disabled`(今天点了也没有结果)与 `noteKey`(注解为什么)。
+   * @returns 开关行(有注解时是行 + 注解的 fragment)。
    */
   const toggleRow = (
     key: 'fullNames' | 'symbolPanel' | 'resizable' | 'summaryRow' | 'chartTarget'
       | 'colorBySign' | 'colorStrength' | 'redNegativeFunding' | 'candleColors',
     labelKey: string,
     hintKey?: string,
-  ): ReactElement => createElement('label', {
-    key,
-    className: 'dsh-invest-watchlist-settings-toggle',
-  },
-  createElement('span', null,
-    t(labelKey),
-    hintKey === undefined ? null : createElement('small', null, t(hintKey))),
-  createElement('input', {
-    type: 'checkbox',
-    checked: props.tablePrefs[key],
-    onChange: (event: { target: { checked: boolean } }) =>
-      props.onTablePrefs({ [key]: event.target.checked } as Partial<TablePrefs>),
-  }));
+    options: { readonly disabled?: boolean; readonly noteKey?: string } = {},
+  ): ReactElement => {
+    const disabled = options.disabled === true;
+    const row = createElement('label', {
+      key,
+      className: `dsh-invest-watchlist-settings-toggle${disabled ? ' is-disabled' : ''}`,
+    },
+    createElement('span', null,
+      t(labelKey),
+      hintKey === undefined ? null : createElement('small', null, t(hintKey))),
+    createElement('input', {
+      type: 'checkbox',
+      checked: props.tablePrefs[key],
+      disabled,
+      onChange: (event: { target: { checked: boolean } }) =>
+        props.onTablePrefs({ [key]: event.target.checked } as Partial<TablePrefs>),
+    }));
+    if (options.noteKey === undefined) return row;
+    return createElement(Fragment, { key },
+      row,
+      createElement('p', {
+        className: 'dsh-invest-watchlist-settings-note',
+        'data-testid': `settings-note-${key}`,
+      }, t(options.noteKey)));
+  };
 
   /**
    * 把某个工具栏键挪到 `to` 位置(拖动与 Alt+↑/↓ 共用这一条写入路径)。
@@ -396,8 +422,25 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       createElement('h4', null, t('tableSettings.colour')),
       toggleRow('colorBySign', 'tableSettings.colorBySign', 'tableSettings.colorBySignHint'),
-      toggleRow('colorStrength', 'tableSettings.colorStrength', 'tableSettings.colorStrengthHint'),
-      toggleRow('redNegativeFunding', 'tableSettings.redNegativeFunding', 'tableSettings.redNegativeFundingHint'),
+      /*
+       * 按幅度分深浅只在「按涨跌上色」打开时才有可见结果:那一位关掉后 direction
+       * 不再参与着色。禁用而不是悄悄清值 —— 重新打开上色时用户的选择还在,注解说明
+       * 它此刻为什么不生效。
+       */
+      toggleRow('colorStrength', 'tableSettings.colorStrength', 'tableSettings.colorStrengthHint', {
+        disabled: !props.tablePrefs.colorBySign,
+        ...(props.tablePrefs.colorBySign ? {} : { noteKey: 'tableSettings.colorStrengthNeedsSign' }),
+      }),
+      /*
+       * 资金费率列默认隐藏,而且只有永续合约的数据源才给。行情里一条 funding 都没有
+       * 时这个开关没有可标的单元格:标成不可用并写明前提,而不是保留一个点了没反应
+       * 的控件。格式化本身是真的(见 grid.ts 的 funding 分支),不因为今天没有数据
+       * 就假装不做。
+       */
+      toggleRow('redNegativeFunding', 'tableSettings.redNegativeFunding', 'tableSettings.redNegativeFundingHint', {
+        disabled: !props.hasFunding,
+        noteKey: 'tableSettings.redNegativeFundingUnavailable',
+      }),
       toggleRow('candleColors', 'tableSettings.candleColors', 'tableSettings.candleColorsHint'),
       createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.colourHint'))));
 
@@ -423,17 +466,32 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   /*
    * 工具栏设置列表:顺序就是真实工具栏的顺序(含行模式)。拖动与 Alt+↑/↓
    * 改的是同一份 `hotbarOrder`;勾选框只改显隐,不动顺序。
+   *
+   * 可重排的行是 focusable 的 div(`role="listitem"` 在 `role="list"` 里),不是
+   * button:按下 Alt+↑/↓ 改的是**列表顺序**,而 button 的读屏语义会让人以为它会
+   * 触发一个动作。`aria-keyshortcuts` + `aria-describedby` 把键位与说明挂上去。
    */
   const hotbarRows = props.tablePrefs.hotbarOrder.map((key) => createElement('div', {
     key,
+    role: 'listitem',
     className: `dsh-invest-watchlist-settings-hotbar-row is-draggable${hotbarDrag === key ? ' is-dragging' : ''}`,
     'data-hotbar-key': key,
     tabIndex: 0,
     draggable: true,
     title: t('tableSettings.dragHint'),
+    'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
+    'aria-describedby': dragHintId,
     onDragStart: (event: { dataTransfer: DataTransfer | null | undefined }) => {
       setHotbarDrag(key);
-      if (event.dataTransfer != null) event.dataTransfer.effectAllowed = 'move';
+      /*
+       * Firefox 只有在 dragstart 里写过数据时才真的开始拖;只设 effectAllowed
+       * 会让拖拽在它上面完全没反应。写入的是键本身,不是索引 —— 落点那边按
+       * `hotbarOrder.indexOf(target)` 现算。
+       */
+      if (event.dataTransfer != null) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', key);
+      }
     },
     onDragEnd: () => setHotbarDrag(null),
     onDragOver: (event: { preventDefault(): void }) => event.preventDefault(),
@@ -481,7 +539,11 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       hotbarPreview),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       createElement('h4', null, t('tableSettings.controls')),
-      ...hotbarRows,
+      createElement('div', {
+        role: 'list',
+        className: 'dsh-invest-watchlist-settings-hotbar-list',
+        'aria-label': t('tableSettings.controls'),
+      }, ...hotbarRows),
       ...['addSymbol', 'tableSettings'].map((key) => createElement('div', {
         key,
         className: 'dsh-invest-watchlist-settings-toggle is-locked',
@@ -489,7 +551,10 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('span', null, t(key === 'addSymbol' ? 'tableSettings.addSymbol' : 'tableSettings.title')),
       createElement('small', null, t('tableSettings.alwaysShown')),
       createElement(Lock, { className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' }))),
-      createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.dragHint'))));
+      createElement('p', {
+        id: dragHintId,
+        className: 'dsh-invest-watchlist-settings-hint',
+      }, t('tableSettings.dragHint'))));
 
   const watchlistsPane = createElement('div', null,
     createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
