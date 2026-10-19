@@ -100,6 +100,28 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('reports a non-connected account test', async () => {
+    const { api } = fakeApi();
+    api.testAccount = async () => ({ ok: true, state: 'unauthorized' });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const test = [...view.queryAll('button')].find((button) => button.textContent === 'Test connection')!;
+    await click(test);
+    expect(view.text()).toContain('Connection is not ready');
+    view.unmount();
+  });
+
+  test('handles a probe without a state', async () => {
+    const { api } = fakeApi();
+    api.testAccount = async () => ({ ok: true });
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const test = [...view.queryAll('button')].find((button) => button.textContent === 'Test connection')!;
+    await click(test);
+    expect(view.text()).toContain('Connection is not ready');
+    view.unmount();
+  });
+
   test('switches credential references with the account mode', async () => {
     const { api } = fakeApi();
     const base = state();
