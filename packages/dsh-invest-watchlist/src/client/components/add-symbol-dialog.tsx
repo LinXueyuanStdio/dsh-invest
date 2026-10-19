@@ -87,13 +87,31 @@ function venuesOf(symbol: CatalogSymbol): VenueRow[] {
 
 /** 资产图标(真实 logo 资源未随包分发时的稳定替代)。 */
 function AssetMark({ base, size = 28 }: { base: string; size?: number }): ReactElement {
+  const glyph = (() => {
+    if (base === 'BTC') {
+      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#f7931a" /><text x="16" y="23" textAnchor="middle" fill="#fff" fontSize="19" fontWeight="700">₿</text></svg>;
+    }
+    if (base === 'ETH') {
+      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#627eea" /><polygon points="16,5 24,16 16,20 8,16" fill="#fff" opacity="0.95" /><polygon points="16,20 24,16 16,27" fill="#fff" opacity="0.6" /></svg>;
+    }
+    if (base === 'SOL') {
+      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#12121a" /><path d="M9 20.5h15l-3.5 3H5.5z" fill="#14f195" /><path d="M9 14.5h15L20.5 17.5h-15z" fill="#9945ff" /><path d="M9 8.5h15L20.5 11.5h-15z" fill="#14f195" /></svg>;
+    }
+    if (base === 'BNB') {
+      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#f3ba2f" /><path d="M16 7l3 3-3 3-3-3zm-6 6l3 3-3 3-3-3zm12 0l3 3-3 3-3-3zm-6 6l3 3-3 3-3-3z" fill="#fff" /></svg>;
+    }
+    if (base === 'XRP') {
+      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#23292f" /><path d="M10 10l12 12M22 10L10 22" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" /></svg>;
+    }
+    return base.slice(0, 1);
+  })();
   return (
     <span
       className={`dsh-invest-watchlist-asset-icon is-add-icon asset-${base.toLowerCase()}`}
       style={{ width: size, height: size, fontSize: size * 0.48 }}
       aria-hidden="true"
     >
-      {base.slice(0, 1)}
+      {glyph}
     </span>
   );
 }
