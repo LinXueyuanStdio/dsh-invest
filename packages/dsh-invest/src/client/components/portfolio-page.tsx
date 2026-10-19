@@ -23,6 +23,8 @@ export interface PortfolioPageProps {
   readonly api?: TradingApi;
   /** 初始选中的 Run(工作区导航传入)。 */
   readonly initialRunId?: string;
+  /** 嵌在工作区壳里时隐藏旧页自己的 Header。 */
+  readonly embedded?: boolean;
 }
 
 /** 已知失败码到字典键。 */
@@ -78,7 +80,7 @@ function messageOf(error: unknown, t: Translate): string {
  * @param props - 见 {@link PortfolioPageProps}。
  * @returns 右侧栏正文。
  */
-export function PortfolioPage({ t, api, initialRunId }: PortfolioPageProps): ReactElement {
+export function PortfolioPage({ t, api, initialRunId, embedded }: PortfolioPageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -364,19 +366,23 @@ export function PortfolioPage({ t, api, initialRunId }: PortfolioPageProps): Rea
   return (
     <div className="dsh-invest-root dsh-invest-trade-root">
       {selectedIsOperator ? null : <p className="dsh-invest-trade-notice">{t('trading.readOnly')}</p>}
-      <header className="dsh-invest-header">
-        <h2 className="dsh-invest-title"><Wallet size={15} aria-hidden="true" /> {t('trading.title')}</h2>
-        <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('chart')}>
-          <ArrowLeft size={13} aria-hidden="true" /> {t('trading.back')}
-        </button>
-        <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('activity')}>
-          {t('trading.activity')}
-        </button>
-        <button type="button" className="dsh-invest-trade-link" onClick={() => { void load(); }}>
-          <RefreshCw size={13} aria-hidden="true" /> {t('trading.refresh')}
-        </button>
-      </header>
-      <p className="dsh-invest-intro">{t('trading.intro')}</p>
+      {embedded ? null : (
+        <>
+          <header className="dsh-invest-header">
+            <h2 className="dsh-invest-title"><Wallet size={15} aria-hidden="true" /> {t('trading.title')}</h2>
+            <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('chart')}>
+              <ArrowLeft size={13} aria-hidden="true" /> {t('trading.back')}
+            </button>
+            <button type="button" className="dsh-invest-trade-link" onClick={() => getShell()?.navigate('activity')}>
+              {t('trading.activity')}
+            </button>
+            <button type="button" className="dsh-invest-trade-link" onClick={() => { void load(); }}>
+              <RefreshCw size={13} aria-hidden="true" /> {t('trading.refresh')}
+            </button>
+          </header>
+          <p className="dsh-invest-intro">{t('trading.intro')}</p>
+        </>
+      )}
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
       {notice === undefined ? null : <p className="dsh-invest-trade-notice" role="status">{notice}</p>}
       {unknownOrder === undefined ? null : (
@@ -474,7 +480,7 @@ export function PortfolioPage({ t, api, initialRunId }: PortfolioPageProps): Rea
             </ul>
           </section>
 
-          <section className="dsh-invest-trade-section">
+          <section className="dsh-invest-trade-section" data-testid="trading-order-section">
             <h3>{t('trading.order')}</h3>
             <form className="dsh-invest-trade-form" onSubmit={onOrder}>
               <select aria-label={t('trading.run.select')} value={selectedRun} onChange={(event) => { setSelectedRun(event.target.value); }}>
