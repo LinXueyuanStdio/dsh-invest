@@ -48,6 +48,7 @@ const ERROR_KEYS: Record<string, string> = {
   'run-not-found': 'trading.error.runNotFound',
   'mode-unsupported': 'trading.error.modeUnsupported',
   'approval-rejected': 'trading.error.approvalRejected',
+  'reconcile-failed': 'trading.error.reconcileFailed',
   'approval-unavailable': 'trading.error.approvalUnavailable',
   'max-order-notional': 'trading.error.maxOrder',
   'max-daily-notional': 'trading.error.maxDailyNotional',

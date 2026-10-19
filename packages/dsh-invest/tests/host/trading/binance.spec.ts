@@ -27,6 +27,7 @@ describe('Binance Spot executor', () => {
     expect(binanceCredentialPrefix(account('testnet'))).toBe('BINANCE_TESTNET');
     expect(binanceCredentialPrefix(account('live'))).toBe('BINANCE');
     expect(binanceCredentialPrefix(account('live', { live: 'MY_KEY' }))).toBe('MY_KEY');
+    expect(binanceCredentialPrefix(account('testnet', { testnet: '' }))).toBe('BINANCE_TESTNET');
   });
 
   it('places a signed testnet limit order and returns a fill', async () => {

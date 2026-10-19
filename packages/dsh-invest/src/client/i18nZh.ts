@@ -441,6 +441,8 @@ export const DICT_ZH = {
 
   'trading.metric.fees': '手续费',
 
+  'trading.error.reconcileFailed': '启动前对账失败，先处理交易所状态。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
