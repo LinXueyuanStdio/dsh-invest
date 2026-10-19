@@ -376,7 +376,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                   <span className="dsh-invest-watchlist-add-price">
                     <strong>{quote === undefined ? '—' : formatPrice(quote.price)}</strong>
                     <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                      {quote === undefined ? '—' : `${formatSigned(quote.pct)}%`}
+                      {quote === undefined ? '—' : `${quote.pct >= 0 ? '↑' : '↓'} ${formatSigned(quote.pct)}%`}
                     </small>
                   </span>
                   <span className="dsh-invest-watchlist-add-chevron" aria-hidden="true">›</span>
@@ -427,7 +427,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                         <span className="dsh-invest-watchlist-add-price">
                           <strong>{quote === undefined ? '—' : formatPrice(quote.price)}</strong>
                           <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                            {quote === undefined ? '—' : `${formatSigned(quote.pct)}%`}
+                            {quote === undefined ? '—' : `${quote.pct >= 0 ? '↑' : '↓'} ${formatSigned(quote.pct)}%`}
                           </small>
                         </span>
                       </label>
