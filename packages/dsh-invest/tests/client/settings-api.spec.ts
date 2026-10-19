@@ -183,6 +183,7 @@ describe('listSources', () => {
     const { fetch, calls } = fakeFetch(ok({
       sources: [
         { id: 'plugin-x', label: 'Plugin X', description: '插件行情' },
+        { id: 'binance', label: 'Binance', builtin: true, dynamicScreen: true, assetClass: 'crypto', marketType: 'spot', order: 0 },
         { id: '', label: 'bad' },
         { id: 123, label: null },
         null,
@@ -191,6 +192,10 @@ describe('listSources', () => {
     const api = createSettingsApi({ fetchImpl: fetch });
     await expect(api.listSources()).resolves.toEqual([
       { id: 'plugin-x', label: 'Plugin X', description: '插件行情' },
+      {
+        id: 'binance', label: 'Binance', builtin: true, dynamicScreen: true,
+        assetClass: 'crypto', marketType: 'spot', order: 0,
+      },
     ]);
     expect(calls[0]?.url).toBe('/dsh-invest/sources');
   });
