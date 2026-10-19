@@ -1,0 +1,117 @@
+/**
+ * /portfolio 的工作区壳:策略列表 → 策略详情 → Run 状态。
+ *
+ * Run 状态在本阶段复用既有的 `PortfolioPage`(它已经拥有下单、审批、触发器和
+ * journal 行为),因此这里只负责导航和 Header。旧的平铺页保留为「管理工作区」,
+ * 用于创建 Portfolio/Run —— 新策略向导还没有后端,不能假装存在。
+ *
+ * @module dsh-invest/client/components/trading-workspace-page
+ */
+
+import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import type { Translate } from '../i18n.ts';
+import { getShell } from '../shell.ts';
+import type { TradingApi, TradingState } from '../trading-api.ts';
+import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
+import { PortfolioPage } from './portfolio-page.tsx';
+import { StrategyDetail } from './strategy-detail.tsx';
+import { StrategyList } from './strategy-list.tsx';
+import { TradingHeader } from './trading-header.tsx';
+
+/** 页面入参。 */
+export interface TradingWorkspacePageProps {
+  readonly t: Translate;
+  readonly api?: TradingApi;
+}
+
+/**
+ * 交易工作区。
+ * @param props - 见 {@link TradingWorkspacePageProps}。
+ * @returns 工作区页面。
+ */
+export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): ReactElement {
+  const client = api ?? getShell()?.trading;
+  const [state, setState] = useState<TradingState | undefined>(undefined);
+  const [view, setView] = useState<TradingWorkspaceView>({ kind: 'list' });
+  const [legacy, setLegacy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  const load = useCallback(async (): Promise<void> => {
+    if (client === undefined) {
+      setError(t('trading.unavailable'));
+      return;
+    }
+    try {
+      const next = await client.readState();
+      setState(next);
+      setView((current) => resolveView(next, current));
+      setError(undefined);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }, [client, t]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const strategies = state === undefined ? [] : listStrategies(state);
+  const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
+  const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
+
+  if (legacy || view.kind === 'run') {
+    return (
+      <div className="dsh-invest-workspace-legacy">
+        <div className="dsh-invest-workspace-legacy-bar">
+          <button
+            type="button"
+            className="dsh-invest-workspace-action"
+            onClick={() => {
+              if (view.kind === 'run') setView({ kind: 'strategy', strategyId: view.strategyId });
+              else { setLegacy(false); void load(); }
+            }}
+          >
+            <ArrowLeft size={11} aria-hidden="true" />
+            {t(view.kind === 'run' ? 'trading.workspace.backToStrategies' : 'trading.workspace.backToStrategies')}
+          </button>
+        </div>
+        <PortfolioPage t={t} api={client} {...(view.kind === 'run' ? { initialRunId: view.runId } : {})} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="dsh-invest-trade-root dsh-invest-workspace-page">
+      <TradingHeader
+        t={t}
+        view={view}
+        strategies={strategies}
+        {...(strategy === undefined ? {} : { strategy })}
+        {...(found === undefined ? {} : { run: found.run })}
+        onNavigate={(next) => { if (state !== undefined) setView(resolveView(state, next)); }}
+        onAction={(action) => {
+          if (action === 'new-strategy' || action === 'run-strategy' || action === 'edit-strategy') setLegacy(true);
+        }}
+      />
+      {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
+      {state === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : view.kind === 'list' ? (
+        <StrategyList
+          t={t}
+          strategies={strategies}
+          onOpenStrategy={(strategyId) => { setView({ kind: 'strategy', strategyId }); }}
+          onOpenRun={(strategyId, runId) => { setView({ kind: 'run', strategyId, runId }); }}
+          onRunStrategy={() => { setLegacy(true); }}
+          onNewStrategy={() => { setLegacy(true); }}
+          onManage={() => { setLegacy(true); }}
+        />
+      ) : (
+        <StrategyDetail
+          t={t}
+          strategy={strategy!}
+          onOpenRun={(runId) => { setView({ kind: 'run', strategyId: strategy!.id, runId }); }}
+          onRunStrategy={() => { setLegacy(true); }}
+          onBack={() => { setView({ kind: 'list' }); }}
+        />
+      )}
+    </div>
+  );
+}

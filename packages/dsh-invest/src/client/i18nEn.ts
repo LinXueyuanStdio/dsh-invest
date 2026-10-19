@@ -238,6 +238,9 @@ export const DICT_EN = {
   'trading.strategies.last': 'Last activity',
 
   'trading.workspace.newStrategy': 'New strategy',
+  'trading.workspace.manage': 'Manage workspace',
+  'trading.workspace.backToStrategies': 'Back to strategies',
+
   'trading.workspace.editStrategy': 'Edit strategy',
   'trading.workspace.runStrategy': 'Run new instance',
   'trading.workspace.switchStrategy': 'Switch strategy',

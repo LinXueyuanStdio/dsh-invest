@@ -163,13 +163,19 @@ export async function closeSettings(page: Page): Promise<void> {
 /** 从图表右上角钱包进交易页。 */
 export async function enterTrading(page: Page): Promise<Locator> {
   const root = page.locator('.dsh-invest-trade-root');
-  if (await root.isVisible().catch(() => false)) return root;
-
-  // 故事可能忘了先关设置；覆盖层留着会挡住钱包按钮。
-  await closeSettings(page);
-  await openChart(page);
-  await page.locator('.dsh-invest-chart-trade').click({ timeout: 8000 });
-  await expect(root).toBeVisible({ timeout: 20_000 });
+  if (!(await root.isVisible().catch(() => false))) {
+    // 故事可能忘了先关设置；覆盖层留着会挡住钱包按钮。
+    await closeSettings(page);
+    await openChart(page);
+    await page.locator('.dsh-invest-chart-trade').click({ timeout: 8000 });
+    await expect(root).toBeVisible({ timeout: 20_000 });
+  }
+  // 新工作区默认是策略列表；旧平铺页只作为管理工作区入口保留。
+  const manage = page.getByTestId('trading-manage-workspace');
+  if (await manage.isVisible().catch(() => false)) {
+    await manage.click();
+    await expect(page.getByTestId('portfolio-create')).toBeVisible({ timeout: 15_000 });
+  }
   return root;
 }
 

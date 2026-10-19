@@ -21,6 +21,8 @@ export interface PortfolioPageProps {
   readonly t: Translate;
   /** 测试注入；缺省读页面壳里的客户端。 */
   readonly api?: TradingApi;
+  /** 初始选中的 Run(工作区导航传入)。 */
+  readonly initialRunId?: string;
 }
 
 /** 已知失败码到字典键。 */
@@ -76,7 +78,7 @@ function messageOf(error: unknown, t: Translate): string {
  * @param props - 见 {@link PortfolioPageProps}。
  * @returns 右侧栏正文。
  */
-export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
+export function PortfolioPage({ t, api, initialRunId }: PortfolioPageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -108,7 +110,7 @@ export function PortfolioPage({ t, api }: PortfolioPageProps): ReactElement {
   const [runSlug, setRunSlug] = useState('btc-breakout');
   const [runRiskMode, setRunRiskMode] = useState<'autonomous' | 'human-approval'>('autonomous');
   const lastRunAccount = useRef<string | undefined>(undefined);
-  const [selectedRun, setSelectedRun] = useState('');
+  const [selectedRun, setSelectedRun] = useState(initialRunId ?? '');
   const [instrumentId, setInstrumentId] = useState('BTC/USDT');
   const [qty, setQty] = useState('0.01');
   const [price, setPrice] = useState('60000');

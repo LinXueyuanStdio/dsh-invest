@@ -234,6 +234,9 @@ export const DICT_ZH = {
   'trading.strategies.last': '最近活动',
 
   'trading.workspace.newStrategy': '新建策略',
+  'trading.workspace.manage': '管理工作区',
+  'trading.workspace.backToStrategies': '返回策略',
+
   'trading.workspace.editStrategy': '编辑策略',
   'trading.workspace.runStrategy': '运行新实例',
   'trading.workspace.switchStrategy': '切换策略',
