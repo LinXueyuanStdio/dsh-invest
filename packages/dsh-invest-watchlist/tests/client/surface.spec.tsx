@@ -1586,13 +1586,112 @@ describe('导入 TradingView 列表', () => {
     view.unmount();
   });
 
-  it('每个标的都已在分组里:不发请求,提示已在分组', async () => {
+  it('每个标的都已在分组里:不发请求,提示同时给出已有与跳过数', async () => {
     const fake = makeFetch(withItem('binance:BTCUSDT', 'g1'));
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    // 一行重复 + 一行解析跳过:两条「没进表」的原因必须出现在同一条提示里,
+    // 否则「都在分组里」会把解析器吞掉的那一行也一并盖掉。
+    await importTradingView(view, 'BINANCE:BTCUSDT\nNASDAQ:AAPL\n');
+    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
+    const message = copy('notice.importTradingViewExisting', { existing: 1, skipped: 1 });
+    expect(onNotify).toHaveBeenCalledWith(message);
+    // 占位符必须都填上:漏传参数时模板里的 {skipped} 会原样留下。
+    expect(message).not.toContain('{');
+    expect(onNotify).not.toHaveBeenCalledWith(
+      copy('notice.importTradingView', { added: 0, existing: 1, skipped: 1 }),
+    );
+    view.unmount();
+  });
+
+  it('父分组导入:子分组里已有的标的不再添加', async () => {
+    const fake = makeFetch({
+      ...baseDocument(),
+      groups: [
+        { id: 'g1', name: '核心', parentId: null, order: 0 },
+        { id: 'g1a', name: '半导体', parentId: 'g1', order: 0 },
+        { id: 'g2', name: '科技', parentId: null, order: 1 },
+      ],
+      items: [{ id: 'i-a', instrumentId: 'binance:BTCUSDT' as never, groupId: 'g1a', order: 0, addedAt: 1 }],
+    });
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, 'g1');
+    await importTradingView(view, 'BINANCE:BTCUSDT\nCOINBASE:ETH-USD\n');
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    // 父分组的表格把子分组的行也画出来,所以子分组里已有的不能再造一条 membership。
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toMatchObject({
+      ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:ETH-USD', groupId: 'g1' }] }],
+    });
+    expect(onNotify).toHaveBeenCalledWith(
+      copy('notice.importTradingView', { added: 1, existing: 1, skipped: 0 }),
+    );
+    view.unmount();
+  });
+
+  it('当前选中具体分组:导入落到该分组(默认分组指向别处也一样)', async () => {
+    const fake = makeFetch();
+    const { view, onNotify } = render({ settings: settingsStore({ defaultGroup: 'g1' }) });
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, 'g2');
+    await importTradingView(view, 'BINANCE:BTCUSDT\n');
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toMatchObject({
+      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g2' }] }],
+    });
+    expect(onNotify).toHaveBeenCalledWith(
+      copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }),
+    );
+    view.unmount();
+  });
+
+  it('「全部」视图:导入落到 defaultGroup', async () => {
+    const fake = makeFetch();
+    const { view, onNotify } = render({ settings: settingsStore({ defaultGroup: 'g2' }) });
+    await flush(async () => { await Promise.resolve(); });
+    // 不选分组:activeGroup 仍是「全部」,目标由偏好决定。
+    await importTradingView(view, 'BINANCE:BTCUSDT\n');
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toMatchObject({
+      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g2' }] }],
+    });
+    expect(onNotify).toHaveBeenCalledWith(
+      copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }),
+    );
+    view.unmount();
+  });
+
+  it('写入失败:给出失败提示,不当成成功', async () => {
+    const fake = makeFetch();
+    const realFetch = fake.fetch;
+    // 只让写失败:读设置与读文档仍走原替身,才能进到「导入」这一步。
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if ((init?.method ?? 'GET') === 'PUT') {
+        return { ok: false, status: 409, json: async () => ({ code: 'stale-revision', message: '冲突' }) };
+      }
+      return realFetch(url, init);
+    }));
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await importTradingView(view, 'BINANCE:BTCUSDT\n');
+    // 设置弹层盖着表格的状态行,所以失败必须在这里出声。
+    expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingViewFailed'));
+    expect(onNotify).not.toHaveBeenCalledWith(
+      copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }),
+    );
+    view.unmount();
+  });
+
+  it('文档里没有分组:提示先建分组,不发请求', async () => {
+    const fake = makeFetch({ ...baseDocument(), groups: [], items: [] });
     const { view, onNotify } = render();
     await flush(async () => { await Promise.resolve(); });
     await importTradingView(view, 'BINANCE:BTCUSDT\n');
     expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
-    expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingViewExisting'));
+    expect(onNotify).toHaveBeenCalledWith(copy('notice.noGroup'));
     view.unmount();
   });
 
