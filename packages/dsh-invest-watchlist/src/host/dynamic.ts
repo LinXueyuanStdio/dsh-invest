@@ -12,12 +12,7 @@
  * @module dsh-invest-watchlist/host/dynamic
  */
 
-import {
-  DEFAULT_DYNAMIC_SOURCES,
-  isDynamicSource,
-  normalizeDynamicSources,
-  type DynamicSourceId,
-} from '../shared/dynamic.ts';
+import type { DynamicSourceInfo } from '../shared/dynamic.ts';
 import type {
   WatchlistDocument,
   WatchlistDynamicGroup,
@@ -62,17 +57,35 @@ export interface DynamicRunInput {
   readonly prompt: string;
   readonly provider: string;
   readonly model: string;
-  readonly sources?: readonly DynamicSourceId[];
+  readonly sources?: readonly string[];
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
   readonly groupId?: string;
   readonly candidates: readonly DynamicCandidate[];
 }
 
+/** core `ctx.investSources` 的一条记录（结构类型）。 */
+export interface SourceLike {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly builtin?: boolean;
+  readonly dynamicScreen?: boolean;
+  readonly assetClass?: string;
+  readonly marketType?: string;
+  readonly order?: number;
+}
+
+/** core `ctx.investSources` 的最小切面。 */
+export interface SourcesLike {
+  list(): readonly SourceLike[];
+}
+
 /** host 半依赖。 */
 export interface DynamicHostDeps {
   readonly service: WatchlistHostService;
   readonly llm?: LlmLike;
+  readonly sources: SourcesLike;
   readonly sessions?: SessionsLike;
   readonly defaultModel?: { readonly provider: string; readonly model: string };
   readonly warn?: (message: string) => void;
@@ -176,7 +189,7 @@ export function scopeFor(req: DynamicRequestLike, sessions: SessionsLike | undef
 }
 
 /** 校验动态 group 输入。 */
-function normalizeInput(raw: unknown): { input: DynamicRunInput } | { error: string } {
+function normalizeInput(raw: unknown, allowed: readonly string[]): { input: DynamicRunInput } | { error: string } {
   if (typeof raw !== 'object' || raw === null) return { error: '请求体必须是对象' };
   const body = raw as Record<string, unknown>;
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
@@ -184,13 +197,19 @@ function normalizeInput(raw: unknown): { input: DynamicRunInput } | { error: str
   const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
   const model = typeof body.model === 'string' ? body.model.trim() : '';
   if (provider === '' || model === '') return { error: 'provider/model 不能为空' };
-  if (body.sources !== undefined) {
+  if (allowed.length === 0) return { error: '没有可用的动态数据源' };
+  let sources: string[];
+  if (body.sources === undefined) {
+    sources = [allowed[0]!];
+  } else {
     if (!Array.isArray(body.sources) || body.sources.length === 0 || body.sources.length > 8) {
       return { error: 'sources 必须是 1..8 个数据源' };
     }
-    if (!body.sources.some(isDynamicSource)) return { error: 'sources 没有受支持的数据源' };
+    if (body.sources.some((one) => typeof one !== 'string' || !allowed.includes(one))) {
+      return { error: 'sources 包含未注册或不支持动态选股的数据源' };
+    }
+    sources = [...new Set(body.sources as string[])];
   }
-  const sources = normalizeDynamicSources(body.sources);
   if (typeof body.autoRefresh !== 'boolean') return { error: 'autoRefresh 必须是布尔值' };
   const intervalSec = typeof body.intervalSec === 'number' && Number.isFinite(body.intervalSec)
     ? Math.floor(body.intervalSec)
@@ -367,7 +386,7 @@ export function dynamicGroup(
       prompt: input.prompt,
       provider: input.provider,
       model: input.model,
-      sources: input.sources ?? DEFAULT_DYNAMIC_SOURCES,
+      sources: input.sources ?? [],
       autoRefresh: input.autoRefresh,
       intervalSec: input.intervalSec,
       ...patch,
@@ -408,7 +427,7 @@ export async function runDynamic(
       prompt: input.prompt,
       provider: input.provider,
       model: input.model,
-      sources: input.sources ?? DEFAULT_DYNAMIC_SOURCES,
+      sources: input.sources ?? [],
       autoRefresh: input.autoRefresh,
       intervalSec: input.intervalSec,
       lastRunAt: now,
@@ -468,6 +487,20 @@ export async function runDynamic(
   }
 }
 
+/** 列出可被动态分组使用的数据源（来自 core registry）。 */
+export function dynamicSources(sources: SourcesLike): DynamicSourceInfo[] {
+  return sources.list()
+    .filter((source) => source.dynamicScreen === true)
+    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.label.localeCompare(b.label))
+    .map((source) => ({
+      id: source.id,
+      label: source.label,
+      ...(source.description === undefined ? {} : { description: source.description }),
+      ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+      ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
+    }));
+}
+
 /** 路由处理。 */
 export async function handleDynamicRoute(
   req: DynamicRequestLike,
@@ -479,6 +512,11 @@ export async function handleDynamicRoute(
   if (!isLoopback(req)) { send(res, 403, { code: 'forbidden', message: '动态分组路由只允许本机访问。' }); return true; }
   const method = (req.method ?? 'GET').toUpperCase();
   const route = url.pathname.slice(`${DYNAMIC_PREFIX}/dynamic/`.length);
+  if (route === 'sources') {
+    if (method !== 'GET') { send(res, 405, { code: 'method-not-allowed' }); return true; }
+    send(res, 200, { sources: dynamicSources(deps.sources) });
+    return true;
+  }
   if (route === 'models') {
     if (method !== 'GET') { send(res, 405, { code: 'method-not-allowed' }); return true; }
     const models = await listModels(deps.llm);
@@ -497,7 +535,8 @@ export async function handleDynamicRoute(
   if (text === undefined) { send(res, 413, { code: 'too-large' }); return true; }
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { send(res, 400, { code: 'bad-json' }); return true; }
-  const parsed = normalizeInput(raw);
+  const allowed = dynamicSources(deps.sources).map((source) => source.id);
+  const parsed = normalizeInput(raw, allowed);
   if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }
   let scope: WatchlistScope;
   try { scope = scopeFor(req, deps.sessions); } catch (error) {

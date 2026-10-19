@@ -19,6 +19,13 @@ const api = {
 
 function dynamicApi(overrides: Partial<DynamicApi> = {}): DynamicApi {
   return {
+    sources: async () => ({
+      ok: true,
+      sources: [
+        { id: 'binance', label: 'Binance', marketType: 'spot' },
+        { id: 'coinbase', label: 'Coinbase', marketType: 'spot' },
+      ],
+    }),
     models: async () => ({
       ok: true,
       models: [
@@ -35,6 +42,7 @@ function dynamicApi(overrides: Partial<DynamicApi> = {}): DynamicApi {
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
     json: async () => ({
       symbols: [{ symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', status: 'TRADING' }],
     }),

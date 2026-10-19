@@ -158,7 +158,8 @@ export function PreferencesDialog({
       try {
         const sources = await loadSources();
         if (cancelled) return;
-        setPluginSources(sources);
+        // 内置源已经在「数据源」列表里;插件区只列真正的插件源。
+        setPluginSources(sources.filter((source) => source.builtin !== true));
         setPluginError(undefined);
       } catch (failure) {
         if (cancelled) return;
