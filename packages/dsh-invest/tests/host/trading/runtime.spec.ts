@@ -707,6 +707,30 @@ describe('trading runtime', () => {
     })).resolves.toMatchObject({ ok: false, code: 'portfolio-not-found' });
   });
 
+  it('refuses to remove an external account with open positions', async () => {
+    runtime.executors.register({
+      id: 'simpos', modes: ['testnet'],
+      async place() { return {}; },
+      async snapshot() { return { cash: 100, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 10, markPrice: 10, notional: 10 }] }; },
+    });
+    const external = parseAccount({ ...account(), id: 'simpos1', executorId: 'simpos', mode: 'testnet' });
+    if (!external.ok) throw new Error(external.message);
+    await runtime.accounts.create(external.value, 0);
+    await expect(runtime.removeAccount('simpos1')).rejects.toThrow('position-open');
+  });
+
+  it('refuses to remove an account when positions cannot be read', async () => {
+    runtime.executors.register({
+      id: 'simbad', modes: ['testnet'],
+      async place() { return {}; },
+      async snapshot() { throw new Error('offline'); },
+    });
+    const external = parseAccount({ ...account(), id: 'simbad1', executorId: 'simbad', mode: 'testnet' });
+    if (!external.ok) throw new Error(external.message);
+    await runtime.accounts.create(external.value, 0);
+    await expect(runtime.removeAccount('simbad1')).rejects.toThrow('position-check-failed');
+  });
+
   it('uses an executor snapshot for external account views', async () => {
     runtime.executors.register({
       id: 'sim', modes: ['testnet', 'live'],
