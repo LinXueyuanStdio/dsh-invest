@@ -41,6 +41,7 @@ import { createBroker } from './host/actions/broker.ts';
 import { createActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
+import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
 import {
   createUpgradeHandler,
@@ -855,6 +856,23 @@ function provideExecutors(ctx: HostCtx, registry: ExecutorRegistry): void {
 }
 
 /**
+ * 把回测引擎注册表作为 `investBacktestEngines` 服务提供出去。
+ * @param ctx - 宿主上下文。
+ * @param engines - 回测引擎注册表。
+ */
+function provideBacktestEngines(ctx: HostCtx, engines: ReturnType<typeof createBacktestEngineRegistry>): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investBacktestEngines 未提供(回测插件无法注册)。');
+    return;
+  }
+  try {
+    ctx.provide('investBacktestEngines', engines);
+  } catch (error) {
+    console.warn(`[dsh-invest] investBacktestEngines 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
  * 把引擎注册表作为 `investEngines` 服务提供出去。
  *
  * **不 import 任何引擎实现**:没有 Pine 包时清单里就没有 `pine`,而注册表本身照常
@@ -928,6 +946,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const hostEngines = createEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
   provideEngines(ctx, hostEngines);
+  const backtestEngines = createBacktestEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
+  backtestEngines.register(createBuiltinBacktestEngine());
+  provideBacktestEngines(ctx, backtestEngines);
   const sourceRegistry = createSourceRegistry();
   provideSources(ctx, sourceRegistry);
   if (typeof ctx.inject !== 'function') {
