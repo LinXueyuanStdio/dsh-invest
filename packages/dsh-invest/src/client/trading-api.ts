@@ -133,6 +133,7 @@ export interface TradingApi {
   readState(): Promise<TradingState>;
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
   runBacktest?(input: BacktestRunInput): Promise<BacktestRunResult>;
+  readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number }): Promise<BacktestRunInput['bars']>;
   readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(portfolioId: string, markdown: string): Promise<{ path: string; markdown: string }>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
@@ -266,6 +267,15 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       });
       if (typeof body['result'] !== 'object' || body['result'] === null) throw new Error('回测响应形状不符。');
       return body['result'] as BacktestRunResult;
+    },
+
+    async readBars(input) {
+      const query = new URLSearchParams({ ticker: input.ticker, timeframe: input.timeframe, limit: String(input.limit) });
+      const response = await doFetch(`/dsh-invest/data/${encodeURIComponent(input.venue)}/bars?${query.toString()}`, { headers: withSessionHeader(), signal: AbortSignal.timeout(timeoutMs) });
+      const body = await jsonOf(response);
+      if (!response.ok) throw new Error(messageOf(body) ?? `行情请求失败(HTTP ${response.status})`);
+      if (body === null || !Array.isArray(body['bars'])) throw new Error('行情响应形状不符。');
+      return body['bars'] as BacktestRunInput['bars'];
     },
 
     async readStrategyDocument(portfolioId) {

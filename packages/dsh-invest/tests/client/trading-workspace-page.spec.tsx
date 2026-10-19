@@ -71,9 +71,9 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-run-strategy"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="portfolio-create"]')).not.toBeNull();
-    await flush(() => { (view.query('.dsh-invest-workspace-legacy-bar button') as HTMLButtonElement).click(); });
-    await flush(() => {});
+    expect(view.query('[role="dialog"]')).not.toBeNull();
+    await flush(() => { (view.query('.dsh-invest-backtest-card header button') as HTMLButtonElement).click(); });
+    expect(view.query('[role="dialog"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     await flush(() => { ([...view.queryAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Main')) as HTMLButtonElement).click(); });

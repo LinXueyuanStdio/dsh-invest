@@ -122,6 +122,16 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
+  test('accepts an order with no approval and renders empty rows', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({ async placeOrder() { return {}; }, async accountPositions() { return []; }, async openOrders() { return []; } })} runId="r1" />);
+    await flush(() => {});
+    expect(view.text()).toContain('trading.positions.empty');
+    expect(view.text()).toContain('trading.openOrders.empty');
+    await flush(() => { (view.query('[data-testid="order-place"]') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('trading.order.placed');
+    view.unmount();
+  });
+
   test('surfaces a read failure and a missing run', async () => {
     const broken = mount(<RunWorkspace t={t} api={api({ async readState() { throw new Error('max-drawdown'); } })} runId="r1" />);
     await flush(() => {});
