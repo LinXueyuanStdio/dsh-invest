@@ -237,9 +237,11 @@ describe('TradingAccounts', () => {
     await openProvider(view, 'paper');
     await submitModal(view);
     expect(view.text()).toContain(t('trading.account.idRequired'));
+    expect(view.query('.dsh-invest-connect-error')).not.toBeNull();
     await fill(view, 'account-id', 'only-id');
     await submitModal(view);
     expect(view.text()).toContain(t('trading.account.idRequired'));
+    expect(view.query('.dsh-invest-connect-error')).not.toBeNull();
     expect(calls.some((call) => call.kind === 'create')).toBe(false);
     view.unmount();
   });
@@ -390,6 +392,37 @@ describe('TradingAccounts', () => {
     await click(view, t('trading.account.test'));
     await flush(() => {});
     expect(view.text()).toContain('probe exploded');
+    view.unmount();
+  });
+
+  test('reveals the API secret and closes the dialog with Escape', async () => {
+    const { api } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    const secret = view.query('input[aria-label="API Secret"]') as HTMLInputElement;
+    expect(secret.type).toBe('password');
+    await flush(() => { (view.query('button[aria-label="Show secret"]') as HTMLButtonElement).click(); });
+    expect((view.query('input[aria-label="API Secret"]') as HTMLInputElement).type).toBe('text');
+    await flush(() => { (view.query('button[aria-label="Hide secret"]') as HTMLButtonElement).click(); });
+    expect((view.query('input[aria-label="API Secret"]') as HTMLInputElement).type).toBe('password');
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(view.query('.dsh-invest-connect-modal')).toBeNull();
+    view.unmount();
+  });
+
+  test('shows the live warning after switching mode', async () => {
+    const { api } = fakeApi({ executors: [{ id: 'binance', modes: ['testnet', 'live'], credentialFields: [{ key: 'apiKey', label: 'API Key' }] }] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    const mode = view.query('[data-testid="account-mode"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(mode, 'live');
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.text()).toContain(t('trading.connect.liveWarning'));
     view.unmount();
   });
 
