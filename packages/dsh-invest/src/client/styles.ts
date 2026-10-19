@@ -1559,6 +1559,208 @@ const CSS = `
   margin-top: 0;
 }
 
+.dsh-invest-chart-trading {
+  flex: none;
+  height: 238px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-chart-trading.is-collapsed {
+  height: 36px;
+}
+
+.dsh-invest-chart-trading-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-chart-trading-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.dsh-invest-chart-trading-tabs button {
+  flex: none;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-chart-trading-tabs button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-chart-trading-tabs button.is-active {
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-chart-trading-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.dsh-invest-chart-trading-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-chart-trading-actions > button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-chart-trading-account {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 2px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 10.5px;
+}
+
+.dsh-invest-chart-trading-account select {
+  max-width: 126px;
+  padding: 3px 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 10.5px;
+}
+
+.dsh-invest-chart-trading-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+}
+
+.dsh-invest-chart-trading-connect {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 7px;
+  text-align: center;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-chart-trading-connect strong {
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-chart-trading-connect span {
+  max-width: 460px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-trading-connect button {
+  margin-top: 2px;
+  padding: 6px 13px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-chart-trading-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 0;
+}
+
+.dsh-invest-chart-trading-metrics div {
+  display: grid;
+  gap: 2px;
+}
+
+.dsh-invest-chart-trading-metrics dt {
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-trading-metrics dd {
+  margin: 0;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-chart-trading-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.dsh-invest-chart-trading-table th,
+.dsh-invest-chart-trading-table td {
+  padding: 5px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+  white-space: nowrap;
+}
+
+.dsh-invest-chart-trading-table th {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-weight: 500;
+}
+
+.dsh-invest-chart-trading-empty {
+  margin: 0;
+  padding: 20px 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+@container dsh-invest-chart (max-width: 720px) {
+  .dsh-invest-chart-trading {
+    height: 210px;
+  }
+
+  .dsh-invest-chart-trading-account span {
+    display: none;
+  }
+}
+
 .dsh-invest-chart-canvas {
   flex: 1;
   min-height: 0;

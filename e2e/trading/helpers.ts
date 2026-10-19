@@ -77,7 +77,7 @@ async function openInvestTab(page: Page): Promise<void> {
  * @param page - Playwright 页面。
  * @returns 图表根节点。
  */
-async function openChart(page: Page): Promise<Locator> {
+export async function openChart(page: Page): Promise<Locator> {
   const chart = page.locator('.dsh-invest-chart-root');
   if (await chart.isVisible().catch(() => false)) return chart;
 

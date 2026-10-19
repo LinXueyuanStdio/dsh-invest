@@ -68,7 +68,8 @@ const TABS = [
 ] as const;
 
 /** tab id。 */
-type TabId = (typeof TABS)[number]['id'];
+export type SettingsTabId = (typeof TABS)[number]['id'];
+type TabId = SettingsTabId;
 
 /** 「添加自定义数据源」表单的草稿。 */
 interface AddDraft {
@@ -108,6 +109,8 @@ export interface PreferencesDialogProps {
   readonly loadSources: () => Promise<readonly PluginSourceInfo[]>;
   /** 交易运行时；没有时交易账户页只显示不可用。 */
   readonly trading?: TradingApi;
+  /** 打开时选中的 tab;缺省通用。 */
+  readonly initialTab?: SettingsTabId;
   /** 插件版本(构建注入)。 */
   readonly version: string;
   /** 构建时间戳(构建注入)。 */
@@ -129,10 +132,11 @@ export function PreferencesDialog({
   checkUpdate,
   loadSources,
   trading,
+  initialTab,
   version,
   build,
 }: PreferencesDialogProps): ReactElement {
-  const [tab, setTab] = useState<TabId>('general');
+  const [tab, setTab] = useState<TabId>(initialTab ?? 'general');
   const [draft, setDraft] = useState<InvestSettings | undefined>(settings);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
