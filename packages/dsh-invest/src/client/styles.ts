@@ -2458,10 +2458,112 @@ const CSS = `
   gap: 8px;
 }
 
-.dsh-invest-account-edit summary {
+.dsh-invest-account-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(3px);
+}
+
+.dsh-invest-account-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 16px;
+  background: var(--dsw-alias-bg-layer-1, #1b1b1f);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+}
+
+.dsh-invest-account-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 18px 20px 12px;
+}
+
+.dsh-invest-account-dialog-head h3 {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+
+.dsh-invest-account-dialog-head > span {
+  min-width: 0;
+}
+
+.dsh-invest-account-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px 16px;
+}
+
+.dsh-invest-account-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.dsh-invest-account-form .dsh-invest-trade-field {
+  flex: none;
+  gap: 4px;
+}
+
+.dsh-invest-account-form input,
+.dsh-invest-account-form select {
+  box-sizing: border-box;
+  flex: none;
+  width: 100%;
+  height: 34px;
+  padding: 6px 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+}
+
+.dsh-invest-account-form .dsh-invest-connect-fields {
+  grid-column: 1 / -1;
+}
+
+.dsh-invest-account-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-account-dialog-foot button {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-brand-primary, currentColor);
+  background: transparent;
+  color: var(--dsw-alias-brand-text, inherit);
+  font: inherit;
+  font-size: 11.5px;
   cursor: pointer;
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-account-dialog-foot button[type="submit"] {
+  background: var(--dsw-alias-brand-primary, #2962ff);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-account-cancel {
+  border-color: var(--dsw-alias-border-l2, currentColor) !important;
+  color: var(--dsw-alias-label-secondary, inherit) !important;
 }
 
 .dsh-invest-provider-more {

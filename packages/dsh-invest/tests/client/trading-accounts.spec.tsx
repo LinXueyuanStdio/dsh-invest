@@ -116,6 +116,10 @@ function submitModal(view: ReturnType<typeof mount>): Promise<void> {
   return flush(() => { (view.query('[data-testid="account-create"]') as HTMLButtonElement).click(); });
 }
 
+async function openEditor(view: ReturnType<typeof mount>): Promise<void> {
+  return flush(() => { ([...view.queryAll('button')].find((button) => button.textContent?.includes('Edit account')) as HTMLButtonElement).click(); });
+}
+
 async function openProvider(view: ReturnType<typeof mount>, id: string): Promise<void> {
   return flush(() => { (view.query(`[data-testid="provider-${id}-connect"]`) as HTMLButtonElement).click(); });
 }
@@ -249,6 +253,7 @@ describe('TradingAccounts', () => {
     const { api, calls } = fakeApi({ accounts: [account({ mode: 'testnet', executorId: 'binance', credentialRef: { testnet: 'OLD' } })] });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
+    await openEditor(view);
     const secret = view.query('input[aria-label="API Secret"]') as HTMLInputElement;
     expect(secret.value).toBe('');
     expect(secret.placeholder).toContain('leave blank to keep');
@@ -262,6 +267,17 @@ describe('TradingAccounts', () => {
     expect(calls.find((call) => call.kind === 'update')?.value).toMatchObject({
       id: 'a1', value: { credentials: { apiSecret: 'new' } },
     });
+    view.unmount();
+  });
+
+  test('closes the edit dialog with Escape', async () => {
+    const { api } = fakeApi({ accounts: [account()] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openEditor(view);
+    expect(view.query('.dsh-invest-account-dialog')).not.toBeNull();
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(view.query('.dsh-invest-account-dialog')).toBeNull();
     view.unmount();
   });
 
@@ -357,9 +373,18 @@ describe('TradingAccounts', () => {
     let changed = 0;
     const view = mount(<TradingAccounts t={t} api={api} onChanged={() => { changed += 1; }} />);
     await flush(() => {});
+    await openEditor(view);
     const row = view.query('li.dsh-invest-account-row')!;
-    const input = (selector: string): HTMLInputElement => row.querySelector(selector) as HTMLInputElement;
-    const select = (selector: string): HTMLSelectElement => row.querySelector(selector) as HTMLSelectElement;
+    const input = (selector: string): HTMLInputElement => {
+      const found = view.query(selector);
+      if (found === null) throw new Error(`missing ${selector}`);
+      return found as HTMLInputElement;
+    };
+    const select = (selector: string): HTMLSelectElement => {
+      const found = view.query(selector);
+      if (found === null) throw new Error(`missing ${selector}`);
+      return found as HTMLSelectElement;
+    };
 
     // paper 执行器不声明 secret 字段:编辑区不该凭空长出密钥输入。
     expect(row.querySelectorAll('input[type="password"]').length).toBe(0);
@@ -394,7 +419,8 @@ describe('TradingAccounts', () => {
     expect(first.value).not.toHaveProperty('credentials');
 
     // 第二次保存:上限清空 → 回落到账户原值;这次填了密钥 → credentials 才出现。
-    await setInputValue(secret, 'brand-new');
+    await openEditor(view);
+    await setInputValue(view.query('input[aria-label="API Secret"]') as HTMLInputElement, 'brand-new');
     await setInputValue(input('input[aria-label="Max order"]'), '');
     await setInputValue(input('input[aria-label="Symbol allowlist"]'), '');
     await click(view, t('trading.account.save'));
@@ -532,6 +558,7 @@ describe('TradingAccounts', () => {
     const { api } = fakeApi({ accounts: [account()] });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
+    await openEditor(view);
     const mode = view.query('li.dsh-invest-account-row select[aria-label="Execution mode"]') as HTMLSelectElement;
     await flush(() => {
       const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
