@@ -58,23 +58,43 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
   const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
   const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
 
-  if (legacy || view.kind === 'run') {
+  if (legacy) {
     return (
       <div className="dsh-invest-workspace-legacy">
         <div className="dsh-invest-workspace-legacy-bar">
           <button
             type="button"
             className="dsh-invest-workspace-action"
-            onClick={() => {
-              if (view.kind === 'run') setView({ kind: 'strategy', strategyId: view.strategyId });
-              else { setLegacy(false); void load(); }
-            }}
+            onClick={() => { setLegacy(false); void load(); }}
           >
             <ArrowLeft size={11} aria-hidden="true" />
-            {t(view.kind === 'run' ? 'trading.workspace.backToStrategies' : 'trading.workspace.backToStrategies')}
+            {t('trading.workspace.backToStrategies')}
           </button>
         </div>
-        <PortfolioPage t={t} api={client} {...(view.kind === 'run' ? { initialRunId: view.runId } : {})} />
+        <PortfolioPage t={t} api={client} />
+      </div>
+    );
+  }
+
+  if (view.kind === 'run' && found !== undefined && strategy !== undefined) {
+    return (
+      <div className="dsh-invest-workspace-page">
+        <TradingHeader
+          t={t}
+          view={view}
+          strategies={strategies}
+          strategy={strategy}
+          run={found.run}
+          onNavigate={(next) => { if (state !== undefined) setView(resolveView(state, next)); }}
+          onAction={(action) => {
+            if (action === 'activity') getShell()?.navigate('activity');
+            if (action === 'manual-order') {
+              const section = document.querySelector('[data-testid="trading-order-section"]') as HTMLElement | null;
+              section?.scrollIntoView?.({ block: 'start' });
+            }
+          }}
+        />
+        <PortfolioPage t={t} api={client} initialRunId={view.runId} embedded />
       </div>
     );
   }

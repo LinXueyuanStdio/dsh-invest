@@ -21,7 +21,7 @@ export interface TradingHeaderProps {
   readonly strategy?: StrategyView;
   readonly run?: TradingRun;
   readonly onNavigate: (view: TradingWorkspaceView) => void;
-  readonly onAction: (action: 'new-strategy' | 'edit-strategy' | 'run-strategy') => void;
+  readonly onAction: (action: 'new-strategy' | 'edit-strategy' | 'run-strategy' | 'manual-order' | 'activity') => void;
 }
 
 /**
@@ -139,7 +139,12 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
             </button>
           </>
         ) : null}
-        {view.kind === 'run' ? <span className="dsh-invest-workspace-muted">{strategyName}</span> : null}
+        {view.kind === 'run' ? (
+          <>
+            <button type="button" className="dsh-invest-workspace-action" data-testid="trading-activity" onClick={() => { onAction('activity'); }}>{t('trading.activity')}</button>
+            <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
+          </>
+        ) : null}
       </div>
     </header>
   );
