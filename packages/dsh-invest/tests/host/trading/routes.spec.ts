@@ -14,7 +14,7 @@ interface CallResult {
   body: any;
 }
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: () => readonly import('../../../src/shared/backtest/engines.ts').BacktestEngineInfo[] } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -33,7 +33,10 @@ async function call(route: string, options: { method?: string; body?: unknown; r
     end(body?: string) { status = res.statusCode; text = body ?? ''; },
     get statusCodeValue() { return status; },
   };
-  const promise = handleTradingRoute(req as never, res as never, route, options.runtime ?? runtime, options.fetch === undefined ? {} : { fetch: options.fetch });
+  const promise = handleTradingRoute(req as never, res as never, route, options.runtime ?? runtime, {
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.backtestEngines === undefined ? {} : { backtestEngines: options.backtestEngines }),
+  });
   if (options.rawBody !== undefined || options.body !== undefined) {
     req._events.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(options.body)));
     req._events.get('end')?.();
@@ -124,6 +127,13 @@ async function readSecrets(): Promise<Record<string, any> | undefined> {
 }
 
 describe('trading routes', () => {
+  it('lists registered backtest engines and rejects methods', async () => {
+    const engines = [{ id: 'builtin:simple', label: 'Built-in spot', sources: ['BINANCE'], assetClasses: ['spot'] as const, capabilities: { fees: true, slippage: true, funding: false } }];
+    await expect(call('/trading/backtest-engines', { backtestEngines: () => engines })).resolves.toMatchObject({ status: 200, body: { engines } });
+    await expect(call('/trading/backtest-engines', { method: 'POST', backtestEngines: () => engines })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/backtest-engines')).resolves.toMatchObject({ status: 503 });
+  });
+
   it('reads and writes the strategy document under strategies/<slug>', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', {

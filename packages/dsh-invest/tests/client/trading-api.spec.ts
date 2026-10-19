@@ -24,6 +24,13 @@ describe('trading api', () => {
     await expect(array.readState()).rejects.toThrow('形状不符');
   });
 
+  it('lists backtest engines and validates the response shape', async () => {
+    const { api, calls } = apiWith({ engines: [{ id: 'builtin:simple' }] });
+    await expect(api.listBacktestEngines?.()).resolves.toEqual([{ id: 'builtin:simple' }]);
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/backtest-engines');
+    await expect(apiWith({ engines: {} }).api.listBacktestEngines?.()).rejects.toThrow('回测引擎响应形状不符');
+  });
+
   it('reads and writes the strategy document endpoint', async () => {
     const { api, calls } = apiWith({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
     await expect(api.readStrategyDocument?.('p1')).resolves.toEqual({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
