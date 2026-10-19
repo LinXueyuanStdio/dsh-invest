@@ -76,6 +76,14 @@ describe('Binance Spot executor', () => {
     await expect(unfilled.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
   });
 
+  it('still reports an unfilled order when the compensating cancel fails', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (_url, init) => init?.method === 'DELETE' ? reply({ code: -2011, msg: 'unknown order' }, 400) : reply({ executedQty: '0' }),
+    });
+    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
+  });
+
   it('surfaces a Binance API error', async () => {
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
