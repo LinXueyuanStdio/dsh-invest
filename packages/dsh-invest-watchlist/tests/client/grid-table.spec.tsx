@@ -10,7 +10,7 @@ import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { gridFake } from './helpers/grid-fake.ts';
-import type { WatchlistItem } from 'dsh-invest/client/service';
+import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 
 vi.mock('../../src/client/grid-vendor.ts', async () => {
   const { gridFake: fake } = await import('./helpers/grid-fake.ts');
@@ -38,6 +38,44 @@ const columns = resolveColumns([
   { id: 'name', title: 'Name', width: 176, cell: () => '' },
   { id: 'price', title: 'Price', width: 94, cell: () => '' },
 ], undefined);
+
+/**
+ * 把给定的一组内建列全部显式可见。
+ *
+ * `resolveColumns(..., undefined)` 会按默认显隐藏掉 chg/funding 等列 —— 配色用例
+ * 需要那些列真的在表里,显式 view 是唯一能绕开默认值的方式(也就是用户勾选的结果)。
+ * @param ids - 列的短名。
+ * @returns 解析后的列。
+ */
+function allVisible(...ids: string[]): ResolvedColumn[] {
+  const contributions = ids.map((id) => ({ id, title: id, width: 88, cell: () => '' }));
+  return resolveColumns(contributions, {
+    sort: { key: 'order', dir: 'asc' },
+    columns: contributions.map((column, index) => ({
+      id: column.id,
+      order: index,
+      width: column.width,
+      visible: true,
+    })),
+  });
+}
+
+/** 一只最小行情(只填配色/强度/费率用得到的字段)。 */
+function quote(index: number, patch: Partial<WatchlistQuote> = {}): WatchlistQuote {
+  const now = Date.now();
+  return {
+    instrumentId: `cn:${index}` as never,
+    price: 10 + index,
+    prevClose: 10,
+    pct: 1,
+    chg: 1,
+    providerId: 'test:x',
+    asOf: now,
+    fetchedAt: now,
+    stale: false,
+    ...patch,
+  };
+}
 
 /** 默认 props。 */
 function props(patch: Record<string, unknown> = {}) {
@@ -239,6 +277,84 @@ describe('GridTable', () => {
     expect(gridFake.instances.length).toBe(built + 1);
     expect(grid().classList.contains('is-candle-colors')).toBe(false);
     expect(priceColor()).toMatchObject({ color: 'var(--wl-flat)' });
+    view.unmount();
+  });
+
+  it('强度配色:空行情建表后推到有 pct 的行情,颜色不再是次要色;同一个桶内只推数据', async () => {
+    const presentation = { ...DEFAULT_GRID_PRESENTATION, colorStrength: true };
+    const withPct = allVisible('name', 'price', 'pct', 'chg');
+    const rows = [item(0), item(1)];
+    const render = (quotes: ReadonlyMap<string, WatchlistQuote>) => createElement(GridTable, props({
+      rows,
+      quotes,
+      columns: withPct,
+      presentation,
+    }));
+    /**
+     * 最近一次建表的 price 配色(建表时的分母桶已烘进闭包)。
+     * @param pct - 这一行的 pct 数据;缺省表示这一行没有行情。
+     */
+    const priceColor = (pct?: number): unknown => gridFake.options.at(-1)?.columns
+      ?.find((column) => column.id === 'price')?.cells?.style
+      ?.call({ value: 12, row: { data: pct === undefined ? {} : { pct }, index: 0 }, column: { id: 'price' } });
+
+    const view = mount(render(new Map()));
+    await flush(async () => { await Promise.resolve(); });
+    // 空行情:这一行没有 pct(方向 flat),分母桶是 1 → 次要色。
+    expect(priceColor()).toMatchObject({ color: 'var(--wl-text-soft)' });
+
+    const built = gridFake.instances.length;
+    view.rerender(render(new Map([
+      ['cn:0', quote(0, { pct: 4, chg: 4 })],
+      ['cn:1', quote(1, { pct: 2, chg: 2 })],
+    ])));
+    await flush(async () => { await Promise.resolve(); });
+    /*
+     * 桶 1 → 4:分母换了就得重建。不重建的话样式闭包还按 1 算(或更早的 0 分母
+     * 全落次要色)—— 这正是「空行情首帧之后所有格子都是软色」的那处 bug。
+     */
+    expect(gridFake.instances.length).toBe(built + 1);
+    expect(priceColor(4)).toMatchObject({ color: 'var(--wl-up)' });
+    expect(priceColor(2)).toMatchObject({ color: 'color-mix(in srgb, var(--wl-up) 50%, var(--wl-text-soft))' });
+
+    // 同一个桶内的报价变化(4 → 3.6,ceil 之后还是 4)不重建,只推数据。
+    const same = gridFake.instances.length;
+    const pushes = gridFake.setColumnsCalls;
+    view.rerender(render(new Map([
+      ['cn:0', quote(0, { pct: 3.6, chg: 3.6 })],
+      ['cn:1', quote(1, { pct: 1.8, chg: 1.8 })],
+    ])));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.instances.length).toBe(same);
+    expect(gridFake.setColumnsCalls).toBeGreaterThan(pushes);
+    view.unmount();
+  });
+
+  it('资金费率红标进重建键:打开后同样的负费率变成下跌色', async () => {
+    const fundingColumns = allVisible('name', 'price', 'funding');
+    const rows = [item(0)];
+    const quotes = new Map([['cn:0', quote(0, { funding: -0.01 })]]);
+    const render = (presentation: typeof DEFAULT_GRID_PRESENTATION) => createElement(GridTable, props({
+      rows,
+      quotes,
+      columns: fundingColumns,
+      presentation,
+    }));
+    /** 最近一次建表的 funding 配色。 */
+    const fundingColor = (): unknown => gridFake.options.at(-1)?.columns
+      ?.find((column) => column.id === 'funding')?.cells?.style
+      ?.call({ value: -0.01, row: { data: {}, index: 0 }, column: { id: 'funding' } });
+
+    const view = mount(render(DEFAULT_GRID_PRESENTATION));
+    await flush(async () => { await Promise.resolve(); });
+    expect(fundingColor()).toMatchObject({ color: 'var(--wl-text-soft)' });
+
+    // 这个开关也被烘进样式闭包:不重建的话打开它不会有任何视觉变化。
+    const built = gridFake.instances.length;
+    view.rerender(render({ ...DEFAULT_GRID_PRESENTATION, redNegativeFunding: true }));
+    await flush(async () => { await Promise.resolve(); });
+    expect(gridFake.instances.length).toBe(built + 1);
+    expect(fundingColor()).toMatchObject({ color: 'var(--wl-down)' });
     view.unmount();
   });
 

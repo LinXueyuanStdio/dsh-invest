@@ -18,6 +18,7 @@ import {
   nodeToText,
   signOf,
   sparkDataUri,
+  strengthBucketOf,
   visibleInstrumentIds,
   visibleRange,
   type GridPayload,
@@ -325,8 +326,8 @@ describe('呈现选项', () => {
     }
   });
 
-  it('colorStrength:true 按行内 pct 相对强度取色阶:满格纯色、中间 color-mix、0 次要色', () => {
-    // 两行 pct 4 / 2:第二行正好是最大幅度的一半。
+  it('colorStrength:true 按**桶化**的最大幅度取色阶:满桶纯色、桶内按比例混合、0 次要色', () => {
+    // 两行 pct 4 / 2:桶 = ceil(4) = 4,第二行正好是一半。
     const rows = [item(0), item(1)];
     const quotes = new Map([
       ['cn:0', { ...quote(0), pct: 4, chg: 4 }],
@@ -343,10 +344,15 @@ describe('呈现选项', () => {
       expect(styleOf(payload, id, half[id], half))
         .toMatchObject({ color: 'color-mix(in srgb, var(--wl-up) 50%, var(--wl-text-soft))' });
     }
-    // 下跌用 down 的色阶。
+    /*
+     * 分母是桶(向上取整到整百分点),不是最大幅度本身:单行 pct -1.5 的桶是 2,
+     * 所以它是 75% 的下跌色,不是纯色。这正是「同一个桶内报价怎么动都不重建」的
+     * 代价 —— 见 grid-table.spec.tsx 的重建键用例。
+     */
     const down = presented({ colorStrength: true }, { pct: -1.5, chg: -1.5 });
     const downRow = rowDataOf(down);
-    expect(styleOf(down, 'pct', downRow['pct'], downRow)).toMatchObject({ color: 'var(--wl-down)' });
+    expect(styleOf(down, 'pct', downRow['pct'], downRow))
+      .toMatchObject({ color: 'color-mix(in srgb, var(--wl-down) 75%, var(--wl-text-soft))' });
 
     // 幅度 0 落回次要色:没涨也没跌,不该按满格上色。
     const zero = presented({ colorStrength: true }, { pct: 0, chg: 0 });
@@ -354,6 +360,55 @@ describe('呈现选项', () => {
     for (const id of ['price', 'pct', 'chg']) {
       expect(styleOf(zero, id, zeroRow[id], zeroRow)).toMatchObject({ color: 'var(--wl-text-soft)' });
     }
+  });
+
+  it('strengthBucketOf:向上取整到整百分点,最小 1(空行情也是 1,永不除零)', () => {
+    expect(strengthBucketOf(0)).toBe(1);
+    expect(strengthBucketOf(0.4)).toBe(1);
+    expect(strengthBucketOf(1)).toBe(1);
+    expect(strengthBucketOf(1.000_1)).toBe(2);
+    expect(strengthBucketOf(1.5)).toBe(2);
+    expect(strengthBucketOf(4)).toBe(4);
+    expect(strengthBucketOf(4.2)).toBe(5);
+    expect(strengthBucketOf(Number.NaN)).toBe(1);
+    expect(strengthBucketOf(Number.POSITIVE_INFINITY)).toBe(1);
+  });
+
+  it('分母桶进载荷:关掉分强度是 0;打开后是桶化的最大幅度,空行情是 1', () => {
+    expect(presented({}).strengthBucket).toBe(0);
+    expect(presented({ colorStrength: true }).strengthBucket).toBe(1);
+    expect(presented({ colorStrength: true }, { pct: 4 }).strengthBucket).toBe(4);
+    // 空行情建表 → 推到有 pct 的载荷:桶从 1 变成 ceil(2),同一份样式闭包不能再读旧桶。
+    const empty = presented({ colorStrength: true });
+    const filled = presented({ colorStrength: true }, { pct: 2 });
+    expect(empty.strengthBucket).toBe(1);
+    expect(filled.strengthBucket).toBe(2);
+    const row = rowDataOf(filled);
+    expect(styleOf(filled, 'pct', row['pct'], row)).toMatchObject({ color: 'var(--wl-up)' });
+  });
+
+  it('pct 列被隐藏时 chg 用自己的幅度上色(price 仍保持中性)', () => {
+    const withoutPct = columns().filter((column) => columnKind(column.contribution.id) !== 'pct');
+    const payload = buildGridPayload(
+      [item(0)],
+      new Map([['cn:0', { ...quote(0), pct: 4, chg: 2 }]]),
+      withoutPct,
+      t,
+      undefined,
+      'en',
+      NOW,
+      undefined,
+      { ...DEFAULT_GRID_PRESENTATION, colorStrength: true },
+    );
+    const row = rowDataOf(payload);
+    expect(row['pct']).toBeUndefined();
+    // 桶来自行情里的 |pct|(=4),chg 的幅度是自己的 2 → 50%。
+    expect(payload.strengthBucket).toBe(4);
+    expect(styleOf(payload, 'chg', row['chg'], row))
+      .toMatchObject({ color: 'color-mix(in srgb, var(--wl-up) 50%, var(--wl-text-soft))' });
+    // 价格是绝对水平:没有可见 pct 列就仍然不猜方向。
+    expect(styleOf(payload, 'price', row['price'], row))
+      .toMatchObject({ color: 'var(--wl-text-soft)' });
   });
 
   it('资金费率:redNegativeFunding 只把**负**费率染成 down 色', () => {
@@ -382,6 +437,43 @@ describe('呈现选项', () => {
     const missing = buildGridPayload([item(0)], new Map(), columns(), t);
     expect(missing.data['funding']?.[0]).toBeUndefined();
     expect(format(missing, 'funding', missing.data['funding']?.[0])).toBe('—');
+  });
+
+  it('资金费率列能被显式打开:数据是原始数字,负值在 redNegativeFunding 下染 down 色', () => {
+    const contributions = builtInColumns(() => t);
+    const resolved = resolveColumns(contributions, {
+      sort: { key: 'order', dir: 'asc' },
+      // 资金费率默认隐藏;用户勾上就是显式可见,这里钉住「打开后真的画得出来」。
+      columns: contributions.map((column, index) => ({
+        id: column.id,
+        order: index,
+        width: column.width,
+        visible: true,
+      })),
+    });
+    const id = 'dsh-invest-watchlist:funding';
+    expect(resolved.find((column) => column.contribution.id === id)?.visible).toBe(true);
+    const payload = buildGridPayload(
+      [item(0)],
+      new Map([['cn:0', { ...quote(0), funding: -0.0123 }]]),
+      resolved,
+      t,
+      undefined,
+      'en',
+      NOW,
+      undefined,
+      { ...DEFAULT_GRID_PRESENTATION, redNegativeFunding: true },
+    );
+    const row = rowDataOf(payload);
+    // 数据表里是原始符号的数字(格式化只在 formatter),不是已带符号的字符串。
+    expect(payload.data[id]?.[0]).toBe(-0.0123);
+    expect(format(payload, id, row[id])).toBe('-0.01%');
+    expect(styleOf(payload, id, row[id], row))
+      .toMatchObject({ color: 'var(--wl-down)', textAlign: 'right' });
+  });
+
+  it('DEFAULT_GRID_PRESENTATION 被冻结:默认值不会被某个调用方就地改掉', () => {
+    expect(Object.isFrozen(DEFAULT_GRID_PRESENTATION)).toBe(true);
   });
 
   it('candleColors:true 时表根挂 is-candle-colors;其余情况不挂', () => {

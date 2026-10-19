@@ -151,6 +151,20 @@ const CSS = `
   --wl-down: #f6465d;
 }
 
+/*
+ * 烛台配色:涨跌色改成与宿主 K 线同一对状态令牌(绿涨红跌),不再用这张表自己
+ * 的默认色。它不是一个新的宿主偏好,而是 GridPresentation.candleColors 落在表根
+ * 上的类(见 grid.ts 的 presentationClass)—— 规则挂 .dsh-invest-watchlist-grid
+ * 而不是根:开关只该改这张表,详情页/图表不动。
+ *
+ * 写在 grid 元素上还有一层作用:自定义属性一旦在元素上声明,就压过从根继承来的
+ * .is-intl(继承值不是声明),两个开关同时开时以烛台配色为准。
+ */
+.dsh-invest-watchlist-grid.is-candle-colors {
+  --wl-up: var(--dsw-alias-state-success-primary, #0ecb81);
+  --wl-down: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
 .dsh-invest-watchlist-root.is-compact {
   font-size: 12px;
 }
@@ -944,7 +958,8 @@ const CSS = `
 .dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:chg"] .hcg-header-cell-content,
 .dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:amount"] .hcg-header-cell-content,
 .dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:turnover"] .hcg-header-cell-content,
-.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:vr"] .hcg-header-cell-content {
+.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:vr"] .hcg-header-cell-content,
+.dsh-invest-watchlist-grid .hcg-table th[data-column-id="dsh-invest-watchlist:funding"] .hcg-header-cell-content {
   text-align: right;
 }
 

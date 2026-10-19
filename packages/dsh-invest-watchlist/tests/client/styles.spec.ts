@@ -40,6 +40,36 @@ describe('样式表', () => {
     expect(WATCHLIST_CSS).not.toContain('`');
   });
 
+  it('数值列的表头与数字同向右对齐(含资金费率)', () => {
+    /*
+     * 表头左对齐、数字右对齐时整列会读歪。名单是逐列写出来的,所以新加一个数值列
+     * 必须同时改样式与这里 —— 这就是「漏掉 funding」被抓住的地方。
+     */
+    const rule = [...WATCHLIST_CSS.matchAll(
+      /\.dsh-invest-watchlist-grid \.hcg-table th\[data-column-id="dsh-invest-watchlist:price"\][^{]*\{([^}]*)\}/g,
+    )][0];
+    expect(rule).toBeDefined();
+    expect(rule?.[1]).toContain('text-align: right');
+    for (const kind of ['price', 'pct', 'chg', 'amount', 'turnover', 'vr', 'funding']) {
+      expect(rule?.[0]).toContain(`th[data-column-id="dsh-invest-watchlist:${kind}"]`);
+    }
+  });
+
+  it('烛台配色:表根的 is-candle-colors 用宿主状态令牌覆盖涨跌色', () => {
+    const rule = [...WATCHLIST_CSS.matchAll(
+      /(?:^|\n)\.dsh-invest-watchlist-grid\.is-candle-colors \{([^}]*)\}/g,
+    )][0];
+    expect(rule).toBeDefined();
+    // 涨=success、跌=error,与 K 线同源;两处都带 fallback(全局令牌用例也兜着)。
+    expect(rule?.[1]).toMatch(/--wl-up:\s*var\(--dsw-alias-state-success-primary,\s*#[0-9a-f]{6}\)/);
+    expect(rule?.[1]).toMatch(/--wl-down:\s*var\(--dsw-alias-state-error-primary,\s*#[0-9a-f]{6}\)/);
+    /*
+     * 它必须是表根上的类,不能是根上的:开关只改这张表,详情/图表不动。挂在
+     * `.dsh-invest-watchlist-grid` 上还压过从 `.is-intl` 继承来的值。
+     */
+    expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-root\.is-candle-colors/);
+  });
+
   it('菜单自带字号:13px,紧凑 12px(portal 后继承不到面板根)', () => {
     const menuRules = [...WATCHLIST_CSS.matchAll(/(?:^|\n)\.dsh-invest-watchlist-menu\s*\{([^}]*)\}/g)];
     expect(menuRules.length).toBeGreaterThan(0);

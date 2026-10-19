@@ -39,7 +39,7 @@ describe('内建列', () => {
     expect(columns[0]!.cell({ item: { id: 'i', instrumentId: 'cn:1' as never, groupId: 'g', order: 0, addedAt: 1 }, t })).toBe('1');
   });
 
-  it('资金费率列:双语文案、宽度 84、可排序、默认隐藏', () => {
+  it('资金费率列:双语文案、宽度 84、不可排序、默认隐藏', () => {
     const columns = builtInColumns(() => t);
     const funding = columns.find((column) => column.id === 'dsh-invest-watchlist:funding');
     expect(funding).toBeDefined();
@@ -48,7 +48,11 @@ describe('内建列', () => {
     expect(DICT_EN['column.funding']).toBe('Funding');
     expect(funding!.width).toBe(84);
     expect(funding!.align).toBe('right');
-    expect(isSortableKind('funding')).toBe(true);
+    /*
+     * `sortItems` 没有 funding 分支:把它标成可排序,表头会显示可点、点了却退回
+     * 按 `order` 排 —— 一次静默的错误排序,比不可点更糟。
+     */
+    expect(isSortableKind('funding')).toBe(false);
     const resolved = resolveColumns(columns, undefined);
     expect(resolved.find((column) => column.contribution.id === 'dsh-invest-watchlist:funding')?.visible)
       .toBe(false);
