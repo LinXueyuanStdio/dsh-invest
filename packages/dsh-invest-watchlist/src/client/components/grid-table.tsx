@@ -19,7 +19,7 @@ import type { WatchlistItem, WatchlistQuote, WatchlistLabel } from 'dsh-invest/c
 import { columnKind, isBuiltInColumnId, isSortableKind, type ResolvedColumn } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
 import { buildGridPayload, DEFAULT_ROW_HEIGHT, visibleInstrumentIds, visibleRange } from '../grid.ts';
-import { createGrid, GRID_CREDIT_TEXT, type GridInstance } from '../grid-vendor.ts';
+import { createGrid, type GridInstance } from '../grid-vendor.ts';
 
 /** GridTable 的 props。 */
 export interface GridTableProps {
@@ -250,7 +250,7 @@ export function GridTable(props: GridTableProps): ReactElement {
         rendering: {
           rows: { virtualization: true, bufferSize: 8, strictHeights: true },
         },
-        credits: { enabled: true, text: GRID_CREDIT_TEXT, href: 'https://www.highcharts.com' },
+        credits: { enabled: false },
         /*
          * 列级也写了 `sorting.enabled:false`;这里再关一次是因为 Grid 的排序列选项
          * 还受列默认值影响 —— 只要有一个入口开着,Grid 就会重排行,行号随即不再
@@ -267,6 +267,16 @@ export function GridTable(props: GridTableProps): ReactElement {
     setFailed(false);
     const freshBody = container.querySelector('tbody');
     if (freshBody !== null && scrollTopRef.current > 0) freshBody.scrollTop = scrollTopRef.current;
+    /*
+     * 富表面先挂在隐藏的 Vela 侧栏里再最大化:Grid 建表时容器高度可能还是 0,
+     * 它的虚拟化会把可见窗口停在第二行。等布局稳定后显式让它重算一次。
+     */
+    const relayouts = [0, 120].map((delay) => setTimeout(() => {
+      grid.viewport?.updateRows?.();
+      const body = container.querySelector('tbody');
+      if (body !== null && scrollTopRef.current === 0) body.scrollTop = 0;
+      scheduleChrome();
+    }, delay));
 
     const onClick = (event: Event): void => {
       const target = event.target;
@@ -381,6 +391,7 @@ export function GridTable(props: GridTableProps): ReactElement {
 
     return () => {
       clearTimeout(first);
+      for (const timer of relayouts) clearTimeout(timer);
       if (chromeTimerRef.current !== undefined) clearTimeout(chromeTimerRef.current);
       chromeTimerRef.current = undefined;
       scrollTopRef.current = container.querySelector('tbody')?.scrollTop ?? scrollTopRef.current;

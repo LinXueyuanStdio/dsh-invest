@@ -37,6 +37,9 @@ export const DICT_EN = {
   'surface.add': 'Add',
   'surface.addHint': 'Bare symbols use the active data source; quotes come from the host provider.',
 
+  'group.new': 'New group',
+  'group.namePlaceholder': 'Group name',
+  'group.import': 'Import JSON…',
   'group.all': 'All',
   'group.count': '{n}',
 
@@ -53,9 +56,9 @@ export const DICT_EN = {
 
   'column.name': 'Name / Code',
   'column.price': 'Last',
-  'column.pct': 'Change %',
+  'column.pct': '24H',
   'column.chg': 'Change',
-  'column.amount': 'Amount',
+  'column.amount': '24H Vol',
   'column.turnover': 'Turnover',
   'column.vr': 'Vol ratio',
   'column.spark': 'Trend',

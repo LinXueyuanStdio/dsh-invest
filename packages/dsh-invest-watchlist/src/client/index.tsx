@@ -390,25 +390,47 @@ export function apply(ctx: ClientCtx): void {
             mount(container, api) {
               container.style.height = '100%';
               container.style.overflow = 'hidden';
-              const root = createRoot(container);
-              root.render(createElement(WatchlistSurface, {
-                ctx,
-                scope: api.workspace === undefined
-                  ? { kind: 'global', workspaceId: null, sessionId: null }
-                  : { kind: 'workspace', workspaceId: null, sessionId: api.sessionId ?? null },
-                visible: true,
-                localeSource,
-                settings,
-                invest,
-                ...(api.sessionId === undefined ? {} : { sessionId: api.sessionId }),
-                onNotify: (message) => notify(message),
-                onSelectInstrument: (instrumentId) => {
-                  const [venue, ticker] = instrumentId.split(':');
-                  if (ticker === undefined || ticker === '') return;
-                  api.onSelectSymbol(`${(venue ?? '').toUpperCase()}.HOST:${ticker.toUpperCase()}`);
-                },
-              }));
-              return () => root.unmount();
+              let root: ReturnType<typeof createRoot> | undefined;
+              let observer: ResizeObserver | undefined;
+              /*
+               * 侧栏先建 DOM、点开才最大化。容器还是 0×0 时建 Grid,虚拟化会把
+               * 首行算到窗口外;等它真的有尺寸再挂 React。
+               */
+              const render = (): void => {
+                if (root !== undefined) return;
+                const rect = container.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) return;
+                observer?.disconnect();
+                observer = undefined;
+                root = createRoot(container);
+                root.render(createElement(WatchlistSurface, {
+                  ctx,
+                  scope: api.workspace === undefined
+                    ? { kind: 'global', workspaceId: null, sessionId: null }
+                    : { kind: 'workspace', workspaceId: null, sessionId: api.sessionId ?? null },
+                  visible: true,
+                  localeSource,
+                  settings,
+                  invest,
+                  ...(api.sessionId === undefined ? {} : { sessionId: api.sessionId }),
+                  onNotify: (message) => notify(message),
+                  onSelectInstrument: (instrumentId) => {
+                    const [venue, ticker] = instrumentId.split(':');
+                    if (ticker === undefined || ticker === '') return;
+                    api.onSelectSymbol(`${(venue ?? '').toUpperCase()}.HOST:${ticker.toUpperCase()}`);
+                  },
+                }));
+              };
+              if (typeof ResizeObserver === 'undefined') {
+                render();
+              } else {
+                observer = new ResizeObserver(render);
+                observer.observe(container);
+              }
+              return () => {
+                observer?.disconnect();
+                root?.unmount();
+              };
             },
           }));
         } catch (error) {

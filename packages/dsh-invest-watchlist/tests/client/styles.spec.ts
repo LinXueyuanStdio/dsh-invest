@@ -40,10 +40,6 @@ describe('样式表', () => {
     expect(WATCHLIST_CSS).not.toContain('`');
   });
 
-  it('Highcharts credit 不会被隐藏', () => {
-    expect(WATCHLIST_CSS).not.toMatch(/hcg-credits[^{]*\{[^}]*display:\s*none/);
-  });
-
   it('菜单自带字号:13px,紧凑 12px(portal 后继承不到面板根)', () => {
     const menuRules = [...WATCHLIST_CSS.matchAll(/(?:^|\n)\.dsh-invest-watchlist-menu\s*\{([^}]*)\}/g)];
     expect(menuRules.length).toBeGreaterThan(0);

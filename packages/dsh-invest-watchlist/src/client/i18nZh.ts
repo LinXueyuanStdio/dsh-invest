@@ -38,6 +38,9 @@ export const DICT_ZH = {
   'surface.add': '添加',
   'surface.addHint': '裸代码用当前数据源补 venue;行情来自宿主真实数据源。',
 
+  'group.new': '新建分组',
+  'group.namePlaceholder': '分组名称',
+  'group.import': '导入 JSON…',
   'group.all': '全部',
   'group.count': '{n} 只',
 
@@ -54,9 +57,9 @@ export const DICT_ZH = {
 
   'column.name': '名称 / 代码',
   'column.price': '最新价',
-  'column.pct': '涨跌幅',
+  'column.pct': '24H',
   'column.chg': '涨跌额',
-  'column.amount': '成交额',
+  'column.amount': '24H 成交额',
   'column.turnover': '换手',
   'column.vr': '量比',
   'column.spark': '走势',

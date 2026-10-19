@@ -28,7 +28,7 @@ test.describe('US-5 窄屏、主题与语言', () => {
 
     try {
       await page.setViewportSize({ width: 1024, height: 900 });
-      await expect(surface(page).locator('select').first()).toBeVisible();
+      await expect(surface(page).getByTestId('group-select')).toBeVisible();
       await expect(page.locator('thead')).toContainText(/走势|Trend/);
       await expect(page.locator('thead')).toContainText('Name / Code');
       await expect(page.locator('thead')).toContainText('Trend');

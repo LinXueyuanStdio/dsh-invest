@@ -87,6 +87,8 @@ export interface WatchlistStore {
   remove(itemIds: readonly string[]): Promise<boolean>;
   removeInstrument(instrumentId: string): Promise<boolean>;
   move(itemIds: readonly string[], groupId: string): Promise<boolean>;
+  /** 新建一个顶层分组;成功返回 group id。 */
+  createGroup(name: string): Promise<string | undefined>;
   pin(itemIds: readonly string[], pinned: boolean): Promise<boolean>;
   /** 持久化本自选的列/排序(不改文档其它字段)。 */
   setView(view: NonNullable<WatchlistDocument['view']>): Promise<boolean>;
@@ -328,6 +330,20 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     },
     move(itemIds, groupId) {
       return write({ ops: [{ kind: 'move', itemIds, groupId }] });
+    },
+    async createGroup(name) {
+      const current = snapshot.document;
+      const trimmed = name.trim();
+      if (current === undefined || trimmed === '') return undefined;
+      const id = `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const group = {
+        id,
+        name: trimmed,
+        parentId: null,
+        order: current.groups.length,
+      };
+      const ok = await write({ patch: { groups: [...current.groups, group] } });
+      return ok ? id : undefined;
     },
     pin(itemIds, pinned) {
       return write({ ops: [{ kind: 'pin', itemIds, pinned }] });

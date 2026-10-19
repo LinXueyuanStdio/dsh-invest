@@ -225,14 +225,14 @@ export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
    * 需要约 92、`-1,234.56` 约 84、`INTRADAY` 表头约 88、`BINANCE · 1000PEPEUSDT`
    * 约 152。档位只裁列,所以每一档的加总必须小于该档的视口(见 maxPriorityForWidth)。
    */
-  name: 152,
+  name: 148,
   price: 92,
-  pct: 80,
-  chg: 84,
-  amount: 96,
+  amount: 92,
+  pct: 72,
+  spark: 84,
+  chg: 80,
   turnover: 72,
   vr: 68,
-  spark: 88,
   status: 56,
 };
 
@@ -254,11 +254,11 @@ export function columnMinWidth(id: string): number {
 export const COLUMN_PRIORITY: Readonly<Record<string, number>> = {
   name: 0,
   price: 1,
-  pct: 3,
   spark: 2,
-  chg: 4,
-  status: 5,
-  amount: 6,
+  pct: 3,
+  amount: 4,
+  chg: 5,
+  status: 6,
   turnover: 7,
   vr: 8,
 };
@@ -331,6 +331,28 @@ export function fitColumnsToWidth(
   return fitColumnsToPriority(columns, maxPriorityForWidth(width));
 }
 
+/** 计价货币后缀(展示用;不改变 instrumentId)。 */
+function quoteCurrencyOf(code: string): string {
+  const match = /(USDT|USDC|USD)$/.exec(code.toUpperCase());
+  return match?.[1] ?? '';
+}
+
+/** 表格里的短代码:去掉加密对常见的计价后缀;外汇等保留原样。 */
+function shortTickerOf(code: string): string {
+  if (code.includes('/') || code.includes(':')) return code;
+  const suffix = quoteCurrencyOf(code);
+  if (suffix !== '' && code.length > suffix.length) return code.slice(0, -suffix.length);
+  return code;
+}
+
+/** 资产图标的字形(没有品牌资源时的可读替代)。 */
+function assetGlyphOf(symbol: string): string {
+  const known: Record<string, string> = {
+    BTC: '₿', ETH: 'Ξ', SOL: '◎', BNB: '◆', XRP: '✕', DOGE: 'Ð', ADA: '₳', AVAX: 'A',
+  };
+  return known[symbol] ?? symbol.slice(0, 1).toUpperCase();
+}
+
 /** 用 ` · ` 拼第二行;空段与重复段都丢掉(同一串不写两遍)。 */
 function joinParts(parts: readonly string[]): string {
   const seen = new Set<string>();
@@ -356,7 +378,8 @@ function formatNumeric(kind: string, value: unknown, locale: string | undefined)
   if (kind === 'pct') return formatSigned(value, locale, '%');
   if (kind === 'chg') return formatSigned(value, locale);
   if (kind === 'turnover') return formatCompact(value, locale, '%');
-  // amount / vr
+  if (kind === 'amount') return Number.isFinite(value) ? `$${formatCompact(value, locale)}` : '—';
+  // vr
   return formatCompact(value, locale);
 }
 
@@ -379,10 +402,13 @@ function gridColumnOf(
   // 只有内建列有格式化契约;注入列(哪怕短名撞上 price/amount)按纯文本渲染。
   const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
   const title = typeof contribution.title === 'function' ? contribution.title() : contribution.title;
+  const numericKind = kind === 'price' || kind === 'pct' || kind === 'chg'
+    || kind === 'amount' || kind === 'turnover' || kind === 'vr';
   const base: GridColumnOptions = {
     id,
     width: Math.max(column.width, columnMinWidth(id)),
     header: { format: title },
+    ...(numericKind ? { dataType: 'number' as const } : {}),
     // 排序的唯一权威是 surface 的 `view.sort`。让 Grid 自己再排一次,行号与
     // membership 就会错位 —— 点第 3 行会选中另一只票。
     sorting: { enabled: false },
@@ -418,29 +444,30 @@ function gridColumnOf(
           // 名称/代码/市场/状态用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动
           // 生成列,额外的 `__code`/`__market` 列会变成第 10、11 列。
           const [name = '', code = '', market = '', status = ''] = String(this.value ?? '').split('\u0000');
-          const symbol = name !== '' ? name : code;
+          const full = code !== '' ? code : name;
+          const symbol = shortTickerOf(full);
+          const quote = quoteCurrencyOf(full);
           /*
-           * 行情来源的 name 就是 ticker(BTCUSDT),所以「名称 + 代码」两行会是同一
-           * 串写两遍。同名时第一行只写一次 symbol,第二行只换 `市场` —— 它是来源
-           * 信息,不是重复的标题(与详情面板的身份行同一个判断);没有市场时不写。
+           * 第一行是短代码(BTC),第二行保留完整代码与市场(BTCUSDT · BINANCE):
+           * 既像专业行情表,又不丢 venue/计价货币。name 是标签/行情给的展示名,
+           * 与代码不同时放进 title 而不是再占一行。
            */
-          const sameSymbol = name === '' || name === code;
-          const second = sameSymbol ? market : joinParts([code, market]);
-          /*
-           * 每行的状态点。状态列(优先级 5)在窄表面会被裁掉,而状态行只回答整屏
-           * 最坏状态 —— 没有它,过期行与实时行长得一模一样。判据仍是 `quoteStatusOf`,
-           * 这里只负责把状态词写进 title/aria-label。
-           */
+          const second = joinParts([full === symbol ? '' : full, market, quote]);
           const statusWord = status === '' ? '' : t(quoteStatusKey(status as QuoteStatus));
           const dot = statusWord === ''
             ? ''
-            : `<span class="dsh-invest-watchlist-row-status is-${escapeHtml(status)}"`
-              + ` data-status="${escapeHtml(status)}" role="img"`
+            : `<span class="dsh-invest-watchlist-row-status is-${escapeHtml(status)}" role="img"`
               + ` aria-label="${escapeHtml(statusWord)}" title="${escapeHtml(statusWord)}"></span>`;
-          return `<div class="dsh-invest-watchlist-name">${dot}${escapeHtml(symbol)}</div>`
-            + (second === '' || second === symbol
+          const glyph = escapeHtml(assetGlyphOf(symbol));
+          const title = name !== '' && name !== full ? ` title="${escapeHtml(name)}"` : '';
+          return `<div class="dsh-invest-watchlist-symbol"${title}>`
+            + `<span class="dsh-invest-watchlist-asset-icon asset-${escapeHtml(symbol.toLowerCase())}" aria-hidden="true">${glyph}</span>`
+            + `<span class="dsh-invest-watchlist-symbol-text">`
+            + `<span class="dsh-invest-watchlist-name">${dot}${escapeHtml(symbol)}</span>`
+            + (second === ''
               ? ''
-              : `<div class="dsh-invest-watchlist-code">${escapeHtml(second)}</div>`);
+              : `<span class="dsh-invest-watchlist-code">${escapeHtml(second)}</span>`)
+            + '</span></div>';
         },
         className: 'dsh-invest-watchlist-name-cell',
       },

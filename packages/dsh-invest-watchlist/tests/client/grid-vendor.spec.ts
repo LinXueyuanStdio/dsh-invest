@@ -13,7 +13,7 @@ vi.mock('../../vendor/grid-lite.cjs', () => ({
   default: { Grid: { grid: gridMock.grid }, version: gridMock.version },
 }));
 
-import { GRID_CREDIT_TEXT, GRID_LITE_VERSION, createGrid } from '../../src/client/grid-vendor.ts';
+import { GRID_LITE_VERSION, createGrid } from '../../src/client/grid-vendor.ts';
 
 describe('grid-vendor', () => {
   it('createGrid 把容器与选项交给 Grid.grid', () => {
@@ -24,8 +24,7 @@ describe('grid-vendor', () => {
     expect(instance).toEqual({ marker: 'instance' });
   });
 
-  it('版本与 credit 文案来自库/常量', () => {
+  it('版本来自库', () => {
     expect(GRID_LITE_VERSION).toBe('9.9.9');
-    expect(GRID_CREDIT_TEXT).toBe('Highcharts Grid Lite');
   });
 });

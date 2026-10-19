@@ -38,6 +38,8 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
 
     const rich = page.locator('.dsh-invest-ext-rich [data-testid="watchlist-surface"]');
     await expect(rich).toBeVisible({ timeout: 20_000 });
+    // 新表会按当前选中行恢复滚动;先回到顶部,再数两行。
+    await rich.locator('tbody').evaluate((element) => { element.scrollTop = 0; });
     await expect(rich.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
     await expect(rich.locator('thead')).toContainText(/走势|Trend/);
     await expect(rich).toContainText(/自选|Watchlist/);

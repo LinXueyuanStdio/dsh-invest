@@ -200,6 +200,114 @@ const CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-watchlist-toolbar-anchor.is-group-anchor {
+  order: -1;
+}
+
+.dsh-invest-watchlist-group-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 168px;
+  padding: 0 8px;
+  color: var(--wl-text);
+  background: var(--wl-bg-soft);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-group-button:hover,
+.dsh-invest-watchlist-group-button.is-open {
+  border-color: var(--wl-border);
+}
+
+.dsh-invest-watchlist-group-count {
+  color: var(--wl-text-mute);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.dsh-invest-watchlist-group-chevron {
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-group-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: auto;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: 248px;
+  max-height: 420px;
+  overflow: auto;
+  padding: 4px;
+  color: var(--wl-text);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.dsh-invest-watchlist-group-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  color: var(--wl-text-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-group-menu-item:hover {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+}
+
+.dsh-invest-watchlist-group-menu-item.is-active {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+  font-weight: 600;
+}
+
+.dsh-invest-watchlist-group-menu-item.is-action {
+  color: var(--wl-accent);
+}
+
+.dsh-invest-watchlist-group-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--wl-border);
+}
+
+.dsh-invest-watchlist-group-new {
+  height: 28px;
+  margin: 2px 4px;
+  padding: 0 8px;
+  color: var(--wl-text);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-accent);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 12px;
+}
+
 .dsh-invest-watchlist-search {
   min-width: 120px;
   flex: 1 1 140px;
@@ -504,10 +612,11 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody td {
-  height: 32px !important;
+  height: 40px !important;
   padding: 0 8px;
   border-color: var(--wl-border) !important;
-  font-size: 12px;
+  border-right: 0 !important;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   /* 列的真实最小宽度在列定义里(grid.ts 的 COLUMN_MIN_WIDTHS,唯一一处)。 */
   min-width: 0;
@@ -521,10 +630,11 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-grid .hcg-table thead th {
-  height: 28px !important;
+  height: 30px !important;
   padding: 0 8px;
   background: var(--wl-surface-soft) !important;
   border-color: var(--wl-border) !important;
+  border-right: 0 !important;
   color: var(--wl-text-mute) !important;
   font-size: 10px;
   font-weight: 500;
@@ -704,6 +814,52 @@ const CSS = `
   font-size: 9.5px;
   line-height: 1.15;
 }
+
+.dsh-invest-watchlist-symbol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-watchlist-symbol-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dsh-invest-watchlist-symbol .dsh-invest-watchlist-name {
+  display: block;
+  font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-watchlist-asset-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  background: #2b2f3a;
+  color: #fff;
+  font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dsh-invest-watchlist-asset-icon.asset-btc { background: #f7931a; }
+.dsh-invest-watchlist-asset-icon.asset-eth { background: #627eea; }
+.dsh-invest-watchlist-asset-icon.asset-sol { background: linear-gradient(135deg, #9945ff, #14f195); color: #0b0b0f; }
+.dsh-invest-watchlist-asset-icon.asset-bnb { background: #f3ba2f; color: #1a1a1a; }
+.dsh-invest-watchlist-asset-icon.asset-xrp { background: #23292f; }
 
 .dsh-invest-watchlist-empty {
   padding: 24px 12px;
