@@ -131,6 +131,35 @@ describe('order gate', () => {
     await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
   });
 
+  it('marks a network failure as unknown and never retries it automatically', async () => {
+    const flaky = createOrderGate({
+      policies: [createCoreLimitsPolicy()],
+      executor: { async place() { throw new Error('fetch failed'); } },
+      journal,
+      now: () => 1000,
+    });
+    const first = await flaky.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    expect(first).toMatchObject({ ok: false, code: 'order-unknown' });
+    const transactions = await journal.read('transactions');
+    expect(transactions.records.some((record) => record.type === 'order-unknown')).toBe(true);
+    expect((await journal.read('audit')).records.some((record) => record.type === 'order_unknown')).toBe(true);
+    await expect(flaky.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    expect((await journal.read('transactions')).records.filter((record) => record.type === 'order-unknown')).toHaveLength(1);
+
+    const restored = createOrderGate({ policies: [createCoreLimitsPolicy()], executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, unknowns: ['c1'] });
+    await expect(restored.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+  });
+
+  it('folds a non-Error executor throw into execution-failed', async () => {
+    const gate = createOrderGate({
+      policies: [createCoreLimitsPolicy()],
+      executor: { async place() { throw 'boom'; } },
+      journal,
+      now: () => 1000,
+    });
+    await expect(gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'execution-failed' });
+  });
+
   it('maps executor rejection to a failure and audits it', async () => {
     const oversized = intent({ qty: 1 });
     const result = await gate.place({ account: account(), run: run(), intent: oversized, approval: 'allowed-once' });

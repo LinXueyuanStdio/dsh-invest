@@ -589,7 +589,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           return typeof clientOrderId === 'string' ? { clientOrderId, fill } : undefined;
         })
         .filter((item): item is { clientOrderId: string; fill: object } => item !== undefined);
-      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor: boundExecutor, journal, now, seen }));
+      const unknowns = transactions.records
+        .filter((record) => record['type'] === 'order-unknown')
+        .map((record) => {
+          const intentRecord = record['intent'];
+          if (typeof intentRecord !== 'object' || intentRecord === null) return undefined;
+          const clientOrderId = (intentRecord as { clientOrderId?: unknown }).clientOrderId;
+          return typeof clientOrderId === 'string' ? clientOrderId : undefined;
+        })
+        .filter((item): item is string => item !== undefined);
+      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor: boundExecutor, journal, now, seen, unknowns }));
       await journalOf(next).log(`run.started run=${next.id}`);
       await store.append('audit.jsonl', `${JSON.stringify({ type: run.status === 'paused' ? 'run.resumed' : 'run.started', runId: next.id, at: now() })}\n`);
       return next;

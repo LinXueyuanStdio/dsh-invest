@@ -499,6 +499,8 @@ export const DICT_EN = {
   'trading.run.status.stopped': 'Stopped',
   'trading.run.status.interrupted': 'Interrupted',
 
+  'trading.error.orderUnknown': 'Order state is unknown; reconcile before retrying.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
