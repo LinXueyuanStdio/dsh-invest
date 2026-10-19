@@ -258,7 +258,9 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   let positions: readonly PositionView[] = [];
   let side: 'buy' | 'sell' = 'buy';
   let price = '';
-  let qty = '';
+  let amount = '';
+  let amountUnit: 'base' | 'quote' = 'base';
+  let reduceOnly = false;
   let priceDirty = false;
   let lastPrice: number | undefined;
   let pending: { readonly approval: PendingApproval; readonly order: PlaceOrderInput } | undefined;
@@ -302,6 +304,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     pending = undefined;
     error = undefined;
     notice = undefined;
+    resetOptions();
     void refreshAccount();
   });
   const accountRow = el('label', 'dsh-invest-order-account-row');
@@ -373,7 +376,11 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   const amountCard = el('div', 'dsh-invest-order-card dsh-invest-order-amount-card');
   const amountHead = el('div', 'dsh-invest-order-amount-head');
   const qtyLabel = el('span', 'dsh-invest-order-card-label');
-  const currencyPill = el('span', 'dsh-invest-order-currency-pill');
+  const currencyPill = button('', 'dsh-invest-order-currency-pill', () => { toggleAmountUnit(); });
+  currencyPill.type = 'button';
+  currencyPill.dataset['testid'] = 'order-panel-currency';
+  currencyPill.setAttribute('aria-label', text('切换数量单位', 'Switch amount unit'));
+  currencyPill.title = text('切换数量单位', 'Switch amount unit');
   const currencyText = el('span', 'dsh-invest-order-currency-text');
   currencyPill.append(currencyText, iconOf(ArrowLeftRight, 12));
   amountHead.append(qtyLabel, currencyPill);
@@ -385,7 +392,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   qtyInput.setAttribute('aria-label', text('数量', 'Quantity'));
   qtyInput.placeholder = '0';
   qtyInput.addEventListener('input', () => {
-    qty = qtyInput.value;
+    amount = qtyInput.value;
     slider.value = '0';
     sliderLabel.textContent = '0%';
     confirming = false;
@@ -428,14 +435,29 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   tpSlPill.append(el('span', 'dsh-invest-order-option-dot'));
   tpSlRow.append(tpSlPill);
 
-  const optionsRow = el('div', 'dsh-invest-order-option-row');
+  const optionsRow = button('', 'dsh-invest-order-option-row', () => { toggleOptions(); });
+  optionsRow.type = 'button';
   optionsRow.dataset['testid'] = 'order-panel-options';
-  optionsRow.setAttribute('aria-disabled', 'true');
-  optionsRow.title = text('当前执行器只支持限价单。', 'The executor only supports limit orders.');
+  optionsRow.setAttribute('aria-expanded', 'false');
   optionsRow.append(el('span', 'dsh-invest-order-option-label', text('订单选项', 'Order options')));
-  const optionsMeta = el('span', 'dsh-invest-order-option-meta', text('可选', 'Optional'));
-  optionsMeta.append(iconOf(ChevronDown, 12));
+  const optionsMeta = el('span', 'dsh-invest-order-option-meta');
+  const optionsMetaText = el('span', 'dsh-invest-order-option-meta-text', text('可选', 'Optional'));
+  optionsMeta.append(optionsMetaText, iconOf(ChevronDown, 12));
   optionsRow.append(optionsMeta);
+
+  const optionsPanel = el('div', 'dsh-invest-order-options-panel');
+  optionsPanel.dataset['testid'] = 'order-panel-options-panel';
+  optionsPanel.hidden = true;
+  const reduceLabel = el('label', 'dsh-invest-order-option-check');
+  const reduceInput = el('input', 'dsh-invest-order-option-checkbox');
+  reduceInput.type = 'checkbox';
+  reduceInput.dataset['testid'] = 'order-panel-reduce-only';
+  reduceInput.addEventListener('change', () => {
+    reduceOnly = reduceInput.checked;
+    paint();
+  });
+  reduceLabel.append(reduceInput, el('span', 'dsh-invest-order-option-check-label', text('只减仓', 'Reduce only')));
+  optionsPanel.append(reduceLabel);
 
   const advancedMenu = el('div', 'dsh-invest-order-advanced-menu');
   advancedMenu.dataset['testid'] = 'order-panel-advanced-menu';
@@ -482,7 +504,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   const runEl = runRow.value;
   runEl.classList.add('dsh-invest-order-run');
   summaryList.append(totalRow.row, availableRow.row, positionRow.row, runRow.row);
-  summaryEl.append(summaryHead, summaryList);
+  const warningEl = el('p', 'dsh-invest-order-warning');
+  warningEl.dataset['testid'] = 'order-panel-warning';
+  warningEl.hidden = true;
+  summaryEl.append(summaryHead, summaryList, warningEl);
 
   const status = el('p', 'dsh-invest-order-status');
   status.dataset['testid'] = 'order-panel-status';
@@ -512,7 +537,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   footer.append(connectButton, submit);
 
   const scroll = el('div', 'dsh-invest-order-scroll');
-  scroll.append(head, accountRow, accountHint, types, sides, priceCard, amountCard, percents, sliderRow, tpSlRow, optionsRow);
+  scroll.append(head, accountRow, accountHint, types, sides, priceCard, amountCard, percents, sliderRow, tpSlRow, optionsRow, optionsPanel);
   const bottom = el('div', 'dsh-invest-order-bottom');
   bottom.append(status, approval, summaryEl, footer);
   root.append(scroll, bottom, advancedMenu);
@@ -533,6 +558,67 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     return accounts.find((item) => item.id === accountId);
   }
 
+  /** 输入框里的数量换算成 base 数量。quote 模式下按限价折算。 */
+  function baseQtyOf(): number {
+    const value = Number(amount);
+    if (!(value > 0)) return Number.NaN;
+    if (amountUnit === 'base') return value;
+    const priceValue = Number(price);
+    return priceValue > 0 ? value / priceValue : Number.NaN;
+  }
+
+  /** 把 base 数量写回当前单位。 */
+  function setAmountForBase(qtyValue: number): void {
+    if (amountUnit === 'base') {
+      amount = formatAmount(qtyValue);
+      return;
+    }
+    const priceValue = Number(price);
+    /* v8 ignore next -- quote 模式下没价格时 applyPercent 已先报错。 */
+    amount = priceValue > 0 ? formatAmount(qtyValue * priceValue) : '';
+  }
+
+  /** 在 base / quote 之间切换,尽量保留同一笔经济含义。 */
+  function toggleAmountUnit(): void {
+    const qtyValue = baseQtyOf();
+    const priceValue = Number(price);
+    amountUnit = amountUnit === 'base' ? 'quote' : 'base';
+    if (Number.isFinite(qtyValue) && qtyValue > 0 && priceValue > 0) {
+      amount = amountUnit === 'quote' ? formatAmount(qtyValue * priceValue) : formatAmount(qtyValue);
+    }
+    slider.value = '0';
+    sliderLabel.textContent = '0%';
+    confirming = false;
+    error = undefined;
+    paint();
+  }
+
+  /** 订单选项抽屉。 */
+  function toggleOptions(): void {
+    const open = optionsPanel.hidden;
+    optionsPanel.hidden = !open;
+    optionsRow.setAttribute('aria-expanded', String(open));
+    optionsRow.dataset['open'] = String(open);
+  }
+
+  /** 收起订单选项并清掉只减仓。 */
+  function resetOptions(): void {
+    reduceOnly = false;
+    reduceInput.checked = false;
+    optionsPanel.hidden = true;
+    optionsRow.setAttribute('aria-expanded', 'false');
+    delete optionsRow.dataset['open'];
+  }
+
+  /** 成交后清掉数量与一次性选项,避免下一单静默沿用只减仓。 */
+  function resetDraft(): void {
+    amount = '';
+    resetOptions();
+    slider.value = '0';
+    sliderLabel.textContent = '0%';
+    confirming = false;
+  }
+
   /** 百分比/滑杆:按可用资金或持仓算数量。 */
   function applyPercent(percent: number): void {
     slider.value = String(percent);
@@ -545,10 +631,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     }
     if (side === 'buy') {
       const cash = summary?.cash ?? 0;
-      qty = formatAmount((cash * percent) / 100 / priceValue);
+      setAmountForBase((cash * percent) / 100 / priceValue);
     } else {
       const held = positions.find((position) => position.instrumentId === instrumentId)?.qty ?? 0;
-      qty = formatAmount((held * percent) / 100);
+      setAmountForBase((held * percent) / 100);
     }
     error = undefined;
     notice = undefined;
@@ -620,18 +706,60 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     accountHint.hidden = accountHint.textContent === '';
   }
 
+  /** 只做提示,真正的硬校验仍在 host;这里不替它拒单。 */
+  function preflightWarning(
+    account: TradingAccount | undefined,
+    qtyValue: number,
+    notional: number,
+    quote: string,
+  ): string | undefined {
+    if (account === undefined || !(qtyValue > 0) || !Number.isFinite(notional)) return undefined;
+    if (reduceOnly && side === 'buy') {
+      return text('只减仓只能用于卖出。', 'Reduce-only only applies to sells.');
+    }
+    const limits = account.limits;
+    if (!limits.symbolAllowlist.includes(instrumentId)) {
+      return text('标的不在账户允许列表里。', 'Symbol is not in the account allowlist.');
+    }
+    if (notional > limits.maxOrderNotional) {
+      return text(
+        `超过单笔上限 ${formatAmount(limits.maxOrderNotional)} ${quote}。`,
+        `Above the ${formatAmount(limits.maxOrderNotional)} ${quote} per-order limit.`,
+      );
+    }
+    const held = positions.find((position) => position.instrumentId === instrumentId)?.qty ?? 0;
+    if (side === 'buy') {
+      if (summary !== undefined && notional > summary.cash) {
+        return text('可用资金不足。', 'Not enough cash.');
+      }
+      if ((held + qtyValue) * Number(price) > limits.maxPositionNotional) {
+        return text('预计超过账户持仓上限。', 'Projected position is above the account limit.');
+      }
+    } else if (qtyValue > held) {
+      return text('持仓不足。', 'Not enough position.');
+    }
+    return undefined;
+  }
+
   /** 提交按钮、卡片数字与摘要。 */
   function paintComputed(): void {
     const { base, quote } = partsOf(instrumentId);
     const priceValue = Number(price);
-    const qtyValue = Number(qty);
+    const qtyValue = baseQtyOf();
     const notional = priceValue > 0 && qtyValue > 0 ? priceValue * qtyValue : Number.NaN;
     const account = accountOf();
     const disabled = account === undefined;
+    const displayUnit = amountUnit === 'base' ? base : quote;
     totalEl.textContent = formatTotal(notional);
-    amountSub.textContent = Number.isFinite(notional)
-      ? text(`≈ ${formatTotal(notional)} ${quote}`, `≈ ${formatTotal(notional)} ${quote}`)
-      : text('≈ —', '≈ —');
+    if (amountUnit === 'base') {
+      amountSub.textContent = Number.isFinite(notional)
+        ? text(`≈ ${formatTotal(notional)} ${quote}`, `≈ ${formatTotal(notional)} ${quote}`)
+        : text('≈ —', '≈ —');
+    } else {
+      amountSub.textContent = qtyValue > 0
+        ? text(`≈ ${formatAmount(qtyValue)} ${base}`, `≈ ${formatAmount(qtyValue)} ${base}`)
+        : text('≈ —', '≈ —');
+    }
     if (side === 'buy') {
       availableEl.textContent = summary === undefined
         ? '—'
@@ -645,18 +773,26 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     priceLabel.textContent = text('限价', 'Limit');
     qtyLabel.textContent = text('订单数量', 'Amount');
     summaryKind.textContent = text('限价', 'Limit');
-    currencyText.textContent = base;
+    currencyText.textContent = displayUnit;
     priceUnit.textContent = quote;
-    qtyUnit.textContent = base;
+    qtyUnit.textContent = displayUnit;
+    const warning = preflightWarning(account, qtyValue, notional, quote);
+    warningEl.textContent = warning ?? '';
+    warningEl.hidden = warning === undefined;
+    optionsMetaText.textContent = reduceOnly ? text('只减仓', 'Reduce only') : text('可选', 'Optional');
     if (document.activeElement !== priceInput) priceInput.value = price;
-    if (document.activeElement !== qtyInput) qtyInput.value = qty;
+    if (document.activeElement !== qtyInput) qtyInput.value = amount;
     priceInput.disabled = disabled;
     qtyInput.disabled = disabled;
     slider.disabled = disabled;
+    currencyPill.disabled = disabled;
+    optionsRow.disabled = disabled;
+    reduceInput.disabled = disabled;
     for (const percentButton of percentButtons) percentButton.disabled = disabled;
     lastButton.disabled = disabled || lastPrice === undefined;
     const valid = priceValue > 0 && qtyValue > 0;
-    submit.disabled = api === undefined || account === undefined || busy || replayActive || pending !== undefined || !valid;
+    const invalidReduceOnly = reduceOnly && side === 'buy';
+    submit.disabled = api === undefined || account === undefined || busy || replayActive || pending !== undefined || !valid || invalidReduceOnly;
     submit.hidden = accounts.length === 0 || api === undefined;
     connectButton.hidden = accounts.length > 0 || api === undefined;
     footer.hidden = connectButton.hidden && submit.hidden;
@@ -900,7 +1036,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       return;
     }
     const priceValue = Number(price);
-    const qtyValue = Number(qty);
+    const qtyValue = baseQtyOf();
     if (!(priceValue > 0) || !(qtyValue > 0)) {
       error = text('先填数量和价格。', 'Enter quantity and price.');
       paint();
@@ -925,6 +1061,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
         side,
         qty: qtyValue,
         limitPrice: priceValue,
+        ...(reduceOnly ? { reduceOnly: true } : {}),
       };
       const result = await api.placeOrder(order) as { approval?: PendingApproval; ok?: boolean; code?: string; message?: string };
       if (result.approval !== undefined) {
@@ -935,10 +1072,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
         error = tradingErrorText(result.code ?? result.message ?? 'order-failed', locale);
       } else {
         notice = text('订单已提交。', 'Order submitted.');
-        qty = '';
-        slider.value = '0';
-        sliderLabel.textContent = '0%';
-        confirming = false;
+        resetDraft();
         pending = undefined;
         stopTimer();
         await load();
@@ -968,10 +1102,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
           error = tradingErrorText(result.code ?? result.message ?? 'order-failed', locale);
         } else {
           notice = text('订单已提交。', 'Order submitted.');
-          qty = '';
-          slider.value = '0';
-          sliderLabel.textContent = '0%';
-          confirming = false;
+          resetDraft();
           pending = undefined;
           stopTimer();
           await load();
@@ -1048,10 +1179,12 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     currentSymbol = next;
     instrumentId = instrumentOfSymbol(next);
     price = '';
+    amount = '';
     priceDirty = false;
     lastPrice = undefined;
     pending = undefined;
     confirming = false;
+    resetOptions();
     stopTimer();
     if (!accountTouched && accounts.length > 0) {
       const nextAccount = defaultAccountFor(accounts, next)?.id;
@@ -1080,8 +1213,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       currentSymbol = marketSymbol;
       instrumentId = instrumentOfSymbol(marketSymbol);
       price = '';
+      amount = '';
       priceDirty = false;
       lastPrice = undefined;
+      resetOptions();
     }
     chartDisposers.push(source.on('bar', (payload) => {
       const close = (payload as { close?: unknown } | undefined)?.close;
@@ -1098,12 +1233,14 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       currentSymbol = symbol;
       instrumentId = instrumentOfSymbol(symbol);
       price = '';
+      amount = '';
       priceDirty = false;
       lastPrice = undefined;
       pending = undefined;
       confirming = false;
       notice = undefined;
       error = undefined;
+      resetOptions();
       stopTimer();
       void load();
     }));
