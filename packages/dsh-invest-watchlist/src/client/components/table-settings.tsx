@@ -229,6 +229,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     const row = createElement('label', {
       key,
       className: `dsh-invest-watchlist-settings-toggle${disabled ? ' is-disabled' : ''}`,
+      'data-testid': `settings-toggle-${key}`,
     },
     createElement('span', null,
       t(labelKey),
@@ -372,12 +373,14 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       key: id,
       type: 'button',
       className: `dsh-invest-watchlist-settings-tab${tab === id ? ' is-active' : ''}`,
+      'data-testid': `settings-tab-${id}`,
       onClick: () => setTab(id as Tab),
     }, label)));
 
   const inTableRow = (column: ResolvedColumn): ReactElement => createElement('div', {
     key: column.contribution.id,
     className: `dsh-invest-watchlist-settings-column is-draggable${dragId === column.contribution.id ? ' is-dragging' : ''}`,
+    'data-column-id': column.contribution.id,
     tabIndex: 0,
     title: t('tableSettings.dragHint'),
     draggable: true,
@@ -433,6 +436,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const addRow = (column: ResolvedColumn): ReactElement => createElement('label', {
     key: column.contribution.id,
     className: 'dsh-invest-watchlist-settings-column is-add',
+    'data-column-id': column.contribution.id,
   },
   createElement('input', {
     type: 'checkbox',
@@ -511,6 +515,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
             key: value,
             type: 'button',
             className: value === props.tablePrefs.iconStyle ? 'is-active' : '',
+            'data-testid': `settings-icon-${value}`,
             onClick: () => props.onTablePrefs({ iconStyle: value as IconStyle }),
           }, label)))),
       toggleRow('fullNames', 'tableSettings.fullNames', 'tableSettings.fullNamesHint'),
@@ -627,6 +632,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       createElement('button', {
         type: 'button',
         className: 'dsh-invest-watchlist-settings-reset',
+        'data-testid': 'settings-reset-hotbar',
         onClick: () => props.onTablePrefs({
           hotbar: { ...DEFAULT_TABLE_PREFS.hotbar },
           hotbarOrder: [...HOTBAR_KEYS],
@@ -668,11 +674,13 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
         createElement('button', {
           type: 'button',
           className: 'dsh-invest-watchlist-settings-reset',
+          'data-testid': 'settings-import-json',
           onClick: props.onImport,
         }, t('tableSettings.importJson')),
         createElement('button', {
           type: 'button',
           className: 'dsh-invest-watchlist-settings-reset',
+          'data-testid': 'settings-import-tradingview',
           onClick: props.onImportTradingView,
         }, t('tableSettings.importTradingView')))),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
@@ -715,11 +723,13 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           value: groupDraft,
           placeholder: t('group.namePlaceholder'),
           'aria-label': t('group.namePlaceholder'),
+          'data-testid': 'settings-new-group-name',
           onChange: (event: { target: { value: string } }) => setGroupDraft(event.target.value),
         }),
         createElement('button', {
           type: 'button',
           className: 'dsh-invest-watchlist-button',
+          'data-testid': 'settings-create-group',
           onClick: () => {
             const name = groupDraft.trim();
             if (name === '') return;
@@ -740,13 +750,18 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     role: 'dialog',
     'aria-modal': 'true',
     'aria-label': t('tableSettings.title'),
+    'data-testid': 'table-settings',
   },
   nav,
-  createElement('div', { className: 'dsh-invest-watchlist-settings-body' },
+  createElement('div', {
+    className: 'dsh-invest-watchlist-settings-body',
+    'data-testid': `settings-pane-${tab}`,
+  },
     createElement('button', {
       type: 'button',
       className: 'dsh-invest-watchlist-settings-close',
       'aria-label': t('tableSettings.close'),
+      'data-testid': 'settings-close',
       onClick: props.onClose,
     }, createElement(X, { className: 'dsh-invest-watchlist-icon', size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
     tab === 'columns' ? columnsPane
