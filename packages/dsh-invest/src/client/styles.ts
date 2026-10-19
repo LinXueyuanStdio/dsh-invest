@@ -2472,12 +2472,13 @@ const CSS = `
 .dsh-invest-connect-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 60;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
-  padding: 24px;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(3px);
+  padding: 20px;
 }
 
 .dsh-invest-trade-account-create {
@@ -2486,62 +2487,131 @@ const CSS = `
 }
 
 .dsh-invest-connect-modal {
-  width: min(430px, 100%);
+  width: min(470px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
   display: grid;
-  gap: 10px;
-  padding: 18px;
-  border-radius: 14px;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 16px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   background: var(--dsw-alias-bg-layer-1, #1b1b1f);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
 }
 
 .dsh-invest-connect-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 10px;
+}
+
+.dsh-invest-connect-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-connect-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12));
 }
 
 .dsh-invest-connect-head h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
+  line-height: 1.25;
 }
 
-.dsh-invest-connect-head button {
+.dsh-invest-connect-subtitle {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-connect-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
+  border-radius: 8px;
   background: transparent;
-  color: inherit;
+  color: var(--dsw-alias-label-tertiary, inherit);
   cursor: pointer;
+}
+
+.dsh-invest-connect-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-primary, inherit);
 }
 
 .dsh-invest-connect-note {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 7px;
   margin: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
   font-size: 11px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-connect-note svg,
+.dsh-invest-connect-warning svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.dsh-invest-connect-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
 .dsh-invest-connect-fields {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .dsh-invest-connect-field {
   display: grid;
-  gap: 4px;
-  font-size: 11.5px;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
 }
 
 .dsh-invest-connect-field input,
 .dsh-invest-connect-field select {
   width: 100%;
-  padding: 8px 10px;
+  height: 38px;
+  padding: 8px 11px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--dsw-alias-bg-layer-2, transparent);
-  color: inherit;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+}
+
+.dsh-invest-connect-field input:focus,
+.dsh-invest-connect-field select:focus {
+  outline: none;
+  border-color: var(--dsw-alias-brand-primary, currentColor);
 }
 
 .dsh-invest-connect-hint {
@@ -2550,28 +2620,56 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
+.dsh-invest-connect-warning-icon {
+  color: var(--dsw-alias-state-warn-primary, currentColor);
+}
+
 .dsh-invest-connect-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
   margin: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--dsw-alias-state-warn-primary, currentColor);
+  background: var(--dsw-alias-bg-layer-2, transparent);
   font-size: 11px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
 .dsh-invest-connect-submit {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
   width: 100%;
-  padding: 10px;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--dsw-alias-brand-primary, #2962ff);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dsh-invest-connect-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .dsh-invest-connect-later {
   justify-self: center;
+  width: 100%;
+  padding: 5px;
   border: 0;
   background: transparent;
   color: var(--dsw-alias-label-tertiary, inherit);
+  font: inherit;
+  font-size: 11.5px;
   cursor: pointer;
-  padding: 4px;
 }
 
 .dsh-invest-trade-form {

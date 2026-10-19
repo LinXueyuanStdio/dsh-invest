@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { Bitcoin, Link2, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Bitcoin, Link2, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { DEFAULT_RISK_LIMITS, type CredentialField, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
@@ -332,18 +332,26 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
 
       {connect === undefined ? null : (
         <div className="dsh-invest-connect-backdrop" onClick={(event) => { if (event.target === event.currentTarget) closeConnect(); }}>
-          <form className="dsh-invest-trade-form dsh-invest-trade-account-create dsh-invest-connect-modal" role="dialog" aria-modal="true" aria-label={t('trading.connect.title', { provider: providerName(connect.id) })} onSubmit={create}>
+          <form className="dsh-invest-trade-account-create dsh-invest-connect-modal" role="dialog" aria-modal="true" aria-label={t('trading.connect.title', { provider: providerName(connect.id) })} onSubmit={create}>
             <header className="dsh-invest-connect-head">
-              <h3>{t('trading.connect.title', { provider: providerName(connect.id) })}</h3>
-              <button type="button" aria-label={t('trading.connect.close')} onClick={closeConnect}><X size={16} aria-hidden="true" /></button>
+              <div className="dsh-invest-connect-title">
+                <span className="dsh-invest-connect-icon">{connect.id === 'binance' ? <Bitcoin size={20} aria-hidden="true" /> : <Wallet size={20} aria-hidden="true" />}</span>
+                <span>
+                  <h3>{t('trading.connect.title', { provider: providerName(connect.id) })}</h3>
+                  <span className="dsh-invest-connect-subtitle">{providerName(connect.id)} · {connect.modes.join(' / ')}</span>
+                </span>
+              </div>
+              <button className="dsh-invest-connect-close" type="button" aria-label={t('trading.connect.close')} onClick={closeConnect}><X size={16} aria-hidden="true" /></button>
             </header>
             <p className="dsh-invest-connect-note"><ShieldCheck size={14} aria-hidden="true" /> {t('trading.account.secretsNote')}</p>
-            <label className="dsh-invest-connect-field"><span>{t('trading.account.id')}</span>
-              <input data-testid="account-id" aria-label={t('trading.account.id')} value={id} onChange={(event) => { setId(event.target.value); }} />
-            </label>
-            <label className="dsh-invest-connect-field"><span>{t('trading.account.label')}</span>
-              <input data-testid="account-label" aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
-            </label>
+            <div className="dsh-invest-connect-grid">
+              <label className="dsh-invest-connect-field"><span>{t('trading.account.id')}</span>
+                <input data-testid="account-id" aria-label={t('trading.account.id')} value={id} onChange={(event) => { setId(event.target.value); }} />
+              </label>
+              <label className="dsh-invest-connect-field"><span>{t('trading.account.label')}</span>
+                <input data-testid="account-label" aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
+              </label>
+            </div>
             <label className="dsh-invest-connect-field"><span>{t('trading.account.mode')}</span>
               <select data-testid="account-mode" aria-label={t('trading.account.mode')} value={mode} onChange={(event) => {
                 const next = event.target.value as TradingAccount['mode'];
@@ -354,7 +362,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
               </select>
             </label>
             <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
-            <p className="dsh-invest-connect-warning">{t('trading.connect.warning')}</p>
+            <p className="dsh-invest-connect-warning"><ShieldAlert className="dsh-invest-connect-warning-icon" size={14} aria-hidden="true" /> {t('trading.connect.warning')}</p>
             <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy}>{t('trading.provider.connect')}</button>
             <button type="button" className="dsh-invest-connect-later" onClick={closeConnect}>{t('trading.connect.close')}</button>
           </form>
