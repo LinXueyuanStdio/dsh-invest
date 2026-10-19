@@ -1162,6 +1162,14 @@ describe('交互', () => {
     view.unmount();
   });
 
+  it('showDetailHint=false 时不渲染「选中一行」提示', async () => {
+    makeFetch();
+    const { view } = render({ showDetailHint: false });
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('[data-testid="detail-hint"]')).toBeNull();
+    view.unmount();
+  });
+
   it('添加:PUT ops add + 通知', async () => {
     const fake = makeFetch();
     const { view, onNotify } = render();

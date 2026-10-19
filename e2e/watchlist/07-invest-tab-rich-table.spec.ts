@@ -60,6 +60,7 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
 
     // 底部手动输入行在投资侧栏里已移除；添加走工具栏 + 的多选弹窗。
     await expect(rich.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]')).toHaveCount(0);
+    await expect(rich.locator('[data-testid="detail-hint"]')).toHaveCount(0);
     await rich.getByTestId('batch-add-button').click();
     const dialog = page.getByTestId('batch-dialog');
     await expect(dialog).toBeVisible();
