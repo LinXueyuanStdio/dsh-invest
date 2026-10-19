@@ -99,6 +99,7 @@ import { GridTable } from './grid-table.tsx';
 import { DetailPanel } from './detail-panel.tsx';
 import { createPortal } from 'react-dom';
 import { TableSettings, type HotbarVisibility } from './table-settings.tsx';
+import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { ContextMenu } from './context-menu.tsx';
 import {
   createRowActions,
@@ -495,9 +496,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [filterOpen, setFilterOpen] = useState(false);
   const [filter, setFilter] = useState<ListFilter>(EMPTY_FILTER);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [batchOpen, setBatchOpen] = useState(false);
-  const [batchText, setBatchText] = useState('');
-  const [batchGroup, setBatchGroup] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
   const [showIcons, setShowIcons] = useState(true);
   const [hotbar, setHotbar] = useState<HotbarVisibility>({
     group: true, search: true, filter: true, columns: true, more: true,
@@ -647,31 +646,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       .filter((item) => matchesFilter(item, filter));
     return sortItems(filtered, state.quotes, document.labels, sortKind, sort.dir);
   }, [document, q, activeGroup, state.quotes, sortKind, sort.dir, filter]);
-
-  const batchTarget = batchGroup !== '' && groups.some((group) => group.id === batchGroup)
-    ? batchGroup
-    : activeGroup === GROUP_ALL
-      ? (prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
-        ? prefs.defaultGroup
-        : groups[0]?.id)
-      : activeGroup;
-  const batchParsed = useMemo(() => {
-    const seen = new Set<string>();
-    const result: Array<{ raw: string; id: string; exists: boolean }> = [];
-    for (const raw of batchText.split(/[\s,;]+/)) {
-      const text = raw.trim();
-      if (text === '') continue;
-      const id = normalizeInstrumentInput(text, activeVenue);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      result.push({
-        raw: text,
-        id,
-        exists: document?.items.some((item) => String(item.instrumentId) === id && item.groupId === batchTarget) === true,
-      });
-    }
-    return result;
-  }, [batchText, activeVenue, document, batchTarget]);
 
   const selectedItem = state.selected === null
     ? undefined
@@ -1550,11 +1524,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'data-testid': 'batch-add-button',
       'aria-label': t('batch.open'),
       title: t('batch.open'),
-      onClick: () => {
-        setBatchOpen(true);
-        setBatchText('');
-        setBatchGroup(activeGroup === GROUP_ALL ? '' : activeGroup);
-      },
+      onClick: () => { setAddOpen(true); },
     }, createElement(PlusGlyph, null))),
   createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor' },
     createElement('button', {
@@ -1664,79 +1634,25 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       // 菜单关掉后焦点回网格:否则按一次 Esc 焦点就掉到 body 上,方向键没人接。
       onClose: () => { setMenu(null); focusGrid(); },
     }),
-  batchOpen
-    ? createPortal(createElement('div', {
-      className: 'dsh-invest-watchlist-menu dsh-invest-watchlist-settings-backdrop',
-      onMouseDown: (event: { target: EventTarget | null; currentTarget: EventTarget | null }) => {
-        if (event.target === event.currentTarget) setBatchOpen(false);
+  addOpen
+    ? createPortal(createElement(AddSymbolDialog, {
+      t,
+      api,
+      scope: props.scope.kind === 'global' ? 'global' : 'workspace',
+      ...(activeGroup !== GROUP_ALL
+        ? { groupId: activeGroup }
+        : prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
+          ? { groupId: prefs.defaultGroup }
+          : groups[0] === undefined ? {} : { groupId: groups[0].id }),
+      quotes: state.quotes,
+      watchlistIds: new Set((document?.items ?? []).map((item) => String(item.instrumentId))),
+      onAdd: async (list) => {
+        const ok = await store.add(list);
+        if (ok) notify(t('batch.added', { n: list.length }));
+        return ok;
       },
-    },
-    createElement('form', {
-      className: 'dsh-invest-watchlist-settings dsh-invest-watchlist-batch',
-      role: 'dialog',
-      'data-testid': 'batch-dialog',
-      'aria-modal': 'true',
-      'aria-label': t('batch.title'),
-      onSubmit: (event: { preventDefault(): void }) => {
-        event.preventDefault();
-        const additions = batchParsed
-          .filter((entry) => !entry.exists)
-          .map((entry) => ({ instrumentId: entry.id, groupId: batchTarget ?? '' }));
-        if (additions.length === 0 || batchTarget === undefined) return;
-        void store.add(additions).then((ok) => {
-          if (!ok) return;
-          notify(t('batch.added', { n: additions.length }));
-          setBatchOpen(false);
-          setBatchText('');
-        });
-      },
-    },
-    createElement('div', { className: 'dsh-invest-watchlist-batch-head' },
-      createElement('h3', null, t('batch.title')),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-settings-close',
-        'aria-label': t('tableSettings.close'),
-        onClick: () => setBatchOpen(false),
-      }, '×')),
-    createElement('p', { className: 'dsh-invest-watchlist-batch-hint' }, t('batch.hint')),
-    createElement('textarea', {
-      className: 'dsh-invest-watchlist-batch-input',
-      'data-testid': 'batch-input',
-      autoFocus: true,
-      value: batchText,
-      placeholder: t('batch.placeholder'),
-      'aria-label': t('batch.title'),
-      onChange: (event: { target: { value: string } }) => setBatchText(event.target.value),
-    }),
-    createElement('div', { className: 'dsh-invest-watchlist-batch-meta' },
-      createElement('label', null, t('batch.group'),
-        createElement('select', {
-          'data-testid': 'batch-group',
-          value: batchTarget ?? '',
-          onChange: (event: { target: { value: string } }) => setBatchGroup(event.target.value),
-        }, ...groups.map((group) => createElement('option', { key: group.id, value: group.id }, group.name)))),
-      createElement('span', null, `${batchParsed.filter((entry) => !entry.exists).length}`)),
-    createElement('div', { className: 'dsh-invest-watchlist-batch-preview' },
-      ...(batchParsed.length === 0
-        ? [createElement('span', { key: 'empty', className: 'dsh-invest-watchlist-batch-empty' }, t('batch.empty'))]
-        : batchParsed.map((entry) => createElement('span', {
-          key: entry.id,
-          className: `dsh-invest-watchlist-batch-chip${entry.exists ? ' is-duplicate' : ''}`,
-          title: entry.exists ? t('batch.duplicate') : entry.id,
-        }, entry.raw)))),
-    createElement('footer', { className: 'dsh-invest-watchlist-batch-actions' },
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-button',
-        onClick: () => setBatchOpen(false),
-      }, t('confirm.cancel')),
-      createElement('button', {
-        type: 'submit',
-        className: 'dsh-invest-watchlist-button is-primary',
-        'data-testid': 'batch-submit',
-        disabled: batchTarget === undefined || batchParsed.every((entry) => entry.exists),
-      }, t('batch.add', { n: batchParsed.filter((entry) => !entry.exists).length }))))), globalThis.document.body)
+      onClose: () => setAddOpen(false),
+    }), globalThis.document.body)
     : null,
   settingsOpen
     ? createElement(TableSettings, {
