@@ -1,19 +1,26 @@
 /**
  * 动态选股的真实候选池。
  *
- * 目前只覆盖 Binance USDT 现货（动态分组的第一版）：目录来自真实 exchangeInfo，
- * 价格/涨跌/成交额来自核心 `/watchlist/quotes`。没有行情的标的不进入候选池。
+ * 候选池按**用户勾选的数据源**分别取目录，再用核心 `/watchlist/quotes` 取真实
+ * 行情；没有行情的标的不进入候选池。目录请求失败时只回退该源的少量真实大票，
+ * 不伪造代码。
  *
- * 后续扩展市场时，把 `loadCatalog` 换成按 active provider 的目录即可；不要在这里
- * 伪造行情。
+ * 目前支持 Binance / Coinbase / Hyperliquid 三个公开源；新增市场时在这里加一个
+ * `load<Source>Catalog`，不要复制行情读取路径。
  *
  * @module dsh-invest-watchlist/client/candidates
  */
 
 import type { WatchlistApi } from './api.ts';
 import type { DynamicCandidateInput } from './dynamic.ts';
+import {
+  DEFAULT_DYNAMIC_SOURCES,
+  normalizeDynamicSources,
+  type DynamicSourceId,
+} from '../shared/dynamic.ts';
 
 interface CatalogEntry {
+  readonly venue: DynamicSourceId;
   readonly ticker: string;
   readonly base: string;
   readonly quote: string;
@@ -24,36 +31,116 @@ interface CatalogCache {
   entries: readonly CatalogEntry[];
 }
 
-let cache: CatalogCache | undefined;
+const catalogs = new Map<DynamicSourceId, CatalogCache>();
 
-/** 内置 fallback（网络失败时仍是真实市场代码）。 */
-const FALLBACK: readonly CatalogEntry[] = [
-  ['BTCUSDT', 'BTC', 'USDT'], ['ETHUSDT', 'ETH', 'USDT'], ['SOLUSDT', 'SOL', 'USDT'],
-  ['BNBUSDT', 'BNB', 'USDT'], ['XRPUSDT', 'XRP', 'USDT'], ['DOGEUSDT', 'DOGE', 'USDT'],
-  ['ADAUSDT', 'ADA', 'USDT'], ['AVAXUSDT', 'AVAX', 'USDT'], ['LINKUSDT', 'LINK', 'USDT'],
-].map(([ticker, base, quote]) => ({ ticker: ticker!, base: base!, quote: quote! }));
+/** 每个源至少留多少候选；总预算 300，源少时单源可占满。 */
+const TOTAL_LIMIT = 300;
+const PER_SOURCE_LIMIT = 120;
 
-async function loadCatalog(): Promise<readonly CatalogEntry[]> {
-  if (cache !== undefined && Date.now() - cache.at < 5 * 60_000) return cache.entries;
+/** 单次 quote 批量上限（核心 quoteBatch 是 500）。 */
+const QUOTE_BATCH = 400;
+
+/** 内置 fallback：网络失败时仍是真实市场代码。 */
+const FALLBACK: Readonly<Record<DynamicSourceId, readonly CatalogEntry[]>> = {
+  binance: [
+    ['BTCUSDT', 'BTC', 'USDT'], ['ETHUSDT', 'ETH', 'USDT'], ['SOLUSDT', 'SOL', 'USDT'],
+    ['BNBUSDT', 'BNB', 'USDT'], ['XRPUSDT', 'XRP', 'USDT'], ['DOGEUSDT', 'DOGE', 'USDT'],
+  ].map(([ticker, base, quote]) => ({ venue: 'binance' as const, ticker: ticker!, base: base!, quote: quote! })),
+  coinbase: [
+    ['BTC-USD', 'BTC', 'USD'], ['ETH-USD', 'ETH', 'USD'], ['SOL-USD', 'SOL', 'USD'],
+    ['XRP-USD', 'XRP', 'USD'], ['DOGE-USD', 'DOGE', 'USD'],
+  ].map(([ticker, base, quote]) => ({ venue: 'coinbase' as const, ticker: ticker!, base: base!, quote: quote! })),
+  hyperliquid: [
+    ['BTC', 'BTC', 'USD'], ['ETH', 'ETH', 'USD'], ['SOL', 'SOL', 'USD'],
+    ['XRP', 'XRP', 'USD'], ['DOGE', 'DOGE', 'USD'],
+  ].map(([ticker, base, quote]) => ({ venue: 'hyperliquid' as const, ticker: ticker!, base: base!, quote: quote! })),
+};
+
+/** 读取一个 JSON 端点；失败由调用方回退。 */
+async function getJson(url: string, init?: RequestInit): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
   try {
-    const response = await fetch('https://data-api.binance.vision/api/v3/exchangeInfo', {
-      headers: { accept: 'application/json' },
-    });
-    const body = await response.json() as { symbols?: unknown[] };
-    if (!Array.isArray(body.symbols)) throw new Error('exchangeInfo 形状不对');
-    const entries = body.symbols.flatMap((row): CatalogEntry[] => {
-      if (typeof row !== 'object' || row === null) return [];
-      const item = row as Record<string, unknown>;
-      if (item.status !== 'TRADING' || item.quoteAsset !== 'USDT') return [];
-      const ticker = typeof item.symbol === 'string' ? item.symbol : '';
-      const base = typeof item.baseAsset === 'string' ? item.baseAsset : '';
-      return ticker === '' || base === '' ? [] : [{ ticker, base, quote: 'USDT' }];
-    });
-    if (entries.length === 0) return FALLBACK;
-    cache = { at: Date.now(), entries };
-    return entries;
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Binance USDT 现货目录。 */
+async function loadBinance(): Promise<readonly CatalogEntry[]> {
+  const body = await getJson('https://data-api.binance.vision/api/v3/exchangeInfo', {
+    headers: { accept: 'application/json' },
+  }) as { symbols?: unknown[] };
+  if (!Array.isArray(body.symbols)) throw new Error('exchangeInfo 形状不对');
+  return body.symbols.flatMap((row): CatalogEntry[] => {
+    if (typeof row !== 'object' || row === null) return [];
+    const item = row as Record<string, unknown>;
+    if (item.status !== 'TRADING' || item.quoteAsset !== 'USDT') return [];
+    const ticker = typeof item.symbol === 'string' ? item.symbol : '';
+    const base = typeof item.baseAsset === 'string' ? item.baseAsset : '';
+    return ticker === '' || base === '' ? [] : [{ venue: 'binance', ticker, base, quote: 'USDT' }];
+  });
+}
+
+/** Coinbase USD 现货目录。 */
+async function loadCoinbase(): Promise<readonly CatalogEntry[]> {
+  const body = await getJson('https://api.exchange.coinbase.com/products', {
+    headers: { accept: 'application/json' },
+  }) as unknown;
+  if (!Array.isArray(body)) throw new Error('products 形状不对');
+  return body.flatMap((row): CatalogEntry[] => {
+    if (typeof row !== 'object' || row === null) return [];
+    const item = row as Record<string, unknown>;
+    if (item.status !== 'online' || item.quote_currency !== 'USD' || item.trading_disabled === true) return [];
+    const base = typeof item.base_currency === 'string' ? item.base_currency : '';
+    const ticker = typeof item.id === 'string' ? item.id : '';
+    return base === '' || ticker === '' ? [] : [{ venue: 'coinbase', ticker, base, quote: 'USD' }];
+  });
+}
+
+/** Hyperliquid perp 目录（meta 的 universe）。 */
+async function loadHyperliquid(): Promise<readonly CatalogEntry[]> {
+  const body = await getJson('https://api.hyperliquid.xyz/info', {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'meta' }),
+  }) as { universe?: unknown[] };
+  if (!Array.isArray(body.universe)) throw new Error('meta 形状不对');
+  return body.universe.flatMap((row): CatalogEntry[] => {
+    if (typeof row !== 'object' || row === null) return [];
+    const item = row as Record<string, unknown>;
+    if (item.isDelisted === true) return [];
+    const ticker = typeof item.name === 'string' ? item.name : '';
+    return ticker === '' ? [] : [{ venue: 'hyperliquid', ticker, base: ticker, quote: 'USD' }];
+  });
+}
+
+const LOADERS: Readonly<Record<DynamicSourceId, () => Promise<readonly CatalogEntry[]>>> = {
+  binance: loadBinance,
+  coinbase: loadCoinbase,
+  hyperliquid: loadHyperliquid,
+};
+
+/** 读一个源的目录，带 5 分钟缓存与真实 fallback。 */
+async function loadCatalog(source: DynamicSourceId): Promise<readonly CatalogEntry[]> {
+  const cached = catalogs.get(source);
+  if (cached !== undefined && Date.now() - cached.at < 5 * 60_000) return cached.entries;
+  try {
+    const entries = await LOADERS[source]();
+    if (entries.length > 0) {
+      catalogs.set(source, { at: Date.now(), entries });
+      return entries;
+    }
+    return source === 'binance' ? FALLBACK.binance : [];
   } catch {
-    return FALLBACK;
+    /*
+     * 非 Binance 源不可达时不回退固定大票：那些票在该源上也可能取不到行情，
+     * 会把「多选」变成一次几十秒的等待。Binance 保留少量真实大票作为冷启动。
+     */
+    return source === 'binance' ? FALLBACK.binance : [];
   }
 }
 
@@ -63,27 +150,47 @@ const priorityOf = (entry: CatalogEntry): number => {
   return index < 0 ? PRIORITY.length : index;
 };
 
+/** 把任意长度的 id 列表按核心批量上限切块。 */
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let index = 0; index < items.length; index += size) result.push(items.slice(index, index + size));
+  return result;
+}
+
 /**
- * 读候选池（最多 300 个，按真实成交额/优先级排序）。
+ * 读候选池（最多 300 个，按真实成交额排序）。
  * @param api - 自选行情 API。
  * @param scope - workspace/global。
+ * @param selected - 用户勾选的数据源；空/未知回退 Binance。
  * @returns 真实候选；没有行情的标的不返回。
  */
 export async function loadDynamicCandidates(
   api: WatchlistApi,
   scope: 'workspace' | 'global',
+  selected: readonly string[] = DEFAULT_DYNAMIC_SOURCES,
 ): Promise<readonly DynamicCandidateInput[]> {
-  const entries = [...await loadCatalog()]
+  const sources = normalizeDynamicSources(selected);
+  const lists = await Promise.all(sources.map(loadCatalog));
+  // 只有**真的有目录**的源参与预算；某个源挂了不会把可用源的候选数减半。
+  const available = lists.filter((list) => list.length > 0).length;
+  const perSource = Math.max(PER_SOURCE_LIMIT, Math.ceil(TOTAL_LIMIT / Math.max(1, available)));
+  const entries = lists.flatMap((list) => [...list]
     .sort((a, b) => priorityOf(a) - priorityOf(b) || a.ticker.localeCompare(b.ticker))
-    .slice(0, 300);
+    .slice(0, perSource));
   if (entries.length === 0) return [];
-  const ids = entries.map((entry) => `binance:${entry.ticker}`);
-  const quotes = await api.quotes(scope, ids);
-  if (!quotes.ok) return [];
-  const byId = new Map(quotes.quotes.map((quote) => [String(quote.instrumentId), quote]));
+  const byInstrument = new Map(entries.map((entry) => [`${entry.venue}:${entry.ticker}`, entry]));
+  const ids = [...byInstrument.keys()];
+  const quotes = new Map<string, {
+    instrumentId: unknown; name?: string; price?: number; pct?: number; amount?: number;
+  }>();
+  for (const batch of chunks(ids, QUOTE_BATCH)) {
+    const result = await api.quotes(scope, batch);
+    if (!result.ok) continue;
+    for (const quote of result.quotes) quotes.set(String(quote.instrumentId), quote);
+  }
   return entries.flatMap((entry): DynamicCandidateInput[] => {
-    const id = `binance:${entry.ticker}`;
-    const quote = byId.get(id);
+    const id = `${entry.venue}:${entry.ticker}`;
+    const quote = quotes.get(id);
     if (quote === undefined) return [];
     return [{
       instrumentId: id,
@@ -93,5 +200,5 @@ export async function loadDynamicCandidates(
       pct: quote.pct,
       amount: quote.amount,
     }];
-  }).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)).slice(0, 300);
+  }).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)).slice(0, TOTAL_LIMIT);
 }

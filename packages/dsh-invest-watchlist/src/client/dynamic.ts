@@ -9,6 +9,11 @@
 
 import type { FetchLike } from './api.ts';
 import type { WatchlistDynamicGroup } from 'dsh-invest/client/service';
+import {
+  DEFAULT_DYNAMIC_SOURCES,
+  normalizeDynamicSources,
+  type DynamicSourceId,
+} from '../shared/dynamic.ts';
 
 export interface DynamicModelInfo {
   readonly provider: string;
@@ -30,6 +35,7 @@ export interface DynamicRunInput {
   readonly prompt: string;
   readonly provider: string;
   readonly model: string;
+  readonly sources?: readonly DynamicSourceId[];
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
   readonly groupId?: string;
@@ -136,6 +142,7 @@ export function inputFromDynamic(
     prompt: group.prompt,
     provider: group.provider,
     model: group.model,
+    sources: normalizeDynamicSources(group.sources ?? DEFAULT_DYNAMIC_SOURCES),
     autoRefresh: group.autoRefresh,
     intervalSec: group.intervalSec,
     candidates,

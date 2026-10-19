@@ -14,6 +14,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe('动态候选池', () => {
   it('只保留 TRADING/USDT,按真实成交额排序,没有 quote 的剔除', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
       json: async () => ({
         symbols: [
           { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', status: 'TRADING' },
@@ -37,6 +38,30 @@ describe('动态候选池', () => {
     const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
     const empty = await loadDynamicCandidates({ quotes: async () => ({ ok: false, code: 'x', message: 'no' }) } as unknown as WatchlistApi, 'workspace');
     expect(empty).toEqual([]);
+  });
+
+  it('多选数据源时分别取目录,只保留有真实行情的标的', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('coinbase.com/products')) {
+        return { ok: true, json: async () => ([
+          { id: 'BTC-USD', base_currency: 'BTC', quote_currency: 'USD', status: 'online' },
+          { id: 'ETH-USD', base_currency: 'ETH', quote_currency: 'USD', status: 'online' },
+        ]) };
+      }
+      return { ok: true, json: async () => ({ symbols: [
+        { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', status: 'TRADING' },
+      ] }) };
+    }));
+    const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
+    const result = await loadDynamicCandidates(api([
+      { instrumentId: 'binance:BTCUSDT', price: 100, pct: 1, amount: 30, name: 'Bitcoin' },
+      { instrumentId: 'coinbase:BTC-USD', price: 99, pct: 2, amount: 20, name: 'Bitcoin USD' },
+      { instrumentId: 'coinbase:ETH-USD', price: 10, pct: 3, amount: 40, name: 'Ethereum USD' },
+    ]), 'workspace', ['binance', 'coinbase']);
+    expect(result.map((one) => one.instrumentId).sort()).toEqual([
+      'binance:BTCUSDT', 'coinbase:BTC-USD', 'coinbase:ETH-USD',
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('quotes 失败时返回空池', async () => {

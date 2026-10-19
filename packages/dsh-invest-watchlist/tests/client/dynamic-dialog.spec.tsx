@@ -60,6 +60,11 @@ describe('动态分组弹窗', () => {
     const model = view.query('[data-testid="dynamic-model"]') as HTMLSelectElement;
     expect(model.value).toBe('p2::m2');
     expect(view.text()).toContain('1 real candidates');
+    const binance = view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
+    const coinbase = view.query('[data-testid="dynamic-source-coinbase"]') as HTMLInputElement;
+    expect(binance.checked).toBe(true);
+    expect(coinbase.checked).toBe(false);
+    await flush(() => coinbase.click());
 
     await flush(async () => {
       const prompt = view.query('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement;
@@ -83,6 +88,7 @@ describe('动态分组弹窗', () => {
       prompt: 'top volume',
       provider: 'p2',
       model: 'm2',
+      sources: ['binance', 'coinbase'],
       autoRefresh: true,
       intervalSec: 900,
       candidates: [expect.objectContaining({ instrumentId: 'binance:BTCUSDT' })],

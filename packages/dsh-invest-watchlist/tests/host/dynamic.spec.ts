@@ -94,10 +94,21 @@ describe('动态写入', () => {
     expect(result.groupId).toMatch(/^g-dyn-/);
     expect(commits).toHaveLength(1);
     const ops = commits[0] as Array<{ kind: string; patch: { groups: any[]; items: any[] } }>;
-    expect(ops[0]?.patch.groups.at(-1)?.dynamic.lastStatus).toBe('ok');
+    expect(ops[0]?.patch.groups.at(-1)?.dynamic).toMatchObject({
+      lastStatus: 'ok', sources: ['binance'],
+    });
     expect(ops[0]?.patch.items).toEqual([
       expect.objectContaining({ instrumentId: 'binance:BTCUSDT', origin: 'dynamic', groupId: result.groupId }),
     ]);
+  });
+
+  it('多选数据源写进 group', async () => {
+    const { service, commits } = fakeService();
+    const llm = fakeLlm('{"symbols":["binance:BTCUSDT"]}');
+    const multi = { ...input, sources: ['binance', 'coinbase'] as const };
+    await runDynamic({ service, llm }, { kind: 'workspace', workspace: '/w' }, multi);
+    const ops = commits[0] as Array<{ patch: { groups: any[] } }>;
+    expect(ops[0]?.patch.groups.at(-1)?.dynamic.sources).toEqual(['binance', 'coinbase']);
   });
 
   it('模型失败时保留旧 items,把 error 写进 group', async () => {

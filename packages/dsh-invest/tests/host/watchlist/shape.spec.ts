@@ -99,6 +99,7 @@ describe('v2 正常形状', () => {
         id: 'g-dyn', name: '成交额前 5', parentId: null, order: 0,
         dynamic: {
           prompt: '24h 成交额前 5',
+          sources: ['binance', 'coinbase'],
           provider: 'deepseek-account',
           model: 'deepseek-flash',
           autoRefresh: true,
@@ -116,6 +117,7 @@ describe('v2 正常形状', () => {
     if (!parsed.ok) return;
     expect(parsed.doc.groups[0]?.dynamic).toMatchObject({
       prompt: '24h 成交额前 5',
+      sources: ['binance', 'coinbase'],
       autoRefresh: true,
       intervalSec: 3600,
       lastStatus: 'ok',
@@ -150,6 +152,8 @@ describe('v2 正常形状', () => {
     expectInvalid(withDynamic({ ...base, model: '' }), 'model');
     expectInvalid(withDynamic({ ...base, autoRefresh: 'yes' }), 'autoRefresh');
     expectInvalid(withDynamic({ ...base, intervalSec: 30 }), 'intervalSec');
+    expectInvalid(withDynamic({ ...base, sources: [] }), 'sources');
+    expectInvalid(withDynamic({ ...base, sources: ['binance', 1] }), 'sources');
     expectInvalid(withDynamic({ ...base, intervalSec: 31 * 86_400 }), 'intervalSec');
     expectInvalid(withDynamic({ ...base, lastRunAt: -1 }), 'lastRunAt');
     expectInvalid(withDynamic({ ...base, lastStatus: 'bad' }), 'lastStatus');
