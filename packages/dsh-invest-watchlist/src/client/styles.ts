@@ -1924,6 +1924,7 @@ const CSS = `
 
 .dsh-invest-watchlist-add-price .is-up { color: var(--wl-up); }
 .dsh-invest-watchlist-add-price .is-down { color: var(--wl-down); }
+.dsh-invest-watchlist-add-price .is-flat { color: var(--wl-text-mute); }
 
 .dsh-invest-watchlist-add-chevron {
   flex: none;
