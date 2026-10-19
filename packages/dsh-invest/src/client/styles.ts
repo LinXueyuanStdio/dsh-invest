@@ -1900,10 +1900,18 @@ const CSS = `
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
+  border: 0;
   border-radius: 7px;
   background: color-mix(in srgb, var(--dsh-order-text) 8%, transparent);
   color: var(--dsh-order-muted);
+  font: inherit;
   font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-order-currency-pill:disabled {
+  cursor: default;
+  opacity: 0.7;
 }
 
 .dsh-invest-order-amount-row {
@@ -2001,6 +2009,7 @@ const CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
   min-width: 0;
   height: 36px;
   padding: 0 10px;
@@ -2008,7 +2017,19 @@ const CSS = `
   border-radius: 8px;
   background: var(--dsh-order-surface);
   color: var(--dsh-order-text);
+  font: inherit;
   font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-order-option-row[data-open="true"] {
+  border-color: var(--dsh-order-border-strong);
+}
+
+.dsh-invest-order-option-row:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .dsh-invest-order-option-row[aria-disabled="true"] {
@@ -2050,6 +2071,56 @@ const CSS = `
   gap: 4px;
   color: var(--dsh-order-muted);
   font-size: 11px;
+}
+
+.dsh-invest-order-option-meta-text {
+  white-space: nowrap;
+}
+
+.dsh-invest-order-options-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsh-order-border);
+  border-radius: 8px;
+  background: var(--dsh-order-surface);
+}
+
+.dsh-invest-order-options-panel[hidden] {
+  display: none;
+}
+
+.dsh-invest-order-option-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsh-order-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-order-option-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--dsh-order-accent);
+  cursor: pointer;
+}
+
+.dsh-invest-order-option-check-label {
+  min-width: 0;
+}
+
+.dsh-invest-order-warning {
+  margin: 0;
+  color: var(--dsh-order-down);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.dsh-invest-order-warning[hidden] {
+  display: none;
 }
 
 .dsh-invest-order-advanced-menu {
@@ -3613,6 +3684,41 @@ const CSS = `
 
 .dsh-invest-backtest-result [data-tone='down'] {
   color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+
+.dsh-invest-manage-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.dsh-invest-manage-form input,
+.dsh-invest-manage-form select {
+  min-width: 0;
+  height: 25px;
+  box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 10px;
+}
+
+.dsh-invest-manage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dsh-invest-manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
 }
 
 .dsh-invest-workspace-page {

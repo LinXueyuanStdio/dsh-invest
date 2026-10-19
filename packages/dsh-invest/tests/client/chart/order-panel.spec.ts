@@ -1227,7 +1227,7 @@ it('高级菜单展示合约订单类型但都不可用', async () => {
   expect(menu.hidden).toBe(true);
 });
 
-it('止盈止损与订单选项是禁用行', async () => {
+it('止盈止损仍是禁用行,订单选项能展开只减仓', async () => {
   const { api } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
   });
@@ -1236,9 +1236,191 @@ it('止盈止损与订单选项是禁用行', async () => {
   document.body.append(body);
   await settle();
   const tpsl = body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLElement;
-  const options = body.querySelector('[data-testid="order-panel-options"]') as HTMLElement;
+  const options = body.querySelector('[data-testid="order-panel-options"]') as HTMLButtonElement;
   expect(tpsl.getAttribute('aria-disabled')).toBe('true');
   expect(tpsl.textContent).toContain('止盈 / 止损');
-  expect(options.getAttribute('aria-disabled')).toBe('true');
-  expect(options.textContent).toContain('订单选项');
+  expect(options.getAttribute('aria-expanded')).toBe('false');
+  options.click();
+  expect(options.getAttribute('aria-expanded')).toBe('true');
+  expect((body.querySelector('[data-testid="order-panel-options-panel"]') as HTMLElement).hidden).toBe(false);
+  expect(body.querySelector('[data-testid="order-panel-reduce-only"]')).not.toBeNull();
+});
+
+it('数量单位可以在 base 与 quote 之间切换并保留经济含义', async () => {
+  const captured: PlaceOrderInput[] = [];
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async (input) => { captured.push(input); return { ok: true }; },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '10');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-currency"]') as HTMLButtonElement).click();
+  const amountInput = body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement;
+  expect((body.querySelector('[data-testid="order-panel-currency"]') as HTMLElement).textContent).toContain('USDT');
+  expect(amountInput.value).toBe('10');
+  amountInput.value = '100';
+  amountInput.dispatchEvent(new Event('input', { bubbles: true }));
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(captured[0]?.qty).toBe(10);
+});
+
+it('只减仓会带进下单入参', async () => {
+  const captured: PlaceOrderInput[] = [];
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async (input) => { captured.push(input); return { ok: true }; },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  (body.querySelector('[data-testid="order-panel-side-sell"]') as HTMLButtonElement).click();
+  (body.querySelector('[data-testid="order-panel-options"]') as HTMLButtonElement).click();
+  const reduce = body.querySelector('[data-testid="order-panel-reduce-only"]') as HTMLInputElement;
+  reduce.checked = true;
+  reduce.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(body.textContent).toContain('只减仓');
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(captured[0]?.reduceOnly).toBe(true);
+});
+
+it('超过账户单笔上限时只提示,不替 host 拒单', async () => {
+  const { api } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper', limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 50, maxPositionNotional: 1000 } })] },
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  const warning = body.querySelector('[data-testid="order-panel-warning"]') as HTMLElement;
+  expect(warning.hidden).toBe(false);
+  expect(warning.textContent).toContain('超过单笔上限');
+  expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('quote 模式下百分比按 USDT 金额算数量', async () => {
+  const captured: PlaceOrderInput[] = [];
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    summary: { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 },
+    place: async (input) => { captured.push(input); return { ok: true }; },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '10');
+  (body.querySelector('[data-testid="order-panel-currency"]') as HTMLButtonElement).click();
+  (body.querySelector('[data-testid="order-panel-percent-25"]') as HTMLButtonElement).click();
+  expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('250');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(captured[0]?.qty).toBe(25);
+});
+
+it('可用资金不足时给出提示', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper', limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 1000 } })] } }),
+    summary: { cash: 50, positionsValue: 0, equity: 50, pnl: 0, dayPnl: 0 },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  expect((body.querySelector('[data-testid="order-panel-warning"]') as HTMLElement).textContent).toContain('可用资金不足');
+});
+
+it('预计超过持仓上限时给出提示', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper', limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 150 } })] } }),
+    summary: { cash: 10_000, positionsValue: 0, equity: 10_000, pnl: 0, dayPnl: 0 },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '2');
+  expect((body.querySelector('[data-testid="order-panel-warning"]') as HTMLElement).textContent).toContain('持仓上限');
+});
+
+it('卖出超过持仓时给出提示', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    positions: [],
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  (body.querySelector('[data-testid="order-panel-side-sell"]') as HTMLButtonElement).click();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  expect((body.querySelector('[data-testid="order-panel-warning"]') as HTMLElement).textContent).toContain('持仓不足');
+});
+
+it('空数量切换单位、再切回 base 都不丢状态', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const currency = body.querySelector('[data-testid="order-panel-currency"]') as HTMLButtonElement;
+  const input = body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement;
+  currency.click();
+  expect(input.value).toBe('');
+  typeInto(body, 'order-panel-price', '10');
+  typeInto(body, 'order-panel-qty', '100');
+  currency.click();
+  expect(currency.textContent).toContain('BTC');
+  expect(input.value).toBe('10');
+});
+
+it('订单选项再点一次会收起', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const options = body.querySelector('[data-testid="order-panel-options"]') as HTMLButtonElement;
+  options.click();
+  options.click();
+  expect(options.getAttribute('aria-expanded')).toBe('false');
+  expect((body.querySelector('[data-testid="order-panel-options-panel"]') as HTMLElement).hidden).toBe(true);
+});
+
+it('买入时勾只减仓会提示并禁用提交', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  (body.querySelector('[data-testid="order-panel-options"]') as HTMLButtonElement).click();
+  const reduce = body.querySelector('[data-testid="order-panel-reduce-only"]') as HTMLInputElement;
+  reduce.checked = true;
+  reduce.dispatchEvent(new Event('change', { bubbles: true }));
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  expect((body.querySelector('[data-testid="order-panel-warning"]') as HTMLElement).textContent).toContain('只减仓只能用于卖出');
+  expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
 });
