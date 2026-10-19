@@ -143,6 +143,17 @@ describe('PortfolioPage', () => {
     view.unmount();
   });
 
+  test('maps a Binance execution error to a readable message', async () => {
+    const { api } = fakeApi();
+    api.placeOrder = async () => { throw new Error('binance-order-not-filled'); };
+    const view = mount(<PortfolioPage t={t} api={api} />);
+    await flush(() => {});
+    const place = [...view.queryAll('form.dsh-invest-trade-form button')].find((button) => button.textContent === 'Place order')!;
+    await click(place);
+    expect(view.text()).toContain('The venue did not fill the order');
+    view.unmount();
+  });
+
   test('saves a testnet credential from the account editor', async () => {
     const { api, calls } = fakeApi();
     api.listExecutors = async () => [{ id: 'paper', modes: ['paper'] }, { id: 'testnet', modes: ['testnet'] }];

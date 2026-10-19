@@ -421,6 +421,10 @@ export const DICT_ZH = {
 
   'trading.account.notConnected': '连接未就绪：{state}',
 
+  'trading.error.positionCheckFailed': '读不到交易所持仓，暂时不能删账户。',
+  'trading.error.binanceCredentials': '没有配置 Binance API Key / Secret。',
+  'trading.error.binanceNotFilled': '交易所没有成交，已尝试撤掉余量。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',
