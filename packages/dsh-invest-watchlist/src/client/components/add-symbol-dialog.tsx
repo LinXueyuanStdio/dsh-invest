@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import type { WatchlistApi, WatchlistScopeKind } from '../api.ts';
 import type { Translate } from '../i18n.ts';
-import { formatPrice, formatSigned, sparkDataUri } from '../grid.ts';
+import { formatPrice, sparkDataUri } from '../grid.ts';
 
 /** 一个可添加的标的。 */
 interface CatalogSymbol {
@@ -376,7 +376,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                   <span className="dsh-invest-watchlist-add-price">
                     <strong>{quote === undefined ? '—' : formatPrice(quote.price)}</strong>
                     <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                      {quote === undefined ? '—' : `${quote.pct >= 0 ? '↑' : '↓'} ${formatSigned(quote.pct)}%`}
+                      {quote === undefined ? '—' : `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%`}
                     </small>
                   </span>
                   <span className="dsh-invest-watchlist-add-chevron" aria-hidden="true">›</span>
@@ -427,7 +427,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                         <span className="dsh-invest-watchlist-add-price">
                           <strong>{quote === undefined ? '—' : formatPrice(quote.price)}</strong>
                           <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                            {quote === undefined ? '—' : `${quote.pct >= 0 ? '↑' : '↓'} ${formatSigned(quote.pct)}%`}
+                            {quote === undefined ? '—' : `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%`}
                           </small>
                         </span>
                       </label>
