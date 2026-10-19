@@ -152,9 +152,9 @@ describe('installVelaExtensions', () => {
 
     const orderBody = document.createElement('div');
     byId(VELA_PANELS.orders)!.mount(ctx, orderBody, {});
-    const submit = orderBody.querySelector<HTMLButtonElement>('.dsh-invest-ext-button')!;
+    const submit = orderBody.querySelector<HTMLButtonElement>('[data-testid="order-panel-submit"]')!;
     expect(submit.disabled).toBe(true);
-    expect(orderBody.textContent).toContain('需要先在设置');
+    expect(orderBody.textContent).toContain('交易服务不可用');
 
     const journalBody = document.createElement('div');
     byId(VELA_PANELS.journal)!.mount(ctx, journalBody, {});
@@ -333,7 +333,7 @@ describe('installVelaExtensions', () => {
     inactive.replay.state.active = false;
     const order = document.createElement('div');
     byId(VELA_PANELS.orders)!.mount(inactive.ctx, order, {});
-    expect(order.textContent).toContain('需要先在设置');
+    expect(order.textContent).toContain('交易服务不可用');
   });
 
   it('顶栏 Replay 图标随 selecting/loading/paused/playing/finished/error 切换', async () => {
@@ -456,7 +456,7 @@ describe('installVelaExtensions', () => {
     orderCtx.replay.state.active = true;
     const order = document.createElement('div');
     captured.panels.find((p) => p.id === VELA_PANELS.orders)!.mount(orderCtx.ctx, order, {});
-    expect(order.textContent).toContain('回放中不能提交 paper 订单。');
+    expect(order.textContent).toContain('回放中不能下单。');
   });
 
   it('Pine 草稿保存/保存失败/读取失败与模板切换', async () => {

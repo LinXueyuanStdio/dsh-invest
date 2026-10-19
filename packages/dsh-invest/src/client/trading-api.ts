@@ -211,7 +211,13 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       signal: AbortSignal.timeout(timeoutMs),
     });
     const body = await jsonOf(response);
-    if (!response.ok) throw new Error(messageOf(body) ?? `交易请求失败(HTTP ${response.status})`);
+    if (!response.ok) {
+      const error = new Error(messageOf(body) ?? `交易请求失败(HTTP ${response.status})`) as Error & { code?: string };
+      // 失败码比 message 稳定:message 常是人类句子,界面按 code 才能给出可操作提示。
+      const code = body?.['code'];
+      if (typeof code === 'string' && code !== '') error.code = code;
+      throw error;
+    }
     if (body === null) throw new Error('交易响应不是 JSON 对象。');
     return body;
   }

@@ -1,0 +1,961 @@
+/**
+ * Vela 侧栏的下单面板。
+ *
+ * 面板本身是纯 DOM(与 `chart/extensions.ts` 的其余贡献一致):Vela 的
+ * `registerSidePanel` 只给一个 body 元素,这里负责把 Binance 风格的表单画进去、
+ * 读账户/持仓、并在没有会话 Run 时维护一条不绑会话的 Manual Run。
+ *
+ * 纯映射与文案函数单独导出,便于在没有 DOM 的用例里钉住「标的怎么写、账户选谁、
+ * 失败码怎么说」。
+ *
+ * @module dsh-invest/client/chart/order-panel
+ */
+
+import type {
+  AccountSummary,
+  PositionView,
+  TradingAccount,
+  TradingRun,
+} from '../../shared/trading/index.ts';
+import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
+
+/** 面板语言。 */
+export type OrderPanelLocale = 'zh' | 'en';
+
+/** 法币/稳定币计价货币,按最长前缀优先匹配。 */
+const QUOTE_ASSETS = [
+  'FDUSD', 'USDT', 'USDC', 'BUSD', 'TUSD', 'DAI',
+  'BTC', 'ETH', 'BNB', 'USD', 'EUR', 'TRY', 'BRL', 'JPY',
+] as const;
+
+/**
+ * 标的里的 provider 段:`BINANCE.HOST:BTCUSDT` → `binance`。
+ * @param symbol - Vela 标的。
+ * @returns 小写 provider;没有 provider 段时为空串。
+ */
+export function venueOfSymbol(symbol: string): string {
+  const at = symbol.indexOf(':');
+  if (at < 0) return '';
+  return symbol.slice(0, at).replace(/\.host$/i, '').toLowerCase();
+}
+
+/**
+ * 交易用的 `BASE/QUOTE`。
+ *
+ * Vela 的 ticker 是交易所写法(`BTCUSDT`、`BTC-USD`),而交易运行时用
+ * `BTC/USDT` 做标的键(paper 的 allowlist 与 Binance 的 `binanceSymbol` 都吃它)。
+ * @param symbol - Vela 标的。
+ * @returns 规整后的交易标的。
+ */
+export function instrumentOfSymbol(symbol: string): string {
+  const at = symbol.indexOf(':');
+  const raw = (at < 0 ? symbol : symbol.slice(at + 1)).trim().toUpperCase();
+  if (raw === '') return '';
+  if (raw.includes('/')) return raw;
+  if (raw.includes('-')) return raw.replaceAll('-', '/');
+  for (const quote of QUOTE_ASSETS) {
+    if (raw.length > quote.length && raw.endsWith(quote)) {
+      return `${raw.slice(0, raw.length - quote.length)}/${quote}`;
+    }
+  }
+  return raw;
+}
+
+/** 模式的安全排序:testnet → paper → live,其余按原顺序。 */
+function modeRank(account: TradingAccount): number {
+  if (account.mode === 'testnet') return 0;
+  if (account.mode === 'paper') return 1;
+  return 2;
+}
+
+/**
+ * 当前 K 线 provider 对应的默认账户。
+ *
+ * 先按执行器 id 找(provider 段就是执行器 id);一个都没有时回落到 paper ——
+ * 这也是面板会把「没有 Binance 账户,先用 Paper」说出来的原因。
+ * @param accounts - 全部账户。
+ * @param symbol - Vela 标的。
+ * @returns 默认账户。
+ */
+export function defaultAccountFor(
+  accounts: readonly TradingAccount[],
+  symbol: string,
+): TradingAccount | undefined {
+  const venue = venueOfSymbol(symbol);
+  const matched = accounts.filter((account) => account.executorId.toLowerCase() === venue);
+  if (matched.length > 0) {
+    return [...matched].sort((a, b) => modeRank(a) - modeRank(b))[0];
+  }
+  const paper = accounts.filter((account) => account.executorId.toLowerCase() === 'paper');
+  if (paper.length > 0) return paper[0];
+  return accounts[0];
+}
+
+/**
+ * Manual Run 所属 portfolio 的 slug。
+ *
+ * 用账户 id 派生,一个账户一条;它同时也是恢复时找回 Manual Run 的键。
+ * @param accountId - 账户 id。
+ * @returns 合法 slug。
+ */
+export function manualPortfolioSlug(accountId: string): string {
+  const slug = accountId.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `dsh-manual-${slug === '' ? 'account' : slug}`;
+}
+
+/** 已知失败码的双语说明。 */
+const ERROR_TEXT: Record<string, readonly [string, string]> = {
+  'run-not-running': ['这条 Run 不在运行中,先恢复或新建一条。', 'That run is not running; resume or create one.'],
+  'run-active': ['该账户已经有一条未结束的 Run,先在交易页停止它。', 'This account already has an open run; stop it on the trade page first.'],
+  'run-required': ['这笔单需要一条运行中的 Run。', 'This order needs a running run.'],
+  'insufficient-funds': ['可用资金不足。', 'Not enough available funds.'],
+  'insufficient-position': ['持仓不足,不能卖这么多。', 'Not enough position to sell that much.'],
+  'symbol-not-allowed': ['这个标的不在账户的允许列表里。', 'This symbol is not in the account allowlist.'],
+  'max-order-notional': ['超过账户的单笔名义金额上限。', 'Over the account per-order notional limit.'],
+  'max-daily-notional': ['超过账户的当日名义金额上限。', 'Over the account daily notional limit.'],
+  'max-daily-orders': ['超过账户的当日订单数上限。', 'Over the account daily order count.'],
+  'max-position-notional': ['超过账户的持仓名义金额上限。', 'Over the account position notional limit.'],
+  'max-daily-loss': ['触发当日亏损上限。', 'The daily loss limit was hit.'],
+  'max-drawdown': ['触发回撤上限。', 'The drawdown limit was hit.'],
+  'consecutive-losses': ['连续亏损达到上限。', 'The consecutive-loss limit was hit.'],
+  'kill-switch': ['Kill switch 已拉下,先解除再下单。', 'The kill switch is latched; reset it first.'],
+  'portfolio-unattached': ['Portfolio 还没有挂到当前会话。', 'The portfolio is not attached to this session.'],
+  'account-not-found': ['账户不存在,可能已被移除。', 'The account no longer exists.'],
+  'portfolio-not-found': ['Portfolio 不存在。', 'The portfolio no longer exists.'],
+  'executor-missing': ['这个执行器没有注册。', 'That executor is not registered.'],
+  'binance-credentials-missing': ['该账户缺少 Binance 密钥。', 'That account has no Binance credentials.'],
+  'binance-order-not-filled': ['Binance 没有立即成交。', 'Binance did not fill the order immediately.'],
+  'approval-rejected': ['审批被拒绝。', 'The approval was rejected.'],
+  'approval-unavailable': ['审批通道不可用。', 'The approval channel is unavailable.'],
+  'stale-revision': ['数据已被另一处改动,刷新后再试。', 'The data changed elsewhere; refresh and retry.'],
+  'mode-unsupported': ['执行器不支持这个账户模式。', 'The executor does not support this account mode.'],
+  'reduce-only-no-position': ['没有可减的持仓。', 'There is no position to reduce.'],
+  'order-unknown': ['订单状态未知,先对账。', 'The order state is unknown; reconcile first.'],
+};
+
+/**
+ * 交易失败的一句话。
+ * @param message - host 返回的码或句子。
+ * @param locale - 语言。
+ * @returns 可读说明;不认识的码原样返回。
+ */
+export function tradingErrorText(message: string, locale: OrderPanelLocale): string {
+  const key = message.trim();
+  const entry = ERROR_TEXT[key];
+  if (entry === undefined) return key;
+  return locale === 'en' ? entry[1] : entry[0];
+}
+
+
+/** 面板需要的 Vela 上下文(只取实际用到的面)。 */
+export interface OrderPanelContext {
+  /** 当前标的;Vela 在切标的后仍返回新值。 */
+  readonly symbol: string;
+  readonly timeframe: string;
+  /** 图表事件与当前市场;测试可以不给。 */
+  readonly chart?: {
+    on?(event: string, handler: (payload?: unknown) => void): () => void;
+    readonly market?: { readonly symbol?: string };
+  };
+  /** 回放状态;缺省按未回放。 */
+  readonly replay?: { readonly state?: { readonly active?: boolean } };
+  toast(message: string, kind?: 'info' | 'success' | 'error'): void;
+}
+
+/** 面板入参。 */
+export interface OrderPanelOptions {
+  readonly ctx: OrderPanelContext;
+  readonly body: HTMLElement;
+  readonly locale: OrderPanelLocale;
+  readonly api?: TradingApi;
+  readonly sessionId?: string;
+  readonly openSettings?: () => void;
+}
+
+/** 面板句柄。 */
+export interface OrderPanelHandle {
+  /** 活动 cell 变了(或 Vela 重建了 widget)。 */
+  onChart(chart?: unknown): void;
+  /** 面板重新打开:重新读账户/Run。 */
+  onOpen(): void;
+  destroy(): void;
+}
+
+/** 交易失败里能带出来的码。 */
+function codeOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && code !== '' ? code : undefined;
+}
+
+/** 一句话说明一个异常。 */
+function describeError(error: unknown, locale: OrderPanelLocale): string {
+  const code = codeOf(error);
+  if (code !== undefined) {
+    const mapped = tradingErrorText(code, locale);
+    if (mapped !== code) return mapped;
+  }
+  return tradingErrorText(error instanceof Error ? error.message : String(error), locale);
+}
+
+/** 造一个元素。 */
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className !== undefined) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/** 一个普通按钮。 */
+function button(label: string, className: string, onClick: () => void): HTMLButtonElement {
+  const node = el('button', className, label);
+  node.type = 'button';
+  node.addEventListener('click', onClick);
+  return node;
+}
+
+/** 数字去掉多余的尾零。 */
+function formatAmount(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  return String(Number(value.toFixed(8)));
+}
+
+/** 金额两位小数。 */
+function formatTotal(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  return value.toFixed(2);
+}
+
+/** 标的的两段。 */
+function partsOf(instrument: string): { base: string; quote: string } {
+  const at = instrument.indexOf('/');
+  if (at < 0) return { base: instrument, quote: '' };
+  return { base: instrument.slice(0, at), quote: instrument.slice(at + 1) };
+}
+
+/**
+ * 把下单面板挂进 Vela 侧栏。
+ * @param options - 见 {@link OrderPanelOptions}。
+ * @returns 面板句柄。
+ */
+export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
+  const { ctx, locale, api, sessionId } = options;
+  const text = (zh: string, en: string): string => (locale === 'en' ? en : zh);
+
+  let destroyed = false;
+  let state: TradingState | undefined;
+  let accounts: readonly TradingAccount[] = [];
+  let accountId: string | undefined;
+  let accountTouched = false;
+  let run: TradingRun | undefined;
+  let runKind: 'session' | 'manual' | 'none' = 'none';
+  let summary: AccountSummary | undefined;
+  let positions: readonly PositionView[] = [];
+  let side: 'buy' | 'sell' = 'buy';
+  let price = '';
+  let qty = '';
+  let priceDirty = false;
+  let lastPrice: number | undefined;
+  let pending: { readonly approval: PendingApproval; readonly order: PlaceOrderInput } | undefined;
+  let confirming = false;
+  let busy = false;
+  let error: string | undefined;
+  let notice: string | undefined;
+  let replayActive = ctx.replay?.state?.active === true;
+  let currentSymbol = ctx.symbol;
+  let instrumentId = instrumentOfSymbol(currentSymbol);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let chartDisposers: Array<() => void> = [];
+  let chartSource: { readonly market?: { readonly symbol?: string } } | undefined;
+  let accountSignature = '';
+
+  const root = el('div', 'dsh-invest-order');
+
+  const head = el('div', 'dsh-invest-order-head');
+  const symbolEl = el('span', 'dsh-invest-order-symbol');
+  const venueEl = el('span', 'dsh-invest-order-venue');
+  const refreshButton = button('↻', 'dsh-invest-order-refresh', () => { void load(); });
+  refreshButton.dataset['testid'] = 'order-panel-refresh';
+  refreshButton.setAttribute('aria-label', text('刷新账户', 'Refresh accounts'));
+  refreshButton.title = text('刷新账户', 'Refresh accounts');
+  head.append(symbolEl, venueEl, refreshButton);
+
+  const accountField = el('label', 'dsh-invest-order-account-field');
+  accountField.append(el('span', 'dsh-invest-order-caption', text('账户', 'Account')));
+  const accountSelect = el('select', 'dsh-invest-order-account');
+  accountSelect.dataset['testid'] = 'order-panel-account';
+  accountSelect.setAttribute('aria-label', text('交易账户', 'Trading account'));
+  accountSelect.addEventListener('change', () => {
+    accountTouched = true;
+    accountId = accountSelect.value;
+    confirming = false;
+    pending = undefined;
+    error = undefined;
+    notice = undefined;
+    void refreshAccount();
+  });
+  accountField.append(accountSelect);
+  const accountHint = el('span', 'dsh-invest-order-hint');
+
+  const runEl = el('p', 'dsh-invest-order-run');
+
+  const sides = el('div', 'dsh-invest-order-sides');
+  const buyButton = button(text('买入', 'Buy'), 'dsh-invest-order-side', () => { side = 'buy'; confirming = false; paint(); });
+  buyButton.dataset['testid'] = 'order-panel-side-buy';
+  buyButton.dataset['side'] = 'buy';
+  const sellButton = button(text('卖出', 'Sell'), 'dsh-invest-order-side', () => { side = 'sell'; confirming = false; paint(); });
+  sellButton.dataset['testid'] = 'order-panel-side-sell';
+  sellButton.dataset['side'] = 'sell';
+  sides.append(buyButton, sellButton);
+
+  const types = el('div', 'dsh-invest-order-types');
+  const limitButton = button(text('限价', 'Limit'), 'dsh-invest-order-type', () => {});
+  limitButton.dataset['active'] = 'true';
+  limitButton.disabled = true;
+  const marketButton = button(text('市价', 'Market'), 'dsh-invest-order-type', () => {});
+  marketButton.disabled = true;
+  marketButton.title = text('当前执行器只支持限价单。', 'The executor only supports limit orders.');
+  types.append(limitButton, marketButton);
+
+  const priceField = el('div', 'dsh-invest-order-field');
+  const priceLabel = el('span', 'dsh-invest-order-label');
+  priceField.append(priceLabel);
+  const priceRow = el('div', 'dsh-invest-order-input-row');
+  const priceInput = el('input', 'dsh-invest-order-input');
+  priceInput.type = 'text';
+  priceInput.inputMode = 'decimal';
+  priceInput.dataset['testid'] = 'order-panel-price';
+  priceInput.setAttribute('aria-label', text('价格', 'Price'));
+  priceInput.placeholder = text('价格', 'Price');
+  priceInput.addEventListener('input', () => {
+    price = priceInput.value;
+    priceDirty = true;
+    confirming = false;
+    error = undefined;
+    paintComputed();
+  });
+  const lastButton = button(text('最新价', 'Last'), 'dsh-invest-order-last', () => {
+    if (lastPrice === undefined) return;
+    price = formatAmount(lastPrice);
+    priceDirty = false;
+    confirming = false;
+    paint();
+  });
+  lastButton.dataset['testid'] = 'order-panel-last';
+  const priceUnit = el('span', 'dsh-invest-order-unit');
+  priceRow.append(priceInput, priceUnit, lastButton);
+  priceField.append(priceRow);
+
+  const qtyField = el('div', 'dsh-invest-order-field');
+  const qtyLabel = el('span', 'dsh-invest-order-label');
+  qtyField.append(qtyLabel);
+  const qtyRow = el('div', 'dsh-invest-order-input-row');
+  const qtyInput = el('input', 'dsh-invest-order-input');
+  qtyInput.type = 'text';
+  qtyInput.inputMode = 'decimal';
+  qtyInput.dataset['testid'] = 'order-panel-qty';
+  qtyInput.setAttribute('aria-label', text('数量', 'Quantity'));
+  qtyInput.placeholder = text('数量', 'Quantity');
+  qtyInput.addEventListener('input', () => {
+    qty = qtyInput.value;
+    confirming = false;
+    error = undefined;
+    paintComputed();
+  });
+  const qtyUnit = el('span', 'dsh-invest-order-unit');
+  qtyRow.append(qtyInput, qtyUnit);
+  qtyField.append(qtyRow);
+
+  const percents = el('div', 'dsh-invest-order-percents');
+  for (const percent of [25, 50, 75, 100] as const) {
+    const percentButton = button(`${percent}%`, 'dsh-invest-order-percent', () => { usePercent(percent); });
+    percentButton.dataset['testid'] = `order-panel-percent-${percent}`;
+    percents.append(percentButton);
+  }
+
+  const meta = el('dl', 'dsh-invest-order-meta');
+  const totalRow = el('div', 'dsh-invest-order-meta-row');
+  const totalEl = el('dd', 'dsh-invest-order-meta-value');
+  totalEl.dataset['testid'] = 'order-panel-total';
+  totalRow.append(el('dt', 'dsh-invest-order-meta-key', text('总额', 'Total')), totalEl);
+  const availableRow = el('div', 'dsh-invest-order-meta-row');
+  const availableEl = el('dd', 'dsh-invest-order-meta-value');
+  availableEl.dataset['testid'] = 'order-panel-available';
+  availableRow.append(el('dt', 'dsh-invest-order-meta-key', text('可用', 'Available')), availableEl);
+  meta.append(totalRow, availableRow);
+
+  const submit = el('button', 'dsh-invest-order-submit');
+  submit.type = 'button';
+  submit.dataset['testid'] = 'order-panel-submit';
+  submit.addEventListener('click', () => { void submitOrder(); });
+
+  const status = el('p', 'dsh-invest-order-status');
+  status.dataset['testid'] = 'order-panel-status';
+  status.setAttribute('role', 'status');
+
+  const approval = el('div', 'dsh-invest-order-approval');
+  approval.dataset['testid'] = 'order-panel-approval';
+  approval.hidden = true;
+  const approvalTitle = el('strong', 'dsh-invest-order-approval-title', text('这笔单需要人确认', 'This order needs approval'));
+  const approvalSummary = el('p', 'dsh-invest-order-approval-summary');
+  const approvalCountdown = el('p', 'dsh-invest-order-approval-countdown');
+  const approvalActions = el('div', 'dsh-invest-order-approval-actions');
+  const approveButton = button(text('批准', 'Approve'), 'dsh-invest-order-approve', () => { void decidePending('allowed-once'); });
+  approveButton.dataset['testid'] = 'order-panel-approve';
+  const rejectButton = button(text('拒绝', 'Reject'), 'dsh-invest-order-reject', () => { void decidePending('rejected'); });
+  rejectButton.dataset['testid'] = 'order-panel-reject';
+  approvalActions.append(approveButton, rejectButton);
+  approval.append(approvalTitle, approvalSummary, approvalCountdown, approvalActions);
+
+  const connect = el('div', 'dsh-invest-order-connect');
+  connect.dataset['testid'] = 'order-panel-connect-wrap';
+  connect.hidden = true;
+  const connectTitle = el('strong', 'dsh-invest-order-connect-title', text('连接交易账户', 'Connect a trading account'));
+  const connectDesc = el('span', 'dsh-invest-order-connect-desc', text('账户在「设置 → 交易账户」里创建；连接后这里就能下单。', 'Create an account in Settings → Trading accounts; then you can place orders here.'));
+  const connectButton = button(text('打开交易设置', 'Open trading settings'), 'dsh-invest-order-connect-button', () => { options.openSettings?.(); });
+  connectButton.dataset['testid'] = 'order-panel-connect';
+  connect.append(connectTitle, connectDesc, connectButton);
+
+  const form = el('div', 'dsh-invest-order-form');
+  form.append(sides, types, priceField, qtyField, percents, meta, status, approval, submit);
+
+  root.append(head, accountField, accountHint, runEl, form, connect);
+  options.body.append(root);
+
+  /**
+   * 把标的同步到最新的上下文。
+   *
+   * Vela 在面板 mount 时可能还没有活动 cell,`ctx.symbol` 是空串;等真正的图表
+   * 起来后它才有值。所以每次画/下单前都再读一次,而不是只信 mount 那一刻。
+   */
+  function refreshSymbol(): void {
+    const live = ctx.symbol;
+    const market = chartSource?.market?.symbol;
+    const next = typeof live === 'string' && live !== ''
+      ? live
+      : (typeof market === 'string' ? market : '');
+    if (next === '' || next === currentSymbol) return;
+    currentSymbol = next;
+    instrumentId = instrumentOfSymbol(next);
+    price = '';
+    priceDirty = false;
+    lastPrice = undefined;
+    pending = undefined;
+    confirming = false;
+    stopTimer();
+    if (!accountTouched && accounts.length > 0) {
+      const nextAccount = defaultAccountFor(accounts, next)?.id;
+      if (nextAccount !== accountId) {
+        accountId = nextAccount;
+        void load();
+      }
+    }
+  }
+
+  /** 当前账户。 */
+  function accountOf(): TradingAccount | undefined {
+    return accounts.find((item) => item.id === accountId);
+  }
+
+  /** 百分比按钮:按可用资金或持仓算数量。 */
+  function usePercent(percent: number): void {
+    const priceValue = Number(price);
+    if (!(priceValue > 0)) {
+      error = text('先填价格。', 'Enter a price first.');
+      paint();
+      return;
+    }
+    if (side === 'buy') {
+      const cash = summary?.cash ?? 0;
+      qty = formatAmount((cash * percent) / 100 / priceValue);
+    } else {
+      const held = positions.find((position) => position.instrumentId === instrumentId)?.qty ?? 0;
+      qty = formatAmount((held * percent) / 100);
+    }
+    error = undefined;
+    notice = undefined;
+    confirming = false;
+    paint();
+  }
+
+  /** 停掉审批倒计时。 */
+  function stopTimer(): void {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+  }
+
+  /** 起审批倒计时(只负责刷新那几行字)。 */
+  function startTimer(): void {
+    stopTimer();
+    /* v8 ignore next -- 只有 pending 存在时才起计时器。 */
+    if (pending === undefined) return;
+    timer = setInterval(() => {
+      /* v8 ignore next -- destroy 会先 clearInterval。 */
+      if (destroyed) return;
+      paintApproval();
+    }, 1000);
+  }
+
+  /** 审批卡里的倒计时。 */
+  function paintApproval(): void {
+    if (pending === undefined) {
+      approval.hidden = true;
+      stopTimer();
+      return;
+    }
+    approval.hidden = false;
+    approvalSummary.textContent = pending.approval.summary;
+    const left = pending.approval.expiresAt - Date.now();
+    if (left > 0) {
+      approvalCountdown.textContent = text(`剩余 ${Math.ceil(left / 1000)} 秒`, `${Math.ceil(left / 1000)}s left`);
+      approveButton.disabled = busy;
+    } else {
+      approvalCountdown.textContent = text('审批已过期，重新下单。', 'Approval expired; place the order again.');
+      approveButton.disabled = true;
+    }
+    rejectButton.disabled = busy;
+  }
+
+  /** 账户下拉与提示。 */
+  function paintAccounts(): void {
+    const signature = accounts.map((item) => `${item.id}:${item.label}:${item.mode}`).join('|');
+    if (signature !== accountSignature) {
+      accountSignature = signature;
+      accountSelect.replaceChildren(...accounts.map((item) => {
+        const option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = `${item.label} · ${item.mode}`;
+        return option;
+      }));
+    }
+    accountSelect.value = accountId ?? '';
+    const account = accountOf();
+    const venue = venueOfSymbol(currentSymbol).toUpperCase();
+    const mismatched = account !== undefined && venue !== '' && account.executorId.toLowerCase() !== venue.toLowerCase();
+    accountHint.textContent = mismatched
+      ? (account.executorId === 'paper'
+        ? text(`没有 ${venue} 账户，先用 Paper 模拟。`, `No ${venue} account; using Paper.`)
+        : text(`没有 ${venue} 账户，先用 ${account.label}。`, `No ${venue} account; using ${account.label}.`))
+      : '';
+    accountHint.hidden = accountHint.textContent === '';
+  }
+
+  /** 提交按钮与两行数字。 */
+  function paintComputed(): void {
+    const { base, quote } = partsOf(instrumentId);
+    const priceValue = Number(price);
+    const qtyValue = Number(qty);
+    const notional = priceValue > 0 && qtyValue > 0 ? priceValue * qtyValue : Number.NaN;
+    totalEl.textContent = formatTotal(notional);
+    if (side === 'buy') {
+      availableEl.textContent = summary === undefined
+        ? '—'
+        : `${formatAmount(summary.cash)}${quote === '' ? '' : ` ${quote}`}`;
+    } else {
+      const held = positions.find((position) => position.instrumentId === instrumentId)?.qty;
+      availableEl.textContent = held === undefined ? '—' : `${formatAmount(held)}${base === '' ? '' : ` ${base}`}`;
+    }
+    priceLabel.textContent = text(`价格${quote === '' ? '' : ` (${quote})`}`, `Price${quote === '' ? '' : ` (${quote})`}`);
+    qtyLabel.textContent = text(`数量${base === '' ? '' : ` (${base})`}`, `Amount${base === '' ? '' : ` (${base})`}`);
+    priceUnit.textContent = quote;
+    qtyUnit.textContent = base;
+    if (document.activeElement !== priceInput) priceInput.value = price;
+    if (document.activeElement !== qtyInput) qtyInput.value = qty;
+    lastButton.disabled = lastPrice === undefined;
+    const valid = priceValue > 0 && qtyValue > 0;
+    submit.disabled = api === undefined || accountOf() === undefined || busy || replayActive || pending !== undefined || !valid;
+    if (pending !== undefined) {
+      submit.textContent = text('等待审批', 'Awaiting approval');
+    } else if (accountOf()?.mode === 'live' && confirming) {
+      submit.textContent = text(`确认${side === 'buy' ? '买入' : '卖出'} ${base}`, `Confirm ${side === 'buy' ? 'buy' : 'sell'} ${base}`);
+    } else {
+      submit.textContent = text(`${side === 'buy' ? '买入' : '卖出'} ${base}`, `${side === 'buy' ? 'Buy' : 'Sell'} ${base}`);
+    }
+    submit.dataset['side'] = side;
+  }
+
+  /** 状态行。 */
+  function paintStatus(): void {
+    let kind: 'info' | 'success' | 'error' = 'info';
+    let message = '';
+    if (replayActive) {
+      kind = 'error';
+      message = text('回放中不能下单。', 'Orders are disabled during replay.');
+    } else if (api === undefined) {
+      kind = 'error';
+      message = text('交易服务不可用。', 'Trading service unavailable.');
+    } else if (error !== undefined) {
+      kind = 'error';
+      message = error;
+    } else if (busy) {
+      message = text('提交中…', 'Submitting…');
+    } else if (notice !== undefined) {
+      kind = 'success';
+      message = notice;
+    } else if (state === undefined) {
+      message = text('正在读取交易账户…', 'Loading trading accounts…');
+    }
+    status.textContent = message;
+    status.dataset['kind'] = kind;
+  }
+
+  /** 整块重画。 */
+  function paint(): void {
+    refreshSymbol();
+    symbolEl.textContent = currentSymbol;
+    venueEl.textContent = venueOfSymbol(currentSymbol).toUpperCase() || '—';
+    if (run === undefined) {
+      runEl.textContent = text('随手单 · 下单时自动创建 Manual Run', 'Casual order · creates a Manual run on submit');
+    } else if (runKind === 'session') {
+      runEl.textContent = text(
+        `会话 Run · ${run.name}${run.status === 'running' ? '' : ` (${run.status})`}`,
+        `Session run · ${run.name}${run.status === 'running' ? '' : ` (${run.status})`}`,
+      );
+    } else {
+      runEl.textContent = text(`随手单 · ${run.name}`, `Casual order · ${run.name}`);
+    }
+    buyButton.dataset['active'] = String(side === 'buy');
+    sellButton.dataset['active'] = String(side === 'sell');
+    paintAccounts();
+    paintComputed();
+    paintStatus();
+    paintApproval();
+    form.hidden = accounts.length === 0 || api === undefined;
+    accountField.hidden = accounts.length === 0;
+    connect.hidden = accounts.length > 0 || api === undefined;
+  }
+
+  /** 读账户汇总与持仓。 */
+  async function loadAccount(): Promise<void> {
+    const account = accountOf();
+    if (api === undefined || account === undefined) {
+      summary = undefined;
+      positions = [];
+      return;
+    }
+    try {
+      const [nextSummary, nextPositions] = await Promise.all([
+        api.accountSummary(account.id),
+        api.accountPositions(account.id),
+      ]);
+      /* v8 ignore next -- 卸载后落地的一次读取不再画。 */
+      if (destroyed) return;
+      summary = nextSummary;
+      positions = nextPositions;
+      if (lastPrice === undefined) {
+        const held = nextPositions.find((position) => position.instrumentId === instrumentId);
+        if (held !== undefined) lastPrice = held.markPrice;
+      }
+    } catch (caught) {
+      if (!destroyed) error = describeError(caught, locale);
+    }
+  }
+
+  /** 账户切换后重读汇总/持仓,并重新挑 Run。 */
+  async function refreshAccount(): Promise<void> {
+    await loadAccount();
+    if (destroyed) return;
+    resolveRun();
+    paint();
+  }
+
+  /** 从 state 里挑出这次下单要挂的 Run:会话 Run 优先,其次账户的 Manual Run。 */
+  function resolveRun(): void {
+    run = undefined;
+    runKind = 'none';
+    const account = accountOf();
+    if (state === undefined || account === undefined) return;
+    const sessionRun = sessionId === undefined
+      ? undefined
+      : state.runs.find((item) => item.sessionId === sessionId && item.accountId === account.id);
+    if (sessionRun !== undefined) {
+      run = sessionRun;
+      runKind = 'session';
+      return;
+    }
+    const portfolio = state.portfolios.items.find((item) => item.slug === manualPortfolioSlug(account.id));
+    const manual = portfolio === undefined
+      ? undefined
+      : state.runs.find((item) => item.portfolioId === portfolio.id && item.accountId === account.id);
+    if (manual !== undefined) {
+      run = manual;
+      runKind = 'manual';
+    }
+  }
+
+  /** 读交易状态并选中账户。 */
+  async function load(): Promise<void> {
+    if (api === undefined) {
+      paint();
+      return;
+    }
+    error = undefined;
+    try {
+      const next = await api.readState();
+      /* v8 ignore next -- 卸载后落地的一次读取不再画。 */
+      if (destroyed) return;
+      state = next;
+      accounts = next.accounts.items;
+      accountId = accountTouched && accounts.some((item) => item.id === accountId)
+        ? accountId
+        : defaultAccountFor(accounts, currentSymbol)?.id;
+      await loadAccount();
+      /* v8 ignore next -- 卸载后落地的一次读取不再画。 */
+      if (destroyed) return;
+      resolveRun();
+    } catch (caught) {
+      if (!destroyed) error = describeError(caught, locale);
+    }
+    paint();
+  }
+
+  /** 把一条 Run 拉起来。 */
+  async function activate(target: TradingRun): Promise<TradingRun> {
+    /* v8 ignore next -- 调用方已经确认客户端存在。 */
+    if (api === undefined) throw new Error('trading-unavailable');
+    if (target.status === 'running') return target;
+    if (target.status === 'created') return await api.startRun(target.id);
+    if (target.status === 'paused' || target.status === 'interrupted') return await api.resumeRun(target.id);
+    /* v8 ignore next -- 调用方只把非 stopped 的 Run 交给它。 */
+    throw new Error('run-not-running');
+  }
+
+  /**
+   * 确保有一笔单能挂的 Run:会话 Run 不在时才维护 Manual portfolio/run。
+   * 这里**只在下单时**调用,打开面板本身不会留下任何 Run。
+   */
+  async function ensureRun(): Promise<TradingRun> {
+    /* v8 ignore next -- submitOrder 已经确认客户端存在。 */
+    if (api === undefined) throw new Error('trading-unavailable');
+    const account = accountOf();
+    /* v8 ignore next -- submitOrder 已经确认账户存在。 */
+    if (account === undefined) throw new Error('account-not-found');
+    let next = await api.readState();
+    state = next;
+    accounts = next.accounts.items;
+    const sessionRun = sessionId === undefined
+      ? undefined
+      : next.runs.find((item) => item.sessionId === sessionId && item.accountId === account.id);
+    if (sessionRun !== undefined && sessionRun.status !== 'stopped') return await activate(sessionRun);
+
+    const slug = manualPortfolioSlug(account.id);
+    let portfolio = next.portfolios.items.find((item) => item.slug === slug);
+    if (portfolio === undefined) {
+      try {
+        await api.createPortfolio({
+          id: `manual-${account.id}`,
+          name: 'Manual',
+          slug,
+          accountIds: [account.id],
+          baseRevision: next.portfolios.revision,
+        });
+      } catch (caught) {
+        /* v8 ignore next -- 非 CAS 冲突没有可恢复的路径,原样抛。 */
+        if (codeOf(caught) !== 'stale-revision') throw caught;
+      }
+      next = await api.readState();
+      state = next;
+      accounts = next.accounts.items;
+      portfolio = next.portfolios.items.find((item) => item.slug === slug);
+      if (portfolio === undefined) throw new Error('portfolio-not-found');
+    } else if (!portfolio.accountIds.includes(account.id)) {
+      await api.addAccountToPortfolio(portfolio.id, account.id);
+      next = await api.readState();
+      state = next;
+      accounts = next.accounts.items;
+      portfolio = next.portfolios.items.find((item) => item.slug === slug);
+      /* v8 ignore next -- 刚补挂账户的 portfolio 不会在回读里消失。 */
+      if (portfolio === undefined) throw new Error('portfolio-not-found');
+    }
+
+    const existing = next.runs.find((item) => item.portfolioId === portfolio!.id && item.accountId === account.id);
+    if (existing !== undefined && existing.status !== 'stopped') return await activate(existing);
+
+    const taken = new Set(next.runs.filter((item) => item.portfolioId === portfolio!.id).map((item) => item.slug));
+    let runSlug = 'manual';
+    let index = 2;
+    while (taken.has(runSlug)) {
+      runSlug = `manual-${index}`;
+      index += 1;
+    }
+    const created = await api.createRun({
+      portfolioId: portfolio.id,
+      accountId: account.id,
+      name: 'Manual',
+      slug: runSlug,
+      riskMode: account.mode === 'live' ? 'human-approval' : account.defaultRiskMode,
+    });
+    next = await api.readState();
+    state = next;
+    accounts = next.accounts.items;
+    return await api.startRun(created.id);
+  }
+
+  /** 下单。 */
+  async function submitOrder(): Promise<void> {
+    /* v8 ignore next -- 按钮 disabled 之外的第二道闸。 */
+    if (busy || replayActive || pending !== undefined) return;
+    const account = accountOf();
+    /* v8 ignore next -- 按钮 disabled 之外的第二道闸。 */
+    if (api === undefined || account === undefined) return;
+    const priceValue = Number(price);
+    const qtyValue = Number(qty);
+    if (!(priceValue > 0) || !(qtyValue > 0)) {
+      error = text('先填数量和价格。', 'Enter quantity and price.');
+      paint();
+      return;
+    }
+    if (account.mode === 'live' && !confirming) {
+      confirming = true;
+      error = undefined;
+      notice = text('再点一次确认这笔实盘订单。', 'Click again to confirm this live order.');
+      paint();
+      return;
+    }
+    busy = true;
+    error = undefined;
+    notice = undefined;
+    paint();
+    try {
+      const target = await ensureRun();
+      const order: PlaceOrderInput = {
+        runId: target.id,
+        instrumentId,
+        side,
+        qty: qtyValue,
+        limitPrice: priceValue,
+      };
+      const result = await api.placeOrder(order) as { approval?: PendingApproval; ok?: boolean; code?: string; message?: string };
+      if (result.approval !== undefined) {
+        pending = { approval: result.approval, order };
+        notice = text('等待审批。', 'Waiting for approval.');
+        startTimer();
+      } else if (result.ok === false) {
+        error = tradingErrorText(result.code ?? result.message ?? 'order-failed', locale);
+      } else {
+        notice = text('订单已提交。', 'Order submitted.');
+        qty = '';
+        confirming = false;
+        pending = undefined;
+        stopTimer();
+        await load();
+      }
+    } catch (caught) {
+      error = describeError(caught, locale);
+      confirming = false;
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  /** 批准/拒绝待审批单。 */
+  async function decidePending(outcome: 'allowed-once' | 'rejected'): Promise<void> {
+    const current = pending;
+    /* v8 ignore next -- 没有待审批单时不会渲染按钮。 */
+    if (current === undefined || api === undefined || busy) return;
+    busy = true;
+    error = undefined;
+    paint();
+    try {
+      await api.decideApproval(current.approval.id, outcome);
+      if (outcome === 'allowed-once') {
+        const result = await api.placeOrder({ ...current.order, approvalId: current.approval.id }) as { ok?: boolean; code?: string; message?: string };
+        if (result.ok === false) {
+          error = tradingErrorText(result.code ?? result.message ?? 'order-failed', locale);
+        } else {
+          notice = text('订单已提交。', 'Order submitted.');
+          qty = '';
+          confirming = false;
+          pending = undefined;
+          stopTimer();
+          await load();
+        }
+      } else {
+        notice = text('已拒绝这笔订单。', 'Order rejected.');
+        pending = undefined;
+        stopTimer();
+      }
+    } catch (caught) {
+      error = describeError(caught, locale);
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  /** 订阅图表事件;活动 cell 变了要重订。 */
+  function bindChart(chart: unknown): void {
+    for (const dispose of chartDisposers) dispose();
+    chartDisposers = [];
+    chartSource = undefined;
+    const source = chart !== null && typeof chart === 'object' && typeof (chart as { on?: unknown }).on === 'function'
+      ? chart as {
+        on(event: string, handler: (payload?: unknown) => void): () => void;
+        readonly market?: { readonly symbol?: string };
+      }
+      : undefined;
+    if (source === undefined) return;
+    chartSource = source;
+    const marketSymbol = source.market?.symbol;
+    if (typeof marketSymbol === 'string' && marketSymbol !== '' && marketSymbol !== currentSymbol) {
+      currentSymbol = marketSymbol;
+      instrumentId = instrumentOfSymbol(marketSymbol);
+      price = '';
+      priceDirty = false;
+      lastPrice = undefined;
+    }
+    chartDisposers.push(source.on('bar', (payload) => {
+      const close = (payload as { close?: unknown } | undefined)?.close;
+      if (typeof close !== 'number' || !Number.isFinite(close)) return;
+      lastPrice = close;
+      if (!priceDirty) price = formatAmount(close);
+      paintComputed();
+    }));
+    chartDisposers.push(source.on('market:changed', (payload) => {
+      const next = (payload as { symbol?: unknown } | undefined)?.symbol;
+      const fallback = ctx.symbol !== '' ? ctx.symbol : (source.market?.symbol ?? '');
+      const symbol = typeof next === 'string' && next !== '' ? next : fallback;
+      if (symbol === currentSymbol) return;
+      currentSymbol = symbol;
+      instrumentId = instrumentOfSymbol(symbol);
+      price = '';
+      priceDirty = false;
+      lastPrice = undefined;
+      pending = undefined;
+      confirming = false;
+      notice = undefined;
+      error = undefined;
+      stopTimer();
+      void load();
+    }));
+    chartDisposers.push(source.on('replay:start', () => { replayActive = true; paint(); }));
+    chartDisposers.push(source.on('replay:end', () => { replayActive = false; paint(); }));
+  }
+
+  bindChart(ctx.chart);
+  paint();
+  void load();
+
+  return {
+    onChart(chart?: unknown) {
+      bindChart(chart ?? ctx.chart);
+      paint();
+      void load();
+    },
+    onOpen() {
+      void load();
+    },
+    destroy() {
+      destroyed = true;
+      for (const dispose of chartDisposers) dispose();
+      chartDisposers = [];
+      stopTimer();
+      root.remove();
+    },
+  };
+}

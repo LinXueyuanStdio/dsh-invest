@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test';
+import { closeSettings, createPaperAccount, openChart, unique } from './helpers.ts';
+
+/**
+ * 用户故事 6：Vela 侧栏的下单面板。
+ *
+ * 行为轨迹：图表 → 顶部面板组的「订单」→ 空态给出连接入口 → 设置里建 paper 账户
+ * → 回图表刷新面板 → 填限价/数量 → 提交 → 状态行说订单已提交。
+ *
+ * 这是唯一一条走「没有会话 Run 时自动维护 Manual Run」的端到端故事：面板不要求
+ * 用户先去交易页建 Run，但订单仍然落在真实的风控/审计/journal 链上。
+ */
+test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ page }, testInfo) => {
+  await openChart(page);
+  const toggle = page.locator('.vela-widget-panel-dsh-invest-orders');
+  await expect(toggle).toBeVisible({ timeout: 20_000 });
+  const panel = page.locator('.dsh-invest-order');
+  if (!(await panel.isVisible().catch(() => false))) await toggle.click();
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1_500);
+  await page.screenshot({ path: testInfo.outputPath('order-panel-empty.png'), fullPage: true });
+  const accountSelect = panel.getByTestId('order-panel-account');
+  const connect = panel.getByTestId('order-panel-connect');
+  if (await connect.isVisible().catch(() => false)) {
+    await expect(panel).toContainText(/连接交易账户|Connect a trading account/);
+  } else {
+    // 全量 E2E 会在同一个工作区里先后跑其它故事，账户可能已经存在。
+    await expect(accountSelect).toBeVisible({ timeout: 20_000 });
+  }
+
+  const accountId = await createPaperAccount(page, unique('E2E Vela Order'));
+  await closeSettings(page);
+  if (!(await panel.isVisible().catch(() => false))) await toggle.click();
+  await panel.getByTestId('order-panel-refresh').click();
+  await expect(accountSelect).toBeVisible({ timeout: 20_000 });
+  // 其他故事可能已经建了 Binance 账户；这条故事只对刚建的 paper 账户下单。
+  await accountSelect.selectOption(accountId);
+  await panel.getByTestId('order-panel-price').fill('100');
+  await panel.getByTestId('order-panel-qty').fill('1');
+  await expect(panel.getByTestId('order-panel-submit')).toBeEnabled({ timeout: 15_000 });
+  await panel.getByTestId('order-panel-submit').click();
+  await expect(panel.getByTestId('order-panel-status')).toContainText(/订单已提交|Order submitted/, { timeout: 20_000 });
+  await page.waitForTimeout(1_000);
+  await page.screenshot({ path: testInfo.outputPath('order-panel-submitted.png'), fullPage: true });
+});

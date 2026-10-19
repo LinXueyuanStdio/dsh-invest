@@ -1,0 +1,1121 @@
+/**
+ * Vela 下单面板:标的/账户映射与面板行为。
+ *
+ * @module tests/client/chart/order-panel
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  defaultAccountFor,
+  instrumentOfSymbol,
+  manualPortfolioSlug,
+  mountOrderPanel,
+  tradingErrorText,
+  venueOfSymbol,
+  type OrderPanelContext,
+} from '../../../src/client/chart/order-panel.ts';
+import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
+
+/** 往输入框里敲一个值并触发 input。 */
+function typeInto(root: HTMLElement, testId: string, value: string): void {
+  const input = root.querySelector(`[data-testid="${testId}"]`) as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** 等异步加载链跑完。 */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** 假 Vela 面板上下文。 */
+function fakeContext(symbol = 'BINANCE.HOST:BTCUSDT', marketSymbol?: string): OrderPanelContext & { emit(event: string, payload?: unknown): void } {
+  const listeners = new Map<string, Set<(payload?: unknown) => void>>();
+  return {
+    symbol,
+    timeframe: '60',
+    chart: {
+      ...(marketSymbol === undefined ? {} : { market: { symbol: marketSymbol } }),
+      on(event: string, handler: (payload?: unknown) => void) {
+        const set = listeners.get(event) ?? new Set<(payload?: unknown) => void>();
+        set.add(handler);
+        listeners.set(event, set);
+        return () => { set.delete(handler); };
+      },
+    },
+    toast: () => {},
+    emit(event: string, payload?: unknown) {
+      for (const handler of listeners.get(event) ?? []) handler(payload);
+    },
+  };
+}
+
+/** 一个测试账户。 */
+function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
+  return {
+    id: 'a1',
+    label: 'Paper',
+    executorId: 'paper',
+    mode: 'paper',
+    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+    defaultRiskMode: 'autonomous',
+    riskPolicyIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+describe('venueOfSymbol', () => {
+  it('把宿主与直连标的都折成小写 provider', () => {
+    expect(venueOfSymbol('BINANCE.HOST:BTCUSDT')).toBe('binance');
+    expect(venueOfSymbol('BINANCE:BTCUSDT')).toBe('binance');
+    expect(venueOfSymbol('coinbase.host:BTC-USD')).toBe('coinbase');
+  });
+
+  it('没有 provider 段时返回空串', () => {
+    expect(venueOfSymbol('BTCUSDT')).toBe('');
+  });
+});
+
+describe('instrumentOfSymbol', () => {
+  it('把 Binance 的连写 ticker 折成交易用的 BASE/QUOTE', () => {
+    expect(instrumentOfSymbol('BINANCE.HOST:BTCUSDT')).toBe('BTC/USDT');
+    expect(instrumentOfSymbol('BINANCE:ETHBTC')).toBe('ETH/BTC');
+    expect(instrumentOfSymbol('BINANCE.HOST:1000SHIBUSDT')).toBe('1000SHIB/USDT');
+  });
+
+  it('已经是 BASE/QUOTE 或带连字符时只做规整', () => {
+    expect(instrumentOfSymbol('binance:BTC/USDT')).toBe('BTC/USDT');
+    expect(instrumentOfSymbol('COINBASE:BTC-USD')).toBe('BTC/USD');
+  });
+
+  it('认不出的 ticker 原样返回', () => {
+    expect(instrumentOfSymbol('BINANCE:FOO')).toBe('FOO');
+    expect(instrumentOfSymbol('FOO')).toBe('FOO');
+    expect(instrumentOfSymbol('BINANCE:')).toBe('');
+  });
+});
+
+describe('defaultAccountFor', () => {
+  it('优先选 provider 对应的执行器,testnet 排在 live 前', () => {
+    const accounts = [
+      account({ id: 'live', executorId: 'binance', mode: 'live' }),
+      account({ id: 'paper' }),
+      account({ id: 'test', executorId: 'binance', mode: 'testnet' }),
+    ];
+    expect(defaultAccountFor(accounts, 'BINANCE.HOST:BTCUSDT')?.id).toBe('test');
+    expect(defaultAccountFor(accounts, 'BINANCE:BTCUSDT')?.id).toBe('test');
+  });
+
+  it('没有 provider 账户时回落到 paper', () => {
+    const accounts = [account({ id: 'paper' }), account({ id: 'binance', executorId: 'binance', mode: 'live' })];
+    expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')?.id).toBe('paper');
+  });
+
+  it('什么都没有时返回 undefined', () => {
+    expect(defaultAccountFor([], 'BINANCE:BTCUSDT')).toBeUndefined();
+    expect(defaultAccountFor([account({ id: 'paper-mode', executorId: 'binance', mode: 'paper' })], 'BINANCE:BTCUSDT')?.id).toBe('paper-mode');
+  });
+});
+
+describe('manualPortfolioSlug', () => {
+  it('按账户生成合法的 portfolio slug', () => {
+    expect(manualPortfolioSlug('a1')).toBe('dsh-manual-a1');
+    expect(manualPortfolioSlug('Paper Account')).toBe('dsh-manual-paper-account');
+    expect(manualPortfolioSlug('')).toBe('dsh-manual-account');
+  });
+});
+
+describe('tradingErrorText', () => {
+  it('已知失败码翻成可操作的中英文', () => {
+    expect(tradingErrorText('max-order-notional', 'zh')).toContain('单笔');
+    expect(tradingErrorText('max-order-notional', 'en')).toContain('order');
+    expect(tradingErrorText('insufficient-funds', 'zh')).toContain('资金');
+    expect(tradingErrorText('run-active', 'en')).toContain('run');
+  });
+
+  it('未知失败码原样返回', () => {
+    expect(tradingErrorText('something-else', 'zh')).toBe('something-else');
+  });
+});
+
+describe('mountOrderPanel', () => {
+  it('没有交易客户端时只说不可用,提交保持禁用', async () => {
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh' });
+    document.body.append(body);
+    await settle();
+    expect(body.textContent).toContain('交易服务不可用');
+    expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+import type { TradingApi, TradingState, PendingApproval, PlaceOrderInput } from '../../../src/client/trading-api.ts';
+import type { AccountSummary, Portfolio, PositionView, TradingRun } from '../../../src/shared/trading/index.ts';
+
+/** 空的交易状态。 */
+function stateOf(overrides: Partial<TradingState> = {}): TradingState {
+  return {
+    accounts: { items: [], revision: 1 },
+    portfolios: { items: [], revision: 1 },
+    runs: [],
+    ...overrides,
+  };
+}
+
+/** 一个测试 Run。 */
+function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
+  return {
+    id: 'r1', slug: 'btc', name: 'BTC', portfolioId: 'p1', accountId: 'a1',
+    executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous',
+    riskPolicies: [], riskLimitsSnapshot: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+    createdAt: 1, ...overrides,
+  };
+}
+
+/** 一个测试 Portfolio。 */
+function portfolioOf(overrides: Partial<Portfolio> = {}): Portfolio {
+  return { id: 'p1', slug: 'main', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: 1, ...overrides };
+}
+
+/** 假交易客户端:足够跑面板的读写链,并记下调用顺序。 */
+function fakeApi(options: {
+  readonly state?: TradingState;
+  readonly summary?: AccountSummary;
+  readonly positions?: readonly PositionView[];
+  readonly place?: (input: PlaceOrderInput) => Promise<unknown>;
+  readonly stalePortfolio?: boolean;
+  readonly dropPortfolio?: boolean;
+  readonly failSummary?: boolean;
+  readonly failState?: boolean;
+  readonly decideError?: boolean;
+} = {}) {
+  const calls: string[] = [];
+  let current = options.state ?? stateOf();
+  const place = options.place ?? (async () => ({ ok: true, fill: { clientOrderId: 'c1' } }));
+  const api = {
+    async readState() { calls.push('readState'); if (options.failState === true) throw new Error('offline'); return current; },
+    async accountSummary() {
+      calls.push('accountSummary');
+      if (options.failSummary === true) throw new Error('summary-failed');
+      return options.summary ?? { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 };
+    },
+    async accountPositions() { calls.push('accountPositions'); return options.positions ?? []; },
+    async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.runId}:${input.side}:${input.qty}:${input.limitPrice}`); return place(input); },
+    async createPortfolio(input: { id: string; name: string; slug: string; accountIds?: readonly string[]; baseRevision?: number }) {
+      calls.push(`createPortfolio:${input.slug}`);
+      const created = portfolioOf({ id: input.id, slug: input.slug, name: input.name, accountIds: [...(input.accountIds ?? [])] });
+      if (options.dropPortfolio !== true) {
+        current = { ...current, portfolios: { ...current.portfolios, items: [...current.portfolios.items, created], revision: current.portfolios.revision + 1 } };
+      }
+      if (options.stalePortfolio === true) throw Object.assign(new Error('stale'), { code: 'stale-revision' });
+      return { value: created, revision: current.portfolios.revision };
+    },
+    async addAccountToPortfolio(portfolioId: string, accountId: string) {
+      calls.push(`addAccountToPortfolio:${portfolioId}:${accountId}`);
+      if (options.dropPortfolio !== true) {
+        current = { ...current, portfolios: { ...current.portfolios,
+          items: current.portfolios.items.map((item) => item.id === portfolioId ? { ...item, accountIds: [...item.accountIds, accountId] } : item) } };
+      }
+      return {};
+    },
+    async createRun(input: { portfolioId: string; accountId: string; name: string; slug?: string; riskMode?: 'autonomous' | 'human-approval'; sessionId?: string }) {
+      calls.push(`createRun:${input.accountId}:${input.riskMode ?? ''}`);
+      const created = runOf({
+        id: `run_manual_${current.runs.length + 1}`, slug: input.slug ?? 'manual', name: input.name,
+        portfolioId: input.portfolioId, accountId: input.accountId, executionMode: 'paper',
+        sessionId: input.sessionId ?? '', status: 'created', riskMode: input.riskMode ?? 'autonomous',
+      });
+      current = { ...current, runs: [...current.runs, created] };
+      return created;
+    },
+    async startRun(runId: string) {
+      calls.push(`startRun:${runId}`);
+      const found = current.runs.find((item) => item.id === runId);
+      if (found === undefined) throw new Error('run-not-found');
+      const next = { ...found, status: 'running' as const };
+      current = { ...current, runs: current.runs.map((item) => item.id === runId ? next : item) };
+      return next;
+    },
+    async resumeRun(runId: string) {
+      calls.push(`resumeRun:${runId}`);
+      const found = current.runs.find((item) => item.id === runId);
+      if (found === undefined) throw new Error('run-not-found');
+      const next = { ...found, status: 'running' as const };
+      current = { ...current, runs: current.runs.map((item) => item.id === runId ? next : item) };
+      return next;
+    },
+    async decideApproval(id: string, outcome: 'allowed-once' | 'rejected') {
+      calls.push(`decideApproval:${id}:${outcome}`);
+      if (options.decideError === true) throw new Error('approval-failed');
+      return { id, status: outcome === 'allowed-once' ? 'approved' : 'rejected' } as PendingApproval;
+    },
+  };
+  return { api: api as unknown as TradingApi, calls, state: () => current };
+}
+
+  it('没有账户时只给连接入口,点击打开交易设置', async () => {
+    const { api } = fakeApi();
+    const body = document.createElement('div');
+    let opened = 0;
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1', openSettings: () => { opened += 1; } });
+    document.body.append(body);
+    await settle();
+    expect(body.textContent).toContain('连接');
+    const connect = body.querySelector('[data-testid="order-panel-connect"]') as HTMLButtonElement;
+    connect.click();
+    expect(opened).toBe(1);
+    expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('默认选 provider 对应账户,并自动选中当前会话的 Run', async () => {
+    const { api } = fakeApi({
+      state: stateOf({
+        accounts: { revision: 1, items: [
+          account({ id: 'paper', label: 'Paper' }),
+          account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' }),
+          account({ id: 'binance-live', label: 'Binance Live', executorId: 'binance', mode: 'live' }),
+        ] },
+        runs: [runOf({ id: 'session-run', accountId: 'binance-test', sessionId: 's1', name: 'Agent Run' })],
+      }),
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    const select = body.querySelector('[data-testid="order-panel-account"]') as HTMLSelectElement;
+    expect(select.value).toBe('binance-test');
+    expect(body.textContent).toContain('Agent Run');
+    expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('当前会话有 Run 时直接用它下单,不创建 Manual Run', async () => {
+    const captured: PlaceOrderInput[] = [];
+    const { api, calls } = fakeApi({
+      state: stateOf({
+        accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
+        portfolios: { revision: 1, items: [portfolioOf({ id: 'p-session', slug: 'agent', name: 'Agent', accountIds: ['binance-test'] })] },
+        runs: [runOf({ id: 'session-run', accountId: 'binance-test', portfolioId: 'p-session', sessionId: 's1', name: 'Agent Run' })],
+      }),
+      place: async (input) => { captured.push(input); return { ok: true }; },
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '60000');
+    typeInto(body, 'order-panel-qty', '0.01');
+    (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect(calls.some((call) => call.startsWith('createPortfolio'))).toBe(false);
+    expect(captured[0]).toMatchObject({ runId: 'session-run', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 });
+  });
+
+  it('没有会话 Run 时提交会建 Manual portfolio/run 并复用', async () => {
+    const captured: PlaceOrderInput[] = [];
+    const { api, calls } = fakeApi({
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+      place: async (input) => { captured.push(input); return { ok: true }; },
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '100');
+    typeInto(body, 'order-panel-qty', '1');
+    (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect(calls).toContain('createPortfolio:dsh-manual-a1');
+    expect(calls.some((call) => call.startsWith('createRun:a1'))).toBe(true);
+    expect(calls.some((call) => call.startsWith('startRun:'))).toBe(true);
+    expect(captured[0]?.runId).toMatch(/^run_manual_/);
+    expect(body.textContent).toContain('Manual');
+
+    captured.length = 0;
+    typeInto(body, 'order-panel-qty', '2');
+    (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect(calls.filter((call) => call === 'createPortfolio:dsh-manual-a1')).toHaveLength(1);
+    expect(captured[0]?.runId).toBe('run_manual_1');
+  });
+
+  it('已有 Manual Run 时直接复用,不重复建 portfolio', async () => {
+    const captured: PlaceOrderInput[] = [];
+    const { api, calls } = fakeApi({
+      state: stateOf({
+        accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
+        portfolios: { revision: 1, items: [portfolioOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual', accountIds: ['a1'] })] },
+        runs: [runOf({ id: 'manual-run', accountId: 'a1', portfolioId: 'manual-a1', name: 'Manual' })],
+      }),
+      place: async (input) => { captured.push(input); return { ok: true }; },
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '100');
+    typeInto(body, 'order-panel-qty', '1');
+    (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect(calls.some((call) => call.startsWith('createPortfolio'))).toBe(false);
+    expect(calls.some((call) => call.startsWith('createRun'))).toBe(false);
+    expect(captured[0]?.runId).toBe('manual-run');
+  });
+
+  it('百分比按钮按可用资金/持仓算数量', async () => {
+    const { api } = fakeApi({
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+      summary: { cash: 1000, positionsValue: 50, equity: 1050, pnl: 50, dayPnl: 0 },
+      positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '100');
+    (body.querySelector('[data-testid="order-panel-percent-25"]') as HTMLButtonElement).click();
+    expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('2.5');
+    (body.querySelector('[data-testid="order-panel-side-sell"]') as HTMLButtonElement).click();
+    (body.querySelector('[data-testid="order-panel-percent-50"]') as HTMLButtonElement).click();
+    expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('0.25');
+  });
+
+  it('审批单在面板里批准后再提交', async () => {
+    const captured: PlaceOrderInput[] = [];
+    const approval: PendingApproval = {
+      id: 'ap1', runId: 'session-run', summary: 'buy 1 BTC/USDT @ 100', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+      order: { runId: 'session-run', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+    };
+    const { api, calls } = fakeApi({
+      state: stateOf({
+        accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
+        runs: [runOf({ id: 'session-run', accountId: 'binance-test', sessionId: 's1', name: 'Agent Run', riskMode: 'human-approval' })],
+      }),
+      place: async (input) => { captured.push(input); return captured.length === 1 ? { approval } : { ok: true }; },
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '100');
+    typeInto(body, 'order-panel-qty', '1');
+    (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect((body.querySelector('[data-testid="order-panel-approval"]') as HTMLElement).hidden).toBe(false);
+    (body.querySelector('[data-testid="order-panel-approve"]') as HTMLButtonElement).click();
+    await settle();
+    expect(calls).toContain('decideApproval:ap1:allowed-once');
+    expect(captured[1]?.approvalId).toBe('ap1');
+    expect((body.querySelector('[data-testid="order-panel-approval"]') as HTMLElement).hidden).toBe(true);
+  });
+
+  it('回放中禁用下单,结束后恢复', async () => {
+    const ctx = fakeContext();
+    const { api } = fakeApi({
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '100');
+    typeInto(body, 'order-panel-qty', '1');
+    (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('replay:start');
+    expect(body.textContent).toContain('回放中');
+    expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
+    (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('replay:end');
+    expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('实盘账户要求二次确认', async () => {
+    const captured: PlaceOrderInput[] = [];
+    const { api } = fakeApi({
+      state: stateOf({
+        accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Binance Live', executorId: 'binance', mode: 'live' })] },
+        runs: [runOf({ id: 'session-run', accountId: 'binance-live', sessionId: 's1', name: 'Live Run', executionMode: 'live', riskMode: 'human-approval' })],
+      }),
+      place: async (input) => { captured.push(input); return { ok: true }; },
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '100');
+    typeInto(body, 'order-panel-qty', '1');
+    const submit = body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement;
+    submit.click();
+    await settle();
+    expect(captured).toHaveLength(0);
+    expect(submit.textContent).toContain('确认');
+    submit.click();
+    await settle();
+    expect(captured).toHaveLength(1);
+  });
+
+  it('最新价来自图表 tick,用户改过价格后不再覆盖', async () => {
+    const ctx = fakeContext();
+    const { api } = fakeApi({
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('bar', { close: 123.45 });
+    expect((body.querySelector('[data-testid="order-panel-price"]') as HTMLInputElement).value).toBe('123.45');
+    typeInto(body, 'order-panel-price', '100');
+    (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('bar', { close: 200 });
+    expect((body.querySelector('[data-testid="order-panel-price"]') as HTMLInputElement).value).toBe('100');
+  });
+
+  it('host 失败码翻成可操作提示', async () => {
+    const { api } = fakeApi({
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+      place: async () => { throw Object.assign(new Error('120 > 100'), { code: 'max-order-notional' }); },
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '120');
+    typeInto(body, 'order-panel-qty', '1');
+    (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect(body.textContent).toContain('单笔名义金额');
+  });
+
+  it('没有 provider 账户时说明回落到 Paper', async () => {
+    const { api } = fakeApi({
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext('BINANCE.HOST:BTCUSDT'), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    expect(body.textContent).toContain('先用 Paper');
+  });
+
+it('点「最新价」把图表 tick 填进价格', async () => {
+  const captured: PlaceOrderInput[] = [];
+  const ctx = fakeContext();
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async (input) => { captured.push(input); return { ok: true }; },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('bar', { close: 123.45 });
+  (body.querySelector('[data-testid="order-panel-last"]') as HTMLButtonElement).click();
+  expect((body.querySelector('[data-testid="order-panel-price"]') as HTMLInputElement).value).toBe('123.45');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(captured[0]?.limitPrice).toBe(123.45);
+});
+
+it('没填价格时百分比按钮给出说明', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  (body.querySelector('[data-testid="order-panel-percent-25"]') as HTMLButtonElement).click();
+  expect(body.textContent).toContain('先填价格');
+});
+
+it('审批过期后禁用批准并给出重新下单的说明', async () => {
+  const approval: PendingApproval = {
+    id: 'ap-old', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000,
+    order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+  };
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async () => ({ approval }),
+  });
+  const body = document.createElement('div');
+  const handle = mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('审批已过期');
+  expect((body.querySelector('[data-testid="order-panel-approve"]') as HTMLButtonElement).disabled).toBe(true);
+  handle.destroy();
+  expect(body.querySelector('.dsh-invest-order')).toBeNull();
+});
+
+it('审批倒计时每秒刷新', async () => {
+  const approval: PendingApproval = {
+    id: 'ap-tick', runId: 'r1', summary: 'tick', createdAt: 1, status: 'pending', expiresAt: Date.now() + 5000,
+    order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+  };
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async () => ({ approval }),
+  });
+  const body = document.createElement('div');
+  const handle = mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  const before = body.textContent;
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  expect(body.textContent).not.toBe(before);
+  expect(body.textContent).toContain('剩余');
+  handle.destroy();
+});
+
+it('状态读取失败与账户汇总失败都有可读说明', async () => {
+  const failingState = fakeApi({ failState: true });
+  const first = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body: first, locale: 'zh', api: failingState.api, sessionId: 's1' });
+  document.body.append(first);
+  await settle();
+  expect(first.textContent).toContain('offline');
+
+  const failingSummary = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    failSummary: true,
+  });
+  const second = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body: second, locale: 'zh', api: failingSummary.api, sessionId: 's1' });
+  document.body.append(second);
+  await settle();
+  expect(second.textContent).toContain('summary-failed');
+});
+
+it('会话 Run 处于 created 时先启动再下单', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
+      runs: [runOf({ id: 'session-run', sessionId: 's1', status: 'created' })],
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls).toContain('startRun:session-run');
+});
+
+it('Manual Run 停止后新建;slug 被占用时顺延', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
+      portfolios: { revision: 1, items: [portfolioOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual', accountIds: ['a1'] })] },
+      runs: [
+        runOf({ id: 'old-run', accountId: 'a1', portfolioId: 'manual-a1', name: 'Manual', slug: 'manual', status: 'stopped' }),
+        runOf({ id: 'other-run', accountId: 'a2', portfolioId: 'manual-a1', name: 'Manual', status: 'stopped', slug: 'manual-2' }),
+      ],
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls.some((call) => call.startsWith('createRun:'))).toBe(true);
+  const state = (api as unknown as { readState(): Promise<TradingState> });
+  const runs = (await state.readState()).runs;
+  expect(runs.some((item) => item.slug === 'manual-3')).toBe(true);
+});
+
+it('Manual portfolio 存在但没挂账户时补挂', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
+      portfolios: { revision: 1, items: [portfolioOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual', accountIds: [] })] },
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls).toContain('addAccountToPortfolio:manual-a1:a1');
+});
+
+it('Manual portfolio 创建遇到 stale-revision 时重读', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    stalePortfolio: true,
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls.some((call) => call.startsWith('createPortfolio'))).toBe(true);
+  expect(calls.some((call) => call.startsWith('createRun'))).toBe(true);
+});
+
+it('createPortfolio 后仍找不到 portfolio 时报错', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    dropPortfolio: true,
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('Portfolio 不存在');
+});
+
+it('缺价格/数量时提交给出说明', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement)
+    .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await settle();
+  expect(body.textContent).toContain('先填数量和价格');
+});
+
+it('下单返回 ok:false 时把码翻成可操作提示', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async () => ({ ok: false, code: 'insufficient-funds' }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('可用资金不足');
+});
+
+it('拒绝审批与审批失败都有说明', async () => {
+  const approval: PendingApproval = {
+    id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+    order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+  };
+  const reject = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async () => ({ approval }),
+  });
+  const body = document.createElement('div');
+  const handle = mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api: reject.api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  (body.querySelector('[data-testid="order-panel-reject"]') as HTMLButtonElement).click();
+  await settle();
+  expect(reject.calls).toContain('decideApproval:ap1:rejected');
+  expect((body.querySelector('[data-testid="order-panel-approval"]') as HTMLElement).hidden).toBe(true);
+  handle.destroy();
+
+  const failed = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async () => ({ approval }),
+    decideError: true,
+  });
+  const second = document.createElement('div');
+  const secondHandle = mountOrderPanel({ ctx: fakeContext(), body: second, locale: 'zh', api: failed.api, sessionId: 's1' });
+  document.body.append(second);
+  await settle();
+  typeInto(second, 'order-panel-price', '100');
+  typeInto(second, 'order-panel-qty', '1');
+  (second.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  (second.querySelector('[data-testid="order-panel-approve"]') as HTMLButtonElement).click();
+  await settle();
+  expect(second.textContent).toContain('approval-failed');
+  secondHandle.destroy();
+});
+
+it('批准后二次下单失败也显示出来', async () => {
+  const approval: PendingApproval = {
+    id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+    order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+  };
+  let calls = 0;
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async () => {
+      calls += 1;
+      return calls === 1 ? { approval } : { ok: false, code: 'max-order-notional' };
+    },
+  });
+  const body = document.createElement('div');
+  const handle = mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  (body.querySelector('[data-testid="order-panel-approve"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('单笔名义金额');
+  handle.destroy();
+});
+
+it('切标的后重置价格与标的,onChart 重订事件,destroy 清干净', async () => {
+  const ctx = fakeContext();
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  const handle = mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  const before = calls.filter((call) => call === 'readState').length;
+  (ctx as unknown as { symbol: string }).symbol = 'BINANCE:ETHUSDT';
+  (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('market:changed', { symbol: 'BINANCE:ETHUSDT' });
+  await settle();
+  expect(body.textContent).toContain('BINANCE:ETHUSDT');
+  expect(calls.filter((call) => call === 'readState').length).toBeGreaterThan(before);
+  handle.onChart({});
+  await settle();
+  handle.onChart();
+  await settle();
+  handle.destroy();
+  expect(body.querySelector('.dsh-invest-order')).toBeNull();
+});
+
+it('没有 sessionId 时仍然按随手单创建 Manual Run', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls.some((call) => call.startsWith('createRun'))).toBe(true);
+});
+
+it('实盘账户没有会话 Run 时 Manual Run 用 human-approval', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Live', executorId: 'binance', mode: 'live' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  const submit = body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement;
+  submit.click();
+  await settle();
+  submit.click();
+  await settle();
+  expect(calls).toContain('createRun:binance-live:human-approval');
+});
+
+it('英文界面与没有 provider 段的标的也能画出来', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext('FOO'), body, locale: 'en', api });
+  document.body.append(body);
+  await settle();
+  expect(body.textContent).toContain('Trading account');
+  expect(body.textContent).not.toContain('Price (');
+});
+
+it('最新价未知时点按钮不改价格;坏 tick 也不改', async () => {
+  const ctx = fakeContext();
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  (body.querySelector('[data-testid="order-panel-last"]') as HTMLButtonElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  expect((body.querySelector('[data-testid="order-panel-price"]') as HTMLInputElement).value).toBe('');
+  (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('bar', {});
+  (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('bar', { close: 'x' });
+  expect((body.querySelector('[data-testid="order-panel-price"]') as HTMLInputElement).value).toBe('');
+});
+
+it('卖出百分比在没有持仓时给 0', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  (body.querySelector('[data-testid="order-panel-side-sell"]') as HTMLButtonElement).click();
+  (body.querySelector('[data-testid="order-panel-percent-50"]') as HTMLButtonElement).click();
+  expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('0');
+});
+
+it('Manual Run 暂停时恢复', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
+      portfolios: { revision: 1, items: [portfolioOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual', accountIds: ['a1'] })] },
+      runs: [runOf({ id: 'manual-run', accountId: 'a1', portfolioId: 'manual-a1', name: 'Manual', status: 'paused' })],
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls).toContain('resumeRun:manual-run');
+});
+
+it('汇总还没到时百分比按钮不会炸', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const hanging = Object.create(api) as TradingApi;
+  (hanging as unknown as { accountSummary(): Promise<unknown> }).accountSummary = () => new Promise(() => {});
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api: hanging, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  (body.querySelector('[data-testid="order-panel-percent-25"]') as HTMLButtonElement).click();
+  expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('0');
+});
+
+it('切标的时同 symbol 不重读,没有 payload symbol 时按 ctx.symbol', async () => {
+  const ctx = fakeContext();
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const before = calls.filter((call) => call === 'readState').length;
+  (ctx as unknown as { emit(event: string, payload?: unknown): void }).emit('market:changed', {});
+  await settle();
+  expect(calls.filter((call) => call === 'readState').length).toBe(before);
+});
+
+it('抛出字符串时也能显示', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async () => { throw 'boom'; },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('boom');
+});
+
+
+it('标的没有 base/quote 段时标签不写空括号', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext('BINANCE:'), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  expect(body.textContent).not.toContain('价格 (');
+  expect(body.textContent).not.toContain('数量 (');
+});
+
+it('实盘卖出确认按钮写卖出', async () => {
+  const { api } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Live', executorId: 'binance', mode: 'live' })] },
+      runs: [runOf({ id: 'session-run', accountId: 'binance-live', sessionId: 's1', name: 'Live Run', executionMode: 'live', riskMode: 'human-approval' })],
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-side-sell"]') as HTMLButtonElement).click();
+  const submit = body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement;
+  submit.click();
+  await settle();
+  expect(submit.textContent).toContain('确认卖出');
+});
+
+it('可用资金不是有限数时百分比不写进数量', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    summary: { cash: Number.NaN, positionsValue: 0, equity: 0, pnl: 0, dayPnl: 0 },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  (body.querySelector('[data-testid="order-panel-percent-25"]') as HTMLButtonElement).click();
+  expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('');
+});
+
+it('刷新按钮与重新打开面板都重读账户', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  const handle = mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const before = calls.filter((call) => call === 'readState').length;
+  (body.querySelector('[data-testid="order-panel-refresh"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls.filter((call) => call === 'readState').length).toBeGreaterThan(before);
+  const afterRefresh = calls.filter((call) => call === 'readState').length;
+  handle.onOpen();
+  await settle();
+  expect(calls.filter((call) => call === 'readState').length).toBeGreaterThan(afterRefresh);
+  handle.destroy();
+});
+
+
+it('ctx.symbol 为空时从 chart.market 读标的', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext('', 'BINANCE:ETHUSDT'), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  expect(body.textContent).toContain('BINANCE:ETHUSDT');
+  expect(body.textContent).toContain('价格 (USDT)');
+});
+
+it('未知失败码回落到 host 的 message', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async () => { throw Object.assign(new Error('intent.instrumentId is required'), { code: 'bad-args' }); },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('intent.instrumentId is required');
+});
+
+it('刷新时跟着最新的 ctx.symbol 换标的', async () => {
+  const ctx = fakeContext();
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  (ctx as unknown as { symbol: string }).symbol = 'BINANCE:ETHUSDT';
+  (body.querySelector('[data-testid="order-panel-refresh"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('BINANCE:ETHUSDT');
+  expect(body.textContent).toContain('价格 (USDT)');
+});
+
+it('标的晚到时账户跟着 provider 重新默认', async () => {
+  const ctx = fakeContext('');
+  const { api, calls } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [
+        account({ id: 'paper', label: 'Paper' }),
+        account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' }),
+      ] },
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const select = body.querySelector('[data-testid="order-panel-account"]') as HTMLSelectElement;
+  expect(select.value).toBe('paper');
+  (ctx as unknown as { symbol: string }).symbol = 'BINANCE:BTCUSDT';
+  (body.querySelector('[data-testid="order-panel-refresh"]') as HTMLButtonElement).click();
+  await settle();
+  expect(select.value).toBe('binance-test');
+  expect(calls).toContain('accountSummary');
+});
+
+it('用户手动选过账户后,换标的也不覆盖', async () => {
+  const ctx = fakeContext('');
+  const { api } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [
+        account({ id: 'paper', label: 'Paper' }),
+        account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' }),
+      ] },
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const select = body.querySelector('[data-testid="order-panel-account"]') as HTMLSelectElement;
+  select.value = 'paper';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+  (ctx as unknown as { symbol: string }).symbol = 'BINANCE:BTCUSDT';
+  (body.querySelector('[data-testid="order-panel-refresh"]') as HTMLButtonElement).click();
+  await settle();
+  expect(select.value).toBe('paper');
+});
+
+it('没有 provider 账户也没有 Paper 时说明用了哪个账户', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'b1', label: 'Binance Live', executorId: 'binance', mode: 'live' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext('COINBASE:BTC-USD'), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  expect(body.textContent).toContain('先用 Binance Live');
+});
