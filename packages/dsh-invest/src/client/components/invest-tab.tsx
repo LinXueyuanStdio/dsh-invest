@@ -22,6 +22,7 @@ import {
   type ReactElement,
 } from 'react';
 import { NAMESPACE } from '../constants.ts';
+import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
 import type { LocaleSource } from '../locale-source.ts';
 import { setSessionId } from '../session.ts';
@@ -117,7 +118,7 @@ export function InvestTab({
     <InvestErrorBoundary t={kit.t}>
       {shell === undefined
         ? <InvestPage t={kit.t} text={kit.text} settings={settings} />
-        : <ShellBody shell={shell} t={kit.t} />}
+        : <ShellBody shell={shell} t={kit.t} locale={kit.locale} />}
     </InvestErrorBoundary>
   );
 }
@@ -126,6 +127,8 @@ export function InvestTab({
 interface ShellBodyProps {
   shell: Shell;
   t: Translate;
+  /** DSH 当前语言;Vela 贡献的面板文案跟着它,而不是浏览器 navigator。 */
+  locale: LocaleId;
 }
 
 /**
@@ -136,7 +139,7 @@ interface ShellBodyProps {
  * @param props - 壳与翻译函数。
  * @returns 当前页面(或占位)。
  */
-function ShellBody({ shell, t }: ShellBodyProps): ReactElement {
+function ShellBody({ shell, t, locale }: ShellBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(shell.subscribe, shell.getSnapshot, shell.getSnapshot);
   const page = shell.resolvePage(snapshot.path);
 
@@ -163,6 +166,6 @@ function ShellBody({ shell, t }: ShellBodyProps): ReactElement {
        * 是**零入参**注册进路由表的。把翻译函数随渲染传下去,页面就跟界面同一门语言;
        * 不传也不会坏(ChartPage 的 `t` 可选,缺省走默认语言字典)。
        */
-      : createElement(page as ComponentType<{ t: Translate }>, { key: snapshot.path, t }),
+      : createElement(page as ComponentType<{ t: Translate; locale?: LocaleId }>, { key: snapshot.path, t, locale }),
   );
 }

@@ -44,6 +44,7 @@ import { registerChartActions } from '../chart/actions.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
+import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import { getSessionId, getShell, type ReadResult } from '../shell.ts';
 import { pageInvest } from '../invest/page-link.ts';
@@ -56,6 +57,8 @@ import { WorkspaceMenu, type SavedWorkspace } from './workspace-menu.tsx';
 export interface ChartPageProps {
   /** 界面装饰词的翻译函数。 */
   readonly t?: Translate;
+  /** DSH 当前语言;Vela 贡献面(自选/订单/日记)用它,不读 navigator。 */
+  readonly locale?: LocaleId;
 }
 
 /** 能当普通对象用吗。 */
@@ -224,10 +227,12 @@ function documentNote(document: PageDocument, t: Translate): string | undefined 
  * @param props - 见 {@link ChartPageProps}。
  * @returns 框架 + 状态行 + 画布容器。
  */
-export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactElement {
+export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPageProps): ReactElement {
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
+  const localeRef = useRef(pageLocale);
+  localeRef.current = pageLocale;
   const [settings, setSettings] = useState<InvestSettings | undefined>(undefined);
   /** 设置读取失败的原因;对话框据此画一行可重试的说明。 */
   const [settingsError, setSettingsError] = useState<string | undefined>(undefined);
@@ -671,7 +676,7 @@ export function ChartPage({ t = fallbackTranslate }: ChartPageProps): ReactEleme
             });
           },
           locale() {
-            return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+            return localeRef.current ?? (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en');
           },
         });
 

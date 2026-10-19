@@ -430,6 +430,16 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   form.append(sides, types, priceField, qtyField, percents, meta, status, approval, submit);
 
   root.append(head, accountField, accountHint, runEl, form, connect);
+  /*
+   * Vela 的 panel body 自带 8px padding 和它自己的主题底色。下单面板要像 Binance
+   * 一样铺满整列,所以把 body 的内边距/底色接管掉,并给祖先 panel 一个只作用于
+   * 本面板的类(标题栏也跟着变暗)。
+   */
+  options.body.style.padding = '0';
+  options.body.style.background = '#181a20';
+  options.body.style.overflow = 'hidden';
+  const panelShell = options.body.closest('.vela-panel');
+  panelShell?.classList.add('dsh-invest-order-panel');
   options.body.append(root);
 
   /**
@@ -962,6 +972,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       chartDisposers = [];
       stopTimer();
       root.remove();
+      panelShell?.classList.remove('dsh-invest-order-panel');
     },
   };
 }
