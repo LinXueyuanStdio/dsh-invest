@@ -949,11 +949,12 @@ export function installVelaExtensions(): void {
 
   const orders: SidePanelDescriptor = {
     id: VELA_PANELS.orders,
-    title: copy('订单', 'Order Panel'),
+    title: copy('交易', 'Trade'),
     icon: 'dsh-orders',
     order: 11,
-    width: 320,
-    minWidth: 280,
+    width: 380,
+    minWidth: 320,
+    maxWidth: 640,
     resizable: true,
     mount(ctx, body) {
       const panel = mountOrderPanel({

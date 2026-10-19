@@ -852,7 +852,7 @@ it('英文界面与没有 provider 段的标的也能画出来', async () => {
   mountOrderPanel({ ctx: fakeContext('FOO'), body, locale: 'en', api });
   document.body.append(body);
   await settle();
-  expect(body.textContent).toContain('Trading account');
+  expect(body.textContent).toContain('Summary');
   expect(body.textContent).not.toContain('Price (');
 });
 
@@ -1027,7 +1027,7 @@ it('ctx.symbol 为空时从 chart.market 读标的', async () => {
   document.body.append(body);
   await settle();
   expect(body.textContent).toContain('ETH/USDT');
-  expect(body.textContent).toContain('价格');
+  expect(body.textContent).toContain('限价');
   expect(body.textContent).toContain('USDT');
 });
 
@@ -1060,7 +1060,7 @@ it('刷新时跟着最新的 ctx.symbol 换标的', async () => {
   (body.querySelector('[data-testid="order-panel-refresh"]') as HTMLButtonElement).click();
   await settle();
   expect(body.textContent).toContain('ETH/USDT');
-  expect(body.textContent).toContain('价格');
+  expect(body.textContent).toContain('限价');
   expect(body.textContent).toContain('USDT');
 });
 
@@ -1132,4 +1132,70 @@ it('Vela 还没有活动 cell 时也能画出空态', async () => {
   await settle();
   expect((body.querySelector('[data-testid="order-panel-connect"]') as HTMLElement).hidden).toBe(false);
   expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('滑杆按百分比算数量', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    summary: { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 },
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  const range = body.querySelector('[data-testid="order-panel-range"]') as HTMLInputElement;
+  range.value = '50';
+  range.dispatchEvent(new Event('input', { bubbles: true }));
+  expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('5');
+  expect(body.textContent).toContain('50%');
+});
+
+it('齿轮打开交易设置', async () => {
+  let opened = 0;
+  const { api } = fakeApi();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1', openSettings: () => { opened += 1; } });
+  document.body.append(body);
+  (body.querySelector('[data-testid="order-panel-gear"]') as HTMLButtonElement).click();
+  expect(opened).toBe(1);
+});
+
+it('单账户不显示账户下拉,多账户才显示', async () => {
+  const one = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const oneBody = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body: oneBody, locale: 'zh', api: one.api, sessionId: 's1' });
+  document.body.append(oneBody);
+  await settle();
+  expect((oneBody.querySelector('.dsh-invest-order-account-row') as HTMLElement).hidden).toBe(true);
+
+  const many = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [
+      account({ id: 'a1', label: 'Paper' }),
+      account({ id: 'a2', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' }),
+    ] } }),
+  });
+  const manyBody = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body: manyBody, locale: 'zh', api: many.api, sessionId: 's1' });
+  document.body.append(manyBody);
+  await settle();
+  expect((manyBody.querySelector('.dsh-invest-order-account-row') as HTMLElement).hidden).toBe(false);
+});
+
+it('标的还没读到时不发单', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(''), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('还没有读到当前标的');
+  expect(calls.some((call) => call.startsWith('placeOrder'))).toBe(false);
 });

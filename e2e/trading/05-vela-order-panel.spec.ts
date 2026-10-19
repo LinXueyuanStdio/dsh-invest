@@ -22,7 +22,7 @@ test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ pa
   const accountSelect = panel.getByTestId('order-panel-account');
   const connect = panel.getByTestId('order-panel-connect');
   if (await connect.isVisible().catch(() => false)) {
-    await expect(panel).toContainText(/连接交易账户|Connect a trading account/);
+    await expect(panel).toContainText(/连接 Binance|Connect Binance/);
   } else {
     // 全量 E2E 会在同一个工作区里先后跑其它故事，账户可能已经存在。
     await expect(accountSelect).toBeVisible({ timeout: 20_000 });
@@ -32,14 +32,21 @@ test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ pa
   await closeSettings(page);
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await panel.getByTestId('order-panel-refresh').click();
-  await expect(accountSelect).toBeVisible({ timeout: 20_000 });
-  // 其他故事可能已经建了 Binance 账户；这条故事只对刚建的 paper 账户下单。
-  await accountSelect.selectOption(accountId);
+  // 只有一个账户时,面板把它显示在副标题里,没有下拉可切;多账户才出现下拉。
+  if (await accountSelect.isVisible().catch(() => false)) {
+    await accountSelect.selectOption(accountId);
+  }
   await panel.getByTestId('order-panel-price').fill('100');
   await panel.getByTestId('order-panel-qty').fill('1');
   await expect(panel.getByTestId('order-panel-submit')).toBeEnabled({ timeout: 15_000 });
   await panel.getByTestId('order-panel-submit').click();
   await expect(panel.getByTestId('order-panel-status')).toContainText(/订单已提交|Order submitted/, { timeout: 20_000 });
   await page.waitForTimeout(1_000);
+  await panel.locator('.dsh-invest-order-scroll').evaluate((el) => { el.scrollTop = 0; });
+  await page.waitForTimeout(200);
   await page.screenshot({ path: testInfo.outputPath('order-panel-submitted.png'), fullPage: true });
+  // 面板比图表区高:再截一张滚到底部的摘要/提交区。
+  await panel.locator('.dsh-invest-order-scroll').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: testInfo.outputPath('order-panel-summary.png'), fullPage: true });
 });
