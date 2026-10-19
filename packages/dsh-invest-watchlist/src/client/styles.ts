@@ -2761,6 +2761,13 @@ const CSS = `
   cursor: pointer;
 }
 
+.dsh-invest-watchlist-dynamic-source-counts {
+  margin: -6px 0 10px;
+  color: var(--wl-text-mute);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .dsh-invest-watchlist-dynamic-source input {
   accent-color: var(--wl-accent);
 }
