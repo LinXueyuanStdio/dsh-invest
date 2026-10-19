@@ -443,6 +443,18 @@ export const DICT_ZH = {
 
   'trading.error.reconcileFailed': '启动前对账失败，先处理交易所状态。',
 
+  'trading.provider.title': '{provider} 交易',
+  'trading.provider.connected': '已连接',
+  'trading.provider.disconnected': '未连接',
+  'trading.provider.paper.desc': '本地撮合，无需密钥；用于策略演练与下单链路验证。',
+  'trading.provider.binance.desc': '用保存在本工作区的 API Key / Secret 交易 {provider} 现货。',
+  'trading.provider.connect': '连接',
+  'trading.provider.add': '添加账户',
+  'trading.provider.more': '更多提供商按执行器插件接入。',
+  'trading.connect.title': '连接 {provider}',
+  'trading.connect.close': '关闭',
+  'trading.connect.warning': '请为密钥开启交易权限，不要开启提现：可以提现的密钥会被拒绝。',
+
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
   'error.retry': '重试',

@@ -168,8 +168,8 @@ describe('结构与打开', () => {
     render({ trading });
     await click(qa('.dsh-invest-dialog-tab').find((tab) => tab.textContent === '交易账户') ?? null);
     await flush(() => {});
-    expect(q('[data-testid="account-id"]')).not.toBeNull();
-    expect(q('[data-testid="account-create"]').textContent).toBe('创建账户');
+    expect(q('[data-testid="provider-paper"]')).not.toBeNull();
+    expect(q('[data-testid="provider-paper-connect"]').textContent).toContain('连接');
   });
 
   it('取消 / 右上角关闭都调 onClose', async () => {

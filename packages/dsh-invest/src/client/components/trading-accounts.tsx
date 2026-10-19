@@ -1,15 +1,18 @@
 /**
  * 设置对话框里的「交易账户」页。
  *
- * 账户的增删改、连接测试、密钥都集中在这里；交易页只消费账户，不再编辑账户。
+ * 视觉参照 docs/trading 的提供商卡片：每个执行器一张卡（图标、名称、连接状态、
+ * 说明、连接按钮），连接时弹出密钥表单。账户的增删改、测试连接、密钥都在这里；
+ * 交易页只消费账户。
+ *
  * 密钥字段由执行器声明（`ExecutorInfo.credentialFields`），所以不同市场/提供商的
- * 账户表单可以不一样：Binance 是 API Key + API Secret，paper 不需要，未来接入
- * 别的提供商只需在 host 侧声明字段。
+ * 表单可以不一样：Binance 是 API Key + API Secret，paper 不需要。
  *
  * @module dsh-invest/client/components/trading-accounts
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { Bitcoin, Link2, ShieldCheck, Wallet, X } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { DEFAULT_RISK_LIMITS, type CredentialField, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
@@ -23,29 +26,42 @@ export interface TradingAccountsProps {
   readonly onChanged?: () => void;
 }
 
-const PAPER_LIMITS = { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 100_000, maxDailyNotional: 100_000, maxPositionNotional: 100_000 };
+const PAPER_LIMITS = {
+  ...DEFAULT_RISK_LIMITS,
+  symbolAllowlist: ['BTC/USDT'],
+  maxOrderNotional: 100_000,
+  maxDailyNotional: 100_000,
+  maxPositionNotional: 100_000,
+};
 
 /** 密钥字段的当前输入。 */
 type Secrets = Record<string, string>;
 
-/** 某一执行器的密钥字段；没有声明就是空。 */
+/** 某一执行器的密钥字段。 */
 function fieldsOf(executor: ExecutorInfo | undefined): readonly CredentialField[] {
   return executor?.credentialFields ?? [];
 }
 
+/** 执行器的展示名。 */
+function providerName(executorId: string): string {
+  if (executorId === 'paper') return 'Paper';
+  return executorId.charAt(0).toUpperCase() + executorId.slice(1);
+}
+
 /** 表单里的凭据输入；编辑时留空表示不改。 */
-function CredentialInputs({ t, fields, values, onChange, editing }: {
+function CredentialInputs({ t, fields, values, onChange, editing, showHint = true }: {
   t: Translate;
   fields: readonly CredentialField[];
   values: Secrets;
   onChange: (key: string, value: string) => void;
   editing: boolean;
+  showHint?: boolean;
 }): ReactElement | null {
   if (fields.length === 0) return null;
   return (
-    <div className="dsh-invest-trade-form">
+    <div className="dsh-invest-connect-fields">
       {fields.map((field) => (
-        <label key={field.key} className="dsh-invest-trade-field">
+        <label key={field.key} className="dsh-invest-connect-field">
           <span>{field.label}</span>
           <input
             type={field.secret === true ? 'password' : 'text'}
@@ -57,18 +73,17 @@ function CredentialInputs({ t, fields, values, onChange, editing }: {
           />
         </label>
       ))}
-      <p className="dsh-invest-trade-muted">{t('trading.account.secretsNote')}</p>
+      {showHint ? <p className="dsh-invest-connect-hint">{t('trading.account.secretsNote')}</p> : null}
     </div>
   );
 }
 
-/** 一行账户 + 可展开的编辑区。 */
-function AccountRow({ account, t, busy, executors, revision, onTest, onRemove, onSave }: {
+/** 一个已有账户：连接状态、测试、编辑、移除。 */
+function AccountRow({ account, t, busy, executors, onTest, onRemove, onSave }: {
   account: TradingAccount;
   t: Translate;
   busy: boolean;
   executors: readonly ExecutorInfo[];
-  revision: number;
   onTest: () => void;
   onRemove: () => void;
   onSave: (patch: {
@@ -89,8 +104,6 @@ function AccountRow({ account, t, busy, executors, revision, onTest, onRemove, o
   const [credentials, setCredentials] = useState<Secrets>({});
   const executor = executors.find((item) => item.id === executorId);
 
-  useEffect(() => { setMode(account.mode); setExecutorId(account.executorId); }, [account.mode, account.executorId]);
-
   function changeMode(next: TradingAccount['mode']): void {
     setMode(next);
     if (next === 'live') setRisk('human-approval');
@@ -100,18 +113,18 @@ function AccountRow({ account, t, busy, executors, revision, onTest, onRemove, o
   }
 
   return (
-    <li className="dsh-invest-trade-account">
-      <div className="dsh-invest-trade-account-head">
+    <li className="dsh-invest-account-row">
+      <div className="dsh-invest-account-row-head">
         <span>
           {account.label}
-          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {account.executorId}</span>
+          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {account.state ?? '未连接'}</span>
         </span>
         <span className="dsh-invest-trade-actions">
           <button type="button" disabled={busy} onClick={onTest}>{t('trading.account.test')}</button>
           <button type="button" disabled={busy} onClick={onRemove}>{t('trading.account.remove')}</button>
         </span>
       </div>
-      <details className="dsh-invest-trade-limits">
+      <details className="dsh-invest-account-edit">
         <summary>{t('trading.account.edit')}</summary>
         <div className="dsh-invest-trade-form">
           <label className="dsh-invest-trade-field"><span>{t('trading.account.label')}</span>
@@ -129,13 +142,7 @@ function AccountRow({ account, t, busy, executors, revision, onTest, onRemove, o
               {executors.filter((item) => item.modes.includes(mode)).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
             </select>
           </label>
-          <CredentialInputs
-            t={t}
-            fields={fieldsOf(executor)}
-            values={credentials}
-            editing
-            onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }}
-          />
+          <CredentialInputs t={t} fields={fieldsOf(executor)} values={credentials} editing onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
           <label className="dsh-invest-trade-field"><span>{t('trading.account.riskMode')}</span>
             <select aria-label={t('trading.account.riskMode')} value={risk} onChange={(event) => { setRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
               <option value="autonomous">{t('trading.risk.autonomous')}</option>
@@ -162,7 +169,6 @@ function AccountRow({ account, t, busy, executors, revision, onTest, onRemove, o
               credentials,
             });
           }}>{t('trading.account.save')}</button>
-          <input type="hidden" value={revision} readOnly />
         </div>
       </details>
     </li>
@@ -172,7 +178,7 @@ function AccountRow({ account, t, busy, executors, revision, onTest, onRemove, o
 /**
  * 交易账户面板。
  * @param props - 见 {@link TradingAccountsProps}。
- * @returns 面板。
+ * @returns 提供商卡片 + 连接表单。
  */
 export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): ReactElement {
   const [accounts, setAccounts] = useState<readonly TradingAccount[]>([]);
@@ -183,16 +189,12 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
+  const [connect, setConnect] = useState<ExecutorInfo | undefined>(undefined);
   const [id, setId] = useState('');
   const [label, setLabel] = useState('');
   const [mode, setMode] = useState<TradingAccount['mode']>('paper');
-  const [executorId, setExecutorId] = useState('paper');
   const [risk, setRisk] = useState<'autonomous' | 'human-approval'>('autonomous');
-  const [maxOrder, setMaxOrder] = useState(String(PAPER_LIMITS.maxOrderNotional));
-  const [symbols, setSymbols] = useState(PAPER_LIMITS.symbolAllowlist.join(','));
   const [credentials, setCredentials] = useState<Secrets>({});
-
-  const executor = executors.find((item) => item.id === executorId);
 
   const load = useCallback(async (): Promise<void> => {
     if (api === undefined) { setLoading(false); return; }
@@ -203,14 +205,12 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
       setRevision(state.accounts.revision);
       setExecutors(list);
       setError(undefined);
-      const first = list.find((item) => item.modes.includes(mode));
-      if (first !== undefined) setExecutorId((current) => list.some((item) => item.id === current && item.modes.includes(mode)) ? current : first.id);
     } catch (failure) {
       setError(describeError(failure));
     } finally {
       setLoading(false);
     }
-  }, [api, mode]);
+  }, [api]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -230,32 +230,34 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     }
   }
 
-  function changeMode(next: TradingAccount['mode']): void {
-    setMode(next);
+  function openConnect(executor: ExecutorInfo): void {
+    const nextMode = executor.modes.includes('paper') ? 'paper' : executor.modes.includes('testnet') ? 'testnet' : executor.modes[0]!;
+    setConnect(executor);
+    setMode(nextMode);
+    setId('');
+    setLabel('');
     setCredentials({});
-    if (next === 'live') setRisk('human-approval');
-    const compatible = executors.find((item) => item.modes.includes(next));
-    if (compatible !== undefined) setExecutorId(compatible.id);
+    setRisk(nextMode === 'live' ? 'human-approval' : 'autonomous');
+  }
+
+  function closeConnect(): void {
+    setConnect(undefined);
+    setId('');
+    setLabel('');
+    setCredentials({});
   }
 
   function create(event: FormEvent): void {
     event.preventDefault();
     if (id.trim() === '' || label.trim() === '') { setError(t('trading.account.idRequired')); return; }
-    if (!executors.some((item) => item.modes.includes(mode))) { setError(t('trading.account.noExecutor')); return; }
     const input: CreateAccountInput = {
-      id: id.trim(), label: label.trim(), executorId, mode,
+      id: id.trim(), label: label.trim(), executorId: connect!.id, mode,
       balance: 10_000, defaultRiskMode: risk,
       ...(Object.values(credentials).some((value) => value.trim() !== '') ? { credentials } : {}),
-      limits: {
-        ...PAPER_LIMITS,
-        maxOrderNotional: Number(maxOrder) || PAPER_LIMITS.maxOrderNotional,
-        symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
-      },
+      limits: { ...PAPER_LIMITS },
       baseRevision: revision,
     };
-    void perform(() => api!.createAccount(input), t('trading.account.created')).then(() => {
-      setId(''); setLabel(''); setCredentials({});
-    });
+    void perform(() => api!.createAccount(input), t('trading.account.created')).then(closeConnect);
   }
 
   if (api === undefined) {
@@ -268,79 +270,96 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
       {notice === undefined ? null : <p className="dsh-invest-trade-notice">{notice}</p>}
       {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null}
 
-      <ul className="dsh-invest-trade-list">
-        {accounts.map((account) => (
-          <AccountRow
-            key={account.id}
-            account={account}
-            t={t}
-            busy={busy}
-            executors={executors}
-            revision={revision}
-            onTest={() => {
-              void perform(async () => {
-                const result = await api.testAccount(account.id);
-                if (!result.ok) throw new Error(result.message ?? result.code ?? 'probe failed');
-                if (result.state !== 'connected') throw new Error(t('trading.account.notConnected', { state: result.state ?? 'unknown' }));
-              }, t('trading.account.tested'));
-            }}
-            onRemove={() => { void perform(() => api.removeAccount(account.id), t('trading.account.removed')); }}
-            onSave={(patch) => {
-              void perform(() => api.updateAccount(account.id, {
-                label: patch.label,
-                mode: patch.mode,
-                executorId: patch.executorId,
-                defaultRiskMode: patch.defaultRiskMode,
-                limits: patch.limits,
-                ...(Object.values(patch.credentials).some((value) => value.trim() !== '') ? { credentials: patch.credentials } : {}),
-                baseRevision: revision,
-              }), t('trading.account.updated'));
-            }}
-          />
-        ))}
-        {accounts.length === 0 && !loading ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
-      </ul>
+      <div className="dsh-invest-provider-grid">
+        {executors.map((executor) => {
+          const providerAccounts = accounts.filter((account) => account.executorId === executor.id);
+          const connected = providerAccounts.some((account) => account.state === 'connected');
+          const name = providerName(executor.id);
+          return (
+            <section key={executor.id} data-testid={`provider-${executor.id}`} className="dsh-invest-provider-card">
+              <header className="dsh-invest-provider-head">
+                <span className="dsh-invest-provider-icon">{executor.id === 'binance' ? <Bitcoin size={18} aria-hidden="true" /> : <Wallet size={18} aria-hidden="true" />}</span>
+                <span className="dsh-invest-provider-title">{t('trading.provider.title', { provider: name })}</span>
+                <span className={`dsh-invest-provider-status${connected ? ' is-connected' : ''}`}>
+                  <span className="dsh-invest-provider-dot" aria-hidden="true" />
+                  {connected ? t('trading.provider.connected') : t('trading.provider.disconnected')}
+                </span>
+              </header>
+              <div className="dsh-invest-provider-body">
+                <p>{executor.id === 'paper' ? t('trading.provider.paper.desc') : t('trading.provider.binance.desc', { provider: name })}</p>
+                <button data-testid={`provider-${executor.id}-connect`} type="button" disabled={busy} onClick={() => { openConnect(executor); }}>
+                  <Link2 size={14} aria-hidden="true" />
+                  {providerAccounts.length === 0 ? t('trading.provider.connect') : t('trading.provider.add')}
+                </button>
+              </div>
+              {providerAccounts.length === 0 ? null : (
+                <ul className="dsh-invest-provider-accounts">
+                  {providerAccounts.map((account) => (
+                    <AccountRow
+                      key={account.id}
+                      account={account}
+                      t={t}
+                      busy={busy}
+                      executors={executors}
+                      onTest={() => {
+                        void perform(async () => {
+                          const result = await api.testAccount(account.id);
+                          if (!result.ok) throw new Error(result.message ?? result.code ?? 'probe failed');
+                          if (result.state !== 'connected') throw new Error(t('trading.account.notConnected', { state: result.state ?? 'unknown' }));
+                        }, t('trading.account.tested'));
+                      }}
+                      onRemove={() => { void perform(() => api.removeAccount(account.id), t('trading.account.removed')); }}
+                      onSave={(patch) => {
+                        void perform(() => api.updateAccount(account.id, {
+                          label: patch.label,
+                          mode: patch.mode,
+                          executorId: patch.executorId,
+                          defaultRiskMode: patch.defaultRiskMode,
+                          limits: patch.limits,
+                          ...(Object.values(patch.credentials).some((value) => value.trim() !== '') ? { credentials: patch.credentials } : {}),
+                          baseRevision: revision,
+                        }), t('trading.account.updated'));
+                      }}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
+      <p className="dsh-invest-provider-more">{t('trading.provider.more')}</p>
 
-      <form className="dsh-invest-trade-form dsh-invest-trade-account-create" onSubmit={create}>
-        <label className="dsh-invest-trade-field"><span>{t('trading.account.id')}</span>
-          <input data-testid="account-id" aria-label={t('trading.account.id')} value={id} onChange={(event) => { setId(event.target.value); }} />
-        </label>
-        <label className="dsh-invest-trade-field"><span>{t('trading.account.label')}</span>
-          <input data-testid="account-label" aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
-        </label>
-        <label className="dsh-invest-trade-field"><span>{t('trading.account.mode')}</span>
-          <select data-testid="account-mode" aria-label={t('trading.account.mode')} value={mode} onChange={(event) => { changeMode(event.target.value as TradingAccount['mode']); }}>
-            <option value="paper">paper</option>
-            <option value="testnet">testnet</option>
-            <option value="live">live</option>
-          </select>
-        </label>
-        <label className="dsh-invest-trade-field"><span>{t('trading.account.executor')}</span>
-          <select data-testid="account-executor" aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); setCredentials({}); }}>
-            {executors.filter((item) => item.modes.includes(mode)).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-          </select>
-        </label>
-        <CredentialInputs
-          t={t}
-          fields={fieldsOf(executor)}
-          values={credentials}
-          editing={false}
-          onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }}
-        />
-        <label className="dsh-invest-trade-field"><span>{t('trading.account.riskMode')}</span>
-          <select aria-label={t('trading.account.riskMode')} value={risk} onChange={(event) => { setRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
-            <option value="autonomous">{t('trading.risk.autonomous')}</option>
-            <option value="human-approval">{t('trading.risk.human')}</option>
-          </select>
-        </label>
-        <label className="dsh-invest-trade-field"><span>{t('trading.account.maxOrder')}</span>
-          <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
-        </label>
-        <label className="dsh-invest-trade-field"><span>{t('trading.account.symbols')}</span>
-          <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
-        </label>
-        <button data-testid="account-create" type="submit" disabled={busy || !executors.some((item) => item.modes.includes(mode))}>{t('trading.account.create')}</button>
-      </form>
+      {connect === undefined ? null : (
+        <div className="dsh-invest-connect-backdrop" onClick={(event) => { if (event.target === event.currentTarget) closeConnect(); }}>
+          <form className="dsh-invest-trade-form dsh-invest-trade-account-create dsh-invest-connect-modal" role="dialog" aria-modal="true" aria-label={t('trading.connect.title', { provider: providerName(connect.id) })} onSubmit={create}>
+            <header className="dsh-invest-connect-head">
+              <h3>{t('trading.connect.title', { provider: providerName(connect.id) })}</h3>
+              <button type="button" aria-label={t('trading.connect.close')} onClick={closeConnect}><X size={16} aria-hidden="true" /></button>
+            </header>
+            <p className="dsh-invest-connect-note"><ShieldCheck size={14} aria-hidden="true" /> {t('trading.account.secretsNote')}</p>
+            <label className="dsh-invest-connect-field"><span>{t('trading.account.id')}</span>
+              <input data-testid="account-id" aria-label={t('trading.account.id')} value={id} onChange={(event) => { setId(event.target.value); }} />
+            </label>
+            <label className="dsh-invest-connect-field"><span>{t('trading.account.label')}</span>
+              <input data-testid="account-label" aria-label={t('trading.account.label')} value={label} onChange={(event) => { setLabel(event.target.value); }} />
+            </label>
+            <label className="dsh-invest-connect-field"><span>{t('trading.account.mode')}</span>
+              <select data-testid="account-mode" aria-label={t('trading.account.mode')} value={mode} onChange={(event) => {
+                const next = event.target.value as TradingAccount['mode'];
+                setMode(next);
+                if (next === 'live') setRisk('human-approval');
+              }}>
+                {connect.modes.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
+            <p className="dsh-invest-connect-warning">{t('trading.connect.warning')}</p>
+            <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy}>{t('trading.provider.connect')}</button>
+            <button type="button" className="dsh-invest-connect-later" onClick={closeConnect}>{t('trading.connect.close')}</button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
