@@ -743,7 +743,7 @@ describe('trading runtime', () => {
     await expect(runtime.removeAccount('simpos1')).rejects.toThrow('position-open');
   });
 
-  it('refuses to remove an account when positions cannot be read', async () => {
+  it('allows removing an account when positions cannot be read, with an audit note', async () => {
     runtime.executors.register({
       id: 'simbad', modes: ['testnet'],
       async place() { return {}; },
@@ -752,7 +752,8 @@ describe('trading runtime', () => {
     const external = parseAccount({ ...account(), id: 'simbad1', executorId: 'simbad', mode: 'testnet' });
     if (!external.ok) throw new Error(external.message);
     await runtime.accounts.create(external.value, 0);
-    await expect(runtime.removeAccount('simbad1')).rejects.toThrow('position-check-failed');
+    await expect(runtime.removeAccount('simbad1')).resolves.toMatchObject({ revision: expect.any(Number) });
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'account.removed' && entry.unverified === true)).toBe(true);
   });
 
   it('uses an executor snapshot for external account views', async () => {

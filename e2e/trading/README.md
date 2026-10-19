@@ -22,6 +22,7 @@
 | **US-1 从投资进入交易并选择执行器** | 新会话 → 右侧栏「投资」→ 图表右上角设置 → tab「交易账户」→ 看 paper 执行器 → 切 testnet 看 Binance 密钥字段 → 关闭设置 → 图表钱包 → 交易页 | tab `aria-selected=true`；paper 下执行器只有 `paper`、值为 `paper`；切 testnet 后出现唯一 `binance` 且值为 `binance`，`API Key`/`API Secret` 两个输入可见；关闭后交易页有「设置 → 交易账户」说明、没有 `account-create`/`account-id`，仍有创建 Portfolio/Run；`us1-settings-testnet.png`、`us1-trading.png` |
 | **US-2 paper Run 下单闭环** | 设置 → 交易账户建 paper 账户（标的白名单填 `BTC/USDT`）→ 关闭设置 → 图表钱包进交易 → 建 Portfolio → 加账户 → 挂会话 → 建 Run → 启动 → 下多单 → 活动页 | 账户出现在设置列表里（label + id）；Run 事实出现成交数、持仓有 `BTC/USDT 0.001`；活动页有 `order/fill` 证据；`us2-paper-order.png` |
 | **US-3 人工审批** | 设置 → 交易账户建 paper 账户 → 关闭设置 → 进交易 → 建 human-approval Run → 启动 → 下单 → 看到「等待确认」→ 批准 | 下单先暂停在待确认区；批准后变成已提交/成交；活动页有审批记录；`us3-approval.png` |
+| **US-4 testnet 账户与密钥** | 设置 → 交易账户 → testnet / binance → 填 API Key/Secret → 创建 → 移除 | `accounts.json` 不含密钥；`credentials.json` 权限 0600 且含密钥；移除账户后该密钥被清理；`us4-credentials.png` |
 
 每个故事用唯一 id（`unique()` 带时间戳后缀），互不依赖执行顺序；Playwright
 `workers: 1` 因为 DSH 是单进程、单工作区，故事顺序共享同一份 profile/布局。

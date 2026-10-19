@@ -741,12 +741,17 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if ([...runs.values()].some((run) => run.accountId === accountId && run.status !== 'stopped')) {
         throw new Error('run-active');
       }
-      let openPositions: readonly PositionView[];
+      let openPositions: readonly PositionView[] = [];
+      let unverified = false;
       try {
         openPositions = await positionsOfAccount(current);
       } catch {
-        // 读不到交易所持仓时不能删账户,否则可能在仍有仓位时失去管理入口。
-        throw new Error('position-check-failed');
+        /*
+         * 密钥坏了/交易所不可达时也不能把账户锁死在本地:用户需要能删掉一个
+         * 配错的账户。删除只影响本地配置,交易所仓位不会消失;审计里记下这次
+         * 删除是未经核对的。
+         */
+        unverified = true;
       }
       if (openPositions.length > 0) throw new Error('position-open');
       const portfoliosSnapshot = await portfolios.read();
@@ -758,7 +763,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       await secrets.remove(accountId);
       paper.forget(accountId);
       await savePaper();
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, at: now() })}\n`);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, unverified, at: now() })}\n`);
       return result;
     },
 

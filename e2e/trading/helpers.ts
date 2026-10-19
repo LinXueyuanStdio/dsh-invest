@@ -227,6 +227,27 @@ export async function createPaperAccount(
   return id;
 }
 
+/** 在设置里创建一个 testnet Binance 账户（用于验证密钥字段与存储）。 */
+export async function createTestnetBinanceAccount(
+  page: Page,
+  id = unique('e2e-testnet'),
+  apiKey = 'e2e-key',
+  apiSecret = 'e2e-secret',
+): Promise<string> {
+  const accounts = await openTradingAccounts(page);
+  const form = accounts.locator('.dsh-invest-trade-account-create');
+  await form.getByTestId('account-id').fill(id);
+  await form.getByTestId('account-label').fill('E2E Testnet');
+  await form.getByTestId('account-mode').selectOption('testnet');
+  await expect(form.getByTestId('account-executor')).toHaveValue('binance');
+  await form.getByLabel('API Key', { exact: true }).fill(apiKey);
+  await form.getByLabel('API Secret', { exact: true }).fill(apiSecret);
+  await form.getByTestId('account-create').click();
+  const row = accounts.locator('.dsh-invest-trade-account').filter({ hasText: id }).first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  return id;
+}
+
 /** 创建一个 Portfolio。 */
 export async function createPortfolio(page: Page, id = unique('e2e-pf'), name = 'E2E Portfolio'): Promise<string> {
   await page.getByTestId('portfolio-id').fill(id);
