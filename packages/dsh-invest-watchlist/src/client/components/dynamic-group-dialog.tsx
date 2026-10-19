@@ -99,6 +99,19 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     return () => { cancelled = true; };
   }, [props.api, props.scope, sources]);
 
+  const sourceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const candidate of candidates) {
+      const venue = candidate.instrumentId.split(':')[0] ?? '';
+      counts.set(venue, (counts.get(venue) ?? 0) + 1);
+    }
+    return sources.map((id) => ({
+      id,
+      label: DYNAMIC_SOURCES.find((source) => source.id === id)?.label ?? id,
+      count: counts.get(id) ?? 0,
+    }));
+  }, [candidates, sources]);
+
   const grouped = useMemo(() => {
     const map = new Map<string, DynamicModelInfo[]>();
     for (const model of models) {
@@ -233,6 +246,11 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         <p className="dsh-invest-watchlist-dynamic-pool">
           {loading ? t('dynamic.loading') : t('dynamic.pool', { n: candidates.length })}
         </p>
+        {loading ? null : (
+          <p className="dsh-invest-watchlist-dynamic-source-counts" data-testid="dynamic-source-counts">
+            {sourceCounts.map((one) => `${one.label} ${one.count}`).join(' · ')}
+          </p>
+        )}
         {error === undefined ? null : <p className="dsh-invest-watchlist-dynamic-error" role="alert">{error}</p>}
 
         <footer className="dsh-invest-watchlist-dynamic-actions">
