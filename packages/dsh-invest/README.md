@@ -163,6 +163,13 @@ curl http://127.0.0.1:<port>/dsh-invest/watchlist/quotes?ids=cn:600519,cn:000001
 工作区由**服务端**按 `x-dsh-invest-session` 解析（会话 cwd），客户端从不发路径；
 `scope=global` 才读写全局文件。写冲突返回 `409 { code: 'stale-revision', revision }`。
 
+### 图表侧栏
+
+「投资」tab 的 Vela 图表侧栏「自选」读的是**同一份**文档：浏览器用
+`withSessionHeader()` 请求 `/dsh-invest/watchlist`，按 `venue:ticker` 去重后
+列出标的；点击行调用 `ctx.setSymbol(ticker)` 切换图表。读不到时显示可重试错误，
+**没有**硬编码 demo 标的；搜索框只筛当前自选，「搜索全部标的」仍走 Vela 的搜索。
+
 ### 扩展面
 
 host 半用 `ctx.provide('investWatchlist', service)` 提供：

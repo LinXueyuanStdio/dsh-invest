@@ -42,6 +42,7 @@ import {
 } from 'lucide';
 import type { LayoutDefinition } from '@luxalgo/vela/workspace';
 import { registerLayoutPresets } from './layout-presets.ts';
+import { withSessionHeader } from '../session.ts';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
@@ -245,8 +246,47 @@ function replayOf(ctx: WidgetContext): ReplayContext {
   return (ctx as unknown as { replay: ReplayContext }).replay;
 }
 
-/** 常用标的:没有真实 watchlist 后端时先给一个能点的起点。 */
-const WATCH_SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT'] as const;
+/** 自选面板要展示的一只标的。 */
+interface WatchlistSymbol {
+  readonly ticker: string;
+  readonly venue: string;
+  /** Vela 认的完整标的:`VENUE.HOST:TICKER`。 */
+  readonly symbol: string;
+}
+
+/**
+ * 从核心宿主读当前工作区的真实自选。
+ *
+ * 图表页和自选 tab 用的是**同一份** `/dsh-invest/watchlist` 文档:侧栏不再退回
+ * 硬编码 demo 标的,读不到就明确失败,而不是拿一串看起来像自选的东西顶上。
+ * @returns 去重后的标的(保留文档顺序)。
+ */
+async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
+  const response = await fetch('/dsh-invest/watchlist', { headers: withSessionHeader() });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const payload = await response.json() as {
+    document?: { items?: Array<{ instrumentId?: unknown }> };
+  };
+  const items = payload.document?.items;
+  if (!Array.isArray(items)) throw new Error('watchlist response has no document.items');
+  const seen = new Set<string>();
+  const symbols: WatchlistSymbol[] = [];
+  for (const item of items) {
+    const raw = typeof item.instrumentId === 'string' ? item.instrumentId.trim() : '';
+    if (raw === '') continue;
+    const colon = raw.indexOf(':');
+    const ticker = (colon < 0 ? raw : raw.slice(colon + 1)).trim().toUpperCase();
+    if (ticker === '' || seen.has(ticker)) continue;
+    seen.add(ticker);
+    const venue = colon < 0 ? '' : raw.slice(0, colon).replace(/\.host$/i, '').toUpperCase();
+    symbols.push({
+      ticker,
+      venue,
+      symbol: venue === '' ? ticker : `${venue}.HOST:${ticker}`,
+    });
+  }
+  return symbols;
+}
 
 /** 图例里「看源码」要先把源码交给 Pine 面板。 */
 let pendingPineSource: string | undefined;
@@ -800,67 +840,78 @@ export function installVelaExtensions(): void {
     resizable: true,
     mount(ctx, body) {
       panelBody(body);
-      const root = section(copy('自选', 'Watchlist'), copy('来自当前数据源;点击切换标的。', 'From the active data source; click to switch.'));
+      const root = section(copy('自选', 'Watchlist'), copy('来自你的自选；点击切换标的。', 'From your watchlist; click to switch.'));
       const search = el('input', 'dsh-invest-ext-input');
-      search.placeholder = copy('筛选当前列表', 'Filter this list');
+      search.placeholder = copy('筛选自选', 'Filter watchlist');
       search.setAttribute('aria-label', copy('筛选自选', 'Filter watchlist'));
+      const refresh = button(copy('刷新', 'Refresh'), () => { void load(); });
       const picker = button(copy('搜索全部标的', 'Search all symbols'), () => { ctx.openSymbolSearch(); });
       const list = el('div', 'dsh-invest-ext-list');
       const current = el('p', 'dsh-invest-ext-caption');
       const status = statusLine();
-      let symbols: string[] = [];
+      let symbols: WatchlistSymbol[] = [];
+      let loading = false;
 
       const draw = (): void => {
         const query = search.value.trim().toUpperCase();
-        const matches = symbols.filter((symbol) => symbol.includes(query));
+        const matches = symbols.filter((symbol) => symbol.ticker.includes(query));
         list.replaceChildren();
         if (matches.length === 0) {
-          list.append(el('div', 'dsh-invest-ext-empty', copy('当前数据源还没有可用标的。', 'No symbols for this data source.')));
+          const empty = symbols.length === 0
+            ? (loading
+              ? copy('正在读取自选…', 'Loading watchlist…')
+              : copy('自选为空；先在「自选」tab 添加标的。', 'Your watchlist is empty; add symbols in the Watchlist tab.'))
+            : copy('没有匹配的标的。', 'No matching symbols.');
+          list.append(el('div', 'dsh-invest-ext-empty', empty));
         }
-        for (const symbol of matches.slice(0, 50)) {
+        for (const symbol of matches.slice(0, 100)) {
           const row = el('button', 'dsh-invest-ext-list-row');
           row.type = 'button';
-          row.dataset['active'] = String(ctx.symbol.endsWith(symbol));
-          row.append(el('span', 'dsh-invest-ext-title', symbol));
-          if (ctx.symbol.endsWith(symbol)) row.append(el('span', 'dsh-invest-ext-badge', '●'));
-          row.addEventListener('click', () => { ctx.setSymbol(symbol); });
+          const active = ctx.symbol.endsWith(symbol.ticker);
+          row.dataset['active'] = String(active);
+          row.append(el('span', 'dsh-invest-ext-title', symbol.ticker));
+          if (symbol.venue !== '') {
+            row.append(el('span', 'dsh-invest-ext-caption', symbol.venue));
+          }
+          if (active) row.append(el('span', 'dsh-invest-ext-badge', '●'));
+          row.addEventListener('click', () => { ctx.setSymbol(symbol.symbol); });
           list.append(row);
         }
         current.textContent = copy(`当前:${ctx.symbol}`, `Current: ${ctx.symbol}`);
       };
-      search.addEventListener('input', draw);
-      symbols = [...WATCH_SYMBOLS];
-      draw();
-      current.textContent = copy(`正在读取标的列表…当前:${ctx.symbol}`, `Loading symbols… Current: ${ctx.symbol}`);
-      root.append(search, picker, current, status, list);
-      body.append(root);
-      void (async () => {
+
+      const load = async (): Promise<void> => {
+        if (loading) return;
+        loading = true;
+        status.dataset['kind'] = 'info';
+        status.textContent = copy('正在读取自选…', 'Loading watchlist…');
+        draw();
         try {
-          await ctx.chart.data.ready();
-          const resolved = ctx.chart.data.resolve(ctx.symbol);
-          const provider = resolved?.provider;
-          const fromProvider = provider === null || provider === undefined
-            ? []
-            : ctx.chart.data.symbols(provider).map((item) => item.ticker).slice(0, 50);
-          symbols = fromProvider.length > 0 ? fromProvider : [...WATCH_SYMBOLS];
-          if (fromProvider.length === 0) {
-            status.dataset['kind'] = 'error';
-            status.textContent = copy('当前数据源列表为空,先显示常用标的。', 'No provider symbols; showing common symbols.');
-          }
-          draw();
+          symbols = await readWatchlistSymbols();
+          status.dataset['kind'] = symbols.length === 0 ? 'error' : 'ok';
+          status.textContent = symbols.length === 0
+            ? copy('自选为空；先在「自选」tab 添加标的。', 'Your watchlist is empty; add symbols in the Watchlist tab.')
+            : copy(`自选 ${symbols.length} 只`, `${symbols.length} watchlist symbols`);
         } catch (error) {
-          symbols = [...WATCH_SYMBOLS];
-          draw();
+          symbols = [];
           status.dataset['kind'] = 'error';
           status.textContent = copy(
-            `标的列表读取失败:${error instanceof Error ? error.message : String(error)}`,
-            `Could not load symbols: ${error instanceof Error ? error.message : String(error)}`,
+            `自选读取失败：${error instanceof Error ? error.message : String(error)}`,
+            `Could not read watchlist: ${error instanceof Error ? error.message : String(error)}`,
           );
+        } finally {
+          loading = false;
+          draw();
         }
-      })();
+      };
+
+      search.addEventListener('input', draw);
+      root.append(search, refresh, picker, current, status, list);
+      body.append(root);
+      void load();
       return {
         onChart: () => { draw(); },
-        onOpen: () => { search.focus(); },
+        onOpen: () => { void load(); search.focus(); },
       };
     },
   };
