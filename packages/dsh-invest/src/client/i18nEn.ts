@@ -425,6 +425,10 @@ export const DICT_EN = {
 
   'trading.account.notConnected': 'Connection is not ready: {state}',
 
+  'trading.error.positionCheckFailed': 'Cannot read venue positions, so the account cannot be removed.',
+  'trading.error.binanceCredentials': 'Binance API key / secret are not configured.',
+  'trading.error.binanceNotFilled': 'The venue did not fill the order; any remainder was cancelled.',
+
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
   'error.retry': 'Retry',
