@@ -152,6 +152,8 @@ export interface WatchlistSurfaceProps {
   readonly onSelectInstrument?: (instrumentId: string) => void;
   /** 图表页侧栏不显示底部的手动输入行;添加仍走工具栏的 +。 */
   readonly showAddBar?: boolean;
+  /** 图表页侧栏不显示「选中一行查看详情」提示。 */
+  readonly showDetailHint?: boolean;
 }
 
 /** 一个打开着的右键菜单。 */
@@ -1822,10 +1824,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
        * 字都没说。选中后仍交给 DetailPanel(它的内容是详情页自己的事)。
        */
       selectedItem === undefined
-        ? createElement('div', {
-          className: 'dsh-invest-watchlist-detail-hint',
-          'data-testid': 'detail-hint',
-        }, t('surface.selectHint'))
+        ? props.showDetailHint === false
+          ? null
+          : createElement('div', {
+            className: 'dsh-invest-watchlist-detail-hint',
+            'data-testid': 'detail-hint',
+          }, t('surface.selectHint'))
         : createElement(DetailPanel, {
           item: selectedItem,
           ...(selectedQuote === undefined ? {} : { quote: selectedQuote }),
