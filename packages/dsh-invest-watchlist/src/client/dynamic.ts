@@ -36,6 +36,7 @@ export interface DynamicRunInput {
   readonly provider: string;
   readonly model: string;
   readonly sources?: readonly string[];
+  readonly mode?: 'model' | 'rules';
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
   readonly groupId?: string;

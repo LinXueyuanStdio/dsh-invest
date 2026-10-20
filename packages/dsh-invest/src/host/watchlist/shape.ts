@@ -170,6 +170,15 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
     }
     sources = [...new Set(raw.sources as string[])];
   }
+  const mode = raw.mode === undefined ? undefined : raw.mode === 'model' || raw.mode === 'rules'
+    ? raw.mode
+    : undefined;
+  if (raw.mode !== undefined && mode === undefined) return { error: 'dynamic.mode 必须是 model 或 rules' };
+  const filter = raw.filter === undefined ? undefined : typeof raw.filter === 'string' ? raw.filter.slice(0, 500) : undefined;
+  if (raw.filter !== undefined && filter === undefined) return { error: 'dynamic.filter 必须是字符串' };
+  if (mode === 'rules' && (filter === undefined || filter.trim() === '')) {
+    return { error: 'dynamic.mode 为 rules 时 filter 不能为空' };
+  }
   if (typeof raw.autoRefresh !== 'boolean') return { error: 'dynamic.autoRefresh 必须是布尔值' };
   const intervalSec = finite(raw.intervalSec);
   if (intervalSec === undefined || intervalSec < 60 || intervalSec > 30 * 86_400) {
@@ -197,6 +206,8 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
       provider,
       model,
       ...(sources === undefined ? {} : { sources }),
+      ...(mode === undefined ? {} : { mode }),
+      ...(filter === undefined ? {} : { filter }),
       autoRefresh: raw.autoRefresh,
       intervalSec,
       ...(lastRunAt === undefined ? {} : { lastRunAt }),

@@ -533,6 +533,7 @@ describe('名称单元格', () => {
     expect(html).toContain('dsh-invest-watchlist-asset-icon');
     expect(html).toContain('>BTC<');
     expect(html).toContain('BTCUSDT · BINANCE');
+    expect(html).not.toContain('· USDT');
     expect(html.match(/BTCUSDT/g)).toHaveLength(1);
   });
 
@@ -679,7 +680,8 @@ describe('宽度裁列', () => {
     expect(stale).toContain('title="status.stale"');
     expect(stale).toContain('aria-label="status.stale"');
     const live = nameCell(payloadOfQuote({}));
-    expect(live).toContain('dsh-invest-watchlist-row-status is-live');
+    // 实时行不点绿点,状态列已经说了「实时」。
+    expect(live).not.toContain('dsh-invest-watchlist-row-status');
     expect(live).not.toContain('is-stale');
   });
 

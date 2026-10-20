@@ -678,7 +678,6 @@ function gridColumnOf(
           const [name = '', code = '', market = '', status = '', venues = ''] = String(this.value ?? '').split('\u0000');
           const full = code !== '' ? code : name;
           const symbol = shortTickerOf(full);
-          const quote = quoteCurrencyOf(full);
           /*
            * 第一行是短代码(BTC),第二行保留完整代码与市场(BTCUSDT · BINANCE):
            * 既像专业行情表,又不丢 venue/计价货币。name 是标签/行情给的展示名,
@@ -692,9 +691,13 @@ function gridColumnOf(
             ? t('rowMode.venues', { n: venueCount })
             : '';
           const longName = presentation.fullNames && name !== '' && name !== full && name !== symbol ? name : '';
-          const second = joinParts([longName, full === symbol ? '' : full, market, quote, merged]);
+          const second = joinParts([longName, full === symbol ? '' : full, market, merged]);
           const statusWord = status === '' ? '' : t(quoteStatusKey(status as QuoteStatus));
-          const dot = statusWord === ''
+          /*
+           * 实时行不再点绿点:状态列已经写着「实时」,每行一个绿点只是噪音。
+           * 延迟/过期/模拟仍然点,让状态列被裁掉时也看得见。
+           */
+          const dot = statusWord === '' || status === 'live'
             ? ''
             : `<span class="dsh-invest-watchlist-row-status is-${escapeHtml(status)}" role="img"`
               + ` aria-label="${escapeHtml(statusWord)}" title="${escapeHtml(statusWord)}"></span>`;

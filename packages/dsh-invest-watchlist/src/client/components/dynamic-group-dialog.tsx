@@ -37,6 +37,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const { t } = props;
   const [name, setName] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [mode, setMode] = useState<'model' | 'rules'>('model');
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [intervalSec, setIntervalSec] = useState(3_600);
   const [availableSources, setAvailableSources] = useState<readonly DynamicSourceInfo[]>([]);
@@ -47,6 +48,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const [loading, setLoading] = useState(true);
   const [modelLoading, setModelLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'generating' | 'done'>('idle');
   const [error, setError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -107,6 +109,8 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     return () => { cancelled = true; };
   }, [props.api, props.scope, sources]);
 
+  const sourceType = (source: DynamicSourceInfo | undefined): string =>
+    source?.marketType === undefined ? '' : source.marketType.toUpperCase();
   const sourceCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const candidate of candidates) {
@@ -116,6 +120,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     return sources.map((id) => ({
       id,
       label: availableSources.find((source) => source.id === id)?.label ?? id,
+      type: sourceType(availableSources.find((source) => source.id === id)),
       count: counts.get(id) ?? 0,
     }));
   }, [availableSources, candidates, sources]);
@@ -138,6 +143,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     if (sources.length === 0) { setError(t('dynamic.sourcesRequired')); return; }
     if (candidates.length === 0) { setError(t('dynamic.candidatesFailed')); return; }
     setBusy(true);
+    setPhase('generating');
     setError(undefined);
     try {
       const typedName = name.trim();
@@ -147,12 +153,15 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         provider,
         model,
         sources,
+        mode,
         autoRefresh,
         intervalSec,
         candidates,
       });
-      if (!result.ok) { setError(result.message); return; }
+      if (!result.ok) { setPhase('idle'); setError(result.message); return; }
       try { globalThis.localStorage?.setItem(MODEL_STORAGE_KEY, modelKey); } catch { /* 隐私模式 */ }
+      setPhase('done');
+      await new Promise((resolve) => setTimeout(resolve, 450));
       props.onCreated(result.groupId);
     } finally {
       setBusy(false);
@@ -210,6 +219,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
                   }}
                 />
                 <span>{source.label}</span>
+                {source.marketType === undefined ? null : (
+                  <em className="dsh-invest-watchlist-dynamic-source-kind">{sourceType(source)}</em>
+                )}
               </label>
             ))}
             {availableSources.length === 0 && !modelLoading
@@ -217,6 +229,35 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
               : null}
           </div>
         </div>
+
+        <div className="dsh-invest-watchlist-dynamic-field">
+          <span>{t('dynamic.mode')}</span>
+          <div className="dsh-invest-watchlist-dynamic-mode" data-testid="dynamic-mode">
+            <button type="button" data-mode="model" aria-pressed={mode === 'model'}
+              className={mode === 'model' ? 'is-active' : ''}
+              onClick={() => setMode('model')}>{t('dynamic.modeModel')}</button>
+            <button type="button" data-mode="rules" aria-pressed={mode === 'rules'}
+              className={mode === 'rules' ? 'is-active' : ''}
+              onClick={() => setMode('rules')}>{t('dynamic.modeRules')}</button>
+          </div>
+          <span className="dsh-invest-watchlist-dynamic-mode-hint">
+            {mode === 'model' ? t('dynamic.modeModelHint') : t('dynamic.modeRulesHint')}
+          </span>
+        </div>
+
+        {phase === 'idle' ? null : (
+          <ol className="dsh-invest-watchlist-dynamic-steps" data-testid="dynamic-steps">
+            {[
+              [t('dynamic.stepData'), 'is-done', '✓'],
+              [t('dynamic.stepGenerate'), phase === 'done' ? 'is-done' : 'is-active', phase === 'done' ? '✓' : '2'],
+              [t('dynamic.stepDone'), phase === 'done' ? 'is-done' : 'is-pending', phase === 'done' ? '✓' : '3'],
+            ].map(([label, state, mark]) => (
+              <li key={String(label)} className={String(state)}>
+                <span>{String(mark)}</span>{String(label)}
+              </li>
+            ))}
+          </ol>
+        )}
 
         <div className="dsh-invest-watchlist-dynamic-row">
           <label className="dsh-invest-watchlist-dynamic-field">
@@ -260,7 +301,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         </p>
         {loading ? null : (
           <p className="dsh-invest-watchlist-dynamic-source-counts" data-testid="dynamic-source-counts">
-            {sourceCounts.map((one) => `${one.label} ${one.count}`).join(' · ')}
+            {sourceCounts.map((one) => `${one.label} ${one.type} ${one.count}`.replace(/\s+/g, ' ').trim()).join(' · ')}
           </p>
         )}
         {error === undefined ? null : <p className="dsh-invest-watchlist-dynamic-error" role="alert">{error}</p>}

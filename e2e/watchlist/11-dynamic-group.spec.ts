@@ -31,6 +31,10 @@ test.describe('US-11 动态分组入口', () => {
     await expect(dialog.getByTestId('dynamic-source-binance')).toBeChecked();
     await expect(dialog.getByTestId('dynamic-source-coinbase')).not.toBeChecked();
     await expect(dialog.getByTestId('dynamic-source-hyperliquid')).not.toBeChecked();
+    // 数据源带市场类型标签;创建时可选模型/静态覆盖。
+    await expect(dialog.getByTestId('dynamic-source-binance').locator('..')).toContainText('SPOT');
+    await expect(dialog.getByTestId('dynamic-source-hyperliquid').locator('..')).toContainText('PERP');
+    await expect(dialog.getByTestId('dynamic-mode')).toBeVisible();
 
     const model = dialog.getByTestId('dynamic-model');
     await expect(model).toBeVisible({ timeout: 10_000 });
@@ -38,8 +42,12 @@ test.describe('US-11 动态分组入口', () => {
     if (modelOptions === 0) {
       await expect(dialog).toContainText(/没有可用模型|No host model available/);
     }
-    await expect(dialog.locator('.dsh-invest-watchlist-dynamic-pool'))
-      .toContainText(/候选池|real candidates/, { timeout: 25_000 });
+    const pool = dialog.locator('.dsh-invest-watchlist-dynamic-pool');
+    await expect(pool).toContainText(/候选池|real candidates/, { timeout: 25_000 });
+    // 全市场:Binance 现货不止 300 个;直接读按源计数,避免把「截断」当成全量。
+    const counts = await dialog.getByTestId('dynamic-source-counts').innerText();
+    const binanceCount = Number(/Binance SPOT (\d+)/.exec(counts)?.[1] ?? '0');
+    expect(binanceCount).toBeGreaterThan(300);
     await page.screenshot({ path: testInfo.outputPath('us11-dynamic-dialog.png') });
   });
 });

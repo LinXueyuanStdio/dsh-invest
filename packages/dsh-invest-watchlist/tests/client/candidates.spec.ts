@@ -40,6 +40,31 @@ describe('动态候选池', () => {
     expect(empty).toEqual([]);
   });
 
+  it('Binance 全市场一次 24h 快照:不再截到 300', async () => {
+    const symbols = Array.from({ length: 511 }, (_, index) => ({
+      symbol: `C${index}USDT`, baseAsset: `C${index}`, quoteAsset: 'USDT', status: 'TRADING',
+    }));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('ticker/24hr')) {
+        return {
+          ok: true,
+          json: async () => symbols.map((row, index) => ({
+            symbol: row.symbol,
+            lastPrice: String(index + 1),
+            priceChangePercent: '1',
+            quoteVolume: String(1_000_000 - index),
+          })),
+        };
+      }
+      return { ok: true, json: async () => ({ symbols }) };
+    }));
+    const quotes = vi.fn(async () => ({ ok: true as const, quotes: [] }));
+    const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
+    const result = await loadDynamicCandidates({ quotes } as never, 'workspace', ['binance']);
+    expect(result).toHaveLength(511);
+    expect(quotes).not.toHaveBeenCalled();
+  });
+
   it('多选数据源时分别取目录,只保留有真实行情的标的', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (String(url).includes('coinbase.com/products')) {
@@ -61,7 +86,8 @@ describe('动态候选池', () => {
     expect(result.map((one) => one.instrumentId).sort()).toEqual([
       'binance:BTCUSDT', 'coinbase:BTC-USD', 'coinbase:ETH-USD',
     ]);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    // exchangeInfo + products + Binance 24h ticker
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it('quotes 失败时返回空池', async () => {

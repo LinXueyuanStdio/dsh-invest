@@ -13,6 +13,7 @@
  */
 
 import type { DynamicSourceInfo } from '../shared/dynamic.ts';
+import { compileFilter, filterCandidates } from './filter.ts';
 import type {
   WatchlistDocument,
   WatchlistDynamicGroup,
@@ -58,6 +59,7 @@ export interface DynamicRunInput {
   readonly provider: string;
   readonly model: string;
   readonly sources?: readonly string[];
+  readonly mode?: 'model' | 'rules';
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
   readonly groupId?: string;
@@ -210,6 +212,12 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
     }
     sources = [...new Set(body.sources as string[])];
   }
+  const mode = body.mode === undefined
+    ? 'model'
+    : body.mode === 'model' || body.mode === 'rules'
+      ? body.mode
+      : undefined;
+  if (mode === undefined) return { error: 'mode 必须是 model 或 rules' };
   if (typeof body.autoRefresh !== 'boolean') return { error: 'autoRefresh 必须是布尔值' };
   const intervalSec = typeof body.intervalSec === 'number' && Number.isFinite(body.intervalSec)
     ? Math.floor(body.intervalSec)
@@ -242,6 +250,7 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
       provider,
       model,
       sources,
+      mode,
       autoRefresh: body.autoRefresh,
       intervalSec,
       ...(groupId === undefined || groupId === '' ? {} : { groupId }),
@@ -396,11 +405,60 @@ export function dynamicGroup(
       provider: input.provider,
       model: input.model,
       sources: input.sources ?? [],
+      mode: input.mode ?? 'model',
       autoRefresh: input.autoRefresh,
       intervalSec: input.intervalSec,
       ...patch,
     },
   };
+}
+
+/** 让模型生成一条静态过滤表达式。 */
+export async function generateFilter(
+  llm: LlmLike,
+  input: DynamicRunInput,
+): Promise<{ filter: string; name?: string; rationale?: string }> {
+  const system = [
+    'You write a watchlist screen as a restricted filter expression.',
+    'Available fields: price, pct, amount, code, name.',
+    'Allowed operators: > >= < <= == != && || ! and parentheses; string literals use quotes.',
+    'Never use function calls, property access, assignment, or any other syntax.',
+    'Return strictly JSON: {"name":"short group name","filter":"pct > 2 && amount > 50000000","reason":"short rationale"}.',
+    'The name must be concise (2-8 words) and in the user\'s language.',
+  ].join(' ');
+  const user = `USER QUERY:\n${input.prompt}`;
+  let text = '';
+  for await (const chunk of llm.stream({
+    provider: input.provider,
+    model: input.model,
+    system,
+    messages: [{ role: 'user', content: [{ type: 'text', text: user }] }],
+    temperature: 0.2,
+    maxTokens: 400,
+  })) {
+    if (chunk['type'] === 'text-delta' && typeof chunk['text'] === 'string') text += chunk['text'];
+    if (chunk['type'] === 'finish') {
+      const reason = chunk['reason'] as { kind?: string; failure?: { message?: string } } | undefined;
+      if (reason?.kind === 'error' || reason?.kind === 'aborted') {
+        throw new Error(reason.failure?.message ?? `模型结束:${reason.kind}`);
+      }
+    }
+  }
+  const cleaned = text.replace(/```(?:json)?/gi, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('模型没有返回 JSON');
+  let parsed: unknown;
+  try { parsed = JSON.parse(cleaned.slice(start, end + 1)); } catch { throw new Error('模型返回的 JSON 无法解析'); }
+  const record = parsed as Record<string, unknown>;
+  const filter = typeof record.filter === 'string' ? record.filter.trim() : '';
+  if (filter === '') throw new Error('模型没有返回 filter');
+  compileFilter(filter);
+  const name = typeof record.name === 'string'
+    ? record.name.replace(/\s+/g, ' ').trim().slice(0, 32)
+    : '';
+  const rationale = typeof record.reason === 'string' ? record.reason.slice(0, 1_000) : undefined;
+  return { filter, ...(name === '' ? {} : { name }), ...(rationale === undefined ? {} : { rationale }) };
 }
 
 /** 运行一次并写回 group。 */
@@ -417,6 +475,7 @@ export async function runDynamic(
   const groupId = existingGroupId ?? input.groupId ?? dynamicGroupId(now);
   const existing = document.groups.find((group) => group.id === groupId);
   if (existingGroupId !== undefined && existing === undefined) throw new Error('动态分组不存在');
+  const activeMode = existing?.dynamic?.mode ?? input.mode ?? 'model';
   const baseGroup = existing ?? dynamicGroup(
     groupId,
     input.name ?? input.prompt.slice(0, 28),
@@ -437,6 +496,7 @@ export async function runDynamic(
       provider: input.provider,
       model: input.model,
       sources: input.sources ?? [],
+      mode: activeMode,
       autoRefresh: input.autoRefresh,
       intervalSec: input.intervalSec,
       lastRunAt: now,
@@ -444,8 +504,31 @@ export async function runDynamic(
     },
   };
   try {
-    if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
-    const selection = await runSelection(deps.llm, input);
+    let selection: { instruments: string[]; name?: string; rationale?: string; filter?: string };
+    if (activeMode === 'rules') {
+      let filter = existing?.dynamic?.filter;
+      let name: string | undefined;
+      let rationale: string | undefined;
+      if (filter === undefined || filter.trim() === '') {
+        if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
+        const rule = await generateFilter(deps.llm, input);
+        filter = rule.filter;
+        name = rule.name;
+        rationale = rule.rationale;
+      } else {
+        rationale = existing?.dynamic?.rationale;
+      }
+      const matched = filterCandidates(filter, input.candidates);
+      selection = {
+        instruments: matched.map((candidate) => candidate.instrumentId),
+        ...(name === undefined ? {} : { name }),
+        ...(rationale === undefined ? {} : { rationale }),
+        filter,
+      };
+    } else {
+      if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
+      selection = await runSelection(deps.llm, input);
+    }
     const { lastError: _previousError, ...dynamicBase } = running.dynamic!;
     const generatedName = existing === undefined && (input.name === undefined || input.name.trim() === '')
       ? selection.name
@@ -455,6 +538,7 @@ export async function runDynamic(
       ...(generatedName === undefined ? {} : { name: generatedName }),
       dynamic: {
         ...dynamicBase,
+        ...(selection.filter === undefined ? {} : { filter: selection.filter }),
         lastStatus: 'ok',
         lastRunAt: Date.now(),
         ...(selection.rationale === undefined ? {} : { rationale: selection.rationale }),

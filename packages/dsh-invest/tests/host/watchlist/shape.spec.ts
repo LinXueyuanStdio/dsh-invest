@@ -100,6 +100,8 @@ describe('v2 正常形状', () => {
         dynamic: {
           prompt: '24h 成交额前 5',
           sources: ['binance', 'coinbase'],
+          mode: 'rules',
+          filter: 'pct > 2',
           provider: 'deepseek-account',
           model: 'deepseek-flash',
           autoRefresh: true,
@@ -118,6 +120,8 @@ describe('v2 正常形状', () => {
     expect(parsed.doc.groups[0]?.dynamic).toMatchObject({
       prompt: '24h 成交额前 5',
       sources: ['binance', 'coinbase'],
+      mode: 'rules',
+      filter: 'pct > 2',
       autoRefresh: true,
       intervalSec: 3600,
       lastStatus: 'ok',
@@ -153,6 +157,9 @@ describe('v2 正常形状', () => {
     expectInvalid(withDynamic({ ...base, autoRefresh: 'yes' }), 'autoRefresh');
     expectInvalid(withDynamic({ ...base, intervalSec: 30 }), 'intervalSec');
     expectInvalid(withDynamic({ ...base, sources: [] }), 'sources');
+    expectInvalid(withDynamic({ ...base, mode: 'other' }), 'mode');
+    expectInvalid(withDynamic({ ...base, mode: 'rules' }), 'filter');
+    expectInvalid(withDynamic({ ...base, filter: 1 }), 'filter');
     expectInvalid(withDynamic({ ...base, sources: ['binance', 1] }), 'sources');
     expectInvalid(withDynamic({ ...base, intervalSec: 31 * 86_400 }), 'intervalSec');
     expectInvalid(withDynamic({ ...base, lastRunAt: -1 }), 'lastRunAt');

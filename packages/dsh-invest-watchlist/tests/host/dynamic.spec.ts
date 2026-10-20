@@ -111,6 +111,19 @@ describe('动态写入', () => {
     ]);
   });
 
+  it('rules 模式:创建时让模型生成过滤条件,刷新不调模型', async () => {
+    const { service, commits } = fakeService();
+    const llm = fakeLlm('{"name":"高涨幅","filter":"pct >= 2"}');
+    const rules = { ...input, name: undefined, mode: 'rules' as const };
+    const result = await runDynamic({ service, llm, sources: SOURCES }, { kind: 'workspace', workspace: '/w' }, rules);
+    const ops = commits[0] as Array<{ patch: { groups: any[]; items: any[] } }>;
+    const group = ops[0]?.patch.groups.at(-1);
+    expect(group?.name).toBe('高涨幅');
+    expect(group?.dynamic).toMatchObject({ mode: 'rules', filter: 'pct >= 2' });
+    expect(ops[0]?.patch.items.map((item) => item.instrumentId)).toEqual(['binance:ETHUSDT']);
+    expect(result.groupId).toMatch(/^g-dyn-/);
+  });
+
   it('没有填名称时用模型生成的 name', async () => {
     const { service, commits } = fakeService();
     const llm = fakeLlm('{"name":"模型生成的分组","symbols":["binance:BTCUSDT"]}');
@@ -119,6 +132,26 @@ describe('动态写入', () => {
     const ops = commits[0] as Array<{ patch: { groups: any[] } }>;
     expect(ops[0]?.patch.groups.at(-1)?.name).toBe('模型生成的分组');
     expect(result.groupId).toMatch(/^g-dyn-/);
+  });
+
+  it('已有 rules 分组刷新时不调用模型', async () => {
+    const existing = {
+      ...DOC,
+      groups: [{
+        id: 'g-rules', name: '静态', parentId: null, order: 0,
+        dynamic: {
+          prompt: 'p', provider: 'deepseek-account', model: 'deepseek-flash',
+          autoRefresh: false, intervalSec: 3600, mode: 'rules' as const, filter: 'pct > 1',
+          sources: ['binance'],
+        },
+      }],
+      items: [],
+    };
+    const { service } = fakeService(existing);
+    const llm = fakeLlm('{}');
+    const stream = vi.spyOn(llm, 'stream');
+    await runDynamic({ service, llm, sources: SOURCES }, { kind: 'workspace', workspace: '/w' }, input, 'g-rules');
+    expect(stream).not.toHaveBeenCalled();
   });
 
   it('多选数据源写进 group', async () => {
