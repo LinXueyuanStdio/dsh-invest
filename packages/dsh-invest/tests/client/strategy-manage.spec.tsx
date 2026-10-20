@@ -32,6 +32,9 @@ describe('StrategyManage', () => {
     const view = mount(<StrategyManage t={t} api={api({ createPortfolio, addAccountToPortfolio: add, attachPortfolio: attach, createRun })} onOpenRun={open} />);
     await flush(() => {});
     expect(view.text()).toContain('Main');
+    // Run 名与 slug 都不预填一个与用户无关的常量。
+    expect((view.query('[data-testid="run-name"]') as HTMLInputElement).value).toBe('');
+    expect((view.query('[data-testid="run-slug"]') as HTMLInputElement).value).toBe('');
 
     const set = (testid: string, value: string): void => {
       const input = view.query(`[data-testid="${testid}"]`) as HTMLInputElement;
@@ -47,13 +50,12 @@ describe('StrategyManage', () => {
     await flush(() => { (view.query('[data-testid="portfolio-p1-attach"]') as HTMLButtonElement).click(); });
     expect(attach).toHaveBeenCalled();
     await flush(() => {
-      const change = (testid: string, value: string): void => {
-        const input = view.query(`[data-testid="${testid}"]`) as HTMLInputElement;
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      change('run-name', 'Run 2');
-      change('run-slug', '');
+      set('run-name', 'Run 2');
+    });
+    // slug 跟随名字生成,用户不必自己想一个。
+    expect((view.query('[data-testid="run-slug"]') as HTMLInputElement).value).toBe('run-2');
+    await flush(() => {
+      set('run-slug', '');
     });
     await flush(() => {
       const portfolio = view.query('[data-testid="run-portfolio"]') as HTMLSelectElement;
