@@ -37,9 +37,19 @@ export function createHostApproval(approvalService: unknown, agentsService: unkn
   const agents = typeof agentsService === 'object' && agentsService !== null ? agentsService as AgentsLike : {};
 
   return async (request, context?: ActionRunContext) => {
-    const priceText = request.type === 'market'
-      ? `market ~${request.referencePrice ?? '?'}`
-      : `@ ${request.limitPrice ?? '?'}`;
+    /*
+     * 两类需要人确认的意图：一张单、或一次 live 自主运行。措辞在这里拼，
+     * 是因为「人在对话框里读到的那句话」就是这个函数的输出 —— 拼在调用点会
+     * 让同一个问题在两个动作里长出两种说法。
+     */
+    const reason = request.kind === 'run-start'
+      ? `start autonomous ${request.execution} run ${request.runId}`
+      : (() => {
+        const priceText = request.type === 'market'
+          ? `market ~${request.referencePrice ?? '?'}`
+          : `@ ${request.limitPrice ?? '?'}`;
+        return `place ${request.side} ${request.qty} ${request.instrumentId} ${priceText} on run ${request.runId}`;
+      })();
     const sessionId = context?.sessionId;
     if (sessionId === undefined || typeof approval.request !== 'function' || typeof agents.get !== 'function') {
       return 'unavailable';
@@ -52,11 +62,7 @@ export function createHostApproval(approvalService: unknown, agentsService: unkn
     }
     if (agent === undefined || agent === null) return 'unavailable';
     try {
-      const outcome = await approval.request({
-        agent,
-        toolName: 'invest_action',
-        reason: `place ${request.side} ${request.qty} ${request.instrumentId} ${priceText} on run ${request.runId}`,
-      });
+      const outcome = await approval.request({ agent, toolName: 'invest_action', reason });
       return outcomeOf(outcome);
     } catch {
       return 'unavailable';

@@ -56,6 +56,8 @@ import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
+import { registerSettingsActions } from './host/actions/settings.ts';
+import { registerInvestSkill } from './host/skill.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
@@ -1381,6 +1383,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   } catch (error) {
     console.warn(`[dsh-invest] approval 接线失败(人工审批回退为 unavailable):${describeError(error)}`);
   }
+  /*
+   * 交易 playbook 是一个运行时 skill:目录在会话开始时就发给模型,所以「用户说
+   * 帮我交易」这一步之前它就已经知道了流程。没有 skills 服务只是少一份说明书。
+   */
+  try {
+    const skillInjection = ctx.inject(['skills'], (injected) => registerInvestSkill(injected.get('skills')));
+    if (typeof skillInjection === 'object' && skillInjection !== null && typeof skillInjection.dispose === 'function') {
+      disposers.push(() => skillInjection.dispose?.());
+    }
+  } catch (error) {
+    console.warn(`[dsh-invest] skills 接线失败(交易 playbook 未注册):${describeError(error)}`);
+  }
   const tradingRuntimeFor = (root: string): TradingRuntime => {
     const path = join(root, '.dsh-invest');
     let runtime = tradingRuntimes.get(path);
@@ -1484,6 +1498,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     pluginVenues: () => sourceRegistry.venues(),
     venueSignature: () => sourceRegistry.signature(),
   });
+  /*
+   * 设置也是动作面的一部分:用户没配数据源时，agent 要能**看见**缺什么、并把
+   * 补好的那几项写进 settings.json —— 否则「引导用户填写」只能停在嘴上。
+   */
+  ctx.effect(() => registerSettingsActions(hostActions, runtime, {
+    pluginSources: () => sourceRegistry.list(),
+  }), 'dsh-invest: settings actions');
   /*
    * 自选的行情来自宿主真实数据面:与图表共用 settings(activeProvider / 代理 /
    * 启用的 venue)和同一个按根缓存的 HostFeed。`cn:600519` 这类没有对应 venue 的

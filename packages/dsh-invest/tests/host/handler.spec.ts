@@ -297,14 +297,14 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     expect(routes[0]?.kind).toBe('prefix');
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
-    // 一条是交易动作的注册，一条是回测动作的注册，一条是最后那条清理链。
-    expect(cleanups).toHaveLength(3);
+    // 交易动作、设置动作、回测动作各一条,加上最后那条清理链。
+    expect(cleanups).toHaveLength(4);
   });
 
   test('storageDomain 缺席:不登记存储 effect,但 health 里说得出"服务还没到"', () => {
     const { ctx, routes, cleanups } = makeCtx();
     apply(ctx);
-    expect(cleanups).toHaveLength(3);
+    expect(cleanups).toHaveLength(4);
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toEqual({
       state: 'uninitialized',
@@ -331,8 +331,8 @@ describe('apply 的接线', () => {
       },
     });
     apply(ctx);
-    // 交易动作一条 + 回测动作一条 + 路由一条 + 存储一条;顺序是 apply 里的注册顺序。
-    expect(cleanups).toHaveLength(4);
+    // 交易动作 + 设置动作 + 回测动作 + 路由 + 存储;顺序是 apply 里的注册顺序。
+    expect(cleanups).toHaveLength(5);
     // 打开是异步的(inject 回调是同步的,所以不等它 —— 等它会把激活链变成
     // 一个会 pending 的异步边界)。
     await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -343,8 +343,8 @@ describe('apply 的接线', () => {
       storageError: null,
       lastWriteError: null,
     });
-    // cleanups[0] 是交易动作,cleanups[1] 是回测动作,cleanups[2] 才是存储。
-    cleanups[2]?.();
+    // cleanups[0] 交易动作、[1] 设置动作、[2] 回测动作,存储才是 [3]。
+    cleanups[3]?.();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     expect(closed).toBe(1);
   });
@@ -353,7 +353,7 @@ describe('apply 的接线', () => {
     const { ctx, routes, cleanups } = makeCtx({ storageDomain: { open: 1 } });
     expect(() => apply(ctx)).not.toThrow();
     // 形状不符也算"服务在场"⇒ 回调跑了 ⇒ 存储 effect 登记了;打开会降级。
-    expect(cleanups).toHaveLength(4);
+    expect(cleanups).toHaveLength(5);
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toMatchObject({ state: 'unavailable' });
@@ -472,8 +472,8 @@ describe('apply 的接线', () => {
     };
     expect(() => apply(ctx as never)).not.toThrow();
     expect(routes).toHaveLength(1);
-    // 交易动作 + 回测动作 + 路由清理链(存储那条线断了,没有它的 effect)。
-    expect(cleanups).toHaveLength(3);
+    // 交易动作 + 设置动作 + 回测动作 + 路由清理链(存储那条线断了,没有它的 effect)。
+    expect(cleanups).toHaveLength(4);
   });
 
   test('ctx.inject 不可用时 apply 不抛错(只是没有 HTTP 接缝)', () => {

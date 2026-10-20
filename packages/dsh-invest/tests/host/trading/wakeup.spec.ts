@@ -25,6 +25,12 @@ describe('agent wakeup', () => {
     expect(message['role']).toBe('user');
     expect(String((message['content'] as Array<{ text?: string }>)[0]?.text)).toContain('BTC/USDT');
     expect((message['source'] as { kind?: string }).kind).toBe('dsh-invest.signal');
+    // 没有 runId 的消息只能让 agent 去 run.list 里猜是哪一个 Run。
+    expect(String((message['content'] as Array<{ text?: string }>)[0]?.text)).not.toContain('run=');
+    await expect(sink.deliver('s', 'followup', { ...signal, runId: 'run_7f2a' })).resolves.toBe(true);
+    const withRun = String((calls.at(-1)!.input['content'] as Array<{ text?: string }>)[0]?.text);
+    expect(withRun).toContain('run=run_7f2a');
+    expect(withRun).toContain('trade.place');
   });
 
   it('fails closed for missing/broken services', async () => {
