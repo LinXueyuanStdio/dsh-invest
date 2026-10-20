@@ -288,6 +288,25 @@ describe('trading routes', () => {
     await expect(call('/trading/risk-policies', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
 
+  it('summarizes runs by id', async () => {
+    await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
+    await call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'S', slug: 'summaries' } });
+    const runId = created.body.run.id as string;
+    const listed = await call(`/trading/runs/summaries?ids=${runId}`);
+    expect(listed).toMatchObject({ status: 200, body: { summaries: { [runId]: { runId, orders: 0, trades: 0 } } } });
+    await expect(call(`/trading/runs/summaries?ids=${runId}`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/runs/summaries')).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/runs/summaries?ids=,')).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/runs/summaries?ids=${runId}`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+  });
+
+  it('trims run ids and drops empty segments', async () => {
+    const stub = { summarizeRuns: async (ids: readonly string[]) => ({ ids }) } as unknown as TradingRuntime;
+    const listed = await call('/trading/runs/summaries?ids=%20r1%20,%20,r2', { runtime: stub });
+    expect(listed).toMatchObject({ status: 200, body: { summaries: { ids: ['r1', 'r2'] } } });
+  });
+
   it('lists registered executors', async () => {
     await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: [{ id: 'paper', modes: ['paper'], orderTypes: ['limit', 'market'] }] } });
     await expect(call('/trading/executors', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });

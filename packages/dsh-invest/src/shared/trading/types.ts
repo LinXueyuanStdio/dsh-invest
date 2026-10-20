@@ -121,6 +121,22 @@ export interface TradingRun {
   readonly stoppedAt?: number;
 }
 
+/**
+ * 列表/详情页用的 Run 聚合指标。
+ *
+ * 全部是数字而不是可空字段：缺失的数据在 host 侧就是 0（没有推算），界面靠
+ * “有没有这一行”区分“0”与“读不到”。
+ */
+export interface RunSummary {
+  readonly runId: string;
+  readonly pnl: number;
+  readonly pnlPct: number;
+  readonly orders: number;
+  readonly trades: number;
+  readonly fees: number;
+  readonly durationMs: number;
+}
+
 /** 订单方向。 */
 export type OrderSide = 'buy' | 'sell';
 

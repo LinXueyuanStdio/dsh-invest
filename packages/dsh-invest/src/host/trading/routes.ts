@@ -563,6 +563,25 @@ export async function handleTradingRoute(
       return true;
     }
 
+    /*
+     * 必须排在 `/runs/:id` 之前：否则 `summaries` 会被当成一个 runId 去查。
+     * 逗号分隔、允许空格；空段丢掉，全空按缺参数处理。
+     */
+    if (path === '/runs/summaries') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const rawIds = new URL(req.url ?? '/', 'http://localhost').searchParams.get('ids') ?? '';
+      const ids = rawIds.split(',').map((id) => id.trim()).filter((id) => id !== '');
+      if (ids.length === 0) {
+        send(res, 400, { code: 'bad-args', message: 'ids 必填，用逗号分隔。' });
+        return true;
+      }
+      send(res, 200, { summaries: await runtime.summarizeRuns(ids) });
+      return true;
+    }
+
     const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|reconcile))?$/.exec(path);
     if (runMatch !== null) {
       const runId = decodeURIComponent(runMatch[1]!);

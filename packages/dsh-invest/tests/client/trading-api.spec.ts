@@ -140,6 +140,14 @@ it('posts account/portfolio/run and reads the run back', async () => {
     await expect(bad.readRunReport('r1')).rejects.toThrow('缺 report');
   });
 
+  it('reads run summaries for the given ids', async () => {
+    const summary = { runId: 'r1', pnl: 12, pnlPct: 1.2, orders: 1, trades: 1, fees: 0, durationMs: 60000 };
+    const { api, calls } = apiWith({ summaries: { r1: summary } });
+    await expect(api.readRunSummaries?.(['r1', 'r2'])).resolves.toMatchObject({ r1: summary });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/runs/summaries?ids=r1,r2');
+    await expect(apiWith({}).api.readRunSummaries?.(['r1'])).rejects.toThrow('缺 summaries');
+  });
+
   it('reconciles a run', async () => {
     const { api } = apiWith({ result: { ok: true } });
     await expect(api.reconcileRun('r1')).resolves.toEqual({ ok: true });
