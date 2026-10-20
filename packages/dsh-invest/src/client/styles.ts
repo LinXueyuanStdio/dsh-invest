@@ -4133,6 +4133,17 @@ const CSS = `
   .dsh-invest-run-columns {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  /*
+   * 单列时不再让决策/日志面板自己滚:否则滚到面板末尾,滚轮事件会被
+   * overscroll-behavior 吞掉,用户以为整页到底了,其实下面的 Run files 还没看到。
+   * 宽面板的两栏里保留内部滚动,右栏才不会跟着左栏无限变高。
+   */
+  .dsh-invest-decision-feed {
+    max-height: none;
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
 }
 
 /* 六格在窄面板先降到 3 列(两行整齐),再降到 2 列;不是把数字挤没。 */
@@ -5471,6 +5482,36 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
+/*
+ * 文件表与 strategy.md 预览是「一张卡里的一条内容」,不是卡里再套一张圆角小卡:
+ * 卡片自己不再留内边距,头部条与内容都贴到卡片边缘,由外层圆角裁切。
+ */
+.dsh-invest-strategy-flush-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.dsh-invest-strategy-files-card .dsh-invest-strategy-repo-bar {
+  margin: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-strategy-files-card .dsh-invest-strategy-table-wrap {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.dsh-invest-strategy-md-state {
+  padding: 10px 12px;
+}
+
+.dsh-invest-strategy-md-state .dsh-invest-strategy-pending,
+.dsh-invest-strategy-md-state .dsh-invest-strategy-unavailable {
+  padding: 0;
+}
+
 .dsh-invest-card-head {
   display: flex;
   align-items: center;
@@ -5489,17 +5530,27 @@ const CSS = `
   margin-bottom: 7px;
 }
 
-/*
- * Runs 卡片头 = 「Runs 2」+ 右侧工具条。工具条必须靠右(与列表头一致),
- * 而不是紧跟在计数后面把右半张卡留空。
- */
-.dsh-invest-strategy-runs-head {
-  flex-wrap: wrap;
+/* strategy.md 的头是文件条,不是 42px 的卡片标题行:贴边、不另留底距。 */
+.dsh-invest-strategy-md-card .dsh-invest-card-head {
+  margin: 0;
+  padding: 8px 10px;
+  min-height: 0;
 }
 
-.dsh-invest-strategy-runs-head .dsh-invest-strategy-list-tools {
-  flex: 1 1 auto;
-  margin-left: auto;
+/*
+ * Runs 卡片沿用策略列表卡的几何:卡片头与表格拼成同一张卡,表格不再内嵌一层
+ * 带边框/圆角的小卡。Runs 头部用的是同一套 .dsh-invest-strategy-list-head,
+ * 所以标题与工具条的对齐、<=600px 的上下排都跟列表页一致。
+ */
+.dsh-invest-strategy-runs-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  min-width: 0;
+}
+
+.dsh-invest-strategy-runs-card .dsh-invest-strategy-table-wrap {
+  border-radius: 0 0 13px 13px;
 }
 
 .dsh-invest-strategy-card-title {
@@ -5576,7 +5627,7 @@ const CSS = `
 
 .dsh-invest-strategy-file-table th,
 .dsh-invest-strategy-file-table td {
-  padding: 6px 8px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
   text-align: left;
   white-space: nowrap;
@@ -5703,12 +5754,12 @@ const CSS = `
 }
 
 .dsh-invest-strategy-markdown {
-  max-height: 260px;
+  max-height: 280px;
   overflow: auto;
   margin: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 7px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
   background: var(--dsw-alias-bg-layer-2, transparent);
   color: var(--dsw-alias-label-secondary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -5861,6 +5912,19 @@ const CSS = `
 }
 
 /*
+ * 交易页是「固定页面」,直接挂在宿主的 tab body 下,而 tab body 自己 overflow:hidden。
+ * 不在这里开纵向滚动,内容一旦超过视口就既不能滚也看不到底 —— 列表、详情、Run 页
+ * 都靠这一层。legacy 管理页用的是 .dsh-invest-root.dsh-invest-trade-root,由外层
+ * .dsh-invest-root 滚,不套 workspace-page 类,不会被这条命中。
+ */
+.dsh-invest-trade-root.dsh-invest-workspace-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/*
  * 窄面板按「先丢最近的、再丢配置的」降级;名字与动作列不在任何一档里 ——
  * 藏掉它们等于把策略变成只能看不能开。
  *
@@ -5917,20 +5981,6 @@ const CSS = `
     justify-content: flex-start;
   }
 
-  /*
-   * 详情 Runs 头同列表头:标题与计数占一行,工具条整行另起。
-   * 否则半行工具会把「Runs 1」挤到左边、后面的工具又换行,标题被垂直居中到
-   * 两行工具中间。
-   */
-  .dsh-invest-strategy-runs-head {
-    align-items: flex-start;
-  }
-
-  .dsh-invest-strategy-runs-head .dsh-invest-strategy-list-tools {
-    flex-basis: 100%;
-    margin-left: 0;
-  }
-
   /* 动作组在窄栏里落到下一行(header 自己有 flex-wrap),面包屑仍保持一行。 */
   .dsh-invest-workspace-header {
     gap: 6px;
@@ -5970,7 +6020,8 @@ const CSS = `
     display: none;
   }
 
-  .dsh-invest-strategy-card {
+  /* 有内边距的卡片才收紧;flush 卡片的内容本来就贴边,不能再加一层。 */
+  .dsh-invest-strategy-card:not(.dsh-invest-strategy-flush-card) {
     padding: 8px;
   }
 

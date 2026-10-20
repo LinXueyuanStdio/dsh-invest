@@ -162,6 +162,11 @@ describe('交易页容器与列优先级', () => {
     const stack = containerBlock('@container dsh-invest-trade (max-width: 1080px)');
     expect(stack).toContain('.dsh-invest-run-columns');
     expect(stack).toContain('grid-template-columns: minmax(0, 1fr)');
+    // 单列时面板不再自己滚,否则滚轮会被内层吞掉、整页看起来滚不动。
+    expect(stack).toContain('.dsh-invest-decision-feed');
+    expect(stack).toContain('max-height: none');
+    // 交易页是 tab 正文根:自己开纵向滚动,而宿主的 tab body 是 overflow:hidden。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-trade-root\.dsh-invest-workspace-page\s*\{[^}]*overflow-y:\s*auto/);
     const narrow = containerBlock('@container dsh-invest-trade (max-width: 460px)');
     // 日志行改成「时间 + 正文 / kind」两行,而不是把正文压成几个字。
     expect(narrow).toContain('.dsh-invest-trade-log-row');

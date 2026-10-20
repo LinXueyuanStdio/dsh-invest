@@ -118,6 +118,28 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     expect(Math.abs(first!.y - second!.y)).toBeLessThan(4);
     expect(third!.y).toBeGreaterThan(first!.y + 4);
     expect(Math.abs(third!.x - first!.x)).toBeLessThan(4);
+
+    /*
+     * 内容高于视口时必须真的能滚。宿主 tab body 是 overflow:hidden,滚动容器
+     * 只能是交易页自己;滚轮事件也要落在这个容器上,而不是被内层面板吞掉。
+     */
+    const scrollRoot = page.locator('.dsh-invest-trade-root.dsh-invest-workspace-page');
+    const metrics = await scrollRoot.evaluate((node) => ({
+      top: node.scrollTop,
+      height: node.scrollHeight,
+      client: node.clientHeight,
+      overflow: getComputedStyle(node).overflowY,
+    }));
+    expect(metrics.height).toBeGreaterThan(metrics.client);
+    expect(['auto', 'scroll']).toContain(metrics.overflow);
+    await scrollRoot.hover();
+    await page.mouse.wheel(0, 900);
+    await expect.poll(async () => scrollRoot.evaluate((node) => node.scrollTop)).toBeGreaterThan(metrics.top);
+    // 截图证明滚轮之后确实看到了页面下半段,而不只是 scrollTop 变了。
+    await page.screenshot({ path: testInfo.outputPath('us13-run-narrow-scrolled.png') });
+    await scrollRoot.evaluate((node) => { node.scrollTop = 0; });
+    await page.waitForTimeout(200);
+
     await page.screenshot({ path: testInfo.outputPath('us13-run-narrow.png'), fullPage: true });
 
     // 窄栏里的日志:kind 落到第二行,正文仍有宽度。
