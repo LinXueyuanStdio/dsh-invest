@@ -202,6 +202,14 @@ describe('order gate', () => {
     expect(result).toMatchObject({ ok: false, code: 'market-not-allowed-live' });
   });
 
+  it('rejects market when the account is live even if the run is not', async () => {
+    const liveAccount: TradingAccount = { ...account(), executorId: 'binance', mode: 'live' };
+    const result = await gateWith({ orderTypes: ['limit', 'market'], place: async () => ({}) }).place({
+      account: liveAccount, run: run(), intent: marketIntent(), approval: 'allowed-once',
+    });
+    expect(result).toMatchObject({ ok: false, code: 'market-not-allowed-live' });
+  });
+
   it('rejects market when the executor advertises only limit', async () => {
     const result = await gateWith({ orderTypes: ['limit'], place: async () => ({}) }).place({
       account: account(), run: run(), intent: marketIntent(), approval: 'allowed-once',
