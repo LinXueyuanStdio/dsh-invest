@@ -93,6 +93,7 @@ function mountTestShell(
   settingsResponse?: FetchResponseLike,
   settingsImpl?: (init?: FetchInitLike) => FetchResponseLike | Promise<FetchResponseLike>,
   sources: readonly unknown[] = [],
+  sourcesFail = false,
 ): {
   shell: Shell;
   fetchCalls: number;
@@ -107,6 +108,7 @@ function mountTestShell(
       return settingsResponse ?? okSettings();
     }
     if (input.includes('/sources')) {
+      if (sourcesFail) return { ok: false, status: 500, json: async () => ({ message: '注册表不可读' }) };
       return { ok: true, status: 200, json: async () => ({ sources }) };
     }
     const response = responses[Math.min(calls, responses.length - 1)] ?? failed();
@@ -358,19 +360,65 @@ describe('第一行:当前数据源 + 设置入口', () => {
     view.unmount();
   });
 
-  it('设置里当前源是自定义 provider 时,第一行跟着显示它', async () => {
+  it('文档是自定义源、设置还是出厂值:第一行显示它,save 时同步成它', async () => {
+    let put: InvestSettings | undefined;
+    const custom = normalizeSettings({
+      custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars' }],
+    });
     mountTestShell(
       [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI.HOST:BTC' })],
-      okSettings({
-        ...DEFAULT_SETTINGS,
-        activeProvider: 'myapi',
-        custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars', enabled: true, proxy: { mode: 'global', url: '' } }],
-      }),
+      undefined,
+      (init) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          put = JSON.parse(String(init?.body)) as InvestSettings;
+          return okSettings(put);
+        }
+        return okSettings(custom);
+      },
     );
     const view = mount(createElement(ChartPage, { t }));
     await settle();
     expect(view.query('.dsh-invest-chart-provider')?.textContent)
       .toContain('MYAPI.HOST');
+    await flush(async () => {
+      (view.query('.dsh-invest-chart-settings') as HTMLButtonElement).click();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
+    await flush(async () => {
+      footer.at(-1)?.click();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    expect(put?.activeProvider).toBe('myapi');
+    view.unmount();
+  });
+
+  it('文档是内置源、设置还是出厂 binance:save 时同步成文档的源', async () => {
+    let put: InvestSettings | undefined;
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'COINBASE.HOST:BTC-USD' })],
+      undefined,
+      (init) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          put = JSON.parse(String(init?.body)) as InvestSettings;
+          return okSettings(put);
+        }
+        return okSettings(DEFAULT_SETTINGS);
+      },
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    await flush(async () => {
+      (view.query('.dsh-invest-chart-settings') as HTMLButtonElement).click();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
+    await flush(async () => {
+      footer.at(-1)?.click();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    expect(put?.activeProvider).toBe('coinbase');
+    expect(controller().getState().symbol).toBe('COINBASE.HOST:BTC-USD');
     view.unmount();
   });
 });
@@ -977,13 +1025,28 @@ describe('插件 venue', () => {
       [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT.HOST:600519' })],
       undefined,
       undefined,
-      [tencent],
+      [tencent, { id: 'meta-only', label: '元数据源' }],
     );
     const view = mount(createElement(ChartPage, { t }));
     await settle();
 
     expect(providerIdsSeen.at(-1)).toContain('tencent');
     expect(createHostProvider('tencent').info().supportedTimeframes).toEqual(['1', 'D']);
+    view.unmount();
+  });
+
+  it('插件源读取失败:图表照常画,只是少一个 provider', async () => {
+    mountTestShell(
+      [okDocument(DEFAULT_CHART_DOCUMENT)],
+      undefined,
+      undefined,
+      [],
+      true,
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+    expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    expect(controller().getState().symbol).toBe('BINANCE:BTCUSDT');
     view.unmount();
   });
 

@@ -226,11 +226,17 @@ describe('listSources 的 venue 投影', () => {
         },
         { id: 'broken', label: 'Broken', venue: { id: 'broken', timeframes: 'D' } },
         { id: 'no-max', label: 'No max', venue: { id: 'no-max', timeframes: ['D'] } },
+        { id: 'bad-id', label: 'Bad id', venue: { id: 123, timeframes: ['D'] } },
+        { id: 'empty-times', label: 'Empty', venue: { id: 'empty-times', timeframes: [] } },
+        { id: 'mixed', label: 'Mixed', venue: { id: 'mixed', timeframes: [1, 'D', ' '] } },
       ],
     }));
     const sources = await createSettingsApi({ fetchImpl: fetch }).listSources();
     expect(sources[0]?.venue).toEqual({ id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 });
     expect(sources[1]?.venue).toBeUndefined();
     expect(sources[2]?.venue).toEqual({ id: 'no-max', timeframes: ['D'], maxLimit: 0 });
+    expect(sources[3]?.venue).toBeUndefined();
+    expect(sources[4]?.venue).toBeUndefined();
+    expect(sources[5]?.venue).toEqual({ id: 'mixed', timeframes: ['D'], maxLimit: 0 });
   });
 });
