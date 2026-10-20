@@ -130,6 +130,68 @@ test.describe('US-6 策略工作区壳', () => {
     await expect(detail).toContainText('Workspace Run');
     await page.screenshot({ path: testInfo.outputPath('us6-strategy-detail.png'), fullPage: true });
 
+    /*
+     * 详情页的 Runs 表是另一张 11 列的表,不能套用列表的降级规则:640px 正是
+     * 侧栏的真实宽度,而它的 min-width 曾经是 640 —— PnL 就贴在裁切边上。
+     * 这里钉两档:≤720 先丢时间列,≤560 再丢结果列;五列导航始终保留。
+     */
+    const detailDisplay = async (col: string): Promise<string> =>
+      page.locator(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col="${col}"]`).first()
+        .evaluate((cell) => getComputedStyle(cell).display);
+    const resetPanel = async (): Promise<void> => {
+      await tradeRoot.evaluate((root) => {
+        const element = root as HTMLElement;
+        element.style.width = '';
+        element.style.maxWidth = '';
+        element.style.position = '';
+        element.style.left = '';
+        element.style.transform = '';
+        element.style.transformOrigin = '';
+      });
+    };
+
+    for (const width of [640, 560]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await fitPanel(width)).toBe(width);
+      const hidden = {
+        started: await detailDisplay('started') === 'none',
+        duration: await detailDisplay('duration') === 'none',
+        session: await detailDisplay('session') === 'none',
+        pnl: await detailDisplay('pnl') === 'none',
+        orders: await detailDisplay('orders') === 'none',
+        trades: await detailDisplay('trades') === 'none',
+      };
+      expect(hidden, `detail runs @panel ${width}`).toEqual(width <= 560
+        ? { started: true, duration: true, session: true, pnl: true, orders: true, trades: true }
+        : { started: true, duration: true, session: true, pnl: false, orders: false, trades: false });
+      // Run/状态/类型/账户/风险是导航列:任何一档都不能被藏掉。
+      for (const col of ['name', 'status', 'type', 'accounts', 'risk']) {
+        expect(await detailDisplay(col), `${col} @panel ${width}`).not.toBe('none');
+      }
+      // 表格的横向溢出必须被表卡自己吸收:页面不出现第二条滚动条,卡片也不被撑破。
+      const wrap = page.locator('.dsh-invest-strategy-detail .dsh-invest-strategy-table-wrap').first();
+      const overflow = await wrap.evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
+      expect(overflow.scrollWidth, `table overflow @panel ${width}`).toBeLessThanOrEqual(overflow.clientWidth + 1);
+      const pageWidth = await tradeRoot.evaluate((root) => ({ scrollWidth: root.scrollWidth, clientWidth: root.clientWidth }));
+      expect(pageWidth.scrollWidth, `page overflow @panel ${width}`).toBeLessThanOrEqual(pageWidth.clientWidth + 1);
+      if (width > 560) {
+        // 640 时 PnL 既可见,也完整落在表卡里(不是被裁到一半)。
+        const pnl = page.locator('.dsh-invest-strategy-detail [data-col="pnl"]').last();
+        await expect(pnl).toBeVisible();
+        const pnlBox = await pnl.boundingBox();
+        const wrapBox = await wrap.boundingBox();
+        expect(pnlBox).not.toBeNull();
+        expect(wrapBox).not.toBeNull();
+        expect(pnlBox!.x).toBeGreaterThanOrEqual(wrapBox!.x - 1);
+        expect(pnlBox!.x + pnlBox!.width).toBeLessThanOrEqual(wrapBox!.x + wrapBox!.width + 1);
+      }
+      await page.screenshot({ path: testInfo.outputPath(`us6-detail-${width}-runs.png`), fullPage: true });
+    }
+    // 还原容器/视口:后面的 Run 页按真实侧栏宽度渲染。
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await resetPanel();
+    await page.waitForTimeout(250);
+
     await detail.locator('tbody button.dsh-invest-strategy-link').first().click();
     const runRoot = page.locator('.dsh-invest-trade-root');
     await expect(runRoot).toBeVisible({ timeout: 15_000 });

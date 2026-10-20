@@ -251,6 +251,10 @@ export const DICT_EN = {
   'trading.strategy.hardLimitOrder': 'Order {value}',
   'trading.strategy.hardLimitDaily': 'Daily {value}',
   'trading.strategy.allowlist': 'Allowlist {list}',
+  'trading.strategy.editTitle': 'Edit strategy.md',
+  'trading.strategy.closeEditor': 'Close editor',
+  'trading.strategy.cancel': 'Cancel',
+  'trading.strategy.save': 'Save',
 
   'trading.strategies.count': '{count} strategies · {runs} runs',
   'trading.strategies.empty': 'No strategies yet.',
@@ -508,6 +512,7 @@ export const DICT_EN = {
   'trading.account.cash': 'Cash',
   'trading.account.equity': 'Equity',
   'trading.account.pnl': 'PnL',
+  'trading.account.factsError': 'Could not read account equity and positions: {message}',
 
   'activity.runAudit': 'Run audit',
 

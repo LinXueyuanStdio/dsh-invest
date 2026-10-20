@@ -282,6 +282,12 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [busy, setBusy] = useState(false);
   const [positions, setPositions] = useState<readonly PositionView[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
+  /*
+   * 账户事实(权益/持仓)的读取失败单独记:表与 KPI 是同一对请求的产物,失败时
+   * 该画「读不到 + 重试」,而不是把空数组画成「这个账户没有持仓」。
+   */
+  const [factsError, setFactsError] = useState<string | undefined>(undefined);
+  const [factsAttempt, setFactsAttempt] = useState(0);
   const [report, setReport] = useState<Record<string, unknown> | undefined>(undefined);
   const [transactions, setTransactions] = useState<readonly Record<string, unknown>[]>([]);
   const [events, setEvents] = useState<readonly Record<string, unknown>[]>([]);
@@ -339,17 +345,33 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     if (run.kind === 'backtest') {
       setPositions([]);
       setSummary(undefined);
+      setFactsError(undefined);
       return undefined;
     }
     let cancelled = false;
+    // 重试/刷新时先收起上一条错误:否则读成功了还挂着旧失败说明。
+    setFactsError(undefined);
     void Promise.all([
       client.accountPositions(run.accountId),
       client.accountSummary(run.accountId),
     ]).then(([nextPositions, nextSummary]) => {
       if (!cancelled) { setPositions(nextPositions); setSummary(nextSummary); }
-    }).catch(() => { if (!cancelled) { setPositions([]); setSummary(undefined); } });
+    }).catch((caught: unknown) => {
+      if (cancelled) return;
+      /*
+       * 不把 [] 当成结果:那是「账户没有持仓」,而这里的事实是「没读到」。数字
+       * 一并退回未定义(KPI 画 —),免得拿成交前的旧权益冒充成交后的。
+       */
+      setPositions([]);
+      setSummary(undefined);
+      setFactsError(messageOf(caught, t));
+    });
     return () => { cancelled = true; };
-  }, [client, run?.accountId, run?.kind, runId]);
+    /*
+     * `factsNonce` 是成交/审批/熔断后的重读信号:没有它,下单成功后这一页会一直
+     * 显示成交前的权益与持仓。`factsAttempt` 只服务上面那条「重试」。
+     */
+  }, [client, run?.accountId, run?.kind, runId, factsNonce, factsAttempt, t]);
 
   useEffect(() => {
     if (client === undefined) return undefined;
@@ -590,48 +612,57 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               <section className="dsh-invest-run-card">
                 <div className="dsh-invest-card-head dsh-invest-run-card-head">
                   <h3>{t('trading.positions')}</h3>
-                  <span className="dsh-invest-run-card-count">{positions.length}</span>
+                  {/* 读失败时计数也是「不知道」,不能画成 0 条持仓。 */}
+                  <span className="dsh-invest-run-card-count">{factsError === undefined ? positions.length : MISSING}</span>
                 </div>
                 {/*
                   * 七列都 nowrap,窄侧栏里必须让表格自己横向滚动,否则会把卡片撑破
                   * 或把数字裁掉(设计稿的 table-wrap 是同一个处理)。
                   */}
-                <div className="dsh-invest-run-table-wrap">
-                  <table className="dsh-invest-run-table dsh-invest-position-table">
-                    <thead>
-                      <tr>
-                        <th data-col="symbol">{t('trading.instrument')}</th>
-                        <th data-col="side">{t('trading.side')}</th>
-                        <th data-col="qty">{t('trading.qty')}</th>
-                        <th data-col="avg">{t('trading.avgPrice')}</th>
-                        <th data-col="mark">{t('trading.markPrice')}</th>
-                        <th data-col="upnl">{t('trading.upnl')}</th>
-                        <th data-col="notional">{t('trading.notional')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {positions.map((position) => {
-                        const upnl = (position.markPrice - position.avgPrice) * position.qty;
-                        return (
-                          <tr key={position.instrumentId}>
-                            <td data-col="symbol">{position.instrumentId}</td>
-                            <td data-col="side">
-                              <span className="dsh-invest-position-side" data-side={position.qty < 0 ? 'short' : 'long'}>
-                                {t(position.qty < 0 ? 'trading.position.short' : 'trading.position.long')}
-                              </span>
-                            </td>
-                            <td data-col="qty">{quantityOf(position.qty)}</td>
-                            <td data-col="avg">{formatMoney(position.avgPrice)}</td>
-                            <td data-col="mark">{formatMoney(position.markPrice)}</td>
-                            <td data-col="upnl" data-tone={pnlTone(upnl)}>{formatSignedMoney(upnl)}</td>
-                            <td data-col="notional">{formatMoney(position.notional)}</td>
-                          </tr>
-                        );
-                      })}
-                      {positions.length === 0 ? <tr><td colSpan={7} className="dsh-invest-trade-muted">{t('trading.positions.empty')}</td></tr> : null}
-                    </tbody>
-                  </table>
-                </div>
+                {factsError === undefined ? null : (
+                  <div className="dsh-invest-run-files-error" data-testid="run-facts-error">
+                    <p className="dsh-invest-trade-muted" role="alert">{t('trading.account.factsError', { message: factsError })}</p>
+                    <button type="button" data-testid="run-facts-retry" onClick={() => { setFactsAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
+                  </div>
+                )}
+                {factsError === undefined ? (
+                  <div className="dsh-invest-run-table-wrap">
+                    <table className="dsh-invest-run-table dsh-invest-position-table">
+                      <thead>
+                        <tr>
+                          <th data-col="symbol">{t('trading.instrument')}</th>
+                          <th data-col="side">{t('trading.side')}</th>
+                          <th data-col="qty">{t('trading.qty')}</th>
+                          <th data-col="avg">{t('trading.avgPrice')}</th>
+                          <th data-col="mark">{t('trading.markPrice')}</th>
+                          <th data-col="upnl">{t('trading.upnl')}</th>
+                          <th data-col="notional">{t('trading.notional')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {positions.map((position) => {
+                          const upnl = (position.markPrice - position.avgPrice) * position.qty;
+                          return (
+                            <tr key={position.instrumentId}>
+                              <td data-col="symbol">{position.instrumentId}</td>
+                              <td data-col="side">
+                                <span className="dsh-invest-position-side" data-side={position.qty < 0 ? 'short' : 'long'}>
+                                  {t(position.qty < 0 ? 'trading.position.short' : 'trading.position.long')}
+                                </span>
+                              </td>
+                              <td data-col="qty">{quantityOf(position.qty)}</td>
+                              <td data-col="avg">{formatMoney(position.avgPrice)}</td>
+                              <td data-col="mark">{formatMoney(position.markPrice)}</td>
+                              <td data-col="upnl" data-tone={pnlTone(upnl)}>{formatSignedMoney(upnl)}</td>
+                              <td data-col="notional">{formatMoney(position.notional)}</td>
+                            </tr>
+                          );
+                        })}
+                        {positions.length === 0 ? <tr><td colSpan={7} className="dsh-invest-trade-muted">{t('trading.positions.empty')}</td></tr> : null}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
               </section>
 
               <section className="dsh-invest-run-card">

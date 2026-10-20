@@ -4,14 +4,19 @@
  * 保存前不做“看起来像策略”的校验 —— 正文是用户/Agent 的自由文本;只拒绝空文件和
  * host 返回的错误。保存成功后把新正文交回调用方,避免详情页显示旧内容。
  *
+ * 关闭语义与创建向导一致:Esc 与遮罩点击都能关,但**保存请求在飞的时候不关** ——
+ * 关掉既看不到失败原因,成功回调也会落在一个已卸载的组件上。
+ *
  * @module dsh-invest/client/components/strategy-editor
  */
 
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
+import { messageOf } from '../trading-errors.ts';
+import { useFocusTrap } from './focus-trap.ts';
 
 /** 入参。 */
 export interface StrategyEditorProps {
@@ -32,6 +37,9 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrap(overlayRef);
 
   useEffect(() => {
     if (api.readStrategyDocument === undefined) { setLoading(false); return undefined; }
@@ -39,10 +47,20 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
     void api.readStrategyDocument(strategyId).then((doc) => {
       if (!cancelled) { setMarkdown(doc.markdown); setLoading(false); }
     }).catch((caught: unknown) => {
-      if (!cancelled) { setError(caught instanceof Error ? caught.message : String(caught)); setLoading(false); }
+      if (!cancelled) { setError(messageOf(caught, t)); setLoading(false); }
     });
     return () => { cancelled = true; };
-  }, [api, strategyId]);
+  }, [api, strategyId, t]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      if (busy) return;
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [busy, onClose]);
 
   async function save(): Promise<void> {
     /* v8 ignore next -- 保存按钮在没有 writer 时是 disabled。 */
@@ -54,7 +72,7 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
       onSaved?.(saved.markdown);
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(messageOf(caught, t));
     } finally {
       setBusy(false);
     }
@@ -65,7 +83,14 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
    * 留在树里,编辑器的遮罩只盖住侧栏那一栏。
    */
   return createPortal(
-    <div className="dsh-invest-backtest-overlay" role="dialog" aria-modal="true" aria-label={t('trading.strategy.editTitle')}>
+    <div
+      ref={overlayRef}
+      className="dsh-invest-backtest-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('trading.strategy.editTitle')}
+      onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}
+    >
       <section className="dsh-invest-backtest-card dsh-invest-editor-card">
         <header>
           <h2>{t('trading.strategy.editTitle')}</h2>

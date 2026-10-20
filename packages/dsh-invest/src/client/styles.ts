@@ -5092,10 +5092,24 @@ const CSS = `
 /*
  * 窄面板按「先丢最近的、再丢配置的」降级;名字与动作列不在任何一档里 ——
  * 藏掉它们等于把策略变成只能看不能开。
+ *
+ * 详情页的 Runs 表有 11 列,是同一张 .dsh-invest-strategy-table 的另一个实例:
+ * 它的优先级单独写(先丢「之后才看」的时间列,再丢结果列),因为列集合不同,
+ * 列表那两档的 last/sources 在这里根本不存在。
  */
 @container dsh-invest-trade (max-width: 720px) {
-  .dsh-invest-strategy-table [data-col='last'],
-  .dsh-invest-strategy-table [data-col='sources'] {
+  .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='last'],
+  .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='sources'] {
+    display: none;
+  }
+
+  /*
+   * 详情 Runs:启动时间/时长/会话先走。启动时间已由身份条回答、时长与会话是
+   * 追查用的,不是「这条 Run 怎么样」的结论;PnL 与订单/成交数留到下一档。
+   */
+  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='started'],
+  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='duration'],
+  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='session'] {
     display: none;
   }
 
@@ -5106,10 +5120,26 @@ const CSS = `
 }
 
 @container dsh-invest-trade (max-width: 560px) {
-  .dsh-invest-strategy-table [data-col='accounts'],
-  .dsh-invest-strategy-table [data-col='risk'] {
+  .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts'],
+  .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='risk'] {
     display: none;
   }
+
+  /* 再窄一档才丢结果列;Run/状态/类型/账户/风险这五列是导航,任何宽度都在。 */
+  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='pnl'],
+  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='orders'],
+  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='trades'] {
+    display: none;
+  }
+}
+
+/*
+ * 列表的 640px 是「宽面板下别把列挤扁」的下限;详情卡片比列表窄,照搬它会让
+ * wrap 一开屏就横向滚动,把 PnL 顶到裁切边上。详情表的列宽由内容(nowrap)决定,
+ * 窄档丢列后自然收得下。
+ */
+.dsh-invest-strategy-detail .dsh-invest-strategy-table {
+  min-width: 0;
 }
 
 /* 动作列贴右:表格横向滚动时,Run 按钮不能被滚出可视区(要有背景才盖得住滚过去的内容)。 */

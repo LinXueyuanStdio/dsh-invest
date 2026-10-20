@@ -247,6 +247,10 @@ export const DICT_ZH = {
   'trading.strategy.hardLimitOrder': '单笔 {value}',
   'trading.strategy.hardLimitDaily': '单日 {value}',
   'trading.strategy.allowlist': '白名单 {list}',
+  'trading.strategy.editTitle': '编辑 strategy.md',
+  'trading.strategy.closeEditor': '关闭编辑器',
+  'trading.strategy.cancel': '取消',
+  'trading.strategy.save': '保存',
 
   'trading.strategies.count': '{count} 个策略 · {runs} 条 Run',
   'trading.strategies.empty': '还没有策略。',
@@ -470,6 +474,7 @@ export const DICT_ZH = {
   'trading.account.cash': '现金',
   'trading.account.equity': '权益',
   'trading.account.pnl': '盈亏',
+  'trading.account.factsError': '账户权益与持仓读取失败:{message}',
 
   'activity.runAudit': 'Run 审计',
 
