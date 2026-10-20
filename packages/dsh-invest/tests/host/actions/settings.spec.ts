@@ -17,7 +17,12 @@ let dispose: () => void;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-settings-actions-'));
-  runtime = createInvestRuntime({ resolveRoot: async () => root, currentVersion: '0.0.0-test' });
+  runtime = createInvestRuntime({
+    resolveRoot: async () => root,
+    currentVersion: '0.0.0-test',
+    // 更新检查会出网：给一个明确的失败，让它走「可读的失败结果」那条路。
+    fetchImpl: (async () => { throw new Error('offline'); }) as unknown as typeof fetch,
+  });
   registry = createActionRegistry();
   dispose = registerSettingsActions(registry, runtime, {
     pluginSources: () => [{
@@ -85,6 +90,12 @@ describe('settings actions', () => {
     const before = await runtime.read();
     await expect(broker.dispatch('source.configure', { id: 'mine', active: false }, { cwd: root })).resolves.toMatchObject({ ok: true });
     expect((await runtime.read()).custom).toEqual(before.custom);
+  });
+
+  it('更新检查也读得到（失败是可读结果，不是异常）', async () => {
+    const result = await broker.dispatch('update.check', {}, { cwd: root });
+    expect(result).toMatchObject({ ok: true });
+    expect((result as { result: { current: string } }).result.current).toBe('0.0.0-test');
   });
 
   it('列数据源：内置在前、插件在后', async () => {

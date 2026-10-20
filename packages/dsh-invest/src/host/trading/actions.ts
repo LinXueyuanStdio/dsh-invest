@@ -817,15 +817,28 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
 
   /*
-   * ── 审批：只读。
+   * ── 审批：能看、能撤，不能批。
    *
    * 批准/拒绝**刻意不是动作**。风控配置要求人类审批时，结论只能由人在 `ctx.approval`
    * 的对话里给；把 decide 开成动作，等于让 agent 自己盖章，这道门就不再是门。
-   * agent 能看队列（知道在等谁、等了多久），不能替人回答。
+   * 撤销（cancel）方向相反：它只会让一张单不发生，撤不回任何已经给出的同意。
    */
   add({
     name: 'approval.list', side: 'host', title: '列出待审批订单', idempotency: 'pure', args: { type: 'object' },
     run: async (_args, context) => (await runtime(context)).approvals.list(),
+  });
+  add({
+    name: 'approval.cancel', side: 'host', title: '撤掉一张待审批订单（不是批准）', idempotency: 'mutable',
+    args: { type: 'object', required: ['approvalId'], properties: { approvalId: { type: 'string' } } },
+    run: async (args, context) => {
+      const approvalId = (args as { approvalId: string }).approvalId;
+      const rt = await runtime(context);
+      const entry = rt.approvals.list().find((item) => item.id === approvalId);
+      if (entry === undefined) return false;
+      const denied = operatorFailure(rt, entry.runId, context);
+      if (denied !== undefined) return denied;
+      return rt.approvals.cancel(approvalId);
+    },
   });
 
   /* ── 保护单 ───────────────────────────────────────────────────────── */

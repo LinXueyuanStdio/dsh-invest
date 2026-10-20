@@ -255,11 +255,26 @@ describe('审批：唯一必须人做的事', () => {
       order: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 },
     });
     await expect(broker.dispatch('approval.list', {}, {})).resolves.toMatchObject({ ok: true, result: [{ id: opened.id }] });
-    // 决定权不在动作面上：连名字都没有。
+    // 决定权不在动作面上：连名字都没有。撤销是反方向，必须在。
     const names = broker.manifest().actions.map((action) => action.name);
     expect(names).toContain('approval.list');
     expect(names).not.toContain('approval.decide');
-    expect(names).not.toContain('approval.cancel');
+    expect(names).toContain('approval.cancel');
+  });
+
+  it('撤销是反方向：agent 撤得掉自己的待审批单', async () => {
+    const id = await strategyOnSession();
+    const runId = await runningRun(id, 's1', 'human-approval');
+    const opened = runtime.approvals.open({
+      runId, summary: 'buy 0.01 BTC/USDT',
+      order: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 },
+    });
+    await expect(broker.dispatch('approval.cancel', { approvalId: opened.id }, { sessionId: 'other' })).resolves.toMatchObject({
+      ok: true, result: { ok: false, code: 'not-operator' },
+    });
+    await expect(broker.dispatch('approval.cancel', { approvalId: opened.id }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: true });
+    await expect(broker.dispatch('approval.cancel', { approvalId: opened.id }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: false });
+    await expect(broker.dispatch('approval.cancel', { approvalId: 'gone' }, {})).resolves.toMatchObject({ ok: true, result: false });
   });
 
   it('human-approval 的订单不能靠参数自批，没有人的结论就 fail closed', async () => {
