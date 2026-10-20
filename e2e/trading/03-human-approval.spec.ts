@@ -8,8 +8,8 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
-  enterTrading, openActivity, openTrading, selectRun, startRun, unique,
+  acknowledgeManualRisk, addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
+  enterTrading, openActivity, openManualOrder, openTrading, selectRun, startRun, unique,
 } from './helpers.ts';
 
 test.describe('US-3 人工审批', () => {
@@ -25,8 +25,12 @@ test.describe('US-3 人工审批', () => {
     await startRun(page);
     await selectRun(page, 'E2E Approval Run');
 
+    // 下单表单在 body 的抽屉里:先打开,再填,并过首次下单的风险门。
+    await openManualOrder(page);
     await page.getByTestId('order-qty').fill('0.001');
     await page.getByTestId('order-price').fill('10000');
+    await acknowledgeManualRisk(page);
+    await expect(page.getByTestId('order-place')).toBeEnabled({ timeout: 15_000 });
     await page.getByTestId('order-place').click();
     await expect(page.getByText(/等待确认|Waiting for approval/i)).toBeVisible({ timeout: 15_000 });
 

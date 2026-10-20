@@ -56,7 +56,10 @@ describe('TradingWorkspacePage', () => {
     expect(view.query('[data-testid="trading-activity"]')).not.toBeNull();
     expect(view.query('[data-testid="trading-manual-order"]')).not.toBeNull();
     (view.query('[data-testid="trading-activity"]') as HTMLButtonElement).click();
-    (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click();
+    // 手动下单是 body 里的抽屉(portal),不在页面根下;这里只钉打开这条接线。
+    await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(view.query('[role="dialog"]')).toBeNull();
     view.unmount();
   });
 

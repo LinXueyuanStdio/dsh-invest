@@ -45,6 +45,14 @@ test.describe('US-6 策略工作区壳', () => {
     await expect(page.getByTestId('trading-manual-order')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us6-run-status.png'), fullPage: true });
 
+    // Header 的「手动下单」必须真的打开表单(表单在 body 的抽屉里,不在 Run 页内联)。
+    await page.getByTestId('trading-manual-order').click();
+    await expect(page.getByTestId('order-instrument')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('order-place')).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath('us6-manual-order.png'), fullPage: true });
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('order-instrument')).toBeHidden({ timeout: 15_000 });
+
     await page.getByTestId('trading-strategy-segment').click();
     await expect(page.getByRole('menu')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us6-strategy-menu.png'), fullPage: true });
