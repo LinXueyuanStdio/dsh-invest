@@ -73,6 +73,18 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await expect(page.locator('.dsh-invest-chart-provider'))
       .toContainText('TENCENT.HOST', { timeout: 20_000 });
     await expect(chart).toContainText('600519');
+    // 前一条故事可能把图表的「自选」侧栏留在打开状态：它会把画布挤没。
+    // 用户要看的也是行情本身，所以先把侧栏收起来。
+    // Vela 为每个侧栏都渲染一个 Close；只有当前打开的那一个是可见的。
+    // 不能直接 locator('.vela-panel-close')：多个元素时 isVisible() 看的是第一个（隐藏的）。
+    const panelClose = page.locator('.vela-panel-close:visible').first();
+    // 侧栏是异步恢复的：先等它出现，再点关闭（否则会点空，画布仍被盖住）。
+    await panelClose.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => {});
+    if (await panelClose.isVisible().catch(() => false)) {
+      await panelClose.click();
+      await expect(page.locator('.dsh-invest-ext-rich')).toBeHidden({ timeout: 5_000 }).catch(() => {});
+      await page.waitForTimeout(800);
+    }
     // 等首屏 K 线画出来，让截图不是空 canvas。
     await page.waitForTimeout(3_000);
     await page.screenshot({ path: testInfo.outputPath('us13-tencent-chart.png'), fullPage: true });
