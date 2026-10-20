@@ -99,6 +99,17 @@ describe('策略：建 / 改 / 删 / 正文 / 挂载', () => {
     await expect(broker.dispatch('strategy.attach', { strategyId: id, sessionId: 's9' }, {})).resolves.toMatchObject({ ok: true });
   });
 
+  it('插件风控策略的选用也走动作（建与改）', async () => {
+    runtime.riskPolicies.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    const created = await broker.dispatch('strategy.create', { name: 'policy one', riskPolicyIds: ['deny:test'] }, { sessionId: 's1' });
+    expect(created).toMatchObject({ ok: true, result: { value: { riskPolicyIds: ['deny:test'] } } });
+    const id = (created.result as { value: { id: string } }).value.id;
+    // 空数组 = 不再选用任何插件策略：字段被摘掉，而不是留下一个空列表。
+    const cleared = await broker.dispatch('strategy.update', { strategyId: id, riskPolicyIds: [] }, {});
+    expect(cleared).toMatchObject({ ok: true });
+    expect((cleared as { result: { value: { riskPolicyIds?: string[] } } }).result.value.riskPolicyIds).toBeUndefined();
+  });
+
   it('改元数据与读文件表、净值序列', async () => {
     const id = await strategyOnSession('old');
     await expect(broker.dispatch('strategy.update', { strategyId: id, description: '新说明', tags: ['a'] }, {})).resolves.toMatchObject({
