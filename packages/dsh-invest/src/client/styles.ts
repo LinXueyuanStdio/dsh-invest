@@ -3736,6 +3736,15 @@ const CSS = `
   gap: 3px;
 }
 
+/* 页签卡的头与 Positions/Files 同一个 42px + 分隔线规格。 */
+.dsh-invest-run-tab-head {
+  margin-bottom: 0;
+}
+
+.dsh-invest-run-feed-panel {
+  min-width: 0;
+}
+
 .dsh-invest-run-tabs button {
   border: 0;
   background: transparent;
@@ -4326,7 +4335,7 @@ const CSS = `
 .dsh-invest-workspace-root:focus-visible,
 .dsh-invest-workspace-segment-button:focus-visible,
 .dsh-invest-workspace-action:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary, currentColor);
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, currentColor));
   outline-offset: 1px;
 }
 

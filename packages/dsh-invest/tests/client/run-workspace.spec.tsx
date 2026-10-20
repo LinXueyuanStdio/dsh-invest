@@ -69,12 +69,19 @@ describe('RunWorkspace', () => {
     const ordersTab = view.query('[data-testid="run-tab-orders"]')!;
     const ordersPanel = view.query('[data-testid="run-panel-orders"]')!;
     expect(ordersTab.getAttribute('role')).toBe('tab');
-    expect(ordersTab.getAttribute('id')).toBe('run-tab-orders');
-    expect(ordersTab.getAttribute('aria-controls')).toBe('run-panel-orders');
+    // id 按实例唯一(useId),所以断言关系而不是写死字符串。
+    const ordersId = ordersTab.getAttribute('id') ?? '';
+    expect(ordersId).toMatch(/^run-tab-.+-orders$/);
+    expect(ordersTab.getAttribute('aria-controls')).toBe(ordersPanel.getAttribute('id'));
+    expect(ordersPanel.getAttribute('id')).toMatch(/^run-panel-.+-orders$/);
     expect(ordersTab.getAttribute('tabindex')).toBe('0');
     expect(ordersPanel.getAttribute('role')).toBe('tabpanel');
-    expect(ordersPanel.getAttribute('aria-labelledby')).toBe('run-tab-orders');
+    expect(ordersPanel.getAttribute('aria-labelledby')).toBe(ordersId);
+    // 未选中的页签不指向不存在或别人的面板。
+    expect(view.query('[data-testid="run-tab-triggers"]')?.getAttribute('aria-controls')).toBeNull();
     expect(view.query('[data-testid="run-tab-triggers"]')?.getAttribute('tabindex')).toBe('-1');
+    // 页签行也是卡片头:42px + 分隔线,和 Positions/Files 同一规格。
+    expect(ordersTab.closest('.dsh-invest-card-head')).not.toBeNull();
     // End / ArrowRight / ArrowLeft / Home 都移动选中项并把焦点带过去。
     await flush(() => { (view.query('[data-testid="run-tab-triggers"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })); });
     expect(view.query('[data-testid="run-tab-trades"]')?.getAttribute('aria-selected')).toBe('true');
@@ -91,8 +98,13 @@ describe('RunWorkspace', () => {
     expect(ignored.defaultPrevented).toBe(false);
     expect(view.query('[data-testid="run-tab-orders"]')?.getAttribute('aria-selected')).toBe('true');
     expect(view.text()).toContain('o1');
+    // 协议 side 走字典,不直接把 `buy` 画给用户。
+    expect(view.text()).toContain('trading.buy 1');
     await clickTab(view, 'run-tab-triggers');
-    expect(view.text()).toContain('price.cross 100');
+    expect(view.text()).toContain('trading.trigger.kind.priceCross 100');
+    // 选中后 aria-controls 才有目标,并且目标就是刚渲染的面板。
+    expect(view.query('[data-testid="run-tab-triggers"]')?.getAttribute('aria-controls'))
+      .toBe(view.query('[data-testid="run-panel-triggers"]')?.getAttribute('id'));
     expect(view.text()).toContain('trading.trigger.fired');
     expect(view.text()).toContain('trading.risk.none');
     await clickTab(view, 'run-tab-trades');
@@ -109,10 +121,19 @@ describe('RunWorkspace', () => {
     expect(created.text()).toContain('trading.run.start');
     created.unmount();
     // 右栏记录页签:默认 decisions,切到日志才画 transactions。
-    expect(view.query('[data-testid="feed-tab-decisions"]')?.getAttribute('aria-selected')).toBe('true');
-    expect(view.query('[data-testid="feed-tab-decisions"]')?.getAttribute('aria-controls')).toBe('feed-panel-decisions');
-    expect(view.query('#feed-panel-decisions')?.getAttribute('role')).toBe('tabpanel');
-    expect(view.query('#feed-panel-decisions')?.getAttribute('aria-labelledby')).toBe('feed-tab-decisions');
+    const decisionsTab = view.query('[data-testid="feed-tab-decisions"]')!;
+    expect(decisionsTab.getAttribute('aria-selected')).toBe('true');
+    const decisionsPanelId = decisionsTab.getAttribute('aria-controls') ?? '';
+    const decisionsPanel = view.query(`[id="${decisionsPanelId}"]`)!;
+    expect(decisionsPanel.getAttribute('role')).toBe('tabpanel');
+    expect(decisionsPanel.getAttribute('aria-labelledby')).toBe(decisionsTab.getAttribute('id'));
+    // 列表语义留在 ul 上:tabpanel 是外面那层 div。
+    const feedList = view.query('[data-testid="decision-feed"]')!;
+    expect(feedList.tagName).toBe('UL');
+    expect(feedList.getAttribute('role')).toBeNull();
+    expect(decisionsPanel.contains(feedList)).toBe(true);
+    expect(decisionsTab.closest('.dsh-invest-card-head')).not.toBeNull();
+    expect(view.query('[data-testid="feed-tab-log"]')?.getAttribute('aria-controls')).toBeNull();
     await clickTab(view, 'feed-tab-log');
     expect(view.text()).toContain('trading.feed.type.fill');
     view.unmount();
@@ -133,6 +154,9 @@ describe('RunWorkspace', () => {
       inputs[1]!.dispatchEvent(new Event('input', { bubbles: true }));
     });
     const kind = form.querySelectorAll('select')[0] as HTMLSelectElement;
+    // 协议值只做 option value,标签必须是字典文案。
+    expect(kind.options[0]?.textContent).toBe('trading.trigger.kind.priceCross');
+    expect(kind.options[1]?.textContent).toBe('trading.trigger.kind.pctChange');
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(kind, 'pct.change');
       kind.dispatchEvent(new Event('change', { bubbles: true }));
@@ -142,6 +166,8 @@ describe('RunWorkspace', () => {
       kind.dispatchEvent(new Event('change', { bubbles: true }));
     });
     const direction = form.querySelectorAll('select')[1] as HTMLSelectElement;
+    expect(direction.options[0]?.textContent).toBe('trading.trigger.direction.above');
+    expect(direction.options[1]?.textContent).toBe('trading.trigger.direction.below');
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(direction, 'below');
       direction.dispatchEvent(new Event('change', { bubbles: true }));
@@ -154,13 +180,35 @@ describe('RunWorkspace', () => {
     const noState = mount(<RunWorkspace t={t} api={api({ async listTriggerStates() { return []; } })} runId="r1" />);
     await flush(() => {});
     await clickTab(noState, 'run-tab-triggers');
-    expect(noState.text()).toContain('price.cross 100');
+    expect(noState.text()).toContain('trading.trigger.kind.priceCross 100');
     noState.unmount();
     const noTriggers = mount(<RunWorkspace t={t} api={api({ async listTriggers() { return []; } })} runId="r1" />);
     await flush(() => {});
     await clickTab(noTriggers, 'run-tab-triggers');
     expect(noTriggers.text()).toContain('trading.trigger.empty');
     noTriggers.unmount();
+  });
+
+  test('maps protocol side and trigger kind to dictionary labels, unknown stays raw', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async openOrders() { return [{ clientOrderId: 'o2', side: 'sell', qty: 2 }, { clientOrderId: 'o3', side: 'hold', qty: 3 }]; },
+      async listTriggers() {
+        return [
+          { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'pct.change', threshold: 5, direction: 'above', cooldownMs: 1 },
+          { id: 't2', runId: 'r1', instrumentId: 'ETH/USDT', kind: 'mystery', threshold: 1, cooldownMs: 1 },
+        ] as never;
+      },
+      async listTriggerStates() { return []; },
+    })} runId="r1" />);
+    await flush(() => {});
+    // 协议 side 不在界面上裸奔;未知值原样保留。
+    expect(view.text()).toContain('trading.sell 2');
+    expect(view.text()).toContain('hold 3');
+    await clickTab(view, 'run-tab-triggers');
+    expect(view.text()).toContain('trading.trigger.kind.pctChange 5');
+    // 未知 kind 原样保留,不冒充已知的两档。
+    expect(view.text()).toContain('mystery 1');
+    view.unmount();
   });
 
   test('reconciles and resolves an unknown order', async () => {
@@ -572,7 +620,7 @@ describe('RunWorkspace', () => {
     const history = view.query('[data-testid="run-panel-history"]')!;
     // 历史只收 intent:成交归 Trades,同一笔不该在两处都算一次。
     expect(history.querySelectorAll('li')).toHaveLength(1);
-    expect(history.textContent).toContain('BTC/USDT buy 0.01');
+    expect(history.textContent).toContain('BTC/USDT trading.buy 0.01');
     expect(history.textContent).toContain('@ 60000');
     expect(history.textContent).toContain('00:00:01');
     await clickTab(view, 'run-tab-trades');
@@ -628,7 +676,7 @@ describe('RunWorkspace', () => {
     const logs = view.query('[data-testid="decision-feed"]')!;
     expect(logs.textContent).toContain('08:16:00');
     expect(logs.textContent).toContain(DICT_ZH['trading.feed.type.fill']);
-    expect(logs.textContent).toContain('BTC/USDT buy 0.01');
+    expect(logs.textContent).toContain(`BTC/USDT ${DICT_ZH['trading.buy']} 0.01`);
     view.unmount();
   });
 
@@ -716,5 +764,21 @@ describe('RunWorkspace', () => {
     expect(failing.text()).toContain('result.json');
     expect(failing.text()).not.toContain('trading.run.filesError');
     failing.unmount();
+  });
+
+  test('file updatedAt follows the locale handed to the run page', async () => {
+    const files = [{ name: 'run.log', size: 5 * 1024 * 1024, updatedAt: Date.UTC(2026, 9, 19, 8, 14, 22) }];
+    const cell = (view: ReturnType<typeof mount>): string =>
+      view.query('[data-testid="run-files"] tbody td[data-col="updated"]')?.textContent ?? '';
+
+    const en = mount(<RunWorkspace t={t} api={api({ async readRunFiles() { return files; } })} runId="r1" locale="en" />);
+    await flush(() => {});
+    expect(cell(en)).toBe('10/19/2026, 08:14');
+    en.unmount();
+
+    const zh = mount(<RunWorkspace t={t} api={api({ async readRunFiles() { return files; } })} runId="r1" locale="zh" />);
+    await flush(() => {});
+    expect(cell(zh)).toBe('2026/10/19 08:14');
+    zh.unmount();
   });
 });

@@ -11,7 +11,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { FileText, Folder } from 'lucide-react';
 import type { RunStatus, RunSummary } from '../../shared/trading/index.ts';
-import type { Translate } from '../i18n.ts';
+import { pluralKey, type Translate } from '../i18n.ts';
 import { latestRunOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
@@ -240,7 +240,7 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale 
                 </div>
                 <div className="dsh-invest-strategy-identity-sub">
                   <span>strategies/{strategy.slug}</span>
-                  <span>{t('trading.strategy.runCount', { count: runs.length })}</span>
+                  <span>{t(pluralKey('trading.strategy.runCount', runs.length), { count: runs.length })}</span>
                 </div>
               </div>
             </div>

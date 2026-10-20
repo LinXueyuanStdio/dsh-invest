@@ -11,7 +11,7 @@ import { useState, type ReactElement, type Ref } from 'react';
 import { Check, ChevronDown, Pencil, Play, Plus } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { TradingRun } from '../../shared/trading/index.ts';
-import type { Translate } from '../i18n.ts';
+import { pluralKey, type Translate } from '../i18n.ts';
 import type { StrategyView, TradingWorkspaceView } from '../trading-workspace.ts';
 
 /** Header 入参。 */
@@ -63,7 +63,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 }}
                 items={strategies.map((item) => ({
                   id: item.id,
-                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {t('trading.runs.count', { count: item.runs.length })}</small></span>{item.id === strategy?.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
+                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {t(pluralKey('trading.runs.count', item.runs.length), { count: item.runs.length })}</small></span>{item.id === strategy?.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
                 }))}
                 anchor={(
                   <button
