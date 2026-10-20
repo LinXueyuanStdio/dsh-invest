@@ -514,6 +514,12 @@ export function createVelaController(
       }
       if (options.config !== undefined) cell.chart.renderer.applyConfig(options.config);
       startThemeObserver();
+      /*
+       * 观察者只报**未来**变化。宿主可能在「页面读快照」与「观察者就位」之间完成
+       * 一次切换(首次启动恢复偏好、桌面壳同步系统主题),那一次就会被漏掉 ——
+       * 表现是宿主已经黑/白,图表还停在另一个。挂载后用当前值再校准一次。
+       */
+      applyTheme(readDocumentTheme());
 
       const reportActive = (): void => {
         if (cell === undefined) return;
