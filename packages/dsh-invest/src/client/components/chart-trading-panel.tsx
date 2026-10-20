@@ -261,7 +261,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
       if (portfolios.length === 0) return <Empty>{t('chart.trading.noPortfolios')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
-          <thead><tr><th>{t('chart.trading.tab.portfolios')}</th><th>{t('trading.strategies.name')}</th><th>{t('trading.strategies.accounts')}</th><th>{t('trading.runs.session')}</th></tr></thead>
+          <thead><tr><th>{t('chart.trading.column.name')}</th><th>{t('chart.trading.column.slug')}</th><th>{t('chart.trading.column.accounts')}</th><th>{t('chart.trading.column.session')}</th></tr></thead>
           <tbody>{portfolios.map((portfolio) => (
             <tr key={portfolio.id}>
               <td>{portfolio.name}</td><td>{portfolio.slug}</td><td>{portfolio.accountIds.length}</td><td>{portfolio.attachedSessionId === undefined ? '—' : t('trading.session.attached')}</td>

@@ -218,7 +218,12 @@ export interface TradingApi {
   readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestRunInput['bars']>;
   readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(portfolioId: string, markdown: string): Promise<{ path: string; markdown: string }>;
-  /** 策略目录的真实清单;旧 host 没有这条路由时消费方退回已知两项。 */
+  /**
+   * 策略目录的真实清单;旧 host 没有这条路由时消费方退回已知两项。
+   *
+   * `portfolioId` 就是策略 id:界面上的「策略」在 host 模型里叫 Portfolio
+   * (ui.md 0.2),所以这里与 `readStrategyDocument` 同一个入参。
+   */
   readStrategyFiles?(portfolioId: string): Promise<StrategyFiles>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;

@@ -114,6 +114,24 @@ describe('ChartTradingPanel', () => {
     view.unmount();
   });
 
+  test('the portfolios tab uses portfolio headers, not strategy headers', async () => {
+    const api = fakeApi({ state: state([account('a1', 'Paper')]) });
+    const { view } = render(api);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="chart-trading-tab-portfolios"]') as HTMLButtonElement).click(); });
+    const headers = view.queryAll('.dsh-invest-chart-trading-table th').map((cell) => cell.textContent);
+    // 行是 Portfolio 本身:名称 / 标识 / 账户数 / 会话。
+    expect(headers).toEqual([
+      'chart.trading.column.name',
+      'chart.trading.column.slug',
+      'chart.trading.column.accounts',
+      'chart.trading.column.session',
+    ]);
+    expect(headers).not.toContain('trading.strategies.name');
+    expect(view.text()).toContain('Main');
+    view.unmount();
+  });
+
   test('order side/status and trigger kind/direction come from the dictionary', async () => {
     const api = fakeApi({
       state: state([account('a1', 'Paper')]),

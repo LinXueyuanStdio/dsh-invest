@@ -668,6 +668,11 @@ export const DICT_ZH = {
   'chart.trading.column.id': 'ID',
   'chart.trading.column.type': '类型',
   'chart.trading.column.order': '订单',
+  // 「组合」页签列的是 Portfolio 本身;不要借用「策略 / Run」的表头。
+  'chart.trading.column.name': '名称',
+  'chart.trading.column.slug': '标识',
+  'chart.trading.column.accounts': '账户',
+  'chart.trading.column.session': '会话',
   'chart.trading.orderStatus.open': '未成交',
   'chart.trading.orderStatus.partiallyFilled': '部分成交',
   'chart.trading.orderStatus.filled': '已成交',

@@ -733,6 +733,11 @@ export const DICT_EN = {
   'chart.trading.column.id': 'ID',
   'chart.trading.column.type': 'Type',
   'chart.trading.column.order': 'Order',
+  // The Portfolios tab lists portfolios themselves; do not borrow the strategy headers.
+  'chart.trading.column.name': 'Name',
+  'chart.trading.column.slug': 'Slug',
+  'chart.trading.column.accounts': 'Accounts',
+  'chart.trading.column.session': 'Session',
   'chart.trading.orderStatus.open': 'Open',
   'chart.trading.orderStatus.partiallyFilled': 'Partially filled',
   'chart.trading.orderStatus.filled': 'Filled',
