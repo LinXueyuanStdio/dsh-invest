@@ -97,19 +97,24 @@ export interface AddTriggerInput {
   readonly cooldownMs?: number;
 }
 
-/** 下单入参。 */
-export interface PlaceOrderInput {
+/** 下单入参的公共字段。 */
+export interface PlaceOrderInputBase {
   readonly runId: string;
   readonly instrumentId: string;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
-  readonly limitPrice: number;
   readonly basis?: string;
   readonly clientOrderId?: string;
   readonly approval?: 'allowed-once' | 'rejected' | 'unavailable';
   readonly approvalId?: string;
   readonly reduceOnly?: boolean;
 }
+
+/** 下单入参：限价带限价，市价带参考价。 */
+export type PlaceOrderInput = PlaceOrderInputBase & (
+  | { readonly type?: 'limit'; readonly limitPrice: number; readonly referencePrice?: number }
+  | { readonly type: 'market'; readonly referencePrice: number; readonly limitPrice?: number }
+);
 
 /** 待审批条目。 */
 export interface PendingApproval {
@@ -121,7 +126,9 @@ export interface PendingApproval {
     readonly instrumentId: string;
     readonly side: 'buy' | 'sell';
     readonly qty: number;
-    readonly limitPrice: number;
+    readonly type?: 'limit' | 'market';
+    readonly limitPrice?: number;
+    readonly referencePrice?: number;
     readonly clientOrderId?: string;
     readonly basis?: string;
   };

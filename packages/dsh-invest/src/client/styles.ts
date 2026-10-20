@@ -1831,6 +1831,10 @@ const CSS = `
   min-height: 40px;
 }
 
+.dsh-invest-order-price-card[hidden] {
+  display: none;
+}
+
 .dsh-invest-order-card-label {
   flex: none;
   color: var(--dsh-order-muted);

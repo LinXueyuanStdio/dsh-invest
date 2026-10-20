@@ -57,7 +57,13 @@ describe('trading api', () => {
     await expect(bad.readStrategyDocument?.('p1')).rejects.toThrow('策略文档响应形状不符');
   });
 
-  it('posts account/portfolio/run and reads the run back', async () => {
+    it('accepts a market order payload', async () => {
+    const { api, calls } = apiWith({ ok: true });
+    await api.placeOrder({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 60000 });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ type: 'market', qty: 1, referencePrice: 60000 });
+  });
+
+it('posts account/portfolio/run and reads the run back', async () => {
     const { api, calls } = apiWith({ revision: 1, run: { id: 'r1' } });
     await api.createAccount({ id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper' });
     await api.updateAccount('a1', { label: 'Paper', defaultRiskMode: 'human-approval', baseRevision: 1 });
