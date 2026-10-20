@@ -24,6 +24,7 @@ function dynamicApi(overrides: Partial<DynamicApi> = {}): DynamicApi {
       sources: [
         { id: 'binance', label: 'Binance', marketType: 'spot' },
         { id: 'coinbase', label: 'Coinbase', marketType: 'spot' },
+        { id: 'hyperliquid', label: 'Hyperliquid', marketType: 'perp' },
       ],
     }),
     models: async () => ({
@@ -72,6 +73,9 @@ describe('动态分组弹窗', () => {
     const coinbase = view.query('[data-testid="dynamic-source-coinbase"]') as HTMLInputElement;
     expect(binance.checked).toBe(true);
     expect(coinbase.checked).toBe(false);
+    expect(binance.closest('label')?.textContent).toContain('SPOT');
+    expect((view.query('[data-testid="dynamic-source-hyperliquid"]') as HTMLInputElement)
+      .closest('label')?.textContent).toContain('PERP');
     await flush(() => coinbase.click());
 
     await flush(async () => {
@@ -86,17 +90,21 @@ describe('动态分组弹窗', () => {
       const interval = view.query('[data-testid="dynamic-interval"]') as HTMLSelectElement;
       interval.value = '900';
       interval.dispatchEvent(new Event('change', { bubbles: true }));
+      (view.query('[data-testid="dynamic-mode"] [data-mode="rules"]') as HTMLButtonElement).click();
     });
     expect(view.text()).not.toContain('Enter a screen prompt.');
     const button = view.query('[data-testid="dynamic-create"]') as HTMLButtonElement;
-    button.click();
-    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await flush(() => button.click());
+    expect(view.query('[data-testid="dynamic-steps"]')).not.toBeNull();
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
+    expect(view.text()).toContain('Done');
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Volume',
       prompt: 'top volume',
       provider: 'p2',
       model: 'm2',
       sources: ['binance', 'coinbase'],
+      mode: 'rules',
       autoRefresh: true,
       intervalSec: 900,
       candidates: [expect.objectContaining({ instrumentId: 'binance:BTCUSDT' })],

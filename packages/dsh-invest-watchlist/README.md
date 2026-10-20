@@ -77,13 +77,20 @@ pnpm dev:web                                       # 重启 dsh web
   `dynamicScreen: true` 的源（内置 Binance/Coinbase/Hyperliquid 也注册在这张表里），
   经 `/dsh-invest-watchlist/dynamic/sources` 交给弹窗；插件只保留目录适配器。
 - 当前适配器的目录：Binance `exchangeInfo`、Coinbase `products`、Hyperliquid `meta`；
-  价格/涨跌/成交额来自核心 `/watchlist/quotes`，没有行情的标的不进入候选池。
+  Binance 的筛选指标用一次 `/ticker/24hr` 覆盖全市场（不再截到 300），其它源用核心
+  `/watchlist/quotes`；没有行情的标的不进入候选池。数据源标签会显示 `SPOT` / `PERP`。
 - 新增插件源时，在 `ctx.investSources.register({ dynamicScreen: true, ... })` 声明；
   如果还没有对应的目录适配器，它会显示但候选数为 0（不会伪造），接入适配器后才会有票。
 - 选中的标的是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items，
   不伪造行情，也不合成跨市场标的。
-- 动态分组元数据（prompt/provider/model/autoRefresh/intervalSec/lastRunAt/lastStatus）
-  存在 `watchlist.json` 的 group 上；刷新/自动更新会写回。
+- 选股方式两种：
+  - `模型每次选股`：每次刷新调用宿主模型；
+  - `静态条件`：创建时让模型生成受限过滤表达式（字段 `price/pct/amount/code/name`，
+    只允许比较/逻辑/括号），刷新时本地重新执行，不再调模型。
+- 新建/刷新会显示「拉取市场信息 → 生成选股条件 → 完成」进度。
+- 动态分组元数据（prompt/provider/model/sources/mode/filter/autoRefresh/intervalSec/
+  lastRunAt/lastStatus）存在当前工作区的 `.dsh-invest/watchlist.json` 的 group 上；
+  刷新/自动更新会原子写回。
 - 表格上方显示「上次更新」与刷新按钮；自动更新在自选面板打开且可见时调度，
   面板关闭/离线停表。
 - 模型调用失败时**不会**留下一个空分组（新建失败直接报错）；已存在的分组会记录

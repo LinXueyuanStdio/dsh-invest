@@ -30,8 +30,8 @@ interface CatalogCache {
 const catalogs = new Map<string, CatalogCache>();
 
 /** 每个源至少留多少候选；总预算 300，源少时单源可占满。 */
-const TOTAL_LIMIT = 300;
-const PER_SOURCE_LIMIT = 120;
+const TOTAL_LIMIT = 1_000;
+const PER_SOURCE_LIMIT = 600;
 
 /** 单次 quote 批量上限（核心 quoteBatch 是 500）。 */
 const QUOTE_BATCH = 400;
@@ -79,6 +79,32 @@ async function loadBinance(): Promise<readonly CatalogEntry[]> {
     const base = typeof item.baseAsset === 'string' ? item.baseAsset : '';
     return ticker === '' || base === '' ? [] : [{ venue: 'binance', ticker, base, quote: 'USDT' }];
   });
+}
+
+/**
+ * Binance 全市场 24h 快照。
+ *
+ * 逐个标的走核心 `watchlist/quotes` 要 500 多次 1m/日线请求,永远覆盖不了全市场;
+ * 这里用交易所自己的 24h ticker 快照(一次请求)作为**筛选指标**,选中后仍由
+ * 核心 quote 读取价格/走势。拿不到快照时退回核心 quotes。
+ */
+async function loadBinanceMetrics(): Promise<Map<string, { price: number; pct: number; amount: number }>> {
+  const body = await getJson('https://data-api.binance.vision/api/v3/ticker/24hr', {
+    headers: { accept: 'application/json' },
+  });
+  if (!Array.isArray(body)) throw new Error('ticker/24hr 形状不对');
+  const map = new Map<string, { price: number; pct: number; amount: number }>();
+  for (const row of body) {
+    if (typeof row !== 'object' || row === null) continue;
+    const item = row as Record<string, unknown>;
+    const symbol = typeof item.symbol === 'string' ? item.symbol : '';
+    const price = Number(item.lastPrice);
+    const pct = Number(item.priceChangePercent);
+    const amount = Number(item.quoteVolume);
+    if (symbol === '' || !Number.isFinite(price) || !Number.isFinite(pct) || !Number.isFinite(amount)) continue;
+    map.set(symbol, { price, pct, amount });
+  }
+  return map;
 }
 
 /** Coinbase USD 现货目录。 */
@@ -178,19 +204,32 @@ export async function loadDynamicCandidates(
     .sort((a, b) => priorityOf(a) - priorityOf(b) || a.ticker.localeCompare(b.ticker))
     .slice(0, perSource));
   if (entries.length === 0) return [];
-  const byInstrument = new Map(entries.map((entry) => [`${entry.venue}:${entry.ticker}`, entry]));
-  const ids = [...byInstrument.keys()];
-  const quotes = new Map<string, {
-    instrumentId: unknown; name?: string; price?: number; pct?: number; amount?: number;
-  }>();
-  for (const batch of chunks(ids, QUOTE_BATCH)) {
+  // Binance 用一次 24h 快照覆盖全市场;其它源仍走核心 quotes。
+  let binanceMetrics: Map<string, { price: number; pct: number; amount: number }> | undefined;
+  if (sources.includes('binance')) {
+    try { binanceMetrics = await loadBinanceMetrics(); } catch { binanceMetrics = undefined; }
+  }
+  const metrics = new Map<string, { name?: string; price?: number; pct?: number; amount?: number }>();
+  if (binanceMetrics !== undefined) {
+    for (const [ticker, value] of binanceMetrics) {
+      metrics.set(`binance:${ticker}`, value);
+    }
+  }
+  const otherIds = entries
+    .filter((entry) => !(entry.venue === 'binance' && binanceMetrics !== undefined))
+    .map((entry) => `${entry.venue}:${entry.ticker}`);
+  for (const batch of chunks(otherIds, QUOTE_BATCH)) {
     const result = await api.quotes(scope, batch);
     if (!result.ok) continue;
-    for (const quote of result.quotes) quotes.set(String(quote.instrumentId), quote);
+    for (const quote of result.quotes) {
+      metrics.set(String(quote.instrumentId), {
+        name: quote.name, price: quote.price, pct: quote.pct, amount: quote.amount,
+      });
+    }
   }
   return entries.flatMap((entry): DynamicCandidateInput[] => {
     const id = `${entry.venue}:${entry.ticker}`;
-    const quote = quotes.get(id);
+    const quote = metrics.get(id);
     if (quote === undefined) return [];
     return [{
       instrumentId: id,

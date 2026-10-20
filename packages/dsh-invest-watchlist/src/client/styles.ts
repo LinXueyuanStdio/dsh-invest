@@ -1080,7 +1080,8 @@ const CSS = `
   margin-top: 1px;
   color: var(--wl-text-mute);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9.5px;
+  font-size: 10px;
+  letter-spacing: 0.2px;
   line-height: 1.15;
 }
 
@@ -2737,6 +2738,82 @@ const CSS = `
   resize: vertical;
 }
 
+.dsh-invest-watchlist-dynamic-mode {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  align-self: flex-start;
+  background: var(--wl-bg);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+}
+
+.dsh-invest-watchlist-dynamic-mode button {
+  padding: 4px 9px;
+  color: var(--wl-text-mute);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-dynamic-mode button.is-active {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+}
+
+.dsh-invest-watchlist-dynamic-mode-hint {
+  color: var(--wl-text-mute);
+  font-size: 10px;
+}
+
+.dsh-invest-watchlist-dynamic-steps {
+  display: flex;
+  gap: 14px;
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  color: var(--wl-text-mute);
+  background: var(--wl-bg);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+  font-size: 10px;
+  list-style: none;
+}
+
+.dsh-invest-watchlist-dynamic-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dsh-invest-watchlist-dynamic-steps li span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--wl-border);
+  border-radius: 50%;
+  font-size: 9px;
+}
+
+.dsh-invest-watchlist-dynamic-steps li.is-done span {
+  color: var(--wl-bg);
+  background: var(--wl-accent);
+  border-color: var(--wl-accent);
+}
+
+.dsh-invest-watchlist-dynamic-steps li.is-active {
+  color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-dynamic-steps li.is-active span {
+  border-color: var(--wl-accent);
+  color: var(--wl-accent);
+}
+
 .dsh-invest-watchlist-dynamic-sources {
   display: flex;
   flex-wrap: wrap;
@@ -2758,6 +2835,16 @@ const CSS = `
   color: var(--wl-text-mute);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-watchlist-dynamic-source-kind {
+  padding: 0 4px;
+  color: var(--wl-text-mute);
+  border: 1px solid var(--wl-border);
+  border-radius: 3px;
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: 0.4px;
 }
 
 .dsh-invest-watchlist-dynamic-source input {
