@@ -1555,34 +1555,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ? t('surface.emptyGroup', { group: groups.find((group) => group.id === activeGroup)?.name ?? activeGroup })
       : t('surface.empty');
 
-  /*
-   * 汇总行:只数说的是**网格里的数据行**(聚合后一行可能代表多个场所),所以用它
-   * 自己的 keys 而不是状态行的 `surface.unique` —— 两条线各写一遍「N instruments」
-   * 是同一个数字说两遍;涨跌幅与成交额与表格用同一套格式化,同一个数字在两条
-   * 路径上写法不同,读起来像两个数。
-   */
-  const summaryNode = summaryRow && !showEmpty
-    ? createElement('div', {
-      className: `dsh-invest-watchlist-summary${candleClass}`,
-      'data-testid': 'summary-row',
-    },
-    createElement('span', {
-      className: 'dsh-invest-watchlist-summary-count',
-    }, t(viewItems.length === 1 ? 'summary.row' : 'summary.rows', { n: viewItems.length })),
-    avgValue === undefined
-      ? null
-      : createElement('span', {
-        className: `dsh-invest-watchlist-summary-pct is-${avgSign}`,
-        'data-testid': 'summary-avg',
-      }, avgValue),
-    summaryAmount === undefined
-      ? null
-      : createElement('span', {
-        className: 'dsh-invest-watchlist-summary-amount',
-        'data-testid': 'summary-amount',
-      }, `$${formatCompact(summaryAmount, locale)}`))
-    : null;
-
   const toggleColumns = (): void => {
     setColumnsOpen((open) => !open);
     setMoreOpen(false);
@@ -1802,10 +1774,32 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }, t(metaStatusKey(quoteStatus))),
   ];
   /*
-   * 汇总行已经显示「N 行 · 均涨跌 · 成交额」。状态行只在**没有汇总行**时
-   * 补这组数字(用户把汇总行关掉、或空表),否则同一屏会出现两行同样的信息。
+   * 状态与汇总是**同一行**:「实时 · N 行 · 均涨跌 · 成交额 · 来源 · 时间」。
+   * 汇总偏好关掉时只去掉中间那组数字,状态/来源/时间仍在。
    */
-  if (summaryNode === null) {
+  if (summaryRow) {
+    metaSegments.push(createElement('span', {
+      key: 'summary',
+      className: `dsh-invest-watchlist-summary-inline${candleClass}`,
+      'data-testid': 'summary-row',
+    },
+    createElement('span', {
+      className: 'dsh-invest-watchlist-summary-count',
+    }, t(viewItems.length === 1 ? 'summary.row' : 'summary.rows', { n: viewItems.length })),
+    avgValue === undefined
+      ? null
+      : createElement('span', {
+        className: `dsh-invest-watchlist-summary-pct is-${avgSign}`,
+        'data-testid': 'summary-avg',
+      }, avgValue),
+    summaryAmount === undefined
+      ? null
+      : createElement('span', {
+        className: 'dsh-invest-watchlist-summary-amount',
+        'data-testid': 'summary-amount',
+      }, `$${formatCompact(summaryAmount, locale)}`)));
+  } else {
+    // 汇总偏好关掉时状态行仍回答「几只/均涨跌」,只是不再合成汇总的那一段。
     metaSegments.push(createElement('span', { key: 'count' }, t('surface.unique', { n: viewItems.length })));
     if (avgText !== undefined) {
       metaSegments.push(createElement('span', {
@@ -2313,8 +2307,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh'))),
   createElement('div', { className: 'dsh-invest-watchlist-content' },
     createElement('div', { className: 'dsh-invest-watchlist-main' },
-      /* 汇总行在表格上方:它回答「这一屏加起来是多少」,与状态行的「能不能用」是两件事。 */
-      summaryNode,
       createElement('div', { className: 'dsh-invest-watchlist-table', ref: tableRef },
         showEmpty
           ? createElement('div', { className: 'dsh-invest-watchlist-empty' }, emptyText)
