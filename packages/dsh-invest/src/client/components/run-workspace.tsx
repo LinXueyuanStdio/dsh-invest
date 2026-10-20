@@ -624,7 +624,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               </section>
 
               <section className="dsh-invest-run-card">
-                <div className="dsh-invest-card-head dsh-invest-run-tab-head">
+                <div className="dsh-invest-card-head">
                   <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.details')}>
                     <button type="button" role="tab" id={runTabId('orders')} aria-controls={tab === 'orders' ? runPanelId('orders') : undefined} data-testid="run-tab-orders" aria-selected={tab === 'orders'} tabIndex={tab === 'orders' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-run-tab-count">{openOrders.length}</span></button>
                     <button type="button" role="tab" id={runTabId('triggers')} aria-controls={tab === 'triggers' ? runPanelId('triggers') : undefined} data-testid="run-tab-triggers" aria-selected={tab === 'triggers'} tabIndex={tab === 'triggers' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-run-tab-count">{triggers.length}</span></button>
@@ -756,8 +756,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   {/* LIVE 只在 Run 真的在跑时出现:停着的 Run 不会再有新决策。 */}
                   {run.status === 'running' ? <span className="dsh-invest-run-feed-live"><span className="dsh-invest-run-feed-dot" />{t('trading.run.live')}</span> : null}
                 </div>
-                <div className="dsh-invest-run-feed-panel" role="tabpanel" id={feedPanelId(feedTab)} aria-labelledby={feedTabId(feedTab)} tabIndex={0}>
-                  <ul className="dsh-invest-decision-feed" data-testid="decision-feed">
+                <div className="dsh-invest-run-feed-panel" role="tabpanel" id={feedPanelId(feedTab)} aria-labelledby={feedTabId(feedTab)}>
+                  <ul className="dsh-invest-decision-feed" data-testid="decision-feed" tabIndex={0}>
                     {feedItems.map((item, index) => (
                       <li key={index} className="dsh-invest-decision-post" data-kind={item.type}>
                         <time className="dsh-invest-decision-time">{timeOf(item.at)}</time>

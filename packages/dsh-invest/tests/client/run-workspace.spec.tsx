@@ -132,6 +132,11 @@ describe('RunWorkspace', () => {
     expect(feedList.tagName).toBe('UL');
     expect(feedList.getAttribute('role')).toBeNull();
     expect(decisionsPanel.contains(feedList)).toBe(true);
+    // 可聚焦的必须是**滚动容器**本身:Tab 落到 Feed 后 PageDown/方向键才滚得动。
+    expect(feedList.getAttribute('tabindex')).toBe('0');
+    expect(decisionsPanel.getAttribute('tabindex')).toBeNull();
+    await flush(() => { (feedList as HTMLElement).focus(); });
+    expect(document.activeElement).toBe(feedList);
     expect(decisionsTab.closest('.dsh-invest-card-head')).not.toBeNull();
     expect(view.query('[data-testid="feed-tab-log"]')?.getAttribute('aria-controls')).toBeNull();
     await clickTab(view, 'feed-tab-log');
