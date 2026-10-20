@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { StrategyWizard } from '../../src/client/components/strategy-wizard.tsx';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
-import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
+import type { RiskPolicyInfo, TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import type { TradingAccount } from '../../src/shared/trading/index.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
@@ -66,6 +66,8 @@ function stub(options: {
   /** 读模板正文的动作;默认返回一段可复制的 markdown。 */
   read?: (id: string) => Promise<{ path: string; markdown: string }>;
   templateMarkdown?: string;
+  listRiskPolicies?: () => Promise<readonly RiskPolicyInfo[]>;
+  withoutPolicies?: boolean;
 } = {}): Stub {
   const readState = vi.fn(options.readState ?? (async () => ({
     accounts: { items: [], revision: 0 },
@@ -76,12 +78,14 @@ function stub(options: {
   const writeStrategyDocument = vi.fn(options.write ?? (async (id: string, markdown: string) => ({ path: `strategies/${id}/strategy.md`, markdown })));
   const deleteStrategy = vi.fn(options.remove ?? (async () => ({ revision: (options.revision ?? 4) + 2 })));
   const readStrategyDocument = vi.fn(options.read ?? (async (id: string) => ({ path: `strategies/${id}/strategy.md`, markdown: options.templateMarkdown ?? `## copied from ${id}\n` })));
+  const listRiskPolicies = vi.fn(options.listRiskPolicies ?? (async () => [{ id: 'core:limits', version: '1' }]));
   const api = {
     readState,
     createStrategy,
     ...(options.withoutReader === true ? {} : { readStrategyDocument }),
     ...(options.withoutWriter === true ? {} : { writeStrategyDocument }),
     ...(options.withoutDelete === true ? {} : { deleteStrategy }),
+    ...(options.withoutPolicies === true ? {} : { listRiskPolicies }),
   } as unknown as TradingApi;
   return { api, readState, createStrategy, writeStrategyDocument, deleteStrategy, readStrategyDocument };
 }
@@ -113,6 +117,9 @@ async function reachRiskStep(
   overrides: {
     name?: string; description?: string; tags?: string;
     sources?: readonly string[];
+    templates?: readonly StrategyView[];
+    mode?: 'prompt' | 'template';
+    templateId?: string;
     onClose?: () => void; onCreated?: (id: string) => void;
   } = {},
 ): Promise<Mounted> {
@@ -121,13 +128,19 @@ async function reachRiskStep(
       t={t}
       api={api}
       sources={overrides.sources ?? []}
+      templates={overrides.templates}
       onClose={overrides.onClose ?? vi.fn()}
       onCreated={overrides.onCreated ?? vi.fn()}
     />,
   );
   await flush(() => {});
-  await click('[data-testid="wizard-choice-prompt"]');
-  await type('[data-testid="wizard-prompt"]', 'Buy when the 4h close breaks the prior high.');
+  if (overrides.mode === 'template') {
+    await click('[data-testid="wizard-choice-template"]');
+    await click(`[data-testid="wizard-template-${overrides.templateId ?? ''}"]`);
+  } else {
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Buy when the 4h close breaks the prior high.');
+  }
   await click('[data-testid="wizard-next"]');
   await type('[data-testid="wizard-name"]', overrides.name ?? 'My Strategy');
   if (overrides.description !== undefined) await type('[data-testid="wizard-description"]', overrides.description);
@@ -606,5 +619,68 @@ describe('StrategyWizard', () => {
     expect((bodyQuery('[data-testid="wizard-max-order"]') as HTMLInputElement).value).toBe('1000');
     expect((bodyQuery('[data-testid="wizard-allowlist"]') as HTMLInputElement).value).toBe('');
     view.unmount();
+  });
+
+  test('lists extra policies, never core, and sends the selection', async () => {
+    const stubApi = stub({ listRiskPolicies: async () => [
+      { id: 'core:limits', version: '1' },
+      { id: 'deny:test', version: '2', label: 'Deny test' },
+    ] });
+    await reachRiskStep(stubApi.api, { name: 'Policy Strategy' });
+    expect(bodyQuery('[data-testid="wizard-policy-core:limits"]')).toBeNull();
+    expect(bodyQuery('[data-testid="wizard-policy-baseline"]')?.textContent).toContain('trading.wizard.risk.coreAlways');
+    await click('[data-testid="wizard-policy-deny:test"]');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-create"]');
+    await flush(() => {});
+    expect(stubApi.createStrategy).toHaveBeenCalledWith(expect.objectContaining({ riskPolicyIds: ['deny:test'] }));
+  });
+
+  test('says it is loading while the list is in flight', async () => {
+    let release: (items: readonly RiskPolicyInfo[]) => void = () => {};
+    const stubApi = stub({ listRiskPolicies: () => new Promise((done) => { release = done; }) });
+    await reachRiskStep(stubApi.api);
+    expect(bodyQuery('[data-testid="wizard-policies-loading"]')).not.toBeNull();
+    await flush(() => { release([{ id: 'core:limits', version: '1' }]); });
+    expect(bodyQuery('[data-testid="wizard-policies-empty"]')).not.toBeNull();
+  });
+
+  test('offers retry after a failed read', async () => {
+    let calls = 0;
+    const stubApi = stub({ listRiskPolicies: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('boom');
+      return [{ id: 'core:limits', version: '1' }, { id: 'deny:test', version: '2' }];
+    } });
+    await reachRiskStep(stubApi.api);
+    expect(bodyQuery('[data-testid="wizard-policies-error"]')?.textContent).toContain('boom');
+    await click('[data-testid="wizard-policies-retry"]');
+    await flush(() => {});
+    expect(bodyQuery('[data-testid="wizard-policy-deny:test"]')).not.toBeNull();
+  });
+
+  test('keeps working when the host has no policy endpoint', async () => {
+    const stubApi = stub({ withoutPolicies: true });
+    await reachRiskStep(stubApi.api);
+    expect(bodyQuery('[data-testid="wizard-policies-empty"]')).not.toBeNull();
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-create"]');
+    await flush(() => {});
+    expect(stubApi.createStrategy.mock.calls[0]?.[0]).not.toHaveProperty('riskPolicyIds');
+  });
+
+  test('drops a template policy that is no longer registered', async () => {
+    const template = {
+      id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      strategy: { id: 'tpl1', slug: 'template', name: 'Template', riskPolicyIds: ['gone:test'], createdAt: 1, updatedAt: 1 },
+    } as unknown as StrategyView;
+    const stubApi = stub({ listRiskPolicies: async () => [{ id: 'core:limits', version: '1' }] });
+    await reachRiskStep(stubApi.api, { templates: [template], mode: 'template', templateId: 'tpl1' });
+    expect(bodyQuery('[data-testid="wizard-policies-dropped"]')?.textContent).toContain('trading.wizard.risk.policiesDropped');
+    expect(bodyQuery('[data-testid="wizard-policy-gone:test"]')).toBeNull();
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-create"]');
+    await flush(() => {});
+    expect(stubApi.createStrategy.mock.calls[0]?.[0]).not.toHaveProperty('riskPolicyIds');
   });
 });

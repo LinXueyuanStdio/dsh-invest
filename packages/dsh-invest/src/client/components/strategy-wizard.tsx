@@ -21,7 +21,7 @@ import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { X } from 'lucide-react';
 import { DEFAULT_RISK_LIMITS, slugOf } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
-import type { TradingApi } from '../trading-api.ts';
+import type { RiskPolicyInfo, TradingApi } from '../trading-api.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { messageOf } from '../trading-errors.ts';
 import { formatMoney } from '../trading-format.ts';
@@ -48,6 +48,13 @@ export interface StrategyWizardProps {
   /** 成功创建后调用,参数是新 Strategy 的 id(等于 slug)。 */
   readonly onCreated: (strategyId: string) => void;
 }
+
+/** 风控策略列表的读取状态。 */
+type PolicyState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly items: readonly RiskPolicyInfo[] }
+  | { readonly kind: 'unsupported' }
+  | { readonly kind: 'error'; readonly message: string };
 
 /** 五步的字典 key。 */
 const STEP_KEYS = [
@@ -126,7 +133,21 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   /** 有内容时关闭要先问一次「放弃创建?」;确认之后才真的关。 */
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [policies, setPolicies] = useState<PolicyState>({ kind: 'loading' });
+  const [policyAttempt, setPolicyAttempt] = useState(0);
+  const [riskPolicyIds, setRiskPolicyIds] = useState<readonly string[]>([]);
+  const [droppedPolicies, setDroppedPolicies] = useState<readonly string[]>([]);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  /*
+   * api/t 由页面持有,身份稳定;用 ref 取当前值,effect 只依赖 policyAttempt,
+   * 避免父组件每次渲染一个新对象时反复发请求。
+   */
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const tRef = useRef(t);
+  tRef.current = t;
+  const selectedRef = useRef<readonly string[]>([]);
+  selectedRef.current = riskPolicyIds;
 
   const slug = slugFor(name);
   const path = slug === '' ? '' : `strategies/${slug}/strategy.md`;
@@ -137,6 +158,11 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   const promptSlug = slugFor(prompt.trim().split(/\s+/).slice(0, 3).join(' ')) || 'untitled-strategy';
   /** 界面只说人能读的名字;数据源 id 只进请求体。 */
   const labelOfSource = (id: string): string => sourceLabels?.[id] ?? id;
+  /** 核心基线不可选;只列插件额外提供的策略。 */
+  const policyItems = policies.kind === 'ready' ? policies.items.filter((item) => item.id !== 'core:limits') : [];
+  const labelOfPolicy = (id: string): string => (policies.kind === 'ready'
+    ? policies.items.find((item) => item.id === id)?.label ?? id
+    : id);
   const template = (templates ?? []).find((item) => item.id === templateId);
   const slugInvalid = name.trim() !== '' && !SLUG_PATTERN.test(slug);
   const orderLimit = Number(maxOrder);
@@ -178,9 +204,45 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     bodyRef.current?.querySelector<HTMLElement>('button, input, textarea, select')?.focus();
   }, [step]);
 
+  /*
+   * 风控策略来自 host 的只读注册表。读不到时保留可重试的失败说明,而不是把
+   * 空列表画成「没有策略」——那会让用户以为选择已经生效。
+   */
+  useEffect(() => {
+    let alive = true;
+    const list = apiRef.current.listRiskPolicies;
+    if (list === undefined) {
+      setPolicies({ kind: 'unsupported' });
+      return () => { alive = false; };
+    }
+    setPolicies({ kind: 'loading' });
+    void list.call(apiRef.current).then(
+      (items) => {
+        if (alive) setPolicies({ kind: 'ready', items });
+      },
+      (caught: unknown) => {
+        if (alive) setPolicies({ kind: 'error', message: messageOf(caught, tRef.current) });
+      },
+    );
+    return () => { alive = false; };
+  }, [policyAttempt]);
+
+  /*
+   * 列表到达后,把已选但已不存在的 id 移除并明说。模板可能带着一个已卸载的策略,
+   * 静默留着会让创建失败在一个用户看不见的字段上。
+   */
+  useEffect(() => {
+    if (policies.kind !== 'ready') return;
+    const available = new Set(policies.items.map((item) => item.id));
+    const removed = selectedRef.current.filter((id) => !available.has(id));
+    if (removed.length === 0) return;
+    setRiskPolicyIds((current) => current.filter((id) => available.has(id)));
+    setDroppedPolicies(removed);
+  }, [policies]);
+
   /** 只要用户动过任何一步就当作有内容:关闭前问一次,避免误点丢掉一整页输入。 */
   const dirty = step > 1 || choice !== undefined || prompt.trim() !== '' || name.trim() !== ''
-    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0;
+    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0 || riskPolicyIds.length > 0;
 
   /** 关闭请求:有内容先出确认,没有就直接关。 */
   function requestClose(): void {
@@ -206,6 +268,16 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   function pickTemplate(item: StrategyView): void {
     setTemplateId(item.id);
     setSourceIds(item.dataProviderIds.filter((id) => sources.includes(id)));
+    const ids = item.strategy.riskPolicyIds ?? [];
+    if (policies.kind === 'ready') {
+      const available = new Set(policies.items.map((policy) => policy.id));
+      setRiskPolicyIds(ids.filter((id) => available.has(id)));
+      setDroppedPolicies(ids.filter((id) => !available.has(id)));
+    } else {
+      // 列表还没到时先留着;ready-effect 会做同样的过滤并说明。
+      setRiskPolicyIds(ids);
+      setDroppedPolicies([]);
+    }
     if (item.strategy.riskMode !== undefined) setRiskMode(item.strategy.riskMode);
     const limits = item.strategy.riskLimits;
     if (limits !== undefined) {
@@ -226,6 +298,8 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     if (choice !== next) {
       setTemplateId(undefined);
       setSourceIds([]);
+      setRiskPolicyIds([]);
+      setDroppedPolicies([]);
       setRiskMode('human-approval');
       setMaxOrder('1000');
       setMaxDaily('10000');
@@ -321,6 +395,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         ...(description.trim() === '' ? {} : { description: description.trim() }),
         ...(tagsOf(tags).length === 0 ? {} : { tags: tagsOf(tags) }),
         sourceIds,
+        ...(riskPolicyIds.length === 0 ? {} : { riskPolicyIds }),
         riskMode,
         // 第 ④ 步收集的硬上限随 Strategy 落盘;Run 启动时用它做快照。
         riskLimits: {
@@ -502,6 +577,37 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
               </div>
               {/* Autonomous 是危险选项:既标红,也用一句话说清楚风险更高(输入 37)。 */}
               {riskMode === 'autonomous' ? <p className="dsh-invest-wizard-danger" role="alert">{t('trading.wizard.risk.autonomousWarning')}</p> : null}
+              <h4>{t('trading.wizard.risk.policies')}</h4>
+              <p className="dsh-invest-wizard-lead">{t('trading.wizard.risk.policiesLead')}</p>
+              <p className="dsh-invest-wizard-lead" data-testid="wizard-policy-baseline">{t('trading.wizard.risk.coreAlways')}</p>
+              {policies.kind === 'loading' ? <p className="dsh-invest-wizard-lead" data-testid="wizard-policies-loading">{t('trading.wizard.risk.policiesLoading')}</p> : null}
+              {policies.kind === 'error' ? (
+                <>
+                  <p className="dsh-invest-trade-error" role="alert" data-testid="wizard-policies-error">{t('trading.wizard.risk.policiesError', { message: policies.message })}</p>
+                  <button type="button" data-testid="wizard-policies-retry" onClick={() => { setPolicyAttempt((current) => current + 1); }}>{t('trading.wizard.risk.policiesRetry')}</button>
+                </>
+              ) : null}
+              {policies.kind === 'unsupported' || (policies.kind === 'ready' && policyItems.length === 0) ? (
+                <p className="dsh-invest-wizard-lead" data-testid="wizard-policies-empty">{t('trading.wizard.risk.noPolicies')}</p>
+              ) : null}
+              {policyItems.length === 0 ? null : (
+                <div className="dsh-invest-wizard-checks">
+                  {policyItems.map((policy) => (
+                    <label key={policy.id} className="dsh-invest-wizard-check">
+                      <input
+                        type="checkbox"
+                        data-testid={`wizard-policy-${policy.id}`}
+                        checked={riskPolicyIds.includes(policy.id)}
+                        onChange={() => { setRiskPolicyIds((current) => toggle(current, policy.id)); }}
+                      />
+                      <span>{policy.label ?? policy.id}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {droppedPolicies.length === 0 ? null : (
+                <p className="dsh-invest-wizard-lead" role="status" data-testid="wizard-policies-dropped">{t('trading.wizard.risk.policiesDropped', { ids: droppedPolicies.join(', ') })}</p>
+              )}
               <h4>{t('trading.wizard.risk.limits')}</h4>
               {/* 两个金额并排:它们是同一类输入,竖排会把窗口撑高一级。 */}
               <div className="dsh-invest-wizard-grid">
@@ -534,6 +640,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
                 <div><dt>{t('trading.wizard.sources')}</dt><dd>{sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.risk')}</dt><dd>{`${t(riskMode === 'autonomous' ? 'trading.wizard.risk.autonomous' : 'trading.wizard.risk.human')} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.trim() === '' ? '—' : allowlist}</dd></div>
+                <div><dt>{t('trading.wizard.confirm.policies')}</dt><dd>{[t('trading.wizard.risk.coreShort'), ...riskPolicyIds.map(labelOfPolicy)].join(' · ')}</dd></div>
               </dl>
             </section>
           ) : null}

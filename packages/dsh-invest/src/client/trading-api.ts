@@ -69,6 +69,8 @@ export interface CreateStrategyInput {
   /** 策略级风控;由创建向导的第 4 步写入。 */
   readonly riskMode?: 'autonomous' | 'human-approval';
   readonly riskLimits?: RiskLimits;
+  /** 额外启用的插件风控策略 id;`core:limits` 始终生效，不写在这里。 */
+  readonly riskPolicyIds?: readonly string[];
   readonly baseRevision?: number;
 }
 
