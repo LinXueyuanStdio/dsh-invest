@@ -231,6 +231,7 @@ export const DICT_ZH = {
 
   'trading.strategies.count': '{count} 个策略 · {runs} 条 Run',
   'trading.strategies.empty': '还没有策略。',
+  'trading.strategies.noMatch': '没有匹配的策略或 Run。',
   'trading.strategies.search': '搜索策略、Run 或路径',
   'trading.strategies.filter': '筛选',
   'trading.strategies.sort': '最近活动',

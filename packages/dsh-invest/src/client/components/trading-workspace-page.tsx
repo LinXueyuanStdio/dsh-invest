@@ -4,11 +4,15 @@
  * 列表/详情/Run 各自是独立组件;Run 页拥有下单、审批、触发器和 journal 行为。
  * 管理工作区负责创建 Portfolio/Run,不再复用旧的平铺页。
  *
+ * Run 的聚合指标(`RunSummary`)由**这一层**统一读一次:列表与详情要的是同一批数字,
+ * 让每个组件各自去读就会变成 N+1,而且同一个 Run 在两个页面上可能显示不同的值。
+ *
  * @module dsh-invest/client/components/trading-workspace-page
  */
 
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import type { RunSummary } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
@@ -25,6 +29,8 @@ import { TradingHeader } from './trading-header.tsx';
 export interface TradingWorkspacePageProps {
   readonly t: Translate;
   readonly api?: TradingApi;
+  /** 页面语言标签;它只影响日期这类格式化,不改变文案(t 已定语言)。 */
+  readonly locale?: string;
 }
 
 /**
@@ -32,9 +38,10 @@ export interface TradingWorkspacePageProps {
  * @param props - 见 {@link TradingWorkspacePageProps}。
  * @returns 工作区页面。
  */
-export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): ReactElement {
+export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const [state, setState] = useState<TradingState | undefined>(undefined);
+  const [summaries, setSummaries] = useState<Readonly<Record<string, RunSummary>>>({});
   const [view, setView] = useState<TradingWorkspaceView>({ kind: 'list' });
   const [legacy, setLegacy] = useState(false);
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
@@ -52,6 +59,25 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
       setState(next);
       setView((current) => resolveView(next, current));
       setError(undefined);
+      const readSummaries = client.readRunSummaries;
+      if (readSummaries === undefined) {
+        setSummaries({});
+        return next;
+      }
+      const known = new Set(next.portfolios.items.map((portfolio) => portfolio.id));
+      // 孤儿 Run 不进列表,也就不该进这次请求。
+      const ids = next.runs.filter((run) => known.has(run.portfolioId)).map((run) => run.id);
+      if (ids.length === 0) {
+        setSummaries({});
+        return next;
+      }
+      try {
+        setSummaries(await readSummaries.call(client, ids));
+      } catch (caught) {
+        // 读不到指标就明说,并把上一批数字收起来:旧数字配新状态比空白更误导。
+        setSummaries({});
+        setError(caught instanceof Error ? caught.message : String(caught));
+      }
       return next;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -126,17 +152,22 @@ export function TradingWorkspacePage({ t, api }: TradingWorkspacePageProps): Rea
         <StrategyList
           t={t}
           strategies={strategies}
+          summaries={summaries}
+          {...(locale === undefined ? {} : { locale })}
           onOpenStrategy={(strategyId) => { setView({ kind: 'strategy', strategyId }); }}
           onOpenRun={(strategyId, runId) => { setView({ kind: 'run', strategyId, runId }); }}
-          onRunStrategy={() => { setBacktest(strategy!.id); }}
+          // 列表页没有「当前策略」:必须用行自己的 id,不能碰 strategy!。
+          onRunStrategy={(strategyId) => { setBacktest(strategyId); }}
           onNewStrategy={() => { setLegacy(true); }}
           onManage={() => { setLegacy(true); }}
+          onRefresh={() => { void load(); }}
         />
       ) : (
         <StrategyDetail
           key={`${strategy!.id}-${documentNonce}`}
           t={t}
           strategy={strategy!}
+          summaries={summaries}
           {...(client === undefined ? {} : { api: client })}
           onOpenRun={(runId) => { setView({ kind: 'run', strategyId: strategy!.id, runId }); }}
           onRunStrategy={() => { setBacktest(strategy!.id); }}

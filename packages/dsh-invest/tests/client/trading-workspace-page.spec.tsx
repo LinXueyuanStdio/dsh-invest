@@ -1,16 +1,24 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
+import type { RunSummary, TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['runs'])}`;
 const portfolio = { id: 'main', slug: 'main', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: 10 };
-const run = { id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2 };
-function api(): TradingApi {
+const run = (overrides: Partial<TradingRun> = {}): TradingRun => ({
+  id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'a1', executionMode: 'paper',
+  sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2, ...overrides,
+} as TradingRun);
+const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
+  runId: 'r1', pnl: 12, pnlPct: 1.2, orders: 2, trades: 1, fees: 0.1, durationMs: 723_000, ...overrides,
+});
+
+function api(runs: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', name: 'Run 2', createdAt: 3 })]): TradingApi {
   const state = {
     accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
     portfolios: { revision: 1, items: [portfolio] },
-    runs: [run],
+    runs,
   };
   return {
     async readState() { return state as never; },
@@ -23,6 +31,17 @@ function api(): TradingApi {
     async listTriggerStates() { return []; },
     async openOrders() { return []; },
   } as unknown as TradingApi;
+}
+
+/** 带 `readRunSummaries` 的客户端:列表与详情共用同一次读取。 */
+function apiWithSummaries(options: { summaries?: Record<string, RunSummary>; fail?: unknown; runs?: readonly TradingRun[] } = {}) {
+  const readRunSummaries = vi.fn(async (ids: readonly string[]) => {
+    // 原样抛出:用例还要覆盖「拒绝的不是 Error」这条路径。
+    if (options.fail !== undefined) throw options.fail;
+    if (options.summaries !== undefined) return options.summaries;
+    return Object.fromEntries(ids.map((id) => [id, summary({ runId: id })]));
+  });
+  return { ...api(options.runs), readRunSummaries } as TradingApi & { readRunSummaries: typeof readRunSummaries };
 }
 
 describe('TradingWorkspacePage', () => {
@@ -38,6 +57,89 @@ describe('TradingWorkspacePage', () => {
     expect(view.query('[data-testid="trading-manual-order"]')).not.toBeNull();
     (view.query('[data-testid="trading-activity"]') as HTMLButtonElement).click();
     (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click();
+    view.unmount();
+  });
+
+  test('reads every visible run summary once and shares it with the detail page', async () => {
+    const client = apiWithSummaries();
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => {});
+    // 一次请求覆盖所有可见 Run:表格每行各发一条就是 N+1。
+    expect(client.readRunSummaries).toHaveBeenCalledTimes(1);
+    expect(client.readRunSummaries.mock.calls[0]?.[0]).toEqual(['r1', 'r2']);
+    await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="run-row-r1"]')?.textContent).toContain('+$12.00');
+    await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="detail-run-row-r1"]')?.textContent).toContain('+$12.00');
+    // 详情页复用列表那次读取,不再发第二条请求。
+    expect(client.readRunSummaries).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('asks for no summaries when there is no run to summarize', async () => {
+    const client = apiWithSummaries({ runs: [] });
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => {});
+    expect(client.readRunSummaries).not.toHaveBeenCalled();
+    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('hands the page locale down to the last-activity column', async () => {
+    const view = mount(<TradingWorkspacePage t={t} api={api()} locale="ja-JP" />);
+    await flush(() => {});
+    const cell = view.query('[data-testid="strategy-row-main"] [data-col="last"]')?.textContent ?? '';
+    // 页面不带 locale 时是 ISO;带了就必须跟着变,否则这个入参只是装饰。
+    expect(cell).not.toBe('1970-01-01');
+    expect(cell).toContain('1970');
+    view.unmount();
+  });
+
+  test('a failed summary read is explained and leaves the metrics blank', async () => {
+    const client = apiWithSummaries({ fail: new Error('summaries offline') });
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => {});
+    expect(view.text()).toContain('summaries offline');
+    await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
+    const row = view.query('[data-testid="run-row-r1"]')!;
+    // 读不到就是读不到:不画 0,也不画上一次的旧数字。
+    expect(row.querySelector('[data-col="last"]')?.textContent).toBe('—');
+    expect(row.textContent).not.toContain('+$');
+    view.unmount();
+
+    // 拒绝的不是 Error 时也要有一句可读的话,而不是空字符串。
+    const thrown = apiWithSummaries({ fail: 'plain offline' });
+    const other = mount(<TradingWorkspacePage t={t} api={thrown} />);
+    await flush(() => {});
+    await flush(() => {});
+    expect(other.text()).toContain('plain offline');
+    other.unmount();
+  });
+
+  test('refresh re-reads the state and the summaries', async () => {
+    const client = apiWithSummaries();
+    const readState = vi.spyOn(client, 'readState');
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="trading-refresh"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(readState).toHaveBeenCalledTimes(2);
+    expect(client.readRunSummaries).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  test('the list row run action opens the backtest launcher instead of touching a missing strategy', async () => {
+    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    // 回归:列表页没有「当前策略」,旧代码 `setBacktest(strategy!.id)` 会在这里抛错。
+    await flush(() => { (view.query('[data-testid="strategy-run-main"]') as HTMLButtonElement).click(); });
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    await flush(() => { (document.body.querySelector('.dsh-invest-backtest-card header button') as HTMLButtonElement).click(); });
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     view.unmount();
   });
 
