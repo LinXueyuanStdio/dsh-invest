@@ -227,6 +227,20 @@ describe('trading schema branches', () => {
     }
   });
 
+  it('keeps extra risk policy ids, deduped, and omits an empty list', () => {
+    const parsed = parseStrategy({
+      id: 'pf_policy', name: 'Policy', slug: 'policy',
+      riskPolicyIds: [' deny:test ', 'deny:test', '', 'size:cap'],
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.riskPolicyIds).toEqual(['deny:test', 'size:cap']);
+
+    const bare = parseStrategy({ id: 'pf_bare', name: 'Bare', slug: 'bare' });
+    expect(bare.ok).toBe(true);
+    if (bare.ok) expect(bare.value).not.toHaveProperty('riskPolicyIds');
+  });
+
   it('normalizes optional run fields and policies', () => {
     const parsed = parseRun({
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
