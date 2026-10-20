@@ -77,6 +77,10 @@ function makeFeed(options: {
   readonly noVolume?: boolean;
   /** 今日日线的计价货币成交额(Binance quoteVolume)。 */
   readonly dailyQuoteVolume?: number;
+  /** 把日线整体往前挪 N 天(模拟周末/盘前:最后一根不是今天)。 */
+  readonly dailyOffsetDays?: number;
+  /** 把分钟线整体往前挪 N 毫秒(模拟收盘后的最后一段)。 */
+  readonly minuteOffsetMs?: number;
   readonly calls?: FeedQuery[];
 } = {}): HostFeed {
   const calls = options.calls ?? [];
@@ -92,11 +96,13 @@ function makeFeed(options: {
       }
       if (query.timeframe === 'D') {
         const closes = options.dailyCloses;
+        const shift = (options.dailyOffsetDays ?? 0) * DAY;
         const bars = (options.emptyDaily === true
           ? []
-          : dailyBars().map((bar) => (options.dailyQuoteVolume !== undefined && bar.time === BASE
-            ? { ...bar, quoteVolume: options.dailyQuoteVolume }
-            : options.noVolume === true ? { ...bar, volume: undefined } : bar)))
+          : dailyBars().map((bar) => ({ ...bar, time: bar.time - shift }))
+            .map((bar) => (options.dailyQuoteVolume !== undefined && bar.time === BASE - shift
+              ? { ...bar, quoteVolume: options.dailyQuoteVolume }
+              : options.noVolume === true ? { ...bar, volume: undefined } : bar)))
           .map((bar, index) => (closes === undefined ? bar : { ...bar, close: closes[index] ?? bar.close }));
         if (options.todayOnlyDaily === true) return { asOf: FRESH, bars: bars.slice(-1) };
         /*
@@ -114,7 +120,9 @@ function makeFeed(options: {
           bars: bars.filter((bar) => bar.time >= from && bar.time <= to).slice(0, limit),
         };
       }
-      if (query.timeframe === '1') return { asOf: FRESH, bars: minuteBars() };
+      if (query.timeframe === '1') {
+        return { asOf: FRESH, bars: minuteBars().map((bar) => ({ ...bar, time: bar.time + (options.minuteOffsetMs ?? 0) })) };
+      }
       return { asOf: FRESH, bars: hourlyBars() };
     },
   };
@@ -215,7 +223,7 @@ describe('真实行情', () => {
     expect(quote.spark?.at(-1)).toBe(quote.price);
   });
 
-  it('日线读取带显式窗口:from = 今天-DAY、to = 今天+DAY、limit 3', async () => {
+  it('日线读取带显式窗口:from = 今天-30 天、to = 今天+DAY、limit 40', async () => {
     const calls: FeedQuery[] = [];
     const { runtime } = makeRuntime({ feed: makeFeed({ calls }) });
     const source = createFeedQuoteSource({ runtime, now: () => FRESH });
@@ -227,9 +235,9 @@ describe('真实行情', () => {
         venue: 'binance',
         ticker: 'BTCUSDT',
         timeframe: 'D',
-        from: BASE - DAY,
+        from: BASE - 30 * DAY,
         to: BASE + DAY,
-        limit: 3,
+        limit: 40,
       }),
     ]));
   });
@@ -391,5 +399,32 @@ describe('真实行情', () => {
     });
     const quotes = await source.quote({ scope, instrumentIds: ['BTCUSDT'] as never });
     expect(quotes[0]?.instrumentId).toBe('BTCUSDT');
+  });
+});
+
+describe('非 24/7 市场:周末与盘前', () => {
+  it('最后一根日线不是今天也出报价,但标 stale', async () => {
+    const { runtime } = makeRuntime({
+      feed: makeFeed({ dailyOffsetDays: 3, minuteOffsetMs: -3 * DAY }),
+    });
+    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const quote = (await source.quote({ scope, instrumentIds: ['tencent:sh600519'] as never }))[0]!;
+    // 价格来自最后一根分钟线;开高低量来自最后一根日线(周五),不是今天。
+    expect(quote.price).toBe(20_094);
+    expect(quote.prevClose).toBe(19_900);
+    expect(quote.open).toBe(19_950);
+    expect(quote.stale).toBe(true);
+  });
+
+  it('日线窗口是 30 天、limit 40(足够跨过春节长假)', async () => {
+    const calls: FeedQuery[] = [];
+    const { runtime } = makeRuntime({ feed: makeFeed({ calls }) });
+    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never });
+    const daily = calls.find((query) => query.timeframe === 'D')!;
+    const today = Math.floor(FRESH / DAY) * DAY;
+    expect(daily.from).toBe(today - 30 * DAY);
+    expect(daily.to).toBe(today + DAY);
+    expect(daily.limit).toBe(40);
   });
 });

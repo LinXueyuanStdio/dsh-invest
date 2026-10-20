@@ -9,11 +9,11 @@
  *  · 最新价 = 最近一根 **1 分钟** 收盘价(日线收盘是「昨天的价」,标成最新价就是
  *    在骗人);前收 = **上一交易日**日线收盘价,所以涨跌幅是相对昨收的当日涨跌
  *    (不是 24 小时滑动窗口)。开高低与量来自**今天正在形成的那根**日线。
- *  · 日线必须取一个**显式窗口** `[今天-1 天, 今天+1 天]`:`HostFeed` 的缺省窗口
- *    以 `floor(now/DAY)` 为 `to`、以 `limit` 往前推,而 Binance 的 `limit` 是从
- *    `startTime`(含)往后数 —— `limit:2` + 缺省窗口只会拿到 D-2 与 D-1,前收随即
- *    变成 D-2 收盘、开高低变成 D-1,整行比其他列晚一天。窗口显式写死,答案与
- *    「现在几点」无关。
+ *  · 日线必须取一个**显式窗口** `[今天-30 天, 今天+1 天]` + `limit:40`:
+ *    `HostFeed` 的缺省窗口以 `floor(now/DAY)` 为 `to`、以 `limit` 往前推,而
+ *    Binance 的 `limit` 是从 `startTime`(含)往后数 —— 窗口太窄(或 limit 太小)
+ *    会只拿到 D-2/D-1,前收变成 D-2 收盘、开高低变成 D-1,整行晚一天。30 天是为了
+ *    非 24/7 市场:周末、节后、盘前,最后一根日线不是今天,但仍是最近一次收盘。
  *  · 分时用 1 分钟收盘(48 点),分钟线读不到才退回小时线。
  *  · `asOf` 是**最后一根 bar 的开盘时间**,不是取数时间;`stale` 按它到现在的
  *    距离算。行情健康时必须显示「实时」,而不是常年「过期」。
@@ -64,6 +64,24 @@ const DAILY = 'D';
 
 /** 一天的毫秒数:日线窗口按 UTC 日界对齐。 */
 const DAY = 86_400_000;
+
+/**
+ * 日线窗口往前看多少天。
+ *
+ * 2 天只够 24/7 的 crypto。A 股周一/节后第一天/每天盘前,两天窗口里只有一根日线,
+ * `previousDaily` 必然缺席 —— 整行自选会变成「日线窗口不完整」而不是「上一收盘」。
+ * 30 天能跨过春节等长假;窗口里至少有两根交易日线。
+ */
+const DAILY_LOOKBACK_DAYS = 30;
+
+/**
+ * 日线请求的 `limit`。
+ *
+ * ⚠️ 它**不是**「要几根」:Binance 的 `limit` 从 `startTime` 往后数。30 天窗口
+ * 需要 40 根才能保证数到今天(31 个自然日 + 余量);只给 2 根会停在 D-2/D-1 ——
+ * 这正是旧实现整行晚一天的根因。
+ */
+const DAILY_LIMIT = 40;
 
 /** 构造参数。 */
 export interface FeedQuoteSourceOptions {
@@ -165,12 +183,16 @@ async function quoteOf(
 ): Promise<WatchlistQuote> {
   /*
    * 今天的日界。窗口必须**显式**给:`HostFeed` 的缺省 `from` 是 `to - limit*DAY`,
-   * 而 `to` 又被取整到今天开盘,所以 `limit:2` 从 D-2 开始数,永远不含今天。
+   * 而 `to` 又被取整到今天开盘;窗口太窄时 `previousDaily` 会缺席。
+   * 30 天 + `DAILY_LIMIT` 见文件头的常量注释。
    */
   const today = Math.floor(fetchedAt / DAY) * DAY;
   const [minuteRead, dailyRead] = await Promise.all([
     readBars(feed, parsed, MINUTE, SPARK_BARS, '分钟线', warn),
-    readBars(feed, parsed, DAILY, 3, '日线', warn, { from: today - DAY, to: today + DAY }),
+    readBars(feed, parsed, DAILY, DAILY_LIMIT, '日线', warn, {
+      from: today - DAILY_LOOKBACK_DAYS * DAY,
+      to: today + DAY,
+    }),
   ]);
   if (!dailyRead.ok) throw new Error(dailyRead.message);
   const dailyBars = dailyRead.bars;
@@ -180,12 +202,16 @@ async function quoteOf(
   }
   const previousDaily = dailyBars.at(-2);
   /*
-   * 前收只能来自 D-1、开高低量只能来自 D:窗口不完整时**失败**而不是拿手里那根
-   * 顶替。拿 D-1 当「今天」会让整行晚一天;拿 D-1 当「前收」则把昨天涨跌写成今天。
+   * 至少两根日线:没有上一根就没有前收,涨跌幅无从谈起(编一个 0 比失败更糟)。
+   *
+   * 但**不再要求**最后一根必须是今天:周末、节后第一天、每天盘前,最后一根就是
+   * 上一交易日 —— 那正是最近一次收盘。开高低量也来自那一根,与「今天」的缺失
+   * 一致;`stale` 会把它标出来,用户看到的是「上一收盘」而不是一条错误。
    */
-  if (previousDaily === undefined || lastDaily.time < today) {
-    throw new Error(`${parsed.venue}:${parsed.ticker} 日线窗口不完整(缺少上一交易日或今日)`);
+  if (previousDaily === undefined) {
+    throw new Error(`${parsed.venue}:${parsed.ticker} 日线窗口不完整(缺少上一交易日)`);
   }
+  const latestSessionIsToday = lastDaily.time >= today;
   const minuteBars = minuteRead.ok ? minuteRead.bars : [];
   const lastMinute = minuteBars.at(-1);
   /*
@@ -226,8 +252,11 @@ async function quoteOf(
     providerId: FEED_QUOTE_SOURCE_ID,
     asOf,
     fetchedAt,
-    // 退回日线收盘时价格一定不是「现在」的:哪怕日线 bar 的时钟看起来还新,也标 stale。
-    stale: lastMinute === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS,
+    /*
+     * 退回日线收盘、或最后一根日线不是今天(周末/盘前)时,价格一定不是「现在」的:
+     * 哪怕那根 bar 的时钟看起来还新,也标 stale。
+     */
+    stale: !latestSessionIsToday || lastMinute === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS,
   };
 }
 
