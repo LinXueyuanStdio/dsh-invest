@@ -248,17 +248,22 @@ test.describe('US-6 策略工作区壳', () => {
     await page.getByRole('menuitem').filter({ hasText: 'Workspace Strategy' }).first().click();
     await expect(detail).toBeVisible();
 
-    // 运行启动器同样 portal 到 body,并且 Esc 关闭后焦点回到「运行新实例」。
+    // 运行启动器由宿主 Modal 承载:它 portal 到 body(所以不受交易页根的容器包含块
+    // 限制),Esc 关闭后焦点回到「运行新实例」。
     const runButton = page.getByTestId('trading-run-strategy');
     await runButton.click();
-    const launcher = page.locator('.dsh-invest-backtest-overlay');
+    const launcher = page.locator('.dsh-invest-backtest-card');
     await expect(launcher).toBeVisible();
+    expect(await launcher.evaluate((element) => element.closest('.dsh-invest-trade-root') === null)).toBe(true);
     const launcherBox = await launcher.boundingBox();
     expect(launcherBox).not.toBeNull();
-    expect(launcherBox!.x).toBeLessThanOrEqual(0.5);
-    expect(launcherBox!.y).toBeLessThanOrEqual(0.5);
-    expect(launcherBox!.width).toBeGreaterThanOrEqual(viewport.width - 1);
-    expect(launcherBox!.height).toBeGreaterThanOrEqual(viewport.height - 1);
+    // 卡片居中、完整落在视口里(宿主 Modal 自己留 24px 安全边距)。
+    expect(launcherBox!.x).toBeGreaterThan(0);
+    expect(launcherBox!.y).toBeGreaterThan(0);
+    expect(launcherBox!.x + launcherBox!.width).toBeLessThanOrEqual(viewport.width);
+    expect(launcherBox!.y + launcherBox!.height).toBeLessThanOrEqual(viewport.height);
+    // Modal 有淡入动画:截图前等它落定,否则截到半透明的中间帧。
+    await page.waitForTimeout(350);
     await page.screenshot({ path: testInfo.outputPath('us6-run-launcher-675.png'), fullPage: true });
     await page.keyboard.press('Escape');
     await expect(launcher).toBeHidden({ timeout: 15_000 });

@@ -3,6 +3,8 @@
 面向在本仓库里改代码的人(和 agent)。**这里只写别的文件没有承载的信息**:
 代码能自证的不重复,历史能查的不重复。
 
+不要开worktree或分支，请直接在本仓库 main 干活。可能有其他 agent 在同时干活，你提交自己的改动就行，不要丢弃别人的改动。
+
 ## 这是什么
 
 [Dsh(DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness) 的**插件族**:
@@ -181,9 +183,9 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
 - ⚠️ **volatile 字段解析出来是 cosmokit 的 `Volatile` 引用,不是字符串**。读它的当前值
   必须 `get()`(见 `src/config.ts` 的 `currentValue`)。直接读会得到 `{}`,`loose()` 又会
   把它当成不认识的值降级成默认 —— 表现为「配置里写了 hide,界面还是 show」。
-- 偏好卡片用**原生 `<select>`**:宿主的 `Menu` 原语在
-  `@deepseek-ai/dsh-client-ui-primitives` 里,而那是一个 `@deepseek-ai/dsh-*` 包 ——
-  一旦依赖它,harness 的插件兼容预检就会开始审查本插件(理由见 COMPATIBILITY.md)。
+- 偏好卡片用**原生 `<select>`**:原生控件已经够用,不必为一个下拉再包一层组件。
+  理由**不是**「避免依赖 primitives」—— 那个包早已在依赖里(窗口关闭图标、`Menu`、
+  模态面 `Modal`/`useModalLayer`),兼容预检也早就在审查它(见 COMPATIBILITY.md §1)。
 
 ## 数据态约定
 
