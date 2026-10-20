@@ -8,6 +8,7 @@ import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import type { Signal } from '../../../src/shared/trading/index.ts';
 import {
   DEFAULT_RISK_LIMITS,
+  orderPrice,
   parseAccount,
   parsePortfolio,
   type TradingAccount,
@@ -822,7 +823,7 @@ describe('trading runtime', () => {
   it('writes external account snapshots into the run result', async () => {
     runtime.executors.register({
       id: 'simx', modes: ['testnet'],
-      async place(intent) { return { clientOrderId: intent.clientOrderId, accountId: 'sim2', instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: intent.limitPrice, notional: intent.qty * intent.limitPrice, feeNotional: 1, at: 1 }; },
+      async place(intent) { return { clientOrderId: intent.clientOrderId, accountId: 'sim2', instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: orderPrice(intent), notional: intent.qty * orderPrice(intent), feeNotional: 1, at: 1 }; },
       async snapshot() { return { cash: 500, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }; },
     });
     const external = parseAccount({ ...account(), id: 'sim2', executorId: 'simx', mode: 'testnet' });

@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { parseAccount, parsePortfolio, parseOrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { orderPrice, parseAccount, parsePortfolio, parseOrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { SESSION_HEADER } from '../../shared/session.ts';
 
@@ -781,10 +781,10 @@ export async function handleTradingRoute(
         } else {
           const pending = runtime.approvals.open({
             runId,
-            summary: `${parsed.value.side} ${parsed.value.qty} ${parsed.value.instrumentId} @ ${parsed.value.limitPrice}`,
+            summary: `${parsed.value.side} ${parsed.value.qty} ${parsed.value.instrumentId} @ ${orderPrice(parsed.value)}`,
             order: {
               runId, instrumentId: parsed.value.instrumentId, side: parsed.value.side,
-              qty: parsed.value.qty, limitPrice: parsed.value.limitPrice,
+              qty: parsed.value.qty, limitPrice: orderPrice(parsed.value),
               clientOrderId: parsed.value.clientOrderId, ...(parsed.value.basis === '' ? {} : { basis: parsed.value.basis }),
               ...(parsed.value.reduceOnly === true ? { reduceOnly: true } : {}),
             },

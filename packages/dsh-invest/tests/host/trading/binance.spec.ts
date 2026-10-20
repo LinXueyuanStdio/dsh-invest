@@ -56,6 +56,17 @@ describe('Binance Spot executor', () => {
     expect(query.get('timeInForce')).toBe('GTC');
   });
 
+  it('rejects market until the executor branch lands', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
+      fetch: async () => reply({}),
+    });
+    await expect(executor.place({
+      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
+    }, account('testnet'))).rejects.toThrow('binance-market-not-implemented');
+  });
+
   it('uses the live base URL and a custom credential prefix', async () => {
     const urls: string[] = [];
     const executor = createBinanceExecutor({

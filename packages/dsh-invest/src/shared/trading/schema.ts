@@ -192,31 +192,37 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   const runId = text(value.runId);
   const accountId = text(value.accountId);
   const instrumentId = text(value.instrumentId);
-  const side = value.side === 'buy' || value.side === 'sell' ? value.side : undefined;
-  const type = value.type === 'limit' ? 'limit' as const : undefined;
+  const side: 'buy' | 'sell' | undefined = value.side === 'buy' || value.side === 'sell' ? value.side : undefined;
+  const type = value.type === undefined
+    ? 'limit' as const
+    : value.type === 'limit' || value.type === 'market' ? value.type : undefined;
   const qty = amount(value.qty);
   const limitPrice = amount(value.limitPrice);
+  const referencePrice = amount(value.referencePrice);
   if (clientOrderId === undefined) return { ok: false, message: 'intent.clientOrderId is required' };
   if (runId === undefined) return { ok: false, message: 'intent.runId is required' };
   if (accountId === undefined) return { ok: false, message: 'intent.accountId is required' };
   if (instrumentId === undefined) return { ok: false, message: 'intent.instrumentId is required' };
   if (side === undefined) return { ok: false, message: 'intent.side is invalid' };
-  if (type === undefined) return { ok: false, message: 'intent.type must be limit' };
+  if (type === undefined) return { ok: false, message: 'intent.type must be limit or market' };
   if (qty === undefined || qty <= 0) return { ok: false, message: 'intent.qty must be positive' };
-  if (limitPrice === undefined || limitPrice <= 0) return { ok: false, message: 'intent.limitPrice must be positive' };
-  return {
-    ok: true,
-    value: {
-      clientOrderId,
-      runId,
-      accountId,
-      instrumentId,
-      side,
-      type,
-      qty,
-      limitPrice,
-      basis: text(value.basis) ?? '',
-      ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
-    },
+  if (type === 'limit' && (limitPrice === undefined || limitPrice <= 0)) {
+    return { ok: false, message: 'intent.limitPrice must be positive' };
+  }
+  if (type === 'market' && (referencePrice === undefined || referencePrice <= 0)) {
+    return { ok: false, message: 'intent.referencePrice must be positive' };
+  }
+  const common = {
+    clientOrderId,
+    runId,
+    accountId,
+    instrumentId,
+    side,
+    qty,
+    basis: text(value.basis) ?? '',
+    ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
   };
+  return type === 'limit'
+    ? { ok: true, value: { ...common, type, limitPrice: limitPrice as number } }
+    : { ok: true, value: { ...common, type, referencePrice: referencePrice as number } };
 }

@@ -9,6 +9,7 @@
  * @module dsh-invest/host/trading/risk
  */
 
+import { orderPrice } from '../../shared/trading/index.ts';
 import type {
   OrderIntent,
   RiskDecision,
@@ -122,7 +123,7 @@ export function createCoreLimitsPolicy(): RiskPolicy {
         if (held === undefined || held.notional <= 0) return deny('reduce-only-no-position', `no position in ${intent.instrumentId}`);
         return ALLOW;
       }
-      const notional = intent.qty * intent.limitPrice;
+      const notional = intent.qty * orderPrice(intent);
       if (!limits.symbolAllowlist.includes(intent.instrumentId)) {
         return deny('symbol-not-allowed', `${intent.instrumentId} is not in the allowlist`);
       }
