@@ -253,6 +253,7 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
 /** 解析模型回复里的 JSON。 */
 function selectionOf(text: string, candidates: readonly DynamicCandidate[]): {
   instruments: string[];
+  name?: string;
   rationale?: string;
 } {
   const cleaned = text.replace(/```(?:json)?/gi, '').trim();
@@ -274,15 +275,22 @@ function selectionOf(text: string, candidates: readonly DynamicCandidate[]): {
       instruments.push(candidate.instrumentId);
     }
   }
+  const name = typeof record.name === 'string'
+    ? record.name.replace(/\s+/g, ' ').trim().slice(0, 32)
+    : '';
   const rationale = typeof record.reason === 'string' ? record.reason.slice(0, 1_000) : undefined;
-  return { instruments: instruments.slice(0, DYNAMIC_SELECTION_LIMIT), ...(rationale === undefined ? {} : { rationale }) };
+  return {
+    instruments: instruments.slice(0, DYNAMIC_SELECTION_LIMIT),
+    ...(name === '' ? {} : { name }),
+    ...(rationale === undefined ? {} : { rationale }),
+  };
 }
 
 /** 让宿主模型跑一次选股。 */
 export async function runSelection(
   llm: LlmLike,
   input: DynamicRunInput,
-): Promise<{ instruments: string[]; rationale?: string }> {
+): Promise<{ instruments: string[]; name?: string; rationale?: string }> {
   const rows = input.candidates.slice(0, 300).map((candidate) => ({
     id: candidate.instrumentId,
     code: candidate.code,
@@ -294,7 +302,8 @@ export async function runSelection(
   const system = [
     'You are a watchlist screener. Select instruments ONLY from the CANDIDATES list.',
     'Never invent a symbol. If nothing matches, return an empty symbols array.',
-    'Return strictly JSON: {"symbols":["<instrumentId>"],"reason":"short rationale"}.',
+    'Return strictly JSON: {"name":"short group name","symbols":["<instrumentId>"],"reason":"short rationale"}."',
+    'The name must be concise (2-8 words), descriptive of the screen, and in the user\'s language.',
   ].join(' ');
   const user = `USER QUERY:\n${input.prompt}\n\nCANDIDATES:\n${JSON.stringify(rows)}`;
   let text = '';
@@ -438,8 +447,12 @@ export async function runDynamic(
     if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
     const selection = await runSelection(deps.llm, input);
     const { lastError: _previousError, ...dynamicBase } = running.dynamic!;
+    const generatedName = existing === undefined && (input.name === undefined || input.name.trim() === '')
+      ? selection.name
+      : undefined;
     const completed: WatchlistGroup = {
       ...running,
+      ...(generatedName === undefined ? {} : { name: generatedName }),
       dynamic: {
         ...dynamicBase,
         lastStatus: 'ok',

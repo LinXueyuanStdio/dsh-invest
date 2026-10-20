@@ -105,6 +105,29 @@ describe('动态分组弹窗', () => {
     view.unmount();
   });
 
+  it('名称留空时不把 prompt 当名称发给 host', async () => {
+    const create = vi.fn(async () => ({ ok: true as const, groupId: 'g-auto' }));
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        api={api}
+        dynamicApi={dynamicApi({ create })}
+        scope="workspace"
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const prompt = view.query('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'top volume');
+    prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush(async () => {});
+    (view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(create).toHaveBeenCalledWith(expect.not.objectContaining({ name: expect.anything() }));
+    view.unmount();
+  });
+
   it('没有模型时禁用创建;空 prompt 提交给可读错误', async () => {
     const view = mount(
       <DynamicGroupDialog
