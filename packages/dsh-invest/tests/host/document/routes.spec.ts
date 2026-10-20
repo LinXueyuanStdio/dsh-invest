@@ -22,27 +22,7 @@ import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
 import { SESSION_HEADER } from '../../../src/shared/session.ts';
-
-/** 处理器宽类型(形参 `never` 见 handler.spec 的说明)。 */
-type Handler = (req: never, res: never) => void | Promise<void>;
-
-/** 响应替身。 */
-interface FakeResponse {
-  statusCode: number;
-  headers: Record<string, string>;
-  body: string;
-}
-
-/** 请求替身:它同时是 EventEmitter(POST 的 body 从它上面流出来)。 */
-interface FakeRequest {
-  url: string;
-  method: string;
-  socket: { remoteAddress: string };
-  headers?: Record<string, string>;
-  destroyed?: number;
-  on?: (event: string, listener: (...args: unknown[]) => void) => unknown;
-  destroy?: () => void;
-}
+import { invoke, json, type Handler } from '../helpers/http.ts';
 
 let dir: string;
 
@@ -62,67 +42,6 @@ function chartFile(): string {
 /** 读成 JSON。 */
 async function readJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(path, 'utf8'));
-}
-
-interface InvokeOptions {
-  method?: string;
-  url?: string;
-  address?: string;
-  /** 请求体分片(省略 = 没有事件流,模拟"没有 body 的 POST")。 */
-  chunks?: Array<string | Uint8Array>;
-  /** 请求头(epoch 门用)。 */
-  headers?: Record<string, string>;
-  /** 流结束的方式。 */
-  ending?: 'end' | 'error' | 'aborted';
-  /** 延迟到下一个宏任务再灌数据(处理器先 await 过别的异步时才收得到)。 */
-  deferred?: boolean;
-}
-
-/**
- * 发一次请求。
- *
- * POST 的 body 必须在 handler **注册监听之后**才 emit —— 所以先调用 handler(它同步
- * 注册监听并返回一个 pending promise),再灌数据。
- */
-async function invoke(handler: Handler, options: InvokeOptions = {}): Promise<FakeResponse> {
-  const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
-  const response = {
-    set statusCode(value: number) { res.statusCode = value; },
-    get statusCode() { return res.statusCode; },
-    setHeader(key: string, value: string) { res.headers[key] = value; },
-    end(body?: string) { res.body = body ?? ''; },
-  };
-  const req: FakeRequest = {
-    method: options.method ?? 'GET',
-    url: options.url ?? '/',
-    socket: { remoteAddress: options.address ?? '127.0.0.1' },
-    ...(options.headers === undefined ? {} : { headers: options.headers }),
-  };
-  let emitter: EventEmitter | undefined;
-  if (options.chunks !== undefined) {
-    emitter = new EventEmitter();
-    req.on = (event, listener) => { emitter!.on(event, listener); return req; };
-    req.destroy = () => { req.destroyed = (req.destroyed ?? 0) + 1; };
-  }
-  const outcome = (handler as unknown as (req: unknown, res: unknown) => void | Promise<void>)(
-    req,
-    response,
-  );
-  const pump = (): void => {
-    for (const chunk of options.chunks ?? []) emitter!.emit('data', chunk);
-    emitter!.emit(options.ending ?? 'end');
-  };
-  if (emitter !== undefined) {
-    if (options.deferred === true) setTimeout(pump, 100);
-    else pump();
-  }
-  if (outcome !== undefined) await outcome;
-  return res;
-}
-
-/** 解析 JSON 响应体。 */
-function json(res: FakeResponse): Record<string, unknown> {
-  return JSON.parse(res.body) as Record<string, unknown>;
 }
 
 /** 处理器带一个真实文档存储(临时目录里)。 */
