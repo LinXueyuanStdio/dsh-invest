@@ -14,6 +14,8 @@ describe('createSourceRegistry', () => {
     ]);
     dispose();
     dispose();
+    // 第二次调用是幂等的(不能把 revision 再推一次,也不能删掉别人)。
+    dispose();
     expect(registry.list()).toEqual([]);
   });
 
@@ -62,6 +64,12 @@ describe('插件 venue', () => {
     });
   });
 
+  it('venue id 不能为空', () => {
+    const registry = createSourceRegistry();
+    expect(() => registry.register({ id: 'x', label: 'X', venue: { ...venue(), id: ' ' } }))
+      .toThrow(/venue id/);
+  });
+
   it('venue id 不能与内置 provider 撞', () => {
     const registry = createSourceRegistry();
     expect(() => registry.register({ id: 'x', label: 'X', venue: venue('binance') }))
@@ -81,6 +89,8 @@ describe('插件 venue', () => {
     const dispose = registry.register({ id: 'tencent', label: '腾讯行情', venue: venue() });
     const registered = registry.signature();
     expect(registered).not.toBe(before);
+    dispose();
+    // 第二次调用是幂等的(不能把 revision 再推一次,也不能删掉别人)。
     dispose();
     expect(registry.list()).toEqual([]);
     expect(registry.venues()).toEqual([]);

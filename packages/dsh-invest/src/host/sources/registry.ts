@@ -101,11 +101,12 @@ export function createSourceRegistry(): InvestSourcesRegistry {
       entries.set(source.id, entry);
       revision += 1;
 
-      let disposed = false;
+      /*
+       * 不用额外的 `disposed` 标志:身份检查本身就是幂等的。第二次调用时
+       * `entries.get(id)` 已经不是这一项(或已 undefined),直接返回。
+       * 这样 A 的 disposer 也绝不会删掉 B 后来注册的同 id 条目。
+       */
       return () => {
-        if (disposed) return;
-        disposed = true;
-        // 身份检查:A 的 disposer 不能删掉 B 后来注册的同 id 条目。
         if (entries.get(source.id) !== entry) return;
         entries.delete(source.id);
         revision += 1;
