@@ -18,6 +18,7 @@ import type {
   TradingRun,
 } from '../../shared/trading/index.ts';
 import { ArrowLeftRight, ChevronDown, Gem, RefreshCw, Settings, createElement as lucideElement } from 'lucide';
+import { sharedBarStore } from '@luxalgo/vela';
 import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 面板语言。 */
@@ -157,6 +158,9 @@ export interface OrderPanelContext {
   readonly chart?: {
     on?(event: string, handler: (payload?: unknown) => void): () => void;
     readonly market?: { readonly symbol?: string };
+    readonly data?: {
+      resolve?(symbol: string): { readonly provider: string; readonly ticker: string } | null;
+    };
   };
   /** 回放状态;缺省按未回放。 */
   readonly replay?: { readonly state?: { readonly active?: boolean } };
@@ -236,6 +240,27 @@ function partsOf(instrument: string): { base: string; quote: string } {
   const at = instrument.indexOf('/');
   if (at < 0) return { base: instrument, quote: '' };
   return { base: instrument.slice(0, at), quote: instrument.slice(at + 1) };
+}
+
+/**
+ * 从 Vela 的共享 bar 缓存读最后一根收盘价。
+ *
+ * Vela 的 `bar` 事件只在更新时发;初次加载历史不会补发,所以面板不能只等事件。
+ * 键的格式与 `vela-controller` 的 `seriesKey` 一致,provider/ticker 必须来自
+ * `chart.data.resolve()`。
+ */
+export function barCloseFrom(
+  resolve: ((symbol: string) => { readonly provider: string; readonly ticker: string } | null) | undefined,
+  symbol: string,
+  timeframe: string,
+  read: (key: string) => readonly { readonly close?: number }[] | undefined,
+): number | undefined {
+  if (resolve === undefined || symbol === '' || timeframe === '') return undefined;
+  const resolved = resolve(symbol);
+  if (resolved === null) return undefined;
+  const bars = read(`${resolved.provider}|${resolved.ticker}|${timeframe}`);
+  const close = bars?.[bars.length - 1]?.close;
+  return typeof close === 'number' && Number.isFinite(close) && close > 0 ? close : undefined;
 }
 
 /**
@@ -584,6 +609,21 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     return orderType === 'market' ? (lastPrice ?? Number.NaN) : Number(price);
   }
 
+  /** 初次加载没有 bar 事件时,从共享 bar 缓存补一个最新价。 */
+  function readChartLastPrice(): number | undefined {
+    try {
+      const chart = ctx.chart as { data?: { resolve?(symbol: string): { readonly provider: string; readonly ticker: string } | null } } | undefined;
+      return barCloseFrom(
+        chart?.data?.resolve?.bind(chart.data),
+        currentSymbol,
+        ctx.timeframe,
+        (key) => sharedBarStore.get(key),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
   /** 输入框里的数量换算成 base 数量。quote 模式下按限价折算。 */
   function baseQtyOf(): number {
     const value = Number(amount);
@@ -877,6 +917,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   /** 整块重画。 */
   function paint(): void {
     refreshSymbol();
+    if (lastPrice === undefined) lastPrice = readChartLastPrice();
     symbolEl.textContent = instrumentId === '' ? currentSymbol : instrumentId;
     const venue = venueOfSymbol(currentSymbol).toUpperCase();
     venueEl.textContent = venue === '' ? '' : `${venue} · ${text('现货', 'Spot')}`;
