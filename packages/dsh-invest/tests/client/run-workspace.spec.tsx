@@ -537,6 +537,93 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
+  test('closes every position with reduce-only market orders after a confirmation', async () => {
+    const place = vi.fn(async (_input: unknown) => ({}));
+    const view = mount(<RunWorkspace t={t} api={api({
+      async accountPositions() {
+        return [
+          { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 },
+          { instrumentId: 'ETH/USDT', qty: -2, avgPrice: 10, markPrice: 9, notional: -18 },
+        ];
+      },
+      placeOrder: place,
+    })} runId="r1" />);
+    await flush(() => {});
+    const closeAll = (): HTMLButtonElement => view.query('[data-testid="positions-close-all"]') as HTMLButtonElement;
+    expect(closeAll()).not.toBeNull();
+    // 第一次点只是进入确认态,不发任何订单。
+    await flush(() => { closeAll().click(); });
+    expect(place).not.toHaveBeenCalled();
+    expect(view.text()).toContain('trading.positions.closeAllNote');
+    await flush(() => { closeAll().click(); });
+    expect(place).toHaveBeenCalledTimes(2);
+    // 多头卖出、空头买回,都带 reduceOnly 与真实标记价。
+    expect(place).toHaveBeenCalledWith(expect.objectContaining({
+      runId: 'r1', instrumentId: 'BTC/USDT', side: 'sell', qty: 1, type: 'market', referencePrice: 110, reduceOnly: true,
+    }));
+    expect(place).toHaveBeenCalledWith(expect.objectContaining({
+      runId: 'r1', instrumentId: 'ETH/USDT', side: 'buy', qty: 2, type: 'market', referencePrice: 9, reduceOnly: true,
+    }));
+    expect(view.text()).toContain('trading.positions.closeAllDone');
+    // 两笔都是人点的:决策流里各有一条「你」的帖子。
+    expect(view.queryAll('.dsh-invest-decision-post[data-author="you"]')).toHaveLength(2);
+    view.unmount();
+  });
+
+  test('keeps the orders already sent when a later close order fails', async () => {
+    const place = vi.fn()
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('venue down'));
+    const view = mount(<RunWorkspace t={t} api={api({
+      async accountPositions() {
+        return [
+          { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 },
+          { instrumentId: 'ETH/USDT', qty: 2, avgPrice: 10, markPrice: 11, notional: 22 },
+        ];
+      },
+      placeOrder: place,
+    })} runId="r1" />);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="positions-close-all"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="positions-close-all"]') as HTMLButtonElement).click(); });
+    // 失败原因可见,而且第一笔已提交的订单仍然有「你」的帖子,不会被一起丢掉。
+    expect(view.text()).toContain('venue down');
+    expect(view.queryAll('.dsh-invest-decision-post[data-author="you"]')).toHaveLength(1);
+    view.unmount();
+  });
+
+  test('close all is disabled while paused and never claims a fill when it only queued approvals', async () => {
+    const paused = mount(<RunWorkspace t={t} api={api({
+      async readState() {
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [{ ...run, status: 'paused' }] } as never;
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    const pausedButton = paused.query('[data-testid="positions-close-all"]') as HTMLButtonElement;
+    expect(pausedButton.disabled).toBe(true);
+    expect(pausedButton.getAttribute('title')).toBe('trading.run.notRunning');
+    paused.unmount();
+
+    const place = vi.fn(async () => ({
+      approval: { id: 'ap9', runId: 'r1', summary: 'close BTC/USDT', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 },
+    }));
+    const queued = mount(<RunWorkspace t={t} api={api({
+      async readState() {
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [{ ...run, status: 'running', riskMode: 'human-approval' }] } as never;
+      },
+      placeOrder: place,
+    })} runId="r1" />);
+    await flush(() => {});
+    await flush(() => { (queued.query('[data-testid="positions-close-all"]') as HTMLButtonElement).click(); });
+    await flush(() => { (queued.query('[data-testid="positions-close-all"]') as HTMLButtonElement).click(); });
+    // 审批模式:先排队,不能说「已平仓」,也不能插一条「你已提交」的成交帖。
+    expect(queued.text()).toContain('trading.positions.closeAllPending');
+    expect(queued.text()).not.toContain('trading.positions.closeAllDone');
+    expect(queued.queryAll('.dsh-invest-decision-post[data-author="you"]')).toHaveLength(0);
+    expect(queued.text()).toContain('close BTC/USDT');
+    queued.unmount();
+  });
+
   test('shows a retryable error instead of an empty book when account facts fail', async () => {
     let reads = 0;
     const positions = vi.fn(async () => {

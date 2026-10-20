@@ -3640,6 +3640,19 @@ const CSS = `
   font-size: 9.5px;
 }
 
+/* 卡头右侧的动作组:计数留在标题旁,动作贴右,与列表页工具条同一套读法。 */
+.dsh-invest-run-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.dsh-invest-run-card-actions button.is-danger {
+  border-color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
 .dsh-invest-run-card label {
   display: grid;
   gap: 2px;
@@ -5929,6 +5942,13 @@ const CSS = `
 .dsh-invest-trade-root.dsh-invest-workspace-page {
   flex: 1 1 auto;
   min-height: 0;
+  /*
+   * flex 父级里 flex:1 + min-height:0 已经够用;height:100% 是给「宿主把
+   * tab body 改成 block」时兜底 —— 没有它,auto 高度会跟着内容长,overflow
+   * 就永远没有可滚的区间。border-box 保证 padding 不再额外撑出 24px。
+   */
+  height: 100%;
+  box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior: contain;
 }

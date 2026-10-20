@@ -544,6 +544,11 @@ export const DICT_EN = {
 
   'trading.positions': 'Positions',
   'trading.positions.empty': 'No positions for this account.',
+  'trading.positions.closeAll': 'Close all',
+  'trading.positions.closeAllConfirm': 'Confirm close all',
+  'trading.positions.closeAllNote': 'Submits one reduce-only market order per position; submitted orders cannot be recalled.',
+  'trading.positions.closeAllDone': 'Close-all submitted.',
+  'trading.positions.closeAllPending': 'Close orders submitted; each one waits for your approval.',
 
   'trading.error.accountNotInPortfolio': 'The account is not in this portfolio.',
   'trading.error.accountNotFound': 'Account not found.',
