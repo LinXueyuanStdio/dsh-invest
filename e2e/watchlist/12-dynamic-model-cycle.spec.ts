@@ -71,7 +71,7 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     if (await accountModel.count()) {
       await dialog.getByTestId('dynamic-model').selectOption(await accountModel.getAttribute('value') as string);
     }
-    await expect(dialog.getByTestId('dynamic-source-counts')).toContainText(/Hyperliquid [1-9]/, { timeout: 60_000 });
+    await expect(dialog.getByTestId('dynamic-source-counts')).toContainText(/Hyperliquid PERP [1-9]/, { timeout: 60_000 });
     await expect(dialog.getByTestId('dynamic-create')).toBeEnabled({ timeout: 60_000 });
     await dialog.getByTestId('dynamic-auto').check();
     await dialog.getByTestId('dynamic-create').click();
