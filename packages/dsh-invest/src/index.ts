@@ -136,6 +136,7 @@ export type {
  */
 export type { FeedBar } from './host/feed/index.ts';
 export type { Venue, VenueInit, VenueQuery } from './host/feed/venues.ts';
+export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
 
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade)。 */
