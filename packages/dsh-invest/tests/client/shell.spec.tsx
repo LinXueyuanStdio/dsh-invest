@@ -1056,3 +1056,93 @@ describe('apply 的接线', () => {
     ctx.disposeAll();
   });
 });
+
+describe('documentsFor(slug) 客户端', () => {
+  test('GET 与 POST 都打 /dsh-invest/charts/{slug}', async () => {
+    const tracker = trackedFetch(async (_input, init) =>
+      init?.method === 'POST'
+        ? response(200, { revision: 2 })
+        : response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'file' }));
+    const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
+
+    await shell.documentsFor('btc-1h').read();
+    await shell.documentsFor('btc-1h').commit({ symbol: 'ETH' }, 1);
+
+    expect(tracker.calls.map((call) => call.input)).toEqual([
+      '/dsh-invest/charts/btc-1h',
+      '/dsh-invest/charts/btc-1h',
+    ]);
+  });
+
+  test('slug 参与 URL 编码', async () => {
+    const tracker = trackedFetch(async () =>
+      response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'file' }));
+    const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
+    await shell.documentsFor('a b').read();
+    expect(tracker.calls[0]?.input).toBe('/dsh-invest/charts/a%20b');
+  });
+
+  test('同一 slug 只有一个客户端实例（依赖身份稳定）', () => {
+    const shell = mountTestShell(undefined, { fetchImpl: async () => response(200, {}) });
+    expect(shell.documentsFor('btc')).toBe(shell.documentsFor('btc'));
+    expect(shell.documentsFor('btc')).not.toBe(shell.documentsFor('eth'));
+  });
+});
+
+describe('charts 客户端', () => {
+  test('list 解析 charts/open/active', async () => {
+    const body = {
+      charts: [{ slug: 'btc', name: 'BTC', symbol: 'BINANCE:BTCUSDT', timeframe: '60', revision: 1, updatedAt: 1, source: 'file' }],
+      open: ['btc'],
+      active: 'btc',
+      migrated: { slug: 'btc', from: '/w/.dsh-invest/chart.json' },
+    };
+    const shell = mountTestShell(undefined, { fetchImpl: async () => response(200, body) });
+    expect(await shell.charts.list()).toEqual(body);
+  });
+
+  test('list 形状不对时抛出可读错误', async () => {
+    const shell = mountTestShell(undefined, { fetchImpl: async () => response(200, { charts: 'nope' }) });
+    await expect(shell.charts.list()).rejects.toThrow('形状');
+  });
+
+  test('create / rename / remove / setActive 打对了方法与路径', async () => {
+    const tracker = trackedFetch(async (input) => {
+      if (input === '/dsh-invest/charts') return response(201, { slug: 'btc' });
+      if (input === '/dsh-invest/charts/active') return response(200, { schemaVersion: 1, open: ['btc'], active: 'btc' });
+      if (input.endsWith('/btc')) return response(200, input.includes('active') ? {} : { name: 'BTC' });
+      return response(200, {});
+    });
+    const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
+
+    expect(await shell.charts.create({ name: 'btc' })).toEqual({ slug: 'btc' });
+    expect(await shell.charts.rename('btc', 'BTC')).toEqual({ name: 'BTC' });
+    await shell.charts.remove('btc');
+    expect(await shell.charts.setActive({ active: 'btc', open: ['btc'] }))
+      .toEqual({ schemaVersion: 1, open: ['btc'], active: 'btc' });
+
+    expect(tracker.calls.map((call) => `${call.init?.method ?? 'GET'} ${call.input}`)).toEqual([
+      'POST /dsh-invest/charts',
+      'PATCH /dsh-invest/charts/btc',
+      'DELETE /dsh-invest/charts/btc',
+      'PUT /dsh-invest/charts/active',
+    ]);
+    expect(tracker.calls[3]?.init?.body).toBe(JSON.stringify({ active: 'btc', open: ['btc'] }));
+  });
+
+  test('失败时用扁平 message 说明原因', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(404, { code: 'unknown-chart', message: '没有这张图:nope' }),
+    });
+    await expect(shell.charts.rename('nope', 'x')).rejects.toThrow('没有这张图');
+  });
+
+  test('只读后写方法直接拒绝，不发请求', async () => {
+    const tracker = trackedFetch(async () => response(200, {}));
+    const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
+    await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'superseded' }); });
+    await expect(shell.charts.create()).rejects.toThrow();
+    await expect(shell.charts.remove('btc')).rejects.toThrow();
+    expect(tracker.calls).toEqual([]);
+  });
+});

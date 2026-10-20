@@ -59,6 +59,8 @@ import {
 import { TAB_ID } from './constants.ts';
 import { createRouter, type PageComponent, type Router } from './router.ts';
 import { asRecord } from './services.ts';
+import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
+import { createChartsApi, type ChartsClient } from './charts-api.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
@@ -115,8 +117,15 @@ export interface Shell {
   readonly actions: ActionRegistry;
   /** 客户端引擎注册表。 */
   readonly engines: EngineRegistry;
-  /** 图表文档 HTTP 客户端。 */
+  /**
+   * 过渡期：当前那张图的文档客户端（= `/chart`）。
+   * @deprecated 新代码用 {@link Shell.documentsFor}。
+   */
   readonly documents: DocumentsClient;
+  /** 某张图的文档客户端（同一 slug 只有一个实例）。 */
+  documentsFor(slug: string): DocumentsClient;
+  /** 图库客户端（列表/建图/改名/删除/当前 tab）。 */
+  readonly charts: ChartsClient;
   /** 数据源设置与更新检查的 HTTP 客户端。 */
   readonly settings: SettingsApi;
   /** 交易账户/组合/Run/订单的 HTTP 客户端。 */
@@ -220,31 +229,6 @@ function defaultChannelUrl(): string {
   return typeof location === 'undefined' ? '' : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/dsh-invest/ws`;
 }
 
-/** 把一段 JSON 收成普通对象;解析失败/不是对象时 null。 */
-async function jsonOf(response: FetchResponseLike): Promise<Record<string, unknown> | null> {
-  try {
-    return asRecord(await response.json());
-  } catch {
-    return null;
-  }
-}
-
-/** 从扁平 `{code}` 或 `{error:{code}}` 信封里取失败码。 */
-function errorCodeOf(body: Record<string, unknown> | null): string | undefined {
-  if (body === null) return undefined;
-  if (typeof body.code === 'string') return body.code;
-  const error = asRecord(body.error);
-  return typeof error?.code === 'string' ? error.code : undefined;
-}
-
-/** 从扁平 `{message}` 或 `{error:{message}}` 信封里取说明。 */
-function errorMessageOf(body: Record<string, unknown> | null): string | undefined {
-  if (body === null) return undefined;
-  if (typeof body.message === 'string') return body.message;
-  const error = asRecord(body.error);
-  return typeof error?.message === 'string' ? error.message : undefined;
-}
-
 /** 结果对象上的数值 revision(没有就 undefined)。 */
 function revisionOf(value: unknown): number | undefined {
   const record = asRecord(value);
@@ -262,12 +246,17 @@ function createDocumentsClient(options: {
   readonly epoch: number;
   readonly timeoutMs: number;
   readonly isReadonly: () => boolean;
+  /** 给了 slug 就打 `/charts/{slug}`；没给走过渡期的 `/chart`（= 当前那张图）。 */
+  readonly slug?: string;
 }): DocumentsClient {
   const doFetch: FetchLike = options.fetchImpl
     ?? ((input, init) => globalThis.fetch(input, init));
+  const url = options.slug === undefined
+    ? '/dsh-invest/chart'
+    : `/dsh-invest/charts/${encodeURIComponent(options.slug)}`;
   return {
     async read() {
-      const response = await doFetch('/dsh-invest/chart', {
+      const response = await doFetch(url, {
         method: 'GET',
         // 会话 id 在**这里**读(不是在 mountShell 时捕获):正文可能比壳晚挂载,
         // 而 Host 靠这个头选工作区。
@@ -301,7 +290,7 @@ function createDocumentsClient(options: {
       }
       let response: FetchResponseLike;
       try {
-        response = await doFetch('/dsh-invest/chart', {
+        response = await doFetch(url, {
           method: 'POST',
           headers: withSessionHeader({
             'content-type': 'application/json',
@@ -528,12 +517,29 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   }
 
   const epoch = options.epoch ?? channel.epoch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS;
   const documents = createDocumentsClient({
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     epoch,
-    timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
+    timeoutMs,
     isReadonly: () => snapshot.readonly,
   });
+  /** slug → 客户端。缓存住实例，依赖身份才不会每次渲染都变。 */
+  const perSlug = new Map<string, DocumentsClient>();
+  const documentsFor = (slug: string): DocumentsClient => {
+    let client = perSlug.get(slug);
+    if (client === undefined) {
+      client = createDocumentsClient({
+        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+        epoch,
+        timeoutMs,
+        isReadonly: () => snapshot.readonly,
+        slug,
+      });
+      perSlug.set(slug, client);
+    }
+    return client;
+  };
   /*
    * 设置与文档共用同一条注入的 fetch:测试(与宿主)只要给一个传输层,两条路都通。
    * 这同时保证会话头、时限与只读语义只有一份实现。
@@ -551,6 +557,13 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     actions,
     engines,
     documents,
+    documentsFor,
+    charts: createChartsApi({
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      epoch,
+      timeoutMs,
+      isReadonly: () => snapshot.readonly,
+    }),
     settings,
     trading,
     router,
