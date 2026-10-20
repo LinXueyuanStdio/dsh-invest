@@ -300,6 +300,44 @@ describe('live 自主启动：运行级的人类确认', () => {
   });
 });
 
+describe('resume 与 start 同罪同罚', () => {
+  /** 一个不上网的 live 执行器。 */
+  function liveRun(): Promise<string> {
+    runtime.executors.register({
+      id: 'fake-live', modes: ['live'], orderTypes: ['limit'],
+      place: async (intent) => ({ clientOrderId: intent.clientOrderId, instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: 1, notional: 1, feeNotional: 0, at: 1 }),
+    });
+    return (async () => {
+      const parsed = parseAccount({ id: 'a-live', label: 'live', executorId: 'fake-live', mode: 'live' });
+      if (!parsed.ok) throw new Error(parsed.message);
+      await runtime.accounts.create(parsed.value, 1);
+      const id = await strategyOnSession();
+      const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskMode: 'autonomous' }, { sessionId: 's1' });
+      if (!created.ok) throw new Error(created.message);
+      return (created.result as { id: string }).id;
+    })();
+  }
+
+  it('live 自主的 resume 也要人确认，参数里没有 approval 可自填', async () => {
+    const runId = await liveRun();
+    await expect(broker.dispatch('run.resume', { runId, approval: 'allowed-once' }, { sessionId: 's1' })).resolves.toMatchObject({
+      ok: false, code: 'script-error',
+    });
+    const asked: unknown[] = [];
+    const local = createActionRegistry();
+    const off = registerTradingActions(local, () => runtime, {
+      approve: async (request) => { asked.push(request); return 'allowed-once'; },
+    });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    try {
+      await expect(localBroker.dispatch('run.resume', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
+      expect(asked[0]).toMatchObject({ kind: 'run-start' });
+    } finally {
+      off();
+    }
+  });
+});
+
 describe('slug 说不清楚时给可执行的错误', () => {
   it('run.create 的名字生成不出 slug 时，要求显式传', async () => {
     const id = await strategyOnSession();

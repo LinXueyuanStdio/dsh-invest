@@ -160,6 +160,7 @@ invest_action { "name": "trade.place", "args": {
 ## 不要做
 
 - 不要自己批准订单（没有这个动作）；不要把 \`approval\` 这类字段塞进参数，它不存在。
+  live + autonomous 的 \`run.start\` / \`run.resume\` 同样需要人在回合里确认一次。
 - 不要跨会话写别人的 Run（\`not-operator\`）或抢别人挂着的策略（\`strategy-in-use\`）。
 - 不要把 API Key / Secret 回显在回复里；它们已经在会话记录里了，别再扩散。
 - 用户没要求时不要开 live；默认 paper。
