@@ -656,11 +656,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   async function armProtectionOrder(): Promise<void> {
     if (tpSlBusy || api === undefined) return;
     const last = lastPrice;
+    /* v8 ignore start -- 按钮 disabled 之外的第二道闸。 */
     if (last === undefined || !(last > 0)) {
       error = text('还没有最新价。', 'No last price yet.');
       paint();
       return;
     }
+    /* v8 ignore stop */
     const tp = Number(takeProfitInput.value);
     const sl = Number(stopLossInput.value);
     const hasTp = takeProfitInput.value.trim() !== '';
@@ -736,12 +738,15 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   function readChartLastPrice(): number | undefined {
     try {
       const chart = ctx.chart as { data?: { resolve?(symbol: string): { readonly provider: string; readonly ticker: string } | null } } | undefined;
-      return barCloseFrom(
-        chart?.data?.resolve?.bind(chart.data),
-        currentSymbol,
-        ctx.timeframe,
-        (key) => sharedBarStore.get(key),
-      );
+      const resolve = chart?.data?.resolve?.bind(chart.data);
+      const marketSymbol = chartSource?.market?.symbol;
+      const symbols = [currentSymbol, marketSymbol, ctx.symbol]
+        .filter((symbol): symbol is string => typeof symbol === 'string' && symbol !== '');
+      for (const symbol of symbols) {
+        const close = barCloseFrom(resolve, symbol, ctx.timeframe, (key) => sharedBarStore.get(key));
+        if (close !== undefined) return close;
+      }
+      return undefined;
     } catch {
       return undefined;
     }

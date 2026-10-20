@@ -192,6 +192,8 @@ function fakeApi(options: {
   readonly decideError?: boolean;
   readonly listExecutors?: () => Promise<readonly { id: string; modes: readonly string[]; orderTypes?: readonly string[] }[]>;
   readonly protective?: ProtectiveOrderView[];
+  readonly protectiveError?: Error;
+  readonly protectiveErrorOn?: 'first' | 'second';
 } = {}) {
   const calls: string[] = [];
   let current = options.state ?? stateOf();
@@ -213,6 +215,8 @@ function fakeApi(options: {
     },
     async addProtectiveOrder(input: ProtectiveOrderInput) {
       calls.push(`protective:${input.direction}:${input.qty}:${input.triggerPrice}:${input.ocoGroup ?? ''}`);
+      const protectiveCount = calls.filter((call) => call.startsWith('protective:')).length;
+      if (options.protectiveError !== undefined && (options.protectiveErrorOn === undefined || options.protectiveErrorOn === (protectiveCount === 1 ? 'first' : 'second'))) throw options.protectiveError;
       const order: ProtectiveOrderView = {
         id: `prot-${(options.protective?.length ?? 0) + 1}`, runId: input.runId, accountId: 'a1',
         instrumentId: input.instrumentId, side: 'sell', qty: input.qty, triggerPrice: input.triggerPrice,
@@ -223,7 +227,7 @@ function fakeApi(options: {
       return order;
     },
     async listProtectiveOrders() { return options.protective ?? []; },
-    async cancelProtectiveOrder() { return true; },
+    async cancelProtectiveOrder() { calls.push('cancelProtective'); return true; },
     async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.runId}:${input.side}:${input.qty}:${input.limitPrice ?? input.referencePrice}`); return place(input); },
     async createPortfolio(input: { id: string; name: string; slug: string; accountIds?: readonly string[]; baseRevision?: number }) {
       calls.push(`createPortfolio:${input.slug}`);
@@ -1609,10 +1613,114 @@ it('rejects a take profit below last and a stop above last', async () => {
   ctx.emit('bar', { close: 100 });
   await settle();
   (body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement).click();
-  typeInto(body, 'order-panel-take-profit', '90');
+  (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('至少填一个止盈价或止损价');
+  typeInto(body, 'order-panel-take-profit', '120');
   typeInto(body, 'order-panel-stop-loss', '110');
   (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
   await settle();
+  expect(body.textContent).toContain('止损价必须低于最新价');
+  typeInto(body, 'order-panel-take-profit', '90');
+  typeInto(body, 'order-panel-stop-loss', '80');
+  (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
+  await settle();
   expect(calls.filter((call) => call.startsWith('protective:'))).toHaveLength(0);
-  expect(body.textContent).toMatch(/止盈价必须高于最新价|止损价必须低于最新价/);
+  expect(body.textContent).toContain('止盈价必须高于最新价');
+});
+
+it('shows a protective-order error from the host', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+    protectiveError: new Error('protective-requires-autonomous'),
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+  (body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement).click();
+  typeInto(body, 'order-panel-take-profit', '120');
+  (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls.filter((call) => call.startsWith('protective:'))).toHaveLength(1);
+  expect(body.textContent).toContain('autonomous');
+});
+
+it('closes an open TP/SL panel when the account becomes ineligible', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [
+      account({ id: 'a1', label: 'Paper' }),
+      account({ id: 'live', label: 'Live', executorId: 'binance', mode: 'live' }),
+    ] } }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+  const select = body.querySelector('[data-testid="order-panel-account"]') as HTMLSelectElement;
+  select.value = 'a1';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+  const row = body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement;
+  row.click();
+  expect((body.querySelector('[data-testid="order-panel-tpsl-panel"]') as HTMLElement).hidden).toBe(false);
+  select.value = 'live';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+  expect((body.querySelector('[data-testid="order-panel-tpsl-panel"]') as HTMLElement).hidden).toBe(true);
+  expect(row.disabled).toBe(true);
+});
+
+it('shows the host error when ensureRun resolves a human-approval run', async () => {
+  const { api } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
+      portfolios: { revision: 1, items: [portfolioOf({ id: 'p1', slug: 'agent', name: 'Agent', accountIds: ['a1'] })] },
+      runs: [runOf({ id: 'session', accountId: 'a1', portfolioId: 'p1', sessionId: 's1', riskMode: 'human-approval' })],
+    }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+  (body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement).click();
+  typeInto(body, 'order-panel-take-profit', '120');
+  (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('autonomous Run');
+});
+
+it('cancels the first leg when the second protective order fails', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+    protectiveError: new Error('second leg failed'),
+    protectiveErrorOn: 'second',
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+  (body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement).click();
+  typeInto(body, 'order-panel-take-profit', '120');
+  typeInto(body, 'order-panel-stop-loss', '80');
+  (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls).toContain('cancelProtective');
+  expect(body.textContent).toContain('second leg failed');
 });
