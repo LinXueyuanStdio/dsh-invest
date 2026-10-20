@@ -133,6 +133,22 @@ describe('StrategyDetail / Runs 表', () => {
     }
   });
 
+  test('状态取最新的一条 Run,而不是数组里的第一条', () => {
+    // 旧 Run 已停止、随后新建了一条:策略是「待启动」,不是旧 Run 的「已停止」。
+    const stoppedOld = { ...run, id: 'r-old', status: 'stopped', createdAt: 10 };
+    const createdNew = { ...run, id: 'r-new', status: 'created', createdAt: 20 };
+    const created = detail({ strategy: { ...strategy, runs: [stoppedOld, createdNew] } as unknown as StrategyView });
+    expect(created.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.run.status.created');
+    created.unmount();
+
+    // 更早那个还在跑,但最新一条已中断:胶囊必须说中断 —— 数组顺序(新在前)也不影响。
+    const runningOld = { ...run, id: 'r-run', status: 'running', createdAt: 5 };
+    const interruptedNew = { ...run, id: 'r-int', status: 'interrupted', createdAt: 30 };
+    const interrupted = detail({ strategy: { ...strategy, runs: [interruptedNew, runningOld] } as unknown as StrategyView });
+    expect(interrupted.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.run.status.interrupted');
+    interrupted.unmount();
+  });
+
   test('没有 Run 时风险模式回退到账户默认值,而不是显示 —', () => {
     // 设计里 About 永远有一个风险标签;Run 还没建时,账户的 defaultRiskMode 才是真话。
     const view = detail({ strategy: { ...strategy, runs: [] } as unknown as StrategyView });
@@ -166,6 +182,40 @@ describe('StrategyDetail / About', () => {
     expect(view.text()).toContain('binance');
     expect(view.text()).toContain('Paper');
     view.unmount();
+  });
+
+  test('账户没有数值上限时不画 Hard limits,不编 0', () => {
+    const account = accounts[0]!;
+    const view = detail({
+      strategy: { ...strategy, accounts: [{ ...account, limits: {} }] } as unknown as StrategyView,
+    });
+    expect(view.query('.dsh-invest-strategy-limit-line')).toBeNull();
+    expect(view.text()).not.toContain('Hard limits');
+    view.unmount();
+  });
+
+  test('白名单为空或缺失时不画 Allowlist 片段', () => {
+    const account = accounts[0]!;
+    const empty = detail({
+      strategy: {
+        ...strategy,
+        accounts: [{ ...account, limits: { ...limits, symbolAllowlist: [] } }],
+      } as unknown as StrategyView,
+    });
+    expect(empty.text()).toContain('Hard limits');
+    expect(empty.text()).not.toContain('Allowlist');
+    empty.unmount();
+
+    const missing = detail({
+      strategy: {
+        ...strategy,
+        accounts: [{ ...account, limits: { maxOrderNotional: 1000, maxDailyNotional: 5000 } }],
+      } as unknown as StrategyView,
+    });
+    expect(missing.text()).toContain('Order $1,000.00');
+    expect(missing.text()).toContain('Daily $5,000.00');
+    expect(missing.text()).not.toContain('Allowlist');
+    missing.unmount();
   });
 
   test('description 与 tags 只在有值时才画', () => {
