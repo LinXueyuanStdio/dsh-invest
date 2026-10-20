@@ -216,6 +216,23 @@ describe('Binance Spot executor', () => {
     await expect(executor.place({ ...intent, qty: 0.0005, limitPrice: 60000 }, account('testnet'))).rejects.toThrow('binance-order-too-small');
   });
 
+  it('floors to the exchange step without losing a step to binary float error', async () => {
+    let orderUrl = '';
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => {
+        if (url.includes('/api/v3/exchangeInfo')) {
+          return reply({ symbols: [{ filters: [{ filterType: 'LOT_SIZE', stepSize: '0.001', minQty: '0.001' }] }] });
+        }
+        orderUrl = url;
+        return reply({ status: 'FILLED', executedQty: '1.9', cummulativeQuoteQty: '114000' });
+      },
+    });
+    // 1.9 / 0.001 在二进制浮点里是 1899.999…;直接 floor 会少一个步长。
+    await expect(executor.place({ ...intent, qty: 1.9 }, account('testnet'))).resolves.toMatchObject({ qty: 1.9 });
+    expect(new URL(orderUrl).searchParams.get('quantity')).toBe('1.900');
+  });
+
   it('handles integer exchange steps', async () => {
     let orderUrl = '';
     const executor = createBinanceExecutor({

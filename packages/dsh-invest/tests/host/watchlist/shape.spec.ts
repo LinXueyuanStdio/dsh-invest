@@ -109,6 +109,7 @@ describe('v2 正常形状', () => {
           lastRunAt: 123,
           lastStatus: 'ok',
           rationale: '按成交额排序',
+          screenPrompt: 's'.repeat(2_500),
         },
       }],
       items: [{
@@ -126,6 +127,8 @@ describe('v2 正常形状', () => {
       intervalSec: 3600,
       lastStatus: 'ok',
     });
+    // 过长的筛股说明截到 2 000 字符,不是拒绝整份文件。
+    expect(parsed.doc.groups[0]?.dynamic?.screenPrompt).toHaveLength(2_000);
     expect(parsed.doc.items[0]?.origin).toBe('dynamic');
   });
 
@@ -160,6 +163,7 @@ describe('v2 正常形状', () => {
     expectInvalid(withDynamic({ ...base, mode: 'other' }), 'mode');
     expectInvalid(withDynamic({ ...base, mode: 'rules' }), 'filter');
     expectInvalid(withDynamic({ ...base, filter: 1 }), 'filter');
+    expectInvalid(withDynamic({ ...base, screenPrompt: 1 }), 'screenPrompt');
     expectInvalid(withDynamic({ ...base, sources: ['binance', 1] }), 'sources');
     expectInvalid(withDynamic({ ...base, intervalSec: 31 * 86_400 }), 'intervalSec');
     expectInvalid(withDynamic({ ...base, lastRunAt: -1 }), 'lastRunAt');

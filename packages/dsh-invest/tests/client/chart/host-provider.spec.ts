@@ -166,6 +166,12 @@ describe('info', () => {
     expect(info.supportedTimeframes).toEqual([]);
   });
 
+  it('Binance 永续声明与现货相同的周期表', () => {
+    const info = createHostProvider('binancefutures', stubFetch().fetchImpl).info();
+    expect(info.name).toBe('binancefutures');
+    expect(info.supportedTimeframes).toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
+  });
+
   it('三个 venue 的周期表与宿主一致(跨半漂移守卫)', () => {
     expect(VENUES.map((venue) => venue.id)).toEqual(['binance', 'coinbase', 'hyperliquid']);
     for (const venue of VENUES) {

@@ -1,5 +1,5 @@
 /**
- * 三个内置 venue:只描述 `feed` 的「怎么问」与「怎么读」。
+ * 内置 venue:只描述 `feed` 的「怎么问」与「怎么读」。
  *
  * 每个 venue 都是两份纯函数配置:构造上游请求、解析上游 JSON。它们**不做**
  * 参数校验、不碰缓存 —— 那些属于 {@link ./index.ts} 的 HostFeed。这样同一份
@@ -216,6 +216,38 @@ export function binanceTestnetVenue(baseUrl: string): Venue {
 }
 
 /**
+ * Binance USDⓈ-M 永续的 K 线。
+ *
+ * 与现货共用响应形状与周期字母表(第 0–7 列语义相同),差异只有两处:路径是
+ * `/fapi/v1/klines` 而不是 `/api/v3/klines`,单页上限是 1500 而不是 1000。
+ * id 不能带连字符,原因见 `shared/settings.ts` 的 BUILTIN_PROVIDERS。
+ * @param baseUrl - 接口 origin。
+ */
+export function binanceFuturesVenue(baseUrl: string): Venue {
+  const spot = binanceVenue(baseUrl);
+  return {
+    ...spot,
+    id: 'binancefutures',
+    provider: 'binancefutures',
+    maxLimit: 1500,
+
+    request(query) {
+      const params = new URLSearchParams({
+        symbol: query.ticker,
+        interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
+        limit: String(query.limit),
+        startTime: String(query.from),
+        endTime: String(query.to),
+      });
+      return { url: `${baseUrl}/fapi/v1/klines?${params.toString()}` };
+    },
+  };
+}
+
+/** Binance 永续的出厂配置。 */
+export const BINANCE_FUTURES: Venue = binanceFuturesVenue('https://fapi.binance.com');
+
+/**
  * Coinbase 交易所 K 线(列序与 Binance 不同)。
  * @param baseUrl - 接口 origin。
  */
@@ -395,6 +427,7 @@ export function parseGenericBars(payload: unknown): FeedBar[] {
 const BUILTIN_FACTORIES: Record<string, (baseUrl: string) => Venue> = {
   binance: binanceVenue,
   'binance-testnet': binanceTestnetVenue,
+  binancefutures: binanceFuturesVenue,
   coinbase: coinbaseVenue,
   hyperliquid: hyperliquidVenue,
 };

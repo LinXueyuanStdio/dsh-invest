@@ -52,7 +52,12 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  /*
+   * 全量跑(多 worker)时 `rm` 会偶尔撞上 `ENOTEMPTY`:目录刚被读空,又有一笔落盘
+   * 在里面建了文件。重试是这里唯一正确的处理 —— 断言已经跑完,不能因为清理竞态
+   * 把一条通过的用例判红。
+   */
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 const account = {

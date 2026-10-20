@@ -66,4 +66,19 @@ export const BUILTIN_SOURCES: readonly PluginSourceInfo[] = [
     marketType: 'perp',
     order: 2,
   },
+  {
+    // id 与 `BUILTIN_PROVIDERS` 一致(不能带连字符,原因见那里的注释)。
+    id: 'binancefutures',
+    label: 'Binance 永续合约',
+    description: 'Binance USDⓈ-M perpetual public data',
+    builtin: true,
+    /*
+     * 不标 dynamicScreen:自选插件的候选目录仍是现货的(exchangeInfo + 现货 ticker),
+     * 给它一个「能动态选股」的开关会得到一个点了没有结果的假开关。等那条目录能按
+     * 市场类型取数时再打开。
+     */
+    assetClass: 'crypto',
+    marketType: 'perp',
+    order: 3,
+  },
 ];

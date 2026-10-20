@@ -1,0 +1,220 @@
+/**
+ * Binance REST 的公共部分:签名、凭据解析、数字/行的宽松读取、交易对过滤器。
+ *
+ * 现货(`/api/v3`)与 USDⓈ-M 永续(`/fapi/v1`)的协议在**这四件事**上完全一致,
+ * 差异只在路径、过滤器拼写与订单响应字段。把这些复制两份的代价不是行数,而是
+ * **签名/精度/错误映射会各自漂移** —— 一边修了,另一边还是旧的。两个执行器因此
+ * 共用这一层,各自只保留市场特有的映射。
+ *
+ * 凭据仍然只从环境变量或账户存储读取;这里不写盘、不日志。
+ *
+ * @module dsh-invest/host/trading/binance-rest
+ */
+
+import { createHmac } from 'node:crypto';
+import type { TradingAccount } from '../../shared/trading/index.ts';
+
+/** 最小 fetch 面,便于测试注入。 */
+export interface BinanceFetchResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  json(): Promise<unknown>;
+}
+
+/** fetch 形状。 */
+export type BinanceFetch = (url: string, init?: { method?: string; headers?: Record<string, string> }) => Promise<BinanceFetchResponse>;
+
+/** 一个账户的凭据。 */
+export interface BinanceCredentials {
+  readonly key: string;
+  readonly secret: string;
+}
+
+/** 环境变量前缀的出厂值(现货与永续各一套)。 */
+export interface CredentialPrefixDefaults {
+  readonly live: string;
+  readonly testnet: string;
+}
+
+/** 从账户里找凭据前缀:`credentialRef` 覆盖环境变量前缀。 */
+export function credentialPrefixOf(account: TradingAccount, defaults: CredentialPrefixDefaults): string {
+  const ref = account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet']?.trim();
+  const fallback = account.mode === 'testnet' ? defaults.testnet : defaults.live;
+  return ref === undefined || ref === '' ? fallback : ref;
+}
+
+/** 把 `BTC/USDT` / `BINANCE:BTCUSDT` 折成 Binance 的 `BTCUSDT`。 */
+export function binanceSymbol(instrumentId: string): string {
+  return instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
+}
+
+/** 数字转成 Binance 接受的字符串,避免科学计数法。 */
+export function numberText(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/** 一个交易对的精度约束。两个市场的过滤器拼写不同,这里归一到同一形状。 */
+export interface SymbolFilters {
+  readonly stepSize?: string;
+  readonly marketStepSize?: string;
+  readonly tickSize?: string;
+  readonly minQty?: number;
+  readonly marketMinQty?: number;
+  readonly minNotional?: number;
+}
+
+/**
+ * 按交易所步长向下取整。
+ *
+ * 商先收敛到 15 位有效数字再 floor:`1.9 / 0.001` 在二进制浮点里是
+ * `1899.9999999999998`,直接 floor 会**少一个步长**(`1.899`),而 15 位有效数字
+ * 足够远在 IEEE-754 噪声之外,不会把真正不足一格的 `1.9009` 抬成 `1.901`。
+ */
+export function formatStep(value: number, step: string | undefined): string {
+  if (step === undefined) return numberText(value);
+  const unit = Number(step);
+  if (!Number.isFinite(unit) || unit <= 0) return numberText(value);
+  const decimals = (step.split('.')[1] ?? '').length;
+  const steps = Math.floor(Number((value / unit).toPrecision(15)));
+  return (steps * unit).toFixed(Math.min(decimals, 12));
+}
+
+/** 构造参数。 */
+export interface BinanceRestOptions {
+  readonly env?: Record<string, string | undefined>;
+  readonly fetch?: BinanceFetch;
+  readonly now?: () => number;
+  /** 某个账户的接口 origin(现货/永续各一个)。 */
+  readonly baseUrlOf: (account: TradingAccount) => string;
+  /** 某个账户缺省的环境变量前缀。 */
+  readonly credentialPrefixOf: (account: TradingAccount) => string;
+}
+
+/** 共享的 REST 面。 */
+export interface BinanceRest {
+  credentialsOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): BinanceCredentials | undefined;
+  request(account: TradingAccount, method: string, path: string, params?: Record<string, string>, credentials?: BinanceCredentials): Promise<unknown>;
+  rowsOf(value: unknown, key: string): Record<string, unknown>[];
+  arrayOf(value: unknown): Record<string, unknown>[];
+  numberField(record: Record<string, unknown>, key: string): number | undefined;
+  filtersFor(account: TradingAccount, symbol: string, path: string): Promise<SymbolFilters>;
+}
+
+const RECV_WINDOW = 5000;
+
+/**
+ * 造一个 Binance REST 面。
+ * @param options - 注入点;生产环境用默认值。
+ * @returns 共享的请求/解析面。
+ */
+export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
+  const env = options.env ?? process.env;
+  const fetchImpl = options.fetch ?? (globalThis.fetch as unknown as BinanceFetch);
+  const now = options.now ?? (() => Date.now());
+  const filterCache = new Map<string, SymbolFilters>();
+
+  function credentialsOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): BinanceCredentials | undefined {
+    if (supplied?.['apiKey'] !== undefined && supplied['apiSecret'] !== undefined
+      && supplied['apiKey'] !== '' && supplied['apiSecret'] !== '') {
+      return { key: supplied['apiKey'], secret: supplied['apiSecret'] };
+    }
+    const prefix = options.credentialPrefixOf(account);
+    const key = env[`${prefix}_API_KEY`];
+    const secret = env[`${prefix}_API_SECRET`];
+    return key === undefined || key === '' || secret === undefined || secret === '' ? undefined : { key, secret };
+  }
+
+  async function request(
+    account: TradingAccount,
+    method: string,
+    path: string,
+    params: Record<string, string> = {},
+    credentials?: BinanceCredentials,
+  ): Promise<unknown> {
+    const query = new URLSearchParams(params);
+    if (credentials !== undefined) {
+      query.set('timestamp', String(now()));
+      query.set('recvWindow', String(RECV_WINDOW));
+      const signature = createHmac('sha256', credentials.secret).update(query.toString()).digest('hex');
+      query.set('signature', signature);
+    }
+    const url = `${options.baseUrlOf(account)}${path}?${query.toString()}`;
+    const headers: Record<string, string> = {};
+    if (credentials !== undefined) headers['X-MBX-APIKEY'] = credentials.key;
+    const response = await fetchImpl(url, { method, headers });
+    const body = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const code = typeof record['code'] === 'number' ? record['code'] : response.status;
+      const message = typeof record['msg'] === 'string' ? record['msg'] : 'request failed';
+      throw new Error(`binance-error-${code}: ${message}`);
+    }
+    return body;
+  }
+
+  function rowsOf(value: unknown, key: string): Record<string, unknown>[] {
+    const record = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+    return arrayOf(record[key]);
+  }
+
+  function arrayOf(value: unknown): Record<string, unknown>[] {
+    return Array.isArray(value)
+      ? value.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
+      : [];
+  }
+
+  function numberField(record: Record<string, unknown>, key: string): number | undefined {
+    const value = record[key];
+    if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return undefined;
+  }
+
+  async function filtersFor(account: TradingAccount, symbol: string, path: string): Promise<SymbolFilters> {
+    const cacheKey = `${account.mode}:${path}:${symbol}`;
+    const cached = filterCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    let filters: SymbolFilters = {};
+    try {
+      const body = await request(account, 'GET', path, { symbol });
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const symbols = Array.isArray(record['symbols']) ? record['symbols'] : [];
+      const first = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+      const rows = first !== undefined && Array.isArray(first['filters']) ? first['filters'] : [];
+      for (const row of rows) {
+        if (typeof row !== 'object' || row === null) continue;
+        const filter = row as Record<string, unknown>;
+        const type = filter['filterType'];
+        if (type === 'LOT_SIZE') {
+          filters = {
+            ...filters,
+            ...(typeof filter['stepSize'] === 'string' ? { stepSize: filter['stepSize'] } : {}),
+            ...(typeof filter['minQty'] === 'string' ? { minQty: Number(filter['minQty']) } : {}),
+          };
+        }
+        if (type === 'MARKET_LOT_SIZE') {
+          filters = {
+            ...filters,
+            ...(typeof filter['stepSize'] === 'string' ? { marketStepSize: filter['stepSize'] } : {}),
+            ...(typeof filter['minQty'] === 'string' ? { marketMinQty: Number(filter['minQty']) } : {}),
+          };
+        }
+        if (type === 'PRICE_FILTER' && typeof filter['tickSize'] === 'string') filters = { ...filters, tickSize: filter['tickSize'] };
+        // 现货叫 NOTIONAL/minNotional,永续叫 MIN_NOTIONAL/notional;两者都认。
+        if (type === 'NOTIONAL' || type === 'MIN_NOTIONAL') {
+          const minimum = numberField(filter, 'minNotional') ?? numberField(filter, 'notional');
+          if (minimum !== undefined) filters = { ...filters, minNotional: minimum };
+        }
+      }
+    } catch {
+      // 拿不到 exchangeInfo 时保留旧行为,由交易所自己校验精度。
+    }
+    filterCache.set(cacheKey, filters);
+    return filters;
+  }
+
+  return { credentialsOf, request, rowsOf, arrayOf, numberField, filtersFor };
+}

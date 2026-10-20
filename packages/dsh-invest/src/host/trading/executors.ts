@@ -20,8 +20,13 @@ export interface TradingExecutor {
   /** 账户页按提供商协议渲染的凭据字段；不声明表示不需要密钥。 */
   readonly credentialFields?: readonly CredentialField[];
   place(intent: OrderIntent, account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<unknown>;
-  /** 可选：真实账户的现金与持仓；testnet/live 插件实现后，账户页与风控使用同一视图。 */
-  snapshot?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly PositionView[] }>;
+  /**
+   * 可选：真实账户的现金与持仓；testnet/live 插件实现后，账户页与风控使用同一视图。
+   *
+   * `equity` 是给**衍生品**账户的口子：它们的权益不等于 `cash + Σ notional`（仓位是
+   * 敞口，不是买下的资产）。缺省时运行时按现货口径 `cash + Σ notional` 汇总。
+   */
+  snapshot?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly PositionView[]; equity?: number }>;
   /** 可选：真实账户的未成交订单。 */
   openOrders?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<readonly unknown[]>;
   /** 可选：撤单；paper 立即成交，没有可撤订单。 */

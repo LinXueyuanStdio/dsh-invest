@@ -790,9 +790,9 @@ describe('设置对话框:打开、读取失败与保存', () => {
     await press(view.query('.dsh-invest-chart-settings'));
     const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
     await press(tabs[3] ?? null);
-    // 第二行(Coinbase)的「设为当前」。
+    // 第四行(Coinbase)的「设为当前」:前三行是 binance / testnet / 永续。
     const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
-    await press(use[2] ?? null);
+    await press(use[3] ?? null);
     const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
     await press(footer.at(-1) ?? null);
 
@@ -870,7 +870,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
       release?.(okSettings(custom));
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
-    expect(controller().calls.ensureProviders.at(-1)).toEqual(['binance', 'binance-testnet', 'coinbase', 'hyperliquid', 'myapi']);
+    expect(controller().calls.ensureProviders.at(-1)).toEqual(['binance', 'binance-testnet', 'binancefutures', 'coinbase', 'hyperliquid', 'myapi']);
     view.unmount();
   });
 });
@@ -879,6 +879,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 describe('tickerForProvider', () => {
   it('把主流 ticker 折成各数据源写法;自定义源保持原样', () => {
     expect(tickerForProvider('binance', 'BTC')).toBe('BTCUSDT');
+    expect(tickerForProvider('binancefutures', 'BTC-USD')).toBe('BTCUSDT');
     expect(tickerForProvider('direct:binance', 'BTC-USD')).toBe('BTCUSDT');
     expect(tickerForProvider('coinbase', 'BTCUSDT')).toBe('BTC-USD');
     expect(tickerForProvider('hyperliquid', 'BTC-USD')).toBe('BTC');

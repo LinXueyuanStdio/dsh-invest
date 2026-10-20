@@ -153,7 +153,8 @@ export function tickerForProvider(providerId: string, current: string): string {
     .replace(/USDT$/, '')
     .replace(/-USDC$/, '');
   const id = providerId.replace(/^direct:/, '').toLowerCase();
-  if (id === 'binance') return `${base}USDT`;
+  // 永续与现货的 ticker 写法相同(都是 `BTCUSDT`),只是端点不同。
+  if (id === 'binance' || id === 'binancefutures') return `${base}USDT`;
   if (id === 'coinbase') return `${base}-USD`;
   if (id === 'hyperliquid') return base;
   return current;

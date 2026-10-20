@@ -7,6 +7,20 @@
 
 ### Added
 
+- **Binance 永续合约(USDⓈ-M)**:
+  - **数据源 `binancefutures`**:走 `/fapi/v1/klines`(响应与现货同形状,单页上限
+    1500),预设/baseUrl/代理/图表周期与 ticker 折算都接进现有设置与 HostFeed。
+    id 不带连字符是硬约束:Vela 的标的解析只认 `[A-Za-z0-9_.]` 的 provider 段,
+    `BINANCE-FUTURES.HOST:BTCUSDT` 会被整串当成 ticker。
+  - **交易账户执行器 `binancefutures`**:签名/凭据/精度与现货共用
+    `src/host/trading/binance-rest.ts`。支持限价/市价、`reduceOnly`、多空双向持仓
+    (有符号 qty)、`cumQuote`/`avgPrice` 成交额、`/fapi/v2/account` 的钱包余额与
+    保证金权益、探活/对账/撤单;未成交仍撤余量并报 `binance-order-not-filled`。
+    凭据前缀与现货分开(`BINANCE_FUTURES[_TESTNET]`),但账户存储的凭据优先。
+  - 执行器的 `snapshot` 新增可选 `equity`:衍生品账户的权益不能由
+    `cash + Σ notional` 推出(仓位是敞口,不是买下的资产),运行时优先生效。
+  - 刻意不做:杠杆/保证金模式切换、一键全平、资金费率与强平价展示、双向持仓
+    (`positionSide`)—— 核心契约今天表达不了这些,塞进去只会是半套。
 - **数据源偏好对话框**(图表页第一行的齿轮)—— 代理 / 金融数据 / 关于三个 tab:
   - **代理**:只作用于 host 侧出站的 HTTP 代理(`http://`,可带 Basic 凭据;SOCKS 明确不支持)。
     host 半自己实现 CONNECT 隧道(`src/host/feed/proxy.ts`),不为一条 GET 引入
