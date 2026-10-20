@@ -268,3 +268,94 @@ export function buildStrategyPortfolio(input: {
     unrealizedPnl,
   };
 }
+
+/** 带时刻的成交:NAV 序列要按时间轴重放。 */
+export interface NavFill extends PortfolioFill {
+  readonly at: number;
+}
+
+/** 一次 mark 观测。 */
+export interface NavMark {
+  readonly at: number;
+  readonly instrumentId: string;
+  readonly price: number;
+}
+
+/** NAV 曲线上的一个 as-of 点。 */
+export interface NavPoint {
+  readonly at: number;
+  /** 有符号净敞口。 */
+  readonly net: number;
+  readonly gross: number;
+  readonly realizedPnl: number;
+  readonly unrealizedPnl: number;
+}
+
+/** 序列参数。 */
+export interface NavSeriesOptions {
+  readonly from?: number;
+  readonly to?: number;
+  /** 最多保留多少点(等距抽样,保留最后一个);缺省 1000。 */
+  readonly maxPoints?: number;
+}
+
+/**
+ * 从成交与 mark 观测派生一条 NAV/PnL 序列。
+ *
+ * 组合是函数,不是表:这条曲线的每个点都是「截至该时刻的成交重放 + 当时的 mark」
+ * 的估值,不读任何组合快照。没有 mark 的标的退回成本价(与组合行同口径),所以
+ * 曲线不会因为缺行情而撒谎成 0。
+ *
+ * 时间轴取成交与观测的并集:成交改变持仓,观测改变估值;两者都可能移动曲线。
+ * 同一毫秒的事件合并成一个点。`maxPoints` 只做等距抽样,不改变每个点的含义。
+ * @param fills - 带时刻的成交(顺序不限)。
+ * @param marks - mark 观测(顺序不限)。
+ * @param options - 时间范围与抽样上限。
+ * @returns 按时间升序的点;没有事件时为空。
+ */
+export function navSeries(
+  fills: readonly NavFill[],
+  marks: readonly NavMark[],
+  options: NavSeriesOptions = {},
+): readonly NavPoint[] {
+  const from = options.from ?? Number.NEGATIVE_INFINITY;
+  const to = options.to ?? Number.POSITIVE_INFINITY;
+  const inRange = (at: number): boolean => Number.isFinite(at) && at >= from && at <= to;
+  const orderedFills = [...fills].filter((fill) => inRange(fill.at)).sort((left, right) => left.at - right.at);
+  const orderedMarks = [...marks].filter((mark) => inRange(mark.at) && Number.isFinite(mark.price) && mark.price > 0)
+    .sort((left, right) => left.at - right.at);
+  if (orderedFills.length === 0 && orderedMarks.length === 0) return [];
+
+  const times = new Set<number>();
+  for (const fill of orderedFills) times.add(fill.at);
+  for (const mark of orderedMarks) times.add(mark.at);
+  const timeline = [...times].sort((left, right) => left - right);
+
+  const book = new Map<string, BookPosition>();
+  const markMap = new Map<string, number>();
+  let realizedPnl = 0;
+  let fillIndex = 0;
+  let markIndex = 0;
+  const points: NavPoint[] = [];
+  for (const at of timeline) {
+    while (fillIndex < orderedFills.length && orderedFills[fillIndex]!.at <= at) {
+      realizedPnl += applyFill(book, orderedFills[fillIndex]!);
+      fillIndex += 1;
+    }
+    while (markIndex < orderedMarks.length && orderedMarks[markIndex]!.at <= at) {
+      markMap.set(orderedMarks[markIndex]!.instrumentId, orderedMarks[markIndex]!.price);
+      markIndex += 1;
+    }
+    const { positions, unrealizedPnl } = valueBook(book, markMap);
+    const exposure = exposureOf(positions);
+    points.push({ at, net: exposure.net, gross: exposure.gross, realizedPnl, unrealizedPnl });
+  }
+
+  const limit = Math.max(2, Math.floor(options.maxPoints ?? 1000));
+  if (points.length <= limit) return points;
+  const step = Math.ceil(points.length / limit);
+  const sampled = points.filter((_, index) => index % step === 0);
+  const last = points[points.length - 1]!;
+  if (sampled[sampled.length - 1]?.at !== last.at) sampled.push(last);
+  return sampled;
+}

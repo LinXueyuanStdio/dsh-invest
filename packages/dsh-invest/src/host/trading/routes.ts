@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { normalizeRiskLimits, parseAccount, parseExecution, parseStrategy, parseOrderIntent, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecution, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { SESSION_HEADER } from '../../shared/session.ts';
@@ -457,6 +457,40 @@ export async function handleTradingRoute(
       return true;
     }
 
+    if (path === '/allocations') {
+      if (method === 'GET' || method === 'HEAD') {
+        const snapshot = await runtime.allocations.read();
+        send(res, 200, { allocations: snapshot.items, revision: snapshot.revision });
+        return true;
+      }
+      if (method === 'PUT') {
+        const body = await readJson(req);
+        if (!body.ok) {
+          send(res, 400, { code: 'bad-args', message: body.message });
+          return true;
+        }
+        const raw = typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+        if (!Array.isArray(raw.allocations) || typeof raw.baseRevision !== 'number') {
+          send(res, 400, { code: 'bad-args', message: 'allocations/baseRevision are required' });
+          return true;
+        }
+        const items: Allocation[] = [];
+        for (const entry of raw.allocations) {
+          const parsed = parseAllocation(entry);
+          if (!parsed.ok) {
+            send(res, 400, { code: 'bad-args', message: parsed.message });
+            return true;
+          }
+          items.push(parsed.value);
+        }
+        const result = await runtime.replaceAllocations(items, raw.baseRevision);
+        send(res, 200, { allocations: result.items, revision: result.revision });
+        return true;
+      }
+      send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+      return true;
+    }
+
     if (path === '/runs' && method === 'POST') {
       const body = await readJson(req);
       if (!body.ok) {
@@ -593,6 +627,31 @@ export async function handleTradingRoute(
         return true;
       }
       send(res, 200, await runtime.listStrategyFiles(decodeURIComponent(strategyFilesMatch[1] as string)));
+      return true;
+    }
+
+    // 策略切片的 NAV/PnL 序列:由成交 + mark 观测派生,不存在组合表里。
+    const strategyNavMatch = /^\/strategies\/([^/]+)\/nav$/.exec(path);
+    if (strategyNavMatch !== null) {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
+      const numeric = (name: string): number | undefined => {
+        const raw = query.get(name);
+        if (raw === null || raw.trim() === '') return undefined;
+        const value = Number(raw);
+        return Number.isFinite(value) ? value : undefined;
+      };
+      const from = numeric('from');
+      const to = numeric('to');
+      const maxPoints = numeric('maxPoints');
+      send(res, 200, await runtime.strategyNav(decodeURIComponent(strategyNavMatch[1] as string), {
+        ...(from === undefined ? {} : { from }),
+        ...(to === undefined ? {} : { to }),
+        ...(maxPoints === undefined ? {} : { maxPoints }),
+      }));
       return true;
     }
 

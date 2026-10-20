@@ -68,6 +68,18 @@ describe('collection store', () => {
     await expect(store.read()).resolves.toMatchObject({ items: [], revision: 3 });
   });
 
+  it('replaces the whole table with CAS and rejects duplicates or corrupt rows', async () => {
+    await store.create(account('a1'), 0);
+    const replaced = await store.replaceAll([account('a2'), account('a3')], 1);
+    expect(replaced.revision).toBe(2);
+    await expect(store.read()).resolves.toMatchObject({ revision: 2, items: [{ id: 'a2' }, { id: 'a3' }] });
+    await expect(store.replaceAll([account('a4')], 1)).rejects.toThrow('stale-revision');
+    await expect(store.replaceAll([account('a4'), account('a4')], 2)).rejects.toThrow('duplicate id');
+    await expect(store.replaceAll([{ id: '' } as TradingAccount], 2)).rejects.toThrow('corrupt');
+    // 失败的替换不改变磁盘内容。
+    await expect(store.read()).resolves.toMatchObject({ revision: 2, items: [{ id: 'a2' }, { id: 'a3' }] });
+  });
+
   it('does not overwrite a corrupt file', async () => {
     await mkdir(root, { recursive: true });
     await writeFile(file, '{ bad', 'utf8');

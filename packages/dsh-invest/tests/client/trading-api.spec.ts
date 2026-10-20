@@ -195,6 +195,36 @@ it('posts account/strategy/run and reads the run back', async () => {
     await expect(apiWith({ files: [] }).api.readStrategyFiles?.('p1')).rejects.toThrow('策略文件响应形状不符');
   });
 
+  it('reads and writes the allocation table', async () => {
+    const item = { strategyId: 's1', accountId: 'a1', instrumentId: 'BTC/USDT', share: 0.5 };
+    const read = apiWith({ allocations: [item], revision: 2 });
+    await expect(read.api.readAllocations?.()).resolves.toEqual({ allocations: [item], revision: 2 });
+    expect(read.calls[0]?.url).toBe('/dsh-invest/trading/allocations');
+
+    const write = apiWith({ allocations: [item], revision: 3 });
+    await expect(write.api.writeAllocations?.([item], 2)).resolves.toEqual({ allocations: [item], revision: 3 });
+    expect(write.calls[0]?.init?.method).toBe('PUT');
+
+    await expect(apiWith({ allocations: [{ ...item, share: 'x' }], revision: 2 }).api.readAllocations?.()).rejects.toThrow('归因响应形状不符');
+    await expect(apiWith({ revision: 2 }).api.readAllocations?.()).rejects.toThrow('归因响应形状不符');
+  });
+
+  it('reads a strategy NAV series and validates its points', async () => {
+    const points = [
+      { at: 1, net: 10, gross: 10, realizedPnl: 0, unrealizedPnl: 0 },
+      { at: 2, net: 12, gross: 12, realizedPnl: 1, unrealizedPnl: 1 },
+      { at: 'bad' },
+    ];
+    const { api, calls } = apiWith({ strategyId: 's1', points });
+    await expect(api.readStrategyNav?.('s1', { from: 1, to: 2 })).resolves.toEqual({
+      strategyId: 's1',
+      points: points.slice(0, 2),
+    });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/strategies/s1/nav?from=1&to=2');
+    await expect(apiWith({ points: [] }).api.readStrategyNav?.('s1')).rejects.toThrow('策略 NAV 响应形状不符');
+    await expect(apiWith({ strategyId: 's1' }).api.readStrategyNav?.('s1')).rejects.toThrow('策略 NAV 响应形状不符');
+  });
+
   it('reads run files and drops rows that do not prove their shape', async () => {
     const { api, calls } = apiWith({ files: [
       { name: 'checkpoint.json', size: 4, updatedAt: 0 },
