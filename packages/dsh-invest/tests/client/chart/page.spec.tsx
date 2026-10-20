@@ -612,58 +612,6 @@ describe('布局菜单', () => {
   });
 });
 
-describe('工作区菜单', () => {
-  it('保存当前布局、列出、应用、删除', async () => {
-    fake.workspaceState = { layout: '1' };
-    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    const items = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item');
-    await flush(() => { items[1]!.click(); });
-    await settle();
-    await flush(() => { items[3]!.click(); });
-    const apply = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-apply');
-    expect(apply.length).toBeGreaterThan(0);
-    await flush(() => { apply[0]!.click(); });
-    expect(controller().calls.applied.length).toBe(1);
-    view.unmount();
-  });
-});
-
-describe('工作区列表', () => {
-  it('读取已保存布局、应用、删除、新建', async () => {
-    const doc = {
-      ...DEFAULT_CHART_DOCUMENT,
-      extensions: {
-        dshInvest: {
-          workspaceLayouts: [
-            { id: 'ws_a', name: 'Layout A', updatedAt: 1, state: { layout: '1' } },
-          ],
-        },
-      },
-    };
-    mountTestShell([okDocument(doc)]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[3]!.click(); });
-    const apply = document.querySelector<HTMLButtonElement>('.dsh-invest-workspace-apply')!;
-    await flush(() => { apply.click(); });
-    expect(controller().calls.applied).toHaveLength(1);
-
-    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    const items = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item');
-    await flush(() => { items[0]!.click(); });
-    expect(controller().calls.layouts).toContain('1');
-
-    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[3]!.click(); });
-    const remove = document.querySelector<HTMLButtonElement>('.dsh-invest-workspace-delete')!;
-    await flush(() => { remove.click(); });
-    view.unmount();
-  });
-});
 
 describe('布局弹窗开关', () => {
   it('同一个 topbar 事件第二次到达时关闭', async () => {
@@ -967,48 +915,6 @@ describe('tickerForProvider', () => {
   });
 });
 
-
-describe('工作区发布', () => {
-  const clipboard = (writeText: () => Promise<void>): void => {
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-  };
-
-  it('复制成功时给出已复制提示', async () => {
-    fake.workspaceState = { layout: '1' };
-    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    clipboard(async () => { /* copied */ });
-    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[2]!.click(); });
-    await settle();
-    expect(view.text()).toContain('已复制');
-    view.unmount();
-  });
-
-  it('剪贴板失败时给出失败提示', async () => {
-    fake.workspaceState = { layout: '1' };
-    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    clipboard(async () => { throw new Error('denied'); });
-    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    await flush(() => { document.querySelectorAll<HTMLButtonElement>('.dsh-invest-workspace-item')[2]!.click(); });
-    await settle();
-    expect(view.text()).toContain('发布失败');
-    view.unmount();
-  });
-
-  it('读取布局失败时菜单退回空列表', async () => {
-    mountTestShell([failed()]);
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
-    await settle();
-    expect(document.querySelectorAll('.dsh-invest-workspace-apply')).toHaveLength(0);
-    view.unmount();
-  });
-});
 
 describe('插件 venue', () => {
   /** 一个带 venue 的插件源。 */

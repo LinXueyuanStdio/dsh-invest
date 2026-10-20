@@ -602,26 +602,6 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-chart-workspace {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 7px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-  color: var(--dsw-alias-label-secondary, inherit);
-  font: inherit;
-  font-size: 10.5px;
-  cursor: pointer;
-}
-
-.dsh-invest-chart-workspace:hover {
-  color: var(--dsw-alias-label-primary, inherit);
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
-}
-
 .dsh-invest-workspace-popover {
   position: absolute;
   top: 38px;
@@ -8293,6 +8273,13 @@ const CSS = `
 }
 
 
+
+.dsh-invest-workspace-label {
+  padding: 4px 10px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

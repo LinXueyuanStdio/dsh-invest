@@ -1,0 +1,127 @@
+/**
+ * 布局菜单：已打开的图 / 新建 / 复制 / 改名 / 我的全部布局 / 导入 / 探索。
+ *
+ * 两条硬约束：「探索布局」点了要如实说需要云端（不假装在加载）；改名只改
+ * 显示名，slug 不动（slug 是目录名）。
+ * @module tests/client/charts/menu
+ */
+
+import { describe, expect, test, vi } from 'vitest';
+import { ChartsMenu } from '../../../src/client/components/charts-menu.tsx';
+import type { ChartSummary } from '../../../src/shared/charts.ts';
+import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
+import { flush, mount } from '../helpers/kit.ts';
+
+const t = (key: string, params?: Record<string, string | number>): string =>
+  interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
+
+/** 一张摘要。 */
+function chart(slug: string, name: string, symbol = 'BINANCE:BTCUSDT'): ChartSummary {
+  return { slug, name, symbol, timeframe: '60', revision: 1, updatedAt: 1, source: 'file' };
+}
+
+/** 受控输入在 jsdom 里要绕过 React 的 value 追踪，否则 onChange 不触发。 */
+function setInputValue(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** 默认 props。 */
+function props(overrides: Partial<Parameters<typeof ChartsMenu>[0]> = {}) {
+  const charts = [chart('btc', 'BTC Spot'), chart('eth', 'ETH Range', 'BINANCE:ETHUSDT')];
+  return {
+    t,
+    open: charts,
+    active: 'btc',
+    activeName: 'BTC Spot',
+    onSelect: vi.fn(),
+    onCreate: vi.fn(),
+    onDuplicate: vi.fn(),
+    onRename: vi.fn(),
+    onExplore: vi.fn(),
+    onClose: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('ChartsMenu', () => {
+  test('列出已打开的图并高亮 active；点行回调 onSelect', () => {
+    const given = props();
+    const view = mount(<ChartsMenu {...given} />);
+    const rows = view.queryAll('.dsh-invest-workspace-item');
+    // 两行 tab + 三个动作（新建/复制/探索）
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('BTC Spot'),
+      expect.stringContaining('ETH Range'),
+    ].concat(rows.slice(2).map((row) => row.textContent)));
+    expect(view.query('.dsh-invest-workspace-row')?.getAttribute('data-active')).toBe('true');
+    rows[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(given.onSelect).toHaveBeenCalledWith('eth');
+    view.unmount();
+  });
+
+  test('新建 / 复制 / 探索 各自回调', () => {
+    const given = props();
+    const view = mount(<ChartsMenu {...given} />);
+    view.query('[data-role="new"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    view.query('[data-role="duplicate"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    view.query('[data-role="explore"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(given.onCreate).toHaveBeenCalledTimes(1);
+    expect(given.onDuplicate).toHaveBeenCalledTimes(1);
+    expect(given.onExplore).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('探索布局如实说明需要云端服务（副标题，不装成能用）', () => {
+    const view = mount(<ChartsMenu {...props()} />);
+    const explore = view.query('[data-role="explore"]');
+    expect(explore?.textContent).toContain(t('workspace.explore'));
+    expect(explore?.textContent).toContain(t('chartTabs.exploreCloud'));
+    view.unmount();
+  });
+
+  test('搜索过滤已打开的图', () => {
+    const view = mount(<ChartsMenu {...props()} />);
+    const input = view.query('.dsh-invest-workspace-search-input') as HTMLInputElement;
+    setInputValue(input, 'eth');
+    const rows = view.queryAll('.dsh-invest-workspace-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('ETH Range');
+    view.unmount();
+  });
+
+  test('改名：点「重命名」出现输入框，Enter 提交', async () => {
+    const given = props();
+    const view = mount(<ChartsMenu {...given} />);
+    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
+    expect(input.value).toBe('BTC Spot');
+    setInputValue(input, '新名字');
+    await flush(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(given.onRename).toHaveBeenCalledWith('新名字');
+    view.unmount();
+  });
+
+  test('「我的全部布局 / 导入」只在宿主给了回调时出现', () => {
+    const without = mount(<ChartsMenu {...props()} />);
+    expect(without.query('[data-role="all"]')).toBeNull();
+    expect(without.query('[data-role="import"]')).toBeNull();
+    without.unmount();
+
+    const given = props({ onAll: vi.fn(), onImport: vi.fn() });
+    const view = mount(<ChartsMenu {...given} />);
+    view.query('[data-role="all"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    view.query('[data-role="import"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(given.onAll).toHaveBeenCalledTimes(1);
+    expect(given.onImport).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('点外部关闭', async () => {
+    const given = props();
+    mount(<ChartsMenu {...given} />);
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(given.onClose).toHaveBeenCalledTimes(1);
+  });
+});

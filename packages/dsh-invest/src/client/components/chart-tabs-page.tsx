@@ -17,6 +17,7 @@ import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import { ChartPage } from './chart-page.tsx';
 import { ChartsTabStrip } from './charts-tab-strip.tsx';
+import { ChartsMenu } from './charts-menu.tsx';
 
 /** 页面入参（与其它路径页面同形，slug 由页面自己持有）。 */
 export interface ChartTabsPageProps {
@@ -118,6 +119,33 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     void persist(nextActive, nextOpen);
   }, [active, open, persist]);
 
+  const onDuplicate = useCallback(async (): Promise<void> => {
+    const shell = getShell();
+    if (shell === undefined || active === null) return;
+    try {
+      const current = await shell.documentsFor(active).read();
+      const name = list?.charts.find((chart) => chart.slug === active)?.name ?? current.document.symbol;
+      await shell.charts.create({ document: current.document, name: `${name} ${t('chartTabs.copySuffix')}` });
+      await reload();
+    } catch (failure) {
+      setNotice(describeError(failure));
+    }
+  }, [active, list, reload, t]);
+
+  const onRename = useCallback(async (name: string): Promise<void> => {
+    const shell = getShell();
+    if (shell === undefined || active === null) return;
+    try {
+      await shell.charts.rename(active, name);
+      setList((current) => (current === null ? current : {
+        ...current,
+        charts: current.charts.map((chart) => (chart.slug === active ? { ...chart, name } : chart)),
+      }));
+    } catch (failure) {
+      setNotice(describeError(failure));
+    }
+  }, [active]);
+
   const onCreate = useCallback(async (): Promise<void> => {
     const shell = getShell();
     if (shell === undefined) return;
@@ -170,6 +198,20 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         onCreate={() => { void onCreate(); }}
         onOpenMenu={() => setMenuOpen((value) => !value)}
       />
+      {menuOpen ? (
+        <ChartsMenu
+          t={t}
+          open={openCharts}
+          active={active}
+          activeName={list.charts.find((chart) => chart.slug === active)?.name ?? ''}
+          onSelect={(slug) => { setMenuOpen(false); onSelect(slug); }}
+          onCreate={() => { setMenuOpen(false); void onCreate(); }}
+          onDuplicate={() => { setMenuOpen(false); void onDuplicate(); }}
+          onRename={(name) => { setMenuOpen(false); void onRename(name); }}
+          onExplore={() => { setMenuOpen(false); setNotice(t('chartTabs.exploreCloud')); }}
+          onClose={() => setMenuOpen(false)}
+        />
+      ) : null}
       {notice === null ? null : (
         <div className="dsh-invest-chart-tabs-notice" role="status">{notice}</div>
       )}
