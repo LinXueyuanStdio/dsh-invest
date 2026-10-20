@@ -1,7 +1,7 @@
 /**
  * 用户故事 13：Run 详情页在真实右侧栏里的版式与响应式。
  *
- * 行为轨迹：建 paper 账户 → 进交易 → 建 Portfolio/Run → 启动 → 手下一笔单
+ * 行为轨迹：建 paper 账户 → 进交易 → 建 Strategy/Run → 启动 → 手下一笔单
  * → 看身份条/持仓/日志 → 拖窄右侧栏 → 再看同一页。
  *
  * 这里钉的是**版式与逻辑**，不是组件结构：
@@ -14,7 +14,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
+  addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
   enterTrading, openRunLogTab, openTrading, placePaperOrder, startRun, unique,
 } from './helpers.ts';
 
@@ -46,8 +46,8 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     await closeSettings(page);
     await enterTrading(page);
 
-    const portfolio = await createPortfolio(page, unique('e2e-run-detail'), 'Run Detail Strategy');
-    await addAccountAndAttach(page, portfolio, account);
+    const strategy = await createStrategy(page, unique('e2e-run-detail'), 'Run Detail Strategy');
+    await addAccountAndAttach(page, strategy, account);
     await createRun(page, 'Run Detail', 'autonomous');
     await startRun(page);
     await placePaperOrder(page);

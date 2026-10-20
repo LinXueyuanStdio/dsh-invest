@@ -2,13 +2,13 @@
  * 用户故事 3：human-approval 下，下单先停下来等人。
  *
  * 行为轨迹：设置 → 交易账户建 paper 账户 → 关设置 → 图表钱包进交易
- * → 建 Portfolio/Run（human-approval）→ 启动 → 下单 → 看到「等待确认」
+ * → 建 Strategy/Run（human-approval）→ 启动 → 下单 → 看到「等待确认」
  * → 点「批准」→ 订单提交 → 面包屑 inbox 的审计里留下审批记录。
  */
 
 import { expect, test } from '@playwright/test';
 import {
-  acknowledgeManualRisk, addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
+  acknowledgeManualRisk, addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
   enterTrading, openInbox, openManualOrder, openTrading, selectRun, startRun, unique,
 } from './helpers.ts';
 
@@ -19,8 +19,8 @@ test.describe('US-3 人工审批', () => {
     await closeSettings(page);
 
     await enterTrading(page);
-    const portfolio = await createPortfolio(page, unique('e2e-pf'), 'E2E Approval');
-    await addAccountAndAttach(page, portfolio, account);
+    const strategy = await createStrategy(page, unique('e2e-pf'), 'E2E Approval');
+    await addAccountAndAttach(page, strategy, account);
     await createRun(page, 'E2E Approval Run', 'human-approval');
     await startRun(page);
     await selectRun(page, 'E2E Approval Run');

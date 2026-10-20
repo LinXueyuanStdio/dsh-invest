@@ -1,8 +1,8 @@
 /**
  * 用户故事 7:策略详情里跑一次真实回测,结果落成一条 Run 并能再次打开。
  *
- * 策略由**新建向导**创建,并在第 3 步选数据源与账户 —— 回测校验的是策略自身的
- * 配置(输入 67),所以故事也按真实路径把它配出来,而不是在弹窗里重配。
+ * 策略由**新建向导**创建,但账户不绑在策略上(见 ui.md 0.2.1):回测只校验策略
+ * 自己的数据源;执行账户在「运行新实例」弹窗里选。
  *
  * 行情用 Playwright route 替身(测试环境不保证能出网),但引擎发现、回测执行、
  * Run 持久化与结果渲染都走真实 HTTP/后端。
@@ -58,12 +58,10 @@ test.describe('US-7 策略回测', () => {
     expect(slug).toBeTruthy();
     await wizard.getByTestId('wizard-next').click();
 
-    // 第 3 步:数据源来自设置里启用的源,账户来自设置里创建的 paper 账户。
+    // 第 3 步只有数据源;账户在执行时选,不绑在策略上。
     const source = wizard.getByTestId('wizard-source-binance');
     if (await source.isVisible().catch(() => false)) await source.check();
     await expect(wizard.getByTestId('wizard-bindings-summary')).toContainText(/观察|watches/i);
-    const accountBox = wizard.getByTestId(`wizard-account-${account}`);
-    if (await accountBox.isVisible().catch(() => false)) await accountBox.check();
     await wizard.getByTestId('wizard-next').click();
     // 第 4 步风控默认 human approval;第 5 步确认后创建。
     await expect(wizard.getByTestId('wizard-risk-human')).toHaveAttribute('aria-checked', 'true');
@@ -80,7 +78,11 @@ test.describe('US-7 策略回测', () => {
     const dialog = page.getByRole('dialog', { name: /运行|Run|回测|Backtest/i });
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('[data-mode="live"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(dialog.locator('.dsh-invest-run-account')).toHaveCount(1);
+    // 工作区里可能有别的故事留下的账户:显式选中本故事创建的那个。
+    const accountChip = dialog.locator(`.dsh-invest-run-account[data-account="${account}"]`);
+    await expect(accountChip).toBeVisible({ timeout: 15_000 });
+    await accountChip.click();
+    await expect(accountChip).toHaveAttribute('data-active', 'true');
     await dialog.locator('[data-mode="backtest"]').click();
     await expect(dialog.locator('[data-mode="backtest"]')).toHaveAttribute('aria-pressed', 'true');
 

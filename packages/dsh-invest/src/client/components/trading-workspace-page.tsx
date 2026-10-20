@@ -363,6 +363,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             t={t}
             api={client}
             strategy={chosen}
+            accounts={state.accounts.items}
             // 默认停在「实时 / 模拟盘」;回测是用户的显式选择(输入 66)。
             mode="live"
             onClose={() => { setBacktest(undefined); }}

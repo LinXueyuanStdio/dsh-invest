@@ -1,7 +1,7 @@
 /**
  * 用户故事 6:策略工作区壳。
  *
- * 行为轨迹:建 paper 账户 → 管理工作区建 Portfolio/Run → 返回策略列表
+ * 行为轨迹:建 paper 账户 → 管理工作区建 Strategy/Run → 返回策略列表
  * → 打开策略详情 → 打开 Run → 用面包屑菜单回到策略详情。
  *
  * 这一条只钉**导航与布局**,不替代 US-2 的下单闭环。
@@ -9,7 +9,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
+  addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
   enterTrading, openTrading, unique,
 } from './helpers.ts';
 
@@ -20,8 +20,8 @@ test.describe('US-6 策略工作区壳', () => {
     await closeSettings(page);
     await enterTrading(page);
 
-    const portfolio = await createPortfolio(page, unique('e2e-workspace'), 'Workspace Strategy');
-    await addAccountAndAttach(page, portfolio, account);
+    const strategy = await createStrategy(page, unique('e2e-workspace'), 'Workspace Strategy');
+    await addAccountAndAttach(page, strategy, account);
     await createRun(page, 'Workspace Run', 'autonomous');
 
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
@@ -101,7 +101,7 @@ test.describe('US-6 策略工作区壳', () => {
     const lastHeader = page.locator('.dsh-invest-strategy-table thead [data-col="last"]');
     await expect(lastHeader).toBeVisible();
     await expect(lastHeader).toBeInViewport();
-    await expect(page.getByTestId(`strategy-run-${portfolio}`)).toBeInViewport();
+    await expect(page.getByTestId(`strategy-run-${strategy}`)).toBeInViewport();
     // 元素截图:900px 容器即使比侧栏宽,也要把 Last 与动作列完整留在证据里。
     await tradeRoot.screenshot({ path: testInfo.outputPath('us6-wide-900-list.png') });
 
@@ -124,14 +124,14 @@ test.describe('US-6 策略工作区壳', () => {
       }
       // 动作列不在任何降级档里:窄到 500 也必须还在视口内(贴右常驻)。
       expect(await displayOf('actions')).not.toBe('none');
-      await expect(page.getByTestId(`strategy-run-${portfolio}`)).toBeInViewport();
+      await expect(page.getByTestId(`strategy-run-${strategy}`)).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`us6-${width}-list.png`), fullPage: true });
     }
 
     // 675px:设计稿的单列断点。策略行动作仍要在视口里,不能靠横向滚动才能用。
     await page.setViewportSize({ width: 675, height: 900 });
     expect(await fitPanel(675)).toBe(675);
-    await expect(page.getByTestId(`strategy-run-${portfolio}`)).toBeInViewport();
+    await expect(page.getByTestId(`strategy-run-${strategy}`)).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('us6-675-list.png'), fullPage: true });
 
     // 还原容器/视口,后续详情/Run 页按真实侧栏宽度渲染。
@@ -147,7 +147,7 @@ test.describe('US-6 策略工作区壳', () => {
     });
     await page.waitForTimeout(250);
 
-    await list.locator(`[data-testid="strategy-open-${portfolio}"]`).click();
+    await list.locator(`[data-testid="strategy-open-${strategy}"]`).click();
     const detail = page.locator('.dsh-invest-strategy-detail');
     await expect(detail).toBeVisible();
     await expect(detail).toContainText('Workspace Run');

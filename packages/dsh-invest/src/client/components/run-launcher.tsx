@@ -23,6 +23,7 @@ import { RefreshCw, X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestRunResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
+import type { TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { sourceLabel } from '../trading-format.ts';
@@ -42,6 +43,14 @@ export interface RunLauncherProps {
   readonly t: Translate;
   readonly api: TradingApi;
   readonly strategy: StrategyView;
+  /**
+   * 工作区里的全部交易账户。
+   *
+   * 策略不绑账户(见 0.2.1):账户是这次 Run 的执行目标,所以弹窗必须拿到账户列表,
+   * 不能只从策略的既有 Run 里反查 —— 新策略一个 Run 都没有。缺省时退回策略视图上
+   * 那份派生账户(单独挂载组件的旧调用方),页面始终传全量列表。
+   */
+  readonly accounts?: readonly TradingAccount[];
   /** 初始模式;**默认停在「实时 / 模拟盘」**,回测是用户的显式选择(输入 66)。 */
   readonly mode?: RunLauncherMode;
   readonly onClose: () => void;
@@ -86,8 +95,11 @@ function checkLabelOf(t: Translate, id: RunLauncherCheck['id']): string {
  * @param props - 见 {@link RunLauncherProps}。
  * @returns 对话框。
  */
-export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onClose, onStarted }: RunLauncherProps): ReactElement {
+export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted }: RunLauncherProps): ReactElement {
+  const accounts = providedAccounts ?? strategy.accounts;
   const [mode, setMode] = useState<RunLauncherMode>(initialMode);
+  /* 默认选策略上一次用过的账户;没有 Run 的新策略退回账户列表第一个。 */
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(() => strategy.accounts[0]?.id ?? (providedAccounts ?? [])[0]?.id ?? '');
   const [engines, setEngines] = useState<readonly BacktestEngineInfo[]>([]);
   const [cash, setCash] = useState('10000');
   const [timeframe, setTimeframe] = useState('1h');
@@ -124,9 +136,9 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onCl
    */
   const sources = [...new Set(strategy.dataProviderIds.map((id) => id.trim().toUpperCase()).filter((id) => id !== ''))];
   const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
-  const instrument = strategy.accounts.flatMap((item) => item.limits.symbolAllowlist ?? [])[0];
-  // 账户来自策略的 Run(策略不绑账户);实时入口用第一次用过的那个,没有就第一个。
-  const account = strategy.accounts[0];
+  // 账户是 Run 的执行目标:用户在这里选,默认沿用策略上一次用过的那个。
+  const account = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0];
+  const instrument = account?.limits.symbolAllowlist?.[0];
   const from = instantOf(startDate, false);
   const to = instantOf(endDate, true);
   const datesOk = from !== undefined && to !== undefined && to > from;
@@ -169,9 +181,9 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onCl
     ...(sources.length === 0
       ? [{ id: 'source' as const, ok: false, note: t('trading.run.check.noSource') }]
       : sources.map((entry) => ({ id: 'source' as const, ok: engine !== undefined, note: entry }))),
-    ...(strategy.accounts.length === 0
+    ...(account === undefined
       ? [{ id: 'account' as const, ok: false, note: t('trading.run.check.noAccount') }]
-      : strategy.accounts.map((item) => ({ id: 'account' as const, ok: true, note: item.label }))),
+      : [{ id: 'account' as const, ok: true, note: account.label }]),
     { id: 'instrument', ok: instrument !== undefined, note: instrument ?? t('trading.run.check.noInstrument') },
     { id: 'range', ok: datesOk, note: datesOk ? `${startDate} → ${endDate}` : t('trading.backtest.badRange') },
   ];
@@ -298,14 +310,23 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onCl
           <div className="dsh-invest-run-live">
             <p className="dsh-invest-run-note">{t('trading.run.accountFromStrategy')}</p>
             {/* 账户只读展示:管理/改配置在设置页,这里只选「用策略里哪个账户」的既定结果。 */}
-            <div className="dsh-invest-run-accounts" role="group" aria-label={t('trading.run.account')}>
-              {strategy.accounts.map((item) => (
-                <span key={item.id} className="dsh-invest-run-account" data-account={item.id} data-active={item.id === account?.id ? 'true' : 'false'}>
+            <div className="dsh-invest-run-accounts" role="radiogroup" aria-label={t('trading.run.account')}>
+              {accounts.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  className="dsh-invest-run-account"
+                  data-account={item.id}
+                  data-active={item.id === account?.id ? 'true' : 'false'}
+                  aria-checked={item.id === account?.id}
+                  onClick={() => { setSelectedAccountId(item.id); }}
+                >
                   {item.label}
-                </span>
+                </button>
               ))}
             </div>
-            {strategy.accounts.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.empty')}</p> : null}
+            {accounts.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.empty')}</p> : null}
             {/*
               * live 不需要回测引擎,所以这里只有账户这一项校验;引擎/标的那些行是回测
               * 面板的事 —— 把回测的条件画在 live 上会让人以为实盘也要先装引擎。
