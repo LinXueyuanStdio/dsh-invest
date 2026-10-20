@@ -13,6 +13,7 @@ import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { ManualOrderDrawer } from './manual-order-drawer.tsx';
 import { RunContext } from './run-context.tsx';
 
 /** 页面入参。 */
@@ -20,6 +21,10 @@ export interface RunWorkspaceProps {
   readonly t: Translate;
   readonly api?: TradingApi;
   readonly runId: string;
+  /** 手动下单抽屉是否打开;打开状态由页面持有(Header 按钮是唯一开关)。 */
+  readonly manualOrderOpen?: boolean;
+  /** 抽屉请求关闭;页面负责把焦点还给 Header 按钮。 */
+  readonly onManualOrderClose?: () => void;
 }
 
 const ERROR_KEYS: Record<string, string> = {
@@ -96,7 +101,7 @@ function quantityOf(value: number): string {
  * @param props - 见 {@link RunWorkspaceProps}。
  * @returns 右侧栏正文。
  */
-export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement {
+export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClose }: RunWorkspaceProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -117,14 +122,15 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
   const [killed, setKilled] = useState(false);
   const [tab, setTab] = useState<'log' | 'decisions'>('log');
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
-  const [instrumentId, setInstrumentId] = useState('BTC/USDT');
-  const [qty, setQty] = useState('0.01');
-  const [price, setPrice] = useState('60000');
-  const [side, setSide] = useState<'buy' | 'sell'>('buy');
-  const [reduceOnly, setReduceOnly] = useState(false);
   const [factsNonce, setFactsNonce] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
   const [confirmingUnknown, setConfirmingUnknown] = useState(false);
+
+  /*
+   * 关闭回调保持稳定:抽屉的 Esc 监听依赖它,页面每渲染一次就换一个函数会让监听
+   * 每帧拆装一次。
+   */
+  const closeManualOrder = useCallback((): void => { onManualOrderClose?.(); }, [onManualOrderClose]);
 
   const load = useCallback(async (): Promise<void> => {
     if (client === undefined) { setError(t('trading.unavailable')); return; }
@@ -211,18 +217,22 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
     void perform(() => action === 'resume' ? client!.resumeRun(run.id) : client!.startRun(run.id), `trading.run.${action}`);
   }
 
-  function onOrder(event: FormEvent): void {
-    event.preventDefault();
-    /* v8 ignore next -- 表单只在 run 存在时渲染。 */
-    if (run === undefined) return;
-    const order: PlaceOrderInput = {
-      runId: run.id, instrumentId, side, qty: Number(qty), limitPrice: Number(price),
-      ...(reduceOnly ? { reduceOnly: true } : {}),
-    };
-    void perform(async () => {
-      const result = await client!.placeOrder(order) as { approval?: PendingApproval };
+  /**
+   * 抽屉下单。失败时**重新抛出翻好的文案**而不是 setError:提示要画在遮罩里面的抽屉里,
+   * 抽屉背后那行错误用户看不见。
+   */
+  async function submitManualOrder(order: PlaceOrderInput): Promise<void> {
+    /* v8 ignore next -- 抽屉只在 run 存在时渲染,而 run 存在时 client 必在。 */
+    if (client === undefined) return;
+    try {
+      const result = await client.placeOrder(order) as { approval?: PendingApproval };
       setPending(result.approval === undefined ? undefined : { approval: result.approval, order });
-    }, 'trading.order.placed');
+      setNotice(t('trading.order.placed'));
+      await load();
+      setFactsNonce((value) => value + 1);
+    } catch (caught) {
+      throw new Error(messageOf(caught, t));
+    }
   }
 
   function decide(outcome: 'allowed-once' | 'rejected'): void {
@@ -412,19 +422,6 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
             </div>
 
             <aside className="dsh-invest-run-side">
-              <form className="dsh-invest-run-card" onSubmit={onOrder}>
-                <h3>{t('trading.order')}</h3>
-                <label>{t('trading.instrument')}<input data-testid="order-instrument" value={instrumentId} onChange={(event) => { setInstrumentId(event.target.value); }} /></label>
-                <div className="dsh-invest-run-order-row">
-                  <label>{t('trading.side')}<select data-testid="order-side" value={side} onChange={(event) => { setSide(event.target.value as 'buy' | 'sell'); }}><option value="buy">{t('trading.buy')}</option><option value="sell">{t('trading.sell')}</option></select></label>
-                  <label>{t('trading.qty')}<input data-testid="order-qty" value={qty} onChange={(event) => { setQty(event.target.value); }} inputMode="decimal" /></label>
-                  <label>{t('trading.price')}<input data-testid="order-price" value={price} onChange={(event) => { setPrice(event.target.value); }} inputMode="decimal" /></label>
-                </div>
-                <label className="dsh-invest-run-check"><input type="checkbox" checked={reduceOnly} onChange={(event) => { setReduceOnly(event.target.checked); }} />{t('trading.reduceOnly')}</label>
-                <button type="submit" data-testid="order-place" disabled={busy || run.status !== 'running'}>{t('trading.order.place')}</button>
-                {run.status !== 'running' ? <p className="dsh-invest-trade-muted">{t('trading.run.notRunning')}</p> : null}
-              </form>
-
               {pending === undefined ? null : (
                 <section className="dsh-invest-run-card dsh-invest-trade-pending">
                   <h3>{t('trading.order.pending')}</h3>
@@ -451,6 +448,24 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
               </section>
             </aside>
           </div>
+
+          {/*
+            * 抽屉由**这里**托管而不是页面:它要的 summary/positions 与下单后的 facts
+            * 刷新都住在本组件;页面只持有 open。key=run.id 让「首次确认」按 Run 归零 ——
+            * 换一个 Run 就是一次新的首次下单。
+            */}
+          {account === undefined ? null : (
+            <ManualOrderDrawer
+              key={run.id}
+              t={t}
+              open={manualOrderOpen === true}
+              onClose={closeManualOrder}
+              run={run}
+              account={account}
+              summary={summary}
+              onSubmit={submitManualOrder}
+            />
+          )}
         </>
       )}
     </div>

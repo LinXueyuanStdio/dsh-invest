@@ -9,6 +9,18 @@ import { flush, mount } from './helpers/kit.ts';
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${Object.values(params).join(':')}`;
 const run: TradingRun = { id: 'r1', name: 'Run 1', slug: 'r1', portfolioId: 'p1', accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1, startedAt: Date.UTC(2026, 9, 19, 8, 2) };
 
+/*
+ * 下单表单搬进了 portal 到 body 的抽屉:字段只能在 document 里查,不再属于挂载容器。
+ * 首次下单要先勾风险确认,否则提交按钮是 disabled 的。
+ */
+function drawerField<T extends HTMLElement>(selector: string): T {
+  return document.body.querySelector(selector) as T;
+}
+
+async function acknowledgeManualRisk(): Promise<void> {
+  await flush(() => { drawerField<HTMLInputElement>('[data-testid="manual-risk-ack"]').click(); });
+}
+
 function api(overrides: Record<string, unknown> = {}): TradingApi {
   return {
     async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [run] } as never; },
@@ -130,9 +142,10 @@ describe('RunWorkspace', () => {
   test('places a manual order and approves the pending result', async () => {
     const place = vi.fn(async () => ({ approval: { id: 'ap1', runId: 'r1', summary: 'buy 1', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 } }));
     const decide = vi.fn(async () => ({}));
-    const view = mount(<RunWorkspace t={t} api={api({ placeOrder: place, decideApproval: decide })} runId="r1" />);
+    const view = mount(<RunWorkspace t={t} api={api({ placeOrder: place, decideApproval: decide })} runId="r1" manualOrderOpen />);
     await flush(() => {});
-    await flush(() => { (view.query('[data-testid="order-place"]') as HTMLButtonElement).click(); });
+    await acknowledgeManualRisk();
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
     expect(place).toHaveBeenCalled();
     expect(view.text()).toContain('buy 1');
     const buttons = view.queryAll('.dsh-invest-trade-pending button') as HTMLButtonElement[];
@@ -155,9 +168,10 @@ describe('RunWorkspace', () => {
     expect(reconcile.text()).toContain('nope');
     reconcile.unmount();
 
-    const expired = mount(<RunWorkspace t={t} api={api({ async placeOrder() { return { approval: { id: 'ap2', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000 } }; } })} runId="r1" />);
+    const expired = mount(<RunWorkspace t={t} api={api({ async placeOrder() { return { approval: { id: 'ap2', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000 } }; } })} runId="r1" manualOrderOpen />);
     await flush(() => {});
-    await flush(() => { (expired.query('[data-testid="order-place"]') as HTMLButtonElement).click(); });
+    await acknowledgeManualRisk();
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
     expect(expired.text()).toContain('trading.order.expired');
     expired.unmount();
   });
@@ -181,19 +195,20 @@ describe('RunWorkspace', () => {
       async openOrders() { return [{}]; },
       async placeOrder() { return { approval: { id: 'ap3', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 } }; },
       decideApproval: reject,
-    })} runId="r1" />);
+    })} runId="r1" manualOrderOpen />);
     await flush(() => {});
     const change = (testid: string, value: string): void => {
-      const input = view.query(`[data-testid="${testid}"]`) as HTMLInputElement;
+      const input = drawerField<HTMLInputElement>(`[data-testid="${testid}"]`);
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
     await flush(() => { change('order-instrument', 'ETH/USDT'); change('order-qty', '2'); change('order-price', '2000'); });
-    const side = view.query('[data-testid="order-side"]') as HTMLSelectElement;
+    const side = drawerField<HTMLSelectElement>('[data-testid="order-side"]');
     await flush(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(side, 'sell'); side.dispatchEvent(new Event('change', { bubbles: true })); });
-    const check = view.query('.dsh-invest-run-check input') as HTMLInputElement;
+    const check = drawerField<HTMLInputElement>('.dsh-invest-order-drawer-check input');
     await flush(() => { check.click(); });
-    await flush(() => { (view.query('[data-testid="order-place"]') as HTMLButtonElement).click(); });
+    await acknowledgeManualRisk();
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
     const buttons = view.queryAll('.dsh-invest-trade-pending button') as HTMLButtonElement[];
     await flush(() => { buttons[1]!.click(); });
     expect(reject).toHaveBeenCalledWith('ap3', 'rejected');
@@ -203,11 +218,12 @@ describe('RunWorkspace', () => {
   });
 
   test('accepts an order with no approval and renders empty rows', async () => {
-    const view = mount(<RunWorkspace t={t} api={api({ async placeOrder() { return {}; }, async accountPositions() { return []; }, async openOrders() { return []; } })} runId="r1" />);
+    const view = mount(<RunWorkspace t={t} api={api({ async placeOrder() { return {}; }, async accountPositions() { return []; }, async openOrders() { return []; } })} runId="r1" manualOrderOpen />);
     await flush(() => {});
     expect(view.text()).toContain('trading.positions.empty');
     expect(view.text()).toContain('trading.openOrders.empty');
-    await flush(() => { (view.query('[data-testid="order-place"]') as HTMLButtonElement).click(); });
+    await acknowledgeManualRisk();
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
     expect(view.text()).toContain('trading.order.placed');
     view.unmount();
   });
@@ -216,10 +232,12 @@ describe('RunWorkspace', () => {
     const broken = mount(<RunWorkspace t={t} api={api({ async readState() { throw new Error('max-drawdown'); } })} runId="r1" />);
     await flush(() => {});
     expect(broken.text()).toContain('trading.error.maxDrawdown');
-    const failedOrder = mount(<RunWorkspace t={t} api={api({ async placeOrder() { throw new Error('max-drawdown'); } })} runId="r1" />);
+    const failedOrder = mount(<RunWorkspace t={t} api={api({ async placeOrder() { throw new Error('max-drawdown'); } })} runId="r1" manualOrderOpen />);
     await flush(() => {});
-    await flush(() => { (failedOrder.query('[data-testid="order-place"]') as HTMLButtonElement).click(); });
-    expect(failedOrder.text()).toContain('trading.error.maxDrawdown');
+    await acknowledgeManualRisk();
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
+    // 失败原因画在抽屉里:遮罩背后的那行错误用户看不见。
+    expect(drawerField('.dsh-invest-trade-error').textContent).toBe('trading.error.maxDrawdown');
     failedOrder.unmount();
     broken.unmount();
     const missing = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] } as never; } })} runId="missing" />);

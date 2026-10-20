@@ -10,7 +10,7 @@
  * @module dsh-invest/client/components/trading-workspace-page
  */
 
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { RunSummary } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
@@ -48,6 +48,19 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [documentNonce, setDocumentNonce] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
+  /*
+   * 手动下单抽屉的开关是**页面**的显式状态:Header 按钮只发一个动作,抽屉由 Run 页
+   * (它拿着 summary 与 facts 刷新)托管。用 querySelector 去找一块 DOM 会在抽屉
+   * portal 出去之后指向一个不存在的位置。
+   */
+  const [manualOrderOpen, setManualOrderOpen] = useState(false);
+  const manualOrderButton = useRef<HTMLButtonElement | null>(null);
+
+  /** 关闭抽屉并把焦点还给打开它的 Header 按钮。 */
+  const closeManualOrder = useCallback((): void => {
+    setManualOrderOpen(false);
+    manualOrderButton.current?.focus();
+  }, []);
 
   const load = useCallback(async (): Promise<TradingState | undefined> => {
     if (client === undefined) {
@@ -118,16 +131,23 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           strategies={strategies}
           strategy={strategy}
           run={found.run}
-          onNavigate={(next) => { if (state !== undefined) setView(resolveView(state, next)); }}
+          manualOrderButtonRef={manualOrderButton}
+          onNavigate={(next) => { setManualOrderOpen(false); if (state !== undefined) setView(resolveView(state, next)); }}
           onAction={(action) => {
-            if (action === 'activity') getShell()?.navigate('activity');
-            if (action === 'manual-order') {
-              const section = document.querySelector('[data-testid="trading-order-section"]') as HTMLElement | null;
-              section?.scrollIntoView?.({ block: 'start' });
+            if (action === 'activity') {
+              setManualOrderOpen(false);
+              getShell()?.navigate('activity');
             }
+            if (action === 'manual-order') setManualOrderOpen(true);
           }}
         />
-        <RunWorkspace t={t} api={client} runId={view.runId} />
+        <RunWorkspace
+          t={t}
+          api={client}
+          runId={view.runId}
+          manualOrderOpen={manualOrderOpen}
+          onManualOrderClose={closeManualOrder}
+        />
       </div>
     );
   }

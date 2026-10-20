@@ -7,7 +7,7 @@
  * @module dsh-invest/client/components/trading-header
  */
 
-import { useState, type ReactElement } from 'react';
+import { useState, type ReactElement, type Ref } from 'react';
 import { Check, ChevronDown, Pencil, Play, Plus } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { TradingRun } from '../../shared/trading/index.ts';
@@ -23,6 +23,8 @@ export interface TradingHeaderProps {
   readonly run?: TradingRun;
   readonly onNavigate: (view: TradingWorkspaceView) => void;
   readonly onAction: (action: 'new-strategy' | 'edit-strategy' | 'run-strategy' | 'manual-order' | 'activity') => void;
+  /** 手动下单按钮的引用:抽屉关闭后由页面把焦点还回来。 */
+  readonly manualOrderButtonRef?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -30,7 +32,7 @@ export interface TradingHeaderProps {
  * @param props - 见 {@link TradingHeaderProps}。
  * @returns 单行 Header。
  */
-export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, onAction }: TradingHeaderProps): ReactElement {
+export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, onAction, manualOrderButtonRef }: TradingHeaderProps): ReactElement {
   const [open, setOpen] = useState<'strategy' | 'run' | undefined>(undefined);
   const strategyName = strategy?.name ?? '—';
   const attached = strategy?.portfolio.attachedSessionId !== undefined;
@@ -131,7 +133,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
         {view.kind === 'run' ? (
           <>
             <button type="button" className="dsh-invest-workspace-action" data-testid="trading-activity" onClick={() => { onAction('activity'); }}>{t('trading.activity')}</button>
-            <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
+            <button ref={manualOrderButtonRef} type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" aria-haspopup="dialog" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
           </>
         ) : null}
       </div>

@@ -324,10 +324,42 @@ export async function selectRun(page: Page, name: string): Promise<void> {
   await page.waitForTimeout(300);
 }
 
-/** 下 paper 单。 */
+/**
+ * 打开手动下单抽屉(Header 的「手动下单」按钮)。
+ *
+ * 下单表单从 Run 页内联搬进了 portal 到 body 的抽屉,所以「填数量」之前必须先把
+ * 抽屉打开 —— 这是真实用户多出来的一步,不是测试的绕路。
+ * @param page - Playwright 页面。
+ * @returns 抽屉根节点。
+ */
+export async function openManualOrder(page: Page): Promise<Locator> {
+  const drawer = page.locator('.dsh-invest-order-drawer');
+  if (!(await drawer.isVisible().catch(() => false))) {
+    await page.getByTestId('trading-manual-order').click({ timeout: 8000 });
+    await expect(drawer).toBeVisible({ timeout: 15_000 });
+  }
+  return drawer;
+}
+
+/**
+ * 过「首次手动下单」的风险门:只有这个 Run 的第一次下单会出现清单与勾选框。
+ *
+ * 已经确认过(或已经勾选)时什么也不做,所以同一个故事里连续下两单不需要分支。
+ * @param page - Playwright 页面。
+ */
+export async function acknowledgeManualRisk(page: Page): Promise<void> {
+  const ack = page.getByTestId('manual-risk-ack');
+  if (await ack.isVisible().catch(() => false) && !(await ack.isChecked())) {
+    await ack.check();
+  }
+}
+
+/** 下 paper 单:打开抽屉 → 填数量/限价 → 过风险门 → 提交。 */
 export async function placePaperOrder(page: Page, qty = '0.001', price = '10000'): Promise<void> {
+  await openManualOrder(page);
   await page.getByTestId('order-qty').fill(qty);
   await page.getByTestId('order-price').fill(price);
+  await acknowledgeManualRisk(page);
   await expect(page.getByTestId('order-place')).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId('order-place').click();
   await expect(page.locator('.dsh-invest-trade-root')).toContainText(/订单已提交|成交数\s*1|Order submitted|Trades\s*1/i, { timeout: 15_000 });
