@@ -28,6 +28,9 @@ test.describe('US-6 策略工作区壳', () => {
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 15_000 });
     await expect(list).toContainText('Workspace Strategy');
+    // 行内动作与 Last 列必须在真实宽度下都还在视口里:表格不是靠横向滚动才能用。
+    await expect(page.getByTestId(`strategy-run-${portfolio}`)).toBeInViewport();
+    await expect(page.locator('.dsh-invest-strategy-table')).toContainText('Last');
     await page.screenshot({ path: testInfo.outputPath('us6-strategy-list.png'), fullPage: true });
 
     await list.locator(`[data-testid="strategy-open-${portfolio}"]`).click();

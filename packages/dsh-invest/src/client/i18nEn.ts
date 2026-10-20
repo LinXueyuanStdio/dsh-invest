@@ -235,6 +235,7 @@ export const DICT_EN = {
 
   'trading.strategies.count': '{count} strategies · {runs} runs',
   'trading.strategies.empty': 'No strategies yet.',
+  'trading.strategies.noMatch': 'No strategies or runs match the search.',
   'trading.strategies.search': 'Search strategies, runs, paths',
   'trading.strategies.filter': 'Filter',
   'trading.strategies.sort': 'Last activity',

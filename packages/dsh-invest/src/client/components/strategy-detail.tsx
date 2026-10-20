@@ -10,9 +10,9 @@
 
 import { useEffect, useState, type ReactElement } from 'react';
 import { FileText, Folder } from 'lucide-react';
-import type { RunStatus, RunSummary, TradingRun } from '../../shared/trading/index.ts';
+import type { RunStatus, RunSummary } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
-import type { StrategyView } from '../trading-workspace.ts';
+import { latestRunOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { StatusPill } from './status-pill.tsx';
@@ -68,22 +68,6 @@ export function durationOf(ms: number | undefined): string {
   if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
   if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
   return `${seconds}s`;
-}
-
-/**
- * 最新的 Run:`createdAt` 最大的一条;同一毫秒时后出现的算更新。
- *
- * 策略级状态与文件区的 `runs/` 最近变更都从这一处取,避免两处各写一遍选择逻辑、
- * 也就不会出现「胶囊说旧 Run、文件区说新 Run」的自相矛盾。
- *
- * @param runs - 策略名下的 Run。
- * @returns 最新的 Run;没有 Run 时 `undefined`。
- */
-function latestRunOf(runs: readonly TradingRun[]): TradingRun | undefined {
-  return runs.reduce<TradingRun | undefined>(
-    (latest, run) => latest === undefined || run.createdAt >= latest.createdAt ? run : latest,
-    undefined,
-  );
 }
 
 /** 风险模式文案。 */
