@@ -549,8 +549,27 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async createPortfolio(portfolio, baseRevision) {
       const result = await portfolios.create(portfolio, baseRevision);
-      await ensureStrategyDocument(store, result.value);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.created', portfolioId: portfolio.id, at: now() })}\n`);
+      try {
+        await ensureStrategyDocument(store, result.value);
+      } catch (error) {
+        /*
+         * 实体已经落盘,但策略目录建不出来(磁盘只读、路径被占成目录…)。此时调用方
+         * 拿不到 created 的 revision,没法自己回滚,所以补偿必须发生在 host 里:
+         * 删掉刚建的 Portfolio,再把原始错误抛回去。补偿失败也不掩盖原始错误。
+         */
+        try {
+          await portfolios.remove(portfolio.id, result.revision);
+        } catch {
+          // 已被并发删除/变成 stale:原始错误才是调用方需要看到的那个。
+        }
+        throw error;
+      }
+      // 审计是旁路:写不进去不该把一次成功的创建变成失败(同 approval 队列的做法)。
+      try {
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.created', portfolioId: portfolio.id, at: now() })}\n`);
+      } catch {
+        // 审计落盘失败不影响已经成立的 create。
+      }
       return result;
     },
     riskPolicies,
@@ -576,7 +595,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       } catch {
         // 目录/文件可能还不存在;这里不阻止实体删除。
       }
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.removed', portfolioId, at: now() })}\n`);
+      // 删除已经成功;审计写不进去不能让调用方以为回滚失败(M2)。
+      try {
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.removed', portfolioId, at: now() })}\n`);
+      } catch {
+        // 审计是旁路,不影响删除结果。
+      }
       return result;
     },
 

@@ -183,7 +183,18 @@ export function StrategyWizard({ t, api, accounts, sources, onClose, onCreated }
     setError(undefined);
     let baseRevision = 0;
     try {
-      baseRevision = (await api.readState()).portfolios.revision;
+      const current = await api.readState();
+      baseRevision = current.portfolios.revision;
+      /*
+       * 名字同时是 id 与 slug。host 的 duplicate id 是一条 500 级错误,而且创建
+       * 已经发生之后才发现没有意义 —— 这里用刚读到的账本先挡住,错误句直接说
+       * 「这个名字已被占用」。
+       */
+      if (current.portfolios.items.some((portfolio) => portfolio.id === slug || portfolio.slug === slug)) {
+        setBusy(false);
+        setError(t('trading.error.slugTaken'));
+        return;
+      }
     } catch (caught) {
       setBusy(false);
       setError(messageOf(caught, t));

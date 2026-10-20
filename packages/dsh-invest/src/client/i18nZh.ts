@@ -730,7 +730,7 @@ export const DICT_ZH = {
   'trading.wizard.rollbackUnavailable': '{message}；当前 host 没有删除接口，刚创建的 Portfolio 还在。',
   'trading.wizard.rollbackFailed': '{message}；回滚失败：{rollback}。刚创建的 Portfolio 还在。',
   'trading.error.portfolioHasRuns': '这个 Portfolio 还有 Run，先删除 Run 才能删除它。',
-  'trading.error.slugTaken': '同名 Run 已存在，换一个名字。',
+  'trading.error.slugTaken': '这个名字已被占用，换一个名字。',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */
