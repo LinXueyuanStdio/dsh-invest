@@ -137,3 +137,12 @@ describe('parseTradingViewList', () => {
     });
   });
 });
+
+describe('A 股交易所', () => {
+  it('SSE / SZSE / BSE 都映射到 tencent', () => {
+    expect(parseTradingViewList('SSE:600519\nSZSE:000001\nBSE:430047')).toEqual({
+      instrumentIds: ['tencent:600519', 'tencent:000001', 'tencent:430047'],
+      skipped: 0,
+    });
+  });
+});
