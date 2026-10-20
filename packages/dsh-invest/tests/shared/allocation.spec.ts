@@ -54,7 +54,12 @@ describe('parseAllocation', () => {
   it('trims ids and rejects malformed shapes', () => {
     expect(parseAllocation({ strategyId: ' s1 ', accountId: ' a1 ', instrumentId: ' BTC/USDT ', share: 0.5 }))
       .toEqual({ ok: true, value: allocation() });
-    for (const raw of [null, [], {}, { strategyId: 's1', accountId: 'a1', instrumentId: 'BTC', share: 'half' }]) {
+    for (const raw of [
+      null, [], {},
+      { strategyId: 's1', accountId: 'a1', instrumentId: 'BTC', share: 'half' },
+      { strategyId: 's1', accountId: '', instrumentId: 'BTC', share: 0.5 },
+      { strategyId: 's1', accountId: 'a1', instrumentId: '', share: 0.5 },
+    ]) {
       expect(parseAllocation(raw).ok).toBe(false);
     }
   });
@@ -94,5 +99,12 @@ describe('buildAllocatedPortfolio', () => {
       strategyId: 's1', label: 'X', asOf: 1, holdings: [], allocations: [allocation()],
     });
     expect(missing.positions).toEqual([]);
+    // 份额乘出来是 0 的持仓不进组合行。
+    const zero = buildAllocatedPortfolio({
+      strategyId: 's1', label: 'X', asOf: 1,
+      holdings: [{ accountId: 'a1', holding: { instrumentId: 'BTC/USDT', qty: 0, avgPrice: 100, markPrice: 110, notional: 0 } }],
+      allocations: [allocation()],
+    });
+    expect(zero.positions).toEqual([]);
   });
 });
