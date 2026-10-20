@@ -48,8 +48,8 @@ async function press(key: string): Promise<void> {
 /** 按在遮罩本身上(backdrop),区别于按在卡片里。 */
 async function clickBackdrop(): Promise<void> {
   await flush(() => {
-    const overlay = document.body.querySelector('.dsh-invest-backtest-overlay')!;
-    overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    const mask = document.body.querySelector('[data-testid="stub-modal-mask"]')!;
+    mask.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
 }
 
@@ -78,14 +78,10 @@ describe('StrategyEditor', () => {
     view.unmount();
   });
 
-  test('traps focus in the dialog and closes on Escape only', async () => {
+  test('closes on Escape', async () => {
     const close = vi.fn();
     const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={close} />);
     await flush(() => {});
-    // 打开后焦点在弹层内(第一个可聚焦控件是关闭按钮),不是背后的整页。
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(DICT_EN['trading.strategy.closeEditor']);
-    await press('Enter');
-    expect(close).not.toHaveBeenCalled();
     await press('Escape');
     expect(close).toHaveBeenCalledTimes(1);
     view.unmount();
@@ -115,6 +111,9 @@ describe('StrategyEditor', () => {
     // 请求已经发出:关掉既看不到失败原因,成功回调也会落到已卸载的组件上。
     await press('Escape');
     await clickBackdrop();
+    // 关闭按钮与取消也必须禁用:否则「不许关」只在两个出口上成立。
+    expect((view.query('header button') as HTMLButtonElement).disabled).toBe(true);
+    expect((view.query('.dsh-invest-editor-actions button') as HTMLButtonElement).disabled).toBe(true);
     expect(close).not.toHaveBeenCalled();
     await flush(() => { release({ path: 'p', markdown: '# New\n' }); });
     expect(close).toHaveBeenCalledTimes(1);

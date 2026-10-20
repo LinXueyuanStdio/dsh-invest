@@ -73,6 +73,9 @@ describe('StrategyList', () => {
     expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-status')?.getAttribute('data-tone')).toBe('ok');
     expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-status')?.textContent).toContain('trading.run.status.running');
     expect(view.query('[data-testid="strategy-row-empty"] .dsh-invest-status')?.getAttribute('data-tone')).toBe('idle');
+    // 有 Run 时风控来自 Run 的冻结值;没有 Run 也没有策略级模式时写 — 而不是空白。
+    expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-risk-tag')?.textContent).toContain('trading.risk.autonomous');
+    expect(view.query('[data-testid="strategy-row-empty"] [data-col="risk"]')?.textContent).toBe('—');
     expect(view.query('[data-testid="run-row-r1"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
     expect(view.query('[data-testid="run-row-r1"]')).not.toBeNull();
@@ -142,6 +145,8 @@ describe('StrategyList', () => {
 
     const bare = mount(<StrategyList {...props()} />);
     expect(bare.query('[data-testid="trading-refresh"]')).toBeNull();
+    // 没有额外动作时不画「更多」:一个空菜单比没有菜单更像坏了。
+    expect(bare.query('[data-testid="trading-more"]')).toBeNull();
     bare.unmount();
   });
 
@@ -224,6 +229,131 @@ describe('StrategyList', () => {
     const view = mount(<StrategyList {...props({ strategies: [] })} />);
     expect(view.text()).toContain('trading.strategies.empty');
     expect(view.text()).not.toContain('trading.strategies.noMatch');
+    view.unmount();
+  });
+
+  test('filters by status and by date range', async () => {
+    const recent = { ...strategy, id: 'recent', slug: 'recent', status: 'running', lastActivityAt: Date.now() } as StrategyView;
+    const old = { ...strategy, id: 'old', slug: 'old', status: 'stopped', lastActivityAt: Date.now() - 40 * 24 * 60 * 60 * 1000 } as StrategyView;
+    const view = mount(<StrategyList {...props({ strategies: [recent, old] })} />);
+    const filter = view.query('[data-testid="trading-filter"]') as HTMLSelectElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'stopped');
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.query('[data-testid="strategy-row-old"]')).not.toBeNull();
+    expect(view.query('[data-testid="strategy-row-recent"]')).toBeNull();
+
+    const range = view.query('[data-testid="trading-range"]') as HTMLSelectElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(range, '7d');
+      range.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    // 近 7 天里没有 stopped 的策略:两种过滤同时生效。
+    expect(view.query('[data-testid="strategy-row-old"]')).toBeNull();
+    expect(view.text()).toContain('trading.strategies.noMatch');
+    view.unmount();
+  });
+
+  test('columns can be hidden and restored without touching the rows', async () => {
+    const view = mount(<StrategyList {...props()} />);
+    expect(view.queryAll('th[data-col="sources"]')).toHaveLength(1);
+    await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
+    const toggle = view.query('[data-testid="trading-column-sources"]') as HTMLInputElement;
+    await flush(() => { toggle.click(); });
+    expect(view.queryAll('th[data-col="sources"]')).toHaveLength(0);
+    expect(view.query('[data-testid="strategy-row-s1"]')?.querySelector('td[data-col="sources"]')).toBeNull();
+    // 再点一次恢复:隐藏不是单向的。
+    await flush(() => { (view.query('[data-testid="trading-column-sources"]') as HTMLInputElement).click(); });
+    expect(view.queryAll('th[data-col="sources"]')).toHaveLength(1);
+    view.unmount();
+  });
+
+  test('the more menu owns the legacy management entry and only one popup opens at a time', async () => {
+    const onManage = vi.fn();
+    const view = mount(<StrategyList {...props({ onManage })} />);
+    const more = view.query('[data-testid="trading-more"]') as HTMLButtonElement;
+    expect(more).not.toBeNull();
+    more.focus();
+
+    await flush(() => { more.click(); });
+    expect(view.query('[data-testid="trading-manage-workspace"]')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
+    // 打开列设置会收起「更多」;再打开「更多」也会收起列设置。
+    expect(view.query('[data-testid="trading-manage-workspace"]')).toBeNull();
+    expect(view.query('[data-testid="trading-column-sources"]')).not.toBeNull();
+    await flush(() => { more.click(); });
+    expect(view.query('[data-testid="trading-column-sources"]')).toBeNull();
+    expect(view.query('[data-testid="trading-manage-workspace"]')).not.toBeNull();
+
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(view.query('[data-testid="trading-manage-workspace"]')).toBeNull();
+    // Esc 关闭后焦点回到触发器,键盘用户不会掉到文档开头。
+    expect(document.activeElement).toBe(more);
+
+    await flush(() => { more.click(); });
+    await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
+    expect(onManage).toHaveBeenCalledTimes(1);
+    expect(view.query('[data-testid="trading-manage-workspace"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('pointerdown outside an open popup dismisses it', async () => {
+    const view = mount(<StrategyList {...props({ onManage: vi.fn() })} />);
+    await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="trading-column-sources"]')).not.toBeNull();
+    await flush(() => { document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    expect(view.query('[data-testid="trading-column-sources"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('auto refresh is an honest switch: it only fires while it is on', async () => {
+    vi.useFakeTimers();
+    const onRefresh = vi.fn();
+    try {
+      const view = mount(<StrategyList {...props({ onRefresh })} />);
+      const auto = view.query('[data-testid="trading-auto"]') as HTMLButtonElement;
+      expect(auto.getAttribute('aria-pressed')).toBe('false');
+      vi.advanceTimersByTime(15_000);
+      expect(onRefresh).not.toHaveBeenCalled();
+      await flush(() => { auto.click(); });
+      expect(auto.getAttribute('aria-pressed')).toBe('true');
+      vi.advanceTimersByTime(15_000);
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+      await flush(() => { auto.click(); });
+      vi.advanceTimersByTime(15_000);
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('export downloads the visible rows as CSV', async () => {
+    const anchors: HTMLAnchorElement[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function capture(this: HTMLAnchorElement) { anchors.push(this); });
+    try {
+      const view = mount(<StrategyList {...props()} />);
+      await flush(() => { (view.query('[data-testid="trading-export"]') as HTMLButtonElement).click(); });
+      expect(anchors).toHaveLength(1);
+      expect(anchors[0]!.download).toBe('strategies.csv');
+      expect(decodeURIComponent(anchors[0]!.href)).toContain('Main,binance,Paper');
+      view.unmount();
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  test('hiding a column also removes it from expanded run rows', async () => {
+    const view = mount(<StrategyList {...props({ summaries: { r1: summary() } })} />);
+    await flush(() => { (view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-expand') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
+    for (const id of ['sources', 'accounts', 'risk', 'last']) {
+      await flush(() => { (view.query(`[data-testid="trading-column-${id}"]`) as HTMLInputElement).click(); });
+    }
+    const row = view.query('[data-testid="run-row-r1"]')!;
+    expect(row.querySelectorAll('td[data-col]')).toHaveLength(1);
+    expect(row.querySelector('td[data-col="actions"]')).not.toBeNull();
     view.unmount();
   });
 });

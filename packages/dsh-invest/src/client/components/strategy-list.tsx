@@ -8,19 +8,31 @@
  * Run 的指标(Duration / PnL)来自外部传入的 `summaries`:读取由页面统一做一次,
  * 组件不自己发请求,也就不会退化成每行一条的 N+1。
  *
+ * 工具条里的每个按钮都**真的做事**(输入 57、63):没有 `aria-disabled` 的占位按钮。
+ *
  * @module dsh-invest/client/components/strategy-list
  */
 
-import { useMemo, useState, type ReactElement } from 'react';
-import { ChevronRight, Play, RefreshCw, Search } from 'lucide-react';
-import type { RunSummary } from '../../shared/trading/index.ts';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import {
+  ArrowUpDown, CalendarDays, ChevronDown, ChevronRight, Columns3, Download,
+  Ellipsis, FolderCog, Play, RefreshCw, Search, SlidersHorizontal, Timer,
+} from 'lucide-react';
+import type { RunStatus, RunSummary } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
-import { durationOf, formatDate, formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { durationOf, formatDate, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { StatusPill } from './status-pill.tsx';
+import { csvField, RANGES, STATUSES, useDismiss } from './table-kit.ts';
 
 /** 缺失数据的占位符(设计稿用破折号,不用 0)。 */
 const MISSING = '—';
+
+/** 可隐藏的列;顺序与表头一致。 */
+const COLUMNS = ['sources', 'accounts', 'risk', 'last'] as const;
+
+/** 列 id。 */
+type ColumnId = typeof COLUMNS[number];
 
 /** 列表入参。 */
 export interface StrategyListProps {
@@ -64,6 +76,25 @@ function matches(strategy: StrategyView, needle: string): boolean {
     || strategy.runs.some((run) => runMatches(run, needle));
 }
 
+/** 策略级风控模式:有 Run 时取 Run 的冻结值,否则取 Portfolio 自己声明的模式。 */
+function riskModesOf(strategy: StrategyView): readonly string[] {
+  return strategy.runs.length > 0
+    ? [...new Set(strategy.runs.map((run) => run.riskMode))]
+    : (strategy.portfolio.riskMode === undefined ? [] : [strategy.portfolio.riskMode]);
+}
+
+/** 风险模式胶囊:一个策略下可能冻结了多种模式,逐个列而不是拼成一串。 */
+function RiskTags({ t, modes }: { readonly t: Translate; readonly modes: readonly string[] }): ReactElement {
+  if (modes.length === 0) return <>{MISSING}</>;
+  return (
+    <span className="dsh-invest-strategy-risk-tags">
+      {modes.map((mode) => (
+        <span key={mode} className="dsh-invest-strategy-risk-tag" data-risk={mode}>{riskLabel(t, mode)}</span>
+      ))}
+    </span>
+  );
+}
+
 /**
  * 策略列表。
  * @param props - 见 {@link StrategyListProps}。
@@ -79,30 +110,204 @@ export function StrategyList({
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [query, setQuery] = useState('');
   const [sortByActivity, setSortByActivity] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | RunStatus>('all');
+  const [range, setRange] = useState<(typeof RANGES)[number]['id']>('all');
+  const [auto, setAuto] = useState(false);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [hidden, setHidden] = useState<ReadonlySet<ColumnId>>(new Set());
+  const columnsButton = useRef<HTMLButtonElement | null>(null);
+  const columnsPanel = useRef<HTMLDivElement | null>(null);
+  const moreButton = useRef<HTMLButtonElement | null>(null);
+  const morePanel = useRef<HTMLDivElement | null>(null);
   const needle = query.trim().toLowerCase();
+
+  const closeColumns = useCallback((returnFocus: boolean): void => {
+    setColumnsOpen(false);
+    if (returnFocus) columnsButton.current?.focus();
+  }, []);
+  const closeMore = useCallback((returnFocus: boolean): void => {
+    setMoreOpen(false);
+    if (returnFocus) moreButton.current?.focus();
+  }, []);
+  useDismiss(columnsOpen, columnsPanel, columnsButton, closeColumns);
+  useDismiss(moreOpen, morePanel, moreButton, closeMore);
+
+  /*
+   * 自动刷新只是一个**已经验明的开关**:它每隔一段时间请求页面重读一次,不自己
+   * 造数据。没有 onRefresh 时按钮不画 —— 画一个点了没反应的开关比不画更糟。
+   */
+  useEffect(() => {
+    if (!auto || onRefresh === undefined) return undefined;
+    const timer = setInterval(() => { onRefresh(); }, 15_000);
+    return () => { clearInterval(timer); };
+  }, [auto, onRefresh]);
+
   const visible = useMemo(() => {
-    const rows = needle === '' ? strategies : strategies.filter((strategy) => matches(strategy, needle));
-    if (!sortByActivity) return [...rows];
+    const since = range === 'all' ? 0 : Date.now() - (RANGES.find((item) => item.id === range)?.days ?? 0) * 24 * 60 * 60 * 1000;
+    const rows = strategies.filter((strategy) => {
+      if (statusFilter !== 'all' && strategy.status !== statusFilter) return false;
+      if (since > 0 && strategy.lastActivityAt < since) return false;
+      return needle === '' || matches(strategy, needle);
+    });
+    if (!sortByActivity) return rows;
     return [...rows].sort((left, right) => right.lastActivityAt - left.lastActivityAt);
-  }, [needle, strategies, sortByActivity]);
+  }, [needle, strategies, sortByActivity, statusFilter, range]);
   const hitRun = useMemo(
     () => new Set(needle === '' ? [] : strategies.filter((strategy) => strategy.runs.some((run) => runMatches(run, needle))).map((strategy) => strategy.id)),
     [needle, strategies],
   );
+  const columnOn = (id: ColumnId): boolean => !hidden.has(id);
+  const statusLabel = statusFilter === 'all' ? t('trading.strategies.filter.all') : t(`trading.run.status.${statusFilter}`);
+  const rangeLabel = t(`trading.strategies.range.${range}`);
+
+  /** 把当前可见行导出成 CSV;文件名固定,内容就是屏幕上那批行。 */
+  function exportCsv(): void {
+    const header = [t('trading.strategies.name'), t('trading.strategies.dataSources'), t('trading.strategies.accounts'), t('trading.strategies.risk'), t('trading.runs'), t('trading.strategies.last')];
+    const rows = visible.map((strategy) => [
+      strategy.name,
+      strategy.dataProviderIds.join(' '),
+      strategy.accounts.map((account) => account.label).join(' '),
+      riskModesOf(strategy).map((mode) => riskLabel(t, mode)).join(' / '),
+      String(strategy.runs.length),
+      formatDate(strategy.lastActivityAt, locale),
+    ]);
+    const csv = [header, ...rows].map((row) => row.map(csvField).join(',')).join('\n');
+    const anchor = document.createElement('a');
+    anchor.href = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
+    anchor.download = 'strategies.csv';
+    anchor.click();
+  }
+
   return (
     <section className="dsh-invest-strategy-list">
       <header className="dsh-invest-strategy-list-head">
-        <span className="dsh-invest-strategy-list-title">{t('trading.strategies.all')}</span>
+        <span className="dsh-invest-strategy-list-title">{t('trading.strategies.title')}</span>
         <div className="dsh-invest-strategy-list-tools">
           <label className="dsh-invest-strategy-search">
             <Search size={12} aria-hidden="true" />
             <input aria-label={t('trading.strategies.search')} placeholder={t('trading.strategies.search')} value={query} onChange={(event) => { setQuery(event.target.value); }} />
           </label>
-          <button type="button" className="dsh-invest-strategy-tool" aria-disabled="true">{t('trading.strategies.filter')}</button>
-          <button type="button" className="dsh-invest-strategy-tool" data-testid="trading-sort-activity" aria-pressed={sortByActivity} onClick={() => { setSortByActivity((current) => !current); }}>{t('trading.strategies.sort')}</button>
-          <button type="button" className="dsh-invest-strategy-tool" aria-disabled="true">{t('trading.strategies.columns')}</button>
-          {onRefresh === undefined ? null : <button type="button" className="dsh-invest-strategy-tool" data-testid="trading-refresh" aria-label={t('trading.refresh')} title={t('trading.refresh')} onClick={onRefresh}><RefreshCw size={12} aria-hidden="true" /></button>}
-          {onManage === undefined ? null : <button type="button" className="dsh-invest-strategy-tool" data-testid="trading-manage-workspace" onClick={onManage}>{t('trading.workspace.manage')}</button>}
+          <label className="dsh-invest-strategy-select" title={t('trading.strategies.filter')}>
+            <SlidersHorizontal size={12} aria-hidden="true" />
+            <span className="dsh-invest-strategy-select-value">{statusLabel}</span>
+            <ChevronDown size={10} aria-hidden="true" />
+            <select data-testid="trading-filter" aria-label={t('trading.strategies.filter')} value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as 'all' | RunStatus); }}>
+              <option value="all">{t('trading.strategies.filter.all')}</option>
+              {STATUSES.map((status) => <option key={status} value={status}>{t(`trading.run.status.${status}`)}</option>)}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="dsh-invest-strategy-tool is-labeled"
+            data-testid="trading-sort-activity"
+            aria-label={t('trading.strategies.sort')}
+            aria-pressed={sortByActivity}
+            title={t('trading.strategies.sort')}
+            onClick={() => { setSortByActivity((current) => !current); }}
+          >
+            <ArrowUpDown size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.sort')}</span>
+          </button>
+          <label className="dsh-invest-strategy-select" title={t('trading.strategies.range')}>
+            <CalendarDays size={12} aria-hidden="true" />
+            <span className="dsh-invest-strategy-select-value">{rangeLabel}</span>
+            <ChevronDown size={10} aria-hidden="true" />
+            <select data-testid="trading-range" aria-label={t('trading.strategies.range')} value={range} onChange={(event) => { setRange(event.target.value as typeof range); }}>
+              {RANGES.map((item) => <option key={item.id} value={item.id}>{t(`trading.strategies.range.${item.id}`)}</option>)}
+            </select>
+          </label>
+          <div className="dsh-invest-strategy-columns">
+            <button
+              ref={columnsButton}
+              type="button"
+              className="dsh-invest-strategy-tool is-labeled"
+              data-testid="trading-columns"
+              aria-label={t('trading.strategies.columns')}
+              aria-expanded={columnsOpen}
+              title={t('trading.strategies.columns')}
+              onClick={() => {
+                setMoreOpen(false);
+                setColumnsOpen((current) => !current);
+              }}
+            >
+              <Columns3 size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.columns')}</span>
+            </button>
+            {columnsOpen ? (
+              <div ref={columnsPanel} className="dsh-invest-strategy-columns-panel" role="group" aria-label={t('trading.strategies.columns')}>
+                {COLUMNS.map((id) => (
+                  <label key={id}>
+                    <input
+                      type="checkbox"
+                      data-testid={`trading-column-${id}`}
+                      checked={columnOn(id)}
+                      onChange={() => {
+                        setHidden((current) => {
+                          const next = new Set(current);
+                          if (next.has(id)) next.delete(id);
+                          else next.add(id);
+                          return next;
+                        });
+                      }}
+                    />
+                    {t(`trading.strategies.column.${id}`)}
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          {onRefresh === undefined ? null : (
+            <>
+              <button
+                type="button"
+                className="dsh-invest-strategy-tool is-labeled"
+                data-testid="trading-auto"
+                aria-label={t('trading.strategies.auto')}
+                aria-pressed={auto}
+                title={t('trading.strategies.auto')}
+                onClick={() => { setAuto((current) => !current); }}
+              >
+                <Timer size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.auto')}</span>
+              </button>
+              <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="trading-refresh" aria-label={t('trading.refresh')} title={t('trading.refresh')} onClick={onRefresh}><RefreshCw size={12} aria-hidden="true" /></button>
+            </>
+          )}
+          <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="trading-export" aria-label={t('trading.strategies.export')} title={t('trading.strategies.export')} onClick={exportCsv}><Download size={12} aria-hidden="true" /></button>
+          {onManage === undefined ? null : (
+            <div className="dsh-invest-strategy-more">
+              <button
+                ref={moreButton}
+                type="button"
+                className="dsh-invest-strategy-tool is-icon"
+                data-testid="trading-more"
+                aria-label={t('trading.strategies.more')}
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+                title={t('trading.strategies.more')}
+                onClick={() => {
+                  setColumnsOpen(false);
+                  setMoreOpen((current) => !current);
+                }}
+              >
+                <Ellipsis size={12} aria-hidden="true" />
+              </button>
+              {moreOpen ? (
+                <div ref={morePanel} className="dsh-invest-strategy-more-panel" role="menu" aria-label={t('trading.strategies.more')}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="dsh-invest-strategy-more-item"
+                    data-testid="trading-manage-workspace"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onManage();
+                    }}
+                  >
+                    <FolderCog size={12} aria-hidden="true" />{t('trading.workspace.manage')}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
       </header>
       <div className="dsh-invest-strategy-table-wrap">
@@ -110,18 +315,22 @@ export function StrategyList({
           <thead>
             <tr>
               <th>{t('trading.strategies.name')}</th>
-              <th data-col="sources">{t('trading.strategies.dataSources')}</th>
-              <th data-col="accounts">{t('trading.strategies.accounts')}</th>
-              <th data-col="risk">{t('trading.strategies.risk')}</th>
+              {columnOn('sources') ? <th data-col="sources">{t('trading.strategies.dataSources')}</th> : null}
+              {columnOn('accounts') ? <th data-col="accounts">{t('trading.strategies.accounts')}</th> : null}
+              {columnOn('risk') ? <th data-col="risk">{t('trading.strategies.risk')}</th> : null}
               <th>{t('trading.runs')}</th>
-              <th data-col="last">{t('trading.strategies.last')}</th>
+              {columnOn('last') ? <th data-col="last">{t('trading.strategies.last')}</th> : null}
               <th aria-label={t('trading.strategies.actions')} data-col="actions" />
             </tr>
           </thead>
           <tbody>
             {visible.map((strategy) => {
               const isOpen = overrides.get(strategy.id) ?? hitRun.has(strategy.id);
-              const riskModes = [...new Set(strategy.runs.map((run) => run.riskMode))];
+              /*
+               * 还没有 Run 时,策略自己声明的风控模式就是唯一真值;有 Run 之后仍按
+               * Run 的冻结值聚合(那才是真正执行过的模式)。
+               */
+              const riskModes = riskModesOf(strategy);
               return (
                 <FragmentRow
                   key={strategy.id}
@@ -129,7 +338,8 @@ export function StrategyList({
                   isOpen={isOpen}
                   locale={locale}
                   summaries={summaries}
-                  riskLabel={riskModes.length === 0 ? MISSING : riskModes.map((mode) => riskLabel(t, mode)).join(' / ')}
+                  columns={columnOn}
+                  riskModes={riskModes}
                   t={t}
                   onToggle={() => {
                     setOverrides((current) => new Map(current).set(strategy.id, !isOpen));
@@ -154,9 +364,10 @@ interface RowProps {
   readonly t: Translate;
   readonly strategy: StrategyView;
   readonly isOpen: boolean;
-  readonly riskLabel: string;
+  readonly riskModes: readonly string[];
   readonly locale?: string;
   readonly summaries?: Readonly<Record<string, RunSummary>>;
+  readonly columns: (id: ColumnId) => boolean;
   readonly onToggle: () => void;
   readonly onOpenStrategy: (strategyId: string) => void;
   readonly onOpenRun: (strategyId: string, runId: string) => void;
@@ -164,7 +375,7 @@ interface RowProps {
 }
 
 /** 父行 + 可展开子行。 */
-function FragmentRow({ t, strategy, isOpen, riskLabel: risk, locale, summaries, onToggle, onOpenStrategy, onOpenRun, onRunStrategy }: RowProps): ReactElement {
+function FragmentRow({ t, strategy, isOpen, riskModes, locale, summaries, columns, onToggle, onOpenStrategy, onOpenRun, onRunStrategy }: RowProps): ReactElement {
   return (
     <>
       <tr className="dsh-invest-strategy-row" data-testid={`strategy-row-${strategy.id}`}>
@@ -175,19 +386,20 @@ function FragmentRow({ t, strategy, isOpen, riskLabel: risk, locale, summaries, 
             </button>
             <span>
               {/* 名字与状态同一行:状态胶囊是名字的注解,不是第二行标题。 */}
-              <span>
+              <span className="dsh-invest-strategy-name-line">
                 <button type="button" className="dsh-invest-strategy-link" data-testid={`strategy-open-${strategy.id}`} onClick={() => { onOpenStrategy(strategy.id); }}>{strategy.name}</button>
                 <StatusPill status={strategy.status} label={t(`trading.run.status.${strategy.status}`)} />
               </span>
-              <small>{strategy.slug} · {t(pluralKey('trading.runs.count', strategy.runs.length), { count: strategy.runs.length })}</small>
+              {/* 路径是一等信息:列表、详情、Run 页三处用同一串 `strategies/<slug>`。 */}
+              <small>strategies/{strategy.slug} · {t(pluralKey('trading.runs.count', strategy.runs.length), { count: strategy.runs.length })}</small>
             </span>
           </div>
         </td>
-        <td data-col="sources"><span className="dsh-invest-strategy-chips">{strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{provider}</span>)}</span></td>
-        <td data-col="accounts"><span className="dsh-invest-strategy-chips">{strategy.accounts.length === 0 ? MISSING : strategy.accounts.map((account) => <span key={account.id}>{account.label}</span>)}</span></td>
-        <td data-col="risk">{risk}</td>
-        <td>{strategy.runs.length}</td>
-        <td data-col="last">{formatDate(strategy.lastActivityAt, locale)}</td>
+        {columns('sources') ? <td data-col="sources"><span className="dsh-invest-strategy-chips" data-kind="sources">{strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{sourceLabel(t, provider)}</span>)}</span></td> : null}
+        {columns('accounts') ? <td data-col="accounts"><span className="dsh-invest-strategy-chips" data-kind="accounts">{strategy.accounts.length === 0 ? MISSING : strategy.accounts.map((account) => <span key={account.id}>{account.label}</span>)}</span></td> : null}
+        {columns('risk') ? <td data-col="risk"><RiskTags t={t} modes={riskModes} /></td> : null}
+        <td className="dsh-invest-strategy-count">{strategy.runs.length}</td>
+        {columns('last') ? <td data-col="last">{formatDate(strategy.lastActivityAt, locale)}</td> : null}
         <td data-col="actions"><button type="button" className="dsh-invest-strategy-run" data-testid={`strategy-run-${strategy.id}`} onClick={() => { onRunStrategy(strategy.id); }}><Play size={10} aria-hidden="true" />{t('trading.strategies.run')}</button></td>
       </tr>
       {isOpen ? strategy.runs.map((run) => {
@@ -198,7 +410,7 @@ function FragmentRow({ t, strategy, isOpen, riskLabel: risk, locale, summaries, 
               <div className="dsh-invest-strategy-name is-child">
                 <span aria-hidden="true">↳</span>
                 <span>
-                  <span>
+                  <span className="dsh-invest-strategy-name-line">
                     <button type="button" className="dsh-invest-strategy-link" data-testid={`run-open-${run.id}`} onClick={() => { onOpenRun(strategy.id, run.id); }}>{run.name}</button>
                     <StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} />
                   </span>
@@ -206,15 +418,17 @@ function FragmentRow({ t, strategy, isOpen, riskLabel: risk, locale, summaries, 
                 </span>
               </div>
             </td>
-            <td data-col="sources">{MISSING}</td>
-            <td data-col="accounts">{MISSING}</td>
-            <td data-col="risk">{riskLabel(t, run.riskMode)}</td>
-            <td>{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td>
-            <td data-col="last">
-              {summary === undefined ? MISSING : (
-                <span className="dsh-invest-strategy-pnl" data-tone={pnlTone(summary.pnl)}>{formatSignedMoney(summary.pnl)}</span>
-              )}
-            </td>
+            {columns('sources') ? <td data-col="sources">{MISSING}</td> : null}
+            {columns('accounts') ? <td data-col="accounts">{MISSING}</td> : null}
+            {columns('risk') ? <td data-col="risk"><span className="dsh-invest-strategy-risk-tag" data-risk={run.riskMode}>{riskLabel(t, run.riskMode)}</span></td> : null}
+            <td className="dsh-invest-strategy-count">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td>
+            {columns('last') ? (
+              <td data-col="last">
+                {summary === undefined ? MISSING : (
+                  <span className="dsh-invest-strategy-pnl" data-tone={pnlTone(summary.pnl)}>{formatSignedMoney(summary.pnl)}</span>
+                )}
+              </td>
+            ) : null}
             <td data-col="actions">
               <button type="button" className="dsh-invest-strategy-tool" data-testid={`run-action-${run.id}`} onClick={() => { onOpenRun(strategy.id, run.id); }}>{t('trading.run.open')}</button>
             </td>

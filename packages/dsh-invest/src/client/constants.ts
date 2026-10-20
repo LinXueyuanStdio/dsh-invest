@@ -22,3 +22,12 @@ export const NAMESPACE = 'dsh-invest';
 
 /** 右侧栏 tab 类型 id(与 {@link NAMESPACE} 同值,单独导出只为让语义在调用点可读)。 */
 export const TAB_ID = NAMESPACE;
+
+/**
+ * 投资策略 tab 的类型 id(kind 同值)。
+ *
+ * 与 {@link TAB_ID} 是**两个**类型而不是一个类型的两个地址:交易工作区要在自己的
+ * tab 里常驻,而 `sidebarRight.openTab(kind)` 按类型开页。它不进字典命名空间 ——
+ * 那是 {@link NAMESPACE} 的第三个角色,只属于设置面。
+ */
+export const STRATEGY_TAB_ID = 'dsh-invest-strategy';

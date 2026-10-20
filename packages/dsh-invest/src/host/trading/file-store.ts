@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 /** 交易文件端口。 */
@@ -22,6 +22,13 @@ export interface FileStore {
   read(rel: string): Promise<Uint8Array>;
   /** 按 UTF-8 读文本。 */
   readText(rel: string): Promise<string>;
+  /**
+   * 文件元信息：字节数与 mtime（epoch 毫秒）。
+   *
+   * 单列出来而不是让 `list` 顺手返回：目录里的文件可能在两次调用之间被删掉，
+   * 调用方要能只丢掉那一个文件，而不是把整张清单判成失败。
+   */
+  stat(rel: string): Promise<{ size: number; mtimeMs: number }>;
   /** 列一层目录里的文件名。 */
   list(rel: string): Promise<string[]>;
   /** 列一层目录里的子目录名。 */
@@ -111,6 +118,11 @@ export function createFileStore(options: FileStoreOptions): FileStore {
 
     async readText(rel) {
       return readFile(resolveInside(root, rel), 'utf8');
+    },
+
+    async stat(rel) {
+      const info = await stat(resolveInside(root, rel));
+      return { size: info.size, mtimeMs: info.mtimeMs };
     },
 
     async list(rel) {

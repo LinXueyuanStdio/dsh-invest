@@ -10,7 +10,7 @@ import { createElement, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { WebSocketLike } from '../../src/client/channel/client.ts';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
-import { TAB_ID } from '../../src/client/constants.ts';
+import { STRATEGY_TAB_ID, TAB_ID } from '../../src/client/constants.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { createInvestSettings } from '../../src/client/settings.ts';
@@ -578,6 +578,30 @@ describe('导航', () => {
     expect(opened).toEqual([TAB_ID]);
     expect(shell.getSnapshot().path).toBe('backtest/1');
     view.unmount();
+  });
+
+  test('openTab(kind) 只开 tab,不切本页路径(交易工作区的入口)', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+
+    shell.openTab(STRATEGY_TAB_ID);
+
+    expect(opened).toEqual([STRATEGY_TAB_ID]);
+    // 关键:图表的路径还在 —— 切路径就没有「回到图表」的入口了。
+    expect(shell.getSnapshot().path).toBe('chart');
+  });
+
+  test('openTab 在服务晚到时只记最后一个 kind', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    shell.openTab(TAB_ID);
+    shell.openTab(STRATEGY_TAB_ID);
+
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    expect(opened).toEqual([STRATEGY_TAB_ID]);
   });
 
   test('openTab 以服务对象为 this 调用(真实实现是类方法)', () => {

@@ -5,20 +5,52 @@
  * 三态必须彼此可辨 —— 把「读不到」画成空白正文,会让人以为策略正文就是空的;
  * 把「还在读」也画成空白,则连「该不该等」都回答不了。
  *
+ * Runs 表的工具条与列表页用同一套原语:每个按钮都真的做事,搜索/过滤/排序/
+ * 日期范围/列设置/刷新/导出/更多都在标题行右侧;窄面板下只丢「之后才看」的列,
+ * 导航列(Run/状态/账户)不丢。
+ *
  * @module dsh-invest/client/components/strategy-detail
  */
 
-import { useEffect, useState, type ReactElement } from 'react';
-import { FileText, Folder } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import {
+  ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
+  Folder, FolderCog, RefreshCw, Search, SlidersHorizontal, Timer,
+} from 'lucide-react';
 import type { RunStatus, RunSummary } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { latestRunOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
-import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
 import { StatusPill } from './status-pill.tsx';
+import { csvField, RANGES, rangeSince, STATUSES, useDismiss, type RangeId } from './table-kit.ts';
 
 /** 缺失数据的占位符。 */
 const MISSING = '—';
+
+/**
+ * 可隐藏的 Run 列。
+ *
+ * 名字与状态不在里面:藏掉它们等于把表格变成「看不出这是哪条 Run」的数字块。
+ * 顺序与表头一致。
+ */
+const RUN_COLUMNS = ['type', 'accounts', 'risk', 'started', 'duration', 'pnl', 'orders', 'trades', 'session'] as const;
+
+/** Run 列 id。 */
+type RunColumn = typeof RUN_COLUMNS[number];
+
+/** 列设置里的文案:直接复用表头,少一份会漂移的翻译。 */
+const RUN_COLUMN_LABELS: Readonly<Record<RunColumn, string>> = {
+  type: 'trading.runs.type',
+  accounts: 'trading.runs.account',
+  risk: 'trading.strategies.risk',
+  started: 'trading.runs.started',
+  duration: 'trading.runs.duration',
+  pnl: 'trading.metric.pnl',
+  orders: 'trading.runs.orders',
+  trades: 'trading.runs.trades',
+  session: 'trading.runs.session',
+};
 
 /** `strategy.md` 的读取状态。 */
 type DocumentState =
@@ -44,6 +76,10 @@ export interface StrategyDetailProps {
   readonly summaries?: Readonly<Record<string, RunSummary>>;
   /** 日期渲染用的语言标签;缺省时用 ISO 日期。 */
   readonly locale?: string;
+  /** 刷新入口;缺省时不画 Auto/Refresh,而不是画一个点了没反应的按钮。 */
+  readonly onRefresh?: () => void;
+  /** 「更多」里的管理工作区入口;缺省时不画「更多」。 */
+  readonly onManage?: () => void;
 }
 
 /** 风险模式文案。 */
@@ -52,33 +88,97 @@ function riskLabel(t: Translate, mode: string): string {
 }
 
 /**
+ * 文件大小:字节数 → 人话。
+ *
+ * `FileStore` 不暴露 mtime,策略目录也没有 host 端清单;这里只对**已经读到的**
+ * 正文报字节数,没读到就画 `—`,不用估算值填空。
+ */
+function sizeText(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return MISSING;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
  * 策略详情。
  * @param props - 见 {@link StrategyDetailProps}。
  * @returns 详情页面。
  */
-export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale }: StrategyDetailProps): ReactElement {
-  const [document, setDocument] = useState<DocumentState>(
+export function StrategyDetail({
+  t, strategy, onOpenRun, api, summaries, locale, onRefresh, onManage,
+}: StrategyDetailProps): ReactElement {
+  const [strategyDocument, setStrategyDocument] = useState<DocumentState>(
     () => api?.readStrategyDocument === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
   );
   const [attempt, setAttempt] = useState(0);
+  const [runQuery, setRunQuery] = useState('');
+  const [runStatus, setRunStatus] = useState<'all' | RunStatus>('all');
+  const [runRange, setRunRange] = useState<RangeId>('all');
+  const [runSort, setRunSort] = useState(false);
+  const [auto, setAuto] = useState(false);
+  const [hidden, setHidden] = useState<ReadonlySet<RunColumn>>(new Set());
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const columnsButton = useRef<HTMLButtonElement | null>(null);
+  const columnsPanel = useRef<HTMLDivElement | null>(null);
+  const moreButton = useRef<HTMLButtonElement | null>(null);
+  const morePanel = useRef<HTMLDivElement | null>(null);
+
+  const closeColumns = useCallback((returnFocus: boolean): void => {
+    setColumnsOpen(false);
+    if (returnFocus) columnsButton.current?.focus();
+  }, []);
+  const closeMore = useCallback((returnFocus: boolean): void => {
+    setMoreOpen(false);
+    if (returnFocus) moreButton.current?.focus();
+  }, []);
+  useDismiss(columnsOpen, columnsPanel, columnsButton, closeColumns);
+  useDismiss(moreOpen, morePanel, moreButton, closeMore);
+
   useEffect(() => {
     const reader = api?.readStrategyDocument;
     if (reader === undefined) {
-      setDocument({ kind: 'unavailable' });
+      setStrategyDocument({ kind: 'unavailable' });
       return undefined;
     }
     let cancelled = false;
     // 重试时先把上一次的错误收起来:否则用户点了重试,看到的还是那条旧错误。
-    setDocument((current) => current.kind === 'loading' ? current : { kind: 'loading' });
+    setStrategyDocument((current) => current.kind === 'loading' ? current : { kind: 'loading' });
     void reader.call(api, strategy.id).then((next) => {
-      if (!cancelled) setDocument({ kind: 'ready', path: next.path, markdown: next.markdown });
+      if (!cancelled) setStrategyDocument({ kind: 'ready', path: next.path, markdown: next.markdown });
     }).catch((caught: unknown) => {
-      if (!cancelled) setDocument({ kind: 'error', message: caught instanceof Error ? caught.message : String(caught) });
+      if (!cancelled) setStrategyDocument({ kind: 'error', message: caught instanceof Error ? caught.message : String(caught) });
     });
     return () => { cancelled = true; };
   }, [api, strategy.id, attempt]);
 
+  /*
+   * 自动刷新只是一个**已经验明的开关**:它每隔一段时间请求页面重读一次,不自己
+   * 造数据。没有 onRefresh 时不画按钮(同列表页)。
+   */
+  useEffect(() => {
+    if (!auto || onRefresh === undefined) return undefined;
+    const timer = setInterval(() => { onRefresh(); }, 15_000);
+    return () => { clearInterval(timer); };
+  }, [auto, onRefresh]);
+
   const runs = strategy.runs;
+  /*
+   * 详情页的 Runs 表是页面主体,所以工具条也要真的能筛:名字/别名搜索、状态过滤、
+   * 创建时间范围、按创建时间排序。列开关只动可选列。
+   */
+  const visibleRuns = useMemo(() => {
+    const needle = runQuery.trim().toLowerCase();
+    const since = rangeSince(runRange);
+    const rows = runs.filter((run) => (runStatus === 'all' || run.status === runStatus)
+      && (since === 0 || run.createdAt >= since)
+      && (needle === '' || run.name.toLowerCase().includes(needle) || run.slug.toLowerCase().includes(needle)));
+    return runSort ? [...rows].sort((left, right) => right.createdAt - left.createdAt) : rows;
+  }, [runs, runQuery, runStatus, runRange, runSort]);
+  const columnOn = (id: RunColumn): boolean => !hidden.has(id);
+  const shownColumns = RUN_COLUMNS.filter((id) => columnOn(id));
+  const columnCount = 2 + shownColumns.length;
   /*
    * 策略级状态 = 最新那条 Run 的状态,不是 `runs[0]`(数组顺序不是时间顺序),
    * 也不是「只要有一个在跑就算运行中」:先停止旧 Run 再新建一个,策略就是「待启动」;
@@ -88,21 +188,173 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale 
   const status: RunStatus = latestRun?.status ?? 'created';
   const runModes = [...new Set(runs.map((run) => run.riskMode))];
   const accountModes = [...new Set(strategy.accounts.map((account) => account.defaultRiskMode))];
-  const modes = runModes.length === 0 ? accountModes : runModes;
+  // 策略自身声明的模式优先于 Run/账户的推导值;没有 Run 时它就是唯一答案。
+  const modes = strategy.portfolio.riskMode === undefined
+    ? (runModes.length === 0 ? accountModes : runModes)
+    : [strategy.portfolio.riskMode];
   const risk = modes.length === 0 ? MISSING : modes.map((mode) => riskLabel(t, mode)).join(' / ');
   const description = strategy.portfolio.description;
   const tags = strategy.portfolio.tags ?? [];
-  const limits = strategy.accounts.find((account) => Number.isFinite(account.limits?.maxOrderNotional))?.limits;
+  const limits = strategy.portfolio.riskLimits ?? strategy.accounts.find((account) => Number.isFinite(account.limits?.maxOrderNotional))?.limits;
   const allowlist = limits?.symbolAllowlist ?? [];
   const lastRunAt = latestRun?.createdAt ?? 0;
   const mark = strategy.name.slice(0, 1).toUpperCase();
+  const statusLabel = runStatus === 'all' ? t('trading.strategies.filter.all') : t(`trading.run.status.${runStatus}`);
+  const rangeLabel = t(`trading.strategies.range.${runRange}`);
+
+  /** 把当前可见的 Run 导出成 CSV;内容就是屏幕上这批行。 */
+  function exportCsv(): void {
+    const header = [
+      t('trading.runs.name'),
+      t('trading.run.status'),
+      ...shownColumns.map((id) => t(RUN_COLUMN_LABELS[id])),
+    ];
+    const rows = visibleRuns.map((run) => {
+      const summary = summaries?.[run.id];
+      const account = strategy.accounts.find((item) => item.id === run.accountId);
+      const all: Readonly<Record<RunColumn, string>> = {
+        type: t(`trading.mode.${run.executionMode}`),
+        accounts: account?.label ?? MISSING,
+        risk: riskLabel(t, run.riskMode),
+        started: run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale),
+        duration: summary === undefined ? MISSING : durationOf(summary.durationMs),
+        pnl: summary === undefined ? MISSING : `${formatSignedMoney(summary.pnl)} ${formatPct(summary.pnlPct)}`,
+        orders: summary === undefined ? MISSING : String(summary.orders),
+        trades: summary === undefined ? MISSING : String(summary.trades),
+        session: run.sessionId === '' ? MISSING : t('trading.session.attached'),
+      };
+      return [run.name, t(`trading.run.status.${run.status}`), ...shownColumns.map((id) => all[id])];
+    });
+    const csv = [header, ...rows].map((row) => row.map(csvField).join(',')).join('\n');
+    const anchor = document.createElement('a');
+    anchor.href = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
+    anchor.download = 'runs.csv';
+    anchor.click();
+  }
 
   return (
     <div className="dsh-invest-strategy-detail">
       <section className="dsh-invest-strategy-card">
-        <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
+        <div className="dsh-invest-card-head dsh-invest-strategy-card-head dsh-invest-strategy-runs-head">
           <span className="dsh-invest-strategy-card-title">{t('trading.runs')}</span>
           <span className="dsh-invest-strategy-card-count">{runs.length}</span>
+          <div className="dsh-invest-strategy-list-tools">
+            <label className="dsh-invest-strategy-search">
+              <Search size={12} aria-hidden="true" />
+              <input data-testid="detail-run-search" aria-label={t('trading.runs.search')} placeholder={t('trading.runs.search')} value={runQuery} onChange={(event) => { setRunQuery(event.target.value); }} />
+            </label>
+            <label className="dsh-invest-strategy-select" title={t('trading.strategies.filter')}>
+              <SlidersHorizontal size={12} aria-hidden="true" />
+              <span className="dsh-invest-strategy-select-value">{statusLabel}</span>
+              <ChevronDown size={10} aria-hidden="true" />
+              <select data-testid="detail-run-filter" aria-label={t('trading.strategies.filter')} value={runStatus} onChange={(event) => { setRunStatus(event.target.value as 'all' | RunStatus); }}>
+                <option value="all">{t('trading.strategies.filter.all')}</option>
+                {STATUSES.map((item) => <option key={item} value={item}>{t(`trading.run.status.${item}`)}</option>)}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="dsh-invest-strategy-tool is-labeled"
+              data-testid="detail-run-sort"
+              aria-label={t('trading.runs.sort')}
+              aria-pressed={runSort}
+              title={t('trading.runs.sort')}
+              onClick={() => { setRunSort((current) => !current); }}
+            >
+              <ArrowUpDown size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.runs.sort')}</span>
+            </button>
+            <label className="dsh-invest-strategy-select" title={t('trading.strategies.range')}>
+              <CalendarDays size={12} aria-hidden="true" />
+              <span className="dsh-invest-strategy-select-value">{rangeLabel}</span>
+              <ChevronDown size={10} aria-hidden="true" />
+              <select data-testid="detail-run-range" aria-label={t('trading.strategies.range')} value={runRange} onChange={(event) => { setRunRange(event.target.value as RangeId); }}>
+                {RANGES.map((item) => <option key={item.id} value={item.id}>{t(`trading.strategies.range.${item.id}`)}</option>)}
+              </select>
+            </label>
+            <div className="dsh-invest-strategy-columns">
+              <button
+                ref={columnsButton}
+                type="button"
+                className="dsh-invest-strategy-tool is-labeled"
+                data-testid="detail-columns"
+                aria-label={t('trading.strategies.columns')}
+                aria-expanded={columnsOpen}
+                title={t('trading.strategies.columns')}
+                onClick={() => { setMoreOpen(false); setColumnsOpen((current) => !current); }}
+              >
+                <Columns3 size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.columns')}</span>
+              </button>
+              {columnsOpen ? (
+                <div ref={columnsPanel} className="dsh-invest-strategy-columns-panel" role="group" aria-label={t('trading.strategies.columns')}>
+                  {RUN_COLUMNS.map((id) => (
+                    <label key={id}>
+                      <input
+                        type="checkbox"
+                        data-testid={`detail-column-${id}`}
+                        checked={columnOn(id)}
+                        onChange={() => {
+                          setHidden((current) => {
+                            const next = new Set(current);
+                            if (next.has(id)) next.delete(id);
+                            else next.add(id);
+                            return next;
+                          });
+                        }}
+                      />
+                      {t(RUN_COLUMN_LABELS[id])}
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            {onRefresh === undefined ? null : (
+              <>
+                <button
+                  type="button"
+                  className="dsh-invest-strategy-tool is-labeled"
+                  data-testid="detail-auto"
+                  aria-label={t('trading.strategies.auto')}
+                  aria-pressed={auto}
+                  title={t('trading.strategies.auto')}
+                  onClick={() => { setAuto((current) => !current); }}
+                >
+                  <Timer size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.auto')}</span>
+                </button>
+                <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="detail-refresh" aria-label={t('trading.refresh')} title={t('trading.refresh')} onClick={onRefresh}><RefreshCw size={12} aria-hidden="true" /></button>
+              </>
+            )}
+            <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="detail-export" aria-label={t('trading.strategies.export')} title={t('trading.strategies.export')} onClick={exportCsv}><Download size={12} aria-hidden="true" /></button>
+            {onManage === undefined ? null : (
+              <div className="dsh-invest-strategy-more">
+                <button
+                  ref={moreButton}
+                  type="button"
+                  className="dsh-invest-strategy-tool is-icon"
+                  data-testid="detail-more"
+                  aria-label={t('trading.strategies.more')}
+                  aria-haspopup="menu"
+                  aria-expanded={moreOpen}
+                  title={t('trading.strategies.more')}
+                  onClick={() => { setColumnsOpen(false); setMoreOpen((current) => !current); }}
+                >
+                  <Ellipsis size={12} aria-hidden="true" />
+                </button>
+                {moreOpen ? (
+                  <div ref={morePanel} className="dsh-invest-strategy-more-panel" role="menu" aria-label={t('trading.strategies.more')}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="dsh-invest-strategy-more-item"
+                      data-testid="detail-manage-workspace"
+                      onClick={() => { setMoreOpen(false); onManage(); }}
+                    >
+                      <FolderCog size={12} aria-hidden="true" />{t('trading.workspace.manage')}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
         </div>
         <div className="dsh-invest-strategy-table-wrap">
           <table className="dsh-invest-strategy-table">
@@ -110,21 +362,21 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale 
               <tr>
                 <th data-col="name">{t('trading.runs.name')}</th>
                 <th data-col="status">{t('trading.run.status')}</th>
-                <th data-col="type">{t('trading.runs.type')}</th>
-                <th data-col="accounts">{t('trading.runs.account')}</th>
-                <th data-col="risk">{t('trading.strategies.risk')}</th>
-                <th data-col="started">{t('trading.runs.started')}</th>
-                <th data-col="duration">{t('trading.runs.duration')}</th>
-                <th data-col="pnl">{t('trading.metric.pnl')}</th>
-                <th data-col="orders">{t('trading.runs.orders')}</th>
-                <th data-col="trades">{t('trading.runs.trades')}</th>
-                <th data-col="session">{t('trading.runs.session')}</th>
+                {columnOn('type') ? <th data-col="type">{t('trading.runs.type')}</th> : null}
+                {columnOn('accounts') ? <th data-col="accounts">{t('trading.runs.account')}</th> : null}
+                {columnOn('risk') ? <th data-col="risk">{t('trading.strategies.risk')}</th> : null}
+                {columnOn('started') ? <th data-col="started">{t('trading.runs.started')}</th> : null}
+                {columnOn('duration') ? <th data-col="duration">{t('trading.runs.duration')}</th> : null}
+                {columnOn('pnl') ? <th data-col="pnl">{t('trading.metric.pnl')}</th> : null}
+                {columnOn('orders') ? <th data-col="orders">{t('trading.runs.orders')}</th> : null}
+                {columnOn('trades') ? <th data-col="trades">{t('trading.runs.trades')}</th> : null}
+                {columnOn('session') ? <th data-col="session">{t('trading.runs.session')}</th> : null}
               </tr>
             </thead>
             <tbody>
-              {runs.length === 0 ? (
-                <tr><td colSpan={11} className="dsh-invest-strategy-empty">{t('trading.runs.empty')}</td></tr>
-              ) : runs.map((run) => {
+              {visibleRuns.length === 0 ? (
+                <tr><td colSpan={columnCount} className="dsh-invest-strategy-empty">{t(runs.length === 0 ? 'trading.runs.empty' : 'trading.runs.noMatch')}</td></tr>
+              ) : visibleRuns.map((run) => {
                 const summary = summaries?.[run.id];
                 const account = strategy.accounts.find((item) => item.id === run.accountId);
                 return (
@@ -145,22 +397,24 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale 
                       </button>
                     </td>
                     <td data-col="status"><StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} /></td>
-                    <td data-col="type">{t(`trading.mode.${run.executionMode}`)}</td>
-                    <td data-col="accounts">{account?.label ?? MISSING}</td>
-                    <td data-col="risk">{riskLabel(t, run.riskMode)}</td>
-                    <td data-col="started">{run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale)}</td>
-                    <td data-col="duration">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td>
-                    <td data-col="pnl">
-                      {summary === undefined ? MISSING : (
-                        <span className="dsh-invest-strategy-pnl" data-tone={pnlTone(summary.pnl)}>
-                          {formatSignedMoney(summary.pnl)}
-                          <span className="dsh-invest-strategy-pnl-pct">{formatPct(summary.pnlPct)}</span>
-                        </span>
-                      )}
-                    </td>
-                    <td data-col="orders">{summary === undefined ? MISSING : summary.orders}</td>
-                    <td data-col="trades">{summary === undefined ? MISSING : summary.trades}</td>
-                    <td data-col="session">{run.sessionId === '' ? MISSING : t('trading.session.attached')}</td>
+                    {columnOn('type') ? <td data-col="type">{t(`trading.mode.${run.executionMode}`)}</td> : null}
+                    {columnOn('accounts') ? <td data-col="accounts">{account?.label ?? MISSING}</td> : null}
+                    {columnOn('risk') ? <td data-col="risk">{riskLabel(t, run.riskMode)}</td> : null}
+                    {columnOn('started') ? <td data-col="started">{run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale)}</td> : null}
+                    {columnOn('duration') ? <td data-col="duration">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td> : null}
+                    {columnOn('pnl') ? (
+                      <td data-col="pnl">
+                        {summary === undefined ? MISSING : (
+                          <span className="dsh-invest-strategy-pnl" data-tone={pnlTone(summary.pnl)}>
+                            {formatSignedMoney(summary.pnl)}
+                            <span className="dsh-invest-strategy-pnl-pct">{formatPct(summary.pnlPct)}</span>
+                          </span>
+                        )}
+                      </td>
+                    ) : null}
+                    {columnOn('orders') ? <td data-col="orders">{summary === undefined ? MISSING : summary.orders}</td> : null}
+                    {columnOn('trades') ? <td data-col="trades">{summary === undefined ? MISSING : summary.trades}</td> : null}
+                    {columnOn('session') ? <td data-col="session">{run.sessionId === '' ? MISSING : t('trading.session.attached')}</td> : null}
                   </tr>
                 );
               })}
@@ -182,22 +436,24 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale 
                 <thead>
                   <tr>
                     <th data-col="name">{t('trading.files.name')}</th>
-                    <th data-col="description">{t('trading.files.description')}</th>
-                    <th data-col="last">{t('trading.files.lastChange')}</th>
+                    <th data-col="size">{t('trading.files.size')}</th>
+                    <th data-col="updated">{t('trading.files.updated')}</th>
                     <th aria-label={t('trading.strategies.actions')} data-col="actions" />
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td data-col="name"><span className="dsh-invest-strategy-file-name"><Folder size={11} aria-hidden="true" />runs/</span></td>
-                    <td data-col="description">{t('trading.files.runsDescription')}</td>
-                    <td data-col="last">{formatDate(lastRunAt, locale)}</td>
+                    {/* 目录行报「几条 Run」,不报一个没有意义的字节数。 */}
+                    <td data-col="size">{t(pluralKey('trading.runs.count', runs.length), { count: runs.length })}</td>
+                    <td data-col="updated">{formatDate(lastRunAt, locale)}</td>
                     <td data-col="actions" />
                   </tr>
                   <tr>
                     <td data-col="name"><span className="dsh-invest-strategy-file-name"><FileText size={11} aria-hidden="true" />strategy.md</span></td>
-                    <td data-col="description">{t('trading.files.strategyDescription')}</td>
-                    <td data-col="last">{formatDate(strategy.portfolio.updatedAt, locale)}</td>
+                    {/* 只有正文真的读到了才有字节数;读取中/失败画 —。 */}
+                    <td data-col="size" data-testid="strategy-md-size">{strategyDocument.kind === 'ready' ? sizeText(new TextEncoder().encode(strategyDocument.markdown).byteLength) : MISSING}</td>
+                    <td data-col="updated">{formatDate(strategy.portfolio.updatedAt, locale)}</td>
                     <td data-col="actions" />
                   </tr>
                 </tbody>
@@ -209,13 +465,13 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale 
             <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
               <FileText size={11} aria-hidden="true" />
               <span className="dsh-invest-strategy-card-title">strategy.md</span>
-              {document.kind === 'ready' ? <span className="dsh-invest-strategy-md-path">{document.path}</span> : null}
+              {strategyDocument.kind === 'ready' ? <span className="dsh-invest-strategy-md-path" title={strategyDocument.path}>{strategyDocument.path}</span> : null}
             </div>
-            {document.kind === 'ready' ? <pre className="dsh-invest-strategy-markdown">{document.markdown}</pre>
-              : document.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</p>
-                : document.kind === 'error' ? (
+            {strategyDocument.kind === 'ready' ? <pre className="dsh-invest-strategy-markdown">{strategyDocument.markdown}</pre>
+              : strategyDocument.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</p>
+                : strategyDocument.kind === 'error' ? (
                   <div className="dsh-invest-strategy-error">
-                    <p className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: document.message })}</p>
+                    <p className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: strategyDocument.message })}</p>
                     <button type="button" className="dsh-invest-strategy-retry" onClick={() => { setAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
                   </div>
                 ) : <p className="dsh-invest-strategy-unavailable">{t('trading.files.unavailable')}</p>}
@@ -256,8 +512,8 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale 
                 <div>
                   <dt>{t('trading.strategy.dataProviders')}</dt>
                   <dd>
-                    <span className="dsh-invest-strategy-chips">
-                      {strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{provider}</span>)}
+                    <span className="dsh-invest-strategy-chips" data-kind="sources">
+                      {strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{sourceLabel(t, provider)}</span>)}
                     </span>
                   </dd>
                 </div>
@@ -274,13 +530,15 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale 
                 <div>
                   <dt>{t('trading.strategy.riskMode')}</dt>
                   <dd>
-                    {risk}
-                    {limits === undefined ? null : (
-                      <span className="dsh-invest-strategy-limit-line">
-                        {t('trading.strategy.hardLimits')} · {t('trading.strategy.hardLimitOrder', { value: formatMoney(limits.maxOrderNotional) })} · {t('trading.strategy.hardLimitDaily', { value: formatMoney(limits.maxDailyNotional) })}
-                        {allowlist.length === 0 ? null : <> · {t('trading.strategy.allowlist', { list: allowlist.join(', ') })}</>}
-                      </span>
-                    )}
+                    <span className="dsh-invest-strategy-risk-cell">
+                      <span>{risk}</span>
+                      {limits === undefined ? null : (
+                        <span className="dsh-invest-strategy-limit-line">
+                          {t('trading.strategy.hardLimits')} · {t('trading.strategy.hardLimitOrder', { value: formatMoney(limits.maxOrderNotional) })} · {t('trading.strategy.hardLimitDaily', { value: formatMoney(limits.maxDailyNotional) })}
+                          {allowlist.length === 0 ? null : <> · {t('trading.strategy.allowlist', { list: allowlist.join(', ') })}</>}
+                        </span>
+                      )}
+                    </span>
                   </dd>
                 </div>
               </dl>

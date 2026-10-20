@@ -136,6 +136,16 @@ describe('order gate', () => {
     await expect(timed.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
   });
 
+  it('evaluates risk against the supplied run limits, not only the account limits', async () => {
+    // 账户允许 100000,但这一单的 Run 上限是 100 → 拒绝。
+    const capped = { ...account().limits, maxOrderNotional: 100 };
+    await expect(gate.place({ account: account(), run: run(), limits: capped, intent: intent(), approval: 'allowed-once' }))
+      .resolves.toMatchObject({ ok: false, code: 'max-order-notional' });
+    // 同一笔、不带 limits 时能过:拒绝来自 limits,不是账户。
+    await expect(gate.place({ account: account(), run: run(), intent: intent({ clientOrderId: 'c2' }), approval: 'allowed-once' }))
+      .resolves.toMatchObject({ ok: true });
+  });
+
   it('dry run does not write or place', async () => {
     const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once', dryRun: true });
     expect(result).toMatchObject({ ok: true, dryRun: true });

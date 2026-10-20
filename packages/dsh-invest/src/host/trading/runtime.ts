@@ -14,6 +14,7 @@ import {
   parsePortfolio,
   parseRun,
   slugOf,
+  stricterLimits,
   type OrderIntent,
   type Portfolio,
   type RiskLimits,
@@ -59,6 +60,8 @@ export interface CreateRunInput {
   /** 缺省 `live`:旧的调用方不需要知道回测。 */
   readonly kind?: TradingRun['kind'];
   readonly riskMode?: RiskMode;
+  /** 策略级硬上限;缺省时用账户限额。 */
+  readonly riskLimits?: RiskLimits;
   readonly dataProviderId?: string;
   readonly sessionId?: string;
 }
@@ -377,8 +380,20 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return key(left) === key(right);
   }
 
+  /*
+   * Run 目录在**策略目录之下**(输入 54):`strategies/<slug>/runs/<run>`。不是与
+   * `strategies/` 平级的 `runs/<strategy>/<run>` —— 页面上的路径字符串都按这一条。
+   */
+  function runDirOf(portfolioSlug: string, runSlug: string): string {
+    return `strategies/${portfolioSlug}/runs/${runSlug}`;
+  }
+
   function pathOf(run: TradingRun): string {
-    return paths.get(run.id) ?? `runs/${run.portfolioId}/${run.slug}`;
+    /*
+     * portfolioId 就是 slug(见 createPortfolio 的约定);兜底只在 paths 丢失时用,
+     * 例如恢复半途失败。真值仍然优先读 paths。
+     */
+    return paths.get(run.id) ?? runDirOf(run.portfolioId, run.slug);
   }
 
   function journalOf(run: TradingRun): RunJournal {
@@ -586,6 +601,30 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     };
   }
 
+  /**
+   * 这个 Run 真正生效的硬上限:策略级快照与账户上限里更严的那份。
+   *
+   * 快照在 Run 创建时冻结(向导第 ④ 步),账户上限则可能后来被收紧;只认快照会绕过
+   * 账户的收紧,只认账户又会让向导里设的上限形同虚设。两份都留着,取 min。
+   *
+   * 白名单的空数组在两边的含义不同:策略级空 = 「不额外限制」(向导的文案),所以直接
+   * 沿用账户那份;账户白名单空 = 「谁也不许」,交集自然为空。
+   * @param run - Run(带创建时的快照)。
+   * @param account - 当前账户。
+   * @returns 生效上限。
+   */
+  function effectiveLimits(run: TradingRun, account: TradingAccount): RiskLimits {
+    const snapshot = run.riskLimitsSnapshot;
+    // 旧 checkpoint 没有快照:那一份就是账户自己的上限,合并结果也是它。
+    const strategy = snapshot === undefined
+      ? account.limits
+      : snapshot.symbolAllowlist.length === 0
+        // 策略白名单空 = 「不额外限制」,沿用账户那份;空账户白名单仍是「谁也不许」。
+        ? { ...snapshot, symbolAllowlist: account.limits.symbolAllowlist }
+        : snapshot;
+    return stricterLimits(account.limits, strategy);
+  }
+
   async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; acceptedOrders: number; pnl: number } }> {
     const positions = (await positionsOfAccount(account)).map((position) => ({ instrumentId: position.instrumentId, notional: position.notional }));
     const stats = await accountStats(account);
@@ -701,7 +740,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         status: seed.status,
         riskMode,
         riskPolicies: [{ id: 'core:limits', version: '1' }],
-        riskLimitsSnapshot: account.limits,
+        // 策略级硬上限优先:向导里写的是「这个策略」的限额,不是账户的默认值。
+        riskLimitsSnapshot: input.riskLimits ?? account.limits,
         createdAt: now(),
         ...(seed.stoppedAt === undefined ? {} : { stoppedAt: seed.stoppedAt }),
         ...(input.dataProviderId === undefined ? {} : { dataProviderId: input.dataProviderId }),
@@ -709,7 +749,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (!parsed.ok) throw new Error(parsed.message);
       const run = parsed.value;
       runId = run.id;
-      runDir = `runs/${portfolio.slug}/${run.slug}`;
+      runDir = runDirOf(portfolio.slug, run.slug);
       paths.set(run.id, runDir);
       const journal = journalOf(run);
       for (const name of ['events', 'transactions', 'positions', 'audit'] as const) {
@@ -1011,6 +1051,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const result = await gate.place({
         account,
         run,
+        limits: effectiveLimits(run, account),
         intent: input.intent,
         approval: input.approval,
         exposure: risk.exposure,
@@ -1382,58 +1423,99 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           throw new Error(`protective-corrupt: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
-      let portfoliosOnDisk: string[] = [];
+      /*
+       * Run 目录在策略目录之下。旧版本把 Run 放在与 `strategies/` 平级的
+       * `runs/<strategy>/<run>`;那些数据不能丢,所以扫到就**搬到新位置**,
+       * 之后再按同一套路径读。搬迁以「新位置有没有 checkpoint」为完成判据:
+       * 半途失败时旧目录还在,下次启动会重搬,不会留下一条读不到的 Run。
+       */
+      const runDirs: { dir: string; portfolioSlug: string; runSlug: string }[] = [];
       try {
-        portfoliosOnDisk = await store.dirs('runs');
-      } catch (error) {
-        if (errorCodeOf(error) !== 'ENOENT') throw error;
-      }
-      for (const portfolioSlug of portfoliosOnDisk) {
-        const runSlugs = await store.dirs(`runs/${portfolioSlug}`);
-        for (const runSlug of runSlugs) {
-          const dir = `runs/${portfolioSlug}/${runSlug}`;
-          let text: string;
+        for (const portfolioSlug of await store.dirs('strategies')) {
+          let runSlugs: string[] = [];
           try {
-            text = await store.readText(`${dir}/checkpoint.json`);
-          } catch (error) {
-            if (errorCodeOf(error) === 'ENOENT') continue;
-            throw error;
-          }
-          let raw: unknown;
-          try {
-            raw = JSON.parse(text);
-          } catch {
-            throw new Error('run-corrupt');
-          }
-          const normalized = typeof raw === 'object' && raw !== null
-            ? { ...(raw as Record<string, unknown>), id: (raw as { runId?: unknown }).runId ?? (raw as { id?: unknown }).id }
-            : raw;
-          const parsed = parseRun(normalized);
-          if (!parsed.ok) throw new Error(`run-corrupt: ${parsed.message}`);
-          let run = parsed.value;
-          paths.set(run.id, dir);
-          if (run.killSwitch === true) killSwitches.add(run.id);
-          const journal = journalOf(run);
-          if (run.status === 'running') {
-            run = { ...run, status: 'interrupted' };
-            const lastSeq = (raw as { lastSeq?: Record<string, number> }).lastSeq ?? {};
-            await journal.replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
-          }
-          runs.set(run.id, run);
-          try {
-            const triggerText = await store.readText(`${dir}/triggers.json`);
-            const triggerDoc = JSON.parse(triggerText) as { schemaVersion?: unknown; triggers?: unknown; states?: unknown };
-            if (triggerDoc.schemaVersion !== 1 || !Array.isArray(triggerDoc.triggers)) throw new Error('triggers corrupt');
-            for (const spec of triggerDoc.triggers) {
-              try { triggers.add(spec as TriggerSpec); } catch (error) { throw new Error(`triggers corrupt: ${error instanceof Error ? error.message : String(error)}`); }
-            }
-            if (triggerDoc.states !== undefined) {
-              if (!Array.isArray(triggerDoc.states)) throw new Error('triggers corrupt');
-              try { triggers.restoreStates(triggerDoc.states as never); } catch (error) { throw new Error(`triggers corrupt: ${error instanceof Error ? error.message : String(error)}`); }
-            }
+            runSlugs = await store.dirs(`strategies/${portfolioSlug}/runs`);
           } catch (error) {
             if (errorCodeOf(error) !== 'ENOENT') throw error;
           }
+          for (const runSlug of runSlugs) runDirs.push({ dir: runDirOf(portfolioSlug, runSlug), portfolioSlug, runSlug });
+        }
+      } catch (error) {
+        if (errorCodeOf(error) !== 'ENOENT') throw error;
+      }
+      try {
+        for (const portfolioSlug of await store.dirs('runs')) {
+          let runSlugs: string[] = [];
+          try {
+            runSlugs = await store.dirs(`runs/${portfolioSlug}`);
+          } catch (error) {
+            if (errorCodeOf(error) !== 'ENOENT') throw error;
+          }
+          for (const runSlug of runSlugs) {
+            const target = runDirOf(portfolioSlug, runSlug);
+            let migrated = false;
+            try {
+              await store.readText(`${target}/checkpoint.json`);
+              migrated = true;
+            } catch (error) {
+              if (errorCodeOf(error) !== 'ENOENT') throw error;
+            }
+            if (!migrated) {
+              const legacy = `runs/${portfolioSlug}/${runSlug}`;
+              for (const name of await store.list(legacy)) {
+                await store.replace(`${target}/${name}`, await store.read(`${legacy}/${name}`));
+              }
+              await store.removeTree(legacy).catch(() => undefined);
+            }
+            if (!runDirs.some((entry) => entry.dir === target)) runDirs.push({ dir: target, portfolioSlug, runSlug });
+          }
+        }
+      } catch (error) {
+        if (errorCodeOf(error) !== 'ENOENT') throw error;
+      }
+      for (const entry of runDirs) {
+        const dir = entry.dir;
+        let text: string;
+        try {
+          text = await store.readText(`${dir}/checkpoint.json`);
+        } catch (error) {
+          if (errorCodeOf(error) === 'ENOENT') continue;
+          throw error;
+        }
+        let raw: unknown;
+        try {
+          raw = JSON.parse(text);
+        } catch {
+          throw new Error('run-corrupt');
+        }
+        const normalized = typeof raw === 'object' && raw !== null
+          ? { ...(raw as Record<string, unknown>), id: (raw as { runId?: unknown }).runId ?? (raw as { id?: unknown }).id }
+          : raw;
+        const parsed = parseRun(normalized);
+        if (!parsed.ok) throw new Error(`run-corrupt: ${parsed.message}`);
+        let run = parsed.value;
+        paths.set(run.id, dir);
+        if (run.killSwitch === true) killSwitches.add(run.id);
+        const journal = journalOf(run);
+        if (run.status === 'running') {
+          run = { ...run, status: 'interrupted' };
+          const lastSeq = (raw as { lastSeq?: Record<string, number> }).lastSeq ?? {};
+          await journal.replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
+        }
+        runs.set(run.id, run);
+        try {
+          const triggerText = await store.readText(`${dir}/triggers.json`);
+          const triggerDoc = JSON.parse(triggerText) as { schemaVersion?: unknown; triggers?: unknown; states?: unknown };
+          if (triggerDoc.schemaVersion !== 1 || !Array.isArray(triggerDoc.triggers)) throw new Error('triggers corrupt');
+          for (const spec of triggerDoc.triggers) {
+            try { triggers.add(spec as TriggerSpec); } catch (error) { throw new Error(`triggers corrupt: ${error instanceof Error ? error.message : String(error)}`); }
+          }
+          if (triggerDoc.states !== undefined) {
+            if (!Array.isArray(triggerDoc.states)) throw new Error('triggers corrupt');
+            try { triggers.restoreStates(triggerDoc.states as never); } catch (error) { throw new Error(`triggers corrupt: ${error instanceof Error ? error.message : String(error)}`); }
+          }
+        } catch (error) {
+          if (errorCodeOf(error) !== 'ENOENT') throw error;
         }
       }
       if (paperMissing) await rebuildPaperFromJournals();

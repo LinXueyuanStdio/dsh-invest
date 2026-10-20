@@ -31,7 +31,8 @@
  * @module tests/client/helpers/primitives-stub
  */
 
-import { createElement, type ReactNode } from 'react';
+import { createElement, useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 /** 与真身 `icons/props.ts` 的 `IconProps` 同形(只声明我们真的会传的两个)。 */
 export interface IconProps {
@@ -86,4 +87,70 @@ export function Menu({ open, anchor, items = [], onSelect, onClose, listClassNam
     disabled: item.disabled === true,
     onClick: () => { onSelect?.(item.id); onClose?.(); },
   }, item.label))) : null);
+}
+
+
+/**
+ * 宿主 `Modal` 的最小替身。
+ *
+ * **只实现我们依赖的那条契约**:打开时 portal 到 body、`role="dialog"` +
+ * `aria-modal` + `aria-label`,关闭按钮、遮罩与 Esc 三路都调 `onClose`。
+ *
+ * 真身的层栈(只关最上层)、Tab 圈禁、焦点归还、IME 守卫、`data-modal-autofocus`
+ * 都是**上游契约**,这里**不复刻** —— 复刻就等于在替身里养第二套实现,而它永远不会
+ * 跟着宿主升级。断言那些行为属于上游的测试;我们只测「关命令到达我们这里之后
+ * 我们怎么处理」(例如忙碌时拒绝关闭)。
+ */
+export function Modal({ open, onClose, title, closeLabel, children, className, headless = false, footer, contentClassName }: {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly title: string;
+  readonly closeLabel?: string;
+  readonly children?: ReactNode;
+  readonly className?: string;
+  readonly headless?: boolean;
+  readonly footer?: ReactNode;
+  readonly contentClassName?: string;
+}) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return createPortal(
+    createElement('div', { className: 'stub-modal-root' },
+      createElement('div', { className: 'stub-modal-mask', 'data-testid': 'stub-modal-mask', 'aria-hidden': 'true', onClick: onClose }),
+      createElement('div', { className, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+        headless === true ? children : createElement('div', { className: 'stub-modal-chrome' },
+          createElement('header', null,
+            createElement('h2', null, title),
+            closeLabel === undefined ? null : createElement('button', { type: 'button', 'aria-label': closeLabel, onClick: onClose }, '×')),
+          createElement('div', { className: contentClassName }, children),
+          footer === undefined ? null : createElement('footer', null, footer)))),
+    document.body,
+  );
+}
+
+/**
+ * 宿主 `useModalLayer` 的最小替身:打开时 Esc 调一次关闭命令。
+ *
+ * 焦点圈禁与层栈同样属于上游;抽屉自己的布局与关闭守卫才是我们要测的。
+ * @param _dialog - 弹层根(真身用它圈禁焦点,替身不用)。
+ * @param open - 是否启用。
+ * @param onClose - 关闭命令。
+ */
+export function useModalLayer(_dialog: { readonly current: HTMLElement | null }, open: boolean, onClose: () => void): void {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [open, onClose]);
 }

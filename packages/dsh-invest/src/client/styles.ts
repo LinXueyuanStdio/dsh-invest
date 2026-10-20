@@ -23,8 +23,8 @@
  * 布局纹丝不动,英文文案被挤成一条竖线。容器查询问的才是真问题(「我现在有多宽」)。
  *
  * 尺寸containment 的副作用要知道:开了 `container-type` 的元素会成为其
- * `position: fixed` 后代的包含块。本样式表没有任何 fixed/absolute 覆盖层,
- * 所以这条副作用目前不适用;将来加全屏模态时必须改为 portal 到 body。
+ * `position: fixed` 后代的包含块。所以全屏覆盖层一律由宿主 `Modal`(自己 portal
+ * 到 body)或抽屉自己的 portal 承载,不能留在容器里。
  * @module dsh-invest/client/styles
  */
 
@@ -2698,36 +2698,29 @@ const CSS = `
 }
 
 /*
- * 偏好对话框。portal 到 document.body(见 preferences-dialog.tsx):图表根开了
- * container-type,它会让根成为 fixed 后代的包含块,留在这里就只盖住侧栏。
+ * 偏好对话框。模态层(portal/遮罩/焦点)由宿主 Modal 提供(见
+ * preferences-dialog.tsx):图表根开了 container-type,它会让根成为 fixed 后代的
+ * 包含块,留在那里就只盖住侧栏。
  *
  * 尺寸不写视口 media query:面板宽度用 min() 直接跟着视口算,与「侧栏多宽」无关。
  */
-.dsh-invest-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px 16px;
-  background: rgba(0, 0, 0, 0.42);
-}
-
 .dsh-invest-dialog {
   container: dsh-invest-dialog / inline-size;
   display: flex;
   flex-direction: column;
+  gap: 0;
+  /*
+   * 宿主 Modal 的卡片是半透明的玻璃面。设置对话框现在也会叠在创建向导上打开,
+   * 半透明会把下面的向导透出来 —— 设置是新的前台,必须是不透明的。
+   */
+  background: var(--dsw-alias-bg-layer-1, #fff);
   width: min(720px, 100%);
   height: min(560px, 100%);
   max-height: 100%;
   min-height: 0;
+  padding: 0;
   overflow: hidden;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-layer-1, #fff);
   color: var(--dsw-alias-label-primary, inherit);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
   font-size: 13px;
   line-height: 1.55;
 }
@@ -3412,6 +3405,8 @@ const CSS = `
  */
 .dsh-invest-run-context {
   display: grid;
+  /* 身份与控件是两行:没有 gap 时按钮会贴在 Started/Account 那一行下面。 */
+  gap: 7px;
   padding: 10px 11px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 9px;
@@ -3502,6 +3497,21 @@ const CSS = `
   overflow-wrap: anywhere;
 }
 
+.dsh-invest-run-files-jump {
+  margin-left: auto;
+  min-width: 0;
+  width: 120px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 9.5px;
+}
+
 .dsh-invest-run-controls {
   display: flex;
   flex-wrap: wrap;
@@ -3588,7 +3598,7 @@ const CSS = `
 
 .dsh-invest-run-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(210px, 0.8fr);
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 0.85fr);
   gap: 8px;
   align-items: start;
 }
@@ -3814,13 +3824,17 @@ const CSS = `
   list-style: none;
 }
 
+/*
+ * 决策帖:头像 + 正文两栏。正文里「理由」在上、操作卡在下、动作在最后 ——
+ * 这是信息流的阅读顺序(输入 38),不是表格行。
+ */
 .dsh-invest-decision-post {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: baseline;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
   gap: 6px;
   min-width: 0;
-  padding: 4px 0;
+  padding: 7px 0;
   border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
   font-size: 10px;
 }
@@ -3829,20 +3843,267 @@ const CSS = `
   border-bottom: 0;
 }
 
+.dsh-invest-decision-avatar {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 50%;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px;
+  font-weight: 650;
+}
+
+.dsh-invest-decision-avatar[data-author='agent'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-primary, inherit);
+}
+
+.dsh-invest-decision-avatar[data-author='you'] {
+  border-color: var(--dsw-alias-state-warn-secondary, currentColor);
+  color: var(--dsw-alias-state-warn-primary, inherit);
+}
+
+.dsh-invest-decision-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dsh-invest-decision-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-decision-head strong {
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .dsh-invest-decision-time {
+  margin-left: auto;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9.5px;
 }
 
-.dsh-invest-decision-label {
+.dsh-invest-decision-text {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-decision-ticket {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-decision-ticket-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 9.5px;
+}
+
+.dsh-invest-decision-side {
   padding: 0 5px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+.dsh-invest-decision-side[data-side='buy'] {
+  border-color: var(--dsw-alias-state-success-secondary, currentColor);
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-decision-side[data-side='sell'] {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-decision-symbol {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9px;
 }
 
-.dsh-invest-decision-detail {
+.dsh-invest-decision-status {
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 8.5px;
+  white-space: nowrap;
+}
+
+.dsh-invest-decision-rows {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.dsh-invest-decision-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-decision-rows dt {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+}
+
+.dsh-invest-decision-rows dd {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+}
+
+.dsh-invest-decision-rows dd[data-tone='up'] {
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-decision-rows dd[data-tone='down'] {
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-decision-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-decision-action {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font: inherit;
+  font-size: 9px;
+}
+
+.dsh-invest-decision-action:hover {
+  color: var(--dsw-alias-label-secondary, inherit);
+  background: transparent;
+}
+
+.dsh-invest-decision-notify {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+}
+
+/* 日志页签:时间 / 主文 / kind,三列一行。 */
+.dsh-invest-trade-log-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+  font-size: 10px;
+}
+
+.dsh-invest-trade-log-row:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-trade-log-time,
+.dsh-invest-trade-log-kind {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8.5px;
+  white-space: nowrap;
+}
+
+.dsh-invest-trade-log-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+/* 记录流右上角:刷新(仅活动页签)与 LIVE 共处一端。 */
+.dsh-invest-run-feed-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.dsh-invest-run-feed-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-run-feed-refresh:hover {
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+/* 活动页签:时间 / 类型(#seq) / 明细,三列一行。 */
+.dsh-invest-run-activity-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+  font-size: 10px;
+}
+
+.dsh-invest-run-activity-row:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-run-activity-time {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8.5px;
+  white-space: nowrap;
+}
+
+.dsh-invest-run-activity-type {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8.5px;
+  white-space: nowrap;
+}
+
+.dsh-invest-run-activity-main {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--dsw-alias-label-secondary, inherit);
@@ -3860,20 +4121,89 @@ const CSS = `
   flex-wrap: wrap;
 }
 
-/* 六格在窄面板先降到 3 列(两行整齐),再降到 2 列;不是把数字挤没。 */
-@container (max-width: 720px) {
-  .dsh-invest-run-kpis {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+/*
+ * Run 页的两栏只在**真正宽**的面板里出现。
+ *
+ * 默认右侧栏约 650px 宽:按「330 左栏 + 250 右栏」切两栏时,持仓表、四个明细
+ * 页签和决策卡会一起被挤坏(表格要横向滚动、页签文字竖排、身份条标签换行)。
+ * 单列时右栏落到左栏下方,阅读顺序仍是「先看账户事实,再看决策与日志」。
+ * 断点用容器查询而不是视口宽度:侧栏拖拽时视口不动,容器动。
+ */
+@container dsh-invest-trade (max-width: 1080px) {
+  .dsh-invest-run-columns {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@container (max-width: 480px) {
+/* 六格在窄面板先降到 3 列(两行整齐),再降到 2 列;不是把数字挤没。 */
+@container dsh-invest-trade (max-width: 700px) {
+  .dsh-invest-run-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* 四个明细页签在窄栏里换行,而不是让最后一个「成交」被裁掉。 */
+  .dsh-invest-run-tabs {
+    flex-wrap: wrap;
+  }
+}
+
+/*
+ * 再窄一档:卡片头(标题 + 路径 + Go to file)、控件组、面包屑都要允许换行。
+ * 这些地方的内容宽度由文案决定,英文比中文更长 —— 不换行就会顶出卡片。
+ */
+@container dsh-invest-trade (max-width: 540px) {
+  .dsh-invest-run-card-head {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .dsh-invest-run-files-jump {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .dsh-invest-run-controls button {
+    flex: 1 1 auto;
+  }
+
+  .dsh-invest-workspace-segment-button {
+    max-width: 150px;
+  }
+}
+
+@container dsh-invest-trade (max-width: 460px) {
   .dsh-invest-run-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dsh-invest-run-columns {
-    grid-template-columns: minmax(0, 1fr);
+  /* 长 Run 名换行,不靠省略号把「这条 Run 叫什么」变成猜谜。 */
+  .dsh-invest-run-name strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dsh-invest-run-feed-head,
+  .dsh-invest-decision-ticket-head {
+    flex-wrap: wrap;
+  }
+
+  /*
+   * 持仓七列在 360px 下放不下。Avg/Mark 是核对用的细节,不是持仓结论:
+   * 先丢它们,留下 Symbol/Side/Qty/uPnL/Notional,避免表格看起来被裁掉。
+   */
+  .dsh-invest-position-table [data-col='avg'],
+  .dsh-invest-position-table [data-col='mark'] {
+    display: none;
+  }
+
+  /* 日志行:时间与正文一行,kind 落到第二行;三列在 360px 下正文只剩几个字。 */
+  .dsh-invest-trade-log-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .dsh-invest-trade-log-kind {
+    grid-column: 2;
+    justify-self: start;
   }
 }
 
@@ -3890,6 +4220,7 @@ const CSS = `
   margin: 0;
 }
 
+/* 卡片材质归宿主 Modal;这里只定尺寸。 */
 .dsh-invest-editor-card {
   width: min(560px, 100%);
 }
@@ -3938,16 +4269,6 @@ const CSS = `
   cursor: default;
 }
 
-.dsh-invest-backtest-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: color-mix(in srgb, var(--dsw-alias-bg-base, #000) 42%, transparent);
-}
-
 .dsh-invest-backtest-card {
   width: min(420px, 100%);
   max-height: 80vh;
@@ -3955,11 +4276,7 @@ const CSS = `
   display: grid;
   gap: 10px;
   padding: 12px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-1, #fff);
   color: var(--dsw-alias-label-primary, inherit);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
 }
 
 .dsh-invest-backtest-card header {
@@ -4108,10 +4425,11 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
   font-size: 10px;
-  cursor: pointer;
+  /* 只读:账户来自策略配置,选择/编辑都在设置里。 */
+  cursor: default;
 }
 
-.dsh-invest-run-account[aria-pressed='true'] {
+.dsh-invest-run-account[data-active='true'] {
   border-color: var(--dsw-alias-brand-primary, currentColor);
   color: var(--dsw-alias-label-primary, inherit);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 10%, transparent);
@@ -4128,6 +4446,89 @@ const CSS = `
   font: inherit;
   font-size: 10px;
   cursor: pointer;
+}
+
+.dsh-invest-run-subject {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-run-note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9.5px;
+  line-height: 1.55;
+}
+
+/* 费用/滑点只读:右侧只有一个「重算」按钮,没有可填的输入框。 */
+.dsh-invest-run-costs {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.dsh-invest-run-costs .dsh-invest-run-metrics {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-invest-run-refresh {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-run-refresh:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+}
+
+/* footer:禁用原因在左,取消/开始运行在右。 */
+.dsh-invest-run-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-run-reason {
+  flex: 1;
+  min-width: 0;
+  color: var(--dsw-alias-state-warn-primary, inherit);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.dsh-invest-run-footer > button {
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-run-footer > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-invest-run-footer > .dsh-invest-run-start,
+.dsh-invest-run-footer > .dsh-invest-run-open {
+  border: 0;
+  background: var(--dsw-alias-button-primary-fill, #111);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
 }
 
 /* 实盘确认是危险动作的闸门:描边用告警色,免得它看起来像一条普通说明。 */
@@ -4323,7 +4724,13 @@ const CSS = `
   display: flex;
   align-items: center;
   gap: 5px;
-  min-width: 0;
+  /*
+   * 面包屑至少留 220px:低于这个宽度时动作组换到下一行,而不是把面包屑压成
+   * 三行、再让段按钮压到动作组上。100% 的上限保证极窄面板里不会自己撑破。
+   * 面包屑自己**不换行**:段按钮靠 min-width:0 收缩来适配剩余空间,否则
+   * 默认 647px 面板也会因为根链接+分隔符+段多出几像素而变成两行。
+   */
+  min-width: min(220px, 100%);
   flex: 1;
 }
 
@@ -4346,8 +4753,18 @@ const CSS = `
   font-size: 11px;
 }
 
+/* 分隔符与它后面的 segment 是一个不可拆的换行单元(窄栏里不留孤立的 / )。 */
+.dsh-invest-workspace-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .dsh-invest-workspace-root:focus-visible,
 .dsh-invest-workspace-segment-button:focus-visible,
+.dsh-invest-workspace-inbox:focus-visible,
 .dsh-invest-workspace-action:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
   outline-offset: 1px;
@@ -4356,13 +4773,29 @@ const CSS = `
 .dsh-invest-workspace-segment {
   position: relative;
   min-width: 0;
+  flex: 0 1 auto;
+}
+
+/*
+ * 段里包着宿主 Menu 的一层 span(宽度由内容决定)。不把这层压回段宽,BUTTON
+ * 的 max-width 百分比就会按 span 的 178px 算而不是按段的 90px 算 —— 长策略名
+ * 仍然会压住后面的动作组。
+ */
+.dsh-invest-workspace-segment > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dsh-invest-workspace-segment-button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 220px;
+  /*
+   * 段按钮必须能缩到**父段**的宽度里:只写 max-width:220px 时,flex 收缩的是
+   * 父段而不是按钮,按钮会带着长策略名溢出到后面的 inbox 上(两者叠在一起)。
+   */
+  max-width: min(220px, 100%);
+  min-width: 0;
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -4379,9 +4812,45 @@ const CSS = `
 }
 
 .dsh-invest-workspace-segment-label {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*
+ * 面包屑末尾的 inbox:待审批与审计是工作区级的,入口跟着面包屑走。
+ * 计数内联在图标旁(不是浮在角上),窄栏里也不会压住相邻的 segment。
+ */
+.dsh-invest-workspace-inbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  height: 24px;
+  min-width: 24px;
+  margin-left: 2px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-inbox:hover {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-workspace-inbox-count {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-workspace-menu {
@@ -4527,12 +4996,17 @@ const CSS = `
 }
 
 .dsh-invest-strategy-list-head {
-  display: flex;
+  /*
+   * 标题与工具条**同一行**:标题占内容宽,工具条独占剩余空间并靠右。
+   * 用 grid 而不是 flex-wrap,是因为后者在工具条换行时会把整块推到下一行,
+   * 并让 margin-left:auto 把左边缘推开——看起来像标题与工具条各自缩进。
+   */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  min-height: 42px;
-  padding: 7px 9px;
+  min-height: 44px;
+  padding: 7px 12px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-bottom: 0;
   border-radius: 13px 13px 0 0;
@@ -4544,8 +5018,10 @@ const CSS = `
 }
 
 .dsh-invest-strategy-list-title {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+  letter-spacing: .01em;
+  white-space: nowrap;
 }
 
 .dsh-invest-strategy-list-count {
@@ -4556,24 +5032,33 @@ const CSS = `
 .dsh-invest-strategy-list-tools {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: flex-end;
+  gap: 3px;
   flex-wrap: wrap;
-  margin-left: auto;
+  min-width: 0;
 }
 
 .dsh-invest-strategy-search {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex: 1 1 120px;
+  min-width: 84px;
+  max-width: 220px;
   height: 28px;
-  padding: 0 7px;
+  padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 6px;
   color: var(--dsw-alias-label-tertiary, currentColor);
 }
 
+.dsh-invest-strategy-search:focus-within {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
 .dsh-invest-strategy-search input {
-  width: 150px;
+  width: 100%;
+  min-width: 0;
   border: 0;
   outline: 0;
   background: transparent;
@@ -4582,9 +5067,65 @@ const CSS = `
   font-size: 11px;
 }
 
+/* 原生 select 只负责行为;可见的图标、当前值与箭头由外层 label 画(Lucide)。 */
+.dsh-invest-strategy-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-strategy-select:hover,
+.dsh-invest-strategy-select:focus-within {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-strategy-select:focus-within { /* dup-ok: 分组规则只给边框,这里补只在聚焦时出现的焦点环 */
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
+  outline-offset: 1px;
+}
+
+.dsh-invest-strategy-select > svg {
+  flex: none;
+  pointer-events: none;
+}
+
+.dsh-invest-strategy-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 透明覆盖整块 label:点图标/文字/箭头都会打开原生下拉,且不画系统箭头。 */
+.dsh-invest-strategy-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
 .dsh-invest-strategy-tool,
 .dsh-invest-strategy-primary,
 .dsh-invest-strategy-run {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -4593,7 +5134,20 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
   font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.dsh-invest-strategy-tool:hover,
+.dsh-invest-strategy-run:hover {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-strategy-tool.is-icon {
+  width: 28px;
+  padding: 0;
 }
 
 .dsh-invest-strategy-tool[aria-disabled='true'] {
@@ -4601,10 +5155,93 @@ const CSS = `
   cursor: default;
 }
 
+.dsh-invest-strategy-tool[aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 12%, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-strategy-columns,
+.dsh-invest-strategy-more {
+  position: relative;
+  display: inline-flex;
+}
+
+.dsh-invest-strategy-columns-panel,
+.dsh-invest-strategy-more-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 4;
+  display: grid;
+  gap: 5px;
+  min-width: 128px;
+  padding: 7px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.dsh-invest-strategy-more .dsh-invest-strategy-more-panel {
+  min-width: 148px;
+}
+
+.dsh-invest-strategy-columns-panel label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-strategy-columns-panel label:hover {
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 8%, transparent));
+}
+
+.dsh-invest-strategy-columns-panel input {
+  accent-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-strategy-more-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-strategy-more-item:hover {
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 8%, transparent));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
 .dsh-invest-strategy-primary {
   background: var(--dsw-alias-button-primary-fill, currentColor);
   border-color: var(--dsw-alias-button-primary-fill, currentColor);
   color: var(--dsw-alias-label-primary-foreground, white);
+}
+
+.dsh-invest-strategy-tool:focus-visible,
+.dsh-invest-strategy-run:focus-visible,
+.dsh-invest-strategy-expand:focus-visible,
+.dsh-invest-strategy-link:focus-visible,
+.dsh-invest-strategy-more-item:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
+  outline-offset: 1px;
 }
 
 .dsh-invest-strategy-table-wrap {
@@ -4626,6 +5263,7 @@ const CSS = `
   padding: 8px 9px;
   border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
   text-align: left;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
@@ -4636,12 +5274,34 @@ const CSS = `
   text-transform: uppercase;
 }
 
+/*
+ * 列表比详情的 Runs/文件表更疏一档:它是「一屏看清有哪些策略」的主视图,
+ * 名字下面还有一行路径。只改列表这一份,避免把 11 列的详情表一起撑宽。
+ */
+.dsh-invest-strategy-list .dsh-invest-strategy-table th,
+.dsh-invest-strategy-list .dsh-invest-strategy-table td {
+  padding: 9px 12px;
+}
+
+.dsh-invest-strategy-list .dsh-invest-strategy-table th {
+  font-size: 9.5px;
+  font-weight: 500;
+}
+
 .dsh-invest-strategy-table tr:last-child td {
   border-bottom: 0;
 }
 
+.dsh-invest-strategy-row td {
+  transition: background-color 120ms ease;
+}
+
 .dsh-invest-strategy-row.is-run td {
   background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, transparent) 88%, currentColor);
+}
+
+.dsh-invest-strategy-row:hover td {
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 7%, transparent));
 }
 
 .dsh-invest-strategy-name {
@@ -4662,21 +5322,39 @@ const CSS = `
   min-width: 0;
 }
 
+.dsh-invest-strategy-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .dsh-invest-strategy-name small {
+  overflow: hidden;
   color: var(--dsw-alias-label-tertiary, currentColor);
-  font-size: 9px;
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-strategy-expand {
   display: inline-grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  flex: none;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 0;
+  border-radius: 5px;
   background: transparent;
   color: var(--dsw-alias-label-tertiary, currentColor);
   cursor: pointer;
+}
+
+.dsh-invest-strategy-expand:hover {
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 8%, transparent));
+  color: var(--dsw-alias-label-primary, inherit);
 }
 
 .dsh-invest-strategy-expand svg[data-open='true'] {
@@ -4684,6 +5362,8 @@ const CSS = `
 }
 
 .dsh-invest-strategy-link {
+  overflow: hidden;
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -4691,6 +5371,8 @@ const CSS = `
   font: inherit;
   font-weight: 550;
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -4705,22 +5387,70 @@ const CSS = `
 }
 
 .dsh-invest-strategy-chips span {
-  padding: 1px 4px;
+  padding: 1px 5px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 4px;
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 9px;
 }
 
+.dsh-invest-strategy-chips[data-kind='sources'] span {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 28%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b82f6) 10%, transparent);
+  color: var(--dsw-alias-state-business-primary, #3b82f6);
+  text-transform: uppercase;
+}
+
+.dsh-invest-strategy-risk-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-strategy-risk-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 9.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.dsh-invest-strategy-risk-tag[data-risk='autonomous'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #b42318) 30%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #b42318) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-strategy-count {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 10.5px;
+}
+
+.dsh-invest-strategy-tool.is-labeled {
+  flex: none;
+}
+
+.dsh-invest-strategy-label {
+  display: inline;
+}
+
 .dsh-invest-strategy-table .dsh-invest-strategy-run {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
+  gap: 4px;
+  min-width: 66px;
 }
 
 .dsh-invest-strategy-empty {
   margin: 0;
-  padding: 18px;
+  padding: 22px 12px;
   color: var(--dsw-alias-label-tertiary, currentColor);
   font-size: 11px;
   text-align: center;
@@ -4757,6 +5487,19 @@ const CSS = `
   align-items: center;
   gap: 5px;
   margin-bottom: 7px;
+}
+
+/*
+ * Runs 卡片头 = 「Runs 2」+ 右侧工具条。工具条必须靠右(与列表头一致),
+ * 而不是紧跟在计数后面把右半张卡留空。
+ */
+.dsh-invest-strategy-runs-head {
+  flex-wrap: wrap;
+}
+
+.dsh-invest-strategy-runs-head .dsh-invest-strategy-list-tools {
+  flex: 1 1 auto;
+  margin-left: auto;
 }
 
 .dsh-invest-strategy-card-title {
@@ -4944,10 +5687,19 @@ const CSS = `
 }
 
 .dsh-invest-strategy-md-path {
+  /*
+   * 路径在窄面板里是一等证据,但不该把卡片头撑成两行:显示完整路径、放不下就
+   * 省略(悬停仍能看全,title 属性带着原文)。
+   */
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: auto;
+  overflow: hidden;
   color: var(--dsw-alias-label-tertiary, currentColor);
   font-family: var(--dsh-invest-mono, monospace);
   font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-strategy-markdown {
@@ -5055,33 +5807,52 @@ const CSS = `
 }
 
 .dsh-invest-strategy-about-body dl > div {
-  display: flex;
+  /*
+   * 标签一列、值一列都左对齐:space-between 会让值贴着右边缘,长值(Risk mode 的
+   * 硬性上限)折行后与标签互相顶住,读不成一行。
+   */
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
   gap: 8px;
-  justify-content: space-between;
+  align-items: start;
 }
 
 .dsh-invest-strategy-about-body dt {
+  padding-top: 1px;
   color: var(--dsw-alias-label-tertiary, currentColor);
   font-size: 9px;
 }
 
 .dsh-invest-strategy-about-body dd {
+  min-width: 0;
   margin: 0;
-  text-align: right;
+  overflow-wrap: anywhere;
+  text-align: left;
   font-size: 9px;
 }
 
-/* 详情页的右栏 260px:比列表的 about 宽一档,才放得下「Hard limits」整行。 */
-@container dsh-invest-trade (max-width: 620px) {
+/* Risk mode 的值与它下面的 Hard limits 是一格:上限不能另起一列/一张卡。 */
+.dsh-invest-strategy-risk-cell {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+/*
+ * 右栏 260px + 左栏文件区在窄面板里会被压成两条读不了的窄缝。参考稿在 980px
+ * 就退回单栏;交易页默认右侧栏只有 ~650px,所以这条断点是常态而不是例外。
+ * 单栏时 About 落到文件区下方,信息顺序(readme → About)不变。
+ */
+@container dsh-invest-trade (max-width: 980px) {
   .dsh-invest-strategy-github {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 /*
  * 交易页根是具名容器:列表的列优先级按**面板**宽度分档,视口宽度在这个过程中不动。
  * ⚠️ 容器类型会把这个元素变成 fixed 后代的包含块 —— 所以全屏弹层(回测/编辑器)
- * 必须 portal 到 document.body,否则遮罩只能盖住侧栏那一栏。
+ * 由宿主 Modal portal 到 document.body,否则遮罩只能盖住侧栏那一栏。
  * 间距与内边距由 .dsh-invest-workspace-page 一处说了算,这里只管包含块本身。
  */
 .dsh-invest-trade-root {
@@ -5104,6 +5875,19 @@ const CSS = `
   }
 
   /*
+   * 工具条先丢文字、留图标:窄面板里空间要留给搜索与两个「当前值」下拉。
+   * aria-label 始终在按钮上,所以图标态仍有可读的名字。
+   */
+  .dsh-invest-strategy-list-tools .dsh-invest-strategy-label {
+    display: none;
+  }
+
+  .dsh-invest-strategy-list-tools .dsh-invest-strategy-tool.is-labeled {
+    width: 28px;
+    padding: 0;
+  }
+
+  /*
    * 详情 Runs:启动时间/时长/会话先走。启动时间已由身份条回答、时长与会话是
    * 追查用的,不是「这条 Run 怎么样」的结论;PnL 与订单/成交数留到下一档。
    */
@@ -5113,9 +5897,52 @@ const CSS = `
     display: none;
   }
 
-  /* 文件表的 Last change 与列表的「最近活动」同档:先丢日期,留下名字与说明。 */
-  .dsh-invest-strategy-file-table [data-col='last'] {
+  /* 文件表的空动作列先走:它没有内容,却一直在占宽度。 */
+  .dsh-invest-strategy-file-table [data-col='actions'] {
     display: none;
+  }
+}
+
+/*
+ * 600px 以下放不下「标题 + 一排工具」:改成标题一行、工具条一行。
+ * 工具条自己还可以再换行,但标题不会再被垂直居中到两行工具条中间。
+ */
+@container dsh-invest-trade (max-width: 600px) {
+  .dsh-invest-strategy-list-head {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .dsh-invest-strategy-list-tools {
+    justify-content: flex-start;
+  }
+
+  /*
+   * 详情 Runs 头同列表头:标题与计数占一行,工具条整行另起。
+   * 否则半行工具会把「Runs 1」挤到左边、后面的工具又换行,标题被垂直居中到
+   * 两行工具中间。
+   */
+  .dsh-invest-strategy-runs-head {
+    align-items: flex-start;
+  }
+
+  .dsh-invest-strategy-runs-head .dsh-invest-strategy-list-tools {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  /* 动作组在窄栏里落到下一行(header 自己有 flex-wrap),面包屑仍保持一行。 */
+  .dsh-invest-workspace-header {
+    gap: 6px;
+  }
+
+  /*
+   * 只有窄栏才允许面包屑自己换行:这时动作组已经落到第二行,面包屑有整行宽,
+   * 换行只发生在极窄面板(内容真的放不下)时。默认 647px 里换行会把
+   * 「Strategies /」与段按钮拆成两行,Header 就不再是单行了。
+   */
+  .dsh-invest-workspace-breadcrumb {
+    flex-wrap: wrap;
   }
 }
 
@@ -5134,6 +5961,27 @@ const CSS = `
 }
 
 /*
+ * 手机宽度(侧栏被拖到最窄、或宿主嵌在小窗里):详情表只保留 Run / 状态 / 账户。
+ * 类型与风险仍能在 About 与 Run 页读到,留在表里只会让整张表横向滚动。
+ */
+@container dsh-invest-trade (max-width: 480px) {
+  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='type'],
+  .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='risk'] {
+    display: none;
+  }
+
+  .dsh-invest-strategy-card {
+    padding: 8px;
+  }
+
+  /* 两行式配置行:标签在上、值在下,不再挤在 78px 的标签列里。 */
+  .dsh-invest-strategy-about-body dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+/*
  * 列表的 640px 是「宽面板下别把列挤扁」的下限;详情卡片比列表窄,照搬它会让
  * wrap 一开屏就横向滚动,把 PnL 顶到裁切边上。详情表的列宽由内容(nowrap)决定,
  * 窄档丢列后自然收得下。
@@ -5147,6 +5995,7 @@ const CSS = `
   position: sticky;
   right: 0;
   z-index: 1;
+  text-align: right;
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
@@ -5323,6 +6172,13 @@ const CSS = `
   cursor: pointer;
 }
 
+.dsh-invest-provider-empty {
+  margin: 0;
+  padding: 4px 10px 8px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9.5px;
+}
+
 .dsh-invest-provider-accounts {
   list-style: none;
   margin: 0;
@@ -5361,6 +6217,13 @@ const CSS = `
 .dsh-invest-account-state.is-unauthorized,
 .dsh-invest-account-state.is-unreachable {
   color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-account-limits {
+  margin: 0 0 4px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+  line-height: 1.5;
 }
 
 .dsh-invest-account-row-head {
@@ -5974,6 +6837,44 @@ const CSS = `
   font-size: 12px;
 }
 
+.dsh-invest-workspace-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsh-invest-workspace-error p {
+  margin: 0;
+}
+
+.dsh-invest-workspace-error button,
+.dsh-invest-chart-trading-error button {
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-chart-trading-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.dsh-invest-chart-trading-error p {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary, #b42318);
+  font-size: 10px;
+}
+
 .dsh-invest-trade-unknown {
   display: flex;
   align-items: center;
@@ -6072,22 +6973,6 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-activity-root {
-  gap: 10px;
-}
-
-.dsh-invest-activity-select {
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 4px 7px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 12px;
-}
-
 .dsh-invest-trade-limits {
   flex: 1 1 100%;
   padding-top: 4px;
@@ -6109,29 +6994,6 @@ const CSS = `
 
 .dsh-invest-trade-pending p {
   margin: 0 0 6px;
-}
-
-.dsh-invest-activity-focus {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary, inherit));
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.dsh-invest-activity-filter {
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 4px 7px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 12px;
 }
 
 .dsh-invest-portfolio-active {
@@ -6246,6 +7108,159 @@ const CSS = `
   height: auto;
 }
 
+/* Buy / Sell 是分段按钮:文案与颜色都随方向变,不只靠颜色区分。 */
+.dsh-invest-order-drawer-side {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.dsh-invest-order-drawer-side button {
+  min-height: 27px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-order-drawer-side button[data-side='buy'][aria-pressed='true'] {
+  border-color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-order-drawer-side button[data-side='sell'][aria-pressed='true'] {
+  border-color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-order-drawer-hint {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+}
+
+.dsh-invest-order-drawer-scales {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.dsh-invest-order-drawer-scales button {
+  min-height: 23px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.dsh-invest-order-drawer-scales button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-invest-order-drawer-note {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-order-drawer-actions button[data-side='buy'] {
+  border: 0;
+  background: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-order-drawer-actions button[data-side='sell'] {
+  border: 0;
+  background: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+/* 首次手动下单的风险模态:独立于抽屉,盖住整页。 */
+.dsh-invest-manual-risk {
+  display: grid;
+  gap: 10px;
+  width: min(430px, 100%);
+  max-height: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  overflow-y: auto;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-manual-risk h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.dsh-invest-manual-risk-lead {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.dsh-invest-manual-risk-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.dsh-invest-manual-risk-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 10.5px;
+  font-weight: 560;
+}
+
+.dsh-invest-manual-risk-actions {
+  display: flex;
+  justify-content: end;
+  gap: 6px;
+}
+
+.dsh-invest-manual-risk-actions button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-manual-risk-actions button:last-child {
+  border: 0;
+  background: var(--dsw-alias-button-primary-fill, #111);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-manual-risk-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .dsh-invest-order-drawer-summary {
   display: grid;
   gap: 4px;
@@ -6335,37 +7350,39 @@ const CSS = `
 }
 
 /*
- * 创建策略向导。和回测/编辑器弹窗一样 portal 到 body,所以尺寸直接按视口算,
- * 不参与交易页根的容器查询分档。
+ * 创建策略向导。和回测/编辑器弹窗一样由宿主 Modal portal 到 body,所以尺寸直接
+ * 按视口算,不参与交易页根的容器查询分档。
  */
-.dsh-invest-wizard-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 84;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: color-mix(in srgb, var(--dsw-alias-bg-base, #000) 46%, transparent);
+/*
+ * 卡片是 flex 列:标题、步骤条、动作条固定,只有正文滚动。
+ * 早先是整卡 overflow:auto,于是选到「市场与账户」这种长步骤时,底部唯一的出口
+ * (下一步)会被推出视口 —— 用户得先滚动才找得到它。
+ */
+.dsh-invest-wizard-card {
+  display: flex;
+  flex-direction: column;
+  /* 卡片宽度决定内部两列/单列,所以容器查询建在它身上。 */
+  container: dsh-invest-wizard / inline-size;
+  gap: 10px;
+  width: min(780px, 100%);
+  max-height: calc(100vh - 44px);
+  max-height: calc(100dvh - 44px);
+  overflow: hidden;
+  padding: 0;
+  color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-wizard-card {
-  display: grid;
-  gap: 10px;
-  width: min(680px, 100%);
-  max-height: 88vh;
-  overflow: auto;
-  padding: 14px 16px 16px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  color: var(--dsw-alias-label-primary, inherit);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
+/* 卡片本体是宿主 Modal 的 .dialog;这层只承载 data-step 与测试钩子,不参与布局。 */
+.dsh-invest-wizard-content {
+  display: contents;
 }
 
 .dsh-invest-wizard-head {
   display: flex;
   align-items: start;
+  flex: none;
   gap: 10px;
+  padding: 18px 22px 12px;
 }
 
 .dsh-invest-wizard-head h2 {
@@ -6388,46 +7405,89 @@ const CSS = `
   cursor: pointer;
 }
 
+/*
+ * 步骤条:等宽的一段一段,编号圆点之间用一条细线连起来。早先是会换行的胶囊,
+ * 五步在一行里看不出「走到哪一段」;现在线本身也承担进度(走过的段变绿)。
+ */
 .dsh-invest-wizard-steps {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  flex: none;
   margin: 0;
-  padding: 0;
+  padding: 2px 22px 14px;
+  overflow-x: auto;
   list-style: none;
 }
 
 .dsh-invest-wizard-step {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 999px;
+  flex: 1 0 auto;
+  gap: 6px;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9.5px;
+  white-space: nowrap;
 }
 
-.dsh-invest-wizard-step[data-active='true'] {
-  border-color: var(--dsw-alias-border-l1, currentColor);
-  color: var(--dsw-alias-label-primary, inherit);
-  font-weight: 600;
+.dsh-invest-wizard-step::after {
+  content: '';
+  flex: 1;
+  min-width: 14px;
+  height: 1px;
+  margin: 0 7px;
+  background: var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-wizard-step:last-child::after {
+  display: none;
 }
 
 .dsh-invest-wizard-step span {
   display: grid;
   place-items: center;
-  width: 15px;
-  height: 15px;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 50%;
-  background: var(--dsw-alias-bg-layer-2, transparent);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9px;
+}
+
+.dsh-invest-wizard-step[data-active='true'] {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 600;
+}
+
+.dsh-invest-wizard-step[data-active='true'] span {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 12%, transparent);
+  color: var(--dsw-alias-brand-primary, inherit);
+}
+
+.dsh-invest-wizard-step[data-done='true'] {
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-wizard-step[data-done='true'] span {
+  border-color: var(--dsw-alias-state-success-secondary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #10b981) 12%, transparent);
+  color: var(--dsw-alias-state-success-primary, inherit);
+}
+
+.dsh-invest-wizard-step[data-done='true']::after {
+  background: var(--dsw-alias-state-success-secondary, currentColor);
 }
 
 .dsh-invest-wizard-body {
   display: grid;
+  flex: 1 1 auto;
   gap: 8px;
-  min-height: 250px;
+  min-height: min(310px, 35vh);
+  padding: 0 22px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   align-content: start;
 }
 
@@ -6439,6 +7499,36 @@ const CSS = `
 .dsh-invest-wizard-body h4 {
   margin: 4px 0 0;
   font-size: 10.5px;
+}
+
+/* 第 3 步的小节标题 + 「去设置添加」:两者同一行,按钮不另占一行。 */
+.dsh-invest-wizard-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.dsh-invest-wizard-section-head h4 {
+  margin: 0;
+}
+
+.dsh-invest-wizard-add {
+  flex: none;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary, inherit);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-add:hover {
+  border-style: solid;
 }
 
 .dsh-invest-wizard-lead {
@@ -6455,6 +7545,29 @@ const CSS = `
   gap: 6px;
 }
 
+/* 二选一(来源 / 风控模式)并排;模板与勾选项按可用宽度分栏,窄面板自动落成单列。 */
+.dsh-invest-wizard-choice-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dsh-invest-wizard-checks { /* dup-ok: 分组规则给 display/gap,这里补列模板 */
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+/* 同一类输入(两个金额)并排;窄卡片落成单列。 */
+.dsh-invest-wizard-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@container dsh-invest-wizard (max-width: 520px) {
+  .dsh-invest-wizard-grid,
+  .dsh-invest-wizard-choice-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .dsh-invest-wizard-choice,
 .dsh-invest-wizard-template {
   display: grid;
@@ -6469,9 +7582,16 @@ const CSS = `
   cursor: pointer;
 }
 
+.dsh-invest-wizard-choice:hover,
+.dsh-invest-wizard-template:hover {
+  border-color: var(--dsw-alias-border-l1, currentColor);
+}
+
+/* 选中的卡片要和未选中的一眼分开:描边用品牌色,底色给一层淡染。 */
 .dsh-invest-wizard-choice[aria-pressed='true'],
 .dsh-invest-wizard-template[aria-pressed='true'] {
-  border-color: var(--dsw-alias-button-primary-fill, currentColor);
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 7%, transparent);
 }
 
 .dsh-invest-wizard-choice strong,
@@ -6559,6 +7679,11 @@ const CSS = `
   border-radius: 6px;
 }
 
+/* 摘要项是奇数个时,最后一项独占一行 —— 否则右半边会空出一块看得出是缺的格子。 */
+.dsh-invest-wizard-summary div:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .dsh-invest-wizard-summary dt {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9px;
@@ -6570,25 +7695,23 @@ const CSS = `
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-wizard-risk {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 9px 10px 9px 24px;
-  border: 1px solid var(--dsw-alias-state-warn-secondary, var(--dsw-alias-border-l2, currentColor));
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10px;
-  line-height: 1.55;
-}
-
 .dsh-invest-wizard-actions {
   display: flex;
+  align-items: center;
   justify-content: end;
+  flex: none;
+  flex-wrap: wrap;
   gap: 6px;
-  padding-top: 4px;
+  padding: 13px 22px 18px;
   border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-wizard-reason {
+  margin-right: auto;
+  align-self: center;
+  color: var(--dsw-alias-state-warn-primary, inherit);
+  font-size: 9.5px;
+  line-height: 1.45;
 }
 
 .dsh-invest-wizard-actions button {
@@ -6610,6 +7733,297 @@ const CSS = `
 }
 
 .dsh-invest-wizard-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 风控模式是单选:aria-checked 才是它的状态。 */
+.dsh-invest-wizard-choice[aria-checked='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 8%, transparent);
+}
+
+/* Autonomous 是危险选项:红色描边 + 一行独立警告,不靠颜色单独承担语义。 */
+.dsh-invest-wizard-choice.is-danger {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+}
+
+.dsh-invest-wizard-choice.is-danger[aria-checked='true'] {
+  border-color: var(--dsw-alias-state-error-primary, #b42318);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #b42318) 8%, transparent);
+}
+
+.dsh-invest-wizard-danger {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-state-error-secondary, currentColor);
+  border-radius: 7px;
+  color: var(--dsw-alias-state-error-primary, #b42318);
+  font-size: 9.5px;
+  line-height: 1.55;
+}
+
+/* 有内容时关闭向导前的「放弃创建?」确认。 */
+.dsh-invest-wizard-discard {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 22px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-state-warn-secondary, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+/*
+ * 失败说明放在滚动区之外:它在正文的最末尾,放在滚动区里时用户看到的仍是最上面
+ * 那一屏,错误已经滚到看不见的地方。
+ */
+.dsh-invest-wizard-error {
+  flex: none;
+  margin: 0 22px 10px;
+}
+
+.dsh-invest-wizard-discard p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.dsh-invest-wizard-discard div {
+  display: flex;
+  gap: 6px;
+}
+
+.dsh-invest-wizard-discard button {
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-wizard-discard div button:last-child {
+  border-color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+/* 待审批与审计:工作区级的 inbox 对话框。 */
+/*
+ * 卡片材质/圆角/阴影归宿主 Modal(headless 只保留它的遮罩、焦点层与卡片);
+ * 这里只放这个对话框自己的宽度与内容间距。
+ */
+.dsh-invest-activity-dialog {
+  display: grid;
+  gap: 12px;
+  width: min(560px, 100%);
+  max-height: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  overflow-y: auto;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-activity-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsh-invest-activity-dialog-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.dsh-invest-activity-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-activity-close:hover {
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-activity-section {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-activity-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dsh-invest-activity-count {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-activity-count[data-empty='true'] {
+  opacity: 0.55;
+}
+
+.dsh-invest-activity-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-activity-row {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+  font-size: 10px;
+}
+
+.dsh-invest-activity-row:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-activity-row-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-activity-row-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dsh-invest-activity-row-actions button {
+  min-height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-activity-row-actions button:hover {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-activity-row-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-invest-activity-audit-type {
+  flex: none;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+}
+
+/* 创建策略前的免责提示:独立于向导的流程门。 */
+.dsh-invest-disclaimer {
+  display: grid;
+  gap: 10px;
+  width: min(460px, 100%);
+  max-height: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  overflow-y: auto;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-disclaimer h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.dsh-invest-disclaimer-intro {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.dsh-invest-disclaimer-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.dsh-invest-disclaimer-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 10.5px;
+  font-weight: 560;
+}
+
+.dsh-invest-disclaimer-actions {
+  display: flex;
+  justify-content: end;
+  gap: 6px;
+}
+
+.dsh-invest-disclaimer-actions button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-disclaimer-actions button:last-child {
+  border: 0;
+  background: var(--dsw-alias-button-primary-fill, #111);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-disclaimer-actions button:disabled {
   opacity: 0.45;
   cursor: default;
 }

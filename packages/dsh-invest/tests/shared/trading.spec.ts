@@ -28,7 +28,24 @@ describe('trading contracts', () => {
   it('normalizes a portfolio slug and rejects empty', () => {
     const ok = parsePortfolio({ id: 'pf_1', name: '主组合', slug: 'main' });
     expect(ok.ok).toBe(true);
-    if (ok.ok) expect(ok.value.accountIds).toEqual([]);
+    if (ok.ok) {
+      expect(ok.value.accountIds).toEqual([]);
+      // 缺省就是「没写」:不把默认风控补成一份用户没填过的配置。
+      expect(ok.value.riskMode).toBeUndefined();
+      expect(ok.value.riskLimits).toBeUndefined();
+    }
+    // 策略级风控会随文件往返;非法模式当作没写。
+    const risky = parsePortfolio({
+      id: 'pf_2', name: 'Risky', slug: 'risky', riskMode: 'autonomous',
+      riskLimits: { maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT', 2] },
+    });
+    expect(risky.ok).toBe(true);
+    if (risky.ok) {
+      expect(risky.value.riskMode).toBe('autonomous');
+      expect(risky.value.riskLimits).toMatchObject({ maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT'] });
+    }
+    const invalid = parsePortfolio({ id: 'pf_3', name: 'Bad', slug: 'bad', riskMode: 'yolo' });
+    expect(invalid.ok && invalid.value.riskMode).toBeUndefined();
     expect(parsePortfolio({ id: 'pf_1', name: 'x', slug: '' }).ok).toBe(false);
     expect(parsePortfolio({ id: 'pf_1', name: 'x', slug: 'A' }).ok).toBe(false);
   });

@@ -1,19 +1,21 @@
 /**
- * 手动下单抽屉:portal 契约、首次风险门与摘要。
+ * 手动下单:首次风险模态、抽屉契约与摘要。
  *
- * 这里直接挂载抽屉本身(而不是每次都走页面);「Header 点击 → body 里出现抽屉 →
- * Esc 把焦点还给 Header 按钮」这条接线单独用页面测,因为焦点归还是页面的职责。
+ * 「点 Header → 风险模态 → 确认 → 抽屉」这条接线用页面测;抽屉本身单独挂载。
  * @module tests/client/manual-order-drawer
  */
 
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ManualOrderDrawer, type ManualOrderDrawerProps } from '../../src/client/components/manual-order-drawer.tsx';
+import { ManualOrderRiskDialog } from '../../src/client/components/manual-order-risk.tsx';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { PlaceOrderInput, TradingApi } from '../../src/client/trading-api.ts';
-import { DEFAULT_RISK_LIMITS, type AccountSummary, type TradingAccount, type TradingRun } from '../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, type AccountSummary, type PositionView, type TradingAccount, type TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
-const t = (key: string): string => key;
+const t = (key: string, params?: Record<string, string | number>): string => (
+  params === undefined ? key : `${key} ${Object.values(params).join(' ')}`
+);
 
 const run: TradingRun = {
   id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'a1', executionMode: 'paper',
@@ -21,11 +23,23 @@ const run: TradingRun = {
 };
 
 const account: TradingAccount = {
-  id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: DEFAULT_RISK_LIMITS,
+  id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
+  // 默认 100 的单笔限额装不下 60000 的 0.01 手:测试要的是「能下单」的常态。
+  limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 1000, maxDailyNotional: 10_000 },
   defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1,
 };
 
+/* 测试失败时 portal 会留在 body 里,下一条用例的 inBody 会读到上一条的节点。 */
+afterEach(() => {
+  document.body.innerHTML = '';
+  document.body.style.overflow = '';
+});
+
 const summary: AccountSummary = { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 };
+
+const positions: readonly PositionView[] = [
+  { instrumentId: 'BTC/USDT', qty: 0.12, avgPrice: 60000, markPrice: 61000, notional: 7320 },
+];
 
 /** body 下的查询:抽屉 portal 到 body,不在挂载容器里。 */
 function inBody(selector: string): HTMLElement | null {
@@ -43,9 +57,9 @@ function render(overrides: Partial<ManualOrderDrawerProps> = {}) {
       run={run}
       account={account}
       summary={summary}
+      positions={positions}
       onSubmit={onSubmit}
       {...overrides}
-      // 两个回调被上面的展开覆盖时,tight 的断言仍然读得到同一份引用。
     />,
   );
   return { view, onSubmit, onClose };
@@ -59,108 +73,113 @@ function change(testid: string, value: string): void {
   input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
 }
 
+describe('ManualOrderRiskDialog', () => {
+  test('lists all five risks and gates continue behind the acknowledgement', async () => {
+    const onContinue = vi.fn();
+    const onCancel = vi.fn();
+    const view = mount(<ManualOrderRiskDialog t={t} open onCancel={onCancel} onContinue={onContinue} />);
+    const dialog = inBody('.dsh-invest-manual-risk')!;
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('aria-label')).toBe('trading.order.risk.title');
+    // 五条风险逐条读得到,不是一句概括。
+    expect(dialog.querySelectorAll('.dsh-invest-manual-risk-list li')).toHaveLength(5);
+    expect(dialog.textContent).toContain('trading.order.riskFirst.lead');
+
+    const next = inBody('[data-testid="manual-risk-continue"]') as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
+    expect(next.disabled).toBe(false);
+    await flush(() => { next.click(); });
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('cancel, Escape and backdrop all end the flow without continuing', async () => {
+    const onContinue = vi.fn();
+    const onCancel = vi.fn();
+    const view = mount(<ManualOrderRiskDialog t={t} open onCancel={onCancel} onContinue={onContinue} />);
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    await flush(() => { inBody('[data-testid="stub-modal-mask"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { (inBody('.dsh-invest-manual-risk-actions button') as HTMLButtonElement).click(); });
+    expect(onCancel).toHaveBeenCalledTimes(3);
+    expect(onContinue).not.toHaveBeenCalled();
+    view.unmount();
+  });
+});
+
 describe('ManualOrderDrawer', () => {
-  test('portals the dialog to document.body, outside the provider root', async () => {
+  test('portals the dialog to document.body and renders no inline risk list', async () => {
     const { view } = render();
     const dialog = inBody('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.getAttribute('aria-modal')).toBe('true');
     expect(dialog!.getAttribute('aria-label')).toBe('trading.order');
-    // portal 的字面判据:provider 根(挂载容器)里没有它。
+    // 风险清单只在首次模态里,抽屉里不再重复。
+    expect(inBody('.dsh-invest-order-risk')).toBeNull();
     expect(view.query('[role="dialog"]')).toBeNull();
-    expect(view.text()).not.toContain('order-place');
 
     await flush(() => { view.rerender(<ManualOrderDrawer t={t} open={false} onClose={vi.fn()} run={run} account={account} onSubmit={vi.fn(async () => {})} />); });
     expect(inBody('[role="dialog"]')).toBeNull();
     view.unmount();
   });
 
-  test('traps Tab inside the dialog and gives focus back when it closes', async () => {
-    const trigger = document.createElement('button');
-    trigger.textContent = 'open drawer';
-    document.body.appendChild(trigger);
-    trigger.focus();
-
-    const { view } = render();
-    // 打开时脚本先把焦点送进第一个字段。
-    expect(document.activeElement?.getAttribute('data-testid')).toBe('order-instrument');
-
-    // 让提交按钮可用,它才是 DOM 顺序里的最后一个可聚焦控件。
-    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
-    const place = inBody('[data-testid="order-place"]') as HTMLButtonElement;
-    place.focus();
-
-    // 最后一个控件上 Tab 绕回第一个(关闭按钮),而不是跑出弹层。
-    const forward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-    document.dispatchEvent(forward);
-    expect(forward.defaultPrevented).toBe(true);
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('trading.order.drawerClose');
-
-    // 第一个控件上 Shift+Tab 绕回最后一个。
-    const backward = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
-    document.dispatchEvent(backward);
-    expect(backward.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(place);
-
-    // 关闭后焦点回到打开它的那个控件,不是掉到 body。
-    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open={false} onClose={vi.fn()} run={run} account={account} summary={summary} onSubmit={vi.fn(async () => {})} />); });
-    expect(document.activeElement).toBe(trigger);
-    trigger.remove();
-    view.unmount();
-  });
-
-  test('gates the first submit behind the risk checklist, then stays acknowledged', async () => {
-    const { view, onSubmit, onClose } = render();
-    const risk = inBody('.dsh-invest-order-risk');
-    expect(risk).not.toBeNull();
-    expect(risk!.textContent).toContain('trading.order.risk.ack');
-
+  test('switches side with segmented buttons and changes the submit label', async () => {
+    const { view, onSubmit } = render();
     const place = (): HTMLButtonElement => inBody('[data-testid="order-place"]') as HTMLButtonElement;
-    expect(place().disabled).toBe(true);
-    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
-    expect(place().disabled).toBe(false);
+    expect(place().textContent).toBe('trading.order.placeBuy');
+    expect(place().getAttribute('data-side')).toBe('buy');
+
+    await flush(() => { (inBody('[data-testid="order-side-sell"]') as HTMLButtonElement).click(); });
+    expect(place().textContent).toBe('trading.order.placeSell');
+    expect(place().getAttribute('data-side')).toBe('sell');
+    expect((inBody('[data-testid="order-side-sell"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
 
     await flush(() => { place().click(); });
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit).toHaveBeenCalledWith({
-      runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000,
-    } as PlaceOrderInput);
-    expect(onClose).toHaveBeenCalledTimes(1);
-
-    // 同 run 的第二次打开不再显示清单,提交直接可用。
-    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open={false} onClose={onClose} run={run} account={account} summary={summary} onSubmit={onSubmit} />); });
-    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open onClose={onClose} run={run} account={account} summary={summary} onSubmit={onSubmit} />); });
-    expect(inBody('.dsh-invest-order-risk')).toBeNull();
-    expect(place().disabled).toBe(false);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ side: 'sell' }));
     view.unmount();
   });
 
-  test('shows order value, available cash and the risk limit', async () => {
+  test('fills quantity from 25/50/75/Max and recomputes the order value', async () => {
+    const { view } = render();
+    await flush(() => { change('order-price', '100'); });
+    // 买入上限 = 可用现金 1000 / 100 = 10。
+    expect(inBody('[data-testid="order-max"]')?.textContent).toContain('10');
+    await flush(() => { (inBody('[data-testid="order-qty-25"]') as HTMLButtonElement).click(); });
+    expect((inBody('[data-testid="order-qty"]') as HTMLInputElement).value).toBe('2.5');
+    expect(inBody('[data-testid="order-value"]')?.textContent).toBe('$250.00');
+    await flush(() => { (inBody('[data-testid="order-qty-100"]') as HTMLButtonElement).click(); });
+    expect((inBody('[data-testid="order-qty"]') as HTMLInputElement).value).toBe('10');
+    view.unmount();
+  });
+
+  test('shows order value, mark price, an unknown fee and the risk verdict', async () => {
     const { view } = render();
     await flush(() => { change('order-qty', '2'); change('order-price', '100'); });
     expect(inBody('[data-testid="order-value"]')?.textContent).toBe('$200.00');
     expect(inBody('[data-testid="order-available"]')?.textContent).toBe('$1,000.00');
-    expect(inBody('[data-testid="order-limit"]')?.textContent).toBe('$100.00');
+    expect(inBody('[data-testid="order-mark"]')?.textContent).toContain('$61,000.00');
+    // paper 执行器不收手续费:0 是真实值;换到 testnet/live 则画 —(未知)。
+    expect(inBody('[data-testid="order-fee"]')?.textContent).toBe('$0.00');
+    expect(inBody('[data-testid="order-risk"]')?.getAttribute('data-ok')).toBe('true');
+
+    // 超出 Run 冻结的单笔限额:文案变、提交禁用。
+    await flush(() => {
+      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={{ ...run, riskLimitsSnapshot: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 } }} account={account} summary={summary} positions={positions} onSubmit={vi.fn(async () => {})} />);
+    });
+    await flush(() => { change('order-qty', '3'); change('order-price', '100'); });
+    expect(inBody('[data-testid="order-risk"]')?.getAttribute('data-ok')).toBe('false');
+    expect(inBody('[data-testid="order-risk"]')?.textContent).toBe('trading.order.riskBlocked');
+    expect((inBody('[data-testid="order-place"]') as HTMLButtonElement).disabled).toBe(true);
 
     // 读不到数量/价格时是 —,不是 $0.00。
     await flush(() => { change('order-qty', 'abc'); });
     expect(inBody('[data-testid="order-value"]')?.textContent).toBe('—');
 
-    // 没有账户摘要时 Available 只能画 —。
+    // 没有账户摘要时 Available 与 Max 只能画 —。
     await flush(() => { view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={run} account={account} onSubmit={vi.fn(async () => {})} />); });
     expect(inBody('[data-testid="order-available"]')?.textContent).toBe('—');
-
-    // Run 冻结的限额快照优先于账户当前限额。
-    await flush(() => {
-      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={{ ...run, riskLimitsSnapshot: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 } }} account={account} summary={summary} onSubmit={vi.fn(async () => {})} />);
-    });
-    expect(inBody('[data-testid="order-limit"]')?.textContent).toBe('$250.00');
-
-    // 账户与 Run 都没有限额时同样画 —(不编一个默认值)。
-    await flush(() => {
-      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={run} account={{ ...account, limits: {} as never }} summary={summary} onSubmit={vi.fn(async () => {})} />);
-    });
-    expect(inBody('[data-testid="order-limit"]')?.textContent).toBe('—');
+    expect((inBody('[data-testid="order-qty-25"]') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
 
@@ -168,20 +187,20 @@ describe('ManualOrderDrawer', () => {
     const { view, onSubmit } = render();
     expect((inBody('[data-testid="order-instrument"]') as HTMLElement).tagName).toBe('INPUT');
     await flush(() => {
-      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={run} account={{ ...account, limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } }} summary={summary} onSubmit={onSubmit} />);
+      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={run} account={{ ...account, limits: { ...account.limits, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } }} summary={summary} onSubmit={onSubmit} />);
     });
     const select = inBody('[data-testid="order-instrument"]') as HTMLSelectElement;
     expect(select.tagName).toBe('SELECT');
     expect([...select.options].map((option) => option.value)).toEqual(['BTC/USDT', 'ETH/USDT']);
     expect(select.value).toBe('BTC/USDT');
 
-    await flush(() => { change('order-instrument', 'ETH/USDT'); (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
+    await flush(() => { change('order-instrument', 'ETH/USDT'); });
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ instrumentId: 'ETH/USDT' }));
     view.unmount();
   });
 
-  test('closes on Escape, backdrop, the close button and cancel — without acknowledging', async () => {
+  test('closes on Escape, backdrop, the close button and cancel', async () => {
     const onClose = vi.fn();
     const { view } = render({ onClose });
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
@@ -199,20 +218,6 @@ describe('ManualOrderDrawer', () => {
     // 抽屉内部点一下不该关闭(遮罩判定按 target === currentTarget)。
     await flush(() => { inBody('.dsh-invest-order-drawer')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
     expect(onClose).toHaveBeenCalledTimes(4);
-
-    // 取消以后风险门仍在:上次打开时勾过的 checkbox 也回到未勾选。
-    await flush(() => {
-      (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click();
-      view.rerender(<ManualOrderDrawer t={t} open={false} onClose={onClose} run={run} account={account} summary={summary} onSubmit={vi.fn(async () => {})} />);
-    });
-    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(onClose).toHaveBeenCalledTimes(4);
-    await flush(() => {
-      view.rerender(<ManualOrderDrawer t={t} open onClose={onClose} run={run} account={account} summary={summary} onSubmit={vi.fn(async () => {})} />);
-    });
-    expect(inBody('.dsh-invest-order-risk')).not.toBeNull();
-    expect((inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).checked).toBe(false);
-    expect((inBody('[data-testid="order-place"]') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
 
@@ -225,21 +230,18 @@ describe('ManualOrderDrawer', () => {
     expect(document.body.style.overflow).toBe('');
   });
 
-  test('shows a rejected submit inside the drawer and keeps the gate', async () => {
+  test('shows a rejected submit inside the drawer and keeps it open', async () => {
     const onClose = vi.fn();
     const { view } = render({ onClose, onSubmit: vi.fn(async () => { throw new Error('max-order-notional'); }) });
-    await flush(() => {
-      (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click();
-    });
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
     expect(inBody('.dsh-invest-trade-error')?.textContent).toBe('max-order-notional');
     expect(onClose).not.toHaveBeenCalled();
-    expect(inBody('.dsh-invest-order-risk')).not.toBeNull();
+    // 输入没丢:数量仍是提交前那个值。
+    expect((inBody('[data-testid="order-qty"]') as HTMLInputElement).value).toBe('0.01');
     view.unmount();
 
     // 拒绝的原因不是 Error 时也要有一句可读的话,而不是空字符串。
     const other = render({ onSubmit: vi.fn(async () => { throw 'offline'; }) });
-    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
     expect(inBody('.dsh-invest-trade-error')?.textContent).toBe('offline');
     other.view.unmount();
@@ -254,7 +256,6 @@ describe('ManualOrderDrawer', () => {
     let resolve: (() => void) | undefined;
     const onClose = vi.fn();
     const pending = render({ onClose, onSubmit: vi.fn(() => new Promise<void>((done) => { resolve = done; })) });
-    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
     expect((inBody('[data-testid="order-place"]') as HTMLButtonElement).disabled).toBe(true);
     await flush(() => { resolve?.(); });
@@ -264,15 +265,15 @@ describe('ManualOrderDrawer', () => {
 });
 
 /** 页面最小客户端:一个 running Run,足以进入 Run 页。 */
-function api(overrides: Record<string, unknown> = {}): TradingApi & { readRunJournal: ReturnType<typeof vi.fn> } {
+function api(overrides: Record<string, unknown> = {}): TradingApi & { readRunJournal: ReturnType<typeof vi.fn>; readState: ReturnType<typeof vi.fn> } {
   const readRunJournal = vi.fn(async () => ({ records: [], lastSeq: 0, badTail: false }));
-  const state = {
+  const readState = vi.fn(async () => ({
     accounts: { revision: 1, items: [account] },
     portfolios: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: 1 }] },
     runs: [run],
-  };
+  }));
   const client = {
-    async readState() { return state as never; },
+    readState,
     async listRiskPolicies() { return []; },
     async accountPositions() { return []; },
     async accountSummary() { return summary; },
@@ -283,7 +284,7 @@ function api(overrides: Record<string, unknown> = {}): TradingApi & { readRunJou
     async openOrders() { return []; },
     async placeOrder() { return {}; },
     ...overrides,
-  } as unknown as TradingApi & { readRunJournal: ReturnType<typeof vi.fn> };
+  } as unknown as TradingApi & { readRunJournal: ReturnType<typeof vi.fn>; readState: ReturnType<typeof vi.fn> };
   return client;
 }
 
@@ -294,27 +295,36 @@ async function openRun(view: ReturnType<typeof mount>): Promise<void> {
 }
 
 describe('TradingWorkspacePage + ManualOrderDrawer', () => {
-  test('the header button opens the portaled drawer and Escape gives focus back', async () => {
+  test('the first header click opens the risk dialog, confirm then opens the drawer', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await openRun(view);
     const header = view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement;
-    expect(header).not.toBeNull();
 
     await flush(() => { header.click(); });
-    expect(inBody('[role="dialog"]')).not.toBeNull();
-    expect(view.query('[role="dialog"]')).toBeNull();
-    // 打开时焦点进第一个字段,否则键盘用户要 Tab 穿过整页。
-    expect(document.activeElement?.getAttribute('data-testid')).toBe('order-instrument');
+    expect(inBody('.dsh-invest-manual-risk')).not.toBeNull();
+    expect(inBody('.dsh-invest-order-drawer')).toBeNull();
+    // 未勾选时「继续」禁用。
+    expect((inBody('[data-testid="manual-risk-continue"]') as HTMLButtonElement).disabled).toBe(true);
+
+    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
+    await flush(() => { (inBody('[data-testid="manual-risk-continue"]') as HTMLButtonElement).click(); });
+    expect(inBody('.dsh-invest-manual-risk')).toBeNull();
+    expect(inBody('[role="dialog"]')?.getAttribute('aria-label')).toBe('trading.order');
 
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(inBody('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(header);
+
+    // 同一个 Run 第二次点直接进抽屉,不再弹风险模态。
+    await flush(() => { header.click(); });
+    expect(inBody('.dsh-invest-manual-risk')).toBeNull();
+    expect(inBody('[role="dialog"]')?.getAttribute('aria-label')).toBe('trading.order');
     view.unmount();
   });
 
-  test('a placed order closes the drawer and refreshes the run facts', async () => {
-    const placeOrder = vi.fn(async () => ({}));
+  test('a placed order closes the drawer, refreshes facts and inserts a YOU decision', async () => {
+    const placeOrder = vi.fn(async (_input: unknown) => ({}));
     const client = api({ placeOrder });
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
@@ -322,18 +332,36 @@ describe('TradingWorkspacePage + ManualOrderDrawer', () => {
     const before = client.readRunJournal.mock.calls.length;
 
     await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
+    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
+    await flush(() => { (inBody('[data-testid="manual-risk-continue"]') as HTMLButtonElement).click(); });
     await flush(() => {
       change('order-qty', '2');
       change('order-price', '100');
-      (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click();
     });
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
 
-    expect(placeOrder).toHaveBeenCalledWith({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 2, limitPrice: 100 });
+    // 页面先给这笔单订一个 clientOrderId:日志要按它把 intent 标成「手动」。
+    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({
+      runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 2, limitPrice: 100,
+    }));
+    const placedInput = placeOrder.mock.calls[0]?.[0] as { clientOrderId?: string } | undefined;
+    expect(placedInput?.clientOrderId).toMatch(/^manual_/);
     expect(inBody('[role="dialog"]')).toBeNull();
-    // 成功提交后 facts 重新读一次(不是只改界面上的数字)。
-    expect(client.readRunJournal.mock.calls.length).toBe(before + 2);
+    // 成功提交后 facts 重新读一次(不是只改界面上的数字):transactions / events / audit 三份。
+    expect(client.readRunJournal.mock.calls.length).toBe(before + 3);
     expect(view.text()).toContain('trading.order.placed');
+    // feed 顶部多一条「你」的决策,并计入决策数。
+    const you = view.query('[data-author="you"]');
+    expect(you).not.toBeNull();
+    expect(you!.textContent).toContain('trading.feed.manual.reason');
+    expect(you!.textContent).toContain('trading.feed.manual.notified');
+    expect(view.query('[data-testid="feed-tab-decisions"] .dsh-invest-run-tab-count')?.textContent).toBe('1');
+    view.unmount();
+  });
+
+  test('shows an unknown fee on a non-paper account instead of zero', async () => {
+    const { view } = render({ account: { ...account, mode: 'testnet' } });
+    expect(inBody('[data-testid="order-fee"]')?.textContent).toBe('—');
     view.unmount();
   });
 });

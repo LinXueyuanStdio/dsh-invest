@@ -5,11 +5,13 @@
  * {@link InvestPageProps} 那三个东西(翻译、双语读取、偏好),它完全不知道
  * 宿主服务长什么样。宿主契约的知情面因此收窄到这一个文件。
  *
- * ## 有壳 / 没壳
+ * ## 有壳 / 没壳 / 固定页面
  *
  * 页面级 `apply` 会挂一个 {@link Shell};有壳时正文画当前路径的页面,并且只有
  * **真的页面组件**挂载后才回报 ready。没有壳(apply 没跑、或壳已卸载)时保持旧行为:
  * 直接画静态 `InvestPage` —— 这是 fail open:连接问题不该让整个 tab 变成空白。
+ * 传了 `page` 的 tab(投资策略)只画那一个页面:它不参与壳的路径路由,也不回报 ready,
+ * 于是两个 tab 各自停在自己的页面上。
  *
  * @module dsh-invest/client/components/invest-tab
  */
@@ -45,6 +47,14 @@ export interface InvestTabProps extends TabSessionProps {
   localeSource: LocaleSource;
   /** 偏好 store。 */
   settings: InvestSettingsStore;
+  /**
+   * 固定页面:给了就不走壳的路径路由。
+   *
+   * 投资策略 tab 用它 —— 那边要的是**一直**画交易工作区,而壳的路径是页面级单例,
+   * 两个 tab 共用一个路径就会互相把对方切走(这正是「交易页退不回图表」的成因)。
+   * 页面只拿 `t` / `locale`,与 `ShellBody` 传给路径页面的入参同形。
+   */
+  page?: ComponentType<{ t: Translate; locale?: LocaleId }>;
 }
 
 /** 非空字符串收窄:空串/非字符串一律视为「没有」。 */
@@ -92,6 +102,7 @@ function selectedSession(useSession: SessionSelectorLike | undefined): SelectedS
 export function InvestTab({
   localeSource,
   settings,
+  page,
   sessionId,
   useSession,
 }: InvestTabProps): ReactElement {
@@ -116,9 +127,11 @@ export function InvestTab({
   shell?.bindSession({ sessionId: currentSessionId, workspace: selected.workspace });
   return (
     <InvestErrorBoundary t={kit.t}>
-      {shell === undefined
-        ? <InvestPage t={kit.t} text={kit.text} settings={settings} />
-        : <ShellBody shell={shell} t={kit.t} locale={kit.locale} />}
+      {page !== undefined
+        ? createElement(page, { t: kit.t, locale: kit.locale })
+        : shell === undefined
+          ? <InvestPage t={kit.t} text={kit.text} settings={settings} />
+          : <ShellBody shell={shell} t={kit.t} locale={kit.locale} />}
     </InvestErrorBoundary>
   );
 }

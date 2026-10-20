@@ -99,6 +99,12 @@ export interface Portfolio {
   readonly tags?: readonly string[];
   /** 声明的数据源；缺省时由账户推导（见 `listStrategies`）。 */
   readonly sourceIds?: readonly string[];
+  /**
+   * 策略级风控模式与硬上限。缺省时回落到「最新 Run / 账户」的既有口径 ——
+   * 旧 Portfolio 文件没有这两个字段,读成「没写」而不是「默认自主」。
+   */
+  readonly riskMode?: RiskMode;
+  readonly riskLimits?: RiskLimits;
   readonly accountIds: readonly string[];
   readonly activeAccountId?: string;
   readonly activeRunId?: string;

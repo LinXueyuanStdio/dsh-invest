@@ -218,6 +218,39 @@ describe('trading routes', () => {
     await expect(call('/trading/portfolios/pf1/strategy', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
 
+  it('persists strategy-level risk config and freezes it into a run', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    const created = await call('/trading/portfolios', {
+      method: 'POST',
+      body: {
+        id: 'pf-risk', name: 'Risk', slug: 'risk', accountIds: ['a1'], baseRevision: 0,
+        riskMode: 'human-approval',
+        riskLimits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['BTC/USDT'] },
+      },
+    });
+    expect(created).toMatchObject({
+      status: 200,
+      body: { value: { riskMode: 'human-approval', riskLimits: { maxOrderNotional: 250 } } },
+    });
+
+    const run = await call('/trading/runs', {
+      method: 'POST',
+      body: {
+        portfolioId: 'pf-risk', accountId: 'a1', name: 'Risk run',
+        riskMode: 'human-approval',
+        riskLimits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 },
+      },
+    });
+    expect(run).toMatchObject({
+      status: 200,
+      body: { run: { riskMode: 'human-approval', riskLimitsSnapshot: { maxOrderNotional: 250 } } },
+    });
+    // 策略级风控真的落盘:重读 state 仍然在。
+    const state = await call('/trading/state');
+    const portfolio = (state.body.portfolios.items as Array<Record<string, unknown>>).find((item) => item['id'] === 'pf-risk');
+    expect(portfolio).toMatchObject({ riskMode: 'human-approval', riskLimits: { maxOrderNotional: 250 } });
+  });
+
   it('creates account, portfolio, run, starts and places an order', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: '主组合', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });

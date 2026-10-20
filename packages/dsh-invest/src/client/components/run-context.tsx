@@ -12,7 +12,7 @@
  * @module dsh-invest/client/components/run-context
  */
 
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { StatusPill } from './status-pill.tsx';
@@ -30,6 +30,15 @@ export interface RunContextProps {
   readonly path?: string;
   /** 启动时间(ms);没有就是 `—`。 */
   readonly startedAt?: number;
+  /** 执行/回测引擎的人话名字;拿不到就是 `—`(界面不画引擎标识符)。 */
+  readonly engine?: string;
+  /**
+   * 控制组(Reconcile / Pause / Kill switch)画在身份卡**内部**。
+   *
+   * 放这里而不是 Header:这三个动作属于「这条 Run 的当前状态」,和名称/路径是同一
+   * 张卡片的内容(输入 44);页面只负责按钮的 disabled 与回调。
+   */
+  readonly children?: ReactNode;
 }
 
 /**
@@ -50,7 +59,7 @@ function stampOf(ms: number | undefined): string {
  * @param props - 见 {@link RunContextProps}。
  * @returns 头部身份区。
  */
-export function RunContext({ t, run, account, path, startedAt }: RunContextProps): ReactElement {
+export function RunContext({ t, run, account, path, startedAt, engine, children }: RunContextProps): ReactElement {
   return (
     <section className="dsh-invest-run-context" data-status={run.status}>
       <div className="dsh-invest-run-ident">
@@ -68,10 +77,11 @@ export function RunContext({ t, run, account, path, startedAt }: RunContextProps
             {path === undefined ? null : <span className="dsh-invest-run-path">{path}</span>}
             <span>{t('trading.run.startedAt', { at: stampOf(startedAt) })}</span>
             <span>{t('trading.run.meta.account', { account: account ?? MISSING })}</span>
-            <span>{t('trading.run.meta.engine', { engine: MISSING })}</span>
+            <span>{t('trading.run.meta.engine', { engine: engine ?? MISSING })}</span>
           </div>
         </div>
       </div>
+      {children === undefined ? null : <div className="dsh-invest-run-controls">{children}</div>}
     </section>
   );
 }

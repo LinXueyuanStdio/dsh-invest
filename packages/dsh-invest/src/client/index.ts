@@ -34,14 +34,14 @@
 
 import { createElement, type ReactElement } from 'react';
 import { BUILD_STAMP } from '../shared/about.ts';
+import type { LocaleId } from '../shared/locale.ts';
 import { ChartPage } from './components/chart-page.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
-import { ActivityPage } from './components/activity-page.tsx';
-import { InvestTab } from './components/invest-tab.tsx';
+import { InvestTab, type InvestTabProps } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
-import { NAMESPACE, TAB_ID } from './constants.ts';
+import { NAMESPACE, STRATEGY_TAB_ID, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
-import { DICT_EN, DICT_ZH } from './i18n.ts';
+import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { createInvestWorkbenchService } from './invest/service.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';
@@ -75,7 +75,7 @@ const TITLE_SLOT = 'sidebar.right.pane.tab.title';
  */
 const WINDOW_LAYER_ID = 'dsh-invest.windows';
 
-export { NAMESPACE, TAB_ID } from './constants.ts';
+export { NAMESPACE, STRATEGY_TAB_ID, TAB_ID } from './constants.ts';
 
 /**
  * 浏览器半入口。
@@ -93,7 +93,7 @@ export function apply(ctx: ClientCtx): void {
     return;
   }
   // 二次挂载守卫(见文件头)。失败开放:探测失误只会导致重复注册,不会导致不注册。
-  if (entrySeated(ctx, BODY_SLOT, TAB_ID)) {
+  if (entrySeated(ctx, BODY_SLOT, TAB_ID) || entrySeated(ctx, BODY_SLOT, STRATEGY_TAB_ID)) {
     console.info('[dsh-invest] 本页已经挂载过本插件,跳过重复注册。');
     return;
   }
@@ -116,7 +116,6 @@ export function apply(ctx: ClientCtx): void {
    */
   shell.setPage('chart', ChartPage);
   shell.setPage('portfolio', TradingWorkspacePage);
-  shell.setPage('activity', ActivityPage);
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
 
   const localeSource = createLocaleSource();
@@ -222,7 +221,8 @@ export function apply(ctx: ClientCtx): void {
   });
 
   /*
-   * tab 类型 + 正文 + 标题。
+   * tab 类型 + 正文 + 标题。两个页面各注册一份:投资(图表/活动的壳)与投资策略
+   * (交易工作区)。
    *
    * 回调体必须**幂等**:服务重新出现时 cordis 可能再调一次,而上一次的 disposer
    * 未必已经跑。所以在注册正文之前再读一次账本 —— 只靠 apply 开头那一次不够。
@@ -233,57 +233,101 @@ export function apply(ctx: ClientCtx): void {
       console.warn('[dsh-invest] sidebarRightTabs 到了但形状不符(没有 register),跳过 tab 注册。');
       return;
     }
-    if (entrySeated(ctx, BODY_SLOT, TAB_ID)) return;
+    if (entrySeated(ctx, BODY_SLOT, TAB_ID) || entrySeated(ctx, BODY_SLOT, STRATEGY_TAB_ID)) return;
 
-    const title = (): string => translateWith(localeSource, NAMESPACE, 'tab.invest');
-    const description = (): string => translateWith(localeSource, NAMESPACE, 'sidebar.guideDescription');
+    /** 文案 key → 每次都按当前语言求值的标题函数(宿主会在语言切换后重新取)。 */
+    const textOf = (key: string): (() => string) => () => translateWith(localeSource, NAMESPACE, key);
 
-    const disposeType = tabs.register({
-      id: TAB_ID,
-      kind: TAB_ID,
-      priority: 'extension',
-      title,
-      guide: [{
-        order: 60,
-        title,
-        description,
-        icon: (props: { size?: number }) => investIcon(props?.size ?? 16),
-      }],
-    });
-
-    /*
-     * 正文组件收下宿主的会话标准 props(`sessionId` / `useSession`)并原样传给
-     * `InvestTab` —— 它据此把会话 id 放进请求头,Host 才能选中这个会话的工作区。
-     * props 在测试/旧宿主里可能整个缺席,所以参数是可选的。
-     */
-    const disposeBody = slots.inject(BODY_SLOT, () => slots.register(
-      { name: BODY_SLOT, key: TAB_ID, locale: NAMESPACE },
-      (props?: TabSessionProps) => createElement(InvestTab, {
-        localeSource,
-        settings,
-        sessionId: props?.sessionId,
-        useSession: props?.useSession,
-      }),
-    ));
-
-    /*
-     * chip 上的图标 + 名字走**标题席位**,不是类型定义。
+    /**
+     * 注册一个页面 tab:类型 + 正文席位 + 标题席位。
      *
-     * 类型注册的字段里没有 `icon`(`icon` 只存在于 `guide` 的条目上,给胶囊用);
-     * chip 的呈现归 `sidebar.right.pane.tab.title` 这一席。不注册这一席时,
-     * 宿主用的是打开时捕获的纯文本标题 —— 能用,但没有图标。
+     * 三件必须绑在**同一个 id** 上:类型 id 是正文/标题席位 key 的查找键,换一个
+     * 就对不上宿主打开的那个 tab。
+     * @param spec - id、文案 key、guide 排序、图标与可选的固定页面。
+     * @returns 撤掉这三处注册的 disposer。
      */
-    const disposeTitle = slots.inject(TITLE_SLOT, () => slots.register(
-      { name: TITLE_SLOT, key: TAB_ID },
-      () => InvestTabTitle(localeSource),
-    ));
+    const registerPageTab = (spec: {
+      id: string;
+      titleKey: string;
+      descriptionKey: string;
+      order: number;
+      icon: (props: { size?: number }) => ReactElement;
+      page?: InvestTabProps['page'];
+    }): (() => void) => {
+      const disposeType = tabs.register({
+        id: spec.id,
+        kind: spec.id,
+        priority: 'extension',
+        title: textOf(spec.titleKey),
+        guide: [{
+          order: spec.order,
+          title: textOf(spec.titleKey),
+          description: textOf(spec.descriptionKey),
+          icon: spec.icon,
+        }],
+      });
 
-    console.info(`[dsh-invest] 右侧栏 tab 已注册 (${TAB_ID},build ${BUILD_STAMP} UTC)`);
+      /*
+       * 正文组件收下宿主的会话标准 props(`sessionId` / `useSession`)并原样传给
+       * `InvestTab` —— 它据此把会话 id 放进请求头,Host 才能选中这个会话的工作区。
+       * props 在测试/旧宿主里可能整个缺席,所以参数是可选的。
+       */
+      const disposeBody = slots.inject(BODY_SLOT, () => slots.register(
+        { name: BODY_SLOT, key: spec.id, locale: NAMESPACE },
+        (props?: TabSessionProps) => createElement(InvestTab, {
+          localeSource,
+          settings,
+          sessionId: props?.sessionId,
+          useSession: props?.useSession,
+          ...(spec.page === undefined ? {} : { page: spec.page }),
+        }),
+      ));
+
+      /*
+       * chip 上的图标 + 名字走**标题席位**,不是类型定义。
+       *
+       * 类型注册的字段里没有 `icon`(`icon` 只存在于 `guide` 的条目上,给胶囊用);
+       * chip 的呈现归 `sidebar.right.pane.tab.title` 这一席。不注册这一席时,
+       * 宿主用的是打开时捕获的纯文本标题 —— 能用,但没有图标。
+       */
+      const disposeTitle = slots.inject(TITLE_SLOT, () => slots.register(
+        { name: TITLE_SLOT, key: spec.id },
+        () => InvestTabTitle(localeSource, spec.titleKey, spec.icon({ size: 16 })),
+      ));
+
+      return () => {
+        disposeTitle();
+        disposeBody();
+        disposeType();
+      };
+    };
+
+    const disposers = [
+      registerPageTab({
+        id: TAB_ID,
+        titleKey: 'tab.invest',
+        descriptionKey: 'sidebar.guideDescription',
+        order: 60,
+        icon: (props) => investIcon(props?.size ?? 16),
+      }),
+      /*
+       * 交易工作区**自己的** tab:图表页右上角那个按钮打开它,而不是把当前 tab 的
+       * 路径切到 portfolio —— 路径是页面级单例,切过去就没有「回到图表」的入口。
+       */
+      registerPageTab({
+        id: STRATEGY_TAB_ID,
+        titleKey: 'tab.strategy',
+        descriptionKey: 'sidebar.guideStrategyDescription',
+        order: 61,
+        icon: (props) => walletIcon(props?.size ?? 16),
+        page: TradingWorkspacePage,
+      }),
+    ];
+
+    console.info(`[dsh-invest] 右侧栏 tab 已注册 (${TAB_ID}, ${STRATEGY_TAB_ID}, build ${BUILD_STAMP} UTC)`);
 
     return () => {
-      disposeTitle();
-      disposeBody();
-      disposeType();
+      for (const dispose of disposers) dispose();
     };
   });
 }
@@ -291,15 +335,17 @@ export function apply(ctx: ClientCtx): void {
 /**
  * chip 上的标题:图标 + 名字。
  * @param localeSource - 语言面持有者(标题跟随语言)。
+ * @param titleKey - 标题的字典 key(两个 tab 各一个)。
+ * @param icon - 行内图标元素(与 guide 条目同一个图标)。
  * @returns 标题节点。
  */
-function InvestTabTitle(localeSource: LocaleSource): ReactElement {
+function InvestTabTitle(localeSource: LocaleSource, titleKey: string, icon: ReactElement): ReactElement {
   return createElement('span', {
     className: 'dsh-invest-tab-title',
     style: { color: 'var(--dsw-alias-label-tertiary)', display: 'flex', flex: 'none', gap: '6px' },
   },
-  investIcon(16),
-  translateWith(localeSource, NAMESPACE, 'tab.invest'));
+  icon,
+  translateWith(localeSource, NAMESPACE, titleKey));
 }
 
 /**
@@ -332,5 +378,37 @@ function investIcon(size: number): ReactElement {
     strokeWidth: 1.5,
     strokeLinecap: 'round',
     strokeLinejoin: 'round',
+  }));
+}
+
+/**
+ * 钱夹图标(投资策略 tab 用),行内 SVG。
+ *
+ * 与图表页右上角那个按钮的 lucide `Wallet` 同形,于是「按钮 → 新 tab」在视觉上
+ * 是同一件东西。
+ * @param size - 边长(像素)。
+ * @returns SVG 元素。
+ */
+function walletIcon(size: number): ReactElement {
+  return createElement('svg', {
+    width: size,
+    height: size,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    'aria-hidden': 'true',
+    style: { flex: 'none' },
+  },
+  createElement('rect', {
+    x: 1.5,
+    y: 3.5,
+    width: 13,
+    height: 9,
+    rx: 1.5,
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+  }),
+  createElement('path', {
+    d: 'M10 7h4v2h-4z',
+    fill: 'currentColor',
   }));
 }

@@ -11,6 +11,7 @@
  * @module dsh-invest/client/trading-format
  */
 
+import type { Translate } from './i18n.ts';
 import type { TradingRun } from '../shared/trading/index.ts';
 
 /** 缺失指标的占位符(设计稿用破折号,不用 0)。 */
@@ -202,4 +203,19 @@ const RUN_TONES: Readonly<Record<TradingRun['status'], RunTone>> = {
  */
 export function runTone(status: TradingRun['status']): RunTone {
   return RUN_TONES[status];
+}
+
+/**
+ * 数据源 id → 人能读的 label。
+ *
+ * 界面不出现 `ctx.*` 或 `BINANCE_TESTNET` 这类标识符(输入 74);未知 id 原样返回,
+ * 不猜一个看起来像官方名字的字符串。
+ * @param t - 翻译函数。
+ * @param id - 数据源 id(大小写与连字符都容错)。
+ * @returns 例如 `Binance`、`Binance 测试网`。
+ */
+export function sourceLabel(t: Translate, id: string): string {
+  const key = `trading.source.${id.trim().toLowerCase()}`;
+  const label = t(key);
+  return label === key ? id.toUpperCase() : label;
 }

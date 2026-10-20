@@ -610,6 +610,12 @@ const platformModules = {
     IconCloseOutlineRegular: (props) => ({
       kind: 'icon', type: 'IconCloseOutlineRegular', props: props ?? {},
     }),
+    /*
+     * 模态面:本脚本不装渲染器,`Modal` 只作为「模块里有这个导出」存在;
+     * 真身上的遮罩/焦点/Esc 语义不进这一层(它要 React 渲染器,见 tests/client)。
+     */
+    Modal: (props) => ({ kind: 'modal', type: 'Modal', props: props ?? {} }),
+    useModalLayer: () => { /* 只在渲染期起作用 */ },
   },
 };
 const requireShim = (spec) => {
@@ -748,7 +754,7 @@ const tabTypesAfterFirstApply = tabTypes.length;
   );
 }
 
-check(tabTypesAfterFirstApply === 1, '注册了 1 个 tab 类型', String(tabTypesAfterFirstApply));
+check(tabTypesAfterFirstApply === 2, '注册了 2 个 tab 类型(投资 + 投资策略)', String(tabTypesAfterFirstApply));
 check(tabTypes[0]?.id === 'dsh-invest', 'tab id 是 dsh-invest', String(tabTypes[0]?.id));
 check(tabTypes[0]?.kind === 'dsh-invest', 'tab kind 是 dsh-invest', String(tabTypes[0]?.kind));
 check(tabTypes[0]?.priority === 'extension', 'tab priority 是 extension');
@@ -761,45 +767,53 @@ check(
 );
 check(Array.isArray(tabTypes[0]?.guide) && tabTypes[0].guide.length === 1, 'guide 有 1 条');
 
-// guide 里的图标必须真的能渲染(写错就是胶囊上一个空位)
-const icon = tabTypes[0]?.guide?.[0]?.icon;
-let iconEl = null;
-try {
-  iconEl = icon?.({ size: 16 });
-} catch (error) {
-  iconEl = error;
-}
-check(iconEl?.type === 'svg', 'guide 图标返回 svg 元素', String(iconEl?.type ?? iconEl));
+// 第二个 tab:投资策略(交易工作区)。
+const strategyType = tabTypes.find((one) => one.id === 'dsh-invest-strategy');
+check(strategyType !== undefined, '注册了投资策略 tab(dsh-invest-strategy)', String(strategyType?.id));
+check(strategyType?.kind === 'dsh-invest-strategy', '投资策略 tab kind 是 dsh-invest-strategy', String(strategyType?.kind));
+check(strategyType?.title?.() === 'Strategy', '投资策略 tab 显示名回退到默认语言字典(Strategy)', String(strategyType?.title?.()));
+check(
+  strategyType?.guide?.[0]?.description?.() === 'Manage investment strategies, runs and orders.',
+  '投资策略 tab 的 guide 描述非空(本地回退字典)',
+  String(strategyType?.guide?.[0]?.description?.()),
+);
 
-// 正文席位 + 标题席位
-check(
-  seats['sidebar.right.pane.tab']?.spec?.key === 'dsh-invest',
-  '正文席位 key 是 dsh-invest',
-  String(seats['sidebar.right.pane.tab']?.spec?.key),
-);
-check(
-  seats['sidebar.right.pane.tab']?.spec?.locale === 'dsh-invest',
-  '正文席位声明了字典命名空间(框架据此合成 t 席位)',
-  String(seats['sidebar.right.pane.tab']?.spec?.locale),
-);
-check(
-  seats['sidebar.right.pane.tab.title']?.spec?.key === 'dsh-invest',
-  '标题席位 key 是 dsh-invest',
-  String(seats['sidebar.right.pane.tab.title']?.spec?.key),
-);
+// guide 里的图标必须真的能渲染(写错就是胶囊上一个空位)。两个 tab 各一条。
+for (const [index, type] of tabTypes.entries()) {
+  const icon = type?.guide?.[0]?.icon;
+  let iconEl = null;
+  try {
+    iconEl = icon?.({ size: 16 });
+  } catch (error) {
+    iconEl = error;
+  }
+  check(iconEl?.type === 'svg', `第 ${index + 1} 个 tab 的 guide 图标返回 svg 元素`, String(iconEl?.type ?? iconEl));
+}
+
+// 正文席位 + 标题席位:两个 tab 共用席位名,按 key 分开。
+const seatWithKey = (name, key) => (ledger.get(name) ?? []).find((one) => one.options.key === key);
+for (const key of ['dsh-invest', 'dsh-invest-strategy']) {
+  check(seatWithKey('sidebar.right.pane.tab', key) !== undefined, `正文席位 key 是 ${key}`, key);
+  check(
+    seatWithKey('sidebar.right.pane.tab', key)?.options.locale === 'dsh-invest',
+    `正文席位 ${key} 声明了字典命名空间(框架据此合成 t 席位)`,
+    String(seatWithKey('sidebar.right.pane.tab', key)?.options.locale),
+  );
+  check(seatWithKey('sidebar.right.pane.tab.title', key) !== undefined, `标题席位 key 是 ${key}`, key);
+}
 
 /*
  * 正文/标题组件只做**结构**检查:它们调用 React hooks,必须由真的渲染器执行
  * (钩子在真实渲染之外调用会抛错,而那正是这一层替身环境的结构性限制)。
  * 真渲染、语言切换、偏好开关、错误边界全部由 vitest 的 jsdom 用例覆盖 —— 见 tests/client/。
  */
-for (const [seat, label] of [['sidebar.right.pane.tab', '正文'], ['sidebar.right.pane.tab.title', '标题']]) {
-  check(typeof seats[seat]?.component === 'function', `${label}席位拿到的是组件函数`);
+for (const key of ['dsh-invest', 'dsh-invest-strategy']) {
+  const body = seatWithKey('sidebar.right.pane.tab', key)?.component;
+  const title = seatWithKey('sidebar.right.pane.tab.title', key)?.component;
+  check(typeof body === 'function', `正文席位拿到的是组件函数(${key})`, typeof body);
+  check(typeof title === 'function', `标题席位拿到的是组件函数(${key})`, typeof title);
+  check(body !== title, `正文与标题是两个不同的组件(${key})`, `${String(body)} vs ${String(title)}`);
 }
-check(
-  seats['sidebar.right.pane.tab']?.component !== seats['sidebar.right.pane.tab.title']?.component,
-  '正文与标题是两个不同的组件',
-);
 
 
 // ---------- 跨包产物与清单 ----------

@@ -35,23 +35,32 @@ test.describe('US-6 策略工作区壳', () => {
      * 平移,让最右的 Last/动作列仍落在侧栏(也就是视口)里。
      */
     const fitPanel = async (width: number): Promise<number> => {
-      // container-type: inline-size 量的是**内容盒**,而 clientWidth 含 padding。
-      const parentWidth = await tradeRoot.evaluate((root) => {
-        const parent = root.parentElement;
-        if (parent === null) return 0;
-        const style = getComputedStyle(parent);
-        return parent.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
-      });
-      const left = Math.min(0, parentWidth - width);
-      await tradeRoot.evaluate((root, args) => {
+      // 先按目标宽度摆好、left 归零,量出它自然的横坐标;窄视口下侧栏会变成
+      // 覆盖层,parent 的 clientWidth 是 0,这时只能用视口宽兜底。
+      await tradeRoot.evaluate((root, target) => {
         const element = root as HTMLElement;
-        element.style.width = `${args.width}px`;
+        element.style.width = `${target}px`;
         element.style.maxWidth = 'none';
         element.style.position = 'relative';
-        element.style.left = `${args.left}px`;
+        element.style.left = '0px';
         element.style.transform = '';
         element.style.transformOrigin = '';
-      }, { width, left });
+      }, width);
+      await page.waitForTimeout(100);
+      const left = await tradeRoot.evaluate((root, target) => {
+        const element = root as HTMLElement;
+        const parent = element.parentElement;
+        const style = parent === null ? null : getComputedStyle(parent);
+        const parentWidth = parent === null || style === null
+          ? 0
+          : parent.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+        const available = parentWidth > 0 ? parentWidth : window.innerWidth;
+        // 只向左移,保证右边缘(Last / 动作列)留在视口里。
+        return Math.min(0, available - target - element.getBoundingClientRect().x);
+      }, width);
+      await tradeRoot.evaluate((root, nextLeft) => {
+        (root as HTMLElement).style.left = `${nextLeft}px`;
+      }, left);
       await page.waitForTimeout(250);
       return tradeRoot.evaluate((root) => {
         const element = root as HTMLElement;
@@ -196,9 +205,10 @@ test.describe('US-6 策略工作区壳', () => {
     const runRoot = page.locator('.dsh-invest-trade-root');
     await expect(runRoot).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('trading-manual-order')).toBeVisible();
-    // 风控策略标题只有一组真 key;旧稿里的 trading.risk.policies 不该被渲染。
+    // Run 页不再画 Risk 卡片(输入 52):风控模式留在身份条里,不要断言已删掉的标题。
     await expect(page.locator('body')).not.toContainText('trading.risk.policies');
-    await expect(runRoot).toContainText(/Active risk policies|生效的风控策略/);
+    await expect(runRoot).toContainText(/Autonomous|自主/);
+    await expect(runRoot).not.toContainText(/Active risk policies|生效的风控策略/);
     await page.screenshot({ path: testInfo.outputPath('us6-run-status.png'), fullPage: true });
 
     /*
@@ -209,6 +219,13 @@ test.describe('US-6 策略工作区壳', () => {
     await page.waitForTimeout(250);
     const viewport = page.viewportSize()!;
     await page.getByTestId('trading-manual-order').click();
+    // 第一次手动下单先出独立风险模态;确认后抽屉才出现。
+    const risk = page.locator('.dsh-invest-manual-risk');
+    if (await risk.isVisible().catch(() => false)) {
+      await page.getByTestId('manual-risk-ack').check();
+      await page.getByTestId('manual-risk-continue').click();
+      await expect(risk).toBeHidden();
+    }
     await expect(page.getByTestId('order-instrument')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('order-place')).toBeDisabled();
     const drawerOverlay = page.locator('.dsh-invest-order-drawer-overlay');

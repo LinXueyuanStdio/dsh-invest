@@ -1,5 +1,14 @@
+/**
+ * 运行新实例弹窗(M2)。
+ *
+ * 两个判据各占一半:live 默认、账户只读来自策略;backtest 校验策略自身配置、
+ * 费用/滑点只读且可重算、时间范围随请求发给行情层。
+ *
+ * @module tests/client/run-launcher
+ */
+
 import type { ReactElement } from 'react';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { RunLauncher } from '../../src/client/components/run-launcher.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
@@ -20,8 +29,12 @@ function mountDialog(element: ReactElement) {
     text: (): string => document.body.textContent ?? '',
     query: (selector: string): Element | null => document.body.querySelector(selector),
     queryAll: (selector: string): Element[] => [...document.body.querySelectorAll(selector)],
+    rerender: (next: ReactElement): void => { view.rerender(next); },
   };
 }
+
+/* 失败时 portal 会留在 body 里,下一条用例读到上一条的节点。 */
+afterEach(() => { document.body.innerHTML = ''; });
 
 const t = (key: string): string => key;
 
@@ -38,7 +51,7 @@ const RESULT = {
 function account(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
-    limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskMode: 'autonomous', riskPolicyIds: [],
+    limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 }, defaultRiskMode: 'autonomous', riskPolicyIds: [],
     createdAt: 1, updatedAt: 1,
     ...overrides,
   };
@@ -65,17 +78,27 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
   } as unknown as TradingApi;
 }
 
+/** 切到回测面板;默认是 live(输入 66)。 */
+async function toBacktest(view: ReturnType<typeof mountDialog>): Promise<void> {
+  await flush(() => { (view.query('[data-mode="backtest"]') as HTMLButtonElement).click(); });
+}
+
+/** 只填写受控输入。 */
+function setInput(element: HTMLInputElement | HTMLSelectElement, value: string): void {
+  const proto = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value);
+  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+}
+
 describe('RunLauncher', () => {
-  test('portals the dialog to document.body and starts in backtest mode', async () => {
-    // 交易页根是 container-type 容器,它因此成了 fixed 后代的包含块:
-    // 遮罩留在树里就只能盖住侧栏那一栏。
-    const view = mount(<RunLauncher t={t} api={api()} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
+  test('portals the dialog to document.body and starts in live mode', async () => {
+    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    expect(view.container.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    // 默认回测:用户故事 7 的入口靠这一条保持可用。
-    expect(document.body.querySelector('[data-mode="backtest"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(document.body.querySelector('[data-mode="live"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(view.query('[role="dialog"]')).not.toBeNull();
+    // 默认停在实时/模拟盘;回测是显式选择,不是默认(输入 66)。
+    expect(view.query('[data-mode="live"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(view.query('[data-mode="backtest"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(view.query('.dsh-invest-backtest-form')).toBeNull();
     view.unmount();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -89,39 +112,24 @@ describe('RunLauncher', () => {
     view.unmount();
   });
 
-  test('honours the mode prop as the initial mode', async () => {    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf()} mode="live" onClose={vi.fn()} onStarted={vi.fn()} />);
-    await flush(() => {});
-    expect(view.query('[data-mode="live"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(view.query('.dsh-invest-run-accounts')).not.toBeNull();
-    expect(view.query('.dsh-invest-backtest-form')).toBeNull();
-    view.unmount();
-  });
-
-  test('switches to live, picks an account and starts the created run', async () => {
+  test('shows the strategy accounts read-only and starts a paper run without a confirmation', async () => {
     const createRun = vi.fn(async () => ({ id: 'run-new' }));
     const startRun = vi.fn(async () => ({ id: 'run-new' }));
     const onStarted = vi.fn();
     const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
-    // 回测面板先出现;切到 live 后只剩账户 chips。
-    expect(view.query('.dsh-invest-backtest-form')).not.toBeNull();
-    await flush(() => { (view.query('[data-mode="live"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-mode="live"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(view.query('.dsh-invest-backtest-form')).toBeNull();
+    // 账户来自策略配置:两枚 chips,第一枚是实际执行账户,没有可点的选择按钮。
     expect(view.queryAll('.dsh-invest-run-account')).toHaveLength(2);
-    expect(view.query('[data-account="a1"]')?.getAttribute('aria-pressed')).toBe('true');
-    // paper / testnet 不需要实盘确认:勾选框根本不出现。
+    expect(view.query('[data-account="a1"]')?.getAttribute('data-active')).toBe('true');
+    expect(view.text()).toContain('trading.run.accountFromStrategy');
+    // paper 不需要实盘确认。
     expect(view.query('[data-testid="run-live-approval"]')).toBeNull();
     // live 的校验只有账户这一项:实盘不需要回测引擎。
     expect(view.query('[data-check="engine"]')).toBeNull();
     expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
 
-    await flush(() => { (view.query('[data-account="a2"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-account="a2"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(view.query('[data-account="a1"]')?.getAttribute('aria-pressed')).toBe('false');
-
     await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
-    expect(createRun).toHaveBeenCalledWith({ portfolioId: 'p1', accountId: 'a2', name: 'Main · Run 1', riskMode: 'human-approval' });
+    expect(createRun).toHaveBeenCalledWith({ portfolioId: 'p1', accountId: 'a1', name: 'Main · Run 1', riskMode: 'autonomous' });
     expect(startRun).toHaveBeenCalledWith('run-new');
     expect(onStarted).toHaveBeenCalledWith('run-new');
     view.unmount();
@@ -136,16 +144,15 @@ describe('RunLauncher', () => {
     const startRun = vi.fn(async () => ({ id: 'run-live' }));
     const onStarted = vi.fn();
     const live = strategyOf({ accounts: [account({ id: 'lv', label: 'Live', mode: 'live', defaultRiskMode: 'autonomous' })] });
-    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={live} mode="live" onClose={vi.fn()} onStarted={onStarted} />);
+    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={live} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
     const start = view.query('.dsh-invest-run-start') as HTMLButtonElement;
     expect(view.query('[data-testid="run-live-approval"]')).not.toBeNull();
     expect(view.text()).toContain('trading.run.confirmLive');
-    // 没勾选:按钮禁用,点了也不该建出一条 Run。
     expect(start.disabled).toBe(true);
+    expect(view.query('[data-testid="run-disabled-reason"]')?.textContent).toBe('trading.run.confirmLive');
     await flush(() => { start.click(); });
     expect(createRun).not.toHaveBeenCalled();
-    expect(startRun).not.toHaveBeenCalled();
 
     await flush(() => { (view.query('[data-testid="run-live-approval"]') as HTMLInputElement).click(); });
     expect(start.disabled).toBe(false);
@@ -160,7 +167,6 @@ describe('RunLauncher', () => {
     const onStarted = vi.fn();
     const createFailed = mountDialog(<RunLauncher t={t} api={api({ async createRun() { throw new Error('create down'); } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
-    await flush(() => { (createFailed.query('[data-mode="live"]') as HTMLButtonElement).click(); });
     await flush(() => { (createFailed.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(createFailed.text()).toContain('create down');
     expect(createFailed.query('[role="dialog"]')).not.toBeNull();
@@ -169,7 +175,6 @@ describe('RunLauncher', () => {
 
     const startFailed = mountDialog(<RunLauncher t={t} api={api({ async startRun() { throw 'start down'; } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
-    await flush(() => { (startFailed.query('[data-mode="live"]') as HTMLButtonElement).click(); });
     await flush(() => { (startFailed.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(startFailed.text()).toContain('start down');
     expect(startFailed.query('[role="dialog"]')).not.toBeNull();
@@ -179,7 +184,7 @@ describe('RunLauncher', () => {
 
   test('shows the starting state while create is pending', async () => {
     let release: ((run: unknown) => void) | undefined;
-    const view = mountDialog(<RunLauncher t={t} api={api({ async createRun() { return new Promise((resolve) => { release = resolve; }); } })} strategy={strategyOf()} mode="live" onClose={vi.fn()} onStarted={vi.fn()} />);
+    const view = mountDialog(<RunLauncher t={t} api={api({ async createRun() { return new Promise((resolve) => { release = resolve; }); } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(view.text()).toContain('trading.run.starting');
@@ -190,58 +195,90 @@ describe('RunLauncher', () => {
   });
 
   test('disables live start without an account and explains the empty state', async () => {
-    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf({ accounts: [] })} mode="live" onClose={vi.fn()} onStarted={vi.fn()} />);
+    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf({ accounts: [] })} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     expect(view.queryAll('.dsh-invest-run-account')).toHaveLength(0);
     expect(view.text()).toContain('trading.run.empty');
     expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('false');
     expect(view.text()).toContain('trading.run.check.noAccount');
+    expect(view.query('[data-testid="run-disabled-reason"]')?.textContent).toBe('trading.run.check.noAccount');
     expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
 
-  test('renders validation rows and shows fees from the estimate', async () => {
+  test('validates the strategy configuration and shows read-only cost estimates', async () => {
     const estimateBacktest = vi.fn(async () => ({ feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 }));
     const view = mountDialog(<RunLauncher t={t} api={api({ estimateBacktest })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
+    await toBacktest(view);
     expect(view.query('[data-check="engine"]')?.getAttribute('data-ok')).toBe('true');
     expect(view.query('[data-check="engine"]')?.textContent).toContain('Built-in spot');
-    expect(view.query('[data-check="source"]')).not.toBeNull();
-    expect(view.query('[data-check="account"]')).not.toBeNull();
+    // 数据源/账户/标的都来自策略;右侧没有重新选择的控件。
+    expect(view.query('[data-check="source"]')?.textContent).toContain('BINANCE');
+    expect(view.query('[data-check="account"]')?.textContent).toContain('Paper');
     expect(view.query('[data-check="instrument"]')?.getAttribute('data-ok')).toBe('true');
+    expect(view.query('[data-check="range"]')?.getAttribute('data-ok')).toBe('true');
+    expect(view.query('[data-check="source"] select')).toBeNull();
     expect(view.query('[data-metric="fee"]')?.textContent).toContain('10 bps');
     expect(view.query('[data-metric="slippage"]')?.textContent).toContain('5 bps');
     expect(estimateBacktest).toHaveBeenCalledWith({ sources: ['BINANCE'] });
+    // 费用/滑点不可编辑。
+    expect(view.query('[data-metric="fee"] input')).toBeNull();
     view.unmount();
   });
 
-  test('asks the engine for a new estimate when the source changes', async () => {
+  test('asks the engine for a new estimate when the refresh button is pressed', async () => {
     const estimateBacktest = vi.fn(async () => ({ feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 }));
     const view = mountDialog(<RunLauncher t={t} api={api({ estimateBacktest })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    const select = view.query('[data-check="source"] select') as HTMLSelectElement;
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'BINANCE_TESTNET');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await toBacktest(view);
+    expect(estimateBacktest).toHaveBeenCalledTimes(1);
+    await flush(() => { (view.query('.dsh-invest-run-refresh') as HTMLButtonElement).click(); });
     expect(estimateBacktest).toHaveBeenCalledTimes(2);
-    expect(estimateBacktest).toHaveBeenLastCalledWith({ sources: ['BINANCE_TESTNET'] });
+    view.unmount();
+  });
+
+  test('requires a sane date range and positive cash', async () => {
+    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await toBacktest(view);
+    const start = view.query('[data-testid="backtest-start"]') as HTMLInputElement;
+    const end = view.query('[data-testid="backtest-end"]') as HTMLInputElement;
+    const cash = view.query('[data-testid="backtest-cash"]') as HTMLInputElement;
+    // 默认有值:最近 30 天。
+    expect(start.value).not.toBe('');
+    expect(end.value).not.toBe('');
+    expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(false);
+
+    // 结束早于开始 → 校验行标红、按钮禁用、footer 说原因。
+    await flush(() => { setInput(start, '2026-10-20'); setInput(end, '2026-10-01'); });
+    expect(view.query('[data-check="range"]')?.getAttribute('data-ok')).toBe('false');
+    expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
+    expect(view.query('[data-testid="run-disabled-reason"]')?.textContent).toBe('trading.backtest.badRange');
+
+    // 资金 <= 0 → 同样是可解释的禁用。
+    await flush(() => { setInput(start, '2026-10-01'); setInput(end, '2026-10-20'); setInput(cash, '0'); });
+    expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
+    expect(view.query('[data-testid="run-disabled-reason"]')?.textContent).toBe('trading.backtest.badCash');
     view.unmount();
   });
 
   test('renders em dashes when the host cannot estimate and when no engine covers the sources', async () => {
     const noEstimate = mountDialog(<RunLauncher t={t} api={api({ estimateBacktest: undefined })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
+    await toBacktest(noEstimate);
     expect(noEstimate.query('[data-metric="fee"]')?.textContent).toContain('—');
     expect(noEstimate.query('[data-metric="slippage"]')?.textContent).toContain('—');
     noEstimate.unmount();
 
     const noEngine = mountDialog(<RunLauncher t={t} api={api({ async listBacktestEngines() { return []; } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
+    await toBacktest(noEngine);
     expect(noEngine.query('[data-check="engine"]')?.getAttribute('data-ok')).toBe('false');
     expect(noEngine.text()).toContain('trading.backtest.noEngine');
     expect(noEngine.query('[data-metric="fee"]')?.textContent).toContain('—');
-    expect((noEngine.query('.dsh-invest-backtest-form button') as HTMLButtonElement).disabled).toBe(true);
+    expect((noEngine.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
+    expect(noEngine.query('[data-testid="run-disabled-reason"]')?.textContent).toBe('trading.backtest.noEngine');
     noEngine.unmount();
   });
 
@@ -249,7 +286,7 @@ describe('RunLauncher', () => {
     const createRun = vi.fn(async () => ({ id: 'r1' }));
     const startRun = vi.fn(async () => { throw new Error('approval-rejected'); });
     const onStarted = vi.fn();
-    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={strategyOf()} mode="live" onClose={vi.fn()} onStarted={onStarted} />);
+    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(createRun).toHaveBeenCalledTimes(1);
@@ -261,13 +298,11 @@ describe('RunLauncher', () => {
     expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     const open = view.query('.dsh-invest-run-open') as HTMLButtonElement;
     expect(open).not.toBeNull();
-    expect(view.query('[role="dialog"]')).not.toBeNull();
     await flush(() => { open.click(); });
     expect(onStarted).toHaveBeenCalledWith('r1');
     view.unmount();
 
-    // 创建阶段的失败同样走这张表(slug-taken 是 live 最常见的创建失败)。
-    const slugTaken = mountDialog(<RunLauncher t={t} api={api({ async createRun() { throw new Error('slug-taken'); } })} strategy={strategyOf()} mode="live" onClose={vi.fn()} onStarted={vi.fn()} />);
+    const slugTaken = mountDialog(<RunLauncher t={t} api={api({ async createRun() { throw new Error('slug-taken'); } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (slugTaken.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(slugTaken.text()).toContain('trading.error.slugTaken');
@@ -284,13 +319,10 @@ describe('RunLauncher', () => {
     });
     const view = mountDialog(<RunLauncher t={t} api={api({ estimateBacktest })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
+    await toBacktest(view);
     expect(view.text()).toContain('estimate down');
     expect(view.query('[data-metric="fee"]')?.textContent).toContain('—');
-    const select = view.query('[data-check="source"] select') as HTMLSelectElement;
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'BINANCE_TESTNET');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await flush(() => { (view.query('.dsh-invest-run-refresh') as HTMLButtonElement).click(); });
     expect(view.text()).not.toContain('estimate down');
     expect(view.query('[data-metric="fee"]')?.textContent).toContain('10 bps');
     view.unmount();
@@ -299,20 +331,29 @@ describe('RunLauncher', () => {
   test('surfaces an estimate failure instead of inventing numbers', async () => {
     const view = mountDialog(<RunLauncher t={t} api={api({ async estimateBacktest() { throw 'estimate down'; } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
+    await toBacktest(view);
     expect(view.text()).toContain('estimate down');
     expect(view.query('[data-metric="fee"]')?.textContent).toContain('—');
     view.unmount();
   });
 
-  test('persists a backtest as a run and opens it after closing the dialog', async () => {
+  test('persists a backtest as a run with the selected date window and opens it', async () => {
     const runBacktestAsRun = vi.fn(async () => ({ run: { id: 'run-b1' }, result: RESULT }));
     const runBacktest = vi.fn(async () => RESULT);
     const onStarted = vi.fn();
     const onClose = vi.fn();
-    const view = mountDialog(<RunLauncher t={t} api={api({ runBacktestAsRun, runBacktest })} strategy={strategyOf()} onClose={onClose} onStarted={onStarted} />);
+    const readBars = vi.fn(async () => BARS);
+    const view = mountDialog(<RunLauncher t={t} api={api({ runBacktestAsRun, runBacktest, readBars })} strategy={strategyOf()} onClose={onClose} onStarted={onStarted} />);
     await flush(() => {});
-    await flush(() => { (view.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
-    // 新 host:回测先落成 Run,再把用户带到那条 Run;弹窗里的临时结果不再画。
+    await toBacktest(view);
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    // 时间范围真的随行情请求发出去,不是只画在表单里。
+    expect(readBars).toHaveBeenCalledWith(expect.objectContaining({
+      venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 1000,
+      from: expect.any(Number), to: expect.any(Number),
+    }));
+    const barsCall = readBars.mock.calls[0] as unknown as [unknown, { from: number; to: number }] | undefined;
+    expect(barsCall).toBeDefined();
     expect(runBacktestAsRun).toHaveBeenCalledWith({
       portfolioId: 'p1', accountId: 'a1', name: 'Main · Backtest 1',
       sources: ['BINANCE'], bars: BARS, initialCash: 10000,
@@ -329,7 +370,8 @@ describe('RunLauncher', () => {
     const onStarted = vi.fn();
     const view = mountDialog(<RunLauncher t={t} api={api({ runBacktest })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
-    await flush(() => { (view.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
+    await toBacktest(view);
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(runBacktest).toHaveBeenCalled();
     expect(view.text()).toContain('trading.backtest.finalEquity');
     // 旧 host 没有持久化路由:没有 Run 可打开,只能留在弹窗里。
@@ -342,7 +384,8 @@ describe('RunLauncher', () => {
     const onStarted = vi.fn();
     const view = mountDialog(<RunLauncher t={t} api={api({ runBacktestAsRun })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
-    await flush(() => { (view.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
+    await toBacktest(view);
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(view.text()).toContain('trading.error.slugTaken');
     expect(view.query('[role="dialog"]')).not.toBeNull();
     expect(onStarted).not.toHaveBeenCalled();
@@ -352,41 +395,42 @@ describe('RunLauncher', () => {
   test('edits the timeframe and cash inputs of a backtest', async () => {
     const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    const timeframe = view.query('.dsh-invest-backtest-form select') as HTMLSelectElement;
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(timeframe, '4h');
-      timeframe.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await toBacktest(view);
+    const timeframe = view.query('[data-testid="backtest-timeframe"]') as HTMLSelectElement;
+    await flush(() => { setInput(timeframe, '4h'); });
     expect(timeframe.value).toBe('4h');
-    const cash = view.query('.dsh-invest-backtest-form input') as HTMLInputElement;
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(cash, '0');
-      cash.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    expect((view.query('.dsh-invest-backtest-form button') as HTMLButtonElement).disabled).toBe(true);
+    const cash = view.query('[data-testid="backtest-cash"]') as HTMLInputElement;
+    await flush(() => { setInput(cash, '0'); });
+    expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
 
   test('disables the backtest on a missing engine, instrument or api and tones a negative result', async () => {
     const noRun = mountDialog(<RunLauncher t={t} api={{ async listBacktestEngines() { return [ENGINE]; }, async readBars() { return BARS; }, async estimateBacktest() { return { feeBps: 1, slippageBps: 1, fundingBps: 0, asOf: 1 }; } } as unknown as TradingApi} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    expect((noRun.query('.dsh-invest-backtest-form button') as HTMLButtonElement).disabled).toBe(true);
+    const noBarApi = noRun;
+    await toBacktest(noBarApi);
+    // 既没有 runBacktest 也没有 runBacktestAsRun:无法开始。
+    expect((noRun.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     noRun.unmount();
 
     const noBars = mountDialog(<RunLauncher t={t} api={{ async listBacktestEngines() { return [ENGINE]; }, async runBacktest() { return RESULT; } } as unknown as TradingApi} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    expect((noBars.query('.dsh-invest-backtest-form button') as HTMLButtonElement).disabled).toBe(true);
+    await toBacktest(noBars);
+    expect((noBars.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     noBars.unmount();
 
     const noInstrument = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf({ accounts: [account({ limits: { symbolAllowlist: [] } })] })} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
+    await toBacktest(noInstrument);
     expect(noInstrument.query('[data-check="instrument"]')?.getAttribute('data-ok')).toBe('false');
-    expect((noInstrument.query('.dsh-invest-backtest-form button') as HTMLButtonElement).disabled).toBe(true);
+    expect((noInstrument.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     noInstrument.unmount();
 
     const negative = mountDialog(<RunLauncher t={t} api={api({ async runBacktest() { return { ...RESULT, finalEquity: 0.5, pnl: -0.5, pnlPct: -50, cost: {} }; } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    await flush(() => { (negative.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
+    await toBacktest(negative);
+    await flush(() => { (negative.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(negative.query('[data-tone="down"]')).not.toBeNull();
     negative.unmount();
   });
@@ -395,6 +439,7 @@ describe('RunLauncher', () => {
     const bare = strategyOf({ dataProviderIds: [], accounts: [] });
     const view = mountDialog(<RunLauncher t={t} api={api({ async listBacktestEngines() { return []; } })} strategy={bare} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
+    await toBacktest(view);
     expect(view.text()).toContain('trading.run.check.noSource');
     expect(view.text()).toContain('trading.run.check.noAccount');
     expect(view.text()).toContain('trading.run.check.noInstrument');
@@ -407,7 +452,8 @@ describe('RunLauncher', () => {
     let release: ((bars: unknown[]) => void) | undefined;
     const pending = mountDialog(<RunLauncher t={t} api={api({ async readBars() { return new Promise((resolve) => { release = resolve; }); } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    await flush(() => { (pending.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
+    await toBacktest(pending);
+    await flush(() => { (pending.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(pending.text()).toContain('trading.backtest.running');
     release!([{ time: 1, open: 1, high: 1, low: 1, close: 1 }, { time: 2, open: 1, high: 1, low: 1, close: 1 }]);
     await flush(() => {});
@@ -420,7 +466,8 @@ describe('RunLauncher', () => {
 
     const bars = mountDialog(<RunLauncher t={t} api={api({ async readBars() { throw 'no bars'; } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    await flush(() => { (bars.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
+    await toBacktest(bars);
+    await flush(() => { (bars.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     expect(bars.text()).toContain('no bars');
     bars.unmount();
   });

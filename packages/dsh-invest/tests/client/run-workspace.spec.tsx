@@ -29,7 +29,9 @@ function drawerField<T extends HTMLElement>(selector: string): T {
 }
 
 async function acknowledgeManualRisk(): Promise<void> {
+  // 首次点「手动下单」先出独立风险模态;勾选并继续之后抽屉才出现。
   await flush(() => { drawerField<HTMLInputElement>('[data-testid="manual-risk-ack"]').click(); });
+  await flush(() => { drawerField<HTMLButtonElement>('[data-testid="manual-risk-continue"]').click(); });
 }
 
 function api(overrides: Record<string, unknown> = {}): TradingApi {
@@ -38,7 +40,11 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
     async accountPositions() { return [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]; },
     async accountSummary() { return { cash: 1000, positionsValue: 110, equity: 1110, pnl: 110, dayPnl: 0 }; },
     async readRunReport() { return { metrics: { trades: 1, exposurePct: 10 } }; },
-    async readRunJournal(_id: string, kind: string) { return { records: kind === 'events' ? [{ type: 'decision', signalId: 's1' }] : [{ type: 'fill', fill: { clientOrderId: 'c1' } }], lastSeq: 1, badTail: false }; },
+    async readRunJournal(_id: string, kind: string) {
+      if (kind === 'events') return { records: [{ type: 'decision', signalId: 's1' }], lastSeq: 1, badTail: false };
+      if (kind === 'audit') return { records: [], lastSeq: 0, badTail: false };
+      return { records: [{ type: 'fill', fill: { clientOrderId: 'c1' } }], lastSeq: 1, badTail: false };
+    },
     async openOrders() { return [{ clientOrderId: 'o1', side: 'buy', qty: 1 }]; },
     async listTriggers() { return [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 1 }]; },
     async listTriggerStates() { return [{ id: 't1', fireCount: 2, lastFiredAt: 1 }]; },
@@ -106,10 +112,11 @@ describe('RunWorkspace', () => {
     expect(view.query('[data-testid="run-tab-triggers"]')?.getAttribute('aria-controls'))
       .toBe(view.query('[data-testid="run-panel-triggers"]')?.getAttribute('id'));
     expect(view.text()).toContain('trading.trigger.fired');
-    expect(view.text()).toContain('trading.risk.none');
     await clickTab(view, 'run-tab-trades');
     expect(view.text()).toContain('c1');
-    for (const id of ['run-start', 'run-pause', 'run-stop', 'run-reconcile', 'run-kill']) expect(view.query(`[data-testid="${id}"]`)).not.toBeNull();
+    // 控制组 = 一个启动/暂停开关 + 停止 + 对账 + 熔断;运行中不画 Start。
+    for (const id of ['run-pause', 'run-stop', 'run-reconcile', 'run-kill']) expect(view.query(`[data-testid="${id}"]`)).not.toBeNull();
+    expect(view.query('[data-testid="run-start"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="run-pause"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="run-stop"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="run-reconcile"]') as HTMLButtonElement).click(); });
@@ -141,6 +148,58 @@ describe('RunWorkspace', () => {
     expect(view.query('[data-testid="feed-tab-log"]')?.getAttribute('aria-controls')).toBeNull();
     await clickTab(view, 'feed-tab-log');
     expect(view.text()).toContain('trading.feed.type.fill');
+    view.unmount();
+  });
+
+  test('the log tab merges transactions, events and the run audit trail', async () => {
+    /*
+     * 日志是「这个 Run 发生过什么」的证据面:交易、事件与审计三本 journal 按时间
+     * 倒序合成一条。右栏只有决策/日志两档(输入 39),没有第三个「活动」页签。
+     */
+    const client = api({
+      async readRunJournal(_id: string, kind: string) {
+        if (kind === 'events') {
+          return {
+            records: [
+              { type: 'signal', seq: 3, at: Date.UTC(2026, 9, 19, 8, 3), signal: { digest: 'risk check passed' } },
+              // 成交信号与 transactions 的 fill 是同一笔:日志里只留交易记录那一行。
+              { type: 'signal', seq: 4, at: Date.UTC(2026, 9, 19, 8, 2), signal: { kind: 'order.fill', digest: 'fill c1' } },
+            ],
+            lastSeq: 4,
+            badTail: false,
+          };
+        }
+        if (kind === 'audit') return { records: [{ type: 'run.created', seq: 1, at: Date.UTC(2026, 9, 19, 8, 1), accountId: 'a1' }], lastSeq: 1, badTail: false };
+        return { records: [{ type: 'fill', at: Date.UTC(2026, 9, 19, 8, 2), fill: { instrumentId: 'BTC/USDT', side: 'buy', qty: 1, price: 100 } }], lastSeq: 1, badTail: false };
+      },
+    });
+    const view = mount(<RunWorkspace t={t} api={client} runId="r1" />);
+    await flush(() => {});
+    expect(view.query('[data-testid="feed-tab-activity"]')).toBeNull();
+    await clickTab(view, 'feed-tab-log');
+    const rows = view.queryAll('.dsh-invest-trade-log-row');
+    expect(rows).toHaveLength(3);
+    // 时间倒序:signal(08:03) → fill(08:02) → run.created(08:01)。
+    expect(rows[0]?.getAttribute('data-kind')).toBe('risk');
+    expect(rows[0]?.textContent).toContain('risk check passed');
+    expect(rows[1]?.getAttribute('data-kind')).toBe('fill');
+    expect(rows[2]?.getAttribute('data-kind')).toBe('run');
+    expect(rows[2]?.textContent).toContain('run.created');
+    expect(rows[2]?.textContent).toContain('a1');
+    // 成交信号与 fill 交易重复,不再单独占一行。
+    expect(view.text()).not.toContain('fill c1');
+    // 页签计数是三类记录之和,不是其中一本的长度。
+    expect(view.query('[data-testid="feed-tab-log"] .dsh-invest-run-tab-count')?.textContent).toBe('3');
+    view.unmount();
+  });
+
+  test('an empty log tab says so instead of rendering an empty list', async () => {
+    const client = api({ async readRunJournal() { return { records: [], lastSeq: 0, badTail: false }; } });
+    const view = mount(<RunWorkspace t={t} api={client} runId="r1" />);
+    await flush(() => {});
+    await clickTab(view, 'feed-tab-log');
+    expect(view.queryAll('.dsh-invest-trade-log-row')).toHaveLength(0);
+    expect(view.text()).toContain('trading.run.noEvents');
     view.unmount();
   });
 
@@ -280,12 +339,13 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
-  test('renders risk policies and fallback log records', async () => {
+  test('does not render a risk card and keeps fallback log records', async () => {
     const view = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, riskPolicies: [{ id: 'core:limits', version: '1' }, { id: 'extra' }] }] } as never; }, async readRunJournal() { return { records: [{}], lastSeq: 1, badTail: false }; }, async listTriggerStates() { return []; } })} runId="r1" />);
     await flush(() => {});
-    expect(view.text()).toContain('core:limits');
-    // 没写版本的策略画 —,不冒充 v0。
-    expect(view.text()).toContain('extra');
+    // 输入 52:Run 页不再画 Risk 卡片,风控信息留在身份卡与策略 About 里。
+    expect(view.text()).not.toContain('core:limits');
+    expect(view.text()).not.toContain('extra');
+    expect(view.text()).not.toContain('trading.riskPolicies');
     expect(view.query('[data-testid="decision-feed"]')?.textContent).toContain('trading.feed.type.run');
     view.unmount();
   });
@@ -359,17 +419,17 @@ describe('RunWorkspace', () => {
       decideApproval: reject,
     })} runId="r1" manualOrderOpen />);
     await flush(() => {});
+    // 抽屉在首次风险确认之后才存在,所以先确认再改字段。
+    await acknowledgeManualRisk();
     const change = (testid: string, value: string): void => {
       const input = drawerField<HTMLInputElement>(`[data-testid="${testid}"]`);
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
     await flush(() => { change('order-instrument', 'ETH/USDT'); change('order-qty', '2'); change('order-price', '2000'); });
-    const side = drawerField<HTMLSelectElement>('[data-testid="order-side"]');
-    await flush(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(side, 'sell'); side.dispatchEvent(new Event('change', { bubbles: true })); });
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-side-sell"]').click(); });
     const check = drawerField<HTMLInputElement>('.dsh-invest-order-drawer-check input');
     await flush(() => { check.click(); });
-    await acknowledgeManualRisk();
     await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
     const buttons = view.queryAll('.dsh-invest-trade-pending button') as HTMLButtonElement[];
     await flush(() => { buttons[1]!.click(); });
@@ -408,8 +468,8 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     expect(view.text()).toContain('BTC/USDT');
     expect(view.text()).not.toContain('ETH/USDT');
-    expect(drawerField('[data-testid="order-available"]').textContent).toContain('$1,000.00');
     await acknowledgeManualRisk();
+    expect(drawerField('[data-testid="order-available"]').textContent).toContain('$1,000.00');
     await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
     // 成交后 summary/positions 各重读一次:只刷 Run 事实会留下成交前的权益与持仓。
     expect(positions).toHaveBeenCalledTimes(2);
@@ -511,8 +571,8 @@ describe('RunWorkspace', () => {
     expect(context.textContent).toContain('trading.mode.paper');
     expect(context.textContent).toContain('trading.run.startedAt:2026-10-19 08:02');
     expect(context.textContent).toContain('trading.run.meta.account:Paper');
-    // 引擎在 TradingRun 上还没有字段:宁可画 — 也不拿数据源或风控策略冒充。
-    expect(context.textContent).toContain('trading.run.meta.engine:—');
+    // 实盘 Run 的引擎就是账户执行器:画人话名字,不画注册表 id。
+    expect(context.textContent).toContain('trading.run.meta.engine:trading.provider.name.paper');
     const cells = view.queryAll('.dsh-invest-run-kpis > div');
     expect(cells).toHaveLength(6);
     expect(cells[0]!.textContent).toContain('trading.metric.equity');
@@ -529,6 +589,72 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
+  test('labels the live engine from the account executor', async () => {
+    const stateWith = (executorId: string | undefined) => ({
+      accounts: { revision: 1, items: executorId === undefined ? [] : [{ id: 'a1', label: 'Paper', ...(executorId === undefined ? {} : { executorId }), mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] },
+      portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] },
+      runs: [run],
+    } as never);
+
+    for (const [executorId, expected] of [
+      ['binance', 'trading.provider.name.binance'],
+      ['binancefutures', 'trading.provider.name.binancefutures'],
+      // 未知执行器原样保留 id:诊断新执行器时比 — 有用。
+      ['kraken', 'kraken'],
+    ] as const) {
+      const view = mount(<RunWorkspace t={t} api={api({ async readState() { return stateWith(executorId); } })} runId="r1" />);
+      await flush(() => {});
+      expect(view.query('.dsh-invest-run-meta')?.textContent).toContain(`trading.run.meta.engine:${expected}`);
+      view.unmount();
+    }
+
+    // 账户读不到时引擎仍是「不知道」,不猜一个。
+    const missing = mount(<RunWorkspace t={t} api={api({ async readState() { return stateWith(undefined); } })} runId="r1" />);
+    await flush(() => {});
+    expect(missing.query('.dsh-invest-run-meta')?.textContent).toContain('trading.run.meta.engine:—');
+    missing.unmount();
+  });
+
+  test('tags a manual order in the log as manual and adds a you post', async () => {
+    let placedId: string | undefined;
+    const place = vi.fn(async (input: { clientOrderId?: string }) => {
+      placedId = input.clientOrderId;
+      return {};
+    });
+    const view = mount(<RunWorkspace t={t} api={api({
+      placeOrder: place,
+      async readRunJournal(_id: string, kind: string) {
+        if (kind === 'transactions' && placedId !== undefined) {
+          return {
+            records: [
+              { type: 'intent', at: 2, intent: { clientOrderId: placedId, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 } },
+              // 成交与 intent 共用 clientOrderId,但成交仍是 fill,不能被标成第二条「手动」。
+              { type: 'fill', at: 3, fill: { clientOrderId: placedId, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, price: 100 } },
+            ],
+            lastSeq: 2,
+            badTail: false,
+          };
+        }
+        return { records: [], lastSeq: 0, badTail: false };
+      },
+    })} runId="r1" manualOrderOpen />);
+    await flush(() => {});
+    await acknowledgeManualRisk();
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
+    await flush(() => {});
+    await flush(() => {});
+    expect(place).toHaveBeenCalled();
+    expect(placedId).toBeTruthy();
+    // 日志里这一笔是「手动」,不是和 Agent 的 intent 混在一起。
+    await clickTab(view, 'feed-tab-log');
+    const rows = view.queryAll('.dsh-invest-trade-log-row');
+    expect(rows.some((row) => row.getAttribute('data-kind') === 'manual')).toBe(true);
+    // 决策流顶部同时有「你」的帖子。
+    await clickTab(view, 'feed-tab-decisions');
+    expect(view.queryAll('.dsh-invest-decision-post[data-author="you"]')).toHaveLength(1);
+    view.unmount();
+  });
+
   test('shows backtest results and disables live-only controls', async () => {
     const backtestRun: TradingRun = { ...run, kind: 'backtest', status: 'stopped', startedAt: undefined };
     const view = mount(<RunWorkspace t={t} api={api({
@@ -540,7 +666,10 @@ describe('RunWorkspace', () => {
         } as never;
       },
       async readRunReport() {
-        return { metrics: { equity: 10967.05, pnl: 967.05, returnPct: 9.67, maxDrawdownPct: 1.23, trades: 2 } };
+        return { engineId: 'builtin:simple', metrics: { equity: 10967.05, pnl: 967.05, returnPct: 9.67, maxDrawdownPct: 1.23, trades: 2 } };
+      },
+      async listBacktestEngines() {
+        return [{ id: 'builtin:simple', label: 'Built-in spot', sources: ['BINANCE'], assetClasses: ['spot'], capabilities: { fees: true, slippage: true, funding: false } }];
       },
       // host 会把 result.trades 同时写进 transactions:页签数与 KPI 的 trades 同源。
       async readRunJournal(_id: string, kind: string) {
@@ -560,6 +689,9 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     // 身份条上的 Backtest tag 让「这条 Run 不是实盘」一眼可辨。
     expect(view.query('.dsh-invest-run-context')?.textContent).toContain('trading.run.backtest.tag');
+    // 引擎显示人话 label,不显示注册表 id(输入 74)。
+    expect(view.query('.dsh-invest-run-context')?.textContent).toContain('Built-in spot');
+    expect(view.query('.dsh-invest-run-context')?.textContent).not.toContain('builtin:simple');
     const cells = view.queryAll('.dsh-invest-run-kpis > div');
     expect(cells).toHaveLength(4);
     expect(cells[0]!.textContent).toContain('trading.backtest.finalEquity');
@@ -580,10 +712,12 @@ describe('RunWorkspace', () => {
     await clickTab(view, 'run-tab-history');
     expect(view.queryAll('[data-testid="run-panel-history"] li')).toHaveLength(2);
     expect(view.text()).toContain('trading.run.backtest.finished');
-    // 回测已经结束:启动/暂停/停止/对账/熔断都不再适用。
+    // 回测已经结束:控制组整组不画(不是画五个灰按钮让人猜)。
     for (const id of ['run-start', 'run-pause', 'run-stop', 'run-reconcile', 'run-kill']) {
-      expect((view.query(`[data-testid="${id}"]`) as HTMLButtonElement).disabled, id).toBe(true);
+      expect(view.query(`[data-testid="${id}"]`), id).toBeNull();
     }
+    // 持仓是账户事实,不属于回测:整张卡不出现。
+    expect(view.text()).not.toContain('trading.positions.empty');
     // 手工下单抽屉即使被 Header 打开,回测 Run 也不挂载它。
     expect(document.body.querySelector('.dsh-invest-order-drawer')).toBeNull();
     view.unmount();
@@ -729,15 +863,15 @@ describe('RunWorkspace', () => {
     const real = (key: string, params?: Record<string, string | number>): string => fallbackTranslate(key, params);
     const empty = mount(<RunWorkspace t={real} api={api()} runId="r1" />);
     await flush(() => {});
-    expect(empty.text()).toContain('Active risk policies');
-    expect(empty.text()).toContain('No risk policies.');
+    // 风控模式仍在身份卡里;Risk 卡本身不再画(输入 52)。
+    expect(empty.text()).toContain('Autonomous');
+    expect(empty.text()).not.toContain('Active risk policies');
     expect(empty.text()).not.toMatch(/trading\.[a-z]/);
     empty.unmount();
     const filled = mount(<RunWorkspace t={real} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, riskPolicies: [{ id: 'core:limits', version: '1' }] }] } as never; } })} runId="r1" />);
     await flush(() => {});
-    expect(filled.text()).toContain('Active risk policies');
-    expect(filled.text()).toContain('core:limits');
-    expect(filled.text()).not.toContain('No risk policies.');
+    expect(filled.text()).not.toContain('core:limits');
+    expect(filled.text()).toContain('Autonomous');
     expect(filled.text()).not.toMatch(/trading\.[a-z]/);
     filled.unmount();
   });
@@ -811,7 +945,7 @@ describe('RunWorkspace', () => {
     expect(feed.textContent).toContain(DICT_ZH['trading.feed.type.approval']);
     expect(feed.textContent).toContain('buy 1 BTC');
     // 缺 at 的记录画 —,不画 1970。
-    expect(view.queryAll('[data-testid="decision-feed"] li')[2]?.querySelector('time')?.textContent).toBe('—');
+    expect(view.queryAll('[data-testid="decision-feed"] li')[3]?.querySelector('time')?.textContent).toBe('—');
     // 风控记录也走同一张表,不是把 journal 的原始类型名画出来。
     expect(feed.textContent).toContain('08:15:30');
     expect(feed.textContent).toContain(DICT_ZH['trading.feed.type.risk']);
@@ -827,7 +961,8 @@ describe('RunWorkspace', () => {
     const view = mount(<RunWorkspace t={t} api={api()} runId="r1" />);
     await flush(() => {});
     expect(view.query('[data-testid="feed-tab-decisions"] .dsh-invest-run-tab-count')?.textContent).toBe('1');
-    expect(view.query('[data-testid="feed-tab-log"] .dsh-invest-run-tab-count')?.textContent).toBe('1');
+    // 日志 = 事件(decision) + 交易(fill);审计这本默认为空。
+    expect(view.query('[data-testid="feed-tab-log"] .dsh-invest-run-tab-count')?.textContent).toBe('2');
     expect(view.query('.dsh-invest-run-feed-live')).not.toBeNull();
     view.unmount();
     const idle = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, status: 'stopped' }] } as never; } })} runId="r1" />);
@@ -923,5 +1058,68 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     expect(cell(zh)).toBe('2026/10/19 08:14');
     zh.unmount();
+  });
+
+  test('renders every signal kind and copies the decision reason', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const at = Date.UTC(2026, 9, 19, 9, 0, 0);
+    const events = [
+      { type: 'signal', at, signal: { digest: 'price crossed', instrumentId: 'BTC/USDT', kind: 'price.cross', severity: 'info' } },
+      { type: 'signal', at: at + 1, signal: { digest: 'pct moved', instrumentId: 'BTC/USDT', kind: 'pct.change', severity: 'attention' } },
+      { type: 'signal', at: at + 2, signal: { digest: 'bar closed', instrumentId: 'BTC/USDT', kind: 'bar.close', severity: 'risk' } },
+      { type: 'signal', at: at + 3, signal: { digest: 'account risk', instrumentId: 'BTC/USDT', kind: 'account.risk', severity: 'unknown' } },
+      { type: 'signal', at: at + 4, signal: { digest: 'filled', instrumentId: 'BTC/USDT', kind: 'order.fill' } },
+      { type: 'signal', at: at + 5, signal: { digest: 'rejected', instrumentId: 'BTC/USDT', kind: 'order.rejected' } },
+      // 未知 kind 原样保留,不悄悄说成订单。
+      { type: 'signal', at: at + 6, signal: { digest: 'mystery', instrumentId: 'BTC/USDT', kind: 'mystery.kind' } },
+    ];
+    const view = mount(<RunWorkspace t={t} api={api({ async readRunJournal(_id: string, kind: string) { return { records: kind === 'events' ? events : [{ type: 'intent' }, { type: 'intent', intent: { side: 'buy', qty: 2 } }], lastSeq: 7, badTail: false }; } })} runId="r1" />);
+    await flush(() => {});
+    const feed = view.query('[data-testid="decision-feed"]')!;
+    for (const label of ['trading.trigger.kind.priceCross', 'trading.trigger.kind.pctChange', 'trading.signal.kind.barClose', 'trading.signal.kind.accountRisk', 'trading.signal.kind.orderFill', 'trading.signal.kind.orderRejected']) {
+      expect(feed.textContent).toContain(label);
+    }
+    expect(feed.textContent).toContain('mystery.kind');
+    // severity 的已知值走字典,未知值原样保留。
+    expect(feed.textContent).toContain('trading.signal.severity.info');
+    expect(feed.textContent).toContain('trading.signal.severity.attention');
+    expect(feed.textContent).toContain('trading.signal.severity.risk');
+    expect(feed.textContent).toContain('unknown');
+    // 只有 intent 没有字段时不编数量/价格,但仍是一条下单帖。
+    expect(feed.textContent).toContain('trading.feed.status.submitted');
+
+    // 复制理由走浏览器剪贴板;没有它的环境里静默跳过。
+    const copy = view.query('[data-testid^="feed-copy-"]') as HTMLButtonElement;
+    await flush(() => { copy.click(); });
+    expect(writeText).toHaveBeenCalled();
+    delete (navigator as { clipboard?: unknown }).clipboard;
+    await flush(() => { copy.click(); });
+    view.unmount();
+  });
+
+  test('filters the run file list with Go to file', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async readRunFiles() {
+        return [
+          { name: 'checkpoint.json', size: 12, updatedAt: 0 },
+          { name: 'run.log', size: 34, updatedAt: 0 },
+        ];
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    const jump = view.query('[data-testid="run-files-jump"]') as HTMLInputElement;
+    expect(jump).not.toBeNull();
+    const set = (value: string): void => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(jump, value);
+      jump.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    await flush(() => { set('run'); });
+    expect(view.queryAll('[data-testid="run-files"] .dsh-invest-run-table tbody tr')).toHaveLength(1);
+    expect(view.text()).toContain('run.log');
+    expect(view.text()).not.toContain('checkpoint.json');
+    await flush(() => { set('zzz'); });
+    expect(view.query('[data-testid="run-files-no-match"]')).not.toBeNull();
+    view.unmount();
   });
 });

@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { parseAccount, parsePortfolio, parseOrderIntent, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { normalizeRiskLimits, parseAccount, parsePortfolio, parseOrderIntent, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { SESSION_HEADER } from '../../shared/session.ts';
@@ -463,6 +463,7 @@ export async function handleTradingRoute(
         name: raw.name,
         ...(typeof raw.slug === 'string' ? { slug: raw.slug } : {}),
         ...(raw.riskMode === 'autonomous' || raw.riskMode === 'human-approval' ? { riskMode: raw.riskMode } : {}),
+        ...(typeof raw.riskLimits === 'object' && raw.riskLimits !== null ? { riskLimits: normalizeRiskLimits(raw.riskLimits) } : {}),
         ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
       });
       send(res, 200, { run });

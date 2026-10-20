@@ -7,28 +7,32 @@
  *   result.json),成功后同样打开它。旧 host 没有持久化路由时才退回临时结果 ——
  *   没有 Run 可打开,把用户带到一个不存在的 id 比留在弹窗里更糟。
  *
- * 不伪造数据:没有引擎/数据源/标的/账户时按钮禁用并逐项说明原因,费用与滑点只画
- * 引擎估算返回的数字(拿不到就是 `—`,不是 0)。
+ * **回测校验策略自身的配置,不在弹窗里重新配**(输入 67):数据源来自
+ * `strategy.dataProviderIds`,账户/标的来自策略已绑定的账户。弹窗只**展示**它们,
+ * 不满足就禁用启动并给出原因。
+ *
+ * 不伪造数据:费用与滑点只画引擎估算返回的数字(拿不到就是 `—`,不是 0),并且是
+ * 只读的 —— 它们由选中的引擎从本地数据算出来,不是人肉填的输入框。
  *
  * @module dsh-invest/client/components/run-launcher
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { RefreshCw, X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestRunResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
-import { useFocusTrap } from './focus-trap.ts';
+import { sourceLabel } from '../trading-format.ts';
 
 /** 启动器的两种模式。 */
 export type RunLauncherMode = 'live' | 'backtest';
 
 /** 校验列表的一行;只陈述本次真的能确认的事实。 */
 export interface RunLauncherCheck {
-  readonly id: 'engine' | 'source' | 'account' | 'instrument';
+  readonly id: 'engine' | 'source' | 'account' | 'instrument' | 'range';
   readonly ok: boolean;
   readonly note: string;
 }
@@ -38,7 +42,7 @@ export interface RunLauncherProps {
   readonly t: Translate;
   readonly api: TradingApi;
   readonly strategy: StrategyView;
-  /** 初始模式;弹窗内部可以切换。缺省回测(策略详情与列表的运行入口都靠它)。 */
+  /** 初始模式;**默认停在「实时 / 模拟盘」**,回测是用户的显式选择(输入 66)。 */
   readonly mode?: RunLauncherMode;
   readonly onClose: () => void;
   /** 创建成功后调用:live 是已启动的 Run,backtest 是已落盘的 Run。 */
@@ -47,6 +51,21 @@ export interface RunLauncherProps {
 
 /** 一项成本缺失时的占位符(与交易页其它缺失值同一套记号)。 */
 const MISSING = '—';
+
+/** 回测默认看最近 30 天。范围本身仍由用户可改,这里只是初始值。 */
+const DEFAULT_RANGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** 一个时刻 → `yyyy-mm-dd`(UTC;K 线时间戳是绝对时刻)。 */
+function dayOf(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** 日期输入 → epoch ms;非法或空返回 undefined。 */
+function instantOf(day: string, endOfDay: boolean): number | undefined {
+  if (day.trim() === '') return undefined;
+  const value = Date.parse(`${day}T${endOfDay ? '23:59:59' : '00:00:00'}Z`);
+  return Number.isFinite(value) ? value : undefined;
+}
 
 /**
  * 校验行的标题。
@@ -58,6 +77,7 @@ function checkLabelOf(t: Translate, id: RunLauncherCheck['id']): string {
   if (id === 'engine') return t('trading.backtest.engine');
   if (id === 'source') return t('trading.backtest.sources');
   if (id === 'account') return t('trading.run.account');
+  if (id === 'range') return t('trading.backtest.startDate');
   return t('trading.backtest.instrument');
 }
 
@@ -66,13 +86,14 @@ function checkLabelOf(t: Translate, id: RunLauncherCheck['id']): string {
  * @param props - 见 {@link RunLauncherProps}。
  * @returns 对话框。
  */
-export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', onClose, onStarted }: RunLauncherProps): ReactElement {
+export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onClose, onStarted }: RunLauncherProps): ReactElement {
   const [mode, setMode] = useState<RunLauncherMode>(initialMode);
   const [engines, setEngines] = useState<readonly BacktestEngineInfo[]>([]);
   const [cash, setCash] = useState('10000');
   const [timeframe, setTimeframe] = useState('1h');
-  const [source, setSource] = useState<string | undefined>(() => strategy.dataProviderIds[0]?.toUpperCase());
-  const [accountId, setAccountId] = useState<string | undefined>(() => strategy.accounts[0]?.id);
+  const [startDate, setStartDate] = useState(() => dayOf(Date.now() - DEFAULT_RANGE_MS));
+  const [endDate, setEndDate] = useState(() => dayOf(Date.now()));
+  const [estimateNonce, setEstimateNonce] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   /*
@@ -85,22 +106,9 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
   const [estimateError, setEstimateError] = useState<string | undefined>(undefined);
   /*
    * 创建成功但启动失败时记下那条 Run:再点「开始」只会又建一条(host 回 run-active),
-   * 所以主按钮改由「打开已创建的 Run」接管。
+   * 所以主按钮停用,改由「打开已创建的 Run」接管。
    */
   const [createdRunId, setCreatedRunId] = useState<string | undefined>(undefined);
-  const overlayRef = useRef<HTMLDivElement | null>(null);
-
-  useFocusTrap(overlayRef);
-
-  /* 创建请求进行中不关弹窗:关掉既看不到错误,也会把成功回调丢到已卸载的组件上。 */
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !busy) onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
-  }, [busy, onClose]);
-
   useEffect(() => {
     if (api.listBacktestEngines === undefined) return undefined;
     let cancelled = false;
@@ -108,26 +116,33 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
       if (!cancelled) setError(messageOf(caught, t));
     });
     return () => { cancelled = true; };
-  }, [api]);
+  }, [api, t]);
 
-  const availableSources = [...new Set(engines.flatMap((item) => item.sources))];
-  const effectiveSource = source ?? availableSources[0];
-  const sources = effectiveSource === undefined ? [] : [effectiveSource];
-  const selectableSources = source === undefined || availableSources.includes(source) ? availableSources : [source, ...availableSources];
+  /*
+   * 数据源/账户/标的全部来自策略配置。数据源 id 在引擎注册表里是大写常量
+   * (`BINANCE`),策略里存的是小写 provider id,所以展示与匹配都用同一套大写。
+   */
+  const sources = [...new Set(strategy.dataProviderIds.map((id) => id.trim().toUpperCase()).filter((id) => id !== ''))];
   const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
-  const instrument = strategy.accounts.flatMap((account) => account.limits.symbolAllowlist ?? [])[0];
-  const account = strategy.accounts.find((item) => item.id === accountId);
+  const instrument = strategy.accounts.flatMap((item) => item.limits.symbolAllowlist ?? [])[0];
+  // 策略可以绑多个账户;实时入口用策略声明的 active 账户,没有才退回第一个。
+  const account = strategy.accounts.find((item) => item.id === strategy.portfolio.activeAccountId) ?? strategy.accounts[0];
+  const from = instantOf(startDate, false);
+  const to = instantOf(endDate, true);
+  const datesOk = from !== undefined && to !== undefined && to > from;
+  const cashOk = Number(cash) > 0;
   const canRun = engine !== undefined && account !== undefined && instrument !== undefined
     && api.readBars !== undefined
     && (api.runBacktestAsRun !== undefined || api.runBacktest !== undefined)
-    && Number(cash) > 0;
-  const canStart = account !== undefined;
+    && datesOk && cashOk;
+  const canStart = account !== undefined && createdRunId === undefined && !busy;
   /* 与 host 的判据逐字一致:只有 live + autonomous 才需要 allowed-once。 */
-  const needsLiveApproval = account !== undefined && account.mode === 'live' && account.defaultRiskMode === 'autonomous';
+  const riskMode = strategy.portfolio.riskMode ?? account?.defaultRiskMode;
+  const needsLiveApproval = account !== undefined && account.mode === 'live' && riskMode === 'autonomous';
 
   /*
-   * 估算跟着「哪一个引擎覆盖这一组数据源」走;数据源换了就要重新问引擎,不能沿用
-   * 上一组的数字(那是把不同的成本模型画成同一个)。
+   * 估算跟着「哪一个引擎覆盖这一组数据源」走;范围/刷新只决定重新问一次,不改变
+   * 数据源本身。数据源换了就要重新问引擎,不能沿用上一组的数字。
    */
   const estimateKey = engine === undefined ? '' : sources.join(',');
   useEffect(() => {
@@ -147,10 +162,10 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
       if (!cancelled) setEstimateError(messageOf(caught, t));
     });
     return () => { cancelled = true; };
-  }, [api, estimateKey]);
+  }, [api, estimateKey, estimateNonce, t]);
 
   const checks: readonly RunLauncherCheck[] = [
-    { id: 'engine', ok: engine !== undefined, note: engine?.label ?? t('trading.backtest.noEngine') },
+    { id: 'engine', ok: engine !== undefined, note: engine === undefined ? t('trading.backtest.noEngine') : `${engine.label} · ${engine.sources.map((entry) => sourceLabel(t, entry)).join(', ')}` },
     ...(sources.length === 0
       ? [{ id: 'source' as const, ok: false, note: t('trading.run.check.noSource') }]
       : sources.map((entry) => ({ id: 'source' as const, ok: engine !== undefined, note: entry }))),
@@ -158,10 +173,11 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
       ? [{ id: 'account' as const, ok: false, note: t('trading.run.check.noAccount') }]
       : strategy.accounts.map((item) => ({ id: 'account' as const, ok: true, note: item.label }))),
     { id: 'instrument', ok: instrument !== undefined, note: instrument ?? t('trading.run.check.noInstrument') },
+    { id: 'range', ok: datesOk, note: datesOk ? `${startDate} → ${endDate}` : t('trading.backtest.badRange') },
   ];
 
   async function runBacktest(): Promise<void> {
-    if (!canRun || engine === undefined || instrument === undefined || account === undefined) return;
+    if (!canRun || engine === undefined || instrument === undefined || account === undefined || from === undefined || to === undefined) return;
     setBusy(true);
     setError(undefined);
     setResult(undefined);
@@ -170,7 +186,10 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
         venue: sources[0]!.toLowerCase(),
         ticker: instrument.replace('/', ''),
         timeframe,
-        limit: 500,
+        // 30 天 × 1h 是 720 根,比默认的 500 大;上限由行情路由校验(5000)。
+        limit: 1000,
+        from,
+        to,
       });
       const persist = api.runBacktestAsRun;
       if (persist === undefined) {
@@ -207,7 +226,9 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
         // 名字按「策略 + 第几条」生成:同名 Run 在同一个 Portfolio 里会被 host 拒绝
         // (slug-taken),序号让它默认就是可用的。
         name: `${strategy.name} · Run ${strategy.runs.length + 1}`,
-        riskMode: account.defaultRiskMode,
+        // 策略级风控优先:用户在向导里选的模式/上限才是这个策略的执行口径。
+        riskMode: strategy.portfolio.riskMode ?? account.defaultRiskMode,
+        ...(strategy.portfolio.riskLimits === undefined ? {} : { riskLimits: strategy.portfolio.riskLimits }),
       });
       setCreatedRunId(run.id);
       if (needsLiveApproval) await api.startRun(run.id, 'allowed-once');
@@ -228,16 +249,39 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
   const alert = error ?? estimateError;
 
   /*
-   * portal 到 body:交易页根开了 container-type,它因此成了 fixed 后代的包含块 ——
-   * 留在树里,遮罩就只盖住侧栏那一栏。
+   * footer 左侧的禁用原因:只说**下一个**要满足的条件,不把四五行校验重复一遍。
+   * 顺序与 checks 的阅读顺序一致。
    */
-  return createPortal(
-    <div ref={overlayRef} className="dsh-invest-backtest-overlay" role="dialog" aria-modal="true" aria-label={t('trading.run.title')}>
-      <section className="dsh-invest-backtest-card">
+  const capabilityReason = api.readBars === undefined
+    ? t('trading.run.check.noBars')
+    : (api.runBacktestAsRun === undefined && api.runBacktest === undefined ? t('trading.run.check.noBacktest') : '');
+  const disabledReason = mode === 'live'
+    ? account === undefined
+      ? t('trading.run.check.noAccount')
+      : needsLiveApproval && !liveApproved ? t('trading.run.confirmLive') : ''
+    : !cashOk ? t('trading.backtest.badCash')
+      : !datesOk ? t('trading.backtest.badRange')
+        : (checks.find((check) => !check.ok)?.note ?? capabilityReason);
+  const startDisabled = mode === 'live' ? !canStart || (needsLiveApproval && !liveApproved) : !canRun;
+
+  /*
+   * 宿主 `Modal` 负责 portal 到 body:交易页根开了 container-type,它因此成了
+   * fixed 后代的包含块 —— 留在树里,遮罩就只盖住侧栏那一栏。
+   */
+  return (
+    <Modal
+      open
+      headless
+      title={t('trading.run.title')}
+      // 创建请求进行中不关弹窗:关掉既看不到错误,也会把成功回调丢到已卸载的组件上。
+      onClose={() => { if (!busy) onClose(); }}
+      className="dsh-invest-backtest-card"
+    >
         <header>
           <h2>{t('trading.run.title')}</h2>
-          <button type="button" aria-label={t('trading.run.close')} onClick={onClose}><X size={12} aria-hidden="true" /></button>
+          <button type="button" aria-label={t('trading.run.close')} disabled={busy} onClick={onClose}><X size={12} aria-hidden="true" /></button>
         </header>
+        <p className="dsh-invest-run-subject">{strategy.name} · strategies/{strategy.slug}</p>
         {alert === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{alert}</p>}
         <div className="dsh-invest-run-modes" role="group" aria-label={t('trading.run.title')}>
           <button type="button" className="dsh-invest-run-mode" data-mode="live" aria-pressed={mode === 'live'} onClick={() => { setMode('live'); }}>
@@ -249,13 +293,16 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
             <small>{t('trading.run.mode.backtestHint')}</small>
           </button>
         </div>
+
         {mode === 'live' ? (
           <div className="dsh-invest-run-live">
+            <p className="dsh-invest-run-note">{t('trading.run.accountFromStrategy')}</p>
+            {/* 账户只读展示:管理/改配置在设置页,这里只选「用策略里哪个账户」的既定结果。 */}
             <div className="dsh-invest-run-accounts" role="group" aria-label={t('trading.run.account')}>
               {strategy.accounts.map((item) => (
-                <button key={item.id} type="button" className="dsh-invest-run-account" data-account={item.id} aria-pressed={item.id === accountId} onClick={() => { setAccountId(item.id); setLiveApproved(false); }}>
+                <span key={item.id} className="dsh-invest-run-account" data-account={item.id} data-active={item.id === account?.id ? 'true' : 'false'}>
                   {item.label}
-                </button>
+                </span>
               ))}
             </div>
             {strategy.accounts.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.empty')}</p> : null}
@@ -264,10 +311,10 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
               * 面板的事 —— 把回测的条件画在 live 上会让人以为实盘也要先装引擎。
               */}
             <div className="dsh-invest-run-checks" role="group" aria-label={t('trading.run.checks')}>
-              <div className="dsh-invest-run-check" data-check="account" data-ok={String(strategy.accounts.length > 0)}>
-                <span aria-hidden="true">{strategy.accounts.length > 0 ? '✓' : '!'}</span>
+              <div className="dsh-invest-run-check" data-check="account" data-ok={String(account !== undefined)}>
+                <span aria-hidden="true">{account === undefined ? '!' : '✓'}</span>
                 <span>{checkLabelOf(t, 'account')}</span>
-                <small>{strategy.accounts.length === 0 ? t('trading.run.check.noAccount') : strategy.accounts.map((item) => item.label).join(' · ')}</small>
+                <small>{account === undefined ? t('trading.run.check.noAccount') : account.label}</small>
               </div>
             </div>
             {/* 实盘 + 自动模式:启动即下单。确认必须是勾选(不是默认值),否则禁用启动。 */}
@@ -277,12 +324,7 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
                 <span>{t('trading.run.confirmLive')}</span>
               </label>
             ) : null}
-            {/* 已经建出 Run 之后只让用户处理那一条,不再提供「再建一条」的入口。 */}
-            <button type="button" className="dsh-invest-run-start" disabled={!canStart || busy || createdRunId !== undefined || (needsLiveApproval && !liveApproved)} onClick={() => { void startRun(); }}>{t(busy ? 'trading.run.starting' : 'trading.run.start')}</button>
-            {createdRunId === undefined ? null : (
-              <button type="button" className="dsh-invest-run-open" onClick={() => { onStarted(createdRunId); }}>{t('trading.run.openCreated')}</button>
-            )}
-            <p className="dsh-invest-trade-muted">{t('trading.run.mode.liveHint')}</p>
+            <p className="dsh-invest-run-note">{t('trading.run.liveAttach')}</p>
           </div>
         ) : (
           <div className="dsh-invest-run-backtest">
@@ -291,21 +333,24 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
                 <div key={`${check.id}-${index}`} className="dsh-invest-run-check" data-check={check.id} data-ok={String(check.ok)}>
                   <span aria-hidden="true">{check.ok ? '✓' : '!'}</span>
                   <span>{checkLabelOf(t, check.id)}</span>
-                  {check.id === 'source' && selectableSources.length > 0
-                    ? <select aria-label={t('trading.backtest.sources')} value={effectiveSource} onChange={(event) => { setSource(event.target.value); }}>{selectableSources.map((entry) => <option key={entry} value={entry}>{entry}</option>)}</select>
-                    : <small>{check.note}</small>}
+                  <small>{check.note}</small>
                 </div>
               ))}
             </div>
-            <dl className="dsh-invest-run-metrics">
-              <div data-metric="fee"><dt>{t('trading.run.fee')}</dt><dd>{costOf(estimate?.feeBps)}</dd></div>
-              <div data-metric="slippage"><dt>{t('trading.run.slippage')}</dt><dd>{costOf(estimate?.slippageBps)}</dd></div>
-            </dl>
+            <div className="dsh-invest-run-costs">
+              <dl className="dsh-invest-run-metrics">
+                <div data-metric="fee"><dt>{t('trading.run.fee')}</dt><dd>{costOf(estimate?.feeBps)}</dd></div>
+                <div data-metric="slippage"><dt>{t('trading.run.slippage')}</dt><dd>{costOf(estimate?.slippageBps)}</dd></div>
+              </dl>
+              {/* 费用/滑点由引擎从本地数据算;人只能让它重算一次,不能手填。 */}
+              <button type="button" className="dsh-invest-run-refresh" title={t('trading.backtest.refreshCost')} aria-label={t('trading.backtest.refreshCost')} onClick={() => { setEstimateNonce((value) => value + 1); }}><RefreshCw size={11} aria-hidden="true" /></button>
+            </div>
             <p className="dsh-invest-trade-muted">{t('trading.run.engineNote')}</p>
             <div className="dsh-invest-backtest-form">
-              <label>{t('trading.backtest.timeframe')}<select value={timeframe} onChange={(event) => { setTimeframe(event.target.value); }}><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1d</option></select></label>
-              <label>{t('trading.backtest.initialCash')}<input value={cash} inputMode="decimal" onChange={(event) => { setCash(event.target.value); }} /></label>
-              <button type="button" disabled={!canRun || busy} onClick={() => { void runBacktest(); }}>{t(busy ? 'trading.backtest.running' : 'trading.backtest.run')}</button>
+              <label>{t('trading.backtest.startDate')}<input type="date" data-testid="backtest-start" value={startDate} onChange={(event) => { setStartDate(event.target.value); }} /></label>
+              <label>{t('trading.backtest.endDate')}<input type="date" data-testid="backtest-end" value={endDate} onChange={(event) => { setEndDate(event.target.value); }} /></label>
+              <label>{t('trading.backtest.initialCash')}<input data-testid="backtest-cash" value={cash} inputMode="decimal" onChange={(event) => { setCash(event.target.value); }} /></label>
+              <label>{t('trading.backtest.timeframe')}<select data-testid="backtest-timeframe" value={timeframe} onChange={(event) => { setTimeframe(event.target.value); }}><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1d</option></select></label>
             </div>
             {/* 只有旧 host(没有 `/backtest/runs`)才会走到这块临时结果;新 host 直接打开 Run 页。 */}
             {result === undefined ? null : (
@@ -319,8 +364,26 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
             <p className="dsh-invest-trade-muted">{t('trading.backtest.note')}</p>
           </div>
         )}
-      </section>
-    </div>,
-    document.body,
+
+        <footer className="dsh-invest-run-footer">
+          {/* 禁用原因在左、动作在右:按钮为什么不能点不需要用户逐个校验项去猜。 */}
+          <span className="dsh-invest-run-reason" data-testid="run-disabled-reason">{busy ? '' : disabledReason}</span>
+          {/* 已经建出 Run 之后只让用户处理那一条,不再提供「再建一条」的入口。 */}
+          {createdRunId === undefined ? null : (
+            <button type="button" className="dsh-invest-run-open" onClick={() => { onStarted(createdRunId); }}>{t('trading.run.openCreated')}</button>
+          )}
+          <button type="button" onClick={onClose} disabled={busy}>{t('trading.run.cancel')}</button>
+          <button
+            type="button"
+            className="dsh-invest-run-start"
+            disabled={startDisabled}
+            onClick={() => { if (mode === 'live') void startRun(); else void runBacktest(); }}
+          >
+            {t(mode === 'live'
+              ? (busy ? 'trading.run.starting' : 'trading.run.start')
+              : (busy ? 'trading.backtest.running' : 'trading.backtest.run'))}
+          </button>
+        </footer>
+    </Modal>
   );
 }

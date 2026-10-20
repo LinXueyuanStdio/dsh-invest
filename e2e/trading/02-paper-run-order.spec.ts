@@ -3,17 +3,17 @@
  *
  * 行为轨迹：设置 → 交易账户建 paper 账户 → 关设置 → 图表钱包进交易
  * → 建 Portfolio → 加账户 → 挂当前会话 → 建 Run → 启动 → 下一笔 paper 多单
- * → 看 Run 事实/持仓 → 进活动页看成交事件。
+ * → 看 Run 事实/持仓 → 切右栏「日志」页签看时间线。
  */
 
 import { expect, test } from '@playwright/test';
 import {
   addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
-  enterTrading, openActivity, openTrading, placePaperOrder, selectRun, startRun, unique,
+  enterTrading, openRunLogTab, openTrading, placePaperOrder, selectRun, startRun, unique,
 } from './helpers.ts';
 
 test.describe('US-2 paper Run 下单闭环', () => {
-  test('创建、启动、成交，并在活动页留下证据', async ({ page }, testInfo) => {
+  test('创建、启动、成交，并在日志时间线留下证据', async ({ page }, testInfo) => {
     await openTrading(page, { accounts: true });
     const account = await createPaperAccount(page);
     const accountRow = page.locator('.dsh-invest-account-row').filter({ hasText: account }).first();
@@ -41,9 +41,12 @@ test.describe('US-2 paper Run 下单闭环', () => {
     await expect(root).toContainText(/BTC\/USDT/);
     await expect(root).toContainText('0.001');
 
-    const activity = await openActivity(page);
-    await expect(activity).toContainText(/order|fill|成交|订单/i);
-    await expect(activity).toContainText(/E2E Paper Run|order\.fill|fill/i);
+    // 时间线在 Run 右侧 panel 的「日志」页签里(交易 + 事件 + Run 审计,按时间倒序)。
+    const timeline = await openRunLogTab(page);
+    await expect(timeline.locator('.dsh-invest-trade-log-row').first()).toBeVisible({ timeout: 15_000 });
+    await expect(timeline).toContainText(/run\.created|order|fill|risk/i);
+    // 右栏只有决策/日志两档,没有第三个「活动」页签。
+    await expect(page.getByTestId('feed-tab-activity')).toHaveCount(0);
 
     await page.screenshot({ path: testInfo.outputPath('us2-paper-order.png'), fullPage: true });
     expect(account).toContain('e2e-paper');

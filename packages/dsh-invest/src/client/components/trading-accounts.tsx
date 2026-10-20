@@ -11,12 +11,14 @@
  * @module dsh-invest/client/components/trading-accounts
  */
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
+import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Bitcoin, Check, Copy, Eye, EyeOff, Link2, Pencil, RefreshCw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { DEFAULT_RISK_LIMITS, type CredentialField, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { CreateAccountInput, ExecutorInfo, TradingApi } from '../trading-api.ts';
+import { formatMoney } from '../trading-format.ts';
 
 /** 入参。 */
 export interface TradingAccountsProps {
@@ -265,23 +267,19 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
     if (ok) setEditing(false);
   }
 
-  useEffect(() => {
-    if (!editing) return undefined;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      event.stopPropagation();
-      setEditing(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
-  }, [editing]);
+  /*
+   * 编辑框是**套在设置对话框里的第二层模态**:Esc 交给宿主的 `useModalLayer`,
+   * 它只关最上层(设置对话框不会被同一按键一起关掉),关闭后焦点回到「编辑」。
+   */
+  const editRef = useRef<HTMLFormElement | null>(null);
+  useModalLayer(editRef, editing, () => { setEditing(false); });
 
   return (
     <li className="dsh-invest-account-row">
       <div className="dsh-invest-account-row-head">
         <span className="dsh-invest-account-meta">
           <span>{account.label}</span>
-          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode}</span>
+          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {providerName(t, executorId)}</span>
           <span className={`dsh-invest-account-state is-${account.state ?? 'none'}`}>
             {account.state === undefined ? t('trading.account.state.none') : t(`trading.account.state.${account.state}`)}
           </span>
@@ -296,9 +294,15 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
           }}>{t(confirmingRemove ? 'trading.account.confirmRemove' : 'trading.account.remove')}</button>
         </span>
       </div>
+      {/* 限额摘要是账户行的一等信息:下单前用户要能一眼核对单笔/每日/标的。 */}
+      <p className="dsh-invest-account-limits">
+        {t('trading.account.limits')} · {t('trading.wizard.risk.maxOrder')} {formatMoney(account.limits.maxOrderNotional)}
+        {' · '}{t('trading.wizard.risk.maxDaily')} {formatMoney(account.limits.maxDailyNotional)}
+        {' · '}{t('trading.wizard.risk.allowlist')} {account.limits.symbolAllowlist.length === 0 ? '—' : account.limits.symbolAllowlist.join(', ')}
+      </p>
       {editing ? (
         <div className="dsh-invest-account-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setEditing(false); }}>
-          <form className="dsh-invest-account-dialog" role="dialog" aria-modal="true" aria-label={t('trading.account.edit')} onSubmit={(event) => { event.preventDefault(); void save(); }}>
+          <form ref={editRef} className="dsh-invest-account-dialog" role="dialog" aria-modal="true" aria-label={t('trading.account.edit')} onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <header className="dsh-invest-account-dialog-head">
               <span>
                 <h3>{t('trading.account.edit')}</h3>
@@ -389,16 +393,12 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
 
   useEffect(() => { void load(); }, [load]);
 
-  useEffect(() => {
-    if (connect === undefined) return undefined;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      event.stopPropagation();
-      closeConnect();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
-  }, [connect]);
+  /*
+   * 连接表单也是设置对话框里的第二层模态:Esc 由 `useModalLayer` 只发给最上层,
+   * 不会再顺带关掉设置对话框。
+   */
+  const connectRef = useRef<HTMLFormElement | null>(null);
+  useModalLayer(connectRef, connect !== undefined, closeConnect);
 
   async function perform(run: () => Promise<unknown>, message: string): Promise<boolean> {
     setBusy(true);
@@ -442,6 +442,8 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     if (label.trim() === '') { setError(t('trading.account.idRequired')); return; }
     const input: CreateAccountInput = {
       id: autoId, label: label.trim(), executorId: connect!.id, mode,
+      // paper 不读市场行情;其余执行器用同名数据源(运行/回测都要它)。
+      ...(connect!.id === 'paper' ? {} : { dataProviderId: connect!.id }),
       balance: 10_000, defaultRiskMode: risk,
       ...(Object.values(credentials).some((value) => value.trim() !== '') ? { credentials } : {}),
       limits: { ...PAPER_LIMITS },
@@ -456,7 +458,13 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
 
   return (
     <div className="dsh-invest-trading-accounts">
-      {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
+      {error === undefined ? null : (
+        <div className="dsh-invest-workspace-error">
+          <p className="dsh-invest-trade-error" role="alert">{error}</p>
+          {/* 编辑面读失败自带重试:刷新设置页会丢掉对话框里的输入。 */}
+          <button type="button" data-testid="accounts-retry" onClick={() => { void load(); }}>{t('trading.files.retry')}</button>
+        </div>
+      )}
       {notice === undefined ? null : <p className="dsh-invest-trade-notice">{notice}</p>}
       {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null}
 
@@ -482,6 +490,8 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                   {providerAccounts.length === 0 ? t('trading.provider.connect') : t('trading.provider.add')}
                 </button>
               </div>
+              {/* 空态明说,而不是只画一个按钮让用户猜这张卡是不是没加载出来。 */}
+              {providerAccounts.length === 0 ? <p className="dsh-invest-provider-empty">{t('trading.provider.empty')}</p> : null}
               {providerAccounts.length === 0 ? null : (
                 <ul className="dsh-invest-provider-accounts">
                   {providerAccounts.map((account) => (
@@ -506,6 +516,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                           label: patch.label,
                           mode: patch.mode,
                           executorId: patch.executorId,
+                          ...(patch.executorId === 'paper' ? {} : { dataProviderId: account.dataProviderId ?? patch.executorId }),
                           defaultRiskMode: patch.defaultRiskMode,
                           limits: patch.limits,
                           ...(Object.values(patch.credentials).some((value) => value.trim() !== '') ? { credentials: patch.credentials } : {}),
@@ -524,7 +535,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
 
       {connect === undefined ? null : (
         <div className="dsh-invest-connect-backdrop" onClick={(event) => { if (event.target === event.currentTarget) closeConnect(); }}>
-          <form className="dsh-invest-trade-account-create dsh-invest-connect-modal" role="dialog" aria-modal="true" aria-label={t('trading.connect.title', { provider: providerName(t, connect.id) })} onSubmit={create}>
+          <form ref={connectRef} className="dsh-invest-trade-account-create dsh-invest-connect-modal" role="dialog" aria-modal="true" aria-label={t('trading.connect.title', { provider: providerName(t, connect.id) })} onSubmit={create}>
             <header className="dsh-invest-connect-head">
               <div className="dsh-invest-connect-title">
                 <span className="dsh-invest-connect-icon">{isBinance(connect.id) ? <Bitcoin size={20} aria-hidden="true" /> : <Wallet size={20} aria-hidden="true" />}</span>

@@ -43,6 +43,8 @@ function detail(overrides: {
   summaries?: Readonly<Record<string, RunSummary>>;
   onOpenRun?: (runId: string) => void;
   locale?: string;
+  onRefresh?: () => void;
+  onManage?: () => void;
 } = {}): ReturnType<typeof mount> {
   return mount(
     <StrategyDetail
@@ -54,6 +56,8 @@ function detail(overrides: {
       api={overrides.api}
       summaries={overrides.summaries}
       locale={overrides.locale}
+      onRefresh={overrides.onRefresh}
+      onManage={overrides.onManage}
     />,
   );
 }
@@ -185,7 +189,7 @@ describe('StrategyDetail / About', () => {
     expect(view.text()).toContain('$1,000.00');
     expect(view.text()).toContain('$10,000.00');
     expect(view.text()).toContain('BTC/USDT');
-    expect(view.text()).toContain('binance');
+    expect(view.text()).toContain('BINANCE');
     expect(view.text()).toContain('Paper');
     view.unmount();
   });
@@ -256,30 +260,36 @@ describe('StrategyDetail / About', () => {
 });
 
 describe('StrategyDetail / 文件区', () => {
-  test('文件区是表格:Name / Description / Last change', () => {
+  test('文件区是表格:Name / Size / Updated', () => {
     const view = detail();
+    // 输入 55:所有文件表都固定成这三列,目录与策略正文各按自己的语义写 Size。
     expect(view.queryAll('.dsh-invest-strategy-file-table thead th')
       .map((cell) => cell.textContent)
       .filter((text) => text !== ''))
-      .toEqual(['trading.files.name', 'trading.files.description', 'trading.files.lastChange']);
+      .toEqual(['trading.files.name', 'trading.files.size', 'trading.files.updated']);
     expect(view.queryAll('.dsh-invest-strategy-file-table thead th').map((cell) => cell.getAttribute('data-col')))
-      .toEqual(['name', 'description', 'last', 'actions']);
+      .toEqual(['name', 'size', 'updated', 'actions']);
     expect(view.text()).toContain('runs/');
     expect(view.text()).toContain('strategy.md');
-    expect(view.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="last"]').map((cell) => cell.textContent))
+    // 目录行写人话(几条 Run),不写字节数。
+    const sizes = view.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="size"]').map((cell) => cell.textContent);
+    expect(sizes[0]).toContain('trading.runs.count');
+    // 正文还没读到:Size 画 —,不估算一个字节数。
+    expect(sizes[1]).toBe('—');
+    expect(view.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="updated"]').map((cell) => cell.textContent))
       .toEqual(['1970-01-01', '1970-01-01']);
     view.unmount();
   });
 
-  test('Last change / Updated 走同一个日期助手,en 与 zh 都可复核', () => {
+  test('Updated 走同一个日期助手,en 与 zh 都可复核', () => {
     const en = detail({ locale: 'en' });
-    expect(en.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="last"]').map((cell) => cell.textContent))
+    expect(en.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="updated"]').map((cell) => cell.textContent))
       .toEqual(['01/01/1970', '01/01/1970']);
     expect(en.text()).toContain('trading.strategy.updated|01/01/1970');
     en.unmount();
 
     const zh = detail({ locale: 'zh' });
-    expect(zh.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="last"]').map((cell) => cell.textContent))
+    expect(zh.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="updated"]').map((cell) => cell.textContent))
       .toEqual(['1970/01/01', '1970/01/01']);
     zh.unmount();
   });
@@ -338,6 +348,157 @@ describe('StrategyDetail / 文件区', () => {
     await flush(() => {});
     expect(view.text()).toContain('trading.files.unavailable');
     expect(view.text()).not.toContain('trading.loading');
+    view.unmount();
+  });
+
+  test('Runs 表可按名字搜索、按状态过滤并按创建时间排序', async () => {
+    const older = { ...run, id: 'r0', slug: 'r0', name: 'Older run', createdAt: 1, status: 'stopped' };
+    const view = detail({ strategy: { ...strategy, runs: [run, older] } as unknown as StrategyView });
+    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(2);
+
+    const search = view.query('[data-testid="detail-run-search"]') as HTMLInputElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'older');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(1);
+    expect(view.query('[data-testid="detail-run-row-r0"]')).not.toBeNull();
+
+    // 清空搜索,按状态过滤。
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const filter = view.query('[data-testid="detail-run-filter"]') as HTMLSelectElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'running');
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(1);
+    expect(view.query('[data-testid="detail-run-row-r1"]')).not.toBeNull();
+
+    // 无命中时用「搜索无结果」而不是「还没有 Run」。
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'all');
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'zzz');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(view.text()).toContain('trading.runs.noMatch');
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // 排序:按创建时间倒序。
+    expect(view.queryAll('[data-testid^="detail-run-row-"]')[0]!.getAttribute('data-testid')).toBe('detail-run-row-r1');
+    const sort = view.query('[data-testid="detail-run-sort"]') as HTMLButtonElement;
+    await flush(() => { sort.click(); });
+    expect(sort.getAttribute('aria-pressed')).toBe('true');
+    expect(view.queryAll('[data-testid^="detail-run-row-"]')[0]!.getAttribute('data-testid')).toBe('detail-run-row-r1');
+    await flush(() => { sort.click(); });
+    view.unmount();
+  });
+
+  test('strategy-level risk mode and hard limits override account fallbacks', () => {
+    const custom = {
+      ...strategy,
+      portfolio: { ...portfolio, riskMode: 'human-approval', riskLimits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } },
+      runs: [],
+    } as unknown as StrategyView;
+    const view = detail({ strategy: custom });
+    expect(view.text()).toContain('trading.risk.human');
+    expect(view.text()).toContain('$777.00');
+    expect(view.text()).toContain('ETH/USDT');
+    view.unmount();
+
+    // 没有策略级模式时退回账户的默认模式。
+    const fallback = detail({ strategy: { ...strategy, runs: [] } as unknown as StrategyView });
+    expect(fallback.text()).toContain('trading.risk.autonomous');
+    fallback.unmount();
+  });
+
+  test('strategy.md size is bytes when readable, in three human units', async () => {
+    for (const [markdown, expected] of [['x'.repeat(10), '10 B'], ['x'.repeat(2048), '2.0 KB'], ['x'.repeat(1024 * 1024 + 1), '1.0 MB']] as const) {
+      const api = { async readStrategyDocument() { return { path: 'strategies/main/strategy.md', markdown }; } } as never;
+      const view = detail({ api });
+      await flush(() => {});
+      expect(view.query('[data-testid="strategy-md-size"]')?.textContent).toBe(expected);
+      view.unmount();
+    }
+  });
+});
+
+describe('StrategyDetail / 工具条', () => {
+  test('搜索框说的是「搜索 Run」,不是列表页的搜索策略文案', () => {
+    const view = detail();
+    const input = view.query('[data-testid="detail-run-search"]') as HTMLInputElement;
+    expect(input.getAttribute('placeholder')).toBe('trading.runs.search');
+    expect(input.getAttribute('aria-label')).toBe('trading.runs.search');
+    view.unmount();
+  });
+
+  test('刷新/更多只在有入口时画,且每个按钮都真的做事', async () => {
+    const absent = detail();
+    expect(absent.query('[data-testid="detail-auto"]')).toBeNull();
+    expect(absent.query('[data-testid="detail-refresh"]')).toBeNull();
+    expect(absent.query('[data-testid="detail-more"]')).toBeNull();
+    absent.unmount();
+
+    const onRefresh = vi.fn();
+    const onManage = vi.fn();
+    const view = detail({ onRefresh, onManage });
+    expect(view.query('[data-testid="detail-export"]')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="detail-refresh"]') as HTMLButtonElement).click(); });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+
+    const auto = view.query('[data-testid="detail-auto"]') as HTMLButtonElement;
+    await flush(() => { auto.click(); });
+    expect(auto.getAttribute('aria-pressed')).toBe('true');
+    await flush(() => { auto.click(); });
+    expect(auto.getAttribute('aria-pressed')).toBe('false');
+
+    await flush(() => { (view.query('[data-testid="detail-more"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="detail-manage-workspace"]')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="detail-manage-workspace"]') as HTMLButtonElement).click(); });
+    expect(onManage).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('日期范围筛掉范围外的 Run', async () => {
+    const fresh = { ...run, id: 'r-new', slug: 'r-new', name: 'Fresh run', createdAt: Date.now() };
+    const view = detail({ strategy: { ...strategy, runs: [run, fresh] } as unknown as StrategyView });
+    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(2);
+    const range = view.query('[data-testid="detail-run-range"]') as HTMLSelectElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(range, '7d');
+      range.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(1);
+    expect(view.query('[data-testid="detail-run-row-r-new"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('列设置真的移除表头与整行格子', async () => {
+    const view = detail();
+    const cells = (): number => (view.query('.dsh-invest-strategy-table > tbody > tr') as HTMLTableRowElement).children.length;
+    expect(cells()).toBe(11);
+    await flush(() => { (view.query('[data-testid="detail-columns"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-column-pnl"]') as HTMLInputElement).click(); });
+    expect(view.query('.dsh-invest-strategy-table thead [data-col="pnl"]')).toBeNull();
+    expect(cells()).toBe(10);
+    await flush(() => { (view.query('[data-testid="detail-column-pnl"]') as HTMLInputElement).click(); });
+    expect(view.query('.dsh-invest-strategy-table thead [data-col="pnl"]')).not.toBeNull();
+    expect(cells()).toBe(11);
+    view.unmount();
+  });
+
+  test('空态 colspan 跟随隐藏的列数,不留下错位的空格', async () => {
+    const view = detail({ strategy: { ...strategy, runs: [] } as unknown as StrategyView });
+    await flush(() => { (view.query('[data-testid="detail-columns"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-column-orders"]') as HTMLInputElement).click(); });
+    const empty = view.query('.dsh-invest-strategy-table > tbody > tr > td') as HTMLTableCellElement;
+    expect(empty.getAttribute('colspan')).toBe('10');
     view.unmount();
   });
 });
