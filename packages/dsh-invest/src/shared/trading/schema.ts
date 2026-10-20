@@ -118,6 +118,7 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
   const description = text(value.description);
   const tags = strings(value.tags);
   const sourceIds = strings(value.sourceIds);
+  const riskPolicyIds = [...new Set(strings(value.riskPolicyIds))];
   const riskMode = oneOf(value.riskMode, ['autonomous', 'human-approval'] as const);
   // 只有真的写了对象才规整:缺省不该被默认限额「补全」成一份用户没填过的配置。
   const riskLimits = typeof value.riskLimits === 'object' && value.riskLimits !== null
@@ -136,6 +137,7 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
       ...(description === undefined ? {} : { description }),
       ...(tags.length === 0 ? {} : { tags }),
       ...(sourceIds.length === 0 ? {} : { sourceIds }),
+      ...(riskPolicyIds.length === 0 ? {} : { riskPolicyIds }),
       ...(riskMode === undefined ? {} : { riskMode }),
       ...(riskLimits === undefined ? {} : { riskLimits }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),

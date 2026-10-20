@@ -110,6 +110,11 @@ export interface Strategy {
    */
   readonly riskMode?: RiskMode;
   readonly riskLimits?: RiskLimits;
+  /**
+   * 额外启用的插件风控策略 id。`core:limits` 是隐式基线，不写在这里；
+   * Run 创建时解析成 refs，启动时再解析成当前注册表里的策略。
+   */
+  readonly riskPolicyIds?: readonly string[];
   /** 挂到哪个 agent 会话；这是工作区绑定，不是账户或 Run 的所有权。 */
   readonly attachedSessionId?: string;
   readonly createdAt: number;
