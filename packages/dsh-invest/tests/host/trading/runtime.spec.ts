@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createRiskRegistry } from '../../../src/host/trading/risk.ts';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
@@ -637,6 +637,40 @@ describe('trading runtime', () => {
     await expect(store.readText('strategies/temp/strategy.md')).rejects.toThrow();
     // 删除后 revision 已经前进,用旧值再来一次就是 stale。
     await expect(runtime.removePortfolio('pf1', created.revision)).rejects.toThrow('stale-revision');
+  });
+
+  it('compensates the portfolio when its strategy document cannot be created', async () => {
+    const pf = parsePortfolio({ id: 'pf9', name: 'P9', slug: 'nine', accountIds: [] });
+    if (!pf.ok) throw new Error(pf.message);
+    // 把目标文件先占成目录:ensureStrategyDocument 的读取会抛 EISDIR,创建必须回滚。
+    await mkdir(join(root, 'strategies', 'nine', 'strategy.md'), { recursive: true });
+    await expect(runtime.createPortfolio(pf.value, 0)).rejects.toThrow();
+    expect((await runtime.portfolios.read()).items).toEqual([]);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'portfolio.created')).toBe(false);
+  });
+
+  it('rethrows the document failure even when the compensation delete also fails', async () => {
+    const pf = parsePortfolio({ id: 'pf9', name: 'P9', slug: 'nine', accountIds: [] });
+    if (!pf.ok) throw new Error(pf.message);
+    await mkdir(join(root, 'strategies', 'nine', 'strategy.md'), { recursive: true });
+    // 补偿本身失败时不能把原始错误换成「删除失败」;实体仍在是已知的坏结果。
+    const remove = vi.spyOn(runtime.portfolios, 'remove').mockRejectedValueOnce(new Error('compensation down'));
+    await expect(runtime.createPortfolio(pf.value, 0)).rejects.toThrow();
+    expect(remove).toHaveBeenCalledWith('pf9', 1);
+    expect((await runtime.portfolios.read()).items).toHaveLength(1);
+  });
+
+  it('does not fail create or remove when the audit append is unwritable (M2)', async () => {
+    // audit.jsonl 被占成目录:旁路审计写入必然失败,但 create/remove 仍然成立。
+    await mkdir(join(root, 'audit.jsonl'), { recursive: true });
+    const pf = parsePortfolio({ id: 'pf9', name: 'P9', slug: 'nine', accountIds: [] });
+    if (!pf.ok) throw new Error(pf.message);
+    const created = await runtime.createPortfolio(pf.value, 0);
+    expect(created.revision).toBe(1);
+    expect((await runtime.portfolios.read()).items).toHaveLength(1);
+    // 删除成功就是成功:审计写不进去不能被报成回滚失败。
+    await expect(runtime.removePortfolio('pf9', created.revision)).resolves.toMatchObject({ revision: 2 });
+    expect((await runtime.portfolios.read()).items).toHaveLength(0);
   });
 
   it('audits account and portfolio creation', async () => {

@@ -312,6 +312,25 @@ describe('StrategyWizard', () => {
     view.unmount();
   });
 
+  test('an occupied name is reported before create instead of becoming a host 500', async () => {
+    const onCreated = vi.fn();
+    const client = stub({
+      readState: async () => ({
+        accounts: { items: [], revision: 0 },
+        portfolios: { items: [{ id: 'taken', slug: 'taken', name: 'Taken', accountIds: [], createdAt: 1, updatedAt: 1 }], revision: 3 },
+        runs: [],
+      }) as never,
+    });
+    const view = await reachRiskStep(client.api, { name: 'Taken', onCreated });
+    await click('[data-testid="wizard-risk-ack"]');
+    await click('[data-testid="wizard-create"]');
+    await flush(() => {});
+    expect(client.createPortfolio).not.toHaveBeenCalled();
+    expect(bodyQuery('[role="alert"]')?.textContent).toContain('trading.error.slugTaken');
+    expect(onCreated).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   test('a failed rollback is reported instead of claiming the portfolio was removed', async () => {
     const client = stub({
       write: async () => { throw new Error('write down'); },

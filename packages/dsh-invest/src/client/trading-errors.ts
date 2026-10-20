@@ -49,6 +49,12 @@ export const ERROR_KEYS: Record<string, string> = {
  */
 export function messageOf(error: unknown, t: Translate): string {
   const raw = error instanceof Error ? error.message : String(error);
-  const key = ERROR_KEYS[raw.trim()];
+  /*
+   * 稳定的是 `code`,不是句子:host 可能把 message 写成一句人类可读的话,而 code
+   * 仍是 ERROR_KEYS 里的动作名。两者都在时优先 code,否则同一类错误会因为文案
+   * 改动而突然不再翻译。
+   */
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  const key = typeof code === 'string' && code !== '' ? ERROR_KEYS[code] : ERROR_KEYS[raw.trim()];
   return key === undefined ? raw : t(key);
 }

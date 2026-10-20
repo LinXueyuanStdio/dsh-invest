@@ -734,5 +734,5 @@ export const DICT_EN = {
   'trading.wizard.rollbackUnavailable': '{message}; this host has no delete endpoint, so the portfolio just created is still there.',
   'trading.wizard.rollbackFailed': '{message}; rollback failed: {rollback}. The portfolio just created is still there.',
   'trading.error.portfolioHasRuns': 'This portfolio still has runs; delete them before deleting the portfolio.',
-  'trading.error.slugTaken': 'A run with that slug already exists; pick another name.',
+  'trading.error.slugTaken': 'That name is already taken; pick another name.',
 } satisfies Record<DictKey, string>;
