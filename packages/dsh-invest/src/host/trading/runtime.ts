@@ -215,6 +215,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     executors.register({
       id: 'paper',
       modes: ['paper'],
+      orderTypes: ['limit', 'market'],
       place: (intent, account) => paper.place(intent, account),
       probe: async () => ({ state: 'connected' }),
     });
