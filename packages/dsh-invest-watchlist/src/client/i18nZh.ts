@@ -34,7 +34,6 @@ export const DICT_ZH = {
   'surface.columns': '列',
   'surface.width': '宽度',
   'surface.groups': '分组',
-  'surface.selectHint': '选中一行查看详情',
   'surface.close': '关闭',
   'surface.selected': '已选中 {name}',
   'surface.addPlaceholder': '输入代码,例如 BTCUSDT 或 binance:BTCUSDT',

@@ -34,7 +34,6 @@ export const DICT_EN = {
   'surface.columns': 'Columns',
   'surface.width': 'Width',
   'surface.groups': 'Groups',
-  'surface.selectHint': 'Select a row to see details',
   'surface.close': 'Close',
   'surface.selected': 'Selected {name}',
   'surface.addPlaceholder': 'Enter a symbol, e.g. BTCUSDT or binance:BTCUSDT',
