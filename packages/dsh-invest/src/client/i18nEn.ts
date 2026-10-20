@@ -734,6 +734,7 @@ export const DICT_EN = {
   'chart.trading.column.type': 'Type',
   'chart.trading.column.order': 'Order',
   'chart.trading.orderStatus.open': 'Open',
+  'chart.trading.orderStatus.partiallyFilled': 'Partially filled',
   'chart.trading.orderStatus.filled': 'Filled',
   'chart.trading.orderStatus.canceled': 'Canceled',
   'chart.trading.orderStatus.cancelled': 'Cancelled',
