@@ -84,7 +84,11 @@ export function ActivityPage({ t, api }: ActivityPageProps): ReactElement {
       try {
         await client.decideApproval(approval.id, outcome);
         if (outcome === 'allowed-once') {
-          await client.placeOrder({ ...approval.order, approvalId: approval.id });
+          const base = { ...approval.order, approvalId: approval.id };
+          const order = approval.order.type === 'market'
+            ? { ...base, type: 'market' as const, referencePrice: approval.order.referencePrice ?? 0 }
+            : { ...base, type: 'limit' as const, limitPrice: approval.order.limitPrice ?? 0 };
+          await client.placeOrder(order);
         }
         await load();
       } catch (caught) {

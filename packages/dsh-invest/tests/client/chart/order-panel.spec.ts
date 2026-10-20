@@ -189,6 +189,7 @@ function fakeApi(options: {
   readonly failSummary?: boolean;
   readonly failState?: boolean;
   readonly decideError?: boolean;
+  readonly listExecutors?: () => Promise<readonly { id: string; modes: readonly string[]; orderTypes?: readonly string[] }[]>;
 } = {}) {
   const calls: string[] = [];
   let current = options.state ?? stateOf();
@@ -201,6 +202,13 @@ function fakeApi(options: {
       return options.summary ?? { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 };
     },
     async accountPositions() { calls.push('accountPositions'); return options.positions ?? []; },
+    async listExecutors() {
+      calls.push('listExecutors');
+      return options.listExecutors?.() ?? [
+        { id: 'paper', modes: ['paper'], orderTypes: ['limit', 'market'] },
+        { id: 'binance', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'] },
+      ];
+    },
     async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.runId}:${input.side}:${input.qty}:${input.limitPrice}`); return place(input); },
     async createPortfolio(input: { id: string; name: string; slug: string; accountIds?: readonly string[]; baseRevision?: number }) {
       calls.push(`createPortfolio:${input.slug}`);
@@ -1423,4 +1431,52 @@ it('买入时勾只减仓会提示并禁用提交', async () => {
   typeInto(body, 'order-panel-qty', '1');
   expect((body.querySelector('[data-testid="order-panel-warning"]') as HTMLElement).textContent).toContain('只减仓只能用于卖出');
   expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('enables market for paper and submits a reference price', async () => {
+  const captured: PlaceOrderInput[] = [];
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async (input) => { captured.push(input); return { ok: true }; },
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 60000 });
+  await settle();
+  const market = body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement;
+  expect(market.disabled).toBe(false);
+  market.click();
+  expect((body.querySelector('.dsh-invest-order-price-card') as HTMLElement).hidden).toBe(true);
+  typeInto(body, 'order-panel-qty', '0.01');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(captured[0]).toMatchObject({ type: 'market', referencePrice: 60000, qty: 0.01 });
+});
+
+it('disables market for a live account', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'live', label: 'Live', executorId: 'binance', mode: 'live' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const market = body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement;
+  expect(market.disabled).toBe(true);
+  expect(market.title).toMatch(/实盘|live/i);
+});
+
+it('disables market when the executor advertises only limit', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    listExecutors: async () => [{ id: 'paper', modes: ['paper'], orderTypes: ['limit'] }],
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  expect((body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement).disabled).toBe(true);
 });

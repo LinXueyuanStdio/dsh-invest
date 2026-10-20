@@ -18,7 +18,7 @@ import type {
   TradingRun,
 } from '../../shared/trading/index.ts';
 import { ArrowLeftRight, ChevronDown, Gem, RefreshCw, Settings, createElement as lucideElement } from 'lucide';
-import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
+import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 面板语言。 */
 export type OrderPanelLocale = 'zh' | 'en';
@@ -257,6 +257,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   let summary: AccountSummary | undefined;
   let positions: readonly PositionView[] = [];
   let side: 'buy' | 'sell' = 'buy';
+  let orderType: 'limit' | 'market' = 'limit';
+  let executors: readonly ExecutorInfo[] = [];
   let price = '';
   let amount = '';
   let amountUnit: 'base' | 'quote' = 'base';
@@ -326,10 +328,20 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   accountHint.hidden = true;
 
   const types = el('div', 'dsh-invest-order-types');
-  const marketType = button(text('市价', 'Market'), 'dsh-invest-order-type', () => {});
-  marketType.disabled = true;
-  const limitType = button(text('限价', 'Limit'), 'dsh-invest-order-type', () => {});
-  limitType.disabled = true;
+  const marketType = button(text('市价', 'Market'), 'dsh-invest-order-type', () => {
+    orderType = 'market';
+    confirming = false;
+    error = undefined;
+    paint();
+  });
+  marketType.dataset['testid'] = 'order-panel-market';
+  const limitType = button(text('限价', 'Limit'), 'dsh-invest-order-type', () => {
+    orderType = 'limit';
+    confirming = false;
+    error = undefined;
+    paint();
+  });
+  limitType.dataset['testid'] = 'order-panel-limit';
   limitType.dataset['active'] = 'true';
   const advancedType = button('', 'dsh-invest-order-type', () => { toggleAdvanced(); });
   advancedType.dataset['testid'] = 'order-panel-advanced';
@@ -558,12 +570,26 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     return accounts.find((item) => item.id === accountId);
   }
 
+  /** 市价是否可用:执行器声明 + 非实盘 + 有最新价。 */
+  function marketSupportedNow(): boolean {
+    const account = accountOf();
+    if (account === undefined || account.mode === 'live') return false;
+    if (lastPrice === undefined || !(lastPrice > 0)) return false;
+    const executor = executors.find((item) => item.id === account.executorId);
+    return (executor?.orderTypes ?? ['limit']).includes('market');
+  }
+
+  /** 下单/风控使用的价格:市价用最新价,限价用输入价。 */
+  function effectivePrice(): number {
+    return orderType === 'market' ? (lastPrice ?? Number.NaN) : Number(price);
+  }
+
   /** 输入框里的数量换算成 base 数量。quote 模式下按限价折算。 */
   function baseQtyOf(): number {
     const value = Number(amount);
     if (!(value > 0)) return Number.NaN;
     if (amountUnit === 'base') return value;
-    const priceValue = Number(price);
+    const priceValue = effectivePrice();
     return priceValue > 0 ? value / priceValue : Number.NaN;
   }
 
@@ -573,7 +599,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       amount = formatAmount(qtyValue);
       return;
     }
-    const priceValue = Number(price);
+    const priceValue = effectivePrice();
     /* v8 ignore next -- quote 模式下没价格时 applyPercent 已先报错。 */
     amount = priceValue > 0 ? formatAmount(qtyValue * priceValue) : '';
   }
@@ -581,7 +607,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   /** 在 base / quote 之间切换,尽量保留同一笔经济含义。 */
   function toggleAmountUnit(): void {
     const qtyValue = baseQtyOf();
-    const priceValue = Number(price);
+    const priceValue = effectivePrice();
     amountUnit = amountUnit === 'base' ? 'quote' : 'base';
     if (Number.isFinite(qtyValue) && qtyValue > 0 && priceValue > 0) {
       amount = amountUnit === 'quote' ? formatAmount(qtyValue * priceValue) : formatAmount(qtyValue);
@@ -623,7 +649,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   function applyPercent(percent: number): void {
     slider.value = String(percent);
     sliderLabel.textContent = `${percent}%`;
-    const priceValue = Number(price);
+    const priceValue = effectivePrice();
     if (!(priceValue > 0)) {
       error = text('先填价格。', 'Enter a price first.');
       paint();
@@ -744,7 +770,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   /** 提交按钮、卡片数字与摘要。 */
   function paintComputed(): void {
     const { base, quote } = partsOf(instrumentId);
-    const priceValue = Number(price);
+    if (orderType === 'market' && !marketSupportedNow()) orderType = 'limit';
+    const priceValue = effectivePrice();
     const qtyValue = baseQtyOf();
     const notional = priceValue > 0 && qtyValue > 0 ? priceValue * qtyValue : Number.NaN;
     const account = accountOf();
@@ -772,7 +799,20 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     positionEl.textContent = held === undefined ? '—' : `${formatAmount(held)}${base === '' ? '' : ` ${base}`}`;
     priceLabel.textContent = text('限价', 'Limit');
     qtyLabel.textContent = text('订单数量', 'Amount');
-    summaryKind.textContent = text('限价', 'Limit');
+    summaryKind.textContent = orderType === 'market' ? text('市价', 'Market') : text('限价', 'Limit');
+    priceCard.hidden = orderType === 'market';
+    limitType.dataset['active'] = String(orderType === 'limit');
+    marketType.dataset['active'] = String(orderType === 'market');
+    marketType.disabled = disabled || !marketSupportedNow();
+    limitType.disabled = disabled;
+    const accountMode = account?.mode;
+    marketType.title = accountMode === 'live'
+      ? text('实盘只支持限价单', 'Live accounts only support limit orders')
+      : lastPrice === undefined
+        ? text('等待最新价后可用', 'Waiting for a last price')
+        : (executors.find((item) => item.id === account?.executorId)?.orderTypes ?? ['limit']).includes('market')
+          ? ''
+          : text('当前执行器不支持市价', 'This executor does not support market orders');
     currencyText.textContent = displayUnit;
     priceUnit.textContent = quote;
     qtyUnit.textContent = displayUnit;
@@ -801,8 +841,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     } else if (account?.mode === 'live' && confirming) {
       submit.textContent = text(`确认${side === 'buy' ? '买入' : '卖出'} ${base}`, `Confirm ${side === 'buy' ? 'buy' : 'sell'} ${base}`);
     } else {
-      submit.textContent = text(`${side === 'buy' ? '买入' : '卖出'} ${base}`, `${side === 'buy' ? 'Buy' : 'Sell'} ${base}`);
+      const prefix = orderType === 'market' ? text('市价', 'Market ') : '';
+      submit.textContent = text(`${prefix}${side === 'buy' ? '买入' : '卖出'} ${base}`, `${prefix}${side === 'buy' ? 'Buy' : 'Sell'} ${base}`);
     }
+    submit.dataset['orderType'] = orderType;
     submit.dataset['side'] = side;
   }
 
@@ -930,6 +972,12 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       accountId = accountTouched && accounts.some((item) => item.id === accountId)
         ? accountId
         : defaultAccountFor(accounts, currentSymbol)?.id;
+      try {
+        executors = await api.listExecutors();
+      } catch {
+        // 能力读不到时 fail closed 到限价,不挡住已有的限额下单。
+        executors = [];
+      }
       await loadAccount();
       /* v8 ignore next -- 卸载后落地的一次读取不再画。 */
       if (destroyed) return;
@@ -1035,8 +1083,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       paint();
       return;
     }
-    const priceValue = Number(price);
+    const priceValue = effectivePrice();
     const qtyValue = baseQtyOf();
+    if (orderType === 'market' && !marketSupportedNow()) {
+      error = text('当前账户或执行器不支持市价。', 'This account or executor does not support market orders.');
+      paint();
+      return;
+    }
     if (!(priceValue > 0) || !(qtyValue > 0)) {
       error = text('先填数量和价格。', 'Enter quantity and price.');
       paint();
@@ -1055,14 +1108,16 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     paint();
     try {
       const target = await ensureRun();
-      const order: PlaceOrderInput = {
+      const common = {
         runId: target.id,
         instrumentId,
         side,
         qty: qtyValue,
-        limitPrice: priceValue,
         ...(reduceOnly ? { reduceOnly: true } : {}),
       };
+      const order: PlaceOrderInput = orderType === 'market'
+        ? { ...common, type: 'market', referencePrice: priceValue }
+        : { ...common, type: 'limit', limitPrice: priceValue };
       const result = await api.placeOrder(order) as { approval?: PendingApproval; ok?: boolean; code?: string; message?: string };
       if (result.approval !== undefined) {
         pending = { approval: result.approval, order };
