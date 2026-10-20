@@ -564,7 +564,7 @@ describe('数据态', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     expect(view.text()).toContain(DICT_EN['surface.empty']);
-    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 0 }));
+    expect(metaText(view)).toContain(interpolate(DICT_EN['summary.rows'], { n: 0 }));
     view.unmount();
   });
 
@@ -753,17 +753,17 @@ describe('状态行', () => {
     view.unmount();
   });
 
-  it('有行情:状态行只说实时/来源/时间,只数与均涨跌在汇总行', async () => {
+  it('有行情:状态与汇总合并成一行(实时/行数/均涨跌/来源/时间)', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
     const text = metaText(view);
-    expect(text.startsWith(`● ${DICT_EN['status.live']} · FEED · `)).toBe(true);
+    expect(text.startsWith(`● ${DICT_EN['status.live']} · `)).toBe(true);
+    expect(text).toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
+    expect(text).toContain('+1.00%');
+    expect(text).toContain('FEED');
     expect(text).toMatch(/\d{2}:\d{2}:\d{2}$/);
-    expect(part(view, 'meta-avg')).toBeUndefined();
-    expect(part(view, 'summary-row')?.textContent)
-      .toContain('+1.00%');
     expect(part(view, 'summary-row')?.textContent)
       .toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
     view.unmount();
@@ -898,15 +898,14 @@ describe('状态行', () => {
     view.unmount();
   });
 
-  it('只数与均值只出现在汇总行;页脚不再有 Highcharts 署名', async () => {
+  it('合并后只数/均值各出现一次;页脚不再有 Highcharts 署名', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
-    // 状态行不再重复只数/均值;汇总行用自己的「N 行」文案。
-    expect(metaText(view)).not.toContain(interpolate(DICT_EN['surface.unique'], { n: 2 }));
-    expect(metaText(view)).not.toContain('+1.00%');
-    expect(part(view, 'summary-row')?.textContent).toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
+    // 同一行里只出现一次「N 行」与一次均涨跌。
+    expect(metaText(view).split(interpolate(DICT_EN['summary.rows'], { n: 2 })).length).toBe(2);
+    expect(metaText(view).split('+1.00%').length).toBe(2);
     expect(view.query('.dsh-invest-watchlist-footer')).toBeNull();
     view.unmount();
   });

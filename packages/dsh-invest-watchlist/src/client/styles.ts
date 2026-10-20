@@ -2071,6 +2071,22 @@ const CSS = `
  * 汇总行:表格下方、详情上方的一行合计。固定高度而不是弹性:它不该和表格抢
  * 滚动空间,也不该在行数变化时让下方的详情抖动。
  */
+.dsh-invest-watchlist-summary-inline.is-candle-colors {
+  --wl-up: var(--dsw-alias-state-success-primary, #0ecb81);
+  --wl-down: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
+.dsh-invest-watchlist-summary-inline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  vertical-align: baseline;
+}
+
+.dsh-invest-watchlist-summary-inline .dsh-invest-watchlist-summary-count {
+  margin-right: 0;
+}
+
 .dsh-invest-watchlist-summary {
   display: flex;
   flex: none;
