@@ -144,3 +144,21 @@ export function createFileStore(options: FileStoreOptions): FileStore {
     },
   };
 }
+
+/**
+ * 列子目录;目录不存在时返回空,其它错误照抛。
+ *
+ * 「没有这个目录」和「磁盘读不了」是两件事:前者是一个正常的空集合(新策略还没有
+ * runs/),后者必须让调用方看到。三处启动期扫描都要这条判据,所以只写一次。
+ * @param store - 文件存储。
+ * @param rel - 相对目录。
+ * @returns 子目录名;目录不存在时为空数组。
+ */
+export async function listDirsOrEmpty(store: FileStore, rel: string): Promise<string[]> {
+  try {
+    return await store.dirs(rel);
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT') return [];
+    throw error;
+  }
+}

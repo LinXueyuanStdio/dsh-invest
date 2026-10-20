@@ -349,6 +349,7 @@ export const DICT_EN = {
   'trading.run.filesError': 'Could not read run files: {message}',
   'trading.files.goToFile': 'Go to file',
   'trading.files.noMatch': 'No matching file.',
+  'trading.files.empty': 'This directory is empty.',
   'trading.files.name': 'Name',
   'trading.files.size': 'Size',
   'trading.files.updated': 'Updated',

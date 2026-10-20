@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createFileStore, type FileStore } from '../../../src/host/trading/file-store.ts';
+import { createFileStore, listDirsOrEmpty, type FileStore } from '../../../src/host/trading/file-store.ts';
 
 let root = '';
 let store: FileStore;
@@ -67,5 +67,21 @@ describe('FileStore', () => {
   it('returns bytes for read', async () => {
     await store.append('a.bin', new Uint8Array([1, 2, 3]));
     await expect(store.read('a.bin')).resolves.toEqual(new Uint8Array([1, 2, 3]));
+  });
+});
+
+describe('listDirsOrEmpty', () => {
+  it('returns the sub-directories and treats a missing directory as empty', async () => {
+    await mkdir(join(root, 'strategies', 'main', 'runs', 'r1'), { recursive: true });
+    await mkdir(join(root, 'strategies', 'main', 'runs', 'r2'), { recursive: true });
+    await store.append('strategies/main/runs/not-a-dir.json', '{}\n');
+    expect(await listDirsOrEmpty(store, 'strategies/main/runs')).toEqual(['r1', 'r2']);
+    await expect(listDirsOrEmpty(store, 'nowhere')).resolves.toEqual([]);
+  });
+
+  it('rethrows a real filesystem failure instead of calling it an empty directory', async () => {
+    // 把 strategies 换成一个普通文件:readdir 得到 ENOTDIR,那不是「没有目录」。
+    await store.append('strategies', 'not a directory\n');
+    await expect(listDirsOrEmpty(store, 'strategies')).rejects.toMatchObject({ code: 'ENOTDIR' });
   });
 });

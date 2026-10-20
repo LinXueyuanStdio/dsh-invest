@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { ArrowLeft } from 'lucide-react';
 import type { RunSummary, TradingAccount } from '../../shared/trading/index.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
+import type { SettingsApi } from '../settings-api.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
@@ -36,6 +37,13 @@ export interface TradingWorkspacePageProps {
   readonly api?: TradingApi;
   /** 页面语言标签;它只影响日期这类格式化,不改变文案(t 已定语言)。 */
   readonly locale?: string;
+  /**
+   * 设置客户端;缺省取壳上的那个。
+   *
+   * 显式入参是**测试注入**与「交易页单独挂载」的接缝:设置对话框和向导第 3 步的
+   * 「添加账户/数据源」都要它,而壳在单元测试里没有。
+   */
+  readonly settingsApi?: SettingsApi;
 }
 
 /**
@@ -60,10 +68,10 @@ function dataSourcesOf(accounts: readonly TradingAccount[] | undefined): readonl
  * @param props - 见 {@link TradingWorkspacePageProps}。
  * @returns 工作区页面。
  */
-export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePageProps): ReactElement {
+export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   /* 设置面:图表页与这里共用同一个壳客户端;没有它就不画「去设置添加」按钮。 */
-  const settingsApi = getShell()?.settings;
+  const settingsApi = injectedSettings ?? getShell()?.settings;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [summaries, setSummaries] = useState<Readonly<Record<string, RunSummary>>>({});
   const [view, setView] = useState<TradingWorkspaceView>({ kind: 'list' });
@@ -358,6 +366,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
         <SettingsDialog
           t={t}
           initialTab={settingsTab}
+          {...(settingsApi === undefined ? {} : { api: settingsApi })}
           {...(client === undefined ? {} : { trading: client })}
           onSaved={applySettings}
           onClose={closeSettings}

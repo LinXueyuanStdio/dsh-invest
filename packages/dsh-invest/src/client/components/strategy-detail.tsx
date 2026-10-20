@@ -17,7 +17,7 @@ import {
   ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
   Folder, FolderCog, RefreshCw, Search, SlidersHorizontal, Timer,
 } from 'lucide-react';
-import type { RunStatus, RunSummary } from '../../shared/trading/index.ts';
+import type { RunStatus, RunSummary, StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { latestRunOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -51,6 +51,24 @@ const RUN_COLUMN_LABELS: Readonly<Record<RunColumn, string>> = {
   trades: 'trading.runs.trades',
   session: 'trading.runs.session',
 };
+
+/** 策略文件表的读取状态;`fallback` 是旧 host 没有目录路由时的已知两项。 */
+type FilesState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'fallback' }
+  | { readonly kind: 'ready'; readonly path: string; readonly files: readonly StrategyFileEntry[] }
+  | { readonly kind: 'error'; readonly message: string };
+
+/** 文件表的一行(宿主条目与旧 host 兜底行共用同一套渲染)。 */
+interface FileRow {
+  readonly key: string;
+  readonly name: string;
+  readonly kind: 'file' | 'directory';
+  readonly size: string;
+  readonly updatedAt: number;
+  /** 只给测试定位用;真实目录里只有 strategy.md 需要它。 */
+  readonly sizeTestId?: string;
+}
 
 /** `strategy.md` 的读取状态。 */
 type DocumentState =
@@ -112,6 +130,10 @@ export function StrategyDetail({
     () => api?.readStrategyDocument === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
   );
   const [attempt, setAttempt] = useState(0);
+  const [files, setFiles] = useState<FilesState>(
+    () => api?.readStrategyFiles === undefined ? { kind: 'fallback' } : { kind: 'loading' },
+  );
+  const [filesAttempt, setFilesAttempt] = useState(0);
   const [runQuery, setRunQuery] = useState('');
   const [runStatus, setRunStatus] = useState<'all' | RunStatus>('all');
   const [runRange, setRunRange] = useState<RangeId>('all');
@@ -152,6 +174,26 @@ export function StrategyDetail({
     });
     return () => { cancelled = true; };
   }, [api, strategy.id, attempt]);
+
+  /*
+   * 文件清单单独一条请求:旧 host 没有 `/portfolios/:id/files` 时退回已知两项,
+   * 而不是把整张表伪装成目录列表。失败只让这张卡说话,不影响 Runs/About。
+   */
+  useEffect(() => {
+    const reader = api?.readStrategyFiles;
+    if (reader === undefined) {
+      setFiles({ kind: 'fallback' });
+      return undefined;
+    }
+    let cancelled = false;
+    setFiles((current) => current.kind === 'loading' ? current : { kind: 'loading' });
+    void reader.call(api, strategy.id).then((next) => {
+      if (!cancelled) setFiles({ kind: 'ready', path: next.path, files: next.files });
+    }).catch((caught: unknown) => {
+      if (!cancelled) setFiles({ kind: 'error', message: caught instanceof Error ? caught.message : String(caught) });
+    });
+    return () => { cancelled = true; };
+  }, [api, strategy.id, filesAttempt]);
 
   /*
    * 自动刷新只是一个**已经验明的开关**:它每隔一段时间请求页面重读一次,不自己
@@ -198,6 +240,34 @@ export function StrategyDetail({
   const limits = strategy.portfolio.riskLimits ?? strategy.accounts.find((account) => Number.isFinite(account.limits?.maxOrderNotional))?.limits;
   const allowlist = limits?.symbolAllowlist ?? [];
   const lastRunAt = latestRun?.createdAt ?? 0;
+  /*
+   * 三态共用一张表:ready 用宿主清单,fallback 用已知两项(旧 host),loading/error
+   * 各占一行 —— 空白行会让「没有文件」和「还没读到」长得一样。
+   */
+  const fileRows: readonly FileRow[] = files.kind === 'ready'
+    ? files.files.map((entry) => ({
+      key: entry.name,
+      name: entry.name,
+      kind: entry.kind,
+      size: entry.kind === 'directory'
+        ? t(pluralKey('trading.runs.count', entry.entries ?? 0), { count: entry.entries ?? 0 })
+        : sizeText(entry.size),
+      updatedAt: entry.updatedAt,
+      ...(entry.name === 'strategy.md' ? { sizeTestId: 'strategy-md-size' } : {}),
+    }))
+    : files.kind === 'fallback'
+      ? [
+        { key: 'runs', name: 'runs/', kind: 'directory' as const, size: t(pluralKey('trading.runs.count', runs.length), { count: runs.length }), updatedAt: lastRunAt },
+        {
+          key: 'strategy.md', name: 'strategy.md', kind: 'file' as const,
+          // 只有正文真的读到了才有字节数;读取中/失败画 —。
+          size: strategyDocument.kind === 'ready' ? sizeText(new TextEncoder().encode(strategyDocument.markdown).byteLength) : MISSING,
+          updatedAt: strategy.portfolio.updatedAt,
+          sizeTestId: 'strategy-md-size',
+        },
+      ]
+      : [];
+  const repoPath = files.kind === 'ready' ? files.path : `strategies/${strategy.slug}`;
   const mark = strategy.name.slice(0, 1).toUpperCase();
   const statusLabel = runStatus === 'all' ? t('trading.strategies.filter.all') : t(`trading.run.status.${runStatus}`);
   const rangeLabel = t(`trading.strategies.range.${runRange}`);
@@ -234,10 +304,11 @@ export function StrategyDetail({
 
   return (
     <div className="dsh-invest-strategy-detail">
-      <section className="dsh-invest-strategy-card">
-        <div className="dsh-invest-card-head dsh-invest-strategy-card-head dsh-invest-strategy-runs-head">
-          <span className="dsh-invest-strategy-card-title">{t('trading.runs')}</span>
-          <span className="dsh-invest-strategy-card-count">{runs.length}</span>
+      <section className="dsh-invest-strategy-runs-card">
+        <header className="dsh-invest-strategy-list-head">
+          <span className="dsh-invest-strategy-list-title">
+            {t('trading.runs')} <span className="dsh-invest-strategy-card-count">{runs.length}</span>
+          </span>
           <div className="dsh-invest-strategy-list-tools">
             <label className="dsh-invest-strategy-search">
               <Search size={12} aria-hidden="true" />
@@ -355,7 +426,7 @@ export function StrategyDetail({
               </div>
             )}
           </div>
-        </div>
+        </header>
         <div className="dsh-invest-strategy-table-wrap">
           <table className="dsh-invest-strategy-table">
             <thead>
@@ -425,10 +496,10 @@ export function StrategyDetail({
 
       <div className="dsh-invest-strategy-github">
         <div className="dsh-invest-strategy-files">
-          <section className="dsh-invest-strategy-card">
+          <section className="dsh-invest-strategy-card dsh-invest-strategy-flush-card dsh-invest-strategy-files-card">
             <div className="dsh-invest-strategy-repo-bar">
               <Folder size={11} aria-hidden="true" />
-              <span>strategies/{strategy.slug}</span>
+              <span>{repoPath}</span>
               <span className="dsh-invest-strategy-tag">main</span>
             </div>
             <div className="dsh-invest-strategy-table-wrap">
@@ -442,39 +513,56 @@ export function StrategyDetail({
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td data-col="name"><span className="dsh-invest-strategy-file-name"><Folder size={11} aria-hidden="true" />runs/</span></td>
-                    {/* 目录行报「几条 Run」,不报一个没有意义的字节数。 */}
-                    <td data-col="size">{t(pluralKey('trading.runs.count', runs.length), { count: runs.length })}</td>
-                    <td data-col="updated">{formatDate(lastRunAt, locale)}</td>
-                    <td data-col="actions" />
-                  </tr>
-                  <tr>
-                    <td data-col="name"><span className="dsh-invest-strategy-file-name"><FileText size={11} aria-hidden="true" />strategy.md</span></td>
-                    {/* 只有正文真的读到了才有字节数;读取中/失败画 —。 */}
-                    <td data-col="size" data-testid="strategy-md-size">{strategyDocument.kind === 'ready' ? sizeText(new TextEncoder().encode(strategyDocument.markdown).byteLength) : MISSING}</td>
-                    <td data-col="updated">{formatDate(strategy.portfolio.updatedAt, locale)}</td>
-                    <td data-col="actions" />
-                  </tr>
+                  {files.kind === 'loading' ? (
+                    <tr><td colSpan={4} className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</td></tr>
+                  ) : files.kind === 'error' ? (
+                    <tr>
+                      <td colSpan={4}>
+                        <span className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: files.message })}</span>
+                        <button type="button" className="dsh-invest-strategy-retry" data-testid="strategy-files-retry" onClick={() => { setFilesAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
+                      </td>
+                    </tr>
+                  ) : fileRows.length === 0 ? (
+                    <tr><td colSpan={4} className="dsh-invest-strategy-unavailable">{t('trading.files.empty')}</td></tr>
+                  ) : fileRows.map((row) => (
+                    <tr key={row.key}>
+                      <td data-col="name">
+                        <span className="dsh-invest-strategy-file-name">
+                          {row.kind === 'directory' ? <Folder size={11} aria-hidden="true" /> : <FileText size={11} aria-hidden="true" />}
+                          {row.name}
+                        </span>
+                      </td>
+                      {/* 目录行报「几条 Run」,不报一个没有意义的字节数。 */}
+                      <td data-col="size" {...(row.sizeTestId === undefined ? {} : { 'data-testid': row.sizeTestId })}>{row.size}</td>
+                      {/* 0 是「没有 mtime 可报」,不是 1970 年。 */}
+                      <td data-col="updated">{row.updatedAt > 0 ? formatDate(row.updatedAt, locale) : MISSING}</td>
+                      <td data-col="actions" />
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           </section>
 
-          <section className="dsh-invest-strategy-card">
+          <section className="dsh-invest-strategy-card dsh-invest-strategy-flush-card dsh-invest-strategy-md-card">
             <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
               <FileText size={11} aria-hidden="true" />
               <span className="dsh-invest-strategy-card-title">strategy.md</span>
               {strategyDocument.kind === 'ready' ? <span className="dsh-invest-strategy-md-path" title={strategyDocument.path}>{strategyDocument.path}</span> : null}
             </div>
-            {strategyDocument.kind === 'ready' ? <pre className="dsh-invest-strategy-markdown">{strategyDocument.markdown}</pre>
-              : strategyDocument.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</p>
-                : strategyDocument.kind === 'error' ? (
-                  <div className="dsh-invest-strategy-error">
-                    <p className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: strategyDocument.message })}</p>
-                    <button type="button" className="dsh-invest-strategy-retry" onClick={() => { setAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
-                  </div>
-                ) : <p className="dsh-invest-strategy-unavailable">{t('trading.files.unavailable')}</p>}
+            {strategyDocument.kind === 'ready' ? (
+              <pre className="dsh-invest-strategy-markdown">{strategyDocument.markdown}</pre>
+            ) : (
+              <div className="dsh-invest-strategy-md-state">
+                {strategyDocument.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</p>
+                  : strategyDocument.kind === 'error' ? (
+                    <div className="dsh-invest-strategy-error">
+                      <p className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: strategyDocument.message })}</p>
+                      <button type="button" className="dsh-invest-strategy-retry" onClick={() => { setAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
+                    </div>
+                  ) : <p className="dsh-invest-strategy-unavailable">{t('trading.files.unavailable')}</p>}
+              </div>
+            )}
           </section>
         </div>
 

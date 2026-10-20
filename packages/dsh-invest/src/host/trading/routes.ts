@@ -568,6 +568,17 @@ export async function handleTradingRoute(
       return true;
     }
 
+    // 策略目录的真实清单:详情页文件表的唯一来源,不靠客户端猜两个文件名。
+    const strategyFilesMatch = /^\/portfolios\/([^/]+)\/files$/.exec(path);
+    if (strategyFilesMatch !== null) {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, await runtime.listStrategyFiles(decodeURIComponent(strategyFilesMatch[1] as string)));
+      return true;
+    }
+
     const activeAccountMatch = /^\/portfolios\/([^/]+)\/active-account$/.exec(path);
     if (activeAccountMatch !== null) {
       if (method !== 'POST' && method !== 'PUT') {

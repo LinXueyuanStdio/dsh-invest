@@ -3,7 +3,7 @@ import { RunContext } from '../../src/client/components/run-context.tsx';
 import { RunWorkspace } from '../../src/client/components/run-workspace.tsx';
 import { DICT_ZH, fallbackTranslate, interpolate } from '../../src/client/i18n.ts';
 import type { TradingRun } from '../../src/shared/trading/index.ts';
-import type { TradingApi } from '../../src/client/trading-api.ts';
+import type { PendingApproval, TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${Object.values(params).join(':')}`;
@@ -488,6 +488,37 @@ describe('RunWorkspace', () => {
     expect(reject).toHaveBeenCalledWith('ap3', 'rejected');
     await clickTab(view, 'feed-tab-log');
     expect(view.text()).toContain('trading.feed.type.fill');
+    view.unmount();
+  });
+
+  test('drops the pending card once the inbox no longer lists the approval', async () => {
+    const approval: PendingApproval = {
+      id: 'ap7', runId: 'r1', summary: 'buy 1', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+      order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, type: 'limit', limitPrice: 100 },
+    };
+    let listed: PendingApproval[] = [approval];
+    const listApprovals = vi.fn(async () => listed);
+    const view = mount(<RunWorkspace t={t} api={api({
+      async placeOrder() { return { approval }; },
+      listApprovals,
+    })} runId="r1" manualOrderOpen refreshNonce={0} />);
+    await flush(() => {});
+    await acknowledgeManualRisk();
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
+    expect(view.query('.dsh-invest-trade-pending')).not.toBeNull();
+
+    // 读失败只让卡片留在原地,不因为一次巡检失败就把它撤掉。
+    listApprovals.mockRejectedValueOnce(new Error('inbox offline'));
+    view.rerender(<RunWorkspace t={t} api={api({ async placeOrder() { return { approval }; }, listApprovals })} runId="r1" manualOrderOpen refreshNonce={1} />);
+    await flush(() => {});
+    expect(view.query('.dsh-invest-trade-pending')).not.toBeNull();
+
+    // 审批已在别处处理掉:巡检到达时收起卡片。
+    listed = [];
+    view.rerender(<RunWorkspace t={t} api={api({ async placeOrder() { return { approval }; }, listApprovals })} runId="r1" manualOrderOpen refreshNonce={2} />);
+    await flush(() => {});
+    await flush(() => {});
+    expect(view.query('.dsh-invest-trade-pending')).toBeNull();
     view.unmount();
   });
 

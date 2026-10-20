@@ -174,6 +174,28 @@ it('posts account/portfolio/run and reads the run back', async () => {
     await expect(bad.readRunReport('r1')).rejects.toThrow('缺 report');
   });
 
+  it('reads the strategy directory listing and drops malformed rows', async () => {
+    const { api, calls } = apiWith({
+      path: 'strategies/main',
+      files: [
+        { name: 'runs/', kind: 'directory', size: 0, entries: 2, updatedAt: 10 },
+        { name: 'strategy.md', kind: 'file', size: 12, updatedAt: 11 },
+        { name: 'bad.md', kind: 'symlink', size: 1, updatedAt: 12 },
+        { name: 'no-size.md', kind: 'file', updatedAt: 13 },
+      ],
+    });
+    await expect(api.readStrategyFiles?.('p1')).resolves.toEqual({
+      path: 'strategies/main',
+      files: [
+        { name: 'runs/', kind: 'directory', size: 0, entries: 2, updatedAt: 10 },
+        { name: 'strategy.md', kind: 'file', size: 12, updatedAt: 11 },
+      ],
+    });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/portfolios/p1/files');
+    await expect(apiWith({ path: 'strategies/main' }).api.readStrategyFiles?.('p1')).rejects.toThrow('策略文件响应形状不符');
+    await expect(apiWith({ files: [] }).api.readStrategyFiles?.('p1')).rejects.toThrow('策略文件响应形状不符');
+  });
+
   it('reads run files and drops rows that do not prove their shape', async () => {
     const { api, calls } = apiWith({ files: [
       { name: 'checkpoint.json', size: 4, updatedAt: 0 },

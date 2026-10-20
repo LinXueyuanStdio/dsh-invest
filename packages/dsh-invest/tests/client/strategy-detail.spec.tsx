@@ -63,6 +63,20 @@ function detail(overrides: {
 }
 
 describe('StrategyDetail / Runs 表', () => {
+  test('Runs 卡与策略列表同款:头 + 表拼成一张,不套内嵌圆角表格', () => {
+    const view = detail();
+    const runsCard = view.query('.dsh-invest-strategy-runs-card');
+    expect(runsCard).not.toBeNull();
+    // 不能再是带 9px 内边距的普通卡:头/表直接拼在同一张卡里。
+    expect(runsCard?.classList.contains('dsh-invest-strategy-card')).toBe(false);
+    expect(runsCard?.querySelector('.dsh-invest-strategy-list-head')).not.toBeNull();
+    expect(runsCard?.querySelector('.dsh-invest-strategy-table-wrap')).not.toBeNull();
+    // 文件表与 strategy.md 也改成贴边的 flush 卡,不再是卡里套卡。
+    expect(view.query('.dsh-invest-strategy-files-card')?.classList.contains('dsh-invest-strategy-flush-card')).toBe(true);
+    expect(view.query('.dsh-invest-strategy-md-card')?.classList.contains('dsh-invest-strategy-flush-card')).toBe(true);
+    view.unmount();
+  });
+
   test('11 列按设计顺序排,每行列数对齐', () => {
     const view = detail();
     expect(view.queryAll('.dsh-invest-strategy-table thead th').map((cell) => cell.textContent))
@@ -427,6 +441,64 @@ describe('StrategyDetail / 文件区', () => {
       view.unmount();
     }
   });
+
+  test('renders the real directory listing when the host provides one', async () => {
+    const api = {
+      async readStrategyFiles() {
+        return {
+          path: 'strategies/main',
+          files: [
+            { name: 'runs/', kind: 'directory', size: 0, entries: 3, updatedAt: Date.UTC(2026, 9, 19, 8, 2) },
+            { name: 'strategy.md', kind: 'file', size: 2048, updatedAt: Date.UTC(2026, 9, 18, 9, 30) },
+          ],
+        };
+      },
+    } as never;
+    const view = detail({ api, locale: 'en' });
+    await flush(() => {});
+    // 路径条与行都来自响应,不是写死的两项。
+    expect(view.query('.dsh-invest-strategy-repo-bar')?.textContent).toContain('strategies/main');
+    const rows = view.queryAll('.dsh-invest-strategy-file-table tbody tr');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.querySelector('[data-col="size"]')?.textContent).toContain('3');
+    expect(rows[0]?.querySelector('[data-col="updated"]')?.textContent).toBe('10/19/2026');
+    expect(rows[1]?.querySelector('[data-col="size"]')?.textContent).toBe('2.0 KB');
+    expect(rows[1]?.querySelector('[data-col="updated"]')?.textContent).toBe('10/18/2026');
+    view.unmount();
+  });
+
+  test('the listing is a real request with loading, retry and empty states', async () => {
+    let settle: ((value: unknown) => void) | undefined;
+    const pending = {
+      readStrategyFiles: () => new Promise((resolve) => { settle = resolve; }),
+    } as never;
+    const loading = detail({ api: pending });
+    await flush(() => {});
+    expect(loading.text()).toContain('trading.files.loading');
+    await flush(() => { settle?.({ path: 'strategies/main', files: [] }); });
+    // 目录真的为空:说空,不画一行空白,也不退回写死的两项。
+    expect(loading.text()).toContain('trading.files.empty');
+    loading.unmount();
+
+    let reads = 0;
+    const failing = {
+      async readStrategyFiles() {
+        reads += 1;
+        if (reads === 1) throw new Error('disk down');
+        return { path: 'strategies/main', files: [{ name: 'strategy.md', kind: 'file', size: 12, updatedAt: Date.UTC(2026, 9, 19) }] };
+      },
+    } as never;
+    const view = detail({ api: failing });
+    await flush(() => {});
+    expect(view.text()).toContain('disk down');
+    await flush(() => { (view.query('[data-testid="strategy-files-retry"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    // 重试后错误收起,真实行出现。
+    expect(view.text()).not.toContain('disk down');
+    expect(view.text()).toContain('strategy.md');
+    expect(view.queryAll('.dsh-invest-strategy-file-table tbody tr')).toHaveLength(1);
+    view.unmount();
+  });
 });
 
 describe('StrategyDetail / 工具条', () => {
@@ -499,6 +571,49 @@ describe('StrategyDetail / 工具条', () => {
     await flush(() => { (view.query('[data-testid="detail-column-orders"]') as HTMLInputElement).click(); });
     const empty = view.query('.dsh-invest-strategy-table > tbody > tr > td') as HTMLTableCellElement;
     expect(empty.getAttribute('colspan')).toBe('10');
+    view.unmount();
+  });
+});
+
+describe('StrategyDetail / 导出与菜单焦点', () => {
+  test('export downloads the visible runs as CSV', async () => {
+    const anchors: HTMLAnchorElement[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function capture(this: HTMLAnchorElement) { anchors.push(this); });
+    try {
+      const view = detail({ locale: 'en', summaries: { r1: summary } });
+      await flush(() => { (view.query('[data-testid="detail-export"]') as HTMLButtonElement).click(); });
+      expect(anchors).toHaveLength(1);
+      expect(anchors[0]!.download).toBe('runs.csv');
+      const csv = decodeURIComponent(anchors[0]!.href);
+      // 内容就是屏幕上那一行:名字、状态与列值都来自真实投影。
+      expect(csv).toContain('Run 1');
+      expect(csv).toContain('trading.run.status.running');
+      expect(csv).toContain('$12.00');
+      view.unmount();
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  test('Escape closes the columns menu and returns focus to its trigger', async () => {
+    const view = detail();
+    const trigger = view.query('[data-testid="detail-columns"]') as HTMLButtonElement;
+    await flush(() => { trigger.click(); });
+    expect(view.query('[data-testid="detail-column-orders"]')).not.toBeNull();
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(view.query('[data-testid="detail-column-orders"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    view.unmount();
+  });
+
+  test('Escape closes the more menu and returns focus to its trigger', async () => {
+    const view = detail({ onManage: vi.fn() });
+    const more = view.query('[data-testid="detail-more"]') as HTMLButtonElement;
+    await flush(() => { more.click(); });
+    expect(view.query('[data-testid="detail-manage-workspace"]')).not.toBeNull();
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(view.query('[data-testid="detail-manage-workspace"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
     view.unmount();
   });
 });
