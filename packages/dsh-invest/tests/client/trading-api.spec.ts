@@ -287,9 +287,18 @@ it('posts account/strategy/run and reads the run back', async () => {
     await expect(apiWith({}).api.accountSummary('a1')).rejects.toThrow('缺 summary');
   });
 
-  it('lists risk policies', async () => {
-    const { api } = apiWith({ policies: [{ id: 'core:limits', version: '1' }] });
-    await expect(api.listRiskPolicies()).resolves.toEqual([{ id: 'core:limits', version: '1' }]);
+  it('lists risk policies with their labels and drops malformed entries', async () => {
+    const { api } = apiWith({ policies: [
+      { id: 'core:limits', version: '1' },
+      { id: 'deny:test', version: '2', label: 'Test policy' },
+      { id: 7, label: 'bad' },
+      { id: 'bad:fields', version: 2, label: 7 },
+    ] });
+    await expect(api.listRiskPolicies()).resolves.toEqual([
+      { id: 'core:limits', version: '1' },
+      { id: 'deny:test', version: '2', label: 'Test policy' },
+      { id: 'bad:fields' },
+    ]);
     await expect(apiWith({}).api.listRiskPolicies()).resolves.toEqual([]);
   });
 

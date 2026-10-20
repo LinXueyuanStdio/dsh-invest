@@ -60,6 +60,8 @@ export interface RiskInput {
 export interface RiskPolicy {
   readonly id: string;
   readonly version?: string;
+  /** 人读名字；缺省时界面退回 id。 */
+  readonly label?: string;
   evaluate(input: RiskInput): RiskVerdict | Promise<RiskVerdict>;
 }
 
