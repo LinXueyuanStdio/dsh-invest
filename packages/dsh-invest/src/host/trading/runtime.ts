@@ -63,7 +63,7 @@ import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
 import { createProtectiveOrderStore } from './protective.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
-import { resolvePolicyRefs } from './policy-selection.ts';
+import { resolvePolicies, resolvePolicyRefs } from './policy-selection.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
 import { ensureStrategyDocument, readStrategyDocument, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
 import { listStrategyFiles } from './strategy-files.ts';
@@ -1068,6 +1068,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         orderTypes: executor.orderTypes ?? (['limit'] as const),
         place: async (intent: OrderIntent, target: TradingAccount) => executor.place(intent, target, await credentialsOf(target)),
       };
+      /*
+       * 先解析再改状态:引用的策略被卸载时,Run 必须停在 created/paused,
+       * 而不是先变成 running、再建一个少一道风控的门。
+       */
+      const policies = resolvePolicies(run.riskPolicies, riskPolicies.list());
       const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
       runs.set(next.id, next);
       await save(next);
@@ -1095,7 +1100,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         .filter((record) => record['type'] === 'order-resolved')
         .map((record) => typeof record['clientOrderId'] === 'string' ? record['clientOrderId'] : undefined)
         .filter((item): item is string => item !== undefined));
-      gates.set(next.id, createOrderGate({ policies: riskPolicies.list(), executor: boundExecutor, journal, now, seen, unknowns: unknowns.filter((id) => !resolved.has(id)) }));
+      gates.set(next.id, createOrderGate({ policies, executor: boundExecutor, journal, now, seen, unknowns: unknowns.filter((id) => !resolved.has(id)) }));
       await journalOf(next).log(`run.started run=${next.id}`);
       await store.append('audit.jsonl', `${JSON.stringify({ type: run.status === 'paused' ? 'run.resumed' : 'run.started', runId: next.id, at: now() })}\n`);
       return next;

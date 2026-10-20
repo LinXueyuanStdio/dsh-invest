@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
-import { createRiskRegistry } from '../../../src/host/trading/risk.ts';
+import { createCoreLimitsPolicy, createRiskRegistry } from '../../../src/host/trading/risk.ts';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import type { Signal } from '../../../src/shared/trading/index.ts';
 import {
@@ -983,7 +983,11 @@ describe('trading runtime', () => {
     registry.register({ id: 'test:deny', evaluate: () => ({ decision: 'deny', code: 'plugin-deny', detail: 'nope' }) });
     const rt = createTradingRuntime({ root, now: () => 1000, riskPolicies: registry });
     await expect(rt.riskPolicies.list().map((policy) => policy.id)).toContain('test:deny');
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    // 插件策略是**按策略选用**的:只在注册表里出现不再自动套到每条 Run 上。
+    const selected = parseStrategy({ id: 'pf2', name: 'Selected', slug: 'selected', riskPolicyIds: ['test:deny'] });
+    if (!selected.ok) throw new Error(selected.message);
+    await rt.strategies.create(selected.value, 1);
+    const run = await rt.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
     await rt.startRun(run.id);
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'plugin-deny' });
@@ -1205,6 +1209,50 @@ describe('trading runtime', () => {
     // 回测不下单,不要求插件策略仍然在册。
     const backtest = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'backtest', initialCash: 1000 }, name: 'Backtest' });
     expect(backtest.riskPolicies).toEqual([{ id: 'core:limits', version: '1' }]);
+  });
+
+  it('applies only the policies selected by the run, with core as the baseline', async () => {
+    const registry = createRiskRegistry();
+    registry.register(createCoreLimitsPolicy());
+    registry.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'deny' as const, code: 'test-deny', detail: 'blocked' }) });
+    const local = createTradingRuntime({ root, now: () => 1000, riskPolicies: registry });
+    const allowed = parseStrategy({ id: 'pf1', name: 'Allowed', slug: 'allowed' });
+    const denied = parseStrategy({ id: 'pf2', name: 'Denied', slug: 'denied', riskPolicyIds: ['deny:test'] });
+    if (!allowed.ok || !denied.ok) throw new Error('bad strategy');
+    await local.strategies.create(allowed.value, 0);
+    await local.strategies.create(denied.value, 1);
+    await local.accounts.create(account(), 0);
+
+    const plain = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Plain' });
+    await local.startRun(plain.id);
+    await local.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
+    const intent = (runId: string, clientOrderId: string) => ({
+      clientOrderId, runId, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '',
+    });
+    await expect(local.placeOrder({ runId: plain.id, approval: 'allowed-once', intent: intent(plain.id, 'plain-1') }))
+      .resolves.toMatchObject({ ok: true });
+    // 单账户一次只能有一条未停止的 Run:先停掉 plain,再建 blocked。
+    await local.stopRun(plain.id);
+
+    const blocked = await local.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a1' }, name: 'Blocked' });
+    await local.startRun(blocked.id);
+    await expect(local.placeOrder({ runId: blocked.id, approval: 'allowed-once', intent: intent(blocked.id, 'blocked-1') }))
+      .resolves.toMatchObject({ ok: false, code: 'test-deny' });
+  });
+
+  it('refuses to start when a referenced policy was unregistered, and stays created', async () => {
+    const registry = createRiskRegistry();
+    registry.register(createCoreLimitsPolicy());
+    const remove = registry.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    const parsed = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskPolicyIds: ['deny:test'] });
+    if (!parsed.ok) throw new Error(parsed.message);
+    const local = createTradingRuntime({ root, now: () => 1000, riskPolicies: registry });
+    await local.accounts.create(account(), 0);
+    await local.strategies.create(parsed.value, 0);
+    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Gone' });
+    remove();
+    await expect(local.startRun(run.id)).rejects.toThrow('risk-policy-missing');
+    expect(local.listRuns().find((item) => item.id === run.id)?.status).toBe('created');
   });
 
   it('refuses to create an execution run when a selected policy disappeared', async () => {
