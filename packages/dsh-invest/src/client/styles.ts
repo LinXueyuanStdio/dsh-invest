@@ -4236,6 +4236,15 @@ const CSS = `
   width: min(560px, 100%);
 }
 
+/* 路径是编辑器的一等信息:同一个策略可能有多份文档,改错文件的代价很高。 */
+.dsh-invest-editor-path {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 9px;
+}
+
 .dsh-invest-editor-textarea {
   width: 100%;
   min-height: 260px;

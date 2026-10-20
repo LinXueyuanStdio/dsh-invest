@@ -75,6 +75,8 @@ describe('StrategyEditor', () => {
     expect(text).not.toMatch(/trading\.[a-z]/);
     expect(view.query('textarea')?.getAttribute('aria-label')).toBe(DICT_EN['trading.strategy.editTitle']);
     expect(view.query('header button')?.getAttribute('aria-label')).toBe(DICT_EN['trading.strategy.closeEditor']);
+    // 路径必须在编辑器里可见:它回答「我正在改哪个文件」。
+    expect(view.query('[data-testid="editor-path"]')?.textContent).toBe('strategies/main/strategy.md');
     view.unmount();
   });
 

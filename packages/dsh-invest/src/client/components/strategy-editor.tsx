@@ -33,6 +33,8 @@ export interface StrategyEditorProps {
  */
 export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: StrategyEditorProps): ReactElement {
   const [markdown, setMarkdown] = useState('');
+  /** 文档的真实落点;读/写回执都带着它,界面必须显示,否则用户不知道在改哪个文件。 */
+  const [path, setPath] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -41,7 +43,7 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
     if (api.readStrategyDocument === undefined) { setLoading(false); return undefined; }
     let cancelled = false;
     void api.readStrategyDocument(strategyId).then((doc) => {
-      if (!cancelled) { setMarkdown(doc.markdown); setLoading(false); }
+      if (!cancelled) { setMarkdown(doc.markdown); setPath(doc.path); setLoading(false); }
     }).catch((caught: unknown) => {
       if (!cancelled) { setError(messageOf(caught, t)); setLoading(false); }
     });
@@ -55,6 +57,7 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
     setError(undefined);
     try {
       const saved = await api.writeStrategyDocument(strategyId, markdown);
+      setPath(saved.path);
       onSaved?.(saved.markdown);
       onClose();
     } catch (caught) {
@@ -80,6 +83,7 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
           <h2>{t('trading.strategy.editTitle')}</h2>
           <button type="button" aria-label={t('trading.strategy.closeEditor')} disabled={busy} onClick={onClose}><X size={12} aria-hidden="true" /></button>
         </header>
+        {path === undefined ? null : <p className="dsh-invest-editor-path" data-testid="editor-path" title={path}>{path}</p>}
         {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
         {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
           <textarea
