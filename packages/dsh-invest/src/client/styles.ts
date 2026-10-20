@@ -3962,29 +3962,29 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-backtest-facts,
-.dsh-invest-backtest-result {
+.dsh-invest-backtest-result,
+.dsh-invest-run-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
   margin: 0;
 }
 
-.dsh-invest-backtest-facts div,
-.dsh-invest-backtest-result div {
+.dsh-invest-backtest-result div,
+.dsh-invest-run-metrics div {
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 6px;
 }
 
-.dsh-invest-backtest-facts dt,
-.dsh-invest-backtest-result dt {
+.dsh-invest-backtest-result dt,
+.dsh-invest-run-metrics dt {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9px;
 }
 
-.dsh-invest-backtest-facts dd,
-.dsh-invest-backtest-result dd {
+.dsh-invest-backtest-result dd,
+.dsh-invest-run-metrics dd {
   margin: 0;
   font-size: 11px;
   font-weight: 600;
@@ -4038,6 +4038,120 @@ const CSS = `
 
 .dsh-invest-backtest-result [data-tone='down'] {
   color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-run-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dsh-invest-run-mode {
+  display: grid;
+  gap: 2px;
+  padding: 7px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  text-align: left;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-run-mode[aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 10%, transparent);
+}
+
+.dsh-invest-run-mode small {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+}
+
+.dsh-invest-run-live,
+.dsh-invest-run-backtest {
+  display: grid;
+  gap: 8px;
+}
+
+.dsh-invest-run-accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dsh-invest-run-account {
+  padding: 4px 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-run-account[aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-label-primary, inherit);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 10%, transparent);
+}
+
+.dsh-invest-run-start {
+  justify-self: start;
+  min-height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--dsw-alias-button-primary-fill, #111);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-run-start:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-invest-run-checks {
+  display: grid;
+  gap: 4px;
+}
+
+.dsh-invest-run-check {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  gap: 5px;
+  align-items: center;
+  padding: 5px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 9px;
+}
+
+.dsh-invest-run-check[data-ok='false'] {
+  border-color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-run-check small {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+}
+
+.dsh-invest-run-check select {
+  height: 22px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 9px;
 }
 
 

@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
+import type { BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
 import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, RunSummary, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
@@ -182,6 +182,8 @@ export interface RunFile {
 export interface TradingApi {
   readState(): Promise<TradingState>;
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
+  /** 旧 host 没有这条估算路由;消费方要判 undefined(界面画 `—`,不要填 0)。 */
+  estimateBacktest?(input: { sources: string[] }): Promise<BacktestCostEstimate>;
   runBacktest?(input: BacktestRunInput): Promise<BacktestRunResult>;
   readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number }): Promise<BacktestRunInput['bars']>;
   readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
@@ -331,6 +333,18 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const body = await request('/backtest-engines');
       if (!Array.isArray(body['engines'])) throw new Error('回测引擎响应形状不符。');
       return body['engines'] as BacktestEngineInfo[];
+    },
+
+    async estimateBacktest(input) {
+      const body = await request('/backtest/estimate', {
+        method: 'POST', body: JSON.stringify(input), headers: { 'content-type': 'application/json' },
+      });
+      const estimate = recordOf(body['estimate']);
+      // 缺数字的估算不能按 0 用:那会把「算不出来」说成「没有成本」。
+      if (estimate === null || typeof estimate['feeBps'] !== 'number' || typeof estimate['slippageBps'] !== 'number') {
+        throw new Error('回测估算响应形状不符。');
+      }
+      return estimate as unknown as BacktestCostEstimate;
     },
 
     async runBacktest(input) {

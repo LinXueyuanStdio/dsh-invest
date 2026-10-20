@@ -42,8 +42,13 @@ test.describe('US-7 策略回测', () => {
     await list.locator(`[data-testid="strategy-open-${portfolio}"]`).click();
     await expect(page.locator('.dsh-invest-strategy-detail')).toBeVisible();
     await page.getByTestId('trading-run-strategy').click();
-    const dialog = page.getByRole('dialog', { name: /回测|Backtest/i });
+    // 弹窗是双模式的;默认停在历史回测,所以这个入口不需要先切模式。
+    const dialog = page.getByRole('dialog', { name: /运行|Run|回测|Backtest/i });
     await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-mode="backtest"]')).toHaveAttribute('aria-pressed', 'true');
+    await dialog.locator('[data-mode="live"]').click();
+    await expect(dialog.locator('.dsh-invest-run-account')).toHaveCount(1);
+    await dialog.locator('[data-mode="backtest"]').click();
 
     const source = dialog.getByLabel(/数据源|Sources/i);
     if (await source.isVisible().catch(() => false)) await source.selectOption('BINANCE');

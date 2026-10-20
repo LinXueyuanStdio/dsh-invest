@@ -17,7 +17,7 @@ import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
-import { BacktestLauncher } from './backtest-launcher.tsx';
+import { RunLauncher } from './run-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
 import { RunWorkspace } from './run-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
@@ -197,7 +197,21 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
       {editing === undefined || client === undefined ? null : <StrategyEditor t={t} api={client} strategyId={editing} onClose={() => { setEditing(undefined); }} onSaved={() => { setDocumentNonce((value) => value + 1); }} />}
       {backtest === undefined || client === undefined || state === undefined ? null : (() => {
         const chosen = findStrategy(state, backtest);
-        return chosen === undefined ? null : <BacktestLauncher t={t} api={client} strategy={chosen} onClose={() => { setBacktest(undefined); }} />;
+        return chosen === undefined ? null : (
+          <RunLauncher
+            t={t}
+            api={client}
+            strategy={chosen}
+            // 运行入口默认停在回测(用户故事 7);live 由弹窗里的模式按钮进入。
+            mode="backtest"
+            onClose={() => { setBacktest(undefined); }}
+            onStarted={(runId) => {
+              setBacktest(undefined);
+              // 新建的 Run 还不在这一帧的 state 里:先重读一次,再打开它。
+              void load().then(() => { setView({ kind: 'run', strategyId: chosen.id, runId }); });
+            }}
+          />
+        );
       })()}
     </div>
   );

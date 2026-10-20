@@ -40,6 +40,17 @@ describe('trading api', () => {
     await expect(apiWith({ result: null }).api.runBacktest?.(input)).rejects.toThrow('回测响应形状不符');
   });
 
+  it('estimates backtest costs and validates the response shape', async () => {
+    const { api, calls } = apiWith({ estimate: { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 } });
+    await expect(api.estimateBacktest?.({ sources: ['BINANCE'] })).resolves.toMatchObject({ feeBps: 10, slippageBps: 5 });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/backtest/estimate');
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.body).toBe(JSON.stringify({ sources: ['BINANCE'] }));
+    // 缺 estimate 与 feeBps 不是数字都算形状不符,不能把 undefined 当成 0 画出去。
+    await expect(apiWith({}).api.estimateBacktest?.({ sources: ['BINANCE'] })).rejects.toThrow('回测估算响应形状不符');
+    await expect(apiWith({ estimate: { feeBps: 'x', slippageBps: 5 } }).api.estimateBacktest?.({ sources: ['BINANCE'] })).rejects.toThrow('回测估算响应形状不符');
+  });
+
   it('reads bars from the data route and validates the response', async () => {
     const { api, calls } = apiWith({ bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }] });
     await expect(api.readBars?.({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 5 })).resolves.toHaveLength(1);

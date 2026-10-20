@@ -656,6 +656,21 @@ export const DICT_ZH = {
   'trading.backtest.maxDrawdown': '最大回撤',
   'trading.backtest.trades': '成交数',
   'trading.backtest.note': '内置引擎用本地 K 线做买入持有,只用于验证链路;不是策略收益承诺。',
+  'trading.run.title': '运行新实例',
+  'trading.run.close': '关闭运行对话框',
+  'trading.run.mode.live': '实时 / 模拟盘',
+  'trading.run.mode.backtest': '历史回测',
+  'trading.run.mode.liveHint': '在当前账户创建并启动一条 Run。',
+  'trading.run.mode.backtestHint': '用本地历史 K 线算一遍,结果不持久化。',
+  'trading.run.starting': '启动中…',
+  'trading.run.empty': '策略还没有可执行账户。',
+  'trading.run.checks': '策略配置校验',
+  'trading.run.check.noSource': '策略没有数据源',
+  'trading.run.check.noAccount': '策略没有账户',
+  'trading.run.check.noInstrument': '策略没有标的',
+  'trading.run.fee': '费用模型',
+  'trading.run.slippage': '滑点模型',
+  'trading.run.engineNote': '费用与滑点由覆盖全部数据源的引擎从本地数据估算。',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */
