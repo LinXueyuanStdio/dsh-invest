@@ -4458,8 +4458,9 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
   font-size: 10px;
-  /* 只读:账户来自策略配置,选择/编辑都在设置里。 */
-  cursor: default;
+  /* 账户是这次 Run 的执行目标:可点选,创建/编辑仍在设置里。 */
+  cursor: pointer;
+  font: inherit;
 }
 
 .dsh-invest-run-account[data-active='true'] {

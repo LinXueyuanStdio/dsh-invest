@@ -17,7 +17,7 @@ test.describe('US-5 图表底部交易面板', () => {
     const panel = page.getByTestId('chart-trading-panel');
     await expect(panel).toBeVisible({ timeout: 20_000 });
 
-    for (const tab of ['balance', 'positions', 'orders', 'algos', 'trades', 'orderHistory', 'portfolios']) {
+    for (const tab of ['balance', 'positions', 'orders', 'algos', 'trades', 'orderHistory', 'strategies']) {
       await expect(panel.getByTestId(`chart-trading-tab-${tab}`)).toBeVisible();
     }
 

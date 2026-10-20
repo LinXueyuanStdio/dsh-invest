@@ -210,14 +210,14 @@ export async function enterTrading(page: Page): Promise<Locator> {
   const manage = page.getByTestId('trading-manage-workspace');
   if (await manage.isVisible().catch(() => false)) {
     await manage.click();
-    await expect(page.getByTestId('portfolio-create')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('strategy-create')).toBeVisible({ timeout: 15_000 });
   } else {
     const more = page.getByTestId('trading-more');
     if (await more.isVisible().catch(() => false)) {
       await more.click();
       await expect(manage).toBeVisible({ timeout: 8_000 });
       await manage.click();
-      await expect(page.getByTestId('portfolio-create')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('strategy-create')).toBeVisible({ timeout: 15_000 });
     }
   }
   return root;
@@ -292,24 +292,29 @@ export async function createTestnetBinanceAccount(
   return id;
 }
 
-/** 创建一个 Portfolio。 */
-export async function createPortfolio(page: Page, id = unique('e2e-pf'), name = 'E2E Portfolio'): Promise<string> {
-  await page.getByTestId('portfolio-id').fill(id);
-  await page.getByTestId('portfolio-name').fill(name);
-  await page.getByTestId('portfolio-create').click();
+/** 创建一个 Strategy。 */
+export async function createStrategy(page: Page, id = unique('e2e-pf'), name = 'E2E Strategy'): Promise<string> {
+  await page.getByTestId('strategy-id').fill(id);
+  await page.getByTestId('strategy-name').fill(name);
+  await page.getByTestId('strategy-create').click();
   await expect(page.locator('li.dsh-invest-trade-run').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return id;
 }
 
-/** 把账户加进 Portfolio，并挂到当前会话。 */
-export async function addAccountAndAttach(page: Page, portfolioId: string, accountId: string): Promise<void> {
-  const picker = page.getByLabel(/Select account|选择账户/i).first();
-  if (await picker.count() > 0) await picker.selectOption(accountId);
-  await page.getByTestId(`portfolio-${portfolioId}-add`).click();
-  await expect(page.getByTestId(`portfolio-${portfolioId}-attach`)).toBeVisible({ timeout: 10_000 });
+/**
+ * 把策略挂到当前会话，并为接下来的 Run 选中账户。
+ *
+ * 账户**不属于**策略（策略不绑账户）：它只出现在 Run 的执行目标里。所以这里没有
+ * 「加账户到策略」这一步，只在建 Run 的表单里选中账户。
+ */
+export async function addAccountAndAttach(page: Page, strategyId: string, accountId: string): Promise<void> {
+  const attach = page.getByTestId(`strategy-${strategyId}-attach`);
+  await expect(attach).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(500);
-  await page.getByTestId(`portfolio-${portfolioId}-attach`).click();
+  await attach.click();
   await expect(page.getByText(/取消挂载|^Detach$/i).first()).toBeVisible({ timeout: 15_000 });
+  // 紧接着的 createRun 会读这个表单的账户；先选好，默认值之外也更明确。
+  await page.getByTestId('run-account').selectOption(accountId);
 }
 
 /** 创建一个 Run。 */

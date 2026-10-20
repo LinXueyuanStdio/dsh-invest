@@ -1,7 +1,7 @@
 /**
  * 用户故事：活动属于 Run，待审批与审计属于工作区。
  *
- * 行为轨迹：设置里建 paper 账户 → 进交易 → 建 Portfolio/Run → 打开 Run →
+ * 行为轨迹：设置里建 paper 账户 → 进交易 → 建 Strategy/Run → 打开 Run →
  * 右侧 panel 切到「日志」看时间线 → 点面包屑末尾的 inbox 看「待审批与审计」。
  *
  * 这条钉的是**归属**：时间线是 Run 级证据（交易 + 事件 + Run 审计），入口是 Run
@@ -12,7 +12,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeInbox, closeSettings, createPaperAccount, createPortfolio,
+  addAccountAndAttach, closeInbox, closeSettings, createPaperAccount, createStrategy,
   createRun, enterTrading, openInbox, openRunLogTab, openTrading, unique,
 } from './helpers.ts';
 
@@ -28,8 +28,8 @@ test.describe('US-10 活动与待审批各自的归属', () => {
     await closeSettings(page);
     await enterTrading(page);
 
-    const portfolio = await createPortfolio(page, unique('e2e-activity'), 'Activity Strategy');
-    await addAccountAndAttach(page, portfolio, account);
+    const strategy = await createStrategy(page, unique('e2e-activity'), 'Activity Strategy');
+    await addAccountAndAttach(page, strategy, account);
     await createRun(page, 'Activity Run', 'autonomous');
 
     // 管理工作区的列表里直接打开刚建的 Run。

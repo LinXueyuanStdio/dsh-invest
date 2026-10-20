@@ -1,10 +1,9 @@
 /**
  * 用户故事 8:从「新建策略」向导创建一条策略。
  *
- * 轨迹是真实用户能走的那条:策略列表 → 新建策略 → 提示词 → 名称 → 数据源/账户
- * → 风险确认 → 创建。第 3 步会经「添加交易账户」打开既有设置对话框就地建一个
- * paper 账户,关掉后要求它出现在向导的账户列表里 —— 这一条验证设置与向导之间的
- * 状态同步,而不是只验证按钮存在。
+ * 轨迹是真实用户能走的那条:策略列表 → 新建策略 → 提示词 → 名称 → 数据源
+ * → 风险确认 → 创建。第 3 步只有数据源:账户在执行时随 Run 指定，不绑定在策略上；
+ * 这里的「添加数据源」打开同一个设置对话框，验证设置与向导之间的状态同步。
  */
 
 import { expect, test } from '@playwright/test';
@@ -13,7 +12,7 @@ import { openTrading, unique } from './helpers.ts';
 test.describe('US-8 创建策略向导', () => {
   test('用提示词创建策略并出现在列表里', async ({ page }, testInfo) => {
     await openTrading(page);
-    // openTrading 会停在旧的「管理工作区」(E2E 的其它故事从这里建 Portfolio);
+    // openTrading 会停在旧的「管理工作区」(E2E 的其它故事从这里建 Strategy);
     // 向导在策略列表上,所以先返回列表。
     const back = page.locator('.dsh-invest-workspace-legacy-bar button');
     if (await back.isVisible().catch(() => false)) await back.click();
@@ -53,37 +52,19 @@ test.describe('US-8 创建策略向导', () => {
     await page.screenshot({ path: testInfo.outputPath('us8-2-name.png') });
     await wizard.getByTestId('wizard-next').click();
 
-    // 第 3 步:数据源可能为空(paper 账户没有 dataProviderId),但 Next 仍可用。
+    // 第 3 步只有数据源:账户不绑在策略上,Next 仍可用。
     await expect(wizard).toContainText(/数据源|Data sources/i);
-    await expect(wizard).toContainText(/交易账户|Trading accounts/i);
+    await expect(wizard).not.toContainText(/交易账户|Trading accounts/i);
     await expect(wizard.getByTestId('wizard-next')).toBeEnabled();
-
-    // 第 3 步的缺口由设置补:按钮打开同一个设置对话框,并停在对应页签。
-    await wizard.getByTestId('wizard-add-account').click();
-    const settings = page.locator('.dsh-invest-dialog');
-    await expect(settings).toBeVisible();
-    await expect(settings.getByRole('tab', { name: /交易账户|Trading accounts/i })).toHaveAttribute('aria-selected', 'true');
-    await page.screenshot({ path: testInfo.outputPath('us8-3-settings.png') });
-    const accountLabel = unique('Wizard Account');
-    await settings.getByTestId('provider-paper-connect').click();
-    const accountForm = settings.locator('.dsh-invest-trade-account-create');
-    await accountForm.getByTestId('account-label').fill(accountLabel);
-    await expect(accountForm.getByTestId('account-create')).toBeEnabled({ timeout: 15_000 });
-    await accountForm.getByTestId('account-create').click();
-    await expect(settings.locator('.dsh-invest-account-row').filter({ hasText: accountLabel })).toBeVisible({ timeout: 20_000 });
-
-    // 关掉设置回到向导:第 3 步没被卸载,新账户已经出现在列表里。
-    await settings.getByRole('button', { name: /^(关闭|Close)$/i }).first().click();
-    await expect(settings).toBeHidden({ timeout: 10_000 });
-    await expect(wizard).toBeVisible();
-    const accountCheck = wizard.locator('label.dsh-invest-wizard-check').filter({ hasText: accountLabel }).locator('input[type="checkbox"]');
-    await expect(accountCheck).toBeVisible({ timeout: 20_000 });
-    await accountCheck.check();
 
     // 「添加数据源」指向设置的「数据」页;关掉之后向导仍停在第三步。
     await wizard.getByTestId('wizard-add-source').click();
+    const settings = page.locator('.dsh-invest-dialog');
     await expect(settings).toBeVisible();
     await expect(settings.getByRole('tab', { name: /数据|Data/i })).toHaveAttribute('aria-selected', 'true');
+    // 宿主 Modal 有 200ms 的淡入;截图要等它结束,否则会拍到半透明的中间帧。
+    await expect(settings).toHaveCSS('opacity', '1');
+    await page.screenshot({ path: testInfo.outputPath('us8-3-settings.png') });
     await settings.getByRole('button', { name: /^(关闭|Close)$/i }).first().click();
     await expect(settings).toBeHidden({ timeout: 10_000 });
     await expect(wizard.getByTestId('wizard-next')).toBeVisible();
@@ -116,8 +97,6 @@ test.describe('US-8 创建策略向导', () => {
     const row = page.locator('.dsh-invest-strategy-row').filter({ hasText: name }).first();
     await expect(row).toBeVisible({ timeout: 20_000 });
     await expect(row).toContainText(/Wizard Strategy|wizard-strategy-/i);
-    // 第 3 步在设置里建的账户随创建一起落进策略(列表的账户列显示它)。
-    await expect(row).toContainText(accountLabel);
     await page.screenshot({ path: testInfo.outputPath('us8-strategy-wizard.png'), fullPage: true });
   });
 });

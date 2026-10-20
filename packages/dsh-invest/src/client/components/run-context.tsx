@@ -69,7 +69,8 @@ export function RunContext({ t, run, account, path, startedAt, engine, children 
             <strong>{run.name}</strong>
             <StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} />
             <span className="dsh-invest-run-tag">{t(run.riskMode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous')}</span>
-            <span className="dsh-invest-run-tag">{t(`trading.mode.${executionModeOf(run)}`)}</span>
+            {/* 回测 Run 的执行模式就是『回测』:把 data-tag 挂在同一个胶囊上,不重复画。 */}
+            <span className="dsh-invest-run-tag" {...(run.execution.kind === 'backtest' ? { 'data-tag': 'backtest' } : {})}>{t(`trading.mode.${executionModeOf(run)}`)}</span>
           </div>
           <div className="dsh-invest-run-meta">
             {path === undefined ? null : <span className="dsh-invest-run-path">{path}</span>}

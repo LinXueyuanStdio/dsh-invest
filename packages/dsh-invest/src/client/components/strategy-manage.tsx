@@ -149,7 +149,7 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
           <select data-testid="run-strategy" aria-label={t('trading.run.strategy')} value={runStrategy} onChange={(event) => { setRunStrategy(event.target.value); }}>
             {state?.strategies.items.map((strategy) => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
           </select>
-          <select aria-label={t('trading.run.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }}>
+          <select data-testid="run-account" aria-label={t('trading.run.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }}>
             {state?.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
           </select>
           <input data-testid="run-name" aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />

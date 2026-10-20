@@ -2,13 +2,13 @@
  * 用户故事 2：paper 账户走完整个交易闭环。
  *
  * 行为轨迹：设置 → 交易账户建 paper 账户 → 关设置 → 图表钱包进交易
- * → 建 Portfolio → 加账户 → 挂当前会话 → 建 Run → 启动 → 下一笔 paper 多单
+ * → 建 Strategy → 加账户 → 挂当前会话 → 建 Run → 启动 → 下一笔 paper 多单
  * → 看 Run 事实/持仓 → 切右栏「日志」页签看时间线。
  */
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
+  addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
   enterTrading, openRunLogTab, openTrading, placePaperOrder, selectRun, startRun, unique,
 } from './helpers.ts';
 
@@ -24,8 +24,8 @@ test.describe('US-2 paper Run 下单闭环', () => {
     await closeSettings(page);
 
     await enterTrading(page);
-    const portfolio = await createPortfolio(page, unique('e2e-pf'), 'E2E Portfolio');
-    await addAccountAndAttach(page, portfolio, account);
+    const strategy = await createStrategy(page, unique('e2e-pf'), 'E2E Strategy');
+    await addAccountAndAttach(page, strategy, account);
     await createRun(page, 'E2E Paper Run', 'autonomous');
     await startRun(page);
     await selectRun(page, 'E2E Paper Run');
