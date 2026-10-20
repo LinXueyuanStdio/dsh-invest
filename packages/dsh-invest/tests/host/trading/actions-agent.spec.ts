@@ -185,8 +185,8 @@ describe('Run：总闸 / 文件 / journal / 汇总 / 未知单', () => {
   });
 });
 
-describe('审批：agent 也能决策', () => {
-  it('list / decide / cancel 三个动作都通，且判操作会话', async () => {
+describe('审批：唯一必须人做的事', () => {
+  it('agent 能看见待审批队列，但决定不了它', async () => {
     const id = await strategyOnSession();
     const runId = await runningRun(id, 's1', 'human-approval');
     const opened = runtime.approvals.open({
@@ -194,20 +194,125 @@ describe('审批：agent 也能决策', () => {
       order: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 },
     });
     await expect(broker.dispatch('approval.list', {}, {})).resolves.toMatchObject({ ok: true, result: [{ id: opened.id }] });
-    await expect(broker.dispatch('approval.decide', { approvalId: opened.id, outcome: 'allowed-once' }, { sessionId: 'other' })).resolves.toMatchObject({
-      ok: true, result: { ok: false, code: 'not-operator' },
-    });
-    await expect(broker.dispatch('approval.decide', { approvalId: opened.id, outcome: 'allowed-once' }, { sessionId: 's1' })).resolves.toMatchObject({
-      ok: true, result: { id: opened.id, status: 'approved' },
-    });
-    await expect(broker.dispatch('approval.decide', { approvalId: 'gone', outcome: 'rejected' }, {})).resolves.toMatchObject({ ok: false, code: 'script-error' });
+    // 决定权不在动作面上：连名字都没有。
+    const names = broker.manifest().actions.map((action) => action.name);
+    expect(names).toContain('approval.list');
+    expect(names).not.toContain('approval.decide');
+    expect(names).not.toContain('approval.cancel');
+  });
 
-    const second = runtime.approvals.open({
-      runId, summary: 'sell',
-      order: { runId, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.01, limitPrice: 60000 },
+  it('human-approval 的订单不能靠参数自批，没有人的结论就 fail closed', async () => {
+    const id = await strategyOnSession();
+    const runId = await runningRun(id, 's1', 'human-approval');
+    // 就算硬塞 approval，动作也不认（参数里根本没有这个字段）。
+    await expect(broker.dispatch('trade.place', {
+      runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000, approval: 'allowed-once',
+    }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'approval-unavailable' } });
+  });
+
+  it('策略的 riskMode 会传给它建出来的 Run（配置写了，门就得接上）', async () => {
+    const created = await broker.dispatch('strategy.create', { name: 'careful', riskMode: 'human-approval' }, { sessionId: 's1' });
+    if (!created.ok) throw new Error(created.message);
+    const strategyId = (created.result as { value: { id: string } }).value.id;
+    const run = await broker.dispatch('run.create', { strategyId, accountId: 'a1', name: 'run-one' }, { sessionId: 's1' });
+    expect(run).toMatchObject({ ok: true, result: { riskMode: 'human-approval' } });
+  });
+
+  it('策略的 riskLimits 会收紧到 Run 上', async () => {
+    const created = await broker.dispatch('strategy.create', {
+      name: 'tight', riskLimits: { maxOrderNotional: 10 },
+    }, { sessionId: 's1' });
+    if (!created.ok) throw new Error(created.message);
+    const strategyId = (created.result as { value: { id: string } }).value.id;
+    const run = await broker.dispatch('run.create', { strategyId, accountId: 'a1', name: 'run-one' }, { sessionId: 's1' });
+    const snapshot = (run as { result: { riskLimitsSnapshot: { maxOrderNotional: number } } }).result.riskLimitsSnapshot;
+    expect(snapshot.maxOrderNotional).toBe(10);
+  });
+
+  it('宿主批准之后订单真的落地', async () => {
+    let asked = 0;
+    const local = createActionRegistry();
+    const off = registerTradingActions(local, () => runtime, {
+      approve: async () => { asked += 1; return 'allowed-once'; },
     });
-    await expect(broker.dispatch('approval.cancel', { approvalId: second.id }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: true });
-    await expect(broker.dispatch('approval.cancel', { approvalId: 'gone' }, {})).resolves.toMatchObject({ ok: true, result: false });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    try {
+      const id = await strategyOnSession();
+      const created = await localBroker.dispatch('run.create', {
+        strategyId: id, accountId: 'a1', name: 'run-one', riskMode: 'human-approval',
+      }, { sessionId: 's1' });
+      if (!created.ok) throw new Error(created.message);
+      const runId = (created.result as { id: string }).id;
+      await localBroker.dispatch('run.start', { runId }, { sessionId: 's1' });
+      await expect(localBroker.dispatch('trade.place', {
+        runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000,
+      }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });
+      expect(asked).toBe(1);
+    } finally {
+      off();
+    }
+  });
+});
+
+describe('live 自主启动：运行级的人类确认', () => {
+  /** 一个不上网的 live 执行器：只要 modes 对，startRun 就不需要 reconcile。 */
+  function liveAccount(): string {
+    runtime.executors.register({
+      id: 'fake-live', modes: ['live'], orderTypes: ['limit'],
+      place: async (intent) => ({ clientOrderId: intent.clientOrderId, instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: 1, notional: 1, feeNotional: 0, at: 1 }),
+    });
+    return 'a-live';
+  }
+
+  it('没有人的结论就启动不了', async () => {
+    liveAccount();
+    const parsed = parseAccount({ id: 'a-live', label: 'live', executorId: 'fake-live', mode: 'live' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await runtime.accounts.create(parsed.value, 1);
+    const id = await strategyOnSession();
+    const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskMode: 'autonomous' }, { sessionId: 's1' });
+    if (!created.ok) throw new Error(created.message);
+    const runId = (created.result as { id: string }).id;
+    await expect(broker.dispatch('run.start', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: false, code: 'script-error' });
+  });
+
+  it('人批准后才启动，且请求写明这是运行级确认', async () => {
+    liveAccount();
+    const parsed = parseAccount({ id: 'a-live', label: 'live', executorId: 'fake-live', mode: 'live' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await runtime.accounts.create(parsed.value, 1);
+    const id = await strategyOnSession();
+    const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskMode: 'autonomous' }, { sessionId: 's1' });
+    if (!created.ok) throw new Error(created.message);
+    const runId = (created.result as { id: string }).id;
+    const asked: unknown[] = [];
+    const local = createActionRegistry();
+    const off = registerTradingActions(local, () => runtime, {
+      approve: async (request) => { asked.push(request); return 'allowed-once'; },
+    });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    try {
+      await expect(localBroker.dispatch('run.start', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
+      expect(asked[0]).toMatchObject({ kind: 'run-start', execution: 'live' });
+    } finally {
+      off();
+    }
+  });
+});
+
+describe('slug 说不清楚时给可执行的错误', () => {
+  it('run.create 的名字生成不出 slug 时，要求显式传', async () => {
+    const id = await strategyOnSession();
+    await expect(broker.dispatch('run.create', { strategyId: id, accountId: 'a1', name: '极短' }, { sessionId: 's1' })).resolves.toMatchObject({
+      ok: false, code: 'script-error',
+    });
+  });
+
+  it('strategy.create 的中文名要求显式传 slug', async () => {
+    await expect(broker.dispatch('strategy.create', { name: '主策略' }, { sessionId: 's1' })).resolves.toMatchObject({
+      ok: false, code: 'script-error',
+    });
+    await expect(broker.dispatch('strategy.create', { name: '主策略', slug: 'main-strategy' }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true });
   });
 });
 
@@ -279,7 +384,7 @@ describe('挂载自动化', () => {
 
   it('策略已被别的会话挂走时不抢，报错让 agent 自己决定', async () => {
     const id = await strategyOnSession('busy', 's1');
-    await expect(broker.dispatch('run.create', { strategyId: id, accountId: 'a1', name: 'r' }, { sessionId: 's2' })).resolves.toMatchObject({
+    await expect(broker.dispatch('run.create', { strategyId: id, accountId: 'a1', name: 'run-one' }, { sessionId: 's2' })).resolves.toMatchObject({
       ok: false, code: 'script-error',
     });
   });

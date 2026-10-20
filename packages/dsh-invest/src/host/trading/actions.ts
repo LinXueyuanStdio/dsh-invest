@@ -269,6 +269,14 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; slug?: string; riskMode?: RiskMode };
+      /*
+       * Run 的 slug 是它自己的目录名：中文名或过短的名字转写不出合法 slug，
+       * 与策略同一个判据 —— 说清楚要一个 slug，而不是替调用方猜一个。
+       */
+      const slug = typeof value.slug === 'string' && value.slug !== '' ? value.slug : safeSlug(value.name);
+      if (slug === undefined) {
+        throw new Error(`run.slug is invalid: 名称「${value.name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
+      }
       const rt = await runtime(context);
       let execution: RunExecution;
       if (value.accountId === undefined) {
@@ -297,7 +305,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       return rt.createRun({
         strategyId: value.strategyId,
         name: value.name,
-        ...(value.slug === undefined ? {} : { slug: value.slug }),
+        slug,
         ...(value.riskMode === undefined ? {} : { riskMode: value.riskMode }),
         execution,
         ...(sessionId === undefined ? {} : { sessionId }),

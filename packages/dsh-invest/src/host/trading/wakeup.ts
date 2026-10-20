@@ -24,11 +24,19 @@ interface AgentsLike {
   get?(id: string): unknown;
 }
 
-/** 截断一行摘要，防止不可信文本撑爆上下文。 */
+/**
+ * 截断一行摘要，防止不可信文本撑爆上下文。
+ *
+ * 必须带 `runId`：叫醒 agent 的是「某个 Run 上的某个事件」，没有 runId 的消息
+ * 只能让它去 `run.list` 里猜是哪一个 —— 在同时开着两个 Run 时这是错的。
+ * 结尾那句是给模型的下一步，不是给人看的说明。
+ */
 function digestOf(signal: Signal): string {
   const text = signal.digest.replace(/\s+/g, ' ').trim().slice(0, 600);
+  const run = signal.runId === undefined ? '' : ` run=${signal.runId}`;
   return `[dsh-invest signal] ${signal.kind} ${signal.instrumentId} @ ${new Date(signal.at).toISOString()}`
-    + ` seq ${signal.pointer.fromSeq}..${signal.pointer.toSeq}: ${text}`;
+    + ` seq ${signal.pointer.fromSeq}..${signal.pointer.toSeq}${run}: ${text}`
+    + '\n下一步：invest_action list_actions → run.status / run.journal 看事实 → 需要时 trade.place。';
 }
 
 /** 造一个 user message；id 让重放时仍可去重。 */
