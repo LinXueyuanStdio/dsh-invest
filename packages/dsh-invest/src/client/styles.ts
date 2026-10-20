@@ -4320,7 +4320,7 @@ const CSS = `
 
 .dsh-invest-strategy-github {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 210px;
+  grid-template-columns: minmax(0, 1fr) 260px;
   gap: 8px;
   align-items: start;
 }
@@ -4341,8 +4341,11 @@ const CSS = `
   font-size: 10px;
 }
 
-.dsh-invest-strategy-tag {
+.dsh-invest-strategy-repo-bar .dsh-invest-strategy-tag {
   margin-left: auto;
+}
+
+.dsh-invest-strategy-tag {
   padding: 1px 4px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 4px;
@@ -4350,19 +4353,132 @@ const CSS = `
   font-size: 8px;
 }
 
-.dsh-invest-strategy-file-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 0;
-  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
-  color: var(--dsw-alias-label-secondary, inherit);
+/*
+ * 文件区与 Runs 表是两张表:文件表的列是 Name/Description/Last change,行高更小。
+ * 不复用 .dsh-invest-strategy-table —— 那份的列降级档位讲的是 Run 的字段。
+ */
+.dsh-invest-strategy-file-table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: 10px;
 }
 
-.dsh-invest-strategy-file-row span:last-child {
+.dsh-invest-strategy-file-table th,
+.dsh-invest-strategy-file-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dsh-invest-strategy-file-table th {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-strategy-file-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.dsh-invest-strategy-file-table td[data-col='description'] {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  white-space: normal;
+}
+
+.dsh-invest-strategy-file-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+/* About 身份块:标识 + 名称 + 状态/风险 + 路径。 */
+.dsh-invest-strategy-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.dsh-invest-strategy-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #3b82f6) 12%, transparent);
+  color: var(--dsw-alias-brand-primary, inherit);
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dsh-invest-strategy-identity-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dsh-invest-strategy-identity-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dsh-invest-strategy-identity-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9px;
+}
+
+.dsh-invest-strategy-updated {
   margin-left: auto;
   color: var(--dsw-alias-label-tertiary, currentColor);
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 9px;
+}
+
+.dsh-invest-strategy-about-text {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.dsh-invest-strategy-about-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.dsh-invest-strategy-subhead {
+  margin: 9px 0 2px;
+  padding-top: 7px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 8px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-strategy-limit-line {
+  display: block;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 8.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-strategy-md-path {
+  margin-left: auto;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-family: var(--dsh-invest-mono, monospace);
   font-size: 9px;
 }
 
@@ -4381,6 +4497,74 @@ const CSS = `
   white-space: pre-wrap;
 }
 
+.dsh-invest-strategy-pending {
+  margin: 0;
+  padding: 8px 0 2px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
+}
+
+.dsh-invest-strategy-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.dsh-invest-strategy-error .dsh-invest-strategy-unavailable {
+  flex: 1 1 auto;
+}
+
+.dsh-invest-strategy-retry {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.dsh-invest-strategy-retry:hover {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+/* 盈亏单元:金额 + 百分比,颜色只由 data-tone 决定。 */
+.dsh-invest-strategy-pnl {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-family: var(--dsh-invest-mono, monospace);
+}
+
+.dsh-invest-strategy-pnl[data-tone='up'] {
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-strategy-pnl[data-tone='down'] {
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-strategy-pnl[data-tone='flat'] {
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-strategy-pnl-pct {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+}
+
+/* 整行可点:指针与 hover 都只在整行打开 Run 的行上出现。 */
+.dsh-invest-strategy-row.is-clickable {
+  cursor: pointer;
+}
+
+.dsh-invest-strategy-row.is-clickable:hover td {
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
 .dsh-invest-strategy-unavailable {
   margin: 0;
   padding: 8px 0 2px;
@@ -4394,15 +4578,6 @@ const CSS = `
   gap: 5px;
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
-}
-
-.dsh-invest-strategy-about-body strong {
-  font-size: 12px;
-}
-
-.dsh-invest-strategy-about-body small {
-  color: var(--dsw-alias-label-tertiary, currentColor);
-  font-size: 9px;
 }
 
 .dsh-invest-strategy-about-body dl {
@@ -4428,23 +4603,8 @@ const CSS = `
   font-size: 9px;
 }
 
-.dsh-invest-strategy-account-list {
-  display: flex;
-  gap: 3px;
-  flex-wrap: wrap;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dsh-invest-strategy-account-list li {
-  padding: 1px 4px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  font-size: 9px;
-}
-
-@container (max-width: 420px) {
+/* 详情页的右栏 260px:比列表的 about 宽一档,才放得下「Hard limits」整行。 */
+@container dsh-invest-trade (max-width: 620px) {
   .dsh-invest-strategy-github {
     grid-template-columns: 1fr;
   }
@@ -4468,6 +4628,11 @@ const CSS = `
 @container dsh-invest-trade (max-width: 720px) {
   .dsh-invest-strategy-table [data-col='last'],
   .dsh-invest-strategy-table [data-col='sources'] {
+    display: none;
+  }
+
+  /* 文件表的 Last change 与列表的「最近活动」同档:先丢日期,留下名字与说明。 */
+  .dsh-invest-strategy-file-table [data-col='last'] {
     display: none;
   }
 }

@@ -117,6 +117,9 @@ export function parsePortfolio(raw: unknown): Parsed<Portfolio> {
   if (slug === undefined || !/^[a-z0-9][a-z0-9-]{2,48}$/.test(slug)) {
     return { ok: false, message: 'portfolio.slug is invalid' };
   }
+  const description = text(value.description);
+  const tags = strings(value.tags);
+  const sourceIds = strings(value.sourceIds);
   return {
     ok: true,
     value: {
@@ -126,6 +129,11 @@ export function parsePortfolio(raw: unknown): Parsed<Portfolio> {
       accountIds: strings(value.accountIds),
       createdAt: amount(value.createdAt) ?? 0,
       updatedAt: amount(value.updatedAt) ?? 0,
+      // 三个可选字段都「有才带上」:空标签与空说明在详情页会变成空块,
+      // 而缺省才是「没写」。
+      ...(description === undefined ? {} : { description }),
+      ...(tags.length === 0 ? {} : { tags }),
+      ...(sourceIds.length === 0 ? {} : { sourceIds }),
       ...(text(value.activeAccountId) === undefined ? {} : { activeAccountId: text(value.activeAccountId) }),
       ...(text(value.activeRunId) === undefined ? {} : { activeRunId: text(value.activeRunId) }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),

@@ -85,6 +85,12 @@ export interface Portfolio {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
+  /** 策略说明；缺省时详情页不画说明块（不编一段假简介）。 */
+  readonly description?: string;
+  /** 自由标签；缺省时详情页不画标签行。 */
+  readonly tags?: readonly string[];
+  /** 声明的数据源；缺省时由账户推导（见 `listStrategies`）。 */
+  readonly sourceIds?: readonly string[];
   readonly accountIds: readonly string[];
   readonly activeAccountId?: string;
   readonly activeRunId?: string;
