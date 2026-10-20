@@ -68,7 +68,8 @@ describe('动态分组弹窗', () => {
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     const model = view.query('[data-testid="dynamic-model"]') as HTMLSelectElement;
     expect(model.value).toBe('p2::m2');
-    expect(view.text()).toContain('1 real candidates');
+    // 候选池延迟到创建时再拉取。
+    expect(view.text()).toContain('Market data is loaded when you create the group');
     const binance = view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
     const coinbase = view.query('[data-testid="dynamic-source-coinbase"]') as HTMLInputElement;
     expect(binance.checked).toBe(true);

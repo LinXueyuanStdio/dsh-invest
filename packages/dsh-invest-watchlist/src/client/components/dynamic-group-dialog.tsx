@@ -44,10 +44,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const [models, setModels] = useState<readonly DynamicModelInfo[]>([]);
   const [modelKey, setModelKey] = useState('');
   const [candidates, setCandidates] = useState<readonly DynamicCandidateInput[]>([]);
-  const [loading, setLoading] = useState(true);
   const [modelLoading, setModelLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [phase, setPhase] = useState<'idle' | 'generating' | 'done'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'loading' | 'generating' | 'done'>('idle');
   const [error, setError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -93,21 +92,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     return () => { cancelled = true; };
   }, [props.dynamicApi]);
 
-  // 数据源变化时重载候选池；旧请求用 cancelled 丢弃，避免 A 源结果覆盖 B 源。
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setCandidates([]);
-    if (sources.length === 0) { setLoading(false); return undefined; }
-    void (async () => {
-      const list = await loadDynamicCandidates(props.api, props.scope, sources);
-      if (cancelled) return;
-      setCandidates(list);
-      setLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, [props.api, props.scope, sources]);
-
   const sourceType = (source: DynamicSourceInfo | undefined): string =>
     source?.marketType === undefined ? '' : source.marketType.toUpperCase();
   const sourceCounts = useMemo(() => {
@@ -140,11 +124,18 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     if (text === '') { setError(t('dynamic.promptRequired')); return; }
     if (provider === '' || model === '') { setError(t('dynamic.modelRequired')); return; }
     if (sources.length === 0) { setError(t('dynamic.sourcesRequired')); return; }
-    if (candidates.length === 0) { setError(t('dynamic.candidatesFailed')); return; }
     setBusy(true);
-    setPhase('generating');
+    setPhase('loading');
     setError(undefined);
     try {
+      const list = await loadDynamicCandidates(props.api, props.scope, sources);
+      if (list.length === 0) {
+        setPhase('idle');
+        setError(t('dynamic.candidatesFailed'));
+        return;
+      }
+      setCandidates(list);
+      setPhase('generating');
       const typedName = name.trim();
       const result = await props.dynamicApi.create({
         ...(typedName === '' ? {} : { name: typedName }),
@@ -154,7 +145,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         sources,
         autoRefresh,
         intervalSec,
-        candidates,
+        candidates: list,
       });
       if (!result.ok) { setPhase('idle'); setError(result.message); return; }
       try { globalThis.localStorage?.setItem(MODEL_STORAGE_KEY, modelKey); } catch { /* 隐私模式 */ }
@@ -231,8 +222,16 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         {phase === 'idle' ? null : (
           <ol className="dsh-invest-watchlist-dynamic-steps" data-testid="dynamic-steps">
             {[
-              [t('dynamic.stepData'), 'is-done', '✓'],
-              [t('dynamic.stepGenerate'), phase === 'done' ? 'is-done' : 'is-active', phase === 'done' ? '✓' : '2'],
+              [
+                t('dynamic.stepData'),
+                phase === 'loading' ? 'is-active' : 'is-done',
+                phase === 'loading' ? '1' : '✓',
+              ],
+              [
+                t('dynamic.stepGenerate'),
+                phase === 'generating' ? 'is-active' : phase === 'done' ? 'is-done' : 'is-pending',
+                phase === 'done' ? '✓' : '2',
+              ],
               [t('dynamic.stepDone'), phase === 'done' ? 'is-done' : 'is-pending', phase === 'done' ? '✓' : '3'],
             ].map(([label, state, mark]) => (
               <li key={String(label)} className={String(state)}>
@@ -245,7 +244,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         <div className="dsh-invest-watchlist-dynamic-row">
           <label className="dsh-invest-watchlist-dynamic-field">
             <span>{t('dynamic.model')}</span>
-            <select data-testid="dynamic-model" value={modelKey} disabled={loading || models.length === 0}
+            <select data-testid="dynamic-model" value={modelKey} disabled={modelLoading || models.length === 0}
               onChange={(event) => setModelKey(event.target.value)}>
               {models.length === 0 ? <option value="">{t('dynamic.noModels')}</option> : null}
               {grouped.map(([provider, list]) => (
@@ -280,9 +279,13 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
 
         <p className="dsh-invest-watchlist-dynamic-auto-hint">{t('dynamic.autoHint')}</p>
         <p className="dsh-invest-watchlist-dynamic-pool">
-          {loading ? t('dynamic.loading') : t('dynamic.pool', { n: candidates.length })}
+          {phase === 'loading'
+            ? t('dynamic.loading')
+            : candidates.length === 0
+              ? t('dynamic.poolPending')
+              : t('dynamic.pool', { n: candidates.length })}
         </p>
-        {loading ? null : (
+        {candidates.length === 0 ? null : (
           <p className="dsh-invest-watchlist-dynamic-source-counts" data-testid="dynamic-source-counts">
             {sourceCounts.map((one) => `${one.label} ${one.type} ${one.count}`.replace(/\s+/g, ' ').trim()).join(' · ')}
           </p>
@@ -295,8 +298,8 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
           </button>
           <button type="button" className="dsh-invest-watchlist-button is-primary"
             data-testid="dynamic-create"
-            disabled={busy || loading || modelLoading || sources.length === 0
-              || availableSources.length === 0 || candidates.length === 0 || models.length === 0}
+            disabled={busy || modelLoading || sources.length === 0
+              || availableSources.length === 0 || models.length === 0}
             onClick={() => { void submit(); }}>
             {busy ? t('dynamic.creating') : t('dynamic.create')}
           </button>
