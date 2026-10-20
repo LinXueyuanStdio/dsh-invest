@@ -32,7 +32,9 @@ test.describe('US-2 paper Run 下单闭环', () => {
     await placePaperOrder(page);
 
     const root = page.locator('.dsh-invest-trade-root');
-    await expect(root).toContainText(/成交数|Trades/i);
+    // 成交数指标在 Task 6 的六宫格 KPI 里已经不存在;这里钉的是「订单真的落到了 Run
+    // 的事实里」:提交提示或 journal 里的 fill 记录。
+    await expect(root).toContainText(/订单已提交|Order submitted|fill/i);
     await expect(root).toContainText(/BTC\/USDT/);
     await expect(root).toContainText('0.001');
 
