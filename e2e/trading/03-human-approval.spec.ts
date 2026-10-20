@@ -32,7 +32,10 @@ test.describe('US-3 人工审批', () => {
     await acknowledgeManualRisk(page);
     await expect(page.getByTestId('order-place')).toBeEnabled({ timeout: 15_000 });
     await page.getByTestId('order-place').click();
-    await expect(page.getByText(/等待确认|Waiting for approval/i)).toBeVisible({ timeout: 15_000 });
+    // 提交后抽屉关闭,待审批卡片出现在 Run 页。断言按卡片定位:风险清单的文案里也
+    // 有 "waiting for approval",按整页文本找会在抽屉关掉之前撞上两个元素。
+    await expect(page.locator('.dsh-invest-order-drawer')).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('.dsh-invest-trade-pending')).toContainText(/等待确认|Waiting for approval/i, { timeout: 15_000 });
 
     await page.locator('.dsh-invest-trade-pending button').first().click();
     await expect(page.locator('.dsh-invest-trade-root')).toContainText(/订单已提交|成交数|Order submitted|Trades/i, { timeout: 15_000 });
