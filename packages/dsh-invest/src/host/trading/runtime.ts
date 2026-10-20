@@ -39,6 +39,7 @@ import { createCollectionStore, type CollectionStore } from './collection-store.
 import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
+import { listRunFiles as listRunFilesIn, type RunFile } from './run-files.ts';
 import { readRunSummary } from './run-summaries.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
@@ -89,6 +90,8 @@ export interface TradingRuntime {
   readJournal(runId: string, kind: JournalKind, fromSeq?: number, limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
   readSnapshot(runId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
   readLog(runId: string): Promise<string>;
+  /** Run 目录里的文件清单;只给文件名与字节数(不伪造 mtime)。 */
+  listRunFiles(runId: string): Promise<readonly RunFile[]>;
   /** 一次读多格 Run 的列表指标；未知 id 与单格损坏的 Run 不进结果（界面据此显示 `—`）。 */
   summarizeRuns(ids: readonly string[]): Promise<Record<string, RunSummary>>;
   recover(): Promise<void>;
@@ -760,6 +763,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async readLog(runId) {
       return store.readText(`${pathOf(runOrThrow(runId))}/run.log`);
+    },
+
+    async listRunFiles(runId) {
+      return listRunFilesIn({ store, dir: pathOf(runOrThrow(runId)) });
     },
 
     async summarizeRuns(ids) {
