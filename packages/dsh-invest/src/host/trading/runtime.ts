@@ -28,6 +28,7 @@ import {
   type PositionView,
   type TriggerSpec,
   type TriggerState,
+  type RunSummary,
 } from '../../shared/trading/index.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
@@ -35,6 +36,7 @@ import { createCollectionStore, type CollectionStore } from './collection-store.
 import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
+import { summarizeRun } from './run-summaries.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
@@ -83,6 +85,8 @@ export interface TradingRuntime {
   readJournal(runId: string, kind: JournalKind, fromSeq?: number, limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
   readSnapshot(runId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
   readLog(runId: string): Promise<string>;
+  /** 一次读多格 Run 的列表指标；未知 id 不进结果（界面据此显示 `—`）。 */
+  summarizeRuns(ids: readonly string[]): Promise<Record<string, RunSummary>>;
   recover(): Promise<void>;
   emitSignal(signal: Signal): Promise<AdmissionAck>;
   addTrigger(spec: TriggerSpec): Promise<TriggerSpec>;
@@ -729,6 +733,21 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async readLog(runId) {
       return store.readText(`${pathOf(runOrThrow(runId))}/run.log`);
+    },
+
+    async summarizeRuns(ids) {
+      const summaries: Record<string, RunSummary> = {};
+      for (const id of ids) {
+        const run = runs.get(id);
+        if (run === undefined) continue;
+        const journal = journalOf(run);
+        const [result, transactions] = await Promise.all([
+          journal.readSnapshot('result.json'),
+          journal.read('transactions'),
+        ]);
+        summaries[run.id] = summarizeRun({ run, result, transactions: transactions.records, now: now() });
+      }
+      return summaries;
     },
 
     async addTrigger(spec) {

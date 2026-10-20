@@ -9,7 +9,7 @@
  */
 
 import type { BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, RunSummary, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -171,6 +171,8 @@ export interface TradingApi {
   placeOrder(input: PlaceOrderInput): Promise<unknown>;
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   readRunReport(runId: string): Promise<Record<string, unknown>>;
+  /** 旧 host 没有这条聚合路由，消费方要判 undefined。 */
+  readRunSummaries?(ids: readonly string[]): Promise<Record<string, RunSummary>>;
   listApprovals(): Promise<readonly PendingApproval[]>;
   egressIp(): Promise<EgressIp>;
   listExecutors(): Promise<readonly ExecutorInfo[]>;
@@ -472,6 +474,15 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const report = recordOf(body['report']);
       if (report === null) throw new Error('交易报告响应缺 report。');
       return report;
+    },
+
+    async readRunSummaries(ids) {
+      // 手动拼而不是 URLSearchParams：逗号保持可读（宿主的 test/日志按 ids=a,b 找）。
+      const query = ids.map((id) => encodeURIComponent(id)).join(',');
+      const body = await request(`/runs/summaries?ids=${query}`);
+      const summaries = recordOf(body['summaries']);
+      if (summaries === null) throw new Error('Run 汇总响应缺 summaries。');
+      return summaries as Record<string, RunSummary>;
     },
 
     async readRunJournal(runId, kind = 'transactions', limit = 20, fromSeq) {
