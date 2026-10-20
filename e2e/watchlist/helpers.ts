@@ -85,13 +85,23 @@ export function rowOf(page: Page, symbol: string): Locator {
 /** 通过底部输入框添加一只票，并等到行情行出现。 */
 export async function addSymbol(page: Page, symbol: string): Promise<Locator> {
   const panel = surface(page);
-  const input = panel.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]').first();
-  await input.fill(symbol);
-  await panel.getByRole('button', { name: /^添加$|^Add$/ }).click();
-  const row = rowOf(page, symbol);
+  // 底部的单行输入已经移除;添加统一走工具栏「+」的多选器。
+  await panel.getByTestId('batch-add-button').click();
+  const dialog = page.getByTestId('batch-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId('batch-input').fill(symbol);
+  // 结果行的主文案是 base(如 BTC),不是完整 BTCUSDT;用前三个字母定位。
+  const ticker = symbol.includes(':') ? symbol.slice(symbol.indexOf(':') + 1) : symbol;
+  const base = ticker.replace(/(USDT|USD|-USD)$/i, '').slice(0, 3);
+  const row = dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: base }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
-  await expect(row).not.toContainText('—', { timeout: 20_000 });
-  return row;
+  await row.locator('input[type="checkbox"]').check();
+  await dialog.getByTestId('batch-submit').click();
+  await expect(dialog).toBeHidden({ timeout: 20_000 });
+  const added = rowOf(page, symbol);
+  await expect(added).toBeVisible({ timeout: 20_000 });
+  await expect(added).not.toContainText('—', { timeout: 20_000 });
+  return added;
 }
 
 /** 当前所有行文本（用于断言顺序/唯一性）。 */

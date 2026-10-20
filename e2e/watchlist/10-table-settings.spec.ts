@@ -255,14 +255,13 @@ test.describe('US-10 表格设置与自选分组', () => {
     // 打开全名不留后遗症：名字格仍然画代码，表没有因此空掉。
     await expect(panel.locator('.dsh-invest-watchlist-name').first()).toContainText(/BTC|ETH/);
 
-    // Symbol 面板：默认显示「选中一行看详情」的提示，关掉后提示消失。
+    // Symbol 面板开关仍然可切换;空选中的占位提示已移除,详情只在选中行时出现。
     const symbolPanel = toggle(dialog, 'symbolPanel');
     await expect(symbolPanel).toBeChecked();
-    await expect(panel.getByTestId('detail-hint')).toBeVisible();
     await symbolPanel.click();
-    await expect(panel.getByTestId('detail-hint')).toHaveCount(0);
+    await expect(symbolPanel).not.toBeChecked();
     await symbolPanel.click();
-    await expect(panel.getByTestId('detail-hint')).toBeVisible();
+    await expect(symbolPanel).toBeChecked();
 
     // 四个配色开关都在；K 线配色落到表根类；现货没有资金费率时开关禁用并有注解。
     for (const key of ['colorBySign', 'colorStrength', 'redNegativeFunding', 'candleColors']) {

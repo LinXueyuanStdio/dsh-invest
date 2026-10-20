@@ -18,10 +18,17 @@ test.describe('US-2 管理自选', () => {
     const panel = surface(page);
     const row = await addSymbol(page, 'BTCUSDT');
 
-    const input = panel.locator('input[aria-label*="输入代码"], input[aria-label*="Enter a symbol"]');
-    await input.fill('BTCUSDT');
-    await panel.getByRole('button', { name: /^添加$|^Add$/ }).click();
-    await expect(panel).toContainText(/已经在|已存在|already/i);
+    // 再次打开多选器:已存在的标的被勾选且禁用,提交按钮保持禁用。
+    await panel.getByTestId('batch-add-button').click();
+    const batch = page.getByTestId('batch-dialog');
+    await expect(batch).toBeVisible();
+    await batch.getByTestId('batch-input').fill('BTCUSDT');
+    const existing = batch.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTC' }).first();
+    await expect(existing).toBeVisible({ timeout: 20_000 });
+    await expect(existing.locator('input[type="checkbox"]')).toBeChecked();
+    await expect(existing.locator('input[type="checkbox"]')).toBeDisabled();
+    await expect(batch.getByTestId('batch-submit')).toBeDisabled();
+    await batch.getByRole('button', { name: /取消|Cancel/ }).click();
     await expect(page.locator('tbody tr')).toHaveCount(1);
 
     await row.click();

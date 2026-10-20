@@ -1464,79 +1464,6 @@ describe('交互', () => {
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
     view.unmount();
   });
-
-  it('showAddBar=false 时不渲染底部手动输入行,仍保留工具栏 +', async () => {
-    makeFetch();
-    const { view } = render({ showAddBar: false });
-    await flush(async () => { await Promise.resolve(); });
-    expect(view.queryAll('input').some((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder'])).toBe(false);
-    expect(view.query('[data-testid="batch-add-button"]')).not.toBeNull();
-    view.unmount();
-  });
-
-  it('showDetailHint=false 时不渲染「选中一行」提示', async () => {
-    makeFetch();
-    const { view } = render({ showDetailHint: false });
-    await flush(async () => { await Promise.resolve(); });
-    expect(view.query('[data-testid="detail-hint"]')).toBeNull();
-    view.unmount();
-  });
-
-  it('添加:PUT ops add + 通知', async () => {
-    const fake = makeFetch();
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const input = view.queryAll('input').find((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder']);
-    await typeInto(input as Element, 'BTCUSDT');
-    await flush(async () => {
-      button(view, DICT_EN['surface.add'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g1' }] }] });
-    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('BTCUSDT'));
-    await flush(async () => { await Promise.resolve(); });
-    expect(view.text()).toContain('BTCUSDT');
-    view.unmount();
-  });
-
-  it('裸代码用 settings.activeProvider 补 venue;图表写法归一化', async () => {
-    const fake = makeFetch(baseDocument(), { activeProvider: 'coinbase' });
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const input = view.queryAll('input').find((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder']);
-    await typeInto(input as Element, 'BTC-USD');
-    await flush(async () => {
-      button(view, DICT_EN['surface.add'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(fake.calls.find((call) => call.method === 'PUT')?.body)
-      .toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:BTC-USD' }] }] });
-    await typeInto(input as Element, 'BINANCE.HOST:ETHUSDT');
-    await flush(async () => {
-      button(view, DICT_EN['surface.add'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts.at(-1)?.body)
-      .toMatchObject({ ops: [{ kind: 'add', items: [{ instrumentId: 'binance:ETHUSDT' }] }] });
-    view.unmount();
-  });
-
-  it('消息通知:添加失败/无输入时给出可读提示', async () => {
-    makeFetch();
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await flush(async () => {
-      button(view, DICT_EN['surface.add'])?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-    expect(onNotify).toHaveBeenCalledWith(DICT_EN['notice.addInvalid']);
-    view.unmount();
-  });
 });
 
 describe('导入 TradingView 列表', () => {
@@ -2021,12 +1948,10 @@ describe('更多交互', () => {
     view.unmount();
   });
 
-  it('Tab 顺序:搜索 → 列 → 更多 → 图表标的 → 刷新 → + → 网格 → 添加', async () => {
+  it('Tab 顺序:搜索 → 列 → 更多 → 图表标的 → 刷新 → + → 网格', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    const add = view.queryAll('input')
-      .find((one) => one.getAttribute('aria-label') === DICT_EN['surface.addPlaceholder']);
     const order = [
       view.query('input[type="search"]'),
       part(view, 'columns-button'),
@@ -2035,7 +1960,6 @@ describe('更多交互', () => {
       part(view, 'refresh-button'),
       part(view, 'batch-add-button'),
       part(view, 'watchlist-grid'),
-      add,
     ];
     for (const node of order) expect(node).not.toBeNull();
     for (let index = 1; index < order.length; index += 1) {
