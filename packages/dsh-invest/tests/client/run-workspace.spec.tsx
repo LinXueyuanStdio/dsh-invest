@@ -320,6 +320,20 @@ describe('RunWorkspace', () => {
       async readRunReport() {
         return { metrics: { equity: 10967.05, pnl: 967.05, returnPct: 9.67, maxDrawdownPct: 1.23, trades: 2 } };
       },
+      // host 会把 result.trades 同时写进 transactions:页签数与 KPI 的 trades 同源。
+      async readRunJournal(_id: string, kind: string) {
+        if (kind === 'events') return { records: [], lastSeq: 0, badTail: false };
+        return {
+          records: [
+            { type: 'intent', intent: { clientOrderId: 'bt_1', side: 'buy', qty: 1, limitPrice: 100 } },
+            { type: 'fill', fill: { clientOrderId: 'bt_1', side: 'buy', qty: 1, price: 100, feeNotional: 0.1 } },
+            { type: 'intent', intent: { clientOrderId: 'bt_2', side: 'sell', qty: 1, limitPrice: 110 } },
+            { type: 'fill', fill: { clientOrderId: 'bt_2', side: 'sell', qty: 1, price: 110, feeNotional: 0.1 } },
+          ],
+          lastSeq: 4,
+          badTail: false,
+        };
+      },
     })} runId="r1" manualOrderOpen />);
     await flush(() => {});
     // 身份条上的 Backtest tag 让「这条 Run 不是实盘」一眼可辨。
@@ -332,6 +346,14 @@ describe('RunWorkspace', () => {
     expect(cells[1]!.textContent).toContain('+9.67%');
     expect(cells[2]!.textContent).toContain('1.23%');
     expect(cells[3]!.textContent).toContain('2');
+    // 页签计数与 KPI 的成交数一致:History=订单 2、Trades=成交 2。
+    expect(view.query('[data-testid="run-tab-history"] .dsh-invest-run-tab-count')?.textContent).toBe('2');
+    expect(view.query('[data-testid="run-tab-trades"] .dsh-invest-run-tab-count')?.textContent).toBe('2');
+    await clickTab(view, 'run-tab-trades');
+    expect(view.queryAll('[data-testid="run-panel-trades"] li')).toHaveLength(2);
+    expect(view.text()).toContain('sell 1 @ 110');
+    await clickTab(view, 'run-tab-history');
+    expect(view.queryAll('[data-testid="run-panel-history"] li')).toHaveLength(2);
     expect(view.text()).toContain('trading.run.backtest.finished');
     // 回测已经结束:启动/暂停/停止/对账/熔断都不再适用。
     for (const id of ['run-start', 'run-pause', 'run-stop', 'run-reconcile', 'run-kill']) {
