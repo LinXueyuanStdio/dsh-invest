@@ -8354,6 +8354,98 @@ const CSS = `
   background: var(--dsw-alias-button-primary-fill, #4c8dff);
   color: var(--dsw-alias-label-primary-foreground, #fff);
 }
+
+.dsh-invest-all-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-all-charts-title {
+  font-weight: 600;
+}
+
+.dsh-invest-all-charts-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.dsh-invest-all-charts-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  min-width: 0;
+}
+
+.dsh-invest-all-charts-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dsh-invest-all-charts-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-all-charts-sub {
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-all-charts-open,
+.dsh-invest-all-charts-rename,
+.dsh-invest-all-charts-delete,
+.dsh-invest-all-charts-confirmed,
+.dsh-invest-all-charts-cancel,
+.dsh-invest-all-charts-import,
+.dsh-invest-all-charts-close {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-all-charts-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-state-error-primary, #e5484d);
+}
+
+.dsh-invest-all-charts-rename-input {
+  flex: 1 1 auto;
+  min-width: 80px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.34));
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: transparent;
+  color: inherit;
+}
+
+.dsh-invest-all-charts-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

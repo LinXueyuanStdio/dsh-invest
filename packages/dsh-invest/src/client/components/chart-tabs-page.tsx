@@ -19,6 +19,7 @@ import { ChartPage } from './chart-page.tsx';
 import { ChartsTabStrip } from './charts-tab-strip.tsx';
 import { ChartsMenu } from './charts-menu.tsx';
 import { ImportChartDialog } from './import-chart-dialog.tsx';
+import { AllChartsDialog } from './all-charts-dialog.tsx';
 
 /** 页面入参（与其它路径页面同形，slug 由页面自己持有）。 */
 export interface ChartTabsPageProps {
@@ -65,6 +66,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [allOpen, setAllOpen] = useState(false);
   const flushRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   const reload = useCallback(async (): Promise<void> => {
@@ -134,19 +136,47 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     }
   }, [active, list, reload, t]);
 
-  const onRename = useCallback(async (name: string): Promise<void> => {
+  const renameChart = useCallback(async (slug: string, name: string): Promise<void> => {
     const shell = getShell();
-    if (shell === undefined || active === null) return;
+    if (shell === undefined) return;
     try {
-      await shell.charts.rename(active, name);
+      await shell.charts.rename(slug, name);
       setList((current) => (current === null ? current : {
         ...current,
-        charts: current.charts.map((chart) => (chart.slug === active ? { ...chart, name } : chart)),
+        charts: current.charts.map((chart) => (chart.slug === slug ? { ...chart, name } : chart)),
       }));
     } catch (failure) {
       setNotice(describeError(failure));
     }
-  }, [active]);
+  }, []);
+
+  const onRename = useCallback(async (name: string): Promise<void> => {
+    if (active === null) return;
+    await renameChart(active, name);
+  }, [active, renameChart]);
+
+  /**
+   * 删除一张图：**先 flush 再卸载**（否则它的收尾写入会撞一个 404），然后才 DELETE。
+   * 删除在后端是搬进 `.trash`，所以这里不需要「不可恢复」的恐吓文案。
+   */
+  const deleteChart = useCallback(async (slug: string): Promise<void> => {
+    const shell = getShell();
+    if (shell === undefined) return;
+    try {
+      if (slug === active) await flushRef.current?.();
+      const index = open.indexOf(slug);
+      const nextOpen = open.filter((one) => one !== slug);
+      const nextActive = slug === active
+        ? nextOpen[Math.min(Math.max(index, 0), nextOpen.length - 1)] ?? null
+        : active;
+      setList((current) => (current === null ? current : { ...current, open: nextOpen, active: nextActive }));
+      await shell.charts.remove(slug);
+      await persist(nextActive, nextOpen);
+      await reload();
+    } catch (failure) {
+      setNotice(describeError(failure));
+    }
+  }, [active, open, persist, reload]);
 
   const onCreate = useCallback(async (): Promise<void> => {
     const shell = getShell();
@@ -212,7 +242,21 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           onRename={(name) => { setMenuOpen(false); void onRename(name); }}
           onExplore={() => { setMenuOpen(false); setNotice(t('chartTabs.exploreCloud')); }}
           onImport={() => { setMenuOpen(false); setImportOpen(true); }}
+          onAll={() => { setMenuOpen(false); setAllOpen(true); }}
           onClose={() => setMenuOpen(false)}
+        />
+      ) : null}
+      {allOpen ? (
+        <AllChartsDialog
+          t={t}
+          charts={list.charts}
+          open={open}
+          active={active}
+          onOpen={(slug) => { setAllOpen(false); onSelect(slug); }}
+          onRename={(slug, name) => { void renameChart(slug, name); }}
+          onDelete={(slug) => { void deleteChart(slug); }}
+          onImport={() => { setAllOpen(false); setImportOpen(true); }}
+          onClose={() => setAllOpen(false)}
         />
       ) : null}
       {importOpen ? (
