@@ -19,7 +19,7 @@
  */
 
 import { orderPrice } from '../../shared/trading/index.ts';
-import type { OrderIntent, PositionView, TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderIntent, HoldingView, TradingAccount } from '../../shared/trading/index.ts';
 import {
   binanceSymbol,
   createBinanceRest,
@@ -186,7 +186,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       };
     },
 
-    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly PositionView[]; equity: number }> {
+    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
       const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const body = await rest.request(account, 'GET', '/fapi/v2/account', {}, credentials);
@@ -199,7 +199,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       const equity = rest.numberField(record, 'totalMarginBalance')
         ?? cash + (rest.numberField(record, 'totalUnrealizedProfit') ?? 0);
       const rows = Array.isArray(record['positions']) ? record['positions'] : [];
-      const positions: PositionView[] = [];
+      const positions: HoldingView[] = [];
       for (const row of rows) {
         if (positions.length >= maxPositions) break;
         if (typeof row !== 'object' || row === null) continue;

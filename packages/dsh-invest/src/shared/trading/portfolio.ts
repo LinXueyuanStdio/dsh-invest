@@ -15,7 +15,7 @@
  * @module dsh-invest/shared/trading/portfolio
  */
 
-import type { PositionView } from './types.ts';
+import type { HoldingView } from './types.ts';
 
 /** 切片维度。 */
 export type PortfolioScope =
@@ -29,7 +29,7 @@ export interface PortfolioPosition {
   readonly qty: number;
   /** 有符号成本；空头为负。 */
   readonly avgPrice: number;
-  /** 最近观察价；没有行情时等于 `avgPrice`（与 `PositionView` 同口径）。 */
+  /** 最近观察价；没有行情时等于 `avgPrice`（与 `HoldingView` 同口径）。 */
   readonly markPrice: number;
   readonly notional: number;
   readonly unrealizedPnl: number;
@@ -184,7 +184,7 @@ export function buildAccountPortfolio(input: {
   readonly asOf: number;
   readonly cash: number;
   readonly equity?: number;
-  readonly positions: readonly PositionView[];
+  readonly positions: readonly HoldingView[];
   readonly realizedPnl: number;
   readonly ours?: ReadonlyMap<string, BookPosition>;
 }): PortfolioView {
@@ -223,7 +223,7 @@ export function buildAccountPortfolio(input: {
 /** 逐标的比较「我方派生」与「场所快照」;两边都没有的标的不出现。 */
 function reconciliationOf(
   ours: ReadonlyMap<string, BookPosition>,
-  venue: readonly PositionView[],
+  venue: readonly HoldingView[],
 ): readonly PortfolioReconciliationRow[] {
   const venueQty = new Map<string, number>();
   for (const position of venue) venueQty.set(position.instrumentId, position.qty);

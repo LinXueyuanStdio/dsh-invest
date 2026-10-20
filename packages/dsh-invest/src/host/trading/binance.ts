@@ -15,7 +15,7 @@
  */
 
 import { orderPrice } from '../../shared/trading/index.ts';
-import type { OrderIntent, PositionView, TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderIntent, HoldingView, TradingAccount } from '../../shared/trading/index.ts';
 import {
   binanceSymbol,
   createBinanceRest,
@@ -171,7 +171,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       };
     },
 
-    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly PositionView[] }> {
+    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[] }> {
       const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const body = await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
@@ -187,7 +187,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         if (asset === 'USDT') cash += total;
         else if (total > 0) assets.push(asset);
       }
-      const positions: PositionView[] = [];
+      const positions: HoldingView[] = [];
       for (const asset of assets.slice(0, maxPositions)) {
         const markPrice = await tickerPrice(account, asset);
         if (markPrice === undefined) continue;

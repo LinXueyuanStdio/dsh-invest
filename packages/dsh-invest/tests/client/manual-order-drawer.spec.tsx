@@ -10,7 +10,7 @@ import { ManualOrderDrawer, type ManualOrderDrawerProps } from '../../src/client
 import { ManualOrderRiskDialog } from '../../src/client/components/manual-order-risk.tsx';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { PlaceOrderInput, TradingApi } from '../../src/client/trading-api.ts';
-import { DEFAULT_RISK_LIMITS, type AccountSummary, type PositionView, type TradingAccount, type TradingRun } from '../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, type AccountSummary, type HoldingView, type TradingAccount, type TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => (
@@ -38,7 +38,7 @@ afterEach(() => {
 
 const summary: AccountSummary = { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 };
 
-const positions: readonly PositionView[] = [
+const positions: readonly HoldingView[] = [
   { instrumentId: 'BTC/USDT', qty: 0.12, avgPrice: 60000, markPrice: 61000, notional: 7320 },
 ];
 

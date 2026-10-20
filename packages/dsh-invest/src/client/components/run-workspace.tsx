@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
-import { accountIdOfRun, type AccountSummary, type PositionView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
+import { accountIdOfRun, type AccountSummary, type HoldingView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
 import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
@@ -573,7 +573,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [positions, setPositions] = useState<readonly PositionView[]>([]);
+  const [positions, setPositions] = useState<readonly HoldingView[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   /*
    * 账户事实(权益/持仓)的读取失败单独记:表与 KPI 是同一对请求的产物,失败时

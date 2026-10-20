@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, OrderType, PortfolioView, RunExecution, Strategy, PositionView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -225,7 +225,7 @@ export interface TradingApi {
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   removeAccount(accountId: string): Promise<unknown>;
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
-  accountPositions(accountId: string): Promise<readonly PositionView[]>;
+  accountPositions(accountId: string): Promise<readonly HoldingView[]>;
   accountSummary(accountId: string): Promise<AccountSummary>;
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrderView>;
   listProtectiveOrders(runId?: string): Promise<readonly ProtectiveOrderView[]>;
@@ -505,7 +505,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async accountPositions(accountId) {
       const body = await request(`/accounts/${encodeURIComponent(accountId)}/positions`);
       const positions = Array.isArray(body['positions']) ? body['positions'] : [];
-      return positions.filter((entry): entry is PositionView => typeof entry === 'object' && entry !== null) as PositionView[];
+      return positions.filter((entry): entry is HoldingView => typeof entry === 'object' && entry !== null) as HoldingView[];
     },
 
     removeAccount(accountId) {

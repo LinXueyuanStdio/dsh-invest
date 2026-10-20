@@ -32,7 +32,7 @@ import {
   type TradingAccount,
   type TradingRun,
   type AccountSummary,
-  type PositionView,
+  type HoldingView,
   type TriggerSpec,
   type TriggerState,
   type RunSummary,
@@ -175,7 +175,7 @@ export interface TradingRuntime {
   detachStrategy(strategyId: string): Promise<{ value: Strategy; revision: number }>;
   observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
   positions(accountId: string): readonly PaperPosition[];
-  accountPositions(accountId: string): Promise<readonly PositionView[]>;
+  accountPositions(accountId: string): Promise<readonly HoldingView[]>;
   /** 投资组合（派生视图）：account 切片 + strategy 切片。 */
   portfolioViews(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
   accountSummary(accountId: string): Promise<AccountSummary>;
@@ -527,7 +527,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
   interface AccountSnapshot {
     readonly cash: number;
-    readonly positions: readonly PositionView[];
+    readonly positions: readonly HoldingView[];
     /** 衍生品账户的权益;缺省时按 `cash + Σ notional` 汇总(现货口径)。 */
     readonly equity?: number;
   }
@@ -546,7 +546,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return { cash: paper.cash(account.id, account.balance ?? 10_000), positions };
   }
 
-  async function positionsOfAccount(account: TradingAccount): Promise<readonly PositionView[]> {
+  async function positionsOfAccount(account: TradingAccount): Promise<readonly HoldingView[]> {
     return (await snapshotOf(account)).positions;
   }
 
@@ -1249,7 +1249,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if ([...runs.values()].some((run) => accountIdOf(run) === accountId && run.status !== 'stopped')) {
         throw new Error('run-active');
       }
-      let openPositions: readonly PositionView[] = [];
+      let openPositions: readonly HoldingView[] = [];
       let unverified = false;
       try {
         openPositions = await positionsOfAccount(current);
