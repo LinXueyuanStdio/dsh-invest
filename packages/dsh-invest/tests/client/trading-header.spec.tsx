@@ -1,5 +1,6 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TradingHeader } from '../../src/client/components/trading-header.tsx';
+import { setSessionId } from '../../src/client/shell.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -12,6 +13,9 @@ const strategy = {
   ], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
 const run = strategy.runs[0]!;
+
+/* 会话是模块级持有者:一条用例设过之后必须清掉,否则后面的用例会「恰好」通过。 */
+afterEach(() => { setSessionId(undefined); });
 
 describe('TradingHeader', () => {
   test('list shows a root breadcrumb and the new-strategy action', () => {
@@ -51,6 +55,7 @@ describe('TradingHeader', () => {
   });
 
   test('the attached-session indicator carries a text label, not just a colour', () => {
+    setSessionId('s1');
     const attached = { ...strategy, portfolio: { ...strategy.portfolio, attachedSessionId: 's1' } } as StrategyView;
     const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[attached]} strategy={attached} onNavigate={vi.fn()} onAction={vi.fn()} />);
     const session = view.query('.dsh-invest-workspace-session')!;
@@ -58,6 +63,15 @@ describe('TradingHeader', () => {
     const dot = session.querySelector('.dsh-invest-workspace-session-dot')!;
     // 圆点是装饰;可读文本已在旁边,颜色不是唯一信息。
     expect(dot.getAttribute('aria-hidden')).toBe('true');
+    view.unmount();
+  });
+
+  test('a strategy attached to another session does not claim to be attached here', () => {
+    setSessionId('s1');
+    const other = { ...strategy, portfolio: { ...strategy.portfolio, attachedSessionId: 's2' } } as StrategyView;
+    const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[other]} strategy={other} onNavigate={vi.fn()} onAction={vi.fn()} />);
+    // 「attached」是「挂在我这个会话上」,不是「挂在某个会话上」。
+    expect(view.text()).not.toContain('trading.session.attached');
     view.unmount();
   });
 
@@ -69,6 +83,7 @@ describe('TradingHeader', () => {
   });
 
   test('a whole segment opens the strategy menu and an option navigates to detail', async () => {
+    setSessionId('s1');
     const onNavigate = vi.fn();
     const attached = { ...strategy, portfolio: { ...strategy.portfolio, attachedSessionId: 's1' } } as StrategyView;
     const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[attached]} strategy={attached} run={run} onNavigate={onNavigate} onAction={vi.fn()} />);
