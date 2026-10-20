@@ -3,7 +3,7 @@
  *
  * 这个脚本回答 CI 的 vitest/verify 回答不了的问题：**用户在真的 DSH 页面里点，
  * 界面真的动吗？** 它启动一个隔离的 DSH_HOME + 临时工作区，把本仓库的两个包
- * 注册进 `web` profile，用**真实**的 Binance 公共行情端点（`settings.json` 里的
+ * 注册进 `web` profile（核心 + 腾讯数据源 + 自选），用**真实**的公开行情端点（`settings.json` 里的
  * `data-api.binance.vision`，走 settings → HostFeed → provider 的完整链路）
  * 启动 `dsh web --no-open`，再把带 token 的 URL 交给 Playwright。
  *
@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
+const PROVIDER_DIR = join(ROOT, 'packages', 'dsh-invest-provider-tencent');
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 
 /** 本机/CI 的 dsh 命令是否存在。 */
@@ -182,8 +183,12 @@ async function main() {
     // 注册必须是“包目录”，不是仓库根（仓库根没有 dsh 元数据）。
     const env = { ...process.env, DSH_HOME: home };
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
+    // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
+    // 否则 /sources 里没有 tencent,故事里的 tencent:600519 只会得到一行失败。
+    run('dsh', ['plugin', '--profile', 'web', 'add', PROVIDER_DIR], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     await writeFile(

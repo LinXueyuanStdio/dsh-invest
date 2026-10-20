@@ -4,10 +4,11 @@
 `scripts/e2e.mjs` 会：
 
 1. 建一个**临时 DSH_HOME** 和临时工作区；
-2. 把 `packages/dsh-invest` 与 `packages/dsh-invest-watchlist` 注册进 `web` profile；
+2. 把 `packages/dsh-invest`、`packages/dsh-invest-provider-tencent` 与
+   `packages/dsh-invest-watchlist` 注册进 `web` profile；
 3. 临时工作区的 `settings.json` 直接指向 **Binance 公共行情端点**
-   （`https://data-api.binance.vision`）—— 真实 provider、真实 HostFeed、真实
-   1m/日线，不用本地模拟行情；
+   （`https://data-api.binance.vision`）；A 股故事则走真实腾讯公开端点
+   （`ifzq.gtimg.cn`）—— 真实 provider、真实 HostFeed、真实 1m/日线，不用本地模拟行情；
 4. `dsh web --no-open`，把带 token 的 URL 交给 Playwright；
 5. 按下面的用户故事逐条点击，截图存到 `artifacts/e2e/`。
 
@@ -25,6 +26,7 @@
 | **US-10 表格设置** | 加 BTC/ETH → 表格设置：列里开关换手并 Alt+↑ 排序 → 外观切单色/全名/symbol 面板/K 线配色 → 工具栏 Alt+↑ 再复位 → 自选分组里新建、选中、用文件选择器导入 TradingView 列表、设「首先打开」、刷新、把分组**拖到最前**（Alt+↑/↓ 作附加路径） | 添加列五段都在、`.hcg-column-resizer` 随可拖动列宽出现/消失、换手列真的多/少、设置列表与真实表头同序（含拖动后）；单色根类、详情提示随 symbol 面板显隐、K 线配色根类、无 funding 时开关禁用并有注解；工具栏与预览同序、复位回默认；导入提示 `2 added / 1 skipped` 且 AAPL 不入表、刷新后仍打开新分组、分组拖动顺序落进 `watchlist.json` 且刷新后下拉第一项就是它；`settings-columns-final.png`/`settings-appearance-final.png`/`settings-hotbar-final.png`/`settings-watchlists-final.png`/`settings-final.png` |
 | **US-11 动态分组入口** | 分组下拉 → 新建动态分组 → 看自然语言问句/多选数据源/模型/自动更新/候选池 | 入口可点；数据源来自 `ctx.investSources`；弹窗出现；模型来自宿主（或明确“没有可用模型”）；候选池是真实目录+行情；`us11-dynamic-dialog.png` |
 | **US-12 动态分组模型与周期更新** | 用真实宿主模型创建动态分组 → 把周期改成 60 秒并把 `lastRunAt` 拨到过期 → 重新打开面板 → 自动跑一次 → 手动刷新再跑一次 | `lastStatus=ok`、sources 已持久化、自动/手动刷新都真的推进 `lastRunAt` 且重新调用模型；`us12-dynamic-model-cycle.png`。**默认跳过**，需要真实模型凭据 |
+| **US-13 腾讯 A 股数据源** | 自选「+」→ 手动输入 `tencent:600519` → 加入 → 刷新确认落盘 → 点行 → 新 tab → Invest | 行上有 `TENCENT`、真实价格/涨跌幅（收盘后是 Stale，不是 `—`）；图表源为 `TENCENT.HOST`、标题 `600519`、有 K 线与成交量；设置 → 金融数据 → 插件提供的数据源里有 `腾讯行情` / `tencent`；`us13-tencent-watchlist.png`/`us13-tencent-chart.png`/`us13-tencent-installed.png` |
 | **US-7 投资 tab 里的富自选表** | 建 BTC/ETH → 切「投资」→ 打开图表侧栏「自选」→ 加 SOL → 点 ETH | 富表在图表侧栏出现；三行/走势；点 ETH 后图表标题变 `ETHUSDT 1h` 且源为 `BINANCE.HOST`；侧栏面板截图 `us7-invest-watchlist-panel.png`、`us7-invest-rich-table.png` |
 
 每个故事的 `beforeEach` 都会通过「重置自选 → 确认」回到空态，所以故事之间
@@ -44,7 +46,7 @@ DSH_E2E_PATH=e2e/watchlist/12-dynamic-model-cycle.spec.ts pnpm run e2e:run
 普通 `DSH_E2E_PATH=e2e/watchlist` 会**跳过** US-12，不需要任何模型 key。
 
 ```bash
-pnpm run e2e        # 构建 core/watchlist/pine，然后跑 e2e/ 下全部故事（含交易）
+pnpm run e2e        # 构建 core/provider/watchlist/pine，然后跑 e2e/ 下全部故事（含交易）
 DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run   # 只跑本目录这些自选故事
 ```
 
