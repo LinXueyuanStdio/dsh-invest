@@ -84,8 +84,11 @@ export interface BacktestRunCreated {
 interface RunSeed {
   readonly status: TradingRun['status'];
   readonly stoppedAt?: number;
-  /** 缺省写空绩效(实盘 Run 的起点);回测用它写引擎结果。 */
-  readonly resultOf?: (run: TradingRun, startingEquity: number) => Record<string, unknown>;
+  /**
+   * 缺省写空绩效(实盘 Run 的起点);回测用它写引擎结果。
+   * `lastTransactionSeq` 是本次 journal 里最后一条交易的 seq,写进 `lastTransactionSeq`。
+   */
+  readonly resultOf?: (run: TradingRun, startingEquity: number, lastTransactionSeq: number) => Record<string, unknown>;
   /** checkpoint 之前追加的 transactions;回测用它把成交写进 journal。 */
   readonly recordTransactions?: (run: TradingRun) => Promise<void>;
 }
@@ -213,6 +216,7 @@ function emptyResult(run: TradingRun, startingEquity = 0): Record<string, unknow
       returnPct: 0,
       maxDrawdownPct: 0,
       trades: 0,
+      orders: 0,
       winRate: 0,
       fees: 0,
       exposurePct: 0,
@@ -229,9 +233,10 @@ function emptyResult(run: TradingRun, startingEquity = 0): Record<string, unknow
  * @param result - 引擎结果。
  * @param bars - 本次回测的 K 线,用来记录数据窗口。
  * @param now - 落盘时刻。
+ * @param lastTransactionSeq - 已写进 journal 的最后一条交易 seq。
  * @returns `result.json` 的正文。
  */
-function backtestResultOf(run: TradingRun, result: BacktestRunResult, bars: readonly BacktestBar[], now: number): Record<string, unknown> {
+function backtestResultOf(run: TradingRun, result: BacktestRunResult, bars: readonly BacktestBar[], now: number, lastTransactionSeq: number): Record<string, unknown> {
   const first = bars[0]?.time;
   const last = bars.at(-1)?.time;
   const fees = result.trades.reduce((sum, trade) => sum + (Number.isFinite(trade.fee) ? trade.fee : 0), 0);
@@ -241,7 +246,7 @@ function backtestResultOf(run: TradingRun, result: BacktestRunResult, bars: read
     kind: 'backtest',
     engineId: result.engineId,
     asOf: now,
-    lastTransactionSeq: 0,
+    lastTransactionSeq,
     data: {
       providerId: run.dataProviderId,
       from: first ?? run.createdAt,
@@ -253,6 +258,8 @@ function backtestResultOf(run: TradingRun, result: BacktestRunResult, bars: read
       pnl: result.pnl,
       returnPct: result.pnlPct,
       maxDrawdownPct: result.maxDrawdownPct,
+      // 每条成交都由一条 intent 触发:两处数字从同一批 trades 来,页签与列表才对得上。
+      orders: result.trades.length,
       trades: result.trades.length,
       fees,
     },
@@ -413,6 +420,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const journal = journalOf(run);
     const transactions = await journal.read('transactions');
     const fills = transactions.records.filter((record) => record.type === 'fill');
+    // 页签计数读 metrics:journal 只取最近 20 条,不能拿窗口长度冒充总数。
+    const orders = transactions.records.filter((record) => record.type === 'intent').length;
     const fees = fills.reduce((sum, record) => {
       const fill = record['fill'] as Record<string, unknown> | undefined;
       return sum + (typeof fill?.['feeNotional'] === 'number' ? fill['feeNotional'] : 0);
@@ -431,6 +440,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         startingEquity, equity, pnl,
         returnPct: startingEquity === 0 ? 0 : (pnl / startingEquity) * 100,
         maxDrawdownPct: stats.drawdownPct, trades: fills.length,
+        orders,
         winRate: stats.wins + stats.losses === 0 ? 0 : (stats.wins / (stats.wins + stats.losses)) * 100,
         fees,
         exposurePct: equity === 0 ? 0 : (cost / equity) * 100,
@@ -657,6 +667,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
      */
     const slug = input.slug ?? slugOf(input.name);
     const releaseSlug = reserveSlug(input.portfolioId, slug);
+    /*
+     * 落盘是分步的(appendix journal → result → checkpoint)。中途失败时整个目录都要
+     * 清掉:否则下一次同名创建会读到上一轮残留的 transactions,绩效和成交数就对不上了。
+     */
+    let runDir: string | undefined;
+    let runId: string | undefined;
     try {
       const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);
       const account = accountSnapshot.items.find((item) => item.id === input.accountId);
@@ -692,21 +708,41 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       });
       if (!parsed.ok) throw new Error(parsed.message);
       const run = parsed.value;
-      paths.set(run.id, `runs/${portfolio.slug}/${run.slug}`);
+      runId = run.id;
+      runDir = `runs/${portfolio.slug}/${run.slug}`;
+      paths.set(run.id, runDir);
       const journal = journalOf(run);
       for (const name of ['events', 'transactions', 'positions', 'audit'] as const) {
         await store.append(`${pathOf(run)}/${name}.jsonl`, '');
       }
       // journal 先写:result 与 checkpoint 一旦可见,里面的绩效和成交数就必须已经对得上。
       if (seed.recordTransactions !== undefined) await seed.recordTransactions(run);
+      const lastTransactionSeq = await journal.lastSeq('transactions');
       const startingEquity = account.balance ?? 10_000;
-      await journal.replaceSnapshot('result.json', seed.resultOf === undefined ? emptyResult(run, startingEquity) : seed.resultOf(run, startingEquity));
+      await journal.replaceSnapshot('result.json', seed.resultOf === undefined ? emptyResult(run, startingEquity) : seed.resultOf(run, startingEquity, lastTransactionSeq));
       await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
-      await save(run, { events: 0, transactions: 0, positions: 0, audit: 0 });
       await journal.append('audit', { type: 'run.created', runId: run.id, accountId: account.id });
       await journal.log(`run.created run=${run.id} account=${account.id}`);
+      // checkpoint 的 lastSeq 必须是真的 seq:它同时是「恢复时从哪继续」的依据。
+      await save(run, {
+        events: await journal.lastSeq('events'),
+        transactions: lastTransactionSeq,
+        positions: await journal.lastSeq('positions'),
+        audit: await journal.lastSeq('audit'),
+      });
       runs.set(run.id, run);
       return run;
+    } catch (error) {
+      // 清理是旁路:删不掉也不能掩盖原始失败。
+      if (runId !== undefined) {
+        paths.delete(runId);
+        journals.delete(runId);
+      }
+      if (runDir !== undefined) {
+        // 清理是旁路:目录可能已经不在,删不掉也不能掩盖原始失败。
+        await store.removeTree(runDir).catch(() => undefined);
+      }
+      throw error;
     } finally {
       releaseSlug();
     }
@@ -809,7 +845,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         status: 'stopped',
         stoppedAt: at,
         // 结果和 Run 一起落盘:先建后写会让「Run 已存在但没有绩效」成为一个可见状态。
-        resultOf: (created) => backtestResultOf(created, result, bars, at),
+        resultOf: (created, _startingEquity, lastTransactionSeq) => backtestResultOf(created, result, bars, at, lastTransactionSeq),
         /*
          * `result.json` 的 trades 只是聚合数字;Run 页的 Trades/History 页签、策略列表
          * 与详情的成交数读的都是 transactions journal。把同一批成交也写进去,四处
@@ -831,6 +867,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
                 basis: `backtest:${result.engineId}`,
                 type: 'limit',
                 limitPrice: trade.price,
+                // 页签时刻优先读嵌套的 at:journal 顶层的 at 是落盘时刻,不是 K 线时刻。
+                at: trade.time,
               },
             });
             await journalOf(created).append('transactions', {

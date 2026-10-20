@@ -132,11 +132,17 @@ function feedKindOf(type: unknown): FeedKind {
 }
 
 /**
- * 取一行的时刻:优先记录自己的 `at`,审批记录退回 `approval.createdAt`。
+ * 取一行的时刻:优先记录自己的 `at`,再读嵌套的成交/意图时刻,审批记录退回
+ * `approval.createdAt`。
+ *
+ * journal 顶层的 `at` 是**落盘**时刻;回测成交要显示的是 K 线时刻,所以嵌套的
+ * `fill.at` / `intent.at` 必须先读。
  * @param record - journal 记录。
  * @returns epoch 毫秒;都没有时 0。
  */
 function feedAtOf(record: Record<string, unknown>): number {
+  const nested = objectOf(record['fill'])?.['at'] ?? objectOf(record['intent'])?.['at'];
+  if (typeof nested === 'number' && Number.isFinite(nested) && nested > 0) return nested;
   const at = record['at'];
   if (typeof at === 'number' && Number.isFinite(at)) return at;
   const createdAt = objectOf(record['approval'])?.['createdAt'];
@@ -424,6 +430,13 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   // 订单历史只收 intent(提交过的单),成交只收 fill;同一笔不在两处各算一次。
   const orderRecords = transactions.filter((record) => record['type'] === 'intent');
   const tradeRecords = transactions.filter((record) => record['type'] === 'fill');
+  /*
+   * journal 只读最近 20 条(10 笔成交就是 20 条记录),页签计数不能拿窗口长度冒充
+   * 总数。总数优先读 result.json 的 metrics(host 每次刷新都写),没有才退回窗口;
+   * 取 max 是为了不出现「表格 20 行、页签写 10」这种倒退。
+   */
+  const orderTotal = Math.max(metricNumber(metrics, 'orders') ?? 0, orderRecords.length);
+  const tradeTotal = Math.max(metricNumber(metrics, 'trades') ?? 0, tradeRecords.length);
 
   return (
     <div className="dsh-invest-run-page">
@@ -541,8 +554,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.details')}>
                   <button type="button" role="tab" data-testid="run-tab-orders" aria-selected={tab === 'orders'} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-run-tab-count">{openOrders.length}</span></button>
                   <button type="button" role="tab" data-testid="run-tab-triggers" aria-selected={tab === 'triggers'} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-run-tab-count">{triggers.length}</span></button>
-                  <button type="button" role="tab" data-testid="run-tab-history" aria-selected={tab === 'history'} onClick={() => { setTab('history'); }}>{t('trading.run.history')}<span className="dsh-invest-run-tab-count">{orderRecords.length}</span></button>
-                  <button type="button" role="tab" data-testid="run-tab-trades" aria-selected={tab === 'trades'} onClick={() => { setTab('trades'); }}>{t('trading.run.trades')}<span className="dsh-invest-run-tab-count">{tradeRecords.length}</span></button>
+                  <button type="button" role="tab" data-testid="run-tab-history" aria-selected={tab === 'history'} onClick={() => { setTab('history'); }}>{t('trading.run.history')}<span className="dsh-invest-run-tab-count">{orderTotal}</span></button>
+                  <button type="button" role="tab" data-testid="run-tab-trades" aria-selected={tab === 'trades'} onClick={() => { setTab('trades'); }}>{t('trading.run.trades')}<span className="dsh-invest-run-tab-count">{tradeTotal}</span></button>
                 </div>
 
                 {tab === 'orders' ? (
@@ -576,6 +589,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 {/* 历史与成交都来自同一份 transactions journal,不另造 host 路由。 */}
                 {tab === 'history' ? (
                   <div className="dsh-invest-run-panel" data-testid="run-panel-history">
+                    {orderTotal > orderRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.run.recent', { shown: orderRecords.length, total: orderTotal })}</p> : null}
                     <ul className="dsh-invest-run-list">
                       {orderRecords.map((record, index) => <li key={index}><time className="dsh-invest-run-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-run-list-main">{feedDetailOf(record)}</span></li>)}
                       {orderRecords.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.historyEmpty')}</li> : null}
@@ -585,6 +599,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
                 {tab === 'trades' ? (
                   <div className="dsh-invest-run-panel" data-testid="run-panel-trades">
+                    {tradeTotal > tradeRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.run.recent', { shown: tradeRecords.length, total: tradeTotal })}</p> : null}
                     <ul className="dsh-invest-run-list">
                       {tradeRecords.map((record, index) => {
                         const fee = objectOf(record['fill'])?.['feeNotional'];

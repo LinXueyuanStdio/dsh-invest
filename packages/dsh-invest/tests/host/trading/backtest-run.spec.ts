@@ -9,6 +9,7 @@
  * @module tests/host/trading/backtest-run
  */
 
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -147,11 +148,14 @@ describe('backtest runs', () => {
       data: { providerId: 'BINANCE', from: 1, to: 2 },
       metrics: {
         startingEquity: 10_000, equity: 10_967.05, pnl: 967.05,
-        returnPct: 9.6705, maxDrawdownPct: 1.23, trades: 2, fees: 2,
+        returnPct: 9.6705, maxDrawdownPct: 1.23, trades: 2, orders: 2, fees: 2,
       },
     });
-    const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json');
+    const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, any>;
     expect(checkpoint).toMatchObject({ kind: 'backtest', status: 'stopped' });
+    // 4 条交易记录(intent/fill ×2)已经写进 journal,checkpoint/result 必须报真 seq。
+    expect(report.lastTransactionSeq).toBe(4);
+    expect(checkpoint.lastSeq).toMatchObject({ transactions: 4, audit: 1 });
 
     /*
      * journal 里必须有和 result.trades 一一对应的 intent/fill:Run 页的 Trades/History
@@ -207,6 +211,8 @@ describe('backtest runs', () => {
     expect(onDisk.runId).toBe(created.body.run.id);
     expect(onDisk.metrics.pnl).toBeCloseTo(967.05, 2);
     expect(onDisk.metrics.trades).toBe(2);
+    expect(onDisk.metrics.orders).toBe(2);
+    expect(onDisk.lastTransactionSeq).toBe(4);
 
     // Run 页读的就是这条 report。
     const report = await call(`/trading/runs/${created.body.run.id}/report`);
@@ -224,6 +230,49 @@ describe('backtest runs', () => {
     // 同名的第二回测撞 slug;这不影响第一条。
     await expect(call('/trading/backtest/runs', { method: 'POST', backtestEngines: registry, body: RUN_BODY }))
       .resolves.toMatchObject({ status: 409, body: { code: 'slug-taken' } });
+  });
+
+  it('keeps counts consistent above the 20-record journal window', async () => {
+    await seed();
+    const trades = Array.from({ length: 11 }, (_, index) => ({
+      side: (index % 2 === 0 ? 'buy' : 'sell') as 'buy' | 'sell',
+      time: index + 1,
+      price: 100 + index,
+      qty: 1,
+      fee: 0.1,
+    }));
+    const created = await runtime.createBacktestRun({
+      portfolioId: 'p1', accountId: 'a1', name: 'Many trades',
+      bars: BARS, result: { ...RESULT, trades },
+    });
+    const report = await runtime.readSnapshot(created.run.id, 'result.json') as Record<string, any>;
+    expect(report.metrics).toMatchObject({ trades: 11, orders: 11 });
+    // 11 笔成交 = 22 条 journal 记录;窗口只取最近 20 条,总数必须来自 seq/metrics。
+    expect(report.lastTransactionSeq).toBe(22);
+    const transactions = await runtime.readJournal(created.run.id, 'transactions', 0, 20);
+    expect(transactions.lastSeq).toBe(22);
+    expect(transactions.records).toHaveLength(20);
+    const checkpoint = await runtime.readSnapshot(created.run.id, 'checkpoint.json') as Record<string, any>;
+    expect(checkpoint.lastSeq).toMatchObject({ transactions: 22, audit: 1 });
+    const summaries = await runtime.summarizeRuns([created.run.id]);
+    expect(summaries[created.run.id]).toMatchObject({ orders: 11, trades: 11 });
+  });
+
+  it('cleans up a half-written run directory and can retry the same slug', async () => {
+    await seed();
+    const dir = join(root, 'runs', 'main', 'backtest-run');
+    // 把 README.md 预先占成目录:result 写完、写 README 时失败,模拟落盘中途出错。
+    await mkdir(join(dir, 'README.md'), { recursive: true });
+    await expect(runtime.createBacktestRun({
+      portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', bars: BARS, result: RESULT,
+    })).rejects.toThrow();
+    // 目录整体清掉,且 slug 已释放:同名重试不会读到上一轮的 transactions。
+    expect(existsSync(dir)).toBe(false);
+    const created = await runtime.createBacktestRun({
+      portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', bars: BARS, result: RESULT,
+    });
+    const transactions = await runtime.readJournal(created.run.id, 'transactions');
+    expect(transactions.records).toHaveLength(4);
   });
 
   it('reserves a slug synchronously so concurrent backtests cannot collide', async () => {

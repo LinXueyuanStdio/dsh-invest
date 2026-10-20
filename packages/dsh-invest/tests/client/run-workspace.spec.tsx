@@ -325,10 +325,10 @@ describe('RunWorkspace', () => {
         if (kind === 'events') return { records: [], lastSeq: 0, badTail: false };
         return {
           records: [
-            { type: 'intent', intent: { clientOrderId: 'bt_1', side: 'buy', qty: 1, limitPrice: 100 } },
-            { type: 'fill', fill: { clientOrderId: 'bt_1', side: 'buy', qty: 1, price: 100, feeNotional: 0.1 } },
-            { type: 'intent', intent: { clientOrderId: 'bt_2', side: 'sell', qty: 1, limitPrice: 110 } },
-            { type: 'fill', fill: { clientOrderId: 'bt_2', side: 'sell', qty: 1, price: 110, feeNotional: 0.1 } },
+            { type: 'intent', at: 1000, intent: { clientOrderId: 'bt_1', side: 'buy', qty: 1, limitPrice: 100, at: 1700000000000 } },
+            { type: 'fill', at: 1000, fill: { clientOrderId: 'bt_1', side: 'buy', qty: 1, price: 100, feeNotional: 0.1, at: 1700000000000 } },
+            { type: 'intent', at: 1000, intent: { clientOrderId: 'bt_2', side: 'sell', qty: 1, limitPrice: 110, at: 1700000000000 } },
+            { type: 'fill', at: 1000, fill: { clientOrderId: 'bt_2', side: 'sell', qty: 1, price: 110, feeNotional: 0.1, at: 1700000000000 } },
           ],
           lastSeq: 4,
           badTail: false,
@@ -352,6 +352,9 @@ describe('RunWorkspace', () => {
     await clickTab(view, 'run-tab-trades');
     expect(view.queryAll('[data-testid="run-panel-trades"] li')).toHaveLength(2);
     expect(view.text()).toContain('sell 1 @ 110');
+    // 时刻读嵌套的 fill.at(K 线时刻),不是 journal 顶层的落盘时刻 1000。
+    expect(view.text()).toContain('22:13:20');
+    expect(view.text()).not.toContain('00:00:01');
     await clickTab(view, 'run-tab-history');
     expect(view.queryAll('[data-testid="run-panel-history"] li')).toHaveLength(2);
     expect(view.text()).toContain('trading.run.backtest.finished');
@@ -361,6 +364,40 @@ describe('RunWorkspace', () => {
     }
     // 手工下单抽屉即使被 Header 打开,回测 Run 也不挂载它。
     expect(document.body.querySelector('.dsh-invest-order-drawer')).toBeNull();
+    view.unmount();
+  });
+
+  test('keeps backtest tab counts above the 20-record window and labels the list recent', async () => {
+    const backtestRun: TradingRun = { ...run, kind: 'backtest', status: 'stopped', startedAt: undefined };
+    const records = Array.from({ length: 10 }, (_, index) => [
+      { type: 'intent', intent: { clientOrderId: `bt_${index * 2 + 1}`, side: 'buy', qty: 1, limitPrice: 100 } },
+      { type: 'fill', fill: { clientOrderId: `bt_${index * 2 + 1}`, side: 'buy', qty: 1, price: 100, feeNotional: 0.1 } },
+      { type: 'intent', intent: { clientOrderId: `bt_${index * 2 + 2}`, side: 'sell', qty: 1, limitPrice: 110 } },
+      { type: 'fill', fill: { clientOrderId: `bt_${index * 2 + 2}`, side: 'sell', qty: 1, price: 110, feeNotional: 0.1 } },
+    ]).flat().slice(0, 20);
+    const view = mount(<RunWorkspace t={t} api={api({
+      async readState() {
+        return {
+          accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] },
+          portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] },
+          runs: [backtestRun],
+        } as never;
+      },
+      async readRunReport() {
+        return { metrics: { equity: 10967.05, pnl: 967.05, returnPct: 9.67, maxDrawdownPct: 1.23, orders: 11, trades: 11 } };
+      },
+      async readRunJournal(_id: string, kind: string) {
+        return kind === 'events' ? { records: [], lastSeq: 0, badTail: false } : { records, lastSeq: 22, badTail: false };
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    // 窗口只有 20 条(10 笔),总数来自 result.json:页签 11,与 KPI 的 trades 一致。
+    expect(view.query('[data-testid="run-tab-history"] .dsh-invest-run-tab-count')?.textContent).toBe('11');
+    expect(view.query('[data-testid="run-tab-trades"] .dsh-invest-run-tab-count')?.textContent).toBe('11');
+    await clickTab(view, 'run-tab-trades');
+    expect(view.queryAll('[data-testid="run-panel-trades"] li')).toHaveLength(10);
+    // 列表只画最近 10 条,所以必须明说它是窗口,而不是全部。
+    expect(view.text()).toContain('trading.run.recent:10:11');
     view.unmount();
   });
 

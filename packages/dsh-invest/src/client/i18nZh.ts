@@ -675,6 +675,7 @@ export const DICT_ZH = {
   'trading.run.backtest.tag': '回测',
   'trading.run.backtest.result': '回测结果',
   'trading.run.backtest.finished': '回测已完成:启动、暂停、停止与手工下单都不适用。',
+  'trading.run.recent': '最近 {shown} 条(共 {total} 条)',
 
   'trading.wizard.title': '创建交易策略',
   'trading.wizard.close': '关闭创建向导',

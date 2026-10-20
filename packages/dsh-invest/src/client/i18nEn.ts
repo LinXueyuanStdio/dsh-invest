@@ -679,6 +679,7 @@ export const DICT_EN = {
   'trading.run.backtest.tag': 'Backtest',
   'trading.run.backtest.result': 'Backtest result',
   'trading.run.backtest.finished': 'Backtest finished: start, pause, stop and manual orders do not apply.',
+  'trading.run.recent': 'Recent {shown} of {total}',
 
   'trading.wizard.title': 'Create trading strategy',
   'trading.wizard.close': 'Close create wizard',
