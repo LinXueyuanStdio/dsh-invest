@@ -136,6 +136,20 @@ describe('ActivityPage', () => {
     view.unmount();
   });
 
+  test('approves a pending market order with its reference price', async () => {
+    const placed: unknown[] = [];
+    const approving = api();
+    const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, type: 'market' as const, referencePrice: 60000 };
+    approving.listApprovals = async () => [{ id: 'ap1', runId: 'r1', summary: 'buy 1 market', order, createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000 }];
+    approving.decideApproval = async () => { return { id: 'ap1', runId: 'r1', summary: 'buy 1 market', order, createdAt: 1, status: 'approved', expiresAt: Date.now() + 60_000 }; };
+    approving.placeOrder = async (input) => { placed.push(input); return {}; };
+    const view = mount(<ActivityPage t={t} api={approving} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-trade-actions button') as HTMLButtonElement).click(); });
+    expect(placed[0]).toMatchObject({ type: 'market', referencePrice: 60000, approvalId: 'ap1' });
+    view.unmount();
+  });
+
   test('disables an expired approval', async () => {
     const client = api();
     const order = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 1, limitPrice: 2 };

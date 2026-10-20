@@ -1451,6 +1451,10 @@ it('enables market for paper and submits a reference price', async () => {
   expect(market.disabled).toBe(false);
   market.click();
   expect((body.querySelector('.dsh-invest-order-price-card') as HTMLElement).hidden).toBe(true);
+  const limit = body.querySelector('[data-testid="order-panel-limit"]') as HTMLButtonElement;
+  limit.click();
+  expect((body.querySelector('.dsh-invest-order-price-card') as HTMLElement).hidden).toBe(false);
+  market.click();
   typeInto(body, 'order-panel-qty', '0.01');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
@@ -1475,11 +1479,29 @@ it('disables market when the executor advertises only limit', async () => {
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
     listExecutors: async () => [{ id: 'paper', modes: ['paper'], orderTypes: ['limit'] }],
   });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 60000 });
+  await settle();
+  const market = body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement;
+  expect(market.disabled).toBe(true);
+  expect(market.title).toContain('不支持市价');
+});
+
+it('执行器能力读取失败时仍可限价下单', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    listExecutors: async () => { throw new Error('offline'); },
+  });
   const body = document.createElement('div');
   mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
   document.body.append(body);
   await settle();
   expect((body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement).disabled).toBe(true);
+  expect((body.querySelector('[data-testid="order-panel-limit"]') as HTMLButtonElement).disabled).toBe(false);
 });
 
 it('barCloseFrom 用 resolve 后的键读最后一根收盘价', () => {

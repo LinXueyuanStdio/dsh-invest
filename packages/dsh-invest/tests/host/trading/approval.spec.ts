@@ -15,6 +15,13 @@ describe('host approval bridge', () => {
     expect(calls[0]?.['toolName']).toBe('invest_action');
   });
 
+  it('describes a market request without a limit price', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const bridge = createHostApproval({ async request(req: Record<string, unknown>) { calls.push(req); return 'allowed-once'; } }, { get: () => ({}) });
+    await expect(bridge({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, type: 'market', referencePrice: 60000 }, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    expect(String(calls[0]?.['reason'])).toContain('market ~60000');
+  });
+
   it('fails closed without session, agent or usable service', async () => {
     const bridge = createHostApproval({ async request() { return 'allowed-once'; } }, { get: () => undefined });
     await expect(bridge(request)).resolves.toBe('unavailable');

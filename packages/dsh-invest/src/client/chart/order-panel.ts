@@ -1126,11 +1126,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     }
     const priceValue = effectivePrice();
     const qtyValue = baseQtyOf();
+    /* v8 ignore start -- 按钮 disabled 之外的第二道闸。 */
     if (orderType === 'market' && !marketSupportedNow()) {
       error = text('当前账户或执行器不支持市价。', 'This account or executor does not support market orders.');
       paint();
       return;
     }
+    /* v8 ignore stop */
     if (!(priceValue > 0) || !(qtyValue > 0)) {
       error = text('先填数量和价格。', 'Enter quantity and price.');
       paint();
