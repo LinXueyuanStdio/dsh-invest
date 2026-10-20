@@ -271,6 +271,11 @@ function documentNote(document: PageDocument, t: Translate): string | undefined 
 export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPageProps): ReactElement {
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
+  /**
+   * 文档真的读过(成功或降级到默认)之后才允许把它的 provider 同步进设置。
+   * `INITIAL_DOCUMENT` 是直连的 `BINANCE:BTCUSDT`,只是占位符。
+   */
+  const [documentReady, setDocumentReady] = useState(false);
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
   const localeRef = useRef(pageLocale);
   localeRef.current = pageLocale;
@@ -367,7 +372,7 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
     // `INITIAL_DOCUMENT` 是直连的 `BINANCE:BTCUSDT`。文档还没读到时它只是占位符,
     // 拿它同步会把 activeProvider 写成 `direct:binance` —— 之后真正的
     // `TENCENT.HOST` 文档到达,这个假偏好就会在保存时把图切走。
-    if (settings === undefined || status.kind === 'loading') return;
+    if (settings === undefined || !documentReady) return;
     const provider = providerIdOf(documentState.symbol);
     if (settings.activeProvider === provider) return;
     // 插件 venue 不在设置里:写进草稿只会被 normalizeActive 规整掉,并在下一次保存时
@@ -376,7 +381,7 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
     const next = { ...settings, activeProvider: provider };
     settingsRef.current = next;
     setSettings(next);
-  }, [documentState.symbol, settings, status.kind]);
+  }, [documentState.symbol, settings, documentReady]);
 
   /*
    * 设置读取独立于文档:两者都失败时页面仍然要能画(各自 fail open)。重新读取
@@ -658,6 +663,7 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
           degraded,
         };
         setDocumentState(documentStateRef.current);
+        setDocumentReady(true);
 
         // 容器由本组件同步渲染,effect 运行时一定在。
         const canvas = canvasRef.current!;
