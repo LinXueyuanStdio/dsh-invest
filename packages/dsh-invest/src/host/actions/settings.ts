@@ -114,6 +114,15 @@ export function registerSettingsActions(
     },
   });
   add({
+    name: 'update.check', side: 'host', title: '检查插件是否有新版本', idempotency: 'pure',
+    args: { type: 'object' },
+    /*
+     * 界面上那个「检查更新」按钮的等价物。它不改任何状态，但**是**一个只在按钮里的
+     * 能力 —— 用户问「你是不是最新版」时，agent 不该只能让他自己去点。
+     */
+    run: async (_args, context) => runtime.updateCheck(hintsOf(context)),
+  });
+  add({
     name: 'settings.get', side: 'host', title: '读当前工作区的设置（数据源/代理）', idempotency: 'pure',
     args: { type: 'object' },
     run: async (_args, context) => runtime.read(hintsOf(context)),
