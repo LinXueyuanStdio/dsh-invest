@@ -18,6 +18,7 @@ import { getShell } from '../shell.ts';
 import { ChartPage } from './chart-page.tsx';
 import { ChartsTabStrip } from './charts-tab-strip.tsx';
 import { ChartsMenu } from './charts-menu.tsx';
+import { ImportChartDialog } from './import-chart-dialog.tsx';
 
 /** 页面入参（与其它路径页面同形，slug 由页面自己持有）。 */
 export interface ChartTabsPageProps {
@@ -63,6 +64,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const flushRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   const reload = useCallback(async (): Promise<void> => {
@@ -209,7 +211,15 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           onDuplicate={() => { setMenuOpen(false); void onDuplicate(); }}
           onRename={(name) => { setMenuOpen(false); void onRename(name); }}
           onExplore={() => { setMenuOpen(false); setNotice(t('chartTabs.exploreCloud')); }}
+          onImport={() => { setMenuOpen(false); setImportOpen(true); }}
           onClose={() => setMenuOpen(false)}
+        />
+      ) : null}
+      {importOpen ? (
+        <ImportChartDialog
+          t={t}
+          onCancel={() => setImportOpen(false)}
+          onImported={(slug) => { setImportOpen(false); void reload().then(() => activate(slug)); }}
         />
       ) : null}
       {notice === null ? null : (
