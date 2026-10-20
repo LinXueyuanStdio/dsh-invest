@@ -369,6 +369,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
             onKeyDown={(event) => {
               if (event.key !== 'Enter') return;
               event.preventDefault();
+              // 弹窗的全局键处理也听 Enter:不拦住会把焦点里的 crypto 标的也选上。
+              event.stopPropagation();
               void addManual();
             }}
           />
