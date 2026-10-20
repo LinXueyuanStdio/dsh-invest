@@ -99,7 +99,10 @@ export interface PreferencesDialogProps {
   /** 关闭(Esc / 遮罩 / 取消)。 */
   readonly onClose: () => void;
   /** 保存;resolve 宿主规整后的设置,reject 时对话框留在原地显示原因。 */
-  readonly onSave: (next: InvestSettings) => Promise<InvestSettings>;
+  readonly onSave: (
+    next: InvestSettings,
+    options?: { readonly switchProvider?: boolean },
+  ) => Promise<InvestSettings>;
   /** 检查更新;网络失败会 reject。 */
   readonly checkUpdate: () => Promise<UpdateCheckResult>;
   /** 读取其他 DSH 插件注册的数据源。 */
@@ -190,13 +193,16 @@ export function PreferencesDialog({
    * 开关类改动立即落盘(对齐 dsh-git 的偏好行为:开关不是草稿,改了就生效)。
    * 文本框仍然留在草稿里,由底部「保存」统一提交;否则每敲一个字符就发一次 PUT。
    */
-  const autoSave = async (next: InvestSettings): Promise<void> => {
+  const autoSave = async (
+    next: InvestSettings,
+    switchProvider = false,
+  ): Promise<void> => {
     setDraft(next);
     if (saving) return;
     setSaving(true);
     setSaveError(undefined);
     try {
-      const saved = await onSave(next);
+      const saved = await onSave(next, switchProvider ? { switchProvider } : undefined);
       setDraft(saved);
     } catch (failure) {
       setSaveError(t('prefs.saveFailed', { message: describeError(failure) }));
@@ -208,7 +214,7 @@ export function PreferencesDialog({
   /** 选当前源:与开关一样立即落盘,图表马上切过去。 */
   const chooseActive = (providerId: string): void => {
     if (draft === undefined) return;
-    void autoSave({ ...draft, activeProvider: providerId });
+    void autoSave({ ...draft, activeProvider: providerId }, true);
   };
 
   /** 只改一项浏览器直连源。 */

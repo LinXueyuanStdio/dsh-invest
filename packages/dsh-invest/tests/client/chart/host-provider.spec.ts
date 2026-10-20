@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createHostProvider, type FetchLike } from '../../../src/client/chart/host-provider.ts';
+import { createHostProvider, registerHostTimeframes, type FetchLike } from '../../../src/client/chart/host-provider.ts';
 import { setSessionId } from '../../../src/client/session.ts';
 import { VENUES } from '../../../src/host/feed/index.ts';
 
@@ -251,5 +251,19 @@ describe('缺省 fetch', () => {
     } finally {
       vi.stubGlobal('fetch', original);
     }
+  });
+});
+
+describe('插件 venue 的周期表', () => {
+  it('后注册的周期表能被 info() 读到', () => {
+    registerHostTimeframes('tencent-test', ['1', 'D']);
+    const info = createHostProvider('tencent-test', stubFetch().fetchImpl).info();
+    expect(info.supportedTimeframes).toEqual(['1', 'D']);
+  });
+
+  it('内置表优先:插件登记不能覆盖 binance 的能力', () => {
+    registerHostTimeframes('binance', ['D']);
+    const info = createHostProvider('binance', stubFetch().fetchImpl).info();
+    expect(info.supportedTimeframes).toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
   });
 });

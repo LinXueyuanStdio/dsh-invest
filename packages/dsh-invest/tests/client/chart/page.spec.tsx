@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
 import { ChartPage, tickerForProvider } from '../../../src/client/components/chart-page.tsx';
+import { createHostProvider } from '../../../src/client/chart/host-provider.ts';
 import { OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
@@ -91,6 +92,7 @@ function mountTestShell(
   responses: FetchResponseLike[],
   settingsResponse?: FetchResponseLike,
   settingsImpl?: (init?: FetchInitLike) => FetchResponseLike | Promise<FetchResponseLike>,
+  sources: readonly unknown[] = [],
 ): {
   shell: Shell;
   fetchCalls: number;
@@ -105,7 +107,7 @@ function mountTestShell(
       return settingsResponse ?? okSettings();
     }
     if (input.includes('/sources')) {
-      return { ok: true, status: 200, json: async () => ({ sources: [] }) };
+      return { ok: true, status: 200, json: async () => ({ sources }) };
     }
     const response = responses[Math.min(calls, responses.length - 1)] ?? failed();
     calls += 1;
@@ -821,8 +823,10 @@ describe('设置对话框:打开、读取失败与保存', () => {
     fake.failSetSymbol = true;
 
     await press(view.query('.dsh-invest-chart-settings'));
+    const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
+    await press(tabs[3] ?? null);
     const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
-    await press(use[2] ?? null);
+    await press(use[3] ?? null);
     const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
     await press(footer.at(-1) ?? null);
 
@@ -954,6 +958,64 @@ describe('工作区发布', () => {
     await flush(() => { (view.query('.dsh-invest-chart-workspace') as HTMLButtonElement).click(); });
     await settle();
     expect(document.querySelectorAll('.dsh-invest-workspace-apply')).toHaveLength(0);
+    view.unmount();
+  });
+});
+
+describe('插件 venue', () => {
+  /** 一个带 venue 的插件源。 */
+  const tencent = {
+    id: 'tencent',
+    label: '腾讯行情',
+    assetClass: 'equity',
+    marketType: 'stock',
+    venue: { id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 },
+  };
+
+  it('/sources 的 venue 进 provider 表,周期表进 host adapter', async () => {
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT.HOST:600519' })],
+      undefined,
+      undefined,
+      [tencent],
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    expect(providerIdsSeen.at(-1)).toContain('tencent');
+    expect(createHostProvider('tencent').info().supportedTimeframes).toEqual(['1', 'D']);
+    view.unmount();
+  });
+
+  it('保存时没有显式换源:标的仍是 TENCENT,不会被改写成 BINANCE.HOST', async () => {
+    let put: InvestSettings | undefined;
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT.HOST:600519' })],
+      undefined,
+      (init) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          put = JSON.parse(String(init?.body)) as InvestSettings;
+          return okSettings(put);
+        }
+        return okSettings(DEFAULT_SETTINGS);
+      },
+      [tencent],
+    );
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    await flush(async () => {
+      (view.query('.dsh-invest-chart-settings') as HTMLButtonElement).click();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
+    await flush(async () => {
+      footer.at(-1)?.click();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+
+    expect(put?.activeProvider).toBe('binance');
+    expect(controller().getState().symbol).toBe('TENCENT.HOST:600519');
     view.unmount();
   });
 });
