@@ -50,9 +50,11 @@ const ROUTE_PREFIX = '/dsh-invest';
 /** 没给 `limit` 时的默认根数;与服务端的默认值一致。 */
 const DEFAULT_LIMIT = 300;
 
-/** 三个 venue 的规范周期。宿主侧是唯一真源,这里只声明「可被 Vela 展示」的那一份。 */
+/** 各 venue 的规范周期。宿主侧是唯一真源,这里只声明「可被 Vela 展示」的那一份。 */
 const SUPPORTED_TIMEFRAMES: Record<string, readonly string[]> = {
   binance: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
+  // 永续与现货共用 Binance 的 interval 字母表(见 host/feed/venues 的映射表)。
+  binancefutures: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
   coinbase: ['1', '5', '15', '60', '360', 'D'],
   hyperliquid: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
 };

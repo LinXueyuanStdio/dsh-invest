@@ -8,23 +8,25 @@
  *
  * live 与 testnet 使用同一个实现,只换 base URL;`testnet` 走 Binance Spot Testnet。
  *
+ * 签名/凭据/过滤器这些与市场无关的部分在 {@link ./binance-rest.ts};永续执行器
+ * (`binancefutures`)共用同一层,所以两者的错误映射与精度处理不会各自漂移。
+ *
  * @module dsh-invest/host/trading/binance
  */
 
-import { createHmac } from 'node:crypto';
 import { orderPrice } from '../../shared/trading/index.ts';
 import type { OrderIntent, PositionView, TradingAccount } from '../../shared/trading/index.ts';
+import {
+  binanceSymbol,
+  createBinanceRest,
+  credentialPrefixOf,
+  formatStep,
+  type BinanceFetch,
+  type CredentialPrefixDefaults,
+} from './binance-rest.ts';
 import type { TradingExecutor } from './executors.ts';
 
-/** 最小 fetch 面,便于测试注入。 */
-export interface BinanceFetchResponse {
-  readonly ok: boolean;
-  readonly status: number;
-  json(): Promise<unknown>;
-}
-
-/** fetch 形状。 */
-export type BinanceFetch = (url: string, init?: { method?: string; headers?: Record<string, string> }) => Promise<BinanceFetchResponse>;
+export { binanceSymbol, type BinanceFetch, type BinanceFetchResponse } from './binance-rest.ts';
 
 /** 构造参数。 */
 export interface BinanceExecutorOptions {
@@ -37,48 +39,15 @@ export interface BinanceExecutorOptions {
   readonly maxPositions?: number;
 }
 
-/** 一个账户的凭据。 */
-interface Credentials {
-  readonly key: string;
-  readonly secret: string;
-}
-
 const LIVE_BASE = 'https://api.binance.com';
 const TESTNET_BASE = 'https://testnet.binance.vision';
-const RECV_WINDOW = 5000;
 
-/** 把 `BTC/USDT` / `BINANCE:BTCUSDT` 折成 Binance 的 `BTCUSDT`。 */
-export function binanceSymbol(instrumentId: string): string {
-  return instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
-}
-
-/** 数字转成 Binance 接受的字符串,避免科学计数法。 */
-function numberText(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
-}
-
-interface SymbolFilters {
-  readonly stepSize?: string;
-  readonly tickSize?: string;
-  readonly minQty?: number;
-  readonly minNotional?: number;
-}
-
-/** 按交易所步长向下取整。 */
-function formatStep(value: number, step: string | undefined): string {
-  if (step === undefined) return numberText(value);
-  const unit = Number(step);
-  if (!Number.isFinite(unit) || unit <= 0) return numberText(value);
-  const decimals = (step.split('.')[1] ?? '').length;
-  const floored = Math.floor(value / unit) * unit;
-  return floored.toFixed(Math.min(decimals, 12));
-}
+/** 现货的出厂环境变量前缀。 */
+const SPOT_PREFIXES: CredentialPrefixDefaults = { live: 'BINANCE', testnet: 'BINANCE_TESTNET' };
 
 /** 从账户里找凭据前缀。 */
 export function binanceCredentialPrefix(account: TradingAccount): string {
-  const ref = account.credentialRef?.[account.mode === 'live' ? 'live' : 'testnet']?.trim();
-  const fallback = account.mode === 'testnet' ? 'BINANCE_TESTNET' : 'BINANCE';
-  return ref === undefined || ref === '' ? fallback : ref;
+  return credentialPrefixOf(account, SPOT_PREFIXES);
 }
 
 /**
@@ -87,107 +56,23 @@ export function binanceCredentialPrefix(account: TradingAccount): string {
  * @returns 执行器。
  */
 export function createBinanceExecutor(options: BinanceExecutorOptions = {}): TradingExecutor {
-  const env = options.env ?? process.env;
-  const fetchImpl = options.fetch ?? (globalThis.fetch as unknown as BinanceFetch);
   const now = options.now ?? (() => Date.now());
   const liveBase = options.liveBaseUrl ?? LIVE_BASE;
   const testnetBase = options.testnetBaseUrl ?? TESTNET_BASE;
   const maxPositions = options.maxPositions ?? 20;
-
-  function baseOf(account: TradingAccount): string {
-    return account.mode === 'testnet' ? testnetBase : liveBase;
-  }
-
-  function credentialsOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Credentials | undefined {
-    if (supplied?.['apiKey'] !== undefined && supplied['apiSecret'] !== undefined
-      && supplied['apiKey'] !== '' && supplied['apiSecret'] !== '') {
-      return { key: supplied['apiKey'], secret: supplied['apiSecret'] };
-    }
-    const prefix = binanceCredentialPrefix(account);
-    const key = env[`${prefix}_API_KEY`];
-    const secret = env[`${prefix}_API_SECRET`];
-    return key === undefined || key === '' || secret === undefined || secret === '' ? undefined : { key, secret };
-  }
-
-  async function request(
-    account: TradingAccount,
-    method: string,
-    path: string,
-    params: Record<string, string> = {},
-    credentials?: Credentials,
-  ): Promise<unknown> {
-    const query = new URLSearchParams(params);
-    if (credentials !== undefined) {
-      query.set('timestamp', String(now()));
-      query.set('recvWindow', String(RECV_WINDOW));
-      const signature = createHmac('sha256', credentials.secret).update(query.toString()).digest('hex');
-      query.set('signature', signature);
-    }
-    const url = `${baseOf(account)}${path}?${query.toString()}`;
-    const headers: Record<string, string> = {};
-    if (credentials !== undefined) headers['X-MBX-APIKEY'] = credentials.key;
-    const response = await fetchImpl(url, { method, headers });
-    const body = await response.json().catch(() => undefined);
-    if (!response.ok) {
-      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      const code = typeof record['code'] === 'number' ? record['code'] : response.status;
-      const message = typeof record['msg'] === 'string' ? record['msg'] : 'request failed';
-      throw new Error(`binance-error-${code}: ${message}`);
-    }
-    return body;
-  }
-
-  function rowsOf(value: unknown, key: string): Record<string, unknown>[] {
-    const record = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
-    const rows = record[key];
-    return Array.isArray(rows) ? rows.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null) : [];
-  }
-
-  function numberField(record: Record<string, unknown>, key: string): number | undefined {
-    const value = record[key];
-    if (typeof value === 'number') return value;
-    if (typeof value === 'string' && value.trim() !== '') {
-      const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : undefined;
-    }
-    return undefined;
-  }
-
-  const filterCache = new Map<string, SymbolFilters>();
-
-  async function filtersFor(account: TradingAccount, symbol: string): Promise<SymbolFilters> {
-    const key = `${account.mode}:${symbol}`;
-    const cached = filterCache.get(key);
-    if (cached !== undefined) return cached;
-    let filters: SymbolFilters = {};
-    try {
-      const body = await request(account, 'GET', '/api/v3/exchangeInfo', { symbol });
-      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      const symbols = Array.isArray(record['symbols']) ? record['symbols'] : [];
-      const first = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
-      const rows = first !== undefined && Array.isArray(first['filters']) ? first['filters'] : [];
-      for (const row of rows) {
-        if (typeof row !== 'object' || row === null) continue;
-        const filter = row as Record<string, unknown>;
-        const type = filter['filterType'];
-        if (type === 'LOT_SIZE') {
-          filters = { ...filters, ...(typeof filter['stepSize'] === 'string' ? { stepSize: filter['stepSize'] } : {}), ...(typeof filter['minQty'] === 'string' ? { minQty: Number(filter['minQty']) } : {}) };
-        }
-        if (type === 'PRICE_FILTER' && typeof filter['tickSize'] === 'string') filters = { ...filters, tickSize: filter['tickSize'] };
-        if (type === 'NOTIONAL' && typeof filter['minNotional'] === 'string') filters = { ...filters, minNotional: Number(filter['minNotional']) };
-      }
-    } catch {
-      // 拿不到 exchangeInfo 时保留旧行为,由交易所自己校验精度。
-    }
-    filterCache.set(key, filters);
-    return filters;
-  }
+  const rest = createBinanceRest({
+    env: options.env,
+    fetch: options.fetch,
+    now,
+    baseUrlOf: (account) => account.mode === 'testnet' ? testnetBase : liveBase,
+    credentialPrefixOf: binanceCredentialPrefix,
+  });
 
   async function tickerPrice(account: TradingAccount, asset: string): Promise<number | undefined> {
     try {
-      const body = await request(account, 'GET', '/api/v3/ticker/price', { symbol: `${asset}USDT` });
+      const body = await rest.request(account, 'GET', '/api/v3/ticker/price', { symbol: `${asset}USDT` });
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      return numberField(record, 'price');
+      return rest.numberField(record, 'price');
     } catch {
       return undefined;
     }
@@ -203,10 +88,10 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     ],
 
     async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
-      const credentials = credentialsOf(account, supplied);
+      const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const symbol = binanceSymbol(intent.instrumentId);
-      const filters = await filtersFor(account, symbol);
+      const filters = await rest.filtersFor(account, symbol, '/api/v3/exchangeInfo');
       const quantity = formatStep(intent.qty, filters.stepSize);
       const referencePrice = orderPrice(intent);
       const price = formatStep(referencePrice, filters.tickSize);
@@ -223,7 +108,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
           }
         }
       }
-      const body = await request(account, 'POST', '/api/v3/order', intent.type === 'market'
+      const body = await rest.request(account, 'POST', '/api/v3/order', intent.type === 'market'
         ? {
           symbol,
           side: intent.side.toUpperCase(),
@@ -243,7 +128,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
           newOrderRespType: 'FULL',
         }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      const qty = numberField(record, 'executedQty') ?? 0;
+      const qty = rest.numberField(record, 'executedQty') ?? 0;
       const status = typeof record['status'] === 'string' ? record['status'] : '';
       if (qty <= 0 || status !== 'FILLED') {
         /*
@@ -252,13 +137,13 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
          * 剩余部分由交易所取消。
          */
         try {
-          await request(account, 'DELETE', '/api/v3/order', { symbol, origClientOrderId: intent.clientOrderId }, credentials);
+          await rest.request(account, 'DELETE', '/api/v3/order', { symbol, origClientOrderId: intent.clientOrderId }, credentials);
         } catch {
           // 撤单失败也只能报告未成交;下一次 reconcile 仍能看到它。
         }
       }
       if (qty <= 0) throw new Error('binance-order-not-filled');
-      const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * referencePrice;
+      const quote = rest.numberField(record, 'cummulativeQuoteQty') ?? qty * referencePrice;
       const fillPrice = quote / qty;
       const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
       let feeNotional = 0;
@@ -266,9 +151,9 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       for (const row of fills) {
         if (typeof row !== 'object' || row === null) continue;
         const fill = row as Record<string, unknown>;
-        const commission = numberField(fill, 'commission') ?? 0;
+        const commission = rest.numberField(fill, 'commission') ?? 0;
         const asset = typeof fill['commissionAsset'] === 'string' ? fill['commissionAsset'] : '';
-        const fillPriceValue = numberField(fill, 'price') ?? fillPrice;
+        const fillPriceValue = rest.numberField(fill, 'price') ?? fillPrice;
         if (asset === quoteAsset) feeNotional += commission;
         else if (asset === baseAsset) feeNotional += commission * fillPriceValue;
       }
@@ -287,17 +172,17 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     },
 
     async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly PositionView[] }> {
-      const credentials = credentialsOf(account, supplied);
+      const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
-      const body = await request(account, 'GET', '/api/v3/account', {}, credentials);
-      const balances = rowsOf(body, 'balances');
+      const body = await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
+      const balances = rest.rowsOf(body, 'balances');
       let cash = 0;
       const assets: string[] = [];
       for (const balance of balances) {
         const asset = typeof balance['asset'] === 'string' ? balance['asset'] : '';
         if (asset === '') continue;
-        const free = numberField(balance, 'free') ?? 0;
-        const locked = numberField(balance, 'locked') ?? 0;
+        const free = rest.numberField(balance, 'free') ?? 0;
+        const locked = rest.numberField(balance, 'locked') ?? 0;
         const total = free + locked;
         if (asset === 'USDT') cash += total;
         else if (total > 0) assets.push(asset);
@@ -307,25 +192,25 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         const markPrice = await tickerPrice(account, asset);
         if (markPrice === undefined) continue;
         const entry = balances.find((balance) => balance['asset'] === asset);
-        const qty = entry === undefined ? 0 : (numberField(entry, 'free') ?? 0) + (numberField(entry, 'locked') ?? 0);
+        const qty = entry === undefined ? 0 : (rest.numberField(entry, 'free') ?? 0) + (rest.numberField(entry, 'locked') ?? 0);
         positions.push({ instrumentId: `${asset}/USDT`, qty, avgPrice: markPrice, markPrice, notional: qty * markPrice });
       }
       return { cash, positions };
     },
 
     async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
-      const credentials = credentialsOf(account, supplied);
+      const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
-      return rowsOf(await request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
+      return rest.rowsOf(await rest.request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
     },
 
     async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
-      const credentials = credentialsOf(account, supplied);
+      const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
-      const open = rowsOf(await request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
+      const open = rest.rowsOf(await rest.request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
       if (order === undefined || typeof order['symbol'] !== 'string') return false;
-      await request(account, 'DELETE', '/api/v3/order', {
+      await rest.request(account, 'DELETE', '/api/v3/order', {
         symbol: order['symbol'],
         origClientOrderId: clientOrderId,
       }, credentials);
@@ -333,10 +218,10 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     },
 
     async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }> {
-      const credentials = credentialsOf(account, supplied);
+      const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) return { ok: false, message: 'binance credentials are not configured' };
       try {
-        await request(account, 'GET', '/api/v3/account', {}, credentials);
+        await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
         return { ok: true };
       } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : 'binance reconcile failed' };
@@ -344,15 +229,15 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     },
 
     async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'degraded' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
-      const credentials = credentialsOf(account, supplied);
+      const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) return { state: 'unauthorized', message: 'binance credentials are not configured' };
       try {
-        const accountInfo = await request(account, 'GET', '/api/v3/account', {}, credentials);
+        const accountInfo = await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
         const info = typeof accountInfo === 'object' && accountInfo !== null ? accountInfo as Record<string, unknown> : {};
         if (info['canTrade'] === false) return { state: 'read-only', message: 'trading is disabled on this API key' };
         if (info['canWithdraw'] === true) return { state: 'degraded', message: 'withdrawals are enabled on this API key' };
         try {
-          const restrictions = await request(account, 'GET', '/sapi/v1/account/apiRestrictions', {}, credentials);
+          const restrictions = await rest.request(account, 'GET', '/sapi/v1/account/apiRestrictions', {}, credentials);
           const record = typeof restrictions === 'object' && restrictions !== null ? restrictions as Record<string, unknown> : {};
           if (record['enableWithdrawals'] === true) {
             return { state: 'degraded', message: 'withdrawals are enabled on this API key' };

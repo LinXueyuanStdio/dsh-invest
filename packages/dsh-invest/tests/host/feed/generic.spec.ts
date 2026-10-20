@@ -51,9 +51,24 @@ function settingsWith(patch: Record<string, unknown>): InvestSettings {
 }
 
 describe('createVenues', () => {
-  it('出厂设置 → 四个内置 venue(顺序即设置顺序)', () => {
+  it('出厂设置 → 五个内置 venue(顺序即设置顺序)', () => {
     expect(createVenues(DEFAULT_SETTINGS).map((venue) => venue.id))
-      .toEqual(['binance', 'binance-testnet', 'coinbase', 'hyperliquid']);
+      .toEqual(['binance', 'binance-testnet', 'binancefutures', 'coinbase', 'hyperliquid']);
+  });
+
+  it('Binance 永续走 USDⓈ-M 的 fapi klines,单页上限 1500', () => {
+    const venue = createVenues(DEFAULT_SETTINGS).find((one) => one.id === 'binancefutures')!;
+    expect(venue.provider).toBe('binancefutures');
+    expect(venue.maxLimit).toBe(1500);
+    expect(venue.timeframes).toContain('60');
+    const request = venue.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 });
+    expect(request.url.startsWith('https://fapi.binance.com/fapi/v1/klines?')).toBe(true);
+    const query = new URL(request.url).searchParams;
+    expect(query.get('symbol')).toBe('BTCUSDT');
+    expect(query.get('interval')).toBe('1h');
+    expect(venue.parse([[1, '60000', '60100', '59900', '60050', '12', 2, '720600']])).toEqual([
+      { time: 1, open: 60000, high: 60100, low: 59900, close: 60050, volume: 12, quoteVolume: 720600 },
+    ]);
   });
 
   it('Binance Testnet 使用 testnet origin', () => {
@@ -82,7 +97,7 @@ describe('createVenues', () => {
     const settings = settingsWith({
       builtins: [{ id: 'coinbase', enabled: false }],
     });
-    expect(createVenues(settings).map((venue) => venue.id)).toEqual(['binance', 'binance-testnet', 'hyperliquid']);
+    expect(createVenues(settings).map((venue) => venue.id)).toEqual(['binance', 'binance-testnet', 'binancefutures', 'hyperliquid']);
   });
 
   it('启用的自定义源出现在列表里,时间周期是全集', () => {

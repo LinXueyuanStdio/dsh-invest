@@ -787,6 +787,28 @@ describe('trading runtime', () => {
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
   });
 
+  it('prefers an executor-reported equity over cash plus notional (derivatives)', async () => {
+    runtime.executors.register({
+      id: 'simperp', modes: ['testnet'],
+      async place() { return {}; },
+      // 永续:现金是钱包余额,仓位是敞口;权益不能由两者相加得到。
+      async snapshot() {
+        return {
+          cash: 1000,
+          equity: 1015,
+          positions: [{ instrumentId: 'BTC/USDT', qty: -1, avgPrice: 60000, markPrice: 61000, notional: 61000 }],
+        };
+      },
+    });
+    const base = account();
+    const external = parseAccount({ ...base, id: 'perp1', executorId: 'simperp', mode: 'testnet' });
+    if (!external.ok) throw new Error(external.message);
+    await runtime.accounts.create(external.value, 0);
+    await expect(runtime.accountSummary('perp1')).resolves.toMatchObject({
+      cash: 1000, positionsValue: 61000, equity: 1015, pnl: 15,
+    });
+  });
+
   it('does not resend an unknown order after a restart', async () => {
     let calls = 0;
     runtime.executors.register({

@@ -29,7 +29,7 @@ import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts'
 import { createVenues, normalizeBars, VENUES, type Venue } from './venues.ts';
 import { hostProviderOf, providerProxyOf } from '../../shared/settings.ts';
 
-export { BINANCE, COINBASE, HYPERLIQUID, VENUES } from './venues.ts';
+export { BINANCE, BINANCE_FUTURES, COINBASE, HYPERLIQUID, VENUES } from './venues.ts';
 export type { Venue, VenueInit, VenueQuery } from './venues.ts';
 
 /** 一根 K 线。`time` 是开盘时间的 epoch 毫秒(与 Vela 的 `OHLCV` 一致)。 */

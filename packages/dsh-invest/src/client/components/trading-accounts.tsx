@@ -42,10 +42,43 @@ function fieldsOf(executor: ExecutorInfo | undefined): readonly CredentialField[
   return executor?.credentialFields ?? [];
 }
 
-/** 执行器的展示名。 */
-function providerName(executorId: string): string {
+/** Binance 的现货与永续共用图标、密钥入口与出口 IP 提示。 */
+function isBinance(executorId: string): boolean {
+  return executorId === 'binance' || executorId === 'binancefutures';
+}
+
+/** 执行器的展示名。字典里没有这个执行器时退回首字母大写,不编一个品牌名。 */
+function providerName(t: Translate, executorId: string): string {
   if (executorId === 'paper') return 'Paper';
+  const key = `trading.provider.name.${executorId}`;
+  const translated = t(key);
+  if (translated !== key) return translated;
   return executorId.charAt(0).toUpperCase() + executorId.slice(1);
+}
+
+/**
+ * 执行器的说明。现货/永续不能共用一条「现货」文案 —— 那正是永续卡片最容易被
+ * 认错的地方。不认识的执行器退回现货那条,与旧版行为一致。
+ */
+function providerDescription(t: Translate, executorId: string, name: string): string {
+  if (executorId === 'paper') return t('trading.provider.paper.desc');
+  const key = `trading.provider.${executorId}.desc`;
+  const template = t(key);
+  return template === key
+    ? t('trading.provider.binance.desc', { provider: name })
+    : t(key, { provider: name });
+}
+
+/** 去交易所创建 API Key 的地址;测试网与实盘不是同一个站。 */
+function apiKeyUrl(executorId: string, mode: TradingAccount['mode']): string {
+  if (executorId === 'binancefutures') {
+    return mode === 'testnet'
+      ? 'https://testnet.binancefuture.com/'
+      : 'https://www.binance.com/en/my/settings/api-management';
+  }
+  return mode === 'testnet'
+    ? 'https://testnet.binance.vision/'
+    : 'https://www.binance.com/en/my/settings/api-management';
 }
 
 /** 把用户可读的 label 变成稳定、可放进 URL/文件名的 id。 */
@@ -304,7 +337,7 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
                   <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
                 </label>
                 <CredentialInputs t={t} fields={fieldsOf(executor)} values={credentials} editing onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
-                {executor?.id === 'binance' ? <EgressIpPanel t={t} api={api} /> : null}
+                {isBinance(executor?.id ?? '') ? <EgressIpPanel t={t} api={api} /> : null}
               </div>
             </div>
             <footer className="dsh-invest-account-dialog-foot">
@@ -431,11 +464,11 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
         {orderedExecutors.map((executor) => {
           const providerAccounts = accounts.filter((account) => account.executorId === executor.id);
           const connected = providerAccounts.some((account) => account.state === 'connected');
-          const name = providerName(executor.id);
+          const name = providerName(t, executor.id);
           return (
             <section key={executor.id} data-testid={`provider-${executor.id}`} className="dsh-invest-provider-card">
               <header className="dsh-invest-provider-head">
-                <span className="dsh-invest-provider-icon">{executor.id === 'binance' ? <Bitcoin size={18} aria-hidden="true" /> : <Wallet size={18} aria-hidden="true" />}</span>
+                <span className="dsh-invest-provider-icon">{isBinance(executor.id) ? <Bitcoin size={18} aria-hidden="true" /> : <Wallet size={18} aria-hidden="true" />}</span>
                 <span className="dsh-invest-provider-title">{t('trading.provider.title', { provider: name })}</span>
                 <span className={`dsh-invest-provider-status${connected ? ' is-connected' : ''}`}>
                   <span className="dsh-invest-provider-dot" aria-hidden="true" />
@@ -443,7 +476,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                 </span>
               </header>
               <div className="dsh-invest-provider-body">
-                <p>{executor.id === 'paper' ? t('trading.provider.paper.desc') : t('trading.provider.binance.desc', { provider: name })}</p>
+                <p>{providerDescription(t, executor.id, name)}</p>
                 <button data-testid={`provider-${executor.id}-connect`} type="button" disabled={busy} onClick={() => { openConnect(executor); }}>
                   <Link2 size={14} aria-hidden="true" />
                   {providerAccounts.length === 0 ? t('trading.provider.connect') : t('trading.provider.add')}
@@ -491,13 +524,13 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
 
       {connect === undefined ? null : (
         <div className="dsh-invest-connect-backdrop" onClick={(event) => { if (event.target === event.currentTarget) closeConnect(); }}>
-          <form className="dsh-invest-trade-account-create dsh-invest-connect-modal" role="dialog" aria-modal="true" aria-label={t('trading.connect.title', { provider: providerName(connect.id) })} onSubmit={create}>
+          <form className="dsh-invest-trade-account-create dsh-invest-connect-modal" role="dialog" aria-modal="true" aria-label={t('trading.connect.title', { provider: providerName(t, connect.id) })} onSubmit={create}>
             <header className="dsh-invest-connect-head">
               <div className="dsh-invest-connect-title">
-                <span className="dsh-invest-connect-icon">{connect.id === 'binance' ? <Bitcoin size={20} aria-hidden="true" /> : <Wallet size={20} aria-hidden="true" />}</span>
+                <span className="dsh-invest-connect-icon">{isBinance(connect.id) ? <Bitcoin size={20} aria-hidden="true" /> : <Wallet size={20} aria-hidden="true" />}</span>
                 <span>
-                  <h3>{t('trading.connect.title', { provider: providerName(connect.id) })}</h3>
-                  <span className="dsh-invest-connect-subtitle">{providerName(connect.id)} · {mode}</span>
+                  <h3>{t('trading.connect.title', { provider: providerName(t, connect.id) })}</h3>
+                  <span className="dsh-invest-connect-subtitle">{providerName(t, connect.id)} · {mode}</span>
                 </span>
               </div>
               <button className="dsh-invest-connect-close" type="button" aria-label={t('trading.connect.close')} onClick={closeConnect}><X size={16} aria-hidden="true" /></button>
@@ -529,15 +562,15 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
               <>
                 <div className="dsh-invest-connect-section-head">
                   <span className="dsh-invest-connect-section">{t('trading.connect.credentialSection')}</span>
-                  {connect.id === 'binance' ? (
-                    <a className="dsh-invest-connect-link" href={mode === 'testnet' ? 'https://testnet.binance.vision/' : 'https://www.binance.com/en/my/settings/api-management'} target="_blank" rel="noreferrer">
-                      {t('trading.connect.createKey', { provider: providerName(connect.id) })}
+                  {isBinance(connect.id) ? (
+                    <a className="dsh-invest-connect-link" href={apiKeyUrl(connect.id, mode)} target="_blank" rel="noreferrer">
+                      {t('trading.connect.createKey', { provider: providerName(t, connect.id) })}
                     </a>
                   ) : null}
                 </div>
                 <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
                 <p className="dsh-invest-connect-scope">{t('trading.connect.scope')}</p>
-                {connect.id === 'binance' ? <EgressIpPanel t={t} api={api} /> : null}
+                {isBinance(connect.id) ? <EgressIpPanel t={t} api={api} /> : null}
               </>
             )}
             <p className="dsh-invest-connect-warning"><ShieldAlert className="dsh-invest-connect-warning-icon" size={14} aria-hidden="true" /> {t('trading.connect.warning')}</p>

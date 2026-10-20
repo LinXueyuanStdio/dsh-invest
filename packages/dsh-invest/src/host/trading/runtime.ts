@@ -355,6 +355,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   interface AccountSnapshot {
     readonly cash: number;
     readonly positions: readonly PositionView[];
+    /** 衍生品账户的权益;缺省时按 `cash + Σ notional` 汇总(现货口径)。 */
+    readonly equity?: number;
   }
 
   async function credentialsOf(account: TradingAccount): Promise<SecretValues | undefined> {
@@ -1245,7 +1247,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const accountSnapshot = await snapshotOf(account);
       const positionsValue = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
       const cash = accountSnapshot.cash;
-      const equity = cash + positionsValue;
+      // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
+      const equity = accountSnapshot.equity ?? cash + positionsValue;
       const stats = await accountStats(account);
       return { cash, positionsValue, equity, pnl: equity - (account.balance ?? 10_000), dayPnl: stats.pnl };
     },

@@ -192,6 +192,36 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
+  test('shows the perpetual provider with its own copy, testnet link and egress IP', async () => {
+    const { api } = fakeApi({ executors: [{ id: 'binancefutures', modes: ['testnet', 'live'], credentialFields: [
+      { key: 'apiKey', label: 'API Key', required: true },
+      { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
+    ] }] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    const name = t('trading.provider.name.binancefutures');
+    expect(name).not.toBe('trading.provider.name.binancefutures');
+    expect(view.text()).toContain(name);
+    // 永续卡片不能说成「现货」:文案必须是它自己的那一条。
+    expect(view.text()).toContain(t('trading.provider.binancefutures.desc', { provider: name }));
+    expect(view.text()).not.toContain(t('trading.provider.binance.desc', { provider: name }));
+
+    await openProvider(view, 'binancefutures');
+    await flush(() => {});
+    expect((view.query('.dsh-invest-connect-link') as HTMLAnchorElement).href).toBe('https://testnet.binancefuture.com/');
+    expect(view.text()).toContain('203.0.113.7');
+
+    const mode = view.query('[data-testid="account-mode"]') as HTMLSelectElement;
+    await flush(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(mode, 'live');
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect((view.query('.dsh-invest-connect-link') as HTMLAnchorElement).href)
+      .toBe('https://www.binance.com/en/my/settings/api-management');
+    view.unmount();
+  });
+
   test('requires provider-declared credential fields', async () => {
     const { api } = fakeApi();
     const view = mount(<TradingAccounts t={t} api={api} />);

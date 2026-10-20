@@ -28,7 +28,7 @@ export interface BuiltinProviderPreset {
   readonly baseUrl: string;
 }
 
-/** 三个内置数据源 —— 顺序即设置页里的顺序。 */
+/** 内置数据源 —— 顺序即设置页里的顺序。 */
 export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [
   {
     id: 'binance',
@@ -40,6 +40,18 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [
     id: 'binance-testnet',
     label: 'Binance Testnet',
     baseUrl: 'https://testnet.binance.vision',
+  },
+  {
+    /*
+     * id 里没有连字符是**硬约束**,不是风格:`BINANCEFUTURES.HOST:BTCUSDT` 要经过
+     * Vela 的标的解析,而它的 provider 段只认 `[A-Za-z0-9_.]`(见
+     * `@luxalgo/vela` 的 parseSymbol)。带连字符的 id 会让整串被当成 ticker,图直接
+     * 取不到数。执行器用同一个 id,免得账户卡片与设置页指的不是同一个源。
+     */
+    id: 'binancefutures',
+    label: 'Binance 永续合约',
+    // USDⓈ-M 永续的公开行情;spot 的 data-api 镜像不提供 fapi。
+    baseUrl: 'https://fapi.binance.com',
   },
   {
     id: 'coinbase',

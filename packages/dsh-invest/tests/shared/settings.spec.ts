@@ -77,7 +77,7 @@ describe('内置源', () => {
         'not-an-object',
       ],
     });
-    expect(settings.builtins.map((one) => one.id)).toEqual(['binance', 'binance-testnet', 'coinbase', 'hyperliquid']);
+    expect(settings.builtins.map((one) => one.id)).toEqual(['binance', 'binance-testnet', 'binancefutures', 'coinbase', 'hyperliquid']);
     for (const provider of settings.builtins) {
       expect(provider.baseUrl).toBe(BUILTIN_PROVIDERS.find((one) => one.id === provider.id)!.baseUrl);
       expect(provider.enabled).toBe(true);
