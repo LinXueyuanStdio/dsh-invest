@@ -29,6 +29,8 @@ import {
   type TriggerSpec,
   type TriggerState,
   type RunSummary,
+  type ProtectiveOrder,
+  type ProtectiveOrderInput,
 } from '../../shared/trading/index.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
@@ -40,6 +42,7 @@ import { readRunSummary } from './run-summaries.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
+import { createProtectiveOrderStore } from './protective.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
 import { ensureStrategyDocument, readStrategyDocument, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
@@ -107,6 +110,9 @@ export interface TradingRuntime {
   positions(accountId: string): readonly PaperPosition[];
   accountPositions(accountId: string): Promise<readonly PositionView[]>;
   accountSummary(accountId: string): Promise<AccountSummary>;
+  addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrder>;
+  listProtectiveOrders(runId?: string): readonly ProtectiveOrder[];
+  cancelProtectiveOrder(id: string): Promise<boolean>;
   openOrders(runId: string): Promise<readonly unknown[]>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
@@ -225,6 +231,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     });
   }
   const triggers = createTriggerEngine();
+  const protective = createProtectiveOrderStore();
   const marks = new Map<string, number>();
   const killSwitches = new Set<string>();
   const admission = createAdmissionGate({
@@ -272,6 +279,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
   async function savePaper(): Promise<void> {
     await store.replace('paper.json', `${JSON.stringify(paper.snapshot(), null, 2)}\n`);
+  }
+
+  async function saveProtective(): Promise<void> {
+    await store.replace('protective-orders.json', `${JSON.stringify({ schemaVersion: 1, orders: protective.snapshot() }, null, 2)}\n`);
   }
 
   async function refreshResult(run: TradingRun, account: TradingAccount): Promise<void> {
@@ -1007,6 +1018,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       } catch {
         // 没有/损坏的审批快照不阻止 Run 恢复。
       }
+      try {
+        const text = await store.readText('protective-orders.json');
+        const parsed = JSON.parse(text) as { schemaVersion?: unknown; orders?: unknown };
+        if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.orders)) throw new Error('protective snapshot corrupt');
+        protective.restore(parsed.orders as ProtectiveOrder[]);
+      } catch (error) {
+        if (errorCodeOf(error) !== 'ENOENT') {
+          throw new Error(`protective-corrupt: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
       let portfoliosOnDisk: string[] = [];
       try {
         portfoliosOnDisk = await store.dirs('runs');
@@ -1066,6 +1087,59 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     positions(accountId) {
       return paper.positions(accountId);
+    },
+
+    async addProtectiveOrder(input) {
+      const run = runOrThrow(input.runId);
+      if (run.status !== 'running') throw new Error('protective-run-not-running');
+      const snapshot = await accounts.read();
+      const account = snapshot.items.find((item) => item.id === run.accountId);
+      if (account === undefined) throw new Error('account-not-found');
+      if (account.mode === 'live') throw new Error('protective-live-not-supported');
+      if (run.riskMode !== 'autonomous') throw new Error('protective-requires-autonomous');
+      const executor = executors.get(account.executorId);
+      if (executor === undefined || !(executor.orderTypes ?? ['limit']).includes('market')) {
+        throw new Error('protective-market-unsupported');
+      }
+      if (!Number.isFinite(input.qty) || input.qty <= 0 || !Number.isFinite(input.triggerPrice) || input.triggerPrice <= 0) {
+        throw new Error('protective-invalid');
+      }
+      const positions = await positionsOfAccount(account);
+      const held = positions.find((position) => position.instrumentId === input.instrumentId);
+      if (held === undefined || held.qty <= 0) throw new Error('protective-position-required');
+      if (input.qty > held.qty) throw new Error('protective-qty-exceeds-position');
+      const id = `prot_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+      const order: ProtectiveOrder = {
+        id,
+        runId: run.id,
+        accountId: account.id,
+        instrumentId: input.instrumentId,
+        side: 'sell',
+        qty: input.qty,
+        triggerPrice: input.triggerPrice,
+        direction: input.direction,
+        ...(input.ocoGroup === undefined ? {} : { ocoGroup: input.ocoGroup }),
+        clientOrderId: input.clientOrderId ?? `prot_${randomUUID().replaceAll('-', '').slice(0, 16)}`,
+        createdAt: now(),
+        status: 'armed',
+      };
+      const stored = protective.add(order);
+      await saveProtective();
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'protective.armed', id: stored.id, runId: stored.runId, at: now() })}\n`);
+      return stored;
+    },
+
+    listProtectiveOrders(runId) {
+      return protective.list(runId);
+    },
+
+    async cancelProtectiveOrder(id) {
+      const cancelled = protective.cancel(id);
+      if (!cancelled) return false;
+      await saveProtective();
+      const order = protective.get(id);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'protective.cancelled', id, runId: order?.runId, at: now() })}\n`);
+      return true;
     },
 
     async openOrders(runId) {
