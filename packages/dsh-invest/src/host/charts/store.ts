@@ -28,30 +28,10 @@ import type { CommitResult } from '../document/store.ts';
 import { parseDocument } from '../document/shape.ts';
 import { readIndex, writeIndex, type ChartIndex } from './index-store.ts';
 import { chartsRoot, migrateLegacy, type Migration } from './migrate.ts';
+import type { ChartsList, ChartSummary } from '../../shared/charts.ts';
+
+export type { ChartsList, ChartSummary } from '../../shared/charts.ts';
 import { chartDir, isValidSlug, slugify, uniqueSlug } from './slug.ts';
-
-/** 列表里一张图的摘要。`broken` 的图也必须在列表里（否则用户看不见也删不掉）。 */
-export interface ChartSummary {
-  slug: string;
-  name: string;
-  symbol: string;
-  timeframe: string;
-  revision: number;
-  /** `chart.json` 的 mtime（epoch ms）；读不到时 0。 */
-  updatedAt: number;
-  source: 'file' | 'backup' | 'default';
-  /** 这份文件读不出来时的可读原因。 */
-  broken?: string;
-}
-
-/** 一次列表的结果。 */
-export interface ChartsList {
-  charts: ChartSummary[];
-  open: string[];
-  active: string | null;
-  /** 本次（且仅本次）取用触发了旧文件迁移。 */
-  migrated?: Migration;
-}
 
 /** 新建一张图的入参；给了 `document` 就是「导入」。 */
 export interface CreateChartInput {

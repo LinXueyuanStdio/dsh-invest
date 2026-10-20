@@ -153,7 +153,7 @@ function fakeEngine(options: {
 /** 造一个回测;引擎默认是「一个 Signal plot」。 */
 function makeBacktest(options: {
   readonly engine?: InvestEngine | false;
-  readonly documents?: () => DocumentStore;
+  readonly documents?: (slug?: string) => Promise<{ slug: string; store: DocumentStore } | undefined>;
 } = {}): Backtest {
   const engines = createEngineRegistry();
   if (options.engine !== false) {
@@ -162,8 +162,9 @@ function makeBacktest(options: {
   return createBacktest({
     root,
     engines,
-    documents: options.documents ?? (() => createDocumentStore({
-      file: join(root, '.dsh-invest', 'chart.json'),
+    documents: options.documents ?? (async () => ({
+      slug: 'main',
+      store: createDocumentStore({ file: join(root, '.dsh-invest', 'chart.json') }),
     })),
   });
 }
@@ -840,7 +841,7 @@ describe('报告追加', () => {
   test('成功后报告进 chart.json.reports[],字段与 result.json 一致', async () => {
     await writeRun();
     const store = realStore();
-    const result = await makeBacktest({ documents: () => store }).run({ name: NAME });
+    const result = await makeBacktest({ documents: async () => ({ slug: 'main', store: store }) }).run({ name: NAME });
 
     expect(result.reportAppended).toBe(true);
     expect(result.warning).toBeUndefined();
@@ -874,7 +875,7 @@ describe('报告追加', () => {
       ],
     });
 
-    const result = await makeBacktest({ documents: () => script.store }).run({ name: NAME });
+    const result = await makeBacktest({ documents: async () => ({ slug: 'main', store: script.store }) }).run({ name: NAME });
     expect(result.reportAppended).toBe(true);
     expect(result.warning).toBeUndefined();
     expect(script.loads).toBe(2);
@@ -897,7 +898,7 @@ describe('报告追加', () => {
       ],
     });
 
-    const result = await makeBacktest({ documents: () => script.store }).run({ name: NAME });
+    const result = await makeBacktest({ documents: async () => ({ slug: 'main', store: script.store }) }).run({ name: NAME });
     expect(result.reportAppended).toBe(false);
     expect(result.warning).toContain('stale-revision');
     // result.json 已经写出:这份回测的产物不因为文档没追上而消失。
@@ -914,7 +915,7 @@ describe('报告追加', () => {
       commits: [],
     });
 
-    const result = await makeBacktest({ documents: () => script.store }).run({ name: NAME });
+    const result = await makeBacktest({ documents: async () => ({ slug: 'main', store: script.store }) }).run({ name: NAME });
     expect(result.reportAppended).toBe(false);
     expect(result.warning).toContain('schemaVersion');
     expect((await readResult()).body.name).toBe(NAME);
@@ -927,7 +928,7 @@ describe('报告追加', () => {
       commits: [{ ok: false, code: 'bad-args', message: '合并后的文档不合法' }],
     });
 
-    const result = await makeBacktest({ documents: () => script.store }).run({ name: NAME });
+    const result = await makeBacktest({ documents: async () => ({ slug: 'main', store: script.store }) }).run({ name: NAME });
     expect(result.reportAppended).toBe(false);
     expect(result.warning).toContain('合并后的文档不合法');
   });
@@ -939,7 +940,7 @@ describe('报告追加', () => {
     throwingLoad.store.load = async () => {
       throw new Error('磁盘掉了');
     };
-    const readFailed = await makeBacktest({ documents: () => throwingLoad.store })
+    const readFailed = await makeBacktest({ documents: async () => ({ slug: 'main', store: throwingLoad.store }) })
       .run({ name: NAME });
     expect(readFailed.reportAppended).toBe(false);
     expect(readFailed.warning).toContain('磁盘掉了');
@@ -951,7 +952,7 @@ describe('报告追加', () => {
     throwingCommit.store.commit = async () => {
       throw new Error('磁盘满了');
     };
-    const writeFailed = await makeBacktest({ documents: () => throwingCommit.store })
+    const writeFailed = await makeBacktest({ documents: async () => ({ slug: 'main', store: throwingCommit.store }) })
       .run({ name: NAME });
     expect(writeFailed.reportAppended).toBe(false);
     expect(writeFailed.warning).toContain('磁盘满了');
@@ -1112,7 +1113,7 @@ describe('经 apply 注册的宿主动作', () => {
     }
   });
 
-  test('动作元数据:side=host、mutable、args 声明 name/from/to', async () => {
+  test('动作元数据:side=host、mutable、args 声明 name/chart/from/to', async () => {
     const captured = captureApply();
     apply(captured.ctx);
     const tool = captured.tools[0];
@@ -1127,11 +1128,60 @@ describe('经 apply 注册的宿主动作', () => {
       required: ['name'],
       properties: {
         name: { type: 'string' },
+        chart: { type: 'string' },
         from: { type: 'number' },
         to: { type: 'number' },
       },
     });
     expect(typeof action?.title).toBe('string');
     expect(String(action?.title)).not.toContain('\n');
+  });
+});
+
+/** 某个 slug 的文档存储（多图用例用；不需要真的建目录，commit 会建）。 */
+function realStoreForChart(slug: string | undefined): DocumentStore {
+  return createDocumentStore({
+    file: join(root, '.dsh-invest', 'charts', slug ?? 'current', 'chart.json'),
+  });
+}
+
+describe('报告写进哪张图（多图）', () => {
+  test('显式 chart：slug 原样交给解析方，结果里带回来', async () => {
+    await writeRun();
+    const seen: Array<string | undefined> = [];
+    const result = await makeBacktest({
+      documents: async (slug) => {
+        seen.push(slug);
+        return { slug: slug ?? 'main', store: realStoreForChart(slug) };
+      },
+    }).run({ name: NAME, chart: 'btc' });
+
+    expect(seen).toEqual(['btc']);
+    expect(result.chart).toBe('btc');
+    expect(result.reportAppended).toBe(true);
+  });
+
+  test('没有 chart：交给解析方决定（undefined）', async () => {
+    await writeRun();
+    const seen: Array<string | undefined> = [];
+    const result = await makeBacktest({
+      documents: async (slug) => {
+        seen.push(slug);
+        return { slug: 'parsed', store: realStoreForChart('parsed') };
+      },
+    }).run({ name: NAME });
+
+    expect(seen).toEqual([undefined]);
+    expect(result.chart).toBe('parsed');
+  });
+
+  test('解析方说没有这张图 → bad-args，且不写 result.json', async () => {
+    await expect(makeBacktest({ documents: async () => undefined }).run({ name: NAME, chart: 'ghost' }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    await expect(access(resultPath())).rejects.toThrow();
+  });
+
+  test('chart 不是非空字符串 → bad-args', async () => {
+    await expect(makeBacktest().run({ name: NAME, chart: 7 })).rejects.toMatchObject({ code: 'bad-args' });
   });
 });

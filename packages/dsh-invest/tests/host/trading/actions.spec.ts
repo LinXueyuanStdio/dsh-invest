@@ -37,16 +37,13 @@ afterEach(async () => {
 });
 
 describe('trading actions', () => {
-  it('exposes agent actions and hides human actions', () => {
+  it('exposes every registered action, including creation and resume', () => {
     const names = broker.manifest().actions.map((action) => action.name);
     expect(names).toContain('account.list');
     expect(names).toContain('trade.place');
-    expect(names).not.toContain('account.create');
-    expect(registry.get('account.create')?.audience).toBe('human');
-  });
-
-  it('returns human-only when a tool calls a human action', async () => {
-    await expect(broker.dispatch('account.create', {}, {})).resolves.toMatchObject({ ok: false, code: 'human-only' });
+    expect(names).toContain('account.create');
+    expect(names).toContain('strategy.create');
+    expect(names).toContain('run.resume');
   });
 
   it('runs the paper happy path through the broker', async () => {

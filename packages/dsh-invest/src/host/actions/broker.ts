@@ -144,8 +144,7 @@ export function createBroker(deps: BrokerDeps): Broker {
         // 宿主引擎在左、客户端上报在右:同一语言两边都注册时,清单里两条都在,
         // 由调用方按 side 选,而不是在这里偷偷去重。
         engines: [...(deps.engines?.() ?? []), ...(client?.engines(sessionId) ?? [])],
-        actions: [...deps.hostActions.list(), ...deps.clientActions(sessionId)]
-          .filter((action) => action.audience !== 'human'),
+        actions: [...deps.hostActions.list(), ...deps.clientActions(sessionId)],
       };
     },
 
@@ -183,9 +182,6 @@ export function createBroker(deps: BrokerDeps): Broker {
           }
         }
         return failure('action-unknown', `没有这个动作:${name}`);
-      }
-      if (action.audience === 'human') {
-        return failure('human-only', `${name}:只能由人操作`);
       }
       // 预校验在派发**之前**:让 `bad-args` 成为唯一能解释「参数不对」的码,
       // 而不是让两侧各自抛一个形状不同的异常。`undefined` 当作空对象,

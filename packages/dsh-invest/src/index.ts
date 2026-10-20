@@ -48,18 +48,13 @@ import {
   type UpgradeServerLike,
   type UpgradeSocketLike,
 } from './host/channel/server.ts';
-import {
-  createDocumentStore,
-  type CommitResult,
-  type DocumentStore,
-  type LoadResult,
-} from './host/document/index.ts';
+import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
 import { createEngineRegistry } from './host/engines/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
-import { ChartsError, type ChartsStore } from './host/charts/index.ts';
+import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './host/trading/risk.ts';
@@ -337,18 +332,21 @@ function readCommitArgs(
 /** 处理器需要的额外依赖。全部可选:缺席时对应路由降级,而不是让插件装不上。 */
 export interface InvestHandlerExtras {
   /**
-   * 文档存储的按工作区懒获取。
+   * **过渡期**：旧 `/chart` 的文档存储，语义是「当前那张图」。
    *
-   * 入参是本次请求的工作区线索(`x-dsh-invest-session`)。**懒**是刻意的:apply
-   * 期间不碰磁盘,第一次 `/chart` 请求才建目录与文件 —— 插件加载不该因为一个只读
-   * 目录变成会抛错的启动步骤。返回 undefined 表示本部署没有文档存储。
+   * 客户端还在一张一张地迁到 `/charts/{slug}`；在它迁完之前保留这条入口，避免
+   * 中间提交出现「宿主没了、界面还在打」的假绿。T19 删除。
    */
   documents?: (
     hints: WorkspaceHints,
   ) => DocumentStore | undefined | Promise<DocumentStore | undefined>;
   /**
-   * 图库（多张图 + 索引）的按工作区懒获取。与 `documents` 同一套理由：apply 期间
-   * 不碰磁盘，第一次 `/charts*` 请求（或第一次 host 工具取用）才迁移/建目录。
+   * 图库（多张图 + 索引）的按工作区懒获取。
+   *
+   * 入参是本次请求的工作区线索(`x-dsh-invest-session`)。**懒**是刻意的:apply
+   * 期间不碰磁盘,第一次 `/charts*` 请求（或第一次 host 工具取用）才迁移/建目录
+   * —— 插件加载不该因为一个只读目录变成会抛错的启动步骤。返回 undefined 表示
+   * 本部署没有图库。
    */
   charts?: (
     hints: WorkspaceHints,
@@ -397,6 +395,47 @@ export interface InvestHandlerExtras {
   watchlist?: WatchlistHostService;
   /** 服务端解析自选作用域(工作区来自会话 cwd;全局来自固定目录)。 */
   watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
+}
+
+/** GET|HEAD /chart（过渡期：= 当前那张图；T19 删除）。 */
+async function serveActiveChart(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  const store = await extras?.documents?.(sessionHintOf(req));
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '文档存储不可用:本部署没有接上 charts。',
+    });
+    return;
+  }
+  await serveDocument(res, store);
+}
+
+/** POST /chart（过渡期：= 当前那张图；T19 删除）。 */
+async function commitActiveChart(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  // body 监听必须先注册：工作区解析是异步的，而分片由事件循环投递。
+  const bodyPromise = readBody(req);
+  const store = await extras?.documents?.(sessionHintOf(req));
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '文档存储不可用:本部署没有接上 charts。',
+    });
+    return;
+  }
+  const gate = checkEpoch(req, extras);
+  if (!gate.ok) {
+    sendJson(res, gate.status, { code: gate.code, message: gate.message });
+    return;
+  }
+  await commitDocument(req, res, store, bodyPromise);
 }
 
 /**
@@ -748,54 +787,6 @@ async function setActiveChart(
   sendJson(res, 200, index);
 }
 
-/** GET|HEAD /chart（旧单图接口，退役中；真正消费方已迁到 /charts）。 */
-async function serveChart(
-  req: HttpRequestLike,
-  res: HttpResponseLike,
-  extras?: InvestHandlerExtras,
-): Promise<void> {
-  const store = await extras?.documents?.(sessionHintOf(req));
-  if (store === undefined) {
-    sendJson(res, 503, {
-      code: 'not-implemented',
-      message: '文档存储不可用:本部署没有接上 chart.json。',
-    });
-    return;
-  }
-  await serveDocument(res, store);
-}
-
-/** POST /chart。 */
-async function commitChart(
-  req: HttpRequestLike,
-  res: HttpResponseLike,
-  extras?: InvestHandlerExtras,
-): Promise<void> {
-  /*
-   * 请求体监听**先注册**,再解析工作区存储。
-   *
-   * 工作区解析要等 `ctx.sessions` / `ctx.workspaceRegistry`(可能还有 realpath),
-   * 是异步的;而 `IncomingMessage` 的 `data` 事件由事件循环驱动,不会等我们的
-   * 微任务。先 await 再 `readBody` 会丢掉那些早到的分片 —— 表现为 POST 永远等不到
-   * body(测试里同步灌数据时一测就中)。
-   */
-  const bodyPromise = readBody(req);
-  const store = await extras?.documents?.(sessionHintOf(req));
-  if (store === undefined) {
-    sendJson(res, 503, {
-      code: 'not-implemented',
-      message: '文档存储不可用:本部署没有接上 chart.json。',
-    });
-    return;
-  }
-  const gate = checkEpoch(req, extras);
-  if (!gate.ok) {
-    sendJson(res, gate.status, { code: gate.code, message: gate.message });
-    return;
-  }
-  await commitDocument(req, res, store, bodyPromise);
-}
-
 /** GET|HEAD /settings。 */
 async function serveSettings(
   req: HttpRequestLike,
@@ -1019,6 +1010,12 @@ export function createInvestHandler(
       await handleTradingRoute(req, res, route, runtime, { backtestEngines: extras?.backtestEngines });
       return;
     }
+    if (route === '/chart') {
+      if (method === 'GET' || method === 'HEAD') return serveActiveChart(req, res, extras);
+      if (method === 'POST') return commitActiveChart(req, res, extras);
+      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+      return;
+    }
     /*
      * 图库：`/charts` 与 `/charts/*`。
      *
@@ -1026,7 +1023,7 @@ export function createInvestHandler(
      * 工作区/图库，最后才分派。`/charts/active` 必须排在 `/charts/:slug` 之前 ——
      * 否则状态接口会被当成一张叫 active 的图。
      */
-    if (route === '/charts' || route.startsWith('/charts/')) {
+    if (route === '/chart' || route === '/charts' || route.startsWith('/charts/')) {
       const writesBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
       const bodyPromise = writesBody ? readBody(req) : undefined;
       const charts = extras?.charts === undefined ? undefined : await extras.charts(sessionHintOf(req));
@@ -1058,13 +1055,6 @@ export function createInvestHandler(
       if (method === 'DELETE') {
         return removeChartOfSlug(req, res, charts, slug, extras);
       }
-      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
-      return;
-    }
-    // `/chart` 与 `/settings` 是仅有的两条有写方法的路由,方法门在它们这里单独判。
-    if (route === '/chart') {
-      if (method === 'GET' || method === 'HEAD') return serveChart(req, res, extras);
-      if (method === 'POST') return commitChart(req, res, extras);
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
@@ -1148,8 +1138,15 @@ export function createInvestHandler(
         routes: [
           `GET ${ROUTE_PREFIX}/health`,
           `GET ${ROUTE_PREFIX}/stages`,
-          `GET ${ROUTE_PREFIX}/chart`,
-          `POST ${ROUTE_PREFIX}/chart`,
+          `GET ${ROUTE_PREFIX}/chart (deprecated: = the active chart)`,
+          `POST ${ROUTE_PREFIX}/chart (deprecated: = the active chart)`,
+          `GET ${ROUTE_PREFIX}/charts`,
+          `POST ${ROUTE_PREFIX}/charts`,
+          `GET ${ROUTE_PREFIX}/charts/:slug`,
+          `POST ${ROUTE_PREFIX}/charts/:slug`,
+          `PATCH ${ROUTE_PREFIX}/charts/:slug`,
+          `DELETE ${ROUTE_PREFIX}/charts/:slug`,
+          `PUT ${ROUTE_PREFIX}/charts/active`,
           `GET ${ROUTE_PREFIX}/settings`,
           `PUT ${ROUTE_PREFIX}/settings`,
           `GET ${ROUTE_PREFIX}/watchlist`,
@@ -1445,24 +1442,36 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return { kind: 'workspace', workspace: await resolveWorkspace.resolve({ sessionId: hints.sessionId }) };
   };
   /*
-   * 文档存储**按工作区**缓存:第一次 `/chart` 请求才建,apply 期间不碰磁盘 ——
-   * 插件加载不该因为一个只读的工作区目录变成一个会抛错的启动步骤。
+   * 图库**按工作区**缓存:第一次 `/charts*` 请求（或第一次 host 工具取用）才建,
+   * apply 期间不碰磁盘 —— 插件加载不该因为一个只读的工作区目录变成一个会抛错的
+   * 启动步骤。
    *
    * 缓存键是解析后的根:两个会话即使同时开着,也各读写自己的
-   * `<root>/.dsh-invest/chart.json`。用 Map 而不是每次新建,是因为同一个根上的
-   * 内存文档、队列与 CAS 必须落在同一个实例上。
+   * `<root>/.dsh-invest/charts/`。用 Map 而不是每次新建,是因为同一个根上的内存
+   * 文档、写队列与 CAS 必须落在同一个 `ChartsStore` 上。
    */
-  const documentsByRoot = new Map<string, DocumentStore>();
-  const documentStoreFor = (root: string): DocumentStore => {
-    let documents = documentsByRoot.get(root);
-    if (documents === undefined) {
-      documents = createDocumentStore({ file: join(root, '.dsh-invest', 'chart.json') });
-      documentsByRoot.set(root, documents);
+  const chartsByRoot = new Map<string, ChartsStore>();
+  const chartsStoreFor = (root: string): ChartsStore => {
+    let charts = chartsByRoot.get(root);
+    if (charts === undefined) {
+      charts = createChartsStore({ root, warn: (message) => console.warn(message) });
+      chartsByRoot.set(root, charts);
     }
-    return documents;
+    return charts;
   };
-  const documents = async (hints: WorkspaceHints = {}): Promise<DocumentStore> =>
-    documentStoreFor(await resolveWorkspace.resolve(hints));
+  const charts = async (hints: WorkspaceHints = {}): Promise<ChartsStore> =>
+    chartsStoreFor(await resolveWorkspace.resolve(hints));
+  /*
+   * 过渡期的 `/chart` = 当前那张图。resolver 不再自己拿文件，而是问图库要
+   * `index.active`（没有就第一张）—— 于是两个入口指向同一份文档，不会出现
+   * 「界面写 A、回测写 B」。
+   */
+  const activeDocuments = async (hints: WorkspaceHints = {}): Promise<DocumentStore | undefined> => {
+    const store = chartsStoreFor(await resolveWorkspace.resolve(hints));
+    const list = await store.list();
+    const slug = list.active ?? list.charts[0]?.slug;
+    return slug === undefined ? undefined : store.open(slug);
+  };
   /*
    * 设置/行情/更新检查共用一个运行时:三者都必须落在**同一个工作区根**上,
    * 否则会出现「设置存到 A、行情读 B」这种只在一台机器多会话时出现的错配。
@@ -1487,7 +1496,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /*
    * 回测同样是宿主侧动作:它不依赖 webServer、tools 或客户端页面,所以注册在 apply
    * 里、由 ctx.effect 挂着 —— 关掉浏览器它照常能跑(设计 §16 的验收条件)。
-   * 按根缓存执行体与文档存储:同一工作区共享 chart.json,不同工作区互不可见。
+   * 按根缓存执行体与图库:同一工作区共享一份 charts 目录,不同工作区互不可见。
    */
   const backtests = new Map<string, Backtest>();
   const backtestFor = (root: string): Backtest => {
@@ -1496,7 +1505,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       backtest = createBacktest({
         root,
         engines: hostEngines,
-        documents: () => documentStoreFor(root),
+        documents: async (slug) => {
+          const store = chartsStoreFor(root);
+          /*
+           * 「当前图」由索引决定。host 不知道客户端开着哪个 tab，所以它只能看
+           * 最后写进索引的那个 —— 这就是 `PUT /charts/active` 存在的原因。
+           */
+          const list = await store.list();
+          const target = slug ?? list.active ?? list.charts[0]?.slug;
+          if (target === undefined) return undefined;
+          const documentStore = await store.open(target);
+          return documentStore === undefined ? undefined : { slug: target, store: documentStore };
+        },
       });
       backtests.set(root, backtest);
     }
@@ -1505,12 +1525,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   ctx.effect(() => hostActions.register({
     name: 'backtest.run',
     side: 'host',
-    title: '在工作区文件上跑一次回测,写出 result.json 并把报告追加进 chart.json',
+    title: '在工作区文件上跑一次回测,写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图）',
     args: {
       type: 'object',
       required: ['name'],
       properties: {
         name: { type: 'string' },
+        chart: { type: 'string' },
         from: { type: 'number' },
         to: { type: 'number' },
       },
@@ -1532,7 +1553,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         kind: 'prefix',
         path: ROUTE_PREFIX,
         handler: createInvestHandler(prefs, () => store.status, {
-          documents,
+          documents: activeDocuments,
+          charts,
           backtestEngines,
         isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: (hints) => runtime.feed(hints),

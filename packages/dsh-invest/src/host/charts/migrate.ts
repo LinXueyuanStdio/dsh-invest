@@ -20,12 +20,9 @@ import { join } from 'node:path';
 import { parseDocument } from '../document/shape.ts';
 import type { ChartDocument } from '../../shared/document.ts';
 import { slugify, uniqueSlug } from './slug.ts';
+import type { Migration } from '../../shared/charts.ts';
 
-/** 一次迁移的结果。`from` 是旧文件的完整路径，界面据此说清「搬了哪个文件」。 */
-export interface Migration {
-  slug: string;
-  from: string;
-}
+export type { Migration } from '../../shared/charts.ts';
 
 /** 图的存放目录。 */
 export function chartsRoot(root: string): string {

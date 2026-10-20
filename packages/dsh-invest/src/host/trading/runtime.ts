@@ -801,7 +801,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       for (const run of runs.values()) {
         if (run.strategyId === strategy.id && run.slug === slug) throw new Error('slug-taken');
       }
-      const riskMode = input.riskMode ?? account?.defaultRiskMode ?? 'autonomous';
+      /*
+       * 风控模式的优先级：调用方显式 → **策略自己的配置** → 账户默认。
+       *
+       * 策略那一档不能省：用户把策略配成 human-approval 之后，建 Run 若不显式带
+       * riskMode 就会落回账户默认（paper 默认 autonomous），下单会一声不响地绕过
+       * 人类审批 —— 配置写了，门却没接上。
+       */
+      const riskMode = input.riskMode ?? strategy.riskMode ?? account?.defaultRiskMode ?? 'autonomous';
       const declaredLimits = input.riskLimits ?? strategy.riskLimits;
       const providerId = input.sourceId ?? strategy.sourceIds?.[0];
       const parsed = parseRun({

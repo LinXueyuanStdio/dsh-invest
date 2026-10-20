@@ -39,6 +39,11 @@ function chartFile(): string {
   return join(dir, '.dsh-invest', 'chart.json');
 }
 
+/** 默认那张图在磁盘上的位置（图库第一次取用时建的就是它）。 */
+function defaultChartFile(workspace: string): string {
+  return join(workspace, '.dsh-invest', 'charts', 'binance-btcusdt-60', 'chart.json');
+}
+
 /** 读成 JSON。 */
 async function readJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(path, 'utf8'));
@@ -545,8 +550,15 @@ describe('404 路由清单', () => {
     expect(error.routes).toEqual([
       `GET ${ROUTE_PREFIX}/health`,
       `GET ${ROUTE_PREFIX}/stages`,
-      `GET ${ROUTE_PREFIX}/chart`,
-      `POST ${ROUTE_PREFIX}/chart`,
+      `GET ${ROUTE_PREFIX}/chart (deprecated: = the active chart)`,
+      `POST ${ROUTE_PREFIX}/chart (deprecated: = the active chart)`,
+      `GET ${ROUTE_PREFIX}/charts`,
+      `POST ${ROUTE_PREFIX}/charts`,
+      `GET ${ROUTE_PREFIX}/charts/:slug`,
+      `POST ${ROUTE_PREFIX}/charts/:slug`,
+      `PATCH ${ROUTE_PREFIX}/charts/:slug`,
+      `DELETE ${ROUTE_PREFIX}/charts/:slug`,
+      `PUT ${ROUTE_PREFIX}/charts/active`,
       `GET ${ROUTE_PREFIX}/settings`,
       `PUT ${ROUTE_PREFIX}/settings`,
       `GET ${ROUTE_PREFIX}/watchlist`,
@@ -593,7 +605,7 @@ describe('apply 的接线', () => {
     };
   }
 
-  test('GET /chart 穿过 apply 的接线:懒建存储、把默认文档写进工作区', async () => {
+  test('GET /chart 穿过 apply 的接线:懒建图库、把默认图写进工作区', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-ws-'));
     const previous = process.env.DSH_INVEST_WORKSPACE;
     process.env.DSH_INVEST_WORKSPACE = workspace;
@@ -602,13 +614,14 @@ describe('apply 的接线', () => {
       apply(makeCtx(routes));
       const first = await invoke(routes[0]!.handler, { url: '/chart' });
       expect(first.statusCode).toBe(200);
-      expect(json(first)).toMatchObject({ revision: 0, source: 'default' });
+      // 图库第一次取用会建一张默认图（create 的提交把它写成 revision 1）。
+      expect(json(first)).toMatchObject({ revision: 1, source: 'file' });
       // 落盘发生在**第一次请求**,不是 apply 期间。
-      expect(await readJson(join(workspace, '.dsh-invest', 'chart.json')))
-        .toEqual(DEFAULT_CHART_DOCUMENT);
-      // 第二次复用同一个存储(于是 source 变成 file)。
+      expect(await readJson(defaultChartFile(workspace)))
+        .toEqual({ ...DEFAULT_CHART_DOCUMENT, revision: 1 });
+      // 第二次复用同一个存储。
       const second = await invoke(routes[0]!.handler, { url: '/chart' });
-      expect(json(second)).toMatchObject({ revision: 0, source: 'file' });
+      expect(json(second)).toMatchObject({ revision: 1, source: 'file' });
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;
@@ -662,32 +675,32 @@ describe('apply 的接线', () => {
       const handler = routes[0]!.handler;
       const header = (sessionId: string): Record<string, string> => ({ [SESSION_HEADER]: sessionId });
 
-      // A 首次读:默认文档落在 A。
+      // A 首次读:默认图落在 A。
       expect(json(await invoke(handler, { url: '/chart', headers: header('session-a') })))
-        .toMatchObject({ revision: 0, source: 'default' });
-      expect(await readJson(join(workspaceA, '.dsh-invest', 'chart.json')))
-        .toEqual(DEFAULT_CHART_DOCUMENT);
+        .toMatchObject({ revision: 1, source: 'file' });
+      expect(await readJson(defaultChartFile(workspaceA)))
+        .toEqual({ ...DEFAULT_CHART_DOCUMENT, revision: 1 });
 
-      // B 首次读**看不到 A 写过的东西**:自己的存储、自己的 revision 0。
+      // B 首次读**看不到 A 写过的东西**:自己的图库、自己的默认图。
       expect(json(await invoke(handler, { url: '/chart', headers: header('session-b') })))
-        .toMatchObject({ revision: 0, source: 'default' });
-      expect(await readJson(join(workspaceB, '.dsh-invest', 'chart.json')))
-        .toEqual(DEFAULT_CHART_DOCUMENT);
+        .toMatchObject({ revision: 1, source: 'file' });
+      expect(await readJson(defaultChartFile(workspaceB)))
+        .toEqual({ ...DEFAULT_CHART_DOCUMENT, revision: 1 });
 
       // A 写一次:B 的 revision 与文档都不动。
       const post = await invoke(handler, {
         method: 'POST',
         url: '/chart',
         headers: header('session-a'),
-        chunks: [commitBody({ symbol: 'BINANCE:ETHUSDT' }, 0)],
+        chunks: [commitBody({ symbol: 'BINANCE:ETHUSDT' }, 1)],
       });
       expect(post.statusCode).toBe(200);
       expect(json(await invoke(handler, { url: '/chart', headers: header('session-a') })))
-        .toMatchObject({ revision: 1, source: 'file' });
+        .toMatchObject({ revision: 2, source: 'file' });
       const fromB = json(await invoke(handler, { url: '/chart', headers: header('session-b') }));
-      expect(fromB).toMatchObject({ revision: 0, source: 'file' });
+      expect(fromB).toMatchObject({ revision: 1, source: 'file' });
       expect((fromB.document as { symbol: string }).symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
-      expect((await readJson(join(workspaceB, '.dsh-invest', 'chart.json'))) as { symbol: string })
+      expect((await readJson(defaultChartFile(workspaceB))) as { symbol: string })
         .toMatchObject({ symbol: DEFAULT_CHART_DOCUMENT.symbol });
 
       for (const fiber of fibers) fiber.dispose();
@@ -716,9 +729,9 @@ describe('apply 的接线', () => {
         headers: { [SESSION_HEADER]: 'session-a' },
       });
       expect(res.statusCode).toBe(200);
-      expect(await readJson(join(canonical, '.dsh-invest', 'chart.json')))
-        .toEqual(DEFAULT_CHART_DOCUMENT);
-      await expect(readFile(join(raw, '.dsh-invest', 'chart.json'), 'utf8')).rejects.toThrow();
+      expect(await readJson(defaultChartFile(canonical)))
+        .toEqual({ ...DEFAULT_CHART_DOCUMENT, revision: 1 });
+      await expect(readFile(defaultChartFile(raw), 'utf8')).rejects.toThrow();
       for (const fiber of fibers) fiber.dispose();
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
@@ -741,8 +754,8 @@ describe('apply 的接线', () => {
         headers: { [SESSION_HEADER]: 'session-a' },
       });
       expect(res.statusCode).toBe(200);
-      expect(await readJson(join(workspace, '.dsh-invest', 'chart.json')))
-        .toEqual(DEFAULT_CHART_DOCUMENT);
+      expect(await readJson(defaultChartFile(workspace)))
+        .toEqual({ ...DEFAULT_CHART_DOCUMENT, revision: 1 });
       // 清理走的是注入回调返回的 disposer,不是 apply 的最终清理链。
       for (const fiber of fibers) fiber.dispose();
     } finally {

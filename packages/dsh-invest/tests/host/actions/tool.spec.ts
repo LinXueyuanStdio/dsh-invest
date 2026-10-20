@@ -408,7 +408,6 @@ describe('render', () => {
     'script-error': '脚本',
     'stale-revision': '版本',
     superseded: '接管',
-    'human-only': '人',
     'not-implemented': '尚未实现',
   };
 
@@ -749,12 +748,17 @@ describe('apply 的接线', () => {
     const result = await host.tools[0]!.execute({ name: 'list_actions' });
     const manifest = manifestOf(result);
     // 回测是 apply 自带的宿主动作:没有页面时也必须在清单里。
-    expect(manifest.actions.map((action) => action.name)).toEqual([
-      'account.list', 'account.status', 'strategy.list', 'strategy.status',
-      'run.create', 'run.start', 'run.pause', 'run.stop', 'run.status', 'run.list', 'run.report',
-      'run.logs', 'trigger.add', 'trigger.remove', 'trigger.list', 'trigger.observe', 'signal.emit', 'trade.place', 'trade.status', 'trade.open_orders', 'trade.history', 'trade.cancel',
-      'executor.list', 'risk.list', 'risk.presets', 'run.reconcile', 'backtest.run',
-    ]);
+    // 顺序不是契约(登记的先后),所以只钉「该在的都在、且没有重名」。
+    const names = manifest.actions.map((action) => action.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(expect.arrayContaining([
+      'account.list', 'account.status', 'account.create', 'strategy.list', 'strategy.status',
+      'strategy.create', 'run.create', 'run.start', 'run.pause', 'run.stop', 'run.resume',
+      'run.status', 'run.list', 'run.report', 'run.logs', 'trigger.add', 'trigger.remove',
+      'trigger.list', 'trigger.observe', 'signal.emit', 'trade.place', 'trade.status',
+      'trade.open_orders', 'trade.history', 'trade.cancel', 'executor.list', 'risk.list',
+      'risk.presets', 'run.reconcile', 'backtest.run',
+    ]));
     expect(manifest.client).toEqual({ connected: false, paths: [] });
     expect(manifest.engines).toEqual([]);
 
