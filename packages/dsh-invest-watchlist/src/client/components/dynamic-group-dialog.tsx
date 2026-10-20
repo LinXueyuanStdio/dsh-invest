@@ -140,8 +140,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     setBusy(true);
     setError(undefined);
     try {
+      const typedName = name.trim();
       const result = await props.dynamicApi.create({
-        name: name.trim() === '' ? text.slice(0, 28) : name.trim(),
+        ...(typedName === '' ? {} : { name: typedName }),
         prompt: text,
         provider,
         model,

@@ -62,7 +62,6 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     const dialog = page.getByTestId('dynamic-dialog');
     await expect(dialog).toBeVisible();
 
-    await dialog.getByTestId('dynamic-name').fill('E2E 周期');
     await dialog.getByTestId('dynamic-prompt').fill('选出 24h 成交额前 3 的标的');
     // e2e 用 Hyperliquid：Binance 公共端点在测试机上经常 418，换一个真实源仍走完整链路。
     await dialog.getByTestId('dynamic-source-binance').uncheck();
@@ -83,6 +82,7 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     const group = afterCreate.groups.find((one) => one.dynamic !== undefined);
     expect(group).toBeDefined();
     expect(group!.dynamic?.lastStatus).toBe('ok');
+    expect(group!.name.trim().length).toBeGreaterThan(0);
     expect(group!.dynamic?.sources?.length ?? 0).toBeGreaterThan(0);
     expect(afterCreate.items.filter((item) => item.groupId === group!.id).length).toBeGreaterThan(0);
 

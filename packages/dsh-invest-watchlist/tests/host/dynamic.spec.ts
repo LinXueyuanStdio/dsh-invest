@@ -111,6 +111,16 @@ describe('动态写入', () => {
     ]);
   });
 
+  it('没有填名称时用模型生成的 name', async () => {
+    const { service, commits } = fakeService();
+    const llm = fakeLlm('{"name":"模型生成的分组","symbols":["binance:BTCUSDT"]}');
+    const unnamed = { ...input, name: undefined };
+    const result = await runDynamic({ service, llm, sources: SOURCES }, { kind: 'workspace', workspace: '/w' }, unnamed);
+    const ops = commits[0] as Array<{ patch: { groups: any[] } }>;
+    expect(ops[0]?.patch.groups.at(-1)?.name).toBe('模型生成的分组');
+    expect(result.groupId).toMatch(/^g-dyn-/);
+  });
+
   it('多选数据源写进 group', async () => {
     const { service, commits } = fakeService();
     const llm = fakeLlm('{"symbols":["binance:BTCUSDT"]}');
