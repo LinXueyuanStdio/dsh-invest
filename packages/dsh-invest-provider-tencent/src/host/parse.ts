@@ -1,0 +1,215 @@
+/**
+ * 腾讯 K 线响应的解析。
+ *
+ * 上游把价格/成交量给成**字符串**,而且两套端点的列序不同:
+ *
+ *  · 日/周/月:`[date, open, close, high, low, volume]`(第 2 列是 close);
+ *  · 分钟:`[YYYYMMDDHHMM, open, close, high, low, volume, {}, ...]`。
+ *
+ * 两套都**不是** OHLC 顺序。这种错误最贵:图能画出来、数字全错,而且下一根
+ * 收盘与上一根开盘对不上时才会被发现。所以列序写在这里,测试钉住它。
+ *
+ * 日线的时间戳固定为该交易日的 `00:00 UTC`:核心的 HostFeed / 自选把日界对齐到
+ * UTC,用上海零点会让每个交易日都被自选判成「缺少今日」。
+ *
+ * @module dsh-invest-provider-tencent/host/parse
+ */
+
+import type { FeedBar } from 'dsh-invest';
+
+/** 日线周期(腾讯的写法)。 */
+export type TencentPeriod = 'day' | 'week' | 'month';
+
+/** 分钟周期(腾讯的写法,也是响应里的 key)。 */
+export type TencentMinute = 'm1' | 'm5' | 'm15' | 'm30' | 'm60';
+
+/** 能识别的周期,顺序即 parse 的探测顺序。 */
+const PERIODS: readonly TencentPeriod[] = ['day', 'week', 'month'];
+
+/** 能识别的分钟周期。 */
+const MINUTES: readonly TencentMinute[] = ['m1', 'm5', 'm15', 'm30', 'm60'];
+
+/**
+ * 把上游的一个数字字段读成有限数。
+ *
+ * 只认**数**或非空数字字符串。腾讯把每一列都给成字符串,所以字符串是常态;
+ * 但 `Number('')` / `Number(' ')` / `Number(null)` 都是 0 —— 照单全收会把
+ * 「上游漏了一列」画成价格为 0 的 K 线。`"-"` 这类占位符也必须拒绝。
+ * @param value - 上游字段。
+ * @param where - 出错时指回哪一行/哪个字段。
+ * @returns 有限数。
+ */
+export function numberOf(value: unknown, where: string): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  throw new Error(`${where} 不是数字:${String(value)}`);
+}
+
+/** 响应顶层必须是对象。 */
+function recordOf(payload: unknown): Record<string, unknown> {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    throw new Error('腾讯响应不是对象。');
+  }
+  return payload as Record<string, unknown>;
+}
+
+/** 非 0 的 `code` 是上游自己报的错。 */
+function checkCode(payload: Record<string, unknown>): void {
+  const code = payload['code'];
+  if (code === undefined || code === 0 || code === '0') return;
+  const msg = typeof payload['msg'] === 'string' && payload['msg'].trim() !== ''
+    ? `:${payload['msg']}`
+    : '';
+  throw new Error(`腾讯返回 code=${String(code)}${msg}`);
+}
+
+/** `data` 必须是对象(空对象也会在后面报「没有数据」)。 */
+function dataOf(payload: unknown): Record<string, unknown> {
+  const record = recordOf(payload);
+  checkCode(record);
+  const data = record['data'];
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new Error('腾讯没有数据。');
+  }
+  return data as Record<string, unknown>;
+}
+
+/** 响应里的标的与它那一个节点。请求只带一个 symbol,所以取第一个 key 就够。 */
+function nodeOfPayload(payload: unknown): { symbol: string; node: Record<string, unknown> } {
+  const data = dataOf(payload);
+  const symbol = Object.keys(data)[0];
+  if (symbol === undefined) throw new Error('腾讯没有数据。');
+  const node = data[symbol];
+  if (typeof node !== 'object' || node === null || Array.isArray(node)) {
+    throw new Error(`腾讯没有 ${symbol} 的数据。`);
+  }
+  return { symbol, node: node as Record<string, unknown> };
+}
+
+/** 读一段 K 线数组;缺了/空了都给可读原因。 */
+function rowsOf(
+  node: Record<string, unknown>,
+  keys: readonly string[],
+  symbol: string,
+  period: string,
+): unknown[][] {
+  const key = keys.find((candidate) => Array.isArray(node[candidate]));
+  if (key === undefined) throw new Error(`腾讯没有 ${symbol} 的 ${period} 数据。`);
+  const rows = node[key] as unknown[];
+  if (rows.length === 0) {
+    throw new Error(
+      `腾讯没有 ${symbol} 的 ${period} 数据(代码可能不存在,或区间没有交易日)。`,
+    );
+  }
+  return rows.map((row, index) => {
+    if (!Array.isArray(row)) throw new Error(`腾讯第 ${index} 行不是数组。`);
+    return row;
+  });
+}
+
+/** `YYYY-MM-DD` → 该日 00:00 UTC。 */
+function utcDateOf(value: unknown, where: string): number {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`${where}的日期不合法:${String(value)}`);
+  }
+  const time = Date.parse(`${value}T00:00:00Z`);
+  if (!Number.isFinite(time)) throw new Error(`${where}的日期不合法:${value}`);
+  return time;
+}
+
+/** `YYYYMMDDHHMM`(北京时间)→ epoch 毫秒。 */
+function beijingMinuteOf(value: unknown, where: string): number {
+  if (typeof value !== 'string') throw new Error(`${where}的时间不合法:${String(value)}`);
+  const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(value);
+  if (match === null) throw new Error(`${where}的时间不合法:${value}`);
+  const [, year, month, day, hour, minute] = match;
+  const time = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:00+08:00`);
+  if (!Number.isFinite(time)) throw new Error(`${where}的时间不合法:${value}`);
+  return time;
+}
+
+/**
+ * 按开盘时间升序、同一时间只留最后一条。
+ *
+ * 分页/区间请求可能给出重复或乱序的同一根 K 线;留最后一条,因为正在形成的
+ * 蜡烛会变,旧的一份已经被新的一份取代。
+ * @param bars - 上游顺序可能乱、可能重复。
+ * @returns 新数组。
+ */
+export function normalizeBars(bars: readonly FeedBar[]): FeedBar[] {
+  const byTime = new Map<number, FeedBar>();
+  for (const bar of bars) byTime.set(bar.time, bar);
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+/**
+ * 解析日 / 周 / 月 K 线。
+ * @param payload - `fqkline/get` 的响应。
+ * @param symbol - 腾讯 symbol。
+ * @param period - `day` / `week` / `month`。
+ * @returns 升序、去重的 K 线。
+ */
+export function parseDaily(payload: unknown, symbol: string, period: TencentPeriod): FeedBar[] {
+  const { node } = nodeOfPayload(payload);
+  const rows = rowsOf(node, [`qfq${period}`, period], symbol, period);
+  return normalizeBars(rows.map((row, index) => {
+    const where = `腾讯第 ${index} 行`;
+    if (row.length < 6) throw new Error(`${where}不足 6 列`);
+    return {
+      time: utcDateOf(row[0], where),
+      open: numberOf(row[1], `${where}的 open`),
+      close: numberOf(row[2], `${where}的 close`),
+      high: numberOf(row[3], `${where}的 high`),
+      low: numberOf(row[4], `${where}的 low`),
+      volume: numberOf(row[5], `${where}的 volume`),
+    };
+  }));
+}
+
+/**
+ * 解析分钟 K 线。
+ * @param payload - `mkline` 的响应。
+ * @param symbol - 腾讯 symbol。
+ * @param minute - `m1` / `m5` / `m15` / `m30` / `m60`。
+ * @returns 升序、去重的 K 线。
+ */
+export function parseMinute(payload: unknown, symbol: string, minute: TencentMinute): FeedBar[] {
+  const { node } = nodeOfPayload(payload);
+  const rows = rowsOf(node, [minute], symbol, minute);
+  return normalizeBars(rows.map((row, index) => {
+    const where = `腾讯第 ${index} 行`;
+    if (row.length < 6) throw new Error(`${where}不足 6 列`);
+    return {
+      time: beijingMinuteOf(row[0], where),
+      open: numberOf(row[1], `${where}的 open`),
+      close: numberOf(row[2], `${where}的 close`),
+      high: numberOf(row[3], `${where}的 high`),
+      low: numberOf(row[4], `${where}的 low`),
+      volume: numberOf(row[5], `${where}的 volume`),
+    };
+  }));
+}
+
+/**
+ * 从响应本身认出周期并解析。
+ *
+ * `Venue.parse(payload)` 拿不到 query,而腾讯的响应 key 已经说明了它是日线还是
+ * 分钟线(`qfqday` / `day` / `m5`)。所以这里不需要第二个参数。
+ * @param payload - 任一腾讯 K 线响应。
+ * @returns 升序、去重的 K 线。
+ */
+export function parseTencent(payload: unknown): FeedBar[] {
+  const { symbol, node } = nodeOfPayload(payload);
+  for (const period of PERIODS) {
+    if (Array.isArray(node[`qfq${period}`]) || Array.isArray(node[period])) {
+      return parseDaily(payload, symbol, period);
+    }
+  }
+  for (const minute of MINUTES) {
+    if (Array.isArray(node[minute])) return parseMinute(payload, symbol, minute);
+  }
+  throw new Error(`腾讯 ${symbol} 的响应里没有数据或没有可识别的 K 线数组。`);
+}

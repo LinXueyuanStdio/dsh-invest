@@ -1,0 +1,7 @@
+# dsh-invest-provider-tencent:把腾讯 A 股 / 指数 K 线注册进核心的 investSources。
+#
+# 本包只有 host 半(没有浏览器半):它向核心的注册表登记一个 venue,
+# 图表/自选都经核心的 `/dsh-invest/data/:venue/bars` 取数。
+- insert:
+    - id: dsh-invest-provider-tencent
+      name: dsh-invest-provider-tencent
