@@ -1,0 +1,113 @@
+/**
+ * 标签条：纯展示，所有动作靠回调。
+ *
+ * 唯一值得单独钉住的是「关闭不能顺带切换」—— 一个冒泡就能让用户点 × 的时候
+ * 同时切到那张图，而那张图可能正是他要关掉的。
+ * @module tests/client/charts/tab-strip
+ */
+
+import { describe, expect, test, vi } from 'vitest';
+import { ChartsTabStrip } from '../../../src/client/components/charts-tab-strip.tsx';
+import type { ChartSummary } from '../../../src/shared/charts.ts';
+import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
+import { mount } from '../helpers/kit.ts';
+
+const t = (key: string, params?: Record<string, string | number>): string =>
+  interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
+
+/** 一条摘要。 */
+function chart(slug: string, symbol = 'BINANCE:BTCUSDT', extra: Partial<ChartSummary> = {}): ChartSummary {
+  return {
+    slug,
+    name: symbol.replace('BINANCE:', ''),
+    symbol,
+    timeframe: '60',
+    revision: 1,
+    updatedAt: 1,
+    source: 'file',
+    ...extra,
+  };
+}
+
+/** 默认 props。 */
+function props(charts: ChartSummary[], active: string | null = charts[0]?.slug ?? null) {
+  return {
+    t,
+    charts,
+    active,
+    onSelect: vi.fn(),
+    onClose: vi.fn(),
+    onCreate: vi.fn(),
+    onOpenMenu: vi.fn(),
+    menuOpen: false,
+  };
+}
+
+describe('ChartsTabStrip', () => {
+  test('按传入顺序渲染 tab，active 带 aria-selected', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT'), chart('b', 'BINANCE:ETHUSDT')], 'b')} />);
+    const tabs = view.queryAll('[role="tab"]');
+    expect(tabs.map((tab) => tab.getAttribute('data-slug'))).toEqual(['a', 'b']);
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('false');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(tabs[1]?.getAttribute('data-active')).toBe('true');
+    view.unmount();
+  });
+
+  test('点 tab 只回调 onSelect，不回调 onClose', () => {
+    const given = props([chart('a'), chart('b')]);
+    const view = mount(<ChartsTabStrip {...given} />);
+    view.queryAll('[role="tab"]')[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(given.onSelect).toHaveBeenCalledWith('b');
+    expect(given.onClose).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('点关闭只回调 onClose（不冒泡成切换）', () => {
+    const given = props([chart('a'), chart('b')]);
+    const view = mount(<ChartsTabStrip {...given} />);
+    const close = view.query('.dsh-invest-chart-tab-close');
+    expect(close?.getAttribute('aria-label')).toBe(t('chartTabs.closeTab', { name: 'BTCUSDT' }));
+    close?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(given.onClose).toHaveBeenCalledWith('a');
+    expect(given.onSelect).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('新建与菜单按钮各自回调，菜单按钮带 aria-expanded', () => {
+    const given = props([chart('a')]);
+    const view = mount(<ChartsTabStrip {...given} menuOpen />);
+    view.query('.dsh-invest-chart-tabs-new')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(given.onCreate).toHaveBeenCalledTimes(1);
+    expect(given.onOpenMenu).toHaveBeenCalledTimes(1);
+    expect(view.query('.dsh-invest-chart-tabs-menu')?.getAttribute('aria-expanded')).toBe('true');
+    expect(view.query('.dsh-invest-chart-tabs-menu')?.getAttribute('aria-label')).toBe(t('chartTabs.menu'));
+    view.unmount();
+  });
+
+  test('读不出来的图带 data-broken 与小圆点（不能静默消失）', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('bad', 'BINANCE:BTCUSDT', { broken: 'not-implemented' })])} />);
+    const tab = view.query('[role="tab"]');
+    expect(tab?.getAttribute('data-broken')).toBe('true');
+    expect(tab?.getAttribute('title')).toBe(t('chartTabs.broken'));
+    expect(view.query('.dsh-invest-chart-tab-dot')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('窄栏：meta 仍然渲染（可见性交给 CSS 容器查询，DOM 不分支）', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('a')])} />);
+    expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('BTCUSDT · 60');
+    view.unmount();
+  });
+
+  test('头像：ticker 首字母 + 同一标的稳定 tone', () => {
+    const first = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
+    const second = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
+    const avatar = first.query('.dsh-invest-chart-tab-avatar');
+    expect(avatar?.textContent).toBe('B');
+    expect(avatar?.getAttribute('data-tone')).toBe(second.query('.dsh-invest-chart-tab-avatar')?.getAttribute('data-tone'));
+    first.unmount();
+    second.unmount();
+  });
+});
