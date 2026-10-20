@@ -161,6 +161,9 @@ describe('交易页视觉与可访问性样式', () => {
       expect(STYLE_TEXT).toContain(`${selector}:focus-visible`);
     }
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-action:focus-visible\s*\{[^}]*outline:/);
+    // 环的宽度/颜色走宿主 token,不写死 2px 与品牌色。
+    expect(STYLE_TEXT).toContain('var(--dsw-focus-ring-width, 2px)');
+    expect(STYLE_TEXT).toContain('var(--dsw-focus-ring-color,');
   });
 
   test('Session 状态除文字外还有一个装饰圆点', () => {

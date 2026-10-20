@@ -11,7 +11,7 @@
 import { createElement } from 'react';
 import { describe, expect, test } from 'vitest';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
-import { DICT_EN, DICT_ZH, fallbackTranslate, interpolate } from '../../src/client/i18n.ts';
+import { DICT_EN, DICT_ZH, fallbackTranslate, interpolate, pluralKey } from '../../src/client/i18n.ts';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { TestLocale } from './helpers/harness.ts';
@@ -186,7 +186,10 @@ describe('交易页字典的 key 契约', () => {
   test('Task 12 的 key 两份字典都有', () => {
     const required = [
       'trading.breadcrumb',
-      'trading.runs.count',
+      'trading.runs.count.one',
+      'trading.runs.count.other',
+      'trading.strategy.runCount.one',
+      'trading.strategy.runCount.other',
       'trading.strategies.risk',
       'trading.runs.type',
       'trading.runs.account',
@@ -198,6 +201,10 @@ describe('交易页字典的 key 契约', () => {
       'trading.files.lastChange',
       'trading.files.description',
       'trading.order.pendingSubmitted',
+      'trading.trigger.kind.priceCross',
+      'trading.trigger.kind.pctChange',
+      'trading.trigger.direction.above',
+      'trading.trigger.direction.below',
     ];
     for (const key of required) {
       expect(DICT_EN[key as keyof typeof DICT_EN], key).toBeTruthy();
@@ -219,5 +226,26 @@ describe('交易页字典的 key 契约', () => {
     expect(DICT_EN['trading.order.risk.paused']).toContain('cannot place manual orders');
     expect(DICT_ZH['trading.order.risk.paused']).toContain('不能手动下单');
     expect(DICT_EN['trading.order.risk.paused']).not.toMatch(/paused[^.]*can place/i);
+  });
+});
+
+
+describe('复数 key', () => {
+  test('en/zh 的 1 与 2 各自走 one/other', () => {
+    expect(pluralKey('trading.runs.count', 1)).toBe('trading.runs.count.one');
+    expect(pluralKey('trading.runs.count', 0)).toBe('trading.runs.count.other');
+    expect(pluralKey('trading.runs.count', 2)).toBe('trading.runs.count.other');
+
+    const en = translate(DICT_EN);
+    expect(en(pluralKey('trading.runs.count', 1), { count: 1 })).toBe('1 run');
+    expect(en(pluralKey('trading.runs.count', 2), { count: 2 })).toBe('2 runs');
+    expect(en(pluralKey('trading.strategy.runCount', 1), { count: 1 })).toBe('1 run');
+    expect(en(pluralKey('trading.strategy.runCount', 2), { count: 2 })).toBe('2 runs');
+
+    const zh = translate(DICT_ZH);
+    expect(zh(pluralKey('trading.runs.count', 1), { count: 1 })).toBe('1 条 Run');
+    expect(zh(pluralKey('trading.runs.count', 2), { count: 2 })).toBe('2 条 Run');
+    expect(zh(pluralKey('trading.strategy.runCount', 1), { count: 1 })).toBe('1 个 Run');
+    expect(zh(pluralKey('trading.strategy.runCount', 2), { count: 2 })).toBe('2 个 Run');
   });
 });

@@ -171,6 +171,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           runId={view.runId}
           manualOrderOpen={manualOrderOpen}
           onManualOrderClose={closeManualOrder}
+          {...(locale === undefined ? {} : { locale })}
         />
       </div>
     );

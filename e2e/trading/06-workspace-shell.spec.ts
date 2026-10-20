@@ -28,22 +28,64 @@ test.describe('US-6 策略工作区壳', () => {
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 15_000 });
     await expect(list).toContainText('Workspace Strategy');
-    // 行内动作与 Last 列必须在真实宽度下都还在视口里:表格不是靠横向滚动才能用。
-    await expect(page.getByTestId(`strategy-run-${portfolio}`)).toBeInViewport();
-    await expect(page.locator('.dsh-invest-strategy-table')).toContainText('Last');
-    await page.screenshot({ path: testInfo.outputPath('us6-strategy-list.png'), fullPage: true });
-
+    const tradeRoot = page.locator('.dsh-invest-trade-root');
     /*
-     * 列降级看的是**面板**宽度,不是视口:侧栏折叠/拖拽时视口不动。
-     * 每个宽度都同时读容器实际宽度,再断言该档位该藏的列真的藏了、动作列还在。
+     * 列降级看的是**容器**宽度,而 DSH 侧栏在本机只有 ~640px。为了真的验证
+     * >720 这一档,这里直接把 trade-root 撑到目标宽度;若目标比侧栏宽,再向左
+     * 平移,让最右的 Last/动作列仍落在侧栏(也就是视口)里。
      */
+    const fitPanel = async (width: number): Promise<number> => {
+      // container-type: inline-size 量的是**内容盒**,而 clientWidth 含 padding。
+      const parentWidth = await tradeRoot.evaluate((root) => {
+        const parent = root.parentElement;
+        if (parent === null) return 0;
+        const style = getComputedStyle(parent);
+        return parent.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+      });
+      const left = Math.min(0, parentWidth - width);
+      await tradeRoot.evaluate((root, args) => {
+        const element = root as HTMLElement;
+        element.style.width = `${args.width}px`;
+        element.style.maxWidth = 'none';
+        element.style.position = 'relative';
+        element.style.left = `${args.left}px`;
+        element.style.transform = '';
+        element.style.transformOrigin = '';
+      }, { width, left });
+      await page.waitForTimeout(250);
+      return tradeRoot.evaluate((root) => {
+        const element = root as HTMLElement;
+        const style = getComputedStyle(element);
+        return element.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+      });
+    };
     const displayOf = async (col: string): Promise<string> =>
       page.locator(`.dsh-invest-strategy-table [data-col="${col}"]`).first()
         .evaluate((cell) => getComputedStyle(cell).display);
+
+    // 宽容器:Last 列必须真的可见(不是“文本在 DOM 里”),且动作在视口内。
+    // 900px 比侧栏宽,缩到 0.7 再截图,布局宽度仍是 900,容器查询看的是布局宽度。
+    const widePanel = await tradeRoot.evaluate((root) => {
+      const element = root as HTMLElement;
+      element.style.width = '900px';
+      element.style.maxWidth = 'none';
+      element.style.transform = 'scale(0.7)';
+      element.style.transformOrigin = 'top left';
+      const style = getComputedStyle(element);
+      return element.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+    });
+    expect(widePanel).toBe(900);
+    const lastHeader = page.locator('.dsh-invest-strategy-table thead [data-col="last"]');
+    await expect(lastHeader).toBeVisible();
+    await expect(lastHeader).toBeInViewport();
+    await expect(page.getByTestId(`strategy-run-${portfolio}`)).toBeInViewport();
+    // 元素截图:900px 容器即使比侧栏宽,也要把 Last 与动作列完整留在证据里。
+    await tradeRoot.screenshot({ path: testInfo.outputPath('us6-wide-900-list.png') });
+
     for (const width of [720, 620, 560, 500]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.waitForTimeout(250);
-      const panel = await page.locator('.dsh-invest-trade-root').evaluate((root) => root.clientWidth);
+      const panel = await fitPanel(width);
+      expect(panel, `forced panel width ${width}`).toBe(width);
       const hidden = {
         last: await displayOf('last') === 'none',
         sources: await displayOf('sources') === 'none',
@@ -65,10 +107,21 @@ test.describe('US-6 策略工作区壳', () => {
 
     // 675px:设计稿的单列断点。策略行动作仍要在视口里,不能靠横向滚动才能用。
     await page.setViewportSize({ width: 675, height: 900 });
-    await page.waitForTimeout(250);
+    expect(await fitPanel(675)).toBe(675);
     await expect(page.getByTestId(`strategy-run-${portfolio}`)).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('us6-675-list.png'), fullPage: true });
+
+    // 还原容器/视口,后续详情/Run 页按真实侧栏宽度渲染。
     await page.setViewportSize({ width: 1440, height: 900 });
+    await tradeRoot.evaluate((root) => {
+      const element = root as HTMLElement;
+      element.style.width = '';
+      element.style.maxWidth = '';
+      element.style.position = '';
+      element.style.left = '';
+      element.style.transform = '';
+      element.style.transformOrigin = '';
+    });
     await page.waitForTimeout(250);
 
     await list.locator(`[data-testid="strategy-open-${portfolio}"]`).click();

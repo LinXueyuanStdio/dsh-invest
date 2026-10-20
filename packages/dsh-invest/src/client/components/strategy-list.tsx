@@ -14,7 +14,7 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { ChevronRight, Play, RefreshCw, Search } from 'lucide-react';
 import type { RunSummary } from '../../shared/trading/index.ts';
-import type { Translate } from '../i18n.ts';
+import { pluralKey, type Translate } from '../i18n.ts';
 import { durationOf, formatDate, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { StatusPill } from './status-pill.tsx';
@@ -179,7 +179,7 @@ function FragmentRow({ t, strategy, isOpen, riskLabel: risk, locale, summaries, 
                 <button type="button" className="dsh-invest-strategy-link" data-testid={`strategy-open-${strategy.id}`} onClick={() => { onOpenStrategy(strategy.id); }}>{strategy.name}</button>
                 <StatusPill status={strategy.status} label={t(`trading.run.status.${strategy.status}`)} />
               </span>
-              <small>{strategy.slug} · {t('trading.runs.count', { count: strategy.runs.length })}</small>
+              <small>{strategy.slug} · {t(pluralKey('trading.runs.count', strategy.runs.length), { count: strategy.runs.length })}</small>
             </span>
           </div>
         </td>

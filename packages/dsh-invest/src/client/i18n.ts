@@ -43,6 +43,20 @@ export function interpolate(template: string, params?: Record<string, string | n
 }
 
 /**
+ * 选复数分支 key。
+ *
+ * en 与 zh 的 `one` 都只覆盖 1,其余(含 0)走 `other`。字典必须同时提供
+ * `<key>.one` 与 `<key>.other`,否则缺的那条会在回退链里原样显示 key ——
+ * 这也是为什么调用点只传根 key,由这里决定后缀。
+ * @param key - 复数文案的根 key。
+ * @param count - 决定 one/other 的数量。
+ * @returns 带 `.one` 或 `.other` 后缀的 key。
+ */
+export function pluralKey(key: string, count: number): string {
+  return count === 1 ? `${key}.one` : `${key}.other`;
+}
+
+/**
  * 没有语言服务时的翻译:走默认语言字典,并保留同一套插值语法。
  *
  * 为什么要有它:语言服务走延迟注入(见 `index.ts`),一个没有装
