@@ -1,0 +1,342 @@
+/**
+ * 图库门面：一个工作区里的多张图、它们共用的索引，以及「第一次取用」时的迁移。
+ *
+ * ## 为什么所有公开方法都先 `ensure()`
+ *
+ * 迁移不能挂在某条 HTTP 路由上：`backtest.run` 是 host 侧工具，agent 可以在**没人
+ * 打开过界面**的工作区里先跑一次回测；挂在 `GET /charts` 上会让那个工作区的旧图
+ * 永远不迁。所以入口只有这里一个，`ensure()` 记一次结果，后续调用是等同一个 promise。
+ *
+ * ## 为什么每个 slug 一个 `DocumentStore`
+ *
+ * 同一份 `chart.json` 上的内存文档、写队列与 CAS 必须落在同一个实例上（与单图时代
+ * `documentsByRoot` 的理由逐字相同）；不同 slug 之间则必须互不相通 —— 那正是
+ * 「A 图的布局写进 B 图」这条反目标的防线。
+ *
+ * @module dsh-invest/host/charts/store
+ */
+
+import { access, mkdir, readdir, rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import type {
+  ChartDocument,
+  ChartOrigin,
+} from '../../shared/document.ts';
+import { DEFAULT_CHART_DOCUMENT } from '../../shared/document.ts';
+import { createDocumentStore, type DocumentStore } from '../document/index.ts';
+import type { CommitResult } from '../document/store.ts';
+import { parseDocument } from '../document/shape.ts';
+import { readIndex, writeIndex, type ChartIndex } from './index-store.ts';
+import { chartsRoot, migrateLegacy, type Migration } from './migrate.ts';
+import { chartDir, isValidSlug, slugify, uniqueSlug } from './slug.ts';
+
+/** 列表里一张图的摘要。`broken` 的图也必须在列表里（否则用户看不见也删不掉）。 */
+export interface ChartSummary {
+  slug: string;
+  name: string;
+  symbol: string;
+  timeframe: string;
+  revision: number;
+  /** `chart.json` 的 mtime（epoch ms）；读不到时 0。 */
+  updatedAt: number;
+  source: 'file' | 'backup' | 'default';
+  /** 这份文件读不出来时的可读原因。 */
+  broken?: string;
+}
+
+/** 一次列表的结果。 */
+export interface ChartsList {
+  charts: ChartSummary[];
+  open: string[];
+  active: string | null;
+  /** 本次（且仅本次）取用触发了旧文件迁移。 */
+  migrated?: Migration;
+}
+
+/** 新建一张图的入参；给了 `document` 就是「导入」。 */
+export interface CreateChartInput {
+  name?: string;
+  document?: ChartDocument;
+  origin?: ChartOrigin;
+}
+
+/** 图库里可以直接拒绝的业务失败（路由据此给 400/409，而不是 500）。 */
+export class ChartsError extends Error {
+  readonly code: 'bad-args' | 'not-implemented';
+
+  constructor(code: 'bad-args' | 'not-implemented', message: string) {
+    super(message);
+    this.name = 'ChartsError';
+    this.code = code;
+  }
+}
+
+/** 图库门面。 */
+export interface ChartsStore {
+  /** 迁移 + 首次建默认图；幂等。 */
+  ensure(): Promise<void>;
+  list(): Promise<ChartsList>;
+  create(input?: CreateChartInput): Promise<{ slug: string }>;
+  /** 取一张图的文档存储；slug 非法或目录不存在时 undefined（路由据此 404）。 */
+  open(slug: string): Promise<DocumentStore | undefined>;
+  rename(slug: string, name: string): Promise<{ name: string } | undefined>;
+  /** 把图搬进回收站；目录本来就不在时 false。 */
+  remove(slug: string): Promise<boolean>;
+  setActive(input: { active: string | null; open?: readonly string[] }): Promise<ChartIndex>;
+}
+
+/** 文件/目录是否存在。 */
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 回收站目录名：ISO 时间里的 `:`/`.` 换成 `-`，Windows 也能用。 */
+function stamp(): string {
+  return new Date().toISOString().replace(/[:.]/g, '-');
+}
+
+/**
+ * 造一个图库。
+ * @param options - 工作区根与告警出口。
+ * @returns 图库门面。
+ */
+export function createChartsStore(options: {
+  root: string;
+  warn?: (message: string) => void;
+}): ChartsStore {
+  const root = chartsRoot(options.root);
+  const indexFile = join(root, 'index.json');
+  /** 按 `chart.json` 的绝对路径缓存：同一份文件的 CAS 不分裂。 */
+  const documents = new Map<string, DocumentStore>();
+  let ensuring: Promise<void> | undefined;
+  let pendingMigration: Migration | undefined;
+
+  /** 目录下可寻址的图（点开头跳过，非法 slug 跳过）。 */
+  const slugs = async (): Promise<string[]> => {
+    try {
+      const entries = await readdir(root, { withFileTypes: true });
+      return entries
+        .filter((entry) => entry.isDirectory() && isValidSlug(entry.name))
+        .map((entry) => entry.name)
+        .sort();
+    } catch {
+      return [];
+    }
+  };
+
+  /** 一个 slug 的文档存储（调用方保证 slug 合法）。 */
+  const storeFor = (slug: string): DocumentStore => {
+    const dir = chartDir(root, slug);
+    if (dir === undefined) throw new ChartsError('bad-args', `非法 slug：${slug}`);
+    const file = join(dir, 'chart.json');
+    let store = documents.get(file);
+    if (store === undefined) {
+      store = createDocumentStore({ file });
+      documents.set(file, store);
+    }
+    return store;
+  };
+
+  /** 当前索引；没有就按「全部打开、第一张 active」派生（**不写盘**）。 */
+  const currentIndex = async (existing: readonly string[]): Promise<ChartIndex> => {
+    const index = await readIndex(indexFile);
+    if (index === undefined) {
+      return { schemaVersion: 1, open: [...existing], active: existing[0] ?? null };
+    }
+    const open = index.open.filter((slug) => existing.includes(slug));
+    return {
+      schemaVersion: 1,
+      open,
+      active: index.active !== null && open.includes(index.active) ? index.active : null,
+    };
+  };
+
+  /** 一次摘要：读不出来也要给出一行（`broken`），不能让图从界面上消失。 */
+  const summarize = async (slug: string): Promise<ChartSummary> => {
+    const file = join(root, slug, 'chart.json');
+    let updatedAt = 0;
+    try {
+      updatedAt = (await stat(file)).mtimeMs;
+    } catch {
+      /* 缺文件时 0：不阻止它出现在列表里 */
+    }
+    const base: ChartSummary = {
+      slug,
+      name: slug,
+      symbol: '',
+      timeframe: '',
+      revision: 0,
+      updatedAt,
+      source: 'default',
+    };
+    try {
+      const loaded = await storeFor(slug).load();
+      if (!loaded.ok) return { ...base, broken: loaded.code };
+      return {
+        slug,
+        name: loaded.doc.name ?? loaded.doc.symbol,
+        symbol: loaded.doc.symbol,
+        timeframe: loaded.doc.timeframe,
+        revision: loaded.doc.revision,
+        updatedAt,
+        source: loaded.source,
+      };
+    } catch {
+      return { ...base, broken: 'io-error' };
+    }
+  };
+
+  const createInternal = async (input?: CreateChartInput): Promise<{ slug: string }> => {
+    const source = input?.document;
+    let doc: ChartDocument = DEFAULT_CHART_DOCUMENT;
+    if (source !== undefined) {
+      // 导入的文档同样是**用户数据**：形状不对/版本不认识时宁可拒绝，也不要在磁盘上
+      // 留一张每次打开都降级的图。所以校验发生在任何 mkdir 之前。
+      const parsed = parseDocument(source);
+      if (!parsed.ok) {
+        throw new ChartsError(
+          parsed.code === 'not-implemented' ? 'not-implemented' : 'bad-args',
+          parsed.message,
+        );
+      }
+      doc = parsed.doc;
+    }
+    const existing = await slugs();
+    const name = input?.name ?? doc.name;
+    const base = slugify(name ?? '') || slugify(`${doc.symbol} ${doc.timeframe}`);
+    const slug = uniqueSlug(base, existing);
+    const store = storeFor(slug);
+    const current = await store.load();
+    if (!current.ok) throw new ChartsError('not-implemented', current.message);
+    const origin = input?.origin ?? doc.origin;
+    const result = await store.commit({
+      ...doc,
+      ...(name === undefined ? {} : { name }),
+      ...(origin === undefined ? {} : { origin }),
+    }, current.doc.revision);
+    if (!result.ok) {
+      throw new ChartsError('bad-args', 'message' in result ? result.message : result.code);
+    }
+    const index = await currentIndex(await slugs());
+    await writeIndex(indexFile, {
+      schemaVersion: 1,
+      open: index.open.includes(slug) ? index.open : [...index.open, slug],
+      active: slug,
+    });
+    return { slug };
+  };
+
+  /** `open` 的实体：先 ensure，再判 slug 与目录（导出给 rename 复用，避免 `this`）。 */
+  const openOf = async (slug: string): Promise<DocumentStore | undefined> => {
+    await ensure();
+    const dir = chartDir(root, slug);
+    if (dir === undefined) return undefined;
+    if (!(await exists(dir))) return undefined;
+    return storeFor(slug);
+  };
+
+  const ensure = (): Promise<void> => {
+    if (ensuring === undefined) {
+      ensuring = (async () => {
+        const migrated = await migrateLegacy({
+          root: options.root,
+          ...(options.warn === undefined ? {} : { warn: options.warn }),
+        });
+        if (migrated !== undefined) pendingMigration = migrated;
+        // 迁移之后仍然一张图都没有，才是「第一次用这个工作区」。
+        if ((await slugs()).length === 0) await createInternal();
+      })();
+      // 失败不要被 memo 住：磁盘临时不可用时，下一次请求应该能重试。
+      ensuring.catch(() => { ensuring = undefined; });
+    }
+    return ensuring;
+  };
+
+  return {
+    ensure,
+
+    async list() {
+      await ensure();
+      const existing = await slugs();
+      const index = await currentIndex(existing);
+      const summaries = await Promise.all(existing.map(async (slug) => summarize(slug)));
+      const bySlug = new Map(summaries.map((summary) => [summary.slug, summary]));
+      const open = index.open;
+      const ordered = [
+        ...open.map((slug) => bySlug.get(slug)).filter((one): one is ChartSummary => one !== undefined),
+        ...summaries
+          .filter((summary) => !open.includes(summary.slug))
+          .sort((left, right) => right.updatedAt - left.updatedAt),
+      ];
+      const migrated = pendingMigration;
+      pendingMigration = undefined;
+      return {
+        charts: ordered,
+        open,
+        active: index.active,
+        ...(migrated === undefined ? {} : { migrated }),
+      };
+    },
+
+    async create(input) {
+      await ensure();
+      return createInternal(input);
+    },
+
+    open: openOf,
+
+    async rename(slug, name) {
+      const store = await openOf(slug);
+      if (store === undefined) return undefined;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const loaded = await store.load();
+        if (!loaded.ok) throw new ChartsError('not-implemented', loaded.message);
+        const result: CommitResult = await store.commit({ name }, loaded.doc.revision);
+        if (result.ok) return { name };
+        if (result.code !== 'stale-revision') {
+          throw new ChartsError('bad-args', 'message' in result ? result.message : '提交失败');
+        }
+      }
+      throw new ChartsError('bad-args', '改名一直被别的写入推进，稍后重试');
+    },
+
+    async remove(slug) {
+      await ensure();
+      const dir = chartDir(root, slug);
+      if (dir === undefined || !(await exists(dir))) return false;
+      const trash = join(root, '.trash', `${slug}-${stamp()}`);
+      await mkdir(join(root, '.trash'), { recursive: true });
+      await rename(dir, trash);
+      const existing = await slugs();
+      const index = await currentIndex(existing);
+      await writeIndex(indexFile, {
+        schemaVersion: 1,
+        open: index.open.filter((one) => one !== slug),
+        active: index.active === slug ? null : index.active,
+      });
+      return true;
+    },
+
+    async setActive(input) {
+      await ensure();
+      const existing = await slugs();
+      const index = await currentIndex(existing);
+      const requested = input.open ?? index.open;
+      const open: string[] = [];
+      for (const slug of requested) {
+        if (!existing.includes(slug) || open.includes(slug)) continue;
+        open.push(slug);
+      }
+      const active = input.active !== null && open.includes(input.active) ? input.active : null;
+      const next: ChartIndex = { schemaVersion: 1, open, active };
+      await writeIndex(indexFile, next);
+      return next;
+    },
+  };
+}
+
