@@ -25,7 +25,11 @@ beforeEach(async () => {
   });
   registry = createActionRegistry();
   dispose = registerSettingsActions(registry, runtime, {
+    // 两条插件源：一条带资产类别/市场类型，一条不带（缺字段时不该被伪造）。
     pluginSources: () => [{
+      id: 'plugin-bare', label: 'Plugin Bare', description: 'b', builtin: false,
+      dynamicScreen: false, order: 100,
+    }, {
       id: 'plugin-x', label: 'Plugin X', description: 'x', builtin: false,
       dynamicScreen: false, assetClass: 'equity', marketType: 'spot', order: 99,
     }],
@@ -98,12 +102,43 @@ describe('settings actions', () => {
     expect((result as { result: { current: string } }).result.current).toBe('0.0.0-test');
   });
 
+  it('没有任何会话线索时也能读（落到运行时自己的解析）', async () => {
+    // 工具可以被非会话调用方触发（旧客户端、诊断）：不该因为缺 cwd 就失败。
+    await expect(broker.dispatch('settings.get', {}, {})).resolves.toMatchObject({ ok: true });
+  });
+
+  it('带上会话线索时也传给设置运行时（按会话解析工作区）', async () => {
+    // 这条不是覆盖数字：`sessionId` 是宿主解析工作区的第二条线索，
+    // 只测 cwd 会让「同一个 cwd、不同会话」那条路永远没人走过。
+    await expect(broker.dispatch('settings.get', {}, { cwd: root, sessionId: 's1' })).resolves.toMatchObject({ ok: true });
+  });
+
+  it('没有插件数据源时只列内置的，且缺字段不伪造', async () => {
+    const local = createActionRegistry();
+    const off = registerSettingsActions(local, runtime);
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    try {
+      const listed = await localBroker.dispatch('source.list', {}, {});
+      if (!listed.ok) throw new Error(listed.message);
+      const list = listed.result as Array<Record<string, unknown>>;
+      expect(list.every((item) => item['builtin'] === true)).toBe(true);
+      expect(list.every((item) => !('marketType' in item) || typeof item['marketType'] === 'string')).toBe(true);
+    } finally {
+      off();
+    }
+  });
+
   it('列数据源：内置在前、插件在后', async () => {
     const result = await broker.dispatch('source.list', {}, {});
     if (!result.ok) throw new Error(result.message);
     const list = result.result as Array<{ id: string; builtin: boolean }>;
     expect(list.length).toBeGreaterThan(1);
     expect(list[0]?.builtin).toBe(true);
-    expect(list.at(-1)).toMatchObject({ id: 'plugin-x', builtin: false });
+    expect(list.find((item) => item.id === 'plugin-x')).toMatchObject({ builtin: false, assetClass: 'equity' });
+    // 缺 assetClass / marketType 的源不补假值。
+    const bare = list.find((item) => item.id === 'plugin-bare') as unknown as Record<string, unknown>;
+    expect(bare).toBeDefined();
+    expect('assetClass' in bare).toBe(false);
+    expect('marketType' in bare).toBe(false);
   });
 });
