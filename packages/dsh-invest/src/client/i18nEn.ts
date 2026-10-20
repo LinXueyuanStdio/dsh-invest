@@ -720,6 +720,9 @@ export const DICT_EN = {
   'chart.trading.noOrders': 'No open orders.',
   'chart.trading.noTrades': 'No trades yet.',
   'chart.trading.noPortfolios': 'No portfolios yet.',
+  'chart.trading.column.id': 'ID',
+  'chart.trading.column.type': 'Type',
+  'chart.trading.column.order': 'Order',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',

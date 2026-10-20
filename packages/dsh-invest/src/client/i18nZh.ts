@@ -656,6 +656,9 @@ export const DICT_ZH = {
   'chart.trading.noOrders': '当前没有挂单。',
   'chart.trading.noTrades': '还没有交易记录。',
   'chart.trading.noPortfolios': '还没有投资组合。',
+  'chart.trading.column.id': 'ID',
+  'chart.trading.column.type': '类型',
+  'chart.trading.column.order': '订单',
 
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',

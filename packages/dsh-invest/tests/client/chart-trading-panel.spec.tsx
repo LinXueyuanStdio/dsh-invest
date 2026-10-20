@@ -110,6 +110,26 @@ describe('ChartTradingPanel', () => {
     view.unmount();
   });
 
+  test('table headers come from the dictionary instead of hardcoded English', async () => {
+    const api = fakeApi({
+      state: state([account('a1', 'Paper')]),
+      positions: [position],
+      orders: [{ id: 'o1', symbol: 'BTCUSDT', side: 'BUY', status: 'NEW' }],
+      triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }],
+      records: [{ type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } }],
+    });
+    const { view } = render(api);
+    await flush(() => {});
+    const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
+    for (const id of ['positions', 'orders', 'algos', 'trades', 'orderHistory', 'portfolios'] as const) {
+      await flush(() => { tabs(id).click(); });
+      const headers = view.queryAll('.dsh-invest-chart-trading-table th').map((cell) => cell.textContent ?? '');
+      // 替身 t 原样返回 key:任何写死的英文都会以普通单词出现在这里。
+      expect(headers.every((text) => text === '' || text.startsWith('trading.') || text.startsWith('chart.')), `tab=${id}: ${headers.join(',')}`).toBe(true);
+    }
+    view.unmount();
+  });
+
   test('shows the run/empty states when the account has no run or data', async () => {
     const api = fakeApi({ state: state([account('a1', 'Paper')], []), positions: [], orders: [], triggers: [], records: [] });
     const { view } = render(api);

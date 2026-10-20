@@ -163,7 +163,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
       if (positions.length === 0) return <Empty>{t('trading.positions.empty')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
-          <thead><tr><th>{t('trading.order.instrument')}</th><th>Qty</th><th>Avg</th><th>Mark</th><th>Notional</th></tr></thead>
+          <thead><tr><th>{t('trading.order.instrument')}</th><th>{t('trading.qty')}</th><th>{t('trading.avgPrice')}</th><th>{t('trading.markPrice')}</th><th>{t('trading.notional')}</th></tr></thead>
           <tbody>{positions.map((position) => (
             <tr key={position.instrumentId}>
               <td>{position.instrumentId}</td><td>{position.qty}</td><td>{position.avgPrice}</td><td>{position.markPrice}</td><td>{position.notional.toFixed(2)}</td>
@@ -177,7 +177,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
       if (orders.length === 0) return <Empty>{t('chart.trading.noOrders')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
-          <thead><tr><th>ID</th><th>Symbol</th><th>Side</th><th>Status</th></tr></thead>
+          <thead><tr><th>{t('chart.trading.column.id')}</th><th>{t('trading.instrument')}</th><th>{t('trading.side')}</th><th>{t('trading.run.status')}</th></tr></thead>
           <tbody>{orders.map((order, index) => (
             <tr key={`${field(order, 'id') || index}`}><td>{field(order, 'id') || '—'}</td><td>{field(order, 'symbol') || field(order, 'instrumentId') || '—'}</td><td>{field(order, 'side') || '—'}</td><td>{field(order, 'status') || 'open'}</td></tr>
           ))}</tbody>
@@ -189,7 +189,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
       if (triggers.length === 0) return <Empty>{t('trading.trigger.empty')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
-          <thead><tr><th>Kind</th><th>{t('trading.order.instrument')}</th><th>Threshold</th><th>Direction</th></tr></thead>
+          <thead><tr><th>{t('trading.trigger.kind')}</th><th>{t('trading.order.instrument')}</th><th>{t('trading.trigger.threshold')}</th><th>{t('trading.trigger.direction')}</th></tr></thead>
           <tbody>{triggers.map((trigger) => (
             <tr key={trigger.id}><td>{trigger.kind}</td><td>{trigger.instrumentId}</td><td>{trigger.threshold}</td><td>{trigger.direction ?? '—'}</td></tr>
           ))}</tbody>
@@ -213,7 +213,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
     if (visible.length === 0) return <Empty>{t('chart.trading.noTrades')}</Empty>;
     return (
       <table className="dsh-invest-chart-trading-table">
-        <thead><tr><th>Type</th><th>Order</th><th>Symbol</th></tr></thead>
+        <thead><tr><th>{t('chart.trading.column.type')}</th><th>{t('chart.trading.column.order')}</th><th>{t('trading.instrument')}</th></tr></thead>
         <tbody>{visible.map((record, index) => {
           const intent = obj(record['intent']);
           const fill = obj(record['fill']);
