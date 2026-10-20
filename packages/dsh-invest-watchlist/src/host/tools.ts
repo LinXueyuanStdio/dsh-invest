@@ -254,7 +254,7 @@ export function createWatchlistTools(service: WatchlistHostService): WatchlistTo
             type: 'object',
             required: ['instrumentId', 'groupId'],
             properties: {
-              instrumentId: { type: 'string', description: '标的 id,例如 cn:600519' },
+              instrumentId: { type: 'string', description: '标的 id,例如 binance:BTCUSDT 或 tencent:600519' },
               groupId: { type: 'string', description: '目标分组 id(从 watchlist_list 的分组里选)' },
               note: { type: 'string' },
               tags: { type: 'array', items: { type: 'string' } },

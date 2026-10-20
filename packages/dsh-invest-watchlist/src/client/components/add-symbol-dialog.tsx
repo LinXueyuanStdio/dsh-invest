@@ -14,6 +14,7 @@ import type { WatchlistApi, WatchlistScopeKind } from '../api.ts';
 import type { Translate } from '../i18n.ts';
 import { formatPrice, sparkDataUri } from '../grid.ts';
 import { CRYPTO_ICON_SVG } from '../crypto-icons.ts';
+import { manualInstrumentOf } from '../manual.ts';
 
 /** 一个可添加的标的。 */
 interface CatalogSymbol {
@@ -153,6 +154,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   const [focused, setFocused] = useState<string>('BTCUSDT');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
+  const [manual, setManual] = useState('');
+  const [manualError, setManualError] = useState<string | undefined>(undefined);
   const requested = useRef<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -295,6 +298,30 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     if (ok) props.onClose();
   };
 
+  /**
+   * 手动输入一行直接加入当前分组。
+   *
+   * 不关弹窗:用户经常一次加几只。失败**不**清空输入,用户可以就地改一个字符重试。
+   */
+  const addManual = async (): Promise<void> => {
+    const instrumentId = manualInstrumentOf(manual);
+    if (instrumentId === undefined) {
+      setManualError(t('add.manualInvalid'));
+      return;
+    }
+    if (props.groupId === undefined) {
+      setManualError(t('add.manualNoGroup'));
+      return;
+    }
+    const ok = await props.onAdd([{ instrumentId, groupId: props.groupId }]);
+    if (!ok) {
+      setManualError(t('add.manualFailed'));
+      return;
+    }
+    setManual('');
+    setManualError(undefined);
+  };
+
   const tabItems: Array<[string, string]> = [
     ['all', t('add.tabAll')],
     ['stocks', t('add.tabStocks')],
@@ -327,6 +354,36 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
           />
           <span className="dsh-invest-watchlist-add-results">{t('add.results', { n: filtered.length })}</span>
         </header>
+
+        <div className="dsh-invest-watchlist-add-manual">
+          <input
+            data-testid="batch-manual-input"
+            value={manual}
+            placeholder={t('add.manualPlaceholder')}
+            aria-label={t('add.manualPlaceholder')}
+            spellCheck={false}
+            onChange={(event) => {
+              setManual(event.target.value);
+              setManualError(undefined);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              void addManual();
+            }}
+          />
+          <button
+            type="button"
+            data-testid="batch-manual-add"
+            className="dsh-invest-watchlist-add-manual-action"
+            onClick={() => { void addManual(); }}
+          >
+            {t('add.manualAction')}
+          </button>
+        </div>
+        {manualError === undefined ? null : (
+          <p className="dsh-invest-watchlist-add-manual-error" role="alert">{manualError}</p>
+        )}
 
         <div className="dsh-invest-watchlist-add-tabs">
           <button

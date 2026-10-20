@@ -2144,6 +2144,42 @@ describe('表格样式契约', () => {
 
 
 describe('批量加入', () => {
+  it('手动输入 tencent:600519 直接加入当前分组', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const input = document.querySelector('[data-testid="batch-manual-input"]');
+    expect(input).not.toBeNull();
+    await typeInto(input!, 'tencent:600519');
+    await click(document.querySelector('[data-testid="batch-manual-add"]'));
+    await flush(async () => { await Promise.resolve(); });
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({
+      ops: [{ kind: 'add', items: [{ instrumentId: 'tencent:600519', groupId: 'g1' }] }],
+    });
+    // 弹窗不关:用户可以接着加下一只。
+    expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('裸 A 股代码默认走 tencent', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, '600519');
+    await click(document.querySelector('[data-testid="batch-manual-add"]'));
+    await flush(async () => { await Promise.resolve(); });
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({
+      ops: [{ kind: 'add', items: [{ instrumentId: 'tencent:600519', groupId: 'g1' }] }],
+    });
+    view.unmount();
+  });
+
   it('+ 打开多选器,一次 PUT 加入多个市场', async () => {
     const fake = makeFetch();
     const { view, onNotify } = render();

@@ -4,9 +4,10 @@
  * ## 只映射宿主真能报价的交易所
  *
  * 映射是**精确**的:BINANCE / COINBASE / HYPERLIQUID / FX 四个前缀换成宿主的
- * venue id,ticker 统一大写。别的交易所(如 `NASDAQ:AAPL`)不是一个「暂时取不到
- * 行情」的标的,而是一个宿主根本没有的 venue —— 放进去只会在表里留一行永远空白的
- * 价格。所以它按跳过处理,由界面把数量报给用户。
+ * venue id,ticker 统一大写;A 股的 SSE / SZSE / BSE 都映射到 `tencent`(它们的
+ * 代码本身已经带了 sh/sz/bj 的语义)。别的交易所(如 `NASDAQ:AAPL`)不是一个
+ * 「暂时取不到行情」的标的,而是一个宿主根本没有的 venue —— 放进去只会在表里留
+ * 一行永远空白的价格。所以它按跳过处理,由界面把数量报给用户。
  *
  * ## skipped 的语义
  *
@@ -42,6 +43,10 @@ const VENUES: Readonly<Record<string, string>> = Object.freeze({
   COINBASE: 'coinbase',
   HYPERLIQUID: 'hyperliquid',
   FX: 'fx',
+  // TradingView 的 A 股交易所前缀;腾讯的 symbol 由 ticker 前缀/首位数字决定。
+  SSE: 'tencent',
+  SZSE: 'tencent',
+  BSE: 'tencent',
 });
 
 /**
