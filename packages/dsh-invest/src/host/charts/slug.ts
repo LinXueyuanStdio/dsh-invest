@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /** 这些名字被 `charts/index.json` 与 `PUT /charts/active` 占着，不能分配给图。 */
-export const RESERVED_SLUGS: readonly string[] = ['active', 'index'];
+export const RESERVED_SLUGS: readonly string[] = ['active', 'index', 'explore'];
 
 /** 单个 slug 的长度上限（含重名后缀）。 */
 const MAX_LENGTH = 64;

@@ -241,6 +241,7 @@ describe('方法门与 404', () => {
       `PATCH ${ROUTE_PREFIX}/charts/:slug`,
       `DELETE ${ROUTE_PREFIX}/charts/:slug`,
       `PUT ${ROUTE_PREFIX}/charts/active`,
+      `GET ${ROUTE_PREFIX}/charts/explore`,
       `GET ${ROUTE_PREFIX}/settings`,
       `PUT ${ROUTE_PREFIX}/settings`,
       `GET ${ROUTE_PREFIX}/watchlist`,

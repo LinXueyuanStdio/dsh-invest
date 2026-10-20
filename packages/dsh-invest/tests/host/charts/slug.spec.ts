@@ -44,6 +44,8 @@ describe('isValidSlug', () => {
   test('保留名不合法（会和 /charts/active、index.json 抢位置）', () => {
     expect(isValidSlug('active')).toBe(false);
     expect(isValidSlug('index')).toBe(false);
+    // /charts/explore 是云端布局的入口，不能被一张叫 explore 的图抢走。
+    expect(isValidSlug('explore')).toBe(false);
     expect(RESERVED_SLUGS).toContain('active');
     expect(RESERVED_SLUGS).toContain('index');
   });

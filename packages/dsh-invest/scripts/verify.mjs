@@ -222,7 +222,7 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 18,
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 19,
   '404 响应里列出可用路由(含 /chart、/charts、/settings、watchlist、update-check 与行情路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );
@@ -235,9 +235,9 @@ check(
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
-  json(missing)?.error?.routes?.includes('GET /dsh-invest/chart')
-    && json(missing)?.error?.routes?.includes('POST /dsh-invest/chart'),
-  '路由清单里点名 GET/POST /dsh-invest/chart',
+  json(missing)?.error?.routes?.some((route) => route.startsWith('GET /dsh-invest/chart'))
+    && json(missing)?.error?.routes?.some((route) => route.startsWith('POST /dsh-invest/chart')),
+  '路由清单里点名 GET/POST /dsh-invest/chart（过渡期别名）',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -379,9 +379,9 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 一条是交易动作,一条是回测动作,一条是最后那条清理链;顺序就是 apply 里的注册顺序。
-  check(cleanups.length === 3 && typeof cleanups[0] === 'function',
-    'apply 登记了清理函数(交易动作 + 回测动作 + 路由那条)', String(cleanups.length));
+  // 四条 effect:交易动作、设置动作、回测动作、最后那条清理链。
+  check(cleanups.length === 4 && typeof cleanups[0] === 'function',
+    'apply 登记了清理函数(交易/设置/回测动作 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
@@ -418,7 +418,7 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
     // apply 刚返回时,工作区里不该有 `.dsh-invest`:目录是第一次请求建的。
     let createdEarly = true;
     try {
-      await readFile(join(workspace, '.dsh-invest', 'chart.json'), 'utf8');
+      await readFile(join(workspace, '.dsh-invest', 'charts', 'binance-btcusdt-60', 'chart.json'), 'utf8');
     } catch {
       createdEarly = false;
     }
@@ -426,10 +426,11 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
 
     const first = await callAsync(registered[0].handler, { url: '/chart' });
     check(first.statusCode === 200, '经 apply 的 GET /chart → 200', String(first.statusCode));
-    check(json(first)?.revision === 0, 'GET /chart 首次回 revision 0', String(json(first)?.revision));
-    check(json(first)?.source === 'default', 'GET /chart 首次的 source 是 default',
+    // 图库第一次取用会建一张默认图；create 的那次提交把它写成 revision 1。
+    check(json(first)?.revision === 1, 'GET /chart 首次回 revision 1', String(json(first)?.revision));
+    check(json(first)?.source === 'file', 'GET /chart 首次的 source 是 file(默认图已落盘)',
       String(json(first)?.source));
-    const onDisk = JSON.parse(await readFile(join(workspace, '.dsh-invest', 'chart.json'), 'utf8'));
+    const onDisk = JSON.parse(await readFile(join(workspace, '.dsh-invest', 'charts', 'binance-btcusdt-60', 'chart.json'), 'utf8'));
     check(
       onDisk?.schemaVersion === 1 && onDisk?.symbol === 'BINANCE:BTCUSDT' && onDisk?.timeframe === '60',
       '默认文档落盘(schemaVersion 1 / BTCUSDT / 60)',
@@ -487,8 +488,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
       return { dispose() {} };
     },
   });
-  // 交易动作 + 回测动作 + 路由 + 存储。
-  check(cleanups.length === 4, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // 交易动作 + 设置动作 + 回测动作 + 存储 + 最后那条清理链。
+  check(cleanups.length === 5, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
@@ -496,8 +497,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
     JSON.stringify(health?.storage));
   check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
     JSON.stringify(health?.storage));
-  // cleanups[0] 是交易动作,cleanups[1] 是回测动作,store 的 effect 在它之后。
-  cleanups[2]?.();
+  // 顺序就是 apply 里的注册顺序:交易、设置、回测、**存储**,最后那条清理链。
+  cleanups[3]?.();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   check(closed === 1, '清理时关闭了 storage domain', String(closed));
 }
