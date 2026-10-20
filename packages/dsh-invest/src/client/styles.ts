@@ -2116,6 +2116,72 @@ const CSS = `
   min-width: 0;
 }
 
+.dsh-invest-order-tpsl-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsh-order-border);
+  border-radius: 8px;
+  background: var(--dsh-order-surface);
+}
+
+.dsh-invest-order-tpsl-panel[hidden] {
+  display: none;
+}
+
+.dsh-invest-order-tpsl-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-order-tpsl-label {
+  flex: none;
+  color: var(--dsh-order-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-order-tpsl-input {
+  width: 48%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--dsh-order-border);
+  border-radius: 6px;
+  background: var(--dsh-order-bg);
+  color: var(--dsh-order-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: right;
+  outline: none;
+}
+
+.dsh-invest-order-tpsl-input:focus {
+  border-color: var(--dsh-order-accent);
+}
+
+.dsh-invest-order-tpsl-action {
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--dsh-order-text);
+  color: var(--dsh-order-bg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dsh-invest-order-tpsl-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-invest-order-tpsl-state {
+  white-space: nowrap;
+}
+
 .dsh-invest-order-warning {
   margin: 0;
   color: var(--dsh-order-down);

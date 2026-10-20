@@ -151,7 +151,7 @@ describe('mountOrderPanel', () => {
   });
 });
 
-import type { TradingApi, TradingState, PendingApproval, PlaceOrderInput } from '../../../src/client/trading-api.ts';
+import type { TradingApi, TradingState, PendingApproval, PlaceOrderInput, ProtectiveOrderInput, ProtectiveOrderView } from '../../../src/client/trading-api.ts';
 import type { AccountSummary, Portfolio, PositionView, TradingRun } from '../../../src/shared/trading/index.ts';
 
 /** 空的交易状态。 */
@@ -191,6 +191,7 @@ function fakeApi(options: {
   readonly failState?: boolean;
   readonly decideError?: boolean;
   readonly listExecutors?: () => Promise<readonly { id: string; modes: readonly string[]; orderTypes?: readonly string[] }[]>;
+  readonly protective?: ProtectiveOrderView[];
 } = {}) {
   const calls: string[] = [];
   let current = options.state ?? stateOf();
@@ -210,7 +211,20 @@ function fakeApi(options: {
         { id: 'binance', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'] },
       ];
     },
-    async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.runId}:${input.side}:${input.qty}:${input.limitPrice}`); return place(input); },
+    async addProtectiveOrder(input: ProtectiveOrderInput) {
+      calls.push(`protective:${input.direction}:${input.qty}:${input.triggerPrice}:${input.ocoGroup ?? ''}`);
+      const order: ProtectiveOrderView = {
+        id: `prot-${(options.protective?.length ?? 0) + 1}`, runId: input.runId, accountId: 'a1',
+        instrumentId: input.instrumentId, side: 'sell', qty: input.qty, triggerPrice: input.triggerPrice,
+        direction: input.direction, ...(input.ocoGroup === undefined ? {} : { ocoGroup: input.ocoGroup }),
+        clientOrderId: input.clientOrderId ?? `c-${input.direction}`, createdAt: 1, status: 'armed',
+      };
+      options.protective?.push(order);
+      return order;
+    },
+    async listProtectiveOrders() { return options.protective ?? []; },
+    async cancelProtectiveOrder() { return true; },
+    async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.runId}:${input.side}:${input.qty}:${input.limitPrice ?? input.referencePrice}`); return place(input); },
     async createPortfolio(input: { id: string; name: string; slug: string; accountIds?: readonly string[]; baseRevision?: number }) {
       calls.push(`createPortfolio:${input.slug}`);
       const created = portfolioOf({ id: input.id, slug: input.slug, name: input.name, accountIds: [...(input.accountIds ?? [])] });
@@ -1244,9 +1258,9 @@ it('止盈止损仍是禁用行,订单选项能展开只减仓', async () => {
   mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
   document.body.append(body);
   await settle();
-  const tpsl = body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLElement;
+  const tpsl = body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement;
   const options = body.querySelector('[data-testid="order-panel-options"]') as HTMLButtonElement;
-  expect(tpsl.getAttribute('aria-disabled')).toBe('true');
+  expect(tpsl.disabled).toBe(true);
   expect(tpsl.textContent).toContain('止盈 / 止损');
   expect(options.getAttribute('aria-expanded')).toBe('false');
   options.click();
@@ -1526,4 +1540,79 @@ it('does not use a position mark as the market reference', async () => {
   const market = body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement;
   expect(market.disabled).toBe(true);
   expect(market.title).toContain('等待最新价');
+});
+
+it('arms TP and SL for a paper position', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+  const row = body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement;
+  expect(row.disabled).toBe(false);
+  row.click();
+  typeInto(body, 'order-panel-take-profit', '120');
+  typeInto(body, 'order-panel-stop-loss', '80');
+  (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls.filter((call) => call.startsWith('protective:'))).toEqual([
+    expect.stringMatching(/^protective:above:0\.5:120:/),
+    expect.stringMatching(/^protective:below:0\.5:80:/),
+  ]);
+  const first = calls.find((call) => call.startsWith('protective:above:'))!.split(':');
+  const second = calls.find((call) => call.startsWith('protective:below:'))!.split(':');
+  expect(first[4]).toBe(second[4]);
+  expect(body.textContent).toContain('保护单已挂');
+});
+
+it('disables TP/SL without a position and for a limit-only executor', async () => {
+  const flat = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const flatBody = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body: flatBody, locale: 'zh', api: flat.api, sessionId: 's1' });
+  document.body.append(flatBody);
+  await settle();
+  expect((flatBody.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement).disabled).toBe(true);
+
+  const limited = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+    listExecutors: async () => [{ id: 'paper', modes: ['paper'], orderTypes: ['limit'] }],
+  });
+  const limitedCtx = fakeContext();
+  const limitedBody = document.createElement('div');
+  mountOrderPanel({ ctx: limitedCtx, body: limitedBody, locale: 'zh', api: limited.api, sessionId: 's1' });
+  document.body.append(limitedBody);
+  await settle();
+  limitedCtx.emit('bar', { close: 100 });
+  await settle();
+  expect((limitedBody.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('rejects a take profit below last and a stop above last', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+  (body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement).click();
+  typeInto(body, 'order-panel-take-profit', '90');
+  typeInto(body, 'order-panel-stop-loss', '110');
+  (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls.filter((call) => call.startsWith('protective:'))).toHaveLength(0);
+  expect(body.textContent).toMatch(/止盈价必须高于最新价|止损价必须低于最新价/);
 });
