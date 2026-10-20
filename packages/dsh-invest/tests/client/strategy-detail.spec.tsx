@@ -47,6 +47,13 @@ describe('StrategyDetail', () => {
     view.unmount();
   });
 
+  test('runs 表格的列带 data-col(窄面板藏掉低优先级列,而不是整块数据)', () => {
+    const view = mount(<StrategyDetail t={t} strategy={strategy} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onBack={vi.fn()} />);
+    expect(view.queryAll('.dsh-invest-strategy-table thead [data-col]').map((cell) => cell.getAttribute('data-col')))
+      .toEqual(['name', 'status', 'started', 'risk']);
+    view.unmount();
+  });
+
   test('shows zero-run and unavailable strategy.md states honestly', () => {
     const empty = { ...strategy, runs: [] } as StrategyView;
     const view = mount(<StrategyDetail t={t} strategy={empty} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onBack={vi.fn()} />);

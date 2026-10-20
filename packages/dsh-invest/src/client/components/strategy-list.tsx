@@ -69,12 +69,12 @@ export function StrategyList({ t, strategies, onOpenStrategy, onOpenRun, onRunSt
           <thead>
             <tr>
               <th>Strategy / Run</th>
-              <th>{t('trading.strategies.dataSources')}</th>
-              <th>{t('trading.strategies.accounts')}</th>
-              <th>Risk</th>
+              <th data-col="sources">{t('trading.strategies.dataSources')}</th>
+              <th data-col="accounts">{t('trading.strategies.accounts')}</th>
+              <th data-col="risk">Risk</th>
               <th>Runs</th>
-              <th>{t('trading.strategies.last')}</th>
-              <th aria-label="Actions" />
+              <th data-col="last">{t('trading.strategies.last')}</th>
+              <th aria-label="Actions" data-col="actions" />
             </tr>
           </thead>
           <tbody>
@@ -137,12 +137,12 @@ function FragmentRow({ t, strategy, isOpen, riskLabel: risk, onToggle, onOpenStr
             </span>
           </div>
         </td>
-        <td><span className="dsh-invest-strategy-chips">{strategy.dataProviderIds.length === 0 ? '—' : strategy.dataProviderIds.map((provider) => <span key={provider}>{provider}</span>)}</span></td>
-        <td><span className="dsh-invest-strategy-chips">{strategy.accounts.length === 0 ? '—' : strategy.accounts.map((account) => <span key={account.id}>{account.label}</span>)}</span></td>
-        <td>{risk}</td>
+        <td data-col="sources"><span className="dsh-invest-strategy-chips">{strategy.dataProviderIds.length === 0 ? '—' : strategy.dataProviderIds.map((provider) => <span key={provider}>{provider}</span>)}</span></td>
+        <td data-col="accounts"><span className="dsh-invest-strategy-chips">{strategy.accounts.length === 0 ? '—' : strategy.accounts.map((account) => <span key={account.id}>{account.label}</span>)}</span></td>
+        <td data-col="risk">{risk}</td>
         <td>{strategy.runs.length}</td>
-        <td>{dateOf(strategy.portfolio.updatedAt)}</td>
-        <td><button type="button" className="dsh-invest-strategy-run" data-testid={`strategy-run-${strategy.id}`} onClick={() => { onRunStrategy(strategy.id); }}><Play size={10} aria-hidden="true" />Run</button></td>
+        <td data-col="last">{dateOf(strategy.portfolio.updatedAt)}</td>
+        <td data-col="actions"><button type="button" className="dsh-invest-strategy-run" data-testid={`strategy-run-${strategy.id}`} onClick={() => { onRunStrategy(strategy.id); }}><Play size={10} aria-hidden="true" />Run</button></td>
       </tr>
       {isOpen ? strategy.runs.map((run) => (
         <tr key={run.id} className="dsh-invest-strategy-row is-run" data-testid={`run-row-${run.id}`}>
@@ -155,12 +155,12 @@ function FragmentRow({ t, strategy, isOpen, riskLabel: risk, onToggle, onOpenStr
               </span>
             </div>
           </td>
+          <td data-col="sources">—</td>
+          <td data-col="accounts">—</td>
+          <td data-col="risk">{riskLabel(t, run.riskMode)}</td>
           <td>—</td>
-          <td>—</td>
-          <td>{riskLabel(t, run.riskMode)}</td>
-          <td>—</td>
-          <td>{dateOf(run.createdAt)}</td>
-          <td />
+          <td data-col="last">{dateOf(run.createdAt)}</td>
+          <td data-col="actions" />
         </tr>
       )) : null}
     </>

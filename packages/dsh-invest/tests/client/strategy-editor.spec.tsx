@@ -1,7 +1,25 @@
+import type { ReactElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { StrategyEditor } from '../../src/client/components/strategy-editor.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
+
+/**
+ * 挂一个 portal 弹层。
+ *
+ * 断言面必须跟着弹层落到 `document.body` 上:`mount` 返回的 container 里只剩
+ * 一个空壳,而那正是 portal 契约的另一半(遮罩不能留在容器里)。
+ * @param element - 待挂载的元素。
+ * @returns 以 body 为范围的挂载句柄。
+ */
+function mountDialog(element: ReactElement) {
+  const view = mount(element);
+  return {
+    unmount: () => { view.unmount(); },
+    text: (): string => document.body.textContent ?? '',
+    query: (selector: string): Element | null => document.body.querySelector(selector),
+  };
+}
 
 const t = (key: string): string => key;
 function api(overrides: Record<string, unknown> = {}): TradingApi {
@@ -13,11 +31,21 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
 }
 
 describe('StrategyEditor', () => {
+  test('portals the editor dialog to document.body', async () => {
+    // 与回测弹窗同一个理由:交易页根的 container-type 会替它选包含块。
+    const view = mount(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={vi.fn()} />);
+    await flush(() => {});
+    expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    view.unmount();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   test('loads, edits, saves, and reports the saved markdown', async () => {
     const save = vi.fn(async (_id: string, markdown: string) => ({ path: 'strategies/main/strategy.md', markdown }));
     const saved = vi.fn();
     const close = vi.fn();
-    const view = mount(<StrategyEditor t={t} api={api({ writeStrategyDocument: save })} strategyId="p1" onClose={close} onSaved={saved} />);
+    const view = mountDialog(<StrategyEditor t={t} api={api({ writeStrategyDocument: save })} strategyId="p1" onClose={close} onSaved={saved} />);
     await flush(() => {});
     const area = view.query('textarea') as HTMLTextAreaElement;
     expect(area.value).toBe('# Old\n');
@@ -33,29 +61,29 @@ describe('StrategyEditor', () => {
   });
 
   test('surfaces load/save errors and disables without a writer', async () => {
-    const broken = mount(<StrategyEditor t={t} api={api({ async readStrategyDocument() { throw 'read down'; } })} strategyId="p1" onClose={vi.fn()} />);
+    const broken = mountDialog(<StrategyEditor t={t} api={api({ async readStrategyDocument() { throw 'read down'; } })} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
     expect(broken.text()).toContain('read down');
     broken.unmount();
 
-    const writeError = mount(<StrategyEditor t={t} api={api({ async writeStrategyDocument() { throw new Error('save down'); } })} strategyId="p1" onClose={vi.fn()} />);
+    const writeError = mountDialog(<StrategyEditor t={t} api={api({ async writeStrategyDocument() { throw new Error('save down'); } })} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (writeError.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).click(); });
     expect(writeError.text()).toContain('save down');
     writeError.unmount();
 
-    const readless = mount(<StrategyEditor t={t} api={{} as TradingApi} strategyId="p1" onClose={vi.fn()} />);
+    const readless = mountDialog(<StrategyEditor t={t} api={{} as TradingApi} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
     expect((readless.query('textarea') as HTMLTextAreaElement).value).toBe('');
     readless.unmount();
 
-    const stringSave = mount(<StrategyEditor t={t} api={api({ async writeStrategyDocument() { throw 'save string'; } })} strategyId="p1" onClose={vi.fn()} />);
+    const stringSave = mountDialog(<StrategyEditor t={t} api={api({ async writeStrategyDocument() { throw 'save string'; } })} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (stringSave.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).click(); });
     expect(stringSave.text()).toContain('save string');
     stringSave.unmount();
 
-    const noWriter = mount(<StrategyEditor t={t} api={{ async readStrategyDocument() { return { path: 'p', markdown: '# Hi\n' }; } } as unknown as TradingApi} strategyId="p1" onClose={vi.fn()} />);
+    const noWriter = mountDialog(<StrategyEditor t={t} api={{ async readStrategyDocument() { return { path: 'p', markdown: '# Hi\n' }; } } as unknown as TradingApi} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
     expect((noWriter.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
     noWriter.unmount();

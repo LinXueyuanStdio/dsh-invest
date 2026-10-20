@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -59,7 +60,11 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
     }
   }
 
-  return (
+  /*
+   * portal 到 body:交易页根开了 container-type,它因此成了 fixed 后代的包含块 ——
+   * 留在树里,编辑器的遮罩只盖住侧栏那一栏。
+   */
+  return createPortal(
     <div className="dsh-invest-backtest-overlay" role="dialog" aria-modal="true" aria-label={t('trading.strategy.editTitle')}>
       <section className="dsh-invest-backtest-card dsh-invest-editor-card">
         <header>
@@ -81,6 +86,7 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
           <button type="button" disabled={busy || loading || markdown.trim() === '' || api.writeStrategyDocument === undefined} onClick={() => { void save(); }}>{t('trading.strategy.save')}</button>
         </div>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
