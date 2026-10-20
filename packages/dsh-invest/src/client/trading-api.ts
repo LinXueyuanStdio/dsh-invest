@@ -9,7 +9,8 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -244,6 +245,11 @@ export interface TradingApi {
   createRun(input: CreateRunInput): Promise<TradingRun>;
   /** 投资组合（只读派生视图）：account 切片 + strategy 切片。 */
   readPortfolios?(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
+  /** 归因表（M—N）；旧 host 没有这条路由。 */
+  readAllocations?(): Promise<{ readonly allocations: readonly Allocation[]; readonly revision: number }>;
+  writeAllocations?(allocations: readonly Allocation[], baseRevision: number): Promise<{ readonly allocations: readonly Allocation[]; readonly revision: number }>;
+  /** 策略切片的 NAV/PnL 序列；旧 host 没有这条路由。 */
+  readStrategyNav?(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
   startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
   stopRun(runId: string): Promise<TradingRun>;
@@ -549,6 +555,52 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
         })
         : [];
       return { portfolios: body['portfolios'] as PortfolioView[], failures };
+    },
+
+    async readAllocations() {
+      const body = await request('/allocations');
+      if (!Array.isArray(body['allocations']) || typeof body['revision'] !== 'number') throw new Error('归因响应形状不符。');
+      const allocations: Allocation[] = [];
+      for (const entry of body['allocations']) {
+        const parsed = parseAllocationRecord(entry);
+        if (!parsed.ok) throw new Error('归因响应形状不符。');
+        allocations.push(parsed.value);
+      }
+      return { allocations, revision: body['revision'] };
+    },
+
+    async writeAllocations(allocations, baseRevision) {
+      const body = await request('/allocations', {
+        method: 'PUT', body: JSON.stringify({ allocations, baseRevision }), headers: { 'content-type': 'application/json' },
+      });
+      if (!Array.isArray(body['allocations']) || typeof body['revision'] !== 'number') throw new Error('归因响应形状不符。');
+      const parsed: Allocation[] = [];
+      for (const entry of body['allocations']) {
+        const item = parseAllocationRecord(entry);
+        if (!item.ok) throw new Error('归因响应形状不符。');
+        parsed.push(item.value);
+      }
+      return { allocations: parsed, revision: body['revision'] };
+    },
+
+    async readStrategyNav(strategyId, options = {}) {
+      const query = new URLSearchParams();
+      if (options.from !== undefined) query.set('from', String(options.from));
+      if (options.to !== undefined) query.set('to', String(options.to));
+      if (options.maxPoints !== undefined) query.set('maxPoints', String(options.maxPoints));
+      const suffix = query.toString();
+      const body = await request(`/strategies/${encodeURIComponent(strategyId)}/nav${suffix === '' ? '' : `?${suffix}`}`);
+      if (typeof body['strategyId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('策略 NAV 响应形状不符。');
+      const points = body['points'].filter((entry): entry is NavPoint => {
+        const point = recordOf(entry);
+        return point !== null
+          && typeof point['at'] === 'number'
+          && typeof point['net'] === 'number'
+          && typeof point['gross'] === 'number'
+          && typeof point['realizedPnl'] === 'number'
+          && typeof point['unrealizedPnl'] === 'number';
+      });
+      return { strategyId: body['strategyId'], points };
     },
 
     async startRun(runId, approval) {

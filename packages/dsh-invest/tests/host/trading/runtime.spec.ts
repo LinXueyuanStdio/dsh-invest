@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -490,6 +490,100 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'legacy-c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true });
+  });
+
+  it('tolerates a corrupt run journal and malformed mark lines in the NAV series', async () => {
+    await seed();
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Nav', slug: 'nav' });
+    const dir = join(root, 'strategies', 'main', 'runs', 'nav');
+    // 中间坏行会让这条 Run 的 journal 读取抛错;序列只丢这一条,不整体失败。
+    await writeFile(join(dir, 'transactions.jsonl'), '{"seq":1,"type":"fill","at":1}\n{ bad\n', 'utf8');
+    await writeFile(join(root, 'marks.jsonl'), [
+      'not json',
+      'null',
+      '{"at":"x","instrumentId":"BTC/USDT","price":1}',
+      '{"at":1,"instrumentId":"","price":1}',
+      '{"at":1,"instrumentId":"BTC/USDT","price":0}',
+      '{"at":5,"instrumentId":"BTC/USDT","price":100}',
+      '',
+    ].join('\n'), 'utf8');
+    const { points } = await runtime.strategyNav('pf1');
+    // 只有最后一行是合法观测。
+    expect(points).toEqual([{ at: 5, net: 0, gross: 0, realizedPnl: 0, unrealizedPnl: 0 }]);
+    expect(run.id).toBeTruthy();
+  });
+
+  it('keeps observing prices when the mark log cannot be written', async () => {
+    await seed();
+    // 把 marks.jsonl 占成目录:追加失败只让这一段历史缺席,观测本身照常完成。
+    await mkdir(join(root, 'marks.jsonl'), { recursive: true });
+    await expect(runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 })).resolves.toBeDefined();
+    await rm(join(root, 'marks.jsonl'), { recursive: true, force: true });
+    // 失败时清掉了节流记录,于是下一次观测会重新尝试写。
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
+    await expect(readFile(join(root, 'marks.jsonl'), 'utf8')).resolves.toContain('"price":101');
+  });
+
+  it('propagates a non-ENOENT marks read error instead of returning an empty series', async () => {
+    await seed();
+    await mkdir(join(root, 'marks.jsonl'), { recursive: true });
+    await expect(runtime.strategyNav('pf1')).rejects.toThrow();
+  });
+
+  it('replaces the allocation table only when ids and shares are valid', async () => {
+    await seed();
+    const valid = { strategyId: 'pf1', accountId: 'a1', instrumentId: 'BTC/USDT', share: 0.6 };
+    await expect(runtime.allocations.read()).resolves.toEqual({ items: [], revision: 0 });
+    await expect(runtime.replaceAllocations([valid], 0)).resolves.toMatchObject({ revision: 1, items: [valid] });
+    await expect(runtime.allocations.read()).resolves.toMatchObject({ revision: 1, items: [valid] });
+
+    // 未知策略/账户、坏份额、重复与超额都整体拒绝；失败不改变已落盘的表。
+    for (const bad of [
+      [{ ...valid, strategyId: 'missing' }],
+      [{ ...valid, accountId: 'missing' }],
+      [{ ...valid, share: 0 }],
+      [valid, valid],
+      [valid, { ...valid, strategyId: 'pf1', share: 0.5 }],
+    ]) {
+      await expect(runtime.replaceAllocations(bad, 1)).rejects.toThrow();
+    }
+    await expect(runtime.allocations.read()).resolves.toMatchObject({ revision: 1, items: [valid] });
+  });
+
+  it('derives a strategy NAV series from fills and sampled marks', async () => {
+    let clock = 1000;
+    const timed = createTradingRuntime({ root, now: () => clock });
+    await timed.accounts.create(account(), 0);
+    const parsed = parseStrategy({ id: 'pf1', name: 'NAV', slug: 'main' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await timed.strategies.create(parsed.value, 0);
+    const run = await timed.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'NAV Run' });
+    await timed.startRun(run.id);
+
+    clock = 10_000;
+    await timed.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'nav-c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
+    });
+    clock = 20_000;
+    await timed.observePrice({ instrumentId: 'BTC/USDT', price: 110, at: 20_000 });
+    clock = 30_000;
+    await timed.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'nav-c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 1, limitPrice: 120, basis: '' },
+    });
+
+    const { points } = await timed.strategyNav('pf1');
+    expect(points.map((point) => point.at)).toEqual([10_000, 20_000, 30_000]);
+    expect(points[0]).toMatchObject({ net: 100, gross: 100, realizedPnl: 0, unrealizedPnl: 0 });
+    // mark 110:持仓 1 @100 → 未实现 +10。
+    expect(points[1]).toMatchObject({ net: 110, unrealizedPnl: 10 });
+    // 平仓 @120:已实现 +20,持仓归零。
+    expect(points[2]).toMatchObject({ net: 0, gross: 0, realizedPnl: 20, unrealizedPnl: 0 });
+
+    // 范围过滤与未知策略。
+    expect((await timed.strategyNav('pf1', { from: 20_000 })).points.map((point) => point.at)).toEqual([20_000, 30_000]);
+    await expect(timed.strategyNav('missing')).rejects.toThrow('strategy-not-found');
   });
 
   it('recovers an empty workspace and skips runs without a checkpoint', async () => {

@@ -194,6 +194,51 @@ describe('trading routes', () => {
       .resolves.toMatchObject({ status: 500, body: { code: 'estimate-down' } });
   });
 
+  it('reads and replaces the allocation table', async () => {
+    const calls: unknown[] = [];
+    const stub = {
+      allocations: { async read() { return { items: [], revision: 3 }; } },
+      async replaceAllocations(items: unknown, baseRevision: number) {
+        calls.push({ items, baseRevision });
+        return { items, revision: baseRevision + 1 };
+      },
+    } as unknown as TradingRuntime;
+    const listed = await call('/trading/allocations', { runtime: stub });
+    expect(listed.status).toBe(200);
+    expect(listed.body).toMatchObject({ allocations: [], revision: 3 });
+
+    const item = { strategyId: 's1', accountId: 'a1', instrumentId: 'BTC/USDT', share: 0.5 };
+    const written = await call('/trading/allocations', { method: 'PUT', body: { allocations: [item], baseRevision: 3 }, runtime: stub });
+    expect(written.status).toBe(200);
+    expect(written.body).toMatchObject({ revision: 4 });
+    expect(calls).toEqual([{ items: [item], baseRevision: 3 }]);
+
+    // 非法 JSON 与缺字段都要 400,而不是把半张表写进去。
+    expect((await call('/trading/allocations', { method: 'PUT', rawBody: '{ bad', runtime: stub })).status).toBe(400);
+    expect((await call('/trading/allocations', { method: 'PUT', body: { allocations: [] }, runtime: stub })).status).toBe(400);
+    expect((await call('/trading/allocations', { method: 'PUT', body: { allocations: [{ ...item, share: 'x' }], baseRevision: 3 }, runtime: stub })).status).toBe(400);
+    expect((await call('/trading/allocations', { method: 'POST', runtime: stub })).status).toBe(405);
+  });
+
+  it('serves the strategy NAV series with its range and sampling options', async () => {
+    const seen: unknown[] = [];
+    const stub = {
+      async strategyNav(strategyId: string, options: unknown) {
+        seen.push({ strategyId, options });
+        return { strategyId, points: [{ at: 1, net: 0, gross: 0, realizedPnl: 0, unrealizedPnl: 0 }] };
+      },
+    } as unknown as TradingRuntime;
+    const result = await call('/trading/strategies/s1/nav?from=10&to=20&maxPoints=5', { runtime: stub });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ strategyId: 's1' });
+    expect(seen).toEqual([{ strategyId: 's1', options: { from: 10, to: 20, maxPoints: 5 } }]);
+    // 坏数字被忽略,不把 NaN 传下去。
+    await call('/trading/strategies/s1/nav?from=nope', { runtime: stub });
+    expect(seen[1]).toEqual({ strategyId: 's1', options: {} });
+    const post = await call('/trading/strategies/s1/nav', { method: 'POST', runtime: stub });
+    expect(post.status).toBe(405);
+  });
+
   it('reads and writes the strategy document under strategies/<slug>', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/strategies', {

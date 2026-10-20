@@ -11,6 +11,7 @@ import {
   bookFromFills,
   buildAccountPortfolio,
   buildStrategyPortfolio,
+  navSeries,
   portfolioViewId,
   valueBook,
   type BookPosition,
@@ -166,5 +167,47 @@ describe('组合：strategy 切片', () => {
     const view = buildStrategyPortfolio({ strategyId: 's1', label: 'Empty', asOf: 1, fills: [], marks: new Map() });
     expect(view.exposure).toEqual({ net: 0, gross: 0 });
     expect(view.positions).toEqual([]);
+  });
+});
+
+describe('navSeries', () => {
+  it('samples the union of fill and mark times and keeps the book marked', () => {
+    const points = navSeries(
+      [
+        { at: 10, instrumentId: 'BTC', side: 'buy', qty: 1, price: 100 },
+        { at: 30, instrumentId: 'BTC', side: 'sell', qty: 1, price: 120 },
+      ],
+      [
+        { at: 20, instrumentId: 'BTC', price: 110 },
+        { at: 40, instrumentId: 'BTC', price: 130 },
+      ],
+    );
+    expect(points.map((point) => point.at)).toEqual([10, 20, 30, 40]);
+    // 10: 持仓 1 @100, mark 还没有 → 按成本,未实现 0。
+    expect(points[0]).toMatchObject({ net: 100, gross: 100, realizedPnl: 0, unrealizedPnl: 0 });
+    // 20: mark 110 → 未实现 +10。
+    expect(points[1]).toMatchObject({ net: 110, unrealizedPnl: 10 });
+    // 30: 平仓 @120 → 已实现 +20,持仓归零。
+    expect(points[2]).toMatchObject({ net: 0, gross: 0, realizedPnl: 20, unrealizedPnl: 0 });
+    // 40: 没有持仓,mark 变化不影响曲线。
+    expect(points[3]).toMatchObject({ net: 0, realizedPnl: 20 });
+  });
+
+  it('falls back to cost when an instrument has no mark and honours the range', () => {
+    const fills = [{ at: 10, instrumentId: 'ETH', side: 'buy' as const, qty: 2, price: 50 }];
+    const points = navSeries(fills, []);
+    expect(points).toEqual([{ at: 10, net: 100, gross: 100, realizedPnl: 0, unrealizedPnl: 0 }]);
+    expect(navSeries(fills, [], { from: 11 })).toEqual([]);
+    expect(navSeries(fills, [], { to: 9 })).toEqual([]);
+  });
+
+  it('returns no points without events and downsamples while keeping the last one', () => {
+    expect(navSeries([], [])).toEqual([]);
+    const fills = Array.from({ length: 20 }, (_, index) => ({
+      at: index + 1, instrumentId: 'BTC', side: 'buy' as const, qty: 1, price: 100 + index,
+    }));
+    const sampled = navSeries(fills, [], { maxPoints: 5 });
+    expect(sampled.length).toBeLessThanOrEqual(6);
+    expect(sampled[sampled.length - 1]?.at).toBe(20);
   });
 });

@@ -22,6 +22,8 @@ export interface CollectionSnapshot<T> {
 export interface CollectionStore<T> {
   read(): Promise<CollectionSnapshot<T>>;
   create(value: T, baseRevision: number): Promise<{ value: T; revision: number }>;
+  /** 整表替换（带 revision CAS）。归因表这类「一组约束」用它，避免逐条改出中间态。 */
+  replaceAll(values: readonly T[], baseRevision: number): Promise<{ items: readonly T[]; revision: number }>;
   update(id: string, patch: Partial<T>, baseRevision: number): Promise<{ value: T; revision: number }>;
   remove(id: string, baseRevision: number): Promise<{ revision: number }>;
 }
@@ -29,7 +31,7 @@ export interface CollectionStore<T> {
 /** 构造参数。 */
 export interface CollectionStoreOptions<T> {
   readonly file: string;
-  readonly key: 'accounts' | 'strategies';
+  readonly key: 'accounts' | 'strategies' | 'allocations';
   readonly parse: (raw: unknown) => { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
   readonly idOf: (value: T) => string;
 }
@@ -122,6 +124,26 @@ export function createCollectionStore<T>(options: CollectionStoreOptions<T>): Co
         const revision = current.revision + 1;
         await write(items, revision);
         return { value, revision };
+      });
+    },
+
+    replaceAll(values, baseRevision) {
+      return enqueue(async () => {
+        const current = await read();
+        if (current.revision !== baseRevision) throw new Error('stale-revision');
+        const seen = new Set<string>();
+        const parsed: T[] = [];
+        for (const value of values) {
+          const id = idOf(value);
+          if (seen.has(id)) throw new Error(`duplicate id: ${id}`);
+          seen.add(id);
+          const next = parse(value);
+          if (!next.ok) throw new Error(`collection item corrupt: ${next.message}`);
+          parsed.push(next.value);
+        }
+        const revision = current.revision + 1;
+        await write(parsed, revision);
+        return { items: parsed, revision };
       });
     },
 

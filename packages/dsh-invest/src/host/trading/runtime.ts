@@ -37,6 +37,14 @@ import {
   type TriggerState,
   type RunSummary,
   type StrategyFiles,
+  type NavPoint,
+  type Allocation,
+  allocationKey,
+  checkAllocations,
+  parseAllocation,
+  type NavFill,
+  type NavMark,
+  navSeries,
   type ProtectiveOrder,
   type ProtectiveOrderInput,
   protectiveCrossed,
@@ -129,6 +137,8 @@ export interface PlaceInput {
 export interface TradingRuntime {
   readonly accounts: CollectionStore<TradingAccount>;
   readonly strategies: CollectionStore<Strategy>;
+  /** 归因表（M—N）：一笔持仓拆给多个策略。不进 portfolioViews。 */
+  readonly allocations: CollectionStore<Allocation>;
   readonly executors: ExecutorRegistry;
   createAccount(account: TradingAccount, baseRevision: number, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
   createStrategy(strategy: Strategy, baseRevision: number): Promise<{ value: Strategy; revision: number }>;
@@ -178,6 +188,15 @@ export interface TradingRuntime {
   accountPositions(accountId: string): Promise<readonly HoldingView[]>;
   /** 投资组合（派生视图）：account 切片 + strategy 切片。 */
   portfolioViews(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
+  /**
+   * 策略切片的 NAV/PnL 序列（由成交 + mark 观测派生，不读组合表）。
+   *
+   * 只支持 strategy 切片:account 切片的净值需要场地权益的历史快照,今天没有;
+   * 拿我方成交冒充账户净值会把外部活动算丢。
+   */
+  strategyNav(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
+  /** 整表替换归因；校验账户/策略存在与份额之和。 */
+  replaceAllocations(items: readonly Allocation[], baseRevision: number): Promise<{ readonly items: readonly Allocation[]; readonly revision: number }>;
   accountSummary(accountId: string): Promise<AccountSummary>;
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrder>;
   listProtectiveOrders(runId?: string): readonly ProtectiveOrder[];
@@ -340,6 +359,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     parse: parseStrategy,
     idOf: (strategy) => strategy.id,
   });
+  const allocations = createCollectionStore<Allocation>({
+    file: join(root, 'allocations.json'),
+    key: 'allocations',
+    parse: parseAllocation,
+    idOf: allocationKey,
+  });
   const paper: PaperExecutor = createPaperExecutor({ now });
   const approvals = createApprovalQueue({
     now,
@@ -369,6 +394,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const triggers = createTriggerEngine();
   const protective = createProtectiveOrderStore();
   const protectivePrevious = new Map<string, number>();
+  const MARK_LOG = 'marks.jsonl';
+  /** 每个标的最多一分钟一条 mark:足够画曲线,又不会把观测流水写爆。 */
+  const MARK_SAMPLE_MS = 60_000;
+  const lastMarkSample = new Map<string, number>();
   const marks = new Map<string, number>();
   const killSwitches = new Set<string>();
   const admission = createAdmissionGate({
@@ -838,6 +867,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   return {
     accounts,
     strategies,
+    allocations,
     executors,
 
     async createAccount(account, baseRevision, credentials) {
@@ -1324,6 +1354,22 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async observePrice(input) {
       marks.set(input.instrumentId, input.price);
+      const at = Number.isFinite(input.at) ? input.at : now();
+      if (Number.isFinite(input.price) && input.price > 0) {
+        const last = lastMarkSample.get(input.instrumentId);
+        if (last === undefined || at - last >= MARK_SAMPLE_MS) {
+          lastMarkSample.set(input.instrumentId, at);
+          /*
+           * mark 观测是**估值历史**,不是运行时状态:写失败只让曲线少一段,不该让
+           * 一次行情观测失败。所以这里等它写完(测试与顺序可复核),但吞掉失败。
+           */
+          try {
+            await store.append(MARK_LOG, `${JSON.stringify({ at, instrumentId: input.instrumentId, price: input.price })}\n`);
+          } catch {
+            lastMarkSample.delete(input.instrumentId);
+          }
+        }
+      }
       const acks: AdmissionAck[] = [];
       const previous = protectivePrevious.get(input.instrumentId);
       if (Number.isFinite(input.price) && input.price > 0) {
@@ -1688,6 +1734,65 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }));
       const portfolios = [...accountViews, ...strategyViews].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
       return { portfolios, failures };
+    },
+
+    async replaceAllocations(items, baseRevision) {
+      const [accountsSnapshot, strategiesSnapshot] = await Promise.all([accounts.read(), strategies.read()]);
+      const checked = checkAllocations(items, {
+        accountIds: accountsSnapshot.items.map((item) => item.id),
+        strategyIds: strategiesSnapshot.items.map((item) => item.id),
+      });
+      if (!checked.ok) throw new Error(checked.message);
+      return await allocations.replaceAll(checked.allocations, baseRevision);
+    },
+
+    async strategyNav(strategyId, options = {}) {
+      const strategiesSnapshot = await strategies.read();
+      if (!strategiesSnapshot.items.some((item) => item.id === strategyId)) throw new Error('strategy-not-found');
+      const fills: NavFill[] = [];
+      for (const run of runs.values()) {
+        if (run.strategyId !== strategyId) continue;
+        let records: readonly Record<string, unknown>[];
+        try {
+          records = (await journalOf(run).read('transactions')).records;
+        } catch {
+          // 单条 Run 的账本坏了只丢它:整条序列不该因为一条坏 journal 变成空的。
+          continue;
+        }
+        for (const record of records) {
+          if (record['type'] !== 'fill') continue;
+          const fill = portfolioFillOf(record['fill']);
+          const at = typeof record['at'] === 'number' && Number.isFinite(record['at']) ? record['at'] : undefined;
+          if (fill === undefined || at === undefined) continue;
+          fills.push({ ...fill, at });
+        }
+      }
+      let text = '';
+      try {
+        text = await store.readText(MARK_LOG);
+      } catch (error) {
+        if (errorCodeOf(error) !== 'ENOENT') throw error;
+      }
+      const marksLog: NavMark[] = [];
+      for (const line of text.split('\n')) {
+        if (line.trim() === '') continue;
+        let raw: unknown;
+        try {
+          raw = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (typeof raw !== 'object' || raw === null) continue;
+        const entry = raw as Record<string, unknown>;
+        const at = entry['at'];
+        const instrumentId = entry['instrumentId'];
+        const price = entry['price'];
+        if (typeof at !== 'number' || !Number.isFinite(at)) continue;
+        if (typeof instrumentId !== 'string' || instrumentId === '') continue;
+        if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) continue;
+        marksLog.push({ at, instrumentId, price });
+      }
+      return { strategyId, points: navSeries(fills, marksLog, options) };
     },
 
     async accountSummary(accountId) {
