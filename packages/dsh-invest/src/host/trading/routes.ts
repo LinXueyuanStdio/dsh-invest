@@ -117,6 +117,8 @@ function statusOf(code: string): number {
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large'
     || code === 'market-not-allowed-live' || code === 'market-not-supported' || code === 'market-reference-out-of-band') return 400;
+  if (code === 'protective-not-found') return 404;
+  if (code.startsWith('protective-')) return 400;
   return 500;
 }
 
@@ -760,6 +762,62 @@ export async function handleTradingRoute(
         }
       }
       send(res, 200, { removed: await runtime.removeTrigger(triggerId) });
+      return true;
+    }
+
+    if (path === '/protective-orders' && method === 'POST') {
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
+      const runId = typeof raw.runId === 'string' ? raw.runId : '';
+      const run = runId === '' ? undefined : runtime.status(runId);
+      if (run === undefined) {
+        send(res, 404, { code: 'run-not-found', message: 'run not found' });
+        return true;
+      }
+      if (run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can arm protection' });
+        return true;
+      }
+      if (raw.side !== 'sell' || typeof raw.instrumentId !== 'string'
+        || typeof raw.qty !== 'number' || typeof raw.triggerPrice !== 'number'
+        || (raw.direction !== 'above' && raw.direction !== 'below')) {
+        send(res, 400, { code: 'bad-args', message: 'side/instrumentId/qty/triggerPrice/direction are required' });
+        return true;
+      }
+      const order = await runtime.addProtectiveOrder({
+        runId, instrumentId: raw.instrumentId, side: 'sell', qty: raw.qty,
+        triggerPrice: raw.triggerPrice, direction: raw.direction,
+        ...(typeof raw.ocoGroup === 'string' ? { ocoGroup: raw.ocoGroup } : {}),
+        ...(typeof raw.clientOrderId === 'string' ? { clientOrderId: raw.clientOrderId } : {}),
+      });
+      send(res, 200, { order });
+      return true;
+    }
+
+    if (path === '/protective-orders' && (method === 'GET' || method === 'HEAD')) {
+      const url = new URL(`http://localhost${req.url ?? '/'}`);
+      const runId = url.searchParams.get('runId') ?? undefined;
+      send(res, 200, { orders: runtime.listProtectiveOrders(runId ?? undefined) });
+      return true;
+    }
+
+    if (path.startsWith('/protective-orders/') && method === 'DELETE') {
+      const id = decodeURIComponent(path.slice('/protective-orders/'.length));
+      const order = runtime.listProtectiveOrders().find((item) => item.id === id);
+      if (order === undefined) {
+        send(res, 404, { code: 'protective-not-found', message: 'protective order not found' });
+        return true;
+      }
+      const run = runtime.status(order.runId);
+      if (run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel protection' });
+        return true;
+      }
+      send(res, 200, { cancelled: await runtime.cancelProtectiveOrder(id) });
       return true;
     }
 

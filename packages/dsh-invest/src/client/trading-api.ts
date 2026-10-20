@@ -86,6 +86,39 @@ export interface ExecutorInfo {
   readonly credentialFields?: readonly CredentialField[];
 }
 
+/** 保护单方向。 */
+export type ProtectiveDirection = 'above' | 'below';
+
+/** 挂保护单入参。 */
+export interface ProtectiveOrderInput {
+  readonly runId: string;
+  readonly instrumentId: string;
+  readonly side: 'sell';
+  readonly qty: number;
+  readonly triggerPrice: number;
+  readonly direction: ProtectiveDirection;
+  readonly ocoGroup?: string;
+  readonly clientOrderId?: string;
+}
+
+/** 保护单视图。 */
+export interface ProtectiveOrderView {
+  readonly id: string;
+  readonly runId: string;
+  readonly accountId: string;
+  readonly instrumentId: string;
+  readonly side: 'sell';
+  readonly qty: number;
+  readonly triggerPrice: number;
+  readonly direction: ProtectiveDirection;
+  readonly ocoGroup?: string;
+  readonly clientOrderId: string;
+  readonly createdAt: number;
+  readonly status: 'armed' | 'triggered' | 'cancelled' | 'failed';
+  readonly triggeredAt?: number;
+  readonly failureCode?: string;
+}
+
 /** 加触发器入参。 */
 export interface AddTriggerInput {
   readonly runId: string;
@@ -151,6 +184,9 @@ export interface TradingApi {
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
   accountPositions(accountId: string): Promise<readonly PositionView[]>;
   accountSummary(accountId: string): Promise<AccountSummary>;
+  addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrderView>;
+  listProtectiveOrders(runId?: string): Promise<readonly ProtectiveOrderView[]>;
+  cancelProtectiveOrder(id: string): Promise<boolean>;
   openOrders(runId: string): Promise<readonly unknown[]>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
@@ -210,6 +246,21 @@ async function jsonOf(response: FetchResponseLike): Promise<Record<string, unkno
 /** 响应里的错误句。 */
 function messageOf(body: Record<string, unknown> | null): string | undefined {
   return typeof body?.['message'] === 'string' ? body['message'] : undefined;
+}
+
+/** 证保护单形状。 */
+function protectiveOrderOf(value: unknown): ProtectiveOrderView {
+  const entry = recordOf(value);
+  if (entry === null
+    || typeof entry['id'] !== 'string' || typeof entry['runId'] !== 'string'
+    || typeof entry['accountId'] !== 'string' || typeof entry['instrumentId'] !== 'string'
+    || entry['side'] !== 'sell' || typeof entry['qty'] !== 'number'
+    || typeof entry['triggerPrice'] !== 'number' || (entry['direction'] !== 'above' && entry['direction'] !== 'below')
+    || typeof entry['clientOrderId'] !== 'string' || typeof entry['createdAt'] !== 'number'
+    || !['armed', 'triggered', 'cancelled', 'failed'].includes(String(entry['status']))) {
+    throw new Error('保护单响应形状不符。');
+  }
+  return entry as unknown as ProtectiveOrderView;
 }
 
 /**
@@ -310,6 +361,23 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async testAccount(accountId) {
       const body = await request(`/accounts/${encodeURIComponent(accountId)}/test`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
       return body as { ok: boolean; state?: string; code?: string; message?: string };
+    },
+
+    async addProtectiveOrder(input) {
+      const body = await post('/protective-orders', input);
+      return protectiveOrderOf(body['order']);
+    },
+
+    async listProtectiveOrders(runId) {
+      const body = await request(`/protective-orders${runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`}`);
+      const entries = Array.isArray(body['orders']) ? body['orders'] : [];
+      return entries.map((entry) => protectiveOrderOf(entry));
+    },
+
+    async cancelProtectiveOrder(id) {
+      const body = await request(`/protective-orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (typeof body['cancelled'] !== 'boolean') throw new Error('保护单响应形状不符。');
+      return body['cancelled'];
     },
 
     async openOrders(runId) {
