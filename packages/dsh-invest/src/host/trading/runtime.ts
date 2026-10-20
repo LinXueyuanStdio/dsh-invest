@@ -290,8 +290,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     await store.replace('paper.json', `${JSON.stringify(paper.snapshot(), null, 2)}\n`);
   }
 
-  async function saveProtective(): Promise<void> {
-    await store.replace('protective-orders.json', `${JSON.stringify({ schemaVersion: 1, orders: protective.snapshot() }, null, 2)}\n`);
+  let protectiveSave: Promise<void> = Promise.resolve();
+
+  /** 串行写保护单快照,避免两次并发 add 互相覆盖。 */
+  function saveProtective(): Promise<void> {
+    protectiveSave = protectiveSave.catch(() => undefined).then(() => store.replace(
+      'protective-orders.json',
+      `${JSON.stringify({ schemaVersion: 1, orders: protective.snapshot() }, null, 2)}\n`,
+    ));
+    return protectiveSave;
   }
 
   async function refreshResult(run: TradingRun, account: TradingAccount): Promise<void> {
@@ -972,6 +979,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             if (!protectiveCrossed(order, previous, input.price)) continue;
             const current = protective.get(order.id);
             if (current === undefined || current.status !== 'armed') continue;
+            const activeRun = runs.get(order.runId);
+            if (activeRun === undefined || activeRun.status !== 'running') continue;
             protective.mark(order.id, 'triggered', { triggeredAt: input.at });
             protective.cancelGroup(order.ocoGroup ?? '', order.id);
             await saveProtective();
@@ -1150,9 +1159,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (account.mode === 'live') throw new Error('protective-live-not-supported');
       if (run.riskMode !== 'autonomous') throw new Error('protective-requires-autonomous');
       const executor = executors.get(account.executorId);
-      if (executor === undefined || !(executor.orderTypes ?? ['limit']).includes('market')) {
-        throw new Error('protective-market-unsupported');
-      }
+      if (executor === undefined || !executor.modes.includes(account.mode)) throw new Error('protective-mode-unsupported');
+      if (!(executor.orderTypes ?? ['limit']).includes('market')) throw new Error('protective-market-unsupported');
       if (!Number.isFinite(input.qty) || input.qty <= 0 || !Number.isFinite(input.triggerPrice) || input.triggerPrice <= 0) {
         throw new Error('protective-invalid');
       }
@@ -1171,7 +1179,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         triggerPrice: input.triggerPrice,
         direction: input.direction,
         ...(input.ocoGroup === undefined ? {} : { ocoGroup: input.ocoGroup }),
-        clientOrderId: input.clientOrderId ?? `prot_${randomUUID().replaceAll('-', '').slice(0, 16)}`,
+        clientOrderId: `prot_${randomUUID().replaceAll('-', '').slice(0, 16)}`,
         createdAt: now(),
         status: 'armed',
       };

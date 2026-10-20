@@ -691,6 +691,14 @@ describe('行情到触发器的接线', () => {
       await send();
       const events = await runtime.readJournal(run.id, 'events');
       expect(events.records.some((record) => record.type === 'signal')).toBe(true);
+
+      await runtime.addTrigger({ id: 't2', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 200, direction: 'above', cooldownMs: 0 });
+      const before = (await runtime.readJournal(run.id, 'events')).records.length;
+      price = 201;
+      await (handler as unknown as (req: unknown, res: unknown) => Promise<void>)({
+        method: 'GET', url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60&from=1&to=2', socket: { remoteAddress: '127.0.0.1' },
+      }, { statusCode: 0, setHeader() {}, end() {} });
+      expect((await runtime.readJournal(run.id, 'events')).records.length).toBe(before);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

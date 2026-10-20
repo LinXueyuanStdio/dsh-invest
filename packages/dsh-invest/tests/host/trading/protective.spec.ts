@@ -281,6 +281,38 @@ describe('runtime protective orders', () => {
     vi.restoreAllMocks();
   });
 
+  it('does not fire while the run is paused', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
+    });
+    await runtime.pauseRun(run.id);
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
+    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+  });
+
+  it('rejects an executor/mode mismatch after the account mode changes', async () => {
+    const custom = createTradingRuntime({ root: join(root, 'mismatch'), now: () => 1000 });
+    custom.executors.register({
+      id: 'sim-venue', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'],
+      place: async () => ({ ok: true }),
+      snapshot: async () => ({ cash: 1000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }),
+    });
+    const acct = account({ id: 'a2', executorId: 'sim-venue', mode: 'testnet' });
+    await custom.accounts.create(acct, 0);
+    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['a2'], activeAccountId: 'a2' });
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    await custom.portfolios.create(portfolio.value, 0);
+    const run = await custom.createRun({ portfolioId: 'pf1', accountId: 'a2', name: 'Mismatch', slug: 'mismatch' });
+    await custom.startRun(run.id);
+    await custom.updateAccount('a2', { mode: 'paper' });
+    await expect(custom.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
+    })).rejects.toThrow('protective-mode-unsupported');
+  });
+
   it('persists and restores the armed list', async () => {
     const run = await seed();
     await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
