@@ -649,6 +649,105 @@ async function commitChartOfSlug(
   await commitDocument(req, res, store, bodyPromise);
 }
 
+/** PATCH /charts/:slug（只改 name，不动目录）。 */
+async function renameChartOfSlug(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  charts: ChartsStore,
+  slug: string,
+  extras: InvestHandlerExtras | undefined,
+  bodyPromise: Promise<BodyResult>,
+): Promise<void> {
+  const gate = checkEpoch(req, extras);
+  if (!gate.ok) {
+    sendJson(res, gate.status, { code: gate.code, message: gate.message });
+    return;
+  }
+  const payload = await readJsonPayload(req, res, bodyPromise);
+  if (!payload.ok) return;
+  const raw = payload.payload;
+  const name = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+    ? (raw as { name?: unknown }).name
+    : undefined;
+  if (typeof name !== 'string' || name.trim() === '') {
+    sendJson(res, 400, { code: 'bad-args', message: 'name 必须是非空字符串' });
+    return;
+  }
+  const result = await charts.rename(slug, name);
+  if (result === undefined) {
+    sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
+    return;
+  }
+  sendJson(res, 200, result);
+}
+
+/** DELETE /charts/:slug（搬进回收站，不是删掉）。 */
+async function removeChartOfSlug(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  charts: ChartsStore,
+  slug: string,
+  extras: InvestHandlerExtras | undefined,
+): Promise<void> {
+  const gate = checkEpoch(req, extras);
+  if (!gate.ok) {
+    sendJson(res, gate.status, { code: gate.code, message: gate.message });
+    return;
+  }
+  const removed = await charts.remove(slug);
+  if (!removed) {
+    sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
+    return;
+  }
+  sendJson(res, 200, { slug });
+}
+
+/** PUT /charts/active：写「开着哪些 tab + 当前是哪个」。 */
+async function setActiveChart(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  charts: ChartsStore,
+  extras: InvestHandlerExtras | undefined,
+  bodyPromise: Promise<BodyResult>,
+): Promise<void> {
+  const gate = checkEpoch(req, extras);
+  if (!gate.ok) {
+    sendJson(res, gate.status, { code: gate.code, message: gate.message });
+    return;
+  }
+  const payload = await readJsonPayload(req, res, bodyPromise);
+  if (!payload.ok) return;
+  if (typeof payload.payload !== 'object' || payload.payload === null || Array.isArray(payload.payload)) {
+    sendJson(res, 400, { code: 'bad-args', message: '请求体必须是 JSON 对象' });
+    return;
+  }
+  const record = payload.payload as { active?: unknown; open?: unknown };
+  if (record.active !== null && typeof record.active !== 'string') {
+    sendJson(res, 400, { code: 'bad-args', message: 'active 必须是字符串或 null' });
+    return;
+  }
+  if (record.open !== undefined && (!Array.isArray(record.open) || record.open.some((one) => typeof one !== 'string'))) {
+    sendJson(res, 400, { code: 'bad-args', message: 'open 必须是字符串数组' });
+    return;
+  }
+  const open = record.open as string[] | undefined;
+  /*
+   * active 必须在**这次请求声明的** open 里（没声明就按现状的 open 判）。
+   * 未知 slug 是另一回事：它只被丢掉，不算参数错 —— 索引是可重建的投影，
+   * 一个已经删掉的 tab 不该让整个切换失败。
+   */
+  const known = open ?? (await charts.list()).open;
+  if (typeof record.active === 'string' && !known.includes(record.active)) {
+    sendJson(res, 400, { code: 'bad-args', message: 'active 必须在 open 里' });
+    return;
+  }
+  const index = await charts.setActive({
+    active: record.active as string | null,
+    ...(open === undefined ? {} : { open }),
+  });
+  sendJson(res, 200, index);
+}
+
 /** GET|HEAD /chart（旧单图接口，退役中；真正消费方已迁到 /charts）。 */
 async function serveChart(
   req: HttpRequestLike,
@@ -942,6 +1041,9 @@ export function createInvestHandler(
         return;
       }
       if (route === '/charts/active') {
+        if (method === 'PUT' && bodyPromise !== undefined) {
+          return setActiveChart(req, res, charts, extras, bodyPromise);
+        }
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
         return;
       }
@@ -949,6 +1051,12 @@ export function createInvestHandler(
       if (method === 'GET' || method === 'HEAD') return serveChartOfSlug(res, charts, slug);
       if (method === 'POST' && bodyPromise !== undefined) {
         return commitChartOfSlug(req, res, charts, slug, extras, bodyPromise);
+      }
+      if (method === 'PATCH' && bodyPromise !== undefined) {
+        return renameChartOfSlug(req, res, charts, slug, extras, bodyPromise);
+      }
+      if (method === 'DELETE') {
+        return removeChartOfSlug(req, res, charts, slug, extras);
       }
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
