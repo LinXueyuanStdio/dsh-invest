@@ -3690,6 +3690,16 @@ const CSS = `
   border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
 }
 
+/*
+ * 持仓表七列都 nowrap,所以卡片里必须有一层可横向滚动的容器。
+ * 没有它,窄侧栏下表格要么撑破卡片,要么把 Notional 挤到看不见 ——
+ * 而这一列的数值是用户在平仓前要核对的。
+ */
+.dsh-invest-run-table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+}
+
 /* 持仓七列:Side 是方向标签,空头用错误色(不是「亏损」,是「反向敞口」)。 */
 .dsh-invest-position-table td {
   font-variant-numeric: tabular-nums;

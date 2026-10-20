@@ -453,6 +453,7 @@ export const DICT_EN = {
   'activity.runAudit': 'Run audit',
 
   'trading.riskPolicies': 'Active risk policies',
+  'trading.risk.none': 'No risk policies.',
 
   'activity.triggers': 'Triggers',
   'activity.noTriggers': 'No triggers for this run.',
