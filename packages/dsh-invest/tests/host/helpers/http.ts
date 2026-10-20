@@ -20,7 +20,7 @@ export interface FakeResponse {
 }
 
 /** 请求替身：它同时是 EventEmitter（POST 的 body 从它上面流出来）。 */
-interface FakeRequest {
+export interface FakeRequest {
   url: string;
   method: string;
   socket: { remoteAddress: string };

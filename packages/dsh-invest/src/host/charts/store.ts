@@ -210,15 +210,27 @@ export function createChartsStore(options: {
     const name = input?.name ?? doc.name;
     const base = slugify(name ?? '') || slugify(`${doc.symbol} ${doc.timeframe}`);
     const slug = uniqueSlug(base, existing);
-    const store = storeFor(slug);
-    const current = await store.load();
-    if (!current.ok) throw new ChartsError('not-implemented', current.message);
     const origin = input?.origin ?? doc.origin;
-    const result = await store.commit({
+    /*
+     * **落盘前**把最终文档整体验一遍（含 name/origin）。
+     * 不这么做的话，一个坏的 origin 要等到 commit 才被拒，而那时 `load()` 已经在
+     * 磁盘上建好目录与默认文件 —— 界面上就多出一张打不开的图。
+     */
+    const final = parseDocument({
       ...doc,
       ...(name === undefined ? {} : { name }),
       ...(origin === undefined ? {} : { origin }),
-    }, current.doc.revision);
+    });
+    if (!final.ok) {
+      throw new ChartsError(
+        final.code === 'not-implemented' ? 'not-implemented' : 'bad-args',
+        final.message,
+      );
+    }
+    const store = storeFor(slug);
+    const current = await store.load();
+    if (!current.ok) throw new ChartsError('not-implemented', current.message);
+    const result = await store.commit(final.doc, current.doc.revision);
     if (!result.ok) {
       throw new ChartsError('bad-args', 'message' in result ? result.message : result.code);
     }

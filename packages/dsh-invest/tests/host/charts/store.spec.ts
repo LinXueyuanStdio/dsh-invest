@@ -162,6 +162,18 @@ describe('create', () => {
     expect(loaded.ok && loaded.doc.origin).toMatchObject({ kind: 'file' });
   });
 
+  test('坏的 origin → ChartsError(bad-args)，且不留目录', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    const root = chartsRoot(dir);
+    const before = (await readdir(root)).sort();
+    await expect(store.create({
+      document: DEFAULT_CHART_DOCUMENT,
+      origin: { kind: 'oss', importedAt: 1, appliedRevision: 0 } as never,
+    })).rejects.toMatchObject({ code: 'bad-args' });
+    expect((await readdir(root)).sort()).toEqual(before);
+  });
+
   test('导入文档自带的 origin 字段原样保留（由调用方决定怎么合并）', async () => {
     const store = createChartsStore({ root: dir });
     const { slug } = await store.create({

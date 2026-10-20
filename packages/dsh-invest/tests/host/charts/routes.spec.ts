@@ -1,0 +1,284 @@
+/**
+ * `/dsh-invest/charts*` 的读、提交与建图。
+ *
+ * 与旧 `/chart` 同一套边界：访问门先于一切、请求体 1 MB 硬上限、失败码要能区分
+ * 「你过期了」和「你发错了」；新增的是**多图**带来的两件事：slug 是路径（404 而不是
+ * 回落到某一张），以及「导入失败不能在磁盘上留半个目录」。
+ * @module tests/host/charts/routes
+ */
+
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { ROUTE_PREFIX, createInvestHandler } from '../../../src/index.ts';
+import { createChartsStore, chartsRoot, type ChartsStore } from '../../../src/host/charts/index.ts';
+import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
+import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
+import { invoke, type Handler } from '../helpers/http.ts';
+
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'dsh-invest-charts-routes-'));
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** 带图库的处理器。 */
+function handlerFor(store: ChartsStore, extras: { isCurrentEpoch?: (epoch: number) => boolean } = {}): Handler {
+  return createInvestHandler(DEFAULT_PREFS, undefined, {
+    charts: () => store,
+    ...extras,
+  }) as unknown as Handler;
+}
+
+/** 一个已经 ensure 过的图库。 */
+async function readyStore(): Promise<ChartsStore> {
+  const store = createChartsStore({ root: dir });
+  await store.list();
+  return store;
+}
+
+/** 默认那张图的 slug。 */
+async function firstSlug(store: ChartsStore): Promise<string> {
+  return (await store.list()).charts[0]!.slug;
+}
+
+describe('GET /charts', () => {
+  test('列表带 open/active，首次会建默认图', async () => {
+    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: `${ROUTE_PREFIX}/charts` });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body) as { charts: unknown[]; open: string[]; active: string };
+    expect(body.charts).toHaveLength(1);
+    expect(body.open).toEqual([body.active]);
+  });
+
+  test('带前缀的全路径也命中', async () => {
+    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: '/dsh-invest/charts' });
+    expect(res.statusCode).toBe(200);
+  });
+
+  test('HEAD 与 GET 同样放行', async () => {
+    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { method: 'HEAD', url: `${ROUTE_PREFIX}/charts` });
+    expect(res.statusCode).toBe(200);
+  });
+
+  test('有旧 chart.json 时列表带 migrated（界面据此提示一句）', async () => {
+    await mkdir(join(dir, '.dsh-invest'), { recursive: true });
+    await writeFile(join(dir, '.dsh-invest', 'chart.json'), JSON.stringify({
+      ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:ETHUSDT', timeframe: '1D',
+    }), 'utf8');
+    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: `${ROUTE_PREFIX}/charts` });
+    const body = JSON.parse(res.body) as { migrated: { slug: string; from: string }; charts: Array<{ slug: string }> };
+    expect(body.migrated).toEqual({ slug: 'binance-ethusdt-1d', from: join(dir, '.dsh-invest', 'chart.json') });
+    expect(body.charts.map((chart) => chart.slug)).toEqual(['binance-ethusdt-1d']);
+  });
+
+  test('没有图库 → 503 not-implemented（不是 500：这不是坏掉，是没接上）', async () => {
+    const res = await invoke(createInvestHandler(DEFAULT_PREFS) as unknown as Handler, { url: `${ROUTE_PREFIX}/charts` });
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'not-implemented' });
+  });
+});
+
+describe('GET /charts/:slug', () => {
+  test('200 + document/revision/source', async () => {
+    const store = await readyStore();
+    const res = await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${await firstSlug(store)}` });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ document: { symbol: DEFAULT_CHART_DOCUMENT.symbol }, revision: 1 });
+  });
+
+  test('404 unknown-chart（不回落、不新建）', async () => {
+    const store = await readyStore();
+    const before = (await readdir(chartsRoot(dir))).sort();
+    const res = await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/nope` });
+    expect(res.statusCode).toBe(404);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'unknown-chart' });
+    expect((await readdir(chartsRoot(dir))).sort()).toEqual(before);
+  });
+
+  test('版本不认识 → 500 not-implemented', async () => {
+    const store = await readyStore();
+    await mkdir(join(chartsRoot(dir), 'bad'), { recursive: true });
+    await writeFile(join(chartsRoot(dir), 'bad', 'chart.json'), JSON.stringify({ schemaVersion: 2 }), 'utf8');
+    const res = await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/bad` });
+    expect(res.statusCode).toBe(500);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'not-implemented' });
+  });
+});
+
+describe('POST /charts', () => {
+  test('新建返回 201 { slug }，并且出现在列表里', async () => {
+    const store = await readyStore();
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts`,
+      chunks: [JSON.stringify({ name: 'From test' })],
+    });
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body)).toEqual({ slug: 'from-test' });
+    expect((await store.list()).charts.map((chart) => chart.slug)).toContain('from-test');
+  });
+
+  test('导入带 document/origin：落盘后可读回 origin', async () => {
+    const store = await readyStore();
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts`,
+      chunks: [JSON.stringify({
+        document: { ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:ETHUSDT', timeframe: '1D' },
+        origin: { kind: 'file', sourceName: 'friend.json', importedAt: 1, appliedRevision: 0 },
+      })],
+    });
+    expect(res.statusCode).toBe(201);
+    const { slug } = JSON.parse(res.body) as { slug: string };
+    const read = await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${slug}` });
+    expect(JSON.parse(read.body)).toMatchObject({ document: { origin: { sourceName: 'friend.json' } } });
+  });
+
+  test('malformed 文档 → 400，且没有多出目录', async () => {
+    const store = await readyStore();
+    const root = chartsRoot(dir);
+    const before = (await readdir(root)).sort();
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts`,
+      chunks: [JSON.stringify({ document: { ...DEFAULT_CHART_DOCUMENT, symbol: 7 } })],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'bad-args' });
+    expect((await readdir(root)).sort()).toEqual(before);
+  });
+
+  test('不认识的 schemaVersion → 409 not-implemented，不留目录', async () => {
+    const store = await readyStore();
+    const root = chartsRoot(dir);
+    const before = (await readdir(root)).sort();
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts`,
+      chunks: [JSON.stringify({ document: { schemaVersion: 2 } })],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'not-implemented' });
+    expect((await readdir(root)).sort()).toEqual(before);
+  });
+
+  test('name 不是非空字符串 → 400', async () => {
+    const store = await readyStore();
+    const res = await invoke(handlerFor(store), {
+      method: 'POST', url: `${ROUTE_PREFIX}/charts`, chunks: [JSON.stringify({ name: '  ' })],
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  test('请求体不是合法 JSON → 400', async () => {
+    const res = await invoke(handlerFor(await readyStore()), {
+      method: 'POST', url: `${ROUTE_PREFIX}/charts`, chunks: ['{'],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'bad-args' });
+  });
+
+  test('请求体超过 1 MB → 413 payload-too-large，不建目录', async () => {
+    const store = await readyStore();
+    const root = chartsRoot(dir);
+    const before = (await readdir(root)).sort();
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts`,
+      chunks: [JSON.stringify({ name: 'big', document: { ...DEFAULT_CHART_DOCUMENT, blob: 'x'.repeat(1024 * 1024) } })],
+    });
+    expect(res.statusCode).toBe(413);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'payload-too-large' });
+    expect((await readdir(root)).sort()).toEqual(before);
+  });
+
+  test('没有请求体 → 400', async () => {
+    const res = await invoke(handlerFor(await readyStore()), { method: 'POST', url: `${ROUTE_PREFIX}/charts` });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('POST /charts/:slug', () => {
+  test('成功：200 + revision，再 GET 能看到新值', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const read = JSON.parse((await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${slug}` })).body) as { revision: number };
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts/${slug}`,
+      chunks: [JSON.stringify({ patch: { symbol: 'BINANCE:ETHUSDT' }, baseRevision: read.revision })],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ revision: read.revision + 1 });
+    const after = JSON.parse((await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${slug}` })).body) as { document: { symbol: string } };
+    expect(after.document.symbol).toBe('BINANCE:ETHUSDT');
+  });
+
+  test('过期 revision → 409 stale-revision，带当前 revision', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts/${slug}`,
+      chunks: [JSON.stringify({ patch: { symbol: 'X' }, baseRevision: 0 })],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'stale-revision', revision: 1 });
+  });
+
+  test('未知 slug → 404', async () => {
+    const res = await invoke(handlerFor(await readyStore()), {
+      method: 'POST', url: `${ROUTE_PREFIX}/charts/nope`, chunks: [JSON.stringify({ patch: {}, baseRevision: 0 })],
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  test('旧 epoch 的写请求 → 409 superseded（写门照旧）', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const res = await invoke(handlerFor(store, { isCurrentEpoch: () => false }), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts/${slug}`,
+      headers: { 'x-dsh-invest-epoch': '1' },
+      chunks: [JSON.stringify({ patch: { symbol: 'X' }, baseRevision: 1 })],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'superseded' });
+  });
+
+  test('epoch header 不是整数 → 400（不是当成 0）', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const res = await invoke(handlerFor(store), {
+      method: 'POST',
+      url: `${ROUTE_PREFIX}/charts/${slug}`,
+      headers: { 'x-dsh-invest-epoch': 'abc' },
+      chunks: [JSON.stringify({ patch: {}, baseRevision: 1 })],
+    });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('方法门与信封', () => {
+  test('PUT/PATCH/DELETE 在 /charts 上 → 405，扁平信封', async () => {
+    const store = await readyStore();
+    for (const method of ['PUT', 'PATCH', 'DELETE']) {
+      const res = await invoke(handlerFor(store), { method, url: `${ROUTE_PREFIX}/charts` });
+      expect(res.statusCode).toBe(405);
+      expect(JSON.parse(res.body)).toMatchObject({ code: 'method-not-allowed' });
+    }
+  });
+
+  test('failures on /charts/:slug also use the flat envelope', async () => {
+    const res = await invoke(handlerFor(await readyStore()), { url: `${ROUTE_PREFIX}/charts/nope` });
+    const body = JSON.parse(res.body) as { error?: unknown; code?: string };
+    expect(body.error).toBeUndefined();
+    expect(body.code).toBe('unknown-chart');
+  });
+});

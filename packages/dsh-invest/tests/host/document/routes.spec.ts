@@ -22,7 +22,7 @@ import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
 import { SESSION_HEADER } from '../../../src/shared/session.ts';
-import { invoke, json, type Handler } from '../helpers/http.ts';
+import { invoke, json, type FakeRequest, type FakeResponse, type Handler } from '../helpers/http.ts';
 
 let dir: string;
 
