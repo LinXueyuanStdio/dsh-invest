@@ -671,6 +671,8 @@ export const DICT_ZH = {
   'trading.run.fee': '费用模型',
   'trading.run.slippage': '滑点模型',
   'trading.run.engineNote': '费用与滑点由覆盖全部数据源的引擎从本地数据估算。',
+  'trading.run.openCreated': '打开已创建的 Run',
+  'trading.error.slugTaken': '同名 Run 已存在，换一个名字。',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

@@ -1,0 +1,53 @@
+/**
+ * 交易错误码 → 界面文案。
+ *
+ * host 的动作名是稳定的机器契约(`approval-rejected` / `run-active` / `slug-taken`…),
+ * 界面不能把它们原样丢给用户。Run 页与运行弹窗都要用同一张表:两处各译一半,同一个
+ * 错误就会在两个入口显示成两种东西。
+ *
+ * @module dsh-invest/client/trading-errors
+ */
+
+import type { Translate } from './i18n.ts';
+
+/** host 错误码 → 字典 key。 */
+export const ERROR_KEYS: Record<string, string> = {
+  'run-active': 'trading.error.runActive',
+  'position-open': 'trading.error.positionOpen',
+  'attach the portfolio to this session first': 'trading.error.portfolioUnattached',
+  'portfolio-unattached': 'trading.error.portfolioUnattached',
+  'kill switch is latched': 'trading.error.killLatched',
+  'run-not-startable': 'trading.error.runTerminal',
+  'run-not-running': 'trading.error.runNotRunning',
+  'insufficient-position': 'trading.error.insufficientPosition',
+  'insufficient-funds': 'trading.error.insufficientFunds',
+  'instrument-not-tradable': 'trading.error.instrumentNotTradable',
+  'executor-missing': 'trading.error.executorMissing',
+  'stale-revision': 'trading.error.staleRevision',
+  'binance-order-not-filled': 'trading.error.binanceNotFilled',
+  'approval-rejected': 'trading.error.approvalRejected',
+  'slug-taken': 'trading.error.slugTaken',
+  'account-not-in-portfolio': 'trading.error.accountNotInPortfolio',
+  'max-order-notional': 'trading.error.maxOrder',
+  'max-daily-notional': 'trading.error.maxDailyNotional',
+  'max-daily-orders': 'trading.error.maxDailyOrders',
+  'max-position-notional': 'trading.error.maxPosition',
+  'max-daily-loss': 'trading.error.maxDailyLoss',
+  'max-drawdown': 'trading.error.maxDrawdown',
+  'consecutive-losses': 'trading.error.consecutiveLosses',
+  'symbol-not-allowed': 'trading.error.symbolNotAllowed',
+};
+
+/**
+ * 把一次失败折成一句可读的话。
+ *
+ * 表里没有的错误保留原文:猜一句「操作失败」会把真正的诊断信息埋掉。
+ * @param error - 抛出的值(Error 或字符串)。
+ * @param t - 翻译函数。
+ * @returns 已翻译的错误码,或原文。
+ */
+export function messageOf(error: unknown, t: Translate): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const key = ERROR_KEYS[raw.trim()];
+  return key === undefined ? raw : t(key);
+}

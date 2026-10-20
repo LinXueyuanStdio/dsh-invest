@@ -12,6 +12,7 @@ import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerStat
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, RunFile, TradingApi, TradingState } from '../trading-api.ts';
+import { messageOf } from '../trading-errors.ts';
 import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { ManualOrderDrawer } from './manual-order-drawer.tsx';
 import { RunContext } from './run-context.tsx';
@@ -25,37 +26,6 @@ export interface RunWorkspaceProps {
   readonly manualOrderOpen?: boolean;
   /** 抽屉请求关闭;页面负责把焦点还给 Header 按钮。 */
   readonly onManualOrderClose?: () => void;
-}
-
-const ERROR_KEYS: Record<string, string> = {
-  'run-active': 'trading.error.runActive',
-  'position-open': 'trading.error.positionOpen',
-  'attach the portfolio to this session first': 'trading.error.portfolioUnattached',
-  'portfolio-unattached': 'trading.error.portfolioUnattached',
-  'kill switch is latched': 'trading.error.killLatched',
-  'run-not-startable': 'trading.error.runTerminal',
-  'run-not-running': 'trading.error.runNotRunning',
-  'insufficient-position': 'trading.error.insufficientPosition',
-  'insufficient-funds': 'trading.error.insufficientFunds',
-  'instrument-not-tradable': 'trading.error.instrumentNotTradable',
-  'executor-missing': 'trading.error.executorMissing',
-  'stale-revision': 'trading.error.staleRevision',
-  'binance-order-not-filled': 'trading.error.binanceNotFilled',
-  'approval-rejected': 'trading.error.approvalRejected',
-  'max-order-notional': 'trading.error.maxOrder',
-  'max-daily-notional': 'trading.error.maxDailyNotional',
-  'max-daily-orders': 'trading.error.maxDailyOrders',
-  'max-position-notional': 'trading.error.maxPosition',
-  'max-daily-loss': 'trading.error.maxDailyLoss',
-  'max-drawdown': 'trading.error.maxDrawdown',
-  'consecutive-losses': 'trading.error.consecutiveLosses',
-  'symbol-not-allowed': 'trading.error.symbolNotAllowed',
-};
-
-function messageOf(error: unknown, t: Translate): string {
-  const raw = error instanceof Error ? error.message : String(error);
-  const key = ERROR_KEYS[raw.trim()];
-  return key === undefined ? raw : t(key);
 }
 
 /** 缺失数据的占位符。 */

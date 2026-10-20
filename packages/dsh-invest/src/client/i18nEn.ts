@@ -675,4 +675,6 @@ export const DICT_EN = {
   'trading.run.fee': 'Fee model',
   'trading.run.slippage': 'Slippage model',
   'trading.run.engineNote': 'Fees and slippage come from the engine that covers every source, computed from local data.',
+  'trading.run.openCreated': 'Open created run',
+  'trading.error.slugTaken': 'A run with that slug already exists; pick another name.',
 } satisfies Record<DictKey, string>;

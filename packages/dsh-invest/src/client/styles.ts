@@ -4117,6 +4117,20 @@ const CSS = `
   cursor: default;
 }
 
+.dsh-invest-run-open {
+  justify-self: start;
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-brand-primary, currentColor);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary, inherit);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .dsh-invest-run-checks {
   display: grid;
   gap: 4px;

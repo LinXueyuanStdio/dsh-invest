@@ -102,6 +102,9 @@ describe('RunLauncher', () => {
     expect(view.query('.dsh-invest-backtest-form')).toBeNull();
     expect(view.queryAll('.dsh-invest-run-account')).toHaveLength(2);
     expect(view.query('[data-account="a1"]')?.getAttribute('aria-pressed')).toBe('true');
+    // live 的校验只有账户这一项:实盘不需要回测引擎。
+    expect(view.query('[data-check="engine"]')).toBeNull();
+    expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
 
     await flush(() => { (view.query('[data-account="a2"]') as HTMLButtonElement).click(); });
     expect(view.query('[data-account="a2"]')?.getAttribute('aria-pressed')).toBe('true');
@@ -152,6 +155,8 @@ describe('RunLauncher', () => {
     await flush(() => {});
     expect(view.queryAll('.dsh-invest-run-account')).toHaveLength(0);
     expect(view.text()).toContain('trading.run.empty');
+    expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('false');
+    expect(view.text()).toContain('trading.run.check.noAccount');
     expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
@@ -199,6 +204,57 @@ describe('RunLauncher', () => {
     expect(noEngine.query('[data-metric="fee"]')?.textContent).toContain('—');
     expect((noEngine.query('.dsh-invest-backtest-form button') as HTMLButtonElement).disabled).toBe(true);
     noEngine.unmount();
+  });
+
+  test('localizes host error codes and offers the created run after a failed start', async () => {
+    const createRun = vi.fn(async () => ({ id: 'r1' }));
+    const startRun = vi.fn(async () => { throw new Error('approval-rejected'); });
+    const onStarted = vi.fn();
+    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={strategyOf()} mode="live" onClose={vi.fn()} onStarted={onStarted} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    expect(createRun).toHaveBeenCalledTimes(1);
+    // 机器码不能原样丢给用户,要走与 Run 页同一张错误码表。
+    expect(view.text()).toContain('trading.error.approvalRejected');
+    expect(view.text()).not.toContain('approval-rejected');
+    expect(onStarted).not.toHaveBeenCalled();
+    // 再点「开始」只会又建一条 Run(run-active),所以主按钮停用,改由打开已创建的那条接手。
+    expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
+    const open = view.query('.dsh-invest-run-open') as HTMLButtonElement;
+    expect(open).not.toBeNull();
+    expect(view.query('[role="dialog"]')).not.toBeNull();
+    await flush(() => { open.click(); });
+    expect(onStarted).toHaveBeenCalledWith('r1');
+    view.unmount();
+
+    // 创建阶段的失败同样走这张表(slug-taken 是 live 最常见的创建失败)。
+    const slugTaken = mountDialog(<RunLauncher t={t} api={api({ async createRun() { throw new Error('slug-taken'); } })} strategy={strategyOf()} mode="live" onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { (slugTaken.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    expect(slugTaken.text()).toContain('trading.error.slugTaken');
+    expect(slugTaken.text()).not.toContain('slug-taken');
+    slugTaken.unmount();
+  });
+
+  test('clears a stale estimate error when a later estimate succeeds', async () => {
+    let calls = 0;
+    const estimateBacktest = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('estimate down');
+      return { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 };
+    });
+    const view = mountDialog(<RunLauncher t={t} api={api({ estimateBacktest })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    expect(view.text()).toContain('estimate down');
+    expect(view.query('[data-metric="fee"]')?.textContent).toContain('—');
+    const select = view.query('[data-check="source"] select') as HTMLSelectElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'BINANCE_TESTNET');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.text()).not.toContain('estimate down');
+    expect(view.query('[data-metric="fee"]')?.textContent).toContain('10 bps');
+    view.unmount();
   });
 
   test('surfaces an estimate failure instead of inventing numbers', async () => {
