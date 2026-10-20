@@ -28,11 +28,14 @@ describe('invest skill', () => {
   });
 
   it('服务缺失/形状不符/注册抛错都只是少一份说明书', () => {
-    expect(() => registerInvestSkill(undefined)).not.toThrow();
-    expect(() => registerInvestSkill({})).not.toThrow();
+    // 没有服务时返回的 disposer 也会被挂进清理链，必须可调用。
+    expect(() => registerInvestSkill(undefined)()).not.toThrow();
+    expect(() => registerInvestSkill({})()).not.toThrow();
     const fallback = registerInvestSkill({ register() { throw new Error('taken'); } });
     // 失败时也必须给出一个可调用的 disposer：调用方会无条件地把它挂进清理链。
     expect(() => fallback()).not.toThrow();
+    // 宿主抛的不一定是 Error（cordis 里也见过字符串），日志不能因此再炸一次。
+    expect(() => registerInvestSkill({ register() { throw 'taken'; } })).not.toThrow();
   });
 
   it('正文里的动作名都在清单里能查到', async () => {

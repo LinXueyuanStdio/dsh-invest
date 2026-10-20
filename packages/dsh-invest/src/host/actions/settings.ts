@@ -73,29 +73,33 @@ export function registerSettingsActions(
     args: {
       type: 'object', required: ['id'],
       properties: {
-        id: { type: 'string' }, enabled: { type: 'boolean' }, baseUrl: { type: 'string' },
+        id: { type: 'string' }, enabled: { type: 'boolean' },
+        /** 只对内置源有意义。 */
+        baseUrl: { type: 'string' },
+        /** 只对自定义源有意义（内置源用它取数会拼错地址）。 */
+        urlTemplate: { type: 'string' },
         /** 只切当前源，不改开关。 */
         active: { type: 'boolean' },
       },
     },
     run: async (args, context) => {
-      const value = args as { id: string; enabled?: boolean; baseUrl?: string; active?: boolean };
+      const value = args as { id: string; enabled?: boolean; baseUrl?: string; urlTemplate?: string; active?: boolean };
       const current = await runtime.read(hintsOf(context));
       const builtin = current.builtins.find((item) => item.id === value.id);
       const custom = current.custom.find((item) => item.id === value.id);
       if (builtin === undefined && custom === undefined) throw new Error(`unknown source: ${value.id}`);
+      /*
+       * 内置与自定义是两张表，但「改这一行」是同一件事：一个 apply，两份 patch。
+       * 地址字段不同（内置是 baseUrl，自定义是 urlTemplate），把它们混成一个字段
+       * 会让改自定义源的地址变成静默 no-op —— normalizeCustom 会把它丢掉。
+       */
+      const enabled = value.enabled === undefined ? {} : { enabled: value.enabled };
+      const apply = <T extends { readonly id: string }>(items: readonly T[], patch: Record<string, unknown>): T[] =>
+        Object.keys(patch).length === 0 ? [...items] : items.map((item) => (item.id === value.id ? { ...item, ...patch } : item));
       const next = {
         ...current,
-        ...(value.enabled === undefined && value.baseUrl === undefined
-          ? {}
-          : {
-            builtins: current.builtins.map((item) => item.id === value.id
-              ? { ...item, ...(value.enabled === undefined ? {} : { enabled: value.enabled }), ...(value.baseUrl === undefined ? {} : { baseUrl: value.baseUrl }) }
-              : item),
-            custom: current.custom.map((item) => item.id === value.id
-              ? { ...item, ...(value.enabled === undefined ? {} : { enabled: value.enabled }), ...(value.baseUrl === undefined ? {} : { baseUrl: value.baseUrl }) }
-              : item),
-          }),
+        builtins: apply(current.builtins, { ...enabled, ...(value.baseUrl === undefined ? {} : { baseUrl: value.baseUrl }) }),
+        custom: apply(current.custom, { ...enabled, ...(value.urlTemplate === undefined ? {} : { urlTemplate: value.urlTemplate }) }),
         // 启用一个源却不让它成为当前源，等于改了开关什么都没发生。
         ...(value.active === false ? {} : { activeProvider: value.id }),
       };

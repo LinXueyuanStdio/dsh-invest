@@ -37,7 +37,11 @@ beforeEach(async () => {
 
 afterEach(async () => {
   dispose();
-  await rm(root, { recursive: true, force: true });
+  /*
+   * 有些动作在返回后还在落盘（journal append / 审计旁路），rm 会撞上 ENOTEMPTY。
+   * 这不是被测行为，重试几次就够；`force` 已在，缺的是「目录刚好又被写了一条」。
+   */
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** 建一个策略并挂到 s1。 */
