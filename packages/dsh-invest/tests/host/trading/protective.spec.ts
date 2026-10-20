@@ -1,0 +1,160 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createProtectiveOrderStore } from '../../../src/host/trading/protective.ts';
+import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parsePortfolio, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
+
+const order = {
+  id: 'p1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell' as const,
+  qty: 1, triggerPrice: 120, direction: 'above' as const, ocoGroup: 'g1',
+  clientOrderId: 'c1', createdAt: 1, status: 'armed' as const,
+};
+
+describe('protective order store', () => {
+  it('adds, lists, cancels and snapshots', () => {
+    const store = createProtectiveOrderStore();
+    store.add(order);
+    expect(store.list('r1')).toEqual([order]);
+    expect(store.cancel('p1')).toBe(true);
+    expect(store.snapshot()).toEqual([{ ...order, status: 'cancelled' }]);
+  });
+
+  it('cancels the OCO sibling but not the trigger', () => {
+    const store = createProtectiveOrderStore();
+    store.add(order);
+    store.add({ ...order, id: 'p2', triggerPrice: 80, direction: 'below', clientOrderId: 'c2' });
+    expect(store.cancelGroup('g1', 'p1')).toBe(1);
+    expect(store.get('p1')?.status).toBe('armed');
+    expect(store.get('p2')?.status).toBe('cancelled');
+  });
+});
+
+let root = '';
+let runtime: TradingRuntime;
+
+function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
+  const parsed = parseAccount({
+    id: 'a1', label: 'a1', executorId: 'paper', mode: 'paper', balance: 1000,
+    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
+    ...overrides,
+  });
+  if (!parsed.ok) throw new Error(parsed.message);
+  return parsed.value;
+}
+
+const buyIntent = (runId: string, qty = 0.5): OrderIntent => ({
+  clientOrderId: `buy-${runId}`, runId, accountId: 'a1', instrumentId: 'BTC/USDT',
+  side: 'buy', type: 'limit', qty, limitPrice: 100, basis: 'seed',
+});
+
+async function seed(accountOverrides: Partial<TradingAccount> = {}): Promise<TradingRun> {
+  const acct = account(accountOverrides);
+  await runtime.accounts.create(acct, 0);
+  const portfolio = parsePortfolio({ id: 'pf1', name: 'Portfolio', slug: 'main', accountIds: [acct.id], activeAccountId: acct.id });
+  if (!portfolio.ok) throw new Error(portfolio.message);
+  await runtime.portfolios.create(portfolio.value, 0);
+  const run = await runtime.createRun({ portfolioId: 'pf1', accountId: acct.id, name: 'Protective', slug: 'protective' });
+  await runtime.startRun(run.id, 'allowed-once');
+  return runtime.status(run.id);
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-protective-'));
+  runtime = createTradingRuntime({ root, now: () => 1000 });
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('runtime protective orders', () => {
+  it('arms a protective order for a paper position and rejects too much qty', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const armed = await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 120, direction: 'above', ocoGroup: 'g1',
+    });
+    expect(armed).toMatchObject({ runId: run.id, status: 'armed', qty: 0.5 });
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 121, direction: 'above', ocoGroup: 'g1',
+    })).resolves.toMatchObject({ status: 'armed' });
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.6,
+      triggerPrice: 130, direction: 'above',
+    })).rejects.toThrow('protective-qty-exceeds-position');
+    expect(runtime.listProtectiveOrders(run.id)).toHaveLength(2);
+  });
+
+  it('rejects a live account', async () => {
+    const liveRuntime = createTradingRuntime({ root: join(root, 'live'), now: () => 1000 });
+    liveRuntime.executors.register({
+      id: 'sim-live', modes: ['live'], orderTypes: ['limit', 'market'],
+      place: async () => ({ ok: true }),
+      snapshot: async () => ({ cash: 1000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }),
+    });
+    const acct = account({ id: 'live', executorId: 'sim-live', mode: 'live' });
+    await liveRuntime.accounts.create(acct, 0);
+    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['live'], activeAccountId: 'live' });
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    await liveRuntime.portfolios.create(portfolio.value, 0);
+    const run = await liveRuntime.createRun({ portfolioId: 'pf1', accountId: 'live', name: 'Live', slug: 'live' });
+    await liveRuntime.startRun(run.id, 'allowed-once');
+    await expect(liveRuntime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
+    })).rejects.toThrow('protective-live-not-supported');
+  });
+
+  it('rejects human-approval, stopped, flat and limit-only cases', async () => {
+    const run = await seed({ defaultRiskMode: 'human-approval' });
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
+    })).rejects.toThrow('protective-requires-autonomous');
+
+    await runtime.stopRun(run.id);
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
+    })).rejects.toThrow('protective-run-not-running');
+  });
+
+  it('rejects a flat position and a limit-only executor', async () => {
+    const run = await seed();
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
+    })).rejects.toThrow('protective-position-required');
+
+    const limited = createTradingRuntime({ root: join(root, 'limited'), now: () => 1000 });
+    limited.executors.register({
+      id: 'sim-limit', modes: ['paper'], orderTypes: ['limit'],
+      place: async () => ({ ok: true }),
+      snapshot: async () => ({ cash: 1000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }),
+    });
+    const acct = account({ id: 'limited', executorId: 'sim-limit' });
+    await limited.accounts.create(acct, 0);
+    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['limited'], activeAccountId: 'limited' });
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    await limited.portfolios.create(portfolio.value, 0);
+    const limitedRun = await limited.createRun({ portfolioId: 'pf1', accountId: 'limited', name: 'Limit', slug: 'limit' });
+    await limited.startRun(limitedRun.id, 'allowed-once');
+    await expect(limited.addProtectiveOrder({
+      runId: limitedRun.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
+    })).rejects.toThrow('protective-market-unsupported');
+  });
+
+  it('persists and restores the armed list', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const armed = await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
+    });
+    const next = createTradingRuntime({ root, now: () => 1000 });
+    await next.recover();
+    expect(next.listProtectiveOrders(run.id)).toEqual([expect.objectContaining({ id: armed.id, status: 'armed' })]);
+    await expect(next.cancelProtectiveOrder(armed.id)).resolves.toBe(true);
+    expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('cancelled');
+  });
+});
