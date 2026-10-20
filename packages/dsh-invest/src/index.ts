@@ -59,6 +59,7 @@ import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
+import { ChartsError, type ChartsStore } from './host/charts/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './host/trading/risk.ts';
@@ -88,7 +89,7 @@ import {
   type WorkspaceHints,
   type WorkspaceRegistryLike,
 } from './host/workspace.ts';
-import type { ChartDocument } from './shared/document.ts';
+import type { ChartDocument, ChartOrigin } from './shared/document.ts';
 import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts';
 import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
@@ -346,6 +347,13 @@ export interface InvestHandlerExtras {
     hints: WorkspaceHints,
   ) => DocumentStore | undefined | Promise<DocumentStore | undefined>;
   /**
+   * 图库（多张图 + 索引）的按工作区懒获取。与 `documents` 同一套理由：apply 期间
+   * 不碰磁盘，第一次 `/charts*` 请求（或第一次 host 工具取用）才迁移/建目录。
+   */
+  charts?: (
+    hints: WorkspaceHints,
+  ) => ChartsStore | undefined | Promise<ChartsStore | undefined>;
+  /**
    * epoch 判定。宿主通道在活动页面上提供它;没有(或没接)时写请求不做 epoch 门,
    * 行为与之前一致。
    *
@@ -391,20 +399,69 @@ export interface InvestHandlerExtras {
   watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
 }
 
-/** GET|HEAD /chart。 */
-async function serveChart(
+/**
+ * epoch 门：写请求头里的 epoch 落后于该会话的活动页面 → 409 superseded。
+ *
+ * 客户端只读守卫是自觉；一个旧标签页完全可以绕过它继续 POST。所以这道门在宿主。
+ * 没有 header 的请求按旧客户端处理（不做这道门），升级顺序因此不受约束。
+ * @param req - 请求面。
+ * @param extras - 需要 isCurrentEpoch。
+ * @returns 放行，或一个可直接回给客户端的失败。
+ */
+function checkEpoch(
+  req: HttpRequestLike,
+  extras?: InvestHandlerExtras,
+): { ok: true } | { ok: false; status: number; code: string; message: string } {
+  const epochHeader = firstHeader(req.headers?.['x-dsh-invest-epoch']);
+  if (epochHeader === undefined) return { ok: true };
+  if (!/^\d+$/.test(epochHeader)) {
+    return { ok: false, status: 400, code: 'bad-args', message: 'x-dsh-invest-epoch 必须是非负整数。' };
+  }
+  const isCurrentEpoch = extras?.isCurrentEpoch;
+  const hints = sessionHintOf(req);
+  const sessionId = typeof hints.sessionId === 'string' ? hints.sessionId : undefined;
+  if (isCurrentEpoch !== undefined && !isCurrentEpoch(Number(epochHeader), sessionId)) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'superseded',
+      message: '这个页面已被更新的连接接管,写请求被拒绝。',
+    };
+  }
+  return { ok: true };
+}
+
+/** 读 body 并解析 JSON；失败时已经回过响应，调用方只需返回。 */
+async function readJsonPayload(
   req: HttpRequestLike,
   res: HttpResponseLike,
-  extras?: InvestHandlerExtras,
-): Promise<void> {
-  const store = await extras?.documents?.(sessionHintOf(req));
-  if (store === undefined) {
-    sendJson(res, 503, {
-      code: 'not-implemented',
-      message: '文档存储不可用:本部署没有接上 chart.json。',
-    });
-    return;
+  bodyPromise: Promise<BodyResult>,
+): Promise<{ ok: true; payload: unknown } | { ok: false }> {
+  const body = await bodyPromise;
+  if (body.status === 'too-large') {
+    // 先回 413,**再**断开:反过来客户端只看到连接被断,读不到 413 ——
+    // 超限就变成了一次无法解释的网络错误。
+    sendJson(res, 413, { code: 'payload-too-large', message: '请求体超过 1 MB。' });
+    req.destroy?.();
+    return { ok: false };
   }
+  if (body.status === 'unreadable') {
+    sendJson(res, 400, {
+      code: 'bad-args',
+      message: '请求体读不出来(连接中断,或没有 body)。',
+    });
+    return { ok: false };
+  }
+  try {
+    return { ok: true, payload: JSON.parse(body.text) as unknown };
+  } catch {
+    sendJson(res, 400, { code: 'bad-args', message: '请求体不是合法 JSON。' });
+    return { ok: false };
+  }
+}
+
+/** 回一张图的文档（三条来源：file/backup/default）。 */
+async function serveDocument(res: HttpResponseLike, store: DocumentStore): Promise<void> {
   let loaded: LoadResult;
   try {
     loaded = await store.load();
@@ -427,76 +484,16 @@ async function serveChart(
   });
 }
 
-/** POST /chart。 */
-async function commitChart(
+/** 提交一次 patch（CAS）。`/charts/:slug` 与已在退役中的 `/chart` 共用这一段。 */
+async function commitDocument(
   req: HttpRequestLike,
   res: HttpResponseLike,
-  extras?: InvestHandlerExtras,
+  store: DocumentStore,
+  bodyPromise: Promise<BodyResult>,
 ): Promise<void> {
-  /*
-   * epoch 门在**读 body 之前**。
-   *
-   * 客户端只读守卫是自觉;一个旧标签页完全可以绕过它继续 POST。请求头里带上本页
-   * 的 epoch,宿主对照**该页面会话**的活动 epoch:落后就 409 `superseded`。没有
-   * header 的请求按旧客户端处理(不做这道门),所以升级顺序不受约束。
-   */
-  const hints = sessionHintOf(req);
-  const epochHeader = firstHeader(req.headers?.['x-dsh-invest-epoch']);
-  if (epochHeader !== undefined) {
-    if (!/^\d+$/.test(epochHeader)) {
-      sendJson(res, 400, { code: 'bad-args', message: 'x-dsh-invest-epoch 必须是非负整数。' });
-      return;
-    }
-    const isCurrentEpoch = extras?.isCurrentEpoch;
-    const sessionId = typeof hints.sessionId === 'string' ? hints.sessionId : undefined;
-    if (isCurrentEpoch !== undefined && !isCurrentEpoch(Number(epochHeader), sessionId)) {
-      sendJson(res, 409, {
-        code: 'superseded',
-        message: '这个页面已被更新的连接接管,写请求被拒绝。',
-      });
-      return;
-    }
-  }
-  /*
-   * 请求体监听**先注册**,再解析工作区存储。
-   *
-   * 工作区解析要等 `ctx.sessions` / `ctx.workspaceRegistry`(可能还有 realpath),
-   * 是异步的;而 `IncomingMessage` 的 `data` 事件由事件循环驱动,不会等我们的
-   * 微任务。先 await 再 `readBody` 会丢掉那些早到的分片 —— 表现为 POST 永远等不到
-   * body(测试里同步灌数据时一测就中)。
-   */
-  const bodyPromise = readBody(req);
-  const store = await extras?.documents?.(hints);
-  if (store === undefined) {
-    sendJson(res, 503, {
-      code: 'not-implemented',
-      message: '文档存储不可用:本部署没有接上 chart.json。',
-    });
-    return;
-  }
-  const body = await bodyPromise;
-  if (body.status === 'too-large') {
-    // 先回 413,**再**断开:反过来客户端只看到连接被断,读不到 413 ——
-    // 超限就变成了一次无法解释的网络错误。
-    sendJson(res, 413, { code: 'payload-too-large', message: '请求体超过 1 MB。' });
-    req.destroy?.();
-    return;
-  }
-  if (body.status === 'unreadable') {
-    sendJson(res, 400, {
-      code: 'bad-args',
-      message: '请求体读不出来(连接中断,或没有 body)。',
-    });
-    return;
-  }
-  let payload: unknown;
-  try {
-    payload = JSON.parse(body.text);
-  } catch {
-    sendJson(res, 400, { code: 'bad-args', message: '请求体不是合法 JSON。' });
-    return;
-  }
-  const args = readCommitArgs(payload);
+  const payload = await readJsonPayload(req, res, bodyPromise);
+  if (!payload.ok) return;
+  const args = readCommitArgs(payload.payload);
   if (!args.ok) {
     sendJson(res, 400, { code: 'bad-args', message: args.message });
     return;
@@ -527,6 +524,177 @@ async function commitChart(
     return;
   }
   sendJson(res, 500, { code: result.code, message: result.message });
+}
+
+/** 图库不可用时统一的 503 文案。 */
+const CHARTS_UNAVAILABLE = '图表库不可用:本部署没有接上 charts。';
+
+/** GET|HEAD /charts。 */
+async function serveCharts(res: HttpResponseLike, charts: ChartsStore): Promise<void> {
+  let list: Awaited<ReturnType<ChartsStore['list']>>;
+  try {
+    list = await charts.list();
+  } catch (error) {
+    console.warn(`[dsh-invest] 读取图表列表失败:${describeError(error)}`);
+    sendJson(res, 500, {
+      code: 'not-implemented',
+      message: `图表列表读取失败:${describeError(error)}`,
+    });
+    return;
+  }
+  sendJson(res, 200, list);
+}
+
+/** POST /charts 的入参。 */
+interface CreateChartArgs {
+  name?: string;
+  document?: ChartDocument;
+  origin?: ChartOrigin;
+}
+
+/** 校验 `{ name?, document?, origin? }`。形状的深校验交给图库（它还要落盘）。 */
+function readCreateChartArgs(
+  payload: unknown,
+): { ok: true; args: CreateChartArgs } | { ok: false; message: string } {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    return { ok: false, message: '请求体必须是 JSON 对象' };
+  }
+  const record = payload as { name?: unknown; document?: unknown; origin?: unknown };
+  if (record.name !== undefined && (typeof record.name !== 'string' || record.name.trim() === '')) {
+    return { ok: false, message: 'name 必须是非空字符串' };
+  }
+  if (record.document !== undefined && (typeof record.document !== 'object' || record.document === null || Array.isArray(record.document))) {
+    return { ok: false, message: 'document 必须是对象' };
+  }
+  if (record.origin !== undefined && (typeof record.origin !== 'object' || record.origin === null || Array.isArray(record.origin))) {
+    return { ok: false, message: 'origin 必须是对象' };
+  }
+  return {
+    ok: true,
+    args: {
+      ...(record.name === undefined ? {} : { name: record.name as string }),
+      ...(record.document === undefined ? {} : { document: record.document as ChartDocument }),
+      ...(record.origin === undefined ? {} : { origin: record.origin as ChartOrigin }),
+    },
+  };
+}
+
+/** POST /charts。 */
+async function createChart(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  charts: ChartsStore,
+  bodyPromise: Promise<BodyResult>,
+): Promise<void> {
+  const payload = await readJsonPayload(req, res, bodyPromise);
+  if (!payload.ok) return;
+  const args = readCreateChartArgs(payload.payload);
+  if (!args.ok) {
+    sendJson(res, 400, { code: 'bad-args', message: args.message });
+    return;
+  }
+  try {
+    const created = await charts.create(args.args);
+    sendJson(res, 201, { slug: created.slug });
+  } catch (error) {
+    if (error instanceof ChartsError) {
+      // 「文件比我们新」不是用户发错了，是版本对不上 —— 409 才让人知道该升级。
+      sendJson(res, error.code === 'not-implemented' ? 409 : 400, {
+        code: error.code,
+        message: error.message,
+      });
+      return;
+    }
+    console.warn(`[dsh-invest] 建图失败:${describeError(error)}`);
+    sendJson(res, 500, {
+      code: 'not-implemented',
+      message: `建图失败:${describeError(error)}`,
+    });
+  }
+}
+
+/** GET|HEAD /charts/:slug。 */
+async function serveChartOfSlug(
+  res: HttpResponseLike,
+  charts: ChartsStore,
+  slug: string,
+): Promise<void> {
+  const store = await charts.open(slug);
+  if (store === undefined) {
+    sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
+    return;
+  }
+  await serveDocument(res, store);
+}
+
+/** POST /charts/:slug。 */
+async function commitChartOfSlug(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  charts: ChartsStore,
+  slug: string,
+  extras: InvestHandlerExtras | undefined,
+  bodyPromise: Promise<BodyResult>,
+): Promise<void> {
+  const gate = checkEpoch(req, extras);
+  if (!gate.ok) {
+    sendJson(res, gate.status, { code: gate.code, message: gate.message });
+    return;
+  }
+  const store = await charts.open(slug);
+  if (store === undefined) {
+    sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
+    return;
+  }
+  await commitDocument(req, res, store, bodyPromise);
+}
+
+/** GET|HEAD /chart（旧单图接口，退役中；真正消费方已迁到 /charts）。 */
+async function serveChart(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  const store = await extras?.documents?.(sessionHintOf(req));
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '文档存储不可用:本部署没有接上 chart.json。',
+    });
+    return;
+  }
+  await serveDocument(res, store);
+}
+
+/** POST /chart。 */
+async function commitChart(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  /*
+   * 请求体监听**先注册**,再解析工作区存储。
+   *
+   * 工作区解析要等 `ctx.sessions` / `ctx.workspaceRegistry`(可能还有 realpath),
+   * 是异步的;而 `IncomingMessage` 的 `data` 事件由事件循环驱动,不会等我们的
+   * 微任务。先 await 再 `readBody` 会丢掉那些早到的分片 —— 表现为 POST 永远等不到
+   * body(测试里同步灌数据时一测就中)。
+   */
+  const bodyPromise = readBody(req);
+  const store = await extras?.documents?.(sessionHintOf(req));
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '文档存储不可用:本部署没有接上 chart.json。',
+    });
+    return;
+  }
+  const gate = checkEpoch(req, extras);
+  if (!gate.ok) {
+    sendJson(res, gate.status, { code: gate.code, message: gate.message });
+    return;
+  }
+  await commitDocument(req, res, store, bodyPromise);
 }
 
 /** GET|HEAD /settings。 */
@@ -653,7 +821,8 @@ function sendError(
   code: string,
   message: string,
 ): void {
-  if (route === '/chart' || route === '/settings' || route === '/update-check'
+  if (route === '/chart' || route === '/charts' || route.startsWith('/charts/')
+    || route === '/settings' || route === '/update-check'
     || route === '/watchlist' || route.startsWith('/watchlist/')) {
     sendJson(res, status, { code, message });
     return;
@@ -749,6 +918,39 @@ export function createInvestHandler(
       }
       const runtime = await extras.trading(sessionHintOf(req));
       await handleTradingRoute(req, res, route, runtime, { backtestEngines: extras?.backtestEngines });
+      return;
+    }
+    /*
+     * 图库：`/charts` 与 `/charts/*`。
+     *
+     * 请求体监听必须先于任何 await（理由同 `/chart` 的 POST）；这里先注册，再解析
+     * 工作区/图库，最后才分派。`/charts/active` 必须排在 `/charts/:slug` 之前 ——
+     * 否则状态接口会被当成一张叫 active 的图。
+     */
+    if (route === '/charts' || route.startsWith('/charts/')) {
+      const writesBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
+      const bodyPromise = writesBody ? readBody(req) : undefined;
+      const charts = extras?.charts === undefined ? undefined : await extras.charts(sessionHintOf(req));
+      if (charts === undefined) {
+        sendError(res, route, 503, 'not-implemented', CHARTS_UNAVAILABLE);
+        return;
+      }
+      if (route === '/charts') {
+        if (method === 'GET' || method === 'HEAD') return serveCharts(res, charts);
+        if (method === 'POST' && bodyPromise !== undefined) return createChart(req, res, charts, bodyPromise);
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      if (route === '/charts/active') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      const slug = route.slice('/charts/'.length);
+      if (method === 'GET' || method === 'HEAD') return serveChartOfSlug(res, charts, slug);
+      if (method === 'POST' && bodyPromise !== undefined) {
+        return commitChartOfSlug(req, res, charts, slug, extras, bodyPromise);
+      }
+      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
     // `/chart` 与 `/settings` 是仅有的两条有写方法的路由,方法门在它们这里单独判。
