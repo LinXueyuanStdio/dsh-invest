@@ -129,7 +129,7 @@ export function createOrderGate(deps: OrderGateDeps) {
       if (duplicate !== undefined) return { ok: true, fill: duplicate, duplicate: true };
 
       if (input.intent.type === 'market') {
-        if (input.run.executionMode === 'live') {
+        if (input.run.executionMode === 'live' || input.account.mode === 'live') {
           return failure('market-not-allowed-live', 'live accounts only accept limit orders');
         }
         if (!(deps.executor.orderTypes ?? ['limit']).includes('market')) {

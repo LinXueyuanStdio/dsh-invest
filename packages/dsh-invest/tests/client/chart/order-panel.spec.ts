@@ -1513,3 +1513,17 @@ it('barCloseFrom 用 resolve 后的键读最后一根收盘价', () => {
   expect(barCloseFrom(resolve, '', '60', read)).toBeUndefined();
   expect(barCloseFrom(resolve, 'BTCUSDT', '60', () => [{ close: 0 }])).toBeUndefined();
 });
+
+it('does not use a position mark as the market reference', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }],
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  const market = body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement;
+  expect(market.disabled).toBe(true);
+  expect(market.title).toContain('等待最新价');
+});

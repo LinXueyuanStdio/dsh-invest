@@ -102,7 +102,7 @@ function statusOf(code: string): number {
     || code === 'position-open' || code === 'account-in-use' || code === 'portfolio-in-use') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large'
-    || code === 'market-not-allowed-live' || code === 'market-not-supported') return 400;
+    || code === 'market-not-allowed-live' || code === 'market-not-supported' || code === 'market-reference-out-of-band') return 400;
   return 500;
 }
 
@@ -775,6 +775,22 @@ export async function handleTradingRoute(
           }
           if (pending.status !== 'approved') {
             send(res, 409, { code: 'approval-pending', message: 'approval has not been decided' });
+            return true;
+          }
+          const approvedType = pending.order.type ?? 'limit';
+          const approvedPrice = approvedType === 'market'
+            ? pending.order.referencePrice
+            : pending.order.limitPrice;
+          const requestedPrice = parsed.value.type === 'market'
+            ? parsed.value.referencePrice
+            : parsed.value.limitPrice;
+          if (pending.order.runId !== runId
+            || pending.order.instrumentId !== parsed.value.instrumentId
+            || pending.order.side !== parsed.value.side
+            || pending.order.qty !== parsed.value.qty
+            || approvedType !== parsed.value.type
+            || approvedPrice !== requestedPrice) {
+            send(res, 409, { code: 'approval-mismatch', message: 'approval does not match the order being replayed' });
             return true;
           }
           approval = 'allowed-once';

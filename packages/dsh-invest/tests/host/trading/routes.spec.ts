@@ -668,4 +668,27 @@ describe('trading routes', () => {
     expect(pending.body.approval.summary).toContain('market ~60000');
   });
 
+  it('rejects replaying an approval as a different order type', async () => {
+    await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
+    await call('/trading/portfolios', { method: 'POST', body: { id: 'pf-appr-type', name: '审批类型', slug: 'appr-type', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf-appr-type', accountId: 'a1', name: 'Approval type', slug: 'approval-type', sessionId: 's1', riskMode: 'human-approval' } });
+    const runId = created.body.run.id as string;
+    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
+    await call('/trading/portfolios/pf-appr-type/attach', { method: 'POST', body: { sessionId: 's1' } });
+    const pending = await call('/trading/orders', {
+      method: 'POST',
+      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+      headers: { 'x-dsh-invest-session': 's1' },
+    });
+    expect(pending.status).toBe(202);
+    const approvalId = pending.body.approval.id as string;
+    await call(`/trading/approvals/${approvalId}/decide`, { method: 'POST', body: { outcome: 'allowed-once' }, headers: { 'x-dsh-invest-session': 's1' } });
+    const replayed = await call('/trading/orders', {
+      method: 'POST',
+      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, approvalId },
+      headers: { 'x-dsh-invest-session': 's1' },
+    });
+    expect(replayed).toMatchObject({ status: 409, body: { code: 'approval-mismatch' } });
+  });
+
 });

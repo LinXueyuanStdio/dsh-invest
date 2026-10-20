@@ -99,6 +99,58 @@ describe('Binance Spot executor', () => {
     expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(true);
   });
 
+  it('rejects a market reference far from the exchange ticker', async () => {
+    const calls: string[] = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
+      fetch: async (url) => {
+        calls.push(url);
+        return url.includes('/ticker/price')
+          ? reply({ price: '60000' })
+          : reply({ status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' });
+      },
+      now: () => 1000,
+    });
+    await expect(executor.place({
+      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'market', qty: 0.01, referencePrice: 30000, basis: 'sig',
+    }, account('testnet'))).rejects.toThrow('market-reference-out-of-band');
+    expect(calls.some((url) => url.includes('/ticker/price'))).toBe(true);
+    expect(calls.some((url) => url.includes('/api/v3/order'))).toBe(false);
+  });
+
+  it('accepts a market reference inside the exchange ticker band', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
+      fetch: async (url) => url.includes('/ticker/price')
+        ? reply({ price: '60000' })
+        : reply({ status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' }),
+      now: () => 1000,
+    });
+    await expect(executor.place({
+      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
+    }, account('testnet'))).resolves.toMatchObject({ qty: 0.01, price: 60000 });
+  });
+
+  it('reports the filled part of a partial market response and cancels the rest', async () => {
+    const calls: Array<{ url: string; init?: { method?: string } }> = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return reply({ status: 'PARTIALLY_FILLED', executedQty: '0.005', cummulativeQuoteQty: '300' });
+      },
+      now: () => 1000,
+    });
+    const fill = await executor.place({
+      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
+    }, account('testnet'));
+    expect(fill).toMatchObject({ qty: 0.005, price: 60000, notional: 300 });
+    expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(true);
+  });
+
   it('uses the live base URL and a custom credential prefix', async () => {
     const urls: string[] = [];
     const executor = createBinanceExecutor({

@@ -213,6 +213,16 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       if (Number(quantity) <= 0) throw new Error('binance-order-too-small');
       if (filters.minQty !== undefined && Number(quantity) < filters.minQty) throw new Error('binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw new Error('binance-order-too-small');
+      if (intent.type === 'market') {
+        const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
+        if (quoteAsset === 'USDT') {
+          const ticker = await tickerPrice(account, baseAsset);
+          if (ticker !== undefined && ticker > 0) {
+            const deviationBps = Math.abs(referencePrice - ticker) / ticker * 10_000;
+            if (deviationBps > account.limits.maxSlippageBps) throw new Error('market-reference-out-of-band');
+          }
+        }
+      }
       const body = await request(account, 'POST', '/api/v3/order', intent.type === 'market'
         ? {
           symbol,

@@ -956,10 +956,6 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       if (destroyed) return;
       summary = nextSummary;
       positions = nextPositions;
-      if (lastPrice === undefined) {
-        const held = nextPositions.find((position) => position.instrumentId === instrumentId);
-        if (held !== undefined) lastPrice = held.markPrice;
-      }
     } catch (caught) {
       if (!destroyed) error = describeError(caught, locale);
     }
