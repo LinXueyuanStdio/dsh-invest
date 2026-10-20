@@ -12,6 +12,7 @@ import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecution, par
 import type { ApprovalOrder } from './approval-queue.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { SESSION_HEADER } from '../../shared/session.ts';
+import { probeEgressIp } from './egress.ts';
 
 /** 请求最小面。 */
 interface TradingRequest {
@@ -130,35 +131,6 @@ function errorOf(error: unknown): { code: string; message: string } {
     return { code: code ?? 'error', message: error.message };
   }
   return { code: 'error', message: String(error) };
-}
-
-/** 判断一个字符串像不像公网 IP。 */
-function isIp(value: string): boolean {
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value)) return value.split('.').every((part) => Number(part) <= 255);
-  return /^[0-9a-f:]+$/i.test(value) && value.includes(':');
-}
-
-/** 探测当前出口 IP；固定服务，避免把用户 URL 带进去。 */
-async function probeEgressIp(fetchImpl: typeof fetch): Promise<{ ip: string; source: string } | undefined> {
-  const sources = ['https://ifconfig.me/ip', 'https://api.ipify.org?format=json'];
-  for (const source of sources) {
-    try {
-      const response = await fetchImpl(source, { signal: AbortSignal.timeout(3500), headers: { accept: 'application/json, text/plain' } });
-      if (!response.ok) continue;
-      const text = (await response.text()).trim();
-      let ip = text;
-      try {
-        const parsed = JSON.parse(text) as Record<string, unknown>;
-        if (typeof parsed['ip'] === 'string') ip = parsed['ip'];
-      } catch {
-        // 纯文本源（ifconfig.me/ip）直接就是 IP。
-      }
-      if (isIp(ip)) return { ip, source };
-    } catch {
-      // 一个源失败就换下一个；全部失败由调用方报可重试错误。
-    }
-  }
-  return undefined;
 }
 
 /** 路由分发。返回 true 表示已处理。 */
@@ -862,7 +834,13 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      send(res, 200, { policies: runtime.riskPolicies.list().map((policy) => ({ id: policy.id, ...(policy.version === undefined ? {} : { version: policy.version }) })) });
+      send(res, 200, {
+        policies: runtime.riskPolicies.list().map((policy) => ({
+          id: policy.id,
+          ...(policy.version === undefined ? {} : { version: policy.version }),
+          ...(policy.label === undefined ? {} : { label: policy.label }),
+        })),
+      });
       return true;
     }
 

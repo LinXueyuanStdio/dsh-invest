@@ -189,6 +189,63 @@ describe('Run：总闸 / 文件 / journal / 汇总 / 未知单', () => {
   });
 });
 
+describe('剩下的「只在 HTTP 里」的能力', () => {
+  it('executor.list 带模式与凭据字段（建 live 账户要知道问哪几个）', async () => {
+    runtime.executors.register({
+      id: 'fake-venue', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'],
+      credentialFields: [{ key: 'apiKey', label: 'API Key', required: true }],
+      place: async (intent) => ({ clientOrderId: intent.clientOrderId, instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: 1, notional: 1, feeNotional: 0, at: 1 }),
+    });
+    const result = await broker.dispatch('executor.list', {}, {});
+    if (!result.ok) throw new Error(result.message);
+    const list = result.result as Array<{ id: string; modes: string[]; orderTypes: string[]; credentialFields?: unknown[] }>;
+    expect(list.find((item) => item.id === 'paper')).toMatchObject({ modes: ['paper'], orderTypes: ['limit', 'market'] });
+    expect(list.find((item) => item.id === 'fake-venue')).toMatchObject({
+      modes: ['testnet', 'live'], orderTypes: ['limit', 'market'], credentialFields: [{ key: 'apiKey' }],
+    });
+  });
+
+  it('trigger.states 读得到已触发次数', async () => {
+    const id = await strategyOnSession();
+    const runId = await runningRun(id);
+    const added = await broker.dispatch('trigger.add', {
+      id: 't1', runId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0,
+    }, { sessionId: 's1' });
+    expect(added).toMatchObject({ ok: true });
+    await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 99 }, {});
+    await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 101 }, {});
+    await expect(broker.dispatch('trigger.states', { runId }, {})).resolves.toMatchObject({
+      ok: true, result: [{ id: 't1', fireCount: 1 }],
+    });
+  });
+
+  it('network.egress_ip 走注入的出站实现，且失败是可读的', async () => {
+    const local = createActionRegistry();
+    const off = registerTradingActions(local, () => runtime, {
+      // 第一个源 500、第二个源回 JSON：走的是 probeEgressIp 的换源逻辑。
+      fetchImpl: (async (url: string | URL) => (String(url).includes('ipify')
+        ? new Response(JSON.stringify({ ip: '203.0.113.9' }), { status: 200 })
+        : new Response('nope', { status: 500 }))) as typeof fetch,
+    });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    try {
+      await expect(localBroker.dispatch('network.egress_ip', {}, {})).resolves.toMatchObject({ ok: true, result: { ip: '203.0.113.9' } });
+    } finally {
+      off();
+    }
+    const dead = createActionRegistry();
+    const stop = registerTradingActions(dead, () => runtime, {
+      fetchImpl: (async () => { throw new Error('offline'); }) as typeof fetch,
+    });
+    const deadBroker = createBroker({ hostActions: dead, clientActions: () => [], engines: () => [] });
+    try {
+      await expect(deadBroker.dispatch('network.egress_ip', {}, {})).resolves.toMatchObject({ ok: false, code: 'script-error' });
+    } finally {
+      stop();
+    }
+  });
+});
+
 describe('审批：唯一必须人做的事', () => {
   it('agent 能看见待审批队列，但决定不了它', async () => {
     const id = await strategyOnSession();

@@ -67,7 +67,9 @@ invest_action { "name": "account.create",
 \`\`\`
 
 - \`mode: "paper"\` 不需要 \`executorId\`、不需要凭据，**默认就选它**。
-- testnet/live 需要 \`executorId\`（用 \`executor.list\` 查）+ \`credentials\`。
+- testnet/live 需要 \`executorId\`（用 \`executor.list\` 查，它会一并告诉你该执行器要哪几个
+  凭据字段）+ \`credentials\`。建 live 账户前先 \`network.egress_ip\` 拿到出口 IP，
+  让用户把它填进交易所的 API Key 白名单 —— 不填那一步，密钥第一次用就会被拒。
   ⚠️ 凭据会留在会话记录里 —— 先告诉用户这件事，再问要不要继续。
 - 之后还能改：\`account.update\` / \`account.test\` / \`account.remove\`。
 
