@@ -37,7 +37,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const { t } = props;
   const [name, setName] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [mode, setMode] = useState<'model' | 'rules'>('model');
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [intervalSec, setIntervalSec] = useState(3_600);
   const [availableSources, setAvailableSources] = useState<readonly DynamicSourceInfo[]>([]);
@@ -153,7 +152,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         provider,
         model,
         sources,
-        mode,
         autoRefresh,
         intervalSec,
         candidates,
@@ -228,21 +226,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
               ? <span className="dsh-invest-watchlist-dynamic-source-empty">{t('dynamic.noSources')}</span>
               : null}
           </div>
-        </div>
-
-        <div className="dsh-invest-watchlist-dynamic-field">
-          <span>{t('dynamic.mode')}</span>
-          <div className="dsh-invest-watchlist-dynamic-mode" data-testid="dynamic-mode">
-            <button type="button" data-mode="model" aria-pressed={mode === 'model'}
-              className={mode === 'model' ? 'is-active' : ''}
-              onClick={() => setMode('model')}>{t('dynamic.modeModel')}</button>
-            <button type="button" data-mode="rules" aria-pressed={mode === 'rules'}
-              className={mode === 'rules' ? 'is-active' : ''}
-              onClick={() => setMode('rules')}>{t('dynamic.modeRules')}</button>
-          </div>
-          <span className="dsh-invest-watchlist-dynamic-mode-hint">
-            {mode === 'model' ? t('dynamic.modeModelHint') : t('dynamic.modeRulesHint')}
-          </span>
         </div>
 
         {phase === 'idle' ? null : (

@@ -59,7 +59,6 @@ export interface DynamicRunInput {
   readonly provider: string;
   readonly model: string;
   readonly sources?: readonly string[];
-  readonly mode?: 'model' | 'rules';
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
   readonly groupId?: string;
@@ -212,12 +211,6 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
     }
     sources = [...new Set(body.sources as string[])];
   }
-  const mode = body.mode === undefined
-    ? 'model'
-    : body.mode === 'model' || body.mode === 'rules'
-      ? body.mode
-      : undefined;
-  if (mode === undefined) return { error: 'mode 必须是 model 或 rules' };
   if (typeof body.autoRefresh !== 'boolean') return { error: 'autoRefresh 必须是布尔值' };
   const intervalSec = typeof body.intervalSec === 'number' && Number.isFinite(body.intervalSec)
     ? Math.floor(body.intervalSec)
@@ -250,7 +243,6 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
       provider,
       model,
       sources,
-      mode,
       autoRefresh: body.autoRefresh,
       intervalSec,
       ...(groupId === undefined || groupId === '' ? {} : { groupId }),
@@ -260,8 +252,15 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
 }
 
 /** 解析模型回复里的 JSON。 */
-function selectionOf(text: string, candidates: readonly DynamicCandidate[]): {
+function selectionOf(
+  text: string,
+  candidates: readonly DynamicCandidate[],
+  forceMode?: 'model' | 'rules',
+): {
+  mode: 'model' | 'rules';
   instruments: string[];
+  filter?: string;
+  screenPrompt?: string;
   name?: string;
   rationale?: string;
 } {
@@ -272,35 +271,69 @@ function selectionOf(text: string, candidates: readonly DynamicCandidate[]): {
   let parsed: unknown;
   try { parsed = JSON.parse(cleaned.slice(start, end + 1)); } catch { throw new Error('模型返回的 JSON 无法解析'); }
   const record = parsed as Record<string, unknown>;
-  const raw = Array.isArray(record.symbols) ? record.symbols : [];
-  const byId = new Map(candidates.map((candidate) => [candidate.instrumentId, candidate]));
-  const byCode = new Map(candidates.flatMap((candidate) =>
-    candidate.code === undefined ? [] : [[candidate.code.toUpperCase(), candidate] as const]));
-  const instruments: string[] = [];
-  for (const value of raw) {
-    if (typeof value !== 'string') continue;
-    const candidate = byId.get(value) ?? byCode.get(value.toUpperCase());
-    if (candidate !== undefined && !instruments.includes(candidate.instrumentId)) {
-      instruments.push(candidate.instrumentId);
-    }
-  }
   const name = typeof record.name === 'string'
     ? record.name.replace(/\s+/g, ' ').trim().slice(0, 32)
     : '';
   const rationale = typeof record.reason === 'string' ? record.reason.slice(0, 1_000) : undefined;
+  const screenPrompt = typeof record.prompt === 'string' && record.prompt.trim() !== ''
+    ? record.prompt.replace(/\s+/g, ' ').trim().slice(0, 2_000)
+    : undefined;
+  const rawSymbols = Array.isArray(record.symbols) ? record.symbols : [];
+  const byId = new Map(candidates.map((candidate) => [candidate.instrumentId, candidate]));
+  const byCode = new Map(candidates.flatMap((candidate) =>
+    candidate.code === undefined ? [] : [[candidate.code.toUpperCase(), candidate] as const]));
+  const symbols: string[] = [];
+  for (const value of rawSymbols) {
+    if (typeof value !== 'string') continue;
+    const candidate = byId.get(value) ?? byCode.get(value.toUpperCase());
+    if (candidate !== undefined && !symbols.includes(candidate.instrumentId)) {
+      symbols.push(candidate.instrumentId);
+    }
+  }
+  const rawFilter = typeof record.filter === 'string' ? record.filter.trim() : '';
+  const requested = forceMode ?? (record.strategy === 'rules' || record.strategy === 'model'
+    ? record.strategy
+    : rawFilter !== '' && symbols.length === 0 ? 'rules' : 'model');
+  if (requested === 'rules') {
+    if (rawFilter === '') throw new Error('模型选择了 rules 但没有返回 filter');
+    let instruments: string[];
+    try {
+      instruments = filterCandidates(rawFilter, candidates).map((candidate) => candidate.instrumentId);
+    } catch (error) {
+      throw new Error(`模型返回的过滤条件无效:${error instanceof Error ? error.message : String(error)}`);
+    }
+    return {
+      mode: 'rules',
+      instruments: instruments.slice(0, DYNAMIC_SELECTION_LIMIT),
+      filter: rawFilter,
+      ...(screenPrompt === undefined ? {} : { screenPrompt }),
+      ...(name === '' ? {} : { name }),
+      ...(rationale === undefined ? {} : { rationale }),
+    };
+  }
   return {
-    instruments: instruments.slice(0, DYNAMIC_SELECTION_LIMIT),
+    mode: 'model',
+    instruments: symbols.slice(0, DYNAMIC_SELECTION_LIMIT),
+    ...(screenPrompt === undefined ? {} : { screenPrompt }),
     ...(name === '' ? {} : { name }),
     ...(rationale === undefined ? {} : { rationale }),
   };
 }
 
-/** 让宿主模型跑一次选股。 */
+/** 让宿主模型跑一次选股；由模型在 rules/model 之间二选一。 */
 export async function runSelection(
   llm: LlmLike,
   input: DynamicRunInput,
-): Promise<{ instruments: string[]; name?: string; rationale?: string }> {
-  const rows = input.candidates.slice(0, 300).map((candidate) => ({
+  forceMode?: 'model' | 'rules',
+): Promise<{
+  mode: 'model' | 'rules';
+  instruments: string[];
+  filter?: string;
+  screenPrompt?: string;
+  name?: string;
+  rationale?: string;
+}> {
+  const rows = input.candidates.slice(0, 600).map((candidate) => ({
     id: candidate.instrumentId,
     code: candidate.code,
     name: candidate.name,
@@ -309,11 +342,16 @@ export async function runSelection(
     amount: candidate.amount,
   }));
   const system = [
-    'You are a watchlist screener. Select instruments ONLY from the CANDIDATES list.',
-    'Never invent a symbol. If nothing matches, return an empty symbols array.',
-    'Return strictly JSON: {"name":"short group name","symbols":["<instrumentId>"],"reason":"short rationale"}."',
-    'The name must be concise (2-8 words), descriptive of the screen, and in the user\'s language.',
-  ].join(' ');
+    'You are a watchlist screener. Choose ONE strategy in the same JSON response.',
+    'Use "rules" when the user query is a deterministic condition over fields price, pct, amount, code, name; then provide a restricted filter expression.',
+    'Use "model" when the query needs semantic judgement over the candidate list; then provide symbols.',
+    'Filter grammar: comparisons > >= < <= == !=, logical && || !, parentheses, number/string literals. No functions, property access or assignment.',
+    'Never invent a symbol. For strategy "model", pick only from CANDIDATES.',
+    'Return strictly JSON: {"name":"short group name","strategy":"rules"|"model","filter":"pct > 2 && amount > 50000000","prompt":"refined screening prompt for model strategy","symbols":["<instrumentId>"],"reason":"short rationale"}.',
+    'Omit filter for model or symbols for rules if unused. Name must be concise (2-8 words) in the user language.',
+    forceMode === 'model' ? 'This group refreshes in model mode: return strategy "model", a refined prompt and symbols.' : '',
+    forceMode === 'rules' ? 'This group refreshes in rules mode: return strategy "rules" and a valid filter.' : '',
+  ].filter(Boolean).join(' ');
   const user = `USER QUERY:\n${input.prompt}\n\nCANDIDATES:\n${JSON.stringify(rows)}`;
   let text = '';
   for await (const chunk of llm.stream({
@@ -332,7 +370,7 @@ export async function runSelection(
       }
     }
   }
-  return selectionOf(text, input.candidates);
+  return selectionOf(text, input.candidates, forceMode);
 }
 
 /** 模型目录缓存。 */
@@ -405,60 +443,12 @@ export function dynamicGroup(
       provider: input.provider,
       model: input.model,
       sources: input.sources ?? [],
-      mode: input.mode ?? 'model',
+      mode: 'model',
       autoRefresh: input.autoRefresh,
       intervalSec: input.intervalSec,
       ...patch,
     },
   };
-}
-
-/** 让模型生成一条静态过滤表达式。 */
-export async function generateFilter(
-  llm: LlmLike,
-  input: DynamicRunInput,
-): Promise<{ filter: string; name?: string; rationale?: string }> {
-  const system = [
-    'You write a watchlist screen as a restricted filter expression.',
-    'Available fields: price, pct, amount, code, name.',
-    'Allowed operators: > >= < <= == != && || ! and parentheses; string literals use quotes.',
-    'Never use function calls, property access, assignment, or any other syntax.',
-    'Return strictly JSON: {"name":"short group name","filter":"pct > 2 && amount > 50000000","reason":"short rationale"}.',
-    'The name must be concise (2-8 words) and in the user\'s language.',
-  ].join(' ');
-  const user = `USER QUERY:\n${input.prompt}`;
-  let text = '';
-  for await (const chunk of llm.stream({
-    provider: input.provider,
-    model: input.model,
-    system,
-    messages: [{ role: 'user', content: [{ type: 'text', text: user }] }],
-    temperature: 0.2,
-    maxTokens: 400,
-  })) {
-    if (chunk['type'] === 'text-delta' && typeof chunk['text'] === 'string') text += chunk['text'];
-    if (chunk['type'] === 'finish') {
-      const reason = chunk['reason'] as { kind?: string; failure?: { message?: string } } | undefined;
-      if (reason?.kind === 'error' || reason?.kind === 'aborted') {
-        throw new Error(reason.failure?.message ?? `模型结束:${reason.kind}`);
-      }
-    }
-  }
-  const cleaned = text.replace(/```(?:json)?/gi, '').trim();
-  const start = cleaned.indexOf('{');
-  const end = cleaned.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('模型没有返回 JSON');
-  let parsed: unknown;
-  try { parsed = JSON.parse(cleaned.slice(start, end + 1)); } catch { throw new Error('模型返回的 JSON 无法解析'); }
-  const record = parsed as Record<string, unknown>;
-  const filter = typeof record.filter === 'string' ? record.filter.trim() : '';
-  if (filter === '') throw new Error('模型没有返回 filter');
-  compileFilter(filter);
-  const name = typeof record.name === 'string'
-    ? record.name.replace(/\s+/g, ' ').trim().slice(0, 32)
-    : '';
-  const rationale = typeof record.reason === 'string' ? record.reason.slice(0, 1_000) : undefined;
-  return { filter, ...(name === '' ? {} : { name }), ...(rationale === undefined ? {} : { rationale }) };
 }
 
 /** 运行一次并写回 group。 */
@@ -475,7 +465,6 @@ export async function runDynamic(
   const groupId = existingGroupId ?? input.groupId ?? dynamicGroupId(now);
   const existing = document.groups.find((group) => group.id === groupId);
   if (existingGroupId !== undefined && existing === undefined) throw new Error('动态分组不存在');
-  const activeMode = existing?.dynamic?.mode ?? input.mode ?? 'model';
   const baseGroup = existing ?? dynamicGroup(
     groupId,
     input.name ?? input.prompt.slice(0, 28),
@@ -496,7 +485,7 @@ export async function runDynamic(
       provider: input.provider,
       model: input.model,
       sources: input.sources ?? [],
-      mode: activeMode,
+      mode: existing?.dynamic?.mode ?? 'model',
       autoRefresh: input.autoRefresh,
       intervalSec: input.intervalSec,
       lastRunAt: now,
@@ -504,30 +493,30 @@ export async function runDynamic(
     },
   };
   try {
-    let selection: { instruments: string[]; name?: string; rationale?: string; filter?: string };
-    if (activeMode === 'rules') {
-      let filter = existing?.dynamic?.filter;
-      let name: string | undefined;
-      let rationale: string | undefined;
-      if (filter === undefined || filter.trim() === '') {
-        if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
-        const rule = await generateFilter(deps.llm, input);
-        filter = rule.filter;
-        name = rule.name;
-        rationale = rule.rationale;
+    const storedMode = existing?.dynamic?.mode;
+    const effectivePrompt = existing?.dynamic?.screenPrompt ?? input.prompt;
+    let selection: Awaited<ReturnType<typeof runSelection>>;
+    if (storedMode === 'rules') {
+      const filter = existing?.dynamic?.filter;
+      if (filter !== undefined && filter.trim() !== '') {
+        selection = {
+          mode: 'rules',
+          instruments: filterCandidates(filter, input.candidates).map((candidate) => candidate.instrumentId),
+          filter,
+          rationale: existing?.dynamic?.rationale,
+        };
       } else {
-        rationale = existing?.dynamic?.rationale;
+        if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
+        selection = await runSelection(deps.llm, { ...input, prompt: effectivePrompt }, 'rules');
       }
-      const matched = filterCandidates(filter, input.candidates);
-      selection = {
-        instruments: matched.map((candidate) => candidate.instrumentId),
-        ...(name === undefined ? {} : { name }),
-        ...(rationale === undefined ? {} : { rationale }),
-        filter,
-      };
     } else {
       if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
-      selection = await runSelection(deps.llm, input);
+      // 创建时由模型决定 mode;已有 model 分组强制继续 model。
+      selection = await runSelection(
+        deps.llm,
+        { ...input, prompt: effectivePrompt },
+        storedMode === 'model' ? 'model' : undefined,
+      );
     }
     const { lastError: _previousError, ...dynamicBase } = running.dynamic!;
     const generatedName = existing === undefined && (input.name === undefined || input.name.trim() === '')
@@ -538,7 +527,9 @@ export async function runDynamic(
       ...(generatedName === undefined ? {} : { name: generatedName }),
       dynamic: {
         ...dynamicBase,
+        mode: selection.mode,
         ...(selection.filter === undefined ? {} : { filter: selection.filter }),
+        ...(selection.screenPrompt === undefined ? {} : { screenPrompt: selection.screenPrompt }),
         lastStatus: 'ok',
         lastRunAt: Date.now(),
         ...(selection.rationale === undefined ? {} : { rationale: selection.rationale }),

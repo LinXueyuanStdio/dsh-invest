@@ -114,7 +114,7 @@ describe('动态写入', () => {
   it('rules 模式:创建时让模型生成过滤条件,刷新不调模型', async () => {
     const { service, commits } = fakeService();
     const llm = fakeLlm('{"name":"高涨幅","filter":"pct >= 2"}');
-    const rules = { ...input, name: undefined, mode: 'rules' as const };
+    const rules = { ...input, name: undefined };
     const result = await runDynamic({ service, llm, sources: SOURCES }, { kind: 'workspace', workspace: '/w' }, rules);
     const ops = commits[0] as Array<{ patch: { groups: any[]; items: any[] } }>;
     const group = ops[0]?.patch.groups.at(-1);
@@ -122,6 +122,21 @@ describe('动态写入', () => {
     expect(group?.dynamic).toMatchObject({ mode: 'rules', filter: 'pct >= 2' });
     expect(ops[0]?.patch.items.map((item) => item.instrumentId)).toEqual(['binance:ETHUSDT']);
     expect(result.groupId).toMatch(/^g-dyn-/);
+  });
+
+  it('模型一次调用自己选 model 模式并给出细化 prompt', async () => {
+    const { service, commits } = fakeService();
+    const llm = fakeLlm(JSON.stringify({
+      name: '语义选股', strategy: 'model', prompt: '选出最强的 L1 资产',
+      symbols: ['binance:BTCUSDT'], reason: '语义条件',
+    }));
+    const unnamed = { ...input, name: undefined };
+    await runDynamic({ service, llm, sources: SOURCES }, { kind: 'workspace', workspace: '/w' }, unnamed);
+    const ops = commits[0] as Array<{ patch: { groups: any[]; items: any[] } }>;
+    expect(ops[0]?.patch.groups.at(-1)?.dynamic).toMatchObject({
+      mode: 'model', screenPrompt: '选出最强的 L1 资产',
+    });
+    expect(ops[0]?.patch.items.map((item) => item.instrumentId)).toEqual(['binance:BTCUSDT']);
   });
 
   it('没有填名称时用模型生成的 name', async () => {
