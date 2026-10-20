@@ -680,6 +680,23 @@ describe('StrategyWizard', () => {
     expect(document.body.textContent).toContain('gone:test');
   });
 
+  test('clears ids when the list fails after a template was chosen', async () => {
+    let fail: (error: Error) => void = () => {};
+    const template = {
+      id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      strategy: { id: 'tpl1', slug: 'template', name: 'Template', riskPolicyIds: ['gone:test'], createdAt: 1, updatedAt: 1 },
+    } as unknown as StrategyView;
+    const stubApi = stub({ listRiskPolicies: () => new Promise((_done, reject) => { fail = reject; }) });
+    await reachRiskStep(stubApi.api, { templates: [template], mode: 'template', templateId: 'tpl1' });
+    // 模板在 loading 阶段选中,之后读取才失败:filter 发生在 error-effect 里。
+    await flush(() => { fail(new Error('boom')); });
+    expect(bodyQuery('[data-testid="wizard-policies-dropped"]')?.textContent).toContain('trading.wizard.risk.policiesDropped');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-create"]');
+    await flush(() => {});
+    expect(stubApi.createStrategy.mock.calls[0]?.[0]).not.toHaveProperty('riskPolicyIds');
+  });
+
   test('clears template policy ids when the list read fails', async () => {
     const template = {
       id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
