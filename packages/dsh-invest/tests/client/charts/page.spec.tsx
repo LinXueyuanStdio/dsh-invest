@@ -205,6 +205,18 @@ describe('ChartTabsPage', () => {
     view.unmount();
   });
 
+  test('菜单里的导入：打开导入对话框', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="import"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.query('.dsh-invest-charts-import')).not.toBeNull();
+    view.unmount();
+  });
+
   test('列表失败：显示可重试说明；重试成功后正常渲染', async () => {
     const server = fakeServer();
     server.setFailList(true);

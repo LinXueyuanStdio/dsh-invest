@@ -8280,6 +8280,80 @@ const CSS = `
   letter-spacing: 0.02em;
   color: var(--dsw-alias-label-tertiary, #6b7280);
 }
+
+.dsh-invest-charts-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08));
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-charts-import-drop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px dashed var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.34));
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary, #8a8f98);
+}
+
+.dsh-invest-charts-import-input {
+  max-width: 100%;
+}
+
+.dsh-invest-charts-import-summary {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.dsh-invest-charts-import-summary dt {
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+  font-size: 11px;
+}
+
+.dsh-invest-charts-import-summary dd {
+  margin: 0;
+}
+
+.dsh-invest-charts-import-runs {
+  margin: 0;
+  color: var(--dsw-alias-state-warn-primary, #f0a020);
+}
+
+.dsh-invest-charts-import-error {
+  color: var(--dsw-alias-state-error-primary, #e5484d);
+}
+
+.dsh-invest-charts-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dsh-invest-charts-import-cancel,
+.dsh-invest-charts-import-confirm {
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-charts-import-actions .dsh-invest-charts-import-confirm { /* dup-ok: 共享按钮基样式之后的主按钮覆写 */
+  background: var(--dsw-alias-button-primary-fill, #4c8dff);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
