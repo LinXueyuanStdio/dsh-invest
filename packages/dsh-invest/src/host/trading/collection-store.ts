@@ -1,5 +1,5 @@
 /**
- * 交易集合文件（accounts.json / portfolios.json）的 CAS 存储。
+ * 交易集合文件（accounts.json / strategies.json）的 CAS 存储。
  *
  * 读：文件不存在是第一次使用，返回空集合；JSON 坏或条目形状坏则大声抛错，
  * 绝不把坏文件当空集合覆盖。写：tmp → fsync → rename，并用 `revision` 做
@@ -29,7 +29,7 @@ export interface CollectionStore<T> {
 /** 构造参数。 */
 export interface CollectionStoreOptions<T> {
   readonly file: string;
-  readonly key: 'accounts' | 'portfolios';
+  readonly key: 'accounts' | 'strategies';
   readonly parse: (raw: unknown) => { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
   readonly idOf: (value: T) => string;
 }

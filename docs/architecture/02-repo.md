@@ -103,7 +103,7 @@ packages/
 ├─ dsh-invest-calendar/            交易日历 / 财报日历
 │
 ├─ ── 交易 ───────────────────────────────────────────────────────────────
-├─ dsh-invest-portfolio/           ★ 持仓 / 组合 / 绩效(消费 fill + holding,呈现对账差异)
+├─ dsh-invest-portfolio/           ★ 组合页 / 绩效(消费核心的 `/trading/portfolios` 视图 + fill + holding,呈现对账残差)
 ├─ dsh-invest-order/               下单与订单账本(含"结果未知"状态)—— T3
 ├─ dsh-invest-backtest/            **二级**:回测引擎(策略 × 历史 × backtest 执行器 + 评估)
 ├─ dsh-invest-ai-trader/           **三级**:AI 交易引擎(建立在回测引擎之上)

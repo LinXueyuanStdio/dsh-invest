@@ -1,5 +1,5 @@
 /**
- * 工作区交易运行时：账户/Portfolio 存储 + 每个 Run 的目录、journal、订单门。
+ * 工作区交易运行时：账户/策略存储 + 每个 Run 的目录、journal、订单门、组合视图。
  *
  * 与 agent session 同进程运行；没有子进程、ctx.jobs 或 IPC。同一个工作区根只有
  * 一个 runtime，因此 Run journal 只有一个写者。
@@ -11,12 +11,18 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import {
   parseAccount,
-  parsePortfolio,
+  parseStrategy,
   parseRun,
   slugOf,
-  stricterLimits,
+  applyStrategyLimits,
   type OrderIntent,
-  type Portfolio,
+  type Strategy,
+  type RunExecution,
+  type PortfolioFill,
+  type PortfolioView,
+  buildAccountPortfolio,
+  buildStrategyPortfolio,
+  bookFromFills,
   type RiskLimits,
   type AccountState,
   type AdmissionAck,
@@ -53,18 +59,22 @@ import { createSecretStore, type SecretStore, type SecretValues } from './secret
 import { ensureStrategyDocument, readStrategyDocument, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
 import { listStrategyFiles } from './strategy-files.ts';
 
-/** 建 Run 的输入。 */
+/**
+ * 建 Run 的输入。
+ *
+ * `execution` 是唯一的执行目标来源：回测自带 `initialCash`，实盘类带 `accountId`。
+ * 不存在「账户 + 模式 + 种类」三个可以互相矛盾的平行字段。
+ */
 export interface CreateRunInput {
-  readonly portfolioId: string;
-  readonly accountId: string;
+  readonly strategyId: string;
   readonly name: string;
   readonly slug?: string;
-  /** 缺省 `live`:旧的调用方不需要知道回测。 */
-  readonly kind?: TradingRun['kind'];
+  readonly execution: RunExecution;
   readonly riskMode?: RiskMode;
-  /** 策略级硬上限;缺省时用账户限额。 */
+  /** 策略级硬上限;缺省时读策略自己的声明。 */
   readonly riskLimits?: RiskLimits;
-  readonly dataProviderId?: string;
+  /** 这次运行实际用的数据源(只进 provenance,不参与账本)。 */
+  readonly sourceId?: string;
   readonly sessionId?: string;
 }
 
@@ -74,7 +84,15 @@ export interface CreateRunInput {
  * 引擎已经由调用方(路由)跑完:`result` 是这一次计算的**事实**,runtime 只负责
  * 把它和 Run 一起原子落盘。把引擎执行留在路由里,失败时连 Run 都不会建出来。
  */
-export interface CreateBacktestRunInput extends CreateRunInput {
+export interface CreateBacktestRunInput {
+  readonly strategyId: string;
+  readonly name: string;
+  readonly slug?: string;
+  readonly initialCash: number;
+  readonly sourceId?: string;
+  /** 这次回测的标的；引擎结果本身不带它，组合归因靠这个字段。 */
+  readonly instrumentId?: string;
+  readonly sessionId?: string;
   readonly bars: readonly BacktestBar[];
   readonly result: BacktestRunResult;
 }
@@ -110,14 +128,14 @@ export interface PlaceInput {
 /** 运行时。 */
 export interface TradingRuntime {
   readonly accounts: CollectionStore<TradingAccount>;
-  readonly portfolios: CollectionStore<Portfolio>;
+  readonly strategies: CollectionStore<Strategy>;
   readonly executors: ExecutorRegistry;
   createAccount(account: TradingAccount, baseRevision: number, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
-  createPortfolio(portfolio: Portfolio, baseRevision: number): Promise<{ value: Portfolio; revision: number }>;
-  readStrategyDocument(portfolioId: string): Promise<StrategyDocument>;
-  writeStrategyDocument(portfolioId: string, markdown: string): Promise<StrategyDocument>;
+  createStrategy(strategy: Strategy, baseRevision: number): Promise<{ value: Strategy; revision: number }>;
+  readStrategyDocument(strategyId: string): Promise<StrategyDocument>;
+  writeStrategyDocument(strategyId: string, markdown: string): Promise<StrategyDocument>;
   /** 策略目录的真实清单(详情页文件表)。 */
-  listStrategyFiles(portfolioId: string): Promise<StrategyFiles>;
+  listStrategyFiles(strategyId: string): Promise<StrategyFiles>;
   readonly riskPolicies: RiskRegistry;
   readonly approvals: ApprovalQueue;
   createRun(input: CreateRunInput): Promise<TradingRun>;
@@ -149,18 +167,17 @@ export interface TradingRuntime {
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   updateAccount(accountId: string, patch: Partial<TradingAccount>, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
-  /** 删除一个还没有 Run 的 Portfolio;rollback 用,也防止把 Run 变成孤儿。 */
-  removePortfolio(portfolioId: string, baseRevision: number): Promise<{ revision: number }>;
+  /** 删除一个还没有 Run 的策略;rollback 用,也防止把 Run 变成孤儿。 */
+  removeStrategy(strategyId: string, baseRevision: number): Promise<{ revision: number }>;
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
-  addAccountToPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
-  removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
-  setActiveAccount(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
-  attachPortfolio(portfolioId: string, sessionId: string): Promise<{ value: Portfolio; revision: number }>;
-  detachPortfolio(portfolioId: string): Promise<{ value: Portfolio; revision: number }>;
+  attachStrategy(strategyId: string, sessionId: string): Promise<{ value: Strategy; revision: number }>;
+  detachStrategy(strategyId: string): Promise<{ value: Strategy; revision: number }>;
   observePrice(input: PriceObservation): Promise<readonly AdmissionAck[]>;
   positions(accountId: string): readonly PaperPosition[];
   accountPositions(accountId: string): Promise<readonly PositionView[]>;
+  /** 投资组合（派生视图）：account 切片 + strategy 切片。 */
+  portfolioViews(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
   accountSummary(accountId: string): Promise<AccountSummary>;
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrder>;
   listProtectiveOrders(runId?: string): readonly ProtectiveOrder[];
@@ -190,16 +207,14 @@ function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<
     runId: run.id,
     slug: run.slug,
     name: run.name,
-    portfolioId: run.portfolioId,
-    accountId: run.accountId,
-    kind: run.kind ?? 'live',
-    executionMode: run.executionMode,
+    strategyId: run.strategyId,
+    execution: run.execution,
     sessionId: run.sessionId,
     status: run.status,
     riskMode: run.riskMode,
     riskPolicies: run.riskPolicies,
     riskLimitsSnapshot: run.riskLimitsSnapshot,
-    dataProviderId: run.dataProviderId,
+    provenance: run.provenance,
     killSwitch: run.killSwitch === true,
     createdAt: run.createdAt,
     startedAt: run.startedAt,
@@ -215,7 +230,7 @@ function emptyResult(run: TradingRun, startingEquity = 0): Record<string, unknow
     runId: run.id,
     asOf: run.createdAt,
     lastTransactionSeq: 0,
-    data: { providerId: run.dataProviderId, from: run.createdAt, to: run.createdAt },
+    data: { providerId: run.provenance?.providerId, from: run.createdAt, to: run.createdAt },
     metrics: {
       startingEquity,
       equity: startingEquity,
@@ -255,7 +270,7 @@ function backtestResultOf(run: TradingRun, result: BacktestRunResult, bars: read
     asOf: now,
     lastTransactionSeq,
     data: {
-      providerId: run.dataProviderId,
+      providerId: run.provenance?.providerId,
       from: first ?? run.createdAt,
       to: last ?? run.createdAt,
     },
@@ -274,9 +289,33 @@ function backtestResultOf(run: TradingRun, result: BacktestRunResult, bars: read
   };
 }
 
-/** README 模板。 */
+/** README 模板。回测没有账户,写它自己的模拟账本。 */
 function readmeOf(run: TradingRun): string {
-  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   account: ${run.accountId} (${run.executionMode})\nriskMode: ${run.riskMode}\n\n## 先读什么\n1. checkpoint.json  —— 只放 resume 元信息，不是状态快照\n2. result.json      —— 当前绩效快照；历史在 positions.jsonl\n3. transactions.jsonl —— 资金/订单事实，最高权威\n4. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n5. run.log          —— 人读日志；不参与恢复\n\n## 常用 jq\njq -c 'select(.type=="fill")' transactions.jsonl | tail -5\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- 不要手改 .jsonl 或 checkpoint；只追加、不重排。\n- 恢复只信 transactions.jsonl 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
+  const where = run.execution.kind === 'backtest'
+    ? `backtest (sim:${run.id})`
+    : `${run.execution.accountId} (${run.execution.kind})`;
+  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   book: ${where}\nriskMode: ${run.riskMode}\n\n## 先读什么\n1. checkpoint.json  —— 只放 resume 元信息，不是状态快照\n2. result.json      —— 当前绩效快照；历史在 positions.jsonl\n3. transactions.jsonl —— 资金/订单事实，最高权威\n4. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n5. run.log          —— 人读日志；不参与恢复\n\n## 常用 jq\njq -c 'select(.type=="fill")' transactions.jsonl | tail -5\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- 不要手改 .jsonl 或 checkpoint；只追加、不重排。\n- 恢复只信 transactions.jsonl 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
+}
+
+/**
+ * journal 里的一条成交 → 组合视图的输入。
+ *
+ * 只认字段齐全、数量/价格为正的记录；回测成交不带标的（引擎结果没有这个字段），
+ * 因此它们进不了组合归因，而不是被塞进一个编出来的 instrumentId。
+ */
+function portfolioFillOf(raw: unknown): PortfolioFill | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const fill = raw as Record<string, unknown>;
+  const instrumentId = fill['instrumentId'];
+  const side = fill['side'];
+  const qty = fill['qty'];
+  const price = fill['price'];
+  if (typeof instrumentId !== 'string' || instrumentId === '') return undefined;
+  if (side !== 'buy' && side !== 'sell') return undefined;
+  if (typeof qty !== 'number' || !Number.isFinite(qty) || qty <= 0) return undefined;
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return undefined;
+  const fee = typeof fill['feeNotional'] === 'number' && Number.isFinite(fill['feeNotional']) ? fill['feeNotional'] : 0;
+  return { instrumentId, side, qty, price, fee };
 }
 
 /**
@@ -295,11 +334,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     parse: parseAccount,
     idOf: (account) => account.id,
   });
-  const portfolios = createCollectionStore({
-    file: join(root, 'portfolios.json'),
-    key: 'portfolios',
-    parse: parsePortfolio,
-    idOf: (portfolio) => portfolio.id,
+  const strategies = createCollectionStore({
+    file: join(root, 'strategies.json'),
+    key: 'strategies',
+    parse: parseStrategy,
+    idOf: (strategy) => strategy.id,
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
   const approvals = createApprovalQueue({
@@ -344,7 +383,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const gates = new Map<string, ReturnType<typeof createOrderGate>>();
   const paths = new Map<string, string>();
   /*
-   * 已预留、还没落盘的 slug(按 portfolioId 分组)。`createRunWith` 在第一个 await
+   * 已预留、还没落盘的 slug(按 strategyId 分组)。`createRunWith` 在第一个 await
    * 之前就把 slug 订下来:只查 `runs` 的话,两个并发请求会都读到"还没有这条 Run",
    * 随后用同一个目录互相覆盖。
    */
@@ -353,21 +392,21 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
   /**
    * 同步预留一个 slug;返回释放函数(失败路径也必须调)。
-   * @param portfolioId - Portfolio id。
+   * @param strategyId - Strategy id。
    * @param slug - 本次要用的 Run slug。
    * @returns 释放预留。
    */
-  function reserveSlug(portfolioId: string, slug: string): () => void {
-    let pending = pendingSlugs.get(portfolioId);
+  function reserveSlug(strategyId: string, slug: string): () => void {
+    let pending = pendingSlugs.get(strategyId);
     if (pending === undefined) {
       pending = new Set();
-      pendingSlugs.set(portfolioId, pending);
+      pendingSlugs.set(strategyId, pending);
     }
     if (pending.has(slug)) throw new Error('slug-taken');
     pending.add(slug);
     return () => {
       pending.delete(slug);
-      if (pending.size === 0) pendingSlugs.delete(portfolioId);
+      if (pending.size === 0) pendingSlugs.delete(strategyId);
     };
   }
 
@@ -388,16 +427,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * Run 目录在**策略目录之下**(输入 54):`strategies/<slug>/runs/<run>`。不是与
    * `strategies/` 平级的 `runs/<strategy>/<run>` —— 页面上的路径字符串都按这一条。
    */
-  function runDirOf(portfolioSlug: string, runSlug: string): string {
-    return `strategies/${portfolioSlug}/runs/${runSlug}`;
+  function runDirOf(strategySlug: string, runSlug: string): string {
+    return `strategies/${strategySlug}/runs/${runSlug}`;
   }
 
   function pathOf(run: TradingRun): string {
     /*
-     * portfolioId 就是 slug(见 createPortfolio 的约定);兜底只在 paths 丢失时用,
+     * strategyId 就是 slug(见 createStrategy 的约定);兜底只在 paths 丢失时用,
      * 例如恢复半途失败。真值仍然优先读 paths。
      */
-    return paths.get(run.id) ?? runDirOf(run.portfolioId, run.slug);
+    return paths.get(run.id) ?? runDirOf(run.strategyId, run.slug);
   }
 
   function journalOf(run: TradingRun): RunJournal {
@@ -454,7 +493,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const pnl = equity - startingEquity;
     await journal.replaceSnapshot('result.json', {
       schemaVersion: 1, runId: run.id, asOf: now(), lastTransactionSeq: transactions.lastSeq,
-      data: { providerId: run.dataProviderId, from: run.createdAt, to: now() },
+      data: { providerId: run.provenance?.providerId, from: run.createdAt, to: now() },
       metrics: {
         startingEquity, equity, pnl,
         returnPct: startingEquity === 0 ? 0 : (pnl / startingEquity) * 100,
@@ -519,12 +558,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     let filledNotional = 0;
     let acceptedOrders = 0;
     for (const run of runs.values()) {
-      if (run.accountId !== account.id) continue;
-      /*
-       * 回测成交不是账户事实:算进当日成交额/订单数会白白吃掉 live 的风控额度,
-       * 算进持仓更会让 paper 账户凭空多出一笔仓位。
-       */
-      if (run.kind === 'backtest') continue;
+      // 回测成交不是账户事实:算进当日成交额/订单数会白白吃掉 live 的风控额度,
+      // 算进持仓更会让 paper 账户凭空多出一笔仓位。回测也没有账户,自然不进这里。
+      if (accountIdOf(run) !== account.id) continue;
       const transactions = await journalOf(run).read('transactions');
       for (const record of transactions.records) {
         const at = typeof record['at'] === 'number' ? record['at'] : 0;
@@ -618,15 +654,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * @returns 生效上限。
    */
   function effectiveLimits(run: TradingRun, account: TradingAccount): RiskLimits {
-    const snapshot = run.riskLimitsSnapshot;
-    // 旧 checkpoint 没有快照:那一份就是账户自己的上限,合并结果也是它。
-    const strategy = snapshot === undefined
-      ? account.limits
-      : snapshot.symbolAllowlist.length === 0
-        // 策略白名单空 = 「不额外限制」,沿用账户那份;空账户白名单仍是「谁也不许」。
-        ? { ...snapshot, symbolAllowlist: account.limits.symbolAllowlist }
-        : snapshot;
-    return stricterLimits(account.limits, strategy);
+    // 快照是创建时的「账户外包络 + 策略收紧」;账户后来若被收紧,这里再取一次 min。
+    return applyStrategyLimits(account.limits, run.riskLimitsSnapshot);
   }
 
   async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; acceptedOrders: number; pnl: number } }> {
@@ -636,6 +665,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       exposure: { positions, drawdownPct: stats.drawdownPct, consecutiveLosses: stats.consecutiveLosses },
       day: { filledNotional: stats.filledNotional, acceptedOrders: stats.acceptedOrders, pnl: stats.pnl },
     };
+  }
+
+  /** 实盘类 Run 的账户 id；回测没有账户。 */
+  function accountIdOf(run: TradingRun): string | undefined {
+    return run.execution.kind === 'backtest' ? undefined : run.execution.accountId;
   }
 
   function runOrThrow(runId: string): TradingRun {
@@ -653,7 +687,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const fills: PaperFill[] = [];
       for (const run of runs.values()) {
         // 回测成交只属于结果文件,不能重放成 paper 账户的真实持仓。
-        if (run.kind === 'backtest') continue;
+        if (run.execution.kind === 'backtest') continue;
         const transactions = await journalOf(run).read('transactions');
         for (const record of transactions.records) {
           if (record['type'] !== 'fill') continue;
@@ -696,78 +730,87 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   /**
-   * 建一条 Run 的公共落盘路径:实体 + journal 目录 + README + result.json + checkpoint。
+   * 建一条 Run 的公共落盘路径：实体 + journal 目录 + README + result.json + checkpoint。
    *
-   * 只有 `live` 检查「同一账户已有未停止的 Run」:回测不占执行器,可以在实盘 Run
-   * 运行期间再跑一条。slug 冲突对两种 kind 都成立(同一 Portfolio 里目录同名)。
+   * 执行目标是 tagged union：回测没有账户、不占执行器，所以它可以在任何实盘 Run
+   * 运行期间再跑；paper/testnet/live 要求账户存在，且同一账户一次只能有一条未停止
+   * 的 Run（单账本约束，见 18 §8，不是领域规则）。
    */
   async function createRunWith(input: CreateRunInput, seed: RunSeed): Promise<TradingRun> {
-    const kind = input.kind ?? 'live';
+    const execution = input.execution;
     /*
-     * slug 必须在第一个 await 之前订下来:先读 accounts/portfolios 再查重,两个并发
-     * 请求会同时通过检查,然后写同一个目录。预留失败要释放,否则一次校验失败会
+     * slug 必须在第一个 await 之前订下来：先读 accounts/strategies 再查重，两个并发
+     * 请求会同时通过检查，然后写同一个目录。预留失败要释放，否则一次校验失败会
      * 把这个 slug 永久占住。
      */
     const slug = input.slug ?? slugOf(input.name);
-    const releaseSlug = reserveSlug(input.portfolioId, slug);
+    const releaseSlug = reserveSlug(input.strategyId, slug);
     /*
-     * 落盘是分步的(appendix journal → result → checkpoint)。中途失败时整个目录都要
-     * 清掉:否则下一次同名创建会读到上一轮残留的 transactions,绩效和成交数就对不上了。
+     * 落盘是分步的（appendix journal → result → checkpoint）。中途失败时整个目录都要
+     * 清掉：否则下一次同名创建会读到上一轮残留的 transactions，绩效和成交数就对不上了。
      */
     let runDir: string | undefined;
     let runId: string | undefined;
     try {
-      const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);
-      const account = accountSnapshot.items.find((item) => item.id === input.accountId);
-      if (account === undefined) throw new Error('account-not-found');
-      const portfolio = portfolioSnapshot.items.find((item) => item.id === input.portfolioId);
-      if (portfolio === undefined) throw new Error('portfolio-not-found');
-      if (!portfolio.accountIds.includes(account.id)) throw new Error('account-not-in-portfolio');
-      if (kind === 'live') {
+      const [accountSnapshot, strategySnapshot] = await Promise.all([accounts.read(), strategies.read()]);
+      const strategy = strategySnapshot.items.find((item) => item.id === input.strategyId);
+      if (strategy === undefined) throw new Error('strategy-not-found');
+      const account = execution.kind === 'backtest'
+        ? undefined
+        : accountSnapshot.items.find((item) => item.id === execution.accountId);
+      if (execution.kind !== 'backtest' && account === undefined) throw new Error('account-not-found');
+      /*
+       * 执行目标的 kind 必须与账户模式一致：否则「live 的 Run」可以挂在一个 paper
+       * 账户上，而启动/订单门读 execution.kind、执行器读 account.mode，两边会各说各话。
+       */
+      if (account !== undefined && execution.kind !== account.mode) throw new Error('mode-mismatch');
+      if (account !== undefined) {
         for (const run of runs.values()) {
-          if (run.accountId === account.id && run.status !== 'stopped') throw new Error('run-active');
+          if (accountIdOf(run) === account.id && run.status !== 'stopped') throw new Error('run-active');
         }
       }
       for (const run of runs.values()) {
-        if (run.portfolioId === portfolio.id && run.slug === slug) throw new Error('slug-taken');
+        if (run.strategyId === strategy.id && run.slug === slug) throw new Error('slug-taken');
       }
-      const riskMode = input.riskMode ?? account.defaultRiskMode;
+      const riskMode = input.riskMode ?? account?.defaultRiskMode ?? 'autonomous';
+      const declaredLimits = input.riskLimits ?? strategy.riskLimits;
+      const providerId = input.sourceId ?? strategy.sourceIds?.[0];
       const parsed = parseRun({
         id: `run_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         slug,
         name: input.name,
-        portfolioId: portfolio.id,
-        accountId: account.id,
-        kind,
-        executionMode: account.mode,
+        strategyId: strategy.id,
+        execution,
         sessionId: input.sessionId ?? '',
         status: seed.status,
         riskMode,
         riskPolicies: [{ id: 'core:limits', version: '1' }],
-        // 策略级硬上限优先:向导里写的是「这个策略」的限额,不是账户的默认值。
-        riskLimitsSnapshot: input.riskLimits ?? account.limits,
+        // 快照是「创建时生效的那一份」：账户外包络 + 策略收紧，回测没有账户就只留策略声明。
+        ...(account === undefined
+          ? (declaredLimits === undefined ? {} : { riskLimitsSnapshot: declaredLimits })
+          : { riskLimitsSnapshot: applyStrategyLimits(account.limits, declaredLimits) }),
         createdAt: now(),
         ...(seed.stoppedAt === undefined ? {} : { stoppedAt: seed.stoppedAt }),
-        ...(input.dataProviderId === undefined ? {} : { dataProviderId: input.dataProviderId }),
+        ...(providerId === undefined ? {} : { provenance: { providerId } }),
       });
       if (!parsed.ok) throw new Error(parsed.message);
       const run = parsed.value;
       runId = run.id;
-      runDir = runDirOf(portfolio.slug, run.slug);
+      runDir = runDirOf(strategy.slug, run.slug);
       paths.set(run.id, runDir);
       const journal = journalOf(run);
       for (const name of ['events', 'transactions', 'positions', 'audit'] as const) {
         await store.append(`${pathOf(run)}/${name}.jsonl`, '');
       }
-      // journal 先写:result 与 checkpoint 一旦可见,里面的绩效和成交数就必须已经对得上。
+      // journal 先写：result 与 checkpoint 一旦可见，里面的绩效和成交数就必须已经对得上。
       if (seed.recordTransactions !== undefined) await seed.recordTransactions(run);
       const lastTransactionSeq = await journal.lastSeq('transactions');
-      const startingEquity = account.balance ?? 10_000;
+      const startingEquity = execution.kind === 'backtest' ? execution.initialCash : (account?.balance ?? 10_000);
       await journal.replaceSnapshot('result.json', seed.resultOf === undefined ? emptyResult(run, startingEquity) : seed.resultOf(run, startingEquity, lastTransactionSeq));
       await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
-      await journal.append('audit', { type: 'run.created', runId: run.id, accountId: account.id });
-      await journal.log(`run.created run=${run.id} account=${account.id}`);
-      // checkpoint 的 lastSeq 必须是真的 seq:它同时是「恢复时从哪继续」的依据。
+      await journal.append('audit', { type: 'run.created', runId: run.id, book: account?.id ?? `sim:${run.id}` });
+      await journal.log(`run.created run=${run.id} book=${account?.id ?? `sim:${run.id}`}`);
+      // checkpoint 的 lastSeq 必须是真的 seq：它同时是「恢复时从哪继续」的依据。
       await save(run, {
         events: await journal.lastSeq('events'),
         transactions: lastTransactionSeq,
@@ -777,13 +820,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       runs.set(run.id, run);
       return run;
     } catch (error) {
-      // 清理是旁路:删不掉也不能掩盖原始失败。
+      // 清理是旁路：删不掉也不能掩盖原始失败。
       if (runId !== undefined) {
         paths.delete(runId);
         journals.delete(runId);
       }
       if (runDir !== undefined) {
-        // 清理是旁路:目录可能已经不在,删不掉也不能掩盖原始失败。
+        // 清理是旁路：目录可能已经不在，删不掉也不能掩盖原始失败。
         await store.removeTree(runDir).catch(() => undefined);
       }
       throw error;
@@ -794,7 +837,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
   return {
     accounts,
-    portfolios,
+    strategies,
     executors,
 
     async createAccount(account, baseRevision, credentials) {
@@ -807,18 +850,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return result;
     },
 
-    async createPortfolio(portfolio, baseRevision) {
-      const result = await portfolios.create(portfolio, baseRevision);
+    async createStrategy(strategy, baseRevision) {
+      const result = await strategies.create(strategy, baseRevision);
       try {
         await ensureStrategyDocument(store, result.value);
       } catch (error) {
         /*
          * 实体已经落盘,但策略目录建不出来(磁盘只读、路径被占成目录…)。此时调用方
          * 拿不到 created 的 revision,没法自己回滚,所以补偿必须发生在 host 里:
-         * 删掉刚建的 Portfolio,再把原始错误抛回去。补偿失败也不掩盖原始错误。
+         * 删掉刚建的 Strategy,再把原始错误抛回去。补偿失败也不掩盖原始错误。
          */
         try {
-          await portfolios.remove(portfolio.id, result.revision);
+          await strategies.remove(strategy.id, result.revision);
         } catch {
           // 已被并发删除/变成 stale:原始错误才是调用方需要看到的那个。
         }
@@ -826,7 +869,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       // 审计是旁路:写不进去不该把一次成功的创建变成失败(同 approval 队列的做法)。
       try {
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.created', portfolioId: portfolio.id, at: now() })}\n`);
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.created', strategyId: strategy.id, at: now() })}\n`);
       } catch {
         // 审计落盘失败不影响已经成立的 create。
       }
@@ -835,18 +878,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     riskPolicies,
     approvals,
 
-    async removePortfolio(portfolioId, baseRevision) {
-      const snapshot = await portfolios.read();
-      const current = snapshot.items.find((item) => item.id === portfolioId);
-      if (current === undefined) throw new Error('portfolio-not-found');
+    async removeStrategy(strategyId, baseRevision) {
+      const snapshot = await strategies.read();
+      const current = snapshot.items.find((item) => item.id === strategyId);
+      if (current === undefined) throw new Error('strategy-not-found');
       // 与 collection store 同序:先报 stale,再报「还有 Run」这种语义冲突。
       if (snapshot.revision !== baseRevision) throw new Error('stale-revision');
       for (const run of runs.values()) {
-        if (run.portfolioId === portfolioId) throw new Error('portfolio-has-runs');
+        if (run.strategyId === strategyId) throw new Error('strategy-has-runs');
       }
-      const result = await portfolios.remove(portfolioId, baseRevision);
+      const result = await strategies.remove(strategyId, baseRevision);
       /*
-       * 创建 Portfolio 时 ensureStrategyDocument 已经落了一份默认文档。实体删掉了
+       * 创建 Strategy 时 ensureStrategyDocument 已经落了一份默认文档。实体删掉了
        * 却把文件留着,下一次同 slug 创建就会读到上一份正文。删文件失败不回滚删除:
        * 实体已经不在,报错只会让调用方以为删除失败。
        */
@@ -857,32 +900,32 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       // 删除已经成功;审计写不进去不能让调用方以为回滚失败(M2)。
       try {
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.removed', portfolioId, at: now() })}\n`);
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.removed', strategyId, at: now() })}\n`);
       } catch {
         // 审计是旁路,不影响删除结果。
       }
       return result;
     },
 
-    async readStrategyDocument(portfolioId) {
-      const snapshot = await portfolios.read();
-      const portfolio = snapshot.items.find((item) => item.id === portfolioId);
-      if (portfolio === undefined) throw new Error('portfolio-not-found');
-      return readStrategyDocument(store, portfolio);
+    async readStrategyDocument(strategyId) {
+      const snapshot = await strategies.read();
+      const strategy = snapshot.items.find((item) => item.id === strategyId);
+      if (strategy === undefined) throw new Error('strategy-not-found');
+      return readStrategyDocument(store, strategy);
     },
 
-    async writeStrategyDocument(portfolioId, markdown) {
-      const snapshot = await portfolios.read();
-      const portfolio = snapshot.items.find((item) => item.id === portfolioId);
-      if (portfolio === undefined) throw new Error('portfolio-not-found');
-      return writeStrategyDocument(store, portfolio, markdown);
+    async writeStrategyDocument(strategyId, markdown) {
+      const snapshot = await strategies.read();
+      const strategy = snapshot.items.find((item) => item.id === strategyId);
+      if (strategy === undefined) throw new Error('strategy-not-found');
+      return writeStrategyDocument(store, strategy, markdown);
     },
 
-    async listStrategyFiles(portfolioId) {
-      const snapshot = await portfolios.read();
-      const portfolio = snapshot.items.find((item) => item.id === portfolioId);
-      if (portfolio === undefined) throw new Error('portfolio-not-found');
-      return listStrategyFiles(store, portfolio);
+    async listStrategyFiles(strategyId) {
+      const snapshot = await strategies.read();
+      const strategy = snapshot.items.find((item) => item.id === strategyId);
+      if (strategy === undefined) throw new Error('strategy-not-found');
+      return listStrategyFiles(store, strategy);
     },
 
     async createRun(input) {
@@ -892,18 +935,25 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async createBacktestRun(input) {
       const { bars, result, ...base } = input;
       const at = now();
-      const run = await createRunWith({ ...base, kind: 'backtest' }, {
+      const run = await createRunWith({
+        ...base,
+        execution: { kind: 'backtest', initialCash: input.initialCash, engineId: result.engineId },
+      }, {
         status: 'stopped',
         stoppedAt: at,
-        // 结果和 Run 一起落盘:先建后写会让「Run 已存在但没有绩效」成为一个可见状态。
+        // 结果和 Run 一起落盘：先建后写会让「Run 已存在但没有绩效」成为一个可见状态。
         resultOf: (created, _startingEquity, lastTransactionSeq) => backtestResultOf(created, result, bars, at, lastTransactionSeq),
         /*
-         * `result.json` 的 trades 只是聚合数字;Run 页的 Trades/History 页签、策略列表
-         * 与详情的成交数读的都是 transactions journal。把同一批成交也写进去,四处
-         * 才是同一个答案。引擎结果不带订单 id,所以 clientOrderId 由序号决定;价格、
-         * 数量与费用逐字来自结果,不补不存在字段(notional/instrument 都不编)。
+         * `result.json` 的 trades 只是聚合数字；Run 页的 Trades/History 页签、策略列表
+         * 与详情的成交数读的都是 transactions journal。把同一批成交也写进去，四处
+         * 才是同一个答案。引擎结果不带订单 id，所以 clientOrderId 由序号决定；价格、
+         * 数量、价格与费用逐字来自结果；`notional = qty × price` 是这两个字段的算术，
+         * 不是推算。标的不编：只有调用方声明了 `instrumentId` 才写。
+         *
+         * 账本归属是 `sim:<runId>`：回测没有账户，这些成交永远不属于任何真实账户。
          */
         recordTransactions: async (created) => {
+          const book = `sim:${created.id}`;
           for (const [index, trade] of result.trades.entries()) {
             const clientOrderId = `bt_${index + 1}`;
             await journalOf(created).append('transactions', {
@@ -912,13 +962,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               intent: {
                 clientOrderId,
                 runId: created.id,
-                accountId: created.accountId,
+                accountId: book,
                 side: trade.side,
                 qty: trade.qty,
                 basis: `backtest:${result.engineId}`,
                 type: 'limit',
                 limitPrice: trade.price,
-                // 页签时刻优先读嵌套的 at:journal 顶层的 at 是落盘时刻,不是 K 线时刻。
+                // 页签时刻优先读嵌套的 at：journal 顶层的 at 是落盘时刻，不是 K 线时刻。
                 at: trade.time,
               },
             });
@@ -928,10 +978,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               fill: {
                 clientOrderId,
                 runId: created.id,
-                accountId: created.accountId,
+                accountId: book,
+                // 引擎结果不带标的：只有调用方声明了 instrumentId 才写进去，不自造一个。
+                ...(input.instrumentId === undefined ? {} : { instrumentId: input.instrumentId }),
                 side: trade.side,
                 qty: trade.qty,
                 price: trade.price,
+                notional: trade.qty * trade.price,
                 feeNotional: trade.fee,
                 at: trade.time,
               },
@@ -947,12 +1000,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (run.status !== 'created' && run.status !== 'paused' && run.status !== 'interrupted') {
         throw new Error('run-not-startable');
       }
-      if (run.executionMode === 'live' && run.riskMode === 'autonomous') {
+      const execution = run.execution;
+      if (execution.kind === 'backtest') throw new Error('run-backtest');
+      if (execution.kind === 'live' && run.riskMode === 'autonomous') {
         if (approval === undefined || approval === 'rejected') throw new Error('approval-rejected');
         if (approval === 'unavailable') throw new Error('approval-unavailable');
       }
       const accountSnapshot = await accounts.read();
-      const account = accountSnapshot.items.find((item) => item.id === run.accountId);
+      const account = accountSnapshot.items.find((item) => item.id === execution.accountId);
       if (account === undefined) throw new Error('account-not-found');
       const executor = executors.get(account.executorId);
       if (executor === undefined) throw new Error('executor-missing');
@@ -1049,14 +1104,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const run = runOrThrow(input.runId);
       const gate = gates.get(run.id);
       if (gate === undefined) return { ok: false, code: 'run-not-running', message: 'run is not running' };
-      const portfolioSnapshot = await portfolios.read();
-      const portfolio = portfolioSnapshot.items.find((item) => item.id === run.portfolioId);
-      if (portfolio === undefined) return { ok: false, code: 'portfolio-not-found', message: 'portfolio missing' };
-      if (run.sessionId !== '' && portfolio.attachedSessionId !== run.sessionId) {
-        return { ok: false, code: 'portfolio-unattached', message: 'attach the portfolio to this session first' };
+      const strategySnapshot = await strategies.read();
+      const strategy = strategySnapshot.items.find((item) => item.id === run.strategyId);
+      if (strategy === undefined) return { ok: false, code: 'strategy-not-found', message: 'strategy missing' };
+      if (run.sessionId !== '' && strategy.attachedSessionId !== run.sessionId) {
+        return { ok: false, code: 'strategy-unattached', message: 'attach the strategy to this session first' };
       }
+      const execution = run.execution;
+      if (execution.kind === 'backtest') return { ok: false, code: 'run-backtest', message: 'backtest run does not trade' };
       const snapshot = await accounts.read();
-      const account = snapshot.items.find((item) => item.id === run.accountId);
+      const account = snapshot.items.find((item) => item.id === execution.accountId);
       if (account === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
       const risk = await riskSnapshot(run, account);
       const result = await gate.place({
@@ -1189,7 +1246,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const current = snapshot.items.find((item) => item.id === accountId);
       if (current === undefined) throw new Error('account-not-found');
-      if ([...runs.values()].some((run) => run.accountId === accountId && run.status !== 'stopped')) {
+      if ([...runs.values()].some((run) => accountIdOf(run) === accountId && run.status !== 'stopped')) {
         throw new Error('run-active');
       }
       let openPositions: readonly PositionView[] = [];
@@ -1205,49 +1262,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         unverified = true;
       }
       if (openPositions.length > 0) throw new Error('position-open');
-      const portfoliosSnapshot = await portfolios.read();
-      for (const portfolio of portfoliosSnapshot.items) {
-        if (!portfolio.accountIds.includes(accountId)) continue;
-        await this.removeAccountFromPortfolio(portfolio.id, accountId);
-      }
       const result = await accounts.remove(accountId, snapshot.revision);
       await secrets.remove(accountId);
       paper.forget(accountId);
       await savePaper();
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, unverified, at: now() })}\n`);
-      return result;
-    },
-
-    async addAccountToPortfolio(portfolioId, accountId) {
-      const snapshot = await portfolios.read();
-      const current = snapshot.items.find((item) => item.id === portfolioId);
-      if (current === undefined) throw new Error('portfolio-not-found');
-      const accountsSnapshot = await accounts.read();
-      if (!accountsSnapshot.items.some((account) => account.id === accountId)) throw new Error('account-not-found');
-      if (current.accountIds.includes(accountId)) return { value: current, revision: snapshot.revision };
-      const result = await portfolios.update(portfolioId, {
-        accountIds: [...current.accountIds, accountId],
-        ...(current.activeAccountId === undefined ? { activeAccountId: accountId } : {}),
-      }, snapshot.revision);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.account.added', portfolioId, accountId, at: now() })}\n`);
-      return result;
-    },
-
-    async removeAccountFromPortfolio(portfolioId, accountId) {
-      const snapshot = await portfolios.read();
-      const current = snapshot.items.find((item) => item.id === portfolioId);
-      if (current === undefined) throw new Error('portfolio-not-found');
-      const accountIds = current.accountIds.filter((id) => id !== accountId);
-      const parsed = parsePortfolio({
-        ...current, accountIds,
-        ...(current.activeAccountId === accountId ? { activeAccountId: undefined } : {}),
-      });
-      if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
-      const result = await portfolios.update(portfolioId, {
-        accountIds,
-        ...(current.activeAccountId === accountId ? { activeAccountId: undefined } : {}),
-      }, snapshot.revision);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.account.removed', portfolioId, accountId, at: now() })}\n`);
       return result;
     },
 
@@ -1268,36 +1287,26 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       });
     },
 
-    async setActiveAccount(portfolioId, accountId) {
-      const snapshot = await portfolios.read();
-      const current = snapshot.items.find((item) => item.id === portfolioId);
-      if (current === undefined) throw new Error('portfolio-not-found');
-      if (!current.accountIds.includes(accountId)) throw new Error('account-not-in-portfolio');
-      const result = await portfolios.update(portfolioId, { activeAccountId: accountId }, snapshot.revision);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.active', portfolioId, accountId, at: now() })}\n`);
-      return result;
-    },
-
-    async attachPortfolio(portfolioId, sessionId) {
-      const snapshot = await portfolios.read();
-      const current = snapshot.items.find((item) => item.id === portfolioId);
-      if (current === undefined) throw new Error('portfolio-not-found');
+    async attachStrategy(strategyId, sessionId) {
+      const snapshot = await strategies.read();
+      const current = snapshot.items.find((item) => item.id === strategyId);
+      if (current === undefined) throw new Error('strategy-not-found');
       if (current.attachedSessionId !== undefined && current.attachedSessionId !== sessionId) {
-        throw new Error('portfolio-in-use');
+        throw new Error('strategy-in-use');
       }
-      const parsed = parsePortfolio({ ...current, attachedSessionId: sessionId });
+      const parsed = parseStrategy({ ...current, attachedSessionId: sessionId });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
-      const result = await portfolios.update(portfolioId, { attachedSessionId: sessionId }, snapshot.revision);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.attached', portfolioId, sessionId, at: now() })}\n`);
+      const result = await strategies.update(strategyId, { attachedSessionId: sessionId }, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.attached', strategyId, sessionId, at: now() })}\n`);
       return result;
     },
 
-    async detachPortfolio(portfolioId) {
-      const snapshot = await portfolios.read();
-      const current = snapshot.items.find((item) => item.id === portfolioId);
-      if (current === undefined) throw new Error('portfolio-not-found');
-      const result = await portfolios.update(portfolioId, { attachedSessionId: undefined }, snapshot.revision);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.detached', portfolioId, at: now() })}\n`);
+    async detachStrategy(strategyId) {
+      const snapshot = await strategies.read();
+      const current = snapshot.items.find((item) => item.id === strategyId);
+      if (current === undefined) throw new Error('strategy-not-found');
+      const result = await strategies.update(strategyId, { attachedSessionId: undefined }, snapshot.revision);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.detached', strategyId, at: now() })}\n`);
       return result;
     },
 
@@ -1375,7 +1384,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const accountSnapshot = await accounts.read();
       for (const run of runs.values()) {
         if (run.status !== 'running') continue;
-        const account = accountSnapshot.items.find((item) => item.id === run.accountId);
+        const accountId = accountIdOf(run);
+        const account = accountId === undefined ? undefined : accountSnapshot.items.find((item) => item.id === accountId);
         if (account !== undefined) await refreshResult(run, account);
       }
       return acks;
@@ -1391,9 +1401,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       let sessionId = run?.sessionId;
       if (run !== undefined && run.sessionId !== '') {
-        const portfoliosSnapshot = await portfolios.read();
-        const portfolio = portfoliosSnapshot.items.find((item) => item.id === run.portfolioId);
-        if (portfolio?.attachedSessionId !== run.sessionId) sessionId = undefined;
+        const strategiesSnapshot = await strategies.read();
+        const strategy = strategiesSnapshot.items.find((item) => item.id === run.strategyId);
+        if (strategy?.attachedSessionId !== run.sessionId) sessionId = undefined;
       }
       const ack = await admission.admit(signal, sessionId === undefined || sessionId === '' ? {} : { sessionId });
       if (run !== undefined) {
@@ -1440,15 +1450,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 之后再按同一套路径读。搬迁以「新位置有没有 checkpoint」为完成判据:
        * 半途失败时旧目录还在,下次启动会重搬,不会留下一条读不到的 Run。
        */
-      const runDirs: { dir: string; portfolioSlug: string; runSlug: string }[] = [];
-      for (const portfolioSlug of await listDirsOrEmpty(store, 'strategies')) {
-        const runSlugs = await listDirsOrEmpty(store, `strategies/${portfolioSlug}/runs`);
-        for (const runSlug of runSlugs) runDirs.push({ dir: runDirOf(portfolioSlug, runSlug), portfolioSlug, runSlug });
+      const runDirs: { dir: string; strategySlug: string; runSlug: string }[] = [];
+      for (const strategySlug of await listDirsOrEmpty(store, 'strategies')) {
+        const runSlugs = await listDirsOrEmpty(store, `strategies/${strategySlug}/runs`);
+        for (const runSlug of runSlugs) runDirs.push({ dir: runDirOf(strategySlug, runSlug), strategySlug, runSlug });
       }
-      for (const portfolioSlug of await listDirsOrEmpty(store, 'runs')) {
-        const runSlugs = await listDirsOrEmpty(store, `runs/${portfolioSlug}`);
+      for (const strategySlug of await listDirsOrEmpty(store, 'runs')) {
+        const runSlugs = await listDirsOrEmpty(store, `runs/${strategySlug}`);
         for (const runSlug of runSlugs) {
-          const target = runDirOf(portfolioSlug, runSlug);
+          const target = runDirOf(strategySlug, runSlug);
           let migrated = false;
           try {
             await store.readText(`${target}/checkpoint.json`);
@@ -1457,13 +1467,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             if (errorCodeOf(error) !== 'ENOENT') throw error;
           }
           if (!migrated) {
-            const legacy = `runs/${portfolioSlug}/${runSlug}`;
+            const legacy = `runs/${strategySlug}/${runSlug}`;
             for (const name of await store.list(legacy)) {
               await store.replace(`${target}/${name}`, await store.read(`${legacy}/${name}`));
             }
             await store.removeTree(legacy).catch(() => undefined);
           }
-          if (!runDirs.some((entry) => entry.dir === target)) runDirs.push({ dir: target, portfolioSlug, runSlug });
+          if (!runDirs.some((entry) => entry.dir === target)) runDirs.push({ dir: target, strategySlug, runSlug });
         }
       }
       for (const entry of runDirs) {
@@ -1521,8 +1531,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async addProtectiveOrder(input) {
       const run = runOrThrow(input.runId);
       if (run.status !== 'running') throw new Error('protective-run-not-running');
+      const accountId = accountIdOf(run);
+      if (accountId === undefined) throw new Error('protective-backtest');
       const snapshot = await accounts.read();
-      const account = snapshot.items.find((item) => item.id === run.accountId);
+      const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
       if (account.mode === 'live') throw new Error('protective-live-not-supported');
       if (run.riskMode !== 'autonomous') throw new Error('protective-requires-autonomous');
@@ -1572,8 +1584,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async openOrders(runId) {
       const run = runOrThrow(runId);
+      const accountId = accountIdOf(run);
+      if (accountId === undefined) return [];
       const snapshot = await accounts.read();
-      const account = snapshot.items.find((item) => item.id === run.accountId);
+      const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) return [];
       const executor = executors.get(account.executorId);
       return executor?.openOrders === undefined ? [] : await executor.openOrders(account, await credentialsOf(account));
@@ -1581,8 +1595,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async cancelOrder(runId, clientOrderId) {
       const run = runOrThrow(runId);
+      const accountId = accountIdOf(run);
+      if (accountId === undefined) return false;
       const snapshot = await accounts.read();
-      const account = snapshot.items.find((item) => item.id === run.accountId);
+      const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) return false;
       const executor = executors.get(account.executorId);
       return executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId, await credentialsOf(account));
@@ -1590,8 +1606,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async reconcileRun(runId) {
       const run = runOrThrow(runId);
+      const accountId = accountIdOf(run);
+      if (accountId === undefined) return { ok: true };
       const snapshot = await accounts.read();
-      const account = snapshot.items.find((item) => item.id === run.accountId);
+      const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) return { ok: false, message: 'account missing' };
       const executor = executors.get(account.executorId);
       const result = executor?.reconcile === undefined ? { ok: true } : await executor.reconcile(account, await credentialsOf(account));
@@ -1599,17 +1617,102 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return result;
     },
 
+    async portfolioViews() {
+      const at = now();
+      const [accountsSnapshot, strategiesSnapshot] = await Promise.all([accounts.read(), strategies.read()]);
+      const failures: Array<{ id: string; message: string }> = [];
+      const priceMap = new Map(marks);
+      const fillsOf = (records: readonly Record<string, unknown>[], keep: (book: unknown) => boolean): PortfolioFill[] => {
+        const result: PortfolioFill[] = [];
+        for (const record of records) {
+          if (record['type'] !== 'fill') continue;
+          const fill = portfolioFillOf(record['fill']);
+          if (fill === undefined) continue;
+          const book = (record['fill'] as Record<string, unknown>)['accountId'];
+          if (!keep(book)) continue;
+          result.push(fill);
+        }
+        return result;
+      };
+      const byAccount = new Map<string, PortfolioFill[]>();
+      const byStrategy = new Map<string, PortfolioFill[]>();
+      for (const run of runs.values()) {
+        let records: readonly Record<string, unknown>[];
+        try {
+          records = (await journalOf(run).read('transactions')).records;
+        } catch (error) {
+          failures.push({ id: `run:${run.id}`, message: error instanceof Error ? error.message : String(error) });
+          continue;
+        }
+        const accountId = accountIdOf(run);
+        if (accountId !== undefined) {
+          const list = byAccount.get(accountId) ?? [];
+          list.push(...fillsOf(records, (book) => book === accountId));
+          byAccount.set(accountId, list);
+        }
+        const list = byStrategy.get(run.strategyId) ?? [];
+        list.push(...fillsOf(records, () => true));
+        byStrategy.set(run.strategyId, list);
+      }
+      const accountViews: PortfolioView[] = [];
+      for (const account of accountsSnapshot.items) {
+        let snapshot: AccountSnapshot;
+        try {
+          snapshot = await snapshotOf(account);
+        } catch (error) {
+          failures.push({ id: `acct:${account.id}`, message: error instanceof Error ? error.message : String(error) });
+          continue;
+        }
+        for (const position of snapshot.positions) priceMap.set(position.instrumentId, position.markPrice);
+        const { book, realizedPnl } = bookFromFills(byAccount.get(account.id) ?? []);
+        // 现货口径的权益 = 现金 + Σ 名义；衍生品由执行器给 equity，不能相加。
+        const positionsValue = snapshot.positions.reduce((sum, position) => sum + position.notional, 0);
+        accountViews.push(buildAccountPortfolio({
+          accountId: account.id,
+          label: account.label,
+          asOf: at,
+          cash: snapshot.cash,
+          equity: snapshot.equity ?? snapshot.cash + positionsValue,
+          positions: snapshot.positions,
+          realizedPnl,
+          // 场所快照 vs 我方成交派生：差额显式给出来，不取其一。
+          ours: book,
+        }));
+      }
+      const strategyViews = strategiesSnapshot.items.map((strategy) => buildStrategyPortfolio({
+        strategyId: strategy.id,
+        label: strategy.name,
+        asOf: at,
+        fills: byStrategy.get(strategy.id) ?? [],
+        marks: priceMap,
+      }));
+      const portfolios = [...accountViews, ...strategyViews].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+      return { portfolios, failures };
+    },
+
     async accountSummary(accountId) {
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
+      /*
+       * 现金/持仓/权益只从组合构建器取一份:账户汇总与 `/portfolios` 各算一次的话,
+       * 迟早会出现「页头权益」与「组合权益」对不上,而没人能说哪个对。
+       */
       const accountSnapshot = await snapshotOf(account);
       const positionsValue = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
-      const cash = accountSnapshot.cash;
       // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
-      const equity = accountSnapshot.equity ?? cash + positionsValue;
+      const equity = accountSnapshot.equity ?? accountSnapshot.cash + positionsValue;
+      const view = buildAccountPortfolio({
+        accountId: account.id,
+        label: account.label,
+        asOf: now(),
+        cash: accountSnapshot.cash,
+        equity,
+        positions: accountSnapshot.positions,
+        realizedPnl: 0,
+      });
       const stats = await accountStats(account);
-      return { cash, positionsValue, equity, pnl: equity - (account.balance ?? 10_000), dayPnl: stats.pnl };
+      return { cash: view.cash ?? 0, positionsValue, equity: view.equity ?? equity, pnl: equity - (account.balance ?? 10_000), dayPnl: stats.pnl };
     },
 
     async accountPositions(accountId) {

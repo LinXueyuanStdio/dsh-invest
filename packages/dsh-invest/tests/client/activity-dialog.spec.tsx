@@ -26,11 +26,11 @@ const approval: PendingApproval = {
   expiresAt: Date.now() + 60_000,
 };
 
-/** 工作区状态:一个 portfolio 挂在本会话上。 */
+/** 工作区状态:一个 strategy 挂在本会话上。 */
 const state = {
   accounts: { revision: 0, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
-  portfolios: { revision: 0, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'], attachedSessionId: 's1' }] },
-  runs: [{ id: 'r1', portfolioId: 'p1', name: 'Run 1' }],
+  strategies: { revision: 0, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1, attachedSessionId: 's1' }] },
+  runs: [{ id: 'r1', slug: 'r1', strategyId: 'p1', name: 'Run 1', execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1 }],
 } as unknown as TradingState;
 
 interface Recorder {
@@ -121,7 +121,7 @@ describe('ActivityDialog', () => {
     view.unmount();
   });
 
-  test('a portfolio attached to another session cannot be decided here', async () => {
+  test('a strategy attached to another session cannot be decided here', async () => {
     setSessionId('s2');
     const recorder = api();
     const view = mount(<ActivityDialog t={t} open api={recorder.client} onClose={vi.fn()} />);

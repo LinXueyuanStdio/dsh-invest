@@ -115,7 +115,7 @@ export function apply(ctx: ClientCtx): void {
    * 激活时执行图表库。
    */
   shell.setPage('chart', ChartPage);
-  shell.setPage('portfolio', TradingWorkspacePage);
+  shell.setPage('strategy', TradingWorkspacePage);
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
 
   const localeSource = createLocaleSource();
@@ -312,7 +312,7 @@ export function apply(ctx: ClientCtx): void {
       }),
       /*
        * 交易工作区**自己的** tab:图表页右上角那个按钮打开它,而不是把当前 tab 的
-       * 路径切到 portfolio —— 路径是页面级单例,切过去就没有「回到图表」的入口。
+       * 路径切到 strategy —— 路径是页面级单例,切过去就没有「回到图表」的入口。
        */
       registerPageTab({
         id: STRATEGY_TAB_ID,

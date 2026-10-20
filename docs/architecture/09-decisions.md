@@ -34,6 +34,8 @@
 
 | **D-18** | ★ **全市场数据供应 = 插件化，并且允许插件声明需要 API_KEY 的数据源**。两条合起来才完整：① **一个源一个包**（`dsh-invest-provider-<slug>`），核心只定义契约（`ProviderDescriptor` / `CoverageCell` / 选源）与实施**出站义务**，除 B 类公开端点外**不内建任何源**；② **需要凭据的源是一等公民**，但**核心永不碰值** —— 声明走已有的 `ProviderDescriptor.credentials: 'none' \| 'user-provided'`（[`coverage.ts:118`](../../packages/dsh-invest/src/shared/market/coverage.ts)），**值由宿主凭据缝持有**（[07 §2](./07-trust-and-roadmap.md) 那条"若宿主提供凭据缝…走它"**已实测为真**），我们只在自己的 config 里放一个 `role('credential-ref')` 的**引用名字段**。⚠️ **T2 的授权落点随之明确**：装这个插件 = 第一次授权、填/选这个引用名 = 第二次（宿主 manifest **没有** permission 字段，见 [17 §5.3](./17-data-source-plugins.md)） | 你的两条指示（2026-10）；[17](./17-data-source-plugins.md)（含逐包核实与三条反例：POST / HMAC 签名 / socket ⇒ 核心**不可能**统一注入鉴权） |
 
+| **D-19** | ★ **`portfolio` 是投资组合 = 账本切片的派生视图，不是实体、不是策略的别名**。`strategy` 是决策者（不携带账户）；`account` 是资金/权限边界（不携带数据源、不反向引用策略/Run）；`run` 是唯一把「策略 + 执行目标 + 数据 + 风控快照」绑成一次尝试的记录，其执行目标是 tagged union（回测无账户）。组合只有两种切片：`account`（场所口径，含现金/权益/对账残差）与 `strategy`（成交归因，无现金）。**旧 `portfolios.json` 不迁移**（不考虑兼容）；`Strategy` 取代 `Portfolio` 成为 `strategies.json` 的实体。理由与迁移对照见 [18](./18-domain-relations.md) | 你的裁定（2026-10：「portfolio 是投资组合，是组合/账本视图，不是策略」）；[18 §2.4/§2.4b](./18-domain-relations.md) |
+
 ## 2 · 待你裁决
 
 格式：**问题 → 我的推荐 → 不决定的后果**。回「全按推荐」即可。

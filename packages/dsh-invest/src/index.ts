@@ -368,7 +368,7 @@ export interface InvestHandlerExtras {
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
   /**
-   * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Portfolio/Run/订单都走它。
+   * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Strategy/Run/订单都走它。
    */
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
   /**

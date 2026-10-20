@@ -29,14 +29,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Info, X } from 'lucide-react';
-import type { AccountSummary, PositionView, TradingAccount, TradingRun } from '../../shared/trading/index.ts';
+import type { AccountSummary, ExecutionMode, PositionView, TradingAccount, TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { PlaceOrderInput } from '../trading-api.ts';
 import { formatMoney } from '../trading-format.ts';
 import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 
 /** 执行方式 → 文案 key;用穷尽表,加一种模式时编译期报错而不是画原始值。 */
-const MODE_KEYS: Readonly<Record<TradingRun['executionMode'], string>> = {
+const MODE_KEYS: Readonly<Record<ExecutionMode, string>> = {
   paper: 'trading.mode.paper',
   testnet: 'trading.mode.testnet',
   live: 'trading.mode.live',
@@ -213,7 +213,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
           <div>
             <h2>{t('trading.order')}</h2>
             {/* 设计稿的一行副标题:执行方式 · 账户 · Run。 */}
-            <p>{`${t(MODE_KEYS[run.executionMode])} · ${account.label} · ${run.name}`}</p>
+            <p>{`${run.execution.kind === 'backtest' ? t('trading.mode.backtest') : t(MODE_KEYS[run.execution.kind])} · ${account.label} · ${run.name}`}</p>
           </div>
           <button type="button" aria-label={t('trading.order.drawerClose')} disabled={busy} onClick={close}>
             <X size={12} aria-hidden="true" />

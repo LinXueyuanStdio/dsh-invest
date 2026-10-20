@@ -1002,8 +1002,8 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
         <button
           type="button"
           className="dsh-invest-chart-trade"
-          aria-label={t('chart.action.portfolio')}
-          title={t('chart.action.portfolio')}
+          aria-label={t('chart.action.strategy')}
+          title={t('chart.action.strategy')}
           /* 交易工作区在**自己的** tab 里:切本页路径会让图表页没有回去的入口。 */
           onClick={() => { getShell()?.openTab(STRATEGY_TAB_ID); }}
         >

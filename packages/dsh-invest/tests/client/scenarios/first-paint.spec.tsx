@@ -121,7 +121,7 @@ function mountServer(options: {
     // 设置与文档共用注入的传输层:设置请求不能被算进 /chart 的读计数。
     if (input.includes('/settings')) return ok({ settings: DEFAULT_SETTINGS });
     // 图表底部交易面板会读账户状态;它不属于 /chart 的文档读计数。
-    if (input.includes('/trading/state')) return ok({ accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] });
+    if (input.includes('/trading/state')) return ok({ accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] });
     if ((init?.method ?? 'GET') === 'GET') {
       if (state.failReads) return { ok: false, status: 500, json: async () => ({ message: '读失败' }) };
       if (options.hangRead === true) {

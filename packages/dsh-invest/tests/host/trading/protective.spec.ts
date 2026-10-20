@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProtectiveOrderStore } from '../../../src/host/trading/protective.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parsePortfolio, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
 
 const order = {
   id: 'p1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell' as const,
@@ -83,10 +83,10 @@ const buyIntent = (runId: string, qty = 0.5): OrderIntent => ({
 async function seed(accountOverrides: Partial<TradingAccount> = {}): Promise<TradingRun> {
   const acct = account(accountOverrides);
   await runtime.accounts.create(acct, 0);
-  const portfolio = parsePortfolio({ id: 'pf1', name: 'Portfolio', slug: 'main', accountIds: [acct.id], activeAccountId: acct.id });
-  if (!portfolio.ok) throw new Error(portfolio.message);
-  await runtime.portfolios.create(portfolio.value, 0);
-  const run = await runtime.createRun({ portfolioId: 'pf1', accountId: acct.id, name: 'Protective', slug: 'protective' });
+  const strategy = parseStrategy({ id: 'pf1', name: 'Strategy', slug: 'main' });
+  if (!strategy.ok) throw new Error(strategy.message);
+  await runtime.strategies.create(strategy.value, 0);
+  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: acct.id }, name: 'Protective', slug: 'protective' });
   await runtime.startRun(run.id, 'allowed-once');
   return runtime.status(run.id);
 }
@@ -129,10 +129,10 @@ describe('runtime protective orders', () => {
     });
     const acct = account({ id: 'live', executorId: 'sim-live', mode: 'live' });
     await liveRuntime.accounts.create(acct, 0);
-    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['live'], activeAccountId: 'live' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await liveRuntime.portfolios.create(portfolio.value, 0);
-    const run = await liveRuntime.createRun({ portfolioId: 'pf1', accountId: 'live', name: 'Live', slug: 'live' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await liveRuntime.strategies.create(strategy.value, 0);
+    const run = await liveRuntime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live' }, name: 'Live', slug: 'live' });
     await liveRuntime.startRun(run.id, 'allowed-once');
     await expect(liveRuntime.addProtectiveOrder({
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
@@ -165,10 +165,10 @@ describe('runtime protective orders', () => {
     });
     const acct = account({ id: 'limited', executorId: 'sim-limit' });
     await limited.accounts.create(acct, 0);
-    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['limited'], activeAccountId: 'limited' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await limited.portfolios.create(portfolio.value, 0);
-    const limitedRun = await limited.createRun({ portfolioId: 'pf1', accountId: 'limited', name: 'Limit', slug: 'limit' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await limited.strategies.create(strategy.value, 0);
+    const limitedRun = await limited.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'limited' }, name: 'Limit', slug: 'limit' });
     await limited.startRun(limitedRun.id, 'allowed-once');
     await expect(limited.addProtectiveOrder({
       runId: limitedRun.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
@@ -302,10 +302,10 @@ describe('runtime protective orders', () => {
     });
     const acct = account({ id: 'a2', executorId: 'sim-venue', mode: 'testnet' });
     await custom.accounts.create(acct, 0);
-    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['a2'], activeAccountId: 'a2' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await custom.portfolios.create(portfolio.value, 0);
-    const run = await custom.createRun({ portfolioId: 'pf1', accountId: 'a2', name: 'Mismatch', slug: 'mismatch' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await custom.strategies.create(strategy.value, 0);
+    const run = await custom.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'a2' }, name: 'Mismatch', slug: 'mismatch' });
     await custom.startRun(run.id);
     await custom.updateAccount('a2', { mode: 'paper' });
     await expect(custom.addProtectiveOrder({

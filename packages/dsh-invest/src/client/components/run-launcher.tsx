@@ -125,8 +125,8 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onCl
   const sources = [...new Set(strategy.dataProviderIds.map((id) => id.trim().toUpperCase()).filter((id) => id !== ''))];
   const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
   const instrument = strategy.accounts.flatMap((item) => item.limits.symbolAllowlist ?? [])[0];
-  // 策略可以绑多个账户;实时入口用策略声明的 active 账户,没有才退回第一个。
-  const account = strategy.accounts.find((item) => item.id === strategy.portfolio.activeAccountId) ?? strategy.accounts[0];
+  // 账户来自策略的 Run(策略不绑账户);实时入口用第一次用过的那个,没有就第一个。
+  const account = strategy.accounts[0];
   const from = instantOf(startDate, false);
   const to = instantOf(endDate, true);
   const datesOk = from !== undefined && to !== undefined && to > from;
@@ -137,7 +137,7 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onCl
     && datesOk && cashOk;
   const canStart = account !== undefined && createdRunId === undefined && !busy;
   /* 与 host 的判据逐字一致:只有 live + autonomous 才需要 allowed-once。 */
-  const riskMode = strategy.portfolio.riskMode ?? account?.defaultRiskMode;
+  const riskMode = strategy.strategy.riskMode ?? account?.defaultRiskMode;
   const needsLiveApproval = account !== undefined && account.mode === 'live' && riskMode === 'autonomous';
 
   /*
@@ -198,10 +198,10 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onCl
         return;
       }
       const created = await persist({
-        portfolioId: strategy.portfolio.id,
-        accountId: account.id,
-        // 与 live 同一套命名规则:同名 Run 在同一 Portfolio 里会撞 slug。
+        strategyId: strategy.strategy.id,
+        // 与 live 同一套命名规则:同名 Run 在同一 Strategy 里会撞 slug。
         name: `${strategy.name} · Backtest ${strategy.runs.length + 1}`,
+        ...(instrument === undefined ? {} : { instrumentId: instrument }),
         sources,
         bars,
         initialCash: Number(cash),
@@ -221,14 +221,14 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'live', onCl
     setError(undefined);
     try {
       const run = await api.createRun({
-        portfolioId: strategy.portfolio.id,
-        accountId: account.id,
-        // 名字按「策略 + 第几条」生成:同名 Run 在同一个 Portfolio 里会被 host 拒绝
+        strategyId: strategy.strategy.id,
+        execution: { kind: account.mode, accountId: account.id },
+        // 名字按「策略 + 第几条」生成:同名 Run 在同一个 Strategy 里会被 host 拒绝
         // (slug-taken),序号让它默认就是可用的。
         name: `${strategy.name} · Run ${strategy.runs.length + 1}`,
         // 策略级风控优先:用户在向导里选的模式/上限才是这个策略的执行口径。
-        riskMode: strategy.portfolio.riskMode ?? account.defaultRiskMode,
-        ...(strategy.portfolio.riskLimits === undefined ? {} : { riskLimits: strategy.portfolio.riskLimits }),
+        riskMode: strategy.strategy.riskMode ?? account.defaultRiskMode,
+        ...(strategy.strategy.riskLimits === undefined ? {} : { riskLimits: strategy.strategy.riskLimits }),
       });
       setCreatedRunId(run.id);
       if (needsLiveApproval) await api.startRun(run.id, 'allowed-once');

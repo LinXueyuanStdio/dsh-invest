@@ -12,7 +12,7 @@ const t = (key: string, params?: Record<string, string | number>): string => par
 const zh = (key: string, params?: Record<string, string | number>): string =>
   interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
 
-const run: TradingRun = { id: 'r1', name: 'Run 1', slug: 'r1', portfolioId: 'p1', accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1, startedAt: Date.UTC(2026, 9, 19, 8, 2) };
+const run: TradingRun = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1, startedAt: Date.UTC(2026, 9, 19, 8, 2) };
 
 /** 点一个页签。 */
 async function clickTab(view: ReturnType<typeof mount>, testId: string): Promise<void> {
@@ -55,7 +55,7 @@ async function acknowledgeManualRisk(): Promise<void> {
 
 function api(overrides: Record<string, unknown> = {}): TradingApi {
   return {
-    async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [run] } as never; },
+    async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [run] } as never; },
     async accountPositions() { return [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]; },
     async accountSummary() { return { cash: 1000, positionsValue: 110, equity: 1110, pnl: 110, dayPnl: 0 }; },
     async readRunReport() { return { metrics: { trades: 1, exposurePct: 10 } }; },
@@ -141,7 +141,7 @@ describe('RunWorkspace', () => {
     await flush(() => { (view.query('[data-testid="run-reconcile"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="run-kill"]') as HTMLButtonElement).click(); });
     expect(view.text()).toContain('trading.run.pause');
-    const created = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, status: 'created' }] } as never; } })} runId="r1" />);
+    const created = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'created' }] } as never; } })} runId="r1" />);
     await flush(() => {});
     await flush(() => { (created.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
     expect(created.text()).toContain('trading.run.start');
@@ -230,10 +230,10 @@ describe('RunWorkspace', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const startRun = vi.fn(async () => run);
     const resumeRun = vi.fn(async () => run);
-    const live = { ...run, status: 'created', executionMode: 'live', riskMode: 'autonomous' } as TradingRun;
+    const live = { ...run, status: 'created', execution: { kind: 'live', accountId: 'a1' }, riskMode: 'autonomous' } as TradingRun;
     const stateOf = (next: TradingRun) => ({
       accounts: { revision: 1, items: [] },
-      portfolios: { revision: 1, items: [] },
+      strategies: { revision: 1, items: [] },
       runs: [next],
     } as never);
 
@@ -327,7 +327,7 @@ describe('RunWorkspace', () => {
       async listTriggers() { return []; },
       async listTriggerStates() { return []; },
       async readState() {
-        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['ETH/USDT'] }, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [run] } as never;
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['ETH/USDT'] }, defaultRiskMode: 'autonomous' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [run] } as never;
       },
     })} runId="r1" />);
     await flush(() => {});
@@ -345,7 +345,7 @@ describe('RunWorkspace', () => {
       async listTriggers() { return []; },
       async listTriggerStates() { return []; },
       async readState() {
-        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [run] } as never;
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [run] } as never;
       },
     })} runId="r1" />);
     await flush(() => {});
@@ -392,7 +392,7 @@ describe('RunWorkspace', () => {
   });
 
   test('does not render a risk card and keeps fallback log records', async () => {
-    const view = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, riskPolicies: [{ id: 'core:limits', version: '1' }, { id: 'extra' }] }] } as never; }, async readRunJournal() { return { records: [{}], lastSeq: 1, badTail: false }; }, async listTriggerStates() { return []; } })} runId="r1" />);
+    const view = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, riskPolicies: [{ id: 'core:limits', version: '1' }, { id: 'extra' }] }] } as never; }, async readRunJournal() { return { records: [{}], lastSeq: 1, badTail: false }; }, async listTriggerStates() { return []; } })} runId="r1" />);
     await flush(() => {});
     // 输入 52:Run 页不再画 Risk 卡片,风控信息留在身份卡与策略 About 里。
     expect(view.text()).not.toContain('core:limits');
@@ -429,7 +429,7 @@ describe('RunWorkspace', () => {
   });
 
   test('handles paused/human/killed runs, expired approvals, and reconcile failure', async () => {
-    const paused = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, status: 'paused', riskMode: 'human-approval', killSwitch: true }] } as never; } })} runId="r1" />);
+    const paused = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'paused', riskMode: 'human-approval', killSwitch: true }] } as never; } })} runId="r1" />);
     await flush(() => {});
     expect(paused.text()).toContain('trading.risk.human');
     expect(paused.text()).toContain('trading.kill.reset');
@@ -626,7 +626,7 @@ describe('RunWorkspace', () => {
   test('close all is disabled while paused and never claims a fill when it only queued approvals', async () => {
     const paused = mount(<RunWorkspace t={t} api={api({
       async readState() {
-        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [{ ...run, status: 'paused' }] } as never;
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [{ ...run, status: 'paused' }] } as never;
       },
     })} runId="r1" />);
     await flush(() => {});
@@ -640,7 +640,7 @@ describe('RunWorkspace', () => {
     }));
     const queued = mount(<RunWorkspace t={t} api={api({
       async readState() {
-        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [{ ...run, status: 'running', riskMode: 'human-approval' }] } as never;
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [{ ...run, status: 'running', riskMode: 'human-approval' }] } as never;
       },
       placeOrder: place,
     })} runId="r1" />);
@@ -691,12 +691,12 @@ describe('RunWorkspace', () => {
     view.unmount();
 
     const positions = vi.fn(async () => []);
-    const backtestRun: TradingRun = { ...run, kind: 'backtest', status: 'stopped', startedAt: undefined };
+    const backtestRun: TradingRun = { ...run, execution: { kind: 'backtest', initialCash: 10_000 }, status: 'stopped', startedAt: undefined };
     const backtest = mount(<RunWorkspace t={t} api={api({
       async readState() {
         return {
           accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] },
-          portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] },
+          strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] },
           runs: [backtestRun],
         } as never;
       },
@@ -721,7 +721,7 @@ describe('RunWorkspace', () => {
     expect(drawerField('.dsh-invest-trade-error').textContent).toBe('trading.error.maxDrawdown');
     failedOrder.unmount();
     broken.unmount();
-    const missing = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] } as never; } })} runId="missing" />);
+    const missing = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] } as never; } })} runId="missing" />);
     await flush(() => {});
     expect(missing.text()).toContain('trading.error.runNotFound');
     missing.unmount();
@@ -762,7 +762,7 @@ describe('RunWorkspace', () => {
   test('labels the live engine from the account executor', async () => {
     const stateWith = (executorId: string | undefined) => ({
       accounts: { revision: 1, items: executorId === undefined ? [] : [{ id: 'a1', label: 'Paper', ...(executorId === undefined ? {} : { executorId }), mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] },
-      portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] },
+      strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] },
       runs: [run],
     } as never);
 
@@ -826,12 +826,12 @@ describe('RunWorkspace', () => {
   });
 
   test('shows backtest results and disables live-only controls', async () => {
-    const backtestRun: TradingRun = { ...run, kind: 'backtest', status: 'stopped', startedAt: undefined };
+    const backtestRun: TradingRun = { ...run, execution: { kind: 'backtest', initialCash: 10_000 }, status: 'stopped', startedAt: undefined };
     const view = mount(<RunWorkspace t={t} api={api({
       async readState() {
         return {
           accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] },
-          portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] },
+          strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] },
           runs: [backtestRun],
         } as never;
       },
@@ -857,8 +857,9 @@ describe('RunWorkspace', () => {
       },
     })} runId="r1" manualOrderOpen />);
     await flush(() => {});
-    // 身份条上的 Backtest tag 让「这条 Run 不是实盘」一眼可辨。
-    expect(view.query('.dsh-invest-run-context')?.textContent).toContain('trading.run.backtest.tag');
+    // 身份条上的执行方式 tag 走统一的 `trading.mode.*` 家族:backtest 也在其中,
+    // 所以「这条 Run 不是实盘」一眼可辨,且不需要一套回测专用 tag key。
+    expect(view.query('.dsh-invest-run-context')?.textContent).toContain('trading.mode.backtest');
     // 引擎显示人话 label,不显示注册表 id(输入 74)。
     expect(view.query('.dsh-invest-run-context')?.textContent).toContain('Built-in spot');
     expect(view.query('.dsh-invest-run-context')?.textContent).not.toContain('builtin:simple');
@@ -894,7 +895,7 @@ describe('RunWorkspace', () => {
   });
 
   test('keeps backtest tab counts above the 20-record window and labels the list recent', async () => {
-    const backtestRun: TradingRun = { ...run, kind: 'backtest', status: 'stopped', startedAt: undefined };
+    const backtestRun: TradingRun = { ...run, execution: { kind: 'backtest', initialCash: 10_000 }, status: 'stopped', startedAt: undefined };
     const records = Array.from({ length: 10 }, (_, index) => [
       { type: 'intent', intent: { clientOrderId: `bt_${index * 2 + 1}`, side: 'buy', qty: 1, limitPrice: 100 } },
       { type: 'fill', fill: { clientOrderId: `bt_${index * 2 + 1}`, side: 'buy', qty: 1, price: 100, feeNotional: 0.1 } },
@@ -905,7 +906,7 @@ describe('RunWorkspace', () => {
       async readState() {
         return {
           accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] },
-          portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] },
+          strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] },
           runs: [backtestRun],
         } as never;
       },
@@ -979,16 +980,16 @@ describe('RunWorkspace', () => {
     await flush(() => { kill.click(); });
     expect(setKill).toHaveBeenCalledWith('r1', true);
     view.unmount();
-    const latched = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, killSwitch: true }] } as never; } })} runId="r1" />);
+    const latched = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, killSwitch: true }] } as never; } })} runId="r1" />);
     await flush(() => {});
     expect((latched.query('[data-testid="run-kill"]') as HTMLButtonElement).className).toContain('is-danger');
     expect(latched.text()).toContain('trading.kill.reset');
     latched.unmount();
   });
 
-  test('shows a dash for unknown metrics and omits an unknown portfolio path', async () => {
+  test('shows a dash for unknown metrics and omits an unknown strategy path', async () => {
     const view = mount(<RunWorkspace t={t} api={api({
-      async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, startedAt: undefined }] } as never; },
+      async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, startedAt: undefined }] } as never; },
       async accountSummary() { return { cash: 0, positionsValue: 0, equity: 0, pnl: 0, dayPnl: 0 }; },
       async readRunReport() { return {}; },
     })} runId="r1" />);
@@ -1038,7 +1039,7 @@ describe('RunWorkspace', () => {
     expect(empty.text()).not.toContain('Active risk policies');
     expect(empty.text()).not.toMatch(/trading\.[a-z]/);
     empty.unmount();
-    const filled = mount(<RunWorkspace t={real} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, riskPolicies: [{ id: 'core:limits', version: '1' }] }] } as never; } })} runId="r1" />);
+    const filled = mount(<RunWorkspace t={real} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, riskPolicies: [{ id: 'core:limits', version: '1' }] }] } as never; } })} runId="r1" />);
     await flush(() => {});
     expect(filled.text()).not.toContain('core:limits');
     expect(filled.text()).toContain('Autonomous');
@@ -1135,7 +1136,7 @@ describe('RunWorkspace', () => {
     expect(view.query('[data-testid="feed-tab-log"] .dsh-invest-run-tab-count')?.textContent).toBe('2');
     expect(view.query('.dsh-invest-run-feed-live')).not.toBeNull();
     view.unmount();
-    const idle = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, status: 'stopped' }] } as never; } })} runId="r1" />);
+    const idle = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'stopped' }] } as never; } })} runId="r1" />);
     await flush(() => {});
     // 停止的 Run 不该挂「LIVE」:它没有在动。
     expect(idle.query('.dsh-invest-run-feed-live')).toBeNull();

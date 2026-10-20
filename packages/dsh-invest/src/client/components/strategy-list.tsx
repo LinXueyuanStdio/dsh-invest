@@ -1,7 +1,7 @@
 /**
  * 策略树列表。
  *
- * 父行是 Portfolio 投影出的策略,子行是它名下的 Run。搜索只过滤**可见行**,
+ * 父行是 Strategy 投影出的策略,子行是它名下的 Run。搜索只过滤**可见行**,
  * 不改变数据;因此命中 Run 时父行仍然出现,用户不会看到一条没有归属的 Run ——
  * 而且那一行会**自动展开**,否则「搜索命中了」与「界面上找不到」会同时发生。
  *
@@ -76,11 +76,11 @@ function matches(strategy: StrategyView, needle: string): boolean {
     || strategy.runs.some((run) => runMatches(run, needle));
 }
 
-/** 策略级风控模式:有 Run 时取 Run 的冻结值,否则取 Portfolio 自己声明的模式。 */
+/** 策略级风控模式:有 Run 时取 Run 的冻结值,否则取 Strategy 自己声明的模式。 */
 function riskModesOf(strategy: StrategyView): readonly string[] {
   return strategy.runs.length > 0
     ? [...new Set(strategy.runs.map((run) => run.riskMode))]
-    : (strategy.portfolio.riskMode === undefined ? [] : [strategy.portfolio.riskMode]);
+    : (strategy.strategy.riskMode === undefined ? [] : [strategy.strategy.riskMode]);
 }
 
 /** 风险模式胶囊:一个策略下可能冻结了多种模式,逐个列而不是拼成一串。 */

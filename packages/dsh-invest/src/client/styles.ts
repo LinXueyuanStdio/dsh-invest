@@ -7076,7 +7076,7 @@ const CSS = `
   margin: 0 0 6px;
 }
 
-.dsh-invest-portfolio-active {
+.dsh-invest-strategy-active {
   flex: none;
   max-width: 130px;
   padding: 3px 6px;

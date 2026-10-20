@@ -17,7 +17,7 @@ import {
   ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
   Folder, FolderCog, RefreshCw, Search, SlidersHorizontal, Timer,
 } from 'lucide-react';
-import type { RunStatus, RunSummary, StrategyFileEntry } from '../../shared/trading/index.ts';
+import { accountIdOfRun, executionModeOf, type RunStatus, type RunSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { latestRunOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -176,7 +176,7 @@ export function StrategyDetail({
   }, [api, strategy.id, attempt]);
 
   /*
-   * 文件清单单独一条请求:旧 host 没有 `/portfolios/:id/files` 时退回已知两项,
+   * 文件清单单独一条请求:旧 host 没有 `/strategies/:id/files` 时退回已知两项,
    * 而不是把整张表伪装成目录列表。失败只让这张卡说话,不影响 Runs/About。
    */
   useEffect(() => {
@@ -231,13 +231,13 @@ export function StrategyDetail({
   const runModes = [...new Set(runs.map((run) => run.riskMode))];
   const accountModes = [...new Set(strategy.accounts.map((account) => account.defaultRiskMode))];
   // 策略自身声明的模式优先于 Run/账户的推导值;没有 Run 时它就是唯一答案。
-  const modes = strategy.portfolio.riskMode === undefined
+  const modes = strategy.strategy.riskMode === undefined
     ? (runModes.length === 0 ? accountModes : runModes)
-    : [strategy.portfolio.riskMode];
+    : [strategy.strategy.riskMode];
   const risk = modes.length === 0 ? MISSING : modes.map((mode) => riskLabel(t, mode)).join(' / ');
-  const description = strategy.portfolio.description;
-  const tags = strategy.portfolio.tags ?? [];
-  const limits = strategy.portfolio.riskLimits ?? strategy.accounts.find((account) => Number.isFinite(account.limits?.maxOrderNotional))?.limits;
+  const description = strategy.strategy.description;
+  const tags = strategy.strategy.tags ?? [];
+  const limits = strategy.strategy.riskLimits ?? strategy.accounts.find((account) => Number.isFinite(account.limits?.maxOrderNotional))?.limits;
   const allowlist = limits?.symbolAllowlist ?? [];
   const lastRunAt = latestRun?.createdAt ?? 0;
   /*
@@ -262,19 +262,19 @@ export function StrategyDetail({
           key: 'strategy.md', name: 'strategy.md', kind: 'file' as const,
           // 只有正文真的读到了才有字节数;读取中/失败画 —。
           size: strategyDocument.kind === 'ready' ? sizeText(new TextEncoder().encode(strategyDocument.markdown).byteLength) : MISSING,
-          updatedAt: strategy.portfolio.updatedAt,
+          updatedAt: strategy.strategy.updatedAt,
           sizeTestId: 'strategy-md-size',
         },
       ]
       : [];
   const repoPath = files.kind === 'ready' ? files.path : `strategies/${strategy.slug}`;
   /*
-   * About 的「Updated」是**文件**的最后修改时间,不是 Portfolio 实体的 updatedAt:
+   * About 的「Updated」是**文件**的最后修改时间,不是 Strategy 实体的 updatedAt:
    * 改了 strategy.md 正文但没动配置时,前者才会变。旧 host 没有目录清单时退回实体时间。
    */
   const strategyUpdatedAt = files.kind === 'ready'
     ? (files.files.find((entry) => entry.name === 'strategy.md')?.updatedAt ?? 0)
-    : strategy.portfolio.updatedAt;
+    : strategy.strategy.updatedAt;
   const mark = strategy.name.slice(0, 1).toUpperCase();
   const statusLabel = runStatus === 'all' ? t('trading.strategies.filter.all') : t(`trading.run.status.${runStatus}`);
   const rangeLabel = t(`trading.strategies.range.${runRange}`);
@@ -288,9 +288,9 @@ export function StrategyDetail({
     ];
     const rows = visibleRuns.map((run) => {
       const summary = summaries?.[run.id];
-      const account = strategy.accounts.find((item) => item.id === run.accountId);
+      const account = strategy.accounts.find((item) => item.id === accountIdOfRun(run));
       const all: Readonly<Record<RunColumn, string>> = {
-        type: t(`trading.mode.${run.executionMode}`),
+        type: t(`trading.mode.${executionModeOf(run)}`),
         accounts: account?.label ?? MISSING,
         risk: riskLabel(t, run.riskMode),
         started: run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale),
@@ -456,7 +456,7 @@ export function StrategyDetail({
                 <tr><td colSpan={columnCount} className="dsh-invest-strategy-empty">{t(runs.length === 0 ? 'trading.runs.empty' : 'trading.runs.noMatch')}</td></tr>
               ) : visibleRuns.map((run) => {
                 const summary = summaries?.[run.id];
-                const account = strategy.accounts.find((item) => item.id === run.accountId);
+                const account = strategy.accounts.find((item) => item.id === accountIdOfRun(run));
                 return (
                   <tr
                     key={run.id}
@@ -475,7 +475,7 @@ export function StrategyDetail({
                       </button>
                     </td>
                     <td data-col="status"><StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} /></td>
-                    {columnOn('type') ? <td data-col="type">{t(`trading.mode.${run.executionMode}`)}</td> : null}
+                    {columnOn('type') ? <td data-col="type">{t(`trading.mode.${executionModeOf(run)}`)}</td> : null}
                     {columnOn('accounts') ? <td data-col="accounts">{account?.label ?? MISSING}</td> : null}
                     {columnOn('risk') ? <td data-col="risk">{riskLabel(t, run.riskMode)}</td> : null}
                     {columnOn('started') ? <td data-col="started">{run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale)}</td> : null}

@@ -9,9 +9,10 @@ const t = (key: string, params?: Record<string, string | number>): string => par
 /** 2026-10-19T00:00:00Z:固定到天,断言才不会随运行日漂移。 */
 const DAY = Date.UTC(2026, 9, 19);
 
-const account = { id: 'a1', label: 'Paper', dataProviderId: 'binance', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 };
+const account = { id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 };
 const run = (overrides: Partial<TradingRun> = {}): TradingRun => ({
-  id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 's1', accountId: 'a1', executionMode: 'paper',
+  id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 's1',
+  execution: { kind: 'paper', accountId: 'a1' },
   sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2, ...overrides,
 } as TradingRun);
 const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
@@ -22,7 +23,7 @@ const strategy = {
   id: 's1',
   slug: 's1',
   name: 'Main',
-  portfolio: { id: 's1', slug: 's1', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: DAY },
+  strategy: { id: 's1', slug: 's1', name: 'Main', createdAt: 1, updatedAt: DAY },
   accounts: [account],
   runs: [run()],
   dataProviderIds: ['binance'],
@@ -35,7 +36,7 @@ const empty = {
   id: 'empty',
   slug: 'empty',
   name: 'Empty',
-  portfolio: { id: 'empty', slug: 'empty', name: 'Empty', accountIds: [], createdAt: 1, updatedAt: 0 },
+  strategy: { id: 'empty', slug: 'empty', name: 'Empty', createdAt: 1, updatedAt: 0 },
   accounts: [],
   runs: [],
   dataProviderIds: [],
@@ -199,7 +200,7 @@ describe('StrategyList', () => {
       id: 'slugged',
       slug: 'beta',
       name: 'Alpha',
-      portfolio: { id: 'slugged', slug: 'beta', name: 'Alpha', accountIds: [], createdAt: 1, updatedAt: DAY },
+      strategy: { id: 'slugged', slug: 'beta', name: 'Alpha', createdAt: 1, updatedAt: DAY },
     } as StrategyView;
     const view = mount(<StrategyList {...props({ strategies: [strategy, slugged] })} />);
     await search(view, 'main');

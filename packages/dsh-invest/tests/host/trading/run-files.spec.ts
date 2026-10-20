@@ -6,7 +6,7 @@ import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { listRunFiles, type RunFile } from '../../../src/host/trading/run-files.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import type { FileStore } from '../../../src/host/trading/file-store.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parsePortfolio } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
 let runtime: TradingRuntime;
@@ -28,10 +28,10 @@ async function seedRun(): Promise<string> {
   });
   if (!account.ok) throw new Error(account.message);
   await runtime.accounts.create(account.value, 0);
-  const portfolio = parsePortfolio({ id: 'pf1', name: 'Main', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1' });
-  if (!portfolio.ok) throw new Error(portfolio.message);
-  await runtime.portfolios.create(portfolio.value, 0);
-  const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'BTC Breakout', slug: 'btc-breakout' });
+  const strategy = parseStrategy({ id: 'pf1', name: 'Main', slug: 'main' });
+  if (!strategy.ok) throw new Error(strategy.message);
+  await runtime.strategies.create(strategy.value, 0);
+  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'BTC Breakout', slug: 'btc-breakout' });
   return run.id;
 }
 

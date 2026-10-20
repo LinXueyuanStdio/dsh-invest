@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
-import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
+import { accountIdOfRun, type AccountSummary, type PositionView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
 import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
@@ -644,9 +644,9 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   useEffect(() => { void load(); }, [load]);
 
   const run: TradingRun | undefined = state?.runs.find((item) => item.id === runId);
-  const isBacktest = run?.kind === 'backtest';
-  const account = state?.accounts.items.find((item) => item.id === run?.accountId);
-  const portfolio = state?.portfolios.items.find((item) => item.id === run?.portfolioId);
+  const isBacktest = run?.execution.kind === 'backtest';
+  const account = state?.accounts.items.find((item) => item.id === (run === undefined ? undefined : accountIdOfRun(run)));
+  const strategy = state?.strategies.items.find((item) => item.id === run?.strategyId);
 
   /*
    * 触发器标的首选项来自**真实配置**:账户白名单第一项,或当前持仓的标的。
@@ -675,7 +675,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
      * 回测 Run 不描述账户现状:账户权益/持仓属于 live 面,画在回测页上会让人以为
      * 回测动过那个账户。
      */
-    if (run.kind === 'backtest') {
+    const execution = run.execution;
+    if (execution.kind === 'backtest') {
       setPositions([]);
       setSummary(undefined);
       setFactsError(undefined);
@@ -685,8 +686,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     // 重试/刷新时先收起上一条错误:否则读成功了还挂着旧失败说明。
     setFactsError(undefined);
     void Promise.all([
-      client.accountPositions(run.accountId),
-      client.accountSummary(run.accountId),
+      client.accountPositions(execution.accountId),
+      client.accountSummary(execution.accountId),
     ]).then(([nextPositions, nextSummary]) => {
       if (!cancelled) { setPositions(nextPositions); setSummary(nextSummary); }
     }).catch((caught: unknown) => {
@@ -704,7 +705,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
      * `factsNonce` 是成交/审批/熔断后的重读信号:没有它,下单成功后这一页会一直
      * 显示成交前的权益与持仓。`factsAttempt` 只服务上面那条「重试」。
      */
-  }, [client, run?.accountId, run?.kind, runId, factsNonce, factsAttempt, refreshNonce, t]);
+  }, [client, run?.execution, runId, factsNonce, factsAttempt, refreshNonce, t]);
 
   useEffect(() => {
     if (client === undefined) return undefined;
@@ -760,11 +761,11 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 从注册表取 label;旧 host 没有这条路由时留空(画 —)。
    */
   useEffect(() => {
-    if (run?.kind !== 'backtest' || client?.listBacktestEngines === undefined) return undefined;
+    if (run?.execution.kind !== 'backtest' || client?.listBacktestEngines === undefined) return undefined;
     let cancelled = false;
     void client.listBacktestEngines().then((next) => { if (!cancelled) setEngines(next); }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [client, run?.kind]);
+  }, [client, run?.execution.kind]);
 
   useEffect(() => {
     if (pending === undefined) return undefined;
@@ -808,7 +809,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
      * host 对 live + autonomous 的启动/恢复要求 `allowed-once`(一次人类明确确认),
      * 否则会留下一条启动失败的 `created` Run,把账户占住。所以先问;取消就不发请求。
      */
-    const liveAutonomous = run.executionMode === 'live' && run.riskMode === 'autonomous';
+    const liveAutonomous = run.execution.kind === 'live' && run.riskMode === 'autonomous';
     if (liveAutonomous && !window.confirm(t('trading.run.approvalConfirm'))) return;
     void perform(
       () => action === 'resume'
@@ -971,10 +972,10 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const backtestPnl = metricNumber(metrics, 'pnl');
   const backtestDrawdown = metricNumber(metrics, 'maxDrawdownPct');
   /*
-   * 路径 = `strategies/<portfolio.slug>/runs/<run.slug>`。portfolio 读不到(slug 为空)
-   * 时整条不画:拿 portfolioId 顶替会指向一个不存在的目录。
+   * 路径 = `strategies/<strategy.slug>/runs/<run.slug>`。strategy 读不到(slug 为空)
+   * 时整条不画:拿 strategyId 顶替会指向一个不存在的目录。
    */
-  const runPath = run === undefined || portfolio === undefined || portfolio.slug === '' ? undefined : `strategies/${portfolio.slug}/runs/${run.slug}`;
+  const runPath = run === undefined || strategy === undefined || strategy.slug === '' ? undefined : `strategies/${strategy.slug}/runs/${run.slug}`;
   const engineId = typeof report?.['engineId'] === 'string' ? report['engineId'] : undefined;
   /*
    * 回测的引擎来自 result.json 的 engineId（映射成注册表里的人类名字）；
@@ -1056,7 +1057,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
           <div className="dsh-invest-run-columns">
             <div className="dsh-invest-run-main">
               <div ref={contextRef}>
-                <RunContext t={t} run={run} account={account?.label ?? run.accountId} path={runPath} startedAt={run.startedAt} {...(engineLabel === undefined ? {} : { engine: engineLabel })}>
+                <RunContext t={t} run={run} account={account?.label ?? accountIdOfRun(run)} path={runPath} startedAt={run.startedAt} {...(engineLabel === undefined ? {} : { engine: engineLabel })}>
                   {/*
                     * 回测是只读 Run:连禁用的控制组都不画 —— 五个灰按钮只会让人
                     * 猜「是不是坏了」。控制组 = Reconcile / Pause-Resume / Stop /

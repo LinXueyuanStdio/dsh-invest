@@ -23,6 +23,24 @@ function stricterOptional(left: number | undefined, right: number | undefined): 
 }
 
 /**
+ * 账户上限 + 策略上限 → 这个 Run 生效的上限。
+ *
+ * 策略上限是**可选的收紧**：没写就是账户那份；写了但白名单为空表示「不额外限制」，
+ * 也沿用账户那份（空数组在账户侧的含义是「谁也不许」，两边语义不同，不能只用一个
+ * 空判断了事）。其余字段全部交给 {@link stricterLimits} 取更严的。
+ * @param account - 账户硬上限（外包络）。
+ * @param strategy - 策略声明的上限；缺省或白名单为空时只收账户那份。
+ * @returns 生效上限。
+ */
+export function applyStrategyLimits(account: RiskLimits, strategy: RiskLimits | undefined): RiskLimits {
+  if (strategy === undefined) return account;
+  const tightened = strategy.symbolAllowlist.length === 0
+    ? { ...strategy, symbolAllowlist: account.symbolAllowlist }
+    : strategy;
+  return stricterLimits(account, tightened);
+}
+
+/**
  * 取两个硬上限里更严的那一份。
  *
  * 数值取 min;`reduceOnlyWhenStale` 取或(任一方要求就要求);白名单取交集。

@@ -3,20 +3,20 @@
  *
  * 与设置/文档客户端同一条纪律：会话头在调用时读，响应先证形状再使用，失败折成
  * 一句可读的 Error。这里不复制宿主的校验规则——账户/组合/Run 的合法性由 host
- * 的 `parseAccount`/`parsePortfolio`/`parseRun` 决定，客户端只负责把结果带回来。
+ * 的 `parseAccount`/`parseStrategy`/`parseRun` 决定，客户端只负责把结果带回来。
  *
  * @module dsh-invest/client/trading-api
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, OrderType, PortfolioView, RunExecution, Strategy, PositionView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
 /** `/trading/state` 的形状。 */
 export interface TradingState {
   readonly accounts: { readonly items: readonly TradingAccount[]; readonly revision: number };
-  readonly portfolios: { readonly items: readonly Portfolio[]; readonly revision: number };
+  readonly strategies: { readonly items: readonly Strategy[]; readonly revision: number };
   readonly runs: readonly TradingRun[];
 }
 
@@ -26,8 +26,6 @@ export interface CreateAccountInput {
   readonly label: string;
   readonly executorId: string;
   readonly mode: TutorialAccountMode;
-  /** 这个账户交易的市场数据源;paper 不填。 */
-  readonly dataProviderId?: string;
   readonly balance?: number;
   readonly defaultRiskMode?: 'autonomous' | 'human-approval';
   readonly limits?: Record<string, unknown>;
@@ -39,12 +37,11 @@ export interface CreateAccountInput {
 /** 账户模式。 */
 export type TutorialAccountMode = 'paper' | 'testnet' | 'live';
 
-/** 创建 Portfolio 的入参。 */
+/** 创建 Strategy 的入参。 */
 export interface UpdateAccountInput {
   readonly label: string;
   readonly mode?: TradingAccount['mode'];
   readonly executorId?: string;
-  readonly dataProviderId?: string;
   readonly credentialRef?: TradingAccount['credentialRef'];
   readonly defaultRiskMode?: 'autonomous' | 'human-approval';
   readonly limits?: TradingAccount['limits'];
@@ -53,40 +50,40 @@ export interface UpdateAccountInput {
   readonly baseRevision: number;
 }
 
-/** 创建 Portfolio 的入参(description/tags/sourceIds 由 Task 5 的 schema 落盘)。 */
-export interface CreatePortfolioInput {
+/** 创建 Strategy 的入参(description/tags/sourceIds 由 Task 5 的 schema 落盘)。 */
+export interface CreateStrategyInput {
   readonly id: string;
   readonly name: string;
   readonly slug: string;
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly sourceIds?: readonly string[];
-  readonly accountIds?: readonly string[];
-  readonly activeAccountId?: string;
   /** 策略级风控;由创建向导的第 4 步写入。 */
   readonly riskMode?: 'autonomous' | 'human-approval';
   readonly riskLimits?: RiskLimits;
   readonly baseRevision?: number;
 }
 
-/** 创建 Run 的入参。 */
+/** 创建 Run 的入参：执行目标是 tagged union，回测没有账户。 */
 export interface CreateRunInput {
-  readonly portfolioId: string;
-  readonly accountId: string;
+  readonly strategyId: string;
   readonly name: string;
+  readonly execution: RunExecution;
   readonly slug?: string;
   readonly riskMode?: 'autonomous' | 'human-approval';
-  /** 策略级硬上限;缺省时 runtime 用账户限额。 */
+  /** 策略级硬上限;缺省时读策略声明。 */
   readonly riskLimits?: RiskLimits;
+  readonly sourceId?: string;
   readonly sessionId?: string;
 }
 
 /** 把一次回测落成 Run 的入参(`POST /trading/backtest/runs`)。 */
 export interface BacktestRunAsRunInput {
-  readonly portfolioId: string;
-  readonly accountId: string;
+  readonly strategyId: string;
   readonly name: string;
   readonly slug?: string;
+  /** 回测标的；引擎结果不带它，组合归因靠这个字段。 */
+  readonly instrumentId?: string;
   readonly sources: readonly string[];
   readonly bars: readonly BacktestBar[];
   readonly initialCash: number;
@@ -216,15 +213,14 @@ export interface TradingApi {
   /** 回测并落成 Run;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
   runBacktestAsRun?(input: BacktestRunAsRunInput): Promise<BacktestRunAsRun>;
   readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestRunInput['bars']>;
-  readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
-  writeStrategyDocument?(portfolioId: string, markdown: string): Promise<{ path: string; markdown: string }>;
+  readStrategyDocument?(strategyId: string): Promise<{ path: string; markdown: string }>;
+  writeStrategyDocument?(strategyId: string, markdown: string): Promise<{ path: string; markdown: string }>;
   /**
    * 策略目录的真实清单;旧 host 没有这条路由时消费方退回已知两项。
    *
-   * `portfolioId` 就是策略 id:界面上的「策略」在 host 模型里叫 Portfolio
-   * (ui.md 0.2),所以这里与 `readStrategyDocument` 同一个入参。
+   * `strategyId` 就是策略 id(与 `readStrategyDocument` 同一个入参)。
    */
-  readStrategyFiles?(portfolioId: string): Promise<StrategyFiles>;
+  readStrategyFiles?(strategyId: string): Promise<StrategyFiles>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   removeAccount(accountId: string): Promise<unknown>;
@@ -239,16 +235,15 @@ export interface TradingApi {
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
   resolveUnknown(runId: string, clientOrderId: string): Promise<void>;
   listRiskPolicies(): Promise<readonly { id: string; version?: string }[]>;
-  addAccountToPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
-  removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
-  createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
-  /** 删除一个还没有 Run 的 Portfolio;创建向导的回滚入口。旧 host 没有这条路由。 */
-  deletePortfolio?(portfolioId: string, baseRevision: number): Promise<unknown>;
-  setActiveAccount(portfolioId: string, accountId: string): Promise<unknown>;
-  attachPortfolio(portfolioId: string, sessionId: string): Promise<unknown>;
-  detachPortfolio(portfolioId: string): Promise<unknown>;
+  createStrategy(input: CreateStrategyInput): Promise<unknown>;
+  /** 删除一个还没有 Run 的 Strategy;创建向导的回滚入口。旧 host 没有这条路由。 */
+  deleteStrategy?(strategyId: string, baseRevision: number): Promise<unknown>;
+  attachStrategy(strategyId: string, sessionId: string): Promise<unknown>;
+  detachStrategy(strategyId: string): Promise<unknown>;
   createRun(input: CreateRunInput): Promise<TradingRun>;
+  /** 投资组合（只读派生视图）：account 切片 + strategy 切片。 */
+  readPortfolios?(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
   startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
   stopRun(runId: string): Promise<TradingRun>;
@@ -349,7 +344,13 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
   function runOf(body: Record<string, unknown>): TradingRun {
     const run = recordOf(body['run']);
-    if (run === null || typeof run['id'] !== 'string') throw new Error('交易响应缺 run。');
+    // 执行目标是 Run 的身份之一:没有它,界面无法说出这条 Run 用的是谁的钱。
+    const execution = run === null ? null : recordOf(run['execution']);
+    const kinds = ['backtest', 'paper', 'testnet', 'live'];
+    if (run === null || typeof run['id'] !== 'string' || typeof run['strategyId'] !== 'string' || execution === null
+      || typeof execution['kind'] !== 'string' || !kinds.includes(execution['kind'])) {
+      throw new Error('交易响应缺 run。');
+    }
     return run as unknown as TradingRun;
   }
 
@@ -357,8 +358,8 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async readState() {
       const body = await request('/state');
       const accounts = recordOf(body['accounts']);
-      const portfolios = recordOf(body['portfolios']);
-      if (accounts === null || portfolios === null || !Array.isArray(body['runs'])) {
+      const strategies = recordOf(body['strategies']);
+      if (accounts === null || strategies === null || !Array.isArray(body['runs'])) {
         throw new Error('交易状态响应形状不符。');
       }
       return body as unknown as TradingState;
@@ -419,20 +420,20 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return body['bars'] as BacktestRunInput['bars'];
     },
 
-    async readStrategyDocument(portfolioId) {
-      const body = await request(`/portfolios/${encodeURIComponent(portfolioId)}/strategy`);
+    async readStrategyDocument(strategyId) {
+      const body = await request(`/strategies/${encodeURIComponent(strategyId)}/document`);
       if (typeof body['path'] !== 'string' || typeof body['markdown'] !== 'string') throw new Error('策略文档响应形状不符。');
       return { path: body['path'], markdown: body['markdown'] };
     },
 
-    writeStrategyDocument(portfolioId, markdown) {
-      return request(`/portfolios/${encodeURIComponent(portfolioId)}/strategy`, {
+    writeStrategyDocument(strategyId, markdown) {
+      return request(`/strategies/${encodeURIComponent(strategyId)}/document`, {
         method: 'PUT', body: JSON.stringify({ markdown }), headers: { 'content-type': 'application/json' },
       }) as Promise<{ path: string; markdown: string }>;
     },
 
-    async readStrategyFiles(portfolioId) {
-      const body = await request(`/portfolios/${encodeURIComponent(portfolioId)}/files`);
+    async readStrategyFiles(strategyId) {
+      const body = await request(`/strategies/${encodeURIComponent(strategyId)}/files`);
       if (typeof body['path'] !== 'string' || !Array.isArray(body['files'])) throw new Error('策略文件响应形状不符。');
       // 逐项证形状:少 name/kind 的行不是文件行,丢掉而不是猜。
       const files = body['files'].filter((entry): entry is StrategyFileEntry => {
@@ -511,43 +512,43 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return request(`/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' });
     },
 
-    addAccountToPortfolio(portfolioId, accountId) {
-      return post(`/portfolios/${encodeURIComponent(portfolioId)}/accounts`, { accountId });
-    },
-
-    removeAccountFromPortfolio(portfolioId, accountId) {
-      return request(`/portfolios/${encodeURIComponent(portfolioId)}/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' });
-    },
-
     async readAudit(limit = 100) {
       const body = await request(`/audit?limit=${limit}`);
       const entries = Array.isArray(body['entries']) ? body['entries'] : [];
       return entries.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && !Array.isArray(entry));
     },
 
-    createPortfolio(input) {
-      return post('/portfolios', input);
+    createStrategy(input) {
+      return post('/strategies', input);
     },
 
-    deletePortfolio(portfolioId, baseRevision) {
+    deleteStrategy(strategyId, baseRevision) {
       // DELETE 用 query 带 revision:body 在部分代理/客户端里会被丢掉。
-      return request(`/portfolios/${encodeURIComponent(portfolioId)}?baseRevision=${baseRevision}`, { method: 'DELETE' });
+      return request(`/strategies/${encodeURIComponent(strategyId)}?baseRevision=${baseRevision}`, { method: 'DELETE' });
     },
 
-    setActiveAccount(portfolioId, accountId) {
-      return post(`/portfolios/${encodeURIComponent(portfolioId)}/active-account`, { accountId });
+    attachStrategy(strategyId, sessionId) {
+      return post(`/strategies/${encodeURIComponent(strategyId)}/attach`, { sessionId });
     },
 
-    attachPortfolio(portfolioId, sessionId) {
-      return post(`/portfolios/${encodeURIComponent(portfolioId)}/attach`, { sessionId });
-    },
-
-    detachPortfolio(portfolioId) {
-      return post(`/portfolios/${encodeURIComponent(portfolioId)}/detach`, {});
+    detachStrategy(strategyId) {
+      return post(`/strategies/${encodeURIComponent(strategyId)}/detach`, {});
     },
 
     async createRun(input) {
       return runOf(await post('/runs', input));
+    },
+
+    async readPortfolios() {
+      const body = await request('/portfolios');
+      if (!Array.isArray(body['portfolios'])) throw new Error('组合响应形状不符。');
+      const failures = Array.isArray(body['failures'])
+        ? body['failures'].filter((entry): entry is { id: string; message: string } => {
+          const failure = recordOf(entry);
+          return failure !== null && typeof failure['id'] === 'string' && typeof failure['message'] === 'string';
+        })
+        : [];
+      return { portfolios: body['portfolios'] as PortfolioView[], failures };
     },
 
     async startRun(runId, approval) {

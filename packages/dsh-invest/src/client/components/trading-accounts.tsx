@@ -456,8 +456,6 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     if (label.trim() === '') { setError(t('trading.account.idRequired')); return; }
     const input: CreateAccountInput = {
       id: autoId, label: label.trim(), executorId: connect!.id, mode,
-      // paper 不读市场行情;其余执行器用同名数据源(运行/回测都要它)。
-      ...(connect!.id === 'paper' ? {} : { dataProviderId: connect!.id }),
       ...(mode === 'paper' ? { balance: balanceNumber } : {}),
       defaultRiskMode: risk,
       ...(Object.values(credentials).some((value) => value.trim() !== '') ? { credentials } : {}),
@@ -531,7 +529,6 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                           label: patch.label,
                           mode: patch.mode,
                           executorId: patch.executorId,
-                          ...(patch.executorId === 'paper' ? {} : { dataProviderId: account.dataProviderId ?? patch.executorId }),
                           defaultRiskMode: patch.defaultRiskMode,
                           limits: patch.limits,
                           ...(Object.values(patch.credentials).some((value) => value.trim() !== '') ? { credentials: patch.credentials } : {}),

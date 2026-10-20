@@ -10,13 +10,13 @@ const account = (id: string, label: string) => ({
 }) as never;
 const summary = { cash: 1000, positionsValue: 0, equity: 1000, pnl: 2, dayPnl: 1 };
 const position = { instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 100, markPrice: 110, notional: 11 };
-const run = { id: 'r1', accountId: 'a1', portfolioId: 'p1', name: 'run', slug: 'run', executionMode: 'paper', status: 'running', riskMode: 'autonomous', sessionId: '', riskPolicies: [] } as never;
-const portfolio = { id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'], revision: 1 };
+const run = { id: 'r1', strategyId: 'p1', name: 'run', slug: 'run', execution: { kind: 'paper', accountId: 'a1' }, status: 'running', riskMode: 'autonomous', sessionId: '', riskPolicies: [] } as never;
+const strategy = { id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 };
 
 function state(accounts: readonly unknown[], runs: readonly unknown[] = [run]): TradingState {
   return {
     accounts: { items: accounts, revision: 1 },
-    portfolios: { items: [portfolio], revision: 1 },
+    strategies: { items: [strategy], revision: 1 },
     runs,
   } as unknown as TradingState;
 }
@@ -54,7 +54,7 @@ describe('ChartTradingPanel', () => {
     await flush(() => {});
     expect(view.query('[data-testid="chart-trading-panel"]')).not.toBeNull();
     expect(view.query('[data-testid="chart-trading-connect"]')).not.toBeNull();
-    for (const tab of ['balance', 'positions', 'orders', 'algos', 'trades', 'orderHistory', 'portfolios']) {
+    for (const tab of ['balance', 'positions', 'orders', 'algos', 'trades', 'orderHistory', 'strategies']) {
       expect(view.query(`[data-testid="chart-trading-tab-${tab}"]`)).not.toBeNull();
     }
     await flush(() => { (view.query('[data-testid="chart-trading-connect"]') as HTMLButtonElement).click(); });
@@ -68,7 +68,7 @@ describe('ChartTradingPanel', () => {
     view.unmount();
   });
 
-  test('renders balances, positions, orders, algos, portfolios and journals', async () => {
+  test('renders balances, positions, orders, algos, strategies and journals', async () => {
     const records = [
       { type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } },
       { type: 'fill', fill: { clientOrderId: 'c1' } },
@@ -99,7 +99,7 @@ describe('ChartTradingPanel', () => {
     expect(view.text()).toContain('trading.feed.type.order');
     await flush(() => { tabs('orderHistory').click(); });
     expect(view.text()).toContain('trading.feed.type.fill');
-    await flush(() => { tabs('portfolios').click(); });
+    await flush(() => { tabs('strategies').click(); });
     expect(view.text()).toContain('Main');
     const select = view.query('select[aria-label="chart.trading.account"]') as HTMLSelectElement;
     await flush(() => {
@@ -114,13 +114,13 @@ describe('ChartTradingPanel', () => {
     view.unmount();
   });
 
-  test('the portfolios tab uses portfolio headers, not strategy headers', async () => {
+  test('the strategies tab uses strategy headers, not strategy headers', async () => {
     const api = fakeApi({ state: state([account('a1', 'Paper')]) });
     const { view } = render(api);
     await flush(() => {});
-    await flush(() => { (view.query('[data-testid="chart-trading-tab-portfolios"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="chart-trading-tab-strategies"]') as HTMLButtonElement).click(); });
     const headers = view.queryAll('.dsh-invest-chart-trading-table th').map((cell) => cell.textContent);
-    // 行是 Portfolio 本身:名称 / 标识 / 账户数 / 会话。
+    // 行是 Strategy 本身:名称 / 标识 / 账户数 / 会话。
     expect(headers).toEqual([
       'chart.trading.column.name',
       'chart.trading.column.slug',
@@ -200,7 +200,7 @@ describe('ChartTradingPanel', () => {
     const { view } = render(api);
     await flush(() => {});
     const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
-    for (const id of ['positions', 'orders', 'algos', 'trades', 'orderHistory', 'portfolios'] as const) {
+    for (const id of ['positions', 'orders', 'algos', 'trades', 'orderHistory', 'strategies'] as const) {
       await flush(() => { tabs(id).click(); });
       const headers = view.queryAll('.dsh-invest-chart-trading-table th').map((cell) => cell.textContent ?? '');
       // 替身 t 原样返回 key:任何写死的英文都会以普通单词出现在这里。
@@ -221,11 +221,11 @@ describe('ChartTradingPanel', () => {
     view.unmount();
   });
 
-  test('renders empty order/algo/portfolio states and fallback cells', async () => {
+  test('renders empty order/algo/strategy states and fallback cells', async () => {
     const base = state([account('a1', 'Paper')]);
-    const noPortfolios = { ...base, portfolios: { items: [{ ...portfolio, attachedSessionId: 'session-1' }], revision: 1 } } as unknown as TradingState;
+    const noStrategies = { ...base, strategies: { items: [{ ...strategy, attachedSessionId: 'session-1' }], revision: 1 } } as unknown as TradingState;
     const api = fakeApi({
-      state: noPortfolios,
+      state: noStrategies,
       orders: [],
       triggers: [],
       records: [{ type: 'other' }, { type: 'fill', fill: {}, intent: {} }],
@@ -239,23 +239,23 @@ describe('ChartTradingPanel', () => {
     expect(view.text()).toContain('trading.trigger.empty');
     await flush(() => { tabs('trades').click(); });
     expect(view.text()).toContain('trading.feed.type.fill');
-    await flush(() => { tabs('portfolios').click(); });
+    await flush(() => { tabs('strategies').click(); });
     expect(view.text()).toContain('trading.session.attached');
     view.unmount();
 
     const emptyBase = state([account('a1', 'Paper')]);
-    const emptyPortfolios = { ...emptyBase, portfolios: { items: [], revision: 1 } } as unknown as TradingState;
-    const emptyPortfolioApi = fakeApi({
-      state: emptyPortfolios,
+    const emptyStrategies = { ...emptyBase, strategies: { items: [], revision: 1 } } as unknown as TradingState;
+    const emptyStrategyApi = fakeApi({
+      state: emptyStrategies,
       triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100 }],
     });
-    const second = render(emptyPortfolioApi);
+    const second = render(emptyStrategyApi);
     await flush(() => {});
     const secondTabs = (id: string) => second.view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
     await flush(() => { secondTabs('algos').click(); });
     expect(second.view.text()).toContain('—');
-    await flush(() => { secondTabs('portfolios').click(); });
-    expect(second.view.text()).toContain('chart.trading.noPortfolios');
+    await flush(() => { secondTabs('strategies').click(); });
+    expect(second.view.text()).toContain('chart.trading.noStrategies');
     second.view.unmount();
   });
 

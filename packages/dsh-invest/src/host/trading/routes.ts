@@ -1,5 +1,5 @@
 /**
- * 交易 HTTP 面：人类页面用的账户/Portfolio/Run/订单入口。
+ * 交易 HTTP 面：人类页面用的账户/Strategy/Run/订单入口。
  *
  * 只接受 loopback（路由器最前面已经判过一次），不接受凭据值，不返回 journal
  * 全量。动作名保持与 host 动作一致，UI 与 agent 看到的是同一套运行时。
@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { normalizeRiskLimits, parseAccount, parsePortfolio, parseOrderIntent, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { normalizeRiskLimits, parseAccount, parseExecution, parseStrategy, parseOrderIntent, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { SESSION_HEADER } from '../../shared/session.ts';
@@ -111,12 +111,12 @@ export function approvalMatches(approved: ApprovalOrder, intent: OrderIntent, ru
 }
 
 function statusOf(code: string): number {
-  if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found' || code === 'unknown-not-found') return 404;
-  if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached'
-    || code === 'position-open' || code === 'account-in-use' || code === 'portfolio-in-use' || code === 'portfolio-has-runs') return 409;
+  if (code === 'run-not-found' || code === 'account-not-found' || code === 'strategy-not-found' || code === 'unknown-not-found') return 404;
+  if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'strategy-unattached'
+    || code === 'position-open' || code === 'account-in-use' || code === 'strategy-in-use' || code === 'strategy-has-runs') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large'
-    || code === 'account-not-in-portfolio'
+    || code === 'mode-mismatch'
     || code === 'market-not-allowed-live' || code === 'market-not-supported' || code === 'market-reference-out-of-band') return 400;
   if (code === 'protective-not-found') return 404;
   if (code.startsWith('protective-')) return 400;
@@ -239,16 +239,16 @@ export async function handleTradingRoute(
         ? body.value as Record<string, unknown>
         : {};
       const textOf = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
-      const portfolioId = textOf(raw['portfolioId']);
-      const accountId = textOf(raw['accountId']);
+      const strategyId = textOf(raw['strategyId']);
       const name = textOf(raw['name']);
+      const instrumentId = textOf(raw['instrumentId']);
       const sources = Array.isArray(raw['sources'])
         ? raw['sources'].filter((source): source is string => typeof source === 'string' && source.trim() !== '')
         : [];
       const bars = Array.isArray(raw['bars']) ? raw['bars'] : [];
       const initialCash = typeof raw['initialCash'] === 'number' && Number.isFinite(raw['initialCash']) ? raw['initialCash'] : 0;
-      if (portfolioId === '' || accountId === '' || name === '' || sources.length === 0 || bars.length < 2 || initialCash <= 0) {
-        send(res, 400, { code: 'bad-args', message: 'portfolioId、accountId、name、sources、bars(至少两根)和 initialCash 都必填。' });
+      if (strategyId === '' || name === '' || sources.length === 0 || bars.length < 2 || initialCash <= 0) {
+        send(res, 400, { code: 'bad-args', message: 'strategyId、name、sources、bars(至少两根)和 initialCash 都必填。' });
         return true;
       }
       const engine = options.backtestEngines.find(sources);
@@ -260,11 +260,12 @@ export async function handleTradingRoute(
       const result = await engine.run({ sources, bars: bars as never, initialCash });
       const slug = textOf(raw['slug']);
       const created = await runtime.createBacktestRun({
-        portfolioId,
-        accountId,
+        strategyId,
         name,
         ...(slug === '' ? {} : { slug }),
-        dataProviderId: sources[0]!.toLowerCase(),
+        ...(instrumentId === '' ? {} : { instrumentId }),
+        initialCash,
+        sourceId: sources[0]!.toLowerCase(),
         bars: bars as never,
         result,
       });
@@ -402,12 +403,22 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      const [accounts, portfolios] = await Promise.all([runtime.accounts.read(), runtime.portfolios.read()]);
-      send(res, 200, { accounts, portfolios, runs: runtime.listRuns() });
+      const [accounts, strategies] = await Promise.all([runtime.accounts.read(), runtime.strategies.read()]);
+      send(res, 200, { accounts, strategies, runs: runtime.listRuns() });
       return true;
     }
 
-    if ((path === '/accounts' || path === '/portfolios' || path === '/runs' || path === '/orders') && method !== 'POST') {
+    if (path === '/portfolios') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。组合是只读视图。` });
+        return true;
+      }
+      const { portfolios, failures } = await runtime.portfolioViews();
+      send(res, 200, { portfolios, failures });
+      return true;
+    }
+
+    if ((path === '/accounts' || path === '/strategies' || path === '/runs' || path === '/orders') && method !== 'POST') {
       send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
       return true;
     }
@@ -429,19 +440,19 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if (path === '/portfolios' && method === 'POST') {
+    if (path === '/strategies' && method === 'POST') {
       const body = await readJson(req);
       if (!body.ok) {
         send(res, 400, { code: 'bad-args', message: body.message });
         return true;
       }
       const raw = typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-      const parsed = parsePortfolio(raw);
+      const parsed = parseStrategy(raw);
       if (!parsed.ok) {
         send(res, 400, { code: 'bad-args', message: parsed.message });
         return true;
       }
-      const result = await runtime.createPortfolio(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
+      const result = await runtime.createStrategy(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0);
       send(res, 200, result);
       return true;
     }
@@ -453,17 +464,23 @@ export async function handleTradingRoute(
         return true;
       }
       const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
-      if (typeof raw.portfolioId !== 'string' || typeof raw.accountId !== 'string' || typeof raw.name !== 'string') {
-        send(res, 400, { code: 'bad-args', message: 'portfolioId/accountId/name are required' });
+      if (typeof raw.strategyId !== 'string' || typeof raw.name !== 'string') {
+        send(res, 400, { code: 'bad-args', message: 'strategyId/name are required' });
+        return true;
+      }
+      const execution = parseExecution(raw.execution);
+      if (!execution.ok) {
+        send(res, 400, { code: 'bad-args', message: execution.message });
         return true;
       }
       const run = await runtime.createRun({
-        portfolioId: raw.portfolioId,
-        accountId: raw.accountId,
+        strategyId: raw.strategyId,
         name: raw.name,
+        execution: execution.value,
         ...(typeof raw.slug === 'string' ? { slug: raw.slug } : {}),
         ...(raw.riskMode === 'autonomous' || raw.riskMode === 'human-approval' ? { riskMode: raw.riskMode } : {}),
         ...(typeof raw.riskLimits === 'object' && raw.riskLimits !== null ? { riskLimits: normalizeRiskLimits(raw.riskLimits) } : {}),
+        ...(typeof raw.sourceId === 'string' ? { sourceId: raw.sourceId } : {}),
         ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
       });
       send(res, 200, { run });
@@ -540,11 +557,11 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const strategyDocumentMatch = /^\/portfolios\/([^/]+)\/strategy$/.exec(path);
+    const strategyDocumentMatch = /^\/strategies\/([^/]+)\/document$/.exec(path);
     if (strategyDocumentMatch !== null) {
-      const portfolioId = strategyDocumentMatch[1] as string;
+      const strategyId = strategyDocumentMatch[1] as string;
       if (method === 'GET' || method === 'HEAD') {
-        const document = await runtime.readStrategyDocument(portfolioId);
+        const document = await runtime.readStrategyDocument(strategyId);
         send(res, 200, document);
         return true;
       }
@@ -560,7 +577,7 @@ export async function handleTradingRoute(
           return true;
         }
         const markdown = (body.value as Record<string, string>)['markdown'] as string;
-        const document = await runtime.writeStrategyDocument(portfolioId, markdown);
+        const document = await runtime.writeStrategyDocument(strategyId, markdown);
         send(res, 200, document);
         return true;
       }
@@ -569,7 +586,7 @@ export async function handleTradingRoute(
     }
 
     // 策略目录的真实清单:详情页文件表的唯一来源,不靠客户端猜两个文件名。
-    const strategyFilesMatch = /^\/portfolios\/([^/]+)\/files$/.exec(path);
+    const strategyFilesMatch = /^\/strategies\/([^/]+)\/files$/.exec(path);
     if (strategyFilesMatch !== null) {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
@@ -579,78 +596,34 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const activeAccountMatch = /^\/portfolios\/([^/]+)\/active-account$/.exec(path);
-    if (activeAccountMatch !== null) {
-      if (method !== 'POST' && method !== 'PUT') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const body = await readJson(req);
-      const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-      if (typeof raw.accountId !== 'string') {
-        send(res, 400, { code: 'bad-args', message: 'accountId is required' });
-        return true;
-      }
-      send(res, 200, await runtime.setActiveAccount(decodeURIComponent(activeAccountMatch[1]!), raw.accountId));
-      return true;
-    }
-
-    const portfolioAccountsMatch = /^\/portfolios\/([^/]+)\/accounts$/.exec(path);
-    if (portfolioAccountsMatch !== null) {
+    const strategyMatch = /^\/strategies\/([^/]+)\/(attach|detach)$/.exec(path);
+    if (strategyMatch !== null) {
       if (method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      const body = await readJson(req);
-      const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-      if (typeof raw.accountId !== 'string') {
-        send(res, 400, { code: 'bad-args', message: 'accountId is required' });
-        return true;
-      }
-      send(res, 200, await runtime.addAccountToPortfolio(decodeURIComponent(portfolioAccountsMatch[1]!), raw.accountId));
-      return true;
-    }
-
-    const portfolioAccountMatch = /^\/portfolios\/([^/]+)\/accounts\/([^/]+)$/.exec(path);
-    if (portfolioAccountMatch !== null) {
-      if (method !== 'DELETE') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      send(res, 200, await runtime.removeAccountFromPortfolio(
-        decodeURIComponent(portfolioAccountMatch[1]!), decodeURIComponent(portfolioAccountMatch[2]!),
-      ));
-      return true;
-    }
-
-    const portfolioMatch = /^\/portfolios\/([^/]+)\/(attach|detach)$/.exec(path);
-    if (portfolioMatch !== null) {
-      if (method !== 'POST') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const portfolioId = decodeURIComponent(portfolioMatch[1]!);
-      if (portfolioMatch[2] === 'attach') {
+      const strategyId = decodeURIComponent(strategyMatch[1]!);
+      if (strategyMatch[2] === 'attach') {
         const body = await readJson(req);
         const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
         if (typeof raw.sessionId !== 'string' || raw.sessionId === '') {
           send(res, 400, { code: 'bad-args', message: 'sessionId is required' });
           return true;
         }
-        send(res, 200, await runtime.attachPortfolio(portfolioId, raw.sessionId));
+        send(res, 200, await runtime.attachStrategy(strategyId, raw.sessionId));
         return true;
       }
-      send(res, 200, await runtime.detachPortfolio(portfolioId));
+      send(res, 200, await runtime.detachStrategy(strategyId));
       return true;
     }
 
     /*
-     * 删除 Portfolio:向导在 strategy.md 写入失败时用它回滚。baseRevision 可以放在
+     * 删除 Strategy:向导在 strategy.md 写入失败时用它回滚。baseRevision 可以放在
      * query 里(DELETE 客户端的默认写法)或 JSON body 里;两者都没有就 400,绝不
-     * 用 0 去碰运气 —— 那会在已有 Portfolio 的工作区里必然 stale-revision。
+     * 用 0 去碰运气 —— 那会在已有 Strategy 的工作区里必然 stale-revision。
      */
-    const portfolioIdMatch = /^\/portfolios\/([^/]+)$/.exec(path);
-    if (portfolioIdMatch !== null) {
+    const strategyIdMatch = /^\/strategies\/([^/]+)$/.exec(path);
+    if (strategyIdMatch !== null) {
       if (method !== 'DELETE') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
@@ -667,7 +640,7 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: 'baseRevision is required' });
         return true;
       }
-      const result = await runtime.removePortfolio(decodeURIComponent(portfolioIdMatch[1]!), candidate);
+      const result = await runtime.removeStrategy(decodeURIComponent(strategyIdMatch[1]!), candidate);
       send(res, 200, result);
       return true;
     }
@@ -964,10 +937,14 @@ export async function handleTradingRoute(
       const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
       const runId = typeof raw.runId === 'string' ? raw.runId : '';
       const run = runtime.status(runId);
+      if (run.execution.kind === 'backtest') {
+        send(res, 409, { code: 'run-backtest', message: '回测 Run 不接受下单。' });
+        return true;
+      }
       const parsed = parseOrderIntent({
         clientOrderId: typeof raw.clientOrderId === 'string' ? raw.clientOrderId : `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId,
-        accountId: run.accountId,
+        accountId: run.execution.accountId,
         instrumentId: raw.instrumentId,
         side: raw.side,
         type: raw.type === 'market' ? 'market' : 'limit',

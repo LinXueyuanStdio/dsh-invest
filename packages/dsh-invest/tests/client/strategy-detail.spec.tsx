@@ -21,18 +21,19 @@ const limits = {
   pauseAfterConsecutiveLosses: 3,
   maxSlippageBps: 50,
 };
-const portfolio = { id: 'main', slug: 'main', name: 'Main', accountIds: ['paper'], createdAt: 1, updatedAt: 10 };
+/* 策略实体本身:账户不是它的属性,账户视图由 Run 反查。 */
+const entity = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
 const accounts = [{
   id: 'paper', label: 'Paper', executorId: 'paper', mode: 'paper', limits,
   defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1,
 }];
 const run = {
-  id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'paper',
-  executionMode: 'paper', sessionId: 'sess-1', status: 'running', riskMode: 'autonomous',
+  id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
+  execution: { kind: 'paper', accountId: 'paper' }, sessionId: 'sess-1', status: 'running', riskMode: 'autonomous',
   riskPolicies: [], createdAt: 2, startedAt: 5,
 };
 const strategy = {
-  id: 'main', slug: 'main', name: 'Main', portfolio, accounts, runs: [run], dataProviderIds: ['binance'],
+  id: 'main', slug: 'main', name: 'Main', strategy: entity, accounts, runs: [run], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
 
 const summary = { runId: 'r1', pnl: 12, pnlPct: 0.24, orders: 3, trades: 2, fees: 0.1, durationMs: 723000 };
@@ -124,8 +125,8 @@ describe('StrategyDetail / Runs 表', () => {
   test('缺 summary / 账户 / 起始时间 / 会话时一律写 -,不编 0', () => {
     const sparse = {
       ...strategy,
-      portfolio: { ...portfolio, updatedAt: 0 },
-      runs: [{ ...run, accountId: 'unknown', sessionId: '', startedAt: undefined }],
+      strategy: { ...strategy, updatedAt: 0 },
+      runs: [{ ...run, execution: { kind: 'paper', accountId: 'unknown' }, sessionId: '', startedAt: undefined }],
     } as unknown as StrategyView;
     const view = detail({ strategy: sparse });
     const row = view.query('.dsh-invest-strategy-table > tbody > tr') as HTMLTableRowElement;
@@ -248,7 +249,7 @@ describe('StrategyDetail / About', () => {
     const described = detail({
       strategy: {
         ...strategy,
-        portfolio: { ...portfolio, description: 'Trade 4h breakouts', tags: ['4h', 'breakout'] },
+        strategy: { ...strategy, description: 'Trade 4h breakouts', tags: ['4h', 'breakout'] },
       } as unknown as StrategyView,
     });
     expect(described.query('.dsh-invest-strategy-about-text')?.textContent).toBe('Trade 4h breakouts');
@@ -417,7 +418,7 @@ describe('StrategyDetail / 文件区', () => {
   test('strategy-level risk mode and hard limits override account fallbacks', () => {
     const custom = {
       ...strategy,
-      portfolio: { ...portfolio, riskMode: 'human-approval', riskLimits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } },
+      strategy: { ...strategy, riskMode: 'human-approval', riskLimits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } },
       runs: [],
     } as unknown as StrategyView;
     const view = detail({ strategy: custom });
@@ -464,7 +465,7 @@ describe('StrategyDetail / 文件区', () => {
     expect(rows[0]?.querySelector('[data-col="updated"]')?.textContent).toBe('10/19/2026');
     expect(rows[1]?.querySelector('[data-col="size"]')?.textContent).toBe('2.0 KB');
     expect(rows[1]?.querySelector('[data-col="updated"]')?.textContent).toBe('10/18/2026');
-    // About 的 Updated 也是文件 mtime,而不是 Portfolio 实体的 updatedAt。
+    // About 的 Updated 也是文件 mtime,而不是 Strategy 实体的 updatedAt。
     expect(view.text()).toContain('trading.strategy.updated|10/18/2026');
     view.unmount();
   });

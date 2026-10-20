@@ -1,9 +1,10 @@
 /**
- * 回测落 Run:一次回测生成一条 `kind: 'backtest'` 的 Run,结果写进 `result.json`。
+ * 回测落 Run:一次回测生成一条 `execution.kind === 'backtest'` 的 Run,结果写进 `result.json`。
  *
  * 这里同时钉三件事:
- * 1. schema 对缺省的 `kind` 仍解析成 `live`(旧数据继续有效);
- * 2. runtime 的 `createBacktestRun` 不启动 Run、不经过执行器,只落盘;
+ * 1. schema 只认 `execution` tagged union;旧的 `kind`/`executionMode`/`accountId`
+ *    平行字段不再兼容(没有 execution 就是坏数据);
+ * 2. runtime 的 `createBacktestRun` 不启动 Run、不经过执行器、不需要账户,只落盘;
  * 3. 路由的输入校验与状态码,以及 slug-taken 这类 409。
  *
  * @module tests/host/trading/backtest-run
@@ -21,7 +22,7 @@ import type { BacktestRunResult } from '../../../src/shared/backtest/engines.ts'
 import {
   DEFAULT_RISK_LIMITS,
   parseAccount,
-  parsePortfolio,
+  parseStrategy,
   parseRun,
 } from '../../../src/shared/trading/index.ts';
 
@@ -47,9 +48,9 @@ const RESULT: BacktestRunResult = {
   cost: { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 },
 };
 
+/** 回测请求体:没有账户,只有策略、数据源与起始资金。 */
 const RUN_BODY = {
-  portfolioId: 'p1',
-  accountId: 'a1',
+  strategyId: 'p1',
   name: 'Backtest run',
   sources: ['BINANCE'],
   bars: BARS,
@@ -96,7 +97,7 @@ async function call(route: string, options: {
   return { status: res.statusCode, body: text === '' ? undefined : JSON.parse(text) };
 }
 
-/** 一个已接入 portfolio 的 paper 账户。 */
+/** 一个 paper 账户 + 一个策略;回测本身不需要账户,它只用来证明账户账本不受回测影响。 */
 async function seed(): Promise<void> {
   const account = parseAccount({
     id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', balance: 10_000,
@@ -104,9 +105,9 @@ async function seed(): Promise<void> {
   });
   if (!account.ok) throw new Error(account.message);
   await runtime.createAccount(account.value, 0);
-  const portfolio = parsePortfolio({ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] });
-  if (!portfolio.ok) throw new Error(portfolio.message);
-  await runtime.createPortfolio(portfolio.value, 0);
+  const strategy = parseStrategy({ id: 'p1', name: 'Main', slug: 'main' });
+  if (!strategy.ok) throw new Error(strategy.message);
+  await runtime.createStrategy(strategy.value, 0);
 }
 
 beforeEach(async () => {
@@ -119,28 +120,33 @@ afterEach(async () => {
 });
 
 describe('backtest runs', () => {
-  it('parses a missing kind as live and keeps an explicit backtest kind', () => {
-    const base = {
-      id: 'r1', slug: 'main-run', name: 'Main', portfolioId: 'p1', accountId: 'a1',
-      executionMode: 'paper', riskMode: 'autonomous',
-    };
-    const legacy = parseRun(base);
-    expect(legacy.ok && legacy.value.kind).toBe('live');
-    const backtest = parseRun({ ...base, kind: 'backtest' });
-    expect(backtest.ok && backtest.value.kind).toBe('backtest');
-    const unknown = parseRun({ ...base, kind: 'paperish' });
-    expect(unknown.ok && unknown.value.kind).toBe('live');
+  it('parses an explicit backtest execution and rejects the old parallel fields', () => {
+    const base = { id: 'r1', slug: 'main-run', name: 'Main', strategyId: 'p1', riskMode: 'autonomous' };
+    const backtest = parseRun({ ...base, execution: { kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' } });
+    expect(backtest.ok).toBe(true);
+    if (backtest.ok) expect(backtest.value.execution).toEqual({ kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' });
+
+    /*
+     * 旧的「accountId + executionMode + kind」三平行字段不再兼容:它们可以互相
+     * 矛盾,而执行目标只有一个真源。宁可在读盘时拒绝,也不猜一个执行目标出来。
+     */
+    expect(parseRun({ ...base, accountId: 'a1', executionMode: 'paper', kind: 'backtest' }).ok).toBe(false);
+    expect(parseRun({ ...base, accountId: 'a1', executionMode: 'paper' }).ok).toBe(false);
   });
 
   it('creates a stopped backtest run and persists the result and checkpoint', async () => {
     await seed();
     const { run, result } = await runtime.createBacktestRun({
-      portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', dataProviderId: 'BINANCE', bars: BARS, result: RESULT,
+      strategyId: 'p1', name: 'Backtest run', initialCash: 10_000, sourceId: 'BINANCE', bars: BARS, result: RESULT,
     });
     expect(result).toEqual(RESULT);
-    expect(run).toMatchObject({ kind: 'backtest', status: 'stopped', accountId: 'a1', portfolioId: 'p1' });
+    expect(run).toMatchObject({
+      strategyId: 'p1',
+      execution: { kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' },
+      status: 'stopped',
+    });
     expect(run.startedAt).toBeUndefined();
-    expect(runtime.status(run.id).kind).toBe('backtest');
+    expect(runtime.status(run.id).execution.kind).toBe('backtest');
 
     const report = await runtime.readSnapshot(run.id, 'result.json') as Record<string, any>;
     expect(report).toMatchObject({
@@ -152,7 +158,7 @@ describe('backtest runs', () => {
       },
     });
     const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, any>;
-    expect(checkpoint).toMatchObject({ kind: 'backtest', status: 'stopped' });
+    expect(checkpoint).toMatchObject({ execution: { kind: 'backtest' }, status: 'stopped' });
     // 4 条交易记录(intent/fill ×2)已经写进 journal,checkpoint/result 必须报真 seq。
     expect(report.lastTransactionSeq).toBe(4);
     expect(checkpoint.lastSeq).toMatchObject({ transactions: 4, audit: 1 });
@@ -171,9 +177,11 @@ describe('backtest runs', () => {
       side: RESULT.trades[0]!.side, qty: RESULT.trades[0]!.qty, price: RESULT.trades[0]!.price,
       feeNotional: RESULT.trades[0]!.fee, at: RESULT.trades[0]!.time,
     });
-    // 引擎结果没有 symbol/notional:宁可缺字段,也不编一个标的或金额出来。
+    // 回测没有账户:账本归属是 Run 自己的模拟账本,永远不属于任何真实账户。
+    expect(fills[0]?.['accountId']).toBe(`sim:${run.id}`);
+    // 引擎结果没有 symbol:标的只能来自调用方;金额由数量×价格算,不编一个标的出来。
     expect(fills[0]).not.toHaveProperty('instrumentId');
-    expect(fills[0]).not.toHaveProperty('notional');
+    expect(fills[0]?.['notional']).toBeCloseTo(RESULT.trades[0]!.qty * RESULT.trades[0]!.price, 6);
 
     // 列表/详情读的聚合与 Run 页读的 metrics 必须给出同一批成交数。
     const summaries = await runtime.summarizeRuns([run.id]);
@@ -187,7 +195,7 @@ describe('backtest runs', () => {
     await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, basis: '', type: 'limit', limitPrice: 100 },
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: `sim:${run.id}`, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, basis: '', type: 'limit', limitPrice: 100 },
     })).resolves.toMatchObject({ ok: false, code: 'run-not-running' });
 
     const files = (await runtime.listRunFiles(run.id)).map((file) => file.name);
@@ -197,16 +205,21 @@ describe('backtest runs', () => {
 
   it('persists a backtest through the route under strategies/<slug>/runs/<run>', async () => {
     await seed();
-    await runtime.createRun({ portfolioId: 'p1', accountId: 'a1', name: 'Live run' });
+    await runtime.createRun({ strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Live run' });
     const registry = createBacktestEngineRegistry();
     registry.register(createBuiltinBacktestEngine());
 
-    const created = await call('/trading/backtest/runs', { method: 'POST', backtestEngines: registry, body: RUN_BODY });
+    // 调用方声明了 instrumentId 时才写进成交:组合归因靠它,不靠引擎自造。
+    const created = await call('/trading/backtest/runs', {
+      method: 'POST', backtestEngines: registry, body: { ...RUN_BODY, instrumentId: 'BTC/USDT' },
+    });
     expect(created.status).toBe(200);
-    expect(created.body.run).toMatchObject({ kind: 'backtest', status: 'stopped', slug: 'backtest-run' });
+    expect(created.body.run).toMatchObject({
+      execution: { kind: 'backtest', initialCash: 10_000 }, status: 'stopped', slug: 'backtest-run',
+    });
     expect(created.body.result).toMatchObject({ engineId: 'builtin:simple', initialCash: 10_000 });
 
-    // 目录名用 portfolio.slug,不是 portfolioId(runtime 的路径约定)。
+    // 目录名用 strategy.slug,不是 strategyId(runtime 的路径约定)。
     const onDisk = JSON.parse(await readFile(join(root, 'strategies', 'main', 'runs', 'backtest-run', 'result.json'), 'utf8')) as Record<string, any>;
     expect(onDisk.runId).toBe(created.body.run.id);
     expect(onDisk.metrics.pnl).toBeCloseTo(967.05, 2);
@@ -223,6 +236,10 @@ describe('backtest runs', () => {
     const journal = await call(`/trading/runs/${created.body.run.id}/journal?kind=transactions&limit=50`);
     expect(journal.status).toBe(200);
     expect(journal.body.records.map((record: Record<string, unknown>) => record['type'])).toEqual(['intent', 'fill', 'intent', 'fill']);
+    const routedFills = (journal.body.records as Array<Record<string, unknown>>)
+      .filter((record) => record['type'] === 'fill')
+      .map((record) => record['fill'] as Record<string, unknown>);
+    expect(routedFills[0]).toMatchObject({ instrumentId: 'BTC/USDT', accountId: `sim:${created.body.run.id}` });
     const summaries = await call(`/trading/runs/summaries?ids=${created.body.run.id}`);
     expect(summaries.status).toBe(200);
     expect(summaries.body.summaries[created.body.run.id]).toMatchObject({ orders: 2, trades: onDisk.metrics.trades });
@@ -242,7 +259,7 @@ describe('backtest runs', () => {
       fee: 0.1,
     }));
     const created = await runtime.createBacktestRun({
-      portfolioId: 'p1', accountId: 'a1', name: 'Many trades',
+      strategyId: 'p1', name: 'Many trades', initialCash: 10_000,
       bars: BARS, result: { ...RESULT, trades },
     });
     const report = await runtime.readSnapshot(created.run.id, 'result.json') as Record<string, any>;
@@ -264,12 +281,12 @@ describe('backtest runs', () => {
     // 把 README.md 预先占成目录:result 写完、写 README 时失败,模拟落盘中途出错。
     await mkdir(join(dir, 'README.md'), { recursive: true });
     await expect(runtime.createBacktestRun({
-      portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', bars: BARS, result: RESULT,
+      strategyId: 'p1', name: 'Backtest run', initialCash: 10_000, bars: BARS, result: RESULT,
     })).rejects.toThrow();
     // 目录整体清掉,且 slug 已释放:同名重试不会读到上一轮的 transactions。
     expect(existsSync(dir)).toBe(false);
     const created = await runtime.createBacktestRun({
-      portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', bars: BARS, result: RESULT,
+      strategyId: 'p1', name: 'Backtest run', initialCash: 10_000, bars: BARS, result: RESULT,
     });
     const transactions = await runtime.readJournal(created.run.id, 'transactions');
     expect(transactions.records).toHaveLength(4);
@@ -277,7 +294,7 @@ describe('backtest runs', () => {
 
   it('reserves a slug synchronously so concurrent backtests cannot collide', async () => {
     await seed();
-    const create = () => runtime.createBacktestRun({ portfolioId: 'p1', accountId: 'a1', name: 'Same name', bars: BARS, result: RESULT });
+    const create = () => runtime.createBacktestRun({ strategyId: 'p1', name: 'Same name', initialCash: 10_000, bars: BARS, result: RESULT });
     const settled = await Promise.allSettled([create(), create()]);
     const fulfilled = settled.filter((entry) => entry.status === 'fulfilled');
     const rejected = settled.filter((entry) => entry.status === 'rejected') as PromiseRejectedResult[];
@@ -287,13 +304,13 @@ describe('backtest runs', () => {
     expect(runtime.listRuns()).toHaveLength(1);
 
     // 失败路径必须释放预留,否则这个 slug 会被一次校验失败永久占住。
-    await expect(runtime.createBacktestRun({ portfolioId: 'p1', accountId: 'missing', name: 'After failure', bars: BARS, result: RESULT })).rejects.toThrow('account-not-found');
-    const created = await runtime.createBacktestRun({ portfolioId: 'p1', accountId: 'a1', name: 'After failure', bars: BARS, result: RESULT });
+    await expect(runtime.createBacktestRun({ strategyId: 'missing', name: 'After failure', initialCash: 10_000, bars: BARS, result: RESULT })).rejects.toThrow('strategy-not-found');
+    const created = await runtime.createBacktestRun({ strategyId: 'p1', name: 'After failure', initialCash: 10_000, bars: BARS, result: RESULT });
     expect(created.run.slug).toBe('after-failure');
     expect(runtime.listRuns()).toHaveLength(2);
   });
 
-  it('rejects malformed body, coverage and ownership mistakes', async () => {
+  it('rejects malformed body and engine coverage but never needs an account', async () => {
     await seed();
     const registry = createBacktestEngineRegistry();
     registry.register(createBuiltinBacktestEngine());
@@ -307,38 +324,36 @@ describe('backtest runs', () => {
     await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, bars: BARS.slice(0, 1) } })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, initialCash: 0 } })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, sources: ['NASDAQ'] } })).resolves.toMatchObject({ status: 404, body: { code: 'engine-not-found' } });
-    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, portfolioId: 'missing' } })).resolves.toMatchObject({ status: 404 });
-    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, accountId: 'missing' } })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, strategyId: 'missing' } })).resolves.toMatchObject({ status: 404 });
 
-    // 账户不属于这个 portfolio:400(bad request),而不是 500。
-    const outsider = parseAccount({
-      id: 'a2', label: 'Outsider', executorId: 'paper', mode: 'paper', balance: 10_000,
-      limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
-    });
-    if (!outsider.ok) throw new Error(outsider.message);
-    await runtime.createAccount(outsider.value, 1);
-    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, accountId: 'a2' } }))
-      .resolves.toMatchObject({ status: 400, body: { code: 'account-not-in-portfolio' } });
+    /*
+     * 账户不再是回测的输入:body 里带一个不存在的 accountId 也照跑(它被忽略),
+     * Run 的执行目标仍然只有回测账本。
+     */
+    const ignored = await call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, accountId: 'missing', name: 'Account ignored' } });
+    expect(ignored.status).toBe(200);
+    expect(ignored.body.run.execution).toMatchObject({ kind: 'backtest' });
+    expect(ignored.body.run.execution).not.toHaveProperty('accountId');
   });
 
-  it('recovers a backtest run by kind and keeps an old checkpoint live', async () => {
+  it('recovers a backtest execution and rejects an old checkpoint without it', async () => {
     await seed();
     const created = await runtime.createBacktestRun({
-      portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', bars: BARS, result: RESULT,
+      strategyId: 'p1', name: 'Backtest run', initialCash: 10_000, bars: BARS, result: RESULT,
     });
-    // 手写一份没有 kind 的旧 checkpoint:旧数据必须解析成 live。
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.status(created.run.id)).toMatchObject({ execution: { kind: 'backtest' }, status: 'stopped' });
+    // 回测成交不能重放出 paper 持仓:账户仍是 10,000 现金、零仓位。
+    await expect(next.accountSummary('a1')).resolves.toMatchObject({ equity: 10_000, positionsValue: 0 });
+
+    // 旧形状 checkpoint 没有 execution:它不可读,启动要响亮地失败而不是猜成 live。
     await mkdir(join(root, 'strategies', 'main', 'runs', 'legacy'), { recursive: true });
     await writeFile(join(root, 'strategies', 'main', 'runs', 'legacy', 'checkpoint.json'), `${JSON.stringify({
-      schemaVersion: 1, runId: 'run_legacy', slug: 'legacy', name: 'Legacy', portfolioId: 'p1',
+      schemaVersion: 1, runId: 'run_legacy', slug: 'legacy', name: 'Legacy', strategyId: 'p1',
       accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'stopped', riskMode: 'autonomous',
       riskPolicies: [], createdAt: 500, lastSeq: {},
     }, null, 2)}\n`);
-
-    const next = createTradingRuntime({ root, now: () => 2000 });
-    await next.recover();
-    expect(next.status(created.run.id)).toMatchObject({ kind: 'backtest', status: 'stopped' });
-    expect(next.status('run_legacy')).toMatchObject({ kind: 'live', status: 'stopped' });
-    // 回测成交不能重放出 paper 持仓:账户仍是 10,000 现金、零仓位。
-    await expect(next.accountSummary('a1')).resolves.toMatchObject({ equity: 10_000, positionsValue: 0 });
+    await expect(createTradingRuntime({ root, now: () => 3000 }).recover()).rejects.toThrow('run-corrupt');
   });
 });

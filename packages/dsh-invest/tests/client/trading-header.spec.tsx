@@ -7,9 +7,9 @@ import { flush, mount } from './helpers/kit.ts';
 const t = (key: string): string => key;
 const strategy = {
   id: 'main', slug: 'main', name: 'Main',
-  portfolio: { id: 'main', slug: 'main', name: 'Main', accountIds: [], createdAt: 1, updatedAt: 1 },
+  strategy: { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 },
   accounts: [], runs: [
-    { id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'paper', executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1 },
+    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1 },
   ], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
 const run = strategy.runs[0]!;
@@ -56,7 +56,7 @@ describe('TradingHeader', () => {
 
   test('the attached-session indicator carries a text label, not just a colour', () => {
     setSessionId('s1');
-    const attached = { ...strategy, portfolio: { ...strategy.portfolio, attachedSessionId: 's1' } } as StrategyView;
+    const attached = { ...strategy, strategy: { ...strategy.strategy, attachedSessionId: 's1' } } as StrategyView;
     const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[attached]} strategy={attached} onNavigate={vi.fn()} onAction={vi.fn()} />);
     const session = view.query('.dsh-invest-workspace-session')!;
     expect(session.textContent).toContain('trading.session.attached');
@@ -68,7 +68,7 @@ describe('TradingHeader', () => {
 
   test('a strategy attached to another session does not claim to be attached here', () => {
     setSessionId('s1');
-    const other = { ...strategy, portfolio: { ...strategy.portfolio, attachedSessionId: 's2' } } as StrategyView;
+    const other = { ...strategy, strategy: { ...strategy.strategy, attachedSessionId: 's2' } } as StrategyView;
     const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[other]} strategy={other} onNavigate={vi.fn()} onAction={vi.fn()} />);
     // 「attached」是「挂在我这个会话上」,不是「挂在某个会话上」。
     expect(view.text()).not.toContain('trading.session.attached');
@@ -85,7 +85,7 @@ describe('TradingHeader', () => {
   test('a whole segment opens the strategy menu and an option navigates to detail', async () => {
     setSessionId('s1');
     const onNavigate = vi.fn();
-    const attached = { ...strategy, portfolio: { ...strategy.portfolio, attachedSessionId: 's1' } } as StrategyView;
+    const attached = { ...strategy, strategy: { ...strategy.strategy, attachedSessionId: 's1' } } as StrategyView;
     const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[attached]} strategy={attached} run={run} onNavigate={onNavigate} onAction={vi.fn()} />);
     expect(view.text()).toContain('trading.session.attached');
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
@@ -107,7 +107,7 @@ describe('TradingHeader', () => {
 
   test('hides the manual order action on a backtest run', () => {
     // 回测已经结束:手工下单会去碰一个没有订单门的 Run。
-    const backtest = { ...run, kind: 'backtest' } as typeof run;
+    const backtest = { ...run, execution: { kind: 'backtest', initialCash: 10_000 } } as typeof run;
     const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={backtest} onNavigate={vi.fn()} onAction={vi.fn()} />);
     expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
     // 待审批与审计仍然可达:它属于工作区,不属于这个 Run。

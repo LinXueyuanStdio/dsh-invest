@@ -34,7 +34,8 @@ function translate(dict: Record<string, string>) {
  */
 function tradingApi(): TradingApi {
   const run = {
-    id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'a1', executionMode: 'paper',
+    id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
+    execution: { kind: 'paper', accountId: 'a1' },
     sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2,
     startedAt: Date.UTC(2026, 9, 19, 8, 2),
   };
@@ -42,7 +43,7 @@ function tradingApi(): TradingApi {
     async readState() {
       return {
         accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
-        portfolios: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: Date.UTC(2026, 9, 19) }] },
+        strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: Date.UTC(2026, 9, 19) }] },
         runs: [run],
       } as never;
     },

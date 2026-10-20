@@ -31,8 +31,8 @@ function account(): TradingAccount {
 
 function run(status: TradingRun['status'] = 'running', riskMode: TradingRun['riskMode'] = 'autonomous'): TradingRun {
   const parsed = parseRun({
-    id: 'r1', slug: 'btc-breakout', name: 'BTC 突破', portfolioId: 'pf1', accountId: 'a1',
-    executionMode: 'paper', status, riskMode,
+    id: 'r1', slug: 'btc-breakout', name: 'BTC 突破', strategyId: 'pf1',
+    execution: { kind: 'paper', accountId: 'a1' }, status, riskMode,
   });
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.value;
@@ -205,7 +205,7 @@ describe('order gate', () => {
   }
 
   it('rejects a live market order even when the executor supports market', async () => {
-    const liveRun: TradingRun = { ...run(), executionMode: 'live' };
+    const liveRun: TradingRun = { ...run(), execution: { kind: 'live', accountId: 'a1' } };
     const result = await gateWith({ orderTypes: ['limit', 'market'], place: async () => ({}) }).place({
       account: account(), run: liveRun, intent: marketIntent(), approval: 'allowed-once',
     });

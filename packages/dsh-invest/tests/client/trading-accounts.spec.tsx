@@ -38,7 +38,7 @@ function fakeApi(options: { accounts?: TradingAccount[]; fail?: boolean; executo
       if (options.fail === true) throw new Error('offline');
       return {
         accounts: { items: options.accounts ?? [], revision: 3 },
-        portfolios: { items: [], revision: 0 },
+        strategies: { items: [], revision: 0 },
         runs: [],
       } as unknown as TradingState;
     },
@@ -59,12 +59,9 @@ function fakeApi(options: { accounts?: TradingAccount[]; fail?: boolean; executo
     async reconcileRun() { return { ok: true }; },
     async addTrigger() { return {}; },
     async removeTrigger() { return true; },
-    async addAccountToPortfolio() { return {}; },
-    async removeAccountFromPortfolio() { return {}; },
-    async setActiveAccount() { return {}; },
-    async attachPortfolio() { return {}; },
-    async detachPortfolio() { return {}; },
-    async createPortfolio() { return {}; },
+    async attachStrategy() { return {}; },
+    async detachStrategy() { return {}; },
+    async createStrategy() { return {}; },
     async createRun() { return {}; },
     async startRun() { return {}; },
     async pauseRun() { return {}; },
