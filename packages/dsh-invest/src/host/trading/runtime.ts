@@ -30,6 +30,7 @@ import {
   type TriggerSpec,
   type TriggerState,
   type RunSummary,
+  type StrategyFiles,
   type ProtectiveOrder,
   type ProtectiveOrderInput,
   protectiveCrossed,
@@ -39,7 +40,7 @@ import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
 import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
-import { createFileStore, type FileStore } from './file-store.ts';
+import { createFileStore, listDirsOrEmpty, type FileStore } from './file-store.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
 import { listRunFiles as listRunFilesIn, type RunFile } from './run-files.ts';
 import { readRunSummary } from './run-summaries.ts';
@@ -50,6 +51,7 @@ import { createProtectiveOrderStore } from './protective.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
 import { ensureStrategyDocument, readStrategyDocument, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
+import { listStrategyFiles } from './strategy-files.ts';
 
 /** 建 Run 的输入。 */
 export interface CreateRunInput {
@@ -114,6 +116,8 @@ export interface TradingRuntime {
   createPortfolio(portfolio: Portfolio, baseRevision: number): Promise<{ value: Portfolio; revision: number }>;
   readStrategyDocument(portfolioId: string): Promise<StrategyDocument>;
   writeStrategyDocument(portfolioId: string, markdown: string): Promise<StrategyDocument>;
+  /** 策略目录的真实清单(详情页文件表)。 */
+  listStrategyFiles(portfolioId: string): Promise<StrategyFiles>;
   readonly riskPolicies: RiskRegistry;
   readonly approvals: ApprovalQueue;
   createRun(input: CreateRunInput): Promise<TradingRun>;
@@ -874,6 +878,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return writeStrategyDocument(store, portfolio, markdown);
     },
 
+    async listStrategyFiles(portfolioId) {
+      const snapshot = await portfolios.read();
+      const portfolio = snapshot.items.find((item) => item.id === portfolioId);
+      if (portfolio === undefined) throw new Error('portfolio-not-found');
+      return listStrategyFiles(store, portfolio);
+    },
+
     async createRun(input) {
       return await createRunWith(input, { status: 'created' });
     },
@@ -1430,48 +1441,30 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 半途失败时旧目录还在,下次启动会重搬,不会留下一条读不到的 Run。
        */
       const runDirs: { dir: string; portfolioSlug: string; runSlug: string }[] = [];
-      try {
-        for (const portfolioSlug of await store.dirs('strategies')) {
-          let runSlugs: string[] = [];
-          try {
-            runSlugs = await store.dirs(`strategies/${portfolioSlug}/runs`);
-          } catch (error) {
-            if (errorCodeOf(error) !== 'ENOENT') throw error;
-          }
-          for (const runSlug of runSlugs) runDirs.push({ dir: runDirOf(portfolioSlug, runSlug), portfolioSlug, runSlug });
-        }
-      } catch (error) {
-        if (errorCodeOf(error) !== 'ENOENT') throw error;
+      for (const portfolioSlug of await listDirsOrEmpty(store, 'strategies')) {
+        const runSlugs = await listDirsOrEmpty(store, `strategies/${portfolioSlug}/runs`);
+        for (const runSlug of runSlugs) runDirs.push({ dir: runDirOf(portfolioSlug, runSlug), portfolioSlug, runSlug });
       }
-      try {
-        for (const portfolioSlug of await store.dirs('runs')) {
-          let runSlugs: string[] = [];
+      for (const portfolioSlug of await listDirsOrEmpty(store, 'runs')) {
+        const runSlugs = await listDirsOrEmpty(store, `runs/${portfolioSlug}`);
+        for (const runSlug of runSlugs) {
+          const target = runDirOf(portfolioSlug, runSlug);
+          let migrated = false;
           try {
-            runSlugs = await store.dirs(`runs/${portfolioSlug}`);
+            await store.readText(`${target}/checkpoint.json`);
+            migrated = true;
           } catch (error) {
             if (errorCodeOf(error) !== 'ENOENT') throw error;
           }
-          for (const runSlug of runSlugs) {
-            const target = runDirOf(portfolioSlug, runSlug);
-            let migrated = false;
-            try {
-              await store.readText(`${target}/checkpoint.json`);
-              migrated = true;
-            } catch (error) {
-              if (errorCodeOf(error) !== 'ENOENT') throw error;
+          if (!migrated) {
+            const legacy = `runs/${portfolioSlug}/${runSlug}`;
+            for (const name of await store.list(legacy)) {
+              await store.replace(`${target}/${name}`, await store.read(`${legacy}/${name}`));
             }
-            if (!migrated) {
-              const legacy = `runs/${portfolioSlug}/${runSlug}`;
-              for (const name of await store.list(legacy)) {
-                await store.replace(`${target}/${name}`, await store.read(`${legacy}/${name}`));
-              }
-              await store.removeTree(legacy).catch(() => undefined);
-            }
-            if (!runDirs.some((entry) => entry.dir === target)) runDirs.push({ dir: target, portfolioSlug, runSlug });
+            await store.removeTree(legacy).catch(() => undefined);
           }
+          if (!runDirs.some((entry) => entry.dir === target)) runDirs.push({ dir: target, portfolioSlug, runSlug });
         }
-      } catch (error) {
-        if (errorCodeOf(error) !== 'ENOENT') throw error;
       }
       for (const entry of runDirs) {
         const dir = entry.dir;

@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, RiskLimits, RunSummary, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -218,6 +218,8 @@ export interface TradingApi {
   readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestRunInput['bars']>;
   readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(portfolioId: string, markdown: string): Promise<{ path: string; markdown: string }>;
+  /** 策略目录的真实清单;旧 host 没有这条路由时消费方退回已知两项。 */
+  readStrategyFiles?(portfolioId: string): Promise<StrategyFiles>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   removeAccount(accountId: string): Promise<unknown>;
@@ -422,6 +424,22 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return request(`/portfolios/${encodeURIComponent(portfolioId)}/strategy`, {
         method: 'PUT', body: JSON.stringify({ markdown }), headers: { 'content-type': 'application/json' },
       }) as Promise<{ path: string; markdown: string }>;
+    },
+
+    async readStrategyFiles(portfolioId) {
+      const body = await request(`/portfolios/${encodeURIComponent(portfolioId)}/files`);
+      if (typeof body['path'] !== 'string' || !Array.isArray(body['files'])) throw new Error('策略文件响应形状不符。');
+      // 逐项证形状:少 name/kind 的行不是文件行,丢掉而不是猜。
+      const files = body['files'].filter((entry): entry is StrategyFileEntry => {
+        const file = recordOf(entry);
+        return file !== null
+          && typeof file['name'] === 'string'
+          && (file['kind'] === 'file' || file['kind'] === 'directory')
+          && typeof file['size'] === 'number'
+          && typeof file['updatedAt'] === 'number'
+          && (file['entries'] === undefined || typeof file['entries'] === 'number');
+      });
+      return { path: body['path'], files };
     },
 
     updateAccount(accountId, input) {

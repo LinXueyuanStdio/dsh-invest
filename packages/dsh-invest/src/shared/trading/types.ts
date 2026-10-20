@@ -207,3 +207,27 @@ export interface AccountSummary {
   /** 当日盈亏，按 UTC 日切。 */
   readonly dayPnl: number;
 }
+
+/**
+ * 策略目录里的一项。
+ *
+ * `kind` 是必需的:目录行的「大小」是条目数而不是字节数,界面据此换一种读法,
+ * 不能靠名字以 `/` 结尾来猜。
+ */
+export interface StrategyFileEntry {
+  readonly name: string;
+  readonly kind: 'file' | 'directory';
+  /** 文件字节数;目录为 0(见 `entries`)。 */
+  readonly size: number;
+  /** 目录直接子项数;文件没有。 */
+  readonly entries?: number;
+  /** 最后修改时间(epoch 毫秒);读不到时为 0。 */
+  readonly updatedAt: number;
+}
+
+/** 策略目录的真实清单。 */
+export interface StrategyFiles {
+  /** 相对工作区的目录,例如 `strategies/btc-breakout`。 */
+  readonly path: string;
+  readonly files: readonly StrategyFileEntry[];
+}

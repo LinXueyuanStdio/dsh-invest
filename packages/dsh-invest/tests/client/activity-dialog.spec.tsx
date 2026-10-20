@@ -201,4 +201,46 @@ describe('ActivityDialog', () => {
     expect(readState).not.toHaveBeenCalled();
     view.unmount();
   });
+
+  test('no client is a readable error, not a blank dialog', async () => {
+    const view = mount(<ActivityDialog t={t} open onClose={vi.fn()} />);
+    await flush(() => {});
+    const dialog = document.body.querySelector('.dsh-invest-activity-dialog')!;
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('trading.unavailable');
+    view.unmount();
+  });
+
+  test('approving a market order carries its real reference price', async () => {
+    setSessionId('s1');
+    const order = { ...approval.order, type: 'market' as const, referencePrice: 123 };
+    const recorder = api({ approvals: [{ ...approval, order }] });
+    const view = mount(<ActivityDialog t={t} open api={recorder.client} onClose={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { (document.body.querySelector('[data-testid="approval-ap1-approve"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(recorder.placed).toEqual([{ ...order, approvalId: 'ap1', type: 'market', referencePrice: 123 }]);
+    view.unmount();
+  });
+
+  test('a failing approve or dismiss is shown and leaves the dialog open', async () => {
+    setSessionId('s1');
+    const failingPlace = api();
+    failingPlace.client.placeOrder = async () => { throw new Error('place offline'); };
+    const first = mount(<ActivityDialog t={t} open api={failingPlace.client} onClose={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { (document.body.querySelector('[data-testid="approval-ap1-approve"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(document.body.querySelector('.dsh-invest-activity-dialog [role="alert"]')?.textContent).toBe('place offline');
+    first.unmount();
+    document.body.innerHTML = '';
+
+    const failingCancel = api();
+    failingCancel.client.cancelApproval = async () => { throw new Error('cancel offline'); };
+    const second = mount(<ActivityDialog t={t} open api={failingCancel.client} onClose={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { (document.body.querySelector('[data-testid="approval-ap1-dismiss"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(document.body.querySelector('.dsh-invest-activity-dialog [role="alert"]')?.textContent).toBe('cancel offline');
+    second.unmount();
+  });
 });

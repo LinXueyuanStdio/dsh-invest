@@ -701,6 +701,7 @@ export const DICT_ZH = {
   'trading.run.filesError': 'Run 文件读取失败:{message}',
   'trading.files.goToFile': '跳转到文件',
   'trading.files.noMatch': '没有匹配的文件。',
+  'trading.files.empty': '这个目录还是空的。',
   'trading.files.name': '名称',
   'trading.files.size': '大小',
   'trading.files.updated': '更新',

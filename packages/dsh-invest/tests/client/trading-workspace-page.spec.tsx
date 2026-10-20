@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { RunSummary, TradingRun } from '../../src/shared/trading/index.ts';
+import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
+import type { SettingsApi } from '../../src/client/settings-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['runs'])}`;
@@ -338,5 +340,60 @@ describe('TradingWorkspacePage', () => {
     expect(view.text()).not.toContain('state down');
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     view.unmount();
+  });
+});
+
+describe('TradingWorkspacePage / 对话框接线', () => {
+  test('the run page inbox closes the manual order gate and opens the activity dialog', async () => {
+    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
+    // 先打开手动下单(首次是风险门),再从面包屑进收件箱。
+    await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
+    expect(document.body.querySelector('.dsh-invest-manual-risk')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="trading-inbox"]') as HTMLButtonElement).click(); });
+    // 手动下单门被收起,活动对话框打开:两者不该同时盖在页面上。
+    expect(document.body.querySelector('.dsh-invest-manual-risk')).toBeNull();
+    expect(document.body.querySelector('.dsh-invest-activity-dialog')).not.toBeNull();
+    view.unmount();
+    document.body.innerHTML = '';
+  });
+
+  test('the wizard can open the settings dialog and closing it keeps the wizard state', async () => {
+    const settingsApi = {
+      async read() { return DEFAULT_SETTINGS; },
+      async write(next: unknown) { return next; },
+      async listSources() { return []; },
+      async checkUpdate() { return { ok: true, current: '0.1.0', latest: '0.1.0' }; },
+    } as unknown as SettingsApi;
+    const view = mount(<TradingWorkspacePage t={t} api={api()} settingsApi={settingsApi} />);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="trading-new-strategy"]') as HTMLButtonElement).click(); });
+    await passDisclaimer();
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-choice-prompt"]') as HTMLButtonElement).click(); });
+    const prompt = document.body.querySelector('[data-testid="wizard-prompt"]') as HTMLTextAreaElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'buy the breakout');
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
+    const name = document.body.querySelector('[data-testid="wizard-name"]') as HTMLInputElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Bindings');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
+    // 第 3 步的「添加交易账户」打开设置对话框,并停在交易账户页。
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-add-account"]') as HTMLButtonElement).click(); });
+    const dialog = document.body.querySelector('.dsh-invest-dialog');
+    expect(dialog).not.toBeNull();
+    expect(document.body.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('prefs.tab.trading');
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    // 设置关掉后向导还在(输入没有丢)。
+    expect(document.body.querySelector('.dsh-invest-dialog')).toBeNull();
+    expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
+    view.unmount();
+    document.body.innerHTML = '';
   });
 });

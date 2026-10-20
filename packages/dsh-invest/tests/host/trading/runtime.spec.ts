@@ -467,6 +467,28 @@ describe('trading runtime', () => {
     await mkdir(join(second, 'strategies', 'main', 'runs', 'bad'), { recursive: true });
     await mkdir(join(second, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), { recursive: true });
     await expect(createTradingRuntime({ root: second }).recover()).rejects.toThrow();
+    // 旧布局 runs/ 下有一个普通文件:它不是策略目录,跳过而不是让启动失败。
+    const third = join(root, 'third');
+    await mkdir(join(third, 'runs'), { recursive: true });
+    await writeFile(join(third, 'runs', 'stray.txt'), 'not a directory', 'utf8');
+    await expect(createTradingRuntime({ root: third }).recover()).resolves.toBeUndefined();
+  });
+
+  it('falls back to the account limits for a checkpoint without a risk snapshot', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'No snapshot', slug: 'no-snapshot' });
+    const snapshot = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
+    // 旧版本 checkpoint 没有 riskLimitsSnapshot:那一份的生效上限就是账户自己的上限。
+    const { riskLimitsSnapshot: _dropped, ...without } = snapshot;
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'no-snapshot', 'checkpoint.json'), `${JSON.stringify(without)}\n`);
+
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    await next.startRun(run.id);
+    await expect(next.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'legacy-c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: true });
   });
 
   it('recovers an empty workspace and skips runs without a checkpoint', async () => {
