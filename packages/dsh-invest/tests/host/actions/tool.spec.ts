@@ -422,6 +422,15 @@ describe('render', () => {
     }
   });
 
+  test('业务拒绝渲染成「未完成」,不与工具失败混淆', () => {
+    // 订单门/风控/操作权回的是「工具跑完了、事情没成」。
+    expect(renderResult({ ok: true, result: { ok: false, code: 'symbol-not-allowed', message: 'BTC/USDT 不在白名单' } }))
+      .toBe('未完成(symbol-not-allowed):BTC/USDT 不在白名单');
+    expect(renderResult({ ok: true, result: { ok: false } })).toBe('未完成(rejected)');
+    // 普通成功仍然带正文：别把 `{ok:true, result:{...}}` 误判成拒绝。
+    expect(renderResult({ ok: true, result: { ok: true, value: 1 } })).toContain('完成(');
+  });
+
   test('timeout 说明状态未知,可重试码带出口', () => {
     expect(renderResult(failure('timeout', '没回包'))).toContain('未知');
     expect(renderResult(failure('ui-not-ready', '还没挂载'))).toContain('可重试');

@@ -171,6 +171,24 @@ function preview(value: unknown): string {
 }
 
 /**
+ * 业务拒绝的形状（订单门/风控/操作权回的都是它）。
+ *
+ * 这类结果是**工具调用成功、事情没成**：`ok:true` 只说明工具跑完了。渲染成
+ * `完成({"ok":false,…})` 时，模型很容易只读开头就当成成功 —— 一次被风控拒掉的单
+ * 会被它当成已成交。
+ * @param value - `ActionResult.result`。
+ * @returns 码与消息；不是业务拒绝时 undefined。
+ */
+function businessFailureOf(value: unknown): { code: string; message: string } | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as { ok?: unknown; code?: unknown; message?: unknown };
+  if (record.ok !== false) return undefined;
+  const code = typeof record.code === 'string' ? record.code : 'rejected';
+  const message = typeof record.message === 'string' ? record.message : '';
+  return { code, message };
+}
+
+/**
  * 把结果渲染成会话里的一行。
  *
  * 失败也要能读:用户看到的是句子,不是对象。这也是失败码存在的意义 ——
@@ -181,6 +199,13 @@ function preview(value: unknown): string {
  */
 export function renderResult(result: ActionResult): string {
   if (result.ok) {
+    const rejected = businessFailureOf(result.result);
+    // 业务拒绝单独一种前缀：与 `失败(码)`（工具/路由层出错）分开，模型才分得清
+    // 「这次调用没跑成」和「跑成了但单子没过门」。
+    if (rejected !== undefined) {
+      const detail = rejected.message === '' ? '' : `:${rejected.message}`;
+      return `未完成(${rejected.code})${detail}`;
+    }
     const revision = result.revision === undefined ? '' : `revision ${result.revision}; `;
     return `完成(${revision}${preview(result.result)})`;
   }
