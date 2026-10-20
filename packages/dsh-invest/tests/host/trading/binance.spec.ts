@@ -56,15 +56,47 @@ describe('Binance Spot executor', () => {
     expect(query.get('timeInForce')).toBe('GTC');
   });
 
-  it('rejects market until the executor branch lands', async () => {
+  it('sends a MARKET order and reads the exchange fill', async () => {
+    const calls: Array<{ url: string; init?: { method?: string } }> = [];
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
-      fetch: async () => reply({}),
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return reply({
+          orderId: 9, status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600.5',
+          fills: [{ price: '60050', qty: '0.01', commission: '0.06', commissionAsset: 'USDT' }],
+        });
+      },
+      now: () => 1000,
+    });
+    const fill = await executor.place({
+      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
+    }, account('testnet'));
+    const post = calls.find((entry) => entry.init?.method === 'POST')!;
+    const query = new URL(post.url).searchParams;
+    expect(query.get('type')).toBe('MARKET');
+    expect(query.get('quantity')).toBe('0.01');
+    expect(query.has('price')).toBe(false);
+    expect(query.has('timeInForce')).toBe(false);
+    expect(fill).toMatchObject({ qty: 0.01, price: 60050, notional: 600.5 });
+  });
+
+  it('does not leave a resting order when a market response is not FILLED', async () => {
+    const calls: Array<{ url: string; init?: { method?: string } }> = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return reply({ status: 'PARTIALLY_FILLED', executedQty: '0', cummulativeQuoteQty: '0' });
+      },
+      now: () => 1000,
     });
     await expect(executor.place({
       clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
-    }, account('testnet'))).rejects.toThrow('binance-market-not-implemented');
+    }, account('testnet'))).rejects.toThrow('binance-order-not-filled');
+    expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(true);
   });
 
   it('uses the live base URL and a custom credential prefix', async () => {

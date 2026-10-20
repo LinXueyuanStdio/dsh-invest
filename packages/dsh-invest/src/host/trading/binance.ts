@@ -196,6 +196,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
   return {
     id: 'binance',
     modes: ['testnet', 'live'],
+    orderTypes: ['limit', 'market'],
     credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
@@ -206,22 +207,31 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const symbol = binanceSymbol(intent.instrumentId);
       const filters = await filtersFor(account, symbol);
-      if (intent.type === 'market') throw new Error('binance-market-not-implemented');
       const quantity = formatStep(intent.qty, filters.stepSize);
-      const price = formatStep(orderPrice(intent), filters.tickSize);
+      const referencePrice = orderPrice(intent);
+      const price = formatStep(referencePrice, filters.tickSize);
       if (Number(quantity) <= 0) throw new Error('binance-order-too-small');
       if (filters.minQty !== undefined && Number(quantity) < filters.minQty) throw new Error('binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw new Error('binance-order-too-small');
-      const body = await request(account, 'POST', '/api/v3/order', {
-        symbol,
-        side: intent.side.toUpperCase(),
-        type: 'LIMIT',
-        timeInForce: 'GTC',
-        quantity,
-        price,
-        newClientOrderId: intent.clientOrderId,
-        newOrderRespType: 'FULL',
-      }, credentials);
+      const body = await request(account, 'POST', '/api/v3/order', intent.type === 'market'
+        ? {
+          symbol,
+          side: intent.side.toUpperCase(),
+          type: 'MARKET',
+          quantity,
+          newClientOrderId: intent.clientOrderId,
+          newOrderRespType: 'FULL',
+        }
+        : {
+          symbol,
+          side: intent.side.toUpperCase(),
+          type: 'LIMIT',
+          timeInForce: 'GTC',
+          quantity,
+          price,
+          newClientOrderId: intent.clientOrderId,
+          newOrderRespType: 'FULL',
+        }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = numberField(record, 'executedQty') ?? 0;
       const status = typeof record['status'] === 'string' ? record['status'] : '';
@@ -238,7 +248,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         }
       }
       if (qty <= 0) throw new Error('binance-order-not-filled');
-      const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * orderPrice(intent);
+      const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * referencePrice;
       const fillPrice = quote / qty;
       const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
       let feeNotional = 0;
