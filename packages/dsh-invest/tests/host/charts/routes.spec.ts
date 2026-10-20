@@ -282,3 +282,110 @@ describe('方法门与信封', () => {
     expect(body.code).toBe('unknown-chart');
   });
 });
+
+describe('PATCH /charts/:slug（改名）', () => {
+  test('200 { name }，目录不变', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const res = await invoke(handlerFor(store), {
+      method: 'PATCH',
+      url: `${ROUTE_PREFIX}/charts/${slug}`,
+      chunks: [JSON.stringify({ name: 'BTC Spot' })],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ name: 'BTC Spot' });
+    const list = await store.list();
+    expect(list.charts.map((chart) => chart.slug)).toContain(slug);
+    expect(list.charts.find((chart) => chart.slug === slug)?.name).toBe('BTC Spot');
+  });
+
+  test('空名字 / 非字符串 → 400', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    for (const name of ['   ', 7]) {
+      const res = await invoke(handlerFor(store), {
+        method: 'PATCH', url: `${ROUTE_PREFIX}/charts/${slug}`, chunks: [JSON.stringify({ name })],
+      });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  test('未知 slug → 404', async () => {
+    const res = await invoke(handlerFor(await readyStore()), {
+      method: 'PATCH', url: `${ROUTE_PREFIX}/charts/nope`, chunks: [JSON.stringify({ name: 'x' })],
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('DELETE /charts/:slug', () => {
+  test('200：目录进 .trash，列表里消失', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const res = await invoke(handlerFor(store), { method: 'DELETE', url: `${ROUTE_PREFIX}/charts/${slug}` });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ slug });
+    expect((await store.list()).charts.map((chart) => chart.slug)).not.toContain(slug);
+    const trash = await readdir(join(chartsRoot(dir), '.trash'));
+    expect(trash.some((name) => name.startsWith(`${slug}-`))).toBe(true);
+  });
+
+  test('未知 slug → 404', async () => {
+    const res = await invoke(handlerFor(await readyStore()), { method: 'DELETE', url: `${ROUTE_PREFIX}/charts/nope` });
+    expect(res.statusCode).toBe(404);
+  });
+
+  test('同名前缀不算：删 btc 不动 btc-2', async () => {
+    const store = await readyStore();
+    await store.create({ name: 'btc' });
+    await store.create({ name: 'btc-2' });
+    const res = await invoke(handlerFor(store), { method: 'DELETE', url: `${ROUTE_PREFIX}/charts/btc` });
+    expect(res.statusCode).toBe(200);
+    expect((await store.list()).charts.map((chart) => chart.slug)).toContain('btc-2');
+  });
+});
+
+describe('PUT /charts/active', () => {
+  test('写 open/active 并回读一致', async () => {
+    const store = await readyStore();
+    const first = await firstSlug(store);
+    const res = await invoke(handlerFor(store), {
+      method: 'PUT',
+      url: `${ROUTE_PREFIX}/charts/active`,
+      chunks: [JSON.stringify({ active: first, open: [first] })],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ schemaVersion: 1, open: [first], active: first });
+    expect((await store.list()).active).toBe(first);
+  });
+
+  test('active 不在 open 里 → 400 bad-args', async () => {
+    const store = await readyStore();
+    const first = await firstSlug(store);
+    const res = await invoke(handlerFor(store), {
+      method: 'PUT',
+      url: `${ROUTE_PREFIX}/charts/active`,
+      chunks: [JSON.stringify({ active: 'ghost', open: [first] })],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'bad-args' });
+  });
+
+  test('open 里的未知 slug 被丢掉（不是 400）', async () => {
+    const store = await readyStore();
+    const first = await firstSlug(store);
+    const res = await invoke(handlerFor(store), {
+      method: 'PUT',
+      url: `${ROUTE_PREFIX}/charts/active`,
+      chunks: [JSON.stringify({ active: first, open: [first, 'ghost'] })],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ schemaVersion: 1, open: [first], active: first });
+  });
+
+  test('路由顺序：/charts/active 不会被当成一张叫 active 的图', async () => {
+    const res = await invoke(handlerFor(await readyStore()), { method: 'GET', url: `${ROUTE_PREFIX}/charts/active` });
+    expect(res.statusCode).toBe(405);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'method-not-allowed' });
+  });
+});
