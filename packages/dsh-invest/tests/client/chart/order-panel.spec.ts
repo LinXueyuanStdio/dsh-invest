@@ -1724,3 +1724,35 @@ it('cancels the first leg when the second protective order fails', async () => {
   expect(calls).toContain('cancelProtective');
   expect(body.textContent).toContain('second leg failed');
 });
+
+it('falls back to the chart provider for a last price', async () => {
+  const ctx = fakeContext();
+  (ctx.chart as unknown as { data: unknown }).data = {
+    resolve: () => null,
+    providerInstance: () => ({ getBars: async () => [{ close: 123 }] }),
+  };
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  expect((body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('tolerates a chart provider that cannot serve bars', async () => {
+  const ctx = fakeContext();
+  (ctx.chart as unknown as { data: unknown }).data = {
+    resolve: () => null,
+    providerInstance: () => ({ getBars: async () => { throw new Error('offline'); } }),
+  };
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  expect((body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement).disabled).toBe(true);
+});

@@ -303,6 +303,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   let timer: ReturnType<typeof setInterval> | undefined;
   let chartDisposers: Array<() => void> = [];
   let chartSource: { readonly market?: { readonly symbol?: string } } | undefined;
+  let lastPriceLookup: Promise<void> | undefined;
   let accountSignature = '';
 
   const root = el('div', 'dsh-invest-order');
@@ -631,6 +632,57 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     return (executor?.orderTypes ?? ['limit']).includes('market');
   }
 
+  /** 缓存键不一致时,直接问图表注册的 provider 要最近两根 bar。 */
+  function ensureLastPrice(): void {
+    if (lastPrice !== undefined || lastPriceLookup !== undefined) return;
+    lastPriceLookup = (async () => {
+      try {
+        const chart = ctx.chart as {
+          data?: {
+            resolve?(symbol: string): { readonly provider: string; readonly ticker: string } | null;
+            providerInstance?(name: string): { getBars?(ticker: string, timeframe: string, range: { limit?: number }): Promise<readonly { readonly close?: number }[]> } | undefined;
+          };
+        } | undefined;
+        const data = chart?.data;
+        if (data?.resolve === undefined || data.providerInstance === undefined) return;
+        const marketSymbol = chartSource?.market?.symbol;
+        const symbols = [currentSymbol, marketSymbol, ctx.symbol, instrumentId.replace(/\//g, ''), instrumentId]
+          .filter((symbol): symbol is string => typeof symbol === 'string' && symbol !== '');
+        const ticker = instrumentId.replace(/\//g, '');
+        const providerNames = [...new Set(['binance', venueOfSymbol(currentSymbol), 'coinbase', 'hyperliquid'])];
+        const attempts: Array<{ provider: string; ticker: string }> = [];
+        for (const symbol of symbols) {
+          const resolved = data.resolve(symbol);
+          if (resolved !== null) attempts.push({ provider: resolved.provider, ticker: resolved.ticker });
+        }
+        for (const providerName of providerNames) attempts.push({ provider: providerName, ticker });
+        for (const attempt of attempts) {
+          const provider = data.providerInstance(attempt.provider);
+          if (provider?.getBars === undefined) continue;
+          for (const timeframe of timeframeCandidates(ctx.timeframe)) {
+            try {
+              const bars = await provider.getBars(attempt.ticker, timeframe, { limit: 2 });
+              const close = bars[bars.length - 1]?.close;
+              if (typeof close === 'number' && Number.isFinite(close) && close > 0) {
+                if (!destroyed) {
+                  lastPrice = close;
+                  paint();
+                }
+                return;
+              }
+            } catch {
+              // 这个 provider/timeframe 写法可能不被宿主接受,试下一个。
+            }
+          }
+        }
+      } catch {
+        // 图表/数据源还没就绪;下一次 paint 会再试。
+      } finally {
+        lastPriceLookup = undefined;
+      }
+    })();
+  }
+
   /** 当前标的的持仓数量。 */
   function positionQtyOf(): number {
     return positions.find((position) => position.instrumentId === instrumentId)?.qty ?? 0;
@@ -734,17 +786,26 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     return orderType === 'market' ? (lastPrice ?? Number.NaN) : Number(price);
   }
 
+  /** Vela 的 bar 缓存可能用 `60`,widget 上下文可能给 `1h`;两种都试。 */
+  function timeframeCandidates(value: string): readonly string[] {
+    const minute: Record<string, string> = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '1d': 'D', '1w': 'W' };
+    const inverse = Object.entries(minute).find(([, key]) => key === value)?.[0];
+    return [...new Set([value, minute[value], inverse].filter((item): item is string => item !== undefined && item !== ''))];
+  }
+
   /** 初次加载没有 bar 事件时,从共享 bar 缓存补一个最新价。 */
   function readChartLastPrice(): number | undefined {
     try {
       const chart = ctx.chart as { data?: { resolve?(symbol: string): { readonly provider: string; readonly ticker: string } | null } } | undefined;
       const resolve = chart?.data?.resolve?.bind(chart.data);
       const marketSymbol = chartSource?.market?.symbol;
-      const symbols = [currentSymbol, marketSymbol, ctx.symbol]
+      const symbols = [currentSymbol, marketSymbol, ctx.symbol, instrumentId.replace(/\//g, ''), instrumentId]
         .filter((symbol): symbol is string => typeof symbol === 'string' && symbol !== '');
       for (const symbol of symbols) {
-        const close = barCloseFrom(resolve, symbol, ctx.timeframe, (key) => sharedBarStore.get(key));
-        if (close !== undefined) return close;
+        for (const timeframe of timeframeCandidates(ctx.timeframe)) {
+          const close = barCloseFrom(resolve, symbol, timeframe, (key) => sharedBarStore.get(key));
+          if (close !== undefined) return close;
+        }
       }
       return undefined;
     } catch {
@@ -1063,6 +1124,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   function paint(): void {
     refreshSymbol();
     if (lastPrice === undefined) lastPrice = readChartLastPrice();
+    if (lastPrice === undefined) void ensureLastPrice();
     symbolEl.textContent = instrumentId === '' ? currentSymbol : instrumentId;
     const venue = venueOfSymbol(currentSymbol).toUpperCase();
     venueEl.textContent = venue === '' ? '' : `${venue} · ${text('现货', 'Spot')}`;
@@ -1415,12 +1477,14 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       : (typeof market === 'string' ? market : '');
     if (next === '' || next === currentSymbol) return;
     closeAdvanced();
+    const nextInstrument = instrumentOfSymbol(next);
+    const sameInstrument = nextInstrument === instrumentId;
     currentSymbol = next;
-    instrumentId = instrumentOfSymbol(next);
+    instrumentId = nextInstrument;
     price = '';
     amount = '';
     priceDirty = false;
-    lastPrice = undefined;
+    if (!sameInstrument) lastPrice = undefined;
     pending = undefined;
     confirming = false;
     resetOptions();
@@ -1449,12 +1513,14 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     chartSource = source;
     const marketSymbol = source.market?.symbol;
     if (typeof marketSymbol === 'string' && marketSymbol !== '' && marketSymbol !== currentSymbol) {
+      const nextInstrument = instrumentOfSymbol(marketSymbol);
+      const sameInstrument = nextInstrument === instrumentId;
       currentSymbol = marketSymbol;
-      instrumentId = instrumentOfSymbol(marketSymbol);
+      instrumentId = nextInstrument;
       price = '';
       amount = '';
       priceDirty = false;
-      lastPrice = undefined;
+      if (!sameInstrument) lastPrice = undefined;
       resetOptions();
     }
     chartDisposers.push(source.on('bar', (payload) => {
@@ -1469,12 +1535,14 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       const fallback = ctx.symbol !== '' ? ctx.symbol : (source.market?.symbol ?? '');
       const symbol = typeof next === 'string' && next !== '' ? next : fallback;
       if (symbol === currentSymbol) return;
+      const nextInstrument = instrumentOfSymbol(symbol);
+      const sameInstrument = nextInstrument === instrumentId;
       currentSymbol = symbol;
-      instrumentId = instrumentOfSymbol(symbol);
+      instrumentId = nextInstrument;
       price = '';
       amount = '';
       priceDirty = false;
-      lastPrice = undefined;
+      if (!sameInstrument) lastPrice = undefined;
       pending = undefined;
       confirming = false;
       notice = undefined;
