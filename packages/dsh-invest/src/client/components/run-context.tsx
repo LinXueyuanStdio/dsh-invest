@@ -61,6 +61,8 @@ export function RunContext({ t, run, account, path, startedAt }: RunContextProps
             <StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} />
             <span className="dsh-invest-run-tag">{t(run.riskMode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous')}</span>
             <span className="dsh-invest-run-tag">{t(`trading.mode.${run.executionMode}`)}</span>
+            {/* 回测 Run 的执行模式仍是账户模式(paper),不加这一条会被读成「实盘跑过」。 */}
+            {run.kind === 'backtest' ? <span className="dsh-invest-run-tag" data-tag="backtest">{t('trading.run.backtest.tag')}</span> : null}
           </div>
           <div className="dsh-invest-run-meta">
             {path === undefined ? null : <span className="dsh-invest-run-path">{path}</span>}

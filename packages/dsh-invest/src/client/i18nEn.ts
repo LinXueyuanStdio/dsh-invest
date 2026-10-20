@@ -665,7 +665,7 @@ export const DICT_EN = {
   'trading.run.mode.live': 'Live / paper',
   'trading.run.mode.backtest': 'Historical backtest',
   'trading.run.mode.liveHint': 'Create and start a run on the current account.',
-  'trading.run.mode.backtestHint': 'Replay local bars once; the result is not persisted.',
+  'trading.run.mode.backtestHint': 'Replay local bars once and save the result as a run.',
   'trading.run.starting': 'Starting…',
   'trading.run.empty': 'The strategy has no execution account yet.',
   'trading.run.checks': 'Strategy checks',
@@ -676,6 +676,9 @@ export const DICT_EN = {
   'trading.run.slippage': 'Slippage model',
   'trading.run.engineNote': 'Fees and slippage come from the engine that covers every source, computed from local data.',
   'trading.run.openCreated': 'Open created run',
+  'trading.run.backtest.tag': 'Backtest',
+  'trading.run.backtest.result': 'Backtest result',
+  'trading.run.backtest.finished': 'Backtest finished: start, pause, stop and manual orders do not apply.',
 
   'trading.wizard.title': 'Create trading strategy',
   'trading.wizard.close': 'Close create wizard',

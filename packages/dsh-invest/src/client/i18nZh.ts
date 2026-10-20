@@ -661,7 +661,7 @@ export const DICT_ZH = {
   'trading.run.mode.live': '实时 / 模拟盘',
   'trading.run.mode.backtest': '历史回测',
   'trading.run.mode.liveHint': '在当前账户创建并启动一条 Run。',
-  'trading.run.mode.backtestHint': '用本地历史 K 线算一遍,结果不持久化。',
+  'trading.run.mode.backtestHint': '用本地历史 K 线算一遍并保存成一条 Run。',
   'trading.run.starting': '启动中…',
   'trading.run.empty': '策略还没有可执行账户。',
   'trading.run.checks': '策略配置校验',
@@ -672,6 +672,9 @@ export const DICT_ZH = {
   'trading.run.slippage': '滑点模型',
   'trading.run.engineNote': '费用与滑点由覆盖全部数据源的引擎从本地数据估算。',
   'trading.run.openCreated': '打开已创建的 Run',
+  'trading.run.backtest.tag': '回测',
+  'trading.run.backtest.result': '回测结果',
+  'trading.run.backtest.finished': '回测已完成:启动、暂停、停止与手工下单都不适用。',
 
   'trading.wizard.title': '创建交易策略',
   'trading.wizard.close': '关闭创建向导',

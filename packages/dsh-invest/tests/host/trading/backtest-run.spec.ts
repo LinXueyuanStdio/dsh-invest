@@ -1,0 +1,243 @@
+/**
+ * 回测落 Run:一次回测生成一条 `kind: 'backtest'` 的 Run,结果写进 `result.json`。
+ *
+ * 这里同时钉三件事:
+ * 1. schema 对缺省的 `kind` 仍解析成 `live`(旧数据继续有效);
+ * 2. runtime 的 `createBacktestRun` 不启动 Run、不经过执行器,只落盘;
+ * 3. 路由的输入校验与状态码,以及 slug-taken 这类 409。
+ *
+ * @module tests/host/trading/backtest-run
+ */
+
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from '../../../src/host/backtest/engines.ts';
+import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
+import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import type { BacktestRunResult } from '../../../src/shared/backtest/engines.ts';
+import {
+  DEFAULT_RISK_LIMITS,
+  parseAccount,
+  parsePortfolio,
+  parseRun,
+} from '../../../src/shared/trading/index.ts';
+
+let root = '';
+let runtime: TradingRuntime;
+
+const BARS = [
+  { time: 1, open: 100, high: 110, low: 90, close: 105 },
+  { time: 2, open: 105, high: 115, low: 100, close: 110 },
+];
+
+const RESULT: BacktestRunResult = {
+  engineId: 'builtin:simple',
+  initialCash: 10_000,
+  finalEquity: 10_967.05,
+  pnl: 967.05,
+  pnlPct: 9.6705,
+  maxDrawdownPct: 1.23,
+  trades: [
+    { side: 'buy', time: 1, price: 100.05, qty: 99.85, fee: 1 },
+    { side: 'sell', time: 2, price: 109.94, qty: 99.85, fee: 1 },
+  ],
+  cost: { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 },
+};
+
+const RUN_BODY = {
+  portfolioId: 'p1',
+  accountId: 'a1',
+  name: 'Backtest run',
+  sources: ['BINANCE'],
+  bars: BARS,
+  initialCash: 10_000,
+};
+
+interface CallResult {
+  status: number;
+  body: any;
+}
+
+/** 与 routes.spec 同形的最小 req/res 替身。 */
+async function call(route: string, options: {
+  method?: string;
+  body?: unknown;
+  rawBody?: string;
+  runtime?: TradingRuntime;
+  backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry;
+} = {}): Promise<CallResult> {
+  const req = {
+    method: options.method ?? 'GET',
+    url: route,
+    _events: new Map<string, (...args: unknown[]) => void>(),
+    on(this: { _events: Map<string, (...args: unknown[]) => void> }, event: string, listener: (...args: unknown[]) => void) {
+      this._events.set(event, listener);
+    },
+    destroy() {},
+  };
+  let status = 0;
+  let text = '';
+  const res = {
+    statusCode: 0,
+    setHeader() {},
+    end(body?: string) { status = res.statusCode; text = body ?? ''; },
+  };
+  const promise = handleTradingRoute(req as never, res as never, route, options.runtime ?? runtime, {
+    ...(options.backtestEngines === undefined ? {} : { backtestEngines: options.backtestEngines }),
+  });
+  if (options.rawBody !== undefined || options.body !== undefined) {
+    req._events.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(options.body)));
+    req._events.get('end')?.();
+  }
+  await promise;
+  return { status: res.statusCode, body: text === '' ? undefined : JSON.parse(text) };
+}
+
+/** 一个已接入 portfolio 的 paper 账户。 */
+async function seed(): Promise<void> {
+  const account = parseAccount({
+    id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', balance: 10_000,
+    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+  });
+  if (!account.ok) throw new Error(account.message);
+  await runtime.createAccount(account.value, 0);
+  const portfolio = parsePortfolio({ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] });
+  if (!portfolio.ok) throw new Error(portfolio.message);
+  await runtime.createPortfolio(portfolio.value, 0);
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-invest-backtest-run-'));
+  runtime = createTradingRuntime({ root, now: () => 1000 });
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+});
+
+describe('backtest runs', () => {
+  it('parses a missing kind as live and keeps an explicit backtest kind', () => {
+    const base = {
+      id: 'r1', slug: 'main-run', name: 'Main', portfolioId: 'p1', accountId: 'a1',
+      executionMode: 'paper', riskMode: 'autonomous',
+    };
+    const legacy = parseRun(base);
+    expect(legacy.ok && legacy.value.kind).toBe('live');
+    const backtest = parseRun({ ...base, kind: 'backtest' });
+    expect(backtest.ok && backtest.value.kind).toBe('backtest');
+    const unknown = parseRun({ ...base, kind: 'paperish' });
+    expect(unknown.ok && unknown.value.kind).toBe('live');
+  });
+
+  it('creates a stopped backtest run and persists the result and checkpoint', async () => {
+    await seed();
+    const { run, result } = await runtime.createBacktestRun({
+      portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', dataProviderId: 'BINANCE', bars: BARS, result: RESULT,
+    });
+    expect(result).toEqual(RESULT);
+    expect(run).toMatchObject({ kind: 'backtest', status: 'stopped', accountId: 'a1', portfolioId: 'p1' });
+    expect(run.startedAt).toBeUndefined();
+    expect(runtime.status(run.id).kind).toBe('backtest');
+
+    const report = await runtime.readSnapshot(run.id, 'result.json') as Record<string, any>;
+    expect(report).toMatchObject({
+      kind: 'backtest', engineId: 'builtin:simple',
+      data: { providerId: 'BINANCE', from: 1, to: 2 },
+      metrics: {
+        startingEquity: 10_000, equity: 10_967.05, pnl: 967.05,
+        returnPct: 9.6705, maxDrawdownPct: 1.23, trades: 2, fees: 2,
+      },
+    });
+    const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json');
+    expect(checkpoint).toMatchObject({ kind: 'backtest', status: 'stopped' });
+
+    // 「不启动」是硬要求:没有 startedAt/run.started,也没有订单门。
+    const audit = await runtime.readJournal(run.id, 'audit');
+    expect(audit.records.map((record) => record.type)).toEqual(['run.created']);
+    await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, basis: '', type: 'limit', limitPrice: 100 },
+    })).resolves.toMatchObject({ ok: false, code: 'run-not-running' });
+
+    const files = (await runtime.listRunFiles(run.id)).map((file) => file.name);
+    expect(files).toContain('result.json');
+    expect(files).toContain('checkpoint.json');
+  });
+
+  it('persists a backtest through the route under runs/<slug>/<run>', async () => {
+    await seed();
+    await runtime.createRun({ portfolioId: 'p1', accountId: 'a1', name: 'Live run' });
+    const registry = createBacktestEngineRegistry();
+    registry.register(createBuiltinBacktestEngine());
+
+    const created = await call('/trading/backtest/runs', { method: 'POST', backtestEngines: registry, body: RUN_BODY });
+    expect(created.status).toBe(200);
+    expect(created.body.run).toMatchObject({ kind: 'backtest', status: 'stopped', slug: 'backtest-run' });
+    expect(created.body.result).toMatchObject({ engineId: 'builtin:simple', initialCash: 10_000 });
+
+    // 目录名用 portfolio.slug,不是 portfolioId(runtime 的路径约定)。
+    const onDisk = JSON.parse(await readFile(join(root, 'runs', 'main', 'backtest-run', 'result.json'), 'utf8')) as Record<string, any>;
+    expect(onDisk.runId).toBe(created.body.run.id);
+    expect(onDisk.metrics.pnl).toBeCloseTo(967.05, 2);
+    expect(onDisk.metrics.trades).toBe(2);
+
+    // Run 页读的就是这条 report。
+    const report = await call(`/trading/runs/${created.body.run.id}/report`);
+    expect(report.status).toBe(200);
+    expect(report.body.report.metrics.equity).toBeCloseTo(onDisk.metrics.equity, 6);
+
+    // 同名的第二回测撞 slug;这不影响第一条。
+    await expect(call('/trading/backtest/runs', { method: 'POST', backtestEngines: registry, body: RUN_BODY }))
+      .resolves.toMatchObject({ status: 409, body: { code: 'slug-taken' } });
+  });
+
+  it('rejects malformed body, coverage and ownership mistakes', async () => {
+    await seed();
+    const registry = createBacktestEngineRegistry();
+    registry.register(createBuiltinBacktestEngine());
+    const withEngine = { method: 'POST' as const, backtestEngines: registry };
+
+    await expect(call('/trading/backtest/runs', { method: 'GET', backtestEngines: registry })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/backtest/runs', { method: 'POST' })).resolves.toMatchObject({ status: 503 });
+    await expect(call('/trading/backtest/runs', { ...withEngine, rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: [] })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, sources: [] } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, bars: BARS.slice(0, 1) } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, initialCash: 0 } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, sources: ['NASDAQ'] } })).resolves.toMatchObject({ status: 404, body: { code: 'engine-not-found' } });
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, portfolioId: 'missing' } })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, accountId: 'missing' } })).resolves.toMatchObject({ status: 404 });
+
+    // 账户不属于这个 portfolio:400(bad request),而不是 500。
+    const outsider = parseAccount({
+      id: 'a2', label: 'Outsider', executorId: 'paper', mode: 'paper', balance: 10_000,
+      limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+    });
+    if (!outsider.ok) throw new Error(outsider.message);
+    await runtime.createAccount(outsider.value, 1);
+    await expect(call('/trading/backtest/runs', { ...withEngine, body: { ...RUN_BODY, accountId: 'a2' } }))
+      .resolves.toMatchObject({ status: 400, body: { code: 'account-not-in-portfolio' } });
+  });
+
+  it('recovers a backtest run by kind and keeps an old checkpoint live', async () => {
+    await seed();
+    const created = await runtime.createBacktestRun({
+      portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', bars: BARS, result: RESULT,
+    });
+    // 手写一份没有 kind 的旧 checkpoint:旧数据必须解析成 live。
+    await mkdir(join(root, 'runs', 'main', 'legacy'), { recursive: true });
+    await writeFile(join(root, 'runs', 'main', 'legacy', 'checkpoint.json'), `${JSON.stringify({
+      schemaVersion: 1, runId: 'run_legacy', slug: 'legacy', name: 'Legacy', portfolioId: 'p1',
+      accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'stopped', riskMode: 'autonomous',
+      riskPolicies: [], createdAt: 500, lastSeq: {},
+    }, null, 2)}\n`);
+
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.status(created.run.id)).toMatchObject({ kind: 'backtest', status: 'stopped' });
+    expect(next.status('run_legacy')).toMatchObject({ kind: 'live', status: 'stopped' });
+  });
+});

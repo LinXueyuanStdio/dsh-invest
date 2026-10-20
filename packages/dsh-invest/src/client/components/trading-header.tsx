@@ -133,7 +133,8 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
         {view.kind === 'run' ? (
           <>
             <button type="button" className="dsh-invest-workspace-action" data-testid="trading-activity" onClick={() => { onAction('activity'); }}>{t('trading.activity')}</button>
-            <button ref={manualOrderButtonRef} type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" aria-haspopup="dialog" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
+            {/* 回测 Run 没有订单门:手工下单入口留着只会点出一个不该存在的动作。 */}
+            {run?.kind === 'backtest' ? null : <button ref={manualOrderButtonRef} type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" aria-haspopup="dialog" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>}
           </>
         ) : null}
       </div>
