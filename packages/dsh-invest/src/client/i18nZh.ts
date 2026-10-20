@@ -480,6 +480,11 @@ export const DICT_ZH = {
 
   'trading.positions': '持仓',
   'trading.positions.empty': '这个账户没有持仓。',
+  'trading.positions.closeAll': '全部平仓',
+  'trading.positions.closeAllConfirm': '确认全部平仓',
+  'trading.positions.closeAllNote': '会对每个持仓提交一笔只减仓市价单；已提交的订单不能撤回。',
+  'trading.positions.closeAllDone': '全部平仓已提交。',
+  'trading.positions.closeAllPending': '平仓单已提交,等待你逐笔批准。',
 
   'trading.error.accountNotInPortfolio': '这个账户不在该 Portfolio 里。',
   'trading.error.accountNotFound': '找不到这个账户。',

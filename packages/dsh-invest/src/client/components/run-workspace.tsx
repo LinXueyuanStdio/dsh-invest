@@ -516,6 +516,11 @@ function pendingPostOf(pending: { approval: PendingApproval; order: PlaceOrderIn
 
 /** 手动下单成功 → feed 顶部一条「你」的决策(输入 38)。 */
 function manualPostOf(order: PlaceOrderInput, t: Translate, at: number, key: string): FeedPost {
+  /*
+   * 市价单没有限价,它的价格就是提交时的参考价(一键平仓用的是持仓的标记价)。
+   * 只读 limitPrice 会让这类帖子的价格一格永远画 `—`。
+   */
+  const price = order.type === 'market' ? order.referencePrice : order.limitPrice;
   return {
     key,
     at,
@@ -529,7 +534,7 @@ function manualPostOf(order: PlaceOrderInput, t: Translate, at: number, key: str
       side: order.side,
       instrument: order.instrumentId,
       status: t('trading.feed.status.submitted'),
-      rows: orderRows(order.qty, order.limitPrice, t),
+      rows: orderRows(order.qty, price, t),
     },
   };
 }
@@ -615,6 +620,9 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [factsNonce, setFactsNonce] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
   const [confirmingUnknown, setConfirmingUnknown] = useState(false);
+  /** 一键平仓是破坏性动作:第一次点只是把它变成确认态。 */
+  const [confirmingCloseAll, setConfirmingCloseAll] = useState(false);
+  const [closingAll, setClosingAll] = useState(false);
 
   /*
    * 关闭回调保持稳定:抽屉的 Esc 监听依赖它,页面每渲染一次就换一个函数会让监听
@@ -658,6 +666,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     setManualPosts([]);
     setManualOrderIds([]);
     setRiskAcknowledged(false);
+    setConfirmingCloseAll(false);
   }, [runId]);
 
   useEffect(() => {
@@ -871,6 +880,76 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     }, killed ? 'trading.kill.resetDone' : 'trading.kill.latched');
   }
 
+  /**
+   * 一键平仓:对每个持仓提交一笔**只减仓市价单**。
+   *
+   * 用 `reduceOnly` 而不是普通反手单:风控对只减仓单始终放行(否则触到回撤上限后
+   * 就无法平仓),而反手单会在平掉多头的同一个动作里开出一个空头。市价单的参考价
+   * 取持仓的真实标记价 —— 读不到标记价的持仓在这里不存在(`markPrice` 必有值)。
+   *
+   * 失败不吞:已经提交的那几笔照实计入决策流,错误画在页面上;成功后重读账户事实,
+   * 否则表格里会一直留着刚平掉的仓位。
+   */
+  async function closeAll(): Promise<void> {
+    /* v8 ignore next -- 按钮只在有持仓且 client 存在时渲染。 */
+    if (client === undefined || positions.length === 0) return;
+    setClosingAll(true);
+    setError(undefined);
+    setNotice(undefined);
+    const placedAt = Date.now();
+    const ordered: Array<{ id: string; post?: FeedPost }> = [];
+    let pendingOrder: PlaceOrderInput | undefined;
+    let approval: PendingApproval | undefined;
+    try {
+      for (const [index, position] of positions.entries()) {
+        const qty = Math.abs(position.qty);
+        if (!(qty > 0)) continue;
+        const clientOrderId = `close_${placedAt.toString(36)}_${index}_${Math.random().toString(36).slice(2, 6)}`;
+        const order: PlaceOrderInput = {
+          runId,
+          instrumentId: position.instrumentId,
+          // 多头卖出、空头买回;两边都带 reduceOnly。
+          side: position.qty > 0 ? 'sell' : 'buy',
+          type: 'market',
+          qty,
+          referencePrice: position.markPrice,
+          reduceOnly: true,
+          clientOrderId,
+        };
+        const result = await client.placeOrder(order) as { approval?: PendingApproval };
+        if (result.approval === undefined) ordered.push({ id: clientOrderId, post: manualPostOf(order, t, placedAt, `manual-${clientOrderId}`) });
+        else {
+          ordered.push({ id: clientOrderId });
+          // 卡片只放第一张待审批;其余的在工作区的收件箱里。
+          if (approval === undefined) { approval = result.approval; pendingOrder = order; }
+        }
+      }
+      const ids = ordered.map((entry) => entry.id);
+      const posts = ordered.flatMap((entry) => entry.post === undefined ? [] : [entry.post]);
+      setManualOrderIds((current) => [...current, ...ids]);
+      if (posts.length > 0) setManualPosts((current) => [...posts, ...current]);
+      if (approval !== undefined && pendingOrder !== undefined) setPending({ approval, order: pendingOrder });
+      setNotice(t(approval === undefined ? 'trading.positions.closeAllDone' : 'trading.positions.closeAllPending'));
+      await load();
+      setFactsNonce((value) => value + 1);
+    } catch (caught) {
+      /*
+       * 第 N 笔失败时,前 N-1 笔已经真的提交了:把它们的「你」的帖子与手动标记补上,
+       * 否则日志里会有几笔无人认领的订单。
+       */
+      const ids = ordered.map((entry) => entry.id);
+      const posts = ordered.flatMap((entry) => entry.post === undefined ? [] : [entry.post]);
+      setManualOrderIds((current) => [...current, ...ids]);
+      if (posts.length > 0) setManualPosts((current) => [...posts, ...current]);
+      setError(messageOf(caught, t));
+      // 部分成交也要让表格回到真实状态。
+      setFactsNonce((value) => value + 1);
+    } finally {
+      setClosingAll(false);
+      setConfirmingCloseAll(false);
+    }
+  }
+
   const resolvedUnknown = new Set(transactions.filter((record) => record['type'] === 'order-resolved' && typeof record['clientOrderId'] === 'string').map((record) => record['clientOrderId'] as string));
   const unknownOrder = transactions.find((record) => {
     if (record['type'] !== 'order-unknown') return false;
@@ -1042,7 +1121,33 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   <h3>{t('trading.positions')}</h3>
                   {/* 读失败时计数也是「不知道」,不能画成 0 条持仓。 */}
                   <span className="dsh-invest-run-card-count">{factsError === undefined ? positions.length : MISSING}</span>
+                  {positions.length === 0 ? null : (
+                    <div className="dsh-invest-run-card-actions">
+                      {/*
+                        * 平仓是不可逆动作:第一次点只变成确认态,第二次才提交。运行中
+                        * 才可平(暂停/停止时下单会被订单门拒绝,画一个能点的按钮只会
+                        * 点出一条错误)。
+                        */}
+                      <button
+                        type="button"
+                        data-testid="positions-close-all"
+                        className={confirmingCloseAll ? 'is-danger' : undefined}
+                        disabled={busy || closingAll || run.status !== 'running'}
+                        title={run.status === 'running' ? t('trading.positions.closeAll') : t('trading.run.notRunning')}
+                        onClick={() => {
+                          if (!confirmingCloseAll) { setConfirmingCloseAll(true); return; }
+                          void closeAll();
+                        }}
+                      >
+                        {t(confirmingCloseAll ? 'trading.positions.closeAllConfirm' : 'trading.positions.closeAll')}
+                      </button>
+                      {confirmingCloseAll ? (
+                        <button type="button" data-testid="positions-close-all-cancel" disabled={closingAll} onClick={() => { setConfirmingCloseAll(false); }}>{t('trading.order.drawerCancel')}</button>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
+                {confirmingCloseAll ? <p className="dsh-invest-trade-muted" data-testid="positions-close-all-note">{t('trading.positions.closeAllNote')}</p> : null}
                 {/*
                   * 七列都 nowrap,窄侧栏里必须让表格自己横向滚动,否则会把卡片撑破
                   * 或把数字裁掉(设计稿的 table-wrap 是同一个处理)。
