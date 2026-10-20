@@ -36,7 +36,7 @@ import { createCollectionStore, type CollectionStore } from './collection-store.
 import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
-import { summarizeRun } from './run-summaries.ts';
+import { readRunSummary } from './run-summaries.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
@@ -85,7 +85,7 @@ export interface TradingRuntime {
   readJournal(runId: string, kind: JournalKind, fromSeq?: number, limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
   readSnapshot(runId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
   readLog(runId: string): Promise<string>;
-  /** 一次读多格 Run 的列表指标；未知 id 不进结果（界面据此显示 `—`）。 */
+  /** 一次读多格 Run 的列表指标；未知 id 与单格损坏的 Run 不进结果（界面据此显示 `—`）。 */
   summarizeRuns(ids: readonly string[]): Promise<Record<string, RunSummary>>;
   recover(): Promise<void>;
   emitSignal(signal: Signal): Promise<AdmissionAck>;
@@ -741,11 +741,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const run = runs.get(id);
         if (run === undefined) continue;
         const journal = journalOf(run);
-        const [result, transactions] = await Promise.all([
-          journal.readSnapshot('result.json'),
-          journal.read('transactions'),
-        ]);
-        summaries[run.id] = summarizeRun({ run, result, transactions: transactions.records, now: now() });
+        const summary = await readRunSummary({
+          run,
+          now: now(),
+          readResult: () => journal.readSnapshot('result.json'),
+          readTransactions: async () => (await journal.read('transactions')).records,
+        });
+        if (summary !== undefined) summaries[run.id] = summary;
       }
       return summaries;
     },
