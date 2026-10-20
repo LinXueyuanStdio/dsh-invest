@@ -1,15 +1,17 @@
 /**
- * 创建策略向导:五个步骤把「策略从哪来」问清楚,再落成 Portfolio + strategy.md。
+ * 创建策略向导:五个步骤把「策略从哪来」问清楚,再落成 Strategy + strategy.md。
  *
  * 两个决定值得写在这里:
  *
  * 1. **先读一次 state 只为 baseRevision。** 组件的入参是账户与数据源(它们来自页面
- *    已经读到的那份 state),但 create 需要 portfolios 的 revision;props 里没有它,
+ *    已经读到的那份 state),但 create 需要 strategies 的 revision;props 里没有它,
  *    也不该为了它把整个 state 塞进来。host 的 revision 是单写者账本,读一次比沿用
  *    一个可能过期的数字诚实。
- * 2. **文档写入失败必须回滚,且回滚失败要明说。** `createPortfolio` 已经落盘(还会
+ * 2. **文档写入失败必须回滚,且回滚失败要明说。** `createStrategy` 已经落盘(还会
  *    建一份默认 strategy.md),只把错误画出来会让用户以为什么都没发生。没有删除
- *    接口或删除失败时,提示里必须保留「这个 Portfolio 还在」,不能声称已回滚。
+ *    接口或删除失败时,提示里必须保留「这个策略还在」,不能声称已回滚。
+ * 3. **向导不绑账户。** 账户是执行层的资金边界,不是策略的属性(18 §2.3);
+ *    策略级上限只是「最多允许做多大」,它的外包络在创建 Run 时按账户合成。
  *
  * @module dsh-invest/client/components/strategy-wizard
  */
@@ -17,14 +19,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { X } from 'lucide-react';
-import {
-  DEFAULT_RISK_LIMITS,
-  normalizeRiskLimits,
-  slugOf,
-  stricterLimits,
-  type RiskLimits,
-  type TradingAccount,
-} from '../../shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, slugOf } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import type { StrategyView } from '../trading-workspace.ts';
@@ -35,9 +30,7 @@ import { formatMoney } from '../trading-format.ts';
 export interface StrategyWizardProps {
   readonly t: Translate;
   readonly api: TradingApi;
-  /** 可加入策略的账户;缺省时空态明说,不阻塞创建。 */
-  readonly accounts: readonly TradingAccount[];
-  /** 可用的数据源 id;缺省时空态明说,仍允许创建只有账户的策略。 */
+  /** 可用的数据源 id;缺省时空态明说,仍允许创建不声明数据源的策略。 */
   readonly sources: readonly string[];
   /** 数据源 id → 人能读的名字;缺失时界面退回 id。 */
   readonly sourceLabels?: Readonly<Record<string, string>>;
@@ -52,7 +45,7 @@ export interface StrategyWizardProps {
   readonly onOpenSettings?: (tab: 'data' | 'trading') => void;
   /** 关闭(取消创建)。已填内容由调用前的放弃确认保护。 */
   readonly onClose: () => void;
-  /** 成功创建后调用,参数是新 Portfolio 的 id(等于 slug)。 */
+  /** 成功创建后调用,参数是新 Strategy 的 id(等于 slug)。 */
   readonly onCreated: (strategyId: string) => void;
 }
 
@@ -65,7 +58,7 @@ const STEP_KEYS = [
   'trading.wizard.step.confirm',
 ] as const;
 
-/** host 的 portfolio.slug 规则(shared/schema.ts);向导先按它挡一次。 */
+/** host 的 strategy.slug 规则(shared/schema.ts);向导先按它挡一次。 */
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{2,48}$/;
 
 /** 名称 → slug;空结果返回 ''(不抛错,界面要画「还不能继续」而不是崩)。 */
@@ -116,7 +109,7 @@ function stripLeadingH1(markdown: string): string {
  * @param props - 见 {@link StrategyWizardProps}。
  * @returns 对话框。
  */
-export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templates, onOpenSettings, onClose, onCreated }: StrategyWizardProps): ReactElement {
+export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpenSettings, onClose, onCreated }: StrategyWizardProps): ReactElement {
   const [step, setStep] = useState(1);
   const [choice, setChoice] = useState<'template' | 'prompt' | undefined>(undefined);
   const [templateId, setTemplateId] = useState<string | undefined>(undefined);
@@ -125,7 +118,6 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
   const [sourceIds, setSourceIds] = useState<readonly string[]>([]);
-  const [accountIds, setAccountIds] = useState<readonly string[]>([]);
   const [riskMode, setRiskMode] = useState<'human-approval' | 'autonomous'>('human-approval');
   const [maxOrder, setMaxOrder] = useState('1000');
   const [maxDaily, setMaxDaily] = useState('10000');
@@ -188,7 +180,7 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
 
   /** 只要用户动过任何一步就当作有内容:关闭前问一次,避免误点丢掉一整页输入。 */
   const dirty = step > 1 || choice !== undefined || prompt.trim() !== '' || name.trim() !== ''
-    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0 || accountIds.length > 0;
+    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0;
 
   /** 关闭请求:有内容先出确认,没有就直接关。 */
   function requestClose(): void {
@@ -210,13 +202,12 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
     requestClose();
   }
 
-  /** 选中一个已有策略:把数据源/账户/风控一并带过来(模板复制的合同)。 */
+  /** 选中一个已有策略:把数据源/风控一并带过来(模板复制的合同)。 */
   function pickTemplate(item: StrategyView): void {
     setTemplateId(item.id);
     setSourceIds(item.dataProviderIds.filter((id) => sources.includes(id)));
-    setAccountIds(item.accounts.map((account) => account.id).filter((id) => accounts.some((account) => account.id === id)));
-    if (item.portfolio.riskMode !== undefined) setRiskMode(item.portfolio.riskMode);
-    const limits = item.portfolio.riskLimits;
+    if (item.strategy.riskMode !== undefined) setRiskMode(item.strategy.riskMode);
+    const limits = item.strategy.riskLimits;
     if (limits !== undefined) {
       setMaxOrder(String(limits.maxOrderNotional));
       setMaxDaily(String(limits.maxDailyNotional));
@@ -235,7 +226,6 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
     if (choice !== next) {
       setTemplateId(undefined);
       setSourceIds([]);
-      setAccountIds([]);
       setRiskMode('human-approval');
       setMaxOrder('1000');
       setMaxDaily('10000');
@@ -258,18 +248,11 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
     });
   }, [sources]);
 
-  useEffect(() => {
-    setAccountIds((current) => {
-      const next = current.filter((id) => accounts.some((account) => account.id === id));
-      return next.length === current.length ? current : next;
-    });
-  }, [accounts]);
-
   async function create(): Promise<void> {
     if (!canCreate) return;
     const write = api.writeStrategyDocument;
     /*
-     * 先确认能写再创建。反过来的顺序会先落一个 Portfolio,再因为没有 writer 而
+     * 先确认能写再创建。反过来的顺序会先落一个 Strategy,再因为没有 writer 而
      * 回滚 —— 明明可以在一开始就说清楚。
      */
     if (write === undefined) {
@@ -281,13 +264,13 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
     let baseRevision = 0;
     try {
       const current = await api.readState();
-      baseRevision = current.portfolios.revision;
+      baseRevision = current.strategies.revision;
       /*
        * 名字同时是 id 与 slug。host 的 duplicate id 是一条 500 级错误,而且创建
        * 已经发生之后才发现没有意义 —— 这里用刚读到的账本先挡住,错误句直接说
        * 「这个名字已被占用」。
        */
-      if (current.portfolios.items.some((portfolio) => portfolio.id === slug || portfolio.slug === slug)) {
+      if (current.strategies.items.some((strategy) => strategy.id === slug || strategy.slug === slug)) {
         setBusy(false);
         setError(t('trading.error.slugTaken'));
         return;
@@ -299,7 +282,7 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
     }
 
     /*
-     * 模板复制要带上正文:在 create 之前读,读失败就不建 Portfolio —— 反过来的顺序
+     * 模板复制要带上正文:在 create 之前读,读失败就不建 Strategy —— 反过来的顺序
      * 只能回滚,而回滚失败又会留下一个没有策略正文的空壳。
      */
     let body = choice === 'template' ? '' : prompt.trim();
@@ -321,32 +304,25 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
     }
 
     /*
-     * 第 ④ 步只收三项上限;其余字段(持仓、频率、回撤……)跟着**所选账户**走。
-     * 用 DEFAULT_RISK_LIMITS 补齐会让用户设的「单笔 1000」被默认的「持仓 300」
-     * 静默卡住 —— 界面上只看得见 1000。多个账户取最严的一份:策略不能超过任何
-     * 一个被选账户的许可。
+     * 第 ④ 步只收三项;其余字段(持仓、频率、回撤……)取默认值。
+     * 账户的外包络不在这里合成:策略不绑账户,合成发生在创建 Run 时
+     * (`applyStrategyLimits`),用户设的「单笔 1000」不会因为某个账户的默认值
+     * 在向导里就被静默改掉。
      */
-    const selectedLimits = accountIds
-      .map((id) => accounts.find((account) => account.id === id))
-      .filter((account): account is TradingAccount => account !== undefined)
-      .map((account) => normalizeRiskLimits(account.limits));
-    const baseLimits: RiskLimits = selectedLimits.length === 0
-      ? DEFAULT_RISK_LIMITS
-      : selectedLimits.reduce((left, right) => stricterLimits(left, right));
+    const baseLimits = DEFAULT_RISK_LIMITS;
 
     let created = false;
     let revision = baseRevision + 1;
     try {
-      const result = await api.createPortfolio({
+      const result = await api.createStrategy({
         id: slug,
         name: name.trim(),
         slug,
         ...(description.trim() === '' ? {} : { description: description.trim() }),
         ...(tagsOf(tags).length === 0 ? {} : { tags: tagsOf(tags) }),
         sourceIds,
-        accountIds,
         riskMode,
-        // 第 ④ 步收集的硬上限随 Portfolio 落盘;Run 启动时用它做快照。
+        // 第 ④ 步收集的硬上限随 Strategy 落盘;Run 启动时用它做快照。
         riskLimits: {
           ...baseLimits,
           maxOrderNotional: orderLimit,
@@ -368,7 +344,7 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
         setBusy(false);
         return;
       }
-      const remove = api.deletePortfolio;
+      const remove = api.deleteStrategy;
       if (remove === undefined) {
         setError(t('trading.wizard.rollbackUnavailable', { message }));
         setBusy(false);
@@ -502,34 +478,10 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
                   ))}
                 </div>
               )}
-              <div className="dsh-invest-wizard-section-head">
-                <h4>{t('trading.wizard.accounts')}</h4>
-                {onOpenSettings === undefined ? null : (
-                  <button type="button" className="dsh-invest-wizard-add" data-testid="wizard-add-account" onClick={() => { onOpenSettings('trading'); }}>
-                    {t('trading.wizard.addAccount')}
-                  </button>
-                )}
-              </div>
-              {accounts.length === 0 ? (
-                <p className="dsh-invest-wizard-empty">{t('trading.wizard.noAccounts')}</p>
-              ) : (
-                <div className="dsh-invest-wizard-checks">
-                  {accounts.map((account) => (
-                    <label key={account.id} className="dsh-invest-wizard-check">
-                      <input type="checkbox" data-testid={`wizard-account-${account.id}`} checked={accountIds.includes(account.id)} onChange={() => { setAccountIds((current) => toggle(current, account.id)); }} />
-                      <span>{account.label}</span>
-                    </label>
-                  ))}
-                </div>
-              )}
-              {/* 自然语言总结随选择变化:用户不必自己把两组复选框拼成一句话。 */}
               <p className="dsh-invest-wizard-lead" data-testid="wizard-bindings-summary">
-                {sourceIds.length === 0 && accountIds.length === 0
+                {sourceIds.length === 0
                   ? t('trading.wizard.bindings.summaryEmpty')
-                  : t('trading.wizard.bindings.summary', {
-                    sources: sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', '),
-                    accounts: accountIds.length === 0 ? '—' : accountIds.map((id) => accounts.find((item) => item.id === id)?.label ?? id).join(', '),
-                  })}
+                  : t('trading.wizard.bindings.sourcesSummary', { sources: sourceIds.map(labelOfSource).join(', ') })}
               </p>
             </section>
           ) : null}
@@ -580,8 +532,6 @@ export function StrategyWizard({ t, api, accounts, sources, sourceLabels, templa
                 <div><dt>{t('trading.wizard.name')}</dt><dd>{name.trim()}</dd></div>
                 <div><dt>{t('trading.wizard.path')}</dt><dd data-testid="wizard-confirm-path">{path}</dd></div>
                 <div><dt>{t('trading.wizard.sources')}</dt><dd>{sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', ')}</dd></div>
-                {/* 账户显示人名而不是 id:摘要要能一眼核对,id 是给文件的。 */}
-                <div><dt>{t('trading.wizard.accounts')}</dt><dd>{accountIds.length === 0 ? '—' : accountIds.map((id) => accounts.find((item) => item.id === id)?.label ?? id).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.risk')}</dt><dd>{`${t(riskMode === 'autonomous' ? 'trading.wizard.risk.autonomous' : 'trading.wizard.risk.human')} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.trim() === '' ? '—' : allowlist}</dd></div>
               </dl>

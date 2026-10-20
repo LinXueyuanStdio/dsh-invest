@@ -1,8 +1,8 @@
 /**
- * /portfolio 的工作区壳:策略列表 → 策略详情 → Run 状态。
+ * /strategy 的工作区壳:策略列表 → 策略详情 → Run 状态。
  *
  * 列表/详情/Run 各自是独立组件;Run 页拥有下单、审批、触发器和 journal 行为。
- * 管理工作区负责创建 Portfolio/Run,不再复用旧的平铺页。
+ * 管理工作区负责创建 Strategy/Run,不再复用旧的平铺页。
  *
  * Run 的聚合指标(`RunSummary`)由**这一层**统一读一次:列表与详情要的是同一批数字,
  * 让每个组件各自去读就会变成 N+1,而且同一个 Run 在两个页面上可能显示不同的值。
@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type { RunSummary, TradingAccount } from '../../shared/trading/index.ts';
+import type { RunSummary } from '../../shared/trading/index.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import type { Translate } from '../i18n.ts';
@@ -44,23 +44,6 @@ export interface TradingWorkspacePageProps {
    * 「添加账户/数据源」都要它,而壳在单元测试里没有。
    */
   readonly settingsApi?: SettingsApi;
-}
-
-/**
- * 账户声明的数据源,按出现顺序去重。
- *
- * 向导的 sources 是**可用数据源 id**,不是模板列表;空串与缺省同义(没接数据源)。
- * @param accounts - 已读到的账户。
- * @returns 去重后的数据源 id。
- */
-function dataSourcesOf(accounts: readonly TradingAccount[] | undefined): readonly string[] {
-  const ids: string[] = [];
-  for (const account of accounts ?? []) {
-    // 旧账户可能没写 dataProviderId:执行器就是它的数据源(paper 例外)。
-    const id = account.dataProviderId ?? (account.executorId === 'paper' ? undefined : account.executorId);
-    if (id !== undefined && id !== '' && !ids.includes(id)) ids.push(id);
-  }
-  return ids;
 }
 
 /**
@@ -151,9 +134,9 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         setSummaries({});
         return next;
       }
-      const known = new Set(next.portfolios.items.map((portfolio) => portfolio.id));
+      const known = new Set(next.strategies.items.map((strategy) => strategy.id));
       // 孤儿 Run 不进列表,也就不该进这次请求。
-      const ids = next.runs.filter((run) => known.has(run.portfolioId)).map((run) => run.id);
+      const ids = next.runs.filter((run) => known.has(run.strategyId)).map((run) => run.id);
       if (ids.length === 0) {
         setSummaries({});
         return next;
@@ -204,7 +187,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [load]);
 
   const strategies = state === undefined ? [] : listStrategies(state);
-  const sources = configuredSources.length > 0 ? configuredSources : dataSourcesOf(state?.accounts.items);
+  // 数据源只来自设置（数据平面）；账户不再携带数据源，见 18 §2.5。
+  const sources = configuredSources;
   const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
   const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
 
@@ -239,7 +223,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         <StrategyManage
           t={t}
           api={client}
-          onOpenRun={(runId, portfolioId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'run', strategyId: portfolioId, runId }); } }); }}
+          onOpenRun={(runId, strategyId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'run', strategyId: strategyId, runId }); } }); }}
           {...(client === undefined ? {} : { onNewStrategy: () => { setLegacy(false); openWizard(); } })}
         />
       </div>
@@ -348,7 +332,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         <StrategyWizard
           t={t}
           api={client}
-          accounts={state?.accounts.items ?? []}
           sources={sources}
           sourceLabels={configuredSourceLabels}
           templates={strategies}
@@ -356,7 +339,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           onClose={() => { setWizard(false); }}
           onCreated={() => {
             setWizard(false);
-            // 新建的 Portfolio 还不在这一帧的 state 里:读完再回列表,列表才是真的。
+            // 新建的 Strategy 还不在这一帧的 state 里:读完再回列表,列表才是真的。
             void load().then(() => { setView({ kind: 'list' }); });
           }}
         />

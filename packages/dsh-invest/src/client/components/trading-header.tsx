@@ -46,8 +46,8 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
    * 徽标回答的是「**当前这个** agent session 能不能直接操作这个策略」。attach 在
    * 别的会话上时画出来,会让用户以为这里的下单/暂停作用在自己正在聊的会话上。
    */
-  const attached = strategy?.portfolio.attachedSessionId !== undefined
-    && strategy.portfolio.attachedSessionId === getSessionId();
+  const attached = strategy?.strategy.attachedSessionId !== undefined
+    && strategy.strategy.attachedSessionId === getSessionId();
   const inboxLabel = pendingApprovals > 0
     ? t('trading.inbox.labelWithCount', { count: pendingApprovals })
     : t('trading.inbox.label');
@@ -184,7 +184,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
         ) : null}
         {view.kind === 'run' ? (
           // 回测 Run 没有订单门:手工下单入口留着只会点出一个不该存在的动作。
-          run?.kind === 'backtest' ? null : <button ref={manualOrderButtonRef} type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" aria-haspopup="dialog" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
+          run?.execution.kind === 'backtest' ? null : <button ref={manualOrderButtonRef} type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" aria-haspopup="dialog" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
         ) : null}
       </div>
     </header>

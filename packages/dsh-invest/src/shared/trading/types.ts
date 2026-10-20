@@ -16,12 +16,14 @@ export type RiskDecision = 'allow' | 'deny' | 'ask';
 export type RunStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted';
 
 /**
- * Run 的种类:实盘执行,还是一次历史回测。
+ * 一次运行的执行目标。
  *
- * 回测 Run 没有执行器、没有订单门,`status` 落到 `stopped` 表示「已经跑完」。
- * 共享面里保持可选:旧 checkpoint / 旧 host 的 Run 没有这个字段,按 `live` 读。
+ * 回测**没有账户**：它的账本是 Run 自己的模拟账本，起始资金是 `initialCash`。
+ * 只有 paper/testnet/live 才落在一个真实的资金边界上。
  */
-export type RunKind = 'live' | 'backtest';
+export type RunExecution =
+  | { readonly kind: 'backtest'; readonly initialCash: number; readonly engineId?: string }
+  | { readonly kind: ExecutionMode; readonly accountId: string };
 
 /** 账户探活态。 */
 export type AccountState = 'connected' | 'degraded' | 'unauthorized' | 'unreachable' | 'read-only';
@@ -70,26 +72,29 @@ export interface CredentialField {
   readonly placeholder?: string;
 }
 
-/** 交易账户。 */
+/**
+ * 交易账户：资金与权限的边界。
+ *
+ * 它属于外部世界（券商/交易所）那一侧的事实，所以**不携带数据源**、**不反向引用
+ * 策略或 Run**。账户与策略之间没有边：一次 Run 才把两者绑在一起。
+ */
 export interface TradingAccount {
   readonly id: string;
   readonly label: string;
   readonly executorId: string;
   readonly mode: ExecutionMode;
-  readonly dataProviderId?: string;
   readonly credentialRef?: CredentialRefs;
   readonly limits: RiskLimits;
   readonly defaultRiskMode: RiskMode;
   readonly riskPolicyIds: readonly string[];
-  readonly portfolioId?: string;
   readonly balance?: number;
   readonly state?: AccountState;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
 
-/** Portfolio：账户的工作集与会话挂载点。 */
-export interface Portfolio {
+/** 策略：可版本化的决策者，不知道自己会在哪种执行里跑。 */
+export interface Strategy {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
@@ -97,17 +102,15 @@ export interface Portfolio {
   readonly description?: string;
   /** 自由标签；缺省时详情页不画标签行。 */
   readonly tags?: readonly string[];
-  /** 声明的数据源；缺省时由账户推导（见 `listStrategies`）。 */
+  /** 这个策略消费哪些数据源；缺省时由它的 Run 推导。 */
   readonly sourceIds?: readonly string[];
   /**
-   * 策略级风控模式与硬上限。缺省时回落到「最新 Run / 账户」的既有口径 ——
-   * 旧 Portfolio 文件没有这两个字段,读成「没写」而不是「默认自主」。
+   * 策略级风控模式与硬上限。缺省时回落到 Run / 账户的既有口径 ——
+   * 缺省读成「没写」，而不是「默认自主」。
    */
   readonly riskMode?: RiskMode;
   readonly riskLimits?: RiskLimits;
-  readonly accountIds: readonly string[];
-  readonly activeAccountId?: string;
-  readonly activeRunId?: string;
+  /** 挂到哪个 agent 会话；这是工作区绑定，不是账户或 Run 的所有权。 */
   readonly attachedSessionId?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -120,22 +123,50 @@ export interface RiskPolicyRef {
   readonly configHash?: string;
 }
 
+/** Run 的执行方式；回测是 `backtest`。 */
+export function executionModeOf(run: TradingRun): ExecutionMode | 'backtest' {
+  return run.execution.kind;
+}
+
+/**
+ * 一批 Run 涉及哪些账户（回测不占账户）。
+ *
+ * 这是「策略用过哪些账户」的唯一答案：账户不是策略的属性，从 Run 反查才是视图。
+ * @param runs - 候选 Run。
+ * @param strategyId - 只算这个策略的 Run；缺省算全部。
+ * @returns 去重并按字典序排列的账户 id。
+ */
+export function accountIdsOfRuns(runs: readonly TradingRun[], strategyId?: string): string[] {
+  const ids = new Set<string>();
+  for (const run of runs) {
+    if (strategyId !== undefined && run.strategyId !== strategyId) continue;
+    const id = accountIdOfRun(run);
+    if (id !== undefined) ids.add(id);
+  }
+  return [...ids].sort();
+}
+
+/** 实盘类 Run 的账户 id；回测没有账户。 */
+export function accountIdOfRun(run: TradingRun): string | undefined {
+  return run.execution.kind === 'backtest' ? undefined : run.execution.accountId;
+}
+
 /** 一次交易运行。 */
 export interface TradingRun {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
-  readonly portfolioId: string;
-  readonly accountId: string;
-  /** 缺省(old data / old host)按 `live` 读;`parseRun` 总是把它填成显式值。 */
-  readonly kind?: RunKind;
-  readonly executionMode: ExecutionMode;
+  readonly strategyId: string;
+  readonly execution: RunExecution;
   readonly sessionId: string;
   readonly status: RunStatus;
   readonly riskMode: RiskMode;
   readonly riskPolicies: readonly RiskPolicyRef[];
   readonly riskLimitsSnapshot?: RiskLimits;
-  readonly dataProviderId?: string;
+  /**
+   * 数据来源快照（provender id）。只用于「这次看的是哪个源」，不参与任何账本计算。
+   */
+  readonly provenance?: { readonly providerId?: string };
   /** 订单门 latch；持久化在 checkpoint，宿主重启后仍生效。 */
   readonly killSwitch?: boolean;
   readonly createdAt: number;
@@ -188,7 +219,13 @@ export function orderPrice(intent: OrderIntent): number {
   return intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
 }
 
-/** 账户持仓视图（paper 与未来 testnet/live 共用形状）。 */
+/**
+ * 账户持仓视图：**适配器的输出**，不是组合行。
+ *
+ * 场所（paper 账本或执行器快照）用这个形状交付持仓；组合行是
+ * {@link PortfolioPosition}（多一列权重与敞口口径）。两者不要互相替代 ——
+ * 组合的唯一形状只有一份。
+ */
 export interface PositionView {
   readonly instrumentId: string;
   readonly qty: number;

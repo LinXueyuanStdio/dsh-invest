@@ -6,7 +6,7 @@ import type { FileStore } from '../../../src/host/trading/file-store.ts';
 import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { listStrategyFiles } from '../../../src/host/trading/strategy-files.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parsePortfolio, type Portfolio } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, type Strategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
 let runtime: TradingRuntime;
@@ -21,19 +21,19 @@ afterEach(async () => {
 });
 
 /** 建一个策略;`ensureStrategyDocument` 会写一份默认 strategy.md。 */
-async function seedPortfolio(): Promise<void> {
+async function seedStrategy(): Promise<void> {
   const account = parseAccount({
     id: 'a1', label: 'a1', executorId: 'paper', mode: 'paper', balance: 1000,
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!account.ok) throw new Error(account.message);
   await runtime.accounts.create(account.value, 0);
-  const portfolio = parsePortfolio({ id: 'pf1', name: 'Main', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1' });
-  if (!portfolio.ok) throw new Error(portfolio.message);
-  await runtime.createPortfolio(portfolio.value, 0);
+  const strategy = parseStrategy({ id: 'pf1', name: 'Main', slug: 'main' });
+  if (!strategy.ok) throw new Error(strategy.message);
+  await runtime.createStrategy(strategy.value, 0);
 }
 
-const portfolio: Portfolio = { id: 'pf1', slug: 'main', name: 'Main', accountIds: [], createdAt: 1, updatedAt: 1 };
+const strategy: Strategy = { id: 'pf1', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 };
 
 /** 只实现 listStrategyFiles 用到的两个方法。 */
 function storeStub(overrides: Partial<FileStore>): FileStore {
@@ -46,7 +46,7 @@ function storeStub(overrides: Partial<FileStore>): FileStore {
 
 describe('listStrategyFiles', () => {
   it('lists runs/ (with a run count and real mtime) and strategy.md bytes', async () => {
-    await seedPortfolio();
+    await seedStrategy();
     const runs = join(root, 'strategies', 'main', 'runs');
     await mkdir(join(runs, 'r1'), { recursive: true });
     await mkdir(join(runs, 'r2'), { recursive: true });
@@ -68,7 +68,7 @@ describe('listStrategyFiles', () => {
   });
 
   it('shows an empty runs/ directory and omits a missing strategy.md', async () => {
-    await seedPortfolio();
+    await seedStrategy();
     // 删掉 ensure 写下的正文:目录里就只剩一个空的 runs/。
     await rm(join(root, 'strategies', 'main', 'strategy.md'));
 
@@ -85,7 +85,7 @@ describe('listStrategyFiles', () => {
         if (rel.endsWith('/gone')) throw gone;
         return { size: 0, mtimeMs: 123 };
       },
-    }), portfolio);
+    }), strategy);
     // 计数仍是磁盘上的两个目录(清单没变),Updated 取存活那一项的 mtime。
     expect(files.files[0]).toMatchObject({ name: 'runs/', entries: 2, updatedAt: 123 });
   });
@@ -93,19 +93,19 @@ describe('listStrategyFiles', () => {
   it('does not disguise a program error as an empty directory', async () => {
     await expect(listStrategyFiles(storeStub({
       async dirs() { throw new TypeError('bug'); },
-    }), portfolio)).rejects.toThrow('bug');
+    }), strategy)).rejects.toThrow('bug');
     await expect(listStrategyFiles(storeStub({
       async stat() { throw new TypeError('bug'); },
-    }), portfolio)).rejects.toThrow('bug');
+    }), strategy)).rejects.toThrow('bug');
     // 目录本身列得出来、某一项 stat 抛的是程序错误(不是 ENOENT):照抛。
     await expect(listStrategyFiles(storeStub({
       async dirs(rel) { return rel.endsWith('/runs') ? ['r1'] : []; },
       async stat() { throw new TypeError('bug'); },
-    }), portfolio)).rejects.toThrow('bug');
+    }), strategy)).rejects.toThrow('bug');
   });
 
-  it('rejects an unknown portfolio instead of inventing an empty listing', async () => {
-    await expect(runtime.listStrategyFiles('missing')).rejects.toThrow('portfolio-not-found');
+  it('rejects an unknown strategy instead of inventing an empty listing', async () => {
+    await expect(runtime.listStrategyFiles('missing')).rejects.toThrow('strategy-not-found');
   });
 });
 
@@ -127,14 +127,14 @@ async function call(route: string, method = 'GET'): Promise<CallResult> {
   return { status: res.statusCode, body: text === '' ? undefined : JSON.parse(text) };
 }
 
-describe('portfolios/:id/files route', () => {
+describe('strategies/:id/files route', () => {
   it('serves the real listing and refuses non-GET methods', async () => {
-    await seedPortfolio();
-    const result = await call('/trading/portfolios/pf1/files');
+    await seedStrategy();
+    const result = await call('/trading/strategies/pf1/files');
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({ path: 'strategies/main' });
     expect(result.body.files.map((entry: { name: string }) => entry.name)).toEqual(['runs/', 'strategy.md']);
-    const write = await call('/trading/portfolios/pf1/files', 'POST');
+    const write = await call('/trading/strategies/pf1/files', 'POST');
     expect(write.status).toBe(405);
   });
 });

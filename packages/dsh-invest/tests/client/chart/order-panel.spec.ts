@@ -8,7 +8,7 @@ import {
   barCloseFrom,
   defaultAccountFor,
   instrumentOfSymbol,
-  manualPortfolioSlug,
+  manualStrategySlug,
   mountOrderPanel,
   tradingErrorText,
   venueOfSymbol,
@@ -119,11 +119,11 @@ describe('defaultAccountFor', () => {
   });
 });
 
-describe('manualPortfolioSlug', () => {
-  it('按账户生成合法的 portfolio slug', () => {
-    expect(manualPortfolioSlug('a1')).toBe('dsh-manual-a1');
-    expect(manualPortfolioSlug('Paper Account')).toBe('dsh-manual-paper-account');
-    expect(manualPortfolioSlug('')).toBe('dsh-manual-account');
+describe('manualStrategySlug', () => {
+  it('按账户生成合法的 strategy slug', () => {
+    expect(manualStrategySlug('a1')).toBe('dsh-manual-a1');
+    expect(manualStrategySlug('Paper Account')).toBe('dsh-manual-paper-account');
+    expect(manualStrategySlug('')).toBe('dsh-manual-account');
   });
 });
 
@@ -152,13 +152,13 @@ describe('mountOrderPanel', () => {
 });
 
 import type { TradingApi, TradingState, PendingApproval, PlaceOrderInput, ProtectiveOrderInput, ProtectiveOrderView } from '../../../src/client/trading-api.ts';
-import type { AccountSummary, Portfolio, PositionView, TradingRun } from '../../../src/shared/trading/index.ts';
+import type { AccountSummary, Strategy, PositionView, TradingRun } from '../../../src/shared/trading/index.ts';
 
 /** 空的交易状态。 */
 function stateOf(overrides: Partial<TradingState> = {}): TradingState {
   return {
     accounts: { items: [], revision: 1 },
-    portfolios: { items: [], revision: 1 },
+    strategies: { items: [], revision: 1 },
     runs: [],
     ...overrides,
   };
@@ -167,16 +167,19 @@ function stateOf(overrides: Partial<TradingState> = {}): TradingState {
 /** 一个测试 Run。 */
 function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
   return {
-    id: 'r1', slug: 'btc', name: 'BTC', portfolioId: 'p1', accountId: 'a1',
-    executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous',
+    id: 'r1', slug: 'btc', name: 'BTC', strategyId: 'p1',
+    // 执行目标是 Run 的一部分:回测没有账户,paper/testnet/live 落在具体账户上。
+    execution: { kind: 'paper', accountId: 'a1' },
+    sessionId: '', status: 'running', riskMode: 'autonomous',
     riskPolicies: [], riskLimitsSnapshot: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
     createdAt: 1, ...overrides,
   };
 }
 
-/** 一个测试 Portfolio。 */
-function portfolioOf(overrides: Partial<Portfolio> = {}): Portfolio {
-  return { id: 'p1', slug: 'main', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: 1, ...overrides };
+/** 一个测试 Strategy。 */
+function strategyOf(overrides: Partial<Strategy> = {}): Strategy {
+  // 策略不绑账户:账户由它的 Run 反查(18 §2.3)。
+  return { id: 'p1', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1, ...overrides };
 }
 
 /** 假交易客户端:足够跑面板的读写链,并记下调用顺序。 */
@@ -185,8 +188,8 @@ function fakeApi(options: {
   readonly summary?: AccountSummary;
   readonly positions?: readonly PositionView[];
   readonly place?: (input: PlaceOrderInput) => Promise<unknown>;
-  readonly stalePortfolio?: boolean;
-  readonly dropPortfolio?: boolean;
+  readonly staleStrategy?: boolean;
+  readonly dropStrategy?: boolean;
   readonly failSummary?: boolean;
   readonly failState?: boolean;
   readonly decideError?: boolean;
@@ -229,28 +232,20 @@ function fakeApi(options: {
     async listProtectiveOrders() { return options.protective ?? []; },
     async cancelProtectiveOrder() { calls.push('cancelProtective'); return true; },
     async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.runId}:${input.side}:${input.qty}:${input.limitPrice ?? input.referencePrice}`); return place(input); },
-    async createPortfolio(input: { id: string; name: string; slug: string; accountIds?: readonly string[]; baseRevision?: number }) {
-      calls.push(`createPortfolio:${input.slug}`);
-      const created = portfolioOf({ id: input.id, slug: input.slug, name: input.name, accountIds: [...(input.accountIds ?? [])] });
-      if (options.dropPortfolio !== true) {
-        current = { ...current, portfolios: { ...current.portfolios, items: [...current.portfolios.items, created], revision: current.portfolios.revision + 1 } };
+    async createStrategy(input: { id: string; name: string; slug: string; baseRevision?: number }) {
+      calls.push(`createStrategy:${input.slug}`);
+      const created = strategyOf({ id: input.id, slug: input.slug, name: input.name });
+      if (options.dropStrategy !== true) {
+        current = { ...current, strategies: { ...current.strategies, items: [...current.strategies.items, created], revision: current.strategies.revision + 1 } };
       }
-      if (options.stalePortfolio === true) throw Object.assign(new Error('stale'), { code: 'stale-revision' });
-      return { value: created, revision: current.portfolios.revision };
+      if (options.staleStrategy === true) throw Object.assign(new Error('stale'), { code: 'stale-revision' });
+      return { value: created, revision: current.strategies.revision };
     },
-    async addAccountToPortfolio(portfolioId: string, accountId: string) {
-      calls.push(`addAccountToPortfolio:${portfolioId}:${accountId}`);
-      if (options.dropPortfolio !== true) {
-        current = { ...current, portfolios: { ...current.portfolios,
-          items: current.portfolios.items.map((item) => item.id === portfolioId ? { ...item, accountIds: [...item.accountIds, accountId] } : item) } };
-      }
-      return {};
-    },
-    async createRun(input: { portfolioId: string; accountId: string; name: string; slug?: string; riskMode?: 'autonomous' | 'human-approval'; sessionId?: string }) {
-      calls.push(`createRun:${input.accountId}:${input.riskMode ?? ''}`);
+    async createRun(input: { strategyId: string; name: string; execution: { kind: 'paper' | 'testnet' | 'live'; accountId: string }; slug?: string; riskMode?: 'autonomous' | 'human-approval'; sessionId?: string }) {
+      calls.push(`createRun:${input.execution.accountId}:${input.riskMode ?? ''}`);
       const created = runOf({
         id: `run_manual_${current.runs.length + 1}`, slug: input.slug ?? 'manual', name: input.name,
-        portfolioId: input.portfolioId, accountId: input.accountId, executionMode: 'paper',
+        strategyId: input.strategyId, execution: input.execution,
         sessionId: input.sessionId ?? '', status: 'created', riskMode: input.riskMode ?? 'autonomous',
       });
       current = { ...current, runs: [...current.runs, created] };
@@ -303,7 +298,7 @@ function fakeApi(options: {
           account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' }),
           account({ id: 'binance-live', label: 'Binance Live', executorId: 'binance', mode: 'live' }),
         ] },
-        runs: [runOf({ id: 'session-run', accountId: 'binance-test', sessionId: 's1', name: 'Agent Run' })],
+        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Run' })],
       }),
     });
     const body = document.createElement('div');
@@ -321,8 +316,8 @@ function fakeApi(options: {
     const { api, calls } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
-        portfolios: { revision: 1, items: [portfolioOf({ id: 'p-session', slug: 'agent', name: 'Agent', accountIds: ['binance-test'] })] },
-        runs: [runOf({ id: 'session-run', accountId: 'binance-test', portfolioId: 'p-session', sessionId: 's1', name: 'Agent Run' })],
+        strategies: { revision: 1, items: [strategyOf({ id: 'p-session', slug: 'agent', name: 'Agent' })] },
+        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, strategyId: 'p-session', sessionId: 's1', name: 'Agent Run' })],
       }),
       place: async (input) => { captured.push(input); return { ok: true }; },
     });
@@ -334,11 +329,11 @@ function fakeApi(options: {
     typeInto(body, 'order-panel-qty', '0.01');
     (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
     await settle();
-    expect(calls.some((call) => call.startsWith('createPortfolio'))).toBe(false);
+    expect(calls.some((call) => call.startsWith('createStrategy'))).toBe(false);
     expect(captured[0]).toMatchObject({ runId: 'session-run', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 });
   });
 
-  it('没有会话 Run 时提交会建 Manual portfolio/run 并复用', async () => {
+  it('没有会话 Run 时提交会建 Manual strategy/run 并复用', async () => {
     const captured: PlaceOrderInput[] = [];
     const { api, calls } = fakeApi({
       state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
@@ -352,7 +347,7 @@ function fakeApi(options: {
     typeInto(body, 'order-panel-qty', '1');
     (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
     await settle();
-    expect(calls).toContain('createPortfolio:dsh-manual-a1');
+    expect(calls).toContain('createStrategy:dsh-manual-a1');
     expect(calls.some((call) => call.startsWith('createRun:a1'))).toBe(true);
     expect(calls.some((call) => call.startsWith('startRun:'))).toBe(true);
     expect(captured[0]?.runId).toMatch(/^run_manual_/);
@@ -362,17 +357,17 @@ function fakeApi(options: {
     typeInto(body, 'order-panel-qty', '2');
     (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
     await settle();
-    expect(calls.filter((call) => call === 'createPortfolio:dsh-manual-a1')).toHaveLength(1);
+    expect(calls.filter((call) => call === 'createStrategy:dsh-manual-a1')).toHaveLength(1);
     expect(captured[0]?.runId).toBe('run_manual_1');
   });
 
-  it('已有 Manual Run 时直接复用,不重复建 portfolio', async () => {
+  it('已有 Manual Run 时直接复用,不重复建 strategy', async () => {
     const captured: PlaceOrderInput[] = [];
     const { api, calls } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-        portfolios: { revision: 1, items: [portfolioOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual', accountIds: ['a1'] })] },
-        runs: [runOf({ id: 'manual-run', accountId: 'a1', portfolioId: 'manual-a1', name: 'Manual' })],
+        strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
+        runs: [runOf({ id: 'manual-run', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'manual-a1', name: 'Manual' })],
       }),
       place: async (input) => { captured.push(input); return { ok: true }; },
     });
@@ -384,7 +379,7 @@ function fakeApi(options: {
     typeInto(body, 'order-panel-qty', '1');
     (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
     await settle();
-    expect(calls.some((call) => call.startsWith('createPortfolio'))).toBe(false);
+    expect(calls.some((call) => call.startsWith('createStrategy'))).toBe(false);
     expect(calls.some((call) => call.startsWith('createRun'))).toBe(false);
     expect(captured[0]?.runId).toBe('manual-run');
   });
@@ -416,7 +411,7 @@ function fakeApi(options: {
     const { api, calls } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
-        runs: [runOf({ id: 'session-run', accountId: 'binance-test', sessionId: 's1', name: 'Agent Run', riskMode: 'human-approval' })],
+        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Run', riskMode: 'human-approval' })],
       }),
       place: async (input) => { captured.push(input); return captured.length === 1 ? { approval } : { ok: true }; },
     });
@@ -459,7 +454,7 @@ function fakeApi(options: {
     const { api } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Binance Live', executorId: 'binance', mode: 'live' })] },
-        runs: [runOf({ id: 'session-run', accountId: 'binance-live', sessionId: 's1', name: 'Live Run', executionMode: 'live', riskMode: 'human-approval' })],
+        runs: [runOf({ id: 'session-run', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Run', riskMode: 'human-approval' })],
       }),
       place: async (input) => { captured.push(input); return { ok: true }; },
     });
@@ -642,10 +637,10 @@ it('Manual Run 停止后新建;slug 被占用时顺延', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-      portfolios: { revision: 1, items: [portfolioOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual', accountIds: ['a1'] })] },
+      strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
       runs: [
-        runOf({ id: 'old-run', accountId: 'a1', portfolioId: 'manual-a1', name: 'Manual', slug: 'manual', status: 'stopped' }),
-        runOf({ id: 'other-run', accountId: 'a2', portfolioId: 'manual-a1', name: 'Manual', status: 'stopped', slug: 'manual-2' }),
+        runOf({ id: 'old-run', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'manual-a1', name: 'Manual', slug: 'manual', status: 'stopped' }),
+        runOf({ id: 'other-run', execution: { kind: 'paper', accountId: 'a2' }, strategyId: 'manual-a1', name: 'Manual', status: 'stopped', slug: 'manual-2' }),
       ],
     }),
   });
@@ -663,11 +658,11 @@ it('Manual Run 停止后新建;slug 被占用时顺延', async () => {
   expect(runs.some((item) => item.slug === 'manual-3')).toBe(true);
 });
 
-it('Manual portfolio 存在但没挂账户时补挂', async () => {
+it('Manual strategy 存在但没有账户记录时,账户只落在新建 Run 的执行目标上', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-      portfolios: { revision: 1, items: [portfolioOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual', accountIds: [] })] },
+      strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
     }),
   });
   const body = document.createElement('div');
@@ -678,13 +673,17 @@ it('Manual portfolio 存在但没挂账户时补挂', async () => {
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(calls).toContain('addAccountToPortfolio:manual-a1:a1');
+  expect(calls.some((call) => call.startsWith('createRun:a1'))).toBe(true);
+  // 策略不再持有账户:账户是 Run 的执行目标,「策略用过哪些账户」由 Run 反查。
+  const state = (api as unknown as { readState(): Promise<TradingState> });
+  const runs = (await state.readState()).runs.filter((item) => item.strategyId === 'manual-a1');
+  expect(runs.map((item) => item.execution)).toContainEqual({ kind: 'paper', accountId: 'a1' });
 });
 
-it('Manual portfolio 创建遇到 stale-revision 时重读', async () => {
+it('Manual strategy 创建遇到 stale-revision 时重读', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
-    stalePortfolio: true,
+    staleStrategy: true,
   });
   const body = document.createElement('div');
   mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
@@ -694,14 +693,14 @@ it('Manual portfolio 创建遇到 stale-revision 时重读', async () => {
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(calls.some((call) => call.startsWith('createPortfolio'))).toBe(true);
+  expect(calls.some((call) => call.startsWith('createStrategy'))).toBe(true);
   expect(calls.some((call) => call.startsWith('createRun'))).toBe(true);
 });
 
-it('createPortfolio 后仍找不到 portfolio 时报错', async () => {
+it('createStrategy 后仍找不到 strategy 时报错', async () => {
   const { api } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
-    dropPortfolio: true,
+    dropStrategy: true,
   });
   const body = document.createElement('div');
   mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
@@ -711,7 +710,7 @@ it('createPortfolio 后仍找不到 portfolio 时报错', async () => {
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(body.textContent).toContain('Portfolio 不存在');
+  expect(body.textContent).toContain('Strategy 不存在');
 });
 
 it('缺价格/数量时提交给出说明', async () => {
@@ -917,8 +916,8 @@ it('Manual Run 暂停时恢复', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-      portfolios: { revision: 1, items: [portfolioOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual', accountIds: ['a1'] })] },
-      runs: [runOf({ id: 'manual-run', accountId: 'a1', portfolioId: 'manual-a1', name: 'Manual', status: 'paused' })],
+      strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
+      runs: [runOf({ id: 'manual-run', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'manual-a1', name: 'Manual', status: 'paused' })],
     }),
   });
   const body = document.createElement('div');
@@ -995,7 +994,7 @@ it('实盘卖出确认按钮写卖出', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Live', executorId: 'binance', mode: 'live' })] },
-      runs: [runOf({ id: 'session-run', accountId: 'binance-live', sessionId: 's1', name: 'Live Run', executionMode: 'live', riskMode: 'human-approval' })],
+      runs: [runOf({ id: 'session-run', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Run', riskMode: 'human-approval' })],
     }),
   });
   const body = document.createElement('div');
@@ -1683,8 +1682,8 @@ it('shows the host error when ensureRun resolves a human-approval run', async ()
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-      portfolios: { revision: 1, items: [portfolioOf({ id: 'p1', slug: 'agent', name: 'Agent', accountIds: ['a1'] })] },
-      runs: [runOf({ id: 'session', accountId: 'a1', portfolioId: 'p1', sessionId: 's1', riskMode: 'human-approval' })],
+      strategies: { revision: 1, items: [strategyOf({ id: 'p1', slug: 'agent', name: 'Agent' })] },
+      runs: [runOf({ id: 'session', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'p1', sessionId: 's1', riskMode: 'human-approval' })],
     }),
     positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
   });

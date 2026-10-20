@@ -159,7 +159,7 @@ describe('结构与打开', () => {
   it('交易账户 tab 打开账户管理面板', async () => {
     const trading = {
       async readState() {
-        return { accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] };
+        return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] };
       },
       async listExecutors() {
         return [{ id: 'paper', modes: ['paper'] }];

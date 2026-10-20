@@ -1,5 +1,5 @@
 /**
- * 策略/Portfolio 与 Run 的管理面。
+ * 策略/Strategy 与 Run 的管理面。
  *
  * 只做「建策略、挂账户、建 Run」;运行中的下单/审批已经属于 RunWorkspace。
  * testid 与旧页面保持兼容,E2E 可以逐步迁移而不是重写全部轨迹。
@@ -17,7 +17,7 @@ import type { TradingApi, TradingState } from '../trading-api.ts';
 export interface StrategyManageProps {
   readonly t: Translate;
   readonly api?: TradingApi;
-  readonly onOpenRun: (runId: string, portfolioId: string) => void;
+  readonly onOpenRun: (runId: string, strategyId: string) => void;
   /** 打开创建向导;缺省时只保留旧的内联表单。 */
   readonly onNewStrategy?: () => void;
 }
@@ -33,10 +33,10 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [portfolioId, setPortfolioId] = useState('');
-  const [portfolioName, setPortfolioName] = useState('');
+  const [strategyId, setStrategyId] = useState('');
+  const [strategyName, setStrategyName] = useState('');
   const [accountId, setAccountId] = useState('');
-  const [runPortfolio, setRunPortfolio] = useState('');
+  const [runStrategy, setRunStrategy] = useState('');
   /*
    * Run 名与 slug 都从空白起算。预填 `BTC breakout` / `btc-breakout` 会让每一次
    * 新建都得到一个与用户无关的名字,并可能撞上已有的 slug —— 那是拿常量冒充输入。
@@ -62,7 +62,7 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
       const next = await client.readState();
       setState(next);
       setAccountId((current) => next.accounts.items.some((account) => account.id === current) ? current : next.accounts.items[0]?.id ?? '');
-      setRunPortfolio((current) => next.portfolios.items.some((portfolio) => portfolio.id === current) ? current : next.portfolios.items[0]?.id ?? '');
+      setRunStrategy((current) => next.strategies.items.some((strategy) => strategy.id === current) ? current : next.strategies.items[0]?.id ?? '');
       setError(undefined);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -86,17 +86,22 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
     }
   }
 
-  function onCreatePortfolio(event: FormEvent): void {
+  function onCreateStrategy(event: FormEvent): void {
     event.preventDefault();
-    void perform(() => client!.createPortfolio({
-      id: portfolioId, name: portfolioName, slug: portfolioId, accountIds: [], baseRevision: state?.portfolios.revision ?? 0,
-    }), 'trading.portfolio.created').then(() => { setRunPortfolio(portfolioId); });
+    void perform(() => client!.createStrategy({
+      id: strategyId, name: strategyName, slug: strategyId, baseRevision: state?.strategies.revision ?? 0,
+    }), 'trading.strategy.created').then(() => { setRunStrategy(strategyId); });
   }
 
   function onCreateRun(event: FormEvent): void {
     event.preventDefault();
+    const target = state?.accounts.items.find((account) => account.id === accountId);
+    if (target === undefined) { setError(t('trading.account.select')); return; }
     void perform(() => client!.createRun({
-      portfolioId: runPortfolio, accountId, name: runName, riskMode: runRisk,
+      strategyId: runStrategy,
+      name: runName,
+      execution: { kind: target.mode, accountId: target.id },
+      riskMode: runRisk,
       ...(effectiveSlug === '' ? {} : { slug: effectiveSlug }),
       ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
     }), 'trading.run.created');
@@ -109,49 +114,40 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
       {notice === undefined ? null : <p className="dsh-invest-trade-notice" role="status">{notice}</p>}
       <section className="dsh-invest-trade-section">
         <div className="dsh-invest-manage-bar">
-          <h3>{t('trading.portfolios')}</h3>
+          <h3>{t('trading.strategies')}</h3>
           {onNewStrategy === undefined ? null : (
             <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="manage-new-strategy" onClick={onNewStrategy}>
               {t('trading.workspace.newStrategy')}
             </button>
           )}
         </div>
-        <form className="dsh-invest-manage-form" onSubmit={onCreatePortfolio}>
-          <input data-testid="portfolio-id" aria-label={t('trading.portfolio.id')} placeholder={t('trading.portfolio.id')} value={portfolioId} onChange={(event) => { setPortfolioId(event.target.value); }} />
-          <input data-testid="portfolio-name" aria-label={t('trading.portfolio.name')} placeholder={t('trading.portfolio.name')} value={portfolioName} onChange={(event) => { setPortfolioName(event.target.value); }} />
-          <button type="submit" data-testid="portfolio-create" disabled={busy || portfolioId.trim() === '' || portfolioName.trim() === ''}>{t('trading.portfolio.create')}</button>
+        <form className="dsh-invest-manage-form" onSubmit={onCreateStrategy}>
+          <input data-testid="strategy-id" aria-label={t('trading.strategy.id')} placeholder={t('trading.strategy.id')} value={strategyId} onChange={(event) => { setStrategyId(event.target.value); }} />
+          <input data-testid="strategy-name" aria-label={t('trading.strategy.name')} placeholder={t('trading.strategy.name')} value={strategyName} onChange={(event) => { setStrategyName(event.target.value); }} />
+          <button type="submit" data-testid="strategy-create" disabled={busy || strategyId.trim() === '' || strategyName.trim() === ''}>{t('trading.strategy.create')}</button>
         </form>
         <ul className="dsh-invest-trade-list">
-          {state?.portfolios.items.map((portfolio) => (
-            <li key={portfolio.id} className="dsh-invest-trade-run dsh-invest-manage-row">
-              <span><strong>{portfolio.name}</strong> <span className="dsh-invest-trade-muted">{portfolio.slug}{portfolio.attachedSessionId === undefined ? '' : ' · attached'}</span></span>
+          {state?.strategies.items.map((strategy) => (
+            <li key={strategy.id} className="dsh-invest-trade-run dsh-invest-manage-row">
+              <span><strong>{strategy.name}</strong> <span className="dsh-invest-trade-muted">{strategy.slug}{strategy.attachedSessionId === undefined ? '' : ' · attached'}</span></span>
               <span className="dsh-invest-manage-actions">
-                <select aria-label={t('trading.account.select')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }}>
-                  {state.accounts.items.filter((account) => !portfolio.accountIds.includes(account.id)).map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
-                </select>
-                <button type="button" data-testid={`portfolio-${portfolio.id}-add`} disabled={busy || accountId === ''} onClick={() => { void perform(() => client!.addAccountToPortfolio(portfolio.id, accountId), 'trading.portfolio.accountAdded'); }}>{t('trading.portfolio.addAccount')}</button>
-                <select aria-label={t('trading.portfolio.active')} value={portfolio.activeAccountId ?? ''} onChange={(event) => { void perform(() => client!.setActiveAccount(portfolio.id, event.target.value), 'trading.portfolio.activeSaved'); }}>
-                  <option value="">{t('trading.portfolio.noActive')}</option>
-                  {state.accounts.items.filter((account) => portfolio.accountIds.includes(account.id)).map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
-                </select>
-                <button type="button" data-testid={`portfolio-${portfolio.id}-remove`} disabled={busy || portfolio.activeAccountId === undefined} onClick={() => { void perform(() => client!.removeAccountFromPortfolio(portfolio.id, portfolio.activeAccountId!), 'trading.portfolio.accountRemoved'); }}>{t('trading.portfolio.removeAccount')}</button>
-                <button type="button" data-testid={`portfolio-${portfolio.id}-attach`} disabled={busy} onClick={() => {
+                <button type="button" data-testid={`strategy-${strategy.id}-attach`} disabled={busy} onClick={() => {
                   const sessionId = getSessionId();
                   if (sessionId === undefined) { setError(t('trading.noSession')); return; }
-                  void perform(() => portfolio.attachedSessionId === sessionId ? client!.detachPortfolio(portfolio.id) : client!.attachPortfolio(portfolio.id, sessionId), portfolio.attachedSessionId === sessionId ? 'trading.portfolio.detached' : 'trading.portfolio.attached');
-                }}>{t(portfolio.attachedSessionId === undefined ? 'trading.portfolio.attach' : 'trading.portfolio.detach')}</button>
+                  void perform(() => strategy.attachedSessionId === sessionId ? client!.detachStrategy(strategy.id) : client!.attachStrategy(strategy.id, sessionId), strategy.attachedSessionId === sessionId ? 'trading.strategy.detached' : 'trading.strategy.attached');
+                }}>{t(strategy.attachedSessionId === undefined ? 'trading.strategy.attach' : 'trading.strategy.detach')}</button>
               </span>
             </li>
           ))}
-          {state?.portfolios.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
+          {state?.strategies.items.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.empty')}</li> : null}
         </ul>
       </section>
 
       <section className="dsh-invest-trade-section">
         <h3>{t('trading.run.create')}</h3>
         <form className="dsh-invest-manage-form" onSubmit={onCreateRun}>
-          <select data-testid="run-portfolio" aria-label={t('trading.run.portfolio')} value={runPortfolio} onChange={(event) => { setRunPortfolio(event.target.value); }}>
-            {state?.portfolios.items.map((portfolio) => <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>)}
+          <select data-testid="run-strategy" aria-label={t('trading.run.strategy')} value={runStrategy} onChange={(event) => { setRunStrategy(event.target.value); }}>
+            {state?.strategies.items.map((strategy) => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
           </select>
           <select aria-label={t('trading.run.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }}>
             {state?.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
@@ -162,13 +158,13 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
             <option value="autonomous">{t('trading.risk.autonomous')}</option>
             <option value="human-approval">{t('trading.risk.human')}</option>
           </select>
-          <button type="submit" data-testid="run-create" disabled={busy || runPortfolio === '' || accountId === '' || runName.trim() === ''}>{t('trading.run.create')}</button>
+          <button type="submit" data-testid="run-create" disabled={busy || runStrategy === '' || accountId === '' || runName.trim() === ''}>{t('trading.run.create')}</button>
         </form>
         <ul className="dsh-invest-trade-list">
           {runs.map((run) => (
             <li key={run.id} className="dsh-invest-trade-run dsh-invest-manage-row">
               <span><strong>{run.name}</strong> <span className="dsh-invest-trade-muted">{run.slug} · {t(`trading.run.status.${run.status}`)}</span></span>
-              <button type="button" data-testid={`manage-run-open-${run.id}`} disabled={busy} onClick={() => { onOpenRun(run.id, run.portfolioId); }}>{t('trading.run.open')}</button>
+              <button type="button" data-testid={`manage-run-open-${run.id}`} disabled={busy} onClick={() => { onOpenRun(run.id, run.strategyId); }}>{t('trading.run.open')}</button>
             </li>
           ))}
           {runs.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.runs.empty')}</li> : null}

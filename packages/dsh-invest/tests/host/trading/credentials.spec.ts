@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import { createSecretStore } from '../../../src/host/trading/secret-store.ts';
-import { DEFAULT_RISK_LIMITS, orderPrice, parseAccount, parsePortfolio } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, orderPrice, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
 let runtime: TradingRuntime;
@@ -69,10 +69,10 @@ describe('account credentials', () => {
     await expect(runtime.accountSummary('secure')).resolves.toMatchObject({ cash: 100 });
     expect(seen.at(-1)).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
 
-    const portfolio = parsePortfolio({ id: 'pf', name: 'P', slug: 'secure', accountIds: ['secure'], activeAccountId: 'secure' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await runtime.portfolios.create(portfolio.value, 0);
-    const run = await runtime.createRun({ portfolioId: 'pf', accountId: 'secure', name: 'Secure', slug: 'secure' });
+    const strategy = parseStrategy({ id: 'pf', name: 'P', slug: 'secure' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await runtime.strategies.create(strategy.value, 0);
+    const run = await runtime.createRun({ strategyId: 'pf', execution: { kind: 'testnet', accountId: 'secure' }, name: 'Secure', slug: 'secure' });
     await runtime.startRun(run.id);
     const placed = await runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',

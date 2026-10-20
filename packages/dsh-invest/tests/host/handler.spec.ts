@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { ROUTE_PREFIX, apply, createInvestHandler, name } from '../../src/index.ts';
 import { createTradingRuntime } from '../../src/host/trading/runtime.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parsePortfolio } from '../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
 
@@ -672,10 +672,10 @@ describe('行情到触发器的接线', () => {
       const account = parseAccount({ id: 'a1', label: 'P', executorId: 'paper', mode: 'paper', balance: 1000, limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['binance:BTCUSDT'] } });
       if (!account.ok) throw new Error(account.message);
       await runtime.accounts.create(account.value, 0);
-      const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'] });
-      if (!portfolio.ok) throw new Error(portfolio.message);
-      await runtime.portfolios.create(portfolio.value, 0);
-      const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+      const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+      if (!strategy.ok) throw new Error(strategy.message);
+      await runtime.strategies.create(strategy.value, 0);
+      const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
       await runtime.startRun(run.id);
       await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;
@@ -715,10 +715,10 @@ describe('行情到触发器的接线', () => {
       const account = parseAccount({ id: 'a1', label: 'P', executorId: 'paper', mode: 'paper', balance: 1000, limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['binance:BTCUSDT'] } });
       if (!account.ok) throw new Error(account.message);
       await runtime.accounts.create(account.value, 0);
-      const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'] });
-      if (!portfolio.ok) throw new Error(portfolio.message);
-      await runtime.portfolios.create(portfolio.value, 0);
-      const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+      const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+      if (!strategy.ok) throw new Error(strategy.message);
+      await runtime.strategies.create(strategy.value, 0);
+      const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
       await runtime.startRun(run.id);
       await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;

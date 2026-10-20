@@ -18,7 +18,8 @@ const t = (key: string, params?: Record<string, string | number>): string => (
 );
 
 const run: TradingRun = {
-  id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'a1', executionMode: 'paper',
+  id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
+  execution: { kind: 'paper', accountId: 'a1' },
   sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2,
 };
 
@@ -295,7 +296,7 @@ function api(overrides: Record<string, unknown> = {}): TradingApi & { readRunJou
   const readRunJournal = vi.fn(async () => ({ records: [], lastSeq: 0, badTail: false }));
   const readState = vi.fn(async () => ({
     accounts: { revision: 1, items: [account] },
-    portfolios: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: 1 }] },
+    strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 }] },
     runs: [run],
   }));
   const client = {

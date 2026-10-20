@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RISK_LIMITS,
+  accountIdOfRun,
+  accountIdsOfRuns,
+  executionModeOf,
   orderPrice,
   parseAccount,
   parseOrderIntent,
-  parsePortfolio,
+  parseStrategy,
   parseRun,
   slugOf,
 } from '../../src/shared/trading/index.ts';
@@ -23,19 +26,33 @@ describe('trading contracts', () => {
     if (live.ok) expect(live.value.defaultRiskMode).toBe('human-approval');
     expect(parseAccount({ id: 'acct_1', label: 'x', mode: 'paper' }).ok).toBe(false);
     expect(parseAccount({ id: 'acct_1', label: 'x', executorId: 'paper', mode: 'nope' }).ok).toBe(false);
+    // 账户不携带策略/数据源/熔断:这些字段即使出现在旧文件里也不该被收回来。
+    const legacy = parseAccount({ id: 'acct_1', label: 'x', executorId: 'paper', mode: 'paper', strategyId: 's1', dataProviderId: 'binance', killSwitch: true });
+    expect(legacy.ok && legacy.value).not.toHaveProperty('strategyId');
+    expect(legacy.ok && legacy.value).not.toHaveProperty('dataProviderId');
+    expect(legacy.ok && legacy.value).not.toHaveProperty('killSwitch');
   });
 
-  it('normalizes a portfolio slug and rejects empty', () => {
-    const ok = parsePortfolio({ id: 'pf_1', name: '主组合', slug: 'main' });
+  it('normalizes a strategy slug and rejects empty', () => {
+    /*
+     * 账户不是策略的属性:旧文件里残留的 accountIds/activeAccountId/activeRunId
+     * 会被静默丢掉,不会变成第二份「策略挂了哪些账户」的状态。
+     */
+    const ok = parseStrategy({
+      id: 'pf_1', name: '主组合', slug: 'main',
+      accountIds: ['a1'], activeAccountId: 'a1', activeRunId: 'r1',
+    });
     expect(ok.ok).toBe(true);
     if (ok.ok) {
-      expect(ok.value.accountIds).toEqual([]);
+      expect(Object.hasOwn(ok.value, 'accountIds')).toBe(false);
+      expect(Object.hasOwn(ok.value, 'activeAccountId')).toBe(false);
+      expect(Object.hasOwn(ok.value, 'activeRunId')).toBe(false);
       // 缺省就是「没写」:不把默认风控补成一份用户没填过的配置。
       expect(ok.value.riskMode).toBeUndefined();
       expect(ok.value.riskLimits).toBeUndefined();
     }
     // 策略级风控会随文件往返;非法模式当作没写。
-    const risky = parsePortfolio({
+    const risky = parseStrategy({
       id: 'pf_2', name: 'Risky', slug: 'risky', riskMode: 'autonomous',
       riskLimits: { maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT', 2] },
     });
@@ -44,10 +61,10 @@ describe('trading contracts', () => {
       expect(risky.value.riskMode).toBe('autonomous');
       expect(risky.value.riskLimits).toMatchObject({ maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT'] });
     }
-    const invalid = parsePortfolio({ id: 'pf_3', name: 'Bad', slug: 'bad', riskMode: 'yolo' });
+    const invalid = parseStrategy({ id: 'pf_3', name: 'Bad', slug: 'bad', riskMode: 'yolo' });
     expect(invalid.ok && invalid.value.riskMode).toBeUndefined();
-    expect(parsePortfolio({ id: 'pf_1', name: 'x', slug: '' }).ok).toBe(false);
-    expect(parsePortfolio({ id: 'pf_1', name: 'x', slug: 'A' }).ok).toBe(false);
+    expect(parseStrategy({ id: 'pf_1', name: 'x', slug: '' }).ok).toBe(false);
+    expect(parseStrategy({ id: 'pf_1', name: 'x', slug: 'A' }).ok).toBe(false);
   });
 
   it('slugs names deterministically', () => {
@@ -57,18 +74,43 @@ describe('trading contracts', () => {
 
   it('parses a run and keeps risk fields frozen', () => {
     const ok = parseRun({
-      id: 'run_1', slug: 'btc-breakout', name: 'BTC 突破', portfolioId: 'pf_1', accountId: 'acct_1',
-      executionMode: 'paper', riskMode: 'human-approval', riskPolicies: [{ id: 'core:limits', version: '1' }],
+      id: 'run_1', slug: 'btc-breakout', name: 'BTC 突破', strategyId: 'pf_1',
+      execution: { kind: 'paper', accountId: 'acct_1' },
+      riskMode: 'human-approval', riskPolicies: [{ id: 'core:limits', version: '1' }],
       riskLimitsSnapshot: { maxOrderNotional: 50 },
     });
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.value.status).toBe('created');
+      expect(ok.value.execution).toEqual({ kind: 'paper', accountId: 'acct_1' });
       expect(ok.value.riskMode).toBe('human-approval');
       expect(ok.value.riskPolicies).toEqual([{ id: 'core:limits', version: '1' }]);
       expect(ok.value.riskLimitsSnapshot?.maxOrderNotional).toBe(50);
     }
-    expect(parseRun({ id: 'run_1', slug: 'x', name: 'n', portfolioId: 'p', accountId: 'a', executionMode: 'paper', riskMode: 'nope' }).ok).toBe(false);
+    expect(parseRun({
+      id: 'run_1', slug: 'x', name: 'n', strategyId: 'p',
+      execution: { kind: 'paper', accountId: 'a' }, riskMode: 'nope',
+    }).ok).toBe(false);
+  });
+
+  it('parses the two execution shapes and rejects the old parallel fields', () => {
+    const base = { id: 'run_1', slug: 'main-run', name: 'R', strategyId: 'p', riskMode: 'autonomous' };
+    const backtest = parseRun({ ...base, execution: { kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' } });
+    expect(backtest.ok).toBe(true);
+    if (backtest.ok) expect(backtest.value.execution).toEqual({ kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' });
+    // 回测没有账户:不带 engineId 也成立。
+    const plain = parseRun({ ...base, execution: { kind: 'backtest', initialCash: 1 } });
+    expect(plain.ok && plain.value.execution).toEqual({ kind: 'backtest', initialCash: 1 });
+
+    // 旧的「三平行字段」不再兼容:没有 execution 就是坏数据。
+    expect(parseRun({ ...base, accountId: 'a1', executionMode: 'paper', kind: 'paper' }).ok).toBe(false);
+    // 回测的起始资金必须为正。
+    expect(parseRun({ ...base, execution: { kind: 'backtest', initialCash: 0 } }).ok).toBe(false);
+    expect(parseRun({ ...base, execution: { kind: 'backtest' } }).ok).toBe(false);
+    // 实盘类必须有账户,且 kind 只能是 paper/testnet/live。
+    expect(parseRun({ ...base, execution: { kind: 'paper' } }).ok).toBe(false);
+    expect(parseRun({ ...base, execution: { kind: 'paperish', accountId: 'a1' } }).ok).toBe(false);
+    expect(parseRun({ ...base, execution: 'paper' }).ok).toBe(false);
   });
 
   it('parses a market intent with a reference price', () => {
@@ -81,6 +123,31 @@ describe('trading contracts', () => {
     if (!parsed.ok) return;
     expect(parsed.value).toMatchObject({ type: 'market', referencePrice: 60000 });
     expect(orderPrice(parsed.value)).toBe(60000);
+  });
+
+  it('derives the account relation from run executions', () => {
+    const base = { name: 'R', strategyId: 'pf-1', riskMode: 'autonomous' };
+    const parse = (id: string, slug: string, execution: Record<string, unknown>) => {
+      const parsed = parseRun({ ...base, id, slug, execution });
+      if (!parsed.ok) throw new Error(parsed.message);
+      return parsed.value;
+    };
+    const paper = parse('r-paper', 'paper-run', { kind: 'paper', accountId: 'a1' });
+    const live = parse('r-live', 'live-run', { kind: 'live', accountId: 'a2' });
+    // 同一账户的第二条 Run 不产生第二个账户 id。
+    const again = parse('r-again', 'again-run', { kind: 'testnet', accountId: 'a1' });
+    const backtest = parse('r-bt', 'bt-run', { kind: 'backtest', initialCash: 1000 });
+    const other = parse('r-other', 'other-run', { kind: 'paper', accountId: 'a3' });
+    const runs = [paper, live, again, backtest, { ...other, strategyId: 'pf-2' }];
+
+    expect(runs.map(executionModeOf)).toEqual(['paper', 'live', 'testnet', 'backtest', 'paper']);
+    expect(accountIdOfRun(paper)).toBe('a1');
+    // 回测没有账户:它不是「一个账户上的 Run」。
+    expect(accountIdOfRun(backtest)).toBeUndefined();
+    // 去重 + 字典序;这是「策略用过哪些账户」的唯一答案。
+    expect(accountIdsOfRuns(runs)).toEqual(['a1', 'a2', 'a3']);
+    expect(accountIdsOfRuns(runs, 'pf-2')).toEqual(['a3']);
+    expect(accountIdsOfRuns(runs, 'missing')).toEqual([]);
   });
 
   it('rejects a market intent without a positive reference price', () => {
@@ -119,8 +186,8 @@ describe('trading contracts', () => {
 describe('trading schema branches', () => {
   it('normalizes all optional account fields and limits', () => {
     const parsed = parseAccount({
-      id: ' a1 ', label: ' Paper ', executorId: 'paper', mode: 'paper', dataProviderId: 'x',
-      credentialRef: { live: 'L' }, portfolioId: 'pf', balance: 12, state: 'degraded',
+      id: ' a1 ', label: ' Paper ', executorId: 'paper', mode: 'paper',
+      credentialRef: { live: 'L' }, balance: 12, state: 'degraded',
       riskPolicyIds: ['p', 3, ''], defaultRiskMode: 'human-approval',
       limits: { symbolAllowlist: ['BTC', 3], maxLeverage: 2, reduceOnlyWhenStale: false },
     });
@@ -136,26 +203,22 @@ describe('trading schema branches', () => {
     expect(parseAccount({ id: 'a', label: 'l', executorId: 'e', mode: 'paper', limits: 'x' }).ok).toBe(true);
   });
 
-  it('normalizes optional portfolio fields', () => {
-    const parsed = parsePortfolio({
-      id: 'pf', name: 'P', slug: 'main', accountIds: ['a1', 2], activeAccountId: 'a1',
-      activeRunId: 'r1', attachedSessionId: 's1',
+  it('normalizes optional strategy fields', () => {
+    const parsed = parseStrategy({
+      id: 'pf', name: 'P', slug: 'main', attachedSessionId: 's1',
       description: ' Trade breakouts ', tags: ['4h', 7, ' breakout '], sourceIds: ['binance', ''],
     });
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
-      expect(parsed.value.accountIds).toEqual(['a1']);
-      expect(parsed.value.activeAccountId).toBe('a1');
-      expect(parsed.value.activeRunId).toBe('r1');
       expect(parsed.value.attachedSessionId).toBe('s1');
       expect(parsed.value.description).toBe('Trade breakouts');
       expect(parsed.value.tags).toEqual(['4h', 'breakout']);
       expect(parsed.value.sourceIds).toEqual(['binance']);
     }
-    expect(parsePortfolio(null).ok).toBe(false);
-    expect(parsePortfolio({ id: 'pf', name: 'P' }).ok).toBe(false);
+    expect(parseStrategy(null).ok).toBe(false);
+    expect(parseStrategy({ id: 'pf', name: 'P' }).ok).toBe(false);
     // 空说明/空标签是「没写」,不是「写了空字符串」——详情页据此不画空块。
-    const bare = parsePortfolio({ id: 'pf', name: 'P', slug: 'main', description: '  ', tags: [], sourceIds: [] });
+    const bare = parseStrategy({ id: 'pf', name: 'P', slug: 'main', description: '  ', tags: [], sourceIds: [] });
     expect(bare.ok).toBe(true);
     if (bare.ok) {
       expect(bare.value.description).toBeUndefined();
@@ -166,8 +229,10 @@ describe('trading schema branches', () => {
 
   it('normalizes optional run fields and policies', () => {
     const parsed = parseRun({
-      id: 'r', slug: 'main', name: 'R', portfolioId: 'p', accountId: 'a', executionMode: 'live',
-      sessionId: 's', status: 'paused', riskMode: 'autonomous', dataProviderId: 'x',
+      id: 'r', slug: 'main', name: 'R', strategyId: 'p',
+      execution: { kind: 'live', accountId: 'a' },
+      sessionId: 's', status: 'paused', riskMode: 'autonomous',
+      provenance: { providerId: 'binance' },
       startedAt: 1, stoppedAt: 2,
       riskPolicies: [{ id: 'p', version: '1', configHash: 'h' }, { id: '' }, 3],
       riskLimitsSnapshot: { maxOrderNotional: 1 },
@@ -175,10 +240,28 @@ describe('trading schema branches', () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(parsed.value.status).toBe('paused');
+      expect(parsed.value.provenance).toEqual({ providerId: 'binance' });
       expect(parsed.value.riskPolicies).toEqual([{ id: 'p', version: '1', configHash: 'h' }]);
     }
     expect(parseRun(null).ok).toBe(false);
-    expect(parseRun({ id: 'r', slug: 'main', name: 'R', portfolioId: 'p', accountId: 'a', executionMode: 'paper', riskMode: 'autonomous', status: 'nope' }).ok).toBe(true);
+    // 形状不对的 provenance 当作没写。
+    const drifted = parseRun({
+      id: 'r', slug: 'main', name: 'R', strategyId: 'p',
+      execution: { kind: 'paper', accountId: 'a' }, riskMode: 'autonomous',
+      provenance: 'binance', status: 'nope',
+    });
+    expect(drifted.ok).toBe(true);
+    if (drifted.ok) {
+      expect(drifted.value.provenance).toBeUndefined();
+      // 非法 status 降级为 created,与旧行为一致。
+      expect(drifted.value.status).toBe('created');
+    }
+    const emptyProvider = parseRun({
+      id: 'r', slug: 'main', name: 'R', strategyId: 'p',
+      execution: { kind: 'paper', accountId: 'a' }, riskMode: 'autonomous',
+      provenance: { providerId: '  ' },
+    });
+    expect(emptyProvider.ok && emptyProvider.value.provenance).toBeUndefined();
   });
 
   it('parses reduceOnly and rejects invalid intents', () => {
@@ -199,24 +282,28 @@ describe('trading schema branches', () => {
 });
 
 describe('trading schema required-field branches', () => {
-  it('rejects each missing account/portfolio/run/intent field', () => {
+  it('rejects each missing account/strategy/run/intent field', () => {
     const baseAccount = { id: 'a', label: 'l', executorId: 'e', mode: 'paper' };
     expect(parseAccount({ ...baseAccount, id: '' }).ok).toBe(false);
     expect(parseAccount({ ...baseAccount, label: '' }).ok).toBe(false);
     expect(parseAccount({ ...baseAccount, executorId: '' }).ok).toBe(false);
     expect(parseAccount({ ...baseAccount, mode: 'nope' }).ok).toBe(false);
-    const basePortfolio = { id: 'p', name: 'P', slug: 'main' };
-    expect(parsePortfolio({ ...basePortfolio, id: '' }).ok).toBe(false);
-    expect(parsePortfolio({ ...basePortfolio, name: '' }).ok).toBe(false);
-    expect(parsePortfolio({ ...basePortfolio, slug: 'x' }).ok).toBe(false);
-    const baseRun = { id: 'r', slug: 'main', name: 'R', portfolioId: 'p', accountId: 'a', executionMode: 'paper', riskMode: 'autonomous' };
+    const baseStrategy = { id: 'p', name: 'P', slug: 'main' };
+    expect(parseStrategy({ ...baseStrategy, id: '' }).ok).toBe(false);
+    expect(parseStrategy({ ...baseStrategy, name: '' }).ok).toBe(false);
+    expect(parseStrategy({ ...baseStrategy, slug: 'x' }).ok).toBe(false);
+    const baseRun = {
+      id: 'r', slug: 'main', name: 'R', strategyId: 'p',
+      execution: { kind: 'paper', accountId: 'a' }, riskMode: 'autonomous',
+    };
     expect(parseRun({ ...baseRun, killSwitch: true }).ok && (parseRun({ ...baseRun, killSwitch: true }) as { value: { killSwitch?: boolean } }).value.killSwitch).toBe(true);
     expect(parseRun({ ...baseRun, id: '' }).ok).toBe(false);
     expect(parseRun({ ...baseRun, slug: 'x' }).ok).toBe(false);
     expect(parseRun({ ...baseRun, name: '' }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, portfolioId: '' }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, accountId: '' }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, executionMode: 'x' }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, strategyId: '' }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, execution: { kind: 'paper', accountId: '' } }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, execution: undefined }).ok).toBe(false);
+    expect(parseRun({ ...baseRun, execution: { kind: 'x', accountId: 'a' } }).ok).toBe(false);
     expect(parseRun({ ...baseRun, riskMode: 'x' }).ok).toBe(false);
     const baseIntent = { clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 };
     expect(parseOrderIntent({ ...baseIntent, clientOrderId: '' }).ok).toBe(false);

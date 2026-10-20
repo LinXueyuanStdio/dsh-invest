@@ -10,12 +10,12 @@
 
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { Bitcoin, ChevronDown, ChevronUp, RefreshCw, SettingsIcon } from 'lucide-react';
-import type { AccountSummary, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec } from '../../shared/trading/index.ts';
+import { accountIdsOfRuns, accountIdOfRun, type AccountSummary, type Strategy, type PositionView, type TradingAccount, type TradingRun, type TriggerSpec } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { formatMoney, formatSignedMoney, pnlTone } from '../trading-format.ts';
 
-type PanelTab = 'balance' | 'positions' | 'orders' | 'algos' | 'trades' | 'orderHistory' | 'portfolios';
+type PanelTab = 'balance' | 'positions' | 'orders' | 'algos' | 'trades' | 'orderHistory' | 'strategies';
 
 const TABS: ReadonlyArray<{ id: PanelTab; label: string }> = [
   { id: 'balance', label: 'chart.trading.tab.balance' },
@@ -24,7 +24,7 @@ const TABS: ReadonlyArray<{ id: PanelTab; label: string }> = [
   { id: 'algos', label: 'chart.trading.tab.algos' },
   { id: 'trades', label: 'chart.trading.tab.trades' },
   { id: 'orderHistory', label: 'chart.trading.tab.orderHistory' },
-  { id: 'portfolios', label: 'chart.trading.tab.portfolios' },
+  { id: 'strategies', label: 'chart.trading.tab.strategies' },
 ];
 
 /** 面板入参。 */
@@ -122,7 +122,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
   const [open, setOpen] = useState(true);
   const [tab, setTab] = useState<PanelTab>('balance');
   const [accounts, setAccounts] = useState<readonly TradingAccount[]>([]);
-  const [portfolios, setPortfolios] = useState<readonly Portfolio[]>([]);
+  const [strategies, setStrategys] = useState<readonly Strategy[]>([]);
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
   const [accountId, setAccountId] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
@@ -139,7 +139,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
     try {
       const state = await api.readState();
       setAccounts(state.accounts.items);
-      setPortfolios(state.portfolios.items);
+      setStrategys(state.strategies.items);
       setRuns(state.runs);
       setAccountId((current) => state.accounts.items.some((account) => account.id === current)
         ? current
@@ -156,7 +156,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
 
   const account = accounts.find((item) => item.id === accountId);
   // 只读**这个账户**的 Run:退回到别的账户的 Run 会把别人的订单画在这个账户下。
-  const run = runs.find((item) => item.accountId === accountId);
+  const run = runs.find((item) => accountIdOfRun(item) === accountId);
 
   const loadAccount = useCallback(async (): Promise<void> => {
     if (api === undefined || account === undefined) {
@@ -257,14 +257,14 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
         </table>
       );
     }
-    if (tab === 'portfolios') {
-      if (portfolios.length === 0) return <Empty>{t('chart.trading.noPortfolios')}</Empty>;
+    if (tab === 'strategies') {
+      if (strategies.length === 0) return <Empty>{t('chart.trading.noStrategies')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
           <thead><tr><th>{t('chart.trading.column.name')}</th><th>{t('chart.trading.column.slug')}</th><th>{t('chart.trading.column.accounts')}</th><th>{t('chart.trading.column.session')}</th></tr></thead>
-          <tbody>{portfolios.map((portfolio) => (
-            <tr key={portfolio.id}>
-              <td>{portfolio.name}</td><td>{portfolio.slug}</td><td>{portfolio.accountIds.length}</td><td>{portfolio.attachedSessionId === undefined ? '—' : t('trading.session.attached')}</td>
+          <tbody>{strategies.map((strategy) => (
+            <tr key={strategy.id}>
+              <td>{strategy.name}</td><td>{strategy.slug}</td><td>{accountIdsOfRuns(runs, strategy.id).length}</td><td>{strategy.attachedSessionId === undefined ? '—' : t('trading.session.attached')}</td>
             </tr>
           ))}</tbody>
         </table>

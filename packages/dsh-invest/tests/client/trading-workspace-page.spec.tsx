@@ -7,9 +7,10 @@ import type { SettingsApi } from '../../src/client/settings-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['runs'])}`;
-const portfolio = { id: 'main', slug: 'main', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: 10 };
+const strategy = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
 const run = (overrides: Partial<TradingRun> = {}): TradingRun => ({
-  id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'a1', executionMode: 'paper',
+  id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
+  execution: { kind: 'paper', accountId: 'a1' },
   sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2, ...overrides,
 } as TradingRun);
 const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
@@ -19,7 +20,7 @@ const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
 function api(runs: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', name: 'Run 2', createdAt: 3 })]): TradingApi {
   const state = {
     accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
-    portfolios: { revision: 1, items: [portfolio] },
+    strategies: { revision: 1, items: [strategy] },
     runs,
   };
   return {
@@ -180,7 +181,7 @@ describe('TradingWorkspacePage', () => {
     const client = api(items);
     client.readState = async () => ({
       accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
-      portfolios: { revision: 1, items: [portfolio] },
+      strategies: { revision: 1, items: [strategy] },
       runs: items,
     } as never);
     const createRun = vi.fn(async () => { items = [...items, created]; return created; });
@@ -193,7 +194,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => { (document.body.querySelector('[data-mode="live"]') as HTMLButtonElement).click(); });
     await flush(() => { (document.body.querySelector('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     await flush(() => {});
-    expect(createRun).toHaveBeenCalledWith({ portfolioId: 'main', accountId: 'a1', name: 'Main · Run 3', riskMode: 'autonomous' });
+    expect(createRun).toHaveBeenCalledWith({ strategyId: 'main', execution: { kind: 'paper', accountId: 'a1' }, name: 'Main · Run 3', riskMode: 'autonomous' });
     // 创建并启动成功后页面打开那条 Run,弹窗随之关掉。
     expect(view.query('.dsh-invest-run-page')).not.toBeNull();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
@@ -230,7 +231,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="trading-more"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="portfolio-create"]')).not.toBeNull();
+    expect(view.query('[data-testid="strategy-create"]')).not.toBeNull();
     await flush(() => { (view.query('.dsh-invest-workspace-legacy-bar button') as HTMLButtonElement).click(); });
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
@@ -238,21 +239,21 @@ describe('TradingWorkspacePage', () => {
   });
 
   test('the header new-strategy action opens the wizard and creation reloads the list', async () => {
-    let items = [portfolio];
+    let items = [strategy];
     const client = api();
     client.readState = async () => ({
       accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
-      portfolios: { revision: items.length, items },
+      strategies: { revision: items.length, items },
       runs: [],
     }) as never;
-    const createPortfolio = vi.fn(async (input: { id: string; name: string; slug: string }) => {
-      const created = { id: input.id, slug: input.slug, name: input.name, accountIds: [], createdAt: 2, updatedAt: 2 };
+    const createStrategy = vi.fn(async (input: { id: string; name: string; slug: string }) => {
+      const created = { id: input.id, slug: input.slug, name: input.name, createdAt: 2, updatedAt: 2 };
       items = [...items, created];
       return { value: created, revision: items.length };
     });
-    client.createPortfolio = createPortfolio;
+    client.createStrategy = createStrategy;
     client.writeStrategyDocument = vi.fn(async () => ({ path: 'strategies/wizard-created/strategy.md', markdown: '# Wizard Created\n' }));
-    client.deletePortfolio = vi.fn();
+    client.deleteStrategy = vi.fn();
 
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
@@ -282,7 +283,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     await flush(() => {});
 
-    expect(createPortfolio).toHaveBeenCalledWith(expect.objectContaining({ id: 'wizard-created', slug: 'wizard-created', baseRevision: 1 }));
+    expect(createStrategy).toHaveBeenCalledWith(expect.objectContaining({ id: 'wizard-created', slug: 'wizard-created', baseRevision: 1 }));
     // 成功后关闭向导并重读 state:新行来自重新读到的数据,不是本地乐观插入。
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
     expect(view.query('[data-testid="strategy-row-wizard-created"]')).not.toBeNull();
@@ -298,7 +299,7 @@ describe('TradingWorkspacePage', () => {
     await passDisclaimer();
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
     // 向导打开时退回策略列表,避免两个「新建」入口叠在一起。
-    expect(view.query('[data-testid="portfolio-create"]')).toBeNull();
+    expect(view.query('[data-testid="strategy-create"]')).toBeNull();
     await flush(() => { (document.body.querySelector('[data-testid="wizard-close"]') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
     view.unmount();
@@ -326,7 +327,7 @@ describe('TradingWorkspacePage', () => {
       .mockRejectedValueOnce(new Error('state down'))
       .mockResolvedValue({
         accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
-        portfolios: { revision: 1, items: [portfolio] },
+        strategies: { revision: 1, items: [strategy] },
         runs: [],
       });
     client.readState = read as never;
@@ -384,11 +385,12 @@ describe('TradingWorkspacePage / 对话框接线', () => {
       name.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
-    // 第 3 步的「添加交易账户」打开设置对话框,并停在交易账户页。
-    await flush(() => { (document.body.querySelector('[data-testid="wizard-add-account"]') as HTMLButtonElement).click(); });
+    // 第 3 步的「添加数据源」打开设置对话框,并停在金融数据页(策略不绑账户)。
+    expect(document.body.querySelector('[data-testid="wizard-add-account"]')).toBeNull();
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-add-source"]') as HTMLButtonElement).click(); });
     const dialog = document.body.querySelector('.dsh-invest-dialog');
     expect(dialog).not.toBeNull();
-    expect(document.body.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('prefs.tab.trading');
+    expect(document.body.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('prefs.tab.data');
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     // 设置关掉后向导还在(输入没有丢)。
     expect(document.body.querySelector('.dsh-invest-dialog')).toBeNull();

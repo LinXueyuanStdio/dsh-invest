@@ -59,7 +59,7 @@ function account(overrides: Record<string, unknown> = {}): Record<string, unknow
 
 function strategyOf(overrides: Record<string, unknown> = {}): StrategyView {
   return {
-    id: 'p1', slug: 'main', name: 'Main', portfolio: { id: 'p1' },
+    id: 'p1', slug: 'main', name: 'Main', strategy: { id: 'p1' },
     accounts: [account(), account({ id: 'a2', label: 'Binance testnet', mode: 'testnet', defaultRiskMode: 'human-approval' })],
     runs: [], dataProviderIds: ['binance'],
     ...overrides,
@@ -129,7 +129,7 @@ describe('RunLauncher', () => {
     expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
 
     await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
-    expect(createRun).toHaveBeenCalledWith({ portfolioId: 'p1', accountId: 'a1', name: 'Main · Run 1', riskMode: 'autonomous' });
+    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Main · Run 1', riskMode: 'autonomous' });
     expect(startRun).toHaveBeenCalledWith('run-new');
     expect(onStarted).toHaveBeenCalledWith('run-new');
     view.unmount();
@@ -157,7 +157,7 @@ describe('RunLauncher', () => {
     await flush(() => { (view.query('[data-testid="run-live-approval"]') as HTMLInputElement).click(); });
     expect(start.disabled).toBe(false);
     await flush(() => { start.click(); });
-    expect(createRun).toHaveBeenCalledWith({ portfolioId: 'p1', accountId: 'lv', name: 'Main · Run 1', riskMode: 'autonomous' });
+    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'live', accountId: 'lv' }, name: 'Main · Run 1', riskMode: 'autonomous' });
     expect(startRun).toHaveBeenCalledWith('run-live', 'allowed-once');
     expect(onStarted).toHaveBeenCalledWith('run-live');
     view.unmount();
@@ -355,7 +355,8 @@ describe('RunLauncher', () => {
     const barsCall = readBars.mock.calls[0] as unknown as [unknown, { from: number; to: number }] | undefined;
     expect(barsCall).toBeDefined();
     expect(runBacktestAsRun).toHaveBeenCalledWith({
-      portfolioId: 'p1', accountId: 'a1', name: 'Main · Backtest 1',
+      // 回测没有账户:标的来自策略账户的白名单,引擎结果写进 result.json。
+      strategyId: 'p1', name: 'Main · Backtest 1', instrumentId: 'BTC/USDT',
       sources: ['BINANCE'], bars: BARS, initialCash: 10000,
     });
     expect(runBacktest).not.toHaveBeenCalled();

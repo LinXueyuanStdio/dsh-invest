@@ -11,11 +11,12 @@
  * @module dsh-invest/client/chart/order-panel
  */
 
-import type {
-  AccountSummary,
-  PositionView,
-  TradingAccount,
-  TradingRun,
+import {
+  accountIdOfRun,
+  type AccountSummary,
+  type PositionView,
+  type TradingAccount,
+  type TradingRun,
 } from '../../shared/trading/index.ts';
 import { ArrowLeftRight, ChevronDown, Gem, RefreshCw, Settings, createElement as lucideElement } from 'lucide';
 import { sharedBarStore } from '@luxalgo/vela';
@@ -94,13 +95,13 @@ export function defaultAccountFor(
 }
 
 /**
- * Manual Run 所属 portfolio 的 slug。
+ * Manual Run 所属 strategy 的 slug。
  *
  * 用账户 id 派生,一个账户一条;它同时也是恢复时找回 Manual Run 的键。
  * @param accountId - 账户 id。
  * @returns 合法 slug。
  */
-export function manualPortfolioSlug(accountId: string): string {
+export function manualStrategySlug(accountId: string): string {
   const slug = accountId.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return `dsh-manual-${slug === '' ? 'account' : slug}`;
 }
@@ -121,9 +122,9 @@ const ERROR_TEXT: Record<string, readonly [string, string]> = {
   'max-drawdown': ['触发回撤上限。', 'The drawdown limit was hit.'],
   'consecutive-losses': ['连续亏损达到上限。', 'The consecutive-loss limit was hit.'],
   'kill-switch': ['Kill switch 已拉下,先解除再下单。', 'The kill switch is latched; reset it first.'],
-  'portfolio-unattached': ['Portfolio 还没有挂到当前会话。', 'The portfolio is not attached to this session.'],
+  'strategy-unattached': ['Strategy 还没有挂到当前会话。', 'The strategy is not attached to this session.'],
   'account-not-found': ['账户不存在,可能已被移除。', 'The account no longer exists.'],
-  'portfolio-not-found': ['Portfolio 不存在。', 'The portfolio no longer exists.'],
+  'strategy-not-found': ['Strategy 不存在。', 'The strategy no longer exists.'],
   'executor-missing': ['这个执行器没有注册。', 'That executor is not registered.'],
   'binance-credentials-missing': ['该账户缺少 Binance 密钥。', 'That account has no Binance credentials.'],
   'binance-order-not-filled': ['Binance 没有立即成交。', 'Binance did not fill the order immediately.'],
@@ -741,13 +742,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     paint();
     const knownRun = run;
     try {
-      if (knownRun !== undefined && (knownRun.executionMode === 'live' || knownRun.riskMode !== 'autonomous')) {
+      if (knownRun !== undefined && (knownRun.execution.kind === 'live' || knownRun.riskMode !== 'autonomous')) {
         error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
         return;
       }
       const run = await ensureRun();
       /* v8 ignore start -- knownRun 已挡住;新建 Manual Run 固定 autonomous,这里只是兜底。 */
-      if (run.executionMode === 'live' || run.riskMode !== 'autonomous') {
+      if (run.execution.kind === 'live' || run.riskMode !== 'autonomous') {
         error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
         return;
       }
@@ -1192,16 +1193,16 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     if (state === undefined || account === undefined) return;
     const sessionRun = sessionId === undefined
       ? undefined
-      : state.runs.find((item) => item.sessionId === sessionId && item.accountId === account.id);
+      : state.runs.find((item) => item.sessionId === sessionId && accountIdOfRun(item) === account.id);
     if (sessionRun !== undefined) {
       run = sessionRun;
       runKind = 'session';
       return;
     }
-    const portfolio = state.portfolios.items.find((item) => item.slug === manualPortfolioSlug(account.id));
-    const manual = portfolio === undefined
+    const strategy = state.strategies.items.find((item) => item.slug === manualStrategySlug(account.id));
+    const manual = strategy === undefined
       ? undefined
-      : state.runs.find((item) => item.portfolioId === portfolio.id && item.accountId === account.id);
+      : state.runs.find((item) => item.strategyId === strategy.id && accountIdOfRun(item) === account.id);
     if (manual !== undefined) {
       run = manual;
       runKind = 'manual';
@@ -1252,7 +1253,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   }
 
   /**
-   * 确保有一笔单能挂的 Run:会话 Run 不在时才维护 Manual portfolio/run。
+   * 确保有一笔单能挂的 Run:会话 Run 不在时才维护 Manual strategy/run。
    * 这里**只在下单时**调用,打开面板本身不会留下任何 Run。
    */
   async function ensureRun(): Promise<TradingRun> {
@@ -1266,19 +1267,18 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     accounts = next.accounts.items;
     const sessionRun = sessionId === undefined
       ? undefined
-      : next.runs.find((item) => item.sessionId === sessionId && item.accountId === account.id);
+      : next.runs.find((item) => item.sessionId === sessionId && accountIdOfRun(item) === account.id);
     if (sessionRun !== undefined && sessionRun.status !== 'stopped') return await activate(sessionRun);
 
-    const slug = manualPortfolioSlug(account.id);
-    let portfolio = next.portfolios.items.find((item) => item.slug === slug);
-    if (portfolio === undefined) {
+    const slug = manualStrategySlug(account.id);
+    let strategy = next.strategies.items.find((item) => item.slug === slug);
+    if (strategy === undefined) {
       try {
-        await api.createPortfolio({
+        await api.createStrategy({
           id: `manual-${account.id}`,
           name: 'Manual',
           slug,
-          accountIds: [account.id],
-          baseRevision: next.portfolios.revision,
+          baseRevision: next.strategies.revision,
         });
       } catch (caught) {
         /* v8 ignore next -- 非 CAS 冲突没有可恢复的路径,原样抛。 */
@@ -1287,22 +1287,14 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       next = await api.readState();
       state = next;
       accounts = next.accounts.items;
-      portfolio = next.portfolios.items.find((item) => item.slug === slug);
-      if (portfolio === undefined) throw new Error('portfolio-not-found');
-    } else if (!portfolio.accountIds.includes(account.id)) {
-      await api.addAccountToPortfolio(portfolio.id, account.id);
-      next = await api.readState();
-      state = next;
-      accounts = next.accounts.items;
-      portfolio = next.portfolios.items.find((item) => item.slug === slug);
-      /* v8 ignore next -- 刚补挂账户的 portfolio 不会在回读里消失。 */
-      if (portfolio === undefined) throw new Error('portfolio-not-found');
+      strategy = next.strategies.items.find((item) => item.slug === slug);
+      if (strategy === undefined) throw new Error('strategy-not-found');
     }
 
-    const existing = next.runs.find((item) => item.portfolioId === portfolio!.id && item.accountId === account.id);
+    const existing = next.runs.find((item) => item.strategyId === strategy!.id && accountIdOfRun(item) === account.id);
     if (existing !== undefined && existing.status !== 'stopped') return await activate(existing);
 
-    const taken = new Set(next.runs.filter((item) => item.portfolioId === portfolio!.id).map((item) => item.slug));
+    const taken = new Set(next.runs.filter((item) => item.strategyId === strategy!.id).map((item) => item.slug));
     let runSlug = 'manual';
     let index = 2;
     while (taken.has(runSlug)) {
@@ -1310,10 +1302,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       index += 1;
     }
     const created = await api.createRun({
-      portfolioId: portfolio.id,
-      accountId: account.id,
+      strategyId: strategy.id,
       name: 'Manual',
       slug: runSlug,
+      execution: { kind: account.mode, accountId: account.id },
       riskMode: account.mode === 'live' ? 'human-approval' : account.defaultRiskMode,
     });
     next = await api.readState();

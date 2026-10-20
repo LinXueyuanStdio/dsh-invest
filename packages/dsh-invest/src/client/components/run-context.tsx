@@ -4,16 +4,16 @@
  * 只回答「这是哪个 Run」;按钮留在 `run-workspace`(busy 与 API 都在那边)。
  *
  * 缺的东西一律不画或画 `—`,不拿相近字段顶替:
- * - 路径缺 portfolio slug 时整条不画(调用方拼不出 `strategies/<slug>/runs/<slug>`
+ * - 路径缺 strategy slug 时整条不画(调用方拼不出 `strategies/<slug>/runs/<slug>`
  *   时不传 `path`,这里不猜一个目录名)。
- * - 引擎在 `TradingRun` 上**还没有字段**:`dataProviderId` 是数据源,
- *   `riskPolicies` 是风控策略,都不是执行引擎,所以画 `—`。
+ * - 引擎在 `TradingRun` 上**还没有字段**:`provenance.providerId` 是数据来源、
+ *   `riskPolicies` 是风控策略、`execution` 是执行目标,都不是执行引擎,所以画 `—`。
  *
  * @module dsh-invest/client/components/run-context
  */
 
 import type { ReactElement, ReactNode } from 'react';
-import type { TradingRun } from '../../shared/trading/index.ts';
+import { executionModeOf, type TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { StatusPill } from './status-pill.tsx';
 
@@ -26,7 +26,7 @@ export interface RunContextProps {
   readonly run: TradingRun;
   /** 账户显示名。Run 只存 accountId,由调用方解析成 label 后再传。 */
   readonly account?: string;
-  /** `strategies/<portfolio.slug>/runs/<run.slug>`;拼不出来时不给。 */
+  /** `strategies/<strategy.slug>/runs/<run.slug>`;拼不出来时不给。 */
   readonly path?: string;
   /** 启动时间(ms);没有就是 `—`。 */
   readonly startedAt?: number;
@@ -69,9 +69,7 @@ export function RunContext({ t, run, account, path, startedAt, engine, children 
             <strong>{run.name}</strong>
             <StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} />
             <span className="dsh-invest-run-tag">{t(run.riskMode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous')}</span>
-            <span className="dsh-invest-run-tag">{t(`trading.mode.${run.executionMode}`)}</span>
-            {/* 回测 Run 的执行模式仍是账户模式(paper),不加这一条会被读成「实盘跑过」。 */}
-            {run.kind === 'backtest' ? <span className="dsh-invest-run-tag" data-tag="backtest">{t('trading.run.backtest.tag')}</span> : null}
+            <span className="dsh-invest-run-tag">{t(`trading.mode.${executionModeOf(run)}`)}</span>
           </div>
           <div className="dsh-invest-run-meta">
             {path === undefined ? null : <span className="dsh-invest-run-path">{path}</span>}

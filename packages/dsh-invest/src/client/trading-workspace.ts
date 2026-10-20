@@ -1,15 +1,14 @@
 /**
  * 交易工作区的纯视图模型。
  *
- * 这一阶段**不新增 Strategy 实体**:一个 Portfolio 已经是「一组账户 + 多条 Run +
- * 一个会话挂载点」,而页面需要的正是这三样。把投影放在这里而不是组件里,是为了让
- * 「哪些 Run 属于哪个策略」「哪些账户真的在组合里」「这个策略现在是什么状态」只有
- * 一份可测试的答案。
+ * 一个策略 = 「多条 Run + 一个会话挂载点」;它用过的账户从 Run 反查,不是策略的属性
+ * (18 §2.3)。把投影放在这里而不是组件里,是为了让「哪些 Run 属于哪个策略」「哪些
+ * 账户被它用过」「这个策略现在是什么状态」只有一份可测试的答案。
  *
  * @module dsh-invest/client/trading-workspace
  */
 
-import type { Portfolio, TradingAccount, TradingRun } from '../shared/trading/index.ts';
+import { accountIdsOfRuns, type Strategy, type TradingAccount, type TradingRun } from '../shared/trading/index.ts';
 import type { TradingState } from './trading-api.ts';
 
 /** 交易工作区的三种页面。 */
@@ -23,7 +22,7 @@ export interface StrategyView {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
-  readonly portfolio: Portfolio;
+  readonly strategy: Strategy;
   readonly accounts: readonly TradingAccount[];
   readonly runs: readonly TradingRun[];
   readonly dataProviderIds: readonly string[];
@@ -34,7 +33,7 @@ export interface StrategyView {
    * 先停止旧 Run 再新建一个,策略就是待启动。
    */
   readonly status: TradingRun['status'];
-  /** 最后一次活动的时间:所有 Run 的活动时间与 Portfolio 自身 `updatedAt` 的最大值。 */
+  /** 最后一次活动的时间:所有 Run 的活动时间与 Strategy 自身 `updatedAt` 的最大值。 */
   readonly lastActivityAt: number;
 }
 
@@ -60,48 +59,42 @@ export function latestRunOf(runs: readonly TradingRun[]): TradingRun | undefined
 }
 
 /**
- * 策略的数据源:显式声明的 `sourceIds` 优先,否则从账户与 Run 推导。
+ * 策略的数据源：显式声明的 `sourceIds` 优先，否则从 Run 的 provenance 推导。
  *
- * 空串与缺省都不算数据源 —— 它们的意思都是「这个账户没接数据源」。Run 的 provider
- * 也要算进来:一个账户可以跑多个数据源的 Run,只看账户会漏。
+ * 账户不携带数据源（18 §2.5），所以这里没有「从账户推导」这条路。
  */
-function dataProviderIdsOf(
-  portfolio: Portfolio,
-  accounts: readonly TradingAccount[],
-  runs: readonly TradingRun[],
-): readonly string[] {
-  const declared = portfolio.sourceIds ?? [];
+function dataProviderIdsOf(strategy: Strategy, runs: readonly TradingRun[]): readonly string[] {
+  const declared = strategy.sourceIds ?? [];
   if (declared.length > 0) return declared;
   const ids: string[] = [];
-  const add = (provider: string | undefined): void => {
+  for (const run of runs) {
+    const provider = run.provenance?.providerId;
     if (provider !== undefined && provider !== '' && !ids.includes(provider)) ids.push(provider);
-  };
-  for (const account of accounts) add(account.dataProviderId);
-  for (const run of runs) add(run.dataProviderId);
+  }
   return ids;
 }
 
-/** 按 Portfolio 顺序投影策略。 */
+/** 按 Strategy 顺序投影策略。 */
 export function listStrategies(state: TradingState): readonly StrategyView[] {
-  const portfolios = state.portfolios.items;
-  const known = new Set(portfolios.map((portfolio) => portfolio.id));
+  const strategies = state.strategies.items;
+  const known = new Set(strategies.map((strategy) => strategy.id));
   const accounts = new Map(state.accounts.items.map((account) => [account.id, account]));
-  const runs = state.runs.filter((run) => known.has(run.portfolioId));
-  return portfolios.map((portfolio) => {
-    const ownAccounts = portfolio.accountIds
+  const runs = state.runs.filter((run) => known.has(run.strategyId));
+  return strategies.map((strategy) => {
+    const ownAccounts = accountIdsOfRuns(runs, strategy.id)
       .map((id) => accounts.get(id))
       .filter((account): account is TradingAccount => account !== undefined);
-    const ownRuns = runs.filter((run) => run.portfolioId === portfolio.id);
+    const ownRuns = runs.filter((run) => run.strategyId === strategy.id);
     return {
-      id: portfolio.id,
-      slug: portfolio.slug,
-      name: portfolio.name,
-      portfolio,
+      id: strategy.id,
+      slug: strategy.slug,
+      name: strategy.name,
+      strategy,
       accounts: ownAccounts,
       runs: ownRuns,
-      dataProviderIds: dataProviderIdsOf(portfolio, ownAccounts, ownRuns),
+      dataProviderIds: dataProviderIdsOf(strategy, ownRuns),
       status: latestRunOf(ownRuns)?.status ?? 'created',
-      lastActivityAt: ownRuns.reduce((latest, run) => Math.max(latest, lastActivityOf(run)), portfolio.updatedAt),
+      lastActivityAt: ownRuns.reduce((latest, run) => Math.max(latest, lastActivityOf(run)), strategy.updatedAt),
     };
   });
 }

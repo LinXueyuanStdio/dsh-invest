@@ -15,12 +15,12 @@ function apiWith(body: unknown, options: { ok?: boolean; status?: number } = {})
 
 describe('trading api', () => {
   it('reads state and validates its shape', async () => {
-    const { api, calls } = apiWith({ accounts: { items: [], revision: 0 }, portfolios: { items: [], revision: 0 }, runs: [] });
+    const { api, calls } = apiWith({ accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] });
     await expect(api.readState()).resolves.toMatchObject({ runs: [] });
     expect(calls[0]?.url).toBe('/dsh-invest/trading/state');
     const bad = apiWith({ accounts: {}, runs: [] }).api;
     await expect(bad.readState()).rejects.toThrow('形状不符');
-    const array = apiWith({ accounts: [], portfolios: [], runs: [] }).api;
+    const array = apiWith({ accounts: [], strategies: [], runs: [] }).api;
     await expect(array.readState()).rejects.toThrow('形状不符');
   });
 
@@ -41,9 +41,11 @@ describe('trading api', () => {
   });
 
   it('creates a persisted backtest run and validates both halves of the response', async () => {
-    const { api, calls } = apiWith({ run: { id: 'run_b1', kind: 'backtest' }, result: { engineId: 'builtin:simple' } });
+    const createdRun = { id: 'run_b1', strategyId: 'p1', execution: { kind: 'backtest', initialCash: 1000 } };
+    const { api, calls } = apiWith({ run: createdRun, result: { engineId: 'builtin:simple' } });
     const input = {
-      portfolioId: 'p1', accountId: 'a1', name: 'Backtest 1', sources: ['BINANCE'],
+      // 回测没有账户:执行目标是 Run 自己的模拟账本。
+      strategyId: 'p1', name: 'Backtest 1', instrumentId: 'BTC/USDT', sources: ['BINANCE'],
       bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }], initialCash: 1000,
     };
     await expect(api.runBacktestAsRun?.(input)).resolves.toMatchObject({ run: { id: 'run_b1' }, result: { engineId: 'builtin:simple' } });
@@ -51,8 +53,10 @@ describe('trading api', () => {
     expect(calls[0]?.init?.method).toBe('POST');
     expect(calls[0]?.init?.body).toBe(JSON.stringify(input));
     // 缺 result 与缺 run 都不能按成功处理:界面拿到一半会打开一条没有结果的 Run。
-    await expect(apiWith({ run: { id: 'r1' }, result: null }).api.runBacktestAsRun?.(input)).rejects.toThrow('回测响应形状不符');
+    await expect(apiWith({ run: createdRun, result: null }).api.runBacktestAsRun?.(input)).rejects.toThrow('回测响应形状不符');
     await expect(apiWith({ run: null, result: {} }).api.runBacktestAsRun?.(input)).rejects.toThrow('交易响应缺 run');
+    // 执行目标是 Run 的身份之一:没有它,界面说不出这条 Run 用的是谁的钱。
+    await expect(apiWith({ run: { id: 'r1', strategyId: 'p1' }, result: {} }).api.runBacktestAsRun?.(input)).rejects.toThrow('交易响应缺 run');
   });
 
   it('estimates backtest costs and validates the response shape', async () => {    const { api, calls } = apiWith({ estimate: { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 } });
@@ -77,17 +81,17 @@ describe('trading api', () => {
   it('reads and writes the strategy document endpoint', async () => {
     const { api, calls } = apiWith({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
     await expect(api.readStrategyDocument?.('p1')).resolves.toEqual({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
-    expect(calls[0]?.url).toBe('/dsh-invest/trading/portfolios/p1/strategy');
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/strategies/p1/document');
     await expect(api.writeStrategyDocument?.('p1', '# Next')).resolves.toEqual({ path: 'strategies/main/strategy.md', markdown: '# Main\n' });
     expect(calls[1]?.init?.method).toBe('PUT');
     const bad = apiWith({ path: 1 }).api;
     await expect(bad.readStrategyDocument?.('p1')).rejects.toThrow('策略文档响应形状不符');
   });
 
-    it('deletes a portfolio with the revision in the query', async () => {
+    it('deletes a strategy with the revision in the query', async () => {
     const { api, calls } = apiWith({ revision: 5 });
-    await expect(api.deletePortfolio?.('p 1', 4)).resolves.toMatchObject({ revision: 5 });
-    expect(calls[0]?.url).toBe('/dsh-invest/trading/portfolios/p%201?baseRevision=4');
+    await expect(api.deleteStrategy?.('p 1', 4)).resolves.toMatchObject({ revision: 5 });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/strategies/p%201?baseRevision=4');
     expect(calls[0]?.init?.method).toBe('DELETE');
   });
 
@@ -97,21 +101,18 @@ describe('trading api', () => {
     expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ type: 'market', qty: 1, referencePrice: 60000 });
   });
 
-it('posts account/portfolio/run and reads the run back', async () => {
-    const { api, calls } = apiWith({ revision: 1, run: { id: 'r1' } });
+it('posts account/strategy/run and reads the run back', async () => {
+    const { api, calls } = apiWith({ revision: 1, run: { id: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' } } });
     await api.createAccount({ id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper' });
     await api.updateAccount('a1', { label: 'Paper', defaultRiskMode: 'human-approval', baseRevision: 1 });
-    await api.createPortfolio({ id: 'p1', name: 'P', slug: 'main' });
-    await api.addAccountToPortfolio('p1', 'a1');
-    await api.setActiveAccount('p1', 'a1');
-    await api.attachPortfolio('p1', 's1');
-    await api.detachPortfolio('p1');
-    await expect(api.createRun({ portfolioId: 'p1', accountId: 'a1', name: 'R' })).resolves.toMatchObject({ id: 'r1' });
+    await api.createStrategy({ id: 'p1', name: 'P', slug: 'main' });
+    await api.attachStrategy('p1', 's1');
+    await api.detachStrategy('p1');
+    // 账户是 Run 的执行目标,不是 Strategy 的成员边(18 §2.3)。
+    await expect(api.createRun({ strategyId: 'p1', name: 'R', execution: { kind: 'paper', accountId: 'a1' } })).resolves.toMatchObject({ id: 'r1' });
     expect(calls.map((call) => call.url)).toEqual([
-      '/dsh-invest/trading/accounts', '/dsh-invest/trading/accounts/a1', '/dsh-invest/trading/portfolios',
-      '/dsh-invest/trading/portfolios/p1/accounts',
-      '/dsh-invest/trading/portfolios/p1/active-account',
-      '/dsh-invest/trading/portfolios/p1/attach', '/dsh-invest/trading/portfolios/p1/detach',
+      '/dsh-invest/trading/accounts', '/dsh-invest/trading/accounts/a1', '/dsh-invest/trading/strategies',
+      '/dsh-invest/trading/strategies/p1/attach', '/dsh-invest/trading/strategies/p1/detach',
       '/dsh-invest/trading/runs',
     ]);
     expect(calls[1]?.init?.method).toBe('PATCH');
@@ -121,7 +122,7 @@ it('posts account/portfolio/run and reads the run back', async () => {
   });
 
   it('maps run lifecycle endpoints and order placement', async () => {
-    const { api, calls } = apiWith({ run: { id: 'r1' }, ok: true });
+    const { api, calls } = apiWith({ run: { id: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' } }, ok: true });
     await api.startRun('r1', 'allowed-once');
     await api.startRun('r1');
     await api.pauseRun('r1');
@@ -132,7 +133,6 @@ it('posts account/portfolio/run and reads the run back', async () => {
     await api.setKillSwitch('r1', true);
     await api.testAccount('a1');
     await api.removeAccount('a1');
-    await api.removeAccountFromPortfolio('p1', 'a1');
     await api.readAudit(5);
     expect(calls.map((call) => call.url)).toEqual([
       '/dsh-invest/trading/runs/r1/start',
@@ -145,7 +145,6 @@ it('posts account/portfolio/run and reads the run back', async () => {
       '/dsh-invest/trading/runs/r1/kill-switch',
       '/dsh-invest/trading/accounts/a1/test',
       '/dsh-invest/trading/accounts/a1',
-      '/dsh-invest/trading/portfolios/p1/accounts/a1',
       '/dsh-invest/trading/audit?limit=5',
     ]);
     expect(calls[0]?.init?.body).toBe(JSON.stringify({ approval: 'allowed-once' }));
@@ -159,7 +158,7 @@ it('posts account/portfolio/run and reads the run back', async () => {
 
   it('rejects a run response without a run and falls back on an HTTP message', async () => {
     const missing = apiWith({ ok: true });
-    await expect(missing.api.createRun({ portfolioId: 'p', accountId: 'a', name: 'R' })).rejects.toThrow('缺 run');
+    await expect(missing.api.createRun({ strategyId: 'p', name: 'R', execution: { kind: 'paper', accountId: 'a' } })).rejects.toThrow('缺 run');
     const noMessage = apiWith({ code: 'nope' }, { ok: false, status: 500 });
     await expect(noMessage.api.stopRun('r1')).rejects.toThrow('HTTP 500');
   });
@@ -191,7 +190,7 @@ it('posts account/portfolio/run and reads the run back', async () => {
         { name: 'strategy.md', kind: 'file', size: 12, updatedAt: 11 },
       ],
     });
-    expect(calls[0]?.url).toBe('/dsh-invest/trading/portfolios/p1/files');
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/strategies/p1/files');
     await expect(apiWith({ path: 'strategies/main' }).api.readStrategyFiles?.('p1')).rejects.toThrow('策略文件响应形状不符');
     await expect(apiWith({ files: [] }).api.readStrategyFiles?.('p1')).rejects.toThrow('策略文件响应形状不符');
   });
@@ -219,6 +218,17 @@ it('posts account/portfolio/run and reads the run back', async () => {
     await expect(api.readRunSummaries?.(['r1', 'r2'])).resolves.toMatchObject({ r1: summary });
     expect(calls[0]?.url).toBe('/dsh-invest/trading/runs/summaries?ids=r1,r2');
     await expect(apiWith({}).api.readRunSummaries?.(['r1'])).rejects.toThrow('缺 summaries');
+  });
+
+  it('reads the derived portfolio view and drops malformed failures', async () => {
+    const portfolio = { id: 'main', kind: 'strategy', equity: 1000 };
+    const { api, calls } = apiWith({ portfolios: [portfolio], failures: [{ id: 'a2', message: 'offline' }, { id: 1 }, null] });
+    await expect(api.readPortfolios?.()).resolves.toEqual({ portfolios: [portfolio], failures: [{ id: 'a2', message: 'offline' }] });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/portfolios');
+    // 缺 failures 不是错误:空数组就是「每一片都读到了」。
+    await expect(apiWith({ portfolios: [] }).api.readPortfolios?.()).resolves.toEqual({ portfolios: [], failures: [] });
+    // 缺 portfolios 不是空视图:它表示响应形状不对。
+    await expect(apiWith({}).api.readPortfolios?.()).rejects.toThrow('组合响应形状不符');
   });
 
   it('reconciles a run', async () => {

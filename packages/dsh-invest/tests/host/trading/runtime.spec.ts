@@ -11,7 +11,7 @@ import {
   DEFAULT_RISK_LIMITS,
   orderPrice,
   parseAccount,
-  parsePortfolio,
+  parseStrategy,
   type TradingAccount,
 } from '../../../src/shared/trading/index.ts';
 
@@ -29,9 +29,10 @@ function account(id = 'a1', mode: TradingAccount['mode'] = 'paper', balance = 10
 
 async function seed(acct = account()): Promise<void> {
   await runtime.accounts.create(acct, 0);
-  const portfolio = parsePortfolio({ id: 'pf1', name: '主组合', slug: 'main', accountIds: [acct.id], activeAccountId: acct.id });
-  if (!portfolio.ok) throw new Error(portfolio.message);
-  await runtime.portfolios.create(portfolio.value, 0);
+  // 账户不是策略的属性:策略只带自己的决策配置,账户由 Run 的 execution 绑定。
+  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main' });
+  if (!strategy.ok) throw new Error(strategy.message);
+  await runtime.strategies.create(strategy.value, 0);
 }
 
 beforeEach(async () => {
@@ -46,7 +47,7 @@ afterEach(async () => {
 describe('trading runtime', () => {
   it('creates a run with the eight persistent files and resume-only checkpoint', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'BTC 突破', slug: 'btc-breakout' });
     expect(run.status).toBe('created');
     const dir = join(root, 'strategies', 'main', 'runs', 'btc-breakout');
     expect((await readdir(dir)).sort()).toEqual([
@@ -65,7 +66,7 @@ describe('trading runtime', () => {
     });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'No Slug' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'No Slug' });
     expect(run.slug).toBe('no-slug');
     await runtime.startRun(run.id);
     await expect(runtime.placeOrder({
@@ -81,7 +82,7 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxPositionNotional: 600, maxDailyOrders: 10 } });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'limit', slug: 'limit' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'limit', slug: 'limit' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -95,7 +96,7 @@ describe('trading runtime', () => {
     // 账户自己允许 100000;策略快照只给 500,执行必须取更严的那份。
     await seed();
     const capped = await runtime.createRun({
-      portfolioId: 'pf1', accountId: 'a1', name: 'strategy cap', slug: 'strategy-cap',
+      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'strategy cap', slug: 'strategy-cap',
       riskLimits: {
         ...DEFAULT_RISK_LIMITS, maxOrderNotional: 500, maxDailyNotional: 100000,
         maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'],
@@ -114,7 +115,7 @@ describe('trading runtime', () => {
     // 策略白名单留空 = 不额外限制:账户自己的 BTC/USDT 仍然生效,ETH 被它拒绝。
     await runtime.stopRun(capped.id);
     const open = await runtime.createRun({
-      portfolioId: 'pf1', accountId: 'a1', name: 'open allowlist', slug: 'open-allowlist',
+      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'open allowlist', slug: 'open-allowlist',
       riskLimits: {
         ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000,
         maxPositionNotional: 100000, symbolAllowlist: [],
@@ -126,7 +127,7 @@ describe('trading runtime', () => {
 
   it('marks positions to the latest observed price', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'mark', slug: 'mark' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'mark', slug: 'mark' });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     await runtime.placeOrder({
@@ -143,7 +144,7 @@ describe('trading runtime', () => {
 
   it('rejects a reduce-only order without a position', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'reduce', slug: 'reduce' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'reduce', slug: 'reduce' });
     await runtime.startRun(run.id);
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -156,7 +157,7 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDrawdownPct: 1, maxDailyLoss: 1000, maxPositionNotional: 100000 } });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'drawdown', slug: 'drawdown' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'drawdown', slug: 'drawdown' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -179,10 +180,10 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyLoss: 50, maxDrawdownPct: 100, maxDailyOrders: 10, maxPositionNotional: 100000 } });
     if (!parsed.ok) throw new Error(parsed.message);
     await local.accounts.create(parsed.value, 0);
-    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], activeAccountId: 'a1' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await local.portfolios.create(portfolio.value, 0);
-    const run = await local.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'daily', slug: 'daily' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await local.strategies.create(strategy.value, 0);
+    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'daily', slug: 'daily' });
     await local.startRun(run.id);
     await local.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: clock });
     await local.placeOrder({
@@ -202,7 +203,7 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, limits: { ...base.limits, pauseAfterConsecutiveLosses: 1, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'streak', slug: 'streak' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'streak', slug: 'streak' });
     await runtime.startRun(run.id);
     const place = (id: string, side: 'buy' | 'sell') => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -220,7 +221,7 @@ describe('trading runtime', () => {
 
   it('reports a winning close in the win rate', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'win', slug: 'win' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'win', slug: 'win' });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     await runtime.placeOrder({
@@ -241,7 +242,7 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'partial', slug: 'partial' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'partial', slug: 'partial' });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     const place = (id: string, side: 'buy' | 'sell', qty: number) => runtime.placeOrder({
@@ -259,7 +260,7 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyOrders: 1, maxPositionNotional: 100000, maxDailyNotional: 100000 } });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'orders', slug: 'orders' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'orders', slug: 'orders' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -274,7 +275,7 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyOrders: 10, maxPositionNotional: 100000, maxDailyNotional: 600 } });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'notional', slug: 'notional' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'notional', slug: 'notional' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -286,7 +287,7 @@ describe('trading runtime', () => {
 
   it('starts a paper run, places an order, pauses and stops', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'BTC 突破', slug: 'btc-breakout' });
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'early', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
@@ -322,9 +323,9 @@ describe('trading runtime', () => {
    */
   it('stops a created run and frees the account', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'stuck', slug: 'stuck' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'stuck', slug: 'stuck' });
     await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
-    await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'next', slug: 'next' })).resolves.toMatchObject({ status: 'created' });
+    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'next', slug: 'next' })).resolves.toMatchObject({ status: 'created' });
     // 停掉之后不能再启动。
     await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
     expect((await runtime.readAudit()).map((entry) => entry.type)).toContain('run.stopped');
@@ -332,7 +333,7 @@ describe('trading runtime', () => {
 
   it('restores paper positions and cash after a host restart', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'paper', slug: 'paper' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'paper', slug: 'paper' });
     await runtime.startRun(run.id);
     await runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -361,7 +362,7 @@ describe('trading runtime', () => {
 
   it('rebuilds paper state from journals when the snapshot is missing', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'rebuild', slug: 'rebuild' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'rebuild', slug: 'rebuild' });
     await runtime.startRun(run.id);
     await runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -385,7 +386,7 @@ describe('trading runtime', () => {
 
   it('rebuilds a flat account from journals', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'flat', slug: 'flat' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'flat', slug: 'flat' });
     await runtime.startRun(run.id);
     await runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -413,7 +414,7 @@ describe('trading runtime', () => {
 
   it('recovers runs after a host restart and marks running as interrupted', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
     await runtime.startRun(run.id);
     const next = createTradingRuntime({ root, now: () => 2000 });
     await next.recover();
@@ -430,7 +431,7 @@ describe('trading runtime', () => {
 
   it('migrates legacy runs/<strategy>/<run> directories under the strategy directory', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'Legacy', slug: 'legacy' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Legacy', slug: 'legacy' });
     const snapshot = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
     // 旧布局:与 strategies/ 平级的 runs/<slug>/<run>。恢复时要搬到新位置。
     await mkdir(join(root, 'runs', 'main', 'legacy-old'), { recursive: true });
@@ -476,7 +477,7 @@ describe('trading runtime', () => {
 
   it('falls back to the account limits for a checkpoint without a risk snapshot', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'No snapshot', slug: 'no-snapshot' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'No snapshot', slug: 'no-snapshot' });
     const snapshot = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
     // 旧版本 checkpoint 没有 riskLimitsSnapshot:那一份的生效上限就是账户自己的上限。
     const { riskLimitsSnapshot: _dropped, ...without } = snapshot;
@@ -517,8 +518,8 @@ describe('trading runtime', () => {
         async deliver(_sessionId, _route, signal) { delivered.push(signal.id); return true; },
       }),
     });
-    const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
-    await rt.attachPortfolio('pf1', 's1');
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
+    await rt.attachStrategy('pf1', 's1');
     await rt.startRun(run.id);
     const signal: Signal = {
       id: 'sig1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'bar.close', at: 1000,
@@ -539,9 +540,9 @@ describe('trading runtime', () => {
       root, now: () => 1000,
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { kinds.push(signal.kind); return true; } }),
     });
-    const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
     await rt.startRun(run.id);
-    await rt.attachPortfolio('pf1', 's1');
+    await rt.attachStrategy('pf1', 's1');
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
     await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c2', qty: 10 }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
@@ -557,20 +558,20 @@ describe('trading runtime', () => {
       root, now: () => 1000,
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { delivered.push(signal.id); return true; } }),
     });
-    const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
     await expect(rt.addTrigger({
       id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross',
       threshold: 100, direction: 'above', cooldownMs: 0,
     })).resolves.toMatchObject({ id: 't1' });
     expect(rt.listTriggers(run.id)).toHaveLength(1);
     await expect(rt.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 })).resolves.toEqual([]);
-    await rt.attachPortfolio('pf1', 's1');
+    await rt.attachStrategy('pf1', 's1');
     await rt.startRun(run.id);
     const acks = await rt.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
     expect(acks).toHaveLength(1);
     expect(acks[0]).toMatchObject({ delivery: 'delivered', effectiveRoute: 'steer' });
     expect(delivered).toHaveLength(1);
-    await rt.detachPortfolio('pf1');
+    await rt.detachStrategy('pf1');
     await rt.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 3 });
     const detachedAcks = await rt.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 4 });
     expect(detachedAcks).toHaveLength(1);
@@ -582,7 +583,7 @@ describe('trading runtime', () => {
 
   it('persists triggers across a restart', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
     await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 });
@@ -604,7 +605,7 @@ describe('trading runtime', () => {
 
   it('recovers a trigger file without state fields', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'legacy', slug: 'legacy' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'legacy', slug: 'legacy' });
     await writeFile(join(root, 'strategies', 'main', 'runs', 'legacy', 'triggers.json'), JSON.stringify({
       schemaVersion: 1,
       triggers: [{ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 }],
@@ -625,7 +626,7 @@ describe('trading runtime', () => {
 
   it('rejects restarting a running run, lists runs and reads the log', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
     await runtime.startRun(run.id);
     await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
     expect(runtime.listRuns()).toHaveLength(1);
@@ -657,7 +658,7 @@ describe('trading runtime', () => {
 
   it('returns empty orders when the run account is gone', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'gone', slug: 'gone' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'gone', slug: 'gone' });
     await runtime.startRun(run.id);
     await runtime.stopRun(run.id);
     await runtime.removeAccount('a1');
@@ -668,13 +669,19 @@ describe('trading runtime', () => {
 
   it('reports missing relations for run and account mutations', async () => {
     await seed();
-    await expect(runtime.createRun({ portfolioId: 'missing', accountId: 'a1', name: 'x' })).rejects.toThrow('portfolio-not-found');
-    await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'missing', name: 'x' })).rejects.toThrow('account-not-found');
+    await expect(runtime.createRun({ strategyId: 'missing', execution: { kind: 'paper', accountId: 'a1' }, name: 'x' })).rejects.toThrow('strategy-not-found');
+    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'missing' }, name: 'x' })).rejects.toThrow('account-not-found');
     const outsider = parseAccount({ ...account(), id: 'outsider' });
     if (!outsider.ok) throw new Error(outsider.message);
     await runtime.accounts.create(outsider.value, (await runtime.accounts.read()).revision);
-    await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'outsider', name: 'x' })).rejects.toThrow('account-not-in-portfolio');
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'gone', slug: 'gone' });
+    /*
+     * 账户与策略之间没有边:任何存在的账户都能被一条 Run 选中,
+     * 「这个账户属于哪个策略」的答案由 Run 反查得到。
+     */
+    await expect(runtime.createRun({
+      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'outsider' }, name: 'x', slug: 'outsider',
+    })).resolves.toMatchObject({ execution: { kind: 'paper', accountId: 'outsider' } });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'gone', slug: 'gone' });
     await runtime.accounts.remove('a1', (await runtime.accounts.read()).revision);
     await expect(runtime.startRun(run.id)).rejects.toThrow('account-not-found');
     const restored = parseAccount({ ...account(), id: 'a1' });
@@ -690,12 +697,15 @@ describe('trading runtime', () => {
     await expect(runtime.updateAccount('a1', { label: 'x', limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: -1 } })).rejects.toThrow('account-not-found');
   });
 
-  it('removes an idle account from portfolios and audits it', async () => {
+  it('removes an idle account and audits it without touching strategies', async () => {
     await seed();
     await expect(runtime.readAudit()).resolves.toEqual([]);
     await expect(runtime.removeAccount('a1')).resolves.toMatchObject({ revision: expect.any(Number) });
     expect((await runtime.accounts.read()).items).toHaveLength(0);
-    expect((await runtime.portfolios.read()).items[0]?.accountIds).toEqual([]);
+    // 删账户不改策略:它们之间没有边,策略里也没有 accountIds 可以更新。
+    const strategies = (await runtime.strategies.read()).items;
+    expect(strategies).toHaveLength(1);
+    expect(strategies[0] !== undefined && Object.hasOwn(strategies[0], 'accountIds')).toBe(false);
     expect((await runtime.readAudit()).some((entry) => entry.type === 'account.removed')).toBe(true);
     const store = createFileStore({ root });
     await store.append('audit.jsonl', '{bad}\n{"type":"kept"}\n');
@@ -705,85 +715,85 @@ describe('trading runtime', () => {
 
   it('refuses to remove an account with an active run or open position', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
     await expect(runtime.removeAccount('a1')).rejects.toThrow('run-active');
     await runtime.startRun(run.id);
-    await runtime.attachPortfolio('pf1', '');
+    await runtime.attachStrategy('pf1', '');
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' });
     await runtime.stopRun(run.id);
     await expect(runtime.removeAccount('a1')).rejects.toThrow('position-open');
   });
 
-  it('removes an empty portfolio and audits it even when the strategy file is absent', async () => {
-    // seed 直接写集合存储:没有经过 createPortfolio,所以也没有默认 strategy.md。
+  it('removes an empty strategy and audits it even when the strategy file is absent', async () => {
+    // seed 直接写集合存储:没有经过 createStrategy,所以也没有默认 strategy.md。
     await seed();
-    await expect(runtime.removePortfolio('pf1', 1)).resolves.toMatchObject({ revision: 2 });
-    expect((await runtime.portfolios.read()).items).toHaveLength(0);
-    expect((await runtime.readAudit()).some((entry) => entry.type === 'portfolio.removed')).toBe(true);
-    await expect(runtime.removePortfolio('pf1', 2)).rejects.toThrow('portfolio-not-found');
+    await expect(runtime.removeStrategy('pf1', 1)).resolves.toMatchObject({ revision: 2 });
+    expect((await runtime.strategies.read()).items).toHaveLength(0);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'strategy.removed')).toBe(true);
+    await expect(runtime.removeStrategy('pf1', 2)).rejects.toThrow('strategy-not-found');
   });
 
-  it('removes the strategy document with the portfolio and refuses portfolios with runs', async () => {
+  it('removes the strategy document with the strategy and refuses strategies with runs', async () => {
     await seed();
-    await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
-    await expect(runtime.removePortfolio('pf1', 1)).rejects.toThrow('portfolio-has-runs');
+    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    await expect(runtime.removeStrategy('pf1', 1)).rejects.toThrow('strategy-has-runs');
 
-    const temp = parsePortfolio({ id: 'pf2', name: 'Temp', slug: 'temp', accountIds: [] });
+    const temp = parseStrategy({ id: 'pf2', name: 'Temp', slug: 'temp' });
     if (!temp.ok) throw new Error(temp.message);
-    const created = await runtime.createPortfolio(temp.value, 1);
+    const created = await runtime.createStrategy(temp.value, 1);
     const store = createFileStore({ root });
     await expect(store.readText('strategies/temp/strategy.md')).resolves.toContain('# Temp');
-    await expect(runtime.removePortfolio('pf2', created.revision)).resolves.toMatchObject({ revision: created.revision + 1 });
+    await expect(runtime.removeStrategy('pf2', created.revision)).resolves.toMatchObject({ revision: created.revision + 1 });
     // 文档跟着实体一起消失:否则同 slug 再建会读到上一份正文。
     await expect(store.readText('strategies/temp/strategy.md')).rejects.toThrow();
     // 删除后 revision 已经前进,用旧值再来一次就是 stale。
-    await expect(runtime.removePortfolio('pf1', created.revision)).rejects.toThrow('stale-revision');
+    await expect(runtime.removeStrategy('pf1', created.revision)).rejects.toThrow('stale-revision');
   });
 
-  it('compensates the portfolio when its strategy document cannot be created', async () => {
-    const pf = parsePortfolio({ id: 'pf9', name: 'P9', slug: 'nine', accountIds: [] });
+  it('compensates the strategy when its strategy document cannot be created', async () => {
+    const pf = parseStrategy({ id: 'pf9', name: 'P9', slug: 'nine' });
     if (!pf.ok) throw new Error(pf.message);
     // 把目标文件先占成目录:ensureStrategyDocument 的读取会抛 EISDIR,创建必须回滚。
     await mkdir(join(root, 'strategies', 'nine', 'strategy.md'), { recursive: true });
-    await expect(runtime.createPortfolio(pf.value, 0)).rejects.toThrow();
-    expect((await runtime.portfolios.read()).items).toEqual([]);
-    expect((await runtime.readAudit()).some((entry) => entry.type === 'portfolio.created')).toBe(false);
+    await expect(runtime.createStrategy(pf.value, 0)).rejects.toThrow();
+    expect((await runtime.strategies.read()).items).toEqual([]);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'strategy.created')).toBe(false);
   });
 
   it('rethrows the document failure even when the compensation delete also fails', async () => {
-    const pf = parsePortfolio({ id: 'pf9', name: 'P9', slug: 'nine', accountIds: [] });
+    const pf = parseStrategy({ id: 'pf9', name: 'P9', slug: 'nine' });
     if (!pf.ok) throw new Error(pf.message);
     await mkdir(join(root, 'strategies', 'nine', 'strategy.md'), { recursive: true });
     // 补偿本身失败时不能把原始错误换成「删除失败」;实体仍在是已知的坏结果。
-    const remove = vi.spyOn(runtime.portfolios, 'remove').mockRejectedValueOnce(new Error('compensation down'));
-    await expect(runtime.createPortfolio(pf.value, 0)).rejects.toThrow();
+    const remove = vi.spyOn(runtime.strategies, 'remove').mockRejectedValueOnce(new Error('compensation down'));
+    await expect(runtime.createStrategy(pf.value, 0)).rejects.toThrow();
     expect(remove).toHaveBeenCalledWith('pf9', 1);
-    expect((await runtime.portfolios.read()).items).toHaveLength(1);
+    expect((await runtime.strategies.read()).items).toHaveLength(1);
   });
 
   it('does not fail create or remove when the audit append is unwritable (M2)', async () => {
     // audit.jsonl 被占成目录:旁路审计写入必然失败,但 create/remove 仍然成立。
     await mkdir(join(root, 'audit.jsonl'), { recursive: true });
-    const pf = parsePortfolio({ id: 'pf9', name: 'P9', slug: 'nine', accountIds: [] });
+    const pf = parseStrategy({ id: 'pf9', name: 'P9', slug: 'nine' });
     if (!pf.ok) throw new Error(pf.message);
-    const created = await runtime.createPortfolio(pf.value, 0);
+    const created = await runtime.createStrategy(pf.value, 0);
     expect(created.revision).toBe(1);
-    expect((await runtime.portfolios.read()).items).toHaveLength(1);
+    expect((await runtime.strategies.read()).items).toHaveLength(1);
     // 删除成功就是成功:审计写不进去不能被报成回滚失败。
-    await expect(runtime.removePortfolio('pf9', created.revision)).resolves.toMatchObject({ revision: 2 });
-    expect((await runtime.portfolios.read()).items).toHaveLength(0);
+    await expect(runtime.removeStrategy('pf9', created.revision)).resolves.toMatchObject({ revision: 2 });
+    expect((await runtime.strategies.read()).items).toHaveLength(0);
   });
 
-  it('audits account and portfolio creation', async () => {
+  it('audits account and strategy creation', async () => {
     const acc = parseAccount({ ...account(), id: 'a9' });
     if (!acc.ok) throw new Error(acc.message);
     await runtime.createAccount(acc.value, 0);
-    const pf = parsePortfolio({ id: 'pf9', name: 'P9', slug: 'nine', accountIds: ['a9'] });
+    const pf = parseStrategy({ id: 'pf9', name: 'P9', slug: 'nine' });
     if (!pf.ok) throw new Error(pf.message);
-    await runtime.createPortfolio(pf.value, 0);
+    await runtime.createStrategy(pf.value, 0);
     const types = (await runtime.readAudit()).map((entry) => entry.type);
-    expect(types).toEqual(expect.arrayContaining(['account.created', 'portfolio.created']));
+    expect(types).toEqual(expect.arrayContaining(['account.created', 'strategy.created']));
   });
 
   it('updates an account risk mode and limits, rejecting unknown ids', async () => {
@@ -794,49 +804,57 @@ describe('trading runtime', () => {
     await expect(runtime.updateAccount('missing', { label: 'x' })).rejects.toThrow('account-not-found');
   });
 
-  it('adds an account to a portfolio idempotently', async () => {
+  /*
+   * 旧的「策略挂账户 / 设活动账户」动作已删除:账户只由 Run 的 execution 绑定。
+   * 这里钉住替代它们的两条不变量 —— 回测不占账户,同一账户不能有两条未停止的
+   * 实盘类 Run。
+   */
+  it('runs a backtest beside an active run but not two live-class runs on one account', async () => {
     await seed();
-    const second = parseAccount({ ...account(), id: 'a2' });
-    if (!second.ok) throw new Error(second.message);
-    await runtime.accounts.create(second.value, 1);
-    await expect(runtime.addAccountToPortfolio('pf1', 'a2')).resolves.toMatchObject({ value: { accountIds: ['a1', 'a2'] } });
-    await expect(runtime.addAccountToPortfolio('pf1', 'a2')).resolves.toMatchObject({ value: { accountIds: ['a1', 'a2'] } });
-    await expect(runtime.addAccountToPortfolio('pf1', 'missing')).rejects.toThrow('account-not-found');
+    const paper = await runtime.createRun({
+      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'paper', slug: 'paper',
+    });
+    const backtest = await runtime.createBacktestRun({
+      strategyId: 'pf1', name: 'sim', initialCash: 1000, bars: [],
+      result: {
+        engineId: 'builtin:simple', initialCash: 1000, finalEquity: 1000, pnl: 0, pnlPct: 0,
+        maxDrawdownPct: 0, trades: [], cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1000 },
+      },
+    });
+    expect(backtest.run.execution).toEqual({ kind: 'backtest', initialCash: 1000, engineId: 'builtin:simple' });
+    // 回测没有账户,不参与 run-active 检查。
+    expect(runtime.listRuns().map((item) => item.id)).toEqual([paper.id, backtest.run.id]);
+    await expect(runtime.createRun({
+      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'second', slug: 'second',
+    })).rejects.toThrow('run-active');
   });
 
-  it('switches the active account inside a portfolio', async () => {
+  it('attaches and detaches a strategy session', async () => {
     await seed();
-    await expect(runtime.setActiveAccount('pf1', 'a1')).resolves.toMatchObject({ value: { activeAccountId: 'a1' } });
-    expect((await runtime.readAudit()).some((entry) => entry.type === 'portfolio.active')).toBe(true);
-    await expect(runtime.setActiveAccount('pf1', 'missing')).rejects.toThrow('account-not-in-portfolio');
+    await expect(runtime.attachStrategy('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });
+    expect((await runtime.strategies.read()).items[0]?.attachedSessionId).toBe('s1');
+    await expect(runtime.attachStrategy('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });
+    await expect(runtime.attachStrategy('pf1', 's2')).rejects.toThrow('strategy-in-use');
+    await expect(runtime.detachStrategy('pf1')).resolves.toMatchObject({ revision: expect.any(Number) });
+    expect((await runtime.strategies.read()).items[0]?.attachedSessionId).toBeUndefined();
+    expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['strategy.attached', 'strategy.detached']));
+    await expect(runtime.attachStrategy('missing', 's1')).rejects.toThrow('strategy-not-found');
+    await expect(runtime.detachStrategy('missing')).rejects.toThrow('strategy-not-found');
   });
 
-  it('attaches and detaches a portfolio session', async () => {
+  it('requires the run strategy to be attached to its session before ordering', async () => {
     await seed();
-    await expect(runtime.attachPortfolio('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });
-    expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBe('s1');
-    await expect(runtime.attachPortfolio('pf1', 's1')).resolves.toMatchObject({ value: { attachedSessionId: 's1' } });
-    await expect(runtime.attachPortfolio('pf1', 's2')).rejects.toThrow('portfolio-in-use');
-    await expect(runtime.detachPortfolio('pf1')).resolves.toMatchObject({ revision: expect.any(Number) });
-    expect((await runtime.portfolios.read()).items[0]?.attachedSessionId).toBeUndefined();
-    expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['portfolio.attached', 'portfolio.detached']));
-    await expect(runtime.attachPortfolio('missing', 's1')).rejects.toThrow('portfolio-not-found');
-    await expect(runtime.detachPortfolio('missing')).rejects.toThrow('portfolio-not-found');
-  });
-
-  it('requires the run portfolio to be attached to its session before ordering', async () => {
-    await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', sessionId: 's1' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
     await runtime.startRun(run.id);
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
-    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'portfolio-unattached' });
-    await runtime.attachPortfolio('pf1', 's1');
+    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'strategy-unattached' });
+    await runtime.attachStrategy('pf1', 's1');
     await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
   });
 
   it('latches and resets the kill switch with an audit trail', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
     await runtime.startRun(run.id);
     await runtime.setKillSwitch(run.id, true);
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
@@ -858,10 +876,10 @@ describe('trading runtime', () => {
     const custom = parseAccount({ ...account(), id: 'a2', executorId: 'missing' });
     if (!custom.ok) throw new Error(custom.message);
     await runtime.accounts.create(custom.value, 1);
-    const second = parsePortfolio({ id: 'pf2', name: 'P2', slug: 'second', accountIds: ['a2'] });
+    const second = parseStrategy({ id: 'pf2', name: 'P2', slug: 'second' });
     if (!second.ok) throw new Error(second.message);
-    await runtime.portfolios.create(second.value, 1);
-    const run = await runtime.createRun({ portfolioId: 'pf2', accountId: 'a2', name: 'two', slug: 'two' });
+    await runtime.strategies.create(second.value, 1);
+    const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a2' }, name: 'two', slug: 'two' });
     await expect(runtime.startRun(run.id)).rejects.toThrow('executor-missing');
   });
 
@@ -871,7 +889,7 @@ describe('trading runtime', () => {
     registry.register({ id: 'test:deny', evaluate: () => ({ decision: 'deny', code: 'plugin-deny', detail: 'nope' }) });
     const rt = createTradingRuntime({ root, now: () => 1000, riskPolicies: registry });
     await expect(rt.riskPolicies.list().map((policy) => policy.id)).toContain('test:deny');
-    const run = await rt.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
     await rt.startRun(run.id);
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'plugin-deny' });
@@ -879,19 +897,19 @@ describe('trading runtime', () => {
 
   it('rejects a second unfinished run on the same account', async () => {
     await seed();
-    await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
-    await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'two', slug: 'two' })).rejects.toThrow('run-active');
+    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'two', slug: 'two' })).rejects.toThrow('run-active');
   });
 
-  it('reports a missing portfolio when placing an order', async () => {
+  it('reports a missing strategy when placing an order', async () => {
     await seed();
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'gone', slug: 'gone' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'gone', slug: 'gone' });
     await runtime.startRun(run.id);
-    await runtime.portfolios.remove('pf1', 1);
+    await runtime.strategies.remove('pf1', 1);
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
-    })).resolves.toMatchObject({ ok: false, code: 'portfolio-not-found' });
+    })).resolves.toMatchObject({ ok: false, code: 'strategy-not-found' });
   });
 
   it('refuses to remove an external account with open positions', async () => {
@@ -932,12 +950,12 @@ describe('trading runtime', () => {
     const external = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet', limits: { ...base.limits, maxPositionNotional: 150 } });
     if (!external.ok) throw new Error(external.message);
     await runtime.accounts.create(external.value, 0);
-    const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['sim1'], activeAccountId: 'sim1' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await runtime.portfolios.create(portfolio.value, 0);
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await runtime.strategies.create(strategy.value, 0);
     await expect(runtime.accountSummary('sim1')).resolves.toMatchObject({ cash: 5000, positionsValue: 100, equity: 5100 });
     await expect(runtime.accountPositions('sim1')).resolves.toMatchObject([{ instrumentId: 'BTC/USDT', notional: 100 }]);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'sim1', name: 'sim', slug: 'sim' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
     await runtime.startRun(run.id);
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -981,10 +999,10 @@ describe('trading runtime', () => {
     const external = parseAccount({ ...base, id: 'flaky1', executorId: 'flaky', mode: 'testnet' });
     if (!external.ok) throw new Error(external.message);
     await runtime.accounts.create(external.value, 0);
-    const portfolio = parsePortfolio({ id: 'pfflaky', name: 'Flaky', slug: 'flaky', accountIds: ['flaky1'], activeAccountId: 'flaky1' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await runtime.portfolios.create(portfolio.value, 0);
-    const run = await runtime.createRun({ portfolioId: 'pfflaky', accountId: 'flaky1', name: 'flaky', slug: 'flaky' });
+    const strategy = parseStrategy({ id: 'pfflaky', name: 'Flaky', slug: 'flaky' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await runtime.strategies.create(strategy.value, 0);
+    const run = await runtime.createRun({ strategyId: 'pfflaky', execution: { kind: 'testnet', accountId: 'flaky1' }, name: 'flaky', slug: 'flaky' });
     await runtime.startRun(run.id);
     const intentInput = {
       runId: run.id, approval: 'allowed-once' as const,
@@ -1013,10 +1031,10 @@ describe('trading runtime', () => {
     const external = parseAccount({ ...account(), id: 'sim2', executorId: 'simx', mode: 'testnet' });
     if (!external.ok) throw new Error(external.message);
     await runtime.accounts.create(external.value, 0);
-    const portfolio = parsePortfolio({ id: 'pf2', name: 'P2', slug: 'second', accountIds: ['sim2'], activeAccountId: 'sim2' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await runtime.portfolios.create(portfolio.value, 0);
-    const run = await runtime.createRun({ portfolioId: 'pf2', accountId: 'sim2', name: 'ext', slug: 'ext' });
+    const strategy = parseStrategy({ id: 'pf2', name: 'P2', slug: 'second' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await runtime.strategies.create(strategy.value, 0);
+    const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'testnet', accountId: 'sim2' }, name: 'ext', slug: 'ext' });
     await runtime.startRun(run.id);
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -1036,18 +1054,25 @@ describe('trading runtime', () => {
     const external = parseAccount({ ...account(), id: 'bad1', executorId: 'badrec', mode: 'testnet' });
     if (!external.ok) throw new Error(external.message);
     await runtime.accounts.create(external.value, 0);
-    const portfolio = parsePortfolio({ id: 'pfbad', name: 'Bad', slug: 'badrec', accountIds: ['bad1'], activeAccountId: 'bad1' });
-    if (!portfolio.ok) throw new Error(portfolio.message);
-    await runtime.portfolios.create(portfolio.value, 0);
-    const run = await runtime.createRun({ portfolioId: 'pfbad', accountId: 'bad1', name: 'bad', slug: 'bad' });
+    const strategy = parseStrategy({ id: 'pfbad', name: 'Bad', slug: 'badrec' });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await runtime.strategies.create(strategy.value, 0);
+    const run = await runtime.createRun({ strategyId: 'pfbad', execution: { kind: 'testnet', accountId: 'bad1' }, name: 'bad', slug: 'bad' });
     await expect(runtime.startRun(run.id)).rejects.toThrow('reconcile-failed');
+  });
+
+  it('rejects an execution kind that disagrees with the account mode', async () => {
+    await seed();
+    await expect(runtime.createRun({
+      strategyId: 'pf1', execution: { kind: 'live', accountId: 'a1' }, name: 'lying', slug: 'lying',
+    })).rejects.toThrow('mode-mismatch');
   });
 
   it('refuses to start a live account on a paper executor', async () => {
     const live = parseAccount({ ...account(), id: 'live1', executorId: 'paper', mode: 'live' });
     if (!live.ok) throw new Error(live.message);
     await seed(live.value);
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'live1', name: 'live', slug: 'live-paper' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-paper' });
     await expect(runtime.startRun(run.id, 'allowed-once')).rejects.toThrow('mode-unsupported');
     await expect(runtime.testAccount('live1')).resolves.toMatchObject({ ok: false, code: 'mode-unsupported' });
   });
@@ -1055,7 +1080,7 @@ describe('trading runtime', () => {
   it('requires a run-level approval for live autonomous', async () => {
     await seed(account('live1', 'live'));
     runtime.executors.register({ id: 'hyperliquid', modes: ['testnet', 'live'], async place() { return {}; } });
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'live1', name: 'live', slug: 'live-one', riskMode: 'autonomous' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-one', riskMode: 'autonomous' });
     await expect(runtime.startRun(run.id)).rejects.toThrow('approval-rejected');
     await expect(runtime.startRun(run.id, 'allowed-once')).resolves.toMatchObject({ status: 'running' });
   });
@@ -1063,7 +1088,7 @@ describe('trading runtime', () => {
   it('does not require run-level approval for live human-approval', async () => {
     await seed(account('live1', 'live'));
     runtime.executors.register({ id: 'hyperliquid', modes: ['testnet', 'live'], async place() { return {}; } });
-    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'live1', name: 'live', slug: 'live-two', riskMode: 'human-approval' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-two', riskMode: 'human-approval' });
     await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
   });
 });

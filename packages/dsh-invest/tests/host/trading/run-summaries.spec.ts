@@ -12,7 +12,7 @@ import {
 import {
   DEFAULT_RISK_LIMITS,
   parseAccount,
-  parsePortfolio,
+  parseStrategy,
   type OrderIntent,
   type TradingRun,
 } from '../../../src/shared/trading/index.ts';
@@ -53,16 +53,16 @@ async function seed(): Promise<void> {
   });
   if (!secondAccount.ok) throw new Error(secondAccount.message);
   await runtime.accounts.create(secondAccount.value, 1);
-  const parsedPortfolio = parsePortfolio({
-    id: 'pf1', name: '主组合', slug: 'main', accountIds: ['a1', 'a2'], activeAccountId: 'a1',
+  const parsedStrategy = parseStrategy({
+    id: 'pf1', name: '主组合', slug: 'main',
   });
-  if (!parsedPortfolio.ok) throw new Error(parsedPortfolio.message);
-  await runtime.portfolios.create(parsedPortfolio.value, 0);
+  if (!parsedStrategy.ok) throw new Error(parsedStrategy.message);
+  await runtime.strategies.create(parsedStrategy.value, 0);
 }
 
 async function startedRun(): Promise<TradingRun> {
   await seed();
-  const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: '主策略', slug: 'main-run' });
+  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: '主策略', slug: 'main-run' });
   await runtime.startRun(run.id);
   return run;
 }
@@ -76,8 +76,8 @@ function intentOf(runId: string): OrderIntent {
 
 function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
   return {
-    id: 'r1', slug: 'r1', name: 'R', portfolioId: 'pf1', accountId: 'a1',
-    executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous',
+    id: 'r1', slug: 'r1', name: 'R', strategyId: 'pf1',
+    execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskMode: 'autonomous',
     riskPolicies: [], createdAt: 1000, ...overrides,
   };
 }
@@ -118,7 +118,7 @@ describe('run summaries', () => {
 
   it('drops only the run whose result.json is corrupt', async () => {
     const good = await startedRun();
-    const bad = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a2', name: '坏结果', slug: 'bad-result' });
+    const bad = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a2' }, name: '坏结果', slug: 'bad-result' });
     await writeFile(join(root, 'strategies', 'main', 'runs', 'bad-result', 'result.json'), '{');
 
     const summaries = await runtime.summarizeRuns([good.id, bad.id]);

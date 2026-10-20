@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { X } from 'lucide-react';
-import type { Portfolio } from '../../shared/trading/index.ts';
+import type { Strategy } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell, subscribeSessionId } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
@@ -46,17 +46,17 @@ const AUDIT_PAGE = 100;
 /**
  * 审批只能由挂载会话的操作者处理。
  *
- * 不把按钮画成「有但点了报错」:挂到别的会话的 Portfolio,这里直接禁用。
+ * 不把按钮画成「有但点了报错」:挂到别的会话的 Strategy,这里直接禁用。
  * @param runId - 审批所属的 Run。
- * @param state - 工作区状态(Run → Portfolio → attachedSessionId)。
+ * @param state - 工作区状态(Run → Strategy → attachedSessionId)。
  * @param sessionId - 本页会话。
  * @returns 是否允许处理。
  */
 function isOperator(runId: string, state: TradingState | undefined, sessionId: string | undefined): boolean {
   const run = state?.runs.find((item) => item.id === runId);
   if (run === undefined) return true;
-  const portfolio: Portfolio | undefined = state?.portfolios.items.find((item) => item.id === run.portfolioId);
-  return portfolio?.attachedSessionId === undefined || portfolio.attachedSessionId === sessionId;
+  const strategy: Strategy | undefined = state?.strategies.items.find((item) => item.id === run.strategyId);
+  return strategy?.attachedSessionId === undefined || strategy.attachedSessionId === sessionId;
 }
 
 /**

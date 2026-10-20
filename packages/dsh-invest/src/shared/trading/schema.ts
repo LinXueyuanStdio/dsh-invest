@@ -8,11 +8,11 @@ import {
   type AccountState,
   type ExecutionMode,
   type OrderIntent,
-  type Portfolio,
+  type Strategy,
   type RiskLimits,
   type RiskMode,
   type RiskPolicyRef,
-  type RunKind,
+  type RunExecution,
   type RunStatus,
   type TradingAccount,
   type TradingRun,
@@ -24,7 +24,6 @@ export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok
 const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
 const RISK_MODES: readonly RiskMode[] = ['autonomous', 'human-approval'];
 const RUN_STATUSES: readonly RunStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
-const RUN_KINDS: readonly RunKind[] = ['live', 'backtest'];
 const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'degraded', 'unauthorized', 'unreachable', 'read-only'];
 
 /** 非空字符串。 */
@@ -90,10 +89,7 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
       riskPolicyIds: strings(value.riskPolicyIds),
       createdAt: amount(value.createdAt) ?? 0,
       updatedAt: amount(value.updatedAt) ?? 0,
-      ...(text(value.dataProviderId) === undefined ? {} : { dataProviderId: text(value.dataProviderId) }),
-      ...(value.killSwitch === true ? { killSwitch: true } : {}),
       ...(typeof value.credentialRef === 'object' && value.credentialRef !== null ? { credentialRef: value.credentialRef as TradingAccount['credentialRef'] } : {}),
-      ...(text(value.portfolioId) === undefined ? {} : { portfolioId: text(value.portfolioId) }),
       ...(amount(value.balance) === undefined ? {} : { balance: amount(value.balance) }),
       ...(state === undefined ? {} : { state }),
     },
@@ -107,17 +103,17 @@ export function slugOf(name: string): string {
   return slug;
 }
 
-/** 规整 Portfolio。 */
-export function parsePortfolio(raw: unknown): Parsed<Portfolio> {
-  if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'portfolio must be an object' };
+/** 规整 Strategy。 */
+export function parseStrategy(raw: unknown): Parsed<Strategy> {
+  if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'strategy must be an object' };
   const value = raw as Record<string, unknown>;
   const id = text(value.id);
   const name = text(value.name);
   const slug = text(value.slug);
-  if (id === undefined) return { ok: false, message: 'portfolio.id is required' };
-  if (name === undefined) return { ok: false, message: 'portfolio.name is required' };
+  if (id === undefined) return { ok: false, message: 'strategy.id is required' };
+  if (name === undefined) return { ok: false, message: 'strategy.name is required' };
   if (slug === undefined || !/^[a-z0-9][a-z0-9-]{2,48}$/.test(slug)) {
-    return { ok: false, message: 'portfolio.slug is invalid' };
+    return { ok: false, message: 'strategy.slug is invalid' };
   }
   const description = text(value.description);
   const tags = strings(value.tags);
@@ -133,7 +129,6 @@ export function parsePortfolio(raw: unknown): Parsed<Portfolio> {
       id,
       slug,
       name,
-      accountIds: strings(value.accountIds),
       createdAt: amount(value.createdAt) ?? 0,
       updatedAt: amount(value.updatedAt) ?? 0,
       // 三个可选字段都「有才带上」:空标签与空说明在详情页会变成空块,
@@ -143,11 +138,40 @@ export function parsePortfolio(raw: unknown): Parsed<Portfolio> {
       ...(sourceIds.length === 0 ? {} : { sourceIds }),
       ...(riskMode === undefined ? {} : { riskMode }),
       ...(riskLimits === undefined ? {} : { riskLimits }),
-      ...(text(value.activeAccountId) === undefined ? {} : { activeAccountId: text(value.activeAccountId) }),
-      ...(text(value.activeRunId) === undefined ? {} : { activeRunId: text(value.activeRunId) }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),
     },
   };
+}
+
+/**
+ * 规整执行目标。
+ *
+ * 回测没有账户；实盘类必须有一个账户。这里刻意不接受「三个平行字段」
+ * （kind + accountId + executionMode）—— 它们可以互相矛盾。
+ * @param raw - 执行目标原文。
+ * @returns 收窄后的执行目标。
+ */
+export function parseExecution(raw: unknown): Parsed<RunExecution> {
+  if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'run.execution is required' };
+  const value = raw as Record<string, unknown>;
+  if (value.kind === 'backtest') {
+    const initialCash = amount(value.initialCash);
+    if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'run.execution.initialCash must be positive' };
+    const engineId = text(value.engineId);
+    return { ok: true, value: { kind: 'backtest', initialCash, ...(engineId === undefined ? {} : { engineId }) } };
+  }
+  const kind = oneOf(value.kind, EXECUTION_MODES);
+  const accountId = text(value.accountId);
+  if (kind === undefined) return { ok: false, message: 'run.execution.kind is invalid' };
+  if (accountId === undefined) return { ok: false, message: 'run.execution.accountId is required' };
+  return { ok: true, value: { kind, accountId } };
+}
+
+/** 数据来源快照；只有 providerId，形状不对就当没写。 */
+function provenanceOf(raw: unknown): { providerId?: string } | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const providerId = text((raw as Record<string, unknown>).providerId);
+  return providerId === undefined ? undefined : { providerId };
 }
 
 /** 规整 Run。 */
@@ -157,17 +181,16 @@ export function parseRun(raw: unknown): Parsed<TradingRun> {
   const id = text(value.id);
   const slug = text(value.slug);
   const name = text(value.name);
-  const portfolioId = text(value.portfolioId);
-  const accountId = text(value.accountId);
-  const executionMode = oneOf(value.executionMode, EXECUTION_MODES);
+  const strategyId = text(value.strategyId);
+  const execution = parseExecution(value.execution);
   const riskMode = oneOf(value.riskMode, RISK_MODES);
   if (id === undefined) return { ok: false, message: 'run.id is required' };
   if (slug === undefined || !/^[a-z0-9][a-z0-9-]{2,48}$/.test(slug)) return { ok: false, message: 'run.slug is invalid' };
   if (name === undefined) return { ok: false, message: 'run.name is required' };
-  if (portfolioId === undefined) return { ok: false, message: 'run.portfolioId is required' };
-  if (accountId === undefined) return { ok: false, message: 'run.accountId is required' };
-  if (executionMode === undefined) return { ok: false, message: 'run.executionMode is invalid' };
+  if (strategyId === undefined) return { ok: false, message: 'run.strategyId is required' };
+  if (!execution.ok) return { ok: false, message: execution.message };
   if (riskMode === undefined) return { ok: false, message: 'run.riskMode is invalid' };
+  const provenance = provenanceOf(value.provenance);
   const policies: RiskPolicyRef[] = Array.isArray(value.riskPolicies)
     ? value.riskPolicies
       .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
@@ -184,18 +207,15 @@ export function parseRun(raw: unknown): Parsed<TradingRun> {
       id,
       slug,
       name,
-      portfolioId,
-      accountId,
-      executionMode,
-      // 旧 checkpoint / 旧 host 没有 kind:默认 live,而不是让整条 Run 解析失败。
-      kind: oneOf(value.kind, RUN_KINDS) ?? 'live',
+      strategyId,
+      execution: execution.value,
       sessionId: text(value.sessionId) ?? '',
       status: oneOf(value.status, RUN_STATUSES) ?? 'created',
       riskMode,
       riskPolicies: policies,
       createdAt: amount(value.createdAt) ?? 0,
       ...(value.riskLimitsSnapshot === undefined ? {} : { riskLimitsSnapshot: normalizeRiskLimits(value.riskLimitsSnapshot) }),
-      ...(text(value.dataProviderId) === undefined ? {} : { dataProviderId: text(value.dataProviderId) }),
+      ...(provenance === undefined ? {} : { provenance }),
       ...(value.killSwitch === true ? { killSwitch: true } : {}),
       ...(amount(value.startedAt) === undefined ? {} : { startedAt: amount(value.startedAt) }),
       ...(amount(value.stoppedAt) === undefined ? {} : { stoppedAt: amount(value.stoppedAt) }),

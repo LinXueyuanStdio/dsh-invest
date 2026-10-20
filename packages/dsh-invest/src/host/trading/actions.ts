@@ -1,5 +1,5 @@
 /**
- * 交易动作：`account.*` / `portfolio.*` / `run.*` / `trade.*` / `risk.*`。
+ * 交易动作：`account.*` / `strategy.*` / `run.*` / `trade.*` / `risk.*`。
  *
  * 全部动作进同一个 `invest_action` 工具；人类专属动作带 `audience: 'human'`，
  * 代理不会把它们列进清单，也不会执行。运行时按调用方工作区解析，解析器由
@@ -13,9 +13,10 @@ import type { ActionRunContext } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import {
   parseAccount,
-  parsePortfolio,
+  parseStrategy,
   type OrderIntent,
   type RiskMode,
+  type RunExecution,
   type SignalKind,
   type SignalSeverity,
 } from '../../shared/trading/index.ts';
@@ -99,23 +100,30 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'portfolio.list', side: 'host', title: '列出 Portfolio', idempotency: 'pure', args: { type: 'object' },
-    run: async (_args, context) => (await runtime(context)).portfolios.read(),
+    name: 'strategy.list', side: 'host', title: '列出策略', idempotency: 'pure', args: { type: 'object' },
+    run: async (_args, context) => (await runtime(context)).strategies.read(),
   });
   add({
-    name: 'portfolio.status', side: 'host', title: '读一个 Portfolio', idempotency: 'pure',
-    args: { type: 'object', required: ['portfolioId'], properties: { portfolioId: { type: 'string' } } },
+    name: 'strategy.status', side: 'host', title: '读一个策略', idempotency: 'pure',
+    args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
     run: async (args, context) => {
       const rt = await runtime(context);
-      const snapshot = await rt.portfolios.read();
-      const portfolio = snapshot.items.find((item) => item.id === (args as { portfolioId: string }).portfolioId);
-      if (portfolio === undefined) return null;
+      const snapshot = await rt.strategies.read();
+      const strategy = snapshot.items.find((item) => item.id === (args as { strategyId: string }).strategyId);
+      if (strategy === undefined) return null;
+      /*
+       * 账户不是策略的属性：从它的 Run 里反查（回测没有账户）。
+       * 这是视图，不是第二份权威状态。
+       */
+      const accountIds = new Set(rt.listRuns()
+        .filter((run) => run.strategyId === strategy.id && run.execution.kind !== 'backtest')
+        .map((run) => run.execution.kind === 'backtest' ? undefined : run.execution.accountId));
       const accounts = await rt.accounts.read();
-      return { ...portfolio, accounts: accounts.items.filter((account) => portfolio.accountIds.includes(account.id)) };
+      return { ...strategy, accounts: accounts.items.filter((account) => accountIds.has(account.id)) };
     },
   });
   add({
-    name: 'portfolio.create', side: 'host', title: '创建 Portfolio（人类）', audience: 'human',
+    name: 'strategy.create', side: 'host', title: '创建策略（人类）', audience: 'human',
     idempotency: 'mutable',
     args: {
       type: 'object', required: ['id', 'name', 'slug', 'baseRevision'],
@@ -123,25 +131,42 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as Record<string, unknown>;
-      const parsed = parsePortfolio(value);
+      const parsed = parseStrategy(value);
       if (!parsed.ok) throw new Error(parsed.message);
-      return (await runtime(context)).createPortfolio(parsed.value, value.baseRevision as number);
+      return (await runtime(context)).createStrategy(parsed.value, value.baseRevision as number);
     },
   });
   add({
     name: 'run.create', side: 'host', title: '创建一个 Run',
     idempotency: 'mutable',
     args: {
-      type: 'object', required: ['portfolioId', 'accountId', 'name'],
+      type: 'object', required: ['strategyId', 'name'],
       properties: {
-        portfolioId: { type: 'string' }, accountId: { type: 'string' }, name: { type: 'string' },
+        strategyId: { type: 'string' }, name: { type: 'string' },
+        /** 给了账户就是 paper/testnet/live（模式取账户的）；没给就是回测。 */
+        accountId: { type: 'string' }, initialCash: { type: 'number' },
         slug: { type: 'string' }, riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
       },
     },
     run: async (args, context) => {
-      const value = args as { portfolioId: string; accountId: string; name: string; slug?: string; riskMode?: RiskMode };
-      return (await runtime(context)).createRun({
-        ...value,
+      const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; slug?: string; riskMode?: RiskMode };
+      const rt = await runtime(context);
+      let execution: RunExecution;
+      if (value.accountId === undefined) {
+        if (value.initialCash === undefined || !(value.initialCash > 0)) throw new Error('initialCash is required for a backtest run');
+        execution = { kind: 'backtest', initialCash: value.initialCash };
+      } else {
+        const accounts = await rt.accounts.read();
+        const account = accounts.items.find((item) => item.id === value.accountId);
+        if (account === undefined) throw new Error('account-not-found');
+        execution = { kind: account.mode, accountId: account.id };
+      }
+      return rt.createRun({
+        strategyId: value.strategyId,
+        name: value.name,
+        ...(value.slug === undefined ? {} : { slug: value.slug }),
+        ...(value.riskMode === undefined ? {} : { riskMode: value.riskMode }),
+        execution,
         ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
       });
     },
@@ -306,10 +331,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       if (run.sessionId !== '' && context?.sessionId !== run.sessionId) {
         return { ok: false, code: 'not-operator', message: 'only the operator session can trade this run' };
       }
+      if (run.execution.kind === 'backtest') {
+        return { ok: false, code: 'run-backtest', message: 'backtest run does not trade' };
+      }
       const common = {
         clientOrderId: value.clientOrderId ?? `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: value.runId,
-        accountId: run.accountId,
+        accountId: run.execution.accountId,
         instrumentId: value.instrumentId,
         side: value.side,
         qty: value.qty,

@@ -750,7 +750,7 @@ describe('apply 的接线', () => {
     const manifest = manifestOf(result);
     // 回测是 apply 自带的宿主动作:没有页面时也必须在清单里。
     expect(manifest.actions.map((action) => action.name)).toEqual([
-      'account.list', 'account.status', 'portfolio.list', 'portfolio.status',
+      'account.list', 'account.status', 'strategy.list', 'strategy.status',
       'run.create', 'run.start', 'run.pause', 'run.stop', 'run.status', 'run.list', 'run.report',
       'run.logs', 'trigger.add', 'trigger.remove', 'trigger.list', 'trigger.observe', 'signal.emit', 'trade.place', 'trade.status', 'trade.open_orders', 'trade.history', 'trade.cancel',
       'executor.list', 'risk.list', 'risk.presets', 'run.reconcile', 'backtest.run',
