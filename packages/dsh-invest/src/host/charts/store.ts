@@ -181,31 +181,18 @@ export function createChartsStore(options: {
 
   const createInternal = async (input?: CreateChartInput): Promise<{ slug: string }> => {
     const source = input?.document;
-    let doc: ChartDocument = DEFAULT_CHART_DOCUMENT;
-    if (source !== undefined) {
-      // 导入的文档同样是**用户数据**：形状不对/版本不认识时宁可拒绝，也不要在磁盘上
-      // 留一张每次打开都降级的图。所以校验发生在任何 mkdir 之前。
-      const parsed = parseDocument(source);
-      if (!parsed.ok) {
-        throw new ChartsError(
-          parsed.code === 'not-implemented' ? 'not-implemented' : 'bad-args',
-          parsed.message,
-        );
-      }
-      doc = parsed.doc;
-    }
-    const existing = await slugs();
-    const name = input?.name ?? doc.name;
-    const base = slugify(name ?? '') || slugify(`${doc.symbol} ${doc.timeframe}`);
-    const slug = uniqueSlug(base, existing);
-    const origin = input?.origin ?? doc.origin;
     /*
-     * **落盘前**把最终文档整体验一遍（含 name/origin）。
-     * 不这么做的话，一个坏的 origin 要等到 commit 才被拒，而那时 `load()` 已经在
-     * 磁盘上建好目录与默认文件 —— 界面上就多出一张打不开的图。
+     * **不**先单独校验传入的文档：朋友发来的那份文件可能自带一个 `origin`（别人的
+     * 发布记录，没有我们要求的 `importedAt`/`appliedRevision`）。本进程的 `origin`
+     * 由导入方重新写一次、别人的那份挪进 `origin.upstream`；所以校验对象是**合并后**
+     * 的最终文档 —— 先校验原件会把一份完全正常的分享文件拒掉。
      */
+    const base = (source ?? DEFAULT_CHART_DOCUMENT) as ChartDocument;
+    const name = input?.name ?? base.name;
+    const baseSlug = slugify(name ?? '') || slugify(`${base.symbol} ${base.timeframe}`);
+    const origin = input?.origin ?? base.origin;
     const final = parseDocument({
-      ...doc,
+      ...base,
       ...(name === undefined ? {} : { name }),
       ...(origin === undefined ? {} : { origin }),
     });
@@ -215,6 +202,8 @@ export function createChartsStore(options: {
         final.message,
       );
     }
+    const existing = await slugs();
+    const slug = uniqueSlug(baseSlug, existing);
     const store = storeFor(slug);
     const current = await store.load();
     if (!current.ok) throw new ChartsError('not-implemented', current.message);
