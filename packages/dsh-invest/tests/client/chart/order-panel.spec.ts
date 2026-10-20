@@ -152,7 +152,7 @@ describe('mountOrderPanel', () => {
 });
 
 import type { TradingApi, TradingState, PendingApproval, PlaceOrderInput, ProtectiveOrderInput, ProtectiveOrderView } from '../../../src/client/trading-api.ts';
-import type { AccountSummary, Strategy, PositionView, TradingRun } from '../../../src/shared/trading/index.ts';
+import type { AccountSummary, Strategy, HoldingView, TradingRun } from '../../../src/shared/trading/index.ts';
 
 /** 空的交易状态。 */
 function stateOf(overrides: Partial<TradingState> = {}): TradingState {
@@ -186,7 +186,7 @@ function strategyOf(overrides: Partial<Strategy> = {}): Strategy {
 function fakeApi(options: {
   readonly state?: TradingState;
   readonly summary?: AccountSummary;
-  readonly positions?: readonly PositionView[];
+  readonly positions?: readonly HoldingView[];
   readonly place?: (input: PlaceOrderInput) => Promise<unknown>;
   readonly staleStrategy?: boolean;
   readonly dropStrategy?: boolean;

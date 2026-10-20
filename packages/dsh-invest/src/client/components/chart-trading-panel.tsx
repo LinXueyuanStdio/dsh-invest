@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { Bitcoin, ChevronDown, ChevronUp, RefreshCw, SettingsIcon } from 'lucide-react';
-import { accountIdsOfRuns, accountIdOfRun, type AccountSummary, type Strategy, type PositionView, type TradingAccount, type TradingRun, type TriggerSpec } from '../../shared/trading/index.ts';
+import { accountIdsOfRuns, accountIdOfRun, type AccountSummary, type Strategy, type HoldingView, type TradingAccount, type TradingRun, type TriggerSpec } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { formatMoney, formatSignedMoney, pnlTone } from '../trading-format.ts';
@@ -126,7 +126,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
   const [runs, setRuns] = useState<readonly TradingRun[]>([]);
   const [accountId, setAccountId] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
-  const [positions, setPositions] = useState<readonly PositionView[]>([]);
+  const [positions, setPositions] = useState<readonly HoldingView[]>([]);
   const [orders, setOrders] = useState<readonly unknown[]>([]);
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [records, setRecords] = useState<ReadonlyArray<Record<string, unknown>>>([]);

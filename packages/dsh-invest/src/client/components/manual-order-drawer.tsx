@@ -29,7 +29,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Info, X } from 'lucide-react';
-import type { AccountSummary, ExecutionMode, PositionView, TradingAccount, TradingRun } from '../../shared/trading/index.ts';
+import type { AccountSummary, ExecutionMode, HoldingView, TradingAccount, TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { PlaceOrderInput } from '../trading-api.ts';
 import { formatMoney } from '../trading-format.ts';
@@ -65,7 +65,7 @@ export interface ManualOrderDrawerProps {
   /** 账户聚合;读不到时 Available 画 —。 */
   readonly summary?: AccountSummary;
   /** 当前持仓;标记价格与「Max 卖出」来自它,读不到就不给 Max。 */
-  readonly positions?: readonly PositionView[];
+  readonly positions?: readonly HoldingView[];
   /** 下单;reject 时抽屉留在原地显示原因(已翻成可读文案)。 */
   readonly onSubmit: (order: PlaceOrderInput) => Promise<void>;
 }

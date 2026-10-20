@@ -226,7 +226,7 @@ export function orderPrice(intent: OrderIntent): number {
  * {@link PortfolioPosition}（多一列权重与敞口口径）。两者不要互相替代 ——
  * 组合的唯一形状只有一份。
  */
-export interface PositionView {
+export interface HoldingView {
   readonly instrumentId: string;
   readonly qty: number;
   readonly avgPrice: number;

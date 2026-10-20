@@ -283,7 +283,7 @@ describe('StrategyDetail / 文件区', () => {
       .filter((text) => text !== ''))
       .toEqual(['trading.files.name', 'trading.files.size', 'trading.files.updated']);
     expect(view.queryAll('.dsh-invest-strategy-file-table thead th').map((cell) => cell.getAttribute('data-col')))
-      .toEqual(['name', 'size', 'updated', 'actions']);
+      .toEqual(['name', 'size', 'updated']);
     expect(view.text()).toContain('runs/');
     expect(view.text()).toContain('strategy.md');
     // 目录行写人话(几条 Run),不写字节数。

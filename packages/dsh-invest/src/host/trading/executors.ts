@@ -8,7 +8,7 @@
  * @module dsh-invest/host/trading/executors
  */
 
-import type { AccountState, CredentialField, ExecutionMode, OrderIntent, OrderType, PositionView, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, OrderIntent, OrderType, HoldingView, TradingAccount } from '../../shared/trading/index.ts';
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
@@ -26,7 +26,7 @@ export interface TradingExecutor {
    * `equity` 是给**衍生品**账户的口子：它们的权益不等于 `cash + Σ notional`（仓位是
    * 敞口，不是买下的资产）。缺省时运行时按现货口径 `cash + Σ notional` 汇总。
    */
-  snapshot?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly PositionView[]; equity?: number }>;
+  snapshot?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
   /** 可选：真实账户的未成交订单。 */
   openOrders?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<readonly unknown[]>;
   /** 可选：撤单；paper 立即成交，没有可撤订单。 */

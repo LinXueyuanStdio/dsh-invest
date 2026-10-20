@@ -14,7 +14,7 @@
 import {
   accountIdOfRun,
   type AccountSummary,
-  type PositionView,
+  type HoldingView,
   type TradingAccount,
   type TradingRun,
 } from '../../shared/trading/index.ts';
@@ -281,7 +281,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   let run: TradingRun | undefined;
   let runKind: 'session' | 'manual' | 'none' = 'none';
   let summary: AccountSummary | undefined;
-  let positions: readonly PositionView[] = [];
+  let positions: readonly HoldingView[] = [];
   let side: 'buy' | 'sell' = 'buy';
   let orderType: 'limit' | 'market' = 'limit';
   let executors: readonly ExecutorInfo[] = [];

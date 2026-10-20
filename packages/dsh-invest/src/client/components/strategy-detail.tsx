@@ -516,21 +516,20 @@ export function StrategyDetail({
                     <th data-col="name">{t('trading.files.name')}</th>
                     <th data-col="size">{t('trading.files.size')}</th>
                     <th data-col="updated">{t('trading.files.updated')}</th>
-                    <th aria-label={t('trading.strategies.actions')} data-col="actions" />
                   </tr>
                 </thead>
                 <tbody>
                   {files.kind === 'loading' ? (
-                    <tr><td colSpan={4} className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</td></tr>
+                    <tr><td colSpan={3} className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</td></tr>
                   ) : files.kind === 'error' ? (
                     <tr>
-                      <td colSpan={4}>
+                      <td colSpan={3}>
                         <span className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: files.message })}</span>
                         <button type="button" className="dsh-invest-strategy-retry" data-testid="strategy-files-retry" onClick={() => { setFilesAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
                       </td>
                     </tr>
                   ) : fileRows.length === 0 ? (
-                    <tr><td colSpan={4} className="dsh-invest-strategy-unavailable">{t('trading.files.empty')}</td></tr>
+                    <tr><td colSpan={3} className="dsh-invest-strategy-unavailable">{t('trading.files.empty')}</td></tr>
                   ) : fileRows.map((row) => (
                     <tr key={row.key}>
                       <td data-col="name">
@@ -543,7 +542,6 @@ export function StrategyDetail({
                       <td data-col="size" {...(row.sizeTestId === undefined ? {} : { 'data-testid': row.sizeTestId })}>{row.size}</td>
                       {/* 0 是「没有 mtime 可报」,不是 1970 年。 */}
                       <td data-col="updated">{row.updatedAt > 0 ? formatDate(row.updatedAt, locale) : MISSING}</td>
-                      <td data-col="actions" />
                     </tr>
                   ))}
                 </tbody>
