@@ -58,7 +58,6 @@ const CUSTOM: TablePrefs = {
   redNegativeFunding: true,
   candleColors: true,
   summaryRow: true,
-  chartTarget: true,
   hotbar: { group: false, search: true, filter: false, rowmode: true, columns: false, more: true },
   hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns', 'group'],
   openGroupId: 'g2',
@@ -69,9 +68,8 @@ describe('表格呈现偏好', () => {
     expect(DEFAULT_TABLE_PREFS.colorBySign).toBe(true);
     expect(DEFAULT_TABLE_PREFS.hotbarOrder).toEqual(['group', 'search', 'filter', 'rowmode', 'columns', 'more']);
     expect(DEFAULT_TABLE_PREFS.iconStyle).toBe('show');
-    // 参照截图(table-setting-hotbar.png)里 Summary row / Chart target 都是 ON。
+    // 参照截图(table-setting-hotbar.png)里 Summary row 是 ON。
     expect(DEFAULT_TABLE_PREFS.summaryRow).toBe(true);
-    expect(DEFAULT_TABLE_PREFS.chartTarget).toBe(true);
     expect(DEFAULT_TABLE_PREFS.hotbar).toEqual({
       group: true, search: true, filter: true, rowmode: true, columns: true, more: true,
     });

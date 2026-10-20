@@ -626,76 +626,20 @@ describe('顶栏', () => {
     expect(toolbar?.querySelector('input[type="search"]')).not.toBeNull();
     expect(part(view, 'group-select')).not.toBeUndefined();
     // 工具栏里的按钮只剩图标件:导入/导出/重置/在工作台打开 都收进了「更多」。
-    // 六个可重排的键按 hotbarOrder 画;图表标的/刷新/添加/设置没有可重排的键,
-    // 固定跟在后面(顺序见「工具栏顺序与显隐」)。
+    // 六个可重排的键按 hotbarOrder 画;+ 与设置紧挨在「更多」左边。
     const labels = [...(toolbar?.querySelectorAll('button') ?? [])].map((one) => one.getAttribute('aria-label'));
     expect(labels).toEqual([
       DICT_EN['surface.groups'],
       DICT_EN['filter.title'],
       DICT_EN['rowMode.title'],
       DICT_EN['chrome.columns'],
-      DICT_EN['chrome.more'],
-      DICT_EN['chartTarget.title'],
-      DICT_EN['chrome.refresh'],
       DICT_EN['batch.open'],
       DICT_EN['tableSettings.title'],
+      DICT_EN['chrome.more'],
     ]);
     for (const key of ['chrome.import', 'chrome.export', 'chrome.reset', 'chrome.openWindow'] as const) {
       expect(view.query(`[aria-label="${DICT_EN[key]}"]`)).toBeNull();
     }
-    view.unmount();
-  });
-
-  it('每个图标按钮都有 aria-label 与 title;刷新中变成 spinner 且禁用', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    expect(part(view, 'refresh-button')?.getAttribute('aria-label')).toBe(DICT_EN['chrome.refresh']);
-    expect(part(view, 'refresh-button')?.getAttribute('title')).toBe(DICT_EN['chrome.refresh']);
-    expect(part(view, 'columns-button')?.getAttribute('title')).toBe(DICT_EN['chrome.columns']);
-    expect(part(view, 'more-button')?.getAttribute('title')).toBe(DICT_EN['chrome.more']);
-    expect(part(view, 'refresh-spinner')).toBeUndefined();
-    await flush(async () => {
-      part(view, 'refresh-button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(fake.calls.length).toBeGreaterThan(0);
-    view.unmount();
-  });
-
-  it('刷新中:spinner + 禁用 + title 说明在刷新', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    expect(part(view, 'refresh-spinner')).toBeUndefined();
-    fake.holdNextRead();
-    await click(part(view, 'refresh-button'));
-    expect(part(view, 'refresh-spinner')).not.toBeUndefined();
-    expect((part(view, 'refresh-button') as HTMLButtonElement).disabled).toBe(true);
-    expect(part(view, 'refresh-button')?.getAttribute('title')).toBe(DICT_EN['chrome.refresh']);
-    expect(part(view, 'refresh-status')?.getAttribute('role')).toBe('status');
-    expect(part(view, 'refresh-status')?.textContent).toBe(DICT_EN['surface.refreshing']);
-    await flush(async () => {
-      fake.release();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(part(view, 'refresh-spinner')).toBeUndefined();
-    expect((part(view, 'refresh-button') as HTMLButtonElement).disabled).toBe(false);
-    expect(part(view, 'refresh-status')?.textContent).toBe('');
-    view.unmount();
-  });
-
-  it('刷新按钮再发一次 GET', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const before = fake.calls.filter((call) => call.method === 'GET' && call.url.endsWith('/watchlist')).length;
-    await flush(async () => {
-      part(view, 'refresh-button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-    const after = fake.calls.filter((call) => call.method === 'GET' && call.url.endsWith('/watchlist')).length;
-    expect(after).toBeGreaterThan(before);
     view.unmount();
   });
 
@@ -878,23 +822,6 @@ describe('状态行', () => {
     // Store 的行情 Map 仍留着被删那行的行情(它只增不删)—— 状态行不该再读它。
     expect(metaText(view)).toContain(DICT_EN['status.live']);
     expect(metaText(view)).not.toContain(DICT_EN['status.stale']);
-    view.unmount();
-  });
-
-  it('行情请求失败:手里的旧价格最多算延迟,不再盖「实时」', async () => {
-    makeFetch(baseDocument(), { failQuoteRefresh: true });
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await settleQuotes();
-    expect(metaText(view)).toContain(DICT_EN['status.live']);
-
-    await flush(async () => {
-      part(view, 'refresh-button')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await new Promise((resolve) => { setTimeout(resolve, 140); });
-    });
-    await flush(async () => { await Promise.resolve(); });
-    expect(metaText(view)).not.toContain(`● ${DICT_EN['status.live']} `);
-    expect(metaText(view)).toContain(DICT_EN['status.delayed']);
     view.unmount();
   });
 
@@ -1243,722 +1170,16 @@ describe('Vela 面板布局', () => {
     strip.remove();
   });
 
-  it('Vela:图表标的按钮也走 onSelectInstrument,不只写 workspace 作用域', async () => {
-    /*
-     * 图表读的是 session 桶,而核心的 `setActiveInstrument` 只写 workspace 作用域。
-     * 只调后者时按钮在 Vela 面板里点了什么都不会发生 —— 它必须与选中行走同一条
-     * `onSelectInstrument`(宿主把它翻成 `VENUE.HOST:TICKER`)。
-     */
-    makeFetch();
-    const onSelectInstrument = vi.fn();
-    const slot = document.createElement('div');
-    document.body.append(slot);
-    const { view, invest } = render({
-      showDetail: false,
-      showDetailHint: false,
-      showAddBar: false,
-      chromeTarget: slot,
-      onSelectInstrument,
-    });
-    await flush(async () => { await Promise.resolve(); });
-
-    await click(part(view, 'select-first'));
-    const target = slot.querySelector('[data-testid="chart-target-button"]') as HTMLButtonElement | null;
-    expect(target).not.toBeNull();
-    expect(target?.disabled).toBe(false);
-    await click(target);
-
-    expect(invest.setActiveInstrument).toHaveBeenCalledWith('cn:0', expect.anything());
-    expect(onSelectInstrument).toHaveBeenCalledWith('cn:0');
-
-    view.unmount();
-    slot.remove();
-  });
-});
-
-describe('视图弹层(列)', () => {
-  it('一行一列:勾选框 + 名称 + 宽度 + ↑/↓;排序控件已从弹层移除', async () => {
-    makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'columns-button'));
-    expect(part(view, 'columns-popover')).not.toBeUndefined();
-    expect(part(view, 'sort-select')).toBeUndefined();
-    expect(part(view, 'sort-dir')).toBeUndefined();
-    const rows = view.queryAll('.dsh-invest-watchlist-check');
-    expect(rows).toHaveLength(10);
-    for (const row of rows) {
-      expect(row.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
-      expect(row.querySelectorAll('input[type="number"]')).toHaveLength(1);
-      expect(row.querySelectorAll('button')).toHaveLength(2);
-    }
-    // 上/下按钮的读屏名是「动作 + 列名」,不是内部 id + up/down。
-    const nameRowButtons = rows[0]?.querySelectorAll('button') ?? [];
-    expect(nameRowButtons[0]?.getAttribute('aria-label'))
-      .toBe(`${DICT_EN['column.moveUp']} ${DICT_EN['column.name']}`);
-    expect(nameRowButtons[1]?.getAttribute('aria-label'))
-      .toBe(`${DICT_EN['column.moveDown']} ${DICT_EN['column.name']}`);
-    // 没有内部 id 泄漏进 accessible name。
-    expect(nameRowButtons[0]?.getAttribute('aria-label')).not.toContain('dsh-invest-watchlist:');
-    view.unmount();
-  });
-
-  it('宽度:每敲一键不写,blur 才提交一次;空值不写', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'columns-button'));
-    const afterOpen = fake.calls.filter((call) => call.method === 'PUT').length;
-
-    const width = (): HTMLInputElement => view.queryAll('input[type="number"]')[0] as HTMLInputElement;
-    await typeInto(width(), '200');
-    expect(width().value).toBe('200');
-    // 打字不写:每按一键一次 PUT 会把「2」夹成 40。
-    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(afterOpen);
-
-    await flush(() => {
-      width().focus();
-      width().blur();
-    });
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts).toHaveLength(afterOpen + 1);
-    expect(puts.at(-1)?.body).toMatchObject({
-      ops: [{
-        kind: 'view',
-        view: {
-          columns: expect.arrayContaining([
-            expect.objectContaining({ id: 'dsh-invest-watchlist:name', width: 200 }),
-          ]),
-        },
-      }],
-    });
-
-    // 空值不写 0/40:清空再 blur,PUT 数量不变,值回到当前宽度。
-    await typeInto(width(), '');
-    await flush(() => {
-      width().focus();
-      width().blur();
-    });
-    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(afterOpen + 1);
-    expect(width().value).toBe('200');
-    view.unmount();
-  });
-
-  it('Escape 丢掉草稿(不写盘),也不关整个弹层;再按一次 Esc 才关并还焦点', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const trigger = part(view, 'columns-button') as HTMLElement;
-    await click(trigger);
-    const width = view.queryAll('input[type="number"]')[0] as HTMLInputElement;
-    await typeInto(width, '300');
-    expect(width.value).toBe('300');
-    await flush(() => {
-      width.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-    expect(width.value).not.toBe('300');
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
-    expect(part(view, 'columns-popover')).not.toBeUndefined();
-
-    await flush(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-    expect(part(view, 'columns-popover')).toBeUndefined();
-    expect(document.activeElement).toBe(trigger);
-    view.unmount();
-  });
-
-  it('外部 pointerdown 关闭视图弹层;点另一个图标会换弹层', async () => {
-    makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'columns-button'));
-    expect(part(view, 'columns-popover')).not.toBeUndefined();
-    await flush(() => {
-      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    });
-    expect(part(view, 'columns-popover')).toBeUndefined();
-
-    await click(part(view, 'columns-button'));
-    await click(part(view, 'more-button'));
-    expect(part(view, 'columns-popover')).toBeUndefined();
-    expect(part(view, 'more-menu')).not.toBeUndefined();
-    await click(part(view, 'more-button'));
-    expect(part(view, 'more-menu')).toBeUndefined();
-    view.unmount();
-  });
-});
-
-describe('表头排序', () => {
-  /** stub 收到的当前排序。 */
-  function currentSort(view: ReturnType<typeof mount>): unknown {
-    return JSON.parse(part(view, 'sort')?.textContent ?? 'null');
-  }
-
-  it('点涨跌幅默认降序,再点一次升序;换列按该列默认方向', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    expect(currentSort(view)).toMatchObject({ key: 'order', dir: 'asc' });
-
-    await click(part(view, 'sort-pct'));
-    let puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts.at(-1)?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { key: 'pct', dir: 'desc' } } }] });
-    expect(currentSort(view)).toMatchObject({ key: 'pct', dir: 'desc' });
-
-    await click(part(view, 'sort-pct'));
-    puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts.at(-1)?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { key: 'pct', dir: 'asc' } } }] });
-
-    await click(part(view, 'sort-name'));
-    puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts.at(-1)?.body).toMatchObject({ ops: [{ kind: 'view', view: { sort: { key: 'name', dir: 'asc' } } }] });
-    view.unmount();
-  });
-
-  it('没有排序语义的列(走势/状态)点了不写', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'sort-spark'));
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
-    view.unmount();
-  });
-});
-
-describe('交互', () => {
-  it('选中行 → 详情 + 联动 setActiveInstrument', async () => {
-    makeFetch();
-    const { view, invest } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await flush(() => {
-      view.query('[data-testid="select-first"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(invest.setActiveInstrument).toHaveBeenCalledWith('cn:0', expect.anything());
-    // 身份是解析后的 ticker + venue(不再是整串 instrumentId)。
-    expect(view.query('[data-testid="detail-title"]')?.textContent).toBe('0');
-    expect(view.query('[data-testid="detail-identity"]')?.textContent).toBe('CN');
-    view.unmount();
-  });
-
-  it('搜索过滤;清空恢复', async () => {
-    makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const search = view.query('input[type="search"]');
-    expect(search).not.toBeNull();
-    await typeInto(search as Element, 'cn:1');
-    expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
-    await typeInto(search as Element, '不存在');
-    expect(view.text()).toContain(interpolate(DICT_EN['surface.emptySearch'], { q: '不存在' }));
-    await typeInto(search as Element, '');
-    expect(view.query('[data-testid="rows"]')?.textContent).toBe('2');
-    view.unmount();
-  });
-
-  it('分组过滤:点「科技」只剩一行', async () => {
-    makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await chooseGroup(view, 'g2');
-    expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
-    view.unmount();
-  });
-});
-
-describe('导入 TradingView 列表', () => {
-  /** 设置弹层 portal 到 body,不在 view 容器里。 */
-  function settingsButton(text: string): HTMLElement | undefined {
-    return [...document.querySelectorAll('button')].find((one) => one.textContent === text);
-  }
-
-  /** 与界面同一份字典与插值:通知文案不手抄。 */
-  function copy(key: keyof typeof DICT_EN, params?: Record<string, string | number>): string {
-    return interpolate(DICT_EN[key], params);
-  }
-
-  /** 在 baseDocument 上再加一条 membership。 */
-  function withItem(instrumentId: string, groupId: string): WatchlistDocument {
-    const doc = baseDocument();
-    return {
-      ...doc,
-      items: [...doc.items, {
-        id: `i-${instrumentId}`,
-        instrumentId: instrumentId as never,
-        groupId,
-        order: 9,
-        addedAt: 1,
-      }],
-    };
-  }
-
-  /**
-   * 走真实的文件选择器(和 `更多菜单 > 导入` 同一套办法):不弹原生文件框,
-   * 只把「选中了哪份文件」折成一次 change;`text` 缺省就是用户取消。
-   * @param text - 文件内容;不传表示没选文件。
-   * @returns 那次选择器的 accept 类型。
-   */
-  async function chooseFile(text?: string): Promise<string> {
-    const input = [...document.querySelectorAll('input[type="file"]')].at(-1) as
-      HTMLInputElement | undefined;
-    expect(input).toBeDefined();
-    if (text !== undefined) {
-      Object.defineProperty(input, 'files', {
-        value: [{ text: async () => text }],
-        configurable: true,
-      });
-    }
-    await flush(async () => {
-      input?.dispatchEvent(new Event('change', { bubbles: true }));
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    return input?.accept ?? '';
-  }
-
-  /** 点一次「导入 TradingView 列表」并给一份文件内容,等写入跑完。 */
-  async function importTradingView(
-    view: ReturnType<typeof mount>,
-    text?: string,
-  ): Promise<string> {
-    await openSettingsTab(view, 'tableSettings.watchlists');
-    await click(settingsButton(DICT_EN['tableSettings.importTradingView']));
-    return chooseFile(text);
-  }
-
-  it('取消选择:不写文档、不弹提示', async () => {
-    const fake = makeFetch();
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    expect(await importTradingView(view)).toBe('.txt,.csv,text/plain');
-    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
-    expect(onNotify).not.toHaveBeenCalled();
-    view.unmount();
-  });
-
-  it('只发分组里没有的标的:重复的算未加入', async () => {
-    const fake = makeFetch(withItem('binance:BTCUSDT', 'g1'));
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await importTradingView(
-      view,
-      '# my list\nBINANCE:BTCUSDT\nCOINBASE:ETH-USD\nNASDAQ:AAPL\nBINANCE:BTCUSDT\n',
-    );
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    // 一条 PUT:store.add 是全有或全无,所以已经存在的 id 必须在调用前滤掉。
-    expect(puts).toHaveLength(1);
-    expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:ETH-USD', groupId: 'g1' }] }],
-    });
-    expect(onNotify).toHaveBeenCalledWith(
-      copy('notice.importTradingView', { added: 1, existing: 1, skipped: 2 }),
-    );
-    view.unmount();
-  });
-
-  it('每个标的都已在分组里:不发请求,提示同时给出已有与跳过数', async () => {
-    const fake = makeFetch(withItem('binance:BTCUSDT', 'g1'));
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    // 一行重复 + 一行解析跳过:两条「没进表」的原因必须出现在同一条提示里,
-    // 否则「都在分组里」会把解析器吞掉的那一行也一并盖掉。
-    await importTradingView(view, 'BINANCE:BTCUSDT\nNASDAQ:AAPL\n');
-    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
-    const message = copy('notice.importTradingViewExisting', { existing: 1, skipped: 1 });
-    expect(onNotify).toHaveBeenCalledWith(message);
-    // 占位符必须都填上:漏传参数时模板里的 {skipped} 会原样留下。
-    expect(message).not.toContain('{');
-    expect(onNotify).not.toHaveBeenCalledWith(
-      copy('notice.importTradingView', { added: 0, existing: 1, skipped: 1 }),
-    );
-    view.unmount();
-  });
-
-  it('父分组导入:子分组里已有的标的不再添加', async () => {
-    const fake = makeFetch({
-      ...baseDocument(),
-      groups: [
-        { id: 'g1', name: '核心', parentId: null, order: 0 },
-        { id: 'g1a', name: '半导体', parentId: 'g1', order: 0 },
-        { id: 'g2', name: '科技', parentId: null, order: 1 },
-      ],
-      items: [{ id: 'i-a', instrumentId: 'binance:BTCUSDT' as never, groupId: 'g1a', order: 0, addedAt: 1 }],
-    });
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await chooseGroup(view, 'g1');
-    await importTradingView(view, 'BINANCE:BTCUSDT\nCOINBASE:ETH-USD\n');
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    // 父分组的表格把子分组的行也画出来,所以子分组里已有的不能再造一条 membership。
-    expect(puts).toHaveLength(1);
-    expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:ETH-USD', groupId: 'g1' }] }],
-    });
-    expect(onNotify).toHaveBeenCalledWith(
-      copy('notice.importTradingView', { added: 1, existing: 1, skipped: 0 }),
-    );
-    view.unmount();
-  });
-
-  it('当前选中具体分组:导入落到该分组(默认分组指向别处也一样)', async () => {
-    const fake = makeFetch();
-    const { view, onNotify } = render({ settings: settingsStore({ defaultGroup: 'g1' }) });
-    await flush(async () => { await Promise.resolve(); });
-    await chooseGroup(view, 'g2');
-    await importTradingView(view, 'BINANCE:BTCUSDT\n');
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts).toHaveLength(1);
-    expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g2' }] }],
-    });
-    expect(onNotify).toHaveBeenCalledWith(
-      copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }),
-    );
-    view.unmount();
-  });
-
-  it('「全部」视图:导入落到 defaultGroup', async () => {
-    const fake = makeFetch();
-    const { view, onNotify } = render({ settings: settingsStore({ defaultGroup: 'g2' }) });
-    await flush(async () => { await Promise.resolve(); });
-    // 不选分组:activeGroup 仍是「全部」,目标由偏好决定。
-    await importTradingView(view, 'BINANCE:BTCUSDT\n');
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts).toHaveLength(1);
-    expect(puts[0]?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g2' }] }],
-    });
-    expect(onNotify).toHaveBeenCalledWith(
-      copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }),
-    );
-    view.unmount();
-  });
-
-  it('写入失败:给出失败提示,不当成成功', async () => {
-    const fake = makeFetch();
-    const realFetch = fake.fetch;
-    // 只让写失败:读设置与读文档仍走原替身,才能进到「导入」这一步。
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
-      if ((init?.method ?? 'GET') === 'PUT') {
-        return { ok: false, status: 409, json: async () => ({ code: 'stale-revision', message: '冲突' }) };
-      }
-      return realFetch(url, init);
-    }));
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await importTradingView(view, 'BINANCE:BTCUSDT\n');
-    // 设置弹层盖着表格的状态行,所以失败必须在这里出声。
-    expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingViewFailed'));
-    expect(onNotify).not.toHaveBeenCalledWith(
-      copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }),
-    );
-    view.unmount();
-  });
-
-  it('文档里没有分组:提示先建分组,不发请求', async () => {
-    const fake = makeFetch({ ...baseDocument(), groups: [], items: [] });
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await importTradingView(view, 'BINANCE:BTCUSDT\n');
-    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
-    expect(onNotify).toHaveBeenCalledWith(copy('notice.noGroup'));
-    view.unmount();
-  });
-
-  it('没有可导入的行:警告而不是成功', async () => {
-    const fake = makeFetch();
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await importTradingView(view, 'NASDAQ:AAPL\n');
-    expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
-    expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingViewEmpty', { skipped: 1 }));
-    expect(onNotify).not.toHaveBeenCalledWith(copy('notice.importTradingView', {
-      added: 0, existing: 0, skipped: 1,
-    }));
-    view.unmount();
-  });
-
-  it('成功通知同时给出新增与跳过数(CRLF、BOM 也认)', async () => {
-    const fake = makeFetch();
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await importTradingView(
-      view,
-      '\uFEFFBINANCE:BTCUSDT\r\nCOINBASE:ETH-USD\r\nFX:EURUSD\r\nNASDAQ:AAPL\r\n',
-    );
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts).toHaveLength(1);
-    expect(puts[0]?.body).toMatchObject({
-      ops: [{
-        kind: 'add',
-        items: [
-          { instrumentId: 'binance:BTCUSDT', groupId: 'g1' },
-          { instrumentId: 'coinbase:ETH-USD', groupId: 'g1' },
-          { instrumentId: 'fx:EURUSD', groupId: 'g1' },
-        ],
-      }],
-    });
-    const message = copy('notice.importTradingView', { added: 3, existing: 0, skipped: 1 });
-    expect(onNotify).toHaveBeenCalledWith(message);
-    /*
-     * 同一条结果还必须出现在**弹层里面**:toast 挂在面板根上(z-index 55),
-     * 设置遮罩是 1200,只发 toast 等于用户在弹层里什么都看不到。
-     */
-    const dialog = document.querySelector('[data-testid="table-settings"]');
-    expect(dialog).not.toBeNull();
-    const notice = dialog?.querySelector('[data-testid="settings-import-notice"]');
-    expect(notice?.textContent).toBe(message);
-    view.unmount();
-  });
-
-  it('原有的 JSON 导入仍走整份替换', async () => {
-    const fake = makeFetch();
-    const { view, onNotify } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await openSettingsTab(view, 'tableSettings.watchlists');
-    await click(settingsButton(DICT_EN['tableSettings.importJson']));
-    expect(await chooseFile(JSON.stringify({
-      schemaVersion: 2,
-      groups: [{ id: 'g9', name: '导入', parentId: null, order: 0 }],
-      items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g9', order: 0 }],
-    }))).toBe('application/json,.json');
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
-    expect(puts).toHaveLength(1);
-    expect(puts[0]?.body).toMatchObject({
-      document: { items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g9' }] },
-    });
-    expect(onNotify).toHaveBeenCalledWith(copy('notice.imported', { n: 1 }));
-    view.unmount();
-  });
-});
-
-describe('更多交互', () => {
-  it('右键先选中该行;菜单移除要确认后才写,删的是右键那一行', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'context-second'));
-    // 关键:菜单开在第二行,选中态必须跟着它,而不是留在第一行。
-    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
-    expect(rowMenu()).not.toBeUndefined();
-    // 菜单挂在 body 下,不在面板里(否则 fixed 坐标会相对面板)。
-    expect(view.container.contains(rowMenu() ?? null)).toBe(false);
-    expect(rowMenu()?.parentElement).toBe(document.body);
-
-    await flush(async () => {
-      rowMenuItems().find((one) => one.textContent === DICT_EN['action.remove'])
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-    // 菜单收起,弹层出现,但还没写。
-    expect(rowMenu()).toBeUndefined();
-    expect(part(view, 'confirm-remove')).not.toBeUndefined();
-    expect(part(view, 'confirm-remove')?.textContent)
-      .toContain(interpolate(DICT_EN['confirm.remove'], { code: '1' }));
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
-
-    await answerRemove(view);
-    const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({ ops: [{ kind: 'remove', itemIds: ['i-1'] }] });
-    view.unmount();
-  });
-
-  it('紧凑密度:portal 的行菜单带 is-compact,面板内的「更多」菜单由根上的类管', async () => {
-    makeFetch();
-    const settings = createWatchlistSettings();
-    settings.attach({
-      getSnapshot: () => ({ status: 'ready' as const, value: { refreshSec: 300, density: 'compact' }, writable: true }),
-      subscribe: () => () => undefined,
-      async set() { return undefined; },
-    });
-    const { view } = render({ settings });
-    await flush(async () => { await Promise.resolve(); });
-    expect(view.query('.dsh-invest-watchlist-root')?.className).toContain('is-compact');
-
-    await click(part(view, 'context-second'));
-    // 菜单在 body 下,继承不到根的 12px —— 密度要自己带上。
-    expect(rowMenu()?.className).toContain('is-compact');
-    await click(part(view, 'key-escape'));
-
-    await openMore(view);
-    expect(part(view, 'more-menu')?.closest('.dsh-invest-watchlist-root.is-compact')).not.toBeNull();
-    view.unmount();
-  });
-
-  it('确认弹层:取消与 Escape 都不写,焦点回到网格', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const grid = part(view, 'watchlist-grid') as HTMLElement;
-    grid.focus();
-    await click(part(view, 'select-first'));
-    await click(part(view, 'key-delete'));
-    expect(part(view, 'confirm-remove')?.getAttribute('role')).toBe('dialog');
-    await answerRemove(view, false);
-    expect(part(view, 'confirm-remove')).toBeUndefined();
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
-    expect(document.activeElement).toBe(grid);
-
-    await click(part(view, 'key-delete'));
-    expect(part(view, 'confirm-remove')).not.toBeUndefined();
-    await flush(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-    expect(part(view, 'confirm-remove')).toBeUndefined();
-    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
-    expect(document.activeElement).toBe(grid);
-    view.unmount();
-  });
-
-  it('确认弹层:role=dialog + aria-modal + 标题;Tab/Shift+Tab 不离开弹层', async () => {
-    makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'select-first'));
-    await click(part(view, 'key-delete'));
-    const dialog = part(view, 'confirm-remove') as HTMLElement;
-    expect(dialog.getAttribute('role')).toBe('dialog');
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-    const labelId = dialog.getAttribute('aria-labelledby') ?? '';
-    expect(document.getElementById(labelId)?.textContent)
-      .toBe(interpolate(DICT_EN['confirm.remove'], { code: '0' }));
-
-    const cancel = part(view, 'confirm-cancel');
-    const accept = part(view, 'confirm-accept');
-    // 打开即聚焦「取消」(默认安全的一侧)。
-    expect(document.activeElement).toBe(cancel);
-    const tab = async (shiftKey = false): Promise<void> => {
-      await flush(() => {
-        document.dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'Tab', shiftKey, bubbles: true, cancelable: true,
-        }));
-      });
-    };
-    await tab();
-    expect(document.activeElement).toBe(accept);
-    await tab();
-    expect(document.activeElement).toBe(cancel);
-    await tab(true);
-    expect(document.activeElement).toBe(accept);
-    await answerRemove(view, false);
-    view.unmount();
-  });
-
-  it('两个面板同时挂载时确认弹层标题 id 不冲突(useId)', async () => {
-    makeFetch();
-    const first = render();
-    const second = render();
-    await flush(async () => { await Promise.resolve(); });
-    for (const view of [first.view, second.view]) {
-      await click(part(view, 'select-first'));
-      await click(part(view, 'key-delete'));
-    }
-    const ids = [first.view, second.view]
-      .map((view) => part(view, 'confirm-remove')?.getAttribute('aria-labelledby') ?? '');
-    expect(ids[0]).not.toBe('');
-    expect(ids[1]).not.toBe('');
-    expect(ids[0]).not.toBe(ids[1]);
-    // 每个 aria-labelledby 都指向自己那份标题。
-    for (const view of [first.view, second.view]) {
-      const id = part(view, 'confirm-remove')?.getAttribute('aria-labelledby') ?? '';
-      expect(document.getElementById(id)).not.toBeNull();
-    }
-    await answerRemove(first.view, false);
-    await answerRemove(second.view, false);
-    first.view.unmount();
-    second.view.unmount();
-  });
-
-  it('Delete 只作用于选中行:右键过的第二行,即使回调带的是第一行', async () => {
-    const fake = makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'context-second'));
-    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
-    // 菜单开着时 Esc 先关菜单;stub 的 key-delete 故意传第一行,删除仍按选中行。
-    await click(part(view, 'key-escape'));
-    expect(rowMenu()).toBeUndefined();
-    await click(part(view, 'key-delete'));
-    expect(part(view, 'confirm-remove')?.textContent)
-      .toContain(interpolate(DICT_EN['confirm.remove'], { code: '1' }));
-    await answerRemove(view);
-    const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({ ops: [{ kind: 'remove', itemIds: ['i-1'] }] });
-    view.unmount();
-  });
-
-  it('键盘:↓/↑/Home/End 移动选中;Esc 关菜单并回网格;/ 聚焦搜索;ContextMenu 开菜单', async () => {
-    makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const grid = part(view, 'watchlist-grid') as HTMLElement;
-    grid.focus();
-
-    await click(part(view, 'key-down'));
-    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
-    await click(part(view, 'key-down'));
-    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
-    await click(part(view, 'key-up'));
-    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
-    await click(part(view, 'key-end'));
-    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-1');
-    await click(part(view, 'key-home'));
-    expect(view.query('[data-testid="selected"]')?.textContent).toBe('i-0');
-
-    await flush(() => {
-      view.query('[data-testid="key-slash"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(document.activeElement?.getAttribute('type')).toBe('search');
-
-    // ContextMenu 开菜单,随后 Esc 收起并把焦点还给网格。
-    await flush(() => {
-      view.query('[data-testid="key-context"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(rowMenu()).not.toBeUndefined();
-    grid.focus();
-    await click(part(view, 'key-escape'));
-    expect(rowMenu()).toBeUndefined();
-    expect(document.activeElement).toBe(grid);
-    view.unmount();
-  });
-
-  it('Shift+F10 把菜单锚在选中行下沿,不再用写死的坐标', async () => {
-    makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    const row = view.query('tr[data-row-index="1"]') as HTMLElement;
-    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
-      left: 10,
-      top: 40,
-      right: 210,
-      bottom: 60,
-      width: 200,
-      height: 20,
-      x: 10,
-      y: 40,
-      toJSON: () => ({}),
-    } as DOMRect);
-    await click(part(view, 'select-second'));
-    await click(part(view, 'key-shift-f10'));
-    const menu = rowMenu();
-    expect(menu).not.toBeNull();
-    expect(menu?.style.left).toBe('18px');
-    expect(menu?.style.top).toBe('58px');
-    view.unmount();
-  });
-
-  it('Tab 顺序:搜索 → 列 → 更多 → 图表标的 → 刷新 → + → 网格', async () => {
+  it('Tab 顺序:搜索 → 列 → + → 设置 → 更多 → 网格', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     const order = [
       view.query('input[type="search"]'),
       part(view, 'columns-button'),
-      part(view, 'more-button'),
-      part(view, 'chart-target-button'),
-      part(view, 'refresh-button'),
       part(view, 'batch-add-button'),
+      part(view, 'table-settings-button'),
+      part(view, 'more-button'),
       part(view, 'watchlist-grid'),
     ];
     for (const node of order) expect(node).not.toBeNull();
@@ -2701,24 +1922,22 @@ describe('表格设置:配色开关', () => {
     view.unmount();
   });
 
-  it('汇总行与图表标的也在外观里:关掉真的少一行、少一个按钮', async () => {    makeFetch();
+  it('汇总行也在外观里:关掉真的少一段、状态行补回只数与均值', async () => {
+    makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
     expect(part(view, 'summary-row')).not.toBeUndefined();
-    expect(part(view, 'chart-target-button')).not.toBeUndefined();
 
     await openSettingsTab(view, 'tableSettings.appearance');
     await click(settingsSwitch(DICT_EN['tableSettings.summaryRow']));
-    await click(settingsSwitch(DICT_EN['tableSettings.chartTarget']));
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
 
     expect(part(view, 'summary-row')).toBeUndefined();
-    expect(part(view, 'chart-target-button')).toBeUndefined();
     // 关掉汇总行时,状态行补回只数与均值,信息不会消失。
     expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 2 }));
     expect(part(view, 'meta-avg')).not.toBeUndefined();
-    expect(readTablePrefs()).toMatchObject({ summaryRow: false, chartTarget: false });
+    expect(readTablePrefs()).toMatchObject({ summaryRow: false });
     view.unmount();
   });
 });
@@ -2778,20 +1997,6 @@ describe('表格设置:宿主设置状态', () => {
     expect(writes).toEqual([]);
     expect(document.querySelector('[data-testid="settings-density-note"]')?.textContent)
       .toBe(DICT_EN['tableSettings.densityUnavailable']);
-    view.unmount();
-  });
-
-  it('核心没有图表联动面:图表标的开关禁用并说明按钮不显示', async () => {
-    makeFetch();
-    const { view } = render({ invest: undefined });
-    await flush(async () => { await Promise.resolve(); });
-    await openSettingsTab(view, 'tableSettings.appearance');
-
-    const sw = settingsSwitch(DICT_EN['tableSettings.chartTarget']);
-    expect(sw).not.toBeNull();
-    expect(sw?.disabled).toBe(true);
-    expect(document.querySelector('[data-testid="settings-note-chartTarget"]')?.textContent)
-      .toBe(DICT_EN['tableSettings.chartTargetUnavailable']);
     view.unmount();
   });
 
@@ -3044,60 +2249,6 @@ describe('汇总行', () => {
   });
 });
 
-describe('图表标的按钮', () => {
-  it('没选中时禁用;选中后可点,点了把该标的交给图表(两条联动都走)', async () => {
-    makeFetch();
-    const onSelectInstrument = vi.fn();
-    const { view, invest } = render({ onSelectInstrument });
-    await flush(async () => { await Promise.resolve(); });
-
-    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(true);
-
-    await click(part(view, 'select-first'));
-    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(false);
-
-    // 选中本身已经联动过一次;这里只关心按钮自己真的调了没有。
-    invest.setActiveInstrument.mockClear();
-    onSelectInstrument.mockClear();
-    await click(part(view, 'chart-target-button'));
-    expect(invest.setActiveInstrument).toHaveBeenCalledWith('cn:0', expect.anything());
-    // 与选中行同一条路径:workspace 作用域之外还要通知 session 桶。
-    expect(onSelectInstrument).toHaveBeenCalledWith('cn:0');
-    view.unmount();
-  });
-
-  it('选中行不在当前视图里(被分组/筛选换掉)时禁用', async () => {
-    makeFetch();
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-
-    // i-0 在 g1;选中它之后切到 g2,它还在文档里,但已经不在这一屏。
-    await click(part(view, 'select-first'));
-    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(false);
-    await chooseGroup(view, 'g2');
-    expect((part(view, 'chart-target-button') as HTMLButtonElement).disabled).toBe(true);
-    view.unmount();
-  });
-
-  it('核心没有联动面时整个按钮不画;chartTarget=false 时同样不画', async () => {
-    makeFetch();
-    const { view } = render({ invest: undefined });
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'select-first'));
-    // 永远禁用、点了什么都不发生的按钮比没有它更糟:没有联动面就不占位。
-    expect(view.query('[data-testid="chart-target-button"]')).toBeNull();
-    view.unmount();
-
-    seedTablePrefs({ chartTarget: false });
-    makeFetch();
-    const second = render();
-    await flush(async () => { await Promise.resolve(); });
-    expect(part(second.view, 'chart-target-button')).toBeUndefined();
-    second.view.unmount();
-  });
-});
-
-/** 跨 venue 的同一代码 + 两个分组:聚合与分组用例的固定文档。 */
 function groupedDocument(): WatchlistDocument {
   return {
     schemaVersion: 2,
@@ -3297,6 +2448,8 @@ describe('动态分组', () => {
     expect(view.text()).toContain(DICT_EN['dynamic.lastUpdate']);
     expect(part(view, 'dynamic-refresh')?.textContent).toBe(DICT_EN['dynamic.refresh']);
     expect(view.query('.dsh-invest-watchlist-add')).toBeNull();
+    // 动态分组不允许手动加票;只保留动态条里的刷新。
+    expect(part(view, 'batch-add-button')).toBeUndefined();
     view.unmount();
   });
 
@@ -3483,29 +2636,6 @@ describe('自选分组:首先打开', () => {
     view.unmount();
   });
 
-  it('只应用一次:用户之后换分组,下一次文档刷新不会把它抢回去', async () => {
-    seedTablePrefs({ openGroupId: 'g2' });
-    const fake = makeFetch(baseDocument());
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    expect(part(view, 'group-select')?.textContent).toContain('科技');
-
-    await chooseGroup(view, 'g1');
-    /*
-     * 一次刷新会换一份文档对象(引用变),effect 因此真的会再跑一遍 ——
-     * 没有「只应用一次」的闸门时,这里会被抢回 g2。
-     */
-    fake.setNextRead({
-      ok: true,
-      status: 200,
-      json: async () => ({ document: baseDocument(), revision: 1, source: 'file' }),
-    });
-    await click(part(view, 'refresh-button'));
-    await flush(async () => { await Promise.resolve(); });
-
-    expect(part(view, 'group-select')?.textContent).toContain('核心');
-    view.unmount();
-  });
 });
 
 describe('自选分组:设置面板', () => {

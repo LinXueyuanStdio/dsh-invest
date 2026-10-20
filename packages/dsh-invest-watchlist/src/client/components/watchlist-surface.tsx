@@ -75,11 +75,9 @@ import {
   ArrowUp,
   ChevronDown,
   Columns3,
-  Crosshair,
   Filter,
   LayoutGrid,
   Plus,
-  RefreshCw,
   Search,
   Settings2,
 } from 'lucide-react';
@@ -433,17 +431,6 @@ function matchesFilter(item: WatchlistItem, filter: ListFilter): boolean {
 /** 第三方图标统一尺寸/线宽;所有 glyph 复用 lucide,不再手画 SVG。 */
 const GLYPH_SIZE = 16;
 
-/** 刷新图标:空闲是 RefreshCw,刷新中同一图标由 CSS 旋转。 */
-function RefreshGlyph(props: { spinning: boolean }): ReactElement {
-  return createElement(RefreshCw, {
-    className: `dsh-invest-watchlist-icon${props.spinning ? ' is-spinning' : ''}`,
-    size: GLYPH_SIZE,
-    strokeWidth: 1.75,
-    'aria-hidden': 'true',
-    ...(props.spinning ? { 'data-testid': 'refresh-spinner' } : {}),
-  });
-}
-
 /** 列设置。 */
 function ColumnsGlyph(): ReactElement {
   return createElement(Columns3, {
@@ -457,16 +444,6 @@ function ColumnsGlyph(): ReactElement {
 /** 加号。 */
 function PlusGlyph(): ReactElement {
   return createElement(Plus, {
-    className: 'dsh-invest-watchlist-icon',
-    size: GLYPH_SIZE,
-    strokeWidth: 1.75,
-    'aria-hidden': 'true',
-  });
-}
-
-/** 设置。 */
-function SettingsGlyph(): ReactElement {
-  return createElement(Settings2, {
     className: 'dsh-invest-watchlist-icon',
     size: GLYPH_SIZE,
     strokeWidth: 1.75,
@@ -630,7 +607,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     hotbar,
     hotbarOrder,
     summaryRow,
-    chartTarget,
   } = tablePrefs;
   /** `null` = 没在新建;字符串 = 正在输入的分组名。 */
   const [groupDraft, setGroupDraft] = useState<string | null>(null);
@@ -905,7 +881,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 必须跟着禁用 —— 否则点下去会把一只屏幕上已经看不到的票交给图表,而用户
    * 看到的是另一屏。
    */
-  const chartTargetItem = viewItems.find((item) => item.id === state.selected);
   const sections = useMemo(
     () => groupRows(viewRows, rowView.group, { groups, t }),
     [viewRows, rowView.group, groups, t],
@@ -2079,68 +2054,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   };
 
   /*
-   * 图表标的 / 刷新 / 添加 / 设置没有可重排的键(它们不是「这一屏怎么排」的
-   * 一部分),固定在可重排区之后 —— 换顺序不会把它们挤到搜索框左边。
+   * 添加/设置/更多不是「这一屏怎么排」的可重排项,但设置必须紧挨在更多左边。
+   * 动态分组不允许手动加票,只保留动态条里的「刷新」。
    */
-  const toolbar = createElement('div', {
-    className: 'dsh-invest-watchlist-toolbar',
-    role: 'toolbar',
-    'aria-label': t('tab.title'),
-    'data-testid': 'watchlist-toolbar',
-  },
-  ...hotbarOrder.map((key) => toolbarParts[key]),
-  /*
-   * 图表标的:把**当前视图里**选中的那一行交给图表。
-   *
-   * 两条隐藏/禁用规则都是刻意的:没有图表联动面(核心没注入 `invest`)时整个按钮
-   * 不画 —— 一个永远禁用、点了什么都不发生的按钮比没有它更糟;有联动面但选中行
-   * 不在当前视图里时禁用 —— 它已经被搜索/筛选藏起来了,不能再被交给图表。
-   */
-  chartTarget && props.invest !== undefined
-    ? createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor' },
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-icon-button',
-        'data-testid': 'chart-target-button',
-        'aria-label': t('chartTarget.title'),
-        title: t('chartTarget.title'),
-        disabled: chartTargetItem === undefined,
-        onClick: () => {
-          if (chartTargetItem === undefined) return;
-          /*
-           * 与 `selectItem` 走**同一条**联动:核心的 `setActiveInstrument` 只写
-           * workspace 作用域,而图表读的是 session 桶;Vela 面板靠宿主注入的
-           * `onSelectInstrument` 把选中的代码翻成 `VENUE.HOST:TICKER`。只调前者
-           * 时按钮在 Vela 里点了什么都不会发生。
-           */
-          try {
-            props.invest?.setActiveInstrument(chartTargetItem.instrumentId, props.scope);
-          } catch {
-            /* 联动是可选面 */
-          }
-          try {
-            props.onSelectInstrument?.(chartTargetItem.instrumentId);
-          } catch {
-            /* 侧栏联动是可选面 */
-          }
-        },
-      }, createElement(Crosshair, {
-        className: 'dsh-invest-watchlist-icon',
-        size: GLYPH_SIZE,
-        strokeWidth: 1.75,
-        'aria-hidden': 'true',
-      })))
-    : null,
-  createElement('button', {
-    type: 'button',
-    className: 'dsh-invest-watchlist-icon-button',
-    'data-testid': 'refresh-button',
-    'aria-label': t('chrome.refresh'),
-    title: t('chrome.refresh'),
-    disabled: state.refreshing,
-    onClick: () => { void store.refresh(); },
-  }, createElement(RefreshGlyph, { spinning: state.refreshing })),
-  createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor is-add-anchor' },
+  const batchAddButton = activeDynamic === undefined
+    ? createElement('div', {
+      key: 'batch-add',
+      className: 'dsh-invest-watchlist-toolbar-anchor is-add-anchor',
+    },
     createElement('button', {
       type: 'button',
       className: 'dsh-invest-watchlist-icon-button',
@@ -2148,20 +2069,37 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'aria-label': t('batch.open'),
       title: t('batch.open'),
       onClick: () => { setAddOpen(true); },
-    }, createElement(PlusGlyph, null))),
-  createElement('div', { className: 'dsh-invest-watchlist-toolbar-anchor' },
-    createElement('button', {
-      type: 'button',
-      className: `dsh-invest-watchlist-icon-button${settingsOpen ? ' is-open' : ''}`,
-      'data-testid': 'table-settings-button',
-      'aria-label': t('tableSettings.title'),
-      title: t('tableSettings.title'),
-      onClick: () => {
-        // 上次导入的提示不该在重新打开设置时继续挂着。
-        setImportNotice(undefined);
-        setSettingsOpen(true);
-      },
-    }, createElement(SettingsGlyph, null))));
+    }, createElement(Plus, { className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true' })))
+    : null;
+  const settingsButton = createElement('div', {
+    key: 'settings',
+    className: 'dsh-invest-watchlist-toolbar-anchor',
+  },
+  createElement('button', {
+    type: 'button',
+    className: `dsh-invest-watchlist-icon-button${settingsOpen ? ' is-open' : ''}`,
+    'data-testid': 'table-settings-button',
+    'aria-label': t('tableSettings.title'),
+    title: t('tableSettings.title'),
+    onClick: () => {
+      // 上次导入的提示不该在重新打开设置时继续挂着。
+      setImportNotice(undefined);
+      setSettingsOpen(true);
+    },
+  }, createElement(Settings2, {
+    className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true',
+  })));
+  const toolbarItems: ReactNode[] = hotbarOrder.flatMap((key) => (key === 'more'
+    ? [batchAddButton, settingsButton, toolbarParts[key]]
+    : [toolbarParts[key]]));
+  if (!hotbarOrder.includes('more')) toolbarItems.push(batchAddButton, settingsButton);
+  const toolbar = createElement('div', {
+    className: 'dsh-invest-watchlist-toolbar',
+    role: 'toolbar',
+    'aria-label': t('tab.title'),
+    'data-testid': 'watchlist-toolbar',
+  },
+  ...toolbarItems);
 
   /*
    * 根的呈现类(密度 / 涨跌配色 / 图标画法 / 工具栏显隐)。
@@ -2353,7 +2291,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       tablePrefs,
       onTablePrefs: setTablePrefs,
       hasFunding,
-      hasChartTarget: props.invest !== undefined,
       ...(importNotice === undefined ? {} : { importNotice }),
       onImport: () => { void importDocument(); },
       onImportTradingView: () => { void importTradingView(); },
