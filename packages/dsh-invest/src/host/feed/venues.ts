@@ -53,6 +53,14 @@ export interface Venue {
    * 参数已由 HostFeed 校验过,所以 400 只可能是 symbol/interval 不被认识。
    */
   readonly notCoveredStatus: readonly number[];
+  /**
+   * 这个源认不认这个 ticker(可选)。
+   *
+   * 有些上游对不认识的代码回 200 + 空数组,靠状态码分不出「没有这只票」与
+   * 「上游挂了」。`false` 折成 `not-covered`;抛错也按 `false` 处理 —— 插件
+   * 自己的 bug 不该把路由打成 500。
+   */
+  accepts?(ticker: string): boolean;
   /** 构造上游请求。参数由 HostFeed 校验过。 */
   request(query: VenueQuery): { url: string; init?: VenueInit };
   /** 解析上游 JSON 成升序、去重的 K 线。 */
@@ -457,15 +465,29 @@ function genericVenue(provider: CustomProviderSettings): Venue {
  *
  * 只收**启用**的:关掉一个源必须让它从路由上消失(否则图表会继续取它的数,
  * 而「关掉」看起来什么都没发生)。顺序即设置页顺序 —— 诊断输出与桥接行为一致。
+ *
+ * 插件 venue 排在最后:它们没有设置项,装上就该生效。按 id 去重且**先到者胜出**
+ * —— 一个插件与内置/自定义撞名时只是它自己不生效,不能让整条行情路径抛错。
  * @param settings - 规整后的设置。
+ * @param pluginVenues - 注册表里的插件 venue(缺省空)。
  * @returns venue 列表(可能为空:用户把所有源都关了)。
  */
-export function createVenues(settings: InvestSettings): Venue[] {
+export function createVenues(
+  settings: InvestSettings,
+  pluginVenues: readonly Venue[] = [],
+): Venue[] {
   const builtins = settings.builtins
     .filter((provider: BuiltinProviderSettings) => provider.enabled)
     .map((provider) => BUILTIN_FACTORIES[provider.id]!(provider.baseUrl));
   const custom = settings.custom
     .filter((provider) => provider.enabled)
     .map(genericVenue);
-  return [...builtins, ...custom];
+  const seen = new Set<string>();
+  const venues: Venue[] = [];
+  for (const venue of [...builtins, ...custom, ...pluginVenues]) {
+    if (seen.has(venue.id)) continue;
+    seen.add(venue.id);
+    venues.push(venue);
+  }
+  return venues;
 }

@@ -214,3 +214,23 @@ describe('listSources', () => {
     await expect(api.listSources()).rejects.toThrow(/sources/);
   });
 });
+
+describe('listSources 的 venue 投影', () => {
+  it('带 venue 的源解析出 id/timeframes/maxLimit;坏 venue 被丢掉', async () => {
+    const { fetch } = fakeFetch(ok({
+      sources: [
+        {
+          id: 'tencent',
+          label: '腾讯行情',
+          venue: { id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 },
+        },
+        { id: 'broken', label: 'Broken', venue: { id: 'broken', timeframes: 'D' } },
+        { id: 'no-max', label: 'No max', venue: { id: 'no-max', timeframes: ['D'] } },
+      ],
+    }));
+    const sources = await createSettingsApi({ fetchImpl: fetch }).listSources();
+    expect(sources[0]?.venue).toEqual({ id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 });
+    expect(sources[1]?.venue).toBeUndefined();
+    expect(sources[2]?.venue).toEqual({ id: 'no-max', timeframes: ['D'], maxLimit: 0 });
+  });
+});

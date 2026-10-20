@@ -127,6 +127,16 @@ export type {
   InvestEngine,
 } from './shared/engines.ts';
 
+/**
+ * 数据源插件需要的类型面。
+ *
+ * `dsh-invest` 的产物没有 `.d.ts`,子插件照 pine/watchlist 的先例把类型解析指到
+ * 本文件,所以契约类型必须从这里 re-export。**只导出类型**:值仍在 host 半,
+ * 插件产物里不会因此出现一行运行期 `import 'dsh-invest'`。
+ */
+export type { FeedBar } from './host/feed/index.ts';
+export type { Venue, VenueInit, VenueQuery } from './host/feed/venues.ts';
+
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade)。 */
 interface WebServerLike {
@@ -1150,6 +1160,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     resolveRoot: (hints) => resolveWorkspace.resolve(hints),
     currentVersion: PLUGIN_VERSION,
     warn: (message) => console.warn(message),
+    // 插件 venue 是注册表的活视图:每次造 feed 时现读,注册表版本进缓存签名。
+    pluginVenues: () => sourceRegistry.venues(),
+    venueSignature: () => sourceRegistry.signature(),
   });
   /*
    * 自选的行情来自宿主真实数据面:与图表共用 settings(activeProvider / 代理 /

@@ -18,6 +18,7 @@
 import { join } from 'node:path';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
+import type { Venue } from '../feed/venues.ts';
 import type { FetchImpl, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
 import { checkUpdate } from '../update/index.ts';
@@ -36,6 +37,10 @@ export interface InvestRuntimeOptions {
   readonly fetchImpl?: FetchImpl;
   /** 时钟(测试)。 */
   readonly now?: () => number;
+  /** 当前注册表里的插件 venue(每次造 feed 时读)。 */
+  readonly pluginVenues?: () => readonly Venue[];
+  /** 注册表版本;它变了就必须重建 feed(插件可能比第一次取数晚注册)。 */
+  readonly venueSignature?: () => string;
 }
 
 /** 运行时面。 */
@@ -96,13 +101,19 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       const root = await options.resolveRoot(hints);
       const store = storeFor(root);
       const settings = await store.read();
-      const signature = JSON.stringify(settings);
+      const pluginVenues = options.pluginVenues?.() ?? [];
+      /*
+       * 签名带注册表版本:插件可能比第一次取数晚注册。只比较设置会让那次缓存
+       * 一直缺一个 venue,直到用户改设置或重启 —— 表现是「装上了但没数据」。
+       */
+      const signature = `${JSON.stringify(settings)}\u0000${options.venueSignature?.() ?? ''}`;
       const cached = feeds.get(root);
       if (cached !== undefined && cached.signature === signature) return cached.feed;
       // 旧实例没有需要释放的定时器(超时是每次请求的 AbortSignal),直接换掉即可;
       // 它的 LRU 随对象一起回收。
       const feed = createHostFeedFor(settings, {
         ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+        pluginVenues,
         warn,
       });
       feeds.set(root, { signature, feed });

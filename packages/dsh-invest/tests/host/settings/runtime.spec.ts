@@ -196,3 +196,52 @@ describe('设置类型', () => {
     expect(saved.activeProvider).toBe('binance');
   });
 });
+
+describe('插件 venue 的晚注册', () => {
+  it('venueSignature 变化后下一次 feed 重建,新 venue 立即可取', async () => {
+    const venues: import('../../../src/host/feed/venues.ts').Venue[] = [];
+    const up = upstream();
+    const runtime = createInvestRuntime({
+      resolveRoot: async () => current,
+      currentVersion: '0.1.0',
+      fetchImpl: up.fetchImpl,
+      pluginVenues: () => venues,
+      venueSignature: () => venues.map((venue) => venue.id).join(','),
+    });
+
+    const before = await runtime.feed();
+    await expect(before.bars({ venue: 'tencent', ticker: 'sh600519', timeframe: 'D' }))
+      .rejects.toMatchObject({ code: 'not-covered' });
+
+    venues.push({
+      id: 'tencent',
+      provider: 'tencent',
+      timeframes: ['D'],
+      maxLimit: 320,
+      notCoveredStatus: [],
+      request: () => ({ url: 'https://example.test/bars' }),
+      parse: () => [{ time: 1, open: 1, high: 2, low: 0.5, close: 1.5 }],
+    });
+
+    const after = await runtime.feed();
+    expect(after).not.toBe(before);
+    const result = await after.bars({ venue: 'tencent', ticker: 'sh600519', timeframe: 'D', limit: 1 });
+    expect(result.bars[0]?.close).toBe(1.5);
+  });
+
+  it('签名不变时复用同一个实例', async () => {
+    const venues = [{
+      id: 'tencent', provider: 'tencent', timeframes: ['D'], maxLimit: 320, notCoveredStatus: [],
+      request: () => ({ url: 'https://example.test/bars' }),
+      parse: () => [{ time: 1, open: 1, high: 2, low: 0.5, close: 1.5 }],
+    }];
+    const runtime = createInvestRuntime({
+      resolveRoot: async () => current,
+      currentVersion: '0.1.0',
+      fetchImpl: upstream().fetchImpl,
+      pluginVenues: () => venues,
+      venueSignature: () => venues.map((venue) => venue.id).join(','),
+    });
+    expect(await runtime.feed()).toBe(await runtime.feed());
+  });
+});
