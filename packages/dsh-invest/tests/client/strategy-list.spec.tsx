@@ -169,11 +169,14 @@ describe('StrategyList', () => {
     expect(iso.query('[data-testid="strategy-row-s1"] [data-col="last"]')?.textContent).toBe('2026-10-19');
     iso.unmount();
 
-    const localized = mount(<StrategyList {...props({ locale: 'ja-JP' })} />);
-    const cell = localized.query('[data-testid="strategy-row-s1"] [data-col="last"]')?.textContent ?? '';
-    expect(cell).not.toBe('2026-10-19');
-    expect(cell).toContain('2026');
-    localized.unmount();
+    // 只钉 ja-JP 会漏掉 en/zh 的分隔符差异;这两条是真实界面最常出现的两种。
+    const en = mount(<StrategyList {...props({ locale: 'en' })} />);
+    expect(en.query('[data-testid="strategy-row-s1"] [data-col="last"]')?.textContent).toBe('10/19/2026');
+    en.unmount();
+
+    const zh = mount(<StrategyList {...props({ locale: 'zh' })} />);
+    expect(zh.query('[data-testid="strategy-row-s1"] [data-col="last"]')?.textContent).toBe('2026/10/19');
+    zh.unmount();
   });
 
   test('renders human-approval risk and searches run slugs', async () => {

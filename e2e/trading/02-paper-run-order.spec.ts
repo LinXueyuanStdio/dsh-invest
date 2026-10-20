@@ -35,6 +35,9 @@ test.describe('US-2 paper Run 下单闭环', () => {
     // 成交数指标在 Task 6 的六宫格 KPI 里已经不存在;这里钉的是「订单真的落到了 Run
     // 的事实里」:提交提示或 journal 里的 fill 记录。
     await expect(root).toContainText(/订单已提交|Order submitted|fill/i);
+    // 决策流只显示 host 给的 digest(`fill <clientOrderId>`),不含标的与数量;
+    // 真正的 fill 明细在 Trades 页签的 transactions journal 里。
+    await page.getByTestId('run-tab-trades').click();
     await expect(root).toContainText(/BTC\/USDT/);
     await expect(root).toContainText('0.001');
 

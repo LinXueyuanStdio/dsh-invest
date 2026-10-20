@@ -29,6 +29,7 @@ import type { AccountSummary, TradingAccount, TradingRun } from '../../shared/tr
 import type { Translate } from '../i18n.ts';
 import type { PlaceOrderInput } from '../trading-api.ts';
 import { formatMoney } from '../trading-format.ts';
+import { useFocusTrap } from './focus-trap.ts';
 
 /** 风险清单:首次确认时逐条列出,顺序即阅读顺序。 */
 const RISK_KEYS = [
@@ -80,6 +81,9 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const dialogRef = useRef<HTMLElement | null>(null);
+
+  useFocusTrap(dialogRef, open);
 
   const close = useCallback((): void => {
     /* 焦点归还在页面:它才知道 Header 按钮是哪一个。 */
@@ -147,7 +151,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, onS
       className="dsh-invest-order-drawer-overlay"
       onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}
     >
-      <aside className="dsh-invest-order-drawer" role="dialog" aria-modal="true" aria-label={t('trading.order')}>
+      <aside ref={dialogRef} className="dsh-invest-order-drawer" role="dialog" aria-modal="true" aria-label={t('trading.order')}>
         <header className="dsh-invest-order-drawer-head">
           <div>
             <h2>{t('trading.order')}</h2>

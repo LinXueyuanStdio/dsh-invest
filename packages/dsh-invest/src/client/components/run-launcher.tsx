@@ -13,7 +13,7 @@
  * @module dsh-invest/client/components/run-launcher
  */
 
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestRunResult } from '../../shared/backtest/engines.ts';
@@ -21,6 +21,7 @@ import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
+import { useFocusTrap } from './focus-trap.ts';
 
 /** 启动器的两种模式。 */
 export type RunLauncherMode = 'live' | 'backtest';
@@ -82,6 +83,18 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
    * 所以主按钮改由「打开已创建的 Run」接管。
    */
   const [createdRunId, setCreatedRunId] = useState<string | undefined>(undefined);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrap(overlayRef);
+
+  /* 创建请求进行中不关弹窗:关掉既看不到错误,也会把成功回调丢到已卸载的组件上。 */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !busy) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [busy, onClose]);
 
   useEffect(() => {
     if (api.listBacktestEngines === undefined) return undefined;
@@ -211,7 +224,7 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
    * 留在树里,遮罩就只盖住侧栏那一栏。
    */
   return createPortal(
-    <div className="dsh-invest-backtest-overlay" role="dialog" aria-modal="true" aria-label={t('trading.run.title')}>
+    <div ref={overlayRef} className="dsh-invest-backtest-overlay" role="dialog" aria-modal="true" aria-label={t('trading.run.title')}>
       <section className="dsh-invest-backtest-card">
         <header>
           <h2>{t('trading.run.title')}</h2>

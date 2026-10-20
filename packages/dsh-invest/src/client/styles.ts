@@ -3607,7 +3607,7 @@ const CSS = `
   margin: 0;
   padding: 9px 10px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 8px;
+  border-radius: 13px;
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
@@ -3802,6 +3802,9 @@ const CSS = `
 .dsh-invest-decision-feed {
   display: grid;
   gap: 5px;
+  max-height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4290,10 +4293,7 @@ const CSS = `
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 7px 9px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 9px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
+  padding: 4px 2px;
 }
 
 .dsh-invest-workspace-breadcrumb {
@@ -4321,6 +4321,13 @@ const CSS = `
 .dsh-invest-workspace-slash {
   color: var(--dsw-alias-label-tertiary, currentColor);
   font-size: 11px;
+}
+
+.dsh-invest-workspace-root:focus-visible,
+.dsh-invest-workspace-segment-button:focus-visible,
+.dsh-invest-workspace-action:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, currentColor);
+  outline-offset: 1px;
 }
 
 .dsh-invest-workspace-segment {
@@ -4370,6 +4377,10 @@ const CSS = `
 .dsh-invest-workspace-menu-right {
   left: auto;
   right: 0;
+}
+
+.dsh-invest-workspace-menu-card {
+  max-width: 320px;
 }
 
 .dsh-invest-workspace-menu-label {
@@ -4433,6 +4444,7 @@ const CSS = `
 .dsh-invest-workspace-session {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -4440,6 +4452,13 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
   white-space: nowrap;
+}
+
+.dsh-invest-workspace-session-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .dsh-invest-workspace-action {
@@ -4489,15 +4508,16 @@ const CSS = `
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-height: 42px;
   padding: 7px 9px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-bottom: 0;
-  border-radius: 9px 9px 0 0;
+  border-radius: 13px 13px 0 0;
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
 .dsh-invest-strategy-list .dsh-invest-strategy-table-wrap {
-  border-radius: 0 0 9px 9px;
+  border-radius: 0 0 13px 13px;
 }
 
 .dsh-invest-strategy-list-title {
@@ -4694,8 +4714,19 @@ const CSS = `
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 9px;
+  border-radius: 13px;
   background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 42px;
+  margin: 0 0 7px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
 }
 
 .dsh-invest-strategy-card-head {

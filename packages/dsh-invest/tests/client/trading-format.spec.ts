@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { formatMoney, formatPct, formatSignedMoney, pnlTone, runTone } from '../../src/client/trading-format.ts';
+import { durationOf, formatDate, formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone, runTone } from '../../src/client/trading-format.ts';
 
 describe('formatMoney', () => {
   test('金额带千分位、固定两位小数,默认货币符号是 $', () => {
@@ -78,6 +78,51 @@ describe('pnlTone', () => {
     expect(pnlTone(-1)).toBe('down');
     // 非有限数不能冒充 up:NaN 比较全假,落到 flat。
     expect(pnlTone(Number.NaN)).toBe('flat');
+  });
+
+  test('flat 同时覆盖 0 与 -0,零不是「涨」', () => {
+    expect(pnlTone(-0)).toBe('flat');
+    expect(formatMoney(0)).toBe('$0.00');
+  });
+});
+
+describe('durationOf', () => {
+  test('按设计给人类可读时长,缺失不编 0', () => {
+    expect(durationOf(undefined)).toBe('—');
+    expect(durationOf(Number.NaN)).toBe('—');
+    expect(durationOf(-1)).toBe('—');
+    expect(durationOf(0)).toBe('0s');
+    expect(durationOf(4_000)).toBe('4s');
+    expect(durationOf(723_000)).toBe('12m 03s');
+    expect(durationOf(15_120_000)).toBe('4h 12m');
+  });
+
+  test('跨天时多一档 day,而不是画成 76h', () => {
+    // 3d 04h 12m → 只画到小时(分钟精度在这一档已经不重要)。
+    expect(durationOf((3 * 24 + 4) * 3_600_000 + 12 * 60_000)).toBe('3d 04h');
+    expect(durationOf(24 * 3_600_000)).toBe('1d 00h');
+  });
+});
+
+describe('formatDate / formatDateTime', () => {
+  const at = Date.UTC(2026, 9, 19, 8, 2, 5);
+
+  test('不带 locale 时保留 ISO 口径(UTC)', () => {
+    expect(formatDate(at)).toBe('2026-10-19');
+    expect(formatDateTime(at)).toBe('2026-10-19 08:02');
+  });
+
+  test('en / zh 各自可复核(不是只有 ja-JP)', () => {
+    expect(formatDate(at, 'en')).toBe('10/19/2026');
+    expect(formatDate(at, 'zh')).toBe('2026/10/19');
+    expect(formatDateTime(at, 'en')).toBe('10/19/2026, 08:02');
+    expect(formatDateTime(at, 'zh')).toBe('2026/10/19 08:02');
+  });
+
+  test('0 / 非有限数 = 没记录,画破折号而不是 1970 年', () => {
+    expect(formatDate(0)).toBe('—');
+    expect(formatDate(Number.NaN, 'en')).toBe('—');
+    expect(formatDateTime(0, 'zh')).toBe('—');
   });
 });
 

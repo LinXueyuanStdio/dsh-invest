@@ -75,6 +75,40 @@ describe('ManualOrderDrawer', () => {
     view.unmount();
   });
 
+  test('traps Tab inside the dialog and gives focus back when it closes', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'open drawer';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { view } = render();
+    // 打开时脚本先把焦点送进第一个字段。
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('order-instrument');
+
+    // 让提交按钮可用,它才是 DOM 顺序里的最后一个可聚焦控件。
+    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
+    const place = inBody('[data-testid="order-place"]') as HTMLButtonElement;
+    place.focus();
+
+    // 最后一个控件上 Tab 绕回第一个(关闭按钮),而不是跑出弹层。
+    const forward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    document.dispatchEvent(forward);
+    expect(forward.defaultPrevented).toBe(true);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('trading.order.drawerClose');
+
+    // 第一个控件上 Shift+Tab 绕回最后一个。
+    const backward = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    document.dispatchEvent(backward);
+    expect(backward.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(place);
+
+    // 关闭后焦点回到打开它的那个控件,不是掉到 body。
+    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open={false} onClose={vi.fn()} run={run} account={account} summary={summary} onSubmit={vi.fn(async () => {})} />); });
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+    view.unmount();
+  });
+
   test('gates the first submit behind the risk checklist, then stays acknowledged', async () => {
     const { view, onSubmit, onClose } = render();
     const risk = inBody('.dsh-invest-order-risk');

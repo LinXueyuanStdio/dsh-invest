@@ -65,6 +65,31 @@ describe('RunWorkspace', () => {
       expect(view.query(`[data-testid="${id}"]`)).not.toBeNull();
     }
     expect(view.query('[data-testid="run-tab-orders"]')?.getAttribute('aria-selected')).toBe('true');
+    // 页签是标准 tablist 结构:选中项可 Tab 到,其余用方向键走;面板指回它的页签。
+    const ordersTab = view.query('[data-testid="run-tab-orders"]')!;
+    const ordersPanel = view.query('[data-testid="run-panel-orders"]')!;
+    expect(ordersTab.getAttribute('role')).toBe('tab');
+    expect(ordersTab.getAttribute('id')).toBe('run-tab-orders');
+    expect(ordersTab.getAttribute('aria-controls')).toBe('run-panel-orders');
+    expect(ordersTab.getAttribute('tabindex')).toBe('0');
+    expect(ordersPanel.getAttribute('role')).toBe('tabpanel');
+    expect(ordersPanel.getAttribute('aria-labelledby')).toBe('run-tab-orders');
+    expect(view.query('[data-testid="run-tab-triggers"]')?.getAttribute('tabindex')).toBe('-1');
+    // End / ArrowRight / ArrowLeft / Home 都移动选中项并把焦点带过去。
+    await flush(() => { (view.query('[data-testid="run-tab-triggers"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })); });
+    expect(view.query('[data-testid="run-tab-trades"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(view.query('[data-testid="run-tab-trades"]'));
+    await flush(() => { (view.query('[data-testid="run-tab-trades"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    expect(view.query('[data-testid="run-tab-orders"]')?.getAttribute('aria-selected')).toBe('true');
+    await flush(() => { (view.query('[data-testid="run-tab-orders"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    expect(view.query('[data-testid="run-tab-trades"]')?.getAttribute('aria-selected')).toBe('true');
+    await flush(() => { (view.query('[data-testid="run-tab-trades"]') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })); });
+    expect(view.query('[data-testid="run-tab-orders"]')?.getAttribute('aria-selected')).toBe('true');
+    // 其他键(Enter 等)不归页签键盘逻辑管,也不该被 preventDefault。
+    const ignored = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    (view.query('[data-testid="run-tab-orders"]') as HTMLElement).dispatchEvent(ignored);
+    expect(ignored.defaultPrevented).toBe(false);
+    expect(view.query('[data-testid="run-tab-orders"]')?.getAttribute('aria-selected')).toBe('true');
     expect(view.text()).toContain('o1');
     await clickTab(view, 'run-tab-triggers');
     expect(view.text()).toContain('price.cross 100');
@@ -85,6 +110,9 @@ describe('RunWorkspace', () => {
     created.unmount();
     // 右栏记录页签:默认 decisions,切到日志才画 transactions。
     expect(view.query('[data-testid="feed-tab-decisions"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(view.query('[data-testid="feed-tab-decisions"]')?.getAttribute('aria-controls')).toBe('feed-panel-decisions');
+    expect(view.query('#feed-panel-decisions')?.getAttribute('role')).toBe('tabpanel');
+    expect(view.query('#feed-panel-decisions')?.getAttribute('aria-labelledby')).toBe('feed-tab-decisions');
     await clickTab(view, 'feed-tab-log');
     expect(view.text()).toContain('trading.feed.type.fill');
     view.unmount();
@@ -177,6 +205,9 @@ describe('RunWorkspace', () => {
     await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
     expect(place).toHaveBeenCalled();
     expect(view.text()).toContain('buy 1');
+    // 需要人工审批时不能先说「订单已提交」:这时只提交了审批请求。
+    expect(view.text()).toContain('trading.order.pendingSubmitted');
+    expect(view.text()).not.toContain('trading.order.placed');
     const buttons = view.queryAll('.dsh-invest-trade-pending button') as HTMLButtonElement[];
     await flush(() => { buttons[0]!.click(); });
     expect(decide).toHaveBeenCalledWith('ap1', 'allowed-once');
@@ -636,7 +667,8 @@ describe('RunWorkspace', () => {
     expect(rows[2]!.querySelector('[data-col="size"]')?.textContent).toBe('5.0 MB');
     // updatedAt 0 = 不知道;不能拿 now() 冒充「刚更新」。
     expect(rows[0]!.querySelector('[data-col="updated"]')?.textContent).toBe('—');
-    expect(rows[2]!.querySelector('[data-col="updated"]')?.textContent).toContain('08:14:22');
+    // 非零要带日期:文件可能来自前几天,只有时分秒没法复核。
+    expect(rows[2]!.querySelector('[data-col="updated"]')?.textContent).toBe('2026-10-19 08:14');
     // 非有限大小是「读不到」,不是 0 B。
     expect(rows[3]!.querySelector('[data-col="size"]')?.textContent).toBe('—');
     expect(card.textContent).toContain('strategies/main/runs/r1');
@@ -644,6 +676,21 @@ describe('RunWorkspace', () => {
   });
 
   test('shows explicit files states for an old host, an empty dir, and a failure', async () => {
+    // 文件卡的加载文案要说「文件」,不能复用整页的 trading.loading。
+    let finishFiles: (() => void) | undefined;
+    const loading = mount(<RunWorkspace t={t} api={api({
+      readRunFiles() {
+        return new Promise((resolve) => { finishFiles = () => { resolve([]); }; });
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    expect(loading.text()).toContain('trading.files.loading');
+    expect(loading.text()).not.toContain('trading.loading');
+    await flush(() => { finishFiles?.(); });
+    await flush(() => {});
+    expect(loading.text()).toContain('trading.run.filesEmpty');
+    loading.unmount();
+
     const unsupported = mount(<RunWorkspace t={t} api={api()} runId="r1" />);
     await flush(() => {});
     expect(unsupported.text()).toContain('trading.run.filesUnavailable');

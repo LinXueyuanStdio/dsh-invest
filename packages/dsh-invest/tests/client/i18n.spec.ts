@@ -8,14 +8,60 @@
  * @module tests/client/i18n
  */
 
+import { createElement } from 'react';
 import { describe, expect, test } from 'vitest';
+import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import { DICT_EN, DICT_ZH, fallbackTranslate, interpolate } from '../../src/client/i18n.ts';
+import type { TradingApi } from '../../src/client/trading-api.ts';
+import { flush, mount } from './helpers/kit.ts';
 import { TestLocale } from './helpers/harness.ts';
 
 /** 抽出一段模板里的占位符名。 */
 function placeholders(template: string): string[] {
   return [...template.matchAll(/\{(\w+)\}/g)].map((one) => one[1]!).sort();
 }
+
+/** 用真字典翻译;缺 key 时保留 key 本身,和回退路径同一套语义。 */
+function translate(dict: Record<string, string>) {
+  return (key: string, params?: Record<string, string | number>): string => interpolate(dict[key] ?? key, params);
+}
+
+/**
+ * 一个能走完「列表 → 详情 → Run」的假客户端。
+ *
+ * 只喂真字典渲染需要的最小数据:文字里出现原始 key 才是这条用例的判据,
+ * 数字与业务正确性由各自的组件用例负责。
+ */
+function tradingApi(): TradingApi {
+  const run = {
+    id: 'r1', slug: 'r1', name: 'Run 1', portfolioId: 'main', accountId: 'a1', executionMode: 'paper',
+    sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2,
+    startedAt: Date.UTC(2026, 9, 19, 8, 2),
+  };
+  return {
+    async readState() {
+      return {
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
+        portfolios: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', accountIds: ['a1'], createdAt: 1, updatedAt: Date.UTC(2026, 9, 19) }] },
+        runs: [run],
+      } as never;
+    },
+    async readRunSummaries() {
+      return { r1: { runId: 'r1', pnl: 12, pnlPct: 1.2, orders: 1, trades: 1, fees: 0.1, durationMs: 723_000 } };
+    },
+    async accountPositions() { return []; },
+    async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },
+    async readRunReport() { return { metrics: { trades: 1 } }; },
+    async readRunJournal() { return { records: [{ type: 'decision', signal: { digest: 'signal one' } }], lastSeq: 1, badTail: false }; },
+    async listTriggers() { return []; },
+    async listTriggerStates() { return []; },
+    async openOrders() { return []; },
+  } as unknown as TradingApi;
+}
+
+/** 正文里任何原始 key 都长成 `trading.xxx`;字面文本里不该出现它。 */
+const RAW_KEY = /\btrading\.[a-z]/;
+
 
 describe('字典', () => {
   test('两个语言的值都是非空字符串', () => {
@@ -100,5 +146,78 @@ describe('本地回退与 harness 的 translate 给出同样的结果', () => {
     locale.register('dsh-invest', { zh: DICT_ZH, en: DICT_EN });
     const t = locale.bind('dsh-invest');
     expect(t('page.chip', { v: '1.2.3' })).toBe(fallbackTranslate('page.chip', { v: '1.2.3' }));
+  });
+});
+
+describe('交易页用真字典渲染', () => {
+  test('DICT_EN:列表、详情与 Run 页正文都不出现原始 key', async () => {
+    const view = mount(createElement(TradingWorkspacePage, { t: translate(DICT_EN), api: tradingApi(), locale: 'en' }));
+    await flush(() => {});
+    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+    expect(view.text()).not.toMatch(RAW_KEY);
+    // 真字典确实被用了:表头是英文文案而不是 key。
+    expect(view.text()).toContain(DICT_EN['trading.strategies.risk']);
+
+    await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
+    expect(view.text()).not.toMatch(RAW_KEY);
+    expect(view.text()).toContain(DICT_EN['trading.runs.duration']);
+
+    await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(view.query('.dsh-invest-run-page')).not.toBeNull();
+    expect(view.text()).not.toMatch(RAW_KEY);
+    // 风控策略卡用的是真实 key;`trading.risk.policies` 不存在,也不该被画出来。
+    expect(view.text()).toContain(DICT_EN['trading.riskPolicies']);
+    expect(view.text()).not.toContain('trading.risk.policies');
+    view.unmount();
+  });
+
+  test('DICT_ZH:列表页正文不出现原始 key', async () => {
+    const view = mount(createElement(TradingWorkspacePage, { t: translate(DICT_ZH), api: tradingApi(), locale: 'zh' }));
+    await flush(() => {});
+    expect(view.text()).not.toMatch(RAW_KEY);
+    expect(view.text()).toContain(DICT_ZH['trading.strategies.all']);
+    expect(view.text()).toContain(DICT_ZH['trading.strategies.risk']);
+    view.unmount();
+  });
+});
+
+describe('交易页字典的 key 契约', () => {
+  test('Task 12 的 key 两份字典都有', () => {
+    const required = [
+      'trading.breadcrumb',
+      'trading.runs.count',
+      'trading.strategies.risk',
+      'trading.runs.type',
+      'trading.runs.account',
+      'trading.runs.duration',
+      'trading.runs.orders',
+      'trading.runs.trades',
+      'trading.runs.session',
+      'trading.files.loading',
+      'trading.files.lastChange',
+      'trading.files.description',
+      'trading.order.pendingSubmitted',
+    ];
+    for (const key of required) {
+      expect(DICT_EN[key as keyof typeof DICT_EN], key).toBeTruthy();
+      expect(DICT_ZH[key as keyof typeof DICT_ZH], key).toBeTruthy();
+    }
+  });
+
+  test('风控策略标题只有一组 key,不存在的 `trading.risk.policies` 不会被渲染', () => {
+    // 曾经写成两个同义 key;现在真源是 riskPolicies + risk.none。
+    expect(DICT_EN).not.toHaveProperty('trading.risk.policies');
+    expect(DICT_ZH).not.toHaveProperty('trading.risk.policies');
+    expect(DICT_EN['trading.riskPolicies']).toBeTruthy();
+    expect(DICT_ZH['trading.riskPolicies']).toBeTruthy();
+    expect(DICT_EN['trading.risk.none']).toBeTruthy();
+    expect(DICT_ZH['trading.risk.none']).toBeTruthy();
+  });
+
+  test('风险文案不声称暂停的 Run 还能下单', () => {
+    expect(DICT_EN['trading.order.risk.paused']).toContain('cannot place manual orders');
+    expect(DICT_ZH['trading.order.risk.paused']).toContain('不能手动下单');
+    expect(DICT_EN['trading.order.risk.paused']).not.toMatch(/paused[^.]*can place/i);
   });
 });

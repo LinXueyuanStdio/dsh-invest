@@ -21,6 +21,7 @@ import { slugOf, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
+import { useFocusTrap } from './focus-trap.ts';
 
 /** 一个内置模板:正文不含 H1(创建时用策略名做标题)。 */
 export interface StrategyTemplate {
@@ -134,6 +135,9 @@ export function StrategyWizard({ t, api, accounts, sources, onClose, onCreated }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrap(overlayRef);
 
   const slug = slugFor(name);
   const path = slug === '' ? '' : `strategies/${slug}/strategy.md`;
@@ -247,6 +251,7 @@ export function StrategyWizard({ t, api, accounts, sources, onClose, onCreated }
 
   return createPortal(
     <div
+      ref={overlayRef}
       className="dsh-invest-wizard-overlay"
       role="dialog"
       aria-modal="true"
