@@ -710,6 +710,16 @@ describe('trading routes', () => {
     expect(replayed).toMatchObject({ status: 409, body: { code: 'approval-mismatch' } });
   });
 
+  it('rejects a protective order without a run or a required field', async () => {
+    await expect(call('/trading/protective-orders', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404, body: { code: 'run-not-found' } });
+    await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
+    await call('/trading/portfolios', { method: 'POST', body: { id: 'pf-protect-bad', name: 'P', slug: 'protect-bad', accountIds: ['a1'], baseRevision: 0 } });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf-protect-bad', accountId: 'a1', name: 'Bad', slug: 'bad' } });
+    const runId = created.body.run.id as string;
+    await expect(call('/trading/protective-orders', { method: 'POST', body: { runId } })).resolves.toMatchObject({ status: 400, body: { code: 'bad-args' } });
+    await expect(call('/trading/protective-orders', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400, body: { code: 'bad-args' } });
+  });
+
   it('arms, lists and cancels a protective order', async () => {
     await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
     await call('/trading/portfolios', { method: 'POST', body: { id: 'pf-protect', name: '保护', slug: 'protect', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } });

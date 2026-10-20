@@ -1,7 +1,7 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProtectiveOrderStore } from '../../../src/host/trading/protective.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
@@ -20,6 +20,36 @@ describe('protective order store', () => {
     expect(store.list('r1')).toEqual([order]);
     expect(store.cancel('p1')).toBe(true);
     expect(store.snapshot()).toEqual([{ ...order, status: 'cancelled' }]);
+  });
+
+  it('rejects every invalid order field', () => {
+    const store = createProtectiveOrderStore();
+    expect(() => store.add({ ...order, id: ' ' })).toThrow('protective order is invalid');
+    expect(() => store.add({ ...order, qty: 0 })).toThrow('protective order is invalid');
+    expect(() => store.add({ ...order, triggerPrice: 0 })).toThrow('protective order is invalid');
+    expect(() => store.add({ ...order, direction: 'sideways' as never })).toThrow('protective order is invalid');
+    expect(() => store.add({ ...order, status: 'waiting' as never })).toThrow('protective order is invalid');
+  });
+
+  it('returns false/undefined for missing or non-armed operations', () => {
+    const store = createProtectiveOrderStore();
+    expect(store.cancel('missing')).toBe(false);
+    expect(store.mark('missing', 'failed')).toBeUndefined();
+    expect(store.cancelGroup('', 'p1')).toBe(0);
+    expect(store.cancelGroup('unknown', 'p1')).toBe(0);
+    store.add(order);
+    expect(store.cancel('p1')).toBe(true);
+    expect(store.cancel('p1')).toBe(false);
+  });
+
+  it('rejects duplicate ids/clientOrderIds and corrupt restores', () => {
+    const store = createProtectiveOrderStore();
+    store.add(order);
+    expect(() => store.add(order)).toThrow('protective-duplicate');
+    expect(() => store.add({ ...order, id: 'p2' })).toThrow('protective-duplicate');
+    const corrupt = createProtectiveOrderStore();
+    expect(() => corrupt.restore([{ ...order, qty: 0 }])).toThrow('protective snapshot corrupt');
+    expect(() => corrupt.restore([order, { ...order }])).toThrow('protective snapshot corrupt');
   });
 
   it('cancels the OCO sibling but not the trigger', () => {
@@ -219,6 +249,36 @@ describe('runtime protective orders', () => {
     await next.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 11 });
     expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
     expect((await next.accountPositions('a1')).find((p) => p.instrumentId === 'BTC/USDT')).toBeUndefined();
+  });
+
+  it('rejects non-positive quantities and triggers', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0, triggerPrice: 120, direction: 'above',
+    })).rejects.toThrow('protective-invalid');
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 0, direction: 'above',
+    })).rejects.toThrow('protective-invalid');
+  });
+
+  it('reports a corrupt protective snapshot', async () => {
+    await writeFile(join(root, 'protective-orders.json'), '{bad', 'utf8');
+    const next = createTradingRuntime({ root, now: () => 1000 });
+    await expect(next.recover()).rejects.toThrow('protective-corrupt');
+  });
+
+  it('marks failed when placing the protective order throws', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
+    });
+    vi.spyOn(runtime, 'placeOrder').mockRejectedValueOnce(new Error('boom'));
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
+    expect(runtime.listProtectiveOrders(run.id)[0]).toMatchObject({ status: 'failed', failureCode: 'boom' });
+    vi.restoreAllMocks();
   });
 
   it('persists and restores the armed list', async () => {
