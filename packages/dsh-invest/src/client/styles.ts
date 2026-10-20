@@ -8108,6 +8108,143 @@ const CSS = `
   opacity: 0.45;
   cursor: default;
 }
+
+/* ── 图表标签条（视觉目标：docs/openchart/charts.png） ───────────────── */
+.dsh-invest-chart-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dsh-invest-chart-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-invest-chart-tabs-menu,
+.dsh-invest-chart-tabs-new {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #8a8f98);
+  cursor: pointer;
+}
+
+.dsh-invest-chart-tabs-menu:hover,
+.dsh-invest-chart-tabs-new:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-chart-tabs-menu:focus-visible,
+.dsh-invest-chart-tabs-new:focus-visible,
+.dsh-invest-chart-tab:focus-visible,
+.dsh-invest-chart-tab-close:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, #4c8dff);
+  outline-offset: 1px;
+}
+
+.dsh-invest-chart-tab {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 240px;
+  height: 32px;
+  padding: 0 6px 0 8px;
+  border-radius: 10px 10px 0 0;
+  color: var(--dsw-alias-label-secondary, #8a8f98);
+  cursor: pointer;
+  user-select: none;
+}
+
+.dsh-invest-chart-tab:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+}
+
+.dsh-invest-chart-tab[data-active='true'] {
+  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.14));
+  color: var(--dsw-alias-label-primary, inherit);
+  /* 盖住 tab 条下面那条 1px 分隔线：参考图里当前 tab 是「凸起来」的。 */
+  box-shadow: 0 1px 0 0 var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.14));
+}
+
+.dsh-invest-chart-tab-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: #8a8f98;
+}
+
+.dsh-invest-chart-tab-avatar[data-tone='0'] { background: #f7931a; }
+.dsh-invest-chart-tab-avatar[data-tone='1'] { background: #627eea; }
+.dsh-invest-chart-tab-avatar[data-tone='2'] { background: #14b8a6; }
+.dsh-invest-chart-tab-avatar[data-tone='3'] { background: #8b5cf6; }
+.dsh-invest-chart-tab-avatar[data-tone='4'] { background: #ef4444; }
+.dsh-invest-chart-tab-avatar[data-tone='5'] { background: #0ea5e9; }
+
+.dsh-invest-chart-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.dsh-invest-chart-tab-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+}
+
+.dsh-invest-chart-tab-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-warn-primary, #f0a020);
+}
+
+.dsh-invest-chart-tab-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.dsh-invest-chart-tab-close:hover {
+  opacity: 1;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.18));
+}
+
+@container (max-width: 520px) {
+  .dsh-invest-chart-tab-meta {
+    display: none;
+  }
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
