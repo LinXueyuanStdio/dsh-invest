@@ -25,6 +25,7 @@ import { OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/cli
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
+import { STRATEGY_TAB_ID } from '../../../src/client/constants.ts';
 import { DICT_ZH } from '../../../src/client/i18n.ts';
 import { interpolate } from '../../../src/client/i18n.ts';
 import {
@@ -875,6 +876,32 @@ describe('设置对话框:打开、读取失败与保存', () => {
   });
 });
 
+
+describe('交易入口', () => {
+  it('右上角交易按钮打开投资策略 tab,不把当前页面切走', async () => {
+    /*
+     * 这条钉住的是「回不去图表」那个缺陷的修法:交易工作区在**另一个** tab 里。
+     * 断言两件事 —— 打开的是 STRATEGY_TAB_ID,以及本页路径仍是 chart。
+     */
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    const shell = mountShell(ctx, {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: async (input) => input.includes('/settings') ? okSettings() : okDocument(DEFAULT_CHART_DOCUMENT),
+    });
+    const view = mount(createElement(ChartPage, { t }));
+    await settle();
+
+    const button = view.query('.dsh-invest-chart-trade');
+    expect(button).not.toBeNull();
+    await flush(() => { button!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+
+    expect(opened).toEqual([STRATEGY_TAB_ID]);
+    expect(shell.getSnapshot().path).toBe('chart');
+    view.unmount();
+  });
+});
 
 describe('tickerForProvider', () => {
   it('把主流 ticker 折成各数据源写法;自定义源保持原样', () => {

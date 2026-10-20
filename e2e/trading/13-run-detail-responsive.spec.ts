@@ -1,0 +1,154 @@
+/**
+ * 用户故事 13：Run 详情页在真实右侧栏里的版式与响应式。
+ *
+ * 行为轨迹：建 paper 账户 → 进交易 → 建 Portfolio/Run → 启动 → 手下一笔单
+ * → 看身份条/持仓/日志 → 拖窄右侧栏 → 再看同一页。
+ *
+ * 这里钉的是**版式与逻辑**，不是组件结构：
+ *  · 默认侧栏宽度下两栏放不下，右栏必须落到左栏下方，不能把表格/页签挤坏；
+ *  · 窄到 400px 左右时，页签换行、卡片头换行、日志 kind 落到第二行；
+ *  · 宽侧栏里恢复「左事实 / 右决策」两栏，右栏从内容区顶部开始；
+ *  · 身份条的引擎是账户执行器的人话名字；Run files 的 Updated 是真实 mtime；
+ *  · 右栏只有决策/日志两档，日志里同时有交易、事件与审计。
+ */
+
+import { expect, test, type Page } from '@playwright/test';
+import {
+  addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
+  enterTrading, openRunLogTab, openTrading, placePaperOrder, startRun, unique,
+} from './helpers.ts';
+
+/**
+ * 拖右侧栏的分隔条；正数把左边界往右推（变窄），负数变宽。
+ *
+ * 宿主 AppFrame 的画布拖动把手是 `[data-side="rightbar"]`（不是 dockkit 的
+ * 分栏分隔条：单面板时没有后者）。指针事件必须走 mouse，宿主监听的是 pointerdown。
+ */
+async function dragSidebar(page: Page, deltaX: number): Promise<void> {
+  const handle = page.locator('[data-side="rightbar"]').first();
+  await expect(handle).toBeVisible({ timeout: 10_000 });
+  const box = await handle.boundingBox();
+  if (box === null) throw new Error('right sidebar handle has no box');
+  const x = box.x + box.width / 2;
+  const y = box.y + Math.min(160, box.height / 2);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + deltaX, y, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+}
+
+test.describe('US-13 Run 详情版式与响应式', () => {
+  test('默认与窄侧栏下都不挤坏，宽侧栏恢复两栏', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await openTrading(page, { accounts: true });
+    const account = await createPaperAccount(page, 'E2E Run Detail');
+    await closeSettings(page);
+    await enterTrading(page);
+
+    const portfolio = await createPortfolio(page, unique('e2e-run-detail'), 'Run Detail Strategy');
+    await addAccountAndAttach(page, portfolio, account);
+    await createRun(page, 'Run Detail', 'autonomous');
+    await startRun(page);
+    await placePaperOrder(page);
+
+    const runPage = page.locator('.dsh-invest-run-page');
+    await expect(runPage).toBeVisible({ timeout: 15_000 });
+
+    // 身份条：实盘引擎是账户执行器，不是 —。
+    const context = runPage.locator('.dsh-invest-run-context');
+    await expect(context).toContainText(/Paper/);
+    await expect(runPage.locator('.dsh-invest-run-meta')).not.toContainText(/Engine\s*—|引擎\s*—/);
+
+    // 右栏只有决策/日志两档；日志同时包含交易与 Run 审计。
+    await expect(page.getByTestId('feed-tab-decisions')).toBeVisible();
+    await expect(page.getByTestId('feed-tab-log')).toBeVisible();
+    await expect(page.getByTestId('feed-tab-activity')).toHaveCount(0);
+    const log = await openRunLogTab(page);
+    await expect(log.locator('.dsh-invest-trade-log-row').first()).toBeVisible({ timeout: 15_000 });
+    await expect(log.locator('.dsh-invest-trade-log-row[data-kind="manual"]').first()).toBeVisible({ timeout: 15_000 });
+    await expect(log).toContainText(/run\.created/i);
+
+    // Run files 的 Updated 是真实 mtime，不是整列 —。
+    const updated = runPage.locator('[data-testid="run-files"] tbody tr').first().locator('td').nth(2);
+    await expect(updated).toHaveText(/\d{1,2}:\d{2}/);
+
+    // 默认侧栏约 650px：单列，右栏落到左栏下方。
+    const main = runPage.locator('.dsh-invest-run-main');
+    const side = runPage.locator('.dsh-invest-run-side');
+    const stacked = async (): Promise<boolean> => {
+      const mainBox = await main.boundingBox();
+      const sideBox = await side.boundingBox();
+      if (mainBox === null || sideBox === null) return false;
+      return Math.abs(sideBox.x - mainBox.x) < 8 && sideBox.y >= mainBox.y + 120;
+    };
+    await expect.poll(stacked, { timeout: 10_000 }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('us13-run-default.png'), fullPage: true });
+
+    // 日志在单列布局的下方:截一张滚到决策/日志面板的图,证明日志行真的画出来了。
+    await log.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('us13-run-log.png'), fullPage: true });
+    await runPage.locator('.dsh-invest-run-context').scrollIntoViewIfNeeded();
+
+    // 拖窄到约 390px：不出现横向溢出，页签/Header 动作都还在，KPI 降成两列。
+    await dragSidebar(page, 300);
+    await page.mouse.move(700, 700);
+    const overflow = await runPage.evaluate((node) => node.scrollWidth - node.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+    const panelWidth = await runPage.evaluate((node) => node.clientWidth);
+    expect(panelWidth).toBeLessThanOrEqual(430);
+    // Header 自己也会换行:先把面包屑滚回视口,再确认主要动作没被挤掉。
+    await page.getByTestId('trading-breadcrumb-root').scrollIntoViewIfNeeded();
+    await expect(page.locator('.dsh-invest-workspace-session')).toBeVisible();
+    await expect(page.getByTestId('trading-manual-order')).toBeVisible();
+    for (const id of ['run-tab-orders', 'run-tab-triggers', 'run-tab-history', 'run-tab-trades']) {
+      await expect(page.getByTestId(id)).toBeVisible();
+    }
+    // 七列放不下:Avg/Mark 先走,留下 Symbol/Side/Qty/uPnL/Notional。
+    await expect(runPage.locator('.dsh-invest-position-table [data-col="avg"]').first()).toBeHidden();
+    await expect(runPage.locator('.dsh-invest-position-table [data-col="mark"]').first()).toBeHidden();
+    const cells = runPage.locator('.dsh-invest-run-kpis > div');
+    const first = await cells.nth(0).boundingBox();
+    const second = await cells.nth(1).boundingBox();
+    const third = await cells.nth(2).boundingBox();
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(third).not.toBeNull();
+    // 前两格同一行；第三格换行（同一列起点、纵坐标更大）。
+    expect(Math.abs(first!.y - second!.y)).toBeLessThan(4);
+    expect(third!.y).toBeGreaterThan(first!.y + 4);
+    expect(Math.abs(third!.x - first!.x)).toBeLessThan(4);
+    await page.screenshot({ path: testInfo.outputPath('us13-run-narrow.png'), fullPage: true });
+
+    // 窄栏里的日志:kind 落到第二行,正文仍有宽度。
+    await log.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('us13-run-narrow-log.png'), fullPage: true });
+    await page.getByTestId('trading-breadcrumb-root').scrollIntoViewIfNeeded();
+
+    /*
+     * 面板宽度上限约是视口的 48%,普通窗口拖不到两栏断点。用户要两栏时走
+     * 「全屏」这个真实入口(面板变成 100vw);这里用同一个按钮进/出。
+     */
+    const fullscreen = page.getByRole('button', { name: /Fullscreen|全屏/i }).first();
+    await expect(fullscreen).toBeVisible({ timeout: 10_000 });
+    await fullscreen.click();
+    await page.waitForTimeout(600);
+    const wide = async (): Promise<boolean> => {
+      const mainBox = await main.boundingBox();
+      const sideBox = await side.boundingBox();
+      if (mainBox === null || sideBox === null) return false;
+      return sideBox.x > mainBox.x + 120 && sideBox.y <= mainBox.y + 24;
+    };
+    await expect.poll(wide, { timeout: 10_000 }).toBe(true);
+    // 宽面板里七列都回来。
+    await expect(runPage.locator('.dsh-invest-position-table [data-col="avg"]').first()).toBeVisible();
+    await expect(runPage.locator('.dsh-invest-position-table [data-col="mark"]').first()).toBeVisible();
+    // 鼠标还停在全屏按钮上会带出「Exit fullscreen」提示,挪开再截。
+    await page.mouse.move(700, 700);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('us13-run-wide.png'), fullPage: true });
+    // 退出全屏,别把布局留给同一工作区的下一个故事。
+    await page.getByRole('button', { name: /Fullscreen|全屏/i }).first().click();
+    await page.waitForTimeout(400);
+  });
+});

@@ -3,13 +3,13 @@
  *
  * 行为轨迹：设置 → 交易账户建 paper 账户 → 关设置 → 图表钱包进交易
  * → 建 Portfolio/Run（human-approval）→ 启动 → 下单 → 看到「等待确认」
- * → 点「批准」→ 订单提交 → 活动页留下审批记录。
+ * → 点「批准」→ 订单提交 → 面包屑 inbox 的审计里留下审批记录。
  */
 
 import { expect, test } from '@playwright/test';
 import {
   acknowledgeManualRisk, addAccountAndAttach, closeSettings, createPaperAccount, createPortfolio, createRun,
-  enterTrading, openActivity, openManualOrder, openTrading, selectRun, startRun, unique,
+  enterTrading, openInbox, openManualOrder, openTrading, selectRun, startRun, unique,
 } from './helpers.ts';
 
 test.describe('US-3 人工审批', () => {
@@ -40,8 +40,10 @@ test.describe('US-3 人工审批', () => {
     await page.locator('.dsh-invest-trade-pending button').first().click();
     await expect(page.locator('.dsh-invest-trade-root')).toContainText(/订单已提交|成交数|Order submitted|Trades/i, { timeout: 15_000 });
 
-    const activity = await openActivity(page);
-    await expect(activity).toContainText(/approval|审批|订单/i);
+    // 审批证据在工作区级审计里(approval.opened / approval.decided):
+    // 入口是 Run 页面包屑末尾的 inbox 对话框。
+    const inbox = await openInbox(page);
+    await expect(inbox).toContainText(/approval\./i);
     await page.screenshot({ path: testInfo.outputPath('us3-approval.png'), fullPage: true });
   });
 });

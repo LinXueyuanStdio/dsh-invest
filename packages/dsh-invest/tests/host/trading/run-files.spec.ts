@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -55,19 +55,19 @@ async function call(route: string, method = 'GET'): Promise<CallResult> {
 }
 
 describe('run files', () => {
-  it('lists the run directory with real byte sizes and no invented mtime', async () => {
+  it('lists the run directory with real byte sizes and the real file mtime', async () => {
     const runId = await seedRun();
     const files = await runtime.listRunFiles(runId);
-    const dir = join(root, 'runs', 'main', 'btc-breakout');
+    const dir = join(root, 'strategies', 'main', 'runs', 'btc-breakout');
     expect(files.map((file) => file.name)).toEqual([
       'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl',
       'positions.jsonl', 'result.json', 'run.log', 'transactions.jsonl',
     ]);
-    // FileStore 不暴露 mtime:清单不能拿 now() 冒充「刚更新」。
-    for (const file of files) expect(file.updatedAt).toBe(0);
     const checkpoint = files.find((file) => file.name === 'checkpoint.json') as RunFile;
     expect(checkpoint.size).toBe((await readFile(join(dir, 'checkpoint.json'))).byteLength);
     expect(checkpoint.size).toBeGreaterThan(0);
+    // Updated 是文件系统的事实,不是「刚才」:与 fs.stat 的 mtime 对得上。
+    expect(checkpoint.updatedAt).toBe((await stat(join(dir, 'checkpoint.json'))).mtimeMs);
     // 大小是字节而不是字符:README.md 含中文,按 UTF-16 长度会少算。
     const readme = files.find((file) => file.name === 'README.md') as RunFile;
     const readmeText = await readFile(join(dir, 'README.md'), 'utf8');
@@ -78,31 +78,44 @@ describe('run files', () => {
   it('sorts names and drops a file deleted between list and read', async () => {
     const store = {
       async list() { return ['b.txt', 'gone.txt', 'a.txt']; },
-      async read(rel: string) {
+      async stat(rel: string) {
         if (rel.endsWith('gone.txt')) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
-        return new TextEncoder().encode('abcd');
+        return { size: 4, mtimeMs: 1700000000000 };
       },
     } as unknown as FileStore;
     const files = await listRunFiles({ store, dir: 'runs/x' });
     expect(files.map((file) => file.name)).toEqual(['a.txt', 'b.txt']);
-    expect(files[0]).toEqual({ name: 'a.txt', size: 4, updatedAt: 0 });
+    expect(files[0]).toEqual({ name: 'a.txt', size: 4, updatedAt: 1700000000000 });
   });
 
-  it('propagates an unexpected read failure instead of hiding the file', async () => {
+  it('dashes an unusable mtime instead of rendering 1970', async () => {
+    const store = {
+      async list() { return ['nan.txt', 'zero.txt', 'negative.txt']; },
+      async stat(rel: string) {
+        if (rel.endsWith('nan.txt')) return { size: 1, mtimeMs: Number.NaN };
+        if (rel.endsWith('zero.txt')) return { size: 1, mtimeMs: 0 };
+        return { size: 1, mtimeMs: -1 };
+      },
+    } as unknown as FileStore;
+    const files = await listRunFiles({ store, dir: 'runs/x' });
+    expect(files.map((file) => file.updatedAt)).toEqual([0, 0, 0]);
+  });
+
+  it('propagates an unexpected stat failure instead of hiding the file', async () => {
     const store = {
       async list() { return ['a.txt']; },
-      async read(): Promise<Uint8Array> { throw new Error('EACCES'); },
+      async stat(): Promise<{ size: number; mtimeMs: number }> { throw new Error('EACCES'); },
     } as unknown as FileStore;
     await expect(listRunFiles({ store, dir: 'runs/x' })).rejects.toThrow('EACCES');
     // 非 Error 的拒绝也照抛:没有 code 就不是「文件没了」,不能被当成正常空清单。
     const stringStore = {
       async list() { return ['a.txt']; },
-      async read(): Promise<Uint8Array> { throw 'EOF'; },
+      async stat(): Promise<{ size: number; mtimeMs: number }> { throw 'EOF'; },
     } as unknown as FileStore;
     await expect(listRunFiles({ store: stringStore, dir: 'runs/x' })).rejects.toBe('EOF');
     const nullStore = {
       async list() { return ['a.txt']; },
-      async read(): Promise<Uint8Array> { return Promise.reject(null); },
+      async stat(): Promise<{ size: number; mtimeMs: number }> { return Promise.reject(null); },
     } as unknown as FileStore;
     await expect(listRunFiles({ store: nullStore, dir: 'runs/x' })).rejects.toBeNull();
   });
@@ -115,7 +128,7 @@ describe('run files', () => {
     expect(files.map((file) => file.name)).toEqual(expect.arrayContaining([
       'checkpoint.json', 'result.json', 'transactions.jsonl',
     ]));
-    expect(files[0]).toMatchObject({ updatedAt: 0 });
+    expect(files[0]!.updatedAt).toBeGreaterThan(0);
     await expect(call(`/trading/runs/${runId}/files`, 'HEAD')).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/runs/${runId}/files`, 'POST')).resolves.toMatchObject({ status: 405 });
   });

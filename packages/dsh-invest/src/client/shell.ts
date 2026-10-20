@@ -149,6 +149,13 @@ export interface Shell {
   pageUnmounted(path: string): void;
   /** 宿主要求导航:命中路径则切路径并打开 invest tab。 */
   navigate(path: string): void;
+  /**
+   * 打开一个右侧栏 tab 类型,且**不**改变本页路径。
+   *
+   * 交易工作区在自己的 tab 里,它的入口不能用 `navigate`:路径是页面级单例,
+   * 切过去就把图表 tab 自己画成了交易页,而那个页面没有回图表的入口。
+   */
+  openTab(kind: string): void;
   /** 可用路径(注册顺序)。 */
   paths(): string[];
   /** 关连接、清订阅;若是当前单例则一并清掉(之后 InvestTab 回退静态页)。 */
@@ -425,41 +432,45 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    *
    * 每次 navigate 都 `ctx.inject` 会为新请求各建一条等待 fiber —— 反复导航的页面
    * 会留下一串回调,服务一旦晚到就开好几次 tab。所以这里只登记一条,把 `openTab`
-   * 存进闭包;服务没到时把「要开 tab」记成一个待办,注入回调到达时补一次。
+   * 存进闭包;服务没到时把「要开哪个 tab」记成一个待办,注入回调到达时补一次。
+   *
+   * 待办只记**最后一个** kind:它是一条"请把用户带到某个页面"的意图,连点两次
+   * 不需要把两个 tab 都打开 —— 后一个才是用户最后要看的。
    */
   let sidebarOpenTab: ((kind: string) => void) | undefined;
   let detachSidebarRight: (() => void) | undefined;
-  let pendingOpen = false;
+  let pendingOpenKind: string | undefined;
 
   /** 调一次宿主服务;宿主抛错只能变成一句 warn,不能冒回消息循环。 */
-  function activateTab(): void {
+  function activateTab(kind: string): void {
     if (sidebarOpenTab === undefined) {
-      pendingOpen = true;
+      pendingOpenKind = kind;
       return;
     }
-    pendingOpen = false;
+    pendingOpenKind = undefined;
     try {
-      sidebarOpenTab(TAB_ID);
+      sidebarOpenTab(kind);
     } catch (error) {
-      warn(`打开 invest tab 失败:${describeError(error)}`);
+      warn(`打开 ${kind} tab 失败:${describeError(error)}`);
     }
   }
 
   /** 补做导航期间排下的开 tab 请求。 */
   function flushPendingOpen(): void {
-    if (!pendingOpen || sidebarOpenTab === undefined) return;
-    activateTab();
+    const kind = pendingOpenKind;
+    if (kind === undefined || sidebarOpenTab === undefined) return;
+    activateTab(kind);
   }
 
   // 页面级 apply 时就登记:这样「先 navigate、后服务到达」也不会丢。
   if (typeof ctx.inject !== 'function') {
-    warn('ctx.inject 不可用,无法打开 invest tab。');
+    warn('ctx.inject 不可用,无法打开本插件的 tab。');
   } else {
     const injection = ctx.inject(['sidebarRight'], (injected) => {
       const service = asRecord(injected.get('sidebarRight'));
       const openTab = service?.openTab;
       if (typeof openTab !== 'function') {
-        warn('sidebarRight 到了但形状不符(没有 openTab),无法打开 invest tab。');
+        warn('sidebarRight 到了但形状不符(没有 openTab),无法打开本插件的 tab。');
         return;
       }
       /*
@@ -491,7 +502,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     ) return;
     if (!router.has(path)) return;
     if (path !== snapshot.path) publish({ ...snapshot, path, ready: false });
-    activateTab();
+    activateTab(TAB_ID);
   }
 
   const channel = createClientChannel({
@@ -591,17 +602,19 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     },
 
     pageUnmounted(_path) {
-      pendingOpen = false;
+      pendingOpenKind = undefined;
       publish({ ...snapshot, ready: false });
       channel.notReady();
     },
 
     navigate: handleNavigate,
 
+    openTab: activateTab,
+
     paths: () => router.paths(),
 
     dispose() {
-      pendingOpen = false;
+      pendingOpenKind = undefined;
       detachSidebarRight?.();
       detachSidebarRight = undefined;
       for (const off of unsubscribeRegistries) off();

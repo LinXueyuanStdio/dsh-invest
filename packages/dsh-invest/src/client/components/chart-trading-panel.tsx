@@ -94,7 +94,8 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
   useEffect(() => { void load(); }, [load]);
 
   const account = accounts.find((item) => item.id === accountId);
-  const run = runs.find((item) => item.accountId === accountId) ?? runs[0];
+  // 只读**这个账户**的 Run:退回到别的账户的 Run 会把别人的订单画在这个账户下。
+  const run = runs.find((item) => item.accountId === accountId);
 
   const loadAccount = useCallback(async (): Promise<void> => {
     if (api === undefined || account === undefined) {
@@ -124,6 +125,19 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
   const orderRecords = records.filter((record) => ['intent', 'fill', 'order-unknown', 'order-resolved'].includes(String(record['type'])));
 
   function body(): ReactElement {
+    /*
+     * 顺序就是数据态:先「还在读」,再「读失败」,最后才是「确实没有账户」。
+     * 把空态放在最前面会把一次读取失败说成「你还没连接」。
+     */
+    if (loading) return <Empty>{t('chart.trading.loading')}</Empty>;
+    if (error !== undefined) {
+      return (
+        <div className="dsh-invest-chart-trading-error">
+          <p role="alert">{error}</p>
+          <button type="button" data-testid="chart-trading-retry" onClick={() => { void load(); }}>{t('trading.files.retry')}</button>
+        </div>
+      );
+    }
     if (accounts.length === 0) {
       return (
         <div className="dsh-invest-chart-trading-connect">
@@ -134,8 +148,6 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
         </div>
       );
     }
-    if (loading && summary === undefined) return <Empty>{t('chart.trading.loading')}</Empty>;
-    if (error !== undefined) return <Empty>{error}</Empty>;
 
     if (tab === 'balance') {
       return (
@@ -188,7 +200,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
       if (portfolios.length === 0) return <Empty>{t('chart.trading.noPortfolios')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
-          <thead><tr><th>{t('trading.portfolios')}</th><th>Slug</th><th>Accounts</th><th>Session</th></tr></thead>
+          <thead><tr><th>{t('chart.trading.tab.portfolios')}</th><th>{t('trading.strategies.name')}</th><th>{t('trading.strategies.accounts')}</th><th>{t('trading.runs.session')}</th></tr></thead>
           <tbody>{portfolios.map((portfolio) => (
             <tr key={portfolio.id}>
               <td>{portfolio.name}</td><td>{portfolio.slug}</td><td>{portfolio.accountIds.length}</td><td>{portfolio.attachedSessionId === undefined ? '—' : portfolio.attachedSessionId.slice(0, 8)}</td>

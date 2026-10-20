@@ -69,11 +69,26 @@ async function openInvestTab(page: Page): Promise<void> {
   await page.waitForTimeout(900);
   await passModalGates(page);
 
+  /*
+   * 宿主会恢复上次打开的 tab,首屏就可能已经停在图表上:这时右侧栏里没有
+   * 指南入口,再等「投资」按钮会一直等到超时。先等「图表或指南」出现,
+   * 已经在图表上就直接返回。
+   */
+  await page.locator('.dsh-invest-chart-root, [data-sidebar-right-guide]').first()
+    .waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
+  if (await page.locator('.dsh-invest-chart-root').isVisible().catch(() => false)) return;
+
   // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
   const guide = page.locator('[data-sidebar-right-guide]');
-  let invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
+  /*
+   * 有两个中文都以「投资」开头的 tab:图表的「投资」与交易工作区的「投资策略」。
+   * 负向前瞻把策略 tab 排除掉,否则这里会点进策略 tab 然后等一个永远不会出现的
+   * 图表根节点。
+   */
+  const chartTab = /投资(?!策略)|Invest(?!\s*Strategy)/i;
+  let invest = guide.getByRole('button', { name: chartTab }).first();
   if (await invest.count() === 0) {
-    invest = page.getByRole('button', { name: /查看投资|投资|Invest/i }).first();
+    invest = page.getByRole('button', { name: chartTab }).first();
   }
   await expect(invest).toBeVisible({ timeout: 20_000 });
   await invest.click();
@@ -122,6 +137,17 @@ export async function openChart(page: Page): Promise<Locator> {
   }
 
   await openInvestTab(page);
+  if (!(await chart.isVisible().catch(() => false))) {
+    /*
+     * 宿主会恢复上次打开的 tab;如果恢复发生在正文席位注册之前,tab 会先显示
+     * 「Nothing here can view this kind of content yet」。刷新一次让类型与正文
+     * 在同一轮启动里重新注册,再走同一条入口。
+     */
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1200);
+    await passModalGates(page);
+    await openInvestTab(page);
+  }
   await expect(chart).toBeVisible({ timeout: 20_000 });
   return chart;
 }
@@ -180,11 +206,19 @@ export async function enterTrading(page: Page): Promise<Locator> {
     await page.locator('.dsh-invest-chart-trade').click({ timeout: 8000 });
     await expect(root).toBeVisible({ timeout: 20_000 });
   }
-  // 新工作区默认是策略列表；旧平铺页只作为管理工作区入口保留。
+  // 新工作区默认是策略列表；旧平铺页收在工具条的「更多」菜单里。
   const manage = page.getByTestId('trading-manage-workspace');
   if (await manage.isVisible().catch(() => false)) {
     await manage.click();
     await expect(page.getByTestId('portfolio-create')).toBeVisible({ timeout: 15_000 });
+  } else {
+    const more = page.getByTestId('trading-more');
+    if (await more.isVisible().catch(() => false)) {
+      await more.click();
+      await expect(manage).toBeVisible({ timeout: 8_000 });
+      await manage.click();
+      await expect(page.getByTestId('portfolio-create')).toBeVisible({ timeout: 15_000 });
+    }
   }
   return root;
 }
@@ -336,6 +370,8 @@ export async function openManualOrder(page: Page): Promise<Locator> {
   const drawer = page.locator('.dsh-invest-order-drawer');
   if (!(await drawer.isVisible().catch(() => false))) {
     await page.getByTestId('trading-manual-order').click({ timeout: 8000 });
+    // 第一次点先出独立的风险模态;确认之后抽屉才出现。
+    await acknowledgeManualRisk(page);
     await expect(drawer).toBeVisible({ timeout: 15_000 });
   }
   return drawer;
@@ -349,9 +385,10 @@ export async function openManualOrder(page: Page): Promise<Locator> {
  */
 export async function acknowledgeManualRisk(page: Page): Promise<void> {
   const ack = page.getByTestId('manual-risk-ack');
-  if (await ack.isVisible().catch(() => false) && !(await ack.isChecked())) {
-    await ack.check();
-  }
+  if (!(await ack.isVisible().catch(() => false))) return;
+  if (!(await ack.isChecked())) await ack.check();
+  const next = page.getByTestId('manual-risk-continue');
+  if (await next.isVisible().catch(() => false)) await next.click();
 }
 
 /** 下 paper 单:打开抽屉 → 填数量/限价 → 过风险门 → 提交。 */
@@ -359,22 +396,45 @@ export async function placePaperOrder(page: Page, qty = '0.001', price = '10000'
   await openManualOrder(page);
   await page.getByTestId('order-qty').fill(qty);
   await page.getByTestId('order-price').fill(price);
-  await acknowledgeManualRisk(page);
   await expect(page.getByTestId('order-place')).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId('order-place').click();
   await expect(page.locator('.dsh-invest-trade-root')).toContainText(/订单已提交|成交数\s*1|Order submitted|Trades\s*1/i, { timeout: 15_000 });
 }
 
-/** 从交易页进活动页。 */
-export async function openActivity(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: /^活动$|^Activity$/i }).first().click();
-  await expect(page.getByText(/活动与审计|Activity and audit/i)).toBeVisible({ timeout: 15_000 });
-  return page.locator('.dsh-invest-activity-root');
+/**
+ * 切到 Run 右侧 panel 的「日志」页签,返回它的列表。
+ *
+ * 日志是 **Run 级** 的证据面:交易记录 + 事件 + Run 审计,按时间倒序。它和决策
+ * 构成右栏仅有的两档(输入 39),没有独立的「活动」页签。要求调用方已经停在某个
+ * Run 的详情页(只有那里有这个 panel)。
+ * @param page - Playwright 页面。
+ * @returns 日志列表(`decision-feed` 那个 ul)。
+ */
+export async function openRunLogTab(page: Page): Promise<Locator> {
+  await page.getByTestId('feed-tab-log').click({ timeout: 8000 });
+  const feed = page.getByTestId('decision-feed');
+  await expect(feed).toBeVisible({ timeout: 8_000 });
+  return feed;
 }
 
-/** 从活动页回交易。 */
-export async function backToTrading(page: Page): Promise<Locator> {
-  await page.getByText(/返回交易|Back to trading/i).first().click();
-  await expect(page.locator('.dsh-invest-trade-root')).toBeVisible({ timeout: 15_000 });
-  return page.locator('.dsh-invest-trade-root');
+/**
+ * 打开面包屑末尾的「待审批与审计」对话框(工作区级 inbox)。
+ * @param page - Playwright 页面。
+ * @returns 对话框根节点。
+ */
+export async function openInbox(page: Page): Promise<Locator> {
+  const dialog = page.locator('.dsh-invest-activity-dialog');
+  if (!(await dialog.isVisible().catch(() => false))) {
+    await page.locator('.dsh-invest-workspace-breadcrumb [data-testid="trading-inbox"]').click({ timeout: 8000 });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+  }
+  return dialog;
+}
+
+/** 关闭 inbox 对话框(取消/拒绝不会自动关,关它是用户动作)。 */
+export async function closeInbox(page: Page): Promise<void> {
+  const dialog = page.locator('.dsh-invest-activity-dialog');
+  if (!(await dialog.isVisible().catch(() => false))) return;
+  await page.getByTestId('activity-dialog-close').click({ timeout: 8000 });
+  await expect(dialog).toBeHidden({ timeout: 8_000 });
 }

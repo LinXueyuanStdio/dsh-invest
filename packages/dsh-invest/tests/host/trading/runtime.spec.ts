@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,7 +48,7 @@ describe('trading runtime', () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' });
     expect(run.status).toBe('created');
-    const dir = join(root, 'runs', 'main', 'btc-breakout');
+    const dir = join(root, 'strategies', 'main', 'runs', 'btc-breakout');
     expect((await readdir(dir)).sort()).toEqual([
       'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl', 'positions.jsonl', 'result.json', 'run.log', 'transactions.jsonl',
     ]);
@@ -88,6 +89,39 @@ describe('trading runtime', () => {
     });
     await expect(buy('c1')).resolves.toMatchObject({ ok: true });
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
+  });
+
+  it('enforces the strategy snapshot without relaxing the account limits', async () => {
+    // 账户自己允许 100000;策略快照只给 500,执行必须取更严的那份。
+    await seed();
+    const capped = await runtime.createRun({
+      portfolioId: 'pf1', accountId: 'a1', name: 'strategy cap', slug: 'strategy-cap',
+      riskLimits: {
+        ...DEFAULT_RISK_LIMITS, maxOrderNotional: 500, maxDailyNotional: 100000,
+        maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'],
+      },
+    });
+    await runtime.startRun(capped.id);
+    const place = (runId: string, id: string, limitPrice: number, instrumentId = 'BTC/USDT') => runtime.placeOrder({
+      runId, approval: 'allowed-once',
+      intent: { clientOrderId: id, runId, accountId: 'a1', instrumentId, side: 'buy', type: 'limit', qty: 0.01, limitPrice, basis: '' },
+    });
+    // 600 > 500:账户放得过,策略不放宽。
+    await expect(place(capped.id, 'cap-1', 60000)).resolves.toMatchObject({ ok: false, code: 'max-order-notional' });
+    // 400 在两份上限之内。
+    await expect(place(capped.id, 'cap-2', 40000)).resolves.toMatchObject({ ok: true });
+
+    // 策略白名单留空 = 不额外限制:账户自己的 BTC/USDT 仍然生效,ETH 被它拒绝。
+    await runtime.stopRun(capped.id);
+    const open = await runtime.createRun({
+      portfolioId: 'pf1', accountId: 'a1', name: 'open allowlist', slug: 'open-allowlist',
+      riskLimits: {
+        ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000,
+        maxPositionNotional: 100000, symbolAllowlist: [],
+      },
+    });
+    await runtime.startRun(open.id);
+    await expect(place(open.id, 'open-1', 60000, 'ETH/USDT')).resolves.toMatchObject({ ok: false, code: 'symbol-not-allowed' });
   });
 
   it('marks positions to the latest observed price', async () => {
@@ -394,28 +428,60 @@ describe('trading runtime', () => {
     expect(third.listRuns()).toHaveLength(1);
   });
 
+  it('migrates legacy runs/<strategy>/<run> directories under the strategy directory', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'Legacy', slug: 'legacy' });
+    const snapshot = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
+    // 旧布局:与 strategies/ 平级的 runs/<slug>/<run>。恢复时要搬到新位置。
+    await mkdir(join(root, 'runs', 'main', 'legacy-old'), { recursive: true });
+    await writeFile(join(root, 'runs', 'main', 'legacy-old', 'checkpoint.json'), `${JSON.stringify({
+      ...snapshot, runId: 'run_legacy', slug: 'legacy-old',
+    })}\n`);
+
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.listRuns().find((item) => item.id === 'run_legacy')).toMatchObject({ slug: 'legacy-old' });
+    expect(existsSync(join(root, 'strategies', 'main', 'runs', 'legacy-old', 'checkpoint.json'))).toBe(true);
+    expect(existsSync(join(root, 'runs', 'main', 'legacy-old'))).toBe(false);
+
+    /*
+     * 已经搬过一次(目标有 checkpoint)时旧目录可以被忽略:半途失败的搬迁会在下次
+     * 启动时重来,而已经完成的那份不会被一个同名旧目录覆盖。
+     */
+    await mkdir(join(root, 'runs', 'main', 'legacy'), { recursive: true });
+    await writeFile(join(root, 'runs', 'main', 'legacy', 'checkpoint.json'), `${JSON.stringify({ ...snapshot, runId: 'run_dup' })}\n`);
+    const third = createTradingRuntime({ root, now: () => 3000 });
+    await third.recover();
+    expect(third.listRuns().some((item) => item.id === 'run_dup')).toBe(false);
+    expect(third.listRuns().some((item) => item.id === run.id)).toBe(true);
+
+    // 策略目录在、runs 子目录不在:不是错误,只是没有 Run。
+    await mkdir(join(root, 'strategies', 'no-runs'), { recursive: true });
+    await expect(createTradingRuntime({ root, now: () => 4000 }).recover()).resolves.toBeUndefined();
+  });
+
   it('rethrows non-ENOENT filesystem errors during recovery', async () => {
-    await writeFile(join(root, 'runs'), 'not a directory', 'utf8');
+    await writeFile(join(root, 'strategies'), 'not a directory', 'utf8');
     await expect(createTradingRuntime({ root }).recover()).rejects.toThrow();
     const second = join(root, 'second');
-    await mkdir(join(second, 'runs', 'main', 'bad'), { recursive: true });
-    await mkdir(join(second, 'runs', 'main', 'bad', 'checkpoint.json'), { recursive: true });
+    await mkdir(join(second, 'strategies', 'main', 'runs', 'bad'), { recursive: true });
+    await mkdir(join(second, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), { recursive: true });
     await expect(createTradingRuntime({ root: second }).recover()).rejects.toThrow();
   });
 
   it('recovers an empty workspace and skips runs without a checkpoint', async () => {
     await expect(createTradingRuntime({ root }).recover()).resolves.toBeUndefined();
-    await mkdir(join(root, 'runs', 'main', 'empty'), { recursive: true });
+    await mkdir(join(root, 'strategies', 'main', 'runs', 'empty'), { recursive: true });
     const next = createTradingRuntime({ root });
     await expect(next.recover()).resolves.toBeUndefined();
     expect(next.listRuns()).toEqual([]);
   });
 
   it('rejects a corrupt checkpoint and a non-object checkpoint', async () => {
-    await mkdir(join(root, 'runs', 'main', 'bad'), { recursive: true });
-    await writeFile(join(root, 'runs', 'main', 'bad', 'checkpoint.json'), '{ bad', 'utf8');
+    await mkdir(join(root, 'strategies', 'main', 'runs', 'bad'), { recursive: true });
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), '{ bad', 'utf8');
     await expect(createTradingRuntime({ root }).recover()).rejects.toThrow('run-corrupt');
-    await writeFile(join(root, 'runs', 'main', 'bad', 'checkpoint.json'), 'null', 'utf8');
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), 'null', 'utf8');
     await expect(createTradingRuntime({ root }).recover()).rejects.toThrow('run-corrupt');
   });
 
@@ -510,14 +576,14 @@ describe('trading runtime', () => {
     await third.recover();
     expect(third.listTriggers(run.id)).toEqual([]);
     await expect(third.removeTrigger('missing')).resolves.toBe(false);
-    await writeFile(join(root, 'runs', 'main', 'one', 'triggers.json'), '{bad');
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'one', 'triggers.json'), '{bad');
     await expect(createTradingRuntime({ root, now: () => 4000 }).recover()).rejects.toThrow();
   });
 
   it('recovers a trigger file without state fields', async () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'legacy', slug: 'legacy' });
-    await writeFile(join(root, 'runs', 'main', 'legacy', 'triggers.json'), JSON.stringify({
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'legacy', 'triggers.json'), JSON.stringify({
       schemaVersion: 1,
       triggers: [{ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 }],
     }));

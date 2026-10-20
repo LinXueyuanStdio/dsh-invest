@@ -122,6 +122,11 @@ export function parsePortfolio(raw: unknown): Parsed<Portfolio> {
   const description = text(value.description);
   const tags = strings(value.tags);
   const sourceIds = strings(value.sourceIds);
+  const riskMode = oneOf(value.riskMode, ['autonomous', 'human-approval'] as const);
+  // 只有真的写了对象才规整:缺省不该被默认限额「补全」成一份用户没填过的配置。
+  const riskLimits = typeof value.riskLimits === 'object' && value.riskLimits !== null
+    ? normalizeRiskLimits(value.riskLimits)
+    : undefined;
   return {
     ok: true,
     value: {
@@ -136,6 +141,8 @@ export function parsePortfolio(raw: unknown): Parsed<Portfolio> {
       ...(description === undefined ? {} : { description }),
       ...(tags.length === 0 ? {} : { tags }),
       ...(sourceIds.length === 0 ? {} : { sourceIds }),
+      ...(riskMode === undefined ? {} : { riskMode }),
+      ...(riskLimits === undefined ? {} : { riskLimits }),
       ...(text(value.activeAccountId) === undefined ? {} : { activeAccountId: text(value.activeAccountId) }),
       ...(text(value.activeRunId) === undefined ? {} : { activeRunId: text(value.activeRunId) }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),

@@ -13,15 +13,19 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { RunSummary, TradingAccount } from '../../shared/trading/index.ts';
+import type { InvestSettings } from '../../shared/settings.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
-import type { TradingApi, TradingState } from '../trading-api.ts';
+import type { PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
+import { ActivityDialog } from './activity-dialog.tsx';
 import { RunLauncher } from './run-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
 import { RunWorkspace } from './run-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
 import { StrategyEditor } from './strategy-editor.tsx';
+import { StrategyDisclaimer, disclaimerAcknowledged, rememberDisclaimer } from './strategy-disclaimer.tsx';
+import { SettingsDialog, type SettingsDialogTab } from './settings-dialog.tsx';
 import { StrategyList } from './strategy-list.tsx';
 import { StrategyWizard } from './strategy-wizard.tsx';
 import { TradingHeader } from './trading-header.tsx';
@@ -44,7 +48,8 @@ export interface TradingWorkspacePageProps {
 function dataSourcesOf(accounts: readonly TradingAccount[] | undefined): readonly string[] {
   const ids: string[] = [];
   for (const account of accounts ?? []) {
-    const id = account.dataProviderId;
+    // 旧账户可能没写 dataProviderId:执行器就是它的数据源(paper 例外)。
+    const id = account.dataProviderId ?? (account.executorId === 'paper' ? undefined : account.executorId);
     if (id !== undefined && id !== '' && !ids.includes(id)) ids.push(id);
   }
   return ids;
@@ -57,11 +62,29 @@ function dataSourcesOf(accounts: readonly TradingAccount[] | undefined): readonl
  */
 export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
+  /* 设置面:图表页与这里共用同一个壳客户端;没有它就不画「去设置添加」按钮。 */
+  const settingsApi = getShell()?.settings;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [summaries, setSummaries] = useState<Readonly<Record<string, RunSummary>>>({});
   const [view, setView] = useState<TradingWorkspaceView>({ kind: 'list' });
   const [legacy, setLegacy] = useState(false);
   const [wizard, setWizard] = useState(false);
+  /*
+   * 免责提示是创建流程的**门**:同一会话只问一次(输入 35)。已确认就直接进向导,
+   * 没确认就先弹提示 —— 取消等于结束整个流程,不打开向导、不留草稿。
+   */
+  const [disclaimer, setDisclaimer] = useState(false);
+  /*
+   * 向导的第 3 步要能独立选数据源:来源是**设置里启用的数据源**,不是账户的副产物。
+   * 没有设置客户端(测试注入 / 旧宿主)时退回「账户声明的源」,至少不是空的。
+   */
+  const [configuredSources, setConfiguredSources] = useState<readonly string[]>([]);
+  /** 数据源 id → 设置里的名字;缺失时界面退回 id(旧账户没有 label)。 */
+  const [configuredSourceLabels, setConfiguredSourceLabels] = useState<Readonly<Record<string, string>>>({});
+  /** 设置对话框停在哪一页;undefined = 关着。 */
+  const [settingsTab, setSettingsTab] = useState<SettingsDialogTab | undefined>(undefined);
+  /** 每次 +1 重读设置(在设置里加/删数据源之后)。 */
+  const [settingsReload, setSettingsReload] = useState(0);
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [documentNonce, setDocumentNonce] = useState(0);
@@ -73,6 +96,20 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
    */
   const [manualOrderOpen, setManualOrderOpen] = useState(false);
   const manualOrderButton = useRef<HTMLButtonElement | null>(null);
+  /*
+   * 待审批与审计是**工作区级**的:它们不属于某个 Run,所以入口是 Header 面包屑
+   * 末尾的 inbox(带待处理计数),内容在对话框里。这里只持开关与计数。
+   */
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  /* 对话框里处理完审批后,Run 页的事实要跟着重读 —— 这个计数就是信号。 */
+  const [refreshNonce, setRefreshNonce] = useState(0);
+
+  /** 「新建策略」:先过会话级免责门,再打开向导。 */
+  const openWizard = useCallback((): void => {
+    if (disclaimerAcknowledged()) setWizard(true);
+    else setDisclaimer(true);
+  }, []);
 
   /** 关闭抽屉并把焦点还给打开它的 Header 按钮。 */
   const closeManualOrder = useCallback((): void => {
@@ -86,9 +123,20 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
       return undefined;
     }
     try {
-      const next = await client.readState();
+      /*
+       * 审批计数与状态同一轮读:徽标是「现在有几条要我处理」,不能等下一次
+       * 手动刷新。审批读失败只让徽标停在上一轮,不该把整页压成错误。
+       */
+      const readApprovals = client.listApprovals;
+      const [next, approvals] = await Promise.all([
+        client.readState(),
+        readApprovals === undefined
+          ? Promise.resolve([] as readonly PendingApproval[])
+          : readApprovals.call(client).catch(() => [] as readonly PendingApproval[]),
+      ]);
       setState(next);
       setView((current) => resolveView(next, current));
+      setPendingApprovals(approvals.filter((entry) => entry.status === 'pending').length);
       setError(undefined);
       const readSummaries = client.readRunSummaries;
       if (readSummaries === undefined) {
@@ -118,13 +166,57 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
 
   useEffect(() => { void load(); }, [load]);
 
+  /** 把一份设置投影成向导第 3 步的数据源列表与名字。 */
+  const applySettings = useCallback((value: InvestSettings): void => {
+    const providers = [...value.builtins, ...value.custom, ...value.direct].filter((provider) => provider.enabled);
+    setConfiguredSources([...new Set(providers.map((provider) => provider.id))]);
+    setConfiguredSourceLabels(Object.fromEntries(providers.map((provider) => [provider.id, provider.label.trim() === '' ? provider.id : provider.label])));
+  }, []);
+
+  useEffect(() => {
+    if (settingsApi === undefined) return undefined;
+    let cancelled = false;
+    void settingsApi.read().then((value) => {
+      if (!cancelled) applySettings(value);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [applySettings, settingsApi, settingsReload]);
+
+  /** 第 3 步的「添加数据源 / 添加交易账户」:打开同一份设置对话框。 */
+  const openSettings = useCallback((tab: SettingsDialogTab): void => { setSettingsTab(tab); }, []);
+
+  /**
+   * 关闭设置后重读两侧状态:账户来自工作区账本,数据源来自 settings.json。
+   * 不重读就会拿着打开对话框之前的那份列表 —— 用户刚加的账户看不见。
+   */
+  const closeSettings = useCallback((): void => {
+    setSettingsTab(undefined);
+    void load();
+    setSettingsReload((count) => count + 1);
+  }, [load]);
+
   const strategies = state === undefined ? [] : listStrategies(state);
-  const sources = dataSourcesOf(state?.accounts.items);
+  const sources = configuredSources.length > 0 ? configuredSources : dataSourcesOf(state?.accounts.items);
   const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
   const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
 
+  /*
+   * 三个分支共用同一份对话框 jsx(宿主 `Modal` 会 portal 到 body,挂在哪个根下都不影响落点)。
+   * 审批一旦处理,重读本页状态(徽标)并让 Run 页重读事实(refreshNonce)。
+   */
+  const activityDialog = (
+    <ActivityDialog
+      t={t}
+      open={activityOpen}
+      onClose={() => { setActivityOpen(false); }}
+      onChanged={() => { setRefreshNonce((value) => value + 1); void load(); }}
+      {...(client === undefined ? {} : { api: client })}
+    />
+  );
+
   if (legacy) {
     return (
+      <>
       <div className="dsh-invest-workspace-legacy">
         <div className="dsh-invest-workspace-legacy-bar">
           <button
@@ -140,14 +232,17 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           t={t}
           api={client}
           onOpenRun={(runId, portfolioId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'run', strategyId: portfolioId, runId }); } }); }}
-          {...(client === undefined ? {} : { onNewStrategy: () => { setLegacy(false); setWizard(true); } })}
+          {...(client === undefined ? {} : { onNewStrategy: () => { setLegacy(false); openWizard(); } })}
         />
       </div>
+      {activityDialog}
+      </>
     );
   }
 
   if (view.kind === 'run' && found !== undefined && strategy !== undefined) {
     return (
+      <>
       <div className="dsh-invest-workspace-page dsh-invest-trade-root">
         <TradingHeader
           t={t}
@@ -156,11 +251,12 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           strategy={strategy}
           run={found.run}
           manualOrderButtonRef={manualOrderButton}
+          pendingApprovals={pendingApprovals}
           onNavigate={(next) => { setManualOrderOpen(false); if (state !== undefined) setView(resolveView(state, next)); }}
           onAction={(action) => {
             if (action === 'activity') {
               setManualOrderOpen(false);
-              getShell()?.navigate('activity');
+              setActivityOpen(true);
             }
             if (action === 'manual-order') setManualOrderOpen(true);
           }}
@@ -171,13 +267,17 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           runId={view.runId}
           manualOrderOpen={manualOrderOpen}
           onManualOrderClose={closeManualOrder}
+          refreshNonce={refreshNonce}
           {...(locale === undefined ? {} : { locale })}
         />
       </div>
+      {activityDialog}
+      </>
     );
   }
 
   return (
+    <>
     <div className="dsh-invest-trade-root dsh-invest-workspace-page">
       <TradingHeader
         t={t}
@@ -185,15 +285,23 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
         strategies={strategies}
         {...(strategy === undefined ? {} : { strategy })}
         {...(found === undefined ? {} : { run: found.run })}
+        pendingApprovals={pendingApprovals}
         onNavigate={(next) => { if (state !== undefined) setView(resolveView(state, next)); }}
         onAction={(action) => {
           if (action === 'run-strategy') setBacktest(strategy?.id);
           if (action === 'edit-strategy') setEditing(strategy?.id);
-          if (action === 'new-strategy') setWizard(true);
+          if (action === 'new-strategy') openWizard();
+          if (action === 'activity') setActivityOpen(true);
         }}
       />
-      {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
-      {state === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : view.kind === 'list' ? (
+      {error === undefined ? null : (
+        <div className="dsh-invest-workspace-error">
+          <p className="dsh-invest-trade-error" role="alert">{error}</p>
+          {/* 读失败自带重试:刷新整页会丢掉当前这一页的选择。 */}
+          <button type="button" data-testid="workspace-retry" onClick={() => { void load(); }}>{t('trading.files.retry')}</button>
+        </div>
+      )}
+      {state === undefined ? (error === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null) : view.kind === 'list' ? (
         <StrategyList
           t={t}
           strategies={strategies}
@@ -203,7 +311,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           onOpenRun={(strategyId, runId) => { setView({ kind: 'run', strategyId, runId }); }}
           // 列表页没有「当前策略」:必须用行自己的 id,不能碰 strategy!。
           onRunStrategy={(strategyId) => { setBacktest(strategyId); }}
-          onNewStrategy={() => { setWizard(true); }}
+          onNewStrategy={openWizard}
           onManage={() => { setLegacy(true); }}
           onRefresh={() => { void load(); }}
         />
@@ -218,14 +326,25 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           onOpenRun={(runId) => { setView({ kind: 'run', strategyId: strategy!.id, runId }); }}
           onRunStrategy={() => { setBacktest(strategy!.id); }}
           onBack={() => { setView({ kind: 'list' }); }}
+          onRefresh={() => { void load(); }}
+          onManage={() => { setLegacy(true); }}
         />
       )}
+      <StrategyDisclaimer
+        t={t}
+        open={disclaimer}
+        onCancel={() => { setDisclaimer(false); }}
+        onConfirm={() => { rememberDisclaimer(); setDisclaimer(false); setWizard(true); }}
+      />
       {wizard && client !== undefined ? (
         <StrategyWizard
           t={t}
           api={client}
           accounts={state?.accounts.items ?? []}
           sources={sources}
+          sourceLabels={configuredSourceLabels}
+          templates={strategies}
+          {...(settingsApi === undefined ? {} : { onOpenSettings: openSettings })}
           onClose={() => { setWizard(false); }}
           onCreated={() => {
             setWizard(false);
@@ -234,6 +353,16 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           }}
         />
       ) : null}
+      {/* 设置对话框挂在页面这一层:向导只发「打开哪一页」,不实现设置面。 */}
+      {settingsTab === undefined ? null : (
+        <SettingsDialog
+          t={t}
+          initialTab={settingsTab}
+          {...(client === undefined ? {} : { trading: client })}
+          onSaved={applySettings}
+          onClose={closeSettings}
+        />
+      )}
       {editing === undefined || client === undefined ? null : <StrategyEditor t={t} api={client} strategyId={editing} onClose={() => { setEditing(undefined); }} onSaved={() => { setDocumentNonce((value) => value + 1); }} />}
       {backtest === undefined || client === undefined || state === undefined ? null : (() => {
         const chosen = findStrategy(state, backtest);
@@ -242,8 +371,8 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
             t={t}
             api={client}
             strategy={chosen}
-            // 运行入口默认停在回测(用户故事 7);live 由弹窗里的模式按钮进入。
-            mode="backtest"
+            // 默认停在「实时 / 模拟盘」;回测是用户的显式选择(输入 66)。
+            mode="live"
             onClose={() => { setBacktest(undefined); }}
             onStarted={(runId) => {
               setBacktest(undefined);
@@ -254,5 +383,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
         );
       })()}
     </div>
+    {activityDialog}
+    </>
   );
 }

@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { durationOf, formatDate, formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone, runTone } from '../../src/client/trading-format.ts';
+import { durationOf, formatDate, formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone, runTone, sourceLabel } from '../../src/client/trading-format.ts';
 
 describe('formatMoney', () => {
   test('金额带千分位、固定两位小数,默认货币符号是 $', () => {
@@ -133,5 +133,16 @@ describe('runTone', () => {
     expect(runTone('stopped')).toBe('idle');
     expect(runTone('created')).toBe('idle');
     expect(runTone('interrupted')).toBe('error');
+  });
+});
+
+describe('sourceLabel', () => {
+  test('已知数据源走字典,大小写与连字符都容错;未知 id 原样大写', () => {
+    const t = (key: string): string => key === 'trading.source.binance' ? 'Binance'
+      : key === 'trading.source.binance-testnet' ? 'Binance 测试网' : key;
+    expect(sourceLabel(t, 'binance')).toBe('Binance');
+    expect(sourceLabel(t, 'BINANCE-TESTNET')).toBe('Binance 测试网');
+    // 不猜官方名字:未知 id 至少保持可识别。
+    expect(sourceLabel(t, 'custom')).toBe('CUSTOM');
   });
 });

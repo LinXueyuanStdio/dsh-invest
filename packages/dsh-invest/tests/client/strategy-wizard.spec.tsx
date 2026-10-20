@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
-import { describe, expect, test, vi } from 'vitest';
-import { StrategyWizard, STRATEGY_TEMPLATES } from '../../src/client/components/strategy-wizard.tsx';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { StrategyWizard } from '../../src/client/components/strategy-wizard.tsx';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
 import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import type { TradingAccount } from '../../src/shared/trading/index.ts';
+import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
 /**
@@ -13,6 +14,9 @@ import { flush, mount, type Mounted } from './helpers/kit.ts';
 function mountWizard(element: ReactElement): Mounted {
   return mount(element);
 }
+
+/* 失败时 portal 会留在 body 里,下一条用例的 bodyQuery 会读到上一条的节点。 */
+afterEach(() => { document.body.innerHTML = ''; });
 
 /** key 原样返回(便于断言步骤/空态);带参数的 key 走真字典,错误句里才有原文。 */
 const t = (key: string, params?: Record<string, string | number>): string => {
@@ -30,12 +34,19 @@ function account(id = 'a1', label = 'Paper', dataProviderId?: string): TradingAc
   } as unknown as TradingAccount;
 }
 
+const DEFAULT_LIMITS = {
+  maxOrderNotional: 1000, maxDailyNotional: 10000, maxDailyOrders: 20, maxPositionNotional: 300,
+  symbolAllowlist: [] as string[], reduceOnlyWhenStale: true, maxDailyLoss: 100, maxDrawdownPct: 10,
+  pauseAfterConsecutiveLosses: 3, maxSlippageBps: 50,
+};
+
 interface Stub {
   readonly api: TradingApi;
   readonly readState: ReturnType<typeof vi.fn>;
   readonly createPortfolio: ReturnType<typeof vi.fn>;
   readonly writeStrategyDocument: ReturnType<typeof vi.fn>;
   readonly deletePortfolio: ReturnType<typeof vi.fn>;
+  readonly readStrategyDocument: ReturnType<typeof vi.fn>;
 }
 
 /**
@@ -51,6 +62,11 @@ function stub(options: {
   remove?: (id: string, revision: number) => Promise<unknown>;
   withoutWriter?: boolean;
   withoutDelete?: boolean;
+  /** 旧 host 没有读正文的接口(模板模式只能明说不可用)。 */
+  withoutReader?: boolean;
+  /** 读模板正文的动作;默认返回一段可复制的 markdown。 */
+  read?: (id: string) => Promise<{ path: string; markdown: string }>;
+  templateMarkdown?: string;
 } = {}): Stub {
   const readState = vi.fn(options.readState ?? (async () => ({
     accounts: { items: [], revision: 0 },
@@ -60,13 +76,15 @@ function stub(options: {
   const createPortfolio = vi.fn(options.create ?? (async () => options.created ?? { value: {}, revision: (options.revision ?? 4) + 1 }));
   const writeStrategyDocument = vi.fn(options.write ?? (async (id: string, markdown: string) => ({ path: `strategies/${id}/strategy.md`, markdown })));
   const deletePortfolio = vi.fn(options.remove ?? (async () => ({ revision: (options.revision ?? 4) + 2 })));
+  const readStrategyDocument = vi.fn(options.read ?? (async (id: string) => ({ path: `strategies/${id}/strategy.md`, markdown: options.templateMarkdown ?? `## copied from ${id}\n` })));
   const api = {
     readState,
     createPortfolio,
+    ...(options.withoutReader === true ? {} : { readStrategyDocument }),
     ...(options.withoutWriter === true ? {} : { writeStrategyDocument }),
     ...(options.withoutDelete === true ? {} : { deletePortfolio }),
   } as unknown as TradingApi;
-  return { api, readState, createPortfolio, writeStrategyDocument, deletePortfolio };
+  return { api, readState, createPortfolio, writeStrategyDocument, deletePortfolio, readStrategyDocument };
 }
 
 function bodyQuery(selector: string): Element | null {
@@ -90,7 +108,7 @@ async function click(selector: string): Promise<void> {
   await flush(() => { (bodyQuery(selector) as HTMLButtonElement).click(); });
 }
 
-/** 第 1→5 步的公共轨迹:提示词 → 名称 → 数据源/账户 → 风险。 */
+/** 第 1→4 步的公共轨迹:来源与提示词 → 基础信息 → 数据源/账户 → 风控。 */
 async function reachRiskStep(
   api: TradingApi,
   overrides: {
@@ -111,7 +129,6 @@ async function reachRiskStep(
   );
   await flush(() => {});
   await click('[data-testid="wizard-choice-prompt"]');
-  await click('[data-testid="wizard-next"]');
   await type('[data-testid="wizard-prompt"]', 'Buy when the 4h close breaks the prior high.');
   await click('[data-testid="wizard-next"]');
   await type('[data-testid="wizard-name"]', overrides.name ?? 'My Strategy');
@@ -136,17 +153,24 @@ describe('StrategyWizard', () => {
     expect(document.activeElement).toBe(bodyQuery('[data-testid="wizard-choice-template"]'));
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
 
-    // 第 1 步只选「来源」;选了才让继续。
+    // 第 1 步同时要来源与内容:只选「提示词」还不够。
     await click('[data-testid="wizard-choice-prompt"]');
+    expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
+    await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
 
-    // Esc 关闭。
+    // 已经填了内容:Esc 先问「放弃创建?」,不直接关。
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+    expect(bodyQuery('[data-testid="wizard-keep"]')).not.toBeNull();
+    await flush(() => { (bodyQuery('[data-testid="wizard-keep"]') as HTMLButtonElement).click(); });
+    expect(bodyQuery('[data-testid="wizard-keep"]')).toBeNull();
+    expect(close).not.toHaveBeenCalled();
 
-    // 遮罩点击也关闭(点在卡片上不关)。
-    await flush(() => { (bodyQuery('[data-testid="strategy-wizard"]') as HTMLElement).dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
-    expect(close).toHaveBeenCalledTimes(2);
+    // 再次 Esc → 放弃 → 真正关闭。
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    await flush(() => { (bodyQuery('[data-testid="wizard-discard"]') as HTMLButtonElement).click(); });
+    expect(close).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
@@ -156,15 +180,14 @@ describe('StrategyWizard', () => {
     const view = mountWizard(<StrategyWizard t={t} api={client.api} accounts={[]} sources={[]} onClose={vi.fn()} onCreated={created} />);
     await flush(() => {});
     await click('[data-testid="wizard-choice-prompt"]');
-    await click('[data-testid="wizard-next"]');
 
-    // 第 2 步:提示词为空时不能继续。
+    // 第 1 步:提示词为空时不能继续。
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
     await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
     await click('[data-testid="wizard-next"]');
 
-    // 第 3 步:名称生成 slug 并预览路径。
+    // 第 2 步:名称生成 slug 并预览路径。
     expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toBe('trading.wizard.pathEmpty');
     await type('[data-testid="wizard-name"]', 'My Breakout!');
     expect(bodyQuery('[data-testid="wizard-path"]')?.textContent).toBe('strategies/my-breakout/strategy.md');
@@ -172,73 +195,101 @@ describe('StrategyWizard', () => {
     await type('[data-testid="wizard-tags"]', 'trend, btc');
     await click('[data-testid="wizard-next"]');
 
-    // 第 4 步:没有数据源时明说,仍允许 Next(只有账户的策略也合法)。
+    // 第 3 步:没有数据源时明说,仍允许 Next(只有账户的策略也合法),并给一句总结。
     expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('trading.wizard.noSources');
     expect(bodyQuery('.dsh-invest-wizard-body')?.textContent).toContain('trading.wizard.noAccounts');
+    expect(bodyQuery('[data-testid="wizard-bindings-summary"]')?.textContent).toContain('trading.wizard.bindings.summaryEmpty');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
     await click('[data-testid="wizard-next"]');
 
-    // 第 5 步:风险确认之前不能创建。
-    expect((bodyQuery('[data-testid="wizard-create"]') as HTMLButtonElement).disabled).toBe(true);
-    await click('[data-testid="wizard-risk-ack"]');
+    // 第 4 步:风控模式与硬上限。默认 human-approval。
+    expect((bodyQuery('[data-testid="wizard-risk-human"]') as HTMLButtonElement).getAttribute('aria-checked')).toBe('true');
+    await click('[data-testid="wizard-next"]');
+
+    // 第 5 步:确认摘要之后才能创建。
+    expect(bodyQuery('[data-testid="wizard-confirm-path"]')?.textContent).toBe('strategies/my-breakout/strategy.md');
     expect((bodyQuery('[data-testid="wizard-create"]') as HTMLButtonElement).disabled).toBe(false);
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
 
     // 创建前读一次 revision:props 里没有它,而 host 的 create 要求 baseRevision。
     expect(client.readState).toHaveBeenCalledTimes(1);
-    expect(client.createPortfolio).toHaveBeenCalledWith({
+    expect(client.createPortfolio).toHaveBeenCalledWith(expect.objectContaining({
       id: 'my-breakout', name: 'My Breakout!', slug: 'my-breakout',
       description: 'A simple breakout.', tags: ['trend', 'btc'],
       sourceIds: [], accountIds: [], baseRevision: 4,
-    });
+      riskMode: 'human-approval',
+      riskLimits: expect.objectContaining({ maxOrderNotional: 1000, maxDailyNotional: 10000, symbolAllowlist: [] }),
+    }));
     expect(client.writeStrategyDocument).toHaveBeenCalledWith('my-breakout', '# My Breakout!\n\nBuy breakouts.\n');
     expect(created).toHaveBeenCalledWith('my-breakout');
     expect(client.deletePortfolio).not.toHaveBeenCalled();
     view.unmount();
   });
 
-  test('template flow selects a template and toggles source/account checkboxes', async () => {
+  test('template flow copies an existing strategy config and document', async () => {
     const created = vi.fn();
-    const client = stub({ created: {} });
+    const client = stub({ created: {}, templateMarkdown: '# Base Strategy\n\n## Copied thesis\n' });
+    const source = {
+      id: 'base', slug: 'base', name: 'Base Strategy',
+      portfolio: {
+        id: 'base', slug: 'base', name: 'Base Strategy', accountIds: ['a1'], createdAt: 1, updatedAt: 1,
+        riskMode: 'autonomous',
+        riskLimits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] },
+      },
+      accounts: [account('a1', 'Paper')], runs: [], dataProviderIds: ['binance'],
+      status: 'created', lastActivityAt: 1,
+    } as unknown as StrategyView;
     const view = mountWizard(
-      <StrategyWizard t={t} api={client.api} accounts={[account('a1', 'Paper')]} sources={['binance']} onClose={vi.fn()} onCreated={created} />,
+      <StrategyWizard t={t} api={client.api} accounts={[account('a1', 'Paper')]} sources={['binance']} sourceLabels={{ binance: 'Binance Spot' }} templates={[source]} onClose={vi.fn()} onCreated={created} />,
     );
     await flush(() => {});
     await click('[data-testid="wizard-choice-template"]');
-    await click('[data-testid="wizard-next"]');
 
-    // 第 2 步:模板未选之前不能继续。
+    // 选了来源但还没选复制对象,不能继续。
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
-    await click(`[data-testid="wizard-template-${STRATEGY_TEMPLATES[0]!.id}"]`);
+    await click('[data-testid="wizard-template-base"]');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
     await click('[data-testid="wizard-next"]');
 
     await type('[data-testid="wizard-name"]', 'Fade The Move');
     await click('[data-testid="wizard-next"]');
 
-    // 勾选 → 取消 → 再勾选,证明 toggle 的两个方向都生效。
-    await click('[data-testid="wizard-source-binance"]');
+    // 模板复制带上数据源与账户,并且第 3 步的自然语言总结跟着变。
     expect((bodyQuery('[data-testid="wizard-source-binance"]') as HTMLInputElement).checked).toBe(true);
+    expect((bodyQuery('[data-testid="wizard-account-a1"]') as HTMLInputElement).checked).toBe(true);
+    expect(bodyQuery('[data-testid="wizard-bindings-summary"]')?.textContent).toContain('trading.wizard.bindings.summary');
+    // 复选框与总结都说设置里的名字,不说 id。
+    expect(bodyQuery('[data-testid="wizard-source-binance"]')?.closest('label')?.textContent).toContain('Binance Spot');
+    expect(bodyQuery('[data-testid="wizard-bindings-summary"]')?.textContent).toContain('Binance Spot');
+    // 勾选是可逆的:去掉再勾回来,总结仍应回到有市场/账户的句子。
     await click('[data-testid="wizard-source-binance"]');
     expect((bodyQuery('[data-testid="wizard-source-binance"]') as HTMLInputElement).checked).toBe(false);
     await click('[data-testid="wizard-source-binance"]');
-    await click('[data-testid="wizard-account-a1"]');
-    expect((bodyQuery('[data-testid="wizard-account-a1"]') as HTMLInputElement).checked).toBe(true);
+    expect((bodyQuery('[data-testid="wizard-source-binance"]') as HTMLInputElement).checked).toBe(true);
     await click('[data-testid="wizard-next"]');
 
-    await click('[data-testid="wizard-risk-ack"]');
+    // 风控模式与硬上限也一并复制。
+    expect((bodyQuery('[data-testid="wizard-risk-autonomous"]') as HTMLButtonElement).getAttribute('aria-checked')).toBe('true');
+    expect((bodyQuery('[data-testid="wizard-max-order"]') as HTMLInputElement).value).toBe('250');
+    expect((bodyQuery('[data-testid="wizard-max-daily"]') as HTMLInputElement).value).toBe('500');
+    expect((bodyQuery('[data-testid="wizard-allowlist"]') as HTMLInputElement).value).toBe('ETH/USDT');
+    await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
 
-    expect(client.createPortfolio).toHaveBeenCalledWith({
+    expect(client.readStrategyDocument).toHaveBeenCalledWith('base');
+    expect(client.createPortfolio).toHaveBeenCalledWith(expect.objectContaining({
       id: 'fade-the-move', name: 'Fade The Move', slug: 'fade-the-move',
       sourceIds: ['binance'], accountIds: ['a1'], baseRevision: 4,
-    });
-    // 模板正文被写进同名文档,不是空文件。
+      riskMode: 'autonomous',
+      riskLimits: expect.objectContaining({ maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] }),
+    }));
+    // 模板正文被复制到新策略的 strategy.md,但旧标题不会跟着复制(否则两个 H1)。
     const markdown = client.writeStrategyDocument.mock.calls[0]?.[1] as string;
     expect(markdown).toContain('# Fade The Move');
-    expect(markdown).toContain(STRATEGY_TEMPLATES[0]!.markdown);
+    expect(markdown).toContain('## Copied thesis');
+    expect(markdown).not.toContain('# Base Strategy');
     expect(created).toHaveBeenCalledWith('fade-the-move');
     view.unmount();
   });
@@ -247,7 +298,6 @@ describe('StrategyWizard', () => {
     const view = mountWizard(<StrategyWizard t={t} api={stub().api} accounts={[]} sources={[]} onClose={vi.fn()} onCreated={vi.fn()} />);
     await flush(() => {});
     await click('[data-testid="wizard-choice-prompt"]');
-    await click('[data-testid="wizard-next"]');
     await type('[data-testid="wizard-prompt"]', 'x');
     await click('[data-testid="wizard-next"]');
     await type('[data-testid="wizard-name"]', 'AB');
@@ -264,7 +314,7 @@ describe('StrategyWizard', () => {
     const onCreated = vi.fn();
     const client = stub({ create: async () => { throw new Error('portfolio down'); } });
     const view = await reachRiskStep(client.api, { onCreated });
-    await click('[data-testid="wizard-risk-ack"]');
+    await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
     expect(bodyQuery('[role="alert"]')?.textContent).toContain('portfolio down');
@@ -282,13 +332,12 @@ describe('StrategyWizard', () => {
     const view = mountWizard(<StrategyWizard t={t} api={client.api} accounts={[]} sources={[]} onClose={vi.fn()} onCreated={onCreated} />);
     await flush(() => {});
     await click('[data-testid="wizard-choice-prompt"]');
-    await click('[data-testid="wizard-next"]');
     await type('[data-testid="wizard-prompt"]', 'hello');
     await click('[data-testid="wizard-next"]');
     await type('[data-testid="wizard-name"]', 'Rollback Me');
     await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-next"]');
-    await click('[data-testid="wizard-risk-ack"]');
+    await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
 
@@ -304,7 +353,7 @@ describe('StrategyWizard', () => {
   test('a failed state read before create is shown without touching the portfolio', async () => {
     const client = stub({ readState: async () => { throw new Error('state down'); } });
     const view = await reachRiskStep(client.api);
-    await click('[data-testid="wizard-risk-ack"]');
+    await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
     expect(client.createPortfolio).not.toHaveBeenCalled();
@@ -322,7 +371,7 @@ describe('StrategyWizard', () => {
       }) as never,
     });
     const view = await reachRiskStep(client.api, { name: 'Taken', onCreated });
-    await click('[data-testid="wizard-risk-ack"]');
+    await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
     expect(client.createPortfolio).not.toHaveBeenCalled();
@@ -337,7 +386,7 @@ describe('StrategyWizard', () => {
       remove: async () => { throw new Error('delete down'); },
     });
     const view = await reachRiskStep(client.api);
-    await click('[data-testid="wizard-risk-ack"]');
+    await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
     const alert = bodyQuery('[role="alert"]')?.textContent ?? '';
@@ -350,7 +399,7 @@ describe('StrategyWizard', () => {
   test('an old host without delete or document-write support is called out honestly', async () => {
     const readless = stub({ withoutWriter: true });
     const view = await reachRiskStep(readless.api);
-    await click('[data-testid="wizard-risk-ack"]');
+    await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
     // 先确认能写再建 Portfolio:否则会留下一个没有策略文档的空壳。
@@ -360,7 +409,7 @@ describe('StrategyWizard', () => {
 
     const noDelete = stub({ withoutDelete: true, write: async () => { throw new Error('write down'); } });
     const other = await reachRiskStep(noDelete.api);
-    await click('[data-testid="wizard-risk-ack"]');
+    await click('[data-testid="wizard-next"]');
     await click('[data-testid="wizard-create"]');
     await flush(() => {});
     expect(noDelete.createPortfolio).toHaveBeenCalledTimes(1);
@@ -370,16 +419,185 @@ describe('StrategyWizard', () => {
     other.unmount();
   });
 
-  test('create is gated until the risk box is checked, and cancel closes', async () => {
+  test('risk limits gate the confirm step, and cancel closes', async () => {
     const close = vi.fn();
     const client = stub();
     const view = await reachRiskStep(client.api, { onClose: close });
-    expect((bodyQuery('[data-testid="wizard-create"]') as HTMLButtonElement).disabled).toBe(true);
-    // 未勾选时点 Create 不产生任何写请求。
-    await click('[data-testid="wizard-create"]');
-    expect(client.createPortfolio).not.toHaveBeenCalled();
+    // 第 4 步:上限非法时不能进入确认。
+    await type('[data-testid="wizard-max-order"]', '0');
+    expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
+    await type('[data-testid="wizard-max-order"]', '500');
+    expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
+    await click('[data-testid="wizard-next"]');
+    expect((bodyQuery('[data-testid="wizard-create"]') as HTMLButtonElement).disabled).toBe(false);
+    // 有输入时关闭先确认放弃,确认之后才真的关。
     await flush(() => { (bodyQuery('[data-testid="wizard-close"]') as HTMLButtonElement).click(); });
+    expect(close).not.toHaveBeenCalled();
+    await flush(() => { (bodyQuery('[data-testid="wizard-discard"]') as HTMLButtonElement).click(); });
     expect(close).toHaveBeenCalled();
+    expect(client.createPortfolio).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('shows the target path while writing the prompt and explains why Next is blocked', async () => {
+    const view = mountWizard(<StrategyWizard t={t} api={stub().api} accounts={[]} sources={[]} onClose={vi.fn()} onCreated={vi.fn()} />);
+    await flush(() => {});
+    // footer 的说明跟着当前这一步缺什么走,不让用户去猜按钮为什么是灰的。
+    expect(bodyQuery('[data-testid="wizard-reason"]')?.textContent).toBe('trading.wizard.reason.source');
+    await click('[data-testid="wizard-choice-prompt"]');
+    expect(bodyQuery('[data-testid="wizard-reason"]')?.textContent).toBe('trading.wizard.reason.content');
+    // 名称还没填,先按提示词给一条预览路径;第 2 步的路径才是最终值。
+    expect(bodyQuery('[data-testid="wizard-prompt-path"]')?.textContent)
+      .toBe('trading.wizard.prompt.path:将保存为 strategies/untitled-strategy/strategy.md');
+    await type('[data-testid="wizard-prompt"]', 'Buy the breakout');
+    expect(bodyQuery('[data-testid="wizard-prompt-path"]')?.textContent)
+      .toBe('trading.wizard.prompt.path:将保存为 strategies/buy-the-breakout/strategy.md');
+    expect(bodyQuery('[data-testid="wizard-reason"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('a backdrop click closes an empty wizard but not one with input', async () => {
+    const close = vi.fn();
+    const view = mountWizard(<StrategyWizard t={t} api={stub().api} accounts={[]} sources={[]} onClose={close} onCreated={vi.fn()} />);
+    await flush(() => {});
+
+    // 点卡片本身不关。
+    await flush(() => { (bodyQuery('.dsh-invest-wizard-card') as HTMLElement).dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(close).not.toHaveBeenCalled();
+
+    // 没填内容:点遮罩直接关。
+    await flush(() => { (bodyQuery('[data-testid="stub-modal-mask"]') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(close).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    // 填了内容:遮罩先收起「放弃创建?」,不连着把向导关掉。
+    const typed = mountWizard(<StrategyWizard t={t} api={stub().api} accounts={[]} sources={[]} onClose={close} onCreated={vi.fn()} />);
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
+    await flush(() => { (bodyQuery('[data-testid="wizard-close"]') as HTMLButtonElement).click(); });
+    expect(bodyQuery('[data-testid="wizard-keep"]')).not.toBeNull();
+    await flush(() => { (bodyQuery('[data-testid="stub-modal-mask"]') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(bodyQuery('[data-testid="wizard-keep"]')).toBeNull();
+    typed.unmount();
+  });
+
+  test('step 3 opens settings for adding a source or an account', async () => {
+    const openSettings = vi.fn();
+    const view = mountWizard(
+      <StrategyWizard t={t} api={stub().api} accounts={[]} sources={[]} onOpenSettings={openSettings} onClose={vi.fn()} onCreated={vi.fn()} />,
+    );
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
+    await click('[data-testid="wizard-next"]');
+    await type('[data-testid="wizard-name"]', 'Settings Shortcut');
+    await click('[data-testid="wizard-next"]');
+
+    // 两个入口分别指向设置的「数据」与「交易账户」页签。
+    await flush(() => { (bodyQuery('[data-testid="wizard-add-source"]') as HTMLButtonElement).click(); });
+    expect(openSettings).toHaveBeenLastCalledWith('data');
+    await flush(() => { (bodyQuery('[data-testid="wizard-add-account"]') as HTMLButtonElement).click(); });
+    expect(openSettings).toHaveBeenLastCalledWith('trading');
+    view.unmount();
+  });
+
+  test('drops selections that disappear while the settings dialog is open', async () => {
+    const first = mountWizard(
+      <StrategyWizard t={t} api={stub().api} accounts={[account('a1', 'Paper')]} sources={['binance']} onClose={vi.fn()} onCreated={vi.fn()} />,
+    );
+    await flush(() => {});
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Buy breakouts.');
+    await click('[data-testid="wizard-next"]');
+    await type('[data-testid="wizard-name"]', 'Prune Me');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-source-binance"]');
+    await click('[data-testid="wizard-account-a1"]');
+    expect(bodyQuery('[data-testid="wizard-bindings-summary"]')?.textContent).toContain('trading.wizard.bindings.summary');
+
+    // 设置里把它们删掉:props 变空之后,选择里不能还留着幽灵 id。
+    first.rerender(
+      <StrategyWizard t={t} api={stub().api} accounts={[]} sources={[]} onClose={vi.fn()} onCreated={vi.fn()} />,
+    );
+    await flush(() => {});
+    expect(bodyQuery('[data-testid="wizard-bindings-summary"]')?.textContent).toContain('trading.wizard.bindings.summaryEmpty');
+    first.unmount();
+  });
+
+  test('a template whose document cannot be read is reported before anything is created', async () => {
+    const source = {
+      id: 'base', slug: 'base', name: 'Base Strategy',
+      portfolio: { id: 'base', slug: 'base', name: 'Base Strategy', accountIds: ['a1'], createdAt: 1, updatedAt: 1 },
+      accounts: [account('a1', 'Paper')], runs: [], dataProviderIds: ['binance'],
+      status: 'created', lastActivityAt: 1,
+    } as unknown as StrategyView;
+
+    /** 走完 1–4 步并点创建;失败说明必须停在滚动区外的 alert 里。 */
+    const attempt = async (client: Stub, expected: string): Promise<void> => {
+      const view = mountWizard(
+        <StrategyWizard t={t} api={client.api} accounts={[account('a1', 'Paper')]} sources={['binance']} templates={[source]} onClose={vi.fn()} onCreated={vi.fn()} />,
+      );
+      await flush(() => {});
+      await click('[data-testid="wizard-choice-template"]');
+      await click('[data-testid="wizard-template-base"]');
+      await click('[data-testid="wizard-next"]');
+      await type('[data-testid="wizard-name"]', 'Copy Me');
+      await click('[data-testid="wizard-next"]');
+      await click('[data-testid="wizard-next"]');
+      await click('[data-testid="wizard-next"]');
+      await click('[data-testid="wizard-create"]');
+      await flush(() => {});
+      expect(client.createPortfolio).not.toHaveBeenCalled();
+      expect(bodyQuery('[role="alert"]')?.textContent).toContain(expected);
+      view.unmount();
+    };
+
+    // 旧 host 没有读正文的接口:明说不可用,而不是建一个没有正文的空壳。
+    await attempt(stub({ created: {}, withoutReader: true }), 'trading.files.unavailable');
+    // 读失败:错误原样给出。
+    await attempt(stub({ created: {}, read: async () => { throw new Error('doc down'); } }), 'doc down');
+  });
+
+  test('switching to a prompt drops the configuration copied from a template', async () => {
+    const source = {
+      id: 'base', slug: 'base', name: 'Base Strategy',
+      portfolio: {
+        id: 'base', slug: 'base', name: 'Base Strategy', accountIds: ['a1'], createdAt: 1, updatedAt: 1,
+        riskMode: 'autonomous',
+        riskLimits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] },
+      },
+      accounts: [account('a1', 'Paper')], runs: [], dataProviderIds: ['binance'],
+      status: 'created', lastActivityAt: 1,
+    } as unknown as StrategyView;
+    const view = mountWizard(
+      <StrategyWizard t={t} api={stub({ created: {} }).api} accounts={[account('a1', 'Paper')]} sources={['binance']} templates={[source]} onClose={vi.fn()} onCreated={vi.fn()} />,
+    );
+    await flush(() => {});
+
+    await click('[data-testid="wizard-choice-template"]');
+    await click('[data-testid="wizard-template-base"]');
+    await click('[data-testid="wizard-choice-prompt"]');
+    await type('[data-testid="wizard-prompt"]', 'Use my own prompt.');
+    // 提示词正文不因切换来源丢掉:切到模板再切回来仍在。
+    await click('[data-testid="wizard-choice-template"]');
+    await click('[data-testid="wizard-choice-prompt"]');
+    expect((bodyQuery('[data-testid="wizard-prompt"]') as HTMLTextAreaElement).value).toBe('Use my own prompt.');
+
+    await click('[data-testid="wizard-next"]');
+    await type('[data-testid="wizard-name"]', 'Own Prompt');
+    await click('[data-testid="wizard-next"]');
+
+    // 模板带来的账户/数据源不应留在提示词流程里(用户没选过它们)。
+    expect((bodyQuery('[data-testid="wizard-source-binance"]') as HTMLInputElement).checked).toBe(false);
+    expect((bodyQuery('[data-testid="wizard-account-a1"]') as HTMLInputElement).checked).toBe(false);
+    await click('[data-testid="wizard-next"]');
+
+    // 风控也回到默认,而不是上一个模板的 autonomous / 250 / ETH-USDT。
+    expect((bodyQuery('[data-testid="wizard-risk-human"]') as HTMLButtonElement).getAttribute('aria-checked')).toBe('true');
+    expect((bodyQuery('[data-testid="wizard-max-order"]') as HTMLInputElement).value).toBe('1000');
+    expect((bodyQuery('[data-testid="wizard-allowlist"]') as HTMLInputElement).value).toBe('');
     view.unmount();
   });
 });

@@ -165,7 +165,10 @@ describe('ChartTradingPanel', () => {
     failedApi.readState = async () => { throw 'state down'; };
     const failed = render(failedApi);
     await flush(() => {});
-    expect(failed.view.query('[data-testid="chart-trading-connect"]')).not.toBeNull();
+    // 读失败不等于「没有账户」:给错误 + 重试,而不是连接引导。
+    expect(failed.view.text()).toContain('state down');
+    expect(failed.view.query('[data-testid="chart-trading-connect"]')).toBeNull();
+    expect(failed.view.query('[data-testid="chart-trading-retry"]')).not.toBeNull();
     failed.view.unmount();
 
     const accountApi = fakeApi({ state: state([account('a1', 'Paper')]) });
@@ -174,5 +177,29 @@ describe('ChartTradingPanel', () => {
     await flush(() => {});
     expect(accountFailed.view.text()).toContain('summary down');
     accountFailed.view.unmount();
+  });
+
+  test('a read failure is retryable instead of a dead end', async () => {
+    let fail = true;
+    const base = fakeApi();
+    const api = {
+      ...base,
+      async readState() {
+        if (fail) throw new Error('state down');
+        return state([]);
+      },
+    } as TradingApi;
+    const { view } = render(api);
+    await flush(() => {});
+    expect(view.text()).toContain('state down');
+    const retry = view.query('[data-testid="chart-trading-retry"]') as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    fail = false;
+    await flush(() => { retry.click(); });
+    await flush(() => {});
+    // 重试后回到真实空态(没有账户 → 连接引导),错误不再挂着。
+    expect(view.text()).not.toContain('state down');
+    expect(view.query('[data-testid="chart-trading-connect"]')).not.toBeNull();
+    view.unmount();
   });
 });

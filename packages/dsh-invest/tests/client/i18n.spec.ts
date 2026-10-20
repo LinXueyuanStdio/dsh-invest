@@ -171,14 +171,14 @@ describe('交易页用真字典渲染', () => {
     expect(document.body.textContent).toContain(DICT_EN['trading.strategy.save']);
     expect(document.body.textContent).not.toMatch(RAW_KEY);
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-    expect(document.body.querySelector('.dsh-invest-backtest-overlay')).toBeNull();
+    expect(document.body.querySelector('.dsh-invest-editor-card')).toBeNull();
 
     await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
     await flush(() => {});
     expect(view.query('.dsh-invest-run-page')).not.toBeNull();
     expect(view.text()).not.toMatch(RAW_KEY);
-    // 风控策略卡用的是真实 key;`trading.risk.policies` 不存在,也不该被画出来。
-    expect(view.text()).toContain(DICT_EN['trading.riskPolicies']);
+    // Run 页不再画 Risk 卡(输入 52),但风控模式仍用真实 key 渲染。
+    expect(view.text()).toContain(DICT_EN['trading.risk.autonomous']);
     expect(view.text()).not.toContain('trading.risk.policies');
 
     // 下单抽屉同样 portal 到 body:正文也要在真字典下没有原始 key。
@@ -194,7 +194,9 @@ describe('交易页用真字典渲染', () => {
     const view = mount(createElement(TradingWorkspacePage, { t: translate(DICT_ZH), api: tradingApi(), locale: 'zh' }));
     await flush(() => {});
     expect(view.text()).not.toMatch(RAW_KEY);
-    expect(view.text()).toContain(DICT_ZH['trading.strategies.all']);
+    // 卡片标题就是「策略」,不是「全部策略」;列表页头部还有同名的面包屑,
+    // 所以只看标题节点,避免被面包屑蒙混过关。
+    expect(view.query('.dsh-invest-strategy-list-title')?.textContent).toBe(DICT_ZH['trading.strategies.title']);
     expect(view.text()).toContain(DICT_ZH['trading.strategies.risk']);
     view.unmount();
   });

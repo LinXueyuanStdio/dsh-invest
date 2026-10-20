@@ -1,19 +1,16 @@
 /**
  * 数据源偏好对话框(代理 / 金融数据 / 关于)。
  *
- * ## 为什么自己写,不用宿主原语
+ * ## 模态层用宿主的 `Modal`
  *
- * 宿主的对话框与表单原语在 `@deepseek-ai/dsh-client-ui-primitives` 里,而一旦
- * 依赖一个 `@deepseek-ai/dsh-*` 包,harness 的插件兼容预检就会开始审查本插件
- * (见 COMPATIBILITY.md)。这里的需要很小:一个遮罩、一个居中的面板、三个 tab ——
- * 用仓库自己的 `dsh-invest-*` 样式就能说完。
+ * 本插件早在窗口层就 value-import 了这个包(关闭图标),`Menu` 也在用,所以
+ * 兼容预检**已经**在审查它(见 COMPATIBILITY.md §1);自己再写一层遮罩/焦点/Esc
+ * 只会多一套与宿主不一致的实现。这里只保留对话框自己的内容与布局,模态层
+ * (portal、遮罩、只关最上层的 Esc、焦点归还)交给 `Modal`。
  *
- * ## 为什么 portal 到 body
- *
- * 图表页的根开了 `container-type`(容器查询的前提)。尺寸 containment 会让该元素
- * 成为其 `position: fixed` 后代的**包含块** —— 覆盖层如果留在原地,会只盖住右侧栏
- * 那一块而不是整个页面。所以这个组件 portal 到 `document.body`,样式表里那条
- * 关于 fixed 的注意事项才不适用。
+ * 图表页的根开了 `container-type`(容器查询的前提),它是 `position: fixed` 后代的
+ * **包含块** —— 覆盖层留在原地就只盖住右侧栏。`Modal` 自己 portal 到 `document.body`,
+ * 这条副作用因此不再适用。
  *
  * ## 状态归属
  *
@@ -25,7 +22,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { createPortal } from 'react-dom';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Database, History, Info, Network, SlidersHorizontal, Wallet, X } from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
@@ -120,7 +117,7 @@ export interface PreferencesDialogProps {
 /**
  * 数据源偏好对话框。
  * @param props - 见 {@link PreferencesDialogProps}。
- * @returns portal 到 body 的覆盖层。
+ * @returns 由宿主 `Modal` 承载的对话框。
  */
 export function PreferencesDialog({
   t,
@@ -147,7 +144,6 @@ export function PreferencesDialog({
   const [pluginError, setPluginError] = useState<string | undefined>(undefined);
   const [pluginReload, setPluginReload] = useState(0);
   const firstControl = useRef<HTMLButtonElement | null>(null);
-
   // 重新读取成功后把草稿换成宿主给的那份(失败时不会走到这里)。
   useEffect(() => { setDraft(settings); }, [settings]);
 
@@ -171,17 +167,6 @@ export function PreferencesDialog({
 
   // 打开即聚焦第一个控件(键盘用户不必先 Tab 一圈才能离开 Esc 之外的路径)。
   useEffect(() => { firstControl.current?.focus(); }, []);
-
-  // Esc 关;挂在 document 上是因为 portal 的焦点可能在任意子元素上。
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => { document.removeEventListener('keydown', onKeyDown); };
-  }, [onClose]);
 
   /** 只改一项内置源。 */
   const patchBuiltin = (id: string, patch: Partial<BuiltinProviderSettings>): void => {
@@ -879,20 +864,14 @@ export function PreferencesDialog({
           ? tradingPanel
           : aboutPanel();
 
-  return createPortal(
-    <div
-      className="dsh-invest-dialog-backdrop"
-      onClick={(event) => {
-        // 只认遮罩本身:面板里的冒泡点击不能关掉对话框。
-        if (event.target === event.currentTarget) onClose();
-      }}
+  return (
+    <Modal
+      open
+      headless
+      title={t('prefs.title')}
+      onClose={onClose}
+      className="dsh-invest-dialog"
     >
-      <div
-        className="dsh-invest-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('prefs.title')}
-      >
         <div className="dsh-invest-dialog-layout">
           <aside className="dsh-invest-dialog-sidebar">
             {draft === undefined ? null : (
@@ -963,8 +942,6 @@ export function PreferencesDialog({
             </button>
           </div>
         )}
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

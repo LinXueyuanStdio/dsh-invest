@@ -41,6 +41,7 @@ import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
+import { STRATEGY_TAB_ID } from '../constants.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
@@ -1003,7 +1004,8 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
           className="dsh-invest-chart-trade"
           aria-label={t('chart.action.portfolio')}
           title={t('chart.action.portfolio')}
-          onClick={() => { getShell()?.navigate('portfolio'); }}
+          /* 交易工作区在**自己的** tab 里:切本页路径会让图表页没有回去的入口。 */
+          onClick={() => { getShell()?.openTab(STRATEGY_TAB_ID); }}
         >
           <Wallet size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>

@@ -107,10 +107,11 @@ describe('交易页容器与列优先级', () => {
     expect(narrow).toContain("[data-col='accounts']");
     expect(narrow).toContain("[data-col='risk']");
     expect(narrow).toContain('display: none');
-    // 反向夹具:名字列与动作列不在任何降级规则里(藏掉它们就没法打开/运行策略)。
+    // 反向夹具:策略表的姓名列与动作列不在任何降级规则里(藏掉就没法打开/运行策略)。
+    // 文件表的空动作列是例外:它没有内容,窄栏先走(见下面的文件表断言)。
     for (const block of [wide, narrow]) {
       expect(block).not.toContain("[data-col='name']");
-      expect(block).not.toContain("[data-col='actions']");
+      expect(block).not.toContain(".dsh-invest-strategy-table [data-col='actions']");
     }
   });
 
@@ -154,6 +155,22 @@ describe('交易页容器与列优先级', () => {
     // 七列都 nowrap 时没有这层容器,表格要么撑破卡片、要么把 Notional 裁掉。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-run-table-wrap\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*auto/);
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-position-table td\s*\{[^}]*white-space:\s*nowrap/);
+  });
+
+  test('Run 页在默认窄侧栏下单列,再窄时页签/日志行继续降级', () => {
+    // 650px 左右的两栏会把持仓表与决策卡一起挤坏:1080 以下先并成一列。
+    const stack = containerBlock('@container dsh-invest-trade (max-width: 1080px)');
+    expect(stack).toContain('.dsh-invest-run-columns');
+    expect(stack).toContain('grid-template-columns: minmax(0, 1fr)');
+    const narrow = containerBlock('@container dsh-invest-trade (max-width: 460px)');
+    // 日志行改成「时间 + 正文 / kind」两行,而不是把正文压成几个字。
+    expect(narrow).toContain('.dsh-invest-trade-log-row');
+    expect(narrow).toContain('.dsh-invest-trade-log-kind');
+    // 持仓七列放不下时先丢 Avg/Mark,不留一条被裁掉的 Notional。
+    expect(narrow).toContain(".dsh-invest-position-table [data-col='avg']");
+    expect(narrow).toContain(".dsh-invest-position-table [data-col='mark']");
+    // 面包屑在窄栏里换行,长策略名不会顶出 Header。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-breadcrumb\s*\{[^}]*flex-wrap:\s*wrap/);
   });
 });
 

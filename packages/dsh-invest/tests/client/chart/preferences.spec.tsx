@@ -190,7 +190,7 @@ describe('结构与打开', () => {
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    await click(q('.dsh-invest-dialog-backdrop'));
+    await click(q('[data-testid="stub-modal-mask"]'));
     expect(onClose).toHaveBeenCalledTimes(2);
     // 面板内部的点击会冒泡到遮罩,但不能关闭。
     await click(q('.dsh-invest-dialog-section-title'));

@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { RunSummary, TradingRun } from '../../src/shared/trading/index.ts';
@@ -30,7 +30,19 @@ function api(runs: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', n
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async openOrders() { return []; },
+    // 面包屑的 inbox 徽标每次读状态都跟着读一次审批。
+    async listApprovals() { return []; },
+    async readAudit() { return []; },
   } as unknown as TradingApi;
+}
+
+/* 免责确认记在 sessionStorage,弹层 portal 在 body:两条都要在用例之间清掉。 */
+afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); });
+
+/** 走一次会话级免责门:勾选并确认。 */
+async function passDisclaimer(): Promise<void> {
+  await flush(() => { (document.body.querySelector('[data-testid="disclaimer-ack"]') as HTMLInputElement).click(); });
+  await flush(() => { (document.body.querySelector('[data-testid="disclaimer-confirm"]') as HTMLButtonElement).click(); });
 }
 
 /** 带 `readRunSummaries` 的客户端:列表与详情共用同一次读取。 */
@@ -53,13 +65,38 @@ describe('TradingWorkspacePage', () => {
     expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
     expect(view.query('.dsh-invest-run-page')).not.toBeNull();
-    expect(view.query('[data-testid="trading-activity"]')).not.toBeNull();
+    // 待审批与审计的入口在面包屑末尾(工作区级),不在右侧动作区。
+    expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
     expect(view.query('[data-testid="trading-manual-order"]')).not.toBeNull();
-    (view.query('[data-testid="trading-activity"]') as HTMLButtonElement).click();
     // 手动下单是 body 里的抽屉(portal),不在页面根下;这里只钉打开这条接线。
     await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(view.query('[role="dialog"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('the inbox badge counts pending approvals and opens the audit dialog', async () => {
+    /*
+     * 待审批与审计是工作区级的:徽标在面包屑末尾,内容是 portal 到 body 的对话框。
+     * 这里钉「计数真的来自 listApprovals」与「点开真的画出对话框」两条接线。
+     */
+    const client = api();
+    client.listApprovals = async () => [{
+      id: 'ap1', runId: 'r1', summary: 'BTC/USDT Buy 0.001',
+      order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.001, type: 'limit', limitPrice: 10000 },
+      createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+    }];
+    client.readAudit = async () => [{ type: 'account.created', accountId: 'a1' }];
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => {});
+    expect(view.query('.dsh-invest-workspace-inbox-count')?.textContent).toBe('1');
+
+    await flush(() => { (view.query('[data-testid="trading-inbox"]') as HTMLButtonElement).click(); });
+    const dialog = document.body.querySelector('.dsh-invest-activity-dialog');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('BTC/USDT Buy 0.001');
+    expect(dialog?.textContent).toContain('account.created');
     view.unmount();
   });
 
@@ -189,6 +226,7 @@ describe('TradingWorkspacePage', () => {
   test('management keeps the existing flat workspace reachable and returns to the list', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
+    await flush(() => { (view.query('[data-testid="trading-more"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
     expect(view.query('[data-testid="portfolio-create"]')).not.toBeNull();
     await flush(() => { (view.query('.dsh-invest-workspace-legacy-bar button') as HTMLButtonElement).click(); });
@@ -217,11 +255,13 @@ describe('TradingWorkspacePage', () => {
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="trading-new-strategy"]') as HTMLButtonElement).click(); });
+    // 第一次新建先过免责提示;确认之后才打开向导第 1 步。
+    expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
+    await passDisclaimer();
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
 
-    // 最短轨迹:提示词 → 名称 → 跳过数据源/账户 → 风险 → 创建。
+    // 最短轨迹:来源+提示词 → 名称 → 跳过数据源/账户 → 风险 → 确认 → 创建。
     await flush(() => { (document.body.querySelector('[data-testid="wizard-choice-prompt"]') as HTMLButtonElement).click(); });
-    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
     const prompt = document.body.querySelector('[data-testid="wizard-prompt"]') as HTMLTextAreaElement;
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'Buy breakouts.');
@@ -235,7 +275,7 @@ describe('TradingWorkspacePage', () => {
     });
     await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
     await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
-    await flush(() => { (document.body.querySelector('[data-testid="wizard-risk-ack"]') as HTMLInputElement).click(); });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
     await flush(() => { (document.body.querySelector('[data-testid="wizard-create"]') as HTMLButtonElement).click(); });
     await flush(() => {});
     await flush(() => {});
@@ -250,8 +290,10 @@ describe('TradingWorkspacePage', () => {
   test('the manage workspace can open the same wizard', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
+    await flush(() => { (view.query('[data-testid="trading-more"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="manage-new-strategy"]') as HTMLButtonElement).click(); });
+    await passDisclaimer();
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
     // 向导打开时退回策略列表,避免两个「新建」入口叠在一起。
     expect(view.query('[data-testid="portfolio-create"]')).toBeNull();
@@ -273,6 +315,28 @@ describe('TradingWorkspacePage', () => {
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     await flush(() => { ([...view.queryAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Main')) as HTMLButtonElement).click(); });
     expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('a state read failure offers an in-place retry', async () => {
+    const client = api();
+    const read = vi.fn()
+      .mockRejectedValueOnce(new Error('state down'))
+      .mockResolvedValue({
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
+        portfolios: { revision: 1, items: [portfolio] },
+        runs: [],
+      });
+    client.readState = read as never;
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    expect(view.text()).toContain('state down');
+    const retry = view.query('[data-testid="workspace-retry"]') as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    await flush(() => { retry.click(); });
+    await flush(() => {});
+    expect(view.text()).not.toContain('state down');
+    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     view.unmount();
   });
 });

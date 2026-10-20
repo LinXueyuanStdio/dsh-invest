@@ -7,14 +7,16 @@
  * @module dsh-invest/client/components/run-workspace
  */
 
-import { useCallback, useEffect, useId, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
 import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
+import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, RunFile, TradingApi, TradingState } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
 import { formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { ManualOrderDrawer } from './manual-order-drawer.tsx';
+import { ManualOrderRiskDialog } from './manual-order-risk.tsx';
 import { RunContext } from './run-context.tsx';
 
 /** 页面入参。 */
@@ -28,6 +30,11 @@ export interface RunWorkspaceProps {
   readonly onManualOrderClose?: () => void;
   /** 日期渲染用的语言标签;缺省时用 ISO。 */
   readonly locale?: string;
+  /**
+   * 外部要求重读事实的信号(审批在「待审批与审计」对话框里处理完之后)。
+   * 变化即重读:页面自己没法知道对话框里动了哪一条。
+   */
+  readonly refreshNonce?: number;
 }
 
 /** 缺失数据的占位符。 */
@@ -68,10 +75,45 @@ function quantityOf(value: number): string {
   return Number.isFinite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 8, useGrouping: false }) : MISSING;
 }
 
+/**
+ * 人工订单的 clientOrderId。
+ *
+ * 页面要按这个 id 把日志里的 intent 标成「人手动提交」。host 在没有 id 时会自己
+ * 生成一个,但那样页面就认不出哪一条是自己的 —— 所以由页面先订下来。
+ * @param at - 提交时刻（epoch 毫秒）。
+ * @returns 例如 `manual_mf3k_1a2b3c`。
+ */
+function manualClientOrderId(at: number): string {
+  return `manual_${at.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * 实盘 Run 的「引擎」就是执行器。
+ *
+ * 身份条第二行要回答「钱在哪条执行链路上」;`TradingRun` 上没有引擎字段,
+ * 但账户的执行器就是这个答案。注册表 id 不直接画给用户(输入 74):
+ * 已知执行器走字典,未知 id 才原样保留,便于诊断新执行器。
+ * @param t - 翻译函数。
+ * @param executorId - 账户的执行器 id。
+ * @returns 人话名字;没有账户时 undefined(界面画 —)。
+ */
+function executorEngineLabel(t: Translate, executorId: string | undefined): string | undefined {
+  if (executorId === undefined || executorId === '') return undefined;
+  if (executorId === 'paper') return t('trading.provider.name.paper');
+  if (executorId === 'binance') return t('trading.provider.name.binance');
+  if (executorId === 'binancefutures') return t('trading.provider.name.binancefutures');
+  return executorId;
+}
+
 /** Run 页的四个明细页签。 */
 type RunTab = 'orders' | 'triggers' | 'history' | 'trades';
 
-/** 右栏记录流的两档。 */
+/**
+ * 右栏只有两档:决策与日志。
+ *
+ * 独立的活动页已经并进「日志」—— 输入 39 要的是交易记录，不是第三个页签；
+ * 事件与 Run 审计是日志的另一半，不是另一种页面。
+ */
 type FeedTab = 'decisions' | 'logs';
 
 /** 页签顺序就是方向键的行走顺序。 */
@@ -108,20 +150,28 @@ function moveTab<T extends string>(
 }
 
 /**
- * 决策流的类型。
+ * 日志行的类型。
  *
- * 只有这五档进字典:Journal 里的 `intent`/`order-*` 都读作订单,`signal` 与
+ * 六档都进字典:Journal 里的 `intent`/`order-*` 都读作订单,`signal` 读作风控,
  * 其余 Run 生命周期记录读作 `run`。界面上画的**标签**因此不会出现 journal 的
  * 内部类型名(明细在没别的字段时才把原始类型当兜底文本)。
+ *
+ * `manual` 不是 journal 的自有类型:它是「这一笔是人手动提交的」,由页面按
+ * clientOrderId 给对应 intent 打标 —— 日志要能一眼分清人和 Agent。
  */
-type FeedKind = 'order' | 'fill' | 'risk' | 'approval' | 'run';
+type FeedKind = 'order' | 'fill' | 'risk' | 'approval' | 'run' | 'manual';
 
-/** 决策流的一行。 */
+/** 日志的一行。 */
 interface FeedItem {
   readonly at: number;
   readonly type: FeedKind;
   readonly label: string;
   readonly detail: string;
+}
+
+/** 带稳定 key 的日志行（交易、事件、审计三本 journal 的序号会撞）。 */
+interface LogEntry extends FeedItem {
+  readonly key: string;
 }
 
 /** 文件卡的读取状态。 */
@@ -153,7 +203,7 @@ function timeOf(at: number): string {
 }
 
 /**
- * Journal 记录的原始类型 → 决策流五档。
+ * Journal 记录的原始类型 → 日志的六档。
  * @param type - `record.type`。
  * @returns 类型档。
  */
@@ -161,9 +211,21 @@ function feedKindOf(type: unknown): FeedKind {
   const raw = typeof type === 'string' ? type : '';
   if (raw === 'fill') return 'fill';
   if (raw.startsWith('approval')) return 'approval';
-  if (raw.startsWith('risk')) return 'risk';
+  // `signal` 是运行时把风控/成交事件写进 events 的样子,和 risk 一样是「发生了什么」。
+  if (raw === 'signal' || raw.startsWith('risk')) return 'risk';
   if (raw === 'intent' || raw.startsWith('order')) return 'order';
   return 'run';
+}
+
+/**
+ * 取一笔记录对应的 clientOrderId（intent/fill 可能是嵌套的）。
+ * @param record - journal 记录。
+ * @returns 订单 id;记录没带时 undefined。
+ */
+function clientOrderIdOf(record: Record<string, unknown>): string | undefined {
+  return textOf(record['clientOrderId'])
+    ?? textOf(objectOf(record['intent'])?.['clientOrderId'])
+    ?? textOf(objectOf(record['fill'])?.['clientOrderId']);
 }
 
 /**
@@ -236,14 +298,240 @@ function feedDetailOf(record: Record<string, unknown>, t: Translate): string {
 }
 
 /**
- * 造一条决策流行:类型走字典,不用 journal 的内部类型名。
+ * 造一条日志行:类型走字典,不用 journal 的内部类型名。
  * @param record - journal 记录。
  * @param t - 翻译函数。
- * @returns 决策流行。
+ * @param manualIds - 人工提交的 clientOrderId;命中的 intent 画成 `manual`。
+ * @returns 日志行。
  */
-function feedItemOf(record: Record<string, unknown>, t: Translate): FeedItem {
-  const type = feedKindOf(record['type']);
+function feedItemOf(record: Record<string, unknown>, t: Translate, manualIds?: ReadonlySet<string>): FeedItem {
+  const id = clientOrderIdOf(record);
+  /*
+   * 只有 **intent** 是「人手动提交」这件事本身。成交(fill)与它共用同一个
+   * clientOrderId,但成交仍是成交 —— 把 fill 也标成 manual 会让一笔单在日志里
+   * 出现两行「手动」。
+   */
+  const isManualIntent = record['type'] === 'intent' && id !== undefined && manualIds?.has(id) === true;
+  const type = isManualIntent ? 'manual' : feedKindOf(record['type']);
   return { at: feedAtOf(record), type, label: t(`trading.feed.type.${type}`), detail: feedDetailOf(record, t) };
+}
+
+/**
+ * 审计行的明细。
+ *
+ * 审计记录没有可读摘要:保留协议类型本身(它是「发生了什么」的证据)并补上
+ * 记录带的标识。只画标识会让 `run.created` 与 `run.started` 难以区分。
+ * @param record - 审计记录。
+ * @param t - 翻译函数。
+ * @returns 明细文本;没有可显示的字段时为空串。
+ */
+function auditDetailOf(record: Record<string, unknown>, t: Translate): string {
+  const detail = feedDetailOf(record, t);
+  if (detail !== textOf(record['type'])) return detail;
+  const latched = record['latched'];
+  /*
+   * 审计记录没有可供人读的摘要;协议类型本身就是「发生了什么」的证据,保留它并
+   * 跟上记录带的标识(账户/信号/订单/latch)。只把标识画出来会让 run.created
+   * 与 run.started 长得一样。
+   */
+  return [
+    textOf(record['type']),
+    ...([record['accountId'], record['signalId'], record['clientOrderId'], latched === undefined ? undefined : String(latched)]
+      .map((value) => textOf(value))),
+  ].filter((part): part is string => part !== undefined).join(' ');
+}
+
+/**
+ * 成交信号是否已有等价的交易记录。
+ *
+ * 运行时在成交后既写 `transactions` 的 fill，又发一条 `signal/order.fill` 事件。
+ * 决策流可以把这条事件当成一帖通知；日志里再画一遍就是同一笔成交两行。只过滤
+ * 这一种信号，风控/拒单等没有等价交易记录的事件仍然保留。
+ * @param record - 事件记录。
+ * @returns 是否应从日志里略过。
+ */
+function derivedFillSignal(record: Record<string, unknown>): boolean {
+  return record['type'] === 'signal' && textOf(objectOf(record['signal'])?.['kind']) === 'order.fill';
+}
+
+/**
+ * 造一条审计日志行。
+ * @param record - 审计记录。
+ * @param key - React key(三本 journal 分开编号,序号会撞)。
+ * @param t - 翻译函数。
+ * @returns 日志行。
+ */
+function auditEntryOf(record: Record<string, unknown>, key: string, t: Translate): LogEntry {
+  const type = feedKindOf(record['type']);
+  return { key, at: feedAtOf(record), type, label: t(`trading.feed.type.${type}`), detail: auditDetailOf(record, t) };
+}
+
+/**
+ * 决策操作卡的一行。
+ *
+ * 只放**记录里已经有**的字段:读不到就画 `—`,不补一个看起来合理的数字。
+ */
+interface FeedTicketRow {
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: 'up' | 'down';
+}
+
+/**
+ * 决策帖里的操作卡。
+ *
+ * 两种类型必须靠**文字**区分(输入 38):下单卡有方向(BUY/SELL)与订单字段,
+ * hold 卡只有 HOLD 与状态。颜色只是辅助。
+ */
+interface FeedTicket {
+  readonly kind: 'order' | 'hold';
+  readonly side?: 'buy' | 'sell';
+  readonly instrument?: string;
+  readonly status: string;
+  readonly rows: readonly FeedTicketRow[];
+}
+
+/** 一帖决策:理由在上,操作卡在下。 */
+interface FeedPost {
+  readonly key: string;
+  readonly at: number;
+  readonly author: 'agent' | 'you';
+  readonly reason: string;
+  readonly ticket?: FeedTicket;
+}
+
+/** 协议里的 severity → 字典文案;未知值原样保留,不悄悄说成 normal。 */
+function severityLabel(t: Translate, severity: string): string {
+  if (severity === 'info') return t('trading.signal.severity.info');
+  if (severity === 'attention') return t('trading.signal.severity.attention');
+  if (severity === 'risk') return t('trading.signal.severity.risk');
+  return severity === '' ? t('trading.feed.status.hold') : severity;
+}
+
+/** 协议里的 signal kind → 字典文案;未知值原样保留。 */
+function signalKindLabel(t: Translate, kind: string): string {
+  if (kind === 'price.cross') return t('trading.trigger.kind.priceCross');
+  if (kind === 'pct.change') return t('trading.trigger.kind.pctChange');
+  if (kind === 'bar.close') return t('trading.signal.kind.barClose');
+  if (kind === 'account.risk') return t('trading.signal.kind.accountRisk');
+  if (kind === 'order.fill') return t('trading.signal.kind.orderFill');
+  if (kind === 'order.rejected') return t('trading.signal.kind.orderRejected');
+  return kind;
+}
+
+/** 有限数字才算有值。 */
+function finiteOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** 金额:缺失画 `—`,不画 `$0.00`。 */
+function moneyOrDash(value: number | undefined): string {
+  return value === undefined ? MISSING : formatMoney(value);
+}
+
+/** 金额行的三件套。 */
+function orderRows(qty: number | undefined, price: number | undefined, t: Translate): readonly FeedTicketRow[] {
+  return [
+    { label: t('trading.order.qty'), value: qty === undefined ? MISSING : quantityOf(qty) },
+    { label: t('trading.order.price'), value: moneyOrDash(price) },
+    { label: t('trading.order.orderValue'), value: qty === undefined || price === undefined ? MISSING : formatMoney(qty * price) },
+  ];
+}
+
+/** signal 事件 → 一帖 hold 决策(理由就是 digest)。 */
+function signalPostOf(record: Record<string, unknown>, t: Translate, key: string, index: number): FeedPost {
+  const signal = objectOf(record['signal']) ?? {};
+  const kind = textOf(signal['kind']) ?? '';
+  const rows: FeedTicketRow[] = kind === '' ? [] : [{ label: t('trading.signal.kind'), value: signalKindLabel(t, kind) }];
+  return {
+    key: `${key}-${index}`,
+    at: feedAtOf(record),
+    author: 'agent',
+    reason: textOf(signal['digest']) ?? '',
+    ticket: {
+      kind: 'hold',
+      ...(textOf(signal['instrumentId']) === undefined ? {} : { instrument: textOf(signal['instrumentId']) }),
+      status: severityLabel(t, textOf(signal['severity']) ?? ''),
+      rows,
+    },
+  };
+}
+
+/** 非 signal 的事件(风控/Run 生命周期)也进 feed,但不伪装成下单。 */
+function eventPostOf(record: Record<string, unknown>, t: Translate, key: string, index: number): FeedPost {
+  const item = feedItemOf(record, t);
+  return {
+    key: `${key}-${index}`,
+    at: item.at,
+    author: 'agent',
+    reason: item.detail,
+    ticket: { kind: 'hold', status: item.label, rows: [] },
+  };
+}
+
+/** 订单意图 → 一帖下单决策。 */
+function intentPostOf(record: Record<string, unknown>, t: Translate, index: number): FeedPost | undefined {
+  const intent = objectOf(record['intent']);
+  if (intent === undefined) return undefined;
+  const side = textOf(intent['side']);
+  const qty = finiteOf(intent['qty']);
+  const price = finiteOf(intent['limitPrice']) ?? finiteOf(intent['referencePrice']);
+  const basis = textOf(intent['basis']) ?? '';
+  /*
+   * 回测引擎把 `backtest:<engine id>` 写进 basis —— 那是注册表标识符,不是给人读的
+   * 决策理由(输入 74)。换成一句人话;真实 Agent 的 basis 原样保留。
+   */
+  const reason = basis.startsWith('backtest:') ? t('trading.feed.backtestReason') : basis;
+  return {
+    key: `intent-${index}`,
+    at: feedAtOf(record),
+    author: 'agent',
+    reason,
+    ticket: {
+      kind: 'order',
+      ...(side === 'buy' || side === 'sell' ? { side } : {}),
+      instrument: textOf(intent['instrumentId']) ?? MISSING,
+      status: t('trading.feed.status.submitted'),
+      rows: orderRows(qty, price, t),
+    },
+  };
+}
+
+/** 待审批单 → 一帖下单决策(卡里说清楚是在等人批准)。 */
+function pendingPostOf(pending: { approval: PendingApproval; order: PlaceOrderInput }, t: Translate): FeedPost {
+  return {
+    key: `pending-${pending.approval.id}`,
+    at: pending.approval.createdAt,
+    author: 'agent',
+    reason: pending.approval.summary,
+    ticket: {
+      kind: 'order',
+      side: pending.order.side,
+      instrument: pending.order.instrumentId,
+      status: t('trading.feed.status.awaitingApproval'),
+      rows: orderRows(pending.order.qty, pending.order.limitPrice, t),
+    },
+  };
+}
+
+/** 手动下单成功 → feed 顶部一条「你」的决策(输入 38)。 */
+function manualPostOf(order: PlaceOrderInput, t: Translate, at: number, key: string): FeedPost {
+  return {
+    key,
+    at,
+    author: 'you',
+    reason: t('trading.feed.manual.reason', {
+      side: t(order.side === 'buy' ? 'trading.buy' : 'trading.sell'),
+      instrument: order.instrumentId,
+    }),
+    ticket: {
+      kind: 'order',
+      side: order.side,
+      instrument: order.instrumentId,
+      status: t('trading.feed.status.submitted'),
+      rows: orderRows(order.qty, order.limitPrice, t),
+    },
+  };
 }
 
 /**
@@ -264,7 +552,7 @@ function sizeOf(size: number): string {
  * @param props - 见 {@link RunWorkspaceProps}。
  * @returns 右侧栏正文。
  */
-export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClose, locale }: RunWorkspaceProps): ReactElement {
+export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClose, locale, refreshNonce }: RunWorkspaceProps): ReactElement {
   const client = api ?? getShell()?.trading;
   /*
    * 页签 id 必须按实例唯一:同一页可能同时挂两个工作区(例如两栏布局),
@@ -289,8 +577,10 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [factsError, setFactsError] = useState<string | undefined>(undefined);
   const [factsAttempt, setFactsAttempt] = useState(0);
   const [report, setReport] = useState<Record<string, unknown> | undefined>(undefined);
+  const [engines, setEngines] = useState<readonly BacktestEngineInfo[]>([]);
   const [transactions, setTransactions] = useState<readonly Record<string, unknown>[]>([]);
   const [events, setEvents] = useState<readonly Record<string, unknown>[]>([]);
+  const [runAudit, setRunAudit] = useState<readonly Record<string, unknown>[]>([]);
   const [openOrders, setOpenOrders] = useState<readonly Record<string, unknown>[]>([]);
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
@@ -303,7 +593,25 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [feedTab, setFeedTab] = useState<FeedTab>('decisions');
   const [files, setFiles] = useState<FilesState>({ kind: 'loading' });
   const [filesAttempt, setFilesAttempt] = useState(0);
+  /** Run files 的「Go to file」过滤词;只过滤清单,不改请求。 */
+  const [fileQuery, setFileQuery] = useState('');
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
+  /*
+   * 手动下单成功后的「你」的决策帖。它是**页面状态**而不是 host 记录:host 已经写了
+   * 一条 intent(日志里有),但「谁下的」只有界面知道。换 Run 时清空 —— 截图里的
+   * 帖子属于那一次打开,不是永不消失的历史。
+   */
+  const [manualPosts, setManualPosts] = useState<readonly FeedPost[]>([]);
+  /**
+   * 人工提交过的 clientOrderId。
+   *
+   * 日志行本身来自 host 的 intent;「这一笔是人点的」只有页面知道,所以按 id 打标,
+   * 而不是再插一行重复的日志。换 Run 时随 manualPosts 一起清空。
+   */
+  const [manualOrderIds, setManualOrderIds] = useState<readonly string[]>([]);
+  /** 本 Run 的首次手动下单是否已经确认过风险(只活在内存里)。 */
+  const [riskAcknowledged, setRiskAcknowledged] = useState(false);
+  const contextRef = useRef<HTMLDivElement | null>(null);
   const [factsNonce, setFactsNonce] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
   const [confirmingUnknown, setConfirmingUnknown] = useState(false);
@@ -335,6 +643,12 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   useEffect(() => {
     setKilled(run?.killSwitch === true);
   }, [run?.killSwitch, runId]);
+
+  useEffect(() => {
+    setManualPosts([]);
+    setManualOrderIds([]);
+    setRiskAcknowledged(false);
+  }, [runId]);
 
   useEffect(() => {
     if (client === undefined || run === undefined) return undefined;
@@ -371,7 +685,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
      * `factsNonce` 是成交/审批/熔断后的重读信号:没有它,下单成功后这一页会一直
      * 显示成交前的权益与持仓。`factsAttempt` 只服务上面那条「重试」。
      */
-  }, [client, run?.accountId, run?.kind, runId, factsNonce, factsAttempt, t]);
+  }, [client, run?.accountId, run?.kind, runId, factsNonce, factsAttempt, refreshNonce, t]);
 
   useEffect(() => {
     if (client === undefined) return undefined;
@@ -380,20 +694,26 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       client.readRunReport(runId),
       client.readRunJournal(runId, 'transactions', 20),
       client.readRunJournal(runId, 'events', 20),
+      /*
+       * Run 审计是**时间线的一半**(run.created / kill_switch / order_resolved)。
+       * 旧 host 没有这个 kind 时只该让时间线少一半,不能让整页事实变成错误。
+       */
+      client.readRunJournal(runId, 'audit', 20).catch(() => ({ records: [], lastSeq: 0, badTail: false })),
       client.openOrders(runId),
       client.listTriggers(runId),
       client.listTriggerStates(runId),
-    ]).then(([nextReport, nextTransactions, nextEvents, nextOrders, nextTriggers, nextStates]) => {
+    ]).then(([nextReport, nextTransactions, nextEvents, nextAudit, nextOrders, nextTriggers, nextStates]) => {
       if (cancelled) return;
       setReport(nextReport);
       setTransactions(nextTransactions.records);
       setEvents(nextEvents.records);
+      setRunAudit(nextAudit.records);
       setOpenOrders(nextOrders as Array<Record<string, unknown>>);
       setTriggers(nextTriggers);
       setTriggerStates(nextStates);
     }).catch((caught: unknown) => { if (!cancelled) setError(messageOf(caught, t)); });
     return () => { cancelled = true; };
-  }, [client, runId, factsNonce, t]);
+  }, [client, runId, factsNonce, refreshNonce, t]);
 
   /*
    * 文件清单单独一条请求:旧 host 没有 `/files` 路由,它的失败只该让这一张卡说话,
@@ -416,11 +736,33 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     return () => { cancelled = true; };
   }, [client, runId, filesAttempt, t]);
 
+  /*
+   * 回测 Run 的身份里要写引擎名字。界面不画 `builtin:simple` 这类标识符,所以
+   * 从注册表取 label;旧 host 没有这条路由时留空(画 —)。
+   */
+  useEffect(() => {
+    if (run?.kind !== 'backtest' || client?.listBacktestEngines === undefined) return undefined;
+    let cancelled = false;
+    void client.listBacktestEngines().then((next) => { if (!cancelled) setEngines(next); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [client, run?.kind]);
+
   useEffect(() => {
     if (pending === undefined) return undefined;
     const timer = setInterval(() => { setClock(Date.now()); }, 1000);
     return () => { clearInterval(timer); };
   }, [pending]);
+
+  /*
+   * 审批可能在对话框里被处理掉:那张卡是本页自己记的状态,不会自动消失。
+   * 重读信号到达时核对一次 —— 已不在待办里就收起卡片,否则只让它继续倒计时。
+   */
+  useEffect(() => {
+    if (pending === undefined || client === undefined || typeof client.listApprovals !== 'function') return;
+    void client.listApprovals().then((list) => {
+      if (!list.some((entry) => entry.id === pending.approval.id && entry.status === 'pending')) setPending(undefined);
+    }).catch(() => undefined);
+  }, [refreshNonce, pending, client]);
 
   async function perform(task: () => Promise<unknown>, okKey = 'trading.done'): Promise<void> {
     /* v8 ignore next -- 渲染出按钮后 client 必在;保留防御分支避免回调里非空断言。 */
@@ -465,10 +807,18 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     /* v8 ignore next -- 抽屉只在 run 存在时渲染,而 run 存在时 client 必在。 */
     if (client === undefined) return;
     try {
-      const result = await client.placeOrder(order) as { approval?: PendingApproval };
-      setPending(result.approval === undefined ? undefined : { approval: result.approval, order });
+      const placedAt = Date.now();
+      const clientOrderId = order.clientOrderId ?? manualClientOrderId(placedAt);
+      const placed = { ...order, clientOrderId };
+      const result = await client.placeOrder(placed) as { approval?: PendingApproval };
+      setPending(result.approval === undefined ? undefined : { approval: result.approval, order: placed });
       // 需要审批时只提交了审批请求:说「订单已提交」会让用户以为已经在场上。
       setNotice(t(result.approval === undefined ? 'trading.order.placed' : 'trading.order.pendingSubmitted'));
+      // 直接成交/提交时,feed 顶部插一条「你」的帖子;等审批的不算完成,不插。
+      if (result.approval === undefined) {
+        setManualOrderIds((current) => [...current, clientOrderId]);
+        setManualPosts((current) => [manualPostOf(placed, t, placedAt, `manual-${clientOrderId}`), ...current]);
+      }
       await load();
       setFactsNonce((value) => value + 1);
     } catch (caught) {
@@ -481,7 +831,15 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     if (pending === undefined) return;
     void perform(async () => {
       await client!.decideApproval(pending.approval.id, outcome);
-      if (outcome === 'allowed-once') await client!.placeOrder({ ...pending.order, approvalId: pending.approval.id });
+      if (outcome === 'allowed-once') {
+        const placedAt = Date.now();
+        const clientOrderId = pending.order.clientOrderId ?? manualClientOrderId(placedAt);
+        const placed = { ...pending.order, clientOrderId, approvalId: pending.approval.id };
+        await client!.placeOrder(placed);
+        // 批准之后它才真的成为一笔人工订单:feed/日志都要把它当「你」的。
+        setManualOrderIds((current) => [...current, clientOrderId]);
+        setManualPosts((current) => [manualPostOf(placed, t, placedAt, `manual-${clientOrderId}`), ...current]);
+      }
       setPending(undefined);
     }, outcome === 'allowed-once' ? 'trading.order.placed' : 'trading.order.rejected');
   }
@@ -528,11 +886,42 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 时整条不画:拿 portfolioId 顶替会指向一个不存在的目录。
    */
   const runPath = run === undefined || portfolio === undefined || portfolio.slug === '' ? undefined : `strategies/${portfolio.slug}/runs/${run.slug}`;
+  const engineId = typeof report?.['engineId'] === 'string' ? report['engineId'] : undefined;
+  /*
+   * 回测的引擎来自 result.json 的 engineId（映射成注册表里的人类名字）；
+   * 实盘 Run 的「引擎」就是账户的执行器 —— 画 — 等于说「钱不知道走哪条链路」。
+   */
+  const engineLabel = isBacktest
+    ? engines.find((item) => item.id === engineId)?.label
+    : executorEngineLabel(t, account?.executorId);
+  const visibleRunFiles = files.kind === 'ready'
+    ? files.files.filter((file) => file.name.toLowerCase().includes(fileQuery.trim().toLowerCase()))
+    : [];
   const pendingExpired = pending !== undefined && pending.approval.expiresAt <= clock;
-  const decisionRecords = pending === undefined ? events : [{ type: 'approval.pending', approval: pending.approval }, ...events];
-  const decisionItems = decisionRecords.map((record) => feedItemOf(record, t));
-  const logItems = transactions.map((record) => feedItemOf(record, t));
-  const feedItems = feedTab === 'decisions' ? decisionItems : logItems;
+  /*
+   * 决策 feed:待审批帖 + 手动帖 + 事件帖 + 订单意图帖,按时间倒序(输入 38)。
+   * 日志:交易记录、事件流与 Run 审计三本 journal 合成一条时间线,同样倒序
+   * (输入 39:Activity 就是交易记录,和决策一起构成两档)。
+   */
+  const recordPosts = events.map((record, index) => (
+    record['type'] === 'signal' ? signalPostOf(record, t, 'event', index) : eventPostOf(record, t, 'event', index)
+  ));
+  const intentPosts = transactions.flatMap((record, index) => {
+    if (record['type'] !== 'intent') return [];
+    const post = intentPostOf(record, t, index);
+    return post === undefined ? [] : [post];
+  });
+  const pendingPosts = pending === undefined ? [] : [pendingPostOf(pending, t)];
+  const decisionPosts = [...manualPosts, ...pendingPosts, ...recordPosts, ...intentPosts]
+    .sort((left, right) => right.at - left.at);
+  const manualIds = new Set(manualOrderIds);
+  // 三本 journal 的序号各自编号,所以 key 必须带来源前缀。
+  const logItems: LogEntry[] = [
+    ...transactions.map((record, index): LogEntry => ({ key: `tx-${index}`, ...feedItemOf(record, t, manualIds) })),
+    ...events.filter((record) => !derivedFillSignal(record)).map((record, index): LogEntry => ({ key: `event-${index}`, ...feedItemOf(record, t) })),
+    ...runAudit.map((record, index) => auditEntryOf(record, `audit-${index}`, t)),
+  ].sort((left, right) => right.at - left.at);
+  const feedEmptyCount = feedTab === 'decisions' ? decisionPosts.length : logItems.length;
   // 订单历史只收 intent(提交过的单),成交只收 fill;同一笔不在两处各算一次。
   const orderRecords = transactions.filter((record) => record['type'] === 'intent');
   const tradeRecords = transactions.filter((record) => record['type'] === 'fill');
@@ -543,6 +932,13 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    */
   const orderTotal = Math.max(metricNumber(metrics, 'orders') ?? 0, orderRecords.length);
   const tradeTotal = Math.max(metricNumber(metrics, 'trades') ?? 0, tradeRecords.length);
+
+  /** 复制理由:没有 clipboard 就什么都不做(不弹一个假成功)。 */
+  function copyReason(reason: string): void {
+    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+    if (clipboard === undefined) return;
+    void clipboard.writeText(reason).catch(() => undefined);
+  }
 
   return (
     <div className="dsh-invest-run-page">
@@ -562,53 +958,75 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
           </span>
         </div>
       )}
-      {run === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
+      {run === undefined ? (error === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null) : (
         <>
-          <RunContext t={t} run={run} account={account?.label ?? run.accountId} path={runPath} startedAt={run.startedAt} />
-
-          <div className="dsh-invest-run-controls">
-            <button type="button" data-testid="run-start" disabled={busy || isBacktest || run.status === 'running' || run.status === 'stopped'} onClick={doStart}>{t(run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>
-            <button type="button" data-testid="run-pause" disabled={busy || isBacktest || run.status !== 'running'} onClick={() => { void perform(() => client!.pauseRun(run.id), 'trading.run.pause'); }}>{t('trading.run.pause')}</button>
-            <button type="button" data-testid="run-stop" disabled={busy || isBacktest || run.status === 'stopped'} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>{t('trading.run.stop')}</button>
-            <button type="button" data-testid="run-reconcile" disabled={busy || isBacktest} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
-            {/* 危险色是常驻的:熔断按钮不是「已经出事了才红」,它本身就是那个动作。 */}
-            <button type="button" data-testid="run-kill" className="is-danger" disabled={busy || isBacktest} onClick={toggleKill}>{t(killed ? 'trading.kill.reset' : 'trading.kill.switch')}</button>
-          </div>
-          {/* 回测已完成:按钮禁用而不是隐藏,用户能看到「这里为什么不能点」。 */}
-          {isBacktest ? <p className="dsh-invest-trade-muted">{t('trading.run.backtest.finished')}</p> : null}
-
-          {isBacktest ? (
-            <section className="dsh-invest-run-kpis" aria-label={t('trading.run.backtest.result')}>
-              <div><span>{t('trading.backtest.finalEquity')}</span><strong>{formatMoney(metricNumber(metrics, 'equity'))}</strong></div>
-              <div>
-                <span>{t('trading.metric.pnl')}</span>
-                <strong data-tone={pnlTone(backtestPnl ?? Number.NaN)}>
-                  {backtestPnl === undefined ? MISSING : formatSignedMoney(backtestPnl)}
-                  <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
-                </strong>
-              </div>
-              <div><span>{t('trading.backtest.maxDrawdown')}</span><strong>{backtestDrawdown === undefined ? MISSING : `${backtestDrawdown.toFixed(2)}%`}</strong></div>
-              <div><span>{t('trading.backtest.trades')}</span><strong>{metricNumber(metrics, 'trades') ?? MISSING}</strong></div>
-            </section>
-          ) : (
-            <section className="dsh-invest-run-kpis" aria-label={t('trading.run.accountSummary')}>
-              <div><span>{t('trading.metric.equity')}</span><strong>{formatMoney(summary?.equity)}</strong></div>
-              <div><span>{t('trading.account.cash')}</span><strong>{formatMoney(summary?.cash)}</strong></div>
-              <div>
-                <span>{t('trading.metric.pnl')}</span>
-                <strong data-tone={pnlTone(summary?.pnl ?? Number.NaN)}>
-                  {summary === undefined ? MISSING : formatSignedMoney(summary.pnl)}
-                  <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
-                </strong>
-              </div>
-              <div><span>{t('trading.account.dayPnl')}</span><strong data-tone={pnlTone(summary?.dayPnl ?? Number.NaN)}>{summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl)}</strong></div>
-              <div><span>{t('trading.metric.exposure')}</span><strong>{percentOf(metricNumber(metrics, 'exposurePct'))}</strong></div>
-              <div><span>{t('trading.metric.fees')}</span><strong>{formatMoney(metricNumber(metrics, 'fees'))}</strong></div>
-            </section>
-          )}
-
+          {/*
+            * 左右两栏:右栏(决策记录)从内容区顶部开始,左侧前两行(身份卡/KPI)
+            * 不能横跨过去 —— 输入 47 的「第一行第二行要把右边空间空出来」。
+            */}
           <div className="dsh-invest-run-columns">
             <div className="dsh-invest-run-main">
+              <div ref={contextRef}>
+                <RunContext t={t} run={run} account={account?.label ?? run.accountId} path={runPath} startedAt={run.startedAt} {...(engineLabel === undefined ? {} : { engine: engineLabel })}>
+                  {/*
+                    * 回测是只读 Run:连禁用的控制组都不画 —— 五个灰按钮只会让人
+                    * 猜「是不是坏了」。控制组 = Reconcile / Pause-Resume / Stop /
+                    * Kill switch,起始按钮与暂停合并成一个(输入 44 要的是控制组，
+                    * 不是一排同义按钮)。
+                    */}
+                  {isBacktest ? undefined : (
+                    <>
+                      <button type="button" data-testid="run-reconcile" disabled={busy} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
+                      {run.status === 'running' ? (
+                        <button type="button" data-testid="run-pause" disabled={busy} onClick={() => { void perform(() => client!.pauseRun(run.id), 'trading.run.pause'); }}>{t('trading.run.pause')}</button>
+                      ) : (
+                        <button type="button" data-testid="run-start" disabled={busy || run.status === 'stopped'} onClick={doStart}>{t(run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>
+                      )}
+                      <button type="button" data-testid="run-stop" disabled={busy || run.status === 'stopped'} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>{t('trading.run.stop')}</button>
+                      {/* 危险色是常驻的:熔断按钮不是「已经出事了才红」,它本身就是那个动作。 */}
+                      <button type="button" data-testid="run-kill" className="is-danger" disabled={busy} onClick={toggleKill}>{t(killed ? 'trading.kill.reset' : 'trading.kill.switch')}</button>
+                    </>
+                  )}
+                </RunContext>
+              </div>
+              {/* 回测已完成:没有控制组,用一句话说明这里为什么不能操作。 */}
+              {isBacktest ? <p className="dsh-invest-trade-muted">{t('trading.run.backtest.finished')}</p> : null}
+
+              {isBacktest ? (
+                <section className="dsh-invest-run-kpis" aria-label={t('trading.run.backtest.result')}>
+                  <div><span>{t('trading.backtest.finalEquity')}</span><strong>{formatMoney(metricNumber(metrics, 'equity'))}</strong></div>
+                  <div>
+                    <span>{t('trading.metric.pnl')}</span>
+                    <strong data-tone={pnlTone(backtestPnl ?? Number.NaN)}>
+                      {backtestPnl === undefined ? MISSING : formatSignedMoney(backtestPnl)}
+                      <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
+                    </strong>
+                  </div>
+                  <div><span>{t('trading.backtest.maxDrawdown')}</span><strong>{backtestDrawdown === undefined ? MISSING : `${backtestDrawdown.toFixed(2)}%`}</strong></div>
+                  <div><span>{t('trading.backtest.trades')}</span><strong>{metricNumber(metrics, 'trades') ?? MISSING}</strong></div>
+                </section>
+              ) : (
+                <section className="dsh-invest-run-kpis" aria-label={t('trading.run.accountSummary')}>
+                  <div><span>{t('trading.metric.equity')}</span><strong>{formatMoney(summary?.equity)}</strong></div>
+                  <div><span>{t('trading.account.cash')}</span><strong>{formatMoney(summary?.cash)}</strong></div>
+                  <div>
+                    <span>{t('trading.metric.pnl')}</span>
+                    <strong data-tone={pnlTone(summary?.pnl ?? Number.NaN)}>
+                      {summary === undefined ? MISSING : formatSignedMoney(summary.pnl)}
+                      <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
+                    </strong>
+                  </div>
+                  <div><span>{t('trading.account.dayPnl')}</span><strong data-tone={pnlTone(summary?.dayPnl ?? Number.NaN)}>{summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl)}</strong></div>
+                  <div><span>{t('trading.metric.exposure')}</span><strong>{percentOf(metricNumber(metrics, 'exposurePct'))}</strong></div>
+                  <div><span>{t('trading.metric.fees')}</span><strong>{formatMoney(metricNumber(metrics, 'fees'))}</strong></div>
+                </section>
+              )}
+
+              {/*
+                * 持仓属于**账户**现状,不属于回测。回测页画一张「Positions 0」的卡
+                * 会让人以为回测动过那个账户 —— 整张卡在回测 Run 上不出现。
+                */}
+              {isBacktest ? null : (
               <section className="dsh-invest-run-card">
                 <div className="dsh-invest-card-head dsh-invest-run-card-head">
                   <h3>{t('trading.positions')}</h3>
@@ -664,6 +1082,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   </div>
                 ) : null}
               </section>
+              )}
 
               <section className="dsh-invest-run-card">
                 <div className="dsh-invest-card-head">
@@ -728,22 +1147,25 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 ) : null}
               </section>
 
-              <section className="dsh-invest-run-card">
-                {/* 标题复用已有的 trading.riskPolicies,不再造一个同义的 trading.risk.policies。 */}
-                <h3>{t('trading.riskPolicies')}</h3>
-                <ul className="dsh-invest-run-list">
-                  {run.riskPolicies.map((policy) => <li key={policy.id}><span>{policy.id}</span><span className="dsh-invest-trade-muted">{policy.version ?? '—'}</span></li>)}
-                  {run.riskPolicies.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.risk.none')}</li> : null}
-                </ul>
-              </section>
-
               <section className="dsh-invest-run-card" data-testid="run-files">
                 <div className="dsh-invest-card-head dsh-invest-run-card-head">
                   <h3>{t('trading.files.title')}</h3>
                   {runPath === undefined ? null : <span className="dsh-invest-run-path">{runPath}</span>}
+                  {/* GitHub 式的「Go to file」:只过滤这张清单,不重新请求。 */}
+                  {files.kind === 'ready' ? (
+                    <input
+                      className="dsh-invest-run-files-jump"
+                      data-testid="run-files-jump"
+                      aria-label={t('trading.files.goToFile')}
+                      placeholder={t('trading.files.goToFile')}
+                      value={fileQuery}
+                      onChange={(event) => { setFileQuery(event.target.value); }}
+                    />
+                  ) : null}
                 </div>
                 {files.kind === 'ready' ? (
-                  files.files.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.filesEmpty')}</p> : (
+                  files.files.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.filesEmpty')}</p>
+                    : visibleRunFiles.length === 0 ? <p className="dsh-invest-trade-muted" data-testid="run-files-no-match">{t('trading.files.noMatch')}</p> : (
                     <div className="dsh-invest-run-table-wrap">
                       <table className="dsh-invest-run-table">
                         <thead>
@@ -754,7 +1176,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                           </tr>
                         </thead>
                         <tbody>
-                          {files.files.map((file) => (
+                          {visibleRunFiles.map((file) => (
                             <tr key={file.name}>
                               <td data-col="name"><span className="dsh-invest-run-file-name">{file.name}</span></td>
                               <td data-col="size">{sizeOf(file.size)}</td>
@@ -777,6 +1199,10 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
             </div>
 
             <aside className="dsh-invest-run-side">
+              {/*
+                * 待审批卡在 feed **之上**:它是「要人现在做」的东西,混进 feed 会被
+                * 后面的帖子冲走(输入 38)。过期后按钮禁用并说明,不静默消失。
+                */}
               {pending === undefined ? null : (
                 <section className="dsh-invest-run-card dsh-invest-trade-pending">
                   <h3>{t('trading.order.pending')}</h3>
@@ -792,22 +1218,66 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               <section className="dsh-invest-run-card">
                 <div className="dsh-invest-card-head dsh-invest-run-feed-head">
                   <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.records')}>
-                    <button type="button" role="tab" id={feedTabId('decisions')} aria-controls={feedTab === 'decisions' ? feedPanelId('decisions') : undefined} data-testid="feed-tab-decisions" aria-selected={feedTab === 'decisions'} tabIndex={feedTab === 'decisions' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('decisions'); }}>{t('trading.run.decision')}<span className="dsh-invest-run-tab-count">{decisionItems.length}</span></button>
+                    <button type="button" role="tab" id={feedTabId('decisions')} aria-controls={feedTab === 'decisions' ? feedPanelId('decisions') : undefined} data-testid="feed-tab-decisions" aria-selected={feedTab === 'decisions'} tabIndex={feedTab === 'decisions' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('decisions'); }}>{t('trading.run.decision')}<span className="dsh-invest-run-tab-count">{decisionPosts.length}</span></button>
                     <button type="button" role="tab" id={feedTabId('logs')} aria-controls={feedTab === 'logs' ? feedPanelId('logs') : undefined} data-testid="feed-tab-log" aria-selected={feedTab === 'logs'} tabIndex={feedTab === 'logs' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('logs'); }}>{t('trading.run.log')}<span className="dsh-invest-run-tab-count">{logItems.length}</span></button>
                   </div>
-                  {/* LIVE 只在 Run 真的在跑时出现:停着的 Run 不会再有新决策。 */}
-                  {run.status === 'running' ? <span className="dsh-invest-run-feed-live"><span className="dsh-invest-run-feed-dot" />{t('trading.run.live')}</span> : null}
+                  <span className="dsh-invest-run-feed-tail">
+                    {/* LIVE 只在 Run 真的在跑时出现:停着的 Run 不会再有新决策。 */}
+                    {run.status === 'running' ? <span className="dsh-invest-run-feed-live"><span className="dsh-invest-run-feed-dot" />{t('trading.run.live')}</span> : null}
+                  </span>
                 </div>
                 <div className="dsh-invest-run-feed-panel" role="tabpanel" id={feedPanelId(feedTab)} aria-labelledby={feedTabId(feedTab)}>
                   <ul className="dsh-invest-decision-feed" data-testid="decision-feed" tabIndex={0}>
-                    {feedItems.map((item, index) => (
-                      <li key={index} className="dsh-invest-decision-post" data-kind={item.type}>
-                        <time className="dsh-invest-decision-time">{timeOf(item.at)}</time>
-                        <span className="dsh-invest-decision-label">{item.label}</span>
-                        {item.detail === '' ? null : <span className="dsh-invest-decision-detail">{item.detail}</span>}
+                    {feedTab === 'decisions' ? decisionPosts.map((post) => (
+                      <li key={post.key} className="dsh-invest-decision-post" data-author={post.author} data-kind={post.ticket?.kind ?? 'hold'} data-testid={`feed-post-${post.key}`}>
+                        <span className="dsh-invest-decision-avatar" data-author={post.author} aria-hidden="true">
+                          {t(post.author === 'you' ? 'trading.feed.author.youShort' : 'trading.feed.author.agentShort')}
+                        </span>
+                        <div className="dsh-invest-decision-body">
+                          <div className="dsh-invest-decision-head">
+                            <strong>{t(post.author === 'you' ? 'trading.feed.author.you' : 'trading.feed.author.agent')}</strong>
+                            <time className="dsh-invest-decision-time">{timeOf(post.at)}</time>
+                          </div>
+                          {post.reason === '' ? null : <p className="dsh-invest-decision-text">{post.reason}</p>}
+                          {post.ticket === undefined ? null : (
+                            <div className="dsh-invest-decision-ticket">
+                              <div className="dsh-invest-decision-ticket-head">
+                                {post.ticket.kind === 'order' ? (
+                                  <span className="dsh-invest-decision-side" data-side={post.ticket.side}>{t(post.ticket.side === 'sell' ? 'trading.sell' : 'trading.buy')}</span>
+                                ) : (
+                                  <span className="dsh-invest-decision-side" data-side="hold">{t('trading.feed.hold')}</span>
+                                )}
+                                {post.ticket.instrument === undefined ? null : <span className="dsh-invest-decision-symbol">{post.ticket.instrument}</span>}
+                                <span className="dsh-invest-decision-status">{post.ticket.status}</span>
+                              </div>
+                              {post.ticket.rows.length === 0 ? null : (
+                                <dl className="dsh-invest-decision-rows">
+                                  {post.ticket.rows.map((row) => (
+                                    <div key={row.label}><dt>{row.label}</dt><dd data-tone={row.tone}>{row.value}</dd></div>
+                                  ))}
+                                </dl>
+                              )}
+                            </div>
+                          )}
+                          <div className="dsh-invest-decision-actions">
+                            <button type="button" className="dsh-invest-decision-action" onClick={() => { contextRef.current?.scrollIntoView({ block: 'start' }); }}>{t('trading.feed.viewRun')}</button>
+                            {post.reason === '' ? null : (
+                              <button type="button" className="dsh-invest-decision-action" data-testid={`feed-copy-${post.key}`} onClick={() => { copyReason(post.reason); }}>{t('trading.feed.copyReason')}</button>
+                            )}
+                            {post.author === 'you' ? <span className="dsh-invest-decision-notify">{t('trading.feed.manual.notified')}</span> : null}
+                            {post.author === 'agent' && post.ticket?.kind === 'order' && run.riskMode === 'human-approval' ? <span className="dsh-invest-decision-notify">{t('trading.feed.notifiedApproval')}</span> : null}
+                          </div>
+                        </div>
                       </li>
-                    ))}
-                    {feedItems.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.noEvents')}</li> : null}
+                    )) : null}
+                    {feedTab === 'logs' ? logItems.map((item) => (
+                      <li key={item.key} className="dsh-invest-trade-log-row" data-kind={item.type}>
+                        <time className="dsh-invest-trade-log-time">{timeOf(item.at)}</time>
+                        <span className="dsh-invest-trade-log-main">{item.detail}</span>
+                        <span className="dsh-invest-trade-log-kind">{item.label}</span>
+                      </li>
+                    )) : null}
+                    {feedEmptyCount === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.noEvents')}</li> : null}
                   </ul>
                 </div>
               </section>
@@ -820,16 +1290,29 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
             * 换一个 Run 就是一次新的首次下单。
             */}
           {account === undefined || isBacktest ? null : (
-            <ManualOrderDrawer
-              key={run.id}
-              t={t}
-              open={manualOrderOpen === true}
-              onClose={closeManualOrder}
-              run={run}
-              account={account}
-              summary={summary}
-              onSubmit={submitManualOrder}
-            />
+            <>
+              {/*
+                * 第一次点「手动下单」先出风险模态(输入 38);确认后才打开抽屉,
+                * 之后再点直接进抽屉。取消则整个动作结束,不打开抽屉。
+                */}
+              <ManualOrderRiskDialog
+                t={t}
+                open={manualOrderOpen === true && !riskAcknowledged}
+                onCancel={closeManualOrder}
+                onContinue={() => { setRiskAcknowledged(true); }}
+              />
+              <ManualOrderDrawer
+                key={run.id}
+                t={t}
+                open={manualOrderOpen === true && riskAcknowledged}
+                onClose={closeManualOrder}
+                run={run}
+                account={account}
+                summary={summary}
+                positions={positions}
+                onSubmit={submitManualOrder}
+              />
+            </>
           )}
         </>
       )}

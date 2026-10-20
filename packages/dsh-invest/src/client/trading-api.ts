@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, RunSummary, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, RiskLimits, RunSummary, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -26,6 +26,8 @@ export interface CreateAccountInput {
   readonly label: string;
   readonly executorId: string;
   readonly mode: TutorialAccountMode;
+  /** 这个账户交易的市场数据源;paper 不填。 */
+  readonly dataProviderId?: string;
   readonly balance?: number;
   readonly defaultRiskMode?: 'autonomous' | 'human-approval';
   readonly limits?: Record<string, unknown>;
@@ -42,6 +44,7 @@ export interface UpdateAccountInput {
   readonly label: string;
   readonly mode?: TradingAccount['mode'];
   readonly executorId?: string;
+  readonly dataProviderId?: string;
   readonly credentialRef?: TradingAccount['credentialRef'];
   readonly defaultRiskMode?: 'autonomous' | 'human-approval';
   readonly limits?: TradingAccount['limits'];
@@ -60,6 +63,9 @@ export interface CreatePortfolioInput {
   readonly sourceIds?: readonly string[];
   readonly accountIds?: readonly string[];
   readonly activeAccountId?: string;
+  /** 策略级风控;由创建向导的第 4 步写入。 */
+  readonly riskMode?: 'autonomous' | 'human-approval';
+  readonly riskLimits?: RiskLimits;
   readonly baseRevision?: number;
 }
 
@@ -70,6 +76,8 @@ export interface CreateRunInput {
   readonly name: string;
   readonly slug?: string;
   readonly riskMode?: 'autonomous' | 'human-approval';
+  /** 策略级硬上限;缺省时 runtime 用账户限额。 */
+  readonly riskLimits?: RiskLimits;
   readonly sessionId?: string;
 }
 
@@ -207,7 +215,7 @@ export interface TradingApi {
   runBacktest?(input: BacktestRunInput): Promise<BacktestRunResult>;
   /** 回测并落成 Run;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
   runBacktestAsRun?(input: BacktestRunAsRunInput): Promise<BacktestRunAsRun>;
-  readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number }): Promise<BacktestRunInput['bars']>;
+  readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestRunInput['bars']>;
   readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(portfolioId: string, markdown: string): Promise<{ path: string; markdown: string }>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
@@ -394,6 +402,9 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
        * 运行时(更新标记、触发保护单与触发器),而回放一段历史价格去驱动实盘是错的。
        */
       const query = new URLSearchParams({ ticker: input.ticker, timeframe: input.timeframe, limit: String(input.limit), observe: '0' });
+      // 回测的时间范围是绝对时刻(epoch ms);不传就由行情层用它自己的默认窗口。
+      if (input.from !== undefined) query.set('from', String(input.from));
+      if (input.to !== undefined) query.set('to', String(input.to));
       const response = await doFetch(`/dsh-invest/data/${encodeURIComponent(input.venue)}/bars?${query.toString()}`, { headers: withSessionHeader(), signal: AbortSignal.timeout(timeoutMs) });
       const body = await jsonOf(response);
       if (!response.ok) throw new Error(messageOf(body) ?? `行情请求失败(HTTP ${response.status})`);

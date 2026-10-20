@@ -47,6 +47,15 @@ describe('FileStore', () => {
   it('rejects traversal and absolute paths', async () => {
     await expect(store.append('../escape.jsonl', 'x')).rejects.toThrow('path escapes file store root');
     await expect(store.append('/etc/passwd', 'x')).rejects.toThrow('path escapes file store root');
+    await expect(store.stat('../escape.jsonl')).rejects.toThrow('path escapes file store root');
+  });
+
+  it('stats a file for byte size and real mtime', async () => {
+    await store.append('a.bin', new Uint8Array([1, 2, 3]));
+    const info = await store.stat('a.bin');
+    expect(info.size).toBe(3);
+    // mtime 是文件系统的事实,不是调用时刻的 now()。
+    expect(info.mtimeMs).toBeGreaterThan(0);
   });
 
   it('cleans the temp file when replace fails', async () => {

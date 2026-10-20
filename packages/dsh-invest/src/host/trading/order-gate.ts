@@ -11,6 +11,7 @@
 import type {
   OrderIntent,
   OrderType,
+  RiskLimits,
   RiskMode,
   TradingAccount,
   TradingRun,
@@ -32,6 +33,13 @@ export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'unavailable';
 export interface PlaceOrderInput {
   readonly account: TradingAccount;
   readonly run: TradingRun;
+  /**
+   * 这个 Run 生效的硬上限;缺省用账户自己的。
+   *
+   * Run 创建时冻结了策略级上限,账户也有自己的上限 —— 执行侧拿到的是两者合并后的
+   * 更严那份(见 runtime 的 effectiveLimits),而不是账户那一份。
+   */
+  readonly limits?: RiskLimits;
   readonly intent: OrderIntent;
   readonly approval: ApprovalOutcome;
   readonly dryRun?: boolean;
@@ -81,7 +89,7 @@ export function createOrderGate(deps: OrderGateDeps) {
       account: {
         id: input.account.id,
         state: input.account.state ?? 'connected',
-        limits: input.account.limits,
+        limits: input.limits ?? input.account.limits,
       },
       run: { id: input.run.id, status: input.run.status },
       intent: input.intent,

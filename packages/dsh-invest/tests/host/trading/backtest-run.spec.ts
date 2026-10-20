@@ -195,7 +195,7 @@ describe('backtest runs', () => {
     expect(files).toContain('checkpoint.json');
   });
 
-  it('persists a backtest through the route under runs/<slug>/<run>', async () => {
+  it('persists a backtest through the route under strategies/<slug>/runs/<run>', async () => {
     await seed();
     await runtime.createRun({ portfolioId: 'p1', accountId: 'a1', name: 'Live run' });
     const registry = createBacktestEngineRegistry();
@@ -207,7 +207,7 @@ describe('backtest runs', () => {
     expect(created.body.result).toMatchObject({ engineId: 'builtin:simple', initialCash: 10_000 });
 
     // 目录名用 portfolio.slug,不是 portfolioId(runtime 的路径约定)。
-    const onDisk = JSON.parse(await readFile(join(root, 'runs', 'main', 'backtest-run', 'result.json'), 'utf8')) as Record<string, any>;
+    const onDisk = JSON.parse(await readFile(join(root, 'strategies', 'main', 'runs', 'backtest-run', 'result.json'), 'utf8')) as Record<string, any>;
     expect(onDisk.runId).toBe(created.body.run.id);
     expect(onDisk.metrics.pnl).toBeCloseTo(967.05, 2);
     expect(onDisk.metrics.trades).toBe(2);
@@ -260,7 +260,7 @@ describe('backtest runs', () => {
 
   it('cleans up a half-written run directory and can retry the same slug', async () => {
     await seed();
-    const dir = join(root, 'runs', 'main', 'backtest-run');
+    const dir = join(root, 'strategies', 'main', 'runs', 'backtest-run');
     // 把 README.md 预先占成目录:result 写完、写 README 时失败,模拟落盘中途出错。
     await mkdir(join(dir, 'README.md'), { recursive: true });
     await expect(runtime.createBacktestRun({
@@ -327,8 +327,8 @@ describe('backtest runs', () => {
       portfolioId: 'p1', accountId: 'a1', name: 'Backtest run', bars: BARS, result: RESULT,
     });
     // 手写一份没有 kind 的旧 checkpoint:旧数据必须解析成 live。
-    await mkdir(join(root, 'runs', 'main', 'legacy'), { recursive: true });
-    await writeFile(join(root, 'runs', 'main', 'legacy', 'checkpoint.json'), `${JSON.stringify({
+    await mkdir(join(root, 'strategies', 'main', 'runs', 'legacy'), { recursive: true });
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'legacy', 'checkpoint.json'), `${JSON.stringify({
       schemaVersion: 1, runId: 'run_legacy', slug: 'legacy', name: 'Legacy', portfolioId: 'p1',
       accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'stopped', riskMode: 'autonomous',
       riskPolicies: [], createdAt: 500, lastSeq: {},

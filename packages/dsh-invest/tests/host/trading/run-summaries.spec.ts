@@ -97,7 +97,7 @@ describe('run summaries', () => {
     const run = await startedRun();
     await runtime.placeOrder({ runId: run.id, approval: 'allowed-once', intent: intentOf(run.id) });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 66000, at: clock });
-    const reportPath = join(root, 'runs', 'main', 'main-run', 'result.json');
+    const reportPath = join(root, 'strategies', 'main', 'runs', 'main-run', 'result.json');
     const report = JSON.parse(await readFile(reportPath, 'utf8')) as { metrics: Record<string, unknown> };
     // paper 不收手续费；写一个非零值证明读的是 result.json 的 metrics，不是重算。
     await writeFile(reportPath, `${JSON.stringify({ ...report, metrics: { ...report.metrics, fees: 0.25 } })}\n`);
@@ -119,7 +119,7 @@ describe('run summaries', () => {
   it('drops only the run whose result.json is corrupt', async () => {
     const good = await startedRun();
     const bad = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a2', name: '坏结果', slug: 'bad-result' });
-    await writeFile(join(root, 'runs', 'main', 'bad-result', 'result.json'), '{');
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad-result', 'result.json'), '{');
 
     const summaries = await runtime.summarizeRuns([good.id, bad.id]);
     expect(Object.keys(summaries)).toEqual([good.id]);
