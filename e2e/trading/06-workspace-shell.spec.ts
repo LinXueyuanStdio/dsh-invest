@@ -39,7 +39,14 @@ test.describe('US-6 策略工作区壳', () => {
       // 覆盖层,parent 的 clientWidth 是 0,这时只能用视口宽兜底。
       await tradeRoot.evaluate((root, target) => {
         const element = root as HTMLElement;
-        element.style.width = `${target}px`;
+        /*
+         * 容器查询量的是**内容盒**,而页面根开了 border-box 与 12px 内边距:
+         * 直接把 width 设成 target 会让容器看到 target - 24。这里把内边距加回去,
+         * 「面板宽度」才真的是目标值。
+         */
+        const style = getComputedStyle(element);
+        const paddingX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+        element.style.width = `${target + paddingX}px`;
         element.style.maxWidth = 'none';
         element.style.position = 'relative';
         element.style.left = '0px';
@@ -62,10 +69,15 @@ test.describe('US-6 策略工作区壳', () => {
         (root as HTMLElement).style.left = `${nextLeft}px`;
       }, left);
       await page.waitForTimeout(250);
+      /*
+       * 用 offsetWidth 而不是 clientWidth:后者会扣掉**滚动条**宽度,而这一行要
+       * 量的是「布局宽度」—— 内容超出面板时那 15-24px 是滚动条,不是布局缩水。
+       */
       return tradeRoot.evaluate((root) => {
         const element = root as HTMLElement;
         const style = getComputedStyle(element);
-        return element.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+        const px = (name: string): number => Number.parseFloat(style.getPropertyValue(name)) || 0;
+        return element.offsetWidth - px('padding-left') - px('padding-right') - px('border-left-width') - px('border-right-width');
       });
     };
     const displayOf = async (col: string): Promise<string> =>
@@ -76,12 +88,14 @@ test.describe('US-6 策略工作区壳', () => {
     // 900px 比侧栏宽,缩到 0.7 再截图,布局宽度仍是 900,容器查询看的是布局宽度。
     const widePanel = await tradeRoot.evaluate((root) => {
       const element = root as HTMLElement;
-      element.style.width = '900px';
+      const style = getComputedStyle(element);
+      const px = (name: string): number => Number.parseFloat(style.getPropertyValue(name)) || 0;
+      const paddingX = px('padding-left') + px('padding-right');
+      element.style.width = `${900 + paddingX}px`;
       element.style.maxWidth = 'none';
       element.style.transform = 'scale(0.7)';
       element.style.transformOrigin = 'top left';
-      const style = getComputedStyle(element);
-      return element.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+      return element.offsetWidth - px('padding-left') - px('padding-right') - px('border-left-width') - px('border-right-width');
     });
     expect(widePanel).toBe(900);
     const lastHeader = page.locator('.dsh-invest-strategy-table thead [data-col="last"]');
