@@ -1800,14 +1800,20 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       className: 'dsh-invest-watchlist-meta-state',
       'data-freshness': quoteStatus,
     }, t(metaStatusKey(quoteStatus))),
-    createElement('span', { key: 'count' }, t('surface.unique', { n: viewItems.length })),
   ];
-  if (avgText !== undefined) {
-    metaSegments.push(createElement('span', {
-      key: 'avg',
-      className: `dsh-invest-watchlist-meta-avg is-${avgSign}`,
-      'data-testid': 'meta-avg',
-    }, avgText));
+  /*
+   * 汇总行已经显示「N 行 · 均涨跌 · 成交额」。状态行只在**没有汇总行**时
+   * 补这组数字(用户把汇总行关掉、或空表),否则同一屏会出现两行同样的信息。
+   */
+  if (summaryNode === null) {
+    metaSegments.push(createElement('span', { key: 'count' }, t('surface.unique', { n: viewItems.length })));
+    if (avgText !== undefined) {
+      metaSegments.push(createElement('span', {
+        key: 'avg',
+        className: `dsh-invest-watchlist-meta-avg is-${avgSign}`,
+        'data-testid': 'meta-avg',
+      }, avgText));
+    }
   }
   if (venue !== '') {
     metaSegments.push(createElement('span', {

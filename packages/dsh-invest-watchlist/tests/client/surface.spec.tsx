@@ -753,19 +753,19 @@ describe('状态行', () => {
     view.unmount();
   });
 
-  it('有行情:实时 · 只数 · 均涨跌 · 来源 · 时间', async () => {
+  it('有行情:状态行只说实时/来源/时间,只数与均涨跌在汇总行', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
     const text = metaText(view);
-    expect(text.startsWith(
-      `● ${DICT_EN['status.live']} · `
-      + `${interpolate(DICT_EN['surface.unique'], { n: 2 })} · `
-      + `${interpolate(DICT_EN['chrome.avg'], { pct: '+1.00%' })} · FEED · `,
-    )).toBe(true);
+    expect(text.startsWith(`● ${DICT_EN['status.live']} · FEED · `)).toBe(true);
     expect(text).toMatch(/\d{2}:\d{2}:\d{2}$/);
-    expect(part(view, 'meta-avg')?.className).toContain('is-up');
+    expect(part(view, 'meta-avg')).toBeUndefined();
+    expect(part(view, 'summary-row')?.textContent)
+      .toContain('+1.00%');
+    expect(part(view, 'summary-row')?.textContent)
+      .toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
     view.unmount();
   });
 
@@ -774,8 +774,8 @@ describe('状态行', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
-    expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-2.00%' }));
-    expect(part(view, 'meta-avg')?.className).toContain('is-down');
+    expect(part(view, 'summary-row')?.textContent).toContain('-2.00%');
+    expect(part(view, 'summary-row')?.querySelector('.is-down')).not.toBeNull();
     expect(part(view, 'meta-venue')?.textContent).toBe('BINANCE');
     view.unmount();
   });
@@ -786,13 +786,13 @@ describe('状态行', () => {
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
     // 全量:两条 → (1 + -3) / 2 = -1.00%
-    expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-1.00%' }));
-    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 2 }));
+    expect(part(view, 'summary-row')?.textContent).toContain('-1.00%');
+    expect(part(view, 'summary-row')?.textContent).toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
 
     await chooseGroup(view, 'g2');
     // 筛选后:只剩 cn:1 → -3.00%;只数同时变成 1
-    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 1 }));
-    expect(part(view, 'meta-avg')?.textContent).toBe(interpolate(DICT_EN['chrome.avg'], { pct: '-3.00%' }));
+    expect(part(view, 'summary-row')?.textContent).toContain(interpolate(DICT_EN['summary.row'], { n: 1 }));
+    expect(part(view, 'summary-row')?.textContent).toContain('-3.00%');
     view.unmount();
   });
 
@@ -898,14 +898,15 @@ describe('状态行', () => {
     view.unmount();
   });
 
-  it('计数只在状态行出现一次,页脚不再有 Highcharts 署名', async () => {
+  it('只数与均值只出现在汇总行;页脚不再有 Highcharts 署名', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
-    const count = interpolate(DICT_EN['surface.unique'], { n: 2 });
-    // 汇总行有自己的文案(见「汇总行」),只数在状态行里仍然只写一遍。
-    expect(metaText(view).split(count)).toHaveLength(2);
+    // 状态行不再重复只数/均值;汇总行用自己的「N 行」文案。
+    expect(metaText(view)).not.toContain(interpolate(DICT_EN['surface.unique'], { n: 2 }));
+    expect(metaText(view)).not.toContain('+1.00%');
+    expect(part(view, 'summary-row')?.textContent).toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
     expect(view.query('.dsh-invest-watchlist-footer')).toBeNull();
     view.unmount();
   });
@@ -2791,6 +2792,9 @@ describe('表格设置:配色开关', () => {
 
     expect(part(view, 'summary-row')).toBeUndefined();
     expect(part(view, 'chart-target-button')).toBeUndefined();
+    // 关掉汇总行时,状态行补回只数与均值,信息不会消失。
+    expect(metaText(view)).toContain(interpolate(DICT_EN['surface.unique'], { n: 2 }));
+    expect(part(view, 'meta-avg')).not.toBeUndefined();
     expect(readTablePrefs()).toMatchObject({ summaryRow: false, chartTarget: false });
     view.unmount();
   });
