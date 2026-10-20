@@ -255,7 +255,7 @@ describe('方法门与 404', () => {
 
 describe('apply 的接线', () => {
   /** 收集注册到的路由与清理回调。 */
-  function makeCtx(options: { webServer?: unknown; storageDomain?: unknown } = {}): {
+  function makeCtx(options: { webServer?: unknown; storageDomain?: unknown; skills?: unknown } = {}): {
     ctx: Parameters<typeof apply>[0];
     routes: Array<{ kind: string; path: string; handler: Handler }>;
     cleanups: Array<() => void>;
@@ -282,6 +282,7 @@ describe('apply 的接线', () => {
           const services: Record<string, unknown> = {
             webServer,
             storageDomain: options.storageDomain,
+            skills: options.skills,
           };
           if (deps.every((dep) => services[dep] !== undefined)) {
             fn({ get: (name: string) => services[name] });
@@ -475,6 +476,15 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     // 交易动作 + 设置动作 + 回测动作 + 路由清理链(存储那条线断了,没有它的 effect)。
     expect(cleanups).toHaveLength(4);
+  });
+
+  test('skills 服务在场时 apply 注册交易 playbook', () => {
+    const registered: Array<Record<string, unknown>> = [];
+    const { ctx } = makeCtx({ skills: { register(skill: Record<string, unknown>) { registered.push(skill); return () => { /* 撤销 */ }; } } });
+    apply(ctx);
+    expect(registered).toHaveLength(1);
+    expect(registered[0]).toMatchObject({ name: 'dsh-invest-trading' });
+    expect(String(registered[0]?.['content'])).toContain('invest_action');
   });
 
   test('ctx.inject 不可用时 apply 不抛错(只是没有 HTTP 接缝)', () => {
