@@ -236,6 +236,16 @@ describe('trading actions', () => {
     await expect(broker.dispatch('risk.presets', {}, {})).resolves.toMatchObject({ ok: true, result: ['autonomous', 'human-approval'] });
   });
 
+  it('rejects an update that references an unregistered policy', async () => {
+    const created = await broker.dispatch('strategy.create', { name: 'Loose', slug: 'loose', attach: false }, {});
+    if (!created.ok) throw new Error(created.message);
+    const id = (created.result as { value: { id: string } }).value.id;
+    const updated = await broker.dispatch('strategy.update', { strategyId: id, riskPolicyIds: ['missing'] }, {});
+    expect(updated.ok).toBe(false);
+    const snapshot = await runtime.strategies.read();
+    expect(snapshot.items.find((item) => item.id === id)?.riskPolicyIds).toBeUndefined();
+  });
+
   it('creates a strategy with extra risk policy ids', async () => {
     // 动作 schema 也要暴露它,否则 agent 自检时会以为没有这个参数。
     const action = broker.manifest().actions.find((item) => item.name === 'strategy.create');

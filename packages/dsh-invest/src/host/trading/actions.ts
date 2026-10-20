@@ -25,6 +25,7 @@ import {
 } from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import type { TradingRuntime } from './runtime.ts';
+import { resolvePolicyRefs } from './policy-selection.ts';
 import type { SecretValues } from './secret-store.ts';
 
 /**
@@ -633,6 +634,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const next = { ...current, ...patch };
       const parsed = parseStrategy(next);
       if (!parsed.ok) throw new Error(parsed.message);
+      // 改元数据也要 fail closed:不能把一条启动不了的引用写进集合。
+      resolvePolicyRefs(parsed.value.riskPolicyIds ?? [], rt.riskPolicies.list());
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
       return rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision);
     },
