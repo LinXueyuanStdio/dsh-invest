@@ -8,7 +8,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { parseAccount, parsePortfolio, parseOrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { parseAccount, parsePortfolio, parseOrderIntent, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import type { ApprovalOrder } from './approval-queue.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { SESSION_HEADER } from '../../shared/session.ts';
 
@@ -96,6 +97,19 @@ function readJson(req: TradingRequest): Promise<Body> {
 }
 
 /** 错误状态码。 */
+/** 审批重放必须和人类批准的那张单完全一致。 */
+export function approvalMatches(approved: ApprovalOrder, intent: OrderIntent, runId: string): boolean {
+  const approvedType = approved.type ?? 'limit';
+  const approvedPrice = approvedType === 'market' ? approved.referencePrice : approved.limitPrice;
+  const requestedPrice = intent.type === 'market' ? intent.referencePrice : intent.limitPrice;
+  return approved.runId === runId
+    && approved.instrumentId === intent.instrumentId
+    && approved.side === intent.side
+    && approved.qty === intent.qty
+    && approvedType === intent.type
+    && approvedPrice === requestedPrice;
+}
+
 function statusOf(code: string): number {
   if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found' || code === 'unknown-not-found') return 404;
   if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached'
@@ -796,19 +810,7 @@ export async function handleTradingRoute(
             send(res, 409, { code: 'approval-pending', message: 'approval has not been decided' });
             return true;
           }
-          const approvedType = pending.order.type ?? 'limit';
-          const approvedPrice = approvedType === 'market'
-            ? pending.order.referencePrice
-            : pending.order.limitPrice;
-          const requestedPrice = parsed.value.type === 'market'
-            ? parsed.value.referencePrice
-            : parsed.value.limitPrice;
-          if (pending.order.runId !== runId
-            || pending.order.instrumentId !== parsed.value.instrumentId
-            || pending.order.side !== parsed.value.side
-            || pending.order.qty !== parsed.value.qty
-            || approvedType !== parsed.value.type
-            || approvedPrice !== requestedPrice) {
+          if (!approvalMatches(pending.order, parsed.value, runId)) {
             send(res, 409, { code: 'approval-mismatch', message: 'approval does not match the order being replayed' });
             return true;
           }
