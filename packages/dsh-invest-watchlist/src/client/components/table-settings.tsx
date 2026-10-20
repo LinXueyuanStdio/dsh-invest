@@ -88,7 +88,6 @@ export interface TableSettingsProps {
    * 没有它时图表标的按钮**整个不画**;设置里也把它标成不可用并写明原因 ——
    * 一个永远点不动的开关与一个点了没反应的按钮是同一类假控件。
    */
-  readonly hasChartTarget?: boolean;
   /**
    * 最近一次导入的结果(JSON / TradingView)。
    *
@@ -238,7 +237,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
    * @returns 开关行(有注解时是行 + 注解的 fragment)。
    */
   const toggleRow = (
-    key: 'fullNames' | 'symbolPanel' | 'resizable' | 'summaryRow' | 'chartTarget'
+    key: 'fullNames' | 'symbolPanel' | 'resizable' | 'summaryRow'
       | 'colorBySign' | 'colorStrength' | 'redNegativeFunding' | 'candleColors',
     labelKey: string,
     hintKey?: string,
@@ -564,14 +563,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       toggleRow('fullNames', 'tableSettings.fullNames', 'tableSettings.fullNamesHint'),
       toggleRow('symbolPanel', 'tableSettings.symbolPanel', 'tableSettings.symbolPanelHint'),
       toggleRow('summaryRow', 'tableSettings.summaryRow', 'tableSettings.summaryRowHint'),
-      /*
-       * 没有图表联动面时按钮本来就不画(见 surface 的 chartTarget 分支),这里把
-       * 开关标成不可用并写明原因;不这样做的话开关能拨,拨完界面上什么都不会变。
-       */
-      toggleRow('chartTarget', 'tableSettings.chartTarget', 'tableSettings.chartTargetHint', {
-        disabled: props.hasChartTarget !== true,
-        ...(props.hasChartTarget === true ? {} : { noteKey: 'tableSettings.chartTargetUnavailable' }),
-      }),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       createElement('h4', null, t('tableSettings.colour')),
       toggleRow('colorBySign', 'tableSettings.colorBySign', 'tableSettings.colorBySignHint'),
