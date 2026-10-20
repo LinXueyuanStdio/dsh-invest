@@ -55,6 +55,12 @@ export function messageOf(error: unknown, t: Translate): string {
    * 改动而突然不再翻译。
    */
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
-  const key = typeof code === 'string' && code !== '' ? ERROR_KEYS[code] : ERROR_KEYS[raw.trim()];
+  /*
+   * code 可能是一个**新**动作名(比表更新):此时不能拿「有 code」当「已翻译」,
+   * 要继续用 message 走同一张表 —— host 的 kill-switch 码不在表里,但它的 message
+   * `kill switch is latched` 在,丢掉这层回退就会把英文原文漏到界面上。
+   */
+  const coded = typeof code === 'string' && code !== '' ? ERROR_KEYS[code] : undefined;
+  const key = coded ?? ERROR_KEYS[raw.trim()];
   return key === undefined ? raw : t(key);
 }

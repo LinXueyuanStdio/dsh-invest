@@ -20,6 +20,12 @@ describe('messageOf', () => {
     expect(messageOf('plain failure', t)).toBe('plain failure');
   });
 
+  test('falls back to the message mapping when the code is unknown to the table', () => {
+    // host 的 kill-switch 动作不在 ERROR_KEYS 里,但 message 是表内的稳定句。
+    const newerHost = Object.assign(new Error('kill switch is latched'), { code: 'kill-switch' });
+    expect(messageOf(newerHost, t)).toBe('trading.error.killLatched');
+  });
+
   test('ignores an empty or non-string code', () => {
     expect(messageOf(Object.assign(new Error('run-active'), { code: '' }), t)).toBe('trading.error.runActive');
     expect(messageOf(Object.assign(new Error('run-active'), { code: 7 }), t)).toBe('trading.error.runActive');
