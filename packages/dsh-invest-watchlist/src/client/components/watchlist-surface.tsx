@@ -1818,7 +1818,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
           setMoreOpen(false);
         },
       },
-      createElement('span', null, activeGroup === GROUP_ALL
+      createElement('span', { className: 'dsh-invest-watchlist-group-label' }, activeGroup === GROUP_ALL
         ? t('group.all')
         : (groups.find((group) => group.id === activeGroup)?.name ?? activeGroup)),
       createElement('span', { className: 'dsh-invest-watchlist-group-count' }, String(viewItems.length)),

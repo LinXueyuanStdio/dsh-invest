@@ -192,6 +192,7 @@ export const DICT_EN = {
   'dynamic.autoHint': 'Runs while the watchlist is open',
   'dynamic.interval': 'Interval',
   'dynamic.loading': 'Loading models and the real candidate pool…',
+  'dynamic.poolPending': 'Market data is loaded when you create the group',
   'dynamic.pool': '{n} real candidates',
   'dynamic.promptRequired': 'Enter a screen prompt.',
   'dynamic.candidatesFailed': 'Candidate pool is empty; check the data source.',

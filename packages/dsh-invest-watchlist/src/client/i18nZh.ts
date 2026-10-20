@@ -192,6 +192,7 @@ export const DICT_ZH = {
   'dynamic.autoHint': '打开自选时按周期自动更新',
   'dynamic.interval': '周期',
   'dynamic.loading': '正在加载模型与真实候选池…',
+  'dynamic.poolPending': '创建时拉取所选数据源的真实标的',
   'dynamic.pool': '候选池 {n} 个真实标的',
   'dynamic.promptRequired': '请输入选股问句。',
   'dynamic.candidatesFailed': '候选池为空：请确认数据源可用。',

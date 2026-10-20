@@ -41,12 +41,9 @@ test.describe('US-11 动态分组入口', () => {
     if (modelOptions === 0) {
       await expect(dialog).toContainText(/没有可用模型|No host model available/);
     }
-    const pool = dialog.locator('.dsh-invest-watchlist-dynamic-pool');
-    await expect(pool).toContainText(/候选池|real candidates/, { timeout: 25_000 });
-    // 全市场:Binance 现货不止 300 个;直接读按源计数,避免把「截断」当成全量。
-    const counts = await dialog.getByTestId('dynamic-source-counts').innerText();
-    const binanceCount = Number(/Binance SPOT (\d+)/.exec(counts)?.[1] ?? '0');
-    expect(binanceCount).toBeGreaterThan(300);
+    // 候选池是延迟加载的:打开弹窗时只拉源/模型,创建时才拉市场数据。
+    await expect(dialog.locator('.dsh-invest-watchlist-dynamic-pool'))
+      .toContainText(/创建时拉取|loaded when you create/);
     await page.screenshot({ path: testInfo.outputPath('us11-dynamic-dialog.png') });
   });
 });

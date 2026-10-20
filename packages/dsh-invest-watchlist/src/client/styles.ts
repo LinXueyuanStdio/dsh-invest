@@ -253,7 +253,7 @@ const CSS = `
 
 .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 84px;
   height: 24px;
   padding: 2px 8px;
 }
@@ -302,6 +302,7 @@ const CSS = `
 
 .dsh-invest-watchlist-group-button {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   height: 26px;
@@ -323,7 +324,15 @@ const CSS = `
   border-color: var(--wl-border);
 }
 
+.dsh-invest-watchlist-group-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dsh-invest-watchlist-group-count {
+  flex: none;
   color: var(--wl-text-mute);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
@@ -331,6 +340,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-group-chevron {
+  flex: none;
   color: var(--wl-text-mute);
   font-size: 11px;
 }
@@ -790,6 +800,8 @@ const CSS = `
   --hcg-cell-hovered-row-color: var(--wl-text);
   /* 键盘焦点环用本插件强调色,而不是 Grid 的默认蓝。 */
   --hcg-focus-ring-color: var(--wl-accent);
+  /* 自选表不是卡片:Grid 默认的 5px 圆角会让表头两角凭空变圆。 */
+  --hcg-border-radius: 0;
 }
 
 .dsh-invest-watchlist-grid .hcg-container,
@@ -815,6 +827,14 @@ const CSS = `
 
 .dsh-invest-watchlist-grid .hcg-container {
   height: 100%;
+}
+
+.dsh-invest-watchlist-grid .hcg-container,
+.dsh-invest-watchlist-grid .hcg-table,
+.dsh-invest-watchlist-grid .hcg-table thead,
+.dsh-invest-watchlist-grid .hcg-table thead tr,
+.dsh-invest-watchlist-grid .hcg-table thead th {
+  border-radius: 0 !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table,
