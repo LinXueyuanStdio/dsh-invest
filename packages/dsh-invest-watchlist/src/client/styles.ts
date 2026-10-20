@@ -1171,18 +1171,6 @@ const CSS = `
 }
 
 /* 没选中时的占位:28px 一行,而不是一块 96–46% 的空白详情区。 */
-.dsh-invest-watchlist-detail-hint {
-  flex: none;
-  height: 28px;
-  padding: 0 10px;
-  overflow: hidden;
-  color: var(--wl-text-mute);
-  border-top: 1px solid var(--wl-border);
-  font-size: 11px;
-  line-height: 28px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 
 .dsh-invest-watchlist-detail-tabs {
   display: flex;
@@ -2091,7 +2079,7 @@ const CSS = `
   height: 28px;
   padding: 0 10px;
   color: var(--wl-text-soft);
-  border-top: 1px solid var(--wl-border);
+  border-bottom: 1px solid var(--wl-border);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }

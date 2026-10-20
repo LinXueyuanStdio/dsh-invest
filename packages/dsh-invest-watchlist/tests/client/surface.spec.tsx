@@ -912,14 +912,13 @@ describe('状态行', () => {
 });
 
 describe('空详情', () => {
-  it('没选中:一条 28px 提示;选中后换成详情面板', async () => {
+  it('没选中:不画占位提示;选中后显示详情面板', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    expect(part(view, 'detail-hint')?.textContent).toBe(DICT_EN['surface.selectHint']);
+    expect(part(view, 'detail-hint')).toBeUndefined();
     expect(view.query('.dsh-invest-watchlist-detail')).toBeNull();
     await click(part(view, 'select-first'));
-    expect(part(view, 'detail-hint')).toBeUndefined();
     expect(view.query('.dsh-invest-watchlist-detail')).not.toBeNull();
     view.unmount();
   });
@@ -2244,7 +2243,6 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*height: 28px/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-meta \{[^}]*white-space: nowrap/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-meta \{[^}]*text-overflow: ellipsis/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-detail-hint \{[^}]*height: 28px/);
   });
 
   it('分组栏与分组下拉由同一个容器查询(559px)决定,不会同时出现', () => {
@@ -2646,7 +2644,7 @@ describe('表格设置:配色开关', () => {
     const summary = part(view, 'summary-row') as HTMLElement;
     const meta = part(view, 'watchlist-meta') as HTMLElement;
     /*
-     * 这两块都不在表根里(`summary` 在表格下方、`meta` 在根的直接子级),只给表挂
+     * 这两块都不在表根里(`summary` 在表格上方、`meta` 在根的直接子级),只给表挂
      * `is-candle-colors` 的话它们会退回根上的红涨绿跌 —— 同一屏两套涨跌色。
      */
     expect(summary.className).toContain('is-candle-colors');

@@ -2307,6 +2307,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh'))),
   createElement('div', { className: 'dsh-invest-watchlist-content' },
     createElement('div', { className: 'dsh-invest-watchlist-main' },
+      /* 汇总行在表格上方:它回答「这一屏加起来是多少」,与状态行的「能不能用」是两件事。 */
+      summaryNode,
       createElement('div', { className: 'dsh-invest-watchlist-table', ref: tableRef },
         showEmpty
           ? createElement('div', { className: 'dsh-invest-watchlist-empty' }, emptyText)
@@ -2336,18 +2338,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             },
             onKeyDown,
           })),
-      /* 汇总行在表格下方、详情上方:它回答「这一屏加起来是多少」,与状态行的「能不能用」是两件事。 */
-      summaryNode,
       props.detailTarget !== undefined || props.showDetail === false || !symbolPanel
+        || selectedItem === undefined
         ? null
-        : selectedItem === undefined
-          ? props.showDetailHint === false
-            ? null
-            : createElement('div', {
-              className: 'dsh-invest-watchlist-detail-hint',
-              'data-testid': 'detail-hint',
-            }, t('surface.selectHint'))
-          : detailContent)),
+        : detailContent)),
   props.showAddBar === false || activeDynamic !== undefined ? null : createElement('div', { className: 'dsh-invest-watchlist-add' },
     createElement('input', {
       className: 'dsh-invest-watchlist-search',
