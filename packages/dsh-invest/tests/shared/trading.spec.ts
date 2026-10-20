@@ -123,6 +123,7 @@ describe('trading schema branches', () => {
     const parsed = parsePortfolio({
       id: 'pf', name: 'P', slug: 'main', accountIds: ['a1', 2], activeAccountId: 'a1',
       activeRunId: 'r1', attachedSessionId: 's1',
+      description: ' Trade breakouts ', tags: ['4h', 7, ' breakout '], sourceIds: ['binance', ''],
     });
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
@@ -130,9 +131,20 @@ describe('trading schema branches', () => {
       expect(parsed.value.activeAccountId).toBe('a1');
       expect(parsed.value.activeRunId).toBe('r1');
       expect(parsed.value.attachedSessionId).toBe('s1');
+      expect(parsed.value.description).toBe('Trade breakouts');
+      expect(parsed.value.tags).toEqual(['4h', 'breakout']);
+      expect(parsed.value.sourceIds).toEqual(['binance']);
     }
     expect(parsePortfolio(null).ok).toBe(false);
     expect(parsePortfolio({ id: 'pf', name: 'P' }).ok).toBe(false);
+    // 空说明/空标签是「没写」,不是「写了空字符串」——详情页据此不画空块。
+    const bare = parsePortfolio({ id: 'pf', name: 'P', slug: 'main', description: '  ', tags: [], sourceIds: [] });
+    expect(bare.ok).toBe(true);
+    if (bare.ok) {
+      expect(bare.value.description).toBeUndefined();
+      expect(bare.value.tags).toBeUndefined();
+      expect(bare.value.sourceIds).toBeUndefined();
+    }
   });
 
   it('normalizes optional run fields and policies', () => {
