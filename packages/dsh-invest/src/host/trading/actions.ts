@@ -634,8 +634,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const next = { ...current, ...patch };
       const parsed = parseStrategy(next);
       if (!parsed.ok) throw new Error(parsed.message);
-      // 改元数据也要 fail closed:不能把一条启动不了的引用写进集合。
-      resolvePolicyRefs(parsed.value.riskPolicyIds ?? [], rt.riskPolicies.list());
+      /*
+       * 只在这次真的改引用时校验:旧数据里可能躺着一条已卸载的引用,改名/改标签
+       * 不该被它挡住(那样连修数据都做不到)。写引用本身仍然 fail closed。
+       */
+      if (Object.hasOwn(value, 'riskPolicyIds')) {
+        resolvePolicyRefs(parsed.value.riskPolicyIds ?? [], rt.riskPolicies.list());
+      }
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
       return rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision);
     },
