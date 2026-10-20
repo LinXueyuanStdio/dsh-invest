@@ -390,6 +390,95 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
+  test('re-reads account facts after an accepted order and shows the new position', async () => {
+    let positionReads = 0;
+    let summaryReads = 0;
+    const positions = vi.fn(async () => {
+      positionReads += 1;
+      const btc = { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 };
+      // 第二读是成交之后:多出一个 ETH 持仓。
+      return positionReads === 1 ? [btc] : [btc, { instrumentId: 'ETH/USDT', qty: 2, avgPrice: 10, markPrice: 11, notional: 22 }];
+    });
+    const summary = vi.fn(async () => {
+      summaryReads += 1;
+      // 成交花掉 100 现金:抽屉里的 Available 必须跟着变。
+      return { cash: summaryReads === 1 ? 1000 : 900, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 };
+    });
+    const view = mount(<RunWorkspace t={t} api={api({ accountPositions: positions, accountSummary: summary })} runId="r1" manualOrderOpen />);
+    await flush(() => {});
+    expect(view.text()).toContain('BTC/USDT');
+    expect(view.text()).not.toContain('ETH/USDT');
+    expect(drawerField('[data-testid="order-available"]').textContent).toContain('$1,000.00');
+    await acknowledgeManualRisk();
+    await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
+    // 成交后 summary/positions 各重读一次:只刷 Run 事实会留下成交前的权益与持仓。
+    expect(positions).toHaveBeenCalledTimes(2);
+    expect(summary).toHaveBeenCalledTimes(2);
+    expect(view.text()).toContain('ETH/USDT');
+    expect(view.queryAll('.dsh-invest-run-kpis > div')[1]!.textContent).toContain('$900.00');
+    expect(drawerField('[data-testid="order-available"]').textContent).toContain('$900.00');
+    // 只有 facts 变化才重读:多等几帧,次数不能自己往上涨(N+1 循环)。
+    await flush(() => {});
+    await flush(() => {});
+    expect(positions).toHaveBeenCalledTimes(2);
+    expect(summary).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  test('shows a retryable error instead of an empty book when account facts fail', async () => {
+    let reads = 0;
+    const positions = vi.fn(async () => {
+      reads += 1;
+      if (reads === 1) throw new Error('account down');
+      return [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }];
+    });
+    const view = mount(<RunWorkspace t={t} api={api({ accountPositions: positions })} runId="r1" />);
+    await flush(() => {});
+    // 「读不到」不是「没有持仓」:空态文案不能出现,权益也不能画成 0。
+    expect(view.text()).toContain('trading.account.factsError:account down');
+    expect(view.text()).not.toContain('trading.positions.empty');
+    expect(view.queryAll('.dsh-invest-run-kpis > div')[0]!.textContent).toContain('—');
+    expect(view.queryAll('.dsh-invest-run-kpis > div')[0]!.textContent).not.toContain('$0.00');
+    // 持仓计数同样是「不知道」,不是 0 条。
+    expect(view.query('.dsh-invest-run-card-count')?.textContent).toBe('—');
+    expect(view.query('[data-testid="run-facts-retry"]')).not.toBeNull();
+    // 重试跟着失败点走:再读一次,成功就换成真实持仓。
+    await flush(() => { (view.query('[data-testid="run-facts-retry"]') as HTMLButtonElement).click(); });
+    expect(positions).toHaveBeenCalledTimes(2);
+    expect(view.query('.dsh-invest-run-card-count')?.textContent).toBe('1');
+    expect(view.text()).toContain('BTC/USDT');
+    expect(view.text()).not.toContain('trading.account.factsError');
+    expect(view.query('[data-testid="run-facts-error"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('treats a failed summary read the same and never reads facts for backtests', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({ async accountSummary() { throw 'summary down'; } })} runId="r1" />);
+    await flush(() => {});
+    // 非 Error 也走 messageOf:字符串原文保留,不变成 "Error: ..."。
+    expect(view.text()).toContain('trading.account.factsError:summary down');
+    expect(view.text()).not.toContain('trading.positions.empty');
+    view.unmount();
+
+    const positions = vi.fn(async () => []);
+    const backtestRun: TradingRun = { ...run, kind: 'backtest', status: 'stopped', startedAt: undefined };
+    const backtest = mount(<RunWorkspace t={t} api={api({
+      async readState() {
+        return {
+          accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] },
+          portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] },
+          runs: [backtestRun],
+        } as never;
+      },
+      accountPositions: positions,
+    })} runId="r1" />);
+    await flush(() => {});
+    // 回测不描述账户现状:这对请求根本不该发,也不该出现账户读取错误。
+    expect(positions).not.toHaveBeenCalled();
+    expect(backtest.query('[data-testid="run-facts-error"]')).toBeNull();
+    backtest.unmount();
+  });
+
   test('surfaces a read failure and a missing run', async () => {
     const broken = mount(<RunWorkspace t={t} api={api({ async readState() { throw new Error('max-drawdown'); } })} runId="r1" />);
     await flush(() => {});

@@ -162,6 +162,17 @@ describe('交易页用真字典渲染', () => {
     expect(view.text()).not.toMatch(RAW_KEY);
     expect(view.text()).toContain(DICT_EN['trading.runs.duration']);
 
+    /*
+     * 编辑器也走真字典:它曾经整片引用不存在的 `trading.strategy.editTitle` 之类,
+     * 而组件测试的替身 t 回显 key,把漏译藏了起来。这里连标题与动作一起断言。
+     */
+    await flush(() => { (view.query('[data-testid="trading-edit-strategy"]') as HTMLButtonElement).click(); });
+    expect(document.body.textContent).toContain(DICT_EN['trading.strategy.editTitle']);
+    expect(document.body.textContent).toContain(DICT_EN['trading.strategy.save']);
+    expect(document.body.textContent).not.toMatch(RAW_KEY);
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.body.querySelector('.dsh-invest-backtest-overlay')).toBeNull();
+
     await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
     await flush(() => {});
     expect(view.query('.dsh-invest-run-page')).not.toBeNull();
@@ -169,6 +180,13 @@ describe('交易页用真字典渲染', () => {
     // 风控策略卡用的是真实 key;`trading.risk.policies` 不存在,也不该被画出来。
     expect(view.text()).toContain(DICT_EN['trading.riskPolicies']);
     expect(view.text()).not.toContain('trading.risk.policies');
+
+    // 下单抽屉同样 portal 到 body:正文也要在真字典下没有原始 key。
+    await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
+    expect(document.body.textContent).toContain(DICT_EN['trading.order']);
+    expect(document.body.textContent).not.toMatch(RAW_KEY);
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.body.querySelector('.dsh-invest-order-drawer')).toBeNull();
     view.unmount();
   });
 

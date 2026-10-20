@@ -114,6 +114,30 @@ describe('交易页容器与列优先级', () => {
     }
   });
 
+  test('详情页 Runs 表按自己的列优先级降级,五列导航始终保留', () => {
+    const wide = containerBlock('@container dsh-invest-trade (max-width: 720px)');
+    const narrow = containerBlock('@container dsh-invest-trade (max-width: 560px)');
+    // 第一档先丢时间列(启动时间已由身份条回答,时长/会话是追查用的)。
+    for (const col of ['started', 'duration', 'session']) {
+      expect(wide, col).toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
+    }
+    expect(wide).not.toContain(".dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='pnl']");
+    // 第二档才丢结果列。
+    for (const col of ['pnl', 'orders', 'trades']) {
+      expect(narrow, col).toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
+    }
+    // 反向夹具:Run/状态/类型/账户/风险是导航列,任何一档都不藏。
+    for (const col of ['name', 'status', 'type', 'accounts', 'risk']) {
+      expect(wide + narrow, col).not.toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
+    }
+    // 列表的 560 档只作用于列表自己,不再顺手藏掉详情表的账户/风险。
+    expect(narrow).toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts']");
+    expect(narrow).toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='risk']");
+    // 详情表不沿用列表的 640px 下限:否则 wrap 一开屏就横向滚动,把 PnL 推到裁切边缘。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-table\s*\{[^}]*min-width:\s*640px/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-detail \.dsh-invest-strategy-table\s*\{[^}]*min-width:\s*0/);
+  });
+
   test('动作列贴右常驻(唯一会改变数据的按钮不该被横向滚动带走)', () => {
     expect(STYLE_TEXT).toMatch(/\[data-col='actions'\]\s*\{[^}]*position:\s*sticky;[^}]*right:\s*0/);
   });

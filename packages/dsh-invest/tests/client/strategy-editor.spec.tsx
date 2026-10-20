@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { StrategyEditor } from '../../src/client/components/strategy-editor.tsx';
+import { DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -21,13 +22,35 @@ function mountDialog(element: ReactElement) {
   };
 }
 
-const t = (key: string): string => key;
+/**
+ * 真字典翻译。
+ *
+ * 这个组件曾经引用 `trading.strategy.editTitle` 之类**不存在**的 key,而替身
+ * `t = key => key` 让测试与界面都看不出问题。这里直接用真字典,任何漏译都会以
+ * `trading.` 原文的形式出现在正文里。
+ */
+const t = (key: string, params?: Record<string, string | number>): string =>
+  interpolate((DICT_EN as Record<string, string>)[key] ?? key, params);
+
 function api(overrides: Record<string, unknown> = {}): TradingApi {
   return {
     async readStrategyDocument() { return { path: 'strategies/main/strategy.md', markdown: '# Old\n' }; },
     async writeStrategyDocument(_id: string, markdown: string) { return { path: 'strategies/main/strategy.md', markdown }; },
     ...overrides,
   } as unknown as TradingApi;
+}
+
+/** 在 document 上按一次键;弹层的 Esc 监听挂在 document 上。 */
+async function press(key: string): Promise<void> {
+  await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+}
+
+/** 按在遮罩本身上(backdrop),区别于按在卡片里。 */
+async function clickBackdrop(): Promise<void> {
+  await flush(() => {
+    const overlay = document.body.querySelector('.dsh-invest-backtest-overlay')!;
+    overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  });
 }
 
 describe('StrategyEditor', () => {
@@ -39,6 +62,63 @@ describe('StrategyEditor', () => {
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     view.unmount();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  test('renders the title and actions from the real dictionary', async () => {
+    const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={vi.fn()} />);
+    await flush(() => {});
+    const text = view.text();
+    expect(text).toContain(DICT_EN['trading.strategy.editTitle']);
+    expect(text).toContain(DICT_EN['trading.strategy.cancel']);
+    expect(text).toContain(DICT_EN['trading.strategy.save']);
+    // 缺 key 时 fallback 会把 key 本身画出来 —— 那正是这次要堵的漏洞。
+    expect(text).not.toMatch(/trading\.[a-z]/);
+    expect(view.query('textarea')?.getAttribute('aria-label')).toBe(DICT_EN['trading.strategy.editTitle']);
+    expect(view.query('header button')?.getAttribute('aria-label')).toBe(DICT_EN['trading.strategy.closeEditor']);
+    view.unmount();
+  });
+
+  test('traps focus in the dialog and closes on Escape only', async () => {
+    const close = vi.fn();
+    const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={close} />);
+    await flush(() => {});
+    // 打开后焦点在弹层内(第一个可聚焦控件是关闭按钮),不是背后的整页。
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(DICT_EN['trading.strategy.closeEditor']);
+    await press('Enter');
+    expect(close).not.toHaveBeenCalled();
+    await press('Escape');
+    expect(close).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('closes on a backdrop press but not on a press inside the card', async () => {
+    const close = vi.fn();
+    const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={close} />);
+    await flush(() => {});
+    await flush(() => {
+      const card = document.body.querySelector('.dsh-invest-backtest-card')!;
+      card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    expect(close).not.toHaveBeenCalled();
+    await clickBackdrop();
+    expect(close).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('refuses to close while a save is in flight', async () => {
+    let release: (saved: { path: string; markdown: string }) => void = () => {};
+    const pending = new Promise<{ path: string; markdown: string }>((resolve) => { release = resolve; });
+    const close = vi.fn();
+    const view = mountDialog(<StrategyEditor t={t} api={api({ writeStrategyDocument: () => pending })} strategyId="p1" onClose={close} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).click(); });
+    // 请求已经发出:关掉既看不到失败原因,成功回调也会落到已卸载的组件上。
+    await press('Escape');
+    await clickBackdrop();
+    expect(close).not.toHaveBeenCalled();
+    await flush(() => { release({ path: 'p', markdown: '# New\n' }); });
+    expect(close).toHaveBeenCalledTimes(1);
+    view.unmount();
   });
 
   test('loads, edits, saves, and reports the saved markdown', async () => {
@@ -87,5 +167,20 @@ describe('StrategyEditor', () => {
     await flush(() => {});
     expect((noWriter.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
     noWriter.unmount();
+  });
+
+  test('translates known host error codes instead of leaking the raw message', async () => {
+    const view = mountDialog(<StrategyEditor t={t} api={api({
+      async readStrategyDocument() {
+        const error = new Error('stale') as Error & { code?: string };
+        error.code = 'stale-revision';
+        throw error;
+      },
+    })} strategyId="p1" onClose={vi.fn()} />);
+    await flush(() => {});
+    // messageOf 优先读稳定 code:同一类失败在编辑器和别处必须是同一句文案。
+    expect(view.text()).toContain(DICT_EN['trading.error.staleRevision']);
+    expect(view.text()).not.toContain('stale-revision');
+    view.unmount();
   });
 });
