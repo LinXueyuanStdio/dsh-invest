@@ -10,6 +10,7 @@
 
 import type {
   OrderIntent,
+  OrderType,
   RiskMode,
   TradingAccount,
   TradingRun,
@@ -20,6 +21,8 @@ import { evaluateRisk, type RiskInput, type RiskPolicy, type RiskVerdict } from 
 /** 执行器最小面。 */
 export interface OrderExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<unknown>;
+  /** 执行器声明的订单类型；缺省只有 limit。 */
+  readonly orderTypes?: readonly OrderType[];
 }
 
 /** 审批结论。 */
@@ -124,6 +127,15 @@ export function createOrderGate(deps: OrderGateDeps) {
       if (unknowns.has(input.intent.clientOrderId)) return failure('order-unknown', 'previous attempt is unknown; reconcile before retrying');
       const duplicate = seen.get(input.intent.clientOrderId);
       if (duplicate !== undefined) return { ok: true, fill: duplicate, duplicate: true };
+
+      if (input.intent.type === 'market') {
+        if (input.run.executionMode === 'live') {
+          return failure('market-not-allowed-live', 'live accounts only accept limit orders');
+        }
+        if (!(deps.executor.orderTypes ?? ['limit']).includes('market')) {
+          return failure('market-not-supported', 'executor does not advertise market orders');
+        }
+      }
 
       const verdict = await evaluateRisk({
         policies: deps.policies,

@@ -14,16 +14,21 @@ import { randomUUID } from 'node:crypto';
 export type ApprovalDecision = 'allowed-once' | 'rejected';
 
 /** 待审批条目。 */
-/** 审批队列保存的原始订单，批准后由调用方用 approvalId 重放。 */
-export interface ApprovalOrder {
+/** 审批队列保存的原始订单公共字段。 */
+export interface ApprovalOrderBase {
   readonly runId: string;
   readonly instrumentId: string;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
-  readonly limitPrice: number;
   readonly clientOrderId?: string;
   readonly basis?: string;
 }
+
+/** 审批队列保存的原始订单；旧快照没有 type，按限价读出。 */
+export type ApprovalOrder = ApprovalOrderBase & (
+  | { readonly type?: 'limit'; readonly limitPrice: number; readonly referencePrice?: number }
+  | { readonly type: 'market'; readonly referencePrice: number; readonly limitPrice?: number }
+);
 
 /** 持久化条目与公开形态相同。 */
 export type StoredApproval = PendingApproval;

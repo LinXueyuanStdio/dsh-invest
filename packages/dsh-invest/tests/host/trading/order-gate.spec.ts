@@ -178,4 +178,35 @@ describe('order gate', () => {
     const audit = await journal.read('audit');
     expect(audit.records.some((record) => record.type === 'order_rejected')).toBe(true);
   });
+  function gateWith(executor: { place: () => Promise<unknown>; orderTypes?: readonly ('limit' | 'market')[] }): ReturnType<typeof createOrderGate> {
+    return createOrderGate({
+      policies: [createCoreLimitsPolicy()],
+      executor: executor as never,
+      journal,
+      now: () => 1000,
+    });
+  }
+
+  function marketIntent(): OrderIntent {
+    return {
+      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
+    };
+  }
+
+  it('rejects a live market order even when the executor supports market', async () => {
+    const liveRun: TradingRun = { ...run(), executionMode: 'live' };
+    const result = await gateWith({ orderTypes: ['limit', 'market'], place: async () => ({}) }).place({
+      account: account(), run: liveRun, intent: marketIntent(), approval: 'allowed-once',
+    });
+    expect(result).toMatchObject({ ok: false, code: 'market-not-allowed-live' });
+  });
+
+  it('rejects market when the executor advertises only limit', async () => {
+    const result = await gateWith({ orderTypes: ['limit'], place: async () => ({}) }).place({
+      account: account(), run: run(), intent: marketIntent(), approval: 'allowed-once',
+    });
+    expect(result).toMatchObject({ ok: false, code: 'market-not-supported' });
+  });
+
 });
