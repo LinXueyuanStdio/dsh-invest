@@ -1,0 +1,26 @@
+/**
+ * 云端布局的**接口面**（v1 不实现）。
+ *
+ * 这里刻意只有一个接口，没有 HTTP 客户端、没有缓存、没有假数据：协议还没定，
+ * 先写一个「看起来能用」的实现，等于把未来钉死在一个猜出来的形状上。
+ *
+ * 已经钉死的两条不变量（见设计文档 §8）：
+ *  · 更新永不静默覆盖本地改动 —— `charts/{slug}/chart.json` 的 `origin.appliedRevision`
+ *    是判断「用户后来动过没有」的锚；
+ *  · 没有接上时如实说「需要云端服务」，不假装在加载。
+ *
+ * @module dsh-invest/host/cloud
+ */
+
+/** 一条云端布局的公开元数据（**只投影这些**，不透传文档本身）。 */
+export interface CloudLayoutSummary {
+  id: string;
+  version: string;
+  updatedAt: number;
+}
+
+/** 云端能力。谁来提供、走什么协议，都由未来的插件决定。 */
+export interface CloudProvider {
+  versions(ids: readonly string[]): Promise<readonly CloudLayoutSummary[]>;
+  fetch(id: string): Promise<unknown>;
+}

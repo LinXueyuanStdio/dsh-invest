@@ -429,3 +429,37 @@ describe('PUT /charts/:slug（整份替换）', () => {
     expect(bad.statusCode).toBe(400);
   });
 });
+
+describe('GET /charts/explore（云端缝）', () => {
+  test('没有云端：503，且 message 明说未接入', async () => {
+    const res = await invoke(handlerFor(await readyStore()), { url: `${ROUTE_PREFIX}/charts/explore` });
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'not-implemented' });
+    expect(JSON.parse(res.body).message).toContain('云端服务');
+  });
+
+  test('接上云端：只投影 id/version/updatedAt', async () => {
+    const store = await readyStore();
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      charts: () => store,
+      cloud: () => ({
+        versions: async () => [{ id: 'x', version: '3', updatedAt: 1, secret: 'nope' } as never],
+        fetch: async () => { throw new Error('not used'); },
+      }),
+    }) as unknown as Handler;
+    const res = await invoke(handler, { url: `${ROUTE_PREFIX}/charts/explore` });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ layouts: [{ id: 'x', version: '3', updatedAt: 1 }] });
+  });
+
+  test('云端报错 → 502 upstream-error', async () => {
+    const store = await readyStore();
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      charts: () => store,
+      cloud: () => ({ versions: async () => { throw new Error('down'); }, fetch: async () => ({}) }),
+    }) as unknown as Handler;
+    const res = await invoke(handler, { url: `${ROUTE_PREFIX}/charts/explore` });
+    expect(res.statusCode).toBe(502);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'upstream-error' });
+  });
+});

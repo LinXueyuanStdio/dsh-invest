@@ -886,13 +886,22 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
 
   add({
     name: 'run.resume', side: 'host', title: '恢复一个 Run', idempotency: 'mutable',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] } } },
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
     run: async (args, context) => {
-      const value = args as { runId: string; approval?: Approval };
+      const value = args as { runId: string };
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.runId, context);
       if (denied !== undefined) return denied;
-      return rt.startRun(value.runId, value.approval);
+      const run = rt.status(value.runId);
+      /*
+       * resume 一个新的 live + autonomous Run 与 start 同义（都会重新承担风险），
+       * 所以也必须过同一道人机确认。参数里没有 approval —— 同上，别让它可自填。
+       */
+      if (run.execution.kind === 'live' && run.riskMode === 'autonomous') {
+        const approval = await options.approve?.({ kind: 'run-start', runId: run.id, execution: run.execution.kind }, context) ?? 'unavailable';
+        return rt.startRun(value.runId, approval);
+      }
+      return rt.startRun(value.runId);
     },
   });
 

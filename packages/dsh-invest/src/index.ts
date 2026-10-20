@@ -55,6 +55,7 @@ import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
+import type { CloudProvider } from './host/cloud/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerInvestSkill } from './host/skill.ts';
@@ -395,6 +396,11 @@ export interface InvestHandlerExtras {
    * 自选存储」与「没这条路由」是两件事。
    */
   watchlist?: WatchlistHostService;
+  /**
+   * 云端布局。v1 没有实现，缺席时 `/charts/explore` 如实回 503 —— 与
+   * `workspace.explore` 那句「需要云端服务（未接入）」是同一件事的两面。
+   */
+  cloud?: () => CloudProvider | undefined;
   /** 服务端解析自选作用域(工作区来自会话 cwd;全局来自固定目录)。 */
   watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
 }
@@ -1090,6 +1096,30 @@ export function createInvestHandler(
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
         return;
       }
+      if (route === '/charts/explore') {
+        if (method !== 'GET' && method !== 'HEAD') {
+          sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+          return;
+        }
+        const cloud = extras?.cloud?.();
+        if (cloud === undefined) {
+          sendJson(res, 503, {
+            code: 'not-implemented',
+            message: '探索布局需要云端服务（未接入）。',
+          });
+          return;
+        }
+        try {
+          const layouts = await cloud.versions([]);
+          // 只投影公开元数据：文档本体要等用户点「导入」时再取。
+          sendJson(res, 200, {
+            layouts: layouts.map(({ id, version, updatedAt }) => ({ id, version, updatedAt })),
+          });
+        } catch (error) {
+          sendJson(res, 502, { code: 'upstream-error', message: `云端不可用:${describeError(error)}` });
+        }
+        return;
+      }
       if (route === '/charts/active') {
         if (method === 'PUT' && bodyPromise !== undefined) {
           return setActiveChart(req, res, charts, extras, bodyPromise);
@@ -1203,6 +1233,7 @@ export function createInvestHandler(
           `PATCH ${ROUTE_PREFIX}/charts/:slug`,
           `DELETE ${ROUTE_PREFIX}/charts/:slug`,
           `PUT ${ROUTE_PREFIX}/charts/active`,
+          `GET ${ROUTE_PREFIX}/charts/explore`,
           `GET ${ROUTE_PREFIX}/settings`,
           `PUT ${ROUTE_PREFIX}/settings`,
           `GET ${ROUTE_PREFIX}/watchlist`,
