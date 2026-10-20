@@ -403,6 +403,17 @@ describe('trading routes', () => {
     await expect(call('/trading/risk-policies', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
 
+  it('lists risk policy labels', async () => {
+    runtime.riskPolicies.register({
+      id: 'deny:test', version: '2', label: 'Test policy',
+      evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }),
+    });
+    const labeled = await call('/trading/risk-policies');
+    expect(labeled.body).toMatchObject({
+      policies: expect.arrayContaining([{ id: 'deny:test', version: '2', label: 'Test policy' }]),
+    });
+  });
+
   it('summarizes runs by id', async () => {
     await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } });

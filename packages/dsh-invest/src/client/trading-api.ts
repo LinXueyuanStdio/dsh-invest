@@ -51,6 +51,13 @@ export interface UpdateAccountInput {
   readonly baseRevision: number;
 }
 
+/** 风控策略的可读快照；`label` 缺省时界面退回 id。 */
+export interface RiskPolicyInfo {
+  readonly id: string;
+  readonly version?: string;
+  readonly label?: string;
+}
+
 /** 创建 Strategy 的入参(description/tags/sourceIds 由 Task 5 的 schema 落盘)。 */
 export interface CreateStrategyInput {
   readonly id: string;
@@ -235,7 +242,7 @@ export interface TradingApi {
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
   resolveUnknown(runId: string, clientOrderId: string): Promise<void>;
-  listRiskPolicies(): Promise<readonly { id: string; version?: string }[]>;
+  listRiskPolicies(): Promise<readonly RiskPolicyInfo[]>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createStrategy(input: CreateStrategyInput): Promise<unknown>;
   /** 删除一个还没有 Run 的 Strategy;创建向导的回滚入口。旧 host 没有这条路由。 */
@@ -631,7 +638,16 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async listRiskPolicies() {
       const body = await request('/risk-policies');
       const policies = Array.isArray(body['policies']) ? body['policies'] : [];
-      return policies.filter((entry): entry is { id: string; version?: string } => typeof entry === 'object' && entry !== null && typeof (entry as { id?: unknown }).id === 'string');
+      return policies.flatMap((entry): RiskPolicyInfo[] => {
+        if (typeof entry !== 'object' || entry === null) return [];
+        const value = entry as Record<string, unknown>;
+        if (typeof value['id'] !== 'string' || value['id'] === '') return [];
+        return [{
+          id: value['id'],
+          ...(typeof value['version'] === 'string' ? { version: value['version'] } : {}),
+          ...(typeof value['label'] === 'string' ? { label: value['label'] } : {}),
+        }];
+      });
     },
 
     async egressIp() {
