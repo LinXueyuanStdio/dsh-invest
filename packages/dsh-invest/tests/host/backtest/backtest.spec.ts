@@ -1116,6 +1116,25 @@ describe('经 apply 注册的宿主动作', () => {
     }
   });
 
+  test('回测引擎的清单与成本估算也是动作', async () => {
+    const captured = captureApply();
+    apply(captured.ctx);
+    const tool = captured.tools[0];
+    if (tool === undefined) throw new Error('invest_action 没有注册');
+
+    const listed = (await tool.execute({ name: 'backtest.engines' })) as ActionResult;
+    if (!listed.ok) throw new Error(listed.message);
+    const engines = listed.result as Array<{ id: string; sources: string[] }>;
+    expect(engines.find((engine) => engine.id === 'builtin:simple')).toMatchObject({ sources: ['BINANCE', 'BINANCE_TESTNET'] });
+
+    const estimated = (await tool.execute({ name: 'backtest.estimate', args: { sources: ['BINANCE'] } })) as ActionResult;
+    expect(estimated).toMatchObject({ ok: true, result: { engine: { id: 'builtin:simple' }, estimate: { feeBps: 10 } } });
+
+    // 没有引擎覆盖这组数据源时是一句可读的失败，不是空对象。
+    const missing = (await tool.execute({ name: 'backtest.estimate', args: { sources: ['NOPE'] } })) as ActionResult;
+    expect(missing).toMatchObject({ ok: false, code: 'script-error' });
+  });
+
   test('动作元数据:side=host、mutable、args 声明 name/chart/from/to', async () => {
     const captured = captureApply();
     apply(captured.ctx);

@@ -23,6 +23,7 @@ import {
   type SignalKind,
   type SignalSeverity,
 } from '../../shared/trading/index.ts';
+import { probeEgressIp } from './egress.ts';
 import type { TradingRuntime } from './runtime.ts';
 import type { SecretValues } from './secret-store.ts';
 
@@ -98,6 +99,8 @@ export type ApprovalBroker = (
 /** 注册选项。 */
 export interface TradingActionOptions {
   readonly approve?: ApprovalBroker;
+  /** 出口 IP 探测用的出站实现（测试注入；缺省全局 fetch）。 */
+  readonly fetchImpl?: typeof fetch;
 }
 
 /** 注册结果：撤销全部动作。 */
@@ -419,6 +422,21 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).listTriggers((args as { runId?: string }).runId),
   });
   add({
+    name: 'trigger.states', side: 'host', title: '读触发器的已触发状态', idempotency: 'pure',
+    args: { type: 'object', properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listTriggerStates((args as { runId?: string }).runId),
+  });
+  add({
+    name: 'network.egress_ip', side: 'host', title: '探测宿主出口 IP（填交易所白名单用）', idempotency: 'pure',
+    args: { type: 'object' },
+    run: async () => {
+      // 探测地址写死在 egress.ts 里：这个能力不能被参数化成「替我访问任意 URL」。
+      const found = await probeEgressIp(options.fetchImpl ?? fetch);
+      if (found === undefined) throw new Error('egress-ip-unavailable: 无法探测当前出口 IP');
+      return { ip: found.ip, source: found.source, at: Date.now() };
+    },
+  });
+  add({
     name: 'trigger.observe', side: 'host', title: '喂一次价格观察', idempotency: 'mutable',
     args: { type: 'object', required: ['instrumentId', 'price'], properties: { instrumentId: { type: 'string' }, price: { type: 'number' }, at: { type: 'number' } } },
     run: async (args, context) => {
@@ -546,8 +564,17 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'executor.list', side: 'host', title: '列出已注册执行器', idempotency: 'pure', args: { type: 'object' },
-    run: async (_args, context) => (await runtime(context)).executors.list().map((executor) => executor.id),
+    name: 'executor.list', side: 'host', title: '列出已注册执行器（含模式与凭据字段）', idempotency: 'pure', args: { type: 'object' },
+    /*
+     * 只回 id 的话，agent 建 testnet/live 账户时不知道要问用户哪几个字段 ——
+     * `credentialFields` 是执行器自己声明的，界面照它渲染，agent 也只能照它问。
+     */
+    run: async (_args, context) => (await runtime(context)).executors.list().map((executor) => ({
+      id: executor.id,
+      modes: [...executor.modes],
+      orderTypes: [...(executor.orderTypes ?? ['limit'])],
+      ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
+    })),
   });
   add({
     name: 'risk.list', side: 'host', title: '列出已注册风险策略', idempotency: 'pure', args: { type: 'object' },

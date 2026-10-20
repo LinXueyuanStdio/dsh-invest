@@ -55,7 +55,7 @@ import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
-import type { CloudProvider } from './host/cloud/index.ts';
+import { CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerInvestSkill } from './host/skill.ts';
@@ -1105,7 +1105,7 @@ export function createInvestHandler(
         if (cloud === undefined) {
           sendJson(res, 503, {
             code: 'not-implemented',
-            message: '探索布局需要云端服务（未接入）。',
+            message: CLOUD_UNAVAILABLE,
           });
           return;
         }
@@ -1568,8 +1568,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const activeDocuments = async (hints: WorkspaceHints = {}): Promise<DocumentStore | undefined> => {
     const store = chartsStoreFor(await resolveWorkspace.resolve(hints));
     const list = await store.list();
-    const slug = list.active ?? list.charts[0]?.slug;
-    return slug === undefined ? undefined : store.open(slug);
+    // ensure() 保证至少有一张图；这条不变式由 store 自己的用例钉住。
+    const slug = list.active ?? list.charts[0]!.slug;
+    return store.open(slug);
   };
   /*
    * 设置/行情/更新检查共用一个运行时:三者都必须落在**同一个工作区根**上,
@@ -1628,7 +1629,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     return backtest;
   };
-  ctx.effect(() => hostActions.register({
+  /*
+   * 三条回测动作共用一个 effect：它们一起被注册、也一起被撤掉。
+   * 拆成三条会让清理链的长度随「加了几个动作」变化，而清理链的顺序是被测试钉住的。
+   */
+  ctx.effect(() => {
+    const disposers = [
+      hostActions.register({
     name: 'backtest.run',
     side: 'host',
     title: '在工作区文件上跑一次回测,写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图）',
@@ -1647,7 +1654,40 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     run: async (args, context) => backtestFor(
       await resolveWorkspace.resolve({ cwd: context?.cwd }),
     ).run(args),
-  }), 'dsh-invest: backtest');
+      }),
+      /*
+       * 回测引擎的「看」与「估」也在动作面里：界面能选引擎、看费用/滑点估算，
+       * agent 要建回测 Run 时同样得知道谁覆盖这组数据源、这套成本是多少。
+       */
+      hostActions.register({
+        name: 'backtest.engines',
+        side: 'host',
+        title: '列出已注册的回测引擎（含它们覆盖的数据源）',
+        args: { type: 'object' },
+        idempotency: 'pure',
+        run: async () => backtestEngines.list(),
+      }),
+      hostActions.register({
+        name: 'backtest.estimate',
+        side: 'host',
+        title: '估算一组数据源的回测成本（费用/滑点）',
+        args: {
+          type: 'object', required: ['sources'],
+          properties: { sources: { type: 'array', minItems: 1, items: { type: 'string' } } },
+        },
+        idempotency: 'pure',
+        run: async (args) => {
+          const sources = (args as { sources: string[] }).sources;
+          // 与 `/backtest/run` 同一个「谁覆盖这组数据源」的答案：两处各自挑引擎，
+          // 界面上看到的成本就可能不是这次回测实际会用的那一套。
+          const engine = backtestEngines.find(sources);
+          if (engine === undefined) throw new Error('engine-not-found: 没有引擎覆盖这组数据源');
+          return { engine: engine.info, estimate: await engine.estimate({ sources }) };
+        },
+      }),
+    ];
+    return () => { for (const dispose of disposers) dispose(); };
+  }, 'dsh-invest: backtest');
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {
       const webServer = injected.get('webServer') as WebServerLike | undefined;
