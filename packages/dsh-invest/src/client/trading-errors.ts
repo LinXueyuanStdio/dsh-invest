@@ -37,6 +37,7 @@ export const ERROR_KEYS: Record<string, string> = {
   'max-drawdown': 'trading.error.maxDrawdown',
   'consecutive-losses': 'trading.error.consecutiveLosses',
   'symbol-not-allowed': 'trading.error.symbolNotAllowed',
+  'risk-policy-missing': 'trading.error.riskPolicyMissing',
 };
 
 /**
