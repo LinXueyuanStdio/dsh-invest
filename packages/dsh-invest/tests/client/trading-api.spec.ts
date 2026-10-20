@@ -223,6 +223,19 @@ it('posts account/portfolio/run and reads the run back', async () => {
     await expect(empty.api.decideApproval('ap', 'rejected')).rejects.toThrow('缺 approval');
   });
 
+  it('posts, lists and cancels protective orders', async () => {
+    const order = { id: 'p1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above', clientOrderId: 'c1', createdAt: 1, status: 'armed' };
+    const { api, calls } = apiWith({ order, orders: [order], cancelled: true });
+    await expect(api.addProtectiveOrder({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above' })).resolves.toMatchObject({ id: 'p1' });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ side: 'sell', direction: 'above' });
+    await expect(api.listProtectiveOrders('r1')).resolves.toHaveLength(1);
+    expect(calls[1]?.url).toBe('/dsh-invest/trading/protective-orders?runId=r1');
+    await expect(api.cancelProtectiveOrder('p1')).resolves.toBe(true);
+    expect(calls[2]?.init?.method).toBe('DELETE');
+    const bad = apiWith({ order: { id: 1 } }).api;
+    await expect(bad.addProtectiveOrder({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above' })).rejects.toThrow('保护单响应形状不符');
+  });
+
   it('lists and decides approvals', async () => {
     const list = apiWith({ approvals: [{ id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: 1 }] });
     const executors = apiWith({ executors: [

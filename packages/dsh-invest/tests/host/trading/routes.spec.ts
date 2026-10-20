@@ -710,4 +710,25 @@ describe('trading routes', () => {
     expect(replayed).toMatchObject({ status: 409, body: { code: 'approval-mismatch' } });
   });
 
+  it('arms, lists and cancels a protective order', async () => {
+    await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
+    await call('/trading/portfolios', { method: 'POST', body: { id: 'pf-protect', name: '保护', slug: 'protect', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf-protect', accountId: 'a1', name: 'Protect', slug: 'protect', sessionId: 's1' } });
+    const runId = created.body.run.id as string;
+    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
+    await call('/trading/portfolios/pf-protect/attach', { method: 'POST', body: { sessionId: 's1' } });
+    await call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.5, limitPrice: 100 }, headers: { 'x-dsh-invest-session': 's1' } });
+
+    const body = { runId, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above', ocoGroup: 'g1' };
+    await expect(call('/trading/protective-orders', { method: 'POST', body })).resolves.toMatchObject({ status: 403, body: { code: 'not-operator' } });
+    const armed = await call('/trading/protective-orders', { method: 'POST', body, headers: { 'x-dsh-invest-session': 's1' } });
+    expect(armed).toMatchObject({ status: 200, body: { order: { status: 'armed', qty: 0.5 } } });
+    const id = armed.body.order.id as string;
+    await expect(call(`/trading/protective-orders?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { orders: [{ id }] } });
+    await expect(call(`/trading/protective-orders/${id}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/protective-orders/${id}`, { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { cancelled: true } });
+    await expect(call('/trading/protective-orders', { method: 'POST', body: { ...body, qty: 0.6 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 400, body: { code: 'protective-qty-exceeds-position' } });
+    await expect(call('/trading/protective-orders/missing', { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 404 });
+  });
+
 });
