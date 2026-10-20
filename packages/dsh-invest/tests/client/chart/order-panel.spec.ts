@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  barCloseFrom,
   defaultAccountFor,
   instrumentOfSymbol,
   manualPortfolioSlug,
@@ -1479,4 +1480,14 @@ it('disables market when the executor advertises only limit', async () => {
   document.body.append(body);
   await settle();
   expect((body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('barCloseFrom 用 resolve 后的键读最后一根收盘价', () => {
+  const resolve = (symbol: string) => symbol === 'BTCUSDT' ? { provider: 'binance', ticker: 'BTCUSDT' } : null;
+  const read = (key: string) => key === 'binance|BTCUSDT|60' ? [{ close: 1 }, { close: 2 }] : undefined;
+  expect(barCloseFrom(resolve, 'BTCUSDT', '60', read)).toBe(2);
+  expect(barCloseFrom(resolve, 'ETHUSDT', '60', read)).toBeUndefined();
+  expect(barCloseFrom(undefined, 'BTCUSDT', '60', read)).toBeUndefined();
+  expect(barCloseFrom(resolve, '', '60', read)).toBeUndefined();
+  expect(barCloseFrom(resolve, 'BTCUSDT', '60', () => [{ close: 0 }])).toBeUndefined();
 });
