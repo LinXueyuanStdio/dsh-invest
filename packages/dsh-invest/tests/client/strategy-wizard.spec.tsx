@@ -680,6 +680,22 @@ describe('StrategyWizard', () => {
     expect(document.body.textContent).toContain('gone:test');
   });
 
+  test('clears template policy ids when the list read fails', async () => {
+    const template = {
+      id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      strategy: { id: 'tpl1', slug: 'template', name: 'Template', riskPolicyIds: ['gone:test'], createdAt: 1, updatedAt: 1 },
+    } as unknown as StrategyView;
+    const stubApi = stub({ listRiskPolicies: async () => { throw new Error('boom'); } });
+    await reachRiskStep(stubApi.api, { templates: [template], mode: 'template', templateId: 'tpl1' });
+    expect(bodyQuery('[data-testid="wizard-policies-error"]')?.textContent).toContain('boom');
+    expect(bodyQuery('[data-testid="wizard-policies-dropped"]')?.textContent).toContain('trading.wizard.risk.policiesDropped');
+    await click('[data-testid="wizard-next"]');
+    await click('[data-testid="wizard-create"]');
+    await flush(() => {});
+    // 读不到列表时不把模板里的 id 发给 host:否则只会换来一次 risk-policy-missing。
+    expect(stubApi.createStrategy.mock.calls[0]?.[0]).not.toHaveProperty('riskPolicyIds');
+  });
+
   test('drops a template policy when the list arrives after the template', async () => {
     let release: (items: readonly RiskPolicyInfo[]) => void = () => {};
     const template = {

@@ -240,6 +240,18 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     setDroppedPolicies(removed);
   }, [policies]);
 
+  /*
+   * 列表失败/不可用时,不能把模板带来的 id 留在 payload 里:那只会换来一次
+   * risk-policy-missing,而错误态又没有可取消的 checkbox。清掉并明说。
+   */
+  useEffect(() => {
+    if (policies.kind !== 'error' && policies.kind !== 'unsupported') return;
+    const current = selectedRef.current;
+    if (current.length === 0) return;
+    setRiskPolicyIds([]);
+    setDroppedPolicies((dropped) => [...new Set([...dropped, ...current])]);
+  }, [policies]);
+
   /** 只要用户动过任何一步就当作有内容:关闭前问一次,避免误点丢掉一整页输入。 */
   const dirty = step > 1 || choice !== undefined || prompt.trim() !== '' || name.trim() !== ''
     || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0 || riskPolicyIds.length > 0;
@@ -273,10 +285,14 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
       const available = new Set(policies.items.map((policy) => policy.id));
       setRiskPolicyIds(ids.filter((id) => available.has(id)));
       setDroppedPolicies(ids.filter((id) => !available.has(id)));
-    } else {
-      // 列表还没到时先留着;ready-effect 会做同样的过滤并说明。
+    } else if (policies.kind === 'loading') {
+      // 列表还没到时先留着;ready/error-effect 会做同样的过滤并说明。
       setRiskPolicyIds(ids);
       setDroppedPolicies([]);
+    } else {
+      // 已经读不到了:没有可取消的控件,不能把 id 留在 payload 里。
+      setRiskPolicyIds([]);
+      setDroppedPolicies(ids);
     }
     if (item.strategy.riskMode !== undefined) setRiskMode(item.strategy.riskMode);
     const limits = item.strategy.riskLimits;
