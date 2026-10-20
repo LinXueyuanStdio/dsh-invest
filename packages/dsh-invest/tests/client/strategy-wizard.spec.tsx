@@ -669,6 +669,32 @@ describe('StrategyWizard', () => {
     expect(stubApi.createStrategy.mock.calls[0]?.[0]).not.toHaveProperty('riskPolicyIds');
   });
 
+  test('shows the selected ids in the confirm summary before the list arrives', async () => {
+    const template = {
+      id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      strategy: { id: 'tpl1', slug: 'template', name: 'Template', riskPolicyIds: ['gone:test'], createdAt: 1, updatedAt: 1 },
+    } as unknown as StrategyView;
+    const stubApi = stub({ listRiskPolicies: () => new Promise(() => {}) });
+    await reachRiskStep(stubApi.api, { templates: [template], mode: 'template', templateId: 'tpl1' });
+    await click('[data-testid="wizard-next"]');
+    expect(document.body.textContent).toContain('gone:test');
+  });
+
+  test('drops a template policy when the list arrives after the template', async () => {
+    let release: (items: readonly RiskPolicyInfo[]) => void = () => {};
+    const template = {
+      id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      strategy: { id: 'tpl1', slug: 'template', name: 'Template', riskPolicyIds: ['gone:test'], createdAt: 1, updatedAt: 1 },
+    } as unknown as StrategyView;
+    const stubApi = stub({ listRiskPolicies: () => new Promise((done) => { release = done; }) });
+    await reachRiskStep(stubApi.api, { templates: [template], mode: 'template', templateId: 'tpl1' });
+    // 模板先选中,列表之后才到:过滤发生在 ready-effect 里。
+    expect(bodyQuery('[data-testid="wizard-policies-loading"]')).not.toBeNull();
+    await flush(() => { release([{ id: 'core:limits', version: '1' }]); });
+    expect(bodyQuery('[data-testid="wizard-policies-dropped"]')?.textContent).toContain('trading.wizard.risk.policiesDropped');
+    expect(bodyQuery('[data-testid="wizard-policy-gone:test"]')).toBeNull();
+  });
+
   test('drops a template policy that is no longer registered', async () => {
     const template = {
       id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],

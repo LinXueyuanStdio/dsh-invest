@@ -72,6 +72,10 @@ test.describe('US-8 创建策略向导', () => {
     await page.screenshot({ path: testInfo.outputPath('us8-3-bindings.png') });
     await wizard.getByTestId('wizard-next').click();
 
+    // 真实部署只注册了 core:limits:基线必须写明,且不能画成可选 checkbox。
+    await expect(wizard.getByTestId('wizard-policy-baseline')).toContainText(/core:limits|内置限额/i);
+    await expect(wizard.locator('[data-testid="wizard-policy-core:limits"]')).toHaveCount(0);
+
     // 第 4 步:风控模式与硬上限;默认 human-approval。
     await expect(wizard.getByTestId('wizard-risk-human')).toHaveAttribute('aria-checked', 'true');
     await expect(wizard.getByTestId('wizard-max-order')).toBeVisible();
