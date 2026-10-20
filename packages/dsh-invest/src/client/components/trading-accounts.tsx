@@ -333,7 +333,7 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
                 </label>
                 <label className="dsh-invest-trade-field"><span>{t('trading.account.executor')}</span>
                   <select aria-label={t('trading.account.executor')} value={executorId} onChange={(event) => { setExecutorId(event.target.value); setCredentials({}); }}>
-                    {executors.filter((item) => item.modes.includes(mode)).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+                    {executors.filter((item) => item.modes.includes(mode)).map((item) => <option key={item.id} value={item.id}>{providerName(t, item.id)}</option>)}
                   </select>
                 </label>
                 <label className="dsh-invest-trade-field"><span>{t('trading.account.riskMode')}</span>

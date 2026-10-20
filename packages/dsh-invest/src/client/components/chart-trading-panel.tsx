@@ -13,6 +13,7 @@ import { Bitcoin, ChevronDown, ChevronUp, RefreshCw, SettingsIcon } from 'lucide
 import type { AccountSummary, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
+import { formatMoney, formatSignedMoney, pnlTone } from '../trading-format.ts';
 
 type PanelTab = 'balance' | 'positions' | 'orders' | 'algos' | 'trades' | 'orderHistory' | 'portfolios';
 
@@ -45,6 +46,61 @@ function obj(value: unknown): Record<string, unknown> {
 function field(value: unknown, key: string): string {
   const raw = obj(value)[key];
   return typeof raw === 'string' ? raw : '';
+}
+
+/** 数量:不分组、不带货币、最多 8 位小数(与持仓表同一套口径)。 */
+function quantity(value: number): string {
+  return Number.isFinite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 8, useGrouping: false }) : '—';
+}
+
+/** 订单方向 → 字典;未知值原样保留。 */
+function sideLabel(t: Translate, side: string): string {
+  // 交易所回的是大写(BUY/SELL),Run 的 journal 是小写:两边都要读成同一个词。
+  const value = side.toLowerCase();
+  if (value === 'buy') return t('trading.order.buy');
+  if (value === 'sell') return t('trading.order.sell');
+  return side === '' ? '—' : side;
+}
+
+/** 已知的订单状态 → 字典 key;未知值原样保留,不悄悄说成 open。 */
+const ORDER_STATUS_KEYS: Readonly<Record<string, string>> = {
+  open: 'chart.trading.orderStatus.open',
+  filled: 'chart.trading.orderStatus.filled',
+  canceled: 'chart.trading.orderStatus.canceled',
+  cancelled: 'chart.trading.orderStatus.cancelled',
+  expired: 'chart.trading.orderStatus.expired',
+  rejected: 'chart.trading.orderStatus.rejected',
+};
+
+/** 协议里的订单状态 → 字典。 */
+function orderStatusLabel(t: Translate, status: string): string {
+  if (status === '') return '—';
+  const key = ORDER_STATUS_KEYS[status.toLowerCase()];
+  return key === undefined ? status : t(key);
+}
+
+/** 触发器方向 → 字典;未知值原样保留。 */
+function directionLabel(t: Translate, direction: string | undefined): string {
+  if (direction === undefined || direction === '') return '—';
+  if (direction === 'above') return t('trading.trigger.direction.above');
+  if (direction === 'below') return t('trading.trigger.direction.below');
+  return direction;
+}
+
+/** 协议里的触发器 kind → 字典;未知值原样保留。 */
+function triggerKindLabel(t: Translate, kind: string): string {
+  if (kind === 'price.cross') return t('trading.trigger.kind.priceCross');
+  if (kind === 'pct.change') return t('trading.trigger.kind.pctChange');
+  return kind;
+}
+
+/** journal 记录类型 → 日志的六档(与 Run 页同一套字典)。 */
+function recordKindLabel(t: Translate, type: string): string {
+  if (type === 'fill' || type === 'order.fill') return t('trading.feed.type.fill');
+  if (type.startsWith('approval')) return t('trading.feed.type.approval');
+  if (type === 'signal' || type.startsWith('risk')) return t('trading.feed.type.risk');
+  if (type === 'intent' || type.startsWith('order')) return t('trading.feed.type.order');
+  return t('trading.feed.type.run');
 }
 
 /** 一行空的提示。 */
@@ -152,10 +208,10 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
     if (tab === 'balance') {
       return (
         <dl className="dsh-invest-chart-trading-metrics">
-          <div><dt>{t('trading.account.cash')}</dt><dd>{summary?.cash.toFixed(2) ?? '—'}</dd></div>
-          <div><dt>{t('trading.account.equity')}</dt><dd>{summary?.equity.toFixed(2) ?? '—'}</dd></div>
-          <div><dt>{t('trading.account.pnl')}</dt><dd>{summary?.pnl.toFixed(2) ?? '—'}</dd></div>
-          <div><dt>{t('trading.account.dayPnl')}</dt><dd>{summary?.dayPnl.toFixed(2) ?? '—'}</dd></div>
+          <div><dt>{t('trading.account.cash')}</dt><dd>{formatMoney(summary?.cash)}</dd></div>
+          <div><dt>{t('trading.account.equity')}</dt><dd>{formatMoney(summary?.equity)}</dd></div>
+          <div><dt>{t('trading.account.pnl')}</dt><dd data-tone={pnlTone(summary?.pnl ?? Number.NaN)}>{summary === undefined ? '—' : formatSignedMoney(summary.pnl)}</dd></div>
+          <div><dt>{t('trading.account.dayPnl')}</dt><dd data-tone={pnlTone(summary?.dayPnl ?? Number.NaN)}>{summary === undefined ? '—' : formatSignedMoney(summary.dayPnl)}</dd></div>
         </dl>
       );
     }
@@ -166,7 +222,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
           <thead><tr><th>{t('trading.order.instrument')}</th><th>{t('trading.qty')}</th><th>{t('trading.avgPrice')}</th><th>{t('trading.markPrice')}</th><th>{t('trading.notional')}</th></tr></thead>
           <tbody>{positions.map((position) => (
             <tr key={position.instrumentId}>
-              <td>{position.instrumentId}</td><td>{position.qty}</td><td>{position.avgPrice}</td><td>{position.markPrice}</td><td>{position.notional.toFixed(2)}</td>
+              <td>{position.instrumentId}</td><td>{quantity(position.qty)}</td><td>{formatMoney(position.avgPrice)}</td><td>{formatMoney(position.markPrice)}</td><td>{formatMoney(position.notional)}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -179,7 +235,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
         <table className="dsh-invest-chart-trading-table">
           <thead><tr><th>{t('chart.trading.column.id')}</th><th>{t('trading.instrument')}</th><th>{t('trading.side')}</th><th>{t('trading.run.status')}</th></tr></thead>
           <tbody>{orders.map((order, index) => (
-            <tr key={`${field(order, 'id') || index}`}><td>{field(order, 'id') || '—'}</td><td>{field(order, 'symbol') || field(order, 'instrumentId') || '—'}</td><td>{field(order, 'side') || '—'}</td><td>{field(order, 'status') || '—'}</td></tr>
+            <tr key={`${field(order, 'id') || index}`}><td>{field(order, 'id') || '—'}</td><td>{field(order, 'symbol') || field(order, 'instrumentId') || '—'}</td><td>{sideLabel(t, field(order, 'side'))}</td><td>{orderStatusLabel(t, field(order, 'status'))}</td></tr>
           ))}</tbody>
         </table>
       );
@@ -191,7 +247,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
         <table className="dsh-invest-chart-trading-table">
           <thead><tr><th>{t('trading.trigger.kind')}</th><th>{t('trading.order.instrument')}</th><th>{t('trading.trigger.threshold')}</th><th>{t('trading.trigger.direction')}</th></tr></thead>
           <tbody>{triggers.map((trigger) => (
-            <tr key={trigger.id}><td>{trigger.kind}</td><td>{trigger.instrumentId}</td><td>{trigger.threshold}</td><td>{trigger.direction ?? '—'}</td></tr>
+            <tr key={trigger.id}><td>{triggerKindLabel(t, trigger.kind)}</td><td>{trigger.instrumentId}</td><td>{trigger.threshold}</td><td>{directionLabel(t, trigger.direction)}</td></tr>
           ))}</tbody>
         </table>
       );
@@ -203,7 +259,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
           <thead><tr><th>{t('chart.trading.tab.portfolios')}</th><th>{t('trading.strategies.name')}</th><th>{t('trading.strategies.accounts')}</th><th>{t('trading.runs.session')}</th></tr></thead>
           <tbody>{portfolios.map((portfolio) => (
             <tr key={portfolio.id}>
-              <td>{portfolio.name}</td><td>{portfolio.slug}</td><td>{portfolio.accountIds.length}</td><td>{portfolio.attachedSessionId === undefined ? '—' : portfolio.attachedSessionId.slice(0, 8)}</td>
+              <td>{portfolio.name}</td><td>{portfolio.slug}</td><td>{portfolio.accountIds.length}</td><td>{portfolio.attachedSessionId === undefined ? '—' : t('trading.session.attached')}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -219,7 +275,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
           const fill = obj(record['fill']);
           return (
             <tr key={`${String(record['type'])}-${index}`}>
-              <td>{String(record['type'])}</td>
+              <td>{recordKindLabel(t, String(record['type']))}</td>
               <td>{String(fill['clientOrderId'] ?? intent['clientOrderId'] ?? record['clientOrderId'] ?? '—')}</td>
               <td>{String(intent['instrumentId'] ?? fill['instrumentId'] ?? '—')}</td>
             </tr>

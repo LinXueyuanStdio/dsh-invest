@@ -83,7 +83,8 @@ describe('ChartTradingPanel', () => {
     });
     const { view } = render(api);
     await flush(() => {});
-    expect(view.text()).toContain('1000.00');
+    expect(view.text()).toContain('$1,000.00');
+    expect(view.text()).toContain('+$2.00');
     const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
     await flush(() => { tabs('positions').click(); });
     expect(view.text()).toContain('BTC/USDT');
@@ -93,11 +94,11 @@ describe('ChartTradingPanel', () => {
     const orderRows = view.queryAll('.dsh-invest-chart-trading-table tbody tr');
     expect(orderRows[1]?.querySelectorAll('td')[3]?.textContent).toBe('—');
     await flush(() => { tabs('algos').click(); });
-    expect(view.text()).toContain('price.cross');
+    expect(view.text()).toContain('trading.trigger.kind.priceCross');
     await flush(() => { tabs('trades').click(); });
-    expect(view.text()).toContain('intent');
+    expect(view.text()).toContain('trading.feed.type.order');
     await flush(() => { tabs('orderHistory').click(); });
-    expect(view.text()).toContain('fill');
+    expect(view.text()).toContain('trading.feed.type.fill');
     await flush(() => { tabs('portfolios').click(); });
     expect(view.text()).toContain('Main');
     const select = view.query('select[aria-label="chart.trading.account"]') as HTMLSelectElement;
@@ -110,6 +111,58 @@ describe('ChartTradingPanel', () => {
     expect(view.text()).toContain('Paper 2');
     await flush(() => { (view.query('button[aria-label="chart.trading.refresh"]') as HTMLButtonElement).click(); });
     await flush(() => {});
+    view.unmount();
+  });
+
+  test('order side/status and trigger kind/direction come from the dictionary', async () => {
+    const api = fakeApi({
+      state: state([account('a1', 'Paper')]),
+      orders: [{ id: 'o1', symbol: 'BTCUSDT', side: 'buy', status: 'open' }],
+      triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'below' }],
+      records: [{ type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } }],
+    });
+    const { view } = render(api);
+    await flush(() => {});
+    const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
+    await flush(() => { tabs('orders').click(); });
+    expect(view.text()).toContain('trading.order.buy');
+    expect(view.text()).toContain('chart.trading.orderStatus.open');
+    await flush(() => { tabs('algos').click(); });
+    expect(view.text()).toContain('trading.trigger.kind.priceCross');
+    expect(view.text()).toContain('trading.trigger.direction.below');
+    view.unmount();
+  });
+
+  test('unknown protocol values stay raw instead of being guessed', async () => {
+    const api = fakeApi({
+      state: state([account('a1', 'Paper')]),
+      orders: [{ id: 'o1', symbol: 'BTCUSDT', side: 'hedge', status: 'mystery' }],
+      triggers: [
+        { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'pct.change', threshold: 5, direction: 'sideways' },
+        { id: 't2', runId: 'r1', instrumentId: 'ETH/USDT', kind: 'exotic', threshold: 1 },
+      ],
+      records: [
+        { type: 'approval.pending', approval: {} },
+        { type: 'risk.limit', signal: {} },
+        { type: 'signal', signal: {} },
+        { type: 'run.created' },
+      ],
+    });
+    const { view } = render(api);
+    await flush(() => {});
+    const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
+    await flush(() => { tabs('orders').click(); });
+    // 未知的 side/status 原样保留,不悄悄说成 buy/open。
+    expect(view.text()).toContain('hedge');
+    expect(view.text()).toContain('mystery');
+    await flush(() => { tabs('algos').click(); });
+    expect(view.text()).toContain('trading.trigger.kind.pctChange');
+    expect(view.text()).toContain('sideways');
+    expect(view.text()).toContain('exotic');
+    await flush(() => { tabs('trades').click(); });
+    expect(view.text()).toContain('trading.feed.type.approval');
+    expect(view.text()).toContain('trading.feed.type.risk');
+    expect(view.text()).toContain('trading.feed.type.run');
     view.unmount();
   });
 
@@ -162,9 +215,9 @@ describe('ChartTradingPanel', () => {
     await flush(() => { tabs('algos').click(); });
     expect(view.text()).toContain('trading.trigger.empty');
     await flush(() => { tabs('trades').click(); });
-    expect(view.text()).toContain('fill');
+    expect(view.text()).toContain('trading.feed.type.fill');
     await flush(() => { tabs('portfolios').click(); });
-    expect(view.text()).toContain('session-');
+    expect(view.text()).toContain('trading.session.attached');
     view.unmount();
 
     const emptyBase = state([account('a1', 'Paper')]);

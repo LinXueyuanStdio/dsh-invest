@@ -733,6 +733,12 @@ export const DICT_EN = {
   'chart.trading.column.id': 'ID',
   'chart.trading.column.type': 'Type',
   'chart.trading.column.order': 'Order',
+  'chart.trading.orderStatus.open': 'Open',
+  'chart.trading.orderStatus.filled': 'Filled',
+  'chart.trading.orderStatus.canceled': 'Canceled',
+  'chart.trading.orderStatus.cancelled': 'Cancelled',
+  'chart.trading.orderStatus.expired': 'Expired',
+  'chart.trading.orderStatus.rejected': 'Rejected',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
