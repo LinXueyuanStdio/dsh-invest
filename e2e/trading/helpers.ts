@@ -53,11 +53,21 @@ async function passModalGates(page: Page): Promise<void> {
 
 /** 打开右侧栏，并从指南里点「投资」；标签跟随界面语言（投资 / Invest）。 */
 async function openInvestTab(page: Page): Promise<void> {
-  const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
-  if (await openSidebar.isVisible().catch(() => false)) {
-    await openSidebar.click({ timeout: 8000 });
-    await page.waitForTimeout(900);
+  // API-key 引导可能在首屏之后才挂到 DOM 上,遮罩会拦住右侧栏点击。重试几次,
+  // 每次先把已经出现的启动门关掉。
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await passModalGates(page);
+    const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
+    if (!(await openSidebar.isVisible().catch(() => false))) {
+      await page.waitForTimeout(1000);
+      continue;
+    }
+    const clicked = await openSidebar.click({ timeout: 8000 }).then(() => true).catch(() => false);
+    if (clicked) break;
+    await page.waitForTimeout(1000);
   }
+  await page.waitForTimeout(900);
+  await passModalGates(page);
 
   // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
   const guide = page.locator('[data-sidebar-right-guide]');
