@@ -153,6 +153,30 @@ describe('backtest runs', () => {
     const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json');
     expect(checkpoint).toMatchObject({ kind: 'backtest', status: 'stopped' });
 
+    /*
+     * journal 里必须有和 result.trades 一一对应的 intent/fill:Run 页的 Trades/History
+     * 页签、策略列表与详情的成交数都读 transactions,只写聚合 metrics 会让它们显示 0。
+     */
+    const transactions = await runtime.readJournal(run.id, 'transactions');
+    expect(transactions.records.map((record) => record.type)).toEqual(['intent', 'fill', 'intent', 'fill']);
+    const intents = transactions.records.filter((record) => record.type === 'intent').map((record) => record['intent'] as Record<string, unknown>);
+    const fills = transactions.records.filter((record) => record.type === 'fill').map((record) => record['fill'] as Record<string, unknown>);
+    expect(intents.map((intent) => intent['clientOrderId'])).toEqual(['bt_1', 'bt_2']);
+    expect(fills.map((fill) => fill['clientOrderId'])).toEqual(['bt_1', 'bt_2']);
+    expect(fills[0]).toMatchObject({
+      side: RESULT.trades[0]!.side, qty: RESULT.trades[0]!.qty, price: RESULT.trades[0]!.price,
+      feeNotional: RESULT.trades[0]!.fee, at: RESULT.trades[0]!.time,
+    });
+    // 引擎结果没有 symbol/notional:宁可缺字段,也不编一个标的或金额出来。
+    expect(fills[0]).not.toHaveProperty('instrumentId');
+    expect(fills[0]).not.toHaveProperty('notional');
+
+    // 列表/详情读的聚合与 Run 页读的 metrics 必须给出同一批成交数。
+    const summaries = await runtime.summarizeRuns([run.id]);
+    expect(summaries[run.id]).toMatchObject({ orders: 2, trades: 2, pnl: 967.05 });
+    // 回测成交不是账户事实:账户聚合仍从 10,000 起算。
+    await expect(runtime.accountSummary('a1')).resolves.toMatchObject({ equity: 10_000 });
+
     // 「不启动」是硬要求:没有 startedAt/run.started,也没有订单门。
     const audit = await runtime.readJournal(run.id, 'audit');
     expect(audit.records.map((record) => record.type)).toEqual(['run.created']);
@@ -189,9 +213,35 @@ describe('backtest runs', () => {
     expect(report.status).toBe(200);
     expect(report.body.report.metrics.equity).toBeCloseTo(onDisk.metrics.equity, 6);
 
+    // 页签/列表读同一份 journal:订单 2、成交 2,和 report.metrics.trades 对齐。
+    const journal = await call(`/trading/runs/${created.body.run.id}/journal?kind=transactions&limit=50`);
+    expect(journal.status).toBe(200);
+    expect(journal.body.records.map((record: Record<string, unknown>) => record['type'])).toEqual(['intent', 'fill', 'intent', 'fill']);
+    const summaries = await call(`/trading/runs/summaries?ids=${created.body.run.id}`);
+    expect(summaries.status).toBe(200);
+    expect(summaries.body.summaries[created.body.run.id]).toMatchObject({ orders: 2, trades: onDisk.metrics.trades });
+
     // 同名的第二回测撞 slug;这不影响第一条。
     await expect(call('/trading/backtest/runs', { method: 'POST', backtestEngines: registry, body: RUN_BODY }))
       .resolves.toMatchObject({ status: 409, body: { code: 'slug-taken' } });
+  });
+
+  it('reserves a slug synchronously so concurrent backtests cannot collide', async () => {
+    await seed();
+    const create = () => runtime.createBacktestRun({ portfolioId: 'p1', accountId: 'a1', name: 'Same name', bars: BARS, result: RESULT });
+    const settled = await Promise.allSettled([create(), create()]);
+    const fulfilled = settled.filter((entry) => entry.status === 'fulfilled');
+    const rejected = settled.filter((entry) => entry.status === 'rejected') as PromiseRejectedResult[];
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(String(rejected[0]!.reason)).toContain('slug-taken');
+    expect(runtime.listRuns()).toHaveLength(1);
+
+    // 失败路径必须释放预留,否则这个 slug 会被一次校验失败永久占住。
+    await expect(runtime.createBacktestRun({ portfolioId: 'p1', accountId: 'missing', name: 'After failure', bars: BARS, result: RESULT })).rejects.toThrow('account-not-found');
+    const created = await runtime.createBacktestRun({ portfolioId: 'p1', accountId: 'a1', name: 'After failure', bars: BARS, result: RESULT });
+    expect(created.run.slug).toBe('after-failure');
+    expect(runtime.listRuns()).toHaveLength(2);
   });
 
   it('rejects malformed body, coverage and ownership mistakes', async () => {
@@ -239,5 +289,7 @@ describe('backtest runs', () => {
     await next.recover();
     expect(next.status(created.run.id)).toMatchObject({ kind: 'backtest', status: 'stopped' });
     expect(next.status('run_legacy')).toMatchObject({ kind: 'live', status: 'stopped' });
+    // 回测成交不能重放出 paper 持仓:账户仍是 10,000 现金、零仓位。
+    await expect(next.accountSummary('a1')).resolves.toMatchObject({ equity: 10_000, positionsValue: 0 });
   });
 });

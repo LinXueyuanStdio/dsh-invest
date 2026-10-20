@@ -86,6 +86,8 @@ interface RunSeed {
   readonly stoppedAt?: number;
   /** 缺省写空绩效(实盘 Run 的起点);回测用它写引擎结果。 */
   readonly resultOf?: (run: TradingRun, startingEquity: number) => Record<string, unknown>;
+  /** checkpoint 之前追加的 transactions;回测用它把成交写进 journal。 */
+  readonly recordTransactions?: (run: TradingRun) => Promise<void>;
 }
 
 /** 下单输入（runtime 补 account/run）。 */
@@ -327,7 +329,33 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const journals = new Map<string, RunJournal>();
   const gates = new Map<string, ReturnType<typeof createOrderGate>>();
   const paths = new Map<string, string>();
+  /*
+   * 已预留、还没落盘的 slug(按 portfolioId 分组)。`createRunWith` 在第一个 await
+   * 之前就把 slug 订下来:只查 `runs` 的话,两个并发请求会都读到"还没有这条 Run",
+   * 随后用同一个目录互相覆盖。
+   */
+  const pendingSlugs = new Map<string, Set<string>>();
   let recovered = false;
+
+  /**
+   * 同步预留一个 slug;返回释放函数(失败路径也必须调)。
+   * @param portfolioId - Portfolio id。
+   * @param slug - 本次要用的 Run slug。
+   * @returns 释放预留。
+   */
+  function reserveSlug(portfolioId: string, slug: string): () => void {
+    let pending = pendingSlugs.get(portfolioId);
+    if (pending === undefined) {
+      pending = new Set();
+      pendingSlugs.set(portfolioId, pending);
+    }
+    if (pending.has(slug)) throw new Error('slug-taken');
+    pending.add(slug);
+    return () => {
+      pending.delete(slug);
+      if (pending.size === 0) pendingSlugs.delete(portfolioId);
+    };
+  }
 
   function errorCodeOf(error: unknown): string | undefined {
     if (typeof error !== 'object' || error === null) return undefined;
@@ -463,6 +491,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     let acceptedOrders = 0;
     for (const run of runs.values()) {
       if (run.accountId !== account.id) continue;
+      /*
+       * 回测成交不是账户事实:算进当日成交额/订单数会白白吃掉 live 的风控额度,
+       * 算进持仓更会让 paper 账户凭空多出一笔仓位。
+       */
+      if (run.kind === 'backtest') continue;
       const transactions = await journalOf(run).read('transactions');
       for (const record of transactions.records) {
         const at = typeof record['at'] === 'number' ? record['at'] : 0;
@@ -566,6 +599,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       const fills: PaperFill[] = [];
       for (const run of runs.values()) {
+        // 回测成交只属于结果文件,不能重放成 paper 账户的真实持仓。
+        if (run.kind === 'backtest') continue;
         const transactions = await journalOf(run).read('transactions');
         for (const record of transactions.records) {
           if (record['type'] !== 'fill') continue;
@@ -615,54 +650,66 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    */
   async function createRunWith(input: CreateRunInput, seed: RunSeed): Promise<TradingRun> {
     const kind = input.kind ?? 'live';
-    const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);
-    const account = accountSnapshot.items.find((item) => item.id === input.accountId);
-    if (account === undefined) throw new Error('account-not-found');
-    const portfolio = portfolioSnapshot.items.find((item) => item.id === input.portfolioId);
-    if (portfolio === undefined) throw new Error('portfolio-not-found');
-    if (!portfolio.accountIds.includes(account.id)) throw new Error('account-not-in-portfolio');
-    if (kind === 'live') {
-      for (const run of runs.values()) {
-        if (run.accountId === account.id && run.status !== 'stopped') throw new Error('run-active');
-      }
-    }
+    /*
+     * slug 必须在第一个 await 之前订下来:先读 accounts/portfolios 再查重,两个并发
+     * 请求会同时通过检查,然后写同一个目录。预留失败要释放,否则一次校验失败会
+     * 把这个 slug 永久占住。
+     */
     const slug = input.slug ?? slugOf(input.name);
-    for (const run of runs.values()) {
-      if (run.portfolioId === portfolio.id && run.slug === slug) throw new Error('slug-taken');
+    const releaseSlug = reserveSlug(input.portfolioId, slug);
+    try {
+      const [accountSnapshot, portfolioSnapshot] = await Promise.all([accounts.read(), portfolios.read()]);
+      const account = accountSnapshot.items.find((item) => item.id === input.accountId);
+      if (account === undefined) throw new Error('account-not-found');
+      const portfolio = portfolioSnapshot.items.find((item) => item.id === input.portfolioId);
+      if (portfolio === undefined) throw new Error('portfolio-not-found');
+      if (!portfolio.accountIds.includes(account.id)) throw new Error('account-not-in-portfolio');
+      if (kind === 'live') {
+        for (const run of runs.values()) {
+          if (run.accountId === account.id && run.status !== 'stopped') throw new Error('run-active');
+        }
+      }
+      for (const run of runs.values()) {
+        if (run.portfolioId === portfolio.id && run.slug === slug) throw new Error('slug-taken');
+      }
+      const riskMode = input.riskMode ?? account.defaultRiskMode;
+      const parsed = parseRun({
+        id: `run_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+        slug,
+        name: input.name,
+        portfolioId: portfolio.id,
+        accountId: account.id,
+        kind,
+        executionMode: account.mode,
+        sessionId: input.sessionId ?? '',
+        status: seed.status,
+        riskMode,
+        riskPolicies: [{ id: 'core:limits', version: '1' }],
+        riskLimitsSnapshot: account.limits,
+        createdAt: now(),
+        ...(seed.stoppedAt === undefined ? {} : { stoppedAt: seed.stoppedAt }),
+        ...(input.dataProviderId === undefined ? {} : { dataProviderId: input.dataProviderId }),
+      });
+      if (!parsed.ok) throw new Error(parsed.message);
+      const run = parsed.value;
+      paths.set(run.id, `runs/${portfolio.slug}/${run.slug}`);
+      const journal = journalOf(run);
+      for (const name of ['events', 'transactions', 'positions', 'audit'] as const) {
+        await store.append(`${pathOf(run)}/${name}.jsonl`, '');
+      }
+      // journal 先写:result 与 checkpoint 一旦可见,里面的绩效和成交数就必须已经对得上。
+      if (seed.recordTransactions !== undefined) await seed.recordTransactions(run);
+      const startingEquity = account.balance ?? 10_000;
+      await journal.replaceSnapshot('result.json', seed.resultOf === undefined ? emptyResult(run, startingEquity) : seed.resultOf(run, startingEquity));
+      await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
+      await save(run, { events: 0, transactions: 0, positions: 0, audit: 0 });
+      await journal.append('audit', { type: 'run.created', runId: run.id, accountId: account.id });
+      await journal.log(`run.created run=${run.id} account=${account.id}`);
+      runs.set(run.id, run);
+      return run;
+    } finally {
+      releaseSlug();
     }
-    const riskMode = input.riskMode ?? account.defaultRiskMode;
-    const parsed = parseRun({
-      id: `run_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-      slug,
-      name: input.name,
-      portfolioId: portfolio.id,
-      accountId: account.id,
-      kind,
-      executionMode: account.mode,
-      sessionId: input.sessionId ?? '',
-      status: seed.status,
-      riskMode,
-      riskPolicies: [{ id: 'core:limits', version: '1' }],
-      riskLimitsSnapshot: account.limits,
-      createdAt: now(),
-      ...(seed.stoppedAt === undefined ? {} : { stoppedAt: seed.stoppedAt }),
-      ...(input.dataProviderId === undefined ? {} : { dataProviderId: input.dataProviderId }),
-    });
-    if (!parsed.ok) throw new Error(parsed.message);
-    const run = parsed.value;
-    paths.set(run.id, `runs/${portfolio.slug}/${run.slug}`);
-    const journal = journalOf(run);
-    for (const name of ['events', 'transactions', 'positions', 'audit'] as const) {
-      await store.append(`${pathOf(run)}/${name}.jsonl`, '');
-    }
-    const startingEquity = account.balance ?? 10_000;
-    await journal.replaceSnapshot('result.json', seed.resultOf === undefined ? emptyResult(run, startingEquity) : seed.resultOf(run, startingEquity));
-    await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
-    await save(run, { events: 0, transactions: 0, positions: 0, audit: 0 });
-    await journal.append('audit', { type: 'run.created', runId: run.id, accountId: account.id });
-    await journal.log(`run.created run=${run.id} account=${account.id}`);
-    runs.set(run.id, run);
-    return run;
   }
 
   return {
@@ -763,6 +810,45 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         stoppedAt: at,
         // 结果和 Run 一起落盘:先建后写会让「Run 已存在但没有绩效」成为一个可见状态。
         resultOf: (created) => backtestResultOf(created, result, bars, at),
+        /*
+         * `result.json` 的 trades 只是聚合数字;Run 页的 Trades/History 页签、策略列表
+         * 与详情的成交数读的都是 transactions journal。把同一批成交也写进去,四处
+         * 才是同一个答案。引擎结果不带订单 id,所以 clientOrderId 由序号决定;价格、
+         * 数量与费用逐字来自结果,不补不存在字段(notional/instrument 都不编)。
+         */
+        recordTransactions: async (created) => {
+          for (const [index, trade] of result.trades.entries()) {
+            const clientOrderId = `bt_${index + 1}`;
+            await journalOf(created).append('transactions', {
+              type: 'intent',
+              backtest: true,
+              intent: {
+                clientOrderId,
+                runId: created.id,
+                accountId: created.accountId,
+                side: trade.side,
+                qty: trade.qty,
+                basis: `backtest:${result.engineId}`,
+                type: 'limit',
+                limitPrice: trade.price,
+              },
+            });
+            await journalOf(created).append('transactions', {
+              type: 'fill',
+              backtest: true,
+              fill: {
+                clientOrderId,
+                runId: created.id,
+                accountId: created.accountId,
+                side: trade.side,
+                qty: trade.qty,
+                price: trade.price,
+                feeNotional: trade.fee,
+                at: trade.time,
+              },
+            });
+          }
+        },
       });
       return { run, result };
     },
