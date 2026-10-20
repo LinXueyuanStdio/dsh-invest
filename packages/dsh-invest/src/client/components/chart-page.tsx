@@ -54,7 +54,6 @@ import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 import { ChartTradingPanel } from './chart-trading-panel.tsx';
 import { LayoutDialog } from './layout-dialog.tsx';
-import { WorkspaceMenu, type SavedWorkspace } from './workspace-menu.tsx';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
 export interface ChartPageProps {
@@ -301,8 +300,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const layoutOpenRef = useRef(false);
   const [layoutPosition, setLayoutPosition] = useState<{ left: number; top: number } | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
-  const [workspaceOpen, setWorkspaceOpen] = useState(false);
-  const [savedWorkspaces, setSavedWorkspaces] = useState<Array<SavedWorkspace & { state: unknown }>>([]);
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo>({
     id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {},
   });
@@ -981,7 +978,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           top: box.bottom - host.top + 4,
         });
       }
-      setWorkspaceOpen(false);
       setLayoutOpen(true);
     };
     window.addEventListener(OPEN_LAYOUT_EVENT, open);
@@ -997,91 +993,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     return () => { window.removeEventListener(OPEN_TRADING_SETTINGS_EVENT, open); };
   }, []);
 
-  useEffect(() => {
-    if (!workspaceOpen) return;
-    let cancelled = false;
-    void (async () => {
-      const bridge = currentVelaExtensionsBridge();
-      /* v8 ignore next -- 工作区菜单在无 Vela 扩展桥的测试/轻量部署里也要能打开。 */
-      if (bridge === undefined) return;
-      try {
-        const state = await bridge.read();
-        if (cancelled) return;
-        setSavedWorkspaces((state.extensions.workspaceLayouts ?? []).map((entry) => ({
-          id: entry.id,
-          name: entry.name,
-          updatedAt: entry.updatedAt,
-          state: entry.state,
-        })));
-      } catch {
-        if (!cancelled) setSavedWorkspaces([]);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [workspaceOpen]);
-
-  const saveWorkspace = async (): Promise<void> => {
-    const state = controllerRef.current?.getWorkspaceState();
-    const bridge = currentVelaExtensionsBridge();
-    if (state === undefined || bridge === undefined) return;
-    const entry = {
-      id: `ws_${Date.now()}`,
-      name: t('workspace.defaultName', { count: savedWorkspaces.length + 1 }),
-      updatedAt: Date.now(),
-      state,
-    };
-    await bridge.update((current) => ({
-      ...current,
-      workspaceLayouts: [entry, ...(current.workspaceLayouts ?? [])],
-    }));
-    setSavedWorkspaces((current) => [entry, ...current]);
-  };
-
-  const publishWorkspace = async (): Promise<void> => {
-    const state = controllerRef.current?.getWorkspaceState();
-    if (state === undefined) return;
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(state, null, 2));
-      setNotice(t('workspace.published'));
-    } catch (error) {
-      setNotice(t('workspace.publishFailed', { message: describeError(error) }));
-    }
-  };
-
-  const deleteWorkspace = async (id: string): Promise<void> => {
-    const bridge = currentVelaExtensionsBridge();
-    if (bridge === undefined) return;
-    await bridge.update((current) => ({
-      ...current,
-      workspaceLayouts: (current.workspaceLayouts ?? []).filter((entry) => entry.id !== id),
-    }));
-    setSavedWorkspaces((current) => current.filter((entry) => entry.id !== id));
-  };
-
-  const applyWorkspace = (id: string): void => {
-    const entry = savedWorkspaces.find((item) => item.id === id);
-    if (entry === undefined) return;
-    controllerRef.current?.applyWorkspaceState(entry.state);
-    setWorkspaceOpen(false);
-  };
-
   const compact = settings?.general.compact === true;
 
   return (
     <div className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`} ref={rootRef}>
 
       <div className="dsh-invest-chart-header">
-        <button
-          type="button"
-          className="dsh-invest-chart-workspace"
-          onClick={() => { setWorkspaceOpen((open) => !open); setLayoutOpen(false); }}
-          aria-label={t('workspace.title')}
-          title={t('workspace.title')}
-        >
-          <FolderOpen size={14} strokeWidth={1.8} aria-hidden="true" />
-          <span>{t('workspace.name')}</span>
-          <ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />
-        </button>
         <div className="dsh-invest-chart-header-info">
           <span className="dsh-invest-chart-provider">
             {t('chart.toolbar.provider', { provider: hintProvider })}
@@ -1137,21 +1054,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
-      {workspaceOpen ? (
-        <WorkspaceMenu
-          t={t}
-          layouts={savedWorkspaces}
-          onNew={() => {
-            controllerRef.current?.setLayout('1');
-            setWorkspaceOpen(false);
-          }}
-          onSave={() => { void saveWorkspace(); }}
-          onPublish={() => { void publishWorkspace(); }}
-          onApply={applyWorkspace}
-          onDelete={(id) => { void deleteWorkspace(id); }}
-          onClose={() => { setWorkspaceOpen(false); }}
-        />
-      ) : null}
       {layoutOpen ? (
         <LayoutDialog
           t={t}
