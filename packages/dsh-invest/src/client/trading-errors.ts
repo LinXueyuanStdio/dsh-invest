@@ -28,6 +28,7 @@ export const ERROR_KEYS: Record<string, string> = {
   'approval-rejected': 'trading.error.approvalRejected',
   'slug-taken': 'trading.error.slugTaken',
   'account-not-in-portfolio': 'trading.error.accountNotInPortfolio',
+  'portfolio-has-runs': 'trading.error.portfolioHasRuns',
   'max-order-notional': 'trading.error.maxOrder',
   'max-daily-notional': 'trading.error.maxDailyNotional',
   'max-daily-orders': 'trading.error.maxDailyOrders',

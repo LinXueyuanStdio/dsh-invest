@@ -613,6 +613,32 @@ describe('trading runtime', () => {
     await expect(runtime.removeAccount('a1')).rejects.toThrow('position-open');
   });
 
+  it('removes an empty portfolio and audits it even when the strategy file is absent', async () => {
+    // seed 直接写集合存储:没有经过 createPortfolio,所以也没有默认 strategy.md。
+    await seed();
+    await expect(runtime.removePortfolio('pf1', 1)).resolves.toMatchObject({ revision: 2 });
+    expect((await runtime.portfolios.read()).items).toHaveLength(0);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'portfolio.removed')).toBe(true);
+    await expect(runtime.removePortfolio('pf1', 2)).rejects.toThrow('portfolio-not-found');
+  });
+
+  it('removes the strategy document with the portfolio and refuses portfolios with runs', async () => {
+    await seed();
+    await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+    await expect(runtime.removePortfolio('pf1', 1)).rejects.toThrow('portfolio-has-runs');
+
+    const temp = parsePortfolio({ id: 'pf2', name: 'Temp', slug: 'temp', accountIds: [] });
+    if (!temp.ok) throw new Error(temp.message);
+    const created = await runtime.createPortfolio(temp.value, 1);
+    const store = createFileStore({ root });
+    await expect(store.readText('strategies/temp/strategy.md')).resolves.toContain('# Temp');
+    await expect(runtime.removePortfolio('pf2', created.revision)).resolves.toMatchObject({ revision: created.revision + 1 });
+    // 文档跟着实体一起消失:否则同 slug 再建会读到上一份正文。
+    await expect(store.readText('strategies/temp/strategy.md')).rejects.toThrow();
+    // 删除后 revision 已经前进,用旧值再来一次就是 stale。
+    await expect(runtime.removePortfolio('pf1', created.revision)).rejects.toThrow('stale-revision');
+  });
+
   it('audits account and portfolio creation', async () => {
     const acc = parseAccount({ ...account(), id: 'a9' });
     if (!acc.ok) throw new Error(acc.message);

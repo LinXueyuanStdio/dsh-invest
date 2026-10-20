@@ -47,7 +47,7 @@ import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, typ
 import { createProtectiveOrderStore } from './protective.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
-import { ensureStrategyDocument, readStrategyDocument, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
+import { ensureStrategyDocument, readStrategyDocument, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
 
 /** 建 Run 的输入。 */
 export interface CreateRunInput {
@@ -103,6 +103,8 @@ export interface TradingRuntime {
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   updateAccount(accountId: string, patch: Partial<TradingAccount>, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
+  /** 删除一个还没有 Run 的 Portfolio;rollback 用,也防止把 Run 变成孤儿。 */
+  removePortfolio(portfolioId: string, baseRevision: number): Promise<{ revision: number }>;
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
   addAccountToPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<{ value: Portfolio; revision: number }>;
@@ -553,6 +555,30 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
     riskPolicies,
     approvals,
+
+    async removePortfolio(portfolioId, baseRevision) {
+      const snapshot = await portfolios.read();
+      const current = snapshot.items.find((item) => item.id === portfolioId);
+      if (current === undefined) throw new Error('portfolio-not-found');
+      // 与 collection store 同序:先报 stale,再报「还有 Run」这种语义冲突。
+      if (snapshot.revision !== baseRevision) throw new Error('stale-revision');
+      for (const run of runs.values()) {
+        if (run.portfolioId === portfolioId) throw new Error('portfolio-has-runs');
+      }
+      const result = await portfolios.remove(portfolioId, baseRevision);
+      /*
+       * 创建 Portfolio 时 ensureStrategyDocument 已经落了一份默认文档。实体删掉了
+       * 却把文件留着,下一次同 slug 创建就会读到上一份正文。删文件失败不回滚删除:
+       * 实体已经不在,报错只会让调用方以为删除失败。
+       */
+      try {
+        await store.remove(strategyPath(current));
+      } catch {
+        // 目录/文件可能还不存在;这里不阻止实体删除。
+      }
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'portfolio.removed', portfolioId, at: now() })}\n`);
+      return result;
+    },
 
     async readStrategyDocument(portfolioId) {
       const snapshot = await portfolios.read();

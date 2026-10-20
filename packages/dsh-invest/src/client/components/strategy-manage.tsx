@@ -18,6 +18,8 @@ export interface StrategyManageProps {
   readonly t: Translate;
   readonly api?: TradingApi;
   readonly onOpenRun: (runId: string, portfolioId: string) => void;
+  /** 打开创建向导;缺省时只保留旧的内联表单。 */
+  readonly onNewStrategy?: () => void;
 }
 
 /**
@@ -25,7 +27,7 @@ export interface StrategyManageProps {
  * @param props - 见 {@link StrategyManageProps}。
  * @returns 页面。
  */
-export function StrategyManage({ t, api, onOpenRun }: StrategyManageProps): ReactElement {
+export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyManageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -91,7 +93,14 @@ export function StrategyManage({ t, api, onOpenRun }: StrategyManageProps): Reac
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
       {notice === undefined ? null : <p className="dsh-invest-trade-notice" role="status">{notice}</p>}
       <section className="dsh-invest-trade-section">
-        <h3>{t('trading.portfolios')}</h3>
+        <div className="dsh-invest-manage-bar">
+          <h3>{t('trading.portfolios')}</h3>
+          {onNewStrategy === undefined ? null : (
+            <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="manage-new-strategy" onClick={onNewStrategy}>
+              {t('trading.workspace.newStrategy')}
+            </button>
+          )}
+        </div>
         <form className="dsh-invest-manage-form" onSubmit={onCreatePortfolio}>
           <input data-testid="portfolio-id" aria-label={t('trading.portfolio.id')} placeholder={t('trading.portfolio.id')} value={portfolioId} onChange={(event) => { setPortfolioId(event.target.value); }} />
           <input data-testid="portfolio-name" aria-label={t('trading.portfolio.name')} placeholder={t('trading.portfolio.name')} value={portfolioName} onChange={(event) => { setPortfolioName(event.target.value); }} />

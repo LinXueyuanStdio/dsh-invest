@@ -50,11 +50,14 @@ export interface UpdateAccountInput {
   readonly baseRevision: number;
 }
 
-/** 创建 Portfolio 的入参。 */
+/** 创建 Portfolio 的入参(description/tags/sourceIds 由 Task 5 的 schema 落盘)。 */
 export interface CreatePortfolioInput {
   readonly id: string;
   readonly name: string;
   readonly slug: string;
+  readonly description?: string;
+  readonly tags?: readonly string[];
+  readonly sourceIds?: readonly string[];
   readonly accountIds?: readonly string[];
   readonly activeAccountId?: string;
   readonly baseRevision?: number;
@@ -206,6 +209,8 @@ export interface TradingApi {
   removeAccountFromPortfolio(portfolioId: string, accountId: string): Promise<unknown>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createPortfolio(input: CreatePortfolioInput): Promise<unknown>;
+  /** 删除一个还没有 Run 的 Portfolio;创建向导的回滚入口。旧 host 没有这条路由。 */
+  deletePortfolio?(portfolioId: string, baseRevision: number): Promise<unknown>;
   setActiveAccount(portfolioId: string, accountId: string): Promise<unknown>;
   attachPortfolio(portfolioId: string, sessionId: string): Promise<unknown>;
   detachPortfolio(portfolioId: string): Promise<unknown>;
@@ -456,6 +461,11 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     createPortfolio(input) {
       return post('/portfolios', input);
+    },
+
+    deletePortfolio(portfolioId, baseRevision) {
+      // DELETE 用 query 带 revision:body 在部分代理/客户端里会被丢掉。
+      return request(`/portfolios/${encodeURIComponent(portfolioId)}?baseRevision=${baseRevision}`, { method: 'DELETE' });
     },
 
     setActiveAccount(portfolioId, accountId) {
