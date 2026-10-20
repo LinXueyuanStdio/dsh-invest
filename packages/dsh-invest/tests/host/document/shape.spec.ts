@@ -252,3 +252,43 @@ describe('必填字段与项形状', () => {
     expect(result.message).toContain('studies[0].id');
   });
 });
+
+describe('name 与 origin（多图/输入来源的元数据）', () => {
+  test('合法时原样保留(含 upstream 与未知字段)', () => {
+    const origin = {
+      kind: 'file',
+      sourceName: 'fabio.json',
+      importedAt: 1,
+      appliedRevision: 0,
+      upstream: { kind: 'cloud', author: 'fabio', version: '3' },
+      future: 'keep',
+    };
+    expect(ok(valid({ name: 'BTC Spot', origin }))).toMatchObject({ name: 'BTC Spot', origin });
+  });
+
+  test('name 不是字符串 → malformed-source', () => {
+    const result = parseDocument(valid({ name: 7 }));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('malformed-source');
+    expect(result.message).toContain('name');
+  });
+
+  test('origin.kind 不在枚举里 → malformed-source', () => {
+    const result = parseDocument(valid({ origin: { kind: 'oss', importedAt: 1, appliedRevision: 0 } }));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain('origin.kind');
+  });
+
+  test('origin 缺 importedAt → malformed-source', () => {
+    const result = parseDocument(valid({ origin: { kind: 'file', appliedRevision: 0 } }));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain('origin.importedAt');
+  });
+
+  test('origin 可以缺席(本地新建的图)', () => {
+    expect(ok(DEFAULT_CHART_DOCUMENT).origin).toBeUndefined();
+  });
+});

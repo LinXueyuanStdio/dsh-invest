@@ -19,6 +19,7 @@
 import { viewIsUsable } from '../../shared/timeframe.ts';
 import type {
   ChartDocument,
+  ChartOrigin,
   ChartView,
   Drawing,
   DrawingPoint,
@@ -261,6 +262,43 @@ function parseArray<T>(
   return { ok: true, value: out };
 }
 
+/** 来源记录：两段字符串字段都可缺席，但 `kind`/`importedAt`/`appliedRevision` 必填。 */
+function parseOrigin(raw: unknown, path: string): Checked<ChartOrigin> {
+  const record = objectOf(raw, path);
+  if (!record.ok) return record;
+  const kind = record.value.kind;
+  if (kind !== 'file' && kind !== 'cloud') {
+    return malformed(`${path}.kind 必须是 file 或 cloud`);
+  }
+  const importedAt = countNumber(record.value.importedAt, `${path}.importedAt`);
+  if (!importedAt.ok) return importedAt;
+  const appliedRevision = countNumber(record.value.appliedRevision, `${path}.appliedRevision`);
+  if (!appliedRevision.ok) return appliedRevision;
+  const out: ChartOrigin = { ...record.value, kind, importedAt: importedAt.value, appliedRevision: appliedRevision.value };
+  for (const key of ['id', 'version', 'author', 'url', 'sourceName'] as const) {
+    if (out[key] === undefined) continue;
+    const text = optionalText(out[key], `${path}.${key}`);
+    if (!text.ok) return text;
+    out[key] = text.value;
+  }
+  if (record.value.upstream !== undefined) {
+    const upstream = objectOf(record.value.upstream, `${path}.upstream`);
+    if (!upstream.ok) return upstream;
+    if (upstream.value.kind !== 'cloud') {
+      return malformed(`${path}.upstream.kind 必须是 cloud`);
+    }
+    const nested: NonNullable<ChartOrigin['upstream']> = { ...upstream.value, kind: 'cloud' };
+    for (const key of ['id', 'version', 'author', 'url'] as const) {
+      if (nested[key] === undefined) continue;
+      const text = optionalText(nested[key], `${path}.upstream.${key}`);
+      if (!text.ok) return text;
+      nested[key] = text.value;
+    }
+    out.upstream = nested;
+  }
+  return { ok: true, value: out };
+}
+
 /**
  * 把任意 JSON 值读成 `ChartDocument`。
  * @param raw - `JSON.parse` 的结果(或任何值 —— 调用方不必先自证输入)。
@@ -291,6 +329,18 @@ export function parseDocument(raw: unknown): DocumentParseResult {
   if (!drawings.ok) return { ok: false, code: 'malformed-source', message: drawings.message };
   const reports = parseArray<Report>(raw.reports, 'reports', parseReport);
   if (!reports.ok) return { ok: false, code: 'malformed-source', message: reports.message };
+  let name: string | undefined;
+  if (raw.name !== undefined) {
+    const parsed = optionalText(raw.name, 'name');
+    if (!parsed.ok) return { ok: false, code: 'malformed-source', message: parsed.message };
+    name = parsed.value;
+  }
+  let origin: ChartOrigin | undefined;
+  if (raw.origin !== undefined) {
+    const parsed = parseOrigin(raw.origin, 'origin');
+    if (!parsed.ok) return { ok: false, code: 'malformed-source', message: parsed.message };
+    origin = parsed.value;
+  }
   return {
     ok: true,
     doc: {
@@ -304,6 +354,8 @@ export function parseDocument(raw: unknown): DocumentParseResult {
       studies: studies.value,
       drawings: drawings.value,
       reports: reports.value,
+      ...(name === undefined ? {} : { name }),
+      ...(origin === undefined ? {} : { origin }),
     },
   };
 }

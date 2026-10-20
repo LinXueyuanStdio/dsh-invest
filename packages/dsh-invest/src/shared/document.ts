@@ -86,8 +86,41 @@ export interface ChartDocument {
   config?: unknown;
   /** Vela workspace 的完整状态(多 cell / 布局 / 同步 / 每格指标与画线)。 */
   workspace?: unknown;
+  /** 显示名。缺省时界面用 `${symbol} · ${timeframe}`。 */
+  name?: string;
+  /** 这份图从哪来的。本地新建的图没有这个字段。 */
+  origin?: ChartOrigin;
   /** 未知字段读取时保留(见文件头)。 */
   [key: string]: unknown;
+}
+
+/**
+ * 一份图的来源与版本 —— 云端「保持更新」的全部依据。
+ *
+ * `origin` 永远回答「我是从哪拿到这张图的」；朋友那份文件自己带来源时挪进
+ * `upstream`，否则溯源链在第二次分享时就断了。
+ */
+export interface ChartOrigin {
+  kind: 'file' | 'cloud';
+  /** 云端布局 id（kind: 'cloud' 时必填）。 */
+  id?: string;
+  /** 版本号：云端发布时打的；file 来源可用内容哈希。 */
+  version?: string;
+  author?: string;
+  url?: string;
+  /** 原始文件名，例如 `fabio-workspace-5m.json`。 */
+  sourceName?: string;
+  importedAt: number;
+  /** 导入那一刻的 doc.revision —— 判「本地后来改过没有」的锚。 */
+  appliedRevision: number;
+  /** 这份文件自己是从哪来的（朋友那次发布/导入的记录）。 */
+  upstream?: {
+    kind: 'cloud';
+    id?: string;
+    version?: string;
+    author?: string;
+    url?: string;
+  };
 }
 
 /**
