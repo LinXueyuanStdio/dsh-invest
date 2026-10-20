@@ -8,13 +8,15 @@
  * @module dsh-invest/host/trading/executors
  */
 
-import type { AccountState, CredentialField, ExecutionMode, OrderIntent, PositionView, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, OrderIntent, OrderType, PositionView, TradingAccount } from '../../shared/trading/index.ts';
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
   readonly id: string;
   /** 这个执行器支持哪些执行模式；一个 live 账户不能落到 paper 执行器上。 */
   readonly modes: readonly ExecutionMode[];
+  /** 这个执行器支持的订单类型；缺省只有 limit，旧插件不受影响。 */
+  readonly orderTypes?: readonly OrderType[];
   /** 账户页按提供商协议渲染的凭据字段；不声明表示不需要密钥。 */
   readonly credentialFields?: readonly CredentialField[];
   place(intent: OrderIntent, account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<unknown>;

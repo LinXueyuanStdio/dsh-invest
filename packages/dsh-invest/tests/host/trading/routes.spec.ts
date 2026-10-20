@@ -289,7 +289,7 @@ describe('trading routes', () => {
   });
 
   it('lists registered executors', async () => {
-    await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: [{ id: 'paper', modes: ['paper'] }] } });
+    await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: [{ id: 'paper', modes: ['paper'], orderTypes: ['limit', 'market'] }] } });
     await expect(call('/trading/executors', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/executors', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
@@ -302,6 +302,7 @@ describe('trading routes', () => {
       expect(listed.body.executors).toEqual(expect.arrayContaining([{
         id: 'simcred',
         modes: ['testnet'],
+        orderTypes: ['limit'],
         credentialFields: [
           { key: 'apiKey', label: 'API Key', required: true },
           { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
@@ -309,7 +310,7 @@ describe('trading routes', () => {
       }]));
       const paper = (listed.body.executors as Array<{ id: string; credentialFields?: unknown }>)
         .find((executor) => executor.id === 'paper');
-      expect(paper).toEqual({ id: 'paper', modes: ['paper'] });
+      expect(paper).toEqual({ id: 'paper', modes: ['paper'], orderTypes: ['limit', 'market'] });
       expect(paper).not.toHaveProperty('credentialFields');
     } finally {
       dispose();

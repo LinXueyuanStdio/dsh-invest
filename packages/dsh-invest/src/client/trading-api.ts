@@ -9,7 +9,7 @@
  */
 
 import type { BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -81,6 +81,8 @@ export interface EgressIp {
 export interface ExecutorInfo {
   readonly id: string;
   readonly modes: readonly ExecutionMode[];
+  /** 执行器声明的订单类型；旧 host 可能没有，消费方按 ['limit'] 兜底。 */
+  readonly orderTypes?: readonly OrderType[];
   readonly credentialFields?: readonly CredentialField[];
 }
 
