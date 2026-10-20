@@ -15,9 +15,8 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { ChevronRight, Play, RefreshCw, Search } from 'lucide-react';
 import type { RunSummary } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
-import { formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { durationOf, formatDate, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import type { StrategyView } from '../trading-workspace.ts';
-import { durationOf } from './strategy-detail.tsx';
 import { StatusPill } from './status-pill.tsx';
 
 /** 缺失数据的占位符(设计稿用破折号,不用 0)。 */
@@ -51,15 +50,6 @@ export interface StrategyListProps {
 /** 风险模式文案。 */
 function riskLabel(t: Translate, mode: string): string {
   return t(mode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous');
-}
-
-/** 日期只到天:列表里不需要制造「刚刚」这种无法复核的说法。 */
-function dateOf(value: number, locale?: string): string {
-  if (!(value > 0)) return MISSING;
-  const date = new Date(value);
-  return locale === undefined
-    ? date.toISOString().slice(0, 10)
-    : new Intl.DateTimeFormat(locale, { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
 /** Run 自身名字/别名的命中。 */
@@ -119,13 +109,13 @@ export function StrategyList({
         <table className="dsh-invest-strategy-table">
           <thead>
             <tr>
-              <th>Strategy / Run</th>
+              <th>{t('trading.strategies.name')}</th>
               <th data-col="sources">{t('trading.strategies.dataSources')}</th>
               <th data-col="accounts">{t('trading.strategies.accounts')}</th>
-              <th data-col="risk">Risk</th>
+              <th data-col="risk">{t('trading.strategies.risk')}</th>
               <th>{t('trading.runs')}</th>
               <th data-col="last">{t('trading.strategies.last')}</th>
-              <th aria-label="Actions" data-col="actions" />
+              <th aria-label={t('trading.strategies.actions')} data-col="actions" />
             </tr>
           </thead>
           <tbody>
@@ -189,7 +179,7 @@ function FragmentRow({ t, strategy, isOpen, riskLabel: risk, locale, summaries, 
                 <button type="button" className="dsh-invest-strategy-link" data-testid={`strategy-open-${strategy.id}`} onClick={() => { onOpenStrategy(strategy.id); }}>{strategy.name}</button>
                 <StatusPill status={strategy.status} label={t(`trading.run.status.${strategy.status}`)} />
               </span>
-              <small>{strategy.slug} · {strategy.runs.length} runs</small>
+              <small>{strategy.slug} · {t('trading.runs.count', { count: strategy.runs.length })}</small>
             </span>
           </div>
         </td>
@@ -197,8 +187,8 @@ function FragmentRow({ t, strategy, isOpen, riskLabel: risk, locale, summaries, 
         <td data-col="accounts"><span className="dsh-invest-strategy-chips">{strategy.accounts.length === 0 ? MISSING : strategy.accounts.map((account) => <span key={account.id}>{account.label}</span>)}</span></td>
         <td data-col="risk">{risk}</td>
         <td>{strategy.runs.length}</td>
-        <td data-col="last">{dateOf(strategy.lastActivityAt, locale)}</td>
-        <td data-col="actions"><button type="button" className="dsh-invest-strategy-run" data-testid={`strategy-run-${strategy.id}`} onClick={() => { onRunStrategy(strategy.id); }}><Play size={10} aria-hidden="true" />Run</button></td>
+        <td data-col="last">{formatDate(strategy.lastActivityAt, locale)}</td>
+        <td data-col="actions"><button type="button" className="dsh-invest-strategy-run" data-testid={`strategy-run-${strategy.id}`} onClick={() => { onRunStrategy(strategy.id); }}><Play size={10} aria-hidden="true" />{t('trading.strategies.run')}</button></td>
       </tr>
       {isOpen ? strategy.runs.map((run) => {
         const summary = summaries?.[run.id];

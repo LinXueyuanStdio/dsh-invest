@@ -133,6 +133,63 @@ describe('交易页容器与列优先级', () => {
   });
 });
 
+describe('交易页视觉与可访问性样式', () => {
+  test('卡片统一 13px 圆角,列表头与表格仍是同一张卡', () => {
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-card\s*\{[^}]*border-radius:\s*13px/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-run-card\s*\{[^}]*border-radius:\s*13px/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-list-head\s*\{[^}]*border-radius:\s*13px 13px 0 0/);
+    // 列表头不画底边:分隔线由表格自己的上边框提供,贴在一起才不会双线。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-list-head\s*\{[^}]*border-bottom:\s*0/);
+  });
+
+  test('card-head 高 42px 且带底部分隔线', () => {
+    const head = /\.dsh-invest-card-head\s*\{([^}]*)\}/.exec(STYLE_TEXT)?.[1] ?? '';
+    expect(head).toContain('min-height: 42px');
+    expect(head).toContain('border-bottom: 1px solid');
+  });
+
+  test('Header 不再套一圈边框盒,只保留间距', () => {
+    const header = /\.dsh-invest-workspace-header\s*\{([^}]*)\}/.exec(STYLE_TEXT)?.[1] ?? '';
+    expect(header).toContain('padding');
+    expect(header).not.toMatch(/(^|;)\s*border\s*:/);
+    expect(header).not.toContain('border-radius');
+    expect(header).not.toContain('background');
+  });
+
+  test('Header 按钮有 focus-visible 环', () => {
+    for (const selector of ['.dsh-invest-workspace-root', '.dsh-invest-workspace-segment-button', '.dsh-invest-workspace-action']) {
+      expect(STYLE_TEXT).toContain(`${selector}:focus-visible`);
+    }
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-action:focus-visible\s*\{[^}]*outline:/);
+  });
+
+  test('Session 状态除文字外还有一个装饰圆点', () => {
+    const dot = /\.dsh-invest-workspace-session-dot\s*\{([^}]*)\}/.exec(STYLE_TEXT)?.[1] ?? '';
+    expect(dot).toContain('border-radius: 50%');
+    expect(dot).toContain('background: currentColor');
+  });
+
+  test('菜单卡片最宽 320px,不把侧栏撑破', () => {
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-menu-card\s*\{[^}]*max-width:\s*320px/);
+  });
+
+  test('决策流自己滚动,不让 21 行把侧栏撑成无限长', () => {
+    const feed = /\.dsh-invest-decision-feed\s*\{([^}]*)\}/.exec(STYLE_TEXT)?.[1] ?? '';
+    expect(feed).toMatch(/max-height:\s*\d+px/);
+    expect(feed).toContain('overflow-y: auto');
+  });
+
+  test('flat 盈亏用中性色,不是涨/跌色', () => {
+    const flat = /\.dsh-invest-strategy-pnl\[data-tone='flat'\]\s*\{([^}]*)\}/.exec(STYLE_TEXT)?.[1] ?? '';
+    expect(flat).toContain('label-secondary');
+    expect(flat).not.toContain('state-success');
+    expect(flat).not.toContain('state-error');
+    // 反向夹具:up/down 确实各自用涨/跌色,否则上面那条「不是」可能恒真。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-pnl\[data-tone='up'\]\s*\{[^}]*state-success/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-pnl\[data-tone='down'\]\s*\{[^}]*state-error/);
+  });
+});
+
 describe('ensureStyles', () => {
   test('浏览器环境注入一个 style 标签', () => {
     ensureStyles();

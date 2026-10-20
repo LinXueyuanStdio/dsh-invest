@@ -212,6 +212,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           t={t}
           strategy={strategy!}
           summaries={summaries}
+          {...(locale === undefined ? {} : { locale })}
           {...(client === undefined ? {} : { api: client })}
           onOpenRun={(runId) => { setView({ kind: 'run', strategyId: strategy!.id, runId }); }}
           onRunStrategy={() => { setBacktest(strategy!.id); }}

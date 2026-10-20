@@ -81,6 +81,87 @@ export function formatPct(value: number | undefined, digits = 2): string {
   return `${sign}${pctFormat(digits).format(Math.abs(value))}%`;
 }
 
+/**
+ * 时长:按设计的粗粒度展示(`12m 03s` / `4h 12m` / `3d 04h`)。
+ *
+ * 不足一秒写成 `0s` 而不是 `—`:Run 存在就有时长,0 是「不到一秒」这个真实值,
+ * 而 `—` 是「没有这条数据」。
+ *
+ * 有 day 这一档是因为回测/长跑 Run 会跨天;画成 `76h` 要用户自己换算。
+ * 分钟精度在跨天之后不再有意义,所以 day 档只保留小时。
+ *
+ * @param ms - 毫秒;缺失或非法时给 `—`。
+ * @returns 人类可读时长。
+ */
+export function durationOf(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return MISSING;
+  const total = Math.floor(ms / 1000);
+  if (total === 0) return '0s';
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3_600);
+  const minutes = Math.floor((total % 3_600) / 60);
+  const seconds = total % 60;
+  if (days > 0) return `${days}d ${String(hours).padStart(2, '0')}h`;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+  if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+  return `${seconds}s`;
+}
+
+/*
+ * 日期格式化器按「语言 + 是否带时间」缓存:列表与详情会逐行格式化。
+ * 键只可能是有限的语言标签,不会长成无界缓存。
+ */
+const DATE_FORMATS = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormat(locale: string, withTime: boolean): Intl.DateTimeFormat {
+  const key = `${locale}|${withTime ? 'datetime' : 'date'}`;
+  let formatter = DATE_FORMATS.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      // 时间戳是绝对时刻:时区固定 UTC,换台机器不会换一天。
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      ...(withTime ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
+    });
+    DATE_FORMATS.set(key, formatter);
+  }
+  return formatter;
+}
+
+/**
+ * 日期(只到天):列表的 Last activity 与详情的 Updated / Last change 共用。
+ *
+ * 没有 locale 时保留 ISO 口径(UTC);有 locale 时走 `Intl`,en/zh 的分隔符各自
+ * 正确。0 与非有限数是「没记录」,不是 1970 年。
+ *
+ * @param value - epoch 毫秒。
+ * @param locale - 语言标签;缺省时给 ISO。
+ * @returns 例如 `2026-10-19`、`10/19/2026`、`2026/10/19`;缺失时 `—`。
+ */
+export function formatDate(value: number, locale?: string): string {
+  if (!(value > 0) || !Number.isFinite(value)) return MISSING;
+  const date = new Date(value);
+  return locale === undefined || locale === '' ? date.toISOString().slice(0, 10) : dateFormat(locale, false).format(date);
+}
+
+/**
+ * 日期 + 时分(UTC):文件 mtime 这类可能跨天的时刻需要日期,否则只有 `08:14`
+ * 无法复核是哪一天。
+ *
+ * @param value - epoch 毫秒。
+ * @param locale - 语言标签;缺省时给 ISO。
+ * @returns 例如 `2026-10-19 08:14`、`10/19/2026, 08:14`;缺失时 `—`。
+ */
+export function formatDateTime(value: number, locale?: string): string {
+  if (!(value > 0) || !Number.isFinite(value)) return MISSING;
+  const date = new Date(value);
+  return locale === undefined || locale === ''
+    ? date.toISOString().slice(0, 16).replace('T', ' ')
+    : dateFormat(locale, true).format(date);
+}
+
 /** 盈亏配色档。 */
 export type PnlTone = 'up' | 'down' | 'flat';
 

@@ -7,13 +7,13 @@
  * @module dsh-invest/client/components/run-workspace
  */
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
 import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, RunFile, TradingApi, TradingState } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
-import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { ManualOrderDrawer } from './manual-order-drawer.tsx';
 import { RunContext } from './run-context.tsx';
 
@@ -71,6 +71,39 @@ type RunTab = 'orders' | 'triggers' | 'history' | 'trades';
 
 /** 右栏记录流的两档。 */
 type FeedTab = 'decisions' | 'logs';
+
+/** 页签顺序就是方向键的行走顺序。 */
+const RUN_TABS: readonly RunTab[] = ['orders', 'triggers', 'history', 'trades'];
+const FEED_TABS: readonly FeedTab[] = ['decisions', 'logs'];
+
+/**
+ * 页签的键盘语义:Left/Right 环绕,Home/End 到两端。
+ *
+ * 只移动选中项与焦点,不改变面板内容之外的 DOM 结构 —— 面板由各自的 selected
+ * 条件渲染,所以焦点必须落在页签本身上,不能等重渲染后再找。
+ */
+function tabKeyTarget<T extends string>(key: string, ids: readonly T[], current: T): number | undefined {
+  const index = ids.indexOf(current);
+  if (key === 'ArrowRight') return (index + 1) % ids.length;
+  if (key === 'ArrowLeft') return (index - 1 + ids.length) % ids.length;
+  if (key === 'Home') return 0;
+  if (key === 'End') return ids.length - 1;
+  return undefined;
+}
+
+/** 处理一次页签按键;返回是否消费了这次按键。 */
+function moveTab<T extends string>(
+  event: KeyboardEvent<HTMLButtonElement>,
+  ids: readonly T[],
+  current: T,
+  select: (id: T) => void,
+): void {
+  const target = tabKeyTarget(event.key, ids, current);
+  if (target === undefined) return;
+  event.preventDefault();
+  select(ids[target]!);
+  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
+}
 
 /**
  * 决策流的类型。
@@ -362,7 +395,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     try {
       const result = await client.placeOrder(order) as { approval?: PendingApproval };
       setPending(result.approval === undefined ? undefined : { approval: result.approval, order });
-      setNotice(t('trading.order.placed'));
+      // 需要审批时只提交了审批请求:说「订单已提交」会让用户以为已经在场上。
+      setNotice(t(result.approval === undefined ? 'trading.order.placed' : 'trading.order.pendingSubmitted'));
       await load();
       setFactsNonce((value) => value + 1);
     } catch (caught) {
@@ -504,7 +538,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
           <div className="dsh-invest-run-columns">
             <div className="dsh-invest-run-main">
               <section className="dsh-invest-run-card">
-                <div className="dsh-invest-run-card-head">
+                <div className="dsh-invest-card-head dsh-invest-run-card-head">
                   <h3>{t('trading.positions')}</h3>
                   <span className="dsh-invest-run-card-count">{positions.length}</span>
                 </div>
@@ -552,14 +586,14 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
               <section className="dsh-invest-run-card">
                 <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.details')}>
-                  <button type="button" role="tab" data-testid="run-tab-orders" aria-selected={tab === 'orders'} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-run-tab-count">{openOrders.length}</span></button>
-                  <button type="button" role="tab" data-testid="run-tab-triggers" aria-selected={tab === 'triggers'} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-run-tab-count">{triggers.length}</span></button>
-                  <button type="button" role="tab" data-testid="run-tab-history" aria-selected={tab === 'history'} onClick={() => { setTab('history'); }}>{t('trading.run.history')}<span className="dsh-invest-run-tab-count">{orderTotal}</span></button>
-                  <button type="button" role="tab" data-testid="run-tab-trades" aria-selected={tab === 'trades'} onClick={() => { setTab('trades'); }}>{t('trading.run.trades')}<span className="dsh-invest-run-tab-count">{tradeTotal}</span></button>
+                  <button type="button" role="tab" id="run-tab-orders" aria-controls="run-panel-orders" data-testid="run-tab-orders" aria-selected={tab === 'orders'} tabIndex={tab === 'orders' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-run-tab-count">{openOrders.length}</span></button>
+                  <button type="button" role="tab" id="run-tab-triggers" aria-controls="run-panel-triggers" data-testid="run-tab-triggers" aria-selected={tab === 'triggers'} tabIndex={tab === 'triggers' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-run-tab-count">{triggers.length}</span></button>
+                  <button type="button" role="tab" id="run-tab-history" aria-controls="run-panel-history" data-testid="run-tab-history" aria-selected={tab === 'history'} tabIndex={tab === 'history' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('history'); }}>{t('trading.run.history')}<span className="dsh-invest-run-tab-count">{orderTotal}</span></button>
+                  <button type="button" role="tab" id="run-tab-trades" aria-controls="run-panel-trades" data-testid="run-tab-trades" aria-selected={tab === 'trades'} tabIndex={tab === 'trades' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('trades'); }}>{t('trading.run.trades')}<span className="dsh-invest-run-tab-count">{tradeTotal}</span></button>
                 </div>
 
                 {tab === 'orders' ? (
-                  <div className="dsh-invest-run-panel" data-testid="run-panel-orders">
+                  <div className="dsh-invest-run-panel" role="tabpanel" id="run-panel-orders" aria-labelledby="run-tab-orders" tabIndex={0} data-testid="run-panel-orders">
                     <ul className="dsh-invest-run-list">
                       {openOrders.map((order, index) => <li key={index}><span>{String(order['clientOrderId'] ?? order['id'] ?? 'order')}</span><span>{String(order['side'] ?? '')} {String(order['qty'] ?? '')}</span></li>)}
                       {openOrders.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.openOrders.empty')}</li> : null}
@@ -568,7 +602,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 ) : null}
 
                 {tab === 'triggers' ? (
-                  <div className="dsh-invest-run-panel" data-testid="run-panel-triggers">
+                  <div className="dsh-invest-run-panel" role="tabpanel" id="run-panel-triggers" aria-labelledby="run-tab-triggers" tabIndex={0} data-testid="run-panel-triggers">
                     <form className="dsh-invest-run-trigger-form" onSubmit={addTrigger}>
                       <input aria-label={t('trading.order.instrument')} value={triggerInstrument} onChange={(event) => { setTriggerInstrument(event.target.value); }} />
                       <select aria-label={t('trading.trigger.kind')} value={triggerKind} onChange={(event) => { setTriggerKind(event.target.value as 'price.cross' | 'pct.change'); }}><option value="price.cross">price.cross</option><option value="pct.change">pct.change</option></select>
@@ -588,7 +622,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
                 {/* 历史与成交都来自同一份 transactions journal,不另造 host 路由。 */}
                 {tab === 'history' ? (
-                  <div className="dsh-invest-run-panel" data-testid="run-panel-history">
+                  <div className="dsh-invest-run-panel" role="tabpanel" id="run-panel-history" aria-labelledby="run-tab-history" tabIndex={0} data-testid="run-panel-history">
                     {orderTotal > orderRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.run.recent', { shown: orderRecords.length, total: orderTotal })}</p> : null}
                     <ul className="dsh-invest-run-list">
                       {orderRecords.map((record, index) => <li key={index}><time className="dsh-invest-run-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-run-list-main">{feedDetailOf(record)}</span></li>)}
@@ -598,7 +632,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 ) : null}
 
                 {tab === 'trades' ? (
-                  <div className="dsh-invest-run-panel" data-testid="run-panel-trades">
+                  <div className="dsh-invest-run-panel" role="tabpanel" id="run-panel-trades" aria-labelledby="run-tab-trades" tabIndex={0} data-testid="run-panel-trades">
                     {tradeTotal > tradeRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.run.recent', { shown: tradeRecords.length, total: tradeTotal })}</p> : null}
                     <ul className="dsh-invest-run-list">
                       {tradeRecords.map((record, index) => {
@@ -621,7 +655,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               </section>
 
               <section className="dsh-invest-run-card" data-testid="run-files">
-                <div className="dsh-invest-run-card-head">
+                <div className="dsh-invest-card-head dsh-invest-run-card-head">
                   <h3>{t('trading.files.title')}</h3>
                   {runPath === undefined ? null : <span className="dsh-invest-run-path">{runPath}</span>}
                 </div>
@@ -641,14 +675,14 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                             <tr key={file.name}>
                               <td data-col="name"><span className="dsh-invest-run-file-name">{file.name}</span></td>
                               <td data-col="size">{sizeOf(file.size)}</td>
-                              <td data-col="updated">{timeOf(file.updatedAt)}</td>
+                              <td data-col="updated">{formatDateTime(file.updatedAt)}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
                   )
-                ) : files.kind === 'loading' ? <p className="dsh-invest-trade-muted" role="status">{t('trading.loading')}</p>
+                ) : files.kind === 'loading' ? <p className="dsh-invest-trade-muted" role="status">{t('trading.files.loading')}</p>
                   : files.kind === 'unsupported' ? <p className="dsh-invest-trade-muted">{t('trading.run.filesUnavailable')}</p>
                     : (
                       <div className="dsh-invest-run-files-error">
@@ -675,13 +709,13 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               <section className="dsh-invest-run-card">
                 <div className="dsh-invest-run-feed-head">
                   <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.records')}>
-                    <button type="button" role="tab" data-testid="feed-tab-decisions" aria-selected={feedTab === 'decisions'} onClick={() => { setFeedTab('decisions'); }}>{t('trading.run.decision')}<span className="dsh-invest-run-tab-count">{decisionItems.length}</span></button>
-                    <button type="button" role="tab" data-testid="feed-tab-log" aria-selected={feedTab === 'logs'} onClick={() => { setFeedTab('logs'); }}>{t('trading.run.log')}<span className="dsh-invest-run-tab-count">{logItems.length}</span></button>
+                    <button type="button" role="tab" id="feed-tab-decisions" aria-controls="feed-panel-decisions" data-testid="feed-tab-decisions" aria-selected={feedTab === 'decisions'} tabIndex={feedTab === 'decisions' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('decisions'); }}>{t('trading.run.decision')}<span className="dsh-invest-run-tab-count">{decisionItems.length}</span></button>
+                    <button type="button" role="tab" id="feed-tab-logs" aria-controls="feed-panel-logs" data-testid="feed-tab-log" aria-selected={feedTab === 'logs'} tabIndex={feedTab === 'logs' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('logs'); }}>{t('trading.run.log')}<span className="dsh-invest-run-tab-count">{logItems.length}</span></button>
                   </div>
                   {/* LIVE 只在 Run 真的在跑时出现:停着的 Run 不会再有新决策。 */}
                   {run.status === 'running' ? <span className="dsh-invest-run-feed-live"><span className="dsh-invest-run-feed-dot" />{t('trading.run.live')}</span> : null}
                 </div>
-                <ul className="dsh-invest-decision-feed" data-testid="decision-feed">
+                <ul className="dsh-invest-decision-feed" role="tabpanel" id={`feed-panel-${feedTab}`} aria-labelledby={`feed-tab-${feedTab}`} tabIndex={0} data-testid="decision-feed">
                   {feedItems.map((item, index) => (
                     <li key={index} className="dsh-invest-decision-post" data-kind={item.type}>
                       <time className="dsh-invest-decision-time">{timeOf(item.at)}</time>

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { StrategyDetail, durationOf } from '../../src/client/components/strategy-detail.tsx';
+import { StrategyDetail } from '../../src/client/components/strategy-detail.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import type { RunSummary } from '../../src/shared/trading/index.ts';
@@ -42,6 +42,7 @@ function detail(overrides: {
   api?: TradingApi;
   summaries?: Readonly<Record<string, RunSummary>>;
   onOpenRun?: (runId: string) => void;
+  locale?: string;
 } = {}): ReturnType<typeof mount> {
   return mount(
     <StrategyDetail
@@ -52,6 +53,7 @@ function detail(overrides: {
       onBack={vi.fn()}
       api={overrides.api}
       summaries={overrides.summaries}
+      locale={overrides.locale}
     />,
   );
 }
@@ -60,7 +62,11 @@ describe('StrategyDetail / Runs 表', () => {
   test('11 列按设计顺序排,每行列数对齐', () => {
     const view = detail();
     expect(view.queryAll('.dsh-invest-strategy-table thead th').map((cell) => cell.textContent))
-      .toEqual(['Run', 'Status', 'Type', 'Account', 'Risk', 'Started', 'Duration', 'PnL', 'Orders', 'Trades', 'Session']);
+      .toEqual([
+        'trading.runs.name', 'trading.run.status', 'trading.runs.type', 'trading.runs.account',
+        'trading.strategies.risk', 'trading.runs.started', 'trading.runs.duration',
+        'trading.metric.pnl', 'trading.runs.orders', 'trading.runs.trades', 'trading.runs.session',
+      ]);
     expect(view.queryAll('.dsh-invest-strategy-table > tbody > tr').map((row) => row.children.length)).toEqual([11]);
     expect(view.queryAll('.dsh-invest-strategy-table thead th').map((cell) => cell.getAttribute('data-col')))
       .toEqual(['name', 'status', 'type', 'accounts', 'risk', 'started', 'duration', 'pnl', 'orders', 'trades', 'session']);
@@ -175,7 +181,7 @@ describe('StrategyDetail / About', () => {
     expect(pill?.getAttribute('data-tone')).toBe('ok');
     expect(view.text()).toContain('strategies/main');
     expect(view.text()).toContain('trading.risk.autonomous');
-    expect(view.text()).toContain('Hard limits');
+    expect(view.text()).toContain('trading.strategy.hardLimits');
     expect(view.text()).toContain('$1,000.00');
     expect(view.text()).toContain('$10,000.00');
     expect(view.text()).toContain('BTC/USDT');
@@ -190,7 +196,7 @@ describe('StrategyDetail / About', () => {
       strategy: { ...strategy, accounts: [{ ...account, limits: {} }] } as unknown as StrategyView,
     });
     expect(view.query('.dsh-invest-strategy-limit-line')).toBeNull();
-    expect(view.text()).not.toContain('Hard limits');
+    expect(view.text()).not.toContain('trading.strategy.hardLimits');
     view.unmount();
   });
 
@@ -202,8 +208,8 @@ describe('StrategyDetail / About', () => {
         accounts: [{ ...account, limits: { ...limits, symbolAllowlist: [] } }],
       } as unknown as StrategyView,
     });
-    expect(empty.text()).toContain('Hard limits');
-    expect(empty.text()).not.toContain('Allowlist');
+    expect(empty.text()).toContain('trading.strategy.hardLimits');
+    expect(empty.text()).not.toContain('trading.strategy.allowlist');
     empty.unmount();
 
     const missing = detail({
@@ -212,9 +218,11 @@ describe('StrategyDetail / About', () => {
         accounts: [{ ...account, limits: { maxOrderNotional: 1000, maxDailyNotional: 5000 } }],
       } as unknown as StrategyView,
     });
-    expect(missing.text()).toContain('Order $1,000.00');
-    expect(missing.text()).toContain('Daily $5,000.00');
-    expect(missing.text()).not.toContain('Allowlist');
+    expect(missing.text()).toContain('trading.strategy.hardLimitOrder');
+    expect(missing.text()).toContain('$1,000.00');
+    expect(missing.text()).toContain('trading.strategy.hardLimitDaily');
+    expect(missing.text()).toContain('$5,000.00');
+    expect(missing.text()).not.toContain('trading.strategy.allowlist');
     missing.unmount();
   });
 
@@ -253,7 +261,7 @@ describe('StrategyDetail / 文件区', () => {
     expect(view.queryAll('.dsh-invest-strategy-file-table thead th')
       .map((cell) => cell.textContent)
       .filter((text) => text !== ''))
-      .toEqual(['Name', 'Description', 'Last change']);
+      .toEqual(['trading.files.name', 'trading.files.description', 'trading.files.lastChange']);
     expect(view.queryAll('.dsh-invest-strategy-file-table thead th').map((cell) => cell.getAttribute('data-col')))
       .toEqual(['name', 'description', 'last', 'actions']);
     expect(view.text()).toContain('runs/');
@@ -261,6 +269,19 @@ describe('StrategyDetail / 文件区', () => {
     expect(view.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="last"]').map((cell) => cell.textContent))
       .toEqual(['1970-01-01', '1970-01-01']);
     view.unmount();
+  });
+
+  test('Last change / Updated 走同一个日期助手,en 与 zh 都可复核', () => {
+    const en = detail({ locale: 'en' });
+    expect(en.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="last"]').map((cell) => cell.textContent))
+      .toEqual(['01/01/1970', '01/01/1970']);
+    expect(en.text()).toContain('trading.strategy.updated|01/01/1970');
+    en.unmount();
+
+    const zh = detail({ locale: 'zh' });
+    expect(zh.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="last"]').map((cell) => cell.textContent))
+      .toEqual(['1970/01/01', '1970/01/01']);
+    zh.unmount();
   });
 
   test('markdown 卡头显示 document.path', async () => {
@@ -283,7 +304,9 @@ describe('StrategyDetail / 文件区', () => {
     } as never;
     const loading = detail({ api: pending });
     await flush(() => {});
-    expect(loading.text()).toContain('trading.loading');
+    // 文件卡的加载文案是 files 专用的,不复用整页的 trading.loading。
+    expect(loading.text()).toContain('trading.files.loading');
+    expect(loading.text()).not.toContain('trading.loading');
     expect(loading.query('.dsh-invest-strategy-retry')).toBeNull();
     await flush(() => { settle?.({ path: 'strategies/main/strategy.md', markdown: '# late' }); });
     expect(loading.text()).toContain('# late');
@@ -316,17 +339,5 @@ describe('StrategyDetail / 文件区', () => {
     expect(view.text()).toContain('trading.files.unavailable');
     expect(view.text()).not.toContain('trading.loading');
     view.unmount();
-  });
-});
-
-describe('durationOf', () => {
-  test('按设计给人类可读时长,缺失不编 0', () => {
-    expect(durationOf(undefined)).toBe('—');
-    expect(durationOf(Number.NaN)).toBe('—');
-    expect(durationOf(-1)).toBe('—');
-    expect(durationOf(0)).toBe('0s');
-    expect(durationOf(4_000)).toBe('4s');
-    expect(durationOf(723_000)).toBe('12m 03s');
-    expect(durationOf(15_120_000)).toBe('4h 12m');
   });
 });

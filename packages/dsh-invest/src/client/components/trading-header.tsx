@@ -38,11 +38,12 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
   const attached = strategy?.portfolio.attachedSessionId !== undefined;
   return (
     <header className="dsh-invest-workspace-header">
-      <nav className="dsh-invest-workspace-breadcrumb" aria-label={t('trading.workspace.root')}>
+      <nav className="dsh-invest-workspace-breadcrumb" aria-label={t('trading.breadcrumb')}>
         <button
           type="button"
           className="dsh-invest-workspace-root"
           data-testid="trading-breadcrumb-root"
+          aria-current={view.kind === 'list' ? 'page' : undefined}
           onClick={() => { setOpen(undefined); onNavigate({ kind: 'list' }); }}
         >
           {t('trading.workspace.root')}
@@ -54,6 +55,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
               <Menu
                 open={open === 'strategy'}
                 selectedId={strategy?.id}
+                listClassName="dsh-invest-workspace-menu-card"
                 onClose={() => { setOpen(undefined); }}
                 onSelect={(id) => {
                   setOpen(undefined);
@@ -61,14 +63,16 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 }}
                 items={strategies.map((item) => ({
                   id: item.id,
-                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {item.runs.length} runs</small></span>{item.id === strategy?.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
+                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {t('trading.runs.count', { count: item.runs.length })}</small></span>{item.id === strategy?.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
                 }))}
                 anchor={(
                   <button
                     type="button"
                     className="dsh-invest-workspace-segment-button"
                     data-testid="trading-strategy-segment"
+                    aria-haspopup="menu"
                     aria-expanded={open === 'strategy'}
+                    aria-current={view.kind === 'strategy' ? 'page' : undefined}
                     onClick={() => { setOpen((current) => current === 'strategy' ? undefined : 'strategy'); }}
                   >
                     <span className="dsh-invest-workspace-segment-label">{strategyName}</span>
@@ -87,6 +91,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 open={open === 'run'}
                 selectedId={run.id}
                 align="end"
+                listClassName="dsh-invest-workspace-menu-card"
                 onClose={() => { setOpen(undefined); }}
                 onSelect={(id) => {
                   setOpen(undefined);
@@ -94,14 +99,16 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 }}
                 items={(strategy?.runs ?? []).map((item) => ({
                   id: item.id,
-                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {item.status}</small></span>{item.id === run.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
+                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {t(`trading.run.status.${item.status}`)}</small></span>{item.id === run.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
                 }))}
                 anchor={(
                   <button
                     type="button"
                     className="dsh-invest-workspace-segment-button"
                     data-testid="trading-run-segment"
+                    aria-haspopup="menu"
                     aria-expanded={open === 'run'}
+                    aria-current="page"
                     onClick={() => { setOpen((current) => current === 'run' ? undefined : 'run'); }}
                   >
                     <span className="dsh-invest-workspace-segment-label">{run.name}</span>
@@ -114,7 +121,12 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
         ) : null}
       </nav>
       <div className="dsh-invest-workspace-actions">
-        {attached ? <span className="dsh-invest-workspace-session">{t('trading.session.attached')}</span> : null}
+        {attached ? (
+          <span className="dsh-invest-workspace-session">
+            <span className="dsh-invest-workspace-session-dot" aria-hidden="true" />
+            {t('trading.session.attached')}
+          </span>
+        ) : null}
         {view.kind === 'list' ? (
           <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-new-strategy" onClick={() => { onAction('new-strategy'); }}>
             <Plus size={12} aria-hidden="true" />{t('trading.workspace.newStrategy')}

@@ -14,7 +14,7 @@ import type { RunStatus, RunSummary } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { latestRunOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
-import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { StatusPill } from './status-pill.tsx';
 
 /** 缺失数据的占位符。 */
@@ -42,32 +42,8 @@ export interface StrategyDetailProps {
    * 「有就画、没有就写 —」。上层(Task 4 的页面)负责何时去读。
    */
   readonly summaries?: Readonly<Record<string, RunSummary>>;
-}
-
-/** 日期只到天:详情页不需要制造「刚刚」这种无法复核的说法。 */
-function dateOf(value: number): string {
-  return value > 0 ? new Date(value).toISOString().slice(0, 10) : MISSING;
-}
-
-/**
- * 时长:按设计的粗粒度展示(`12m 03s` / `4h 12m`)。
- *
- * 不足一秒写成 `0s` 而不是 `—`:Run 存在就有时长,0 是「不到一秒」这个真实值,
- * 而 `—` 是「没有这条数据」。
- *
- * @param ms - 毫秒;缺失或非法时给 `—`。
- * @returns 人类可读时长。
- */
-export function durationOf(ms: number | undefined): string {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return MISSING;
-  const total = Math.floor(ms / 1000);
-  if (total === 0) return '0s';
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
-  if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
-  return `${seconds}s`;
+  /** 日期渲染用的语言标签;缺省时用 ISO 日期。 */
+  readonly locale?: string;
 }
 
 /** 风险模式文案。 */
@@ -80,7 +56,7 @@ function riskLabel(t: Translate, mode: string): string {
  * @param props - 见 {@link StrategyDetailProps}。
  * @returns 详情页面。
  */
-export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: StrategyDetailProps): ReactElement {
+export function StrategyDetail({ t, strategy, onOpenRun, api, summaries, locale }: StrategyDetailProps): ReactElement {
   const [document, setDocument] = useState<DocumentState>(
     () => api?.readStrategyDocument === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
   );
@@ -124,7 +100,7 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
   return (
     <div className="dsh-invest-strategy-detail">
       <section className="dsh-invest-strategy-card">
-        <div className="dsh-invest-strategy-card-head">
+        <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
           <span className="dsh-invest-strategy-card-title">{t('trading.runs')}</span>
           <span className="dsh-invest-strategy-card-count">{runs.length}</span>
         </div>
@@ -132,17 +108,17 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
           <table className="dsh-invest-strategy-table">
             <thead>
               <tr>
-                <th data-col="name">Run</th>
-                <th data-col="status">Status</th>
-                <th data-col="type">Type</th>
-                <th data-col="accounts">Account</th>
-                <th data-col="risk">Risk</th>
-                <th data-col="started">Started</th>
-                <th data-col="duration">Duration</th>
-                <th data-col="pnl">PnL</th>
-                <th data-col="orders">Orders</th>
-                <th data-col="trades">Trades</th>
-                <th data-col="session">Session</th>
+                <th data-col="name">{t('trading.runs.name')}</th>
+                <th data-col="status">{t('trading.run.status')}</th>
+                <th data-col="type">{t('trading.runs.type')}</th>
+                <th data-col="accounts">{t('trading.runs.account')}</th>
+                <th data-col="risk">{t('trading.strategies.risk')}</th>
+                <th data-col="started">{t('trading.runs.started')}</th>
+                <th data-col="duration">{t('trading.runs.duration')}</th>
+                <th data-col="pnl">{t('trading.metric.pnl')}</th>
+                <th data-col="orders">{t('trading.runs.orders')}</th>
+                <th data-col="trades">{t('trading.runs.trades')}</th>
+                <th data-col="session">{t('trading.runs.session')}</th>
               </tr>
             </thead>
             <tbody>
@@ -172,7 +148,7 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
                     <td data-col="type">{t(`trading.mode.${run.executionMode}`)}</td>
                     <td data-col="accounts">{account?.label ?? MISSING}</td>
                     <td data-col="risk">{riskLabel(t, run.riskMode)}</td>
-                    <td data-col="started">{run.startedAt === undefined ? MISSING : dateOf(run.startedAt)}</td>
+                    <td data-col="started">{run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale)}</td>
                     <td data-col="duration">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td>
                     <td data-col="pnl">
                       {summary === undefined ? MISSING : (
@@ -205,23 +181,23 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
               <table className="dsh-invest-strategy-file-table">
                 <thead>
                   <tr>
-                    <th data-col="name">Name</th>
-                    <th data-col="description">Description</th>
-                    <th data-col="last">Last change</th>
-                    <th aria-label="Actions" data-col="actions" />
+                    <th data-col="name">{t('trading.files.name')}</th>
+                    <th data-col="description">{t('trading.files.description')}</th>
+                    <th data-col="last">{t('trading.files.lastChange')}</th>
+                    <th aria-label={t('trading.strategies.actions')} data-col="actions" />
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td data-col="name"><span className="dsh-invest-strategy-file-name"><Folder size={11} aria-hidden="true" />runs/</span></td>
                     <td data-col="description">{t('trading.files.runsDescription')}</td>
-                    <td data-col="last">{dateOf(lastRunAt)}</td>
+                    <td data-col="last">{formatDate(lastRunAt, locale)}</td>
                     <td data-col="actions" />
                   </tr>
                   <tr>
                     <td data-col="name"><span className="dsh-invest-strategy-file-name"><FileText size={11} aria-hidden="true" />strategy.md</span></td>
                     <td data-col="description">{t('trading.files.strategyDescription')}</td>
-                    <td data-col="last">{dateOf(strategy.portfolio.updatedAt)}</td>
+                    <td data-col="last">{formatDate(strategy.portfolio.updatedAt, locale)}</td>
                     <td data-col="actions" />
                   </tr>
                 </tbody>
@@ -230,13 +206,13 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
           </section>
 
           <section className="dsh-invest-strategy-card">
-            <div className="dsh-invest-strategy-card-head">
+            <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
               <FileText size={11} aria-hidden="true" />
               <span className="dsh-invest-strategy-card-title">strategy.md</span>
               {document.kind === 'ready' ? <span className="dsh-invest-strategy-md-path">{document.path}</span> : null}
             </div>
             {document.kind === 'ready' ? <pre className="dsh-invest-strategy-markdown">{document.markdown}</pre>
-              : document.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.loading')}</p>
+              : document.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</p>
                 : document.kind === 'error' ? (
                   <div className="dsh-invest-strategy-error">
                     <p className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: document.message })}</p>
@@ -248,10 +224,10 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
 
         <aside className="dsh-invest-strategy-about">
           <section className="dsh-invest-strategy-card">
-            <div className="dsh-invest-strategy-card-head">
+            <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
               <span className="dsh-invest-strategy-card-title">{t('trading.about')}</span>
               {strategy.portfolio.updatedAt > 0 ? (
-                <span className="dsh-invest-strategy-updated">{t('trading.strategy.updated', { date: dateOf(strategy.portfolio.updatedAt) })}</span>
+                <span className="dsh-invest-strategy-updated">{t('trading.strategy.updated', { date: formatDate(strategy.portfolio.updatedAt, locale) })}</span>
               ) : null}
             </div>
             <div className="dsh-invest-strategy-identity">
@@ -301,8 +277,8 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
                     {risk}
                     {limits === undefined ? null : (
                       <span className="dsh-invest-strategy-limit-line">
-                        Hard limits · Order {formatMoney(limits.maxOrderNotional)} · Daily {formatMoney(limits.maxDailyNotional)}
-                        {allowlist.length === 0 ? null : <> · Allowlist {allowlist.join(', ')}</>}
+                        {t('trading.strategy.hardLimits')} · {t('trading.strategy.hardLimitOrder', { value: formatMoney(limits.maxOrderNotional) })} · {t('trading.strategy.hardLimitDaily', { value: formatMoney(limits.maxDailyNotional) })}
+                        {allowlist.length === 0 ? null : <> · {t('trading.strategy.allowlist', { list: allowlist.join(', ') })}</>}
                       </span>
                     )}
                   </dd>

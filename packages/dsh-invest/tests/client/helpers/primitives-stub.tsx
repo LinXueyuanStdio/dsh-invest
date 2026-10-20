@@ -69,14 +69,17 @@ export interface StubMenuItem {
  * 宿主 `Menu` 的最小替身。测试只断言「锚点存在、打开后出现 menuitem、点选回调」,
  * 不复制真身的光标/焦点逻辑;那部分由宿主自己的测试负责。
  */
-export function Menu({ open, anchor, items = [], onSelect, onClose }: {
+export function Menu({ open, anchor, items = [], onSelect, onClose, listClassName }: {
   readonly open: boolean;
   readonly anchor: ReactNode;
   readonly items?: readonly StubMenuItem[];
   readonly onSelect?: (id: string) => void;
   readonly onClose?: () => void;
+  readonly listClassName?: string;
 }) {
-  return createElement('span', { className: 'stub-menu' }, anchor, open ? createElement('div', { role: 'menu' }, items.map((item) => createElement('button', {
+  // listClassName 是唯一能到达弹层卡片的样式钩子:替身把它挂到 role=menu 上,
+  // 用例才能断言「菜单 max-width」这条约定真的接上了(真身把它挂在卡片上)。
+  return createElement('span', { className: 'stub-menu' }, anchor, open ? createElement('div', { role: 'menu', className: listClassName }, items.map((item) => createElement('button', {
     key: item.id,
     type: 'button',
     role: 'menuitem',

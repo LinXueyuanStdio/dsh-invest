@@ -80,8 +80,16 @@ describe('RunLauncher', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  test('honours the mode prop as the initial mode', async () => {
-    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf()} mode="live" onClose={vi.fn()} onStarted={vi.fn()} />);
+  test('Escape asks to close while idle', async () => {
+    const onClose = vi.fn();
+    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf()} onClose={onClose} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('honours the mode prop as the initial mode', async () => {    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf()} mode="live" onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     expect(view.query('[data-mode="live"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(view.query('.dsh-invest-run-accounts')).not.toBeNull();
