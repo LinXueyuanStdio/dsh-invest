@@ -268,6 +268,13 @@ export function StrategyDetail({
       ]
       : [];
   const repoPath = files.kind === 'ready' ? files.path : `strategies/${strategy.slug}`;
+  /*
+   * About 的「Updated」是**文件**的最后修改时间,不是 Portfolio 实体的 updatedAt:
+   * 改了 strategy.md 正文但没动配置时,前者才会变。旧 host 没有目录清单时退回实体时间。
+   */
+  const strategyUpdatedAt = files.kind === 'ready'
+    ? (files.files.find((entry) => entry.name === 'strategy.md')?.updatedAt ?? 0)
+    : strategy.portfolio.updatedAt;
   const mark = strategy.name.slice(0, 1).toUpperCase();
   const statusLabel = runStatus === 'all' ? t('trading.strategies.filter.all') : t(`trading.run.status.${runStatus}`);
   const rangeLabel = t(`trading.strategies.range.${runRange}`);
@@ -570,8 +577,8 @@ export function StrategyDetail({
           <section className="dsh-invest-strategy-card">
             <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
               <span className="dsh-invest-strategy-card-title">{t('trading.about')}</span>
-              {strategy.portfolio.updatedAt > 0 ? (
-                <span className="dsh-invest-strategy-updated">{t('trading.strategy.updated', { date: formatDate(strategy.portfolio.updatedAt, locale) })}</span>
+              {strategyUpdatedAt > 0 ? (
+                <span className="dsh-invest-strategy-updated">{t('trading.strategy.updated', { date: formatDate(strategyUpdatedAt, locale) })}</span>
               ) : null}
             </div>
             <div className="dsh-invest-strategy-identity">

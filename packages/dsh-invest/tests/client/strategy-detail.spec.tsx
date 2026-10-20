@@ -464,6 +464,8 @@ describe('StrategyDetail / 文件区', () => {
     expect(rows[0]?.querySelector('[data-col="updated"]')?.textContent).toBe('10/19/2026');
     expect(rows[1]?.querySelector('[data-col="size"]')?.textContent).toBe('2.0 KB');
     expect(rows[1]?.querySelector('[data-col="updated"]')?.textContent).toBe('10/18/2026');
+    // About 的 Updated 也是文件 mtime,而不是 Portfolio 实体的 updatedAt。
+    expect(view.text()).toContain('trading.strategy.updated|10/18/2026');
     view.unmount();
   });
 
