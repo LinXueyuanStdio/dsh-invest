@@ -113,7 +113,7 @@ export function approvalMatches(approved: ApprovalOrder, intent: OrderIntent, ru
 function statusOf(code: string): number {
   if (code === 'run-not-found' || code === 'account-not-found' || code === 'portfolio-not-found' || code === 'unknown-not-found') return 404;
   if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached'
-    || code === 'position-open' || code === 'account-in-use' || code === 'portfolio-in-use') return 409;
+    || code === 'position-open' || code === 'account-in-use' || code === 'portfolio-in-use' || code === 'portfolio-has-runs') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large'
     || code === 'market-not-allowed-live' || code === 'market-not-supported' || code === 'market-reference-out-of-band') return 400;
@@ -577,6 +577,34 @@ export async function handleTradingRoute(
         return true;
       }
       send(res, 200, await runtime.detachPortfolio(portfolioId));
+      return true;
+    }
+
+    /*
+     * 删除 Portfolio:向导在 strategy.md 写入失败时用它回滚。baseRevision 可以放在
+     * query 里(DELETE 客户端的默认写法)或 JSON body 里;两者都没有就 400,绝不
+     * 用 0 去碰运气 —— 那会在已有 Portfolio 的工作区里必然 stale-revision。
+     */
+    const portfolioIdMatch = /^\/portfolios\/([^/]+)$/.exec(path);
+    if (portfolioIdMatch !== null) {
+      if (method !== 'DELETE') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const query = new URL(req.url ?? '/', 'http://localhost').searchParams.get('baseRevision');
+      const queryRevision = query === null ? undefined : Number(query);
+      const body = queryRevision === undefined ? await readJson(req) : undefined;
+      const raw = body?.ok === true && typeof body.value === 'object' && body.value !== null
+        ? body.value as Record<string, unknown>
+        : {};
+      const bodyRevision = typeof raw['baseRevision'] === 'number' ? raw['baseRevision'] : undefined;
+      const candidate = queryRevision ?? bodyRevision;
+      if (candidate === undefined || !Number.isSafeInteger(candidate) || candidate < 0) {
+        send(res, 400, { code: 'bad-args', message: 'baseRevision is required' });
+        return true;
+      }
+      const result = await runtime.removePortfolio(decodeURIComponent(portfolioIdMatch[1]!), candidate);
+      send(res, 200, result);
       return true;
     }
 

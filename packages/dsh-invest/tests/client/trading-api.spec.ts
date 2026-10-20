@@ -68,7 +68,14 @@ describe('trading api', () => {
     await expect(bad.readStrategyDocument?.('p1')).rejects.toThrow('策略文档响应形状不符');
   });
 
-    it('accepts a market order payload', async () => {
+    it('deletes a portfolio with the revision in the query', async () => {
+    const { api, calls } = apiWith({ revision: 5 });
+    await expect(api.deletePortfolio?.('p 1', 4)).resolves.toMatchObject({ revision: 5 });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/portfolios/p%201?baseRevision=4');
+    expect(calls[0]?.init?.method).toBe('DELETE');
+  });
+
+  it('accepts a market order payload', async () => {
     const { api, calls } = apiWith({ ok: true });
     await api.placeOrder({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 60000 });
     expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ type: 'market', qty: 1, referencePrice: 60000 });

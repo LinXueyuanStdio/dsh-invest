@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type { RunSummary } from '../../shared/trading/index.ts';
+import type { RunSummary, TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
@@ -23,6 +23,7 @@ import { RunWorkspace } from './run-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
 import { StrategyEditor } from './strategy-editor.tsx';
 import { StrategyList } from './strategy-list.tsx';
+import { StrategyWizard } from './strategy-wizard.tsx';
 import { TradingHeader } from './trading-header.tsx';
 
 /** 页面入参。 */
@@ -31,6 +32,22 @@ export interface TradingWorkspacePageProps {
   readonly api?: TradingApi;
   /** 页面语言标签;它只影响日期这类格式化,不改变文案(t 已定语言)。 */
   readonly locale?: string;
+}
+
+/**
+ * 账户声明的数据源,按出现顺序去重。
+ *
+ * 向导的 sources 是**可用数据源 id**,不是模板列表;空串与缺省同义(没接数据源)。
+ * @param accounts - 已读到的账户。
+ * @returns 去重后的数据源 id。
+ */
+function dataSourcesOf(accounts: readonly TradingAccount[] | undefined): readonly string[] {
+  const ids: string[] = [];
+  for (const account of accounts ?? []) {
+    const id = account.dataProviderId;
+    if (id !== undefined && id !== '' && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
 }
 
 /**
@@ -44,6 +61,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
   const [summaries, setSummaries] = useState<Readonly<Record<string, RunSummary>>>({});
   const [view, setView] = useState<TradingWorkspaceView>({ kind: 'list' });
   const [legacy, setLegacy] = useState(false);
+  const [wizard, setWizard] = useState(false);
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [documentNonce, setDocumentNonce] = useState(0);
@@ -101,6 +119,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
   useEffect(() => { void load(); }, [load]);
 
   const strategies = state === undefined ? [] : listStrategies(state);
+  const sources = dataSourcesOf(state?.accounts.items);
   const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
   const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
 
@@ -117,7 +136,12 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
             {t('trading.workspace.backToStrategies')}
           </button>
         </div>
-        <StrategyManage t={t} api={client} onOpenRun={(runId, portfolioId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'run', strategyId: portfolioId, runId }); } }); }} />
+        <StrategyManage
+          t={t}
+          api={client}
+          onOpenRun={(runId, portfolioId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'run', strategyId: portfolioId, runId }); } }); }}
+          {...(client === undefined ? {} : { onNewStrategy: () => { setLegacy(false); setWizard(true); } })}
+        />
       </div>
     );
   }
@@ -164,7 +188,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
         onAction={(action) => {
           if (action === 'run-strategy') setBacktest(strategy?.id);
           if (action === 'edit-strategy') setEditing(strategy?.id);
-          if (action === 'new-strategy') setLegacy(true);
+          if (action === 'new-strategy') setWizard(true);
         }}
       />
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
@@ -178,7 +202,7 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           onOpenRun={(strategyId, runId) => { setView({ kind: 'run', strategyId, runId }); }}
           // 列表页没有「当前策略」:必须用行自己的 id,不能碰 strategy!。
           onRunStrategy={(strategyId) => { setBacktest(strategyId); }}
-          onNewStrategy={() => { setLegacy(true); }}
+          onNewStrategy={() => { setWizard(true); }}
           onManage={() => { setLegacy(true); }}
           onRefresh={() => { void load(); }}
         />
@@ -194,6 +218,20 @@ export function TradingWorkspacePage({ t, api, locale }: TradingWorkspacePagePro
           onBack={() => { setView({ kind: 'list' }); }}
         />
       )}
+      {wizard && client !== undefined ? (
+        <StrategyWizard
+          t={t}
+          api={client}
+          accounts={state?.accounts.items ?? []}
+          sources={sources}
+          onClose={() => { setWizard(false); }}
+          onCreated={() => {
+            setWizard(false);
+            // 新建的 Portfolio 还不在这一帧的 state 里:读完再回列表,列表才是真的。
+            void load().then(() => { setView({ kind: 'list' }); });
+          }}
+        />
+      ) : null}
       {editing === undefined || client === undefined ? null : <StrategyEditor t={t} api={client} strategyId={editing} onClose={() => { setEditing(undefined); }} onSaved={() => { setDocumentNonce((value) => value + 1); }} />}
       {backtest === undefined || client === undefined || state === undefined ? null : (() => {
         const chosen = findStrategy(state, backtest);

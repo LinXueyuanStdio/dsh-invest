@@ -197,6 +197,69 @@ describe('TradingWorkspacePage', () => {
     view.unmount();
   });
 
+  test('the header new-strategy action opens the wizard and creation reloads the list', async () => {
+    let items = [portfolio];
+    const client = api();
+    client.readState = async () => ({
+      accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
+      portfolios: { revision: items.length, items },
+      runs: [],
+    }) as never;
+    const createPortfolio = vi.fn(async (input: { id: string; name: string; slug: string }) => {
+      const created = { id: input.id, slug: input.slug, name: input.name, accountIds: [], createdAt: 2, updatedAt: 2 };
+      items = [...items, created];
+      return { value: created, revision: items.length };
+    });
+    client.createPortfolio = createPortfolio;
+    client.writeStrategyDocument = vi.fn(async () => ({ path: 'strategies/wizard-created/strategy.md', markdown: '# Wizard Created\n' }));
+    client.deletePortfolio = vi.fn();
+
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="trading-new-strategy"]') as HTMLButtonElement).click(); });
+    expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
+
+    // 最短轨迹:提示词 → 名称 → 跳过数据源/账户 → 风险 → 创建。
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-choice-prompt"]') as HTMLButtonElement).click(); });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
+    const prompt = document.body.querySelector('[data-testid="wizard-prompt"]') as HTMLTextAreaElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'Buy breakouts.');
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
+    const name = document.body.querySelector('[data-testid="wizard-name"]') as HTMLInputElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Wizard Created');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-risk-ack"]') as HTMLInputElement).click(); });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-create"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    await flush(() => {});
+
+    expect(createPortfolio).toHaveBeenCalledWith(expect.objectContaining({ id: 'wizard-created', slug: 'wizard-created', baseRevision: 1 }));
+    // 成功后关闭向导并重读 state:新行来自重新读到的数据,不是本地乐观插入。
+    expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
+    expect(view.query('[data-testid="strategy-row-wizard-created"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('the manage workspace can open the same wizard', async () => {
+    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="manage-new-strategy"]') as HTMLButtonElement).click(); });
+    expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
+    // 向导打开时退回策略列表,避免两个「新建」入口叠在一起。
+    expect(view.query('[data-testid="portfolio-create"]')).toBeNull();
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-close"]') as HTMLButtonElement).click(); });
+    expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
+    view.unmount();
+  });
+
   test('detail run action opens the legacy creator and run back returns to detail', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});

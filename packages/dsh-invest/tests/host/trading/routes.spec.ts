@@ -555,6 +555,33 @@ describe('trading routes', () => {
     await expect(call('/trading/portfolios/pf1/accounts/a1', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
   });
 
+  it('deletes an empty portfolio with the revision in the query or body', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios/pf1')).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/portfolios/pf1', { method: 'DELETE', body: {} })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios/pf1?baseRevision=nope', { method: 'DELETE' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios/pf1?baseRevision=-1', { method: 'DELETE' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/portfolios/pf1?baseRevision=1', { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { revision: 2 } });
+    expect((await call('/trading/state')).body.portfolios.items).toEqual([]);
+
+    // body 里的 baseRevision 同样可用。
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 2 } })).resolves.toMatchObject({ status: 200 });
+    // stale revision 与 collection store 一样是 409,不是「找不到」。
+    await expect(call('/trading/portfolios/pf1', { method: 'DELETE', body: { baseRevision: 99 } })).resolves.toMatchObject({ status: 409 });
+    await expect(call('/trading/portfolios/pf1', { method: 'DELETE', body: { baseRevision: 3 } })).resolves.toMatchObject({ status: 200, body: { revision: 4 } });
+    await expect(call('/trading/portfolios/missing', { method: 'DELETE', body: { baseRevision: 4 } })).resolves.toMatchObject({ status: 404 });
+  });
+
+  it('refuses to delete a portfolio that still owns runs', async () => {
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/portfolios', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'], baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'a1', name: 'Kept', slug: 'kept' } })).resolves.toMatchObject({ status: 200 });
+    const refused = await call('/trading/portfolios/pf1?baseRevision=1', { method: 'DELETE' });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'portfolio-has-runs' } });
+    expect((await call('/trading/state')).body.portfolios.items).toHaveLength(1);
+  });
+
   it('updates an account label and risk mode', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', defaultRiskMode: 'human-approval', baseRevision: 1 } })).resolves.toMatchObject({ status: 200, body: { value: { label: 'Renamed', defaultRiskMode: 'human-approval' } } });
