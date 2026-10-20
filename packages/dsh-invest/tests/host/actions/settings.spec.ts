@@ -30,7 +30,11 @@ beforeEach(async () => {
 
 afterEach(async () => {
   dispose();
-  await rm(root, { recursive: true, force: true });
+  /*
+   * 有些动作在返回后还在落盘（journal append / 审计旁路），rm 会撞上 ENOTEMPTY。
+   * 这不是被测行为，重试几次就够；`force` 已在，缺的是「目录刚好又被写了一条」。
+   */
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe('settings actions', () => {
@@ -64,6 +68,23 @@ describe('settings actions', () => {
     await expect(broker.dispatch('source.configure', { id: 'nope', enabled: true }, { cwd: root })).resolves.toMatchObject({
       ok: false, code: 'script-error',
     });
+  });
+
+  it('自定义源用 urlTemplate 改地址，内置源用 baseUrl', async () => {
+    await runtime.write({
+      ...await runtime.read(),
+      custom: [{ id: 'mine', label: 'Mine', urlTemplate: 'https://old.example/{ticker}', enabled: true, proxy: { mode: 'inherit' } }],
+    });
+    await expect(broker.dispatch('source.configure', { id: 'mine', urlTemplate: 'https://new.example/{ticker}' }, { cwd: root })).resolves.toMatchObject({
+      ok: true, result: { source: { id: 'mine', urlTemplate: 'https://new.example/{ticker}' } },
+    });
+    await expect(broker.dispatch('source.configure', { id: 'binance', baseUrl: 'https://mirror.example' }, { cwd: root })).resolves.toMatchObject({
+      ok: true, result: { source: { id: 'binance', baseUrl: 'https://mirror.example' } },
+    });
+    // 只切当前源时两份表都不动（patch 为空）。
+    const before = await runtime.read();
+    await expect(broker.dispatch('source.configure', { id: 'mine', active: false }, { cwd: root })).resolves.toMatchObject({ ok: true });
+    expect((await runtime.read()).custom).toEqual(before.custom);
   });
 
   it('列数据源：内置在前、插件在后', async () => {
