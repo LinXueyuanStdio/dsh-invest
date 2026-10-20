@@ -27,6 +27,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ChevronDown, FolderOpen, LayoutGrid, Settings as SettingsIcon, Wallet } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
+import type { PluginSourceInfo } from '../../shared/sources.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
 import {
   configureVelaExtensions,
@@ -44,6 +45,7 @@ import { registerChartActions } from '../chart/actions.ts';
 import { STRATEGY_TAB_ID } from '../constants.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
+import { registerHostTimeframes } from '../chart/host-provider.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -162,16 +164,53 @@ export function tickerForProvider(providerId: string, current: string): string {
 }
 
 /**
- * 设置里**启用**的数据源 id —— 要注册进 Vela 的就是这一组。
- * @param settings - 已读到的设置;未读到时为空(内置三个仍由 provider 表自带)。
+ * 设置里**启用**的数据源 id,加上 `/sources` 里的插件 venue —— 要注册进 Vela 的
+ * 就是这一组。
+ *
+ * 插件 venue 不在设置文件里(它们没有启停开关,装了就有),所以只能从 sources 读。
+ * 设置还没到时插件 id 仍要返回:文档可能先指向 `TENCENT.HOST`,provider 越晚登记,
+ * 那一格就多挂起一会儿。
+ * @param settings - 已读到的设置;未读到时只有插件 venue。
+ * @param pluginVenueIds - `/sources` 里带 venue 的源 id。
  * @returns provider id 列表。
  */
-function providerIdsOf(settings: InvestSettings | undefined): string[] {
-  if (settings === undefined) return [];
+function providerIdsOf(
+  settings: InvestSettings | undefined,
+  pluginVenueIds: readonly string[] = [],
+): string[] {
+  if (settings === undefined) return [...pluginVenueIds];
   return [
     ...settings.builtins.filter((provider) => provider.enabled).map((provider) => provider.id),
     ...settings.custom.filter((provider) => provider.enabled).map((provider) => provider.id),
+    ...pluginVenueIds,
   ];
+}
+
+/**
+ * 这个 provider 是否在设置里(内置/自定义/直连)。
+ *
+ * 插件 venue 故意不在这里:它没有设置项,`activeProvider` 的规整也不认它。
+ * 文档同步回设置时跳过它,才不会在下一次保存里被规整成 `binance`。
+ * @param settings - 已读到的设置。
+ * @param provider - `providerIdOf` 的结果(可能带 `direct:` 前缀)。
+ * @returns 设置里有这个源时为 true。
+ */
+function isKnownProvider(settings: InvestSettings, provider: string): boolean {
+  if (provider.startsWith(DIRECT_PREFIX)) {
+    const id = provider.slice(DIRECT_PREFIX.length);
+    return settings.direct.some((one) => one.id === id);
+  }
+  return settings.builtins.some((one) => one.id === provider)
+    || settings.custom.some((one) => one.id === provider);
+}
+
+/**
+ * 从 `/sources` 取插件 venue 的 id。
+ * @param sources - 插件数据源元数据。
+ * @returns 带 venue 的源 id(去重)。
+ */
+function pluginVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
+  return [...new Set(sources.flatMap((source) => (source.venue === undefined ? [] : [source.venue.id])))];
 }
 
 /**
@@ -280,6 +319,13 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
    * 请求),所以创建时读 ref 而不是 state 闭包;晚到的设置再补注册 provider。
    */
   const settingsRef = useRef<InvestSettings | undefined>(undefined);
+  /**
+   * `/sources` 里带 venue 的插件源 id。
+   *
+   * 它们不在设置文件里,所以单独记一份:文档先到、控制器后建、设置再晚到,这三个
+   * 时机都要能拿到同一份列表。
+   */
+  const pluginVenueIdsRef = useRef<readonly string[]>([]);
   /** 设置客户端:读到设置之后保存/检查更新都走它(壳被销毁也不影响已拿到的实例)。 */
   const settingsApiRef = useRef<SettingsApi | undefined>(undefined);
 
@@ -318,13 +364,19 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
    * 副作用。这里只改本地草稿(不写盘),用户显式点「设为当前」再保存才会真正换源。
    */
   useEffect(() => {
-    if (settings === undefined) return;
+    // `INITIAL_DOCUMENT` 是直连的 `BINANCE:BTCUSDT`。文档还没读到时它只是占位符,
+    // 拿它同步会把 activeProvider 写成 `direct:binance` —— 之后真正的
+    // `TENCENT.HOST` 文档到达,这个假偏好就会在保存时把图切走。
+    if (settings === undefined || status.kind === 'loading') return;
     const provider = providerIdOf(documentState.symbol);
     if (settings.activeProvider === provider) return;
+    // 插件 venue 不在设置里:写进草稿只会被 normalizeActive 规整掉,并在下一次保存时
+    // 把图切回内置源。它在文档里的身份已经足够,不需要一个假的 activeProvider。
+    if (!isKnownProvider(settings, provider)) return;
     const next = { ...settings, activeProvider: provider };
     settingsRef.current = next;
     setSettings(next);
-  }, [documentState.symbol, settings]);
+  }, [documentState.symbol, settings, status.kind]);
 
   /*
    * 设置读取独立于文档:两者都失败时页面仍然要能画(各自 fail open)。重新读取
@@ -338,20 +390,38 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
     settingsApiRef.current = shell.settings;
     let cancelled = false;
     void (async () => {
-      try {
-        const loaded = await shell.settings.read();
-        if (cancelled) return;
-        settingsRef.current = loaded;
-        setSettings(loaded);
-        setSettingsError(undefined);
-        // 控制器可能已经建好了(文档先到):把自定义数据源补进 Vela 的 provider 表。
-        // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
-        controllerRef.current?.ensureProviders(providerIdsOf(loaded));
-      } catch (error) {
-        if (cancelled) return;
-        // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
-        setSettingsError(describeError(error));
+      /*
+       * 两条读并联、各自失败:插件源读不到只该让插件 venue 缺席,不该把设置也拖成
+       * 失败;反过来也一样。`Promise.all` 会让任意一条的失败吞掉另一条的成功。
+       */
+      const [settingsResult, sourcesResult] = await Promise.allSettled([
+        shell.settings.read(),
+        shell.settings.listSources(),
+      ]);
+      if (cancelled) return;
+
+      const sources = sourcesResult.status === 'fulfilled' ? sourcesResult.value : [];
+      const pluginIds = pluginVenueIdsOf(sources);
+      pluginVenueIdsRef.current = pluginIds;
+      for (const source of sources) {
+        // 周期表是 Vela 的 info();晚登记也比不登记好,`info()` 每次读当下的表。
+        /* v8 ignore next -- 解析器已经丢掉坏 venue;这里只是对形状再防一次。 */
+        if (source.venue !== undefined) registerHostTimeframes(source.venue.id, source.venue.timeframes);
       }
+      // 控制器可能已经建好了(文档先到):先补插件 venue,再补设置里的源。
+      controllerRef.current?.ensureProviders(pluginIds);
+
+      if (settingsResult.status === 'rejected') {
+        // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
+        setSettingsError(describeError(settingsResult.reason));
+        return;
+      }
+      const loaded = settingsResult.value;
+      settingsRef.current = loaded;
+      setSettings(loaded);
+      setSettingsError(undefined);
+      // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
+      controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds));
     })();
     return () => { cancelled = true; };
   }, [settingsReload]);
@@ -594,7 +664,7 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
           // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>.HOST` 无人认领。
-          providers: vela.createVelaProviders(providerIdsOf(settingsRef.current)),
+          providers: vela.createVelaProviders(providerIdsOf(settingsRef.current, pluginVenueIdsRef.current)),
           engines: engineFactories(engines),
           initialLayout: '1',
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
@@ -818,7 +888,19 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
    * `setSymbol` —— 反过来的话,切到一个刚加的自定义源会在 provider 还没登记时
    * 解析失败,而那次失败看起来像「保存把图弄坏了」。
    */
-  const saveSettings = async (next: InvestSettings): Promise<InvestSettings> => {
+  const saveSettings = async (
+    next: InvestSettings,
+    options?: { readonly switchProvider?: boolean },
+  ): Promise<InvestSettings> => {
+    /*
+     * 这次保存是不是一次**显式换源**?
+     *
+     * `activeProvider` 装不下插件 venue(它没有设置项),所以不能拿
+     * `saved.activeProvider` 无条件重算标的 —— 打开 `TENCENT.HOST:600519` 只改代理
+     * 会把图切成 `BINANCE.HOST:600519USDT`。判据是「用户选的源 != 当前文档的源」:
+     * 相等 = 只是改设置,保留文档;不等 = 用户在设置页点了「设为当前」。
+     */
+    const documentProvider = providerIdOf(documentStateRef.current.symbol);
     // 对话框只有在设置读到之后才允许保存,而设置只能经壳读到 —— 这里一定有实例。
     const saved = await settingsApiRef.current!.write(next);
     settingsRef.current = saved;
@@ -826,10 +908,11 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
     setSettingsError(undefined);
     const target = controllerRef.current;
     if (target !== undefined) {
-      target.ensureProviders(providerIdsOf(saved));
+      target.ensureProviders(providerIdsOf(saved, pluginVenueIdsRef.current));
+      const provider = options?.switchProvider === true ? saved.activeProvider : documentProvider;
       // 保留当前 ticker:设置页换的是数据源,不是标的。
-      const ticker = tickerForProvider(saved.activeProvider, tickerOf(documentStateRef.current.symbol));
-      const symbol = `${providerSymbol(saved.activeProvider)}:${ticker}`;
+      const ticker = tickerForProvider(provider, tickerOf(documentStateRef.current.symbol));
+      const symbol = `${providerSymbol(provider)}:${ticker}`;
       if (ticker !== '' && symbol !== documentStateRef.current.symbol) {
         try {
           await target.setSymbol(symbol);

@@ -50,7 +50,7 @@ const ROUTE_PREFIX = '/dsh-invest';
 /** 没给 `limit` 时的默认根数;与服务端的默认值一致。 */
 const DEFAULT_LIMIT = 300;
 
-/** 各 venue 的规范周期。宿主侧是唯一真源,这里只声明「可被 Vela 展示」的那一份。 */
+/** 各内置 venue 的规范周期。宿主侧是唯一真源,这里只声明「可被 Vela 展示」的那一份。 */
 const SUPPORTED_TIMEFRAMES: Record<string, readonly string[]> = {
   binance: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
   // 永续与现货共用 Binance 的 interval 字母表(见 host/feed/venues 的映射表)。
@@ -58,6 +58,24 @@ const SUPPORTED_TIMEFRAMES: Record<string, readonly string[]> = {
   coinbase: ['1', '5', '15', '60', '360', 'D'],
   hyperliquid: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
 };
+
+/**
+ * 插件 venue 的周期表(由 `/sources` 的 venue 元数据填)。
+ *
+ * 内置表优先:一个插件不该覆盖 `binance` 这类核心自己知道能力的源。表是模块级
+ * 的,因为 `createHostProvider` 可能在设置/sources 到达之前就被页面造好了 ——
+ * `info()` 读的是**当下**的表,不是构造那一刻的快照。
+ */
+const HOST_TIMEFRAMES = new Map<string, readonly string[]>();
+
+/**
+ * 登记一个插件 venue 的周期表。
+ * @param venueId - venue id(大小写不敏感)。
+ * @param timeframes - 该源支持的 Vela 周期。
+ */
+export function registerHostTimeframes(venueId: string, timeframes: readonly string[]): void {
+  HOST_TIMEFRAMES.set(venueId.toLowerCase(), [...timeframes]);
+}
 
 /** 把任意值收成普通对象;不是对象时 null。 */
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -156,7 +174,7 @@ export function createHostProvider(venueId: string, fetchImpl?: FetchLike): Host
       return {
         name: venueId,
         displayName: venueId,
-        supportedTimeframes: SUPPORTED_TIMEFRAMES[venueId] ?? [],
+        supportedTimeframes: SUPPORTED_TIMEFRAMES[venueId] ?? HOST_TIMEFRAMES.get(venueId) ?? [],
         capabilities: { enumerate: false, stream: false, symbolInfo: false },
       };
     },
