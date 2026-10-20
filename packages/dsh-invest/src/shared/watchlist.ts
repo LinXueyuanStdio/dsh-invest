@@ -105,6 +105,8 @@ export interface WatchlistDynamicGroup {
   readonly mode?: 'model' | 'rules';
   /** `rules` 模式的过滤表达式。 */
   readonly filter?: string;
+  /** `model` 模式刷新时使用的细化选股 prompt。 */
+  readonly screenPrompt?: string;
   /** 是否按 `intervalSec` 自动重跑。 */
   readonly autoRefresh: boolean;
   /** 自动更新周期(秒);只在实际自动刷新时使用。 */

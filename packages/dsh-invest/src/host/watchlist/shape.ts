@@ -175,6 +175,12 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
     : undefined;
   if (raw.mode !== undefined && mode === undefined) return { error: 'dynamic.mode 必须是 model 或 rules' };
   const filter = raw.filter === undefined ? undefined : typeof raw.filter === 'string' ? raw.filter.slice(0, 500) : undefined;
+  const screenPrompt = raw.screenPrompt === undefined
+    ? undefined
+    : typeof raw.screenPrompt === 'string' ? raw.screenPrompt.slice(0, 2_000) : undefined;
+  if (raw.screenPrompt !== undefined && screenPrompt === undefined) {
+    return { error: 'dynamic.screenPrompt 必须是字符串' };
+  }
   if (raw.filter !== undefined && filter === undefined) return { error: 'dynamic.filter 必须是字符串' };
   if (mode === 'rules' && (filter === undefined || filter.trim() === '')) {
     return { error: 'dynamic.mode 为 rules 时 filter 不能为空' };
@@ -208,6 +214,7 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
       ...(sources === undefined ? {} : { sources }),
       ...(mode === undefined ? {} : { mode }),
       ...(filter === undefined ? {} : { filter }),
+      ...(screenPrompt === undefined ? {} : { screenPrompt }),
       autoRefresh: raw.autoRefresh,
       intervalSec,
       ...(lastRunAt === undefined ? {} : { lastRunAt }),

@@ -83,10 +83,11 @@ pnpm dev:web                                       # 重启 dsh web
   如果还没有对应的目录适配器，它会显示但候选数为 0（不会伪造），接入适配器后才会有票。
 - 选中的标的是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items，
   不伪造行情，也不合成跨市场标的。
-- 选股方式两种：
-  - `模型每次选股`：每次刷新调用宿主模型；
-  - `静态条件`：创建时让模型生成受限过滤表达式（字段 `price/pct/amount/code/name`，
-    只允许比较/逻辑/括号），刷新时本地重新执行，不再调模型。
+- **模式由模型在一次调用里决定**，不暴露手动切换：
+  - `strategy: "rules"` + `filter`：静态受限表达式（字段 `price/pct/amount/code/name`，
+    只允许比较/逻辑/括号），刷新时本地重跑，不再调模型；
+  - `strategy: "model"` + `prompt` + `symbols`：保存细化选股 prompt，后续刷新再调模型。
+  同一次 JSON 还返回分组 `name`（用户没填时采用）。
 - 新建/刷新会显示「拉取市场信息 → 生成选股条件 → 完成」进度。
 - 动态分组元数据（prompt/provider/model/sources/mode/filter/autoRefresh/intervalSec/
   lastRunAt/lastStatus）存在当前工作区的 `.dsh-invest/watchlist.json` 的 group 上；

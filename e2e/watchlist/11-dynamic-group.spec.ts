@@ -34,7 +34,6 @@ test.describe('US-11 动态分组入口', () => {
     // 数据源带市场类型标签;创建时可选模型/静态覆盖。
     await expect(dialog.getByTestId('dynamic-source-binance').locator('..')).toContainText('SPOT');
     await expect(dialog.getByTestId('dynamic-source-hyperliquid').locator('..')).toContainText('PERP');
-    await expect(dialog.getByTestId('dynamic-mode')).toBeVisible();
 
     const model = dialog.getByTestId('dynamic-model');
     await expect(model).toBeVisible({ timeout: 10_000 });

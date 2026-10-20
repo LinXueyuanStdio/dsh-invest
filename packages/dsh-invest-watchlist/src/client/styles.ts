@@ -2738,37 +2738,6 @@ const CSS = `
   resize: vertical;
 }
 
-.dsh-invest-watchlist-dynamic-mode {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  align-self: flex-start;
-  background: var(--wl-bg);
-  border: 1px solid var(--wl-border);
-  border-radius: 6px;
-}
-
-.dsh-invest-watchlist-dynamic-mode button {
-  padding: 4px 9px;
-  color: var(--wl-text-mute);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-dynamic-mode button.is-active {
-  color: var(--wl-text);
-  background: var(--wl-bg-hover);
-}
-
-.dsh-invest-watchlist-dynamic-mode-hint {
-  color: var(--wl-text-mute);
-  font-size: 10px;
-}
-
 .dsh-invest-watchlist-dynamic-steps {
   display: flex;
   gap: 14px;

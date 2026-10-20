@@ -90,7 +90,6 @@ describe('动态分组弹窗', () => {
       const interval = view.query('[data-testid="dynamic-interval"]') as HTMLSelectElement;
       interval.value = '900';
       interval.dispatchEvent(new Event('change', { bubbles: true }));
-      (view.query('[data-testid="dynamic-mode"] [data-mode="rules"]') as HTMLButtonElement).click();
     });
     expect(view.text()).not.toContain('Enter a screen prompt.');
     const button = view.query('[data-testid="dynamic-create"]') as HTMLButtonElement;
@@ -104,7 +103,6 @@ describe('动态分组弹窗', () => {
       provider: 'p2',
       model: 'm2',
       sources: ['binance', 'coinbase'],
-      mode: 'rules',
       autoRefresh: true,
       intervalSec: 900,
       candidates: [expect.objectContaining({ instrumentId: 'binance:BTCUSDT' })],
