@@ -217,6 +217,36 @@ describe('ChartTabsPage', () => {
     view.unmount();
   });
 
+  test('全部布局里删除非当前图：只 DELETE，active 不变', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    // DELETE 要能命中服务端替身
+    const original = server.fetchImpl;
+    const deletes: string[] = [];
+    const inner: FetchLike = async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE') {
+        deletes.push(input);
+        return response(200, { slug: 'eth' });
+      }
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="all"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const rows = view.queryAll('.dsh-invest-all-charts-row');
+    expect(rows).toHaveLength(2);
+    await flush(() => { rows[1]?.querySelector('.dsh-invest-all-charts-delete')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('.dsh-invest-all-charts-confirmed')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(deletes).toEqual(['/dsh-invest/charts/eth']);
+    view.unmount();
+  });
+
   test('列表失败：显示可重试说明；重试成功后正常渲染', async () => {
     const server = fakeServer();
     server.setFailList(true);
