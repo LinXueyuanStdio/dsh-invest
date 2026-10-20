@@ -64,6 +64,17 @@ describe('StrategyList', () => {
     view.unmount();
   });
 
+  test('每条 th/td 都带 data-col,窄面板才藏得掉低优先级列', () => {
+    const view = mount(<StrategyList t={t} strategies={[strategy]} onOpenStrategy={vi.fn()} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onNewStrategy={vi.fn()} />);
+    // 列名是 CSS 容器查询与后续任务的共同契约:th 与 td 必须一一对上。
+    expect(view.queryAll('thead [data-col]').map((cell) => cell.getAttribute('data-col')))
+      .toEqual(['sources', 'accounts', 'risk', 'last', 'actions']);
+    const cells = view.queryAll('[data-testid="strategy-row-main"] [data-col]')
+      .map((cell) => cell.getAttribute('data-col'));
+    expect(cells).toEqual(['sources', 'accounts', 'risk', 'last', 'actions']);
+    view.unmount();
+  });
+
   test('shows an honest empty state', () => {
     const view = mount(<StrategyList t={t} strategies={[]} onOpenStrategy={vi.fn()} onOpenRun={vi.fn()} onRunStrategy={vi.fn()} onNewStrategy={vi.fn()} />);
     expect(view.text()).toContain('trading.strategies.empty');

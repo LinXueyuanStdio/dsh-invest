@@ -76,6 +76,57 @@ describe('STYLE_TEXT', () => {
   });
 });
 
+describe('交易页容器与列优先级', () => {
+  /**
+   * 取一个容器查询块的正文。
+   * 用 `\n}` 找块尾:内层规则的 `}` 都是缩进的,只有顶层块尾顶格。
+   * @param header - 块头原文,例如 `@container dsh-invest-trade (max-width: 720px)`。
+   * @returns 块正文(不含块尾)。
+   */
+  function containerBlock(header: string): string {
+    const start = STYLE_TEXT.indexOf(header);
+    expect(start, header).toBeGreaterThanOrEqual(0);
+    const end = STYLE_TEXT.indexOf('\n}', start);
+    return STYLE_TEXT.slice(start, end === -1 ? STYLE_TEXT.length : end);
+  }
+
+  test('交易页根是具名查询容器,页面根不是', () => {
+    // 列优先级按**面板**宽度分档:视口不动,只有容器查询能跟上侧栏折叠/拖拽。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-trade-root\s*\{[^}]*container:\s*dsh-invest-trade \/ inline-size/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-trade-root\s*\{[^}]*min-width:\s*0/);
+    // 给页面根开容器,会让"fixed 弹层的包含块"套到每一页上;只有交易页需要它。
+    expect(STYLE_TEXT.match(/\.dsh-invest-page-root\s*\{([^}]*)\}/)?.[1] ?? '').not.toContain('container');
+  });
+
+  test('列按容器宽度依次降级,且每档都留下能操作的那几列', () => {
+    const wide = containerBlock('@container dsh-invest-trade (max-width: 720px)');
+    expect(wide).toContain("[data-col='last']");
+    expect(wide).toContain("[data-col='sources']");
+    expect(wide).toContain('display: none');
+    const narrow = containerBlock('@container dsh-invest-trade (max-width: 560px)');
+    expect(narrow).toContain("[data-col='accounts']");
+    expect(narrow).toContain("[data-col='risk']");
+    expect(narrow).toContain('display: none');
+    // 反向夹具:名字列与动作列不在任何降级规则里(藏掉它们就没法打开/运行策略)。
+    for (const block of [wide, narrow]) {
+      expect(block).not.toContain("[data-col='name']");
+      expect(block).not.toContain("[data-col='actions']");
+    }
+  });
+
+  test('动作列贴右常驻(唯一会改变数据的按钮不该被横向滚动带走)', () => {
+    expect(STYLE_TEXT).toMatch(/\[data-col='actions'\]\s*\{[^}]*position:\s*sticky;[^}]*right:\s*0/);
+  });
+
+  test('交易页是纵向 flex,列表头与表格拼成一张卡', () => {
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-page\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*padding:\s*12px 12px 20px/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-list\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+    // 两圈各自完整的边框上下贴着,会被读成双层框:列表里只留外圈那一张卡。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-list-head\s*\{[^}]*border-bottom:\s*0/);
+    expect(STYLE_TEXT).toContain('.dsh-invest-strategy-list .dsh-invest-strategy-table-wrap');
+  });
+});
+
 describe('ensureStyles', () => {
   test('浏览器环境注入一个 style 标签', () => {
     ensureStyles();

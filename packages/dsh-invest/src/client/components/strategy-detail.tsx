@@ -57,14 +57,14 @@ export function StrategyDetail({ t, strategy, onOpenRun, api }: StrategyDetailPr
         {strategy.runs.length === 0 ? <p className="dsh-invest-strategy-empty">{t('trading.runs.empty')}</p> : (
           <div className="dsh-invest-strategy-table-wrap">
             <table className="dsh-invest-strategy-table">
-              <thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Risk</th></tr></thead>
+              <thead><tr><th data-col="name">Run</th><th data-col="status">Status</th><th data-col="started">Started</th><th data-col="risk">Risk</th></tr></thead>
               <tbody>
                 {strategy.runs.map((run) => (
                   <tr key={run.id} className="dsh-invest-strategy-row">
-                    <td><button type="button" className="dsh-invest-strategy-link" data-testid={`detail-run-${run.id}`} onClick={() => { onOpenRun(run.id); }}>{run.name}</button></td>
-                    <td>{t(`trading.run.status.${run.status}`)}</td>
-                    <td>{run.startedAt === undefined ? '—' : dateOf(run.startedAt)}</td>
-                    <td>{t(run.riskMode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous')}</td>
+                    <td data-col="name"><button type="button" className="dsh-invest-strategy-link" data-testid={`detail-run-${run.id}`} onClick={() => { onOpenRun(run.id); }}>{run.name}</button></td>
+                    <td data-col="status">{t(`trading.run.status.${run.status}`)}</td>
+                    <td data-col="started">{run.startedAt === undefined ? '—' : dateOf(run.startedAt)}</td>
+                    <td data-col="risk">{t(run.riskMode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous')}</td>
                   </tr>
                 ))}
               </tbody>

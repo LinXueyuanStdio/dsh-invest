@@ -3849,8 +3849,16 @@ const CSS = `
   color: var(--dsw-alias-state-idle-primary, var(--dsw-alias-label-tertiary, inherit));
 }
 
+/*
+ * 交易页自带内边距:它下面全是卡片,靠 .dsh-invest-root 那圈 padding 会让卡片贴边。
+ * 纵向 flex 让「标题条 / 列表 / 详情」各自按内容高度排,而不是被撑成等高。
+ */
 .dsh-invest-workspace-page {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  padding: 12px 12px 20px;
+  min-width: 0;
 }
 
 .dsh-invest-workspace-legacy {
@@ -4051,9 +4059,14 @@ const CSS = `
 }
 
 
+/*
+ * 列表头与表格是**一张卡**:两圈各自完整的边框上下相贴时会被读成双层框。
+ * 所以 gap 归零、去掉中间那条线,只留外圈;圆角分别交给首尾两半。
+ */
 .dsh-invest-strategy-list {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
   min-width: 0;
 }
 
@@ -4064,8 +4077,13 @@ const CSS = `
   flex-wrap: wrap;
   padding: 7px 9px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 9px;
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
   background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-strategy-list .dsh-invest-strategy-table-wrap {
+  border-radius: 0 0 9px 9px;
 }
 
 .dsh-invest-strategy-list-title {
@@ -4432,8 +4450,41 @@ const CSS = `
   }
 }
 
+/*
+ * 交易页根是具名容器:列表的列优先级按**面板**宽度分档,视口宽度在这个过程中不动。
+ * ⚠️ 容器类型会把这个元素变成 fixed 后代的包含块 —— 所以全屏弹层(回测/编辑器)
+ * 必须 portal 到 document.body,否则遮罩只能盖住侧栏那一栏。
+ * 间距与内边距由 .dsh-invest-workspace-page 一处说了算,这里只管包含块本身。
+ */
 .dsh-invest-trade-root {
-  gap: 10px;
+  container: dsh-invest-trade / inline-size;
+  min-width: 0;
+}
+
+/*
+ * 窄面板按「先丢最近的、再丢配置的」降级;名字与动作列不在任何一档里 ——
+ * 藏掉它们等于把策略变成只能看不能开。
+ */
+@container dsh-invest-trade (max-width: 720px) {
+  .dsh-invest-strategy-table [data-col='last'],
+  .dsh-invest-strategy-table [data-col='sources'] {
+    display: none;
+  }
+}
+
+@container dsh-invest-trade (max-width: 560px) {
+  .dsh-invest-strategy-table [data-col='accounts'],
+  .dsh-invest-strategy-table [data-col='risk'] {
+    display: none;
+  }
+}
+
+/* 动作列贴右:表格横向滚动时,Run 按钮不能被滚出可视区(要有背景才盖得住滚过去的内容)。 */
+.dsh-invest-strategy-table [data-col='actions'] {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
 .dsh-invest-trade-link {
