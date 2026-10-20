@@ -50,6 +50,7 @@ describe('parseDaily', () => {
         high: 1348.6,
         low: 1321,
         volume: 39729,
+        quoteVolume: 39729 * 100 * 1324.97,
       },
       {
         time: Date.parse('2026-10-20T00:00:00Z'),
@@ -58,6 +59,7 @@ describe('parseDaily', () => {
         high: 1335,
         low: 1316.14,
         volume: 34136,
+        quoteVolume: 34136 * 100 * 1331.88,
       },
     ]);
   });

@@ -158,13 +158,19 @@ export function parseDaily(payload: unknown, symbol: string, period: TencentPeri
   return normalizeBars(rows.map((row, index) => {
     const where = `腾讯第 ${index} 行`;
     if (row.length < 6) throw new Error(`${where}不足 6 列`);
+    const close = numberOf(row[2], `${where}的 close`);
+    const volume = numberOf(row[5], `${where}的 volume`);
     return {
       time: utcDateOf(row[0], where),
       open: numberOf(row[1], `${where}的 open`),
-      close: numberOf(row[2], `${where}的 close`),
+      close,
       high: numberOf(row[3], `${where}的 high`),
       low: numberOf(row[4], `${where}的 low`),
-      volume: numberOf(row[5], `${where}的 volume`),
+      // 腾讯的 volume 是**手**(1 手 = 100 股)。自选会用 volume×price 算成交额,
+      // 少乘 100 会让「成交额」差两个数量级;这里按收盘价折出计价成交额。
+      // 它是近似(不是逐笔均价),但比少 100 倍接近真实值。
+      volume,
+      quoteVolume: volume * 100 * close,
     };
   }));
 }
