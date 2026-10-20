@@ -68,6 +68,7 @@ function stubStore(overrides: Partial<DocumentStore>): DocumentStore {
       source: 'default',
     }),
     commit: async (): Promise<CommitResult> => ({ ok: true, revision: 1 }),
+    replace: async (): Promise<CommitResult> => ({ ok: true, revision: 1 }),
     ...overrides,
   };
 }

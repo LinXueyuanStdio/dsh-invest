@@ -389,3 +389,43 @@ describe('PUT /charts/active', () => {
     expect(JSON.parse(res.body)).toMatchObject({ code: 'method-not-allowed' });
   });
 });
+
+describe('PUT /charts/:slug（整份替换）', () => {
+  test('200 { revision }，之后 GET 看到新内容', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const read = JSON.parse((await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${slug}` })).body) as { revision: number };
+    const res = await invoke(handlerFor(store), {
+      method: 'PUT',
+      url: `${ROUTE_PREFIX}/charts/${slug}`,
+      chunks: [JSON.stringify({
+        document: { ...DEFAULT_CHART_DOCUMENT, name: 'Updated', symbol: 'BINANCE:ETHUSDT' },
+        baseRevision: read.revision,
+      })],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ revision: read.revision + 1 });
+  });
+
+  test('409 stale-revision / 404 unknown-chart / 400 malformed', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const stale = await invoke(handlerFor(store), {
+      method: 'PUT', url: `${ROUTE_PREFIX}/charts/${slug}`,
+      chunks: [JSON.stringify({ document: DEFAULT_CHART_DOCUMENT, baseRevision: 0 })],
+    });
+    expect(stale.statusCode).toBe(409);
+
+    const missing = await invoke(handlerFor(store), {
+      method: 'PUT', url: `${ROUTE_PREFIX}/charts/nope`,
+      chunks: [JSON.stringify({ document: DEFAULT_CHART_DOCUMENT, baseRevision: 0 })],
+    });
+    expect(missing.statusCode).toBe(404);
+
+    const bad = await invoke(handlerFor(store), {
+      method: 'PUT', url: `${ROUTE_PREFIX}/charts/${slug}`,
+      chunks: [JSON.stringify({ document: { ...DEFAULT_CHART_DOCUMENT, symbol: 7 }, baseRevision: 1 })],
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+});

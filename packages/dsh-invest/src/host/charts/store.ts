@@ -16,7 +16,7 @@
  * @module dsh-invest/host/charts/store
  */
 
-import { access, mkdir, readdir, rename, stat } from 'node:fs/promises';
+import { access, copyFile, mkdir, readdir, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   ChartDocument,
@@ -62,6 +62,13 @@ export interface ChartsStore {
   rename(slug: string, name: string): Promise<{ name: string } | undefined>;
   /** 把图搬进回收站；目录本来就不在时 false。 */
   remove(slug: string): Promise<boolean>;
+  /**
+   * 用一份整份文档替换这张图（导入更新/云端更新用）。
+   *
+   * 与 `create` 的区别是它在原 slug 上写：写之前必须把旧文件复制进 `.trash`
+   * —— 「覆盖前那一刻长什么样」是用户唯一还能找回来的东西。
+   */
+  replace(slug: string, document: ChartDocument, baseRevision: number): Promise<CommitResult | undefined>;
   setActive(input: { active: string | null; open?: readonly string[] }): Promise<ChartIndex>;
 }
 
@@ -312,6 +319,21 @@ export function createChartsStore(options: {
         active: index.active === slug ? null : index.active,
       });
       return true;
+    },
+
+    async replace(slug, document, baseRevision) {
+      const store = await openOf(slug);
+      if (store === undefined) return undefined;
+      const dir = chartDir(root, slug);
+      if (dir === undefined) return undefined;
+      const trash = join(root, '.trash', `${slug}-${stamp()}`);
+      await mkdir(trash, { recursive: true });
+      try {
+        await copyFile(join(dir, 'chart.json'), join(trash, 'chart.json'));
+      } catch {
+        // 文件本来就不在（缺 chart.json 的图）：没有旧版本可备份，继续替换。
+      }
+      return store.replace(document, baseRevision);
     },
 
     async setActive(input) {

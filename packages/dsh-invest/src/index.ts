@@ -690,6 +690,57 @@ async function commitChartOfSlug(
   await commitDocument(req, res, store, bodyPromise);
 }
 
+/** PUT /charts/:slug（整份替换；导入更新/云端更新用）。 */
+async function replaceChartOfSlug(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  charts: ChartsStore,
+  slug: string,
+  extras: InvestHandlerExtras | undefined,
+  bodyPromise: Promise<BodyResult>,
+): Promise<void> {
+  const gate = checkEpoch(req, extras);
+  if (!gate.ok) {
+    sendJson(res, gate.status, { code: gate.code, message: gate.message });
+    return;
+  }
+  const payload = await readJsonPayload(req, res, bodyPromise);
+  if (!payload.ok) return;
+  const raw = typeof payload.payload === 'object' && payload.payload !== null && !Array.isArray(payload.payload)
+    ? payload.payload as { document?: unknown; baseRevision?: unknown }
+    : undefined;
+  const baseRevision = raw?.baseRevision;
+  if (raw?.document === undefined || typeof raw.document !== 'object' || raw.document === null || Array.isArray(raw.document)) {
+    sendJson(res, 400, { code: 'bad-args', message: 'document 必须是对象' });
+    return;
+  }
+  if (typeof baseRevision !== 'number' || !Number.isInteger(baseRevision) || baseRevision < 0) {
+    sendJson(res, 400, { code: 'bad-args', message: 'baseRevision 必须是非负整数' });
+    return;
+  }
+  let result: CommitResult | undefined;
+  try {
+    result = await charts.replace(slug, raw.document as ChartDocument, baseRevision);
+  } catch (error) {
+    console.warn(`[dsh-invest] 替换图表失败:${describeError(error)}`);
+    sendJson(res, 500, { code: 'not-implemented', message: `替换失败:${describeError(error)}` });
+    return;
+  }
+  if (result === undefined) {
+    sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
+    return;
+  }
+  if (result.ok) {
+    sendJson(res, 200, { revision: result.revision });
+    return;
+  }
+  if (result.code === 'stale-revision') {
+    sendJson(res, 409, { code: 'stale-revision', revision: result.revision });
+    return;
+  }
+  sendJson(res, result.code === 'not-implemented' ? 409 : 400, { code: result.code, message: result.message });
+}
+
 /** PATCH /charts/:slug（只改 name，不动目录）。 */
 async function renameChartOfSlug(
   req: HttpRequestLike,
@@ -1050,6 +1101,9 @@ export function createInvestHandler(
       if (method === 'GET' || method === 'HEAD') return serveChartOfSlug(res, charts, slug);
       if (method === 'POST' && bodyPromise !== undefined) {
         return commitChartOfSlug(req, res, charts, slug, extras, bodyPromise);
+      }
+      if (method === 'PUT' && bodyPromise !== undefined) {
+        return replaceChartOfSlug(req, res, charts, slug, extras, bodyPromise);
       }
       if (method === 'PATCH' && bodyPromise !== undefined) {
         return renameChartOfSlug(req, res, charts, slug, extras, bodyPromise);
