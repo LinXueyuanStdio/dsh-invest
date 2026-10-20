@@ -11,7 +11,7 @@
  * @module dsh-invest/host/charts/slug
  */
 
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 /** 目录名/URL 段的合法形态：小写字母或数字开头，允许中间与结尾之外的 `-`。 */
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -55,13 +55,15 @@ export function isValidSlug(value: string): boolean {
 export function uniqueSlug(base: string, taken: Iterable<string>): string {
   const used = new Set(taken);
   const seed = base === '' ? 'chart' : base;
-  if (!used.has(seed)) return seed;
-  for (let index = 2; ; index += 1) {
+  let candidate = seed;
+  let index = 2;
+  while (used.has(candidate)) {
     const suffix = `-${index}`;
     // 先截 base 再拼后缀：否则拼完超长，而超长的 slug 不合法。
-    const candidate = `${seed.slice(0, MAX_LENGTH - suffix.length)}${suffix}`;
-    if (!used.has(candidate)) return candidate;
+    candidate = `${seed.slice(0, MAX_LENGTH - suffix.length)}${suffix}`;
+    index += 1;
   }
+  return candidate;
 }
 
 /**
@@ -71,7 +73,11 @@ export function uniqueSlug(base: string, taken: Iterable<string>): string {
  * @returns 目录路径，或 undefined（调用方据此回 404 / 拒绝落盘）。
  */
 export function chartDir(chartsRoot: string, slug: string): string | undefined {
+  /*
+   * 一道围栏，而不是两道：`isValidSlug` 已经把它限成**单段**（不含 `/`、不以 `.` 开头），
+   * 所以 `join` 不可能跑出 charts 根 —— 再写一次父目录比对永远为真，只会变成一条
+   * 测不到的死分支。（符号链接由落盘前的 resolve 判定，那是另一层的事。）
+   */
   if (!isValidSlug(slug)) return undefined;
-  const dir = join(chartsRoot, slug);
-  return resolve(dirname(dir)) === resolve(chartsRoot) ? dir : undefined;
+  return join(chartsRoot, slug);
 }

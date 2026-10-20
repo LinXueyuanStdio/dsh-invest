@@ -118,6 +118,48 @@ describe('ChartsMenu', () => {
     view.unmount();
   });
 
+  test('搜索没有命中：给出空说明（不是一片空白）', () => {
+    const view = mount(<ChartsMenu {...props()} />);
+    const input = view.query('.dsh-invest-workspace-search-input') as HTMLInputElement;
+    setInputValue(input, 'zzz');
+    expect(view.query('.dsh-invest-workspace-empty')?.textContent).toBe(t('chartTabs.noMatch'));
+    view.unmount();
+  });
+
+  test('改名按 Esc 取消：不回调', async () => {
+    const given = props();
+    const view = mount(<ChartsMenu {...given} />);
+    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
+    await flush(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(given.onRename).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('没有当前图：所有行都不高亮，改名输入是空的', async () => {
+    const view = mount(<ChartsMenu {...props({ active: null, activeName: '' })} />);
+    const rows = view.queryAll('.dsh-invest-workspace-row');
+    expect(rows.every((row) => row.getAttribute('data-active') === 'false')).toBe(true);
+    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect((view.query('[data-role="rename-input"]') as HTMLInputElement).value).toBe('');
+    view.unmount();
+  });
+
+  test('Esc 关闭菜单', async () => {
+    const given = props();
+    mount(<ChartsMenu {...given} />);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(given.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('行上按 Enter 也能切换（键盘可达）', () => {
+    const given = props();
+    const view = mount(<ChartsMenu {...given} />);
+    view.queryAll('.dsh-invest-workspace-row')[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(given.onSelect).toHaveBeenCalledWith('eth');
+    view.unmount();
+  });
+
   test('点外部关闭', async () => {
     const given = props();
     mount(<ChartsMenu {...given} />);

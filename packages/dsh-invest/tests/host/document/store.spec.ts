@@ -323,3 +323,60 @@ describe('commit:原子写与备份', () => {
     expect(entries).toEqual(['chart.json']);
   });
 });
+
+describe('整份替换（replace）', () => {
+  test('写入新内容、revision +1，旧字段不残留', async () => {
+    const store = createDocumentStore({ file: chartFile() });
+    const loaded = await store.load();
+    if (!loaded.ok) throw new Error(loaded.message);
+    const result = await store.replace({
+      ...DEFAULT_CHART_DOCUMENT,
+      revision: 99,
+      symbol: 'BINANCE:ETHUSDT',
+    }, loaded.doc.revision);
+    expect(result).toMatchObject({ ok: true, revision: loaded.doc.revision + 1 });
+    const again = await store.load();
+    expect(again.ok && again.doc.symbol).toBe('BINANCE:ETHUSDT');
+    expect(again.ok && again.doc.revision).toBe(loaded.doc.revision + 1);
+  });
+
+  test('版本不认识：blocked 之后 replace 也拒绝（不覆盖新版本）', async () => {
+    const store = createDocumentStore({ file: chartFile() });
+    await mkdir(join(dir, '.dsh-invest'), { recursive: true });
+    await writeFile(chartFile(), JSON.stringify({ schemaVersion: 9 }), 'utf8');
+    expect(await store.load()).toMatchObject({ ok: false, code: 'not-implemented' });
+    expect(await store.replace(DEFAULT_CHART_DOCUMENT, 0))
+      .toMatchObject({ ok: false, code: 'not-implemented' });
+  });
+
+  test('磁盘上的版本在提交前被换成不认识的 → not-implemented', async () => {
+    const store = createDocumentStore({ file: chartFile() });
+    const loaded = await store.load();
+    if (!loaded.ok) throw new Error(loaded.message);
+    await writeFile(chartFile(), JSON.stringify({ schemaVersion: 9 }), 'utf8');
+    expect(await store.replace(DEFAULT_CHART_DOCUMENT, loaded.doc.revision))
+      .toMatchObject({ ok: false, code: 'not-implemented' });
+  });
+
+  test('替换成 malformed 文档 → bad-args，文件不动', async () => {
+    const store = createDocumentStore({ file: chartFile() });
+    const loaded = await store.load();
+    if (!loaded.ok) throw new Error(loaded.message);
+    expect(await store.replace({ ...DEFAULT_CHART_DOCUMENT, studies: 'nope' } as never, loaded.doc.revision))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    const after = await store.load();
+    expect(after.ok && after.doc.revision).toBe(loaded.doc.revision);
+  });
+});
+
+describe('replace 的磁盘竞态', () => {
+  test('提交前文件被外部推进 → stale-revision，内存不换', async () => {
+    const store = createDocumentStore({ file: chartFile() });
+    const loaded = await store.load();
+    if (!loaded.ok) throw new Error(loaded.message);
+    const bumped = { ...loaded.doc, revision: loaded.doc.revision + 3 };
+    await writeFile(chartFile(), JSON.stringify(bumped), 'utf8');
+    expect(await store.replace(DEFAULT_CHART_DOCUMENT, loaded.doc.revision))
+      .toMatchObject({ ok: false, code: 'stale-revision', revision: loaded.doc.revision + 3 });
+  });
+});

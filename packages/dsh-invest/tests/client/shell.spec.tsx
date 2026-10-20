@@ -1130,6 +1130,31 @@ describe('charts 客户端', () => {
     expect(tracker.calls[3]?.init?.body).toBe(JSON.stringify({ active: 'btc', open: ['btc'] }));
   });
 
+  test('create / rename / setActive 的响应形状不对时抛错', async () => {
+    for (const body of [{}, { slug: '' }]) {
+      const shell = mountTestShell(undefined, { fetchImpl: async () => response(201, body) });
+      await expect(shell.charts.create()).rejects.toThrow('形状');
+    }
+    const badName = mountTestShell(undefined, { fetchImpl: async () => response(200, {}) });
+    await expect(badName.charts.rename('btc', 'x')).rejects.toThrow('形状');
+    const badActive = mountTestShell(undefined, { fetchImpl: async () => response(200, { open: 'no' }) });
+    await expect(badActive.charts.setActive({ active: null })).rejects.toThrow('形状');
+  });
+
+  test('200 里带 superseded 码也按「本页已被接管」拒绝', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(200, { code: 'superseded', message: '被接管了' }),
+    });
+    await expect(shell.charts.list()).rejects.toThrow('被接管了');
+  });
+
+  test('list 的 active 只接受字符串或 null', async () => {
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async () => response(200, { charts: [], open: [], active: 7 }),
+    });
+    await expect(shell.charts.list()).rejects.toThrow('形状');
+  });
+
   test('失败时用扁平 message 说明原因', async () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(404, { code: 'unknown-chart', message: '没有这张图:nope' }),
@@ -1143,6 +1168,8 @@ describe('charts 客户端', () => {
     await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'superseded' }); });
     await expect(shell.charts.create()).rejects.toThrow();
     await expect(shell.charts.remove('btc')).rejects.toThrow();
+    await expect(shell.charts.rename('btc', 'x')).rejects.toThrow();
+    await expect(shell.charts.setActive({ active: null })).rejects.toThrow();
     expect(tracker.calls).toEqual([]);
   });
 });

@@ -189,6 +189,19 @@ describe('ChartTabsPage', () => {
     view.unmount();
   });
 
+  test('关闭非当前 tab：active 不变，PUT 仍带原 active', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.queryAll('.dsh-invest-chart-tab-close')[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
+    expect(put?.body).toBe(JSON.stringify({ active: 'btc', open: ['btc'] }));
+    view.unmount();
+  });
+
   test('新建：POST /charts → 重新取列表 → 新 tab 成为 active', async () => {
     const server = fakeServer();
     servers.push(server);
@@ -244,6 +257,227 @@ describe('ChartTabsPage', () => {
     await flush(() => { view.query('.dsh-invest-all-charts-confirmed')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
     expect(deletes).toEqual(['/dsh-invest/charts/eth']);
+    view.unmount();
+  });
+
+  test('复制当前布局：POST 带 document，新 tab 成为 active', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="duplicate"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+
+    const post = server.calls.find((call) => call.method === 'POST' && call.url === '/dsh-invest/charts');
+    expect(post?.body).toBeDefined();
+    expect(JSON.parse(post!.body!)).toMatchObject({ document: { schemaVersion: 1 } });
+    view.unmount();
+  });
+
+  test('改名：菜单里改名后 tab 上的名字变了，slug 不变', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const original = server.fetchImpl;
+    const patches: Array<{ url: string; body?: string }> = [];
+    const inner: FetchLike = async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'PATCH') {
+        patches.push({ url: input, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        return response(200, { name: '新名字' });
+      }
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(input, '新名字');
+    await flush(() => { input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await flush(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await settle();
+    expect(patches).toEqual([{ url: '/dsh-invest/charts/btc', body: JSON.stringify({ name: '新名字' }) }]);
+    expect(view.query('[role="tab"][data-slug="btc"]')?.textContent).toContain('新名字');
+    view.unmount();
+  });
+
+  test('导入成功后：关闭对话框、重新取列表并切到新图', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="import"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const input = view.query('.dsh-invest-charts-import-input') as HTMLInputElement;
+    const doc = JSON.stringify({ ...DEFAULT_CHART_DOCUMENT, name: 'Imported' });
+    const file = new File([doc], 'friend.json', { type: 'application/json' });
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    await flush(() => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await flush(() => {});
+    await flush(() => { view.query('.dsh-invest-charts-import-confirm')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(view.query('.dsh-invest-charts-import')).toBeNull();
+    view.unmount();
+  });
+
+  test('写索引失败：给出可读提示，但界面已经切过去了', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const original = server.fetchImpl;
+    const inner: FetchLike = async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'PUT') {
+        return response(500, { code: 'not-implemented', message: '索引写不进去' });
+      }
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.queryAll('.dsh-invest-chart-tabs [role="tab"]')[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(view.text()).toContain('索引写不进去');
+    view.unmount();
+  });
+
+  test('点当前 tab：不发任何请求', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    const before = server.calls.length;
+    await flush(() => { view.queryAll('.dsh-invest-chart-tabs [role="tab"]')[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(server.calls.length).toBe(before);
+    view.unmount();
+  });
+
+  test('新建失败：提示原因，不崩', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const original = server.fetchImpl;
+    const inner: FetchLike = async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'POST') {
+        return response(500, { code: 'not-implemented', message: '建不出来' });
+      }
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-new')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(view.text()).toContain('建不出来');
+    view.unmount();
+  });
+
+  test('复制失败 / 改名失败 / 删除失败：各自给出提示，不崩', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const original = server.fetchImpl;
+    const inner: FetchLike = async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST') return response(500, { code: 'not-implemented', message: '复制失败' });
+      if (method === 'PATCH') return response(500, { code: 'not-implemented', message: '改名失败' });
+      if (method === 'DELETE') return response(500, { code: 'not-implemented', message: '删除失败' });
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    const menu = async (): Promise<void> => {
+      await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    };
+    await menu();
+    await flush(() => { view.query('[data-role="duplicate"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(view.text()).toContain('复制失败');
+
+    await menu();
+    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(input, 'x');
+    await flush(() => { input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await flush(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await settle();
+    expect(view.text()).toContain('改名失败');
+
+    await menu();
+    await flush(() => { view.query('[data-role="all"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.queryAll('.dsh-invest-all-charts-delete')[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('.dsh-invest-all-charts-confirmed')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(view.text()).toContain('删除失败');
+    view.unmount();
+  });
+
+  test('探索布局：如实说需要云端服务，不假装在加载', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="explore"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.text()).toContain(t('chartTabs.exploreCloud'));
+    view.unmount();
+  });
+
+  test('导入对话框可以取消；全部布局对话框可以关闭', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="import"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('.dsh-invest-charts-import-cancel')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.query('.dsh-invest-charts-import')).toBeNull();
+
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="all"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('.dsh-invest-all-charts-close')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.query('.dsh-invest-all-charts')).toBeNull();
+    view.unmount();
+  });
+
+  test('传了 locale 时原样交给图表页（不丢语言）', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t, locale: 'zh' }));
+    await settle();
+    expect(view.query('.dsh-invest-chart-tabs-page')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('空态里的「新建布局」也能建图', async () => {
+    const server = fakeServer([]);
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-empty-new')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(server.calls.some((call) => call.method === 'POST' && call.url === '/dsh-invest/charts')).toBe(true);
     view.unmount();
   });
 

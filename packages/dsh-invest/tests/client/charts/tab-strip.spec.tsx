@@ -111,3 +111,14 @@ describe('ChartsTabStrip', () => {
     second.unmount();
   });
 });
+
+describe('头像与 meta 的边角', () => {
+  test('没有标的（坏图）：头像退回名字首字母，meta 不渲染', () => {
+    const view = mount(<ChartsTabStrip {...props([{
+      slug: 'broken', name: 'Broken', symbol: '', timeframe: '', revision: 0, updatedAt: 0, source: 'default', broken: 'io-error',
+    }])} />);
+    expect(view.query('.dsh-invest-chart-tab-avatar')?.textContent).toBe('B');
+    expect(view.query('.dsh-invest-chart-tab-meta')).toBeNull();
+    view.unmount();
+  });
+});

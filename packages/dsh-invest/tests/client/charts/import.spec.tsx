@@ -138,3 +138,66 @@ describe('ImportChartDialog', () => {
     view.unmount();
   });
 });
+
+describe('ImportChartDialog 的其余失败面', () => {
+  it('JSON 合法但不是一份图表文档 → 说明不是 chart.json', async () => {
+    shellWith();
+    const view = mount(createElement(ImportChartDialog, { t, onCancel: vi.fn(), onImported: vi.fn() }));
+    const input = view.query('.dsh-invest-charts-import-input') as HTMLInputElement;
+    await chooseFile(input, new File(['null'], 'null.json', { type: 'application/json' }));
+    expect(view.text()).toContain(t('chartTabs.importBadJson'));
+    view.unmount();
+  });
+
+  it('导入失败：确认页上给出原因，按钮恢复可用', async () => {
+    const calls: Array<{ url: string }> = [];
+    const fetchImpl: FetchLike = async (input) => {
+      calls.push({ url: input });
+      if (input === '/dsh-invest/charts') return response(500, { code: 'not-implemented', message: '磁盘满了' });
+      return response(200, {});
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl,
+    });
+    const view = mount(createElement(ImportChartDialog, { t, onCancel: vi.fn(), onImported: vi.fn() }));
+    const input = view.query('.dsh-invest-charts-import-input') as HTMLInputElement;
+    await chooseFile(input, new File([JSON.stringify(friendDoc)], 'friend.json', { type: 'application/json' }));
+    await flush(() => { view.query('.dsh-invest-charts-import-confirm')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => {});
+    expect(view.text()).toContain('磁盘满了');
+    expect((view.query('.dsh-invest-charts-import-confirm') as HTMLButtonElement).disabled).toBe(false);
+    view.unmount();
+  });
+
+  it('文件自带来源 → 挪进 origin.upstream（溯源链不断）', async () => {
+    const { calls } = shellWith();
+    const onImported = vi.fn();
+    const view = mount(createElement(ImportChartDialog, { t, onCancel: vi.fn(), onImported }));
+    const input = view.query('.dsh-invest-charts-import-input') as HTMLInputElement;
+    const withOrigin = {
+      ...friendDoc,
+      origin: { kind: 'cloud', author: 'fabio', version: '3', id: 'x' },
+    };
+    await chooseFile(input, new File([JSON.stringify(withOrigin)], 'friend.json', { type: 'application/json' }));
+    expect(view.text()).toContain('fabio');
+    await flush(() => { view.query('.dsh-invest-charts-import-confirm')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => {});
+    const post = calls.find((call) => call.url === '/dsh-invest/charts');
+    const payload = JSON.parse(post!.body!) as { origin: { upstream?: { author?: string; kind?: string } } };
+    expect(payload.origin.upstream).toMatchObject({ kind: 'cloud', author: 'fabio' });
+    view.unmount();
+  });
+
+  it('确认页可以取消（不发请求）', async () => {
+    const { calls } = shellWith();
+    const onCancel = vi.fn();
+    const view = mount(createElement(ImportChartDialog, { t, onCancel, onImported: vi.fn() }));
+    const input = view.query('.dsh-invest-charts-import-input') as HTMLInputElement;
+    await chooseFile(input, new File([JSON.stringify(friendDoc)], 'friend.json', { type: 'application/json' }));
+    await flush(() => { view.query('.dsh-invest-charts-import-cancel')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([]);
+    view.unmount();
+  });
+});

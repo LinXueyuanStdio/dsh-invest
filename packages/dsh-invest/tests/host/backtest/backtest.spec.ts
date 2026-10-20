@@ -1207,3 +1207,13 @@ describe('报告写进哪张图（多图）', () => {
     await expect(makeBacktest().run({ name: NAME, chart: 7 })).rejects.toMatchObject({ code: 'bad-args' });
   });
 });
+
+describe('一张图都没有时', () => {
+  test('没有 chart 参数、解析方也说没有 → 结果写出来、报告跳过并说明', async () => {
+    await writeRun();
+    const result = await makeBacktest({ documents: async () => undefined }).run({ name: NAME });
+    expect(result.reportAppended).toBe(false);
+    expect(result.warning).toContain('一张图都没有');
+    expect(result.chart).toBeUndefined();
+  });
+});

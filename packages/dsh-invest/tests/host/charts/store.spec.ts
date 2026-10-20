@@ -301,3 +301,22 @@ describe('replace（整份替换，更新用）', () => {
       .toMatchObject({ code: 'bad-args' });
   });
 });
+
+describe('replace 与 rename 的边角', () => {
+  test('缺 chart.json 的图也能被整份替换（没有旧版本可备份）', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    await mkdir(join(chartsRoot(dir), 'empty'), { recursive: true });
+    expect(await store.replace('empty', { ...DEFAULT_CHART_DOCUMENT, name: 'Filled' }, 0))
+      .toMatchObject({ ok: true });
+    const loaded = await (await store.open('empty'))!.load();
+    expect(loaded.ok && loaded.doc.name).toBe('Filled');
+  });
+
+  test('读不出来的图 rename → ChartsError(not-implemented)，不覆盖', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    await writeChart('bad', JSON.stringify({ schemaVersion: 9 }));
+    await expect(store.rename('bad', 'x')).rejects.toMatchObject({ code: 'not-implemented' });
+  });
+});

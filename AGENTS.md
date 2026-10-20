@@ -20,9 +20,13 @@
 执行方式),插件层级三级(核心 → 回测引擎 → AI 交易引擎)—— 见
 [`docs/architecture/11-layering.md`](docs/architecture/11-layering.md),**冲突时以它为准**。
 
-界面目前会发两类请求:**设置**(`/settings` 读写数据源与代理,存
-`<workspace>/.dsh-invest/settings.json`)与**行情**(`/data/:venue/bars`,经宿主缓存);
-更新检查只在用户点「检查更新」时发。它仍不碰凭据、不执行外部命令、不写宿主 domain。
+界面目前会发四类请求:**图表库**(`/charts` 列/建/改名/删/切,**一份图一个目录**:
+`<workspace>/.dsh-invest/charts/{slug}/chart.json`,旧的单数
+`<workspace>/.dsh-invest/chart.json` 会在第一次取用时迁移进 `charts/` 并把原件归档到
+`.dsh-invest/legacy/`)、**设置**(`/settings` 读写数据源与代理,存
+`<workspace>/.dsh-invest/settings.json`)、**行情**(`/data/:venue/bars`,经宿主缓存)与
+**自选**(`/watchlist*`);更新检查只在用户点「检查更新」时发。
+旧单数 `/chart` 仍作为「当前那张图」的别名存在(404 清单里标了 deprecated)。它仍不碰凭据、不执行外部命令、不写宿主 domain。
 但**这不是"刻意不做"**:数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,
 缺的是**把它接进插件**(`apply` 目前既不 import `host/providers/**` 也不 import
 `host/service/**`)与**给 provider 一个 IO 端口**(HTTP 出站 + 本地文件读的围栏)。
@@ -101,9 +105,13 @@ src/host/storage/         存储:声明与校验 / 门面三态 / 记录键编�
 src/host/providers/       数据源:provider 契约 / 严格 CSV / user-file / 注册表
 src/host/settings/        settings.json 存储(原子写) + 按工作区的运行时(设置/行情/更新)
 src/host/update/          检查 GitHub release/tag,失败折成可读结果
+src/host/charts/          图库:slug 规则 / charts/index.json / 迁移 / ChartsStore
+src/host/cloud/           云端布局的**接口面**(v1 不实现,`/charts/explore` 回 503)
 src/host/feed/proxy.ts    出站 HTTP 代理(CONNECT 隧道;只支持 http://)
 src/host/service/         服务层:选源 + as-of 缓存 + 单飞 + 回声校验
 src/client/invest/        插件宿主(scope / service / geometry / window-layer)
+src/client/charts-api.ts  图库 HTTP 客户端(与 chart-page 的按 slug 文档客户端分开)
+src/shared/charts.ts      图库的双半共享类型(ChartSummary / ChartsList / ChartIndex)
 src/client/frame-batch.ts 每帧批处理原语(拖动与缩放共用;调度器必须注入)
 ```
 
