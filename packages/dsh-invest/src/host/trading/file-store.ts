@@ -28,6 +28,8 @@ export interface FileStore {
   dirs(rel: string): Promise<string[]>;
   /** 删除一个文件。 */
   remove(rel: string): Promise<void>;
+  /** 递归删除一个目录（不存在也算成功）；只用于回滚半途失败的 Run 目录。 */
+  removeTree(rel: string): Promise<void>;
 }
 
 /** 构造参数。 */
@@ -123,6 +125,10 @@ export function createFileStore(options: FileStoreOptions): FileStore {
 
     async remove(rel) {
       await rm(resolveInside(root, rel));
+    },
+
+    async removeTree(rel) {
+      await rm(resolveInside(root, rel), { recursive: true, force: true });
     },
   };
 }
