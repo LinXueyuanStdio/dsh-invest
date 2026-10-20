@@ -12,6 +12,7 @@
  */
 
 import { createHmac } from 'node:crypto';
+import { orderPrice } from '../../shared/trading/index.ts';
 import type { OrderIntent, PositionView, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
 
@@ -205,8 +206,9 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const symbol = binanceSymbol(intent.instrumentId);
       const filters = await filtersFor(account, symbol);
+      if (intent.type === 'market') throw new Error('binance-market-not-implemented');
       const quantity = formatStep(intent.qty, filters.stepSize);
-      const price = formatStep(intent.limitPrice, filters.tickSize);
+      const price = formatStep(orderPrice(intent), filters.tickSize);
       if (Number(quantity) <= 0) throw new Error('binance-order-too-small');
       if (filters.minQty !== undefined && Number(quantity) < filters.minQty) throw new Error('binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw new Error('binance-order-too-small');
@@ -236,7 +238,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         }
       }
       if (qty <= 0) throw new Error('binance-order-not-filled');
-      const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * intent.limitPrice;
+      const quote = numberField(record, 'cummulativeQuoteQty') ?? qty * orderPrice(intent);
       const fillPrice = quote / qty;
       const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
       let feeNotional = 0;

@@ -11,7 +11,7 @@ function account(id = 'a1', balance: number | null = 1000): TradingAccount {
   return parsed.value;
 }
 
-function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
+function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
     side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig',
@@ -26,6 +26,16 @@ describe('paper executor', () => {
     expect(fill).toMatchObject({ clientOrderId: 'c1', qty: 0.01, price: 60000, notional: 600 });
     expect(paper.cash('a1')).toBe(400);
     expect(paper.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
+  });
+
+  it('fills a market order at the reference price', async () => {
+    const paper = createPaperExecutor({ now: () => 1000 });
+    const market: OrderIntent = {
+      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
+    };
+    const fill = await paper.place(market, account());
+    expect(fill).toMatchObject({ qty: 0.01, price: 60000, notional: 600 });
   });
 
   it('averages a second buy and handles unknown cash', async () => {

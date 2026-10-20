@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import { createSecretStore } from '../../../src/host/trading/secret-store.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parsePortfolio } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, orderPrice, parseAccount, parsePortfolio } from '../../../src/shared/trading/index.ts';
 
 let root = '';
 let runtime: TradingRuntime;
@@ -47,7 +47,7 @@ describe('account credentials', () => {
       credentialFields: [{ key: 'apiKey', label: 'API Key' }, { key: 'apiSecret', label: 'API Secret', secret: true }],
       async place(intent, account, credentials) {
         seen.push(credentials);
-        return { clientOrderId: intent.clientOrderId, accountId: account.id, instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: intent.limitPrice, notional: intent.qty * intent.limitPrice, at: 1 };
+        return { clientOrderId: intent.clientOrderId, accountId: account.id, instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: orderPrice(intent), notional: intent.qty * orderPrice(intent), at: 1 };
       },
       async snapshot(_account, credentials) { seen.push(credentials); return { cash: 100, positions: [] }; },
       async probe(_account, credentials) { seen.push(credentials); return { state: 'connected' }; },

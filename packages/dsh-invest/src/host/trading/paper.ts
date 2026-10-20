@@ -7,6 +7,7 @@
  * @module dsh-invest/host/trading/paper
  */
 
+import { orderPrice } from '../../shared/trading/index.ts';
 import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
 
 /** 一笔成交。 */
@@ -134,7 +135,8 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       if (!account.limits.symbolAllowlist.includes(intent.instrumentId)) {
         throw new Error('instrument-not-tradable');
       }
-      const notional = intent.qty * intent.limitPrice;
+      const price = orderPrice(intent);
+      const notional = intent.qty * price;
       const before = cashOf(account);
       if (intent.side === 'buy' && notional > before) throw new Error('insufficient-funds');
       const map = positionsOf(account.id);
@@ -149,7 +151,7 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
         instrumentId: intent.instrumentId,
         side: intent.side,
         qty: intent.qty,
-        price: intent.limitPrice,
+        price,
         notional,
         at: now(),
       };
@@ -158,7 +160,7 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       if (intent.side === 'buy') {
         const qty = (current?.qty ?? 0) + intent.qty;
         const avgPrice = current === undefined
-          ? intent.limitPrice
+          ? price
           : (current.qty * current.avgPrice + notional) / qty;
         map.set(intent.instrumentId, { instrumentId: intent.instrumentId, qty, avgPrice });
       } else {

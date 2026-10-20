@@ -142,4 +142,17 @@ describe('risk chain', () => {
     const ref: RiskPolicyRef = { id: policy.id, version: policy.version };
     expect(ref).toEqual({ id: 'core:limits', version: '1' });
   });
+  it('uses referencePrice for a market notional', async () => {
+    const base = input({ limits: { maxOrderNotional: 100 } });
+    const market: RiskInput = {
+      ...base,
+      intent: {
+        clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
+      },
+    };
+    const verdict = await evaluateRisk({ policies: [createCoreLimitsPolicy()], input: market, mode: 'autonomous' });
+    expect(verdict).toMatchObject({ decision: 'deny', code: 'max-order-notional' });
+  });
+
 });

@@ -38,7 +38,7 @@ function run(status: TradingRun['status'] = 'running', riskMode: TradingRun['ris
   return parsed.value;
 }
 
-function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
+function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
   return {
     clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
     side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig',

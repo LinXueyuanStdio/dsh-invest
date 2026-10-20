@@ -124,21 +124,30 @@ export interface TradingRun {
 /** 订单方向。 */
 export type OrderSide = 'buy' | 'sell';
 
-/** 只做限价单。 */
-export type OrderType = 'limit';
+/** 订单类型。 */
+export type OrderType = 'limit' | 'market';
 
-/** 订单意图。 */
-export interface OrderIntent {
+/** 订单意图的公共字段。 */
+export interface OrderIntentBase {
   readonly clientOrderId: string;
   readonly runId: string;
   readonly accountId: string;
   readonly instrumentId: string;
   readonly side: OrderSide;
-  readonly type: OrderType;
   readonly qty: number;
-  readonly limitPrice: number;
   readonly basis: string;
   readonly reduceOnly?: boolean;
+}
+
+/** 订单意图：限价带限价，市价带参考价。 */
+export type OrderIntent = OrderIntentBase & (
+  | { readonly type: 'limit'; readonly limitPrice: number }
+  | { readonly type: 'market'; readonly referencePrice: number }
+);
+
+/** 执行/风控使用的价格：限价取限价，市价取参考价。 */
+export function orderPrice(intent: OrderIntent): number {
+  return intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
 }
 
 /** 账户持仓视图（paper 与未来 testnet/live 共用形状）。 */

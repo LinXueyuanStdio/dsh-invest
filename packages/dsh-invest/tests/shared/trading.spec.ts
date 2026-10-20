@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RISK_LIMITS,
+  orderPrice,
   parseAccount,
   parseOrderIntent,
   parsePortfolio,
@@ -51,6 +52,40 @@ describe('trading contracts', () => {
       expect(ok.value.riskLimitsSnapshot?.maxOrderNotional).toBe(50);
     }
     expect(parseRun({ id: 'run_1', slug: 'x', name: 'n', portfolioId: 'p', accountId: 'a', executionMode: 'paper', riskMode: 'nope' }).ok).toBe(false);
+  });
+
+  it('parses a market intent with a reference price', () => {
+    const base = {
+      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, qty: 0.01, basis: 'sig',
+    };
+    const parsed = parseOrderIntent({ ...base, type: 'market', referencePrice: 60000 });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value).toMatchObject({ type: 'market', referencePrice: 60000 });
+    expect(orderPrice(parsed.value)).toBe(60000);
+  });
+
+  it('rejects a market intent without a positive reference price', () => {
+    const base = {
+      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, qty: 0.01, basis: 'sig',
+    };
+    for (const referencePrice of [undefined, 0, -1]) {
+      const parsed = parseOrderIntent({ ...base, type: 'market', referencePrice });
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.message).toContain('referencePrice');
+    }
+  });
+
+  it('treats an omitted type as a limit order', () => {
+    const base = {
+      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, qty: 0.01, basis: 'sig',
+    };
+    const parsed = parseOrderIntent({ ...base, limitPrice: 60000 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(orderPrice(parsed.value)).toBe(60000);
   });
 
   it('parses a limit order intent', () => {
@@ -130,7 +165,6 @@ describe('trading schema branches', () => {
     expect(parseOrderIntent(null).ok).toBe(false);
     expect(parseOrderIntent({}).ok).toBe(false);
     expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'x', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(false);
-    expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'market', qty: 1, limitPrice: 1 }).ok).toBe(false);
     expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(true);
   });
 });
