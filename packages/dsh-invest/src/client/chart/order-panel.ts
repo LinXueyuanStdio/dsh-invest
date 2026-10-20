@@ -288,6 +288,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   let amount = '';
   let amountUnit: 'base' | 'quote' = 'base';
   let reduceOnly = false;
+  let tpSlOpen = false;
+  let tpSlBusy = false;
   let priceDirty = false;
   let lastPrice: number | undefined;
   let pending: { readonly approval: PendingApproval; readonly order: PlaceOrderInput } | undefined;
@@ -463,14 +465,39 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   slider.addEventListener('input', () => { applyPercent(Number(slider.value)); });
   sliderRow.append(slider, sliderLabel);
 
-  const tpSlRow = el('div', 'dsh-invest-order-option-row');
+  const tpSlRow = button('', 'dsh-invest-order-option-row', () => { toggleTpSl(); });
+  tpSlRow.type = 'button';
   tpSlRow.dataset['testid'] = 'order-panel-tpsl';
-  tpSlRow.setAttribute('aria-disabled', 'true');
-  tpSlRow.title = text('当前执行器只支持限价单。', 'The executor only supports limit orders.');
+  tpSlRow.setAttribute('aria-expanded', 'false');
   tpSlRow.append(el('span', 'dsh-invest-order-option-label', text('止盈 / 止损', 'TP / SL')));
-  const tpSlPill = el('span', 'dsh-invest-order-option-pill', text('关闭', 'Off'));
-  tpSlPill.append(el('span', 'dsh-invest-order-option-dot'));
+  const tpSlPill = el('span', 'dsh-invest-order-option-pill');
+  const tpSlPillText = el('span', 'dsh-invest-order-tpsl-state', text('关闭', 'Off'));
+  tpSlPill.append(el('span', 'dsh-invest-order-option-dot'), tpSlPillText);
   tpSlRow.append(tpSlPill);
+
+  const tpSlPanel = el('div', 'dsh-invest-order-tpsl-panel');
+  tpSlPanel.dataset['testid'] = 'order-panel-tpsl-panel';
+  tpSlPanel.hidden = true;
+  const tpField = el('label', 'dsh-invest-order-tpsl-field');
+  tpField.append(el('span', 'dsh-invest-order-tpsl-label', text('止盈价', 'Take profit')));
+  const takeProfitInput = el('input', 'dsh-invest-order-tpsl-input');
+  takeProfitInput.type = 'text';
+  takeProfitInput.inputMode = 'decimal';
+  takeProfitInput.placeholder = '0';
+  takeProfitInput.dataset['testid'] = 'order-panel-take-profit';
+  tpField.append(takeProfitInput);
+  const slField = el('label', 'dsh-invest-order-tpsl-field');
+  slField.append(el('span', 'dsh-invest-order-tpsl-label', text('止损价', 'Stop loss')));
+  const stopLossInput = el('input', 'dsh-invest-order-tpsl-input');
+  stopLossInput.type = 'text';
+  stopLossInput.inputMode = 'decimal';
+  stopLossInput.placeholder = '0';
+  stopLossInput.dataset['testid'] = 'order-panel-stop-loss';
+  slField.append(stopLossInput);
+  const armProtection = button(text('挂保护单', 'Arm protection'), 'dsh-invest-order-tpsl-action', () => { void armProtectionOrder(); });
+  armProtection.type = 'button';
+  armProtection.dataset['testid'] = 'order-panel-arm-protection';
+  tpSlPanel.append(tpField, slField, armProtection);
 
   const optionsRow = button('', 'dsh-invest-order-option-row', () => { toggleOptions(); });
   optionsRow.type = 'button';
@@ -574,7 +601,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   footer.append(connectButton, submit);
 
   const scroll = el('div', 'dsh-invest-order-scroll');
-  scroll.append(head, accountRow, accountHint, types, sides, priceCard, amountCard, percents, sliderRow, tpSlRow, optionsRow, optionsPanel);
+  scroll.append(head, accountRow, accountHint, types, sides, priceCard, amountCard, percents, sliderRow, tpSlRow, tpSlPanel, optionsRow, optionsPanel);
   const bottom = el('div', 'dsh-invest-order-bottom');
   bottom.append(status, approval, summaryEl, footer);
   root.append(scroll, bottom, advancedMenu);
@@ -602,6 +629,102 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     if (lastPrice === undefined || !(lastPrice > 0)) return false;
     const executor = executors.find((item) => item.id === account.executorId);
     return (executor?.orderTypes ?? ['limit']).includes('market');
+  }
+
+  /** 当前标的的持仓数量。 */
+  function positionQtyOf(): number {
+    return positions.find((position) => position.instrumentId === instrumentId)?.qty ?? 0;
+  }
+
+  /** 保护单是否可挂:有持仓 + paper/testnet + 执行器支持市价 + 有最新价。 */
+  function protectiveEligible(): boolean {
+    const account = accountOf();
+    if (account === undefined || account.mode === 'live') return false;
+    if (positionQtyOf() <= 0 || lastPrice === undefined || !(lastPrice > 0)) return false;
+    return marketSupportedNow();
+  }
+
+  function toggleTpSl(): void {
+    if (tpSlRow.disabled) return;
+    tpSlOpen = !tpSlOpen;
+    tpSlPanel.hidden = !tpSlOpen;
+    tpSlRow.setAttribute('aria-expanded', String(tpSlOpen));
+    tpSlPillText.textContent = tpSlOpen ? text('开启', 'On') : text('关闭', 'Off');
+  }
+
+  /** 为当前持仓挂 TP/SL;两条腿共用一个 OCO 组。 */
+  async function armProtectionOrder(): Promise<void> {
+    if (tpSlBusy || api === undefined) return;
+    const last = lastPrice;
+    if (last === undefined || !(last > 0)) {
+      error = text('还没有最新价。', 'No last price yet.');
+      paint();
+      return;
+    }
+    const tp = Number(takeProfitInput.value);
+    const sl = Number(stopLossInput.value);
+    const hasTp = takeProfitInput.value.trim() !== '';
+    const hasSl = stopLossInput.value.trim() !== '';
+    if (!hasTp && !hasSl) {
+      error = text('至少填一个止盈价或止损价。', 'Enter a take-profit or stop-loss price.');
+      paint();
+      return;
+    }
+    if (hasTp && !(tp > last)) {
+      error = text('止盈价必须高于最新价。', 'Take profit must be above the last price.');
+      paint();
+      return;
+    }
+    if (hasSl && !(sl < last)) {
+      error = text('止损价必须低于最新价。', 'Stop loss must be below the last price.');
+      paint();
+      return;
+    }
+    tpSlBusy = true;
+    error = undefined;
+    notice = undefined;
+    paint();
+    try {
+      const run = await ensureRun();
+      if (run.executionMode === 'live' || run.riskMode !== 'autonomous') {
+        error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
+        return;
+      }
+      const qty = positionQtyOf();
+      if (qty <= 0) throw new Error('protective-position-required');
+      const group = `oco_${run.id}_${Date.now().toString(36)}`;
+      let firstId: string | undefined;
+      if (hasTp) {
+        const order = await api.addProtectiveOrder({
+          runId: run.id, instrumentId, side: 'sell', qty, triggerPrice: tp,
+          direction: 'above', ocoGroup: group,
+        });
+        firstId = order.id;
+      }
+      if (hasSl) {
+        try {
+          await api.addProtectiveOrder({
+            runId: run.id, instrumentId, side: 'sell', qty, triggerPrice: sl,
+            direction: 'below', ocoGroup: group,
+          });
+        } catch (caught) {
+          if (firstId !== undefined) await api.cancelProtectiveOrder(firstId).catch(() => false);
+          throw caught;
+        }
+      }
+      notice = text('保护单已挂。', 'Protection armed.');
+      takeProfitInput.value = '';
+      stopLossInput.value = '';
+      tpSlOpen = false;
+      tpSlPanel.hidden = true;
+      tpSlRow.setAttribute('aria-expanded', 'false');
+      tpSlPillText.textContent = text('关闭', 'Off');
+    } catch (caught) {
+      error = describeError(caught, locale);
+    } finally {
+      tpSlBusy = false;
+      paint();
+    }
   }
 
   /** 下单/风控使用的价格:市价用最新价,限价用输入价。 */
@@ -845,6 +968,23 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     marketType.dataset['active'] = String(orderType === 'market');
     marketType.disabled = disabled || !marketSupportedNow();
     limitType.disabled = disabled;
+    tpSlRow.disabled = disabled || !protectiveEligible();
+    tpSlRow.title = account?.mode === 'live'
+      ? text('实盘暂不支持保护单。', 'Live accounts do not support protection yet.')
+      : positionQtyOf() <= 0
+        ? text('先有持仓才能挂保护单。', 'Open a position first.')
+        : lastPrice === undefined
+          ? text('等待最新价后可用。', 'Waiting for a last price')
+          : !marketSupportedNow()
+            ? text('当前执行器不支持市价保护单。', 'This executor does not support market protection.')
+            : '';
+    armProtection.disabled = tpSlBusy || !protectiveEligible();
+    if (!protectiveEligible() && tpSlOpen) {
+      tpSlOpen = false;
+      tpSlPanel.hidden = true;
+      tpSlRow.setAttribute('aria-expanded', 'false');
+      tpSlPillText.textContent = text('关闭', 'Off');
+    }
     const accountMode = account?.mode;
     marketType.title = accountMode === 'live'
       ? text('实盘只支持限价单', 'Live accounts only support limit orders')
