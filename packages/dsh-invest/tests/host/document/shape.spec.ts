@@ -292,3 +292,33 @@ describe('name 与 origin（多图/输入来源的元数据）', () => {
     expect(ok(DEFAULT_CHART_DOCUMENT).origin).toBeUndefined();
   });
 });
+
+describe('origin 的字段级校验', () => {
+  test('字符串字段类型不对 → malformed-source 并点名', () => {
+    const result = parseDocument(valid({
+      origin: { kind: 'file', importedAt: 1, appliedRevision: 0, version: 7 },
+    }));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain('origin.version');
+  });
+
+  test('upstream 的类型不对 → malformed-source', () => {
+    const notObject = parseDocument(valid({
+      origin: { kind: 'file', importedAt: 1, appliedRevision: 0, upstream: 7 },
+    }));
+    expect(notObject.ok).toBe(false);
+
+    const wrongKind = parseDocument(valid({
+      origin: { kind: 'file', importedAt: 1, appliedRevision: 0, upstream: { kind: 'file' } },
+    }));
+    expect(wrongKind.ok).toBe(false);
+    if (wrongKind.ok) return;
+    expect(wrongKind.message).toContain('upstream.kind');
+
+    const badField = parseDocument(valid({
+      origin: { kind: 'file', importedAt: 1, appliedRevision: 0, upstream: { kind: 'cloud', version: 7 } },
+    }));
+    expect(badField.ok).toBe(false);
+  });
+});

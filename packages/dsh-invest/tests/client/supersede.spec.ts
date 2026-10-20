@@ -164,6 +164,7 @@ describe('单执行体(真宿主通道)', () => {
       documents: () => ({
         load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
         commit: async () => ({ ok: true, revision: 1 }),
+        replace: async () => ({ ok: true, revision: 1 }),
       }),
       isCurrentEpoch: (epoch) => host.isCurrentEpoch(epoch),
     });
@@ -229,6 +230,7 @@ describe('客户端的只读面(真 shell + 真 React)', () => {
       documents: () => ({
         load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
         commit: async () => ({ ok: true, revision: 1 }),
+        replace: async () => ({ ok: true, revision: 1 }),
       }),
       isCurrentEpoch: (epoch) => host.isCurrentEpoch(epoch),
     });

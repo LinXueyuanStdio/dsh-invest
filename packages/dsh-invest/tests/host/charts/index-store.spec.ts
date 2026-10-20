@@ -90,3 +90,14 @@ describe('writeIndex', () => {
     expect(await readIndex(file)).toEqual({ schemaVersion: 1, open: ['a'], active: 'a' });
   });
 });
+
+describe('writeIndex 的失败路径', () => {
+  test('rename 失败：抛出，并把临时文件清掉', async () => {
+    const file = join(dir, 'charts', 'index.json');
+    // 目标位置被一个目录占着：rename 一定失败。
+    await mkdir(file, { recursive: true });
+    await expect(writeIndex(file, { schemaVersion: 1, open: [], active: null })).rejects.toThrow();
+    const leftovers = (await readdir(join(dir, 'charts'))).filter((name) => name.includes('.tmp'));
+    expect(leftovers).toEqual([]);
+  });
+});

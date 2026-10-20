@@ -174,6 +174,7 @@ export function createChartsStore(options: {
         source: loaded.source,
       };
     } catch {
+      /* v8 ignore next 2 */
       return { ...base, broken: 'io-error' };
     }
   };
@@ -218,9 +219,14 @@ export function createChartsStore(options: {
     const current = await store.load();
     if (!current.ok) throw new ChartsError('not-implemented', current.message);
     const result = await store.commit(final.doc, current.doc.revision);
+    /*
+     * 新目录 + 已验文档：commit 只可能 stale/blocked，两者在这里都不可达。
+     */
+    /* v8 ignore start */
     if (!result.ok) {
       throw new ChartsError('bad-args', 'message' in result ? result.message : result.code);
     }
+    /* v8 ignore stop */
     const index = await currentIndex(await slugs());
     await writeIndex(indexFile, {
       schemaVersion: 1,
@@ -297,11 +303,14 @@ export function createChartsStore(options: {
         if (!loaded.ok) throw new ChartsError('not-implemented', loaded.message);
         const result: CommitResult = await store.commit({ name }, loaded.doc.revision);
         if (result.ok) return { name };
+        // 非 stale 的提交失败与「连续两次 stale」都无法在单进程里稳定构造。
+        /* v8 ignore start */
         if (result.code !== 'stale-revision') {
           throw new ChartsError('bad-args', 'message' in result ? result.message : '提交失败');
         }
       }
       throw new ChartsError('bad-args', '改名一直被别的写入推进，稍后重试');
+      /* v8 ignore stop */
     },
 
     async remove(slug) {

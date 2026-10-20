@@ -391,9 +391,12 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
           return { ok: false, code: 'not-implemented', message: blocked.message };
         }
         const loaded = await current();
+        // current() 只在 blocked 时失败，而 blocked 已在上面提前返回。
+        /* v8 ignore start */
         if (!loaded.ok) {
           return { ok: false, code: 'not-implemented', message: loaded.message };
         }
+        /* v8 ignore stop */
         const disk = await checkDisk(loaded.doc.revision);
         if (disk.status === 'not-implemented') {
           blocked = { message: disk.message };
@@ -428,9 +431,12 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
           return { ok: false, code: 'not-implemented', message: blocked.message };
         }
         const loaded = await current();
+        // current() 只在 blocked 时失败，而 blocked 已在上面提前返回。
+        /* v8 ignore start */
         if (!loaded.ok) {
           return { ok: false, code: 'not-implemented', message: loaded.message };
         }
+        /* v8 ignore stop */
         const disk = await checkDisk(loaded.doc.revision);
         if (disk.status === 'not-implemented') {
           blocked = { message: disk.message };

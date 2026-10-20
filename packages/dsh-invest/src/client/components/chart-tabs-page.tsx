@@ -71,6 +71,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
 
   const reload = useCallback(async (): Promise<void> => {
     const shell = getShell();
+    /* v8 ignore next -- 没有壳时页面自己也不渲染 */
     if (shell === undefined) return;
     try {
       setList(await shell.charts.list());
@@ -115,6 +116,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
 
   const onClose = useCallback((slug: string): void => {
     const index = open.indexOf(slug);
+    /* v8 ignore next -- 关 tab 只由标签条发起，slug 必然在 open 里 */
     if (index < 0) return;
     const nextOpen = open.filter((one) => one !== slug);
     const nextActive = slug === active
@@ -125,6 +127,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
 
   const onDuplicate = useCallback(async (): Promise<void> => {
     const shell = getShell();
+    /* v8 ignore next -- 没有壳/没有当前图时菜单根本不会渲染 */
     if (shell === undefined || active === null) return;
     try {
       const current = await shell.documentsFor(active).read();

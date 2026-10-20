@@ -463,3 +463,117 @@ describe('GET /charts/explore（云端缝）', () => {
     expect(JSON.parse(res.body)).toMatchObject({ code: 'upstream-error' });
   });
 });
+
+describe('错误路径（每一条都要有话说，不能落进 500 空转）', () => {
+  test('GET /charts：store.list 抛错 → 500 并写日志', async () => {
+    const store = await readyStore();
+    const broken = { ...store, list: async () => { throw new Error('disk gone'); } } as ChartsStore;
+    const res = await invoke(handlerFor(broken), { url: `${ROUTE_PREFIX}/charts` });
+    expect(res.statusCode).toBe(500);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'not-implemented' });
+  });
+
+  test('POST /charts：请求体是数组 / document 不是对象 / origin 不是对象 → 400', async () => {
+    const store = await readyStore();
+    for (const body of ['[]', JSON.stringify({ document: 7 }), JSON.stringify({ origin: 7 })]) {
+      const res = await invoke(handlerFor(store), {
+        method: 'POST', url: `${ROUTE_PREFIX}/charts`, chunks: [body],
+      });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  test('POST /charts：store.create 抛非 ChartsError → 500', async () => {
+    const store = await readyStore();
+    const broken = { ...store, create: async () => { throw new Error('boom'); } } as ChartsStore;
+    const res = await invoke(handlerFor(broken), {
+      method: 'POST', url: `${ROUTE_PREFIX}/charts`, chunks: [JSON.stringify({ name: 'x' })],
+    });
+    expect(res.statusCode).toBe(500);
+  });
+
+  test('PATCH /charts/:slug：请求体是数组 → 400；旧 epoch → 409', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const array = await invoke(handlerFor(store), {
+      method: 'PATCH', url: `${ROUTE_PREFIX}/charts/${slug}`, chunks: ['[]'],
+    });
+    expect(array.statusCode).toBe(400);
+    const stale = await invoke(handlerFor(store, { isCurrentEpoch: () => false }), {
+      method: 'PATCH', url: `${ROUTE_PREFIX}/charts/${slug}`,
+      headers: { 'x-dsh-invest-epoch': '1' }, chunks: [JSON.stringify({ name: 'x' })],
+    });
+    expect(stale.statusCode).toBe(409);
+  });
+
+  test('DELETE /charts/:slug：旧 epoch → 409', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const res = await invoke(handlerFor(store, { isCurrentEpoch: () => false }), {
+      method: 'DELETE', url: `${ROUTE_PREFIX}/charts/${slug}`, headers: { 'x-dsh-invest-epoch': '1' },
+    });
+    expect(res.statusCode).toBe(409);
+  });
+
+  test('PUT /charts/:slug：payload 不是对象 / document 缺失 / baseRevision 坏 → 400', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    for (const body of ['[]', JSON.stringify({ baseRevision: 1 }), JSON.stringify({ document: {}, baseRevision: -1 })]) {
+      const res = await invoke(handlerFor(store), {
+        method: 'PUT', url: `${ROUTE_PREFIX}/charts/${slug}`, chunks: [body],
+      });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  test('PUT /charts/:slug：旧 epoch → 409；store.replace 抛错 → 500', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    const stale = await invoke(handlerFor(store, { isCurrentEpoch: () => false }), {
+      method: 'PUT', url: `${ROUTE_PREFIX}/charts/${slug}`,
+      headers: { 'x-dsh-invest-epoch': '1' },
+      chunks: [JSON.stringify({ document: DEFAULT_CHART_DOCUMENT, baseRevision: 1 })],
+    });
+    expect(stale.statusCode).toBe(409);
+
+    const broken = { ...store, replace: async () => { throw new Error('io'); } } as ChartsStore;
+    const boom = await invoke(handlerFor(broken), {
+      method: 'PUT', url: `${ROUTE_PREFIX}/charts/${slug}`,
+      chunks: [JSON.stringify({ document: DEFAULT_CHART_DOCUMENT, baseRevision: 1 })],
+    });
+    expect(boom.statusCode).toBe(500);
+  });
+
+  test('PUT /charts/active：空 body / 类型不对 / 旧 epoch → 400/400/409', async () => {
+    const store = await readyStore();
+    const first = await firstSlug(store);
+    for (const body of ['[]', JSON.stringify({ active: 7 }), JSON.stringify({ active: null, open: [1] })]) {
+      const res = await invoke(handlerFor(store), {
+        method: 'PUT', url: `${ROUTE_PREFIX}/charts/active`, chunks: [body],
+      });
+      expect(res.statusCode).toBe(400);
+    }
+    const stale = await invoke(handlerFor(store, { isCurrentEpoch: () => false }), {
+      method: 'PUT', url: `${ROUTE_PREFIX}/charts/active`,
+      headers: { 'x-dsh-invest-epoch': '1' }, chunks: [JSON.stringify({ active: first })],
+    });
+    expect(stale.statusCode).toBe(409);
+  });
+
+  test('payload 是 null：POST/PATCH/PUT 都回 400（不是崩）', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    for (const [method, url] of [['POST', '/charts'], ['PATCH', `/charts/${slug}`], ['PUT', `/charts/${slug}`]] as const) {
+      const res = await invoke(handlerFor(store), { method, url: `${ROUTE_PREFIX}${url}`, chunks: ['null'] });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  test('POST /charts/explore → 405；POST /charts/:slug 的未知方法 → 405', async () => {
+    const store = await readyStore();
+    const explore = await invoke(handlerFor(store), { method: 'POST', url: `${ROUTE_PREFIX}/charts/explore` });
+    expect(explore.statusCode).toBe(405);
+    const options = await invoke(handlerFor(store), { method: 'OPTIONS', url: `${ROUTE_PREFIX}/charts/btc` });
+    expect(options.statusCode).toBe(405);
+  });
+});

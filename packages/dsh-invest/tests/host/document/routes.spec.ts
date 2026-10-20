@@ -631,6 +631,25 @@ describe('apply 的接线', () => {
     }
   });
 
+  test('GET /charts 穿过 apply 的接线:图库 resolver 真的被调用', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-ws-charts-'));
+    const previous = process.env.DSH_INVEST_WORKSPACE;
+    process.env.DSH_INVEST_WORKSPACE = workspace;
+    try {
+      const routes: Array<{ handler: Handler }> = [];
+      apply(makeCtx(routes));
+      const res = await invoke(routes[0]!.handler, { url: `${ROUTE_PREFIX}/charts` });
+      expect(res.statusCode).toBe(200);
+      const body = json(res) as { charts: Array<{ slug: string }>; active: string };
+      expect(body.charts.map((chart) => chart.slug)).toEqual(['binance-btcusdt-60']);
+      expect(body.active).toBe('binance-btcusdt-60');
+    } finally {
+      if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+      else process.env.DSH_INVEST_WORKSPACE = previous;
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   test('POST /trading/accounts 穿过 apply 的接线', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-ws-trading-'));
     const previous = process.env.DSH_INVEST_WORKSPACE;

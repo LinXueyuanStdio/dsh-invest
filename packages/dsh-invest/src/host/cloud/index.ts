@@ -12,6 +12,9 @@
  * @module dsh-invest/host/cloud
  */
 
+/** 没接上云端时对外说的那一句话（路由与界面副标题共用同一个意思）。 */
+export const CLOUD_UNAVAILABLE = '探索布局需要云端服务（未接入）。';
+
 /** 一条云端布局的公开元数据（**只投影这些**，不透传文档本身）。 */
 export interface CloudLayoutSummary {
   id: string;
