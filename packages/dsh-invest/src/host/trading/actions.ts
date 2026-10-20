@@ -580,7 +580,15 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'risk.list', side: 'host', title: '列出已注册风险策略', idempotency: 'pure', args: { type: 'object' },
-    run: async (_args, context) => (await runtime(context)).riskPolicies.list().map((policy) => ({ id: policy.id, ...(policy.version === undefined ? {} : { version: policy.version }) })),
+    /*
+     * 带 label：agent 要把「这条策略会拦什么」讲给用户听，只有 id 它只能照念一串标识符。
+     * 缺省 label 由消费方退回 id（与界面同一条规则）。
+     */
+    run: async (_args, context) => (await runtime(context)).riskPolicies.list().map((policy) => ({
+      id: policy.id,
+      ...(policy.version === undefined ? {} : { version: policy.version }),
+      ...(policy.label === undefined ? {} : { label: policy.label }),
+    })),
   });
   add({
     name: 'risk.presets', side: 'host', title: '列出两种风控模式', idempotency: 'pure', args: { type: 'object' },

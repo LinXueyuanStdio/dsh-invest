@@ -99,10 +99,21 @@ describe('策略：建 / 改 / 删 / 正文 / 挂载', () => {
     await expect(broker.dispatch('strategy.attach', { strategyId: id, sessionId: 's9' }, {})).resolves.toMatchObject({ ok: true });
   });
 
+  it('risk.list 带人读 label', async () => {
+    runtime.riskPolicies.register({ id: 'deny:labeled', version: '2', label: '别在下单时亏钱', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    const listed = await broker.dispatch('risk.list', {}, {});
+    expect(listed).toMatchObject({ ok: true });
+    const list = (listed as { result: Array<{ id: string; version?: string; label?: string }> }).result;
+    expect(list.find((item) => item.id === 'deny:labeled')).toEqual({ id: 'deny:labeled', version: '2', label: '别在下单时亏钱' });
+    // 没写 label 的策略不伪造一个。
+    expect(list.find((item) => item.id === 'core:limits')?.label).toBeUndefined();
+  });
+
   it('插件风控策略的选用也走动作（建与改）', async () => {
     runtime.riskPolicies.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
     const created = await broker.dispatch('strategy.create', { name: 'policy one', riskPolicyIds: ['deny:test'] }, { sessionId: 's1' });
-    expect(created).toMatchObject({ ok: true, result: { value: { riskPolicyIds: ['deny:test'] } } });
+    if (!created.ok) throw new Error(created.message);
+    expect(created).toMatchObject({ result: { value: { riskPolicyIds: ['deny:test'] } } });
     const id = (created.result as { value: { id: string } }).value.id;
     // 空数组 = 不再选用任何插件策略：字段被摘掉，而不是留下一个空列表。
     const cleared = await broker.dispatch('strategy.update', { strategyId: id, riskPolicyIds: [] }, {});
