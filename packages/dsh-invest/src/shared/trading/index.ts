@@ -9,3 +9,5 @@ export * from './schema.ts';
 export * from './signal.ts';
 
 export * from './trigger.ts';
+
+export * from './protective.ts';
