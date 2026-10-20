@@ -629,7 +629,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     if (account === undefined || account.mode === 'live') return false;
     if (lastPrice === undefined || !(lastPrice > 0)) return false;
     const executor = executors.find((item) => item.id === account.executorId);
-    return (executor?.orderTypes ?? ['limit']).includes('market');
+    if (executor === undefined || !executor.modes.includes(account.mode)) return false;
+    return (executor.orderTypes ?? ['limit']).includes('market');
   }
 
   /** 缓存键不一致时,直接问图表注册的 provider 要最近两根 bar。 */
@@ -738,12 +739,19 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     error = undefined;
     notice = undefined;
     paint();
+    const knownRun = run;
     try {
+      if (knownRun !== undefined && (knownRun.executionMode === 'live' || knownRun.riskMode !== 'autonomous')) {
+        error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
+        return;
+      }
       const run = await ensureRun();
+      /* v8 ignore start -- knownRun 已挡住;新建 Manual Run 固定 autonomous,这里只是兜底。 */
       if (run.executionMode === 'live' || run.riskMode !== 'autonomous') {
         error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
         return;
       }
+      /* v8 ignore stop */
       const qty = positionQtyOf();
       if (qty <= 0) throw new Error('protective-position-required');
       const group = `oco_${run.id}_${Date.now().toString(36)}`;

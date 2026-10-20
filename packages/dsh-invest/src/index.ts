@@ -687,6 +687,7 @@ export function createInvestHandler(
         return;
       }
       if (await handleBarsRoute(req, res, feed, async (query, result) => {
+        if (query.from !== undefined || query.to !== undefined) return;
         const last = result.bars.at(-1);
         if (last === undefined || extras?.trading === undefined) return;
         const runtime = await extras.trading(sessionHintOf(req));
