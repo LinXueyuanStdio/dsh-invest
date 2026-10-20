@@ -140,6 +140,20 @@ it('posts account/portfolio/run and reads the run back', async () => {
     await expect(bad.readRunReport('r1')).rejects.toThrow('缺 report');
   });
 
+  it('reads run files and drops rows that do not prove their shape', async () => {
+    const { api, calls } = apiWith({ files: [
+      { name: 'checkpoint.json', size: 4, updatedAt: 0 },
+      null,
+      'not-a-file',
+      { name: 1, size: 4, updatedAt: 0 },
+      { name: 'bad.txt', size: '4', updatedAt: 0 },
+      { name: 'bad.json', size: 4 },
+    ] });
+    await expect(api.readRunFiles?.('r1')).resolves.toEqual([{ name: 'checkpoint.json', size: 4, updatedAt: 0 }]);
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/runs/r1/files');
+    await expect(apiWith({}).api.readRunFiles?.('r1')).resolves.toEqual([]);
+  });
+
   it('reads run summaries for the given ids', async () => {
     const summary = { runId: 'r1', pnl: 12, pnlPct: 1.2, orders: 1, trades: 1, fees: 0, durationMs: 60000 };
     const { api, calls } = apiWith({ summaries: { r1: summary } });

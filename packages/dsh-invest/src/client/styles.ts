@@ -3747,6 +3747,112 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
 }
 
+.dsh-invest-run-tab-count {
+  margin-left: 4px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+}
+
+/* 四个页签的面板:同一位置换内容,卡片本身不重画。 */
+.dsh-invest-run-panel {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-run-list-time {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+}
+
+.dsh-invest-run-list-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 记录流:页签与 LIVE 同排,LIVE 贴右。 */
+.dsh-invest-run-feed-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-run-feed-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--dsw-alias-state-success-primary, #067647);
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-run-feed-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dsh-invest-decision-feed {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-decision-post {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+  font-size: 10px;
+}
+
+.dsh-invest-decision-post:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-decision-time {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+}
+
+.dsh-invest-decision-label {
+  padding: 0 5px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  font-size: 9px;
+}
+
+.dsh-invest-decision-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-run-file-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+}
+
+.dsh-invest-run-files-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 /* 六格在窄面板先降到 3 列(两行整齐),再降到 2 列;不是把数字挤没。 */
 @container (max-width: 720px) {
   .dsh-invest-run-kpis {

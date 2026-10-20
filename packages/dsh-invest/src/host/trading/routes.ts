@@ -598,7 +598,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|reconcile))?$/.exec(path);
+    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|reconcile|files))?$/.exec(path);
     if (runMatch !== null) {
       const runId = decodeURIComponent(runMatch[1]!);
       const action = runMatch[2];
@@ -617,8 +617,16 @@ export async function handleTradingRoute(
         return true;
       }
 
-      if (action !== 'report' && action !== 'journal' && action !== 'open-orders' && method !== 'POST') {
+      if (action !== 'report' && action !== 'journal' && action !== 'open-orders' && action !== 'files' && method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      if (action === 'files') {
+        if (method !== 'GET' && method !== 'HEAD') {
+          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+          return true;
+        }
+        send(res, 200, { files: await runtime.listRunFiles(runId) });
         return true;
       }
       if (action === 'report') {

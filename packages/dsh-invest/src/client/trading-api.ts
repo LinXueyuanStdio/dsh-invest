@@ -170,6 +170,14 @@ export interface PendingApproval {
   readonly expiresAt: number;
 }
 
+/** Run 目录里的一个文件(host 侧契约的结构重述)。 */
+export interface RunFile {
+  readonly name: string;
+  readonly size: number;
+  /** 0 = host 没有 mtime 可报;界面画 `—`,不要当成 1970。 */
+  readonly updatedAt: number;
+}
+
 /** 交易客户端。 */
 export interface TradingApi {
   readState(): Promise<TradingState>;
@@ -207,6 +215,8 @@ export interface TradingApi {
   placeOrder(input: PlaceOrderInput): Promise<unknown>;
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   readRunReport(runId: string): Promise<Record<string, unknown>>;
+  /** 旧 host 没有这条路由，消费方要判 undefined（Run 页的「找不到文件列表」不是错误）。 */
+  readRunFiles?(runId: string): Promise<readonly RunFile[]>;
   /** 旧 host 没有这条聚合路由，消费方要判 undefined。 */
   readRunSummaries?(ids: readonly string[]): Promise<Record<string, RunSummary>>;
   listApprovals(): Promise<readonly PendingApproval[]>;
@@ -542,6 +552,19 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const report = recordOf(body['report']);
       if (report === null) throw new Error('交易报告响应缺 report。');
       return report;
+    },
+
+    async readRunFiles(runId) {
+      const body = await request(`/runs/${encodeURIComponent(runId)}/files`);
+      const files = Array.isArray(body['files']) ? body['files'] : [];
+      // 逐行证形状:少 name/size/updatedAt 的一项就不是一个文件行,丢掉而不是猜。
+      return files.filter((entry): entry is RunFile => {
+        const file = recordOf(entry);
+        return file !== null
+          && typeof file['name'] === 'string'
+          && typeof file['size'] === 'number'
+          && typeof file['updatedAt'] === 'number';
+      });
     },
 
     async readRunSummaries(ids) {

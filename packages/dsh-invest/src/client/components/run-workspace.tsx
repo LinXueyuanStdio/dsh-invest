@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactElement } f
 import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerState } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
-import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
+import type { PendingApproval, PlaceOrderInput, RunFile, TradingApi, TradingState } from '../trading-api.ts';
 import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { ManualOrderDrawer } from './manual-order-drawer.tsx';
 import { RunContext } from './run-context.tsx';
@@ -96,6 +96,131 @@ function quantityOf(value: number): string {
   return Number.isFinite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 8, useGrouping: false }) : MISSING;
 }
 
+/** Run 页的四个明细页签。 */
+type RunTab = 'orders' | 'triggers' | 'history' | 'trades';
+
+/** 右栏记录流的两档。 */
+type FeedTab = 'decisions' | 'logs';
+
+/**
+ * 决策流的类型。
+ *
+ * 只有这五档进字典:Journal 里的 `intent`/`order-*` 都读作订单,`signal` 与
+ * 其余 Run 生命周期记录读作 `run`。界面上画的**标签**因此不会出现 journal 的
+ * 内部类型名(明细在没别的字段时才把原始类型当兜底文本)。
+ */
+type FeedKind = 'order' | 'fill' | 'risk' | 'approval' | 'run';
+
+/** 决策流的一行。 */
+interface FeedItem {
+  readonly at: number;
+  readonly type: FeedKind;
+  readonly label: string;
+  readonly detail: string;
+}
+
+/** 文件卡的读取状态。 */
+type FilesState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'unsupported' }
+  | { readonly kind: 'ready'; readonly files: readonly RunFile[] }
+  | { readonly kind: 'error'; readonly message: string };
+
+/** JSON 对象收窄。 */
+function objectOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+/** 标量转文本;空串与不可用值一律当作「没有」。 */
+function textOf(value: unknown): string | undefined {
+  if (typeof value === 'string' && value !== '') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return undefined;
+}
+
+/**
+ * Journal 的 `at` 是 epoch 毫秒;截到时分秒(UTC),与活动页同一套口径。
+ * @param at - epoch 毫秒;0 表示记录没带时间。
+ * @returns 例如 `08:14:22`;缺失时 `—`。
+ */
+function timeOf(at: number): string {
+  return at > 0 ? new Date(at).toISOString().slice(11, 19) : MISSING;
+}
+
+/**
+ * Journal 记录的原始类型 → 决策流五档。
+ * @param type - `record.type`。
+ * @returns 类型档。
+ */
+function feedKindOf(type: unknown): FeedKind {
+  const raw = typeof type === 'string' ? type : '';
+  if (raw === 'fill') return 'fill';
+  if (raw.startsWith('approval')) return 'approval';
+  if (raw.startsWith('risk')) return 'risk';
+  if (raw === 'intent' || raw.startsWith('order')) return 'order';
+  return 'run';
+}
+
+/**
+ * 取一行的时刻:优先记录自己的 `at`,审批记录退回 `approval.createdAt`。
+ * @param record - journal 记录。
+ * @returns epoch 毫秒;都没有时 0。
+ */
+function feedAtOf(record: Record<string, unknown>): number {
+  const at = record['at'];
+  if (typeof at === 'number' && Number.isFinite(at)) return at;
+  const createdAt = objectOf(record['approval'])?.['createdAt'];
+  return typeof createdAt === 'number' && Number.isFinite(createdAt) ? createdAt : 0;
+}
+
+/**
+ * 一行的明细:只拼记录里已有的字段,读不到就空串。
+ * @param record - journal 记录。
+ * @returns 例如 `BTC/USDT buy 0.01 @ 60000`、审批摘要或信号摘要。
+ */
+function feedDetailOf(record: Record<string, unknown>): string {
+  const intent = objectOf(record['intent']);
+  const fill = objectOf(record['fill']);
+  const instrumentId = textOf(fill?.['instrumentId'] ?? intent?.['instrumentId']);
+  const side = textOf(fill?.['side'] ?? intent?.['side']);
+  const qty = textOf(fill?.['qty'] ?? intent?.['qty']);
+  const price = textOf(fill?.['price'] ?? intent?.['limitPrice']);
+  const parts = [instrumentId, side, qty].filter((part): part is string => part !== undefined);
+  if (price !== undefined && parts.length > 0) parts.push(`@ ${price}`);
+  if (parts.length > 0) return parts.join(' ');
+  return textOf(objectOf(record['approval'])?.['summary'])
+    ?? textOf(objectOf(record['signal'])?.['digest'])
+    ?? textOf(fill?.['clientOrderId'])
+    ?? textOf(intent?.['clientOrderId'])
+    ?? textOf(record['clientOrderId'])
+    ?? textOf(record['type'])
+    ?? '';
+}
+
+/**
+ * 造一条决策流行:类型走字典,不用 journal 的内部类型名。
+ * @param record - journal 记录。
+ * @param t - 翻译函数。
+ * @returns 决策流行。
+ */
+function feedItemOf(record: Record<string, unknown>, t: Translate): FeedItem {
+  const type = feedKindOf(record['type']);
+  return { at: feedAtOf(record), type, label: t(`trading.feed.type.${type}`), detail: feedDetailOf(record) };
+}
+
+/**
+ * 文件大小的显示串。
+ * @param size - 字节数。
+ * @returns 例如 `512 B`、`4.2 KB`、`5.0 MB`;非有限数时 `—`。
+ */
+function sizeOf(size: number): string {
+  if (!Number.isFinite(size) || size < 0) return MISSING;
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+
 /**
  * Run 工作区。
  * @param props - 见 {@link RunWorkspaceProps}。
@@ -110,8 +235,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [positions, setPositions] = useState<readonly PositionView[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   const [report, setReport] = useState<Record<string, unknown> | undefined>(undefined);
-  const [log, setLog] = useState<readonly Record<string, unknown>[]>([]);
-  const [decisions, setDecisions] = useState<readonly Record<string, unknown>[]>([]);
+  const [transactions, setTransactions] = useState<readonly Record<string, unknown>[]>([]);
+  const [events, setEvents] = useState<readonly Record<string, unknown>[]>([]);
   const [openOrders, setOpenOrders] = useState<readonly Record<string, unknown>[]>([]);
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
@@ -120,7 +245,10 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
   const [triggerDirection, setTriggerDirection] = useState<'above' | 'below'>('above');
   const [killed, setKilled] = useState(false);
-  const [tab, setTab] = useState<'log' | 'decisions'>('log');
+  const [tab, setTab] = useState<RunTab>('orders');
+  const [feedTab, setFeedTab] = useState<FeedTab>('decisions');
+  const [files, setFiles] = useState<FilesState>({ kind: 'loading' });
+  const [filesAttempt, setFilesAttempt] = useState(0);
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
   const [factsNonce, setFactsNonce] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
@@ -175,17 +303,38 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       client.openOrders(runId),
       client.listTriggers(runId),
       client.listTriggerStates(runId),
-    ]).then(([nextReport, nextLog, nextDecisions, nextOrders, nextTriggers, nextStates]) => {
+    ]).then(([nextReport, nextTransactions, nextEvents, nextOrders, nextTriggers, nextStates]) => {
       if (cancelled) return;
       setReport(nextReport);
-      setLog(nextLog.records);
-      setDecisions(nextDecisions.records);
+      setTransactions(nextTransactions.records);
+      setEvents(nextEvents.records);
       setOpenOrders(nextOrders as Array<Record<string, unknown>>);
       setTriggers(nextTriggers);
       setTriggerStates(nextStates);
     }).catch((caught: unknown) => { if (!cancelled) setError(messageOf(caught, t)); });
     return () => { cancelled = true; };
   }, [client, runId, factsNonce, t]);
+
+  /*
+   * 文件清单单独一条请求:旧 host 没有 `/files` 路由,它的失败只该让这一张卡说话,
+   * 不能把整页事实一起压成错误。
+   */
+  useEffect(() => {
+    if (client === undefined) return undefined;
+    const readFiles = client.readRunFiles;
+    if (readFiles === undefined) {
+      setFiles({ kind: 'unsupported' });
+      return undefined;
+    }
+    let cancelled = false;
+    setFiles({ kind: 'loading' });
+    void readFiles.call(client, runId).then((next) => {
+      if (!cancelled) setFiles({ kind: 'ready', files: next });
+    }).catch((caught: unknown) => {
+      if (!cancelled) setFiles({ kind: 'error', message: messageOf(caught, t) });
+    });
+    return () => { cancelled = true; };
+  }, [client, runId, filesAttempt, t]);
 
   useEffect(() => {
     if (pending === undefined) return undefined;
@@ -262,8 +411,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     }, killed ? 'trading.kill.resetDone' : 'trading.kill.latched');
   }
 
-  const resolvedUnknown = new Set(log.filter((record) => record['type'] === 'order-resolved' && typeof record['clientOrderId'] === 'string').map((record) => record['clientOrderId'] as string));
-  const unknownOrder = log.find((record) => {
+  const resolvedUnknown = new Set(transactions.filter((record) => record['type'] === 'order-resolved' && typeof record['clientOrderId'] === 'string').map((record) => record['clientOrderId'] as string));
+  const unknownOrder = transactions.find((record) => {
     if (record['type'] !== 'order-unknown') return false;
     const intent = record['intent'];
     const id = typeof intent === 'object' && intent !== null ? (intent as { clientOrderId?: unknown }).clientOrderId : undefined;
@@ -282,7 +431,13 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    */
   const runPath = run === undefined || portfolio === undefined || portfolio.slug === '' ? undefined : `strategies/${portfolio.slug}/runs/${run.slug}`;
   const pendingExpired = pending !== undefined && pending.approval.expiresAt <= clock;
-  const decisionRecords = pending === undefined ? decisions : [{ type: 'approval.pending', approval: pending.approval }, ...decisions];
+  const decisionRecords = pending === undefined ? events : [{ type: 'approval.pending', approval: pending.approval }, ...events];
+  const decisionItems = decisionRecords.map((record) => feedItemOf(record, t));
+  const logItems = transactions.map((record) => feedItemOf(record, t));
+  const feedItems = feedTab === 'decisions' ? decisionItems : logItems;
+  // 订单历史只收 intent(提交过的单),成交只收 fill;同一笔不在两处各算一次。
+  const orderRecords = transactions.filter((record) => record['type'] === 'intent');
+  const tradeRecords = transactions.filter((record) => record['type'] === 'fill');
 
   return (
     <div className="dsh-invest-run-page">
@@ -386,21 +541,62 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               </section>
 
               <section className="dsh-invest-run-card">
-                <h3>{t('trading.triggers')}</h3>
-                <form className="dsh-invest-run-trigger-form" onSubmit={addTrigger}>
-                  <input aria-label={t('trading.order.instrument')} value={triggerInstrument} onChange={(event) => { setTriggerInstrument(event.target.value); }} />
-                  <select aria-label={t('trading.trigger.kind')} value={triggerKind} onChange={(event) => { setTriggerKind(event.target.value as 'price.cross' | 'pct.change'); }}><option value="price.cross">price.cross</option><option value="pct.change">pct.change</option></select>
-                  <input aria-label={t('trading.trigger.threshold')} value={triggerThreshold} inputMode="decimal" onChange={(event) => { setTriggerThreshold(event.target.value); }} />
-                  {triggerKind === 'price.cross' ? <select aria-label={t('trading.trigger.direction')} value={triggerDirection} onChange={(event) => { setTriggerDirection(event.target.value as 'above' | 'below'); }}><option value="above">above</option><option value="below">below</option></select> : null}
-                  <button type="submit" disabled={busy || triggerInstrument.trim() === '' || Number(triggerThreshold) <= 0}>{t('trading.trigger.add')}</button>
-                </form>
-                <ul className="dsh-invest-run-list">
-                  {triggers.map((trigger) => {
-                    const state = triggerStates.find((item) => item.id === trigger.id);
-                    return <li key={trigger.id}><span>{trigger.instrumentId} · {trigger.kind} {String(trigger.threshold)}</span><span className="dsh-invest-run-trigger-actions">{state === undefined ? null : <span className="dsh-invest-trade-muted">{t('trading.trigger.fired', { count: state.fireCount })}</span>}<button type="button" disabled={busy} onClick={() => { void perform(() => client!.removeTrigger(trigger.id), 'trading.trigger.removed'); }}>{t('trading.trigger.remove')}</button></span></li>;
-                  })}
-                  {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.trigger.empty')}</li> : null}
-                </ul>
+                <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.details')}>
+                  <button type="button" role="tab" data-testid="run-tab-orders" aria-selected={tab === 'orders'} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-run-tab-count">{openOrders.length}</span></button>
+                  <button type="button" role="tab" data-testid="run-tab-triggers" aria-selected={tab === 'triggers'} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-run-tab-count">{triggers.length}</span></button>
+                  <button type="button" role="tab" data-testid="run-tab-history" aria-selected={tab === 'history'} onClick={() => { setTab('history'); }}>{t('trading.run.history')}<span className="dsh-invest-run-tab-count">{orderRecords.length}</span></button>
+                  <button type="button" role="tab" data-testid="run-tab-trades" aria-selected={tab === 'trades'} onClick={() => { setTab('trades'); }}>{t('trading.run.trades')}<span className="dsh-invest-run-tab-count">{tradeRecords.length}</span></button>
+                </div>
+
+                {tab === 'orders' ? (
+                  <div className="dsh-invest-run-panel" data-testid="run-panel-orders">
+                    <ul className="dsh-invest-run-list">
+                      {openOrders.map((order, index) => <li key={index}><span>{String(order['clientOrderId'] ?? order['id'] ?? 'order')}</span><span>{String(order['side'] ?? '')} {String(order['qty'] ?? '')}</span></li>)}
+                      {openOrders.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.openOrders.empty')}</li> : null}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {tab === 'triggers' ? (
+                  <div className="dsh-invest-run-panel" data-testid="run-panel-triggers">
+                    <form className="dsh-invest-run-trigger-form" onSubmit={addTrigger}>
+                      <input aria-label={t('trading.order.instrument')} value={triggerInstrument} onChange={(event) => { setTriggerInstrument(event.target.value); }} />
+                      <select aria-label={t('trading.trigger.kind')} value={triggerKind} onChange={(event) => { setTriggerKind(event.target.value as 'price.cross' | 'pct.change'); }}><option value="price.cross">price.cross</option><option value="pct.change">pct.change</option></select>
+                      <input aria-label={t('trading.trigger.threshold')} value={triggerThreshold} inputMode="decimal" onChange={(event) => { setTriggerThreshold(event.target.value); }} />
+                      {triggerKind === 'price.cross' ? <select aria-label={t('trading.trigger.direction')} value={triggerDirection} onChange={(event) => { setTriggerDirection(event.target.value as 'above' | 'below'); }}><option value="above">above</option><option value="below">below</option></select> : null}
+                      <button type="submit" disabled={busy || triggerInstrument.trim() === '' || Number(triggerThreshold) <= 0}>{t('trading.trigger.add')}</button>
+                    </form>
+                    <ul className="dsh-invest-run-list">
+                      {triggers.map((trigger) => {
+                        const state = triggerStates.find((item) => item.id === trigger.id);
+                        return <li key={trigger.id}><span>{trigger.instrumentId} · {trigger.kind} {String(trigger.threshold)}</span><span className="dsh-invest-run-trigger-actions">{state === undefined ? null : <span className="dsh-invest-trade-muted">{t('trading.trigger.fired', { count: state.fireCount })}</span>}<button type="button" disabled={busy} onClick={() => { void perform(() => client!.removeTrigger(trigger.id), 'trading.trigger.removed'); }}>{t('trading.trigger.remove')}</button></span></li>;
+                      })}
+                      {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.trigger.empty')}</li> : null}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {/* 历史与成交都来自同一份 transactions journal,不另造 host 路由。 */}
+                {tab === 'history' ? (
+                  <div className="dsh-invest-run-panel" data-testid="run-panel-history">
+                    <ul className="dsh-invest-run-list">
+                      {orderRecords.map((record, index) => <li key={index}><time className="dsh-invest-run-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-run-list-main">{feedDetailOf(record)}</span></li>)}
+                      {orderRecords.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.historyEmpty')}</li> : null}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {tab === 'trades' ? (
+                  <div className="dsh-invest-run-panel" data-testid="run-panel-trades">
+                    <ul className="dsh-invest-run-list">
+                      {tradeRecords.map((record, index) => {
+                        const fee = objectOf(record['fill'])?.['feeNotional'];
+                        return <li key={index}><time className="dsh-invest-run-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-run-list-main">{feedDetailOf(record)}</span><span className="dsh-invest-trade-muted">{formatMoney(typeof fee === 'number' ? fee : undefined)}</span></li>;
+                      })}
+                      {tradeRecords.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.tradesEmpty')}</li> : null}
+                    </ul>
+                  </div>
+                ) : null}
               </section>
 
               <section className="dsh-invest-run-card">
@@ -412,12 +608,42 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 </ul>
               </section>
 
-              <section className="dsh-invest-run-card">
-                <h3>{t('trading.openOrders')}</h3>
-                <ul className="dsh-invest-run-list">
-                  {openOrders.map((order, index) => <li key={index}><span>{String(order['clientOrderId'] ?? order['id'] ?? 'order')}</span><span>{String(order['side'] ?? '')} {String(order['qty'] ?? '')}</span></li>)}
-                  {openOrders.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.openOrders.empty')}</li> : null}
-                </ul>
+              <section className="dsh-invest-run-card" data-testid="run-files">
+                <div className="dsh-invest-run-card-head">
+                  <h3>{t('trading.files.title')}</h3>
+                  {runPath === undefined ? null : <span className="dsh-invest-run-path">{runPath}</span>}
+                </div>
+                {files.kind === 'ready' ? (
+                  files.files.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.filesEmpty')}</p> : (
+                    <div className="dsh-invest-run-table-wrap">
+                      <table className="dsh-invest-run-table">
+                        <thead>
+                          <tr>
+                            <th data-col="name">{t('trading.files.name')}</th>
+                            <th data-col="size">{t('trading.files.size')}</th>
+                            <th data-col="updated">{t('trading.files.updated')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {files.files.map((file) => (
+                            <tr key={file.name}>
+                              <td data-col="name"><span className="dsh-invest-run-file-name">{file.name}</span></td>
+                              <td data-col="size">{sizeOf(file.size)}</td>
+                              <td data-col="updated">{timeOf(file.updatedAt)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                ) : files.kind === 'loading' ? <p className="dsh-invest-trade-muted" role="status">{t('trading.loading')}</p>
+                  : files.kind === 'unsupported' ? <p className="dsh-invest-trade-muted">{t('trading.run.filesUnavailable')}</p>
+                    : (
+                      <div className="dsh-invest-run-files-error">
+                        <p className="dsh-invest-trade-muted" role="alert">{t('trading.run.filesError', { message: files.message })}</p>
+                        <button type="button" data-testid="run-files-retry" onClick={() => { setFilesAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
+                      </div>
+                    )}
               </section>
             </div>
 
@@ -435,15 +661,23 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               )}
 
               <section className="dsh-invest-run-card">
-                <div className="dsh-invest-run-tabs" role="tablist">
-                  <button type="button" role="tab" aria-selected={tab === 'log'} onClick={() => { setTab('log'); }}>{t('trading.run.log')}</button>
-                  <button type="button" role="tab" aria-selected={tab === 'decisions'} onClick={() => { setTab('decisions'); }}>{t('trading.run.decision')}</button>
+                <div className="dsh-invest-run-feed-head">
+                  <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.records')}>
+                    <button type="button" role="tab" data-testid="feed-tab-decisions" aria-selected={feedTab === 'decisions'} onClick={() => { setFeedTab('decisions'); }}>{t('trading.run.decision')}<span className="dsh-invest-run-tab-count">{decisionItems.length}</span></button>
+                    <button type="button" role="tab" data-testid="feed-tab-log" aria-selected={feedTab === 'logs'} onClick={() => { setFeedTab('logs'); }}>{t('trading.run.log')}<span className="dsh-invest-run-tab-count">{logItems.length}</span></button>
+                  </div>
+                  {/* LIVE 只在 Run 真的在跑时出现:停着的 Run 不会再有新决策。 */}
+                  {run.status === 'running' ? <span className="dsh-invest-run-feed-live"><span className="dsh-invest-run-feed-dot" />{t('trading.run.live')}</span> : null}
                 </div>
-                <ul className="dsh-invest-run-list">
-                  {(tab === 'log' ? log : decisionRecords).slice(0, 12).map((record, index) => (
-                    <li key={index}><span>{String(record['type'] ?? 'event')}</span><span className="dsh-invest-trade-muted">{String((record['intent'] as Record<string, unknown> | undefined)?.['instrumentId'] ?? (record['fill'] as Record<string, unknown> | undefined)?.['instrumentId'] ?? (record['fill'] as Record<string, unknown> | undefined)?.['clientOrderId'] ?? record['signalId'] ?? '')} {String((record['intent'] as Record<string, unknown> | undefined)?.['qty'] ?? '')}</span></li>
+                <ul className="dsh-invest-decision-feed" data-testid="decision-feed">
+                  {feedItems.map((item, index) => (
+                    <li key={index} className="dsh-invest-decision-post" data-kind={item.type}>
+                      <time className="dsh-invest-decision-time">{timeOf(item.at)}</time>
+                      <span className="dsh-invest-decision-label">{item.label}</span>
+                      {item.detail === '' ? null : <span className="dsh-invest-decision-detail">{item.detail}</span>}
+                    </li>
                   ))}
-                  {(tab === 'log' ? log : decisionRecords).length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.noEvents')}</li> : null}
+                  {feedItems.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.noEvents')}</li> : null}
                 </ul>
               </section>
             </aside>
