@@ -151,7 +151,10 @@ it('posts account/portfolio/run and reads the run back', async () => {
     ] });
     await expect(api.readRunFiles?.('r1')).resolves.toEqual([{ name: 'checkpoint.json', size: 4, updatedAt: 0 }]);
     expect(calls[0]?.url).toBe('/dsh-invest/trading/runs/r1/files');
-    await expect(apiWith({}).api.readRunFiles?.('r1')).resolves.toEqual([]);
+    // 空数组是「目录确实为空」;缺字段/null 是读不到 —— 不能都画成空目录。
+    await expect(apiWith({ files: [] }).api.readRunFiles?.('r1')).resolves.toEqual([]);
+    await expect(apiWith({}).api.readRunFiles?.('r1')).rejects.toThrow('缺 files');
+    await expect(apiWith({ files: null }).api.readRunFiles?.('r1')).rejects.toThrow('缺 files');
   });
 
   it('reads run summaries for the given ids', async () => {

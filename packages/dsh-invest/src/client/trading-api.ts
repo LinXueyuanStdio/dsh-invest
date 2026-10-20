@@ -556,7 +556,9 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     async readRunFiles(runId) {
       const body = await request(`/runs/${encodeURIComponent(runId)}/files`);
-      const files = Array.isArray(body['files']) ? body['files'] : [];
+      const files = body['files'];
+      // 缺字段不是空目录:空数组才表示「目录确实为空」,读不到要说读不到。
+      if (!Array.isArray(files)) throw new Error('Run 文件响应缺 files。');
       // 逐行证形状:少 name/size/updatedAt 的一项就不是一个文件行,丢掉而不是猜。
       return files.filter((entry): entry is RunFile => {
         const file = recordOf(entry);
