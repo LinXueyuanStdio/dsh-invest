@@ -494,7 +494,7 @@ export const DICT_EN = {
   'trading.error.portfolioNotFound': 'Portfolio not found.',
   'trading.error.runNotFound': 'Run not found.',
   'trading.error.modeUnsupported': 'The executor does not support this execution mode.',
-  'trading.error.approvalRejected': 'The order was not approved.',
+  'trading.error.approvalRejected': 'The action was not approved.',
   'trading.error.approvalUnavailable': 'No approval channel is available.',
   'trading.error.maxOrder': 'The order exceeds the per-order limit.',
   'trading.error.maxDailyNotional': 'The daily filled notional limit was reached.',
@@ -640,7 +640,8 @@ export const DICT_EN = {
 
   'trading.account.confirmRemove': 'Confirm remove',
 
-  'trading.run.confirmLive': 'Confirm live start',
+  'trading.run.confirmLive': 'I understand this live run places orders automatically',
+  'trading.run.approvalConfirm': 'Live autonomous execution places orders immediately. Start or resume this run?',
 
   'chart.trading.tab.balance': 'Balance',
   'chart.trading.tab.positions': 'Positions',

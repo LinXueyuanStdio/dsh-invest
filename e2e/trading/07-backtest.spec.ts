@@ -22,7 +22,9 @@ test.describe('US-7 策略回测', () => {
     await addAccountAndAttach(page, portfolio, account);
     await createRun(page, 'Backtest Run', 'autonomous');
 
+    const barsUrls: string[] = [];
     await page.route('**/dsh-invest/data/binance/bars**', async (route) => {
+      barsUrls.push(route.request().url());
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -56,6 +58,9 @@ test.describe('US-7 策略回测', () => {
 
     // 回测成功后弹窗关闭,页面直接打开刚建出来的 Run。
     await expect(dialog).toBeHidden({ timeout: 15_000 });
+    // 回测取 K 线是历史读取:必须带 observe=0,不能把最后一根收盘价喂给实盘运行时。
+    expect(barsUrls).toHaveLength(1);
+    expect(new URL(barsUrls[0]!).searchParams.get('observe')).toBe('0');
     const runPage = page.locator('.dsh-invest-run-page');
     await expect(runPage).toBeVisible({ timeout: 15_000 });
     await expect(runPage).toContainText(/Final equity|期末权益/i, { timeout: 15_000 });

@@ -421,7 +421,18 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     /* v8 ignore next -- 按钮只在 run 存在时渲染。 */
     if (run === undefined) return;
     const action = run.status === 'paused' || run.status === 'interrupted' ? 'resume' : 'start';
-    void perform(() => action === 'resume' ? client!.resumeRun(run.id) : client!.startRun(run.id), `trading.run.${action}`);
+    /*
+     * host 对 live + autonomous 的启动/恢复要求 `allowed-once`(一次人类明确确认),
+     * 否则会留下一条启动失败的 `created` Run,把账户占住。所以先问;取消就不发请求。
+     */
+    const liveAutonomous = run.executionMode === 'live' && run.riskMode === 'autonomous';
+    if (liveAutonomous && !window.confirm(t('trading.run.approvalConfirm'))) return;
+    void perform(
+      () => action === 'resume'
+        ? (liveAutonomous ? client!.resumeRun(run.id, 'allowed-once') : client!.resumeRun(run.id))
+        : (liveAutonomous ? client!.startRun(run.id, 'allowed-once') : client!.startRun(run.id)),
+      `trading.run.${action}`,
+    );
   }
 
   /**

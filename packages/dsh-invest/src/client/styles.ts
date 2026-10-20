@@ -4130,6 +4130,25 @@ const CSS = `
   cursor: pointer;
 }
 
+/* 实盘确认是危险动作的闸门:描边用告警色,免得它看起来像一条普通说明。 */
+.dsh-invest-run-approval {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-state-warn-primary, #b54708);
+  border-radius: 6px;
+  color: var(--dsw-alias-state-warn-label, inherit);
+  font-size: 9px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.dsh-invest-run-approval input {
+  margin: 1px 0 0;
+  accent-color: var(--dsw-alias-state-warn-primary, #b54708);
+}
+
 .dsh-invest-run-start:disabled {
   opacity: 0.45;
   cursor: default;

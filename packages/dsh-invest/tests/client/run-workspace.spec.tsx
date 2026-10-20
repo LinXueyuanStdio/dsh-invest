@@ -144,6 +144,55 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
+  /*
+   * live + autonomous:host 只接受带 `allowed-once` 的启动/恢复,而那必须是一次人类
+   * 明确确认。取消就不发请求 —— 否则会留下一条启动失败的 `created` Run 占住账户。
+   */
+  test('confirms before starting or resuming a live autonomous run', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const startRun = vi.fn(async () => run);
+    const resumeRun = vi.fn(async () => run);
+    const live = { ...run, status: 'created', executionMode: 'live', riskMode: 'autonomous' } as TradingRun;
+    const stateOf = (next: TradingRun) => ({
+      accounts: { revision: 1, items: [] },
+      portfolios: { revision: 1, items: [] },
+      runs: [next],
+    } as never);
+
+    const view = mount(<RunWorkspace t={t} api={api({ startRun, resumeRun, async readState() { return stateOf(live); } })} runId="r1" />);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
+    expect(confirm).toHaveBeenCalledWith('trading.run.approvalConfirm');
+    expect(startRun).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await flush(() => { (view.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
+    expect(startRun).toHaveBeenCalledWith('r1', 'allowed-once');
+    view.unmount();
+
+    // 暂停中的实盘自动 Run:恢复同样要走这一次确认。
+    const paused = { ...live, status: 'paused' } as TradingRun;
+    const resumed = mount(<RunWorkspace t={t} api={api({ startRun, resumeRun, async readState() { return stateOf(paused); } })} runId="r1" />);
+    await flush(() => {});
+    confirm.mockReturnValue(false);
+    await flush(() => { (resumed.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
+    expect(resumeRun).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await flush(() => { (resumed.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
+    expect(resumeRun).toHaveBeenCalledWith('r1', 'allowed-once');
+    resumed.unmount();
+
+    // paper 不需要确认,也不该凭空带上 allowed-once。
+    confirm.mockClear();
+    confirm.mockReturnValue(false);
+    const paper = mount(<RunWorkspace t={t} api={api({ startRun, async readState() { return stateOf({ ...run, status: 'created' }); } })} runId="r1" />);
+    await flush(() => {});
+    await flush(() => { (paper.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(startRun).toHaveBeenLastCalledWith('r1');
+    paper.unmount();
+    confirm.mockRestore();
+  });
+
   test('adds and removes a trigger', async () => {
     const add = vi.fn(async () => ({ id: 't2' }));
     const remove = vi.fn(async () => true);
