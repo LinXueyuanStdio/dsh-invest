@@ -1,10 +1,12 @@
 import { describe, expect, test, vi } from 'vitest';
+import { RunContext } from '../../src/client/components/run-context.tsx';
 import { RunWorkspace } from '../../src/client/components/run-workspace.tsx';
+import type { TradingRun } from '../../src/shared/trading/index.ts';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${Object.values(params).join(':')}`;
-const run = { id: 'r1', name: 'Run 1', slug: 'r1', portfolioId: 'p1', accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1 };
+const run: TradingRun = { id: 'r1', name: 'Run 1', slug: 'r1', portfolioId: 'p1', accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1, startedAt: Date.UTC(2026, 9, 19, 8, 2) };
 
 function api(overrides: Record<string, unknown> = {}): TradingApi {
   return {
@@ -29,7 +31,7 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
 }
 
 describe('RunWorkspace', () => {
-  test('renders facts, positions, orders and drives run controls', async () => {
+  test('renders the identity bar, positions, orders and drives run controls', async () => {
     const view = mount(<RunWorkspace t={t} api={api()} runId="r1" />);
     await flush(() => {});
     expect(view.text()).toContain('Run 1');
@@ -223,5 +225,127 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     expect(missing.text()).toContain('trading.error.runNotFound');
     missing.unmount();
+  });
+
+  test('renders the run identity bar and the six KPIs', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async accountSummary() { return { cash: 1000, positionsValue: 110, equity: 1110, pnl: 110, dayPnl: 86.12 }; },
+      async readRunReport() { return { metrics: { returnPct: 2.48, exposurePct: 14.2, fees: 1.84, trades: 1 } }; },
+    })} runId="r1" />);
+    await flush(() => {});
+    const context = view.query('.dsh-invest-run-context')!;
+    expect(context.getAttribute('data-status')).toBe('running');
+    expect(context.textContent).toContain('strategies/main/runs/r1');
+    expect(context.querySelector('.dsh-invest-status')?.getAttribute('data-tone')).toBe('ok');
+    expect(context.textContent).toContain('trading.risk.autonomous');
+    expect(context.textContent).toContain('trading.mode.paper');
+    expect(context.textContent).toContain('trading.run.startedAt:2026-10-19 08:02');
+    expect(context.textContent).toContain('trading.run.meta.account:Paper');
+    // 引擎在 TradingRun 上还没有字段:宁可画 — 也不拿数据源或风控策略冒充。
+    expect(context.textContent).toContain('trading.run.meta.engine:—');
+    const cells = view.queryAll('.dsh-invest-run-kpis > div');
+    expect(cells).toHaveLength(6);
+    expect(cells[0]!.textContent).toContain('trading.metric.equity');
+    expect(cells[0]!.textContent).toContain('$1,110.00');
+    expect(cells[1]!.textContent).toContain('trading.account.cash');
+    expect(cells[1]!.textContent).toContain('$1,000.00');
+    expect(cells[2]!.textContent).toContain('+$110.00');
+    expect(cells[2]!.textContent).toContain('+2.48%');
+    expect(cells[2]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up');
+    expect(cells[3]!.textContent).toContain('+$86.12');
+    expect(cells[3]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up');
+    expect(cells[4]!.textContent).toContain('14.2%');
+    expect(cells[5]!.textContent).toContain('$1.84');
+    view.unmount();
+  });
+
+  test('keeps a zero PnL flat instead of up', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },
+    })} runId="r1" />);
+    await flush(() => {});
+    const pnl = view.queryAll('.dsh-invest-run-kpis > div')[2]!;
+    expect(pnl.textContent).toContain('$0.00');
+    expect(pnl.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('flat');
+    view.unmount();
+  });
+
+  test('renders seven position columns and derives the side from qty', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async accountPositions() {
+        return [
+          { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 },
+          { instrumentId: 'ETH/USDT', qty: -2, avgPrice: 2000, markPrice: 1990, notional: -3980 },
+        ];
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    const table = view.query('.dsh-invest-position-table')!;
+    expect(table.querySelectorAll('thead th')).toHaveLength(7);
+    expect(table.querySelectorAll('tbody .dsh-invest-position-side')).toHaveLength(2);
+    expect([...table.querySelectorAll('tbody .dsh-invest-position-side')].map((side) => side.getAttribute('data-side'))).toEqual(['long', 'short']);
+    expect(table.textContent).toContain('trading.position.long');
+    expect(table.textContent).toContain('trading.position.short');
+    // uPnL 用「(标记价 − 均价) × 带符号数量」:空头在价格下跌时是赚的。
+    expect(table.textContent).toContain('+$10.00');
+    expect(table.textContent).toContain('+$20.00');
+    expect(table.textContent).toContain('$2,000.00');
+    expect(table.textContent).toContain('-$3,980.00');
+    view.unmount();
+  });
+
+  test('always marks the kill switch dangerous and still toggles it', async () => {
+    const setKill = vi.fn(async () => undefined);
+    const view = mount(<RunWorkspace t={t} api={api({ setKillSwitch: setKill })} runId="r1" />);
+    await flush(() => {});
+    const kill = view.query('[data-testid="run-kill"]') as HTMLButtonElement;
+    expect(kill.className).toContain('is-danger');
+    await flush(() => { kill.click(); });
+    expect(setKill).toHaveBeenCalledWith('r1', true);
+    view.unmount();
+    const latched = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, killSwitch: true }] } as never; } })} runId="r1" />);
+    await flush(() => {});
+    expect((latched.query('[data-testid="run-kill"]') as HTMLButtonElement).className).toContain('is-danger');
+    expect(latched.text()).toContain('trading.kill.reset');
+    latched.unmount();
+  });
+
+  test('shows a dash for unknown metrics and omits an unknown portfolio path', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, startedAt: undefined }] } as never; },
+      async accountSummary() { return { cash: 0, positionsValue: 0, equity: 0, pnl: 0, dayPnl: 0 }; },
+      async readRunReport() { return {}; },
+    })} runId="r1" />);
+    await flush(() => {});
+    expect(view.text()).not.toContain('strategies/');
+    expect(view.text()).toContain('trading.run.startedAt:—');
+    const cells = view.queryAll('.dsh-invest-run-kpis > div');
+    // 没有手续费这条数据时是 —,不能画成 $0.00。
+    expect(cells[5]!.textContent).toContain('—');
+    expect(cells[5]!.textContent).not.toContain('$0.00');
+    expect(cells[4]!.textContent).toContain('—');
+    expect(cells[2]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('flat');
+    view.unmount();
+  });
+
+  test('RunContext dashes missing props instead of inventing them', () => {
+    const dashed = mount(<RunContext t={t} run={{ ...run, name: 'lowercase run' }} startedAt={Number.NaN} />);
+    expect(dashed.query('.dsh-invest-run-mark')?.textContent).toBe('L');
+    expect(dashed.query('.dsh-invest-run-path')).toBeNull();
+    expect(dashed.text()).toContain('trading.run.startedAt:—');
+    expect(dashed.text()).toContain('trading.run.meta.account:—');
+    dashed.unmount();
+    const zero = mount(<RunContext t={t} run={run} path="strategies/main/runs/r1" startedAt={0} />);
+    expect(zero.text()).toContain('trading.run.startedAt:—');
+    expect(zero.text()).toContain('strategies/main/runs/r1');
+    zero.unmount();
+  });
+
+  test('the empty position row spans all seven columns', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({ async accountPositions() { return []; } })} runId="r1" />);
+    await flush(() => {});
+    const cell = view.query('.dsh-invest-position-table tbody td') as HTMLTableCellElement;
+    expect(cell.colSpan).toBe(7);
+    view.unmount();
   });
 });

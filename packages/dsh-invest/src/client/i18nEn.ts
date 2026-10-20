@@ -503,6 +503,16 @@ export const DICT_EN = {
 
   'trading.metric.fees': 'Fees',
 
+  'trading.run.startedAt': 'Started {at}',
+  'trading.run.meta.account': 'Account {account}',
+  'trading.run.meta.engine': 'Engine {engine}',
+  'trading.run.accountSummary': 'Account summary',
+  'trading.markPrice': 'Mark',
+  'trading.upnl': 'uPnL',
+  'trading.notional': 'Notional',
+  'trading.position.long': 'Long',
+  'trading.position.short': 'Short',
+
   'trading.error.reconcileFailed': 'Reconciliation failed before start; resolve the venue state first.',
 
   'trading.provider.title': '{provider} trading',
