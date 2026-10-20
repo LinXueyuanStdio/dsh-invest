@@ -18,6 +18,7 @@ import { X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestRunResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
+import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 
 /** 启动器的两种模式。 */
@@ -74,12 +75,18 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
   const [error, setError] = useState<string | undefined>(undefined);
   const [result, setResult] = useState<BacktestRunResult | undefined>(undefined);
   const [estimate, setEstimate] = useState<BacktestCostEstimate | undefined>(undefined);
+  const [estimateError, setEstimateError] = useState<string | undefined>(undefined);
+  /*
+   * 创建成功但启动失败时记下那条 Run:再点「开始」只会又建一条(host 回 run-active),
+   * 所以主按钮改由「打开已创建的 Run」接管。
+   */
+  const [createdRunId, setCreatedRunId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (api.listBacktestEngines === undefined) return undefined;
     let cancelled = false;
     void api.listBacktestEngines().then((next) => { if (!cancelled) setEngines(next); }).catch((caught: unknown) => {
-      if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
+      if (!cancelled) setError(messageOf(caught, t));
     });
     return () => { cancelled = true; };
   }, [api]);
@@ -103,14 +110,17 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
     const estimateBacktest = api.estimateBacktest;
     if (estimateKey === '' || estimateBacktest === undefined) {
       setEstimate(undefined);
+      setEstimateError(undefined);
       return undefined;
     }
     let cancelled = false;
     setEstimate(undefined);
+    setEstimateError(undefined);
     void estimateBacktest({ sources: estimateKey.split(',') }).then((next) => {
-      if (!cancelled) setEstimate(next);
+      // 估算成功后把上一次的失败说明收起来:留着它会让「已经算出来了」和「算不出来」同屏。
+      if (!cancelled) { setEstimate(next); setEstimateError(undefined); }
     }).catch((caught: unknown) => {
-      if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
+      if (!cancelled) setEstimateError(messageOf(caught, t));
     });
     return () => { cancelled = true; };
   }, [api, estimateKey]);
@@ -140,7 +150,7 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
       });
       setResult(await api.runBacktest!({ sources, bars, initialCash: Number(cash) }));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(messageOf(caught, t));
     } finally {
       setBusy(false);
     }
@@ -159,10 +169,11 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
         name: `${strategy.name} · Run ${strategy.runs.length + 1}`,
         riskMode: account.defaultRiskMode,
       });
+      setCreatedRunId(run.id);
       await api.startRun(run.id);
       onStarted(run.id);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(messageOf(caught, t));
     } finally {
       setBusy(false);
     }
@@ -171,6 +182,9 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
   function costOf(value: number | undefined): string {
     return value === undefined ? MISSING : `${value} bps`;
   }
+
+  // 两个来源共用同一条告警:估算失败不该冒充成运行失败,但两条同时说也没有意义。
+  const alert = error ?? estimateError;
 
   /*
    * portal 到 body:交易页根开了 container-type,它因此成了 fixed 后代的包含块 ——
@@ -183,7 +197,7 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
           <h2>{t('trading.run.title')}</h2>
           <button type="button" aria-label={t('trading.run.close')} onClick={onClose}><X size={12} aria-hidden="true" /></button>
         </header>
-        {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
+        {alert === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{alert}</p>}
         <div className="dsh-invest-run-modes" role="group" aria-label={t('trading.run.title')}>
           <button type="button" className="dsh-invest-run-mode" data-mode="live" aria-pressed={mode === 'live'} onClick={() => { setMode('live'); }}>
             <strong>{t('trading.run.mode.live')}</strong>
@@ -204,7 +218,22 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
               ))}
             </div>
             {strategy.accounts.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.empty')}</p> : null}
-            <button type="button" className="dsh-invest-run-start" disabled={!canStart || busy} onClick={() => { void startRun(); }}>{t(busy ? 'trading.run.starting' : 'trading.run.start')}</button>
+            {/*
+              * live 不需要回测引擎,所以这里只有账户这一项校验;引擎/标的那些行是回测
+              * 面板的事 —— 把回测的条件画在 live 上会让人以为实盘也要先装引擎。
+              */}
+            <div className="dsh-invest-run-checks" role="group" aria-label={t('trading.run.checks')}>
+              <div className="dsh-invest-run-check" data-check="account" data-ok={String(strategy.accounts.length > 0)}>
+                <span aria-hidden="true">{strategy.accounts.length > 0 ? '✓' : '!'}</span>
+                <span>{checkLabelOf(t, 'account')}</span>
+                <small>{strategy.accounts.length === 0 ? t('trading.run.check.noAccount') : strategy.accounts.map((item) => item.label).join(' · ')}</small>
+              </div>
+            </div>
+            {/* 已经建出 Run 之后只让用户处理那一条,不再提供「再建一条」的入口。 */}
+            <button type="button" className="dsh-invest-run-start" disabled={!canStart || busy || createdRunId !== undefined} onClick={() => { void startRun(); }}>{t(busy ? 'trading.run.starting' : 'trading.run.start')}</button>
+            {createdRunId === undefined ? null : (
+              <button type="button" className="dsh-invest-run-open" onClick={() => { onStarted(createdRunId); }}>{t('trading.run.openCreated')}</button>
+            )}
             <p className="dsh-invest-trade-muted">{t('trading.run.mode.liveHint')}</p>
           </div>
         ) : (
