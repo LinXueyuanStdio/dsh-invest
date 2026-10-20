@@ -1,0 +1,198 @@
+/**
+ * 标签页宿主：一份 `chart.json` = 一个 tab = 一个 Vela workspace。
+ *
+ * 三件事只在这里发生：
+ *  · **一次只活一张 Vela** —— 只渲染当前 slug 的 `ChartPage`（`key={slug}`）；
+ *  · **切之前先落盘** —— `switchToChart` 先 flush 再改 active，超时仍然切但要说出来；
+ *  · **关 tab 不删文件** —— `×` 只把它从 open 里拿掉，删除只走「我的全部布局」。
+ *
+ * @module dsh-invest/client/components/chart-tabs-page
+ */
+
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import type { ChartsList } from '../../shared/charts.ts';
+import { describeError } from '../../shared/errors.ts';
+import type { LocaleId } from '../../shared/locale.ts';
+import type { Translate } from '../i18n.ts';
+import { getShell } from '../shell.ts';
+import { ChartPage } from './chart-page.tsx';
+import { ChartsTabStrip } from './charts-tab-strip.tsx';
+
+/** 页面入参（与其它路径页面同形，slug 由页面自己持有）。 */
+export interface ChartTabsPageProps {
+  readonly t: Translate;
+  readonly locale?: LocaleId;
+}
+
+/** 切 tab 的顺序契约。抽成纯函数是为了让「先 flush」能被一条普通用例钉住。 */
+export interface SwitchDeps {
+  flush?: () => Promise<void>;
+  activate: (slug: string) => Promise<void>;
+  onFlushTimeout: () => void;
+  timeoutMs: number;
+}
+
+/**
+ * 切换：等当前图的写入排空，再改 active。
+ * @param deps - flush / activate / 超时回调。
+ * @param slug - 目标图。
+ */
+export async function switchToChart(deps: SwitchDeps, slug: string): Promise<void> {
+  let timedOut = false;
+  const pending = deps.flush?.() ?? Promise.resolve();
+  // flush 之后可能才 reject（超时先到）：挂个空 catch，别让它变成未处理拒绝。
+  const guarded = pending.catch(() => { /* 失败由页面自己的提示回答 */ });
+  await Promise.race([
+    guarded,
+    new Promise<void>((resolve) => {
+      setTimeout(() => { timedOut = true; resolve(); }, deps.timeoutMs);
+    }),
+  ]);
+  if (timedOut) deps.onFlushTimeout();
+  await deps.activate(slug);
+}
+
+/** 默认的 flush 等待上限（与页面卸载路径一致）。 */
+const FLUSH_TIMEOUT_MS = 1000;
+
+/** 标签页宿主。 */
+export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
+  const { t } = props;
+  const [list, setList] = useState<ChartsList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const flushRef = useRef<(() => Promise<void>) | undefined>(undefined);
+
+  const reload = useCallback(async (): Promise<void> => {
+    const shell = getShell();
+    if (shell === undefined) return;
+    try {
+      setList(await shell.charts.list());
+      setError(null);
+    } catch (failure) {
+      setError(describeError(failure));
+    }
+  }, []);
+
+  useEffect(() => { void reload(); }, [reload]);
+
+  const open = list?.open ?? [];
+  const active = list?.active !== null && list?.active !== undefined && open.includes(list.active)
+    ? list.active
+    : open[0] ?? null;
+
+  /** 把 open/active 写回宿主；界面已经先动了，索引丢一次只影响下次打开。 */
+  const persist = useCallback(async (nextActive: string | null, nextOpen: string[]): Promise<void> => {
+    const shell = getShell();
+    if (shell === undefined) return;
+    setList((current) => (current === null ? current : { ...current, active: nextActive, open: nextOpen }));
+    try {
+      await shell.charts.setActive({ active: nextActive, open: nextOpen });
+    } catch (failure) {
+      setNotice(describeError(failure));
+    }
+  }, []);
+
+  const activate = useCallback(async (slug: string): Promise<void> => {
+    await persist(slug, open.includes(slug) ? open : [...open, slug]);
+  }, [open, persist]);
+
+  const onSelect = useCallback((slug: string): void => {
+    if (slug === active) return;
+    void switchToChart({
+      ...(flushRef.current === undefined ? {} : { flush: flushRef.current }),
+      activate,
+      onFlushTimeout: () => setNotice(t('chartTabs.flushTimeout')),
+      timeoutMs: FLUSH_TIMEOUT_MS,
+    }, slug);
+  }, [activate, active, t]);
+
+  const onClose = useCallback((slug: string): void => {
+    const index = open.indexOf(slug);
+    if (index < 0) return;
+    const nextOpen = open.filter((one) => one !== slug);
+    const nextActive = slug === active
+      ? nextOpen[Math.min(index, nextOpen.length - 1)] ?? null
+      : active;
+    void persist(nextActive, nextOpen);
+  }, [active, open, persist]);
+
+  const onCreate = useCallback(async (): Promise<void> => {
+    const shell = getShell();
+    if (shell === undefined) return;
+    try {
+      await shell.charts.create();
+      await reload();
+    } catch (failure) {
+      setNotice(describeError(failure));
+    }
+  }, [reload]);
+
+  if (error !== null) {
+    return (
+      <div className="dsh-invest-chart-tabs-page">
+        <div className="dsh-invest-chart-tabs-error" role="status">
+          <span>{t('chartTabs.listFailed')}</span>
+          <button
+            type="button"
+            className="dsh-invest-chart-tabs-retry"
+            onClick={() => { void reload(); }}
+          >
+            {t('chartTabs.retry')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (list === null) {
+    return (
+      <div className="dsh-invest-chart-tabs-page">
+        <div className="dsh-invest-chart-tabs-loading" role="status">{t('chartTabs.loading')}</div>
+      </div>
+    );
+  }
+
+  const openCharts = open
+    .map((slug) => list.charts.find((chart) => chart.slug === slug))
+    .filter((chart): chart is NonNullable<typeof chart> => chart !== undefined);
+
+  return (
+    <div className="dsh-invest-chart-tabs-page">
+      <ChartsTabStrip
+        t={t}
+        charts={openCharts}
+        active={active}
+        menuOpen={menuOpen}
+        onSelect={onSelect}
+        onClose={onClose}
+        onCreate={() => { void onCreate(); }}
+        onOpenMenu={() => setMenuOpen((value) => !value)}
+      />
+      {notice === null ? null : (
+        <div className="dsh-invest-chart-tabs-notice" role="status">{notice}</div>
+      )}
+      {active === null ? (
+        <div className="dsh-invest-chart-tabs-empty" role="status">
+          <span>{t('chartTabs.empty')}</span>
+          <button
+            type="button"
+            className="dsh-invest-chart-tabs-empty-new"
+            onClick={() => { void onCreate(); }}
+          >
+            {t('workspace.new')}
+          </button>
+        </div>
+      ) : (
+        <ChartPage
+          key={active}
+          slug={active}
+          t={t}
+          {...(props.locale === undefined ? {} : { locale: props.locale })}
+          registerFlush={(fn) => { flushRef.current = fn; }}
+        />
+      )}
+    </div>
+  );
+}

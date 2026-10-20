@@ -35,7 +35,7 @@
 import { createElement, type ReactElement } from 'react';
 import { BUILD_STAMP } from '../shared/about.ts';
 import type { LocaleId } from '../shared/locale.ts';
-import { ChartPage } from './components/chart-page.tsx';
+import { ChartTabsPage } from './components/chart-tabs-page.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab, type InvestTabProps } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
@@ -114,7 +114,8 @@ export function apply(ctx: ClientCtx): void {
    * 页面组件本身不 import Vela(它在 effect 里动态加载),所以这一行不会让插件
    * 激活时执行图表库。
    */
-  shell.setPage('chart', ChartPage);
+  // 路径 'chart' 现在装的是「标签页宿主」：一个 tab = 一份 chart.json。
+  shell.setPage('chart', ChartTabsPage);
   shell.setPage('strategy', TradingWorkspacePage);
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
 

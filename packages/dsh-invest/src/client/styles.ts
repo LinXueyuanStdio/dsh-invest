@@ -8111,6 +8111,7 @@ const CSS = `
 
 /* ── 图表标签条（视觉目标：docs/openchart/charts.png） ───────────────── */
 .dsh-invest-chart-tabs {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -8245,6 +8246,53 @@ const CSS = `
     display: none;
   }
 }
+
+.dsh-invest-chart-tabs-page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.dsh-invest-chart-tabs-loading,
+.dsh-invest-chart-tabs-error,
+.dsh-invest-chart-tabs-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary, #8a8f98);
+}
+
+.dsh-invest-chart-tabs-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-state-warn-primary, #f0a020);
+}
+
+.dsh-invest-chart-tabs-retry,
+.dsh-invest-chart-tabs-empty-new {
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+  cursor: pointer;
+}
+
+/* 标签页宿主自己也要能收缩（Vela 的画布按容器尺寸排版）。 */
+.dsh-invest-chart-tabs-page > .dsh-invest-chart-root {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

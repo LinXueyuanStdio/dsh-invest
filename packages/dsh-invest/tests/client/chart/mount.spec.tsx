@@ -855,6 +855,19 @@ describe('状态行', () => {
 });
 
 describe('主题', () => {
+  it('挂载时宿主已经是深色:用当前值校准创建时的快照', () => {
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'light', providers: createVelaProviders(), engines: {},
+      symbol: 'BINANCE:BTCUSDT', timeframe: '60',
+    });
+    // 快照已经读过(light),宿主在挂载前切到了深色;观察者只报未来变化。
+    document.body.setAttribute('data-ds-dark-theme', '');
+    controller.mount(el);
+    expect(workspace().themes).toEqual(['dark']);
+    controller.destroy();
+  });
+
   it('body 上的 data-ds-dark-theme 变化会调 setTheme,且 destroy 后不再跟随', async () => {
     const { controller } = mounted();
     document.body.setAttribute('data-ds-dark-theme', '');

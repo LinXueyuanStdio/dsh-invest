@@ -613,19 +613,18 @@ describe('正文席位的组件形态', () => {
     expect(component!().type).toBe(InvestTab);
   });
 
-  test('真实渲染出的正文正常显示(有壳时是图表页的框架;边界不产生额外 DOM)', () => {
+  test('真实渲染出的正文正常显示(有壳时是标签页宿主;边界不产生额外 DOM)', () => {
     /*
-     * apply 会挂页面级 shell 并把 `chart` 的占位换成真页面,所以这里看到的是图表页。
-     * 真 Vela 不进 jsdom:整份 `vela-controller.ts` 在本文件顶部被替身替换,页面只
-     * 走自己的两阶段渲染(框架先出,文档读取失败时降级)。
+     * apply 会挂页面级 shell 并把 `chart` 的占位换成**标签页宿主**（多图之后，
+     * 路径 'chart' 装的是 ChartTabsPage；单张图的框架由它的子页面负责）。
+     * 这里只钉「正文真的挂出来了、错误边界没接住」；图表框架本身在
+     * tests/client/chart/page.spec.tsx 里断言。
      */
     const ctx = new TestCtx();
     apply(ctx);
     ctx.provide('sidebarRightTabs', makeTabs());
     const view = renderSeat(ctx, 'sidebar.right.pane.tab');
-    expect(view?.query('.dsh-invest-chart-root')).not.toBeNull();
-    expect(view?.query('.dsh-invest-chart-canvas')).not.toBeNull();
-    expect(view?.text()).toContain(DICT_EN['chart.status.loading']);
+    expect(view?.query('.dsh-invest-chart-tabs-page')).not.toBeNull();
     expect(view?.query('.dsh-invest-error')).toBeNull();
     view?.unmount();
   });
