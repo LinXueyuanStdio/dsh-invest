@@ -293,6 +293,8 @@ it('posts account/strategy/run and reads the run back', async () => {
       { id: 'deny:test', version: '2', label: 'Test policy' },
       { id: 7, label: 'bad' },
       { id: 'bad:fields', version: 2, label: 7 },
+      null,
+      [],
     ] });
     await expect(api.listRiskPolicies()).resolves.toEqual([
       { id: 'core:limits', version: '1' },
