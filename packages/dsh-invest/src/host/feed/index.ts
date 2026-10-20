@@ -193,6 +193,12 @@ export function createFetchJsonFor(
   return createFetchJsonForProxy(settings.proxy, options);
 }
 
+/** `createHostFeedFor` 的构造面:传输面 + 插件 venue。 */
+export interface HostFeedBuildOptions extends FeedTransportOptions {
+  /** 注册表里的插件 venue;它们没有 `settings.providers` 配置,代理走全局。 */
+  readonly pluginVenues?: readonly Venue[];
+}
+
 /**
  * 按设置造一个宿主行情缓存。
  *
@@ -204,16 +210,17 @@ export function createFetchJsonFor(
  */
 export function createHostFeedFor(
   settings: InvestSettings,
-  options: FeedTransportOptions = {},
+  options: HostFeedBuildOptions = {},
 ): HostFeed {
-  const venues = createVenues(settings);
+  const venues = createVenues(settings, options.pluginVenues ?? []);
   const transports = new Map<string, FetchJson>();
   const transportFor = (venueId: string): FetchJson => {
     let transport = transports.get(venueId);
     if (transport === undefined) {
-      // createVenues() 与设置来自同一份 providers,所以每个 venue 都有对应配置。
-      const provider = hostProviderOf(settings, venueId)!;
-      transport = createFetchJsonForProxy(providerProxyOf(settings, provider), options);
+      // 插件 venue 不在 settings.providers 里:没有 per-venue 配置时跟随全局代理。
+      const provider = hostProviderOf(settings, venueId);
+      const proxy = provider === undefined ? settings.proxy : providerProxyOf(settings, provider);
+      transport = createFetchJsonForProxy(proxy, options);
       transports.set(venueId, transport);
     }
     return transport;
@@ -313,6 +320,22 @@ function normalizeQuery(
   const ticker = typeof query.ticker === 'string' ? query.ticker.trim() : '';
   if (ticker === '') {
     throw new FeedError('bad-args', 'ticker 不能为空。');
+  }
+  if (venue.accepts !== undefined) {
+    /*
+     * 插件 venue 的 `accepts` 是外部代码:它抛错只该让这一只票变成 not-covered,
+     * 不该以裸异常冒到路由。`accepts` 只回答形状,不回答「代码存不存在」——
+     * 后者仍然由上游的空数据回答(upstream-error)。
+     */
+    let accepted = false;
+    try {
+      accepted = venue.accepts(ticker);
+    } catch {
+      accepted = false;
+    }
+    if (!accepted) {
+      throw new FeedError('not-covered', `${venue.id} 不认识标的 ${ticker}。`);
+    }
   }
   if (typeof query.timeframe !== 'string' || !venue.timeframes.includes(query.timeframe)) {
     throw new FeedError('not-covered', `${venue.id} 不支持周期 ${String(query.timeframe)}。`);

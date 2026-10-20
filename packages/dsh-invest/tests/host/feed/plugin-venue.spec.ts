@@ -1,0 +1,91 @@
+/**
+ * 插件 venue:注册缝、`accepts` 与「没有设置项时退回全局代理」。
+ *
+ * 这一层不碰网络:上游是注入的 `fetchJson`。要回答的是三件事:
+ * 插件 venue 真的进了 `createVenues` 吗;形状不对的 ticker 会不会被说成
+ * `not-covered`;以及没有 `hostProviderOf` 配置的 venue 会不会在
+ * `createHostFeedFor` 里被非空断言打崩。
+ * @module tests/host/feed/plugin-venue
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  createHostFeed,
+  createHostFeedFor,
+  FeedError,
+  type FetchImpl,
+} from '../../../src/host/feed/index.ts';
+import { createVenues, type Venue } from '../../../src/host/feed/venues.ts';
+import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts';
+
+/** 一个只认 `sh`/`sz` 开头的十六进制无关 venue(模拟 A 股符号)。 */
+function stockVenue(id = 'tencent'): Venue {
+  return {
+    id,
+    provider: id,
+    timeframes: ['D'],
+    maxLimit: 320,
+    notCoveredStatus: [],
+    accepts: (ticker) => /^(sh|sz)\d{6}$/i.test(ticker),
+    request: (query) => ({ url: `https://example.test/${query.ticker}` }),
+    parse: () => [{ time: 1, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 }],
+  };
+}
+
+describe('createVenues 合并插件 venue', () => {
+  it('插件 venue 排在内置/自定义之后', () => {
+    const ids = createVenues(DEFAULT_SETTINGS, [stockVenue()]).map((venue) => venue.id);
+    expect(ids.at(-1)).toBe('tencent');
+  });
+
+  it('同 id 先到者胜出,不抛', () => {
+    const venues = createVenues(DEFAULT_SETTINGS, [stockVenue('binance')]);
+    expect(venues.filter((venue) => venue.id === 'binance')).toHaveLength(1);
+    expect(venues.find((venue) => venue.id === 'binance')?.provider).toBe('binance');
+  });
+});
+
+describe('Venue.accepts', () => {
+  it('形状不对 → not-covered,且不打上游', async () => {
+    let calls = 0;
+    const feed = createHostFeed({
+      venues: [stockVenue()],
+      fetchJson: async () => {
+        calls += 1;
+        return { status: 200, body: [] };
+      },
+    });
+    await expect(feed.bars({ venue: 'tencent', ticker: 'BTCUSDT', timeframe: 'D' }))
+      .rejects.toMatchObject({ code: 'not-covered' });
+    expect(calls).toBe(0);
+  });
+
+  it('accepts 自己抛错也按 not-covered,不把插件 bug 变成 500', async () => {
+    const broken = { ...stockVenue(), accepts: () => { throw new Error('boom'); } };
+    const feed = createHostFeed({ venues: [broken], fetchJson: async () => ({ status: 200, body: [] }) });
+    const error = await feed.bars({ venue: 'tencent', ticker: 'sh600519', timeframe: 'D' })
+      .catch((one: unknown) => one);
+    expect(error).toBeInstanceOf(FeedError);
+    expect(error).toMatchObject({ code: 'not-covered' });
+  });
+
+  it('形状对 → 正常请求与解析', async () => {
+    const feed = createHostFeed({ venues: [stockVenue()], fetchJson: async () => ({ status: 200, body: [] }) });
+    const result = await feed.bars({ venue: 'tencent', ticker: 'sh600519', timeframe: 'D' });
+    expect(result.bars[0]?.close).toBe(1.5);
+  });
+});
+
+describe('createHostFeedFor 接插件 venue', () => {
+  it('没有 hostProviderOf 配置时退回全局代理,不抛', async () => {
+    const calls: string[] = [];
+    const fetchImpl: FetchImpl = async (url) => {
+      calls.push(url);
+      return { status: 200, json: async () => [] };
+    };
+    const feed = createHostFeedFor(DEFAULT_SETTINGS, { pluginVenues: [stockVenue()], fetchImpl });
+    await expect(feed.bars({ venue: 'tencent', ticker: 'sh600519', timeframe: 'D', limit: 1 }))
+      .resolves.toBeDefined();
+    expect(calls[0]).toBe('https://example.test/sh600519');
+  });
+});

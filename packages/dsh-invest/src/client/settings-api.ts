@@ -14,9 +14,32 @@
 
 import type { UpdateCheckResult } from '../shared/about.ts';
 import { normalizeSettings, type InvestSettings } from '../shared/settings.ts';
-import type { PluginSourceInfo } from '../shared/sources.ts';
+import type { PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
+
+/**
+ * 读一条 `venue` 投影。
+ *
+ * 只认能画图的最小形状:id 非空、timeframes 是至少一项的字符串数组。缺
+ * `maxLimit` 时用 0(宿主读侧只会用它做提示);形状不认就**整条丢掉** ——
+ * 一个坏 venue 不该让设置页连带失败。
+ * @param value - 响应里的 `source.venue`。
+ * @returns 投影;形状不认时 undefined。
+ */
+function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  const id = typeof record['id'] === 'string' ? record['id'].trim() : '';
+  if (id === '' || !Array.isArray(record['timeframes'])) return undefined;
+  const timeframes = record['timeframes']
+    .filter((one): one is string => typeof one === 'string' && one.trim() !== '');
+  if (timeframes.length === 0) return undefined;
+  const maxLimit = typeof record['maxLimit'] === 'number' && Number.isFinite(record['maxLimit'])
+    ? record['maxLimit']
+    : 0;
+  return { id, timeframes, maxLimit };
+}
 
 /** 设置面的读取/保存/更新检查。 */
 export interface SettingsApi {
@@ -150,16 +173,20 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
       if (!Array.isArray(sources)) throw new Error('插件数据源响应形状不符:缺 sources 数组。');
       return sources
         .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
-        .map((value): PluginSourceInfo => ({
-          id: typeof value['id'] === 'string' ? value['id'] : '',
-          label: typeof value['label'] === 'string' ? value['label'] : '',
-          ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
-          ...(value['builtin'] === true ? { builtin: true } : {}),
-          ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
-          ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] as PluginSourceInfo['assetClass'] } : {}),
-          ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] as PluginSourceInfo['marketType'] } : {}),
-          ...(typeof value['order'] === 'number' ? { order: value['order'] } : {}),
-        }))
+        .map((value): PluginSourceInfo => {
+          const venue = venueInfoOf(value['venue']);
+          return {
+            id: typeof value['id'] === 'string' ? value['id'] : '',
+            label: typeof value['label'] === 'string' ? value['label'] : '',
+            ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
+            ...(value['builtin'] === true ? { builtin: true } : {}),
+            ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
+            ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] as PluginSourceInfo['assetClass'] } : {}),
+            ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] as PluginSourceInfo['marketType'] } : {}),
+            ...(typeof value['order'] === 'number' ? { order: value['order'] } : {}),
+            ...(venue === undefined ? {} : { venue }),
+          };
+        })
         .filter((source) => source.id !== '');
     },
 
