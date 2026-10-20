@@ -1082,3 +1082,42 @@ describe('插件 venue', () => {
     view.unmount();
   });
 });
+
+describe('多图：slug 与 flush 句柄', () => {
+  it('给了 slug 后所有文档请求都打 /charts/{slug}，不再碰 /chart', async () => {
+    const urls: string[] = [];
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: async (input) => {
+        urls.push(input);
+        if (input.includes('/settings')) return okSettings();
+        if (input.includes('/sources')) return { ok: true, status: 200, json: async () => ({ sources: [] }) };
+        return okDocument(DEFAULT_CHART_DOCUMENT);
+      },
+    });
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    expect(urls).toContain('/dsh-invest/charts/btc-1h');
+    expect(urls).not.toContain('/dsh-invest/chart');
+    view.unmount();
+  });
+
+  it('registerFlush：挂载后交出函数，卸载后收回 undefined', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const seen: Array<(() => Promise<void>) | undefined> = [];
+    const view = mount(createElement(ChartPage, {
+      t,
+      registerFlush: (fn: (() => Promise<void>) | undefined) => { seen.push(fn); },
+    }));
+    await settle();
+
+    const flushFn = seen.at(-1);
+    expect(typeof flushFn).toBe('function');
+    // 排空一次不该抛：它等的是画线同步与 workspace 写入队列（都可能是空的）。
+    await flushFn?.();
+
+    view.unmount();
+    expect(seen.at(-1)).toBeUndefined();
+  });
+});
