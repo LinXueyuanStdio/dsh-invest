@@ -253,3 +253,51 @@ describe('setActive', () => {
     expect(index).toEqual({ schemaVersion: 1, open: [first], active: first });
   });
 });
+
+describe('replace（整份替换，更新用）', () => {
+  test('整份替换：旧字段不残留、revision +1、旧文件进 .trash', async () => {
+    const store = createChartsStore({ root: dir });
+    const { slug } = await store.create({ name: 'target' });
+    const before = await (await store.open(slug))!.load();
+    if (!before.ok) throw new Error(before.message);
+
+    const result = await store.replace(slug, {
+      ...DEFAULT_CHART_DOCUMENT,
+      name: 'Replaced',
+      symbol: 'BINANCE:ETHUSDT',
+      studies: [],
+    }, before.doc.revision);
+
+    expect(result).toMatchObject({ ok: true, revision: before.doc.revision + 1 });
+    const after = await (await store.open(slug))!.load();
+    expect(after.ok && after.doc.name).toBe('Replaced');
+    expect(after.ok && after.doc.symbol).toBe('BINANCE:ETHUSDT');
+
+    const trash = await readdir(join(chartsRoot(dir), '.trash'));
+    expect(trash.some((name) => name.startsWith(`${slug}-`))).toBe(true);
+  });
+
+  test('baseRevision 不对 → stale-revision，文件不动', async () => {
+    const store = createChartsStore({ root: dir });
+    const { slug } = await store.create({ name: 'target' });
+    const before = await (await store.open(slug))!.load();
+    if (!before.ok) throw new Error(before.message);
+
+    expect(await store.replace(slug, DEFAULT_CHART_DOCUMENT, 0)).toMatchObject({ code: 'stale-revision' });
+    const after = await (await store.open(slug))!.load();
+    expect(after.ok && after.doc.revision).toBe(before.doc.revision);
+  });
+
+  test('未知 slug → undefined', async () => {
+    expect(await createChartsStore({ root: dir }).replace('ghost', DEFAULT_CHART_DOCUMENT, 0)).toBeUndefined();
+  });
+
+  test('malformed 文档 → bad-args，文件不动', async () => {
+    const store = createChartsStore({ root: dir });
+    const { slug } = await store.create({ name: 'target' });
+    const before = await (await store.open(slug))!.load();
+    if (!before.ok) throw new Error(before.message);
+    expect(await store.replace(slug, { ...DEFAULT_CHART_DOCUMENT, symbol: 7 } as never, before.doc.revision))
+      .toMatchObject({ code: 'bad-args' });
+  });
+});

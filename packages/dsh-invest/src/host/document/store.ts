@@ -51,6 +51,14 @@ export interface DocumentStore {
    * @param baseRevision - 调用方读到的 revision。
    */
   commit(patch: Partial<ChartDocument>, baseRevision: number): Promise<CommitResult>;
+  /**
+   * 用一份**整份文档**替换当前文件（不是浅合并）。
+   *
+   * 存在的唯一理由是导入/云端更新：那份文档是别人写的，`patch` 语义会把它没写的
+   * 字段留成我们的旧值 —— 对「换一张图」来说，那是错的。写入纪律与 `commit` 完全
+   * 相同（临时文件 → fsync → rename、提交前复核、`not-implemented` 直接拒）。
+   */
+  replace(doc: ChartDocument, baseRevision: number): Promise<CommitResult>;
 }
 
 /** 依赖注入面(测试显式传目录,不读环境变量)。 */
@@ -410,6 +418,44 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
         }
         await writeAtomic(file, backup, parsed.doc, loaded.source);
         // 只有写成功才推进内存:失败的提交不能消耗一个 revision,否则重试会莫名 stale。
+        adopt(parsed.doc, 'file');
+        return { ok: true, revision: parsed.doc.revision };
+      });
+    },
+    replace(doc, baseRevision) {
+      return enqueue(async () => {
+        if (blocked !== undefined) {
+          return { ok: false, code: 'not-implemented', message: blocked.message };
+        }
+        const loaded = await current();
+        if (!loaded.ok) {
+          return { ok: false, code: 'not-implemented', message: loaded.message };
+        }
+        const disk = await checkDisk(loaded.doc.revision);
+        if (disk.status === 'not-implemented') {
+          blocked = { message: disk.message };
+          return { ok: false, code: 'not-implemented', message: disk.message };
+        }
+        if (disk.status === 'stale') {
+          return { ok: false, code: 'stale-revision', revision: disk.revision };
+        }
+        if (baseRevision !== loaded.doc.revision) {
+          return { ok: false, code: 'stale-revision', revision: loaded.doc.revision };
+        }
+        // 版本与 revision 仍由 store 决定：替换的是**内容**，不是文件格式的版本。
+        const parsed = parseDocument({
+          ...doc,
+          schemaVersion: 1,
+          revision: loaded.doc.revision + 1,
+        });
+        if (!parsed.ok) {
+          return {
+            ok: false,
+            code: parsed.code === 'not-implemented' ? 'not-implemented' : 'bad-args',
+            message: parsed.message,
+          };
+        }
+        await writeAtomic(file, backup, parsed.doc, loaded.source);
         adopt(parsed.doc, 'file');
         return { ok: true, revision: parsed.doc.revision };
       });

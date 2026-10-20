@@ -982,6 +982,9 @@ function scriptedStore(script: {
       if (next === undefined) throw new Error('没有安排的 load');
       return next;
     },
+    async replace() {
+      throw new Error('backtest 不该整份替换');
+    },
     async commit(patch, baseRevision) {
       seen.push({ patch, base: baseRevision });
       const next = script.commits[Math.min(seen.length - 1, script.commits.length - 1)];
