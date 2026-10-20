@@ -71,19 +71,19 @@ export function durationOf(ms: number | undefined): string {
 }
 
 /**
- * 策略级状态:设计在 About 里只画一个胶囊,而数据是按 Run 记录的。
+ * 最新的 Run:`createdAt` 最大的一条;同一毫秒时后出现的算更新。
  *
- * 优先级是「运行中 > 暂停 > 无 Run 待启动 > 最近一条 Run 的状态」:只要还有 Run 在跑,
- * 这个策略就是运行的;没有 Run 时不能拿 `running` 冒充,也不编设计稿里没有的 Draft。
+ * 策略级状态与文件区的 `runs/` 最近变更都从这一处取,避免两处各写一遍选择逻辑、
+ * 也就不会出现「胶囊说旧 Run、文件区说新 Run」的自相矛盾。
  *
  * @param runs - 策略名下的 Run。
- * @returns 状态胶囊用的状态。
+ * @returns 最新的 Run;没有 Run 时 `undefined`。
  */
-function strategyStatus(runs: readonly TradingRun[]): RunStatus {
-  if (runs.some((run) => run.status === 'running')) return 'running';
-  if (runs.some((run) => run.status === 'paused')) return 'paused';
-  if (runs.length === 0) return 'created';
-  return runs[0]?.status ?? 'created';
+function latestRunOf(runs: readonly TradingRun[]): TradingRun | undefined {
+  return runs.reduce<TradingRun | undefined>(
+    (latest, run) => latest === undefined || run.createdAt >= latest.createdAt ? run : latest,
+    undefined,
+  );
 }
 
 /** 风险模式文案。 */
@@ -119,7 +119,13 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
   }, [api, strategy.id, attempt]);
 
   const runs = strategy.runs;
-  const status = strategyStatus(runs);
+  /*
+   * 策略级状态 = 最新那条 Run 的状态,不是 `runs[0]`(数组顺序不是时间顺序),
+   * 也不是「只要有一个在跑就算运行中」:先停止旧 Run 再新建一个,策略就是「待启动」;
+   * 最新那条中断了,也不该被更早那个还在跑的 Run 盖过去。
+   */
+  const latestRun = latestRunOf(runs);
+  const status: RunStatus = latestRun?.status ?? 'created';
   const runModes = [...new Set(runs.map((run) => run.riskMode))];
   const accountModes = [...new Set(strategy.accounts.map((account) => account.defaultRiskMode))];
   const modes = runModes.length === 0 ? accountModes : runModes;
@@ -128,7 +134,7 @@ export function StrategyDetail({ t, strategy, onOpenRun, api, summaries }: Strat
   const tags = strategy.portfolio.tags ?? [];
   const limits = strategy.accounts.find((account) => Number.isFinite(account.limits?.maxOrderNotional))?.limits;
   const allowlist = limits?.symbolAllowlist ?? [];
-  const lastRunAt = runs.reduce((latest, run) => Math.max(latest, run.createdAt), 0);
+  const lastRunAt = latestRun?.createdAt ?? 0;
   const mark = strategy.name.slice(0, 1).toUpperCase();
 
   return (
