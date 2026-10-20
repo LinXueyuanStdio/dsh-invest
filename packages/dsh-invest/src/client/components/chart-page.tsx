@@ -58,10 +58,20 @@ import { WorkspaceMenu, type SavedWorkspace } from './workspace-menu.tsx';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
 export interface ChartPageProps {
+  /**
+   * 要画哪张图。不给时走过渡期的 `/chart`（= 当前那张图）；
+   * 标签页宿主永远给。
+   */
+  readonly slug?: string;
   /** 界面装饰词的翻译函数。 */
   readonly t?: Translate;
   /** DSH 当前语言;Vela 贡献面(自选/订单/日记)用它,不读 navigator。 */
   readonly locale?: LocaleId;
+  /**
+   * 页面准备好后交出一个 flush（画线同步 + workspace 写入队列）；卸载时以
+   * undefined 收回。标签页宿主用它保证「切 tab 之前先把这一张落盘」。
+   */
+  readonly registerFlush?: (flush: (() => Promise<void>) | undefined) => void;
 }
 
 /** 能当普通对象用吗。 */
@@ -268,7 +278,8 @@ function documentNote(document: PageDocument, t: Translate): string | undefined 
  * @param props - 见 {@link ChartPageProps}。
  * @returns 框架 + 状态行 + 画布容器。
  */
-export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPageProps): ReactElement {
+export function ChartPage(props: ChartPageProps): ReactElement {
+  const { t = fallbackTranslate, locale: pageLocale } = props;
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
   /**
@@ -441,7 +452,9 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
      */
     const actions = shell.actions;
     const engines = shell.engines;
-    const documents = shell.documents;
+    const documents = props.slug === undefined
+      ? shell.documents
+      : shell.documentsFor(props.slug);
 
     /** Vela 的 workspace 状态写入 chart.json.workspace;CAS 与 root 摘要共用文档客户端。 */
     async function writeWorkspace(state: unknown): Promise<void> {
@@ -485,11 +498,25 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
     let sync: DrawingSync | undefined;
     let unsubscribeStatus: (() => void) | undefined;
 
+    /**
+     * 把「这一张图」挂起的写入排空：画线同步 + Vela workspace 写入队列。
+     *
+     * 不做超时：调用方（标签页）自己与一个上限赛跑 —— 超时是**切换策略**，
+     * 不是落盘语义，放在这里会让「卸载时的 flush」也跟着被截断。
+     */
+    const flushAll = async (): Promise<void> => {
+      await Promise.allSettled([
+        sync === undefined ? Promise.resolve() : sync.flush(),
+        workspaceWrite,
+      ]);
+    };
+
     /*
      * 动作必须**同步**注册:宿主在页面 ready 之后才会下发动作,而 ready 由 tab 根的
      * effect 发出 —— 它排在页面的 effect 之后。异步注册会让第一秒里的动作全是
      * `action-unknown`,而那是"这个插件没有这个能力"的意思。
      */
+    props.registerFlush?.(flushAll);
     const disposeActions = registerChartActions({
       actions,
       engines,
@@ -836,6 +863,7 @@ export function ChartPage({ t = fallbackTranslate, locale: pageLocale }: ChartPa
       configTimer.current = undefined;
       disposeActions();
       unsubscribeStatus?.();
+      props.registerFlush?.(undefined);
       controllerRef.current = undefined;
       void (async () => {
         let timer: ReturnType<typeof setTimeout> | undefined;
