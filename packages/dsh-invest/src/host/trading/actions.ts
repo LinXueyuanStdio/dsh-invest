@@ -1,9 +1,9 @@
 /**
  * 交易动作：`account.*` / `strategy.*` / `run.*` / `trade.*` / `risk.*`。
  *
- * 全部动作进同一个 `invest_action` 工具；人类专属动作带 `audience: 'human'`，
- * 代理不会把它们列进清单，也不会执行。运行时按调用方工作区解析，解析器由
- * `index.ts` 注入。
+ * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
+ * 都能做。唯一保留的边界是「谁的所有物」——会话只对自己创建的 Run 有写权限
+ * （`operatorFailure`），那是防跨会话串扰，不是防 agent。
  *
  * @module dsh-invest/host/trading/actions
  */
@@ -13,7 +13,10 @@ import type { ActionRunContext } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import {
   parseAccount,
+  parseAllocation,
   parseStrategy,
+  slugOf,
+  type Allocation,
   type OrderIntent,
   type RiskMode,
   type RunExecution,
@@ -21,6 +24,44 @@ import {
   type SignalSeverity,
 } from '../../shared/trading/index.ts';
 import type { TradingRuntime } from './runtime.ts';
+import type { SecretValues } from './secret-store.ts';
+
+/**
+ * 工具参数里的凭据对象收窄成 `SecretValues`。
+ *
+ * 只收字符串值：数字/对象混进来会被执行器当成"有这个字段但值不对"，
+ * 与其让它在 fetch 里变成一个 `[object Object]`，不如在这里丢掉。
+ * @param raw - 工具参数里的 `credentials`。
+ * @returns 凭据字典；没有或形状不对时 undefined。
+ */
+function secretValuesOf(raw: unknown): SecretValues | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'string' && value !== '') values[key] = value;
+  }
+  return Object.keys(values).length === 0 ? undefined : values;
+}
+
+/** 策略/账户 slug 的合法形状（与 `parseStrategy` 同一条规则）。 */
+const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{2,48}$/;
+
+/**
+ * 从名字生成 slug；生成不出来返回 undefined（不抛）。
+ *
+ * `slugOf` 对「全是中文/emoji」的名字会抛 `slug is empty` —— 在动作层那会变成一条
+ * 看不出哪里错的 `script-error`。这里把「转写不出来」与「slug 不合法」分开表达。
+ * @param name - 名字。
+ * @returns 合法 slug 或 undefined。
+ */
+function safeSlug(name: string): string | undefined {
+  try {
+    const slug = slugOf(name);
+    return SLUG_PATTERN.test(slug) ? slug : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** 运行时解析器。 */
 export type RuntimeFor = (context?: ActionRunContext) => TradingRuntime | Promise<TradingRuntime>;
@@ -28,9 +69,16 @@ export type RuntimeFor = (context?: ActionRunContext) => TradingRuntime | Promis
 /** 审批入口参数。 */
 type Approval = 'allowed-once' | 'rejected' | 'unavailable';
 
-/** 宿主审批桥：入参是这次要人确认的意图，出参是订单门认的结论。 */
-export type ApprovalBroker = (
-  request: {
+/**
+ * 一次需要人确认的请求。
+ *
+ * 这是整个动作面上**唯一**不由 agent 决定的事：风控模式要求人类审批时，结论只能
+ * 来自宿主审批服务（`ctx.approval`，在人机界面上弹给人）。动作参数里**没有**
+ * `approval` 字段 —— 允许 agent 自己填 `allowed-once`，也就等于没有这道门。
+ */
+export type ApprovalRequest =
+  | {
+    readonly kind?: 'order';
     readonly runId: string;
     readonly instrumentId: string;
     readonly side: string;
@@ -38,7 +86,12 @@ export type ApprovalBroker = (
     readonly type?: 'limit' | 'market';
     readonly limitPrice?: number;
     readonly referencePrice?: number;
-  },
+  }
+  | { readonly kind: 'run-start'; readonly runId: string; readonly execution: string };
+
+/** 宿主审批桥：入参是这次要人确认的意图，出参是订单门认的结论。 */
+export type ApprovalBroker = (
+  request: ApprovalRequest,
   context?: ActionRunContext,
 ) => Promise<Approval>;
 
@@ -81,22 +134,47 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'account.create', side: 'host', title: '创建交易账户（人类）', audience: 'human',
+    name: 'account.create', side: 'host', title: '创建交易账户',
     idempotency: 'mutable',
     args: {
-      type: 'object', required: ['id', 'label', 'executorId', 'mode', 'baseRevision'],
+      type: 'object', required: ['label', 'mode'],
       properties: {
+        /** 省略时按 label 生成（agent 不需要自己编 id）。 */
         id: { type: 'string' }, label: { type: 'string' }, executorId: { type: 'string' },
-        mode: { type: 'string', enum: ['paper', 'testnet', 'live'] }, baseRevision: { type: 'number' },
+        mode: { type: 'string', enum: ['paper', 'testnet', 'live'] },
+        /** 省略时读当前集合的 revision：创建仍是 CAS，只是不必先读一遍。 */
+        baseRevision: { type: 'number' },
         balance: { type: 'number' }, defaultRiskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
         limits: { type: 'object' },
+        /** 执行器声明的凭据字段。**值会留在会话记录里**，见 §15 的告知义务。 */
+        credentials: { type: 'object' },
       },
     },
     run: async (args, context) => {
       const value = args as Record<string, unknown>;
-      const parsed = parseAccount(value);
+      const rt = await runtime(context);
+      const snapshot = await rt.accounts.read();
+      const label = typeof value.label === 'string' ? value.label.trim() : '';
+      if (label === '') throw new Error('account.label is required');
+      const mode = value.mode;
+      const executorId = typeof value.executorId === 'string' && value.executorId !== ''
+        ? value.executorId
+        // paper 的执行器是核心内置的，其余模式必须显式指定（用 executor.list 查）。
+        : (mode === 'paper' ? 'paper' : undefined);
+      if (executorId === undefined) throw new Error('account.executorId is required for testnet/live');
+      /*
+       * 中文/emoji 名字转写不出 slug（`slugOf` 会抛），但账户 id 只是文件名与
+       * 外键，不值得为它挡住一次创建：回落到 `<mode>-<短随机>`，之后仍可改 label。
+       */
+      const slug = safeSlug(label) ?? `${String(mode)}-${randomUUID().replaceAll('-', '').slice(0, 8)}`;
+      const parsed = parseAccount({
+        ...value,
+        id: typeof value.id === 'string' && value.id !== '' ? value.id : `acct_${slug}`,
+        executorId,
+      });
       if (!parsed.ok) throw new Error(parsed.message);
-      return (await runtime(context)).createAccount(parsed.value, value.baseRevision as number);
+      const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
+      return rt.createAccount(parsed.value, baseRevision, secretValuesOf(value.credentials));
     },
   });
   add({
@@ -123,17 +201,58 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.create', side: 'host', title: '创建策略（人类）', audience: 'human',
+    name: 'strategy.create', side: 'host', title: '创建策略',
     idempotency: 'mutable',
     args: {
-      type: 'object', required: ['id', 'name', 'slug', 'baseRevision'],
-      properties: { id: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' }, baseRevision: { type: 'number' } },
+      type: 'object', required: ['name'],
+      properties: {
+        name: { type: 'string' },
+        /** 省略时按 name 生成。 */
+        id: { type: 'string' }, slug: { type: 'string' },
+        description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
+        riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] }, riskLimits: { type: 'object' },
+        /** 省略时读当前集合的 revision（创建仍是 CAS）。 */
+        baseRevision: { type: 'number' },
+        /** 策略正文（`strategies/<slug>/strategy.md`）。一次调用就写完，免得再补一次。 */
+        document: { type: 'string' },
+        /** 建完直接挂到调用方会话；缺省 true —— 建了策略却不挂载，下单会被拒。 */
+        attach: { type: 'boolean' },
+      },
     },
     run: async (args, context) => {
       const value = args as Record<string, unknown>;
-      const parsed = parseStrategy(value);
+      const rt = await runtime(context);
+      const snapshot = await rt.strategies.read();
+      const name = typeof value.name === 'string' ? value.name.trim() : '';
+      if (name === '') throw new Error('strategy.name is required');
+      /*
+       * slug 是目录名，规则比「名字」严：中文名转写出来可能是空的、短名可能不足
+       * 3 位。这两种都只有调用方知道该用什么 slug，所以把话说清楚，而不是替它猜。
+       */
+      const slug = typeof value.slug === 'string' && value.slug !== '' ? value.slug : safeSlug(name);
+      if (slug === undefined) {
+        throw new Error(`strategy.slug is invalid: 名称「${name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
+      }
+      const parsed = parseStrategy({
+        ...value,
+        id: typeof value.id === 'string' && value.id !== '' ? value.id : `strat_${slug}`,
+        slug,
+      });
       if (!parsed.ok) throw new Error(parsed.message);
-      return (await runtime(context)).createStrategy(parsed.value, value.baseRevision as number);
+      const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
+      const created = await rt.createStrategy(parsed.value, baseRevision);
+      if (typeof value.document === 'string' && value.document.trim() !== '') {
+        await rt.writeStrategyDocument(created.value.id, value.document);
+      }
+      /*
+       * 默认挂到调用方会话。这不是「顺手帮你做一步」：`placeOrder` 与 `emitSignal`
+       * 都用 `attachedSessionId === run.sessionId` 判断操作权，不挂载的话 agent
+       * 建出来的 Run 既下不了单也收不到叫醒。
+       */
+      if (value.attach !== false && context?.sessionId !== undefined && context.sessionId !== '') {
+        await rt.attachStrategy(created.value.id, context.sessionId);
+      }
+      return created;
     },
   });
   add({
@@ -161,13 +280,27 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         if (account === undefined) throw new Error('account-not-found');
         execution = { kind: account.mode, accountId: account.id };
       }
+      const sessionId = context?.sessionId;
+      /*
+       * 实盘类 Run 在建时就挂载它的策略：`trade.place` 与 `emitSignal` 都以
+       * 「策略挂在这个会话上」为操作权判据。放在 create 而不是 start，是因为
+       * 用户可能在建完 Run 之后、启动之前就让 agent 先下一张 dry-run 单。
+       * 已经被别的会话挂走的策略不抢（`strategy-in-use`），agent 可以先 detach。
+       */
+      if (execution.kind !== 'backtest' && sessionId !== undefined && sessionId !== '') {
+        const snapshot = await rt.strategies.read();
+        const strategy = snapshot.items.find((item) => item.id === value.strategyId);
+        if (strategy !== undefined && strategy.attachedSessionId !== sessionId) {
+          await rt.attachStrategy(value.strategyId, sessionId);
+        }
+      }
       return rt.createRun({
         strategyId: value.strategyId,
         name: value.name,
         ...(value.slug === undefined ? {} : { slug: value.slug }),
         ...(value.riskMode === undefined ? {} : { riskMode: value.riskMode }),
         execution,
-        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+        ...(sessionId === undefined ? {} : { sessionId }),
       });
     },
   });
@@ -175,14 +308,23 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'run.start', side: 'host', title: '启动一个 Run', idempotency: 'mutable',
     args: {
       type: 'object', required: ['runId'],
-      properties: { runId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] } },
+      properties: { runId: { type: 'string' } },
     },
     run: async (args, context) => {
-      const value = args as { runId: string; approval?: Approval };
+      const value = args as { runId: string };
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.runId, context);
       if (denied !== undefined) return denied;
-      return rt.startRun(value.runId, value.approval);
+      const run = rt.status(value.runId);
+      /*
+       * live + autonomous 的一次运行级确认：同样只能由人给。别的组合直接启动。
+       * （paper/testnet 的自主模式、以及任何 human-approval 模式都不需要这一步。）
+       */
+      if (run.execution.kind === 'live' && run.riskMode === 'autonomous') {
+        const approval = await options.approve?.({ kind: 'run-start', runId: run.id, execution: run.execution.kind }, context) ?? 'unavailable';
+        return rt.startRun(value.runId, approval);
+      }
+      return rt.startRun(value.runId);
     },
   });
   add({
@@ -309,7 +451,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         runId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
         type: { type: 'string', enum: ['limit', 'market'] },
         qty: { type: 'number' }, limitPrice: { type: 'number' }, referencePrice: { type: 'number' }, basis: { type: 'string' },
-        clientOrderId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] },
+        clientOrderId: { type: 'string' },
         dryRun: { type: 'boolean' }, reduceOnly: { type: 'boolean' },
       },
     },
@@ -317,7 +459,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const value = args as {
         runId: string; instrumentId: string; side: 'buy' | 'sell'; qty: number;
         type?: 'limit' | 'market'; limitPrice?: number; referencePrice?: number;
-        basis?: string; clientOrderId?: string; approval?: Approval; dryRun?: boolean; reduceOnly?: boolean;
+        basis?: string; clientOrderId?: string; dryRun?: boolean; reduceOnly?: boolean;
       };
       const type = value.type === 'market' ? 'market' : 'limit';
       if (type === 'limit' && (typeof value.limitPrice !== 'number' || value.limitPrice <= 0)) {
@@ -347,13 +489,18 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const intent: OrderIntent = type === 'market'
         ? { ...common, type: 'market', referencePrice: value.referencePrice as number }
         : { ...common, type: 'limit', limitPrice: value.limitPrice as number };
-      const approval = value.approval
-        ?? (run.riskMode === 'human-approval'
-          ? await options.approve?.({
-            runId: run.id, instrumentId: value.instrumentId, side: value.side, qty: value.qty,
-            type, ...(type === 'market' ? { referencePrice: value.referencePrice } : { limitPrice: value.limitPrice }),
-          }, context) ?? 'unavailable'
-          : 'unavailable');
+      /*
+       * human-approval 的结论只能来自宿主审批桥：它把请求交给 `ctx.approval`，
+       * 人的决定在**那个回合里**返回。没有桥（子 agent、无人页面、无会话）时
+       * 一律 `unavailable` —— 订单门会把它翻成 `approval-unavailable`，fail closed。
+       */
+      const approval = run.riskMode === 'human-approval'
+        ? await options.approve?.({
+          kind: 'order',
+          runId: run.id, instrumentId: value.instrumentId, side: value.side, qty: value.qty,
+          type, ...(type === 'market' ? { referencePrice: value.referencePrice } : { limitPrice: value.limitPrice }),
+        }, context) ?? 'unavailable'
+        : 'unavailable';
       return rt.placeOrder({ runId: value.runId, intent, approval, ...(value.dryRun === undefined ? {} : { dryRun: value.dryRun }) });
     },
   });
@@ -412,8 +559,325 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       return denied ?? rt.reconcileRun(value.runId);
     },
   });
+  /*
+   * ── 策略的「改 / 删 / 正文 / 文件 / 挂载」──────────────────────────────
+   * 这些以前只存在于 HTTP 路由与界面按钮里。agent 建完策略必然要能改它、
+   * 写 `strategy.md`、挂到自己的会话上，否则「创建」只是一个存不进去的空壳。
+   */
   add({
-    name: 'run.resume', side: 'host', title: '恢复一个 Run（人类）', audience: 'human', idempotency: 'mutable',
+    name: 'strategy.update', side: 'host', title: '改一个策略的元数据', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['strategyId'],
+      properties: {
+        strategyId: { type: 'string' }, baseRevision: { type: 'number' },
+        name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array' },
+        sourceIds: { type: 'array' }, riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
+        riskLimits: { type: 'object' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as Record<string, unknown>;
+      const rt = await runtime(context);
+      const snapshot = await rt.strategies.read();
+      const current = snapshot.items.find((item) => item.id === value.strategyId);
+      if (current === undefined) throw new Error('strategy-not-found');
+      const patch: Record<string, unknown> = {};
+      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskMode', 'riskLimits'] as const) {
+        if (Object.hasOwn(value, key)) patch[key] = value[key];
+      }
+      const next = { ...current, ...patch };
+      const parsed = parseStrategy(next);
+      if (!parsed.ok) throw new Error(parsed.message);
+      const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
+      return rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision);
+    },
+  });
+  add({
+    name: 'strategy.remove', side: 'host', title: '删一个还没有 Run 的策略', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['strategyId'],
+      properties: { strategyId: { type: 'string' }, baseRevision: { type: 'number' } },
+    },
+    run: async (args, context) => {
+      const value = args as { strategyId: string; baseRevision?: number };
+      const rt = await runtime(context);
+      const snapshot = await rt.strategies.read();
+      const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
+      return rt.removeStrategy(value.strategyId, baseRevision);
+    },
+  });
+  add({
+    name: 'strategy.document.get', side: 'host', title: '读 strategy.md', idempotency: 'pure',
+    args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).readStrategyDocument((args as { strategyId: string }).strategyId),
+  });
+  add({
+    name: 'strategy.document.set', side: 'host', title: '写 strategy.md（交易的决策依据）', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['strategyId', 'markdown'],
+      properties: { strategyId: { type: 'string' }, markdown: { type: 'string' } },
+    },
+    run: async (args, context) => {
+      const value = args as { strategyId: string; markdown: string };
+      return (await runtime(context)).writeStrategyDocument(value.strategyId, value.markdown);
+    },
+  });
+  add({
+    name: 'strategy.files', side: 'host', title: '列策略目录里的文件', idempotency: 'pure',
+    args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listStrategyFiles((args as { strategyId: string }).strategyId),
+  });
+  add({
+    name: 'strategy.attach', side: 'host', title: '把策略挂到一个会话（默认调用方会话）', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['strategyId'],
+      properties: { strategyId: { type: 'string' }, sessionId: { type: 'string' } },
+    },
+    run: async (args, context) => {
+      const value = args as { strategyId: string; sessionId?: string };
+      /*
+       * 有会话线索时永远用调用方自己的：挂载=授权，允许传别人的 sessionId
+       * 就等于允许替别人授权。只有非会话调用（旧客户端）才接受显式 id。
+       */
+      const sessionId = context?.sessionId ?? value.sessionId;
+      if (sessionId === undefined || sessionId === '') throw new Error('sessionId is required');
+      return (await runtime(context)).attachStrategy(value.strategyId, sessionId);
+    },
+  });
+  add({
+    name: 'strategy.detach', side: 'host', title: '把策略从会话上摘下来', idempotency: 'mutable',
+    args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).detachStrategy((args as { strategyId: string }).strategyId),
+  });
+  add({
+    name: 'strategy.nav', side: 'host', title: '策略切片的净值序列', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['strategyId'],
+      properties: {
+        strategyId: { type: 'string' }, from: { type: 'number' }, to: { type: 'number' }, maxPoints: { type: 'number' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as { strategyId: string; from?: number; to?: number; maxPoints?: number };
+      return (await runtime(context)).strategyNav(value.strategyId, {
+        ...(value.from === undefined ? {} : { from: value.from }),
+        ...(value.to === undefined ? {} : { to: value.to }),
+        ...(value.maxPoints === undefined ? {} : { maxPoints: value.maxPoints }),
+      });
+    },
+  });
+
+  /*
+   * ── 账户的「改 / 删 / 测 / 持仓」──────────────────────────────────────
+   * 创建之后账户还会变：换模式、换执行器、改上限、测连接、移除。这些以前
+   * 只有设置对话框能做，agent 只能看着一个建错的账户。
+   */
+  add({
+    name: 'account.update', side: 'host', title: '改一个交易账户', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['accountId'],
+      properties: {
+        accountId: { type: 'string' }, label: { type: 'string' },
+        mode: { type: 'string', enum: ['paper', 'testnet', 'live'] }, executorId: { type: 'string' },
+        defaultRiskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
+        limits: { type: 'object' }, riskPolicyIds: { type: 'array' }, balance: { type: 'number' },
+        credentials: { type: 'object' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as Record<string, unknown>;
+      const accountId = value.accountId as string;
+      const patch: Record<string, unknown> = {};
+      for (const key of ['label', 'mode', 'executorId', 'defaultRiskMode', 'limits', 'riskPolicyIds', 'balance'] as const) {
+        if (Object.hasOwn(value, key)) patch[key] = value[key];
+      }
+      if (Object.keys(patch).length === 0 && value.credentials === undefined) {
+        throw new Error('nothing to update');
+      }
+      return (await runtime(context)).updateAccount(accountId, patch, secretValuesOf(value.credentials));
+    },
+  });
+  add({
+    name: 'account.remove', side: 'host', title: '移除一个交易账户（连它的密钥）', idempotency: 'mutable',
+    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).removeAccount((args as { accountId: string }).accountId),
+  });
+  add({
+    name: 'account.test', side: 'host', title: '测一个账户的连接', idempotency: 'pure',
+    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).testAccount((args as { accountId: string }).accountId),
+  });
+  add({
+    name: 'account.positions', side: 'host', title: '一个账户的持仓', idempotency: 'pure',
+    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).accountPositions((args as { accountId: string }).accountId),
+  });
+  add({
+    name: 'account.summary', side: 'host', title: '一个账户的余额与权益摘要', idempotency: 'pure',
+    args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).accountSummary((args as { accountId: string }).accountId),
+  });
+
+  /*
+   * ── Run 的「总闸 / 文件 / journal / 汇总 / 未知单」────────────────────
+   * 总闸以前只有界面上那个开关。agent 是最需要能自己停手的一方（它比人更早
+   * 看到失控），所以它必须能拉闸，也必须能读到拉闸后的事实。
+   */
+  add({
+    name: 'run.kill_switch', side: 'host', title: '拉下 / 复位一个 Run 的总闸', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['runId', 'latched'],
+      properties: { runId: { type: 'string' }, latched: { type: 'boolean' } },
+    },
+    run: async (args, context) => {
+      const value = args as { runId: string; latched: boolean };
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      if (denied !== undefined) return denied;
+      await rt.setKillSwitch(value.runId, value.latched);
+      return rt.status(value.runId);
+    },
+  });
+  add({
+    name: 'run.files', side: 'host', title: '列 Run 目录里的文件', idempotency: 'pure',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listRunFiles((args as { runId: string }).runId),
+  });
+  add({
+    name: 'run.journal', side: 'host', title: '读一类 journal', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['runId', 'kind'],
+      properties: {
+        runId: { type: 'string' },
+        kind: { type: 'string', enum: ['events', 'transactions', 'positions', 'audit'] },
+        fromSeq: { type: 'number' }, limit: { type: 'number', minimum: 1, maximum: 500 },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as { runId: string; kind: 'events' | 'transactions' | 'positions' | 'audit'; fromSeq?: number; limit?: number };
+      return (await runtime(context)).readJournal(value.runId, value.kind, value.fromSeq, value.limit);
+    },
+  });
+  add({
+    name: 'run.summaries', side: 'host', title: '一次读多个 Run 的指标', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['runIds'],
+      properties: { runIds: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'string' } } },
+    },
+    run: async (args, context) => (await runtime(context)).summarizeRuns((args as { runIds: string[] }).runIds),
+  });
+  add({
+    name: 'run.unknown.resolve', side: 'host', title: '把一张状态未知的单标记为未成交', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['runId', 'clientOrderId'],
+      properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } },
+    },
+    run: async (args, context) => {
+      const value = args as { runId: string; clientOrderId: string };
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      if (denied !== undefined) return denied;
+      return rt.resolveUnknownOrder(value.runId, value.clientOrderId);
+    },
+  });
+
+  /*
+   * ── 审批：只读。
+   *
+   * 批准/拒绝**刻意不是动作**。风控配置要求人类审批时，结论只能由人在 `ctx.approval`
+   * 的对话里给；把 decide 开成动作，等于让 agent 自己盖章，这道门就不再是门。
+   * agent 能看队列（知道在等谁、等了多久），不能替人回答。
+   */
+  add({
+    name: 'approval.list', side: 'host', title: '列出待审批订单', idempotency: 'pure', args: { type: 'object' },
+    run: async (_args, context) => (await runtime(context)).approvals.list(),
+  });
+
+  /* ── 保护单 ───────────────────────────────────────────────────────── */
+  add({
+    name: 'protective.add', side: 'host', title: '给持仓挂一张保护单（止损）', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['runId', 'instrumentId', 'qty', 'triggerPrice', 'direction'],
+      properties: {
+        runId: { type: 'string' }, instrumentId: { type: 'string' }, qty: { type: 'number', minimum: 0 },
+        triggerPrice: { type: 'number', minimum: 0 },
+        direction: { type: 'string', enum: ['above', 'below'] },
+        ocoGroup: { type: 'string' }, clientOrderId: { type: 'string' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as {
+        runId: string; instrumentId: string; qty: number; triggerPrice: number;
+        direction: 'above' | 'below'; ocoGroup?: string; clientOrderId?: string;
+      };
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      if (denied !== undefined) return denied;
+      return rt.addProtectiveOrder({
+        runId: value.runId, instrumentId: value.instrumentId, side: 'sell',
+        qty: value.qty, triggerPrice: value.triggerPrice, direction: value.direction,
+        ...(value.ocoGroup === undefined ? {} : { ocoGroup: value.ocoGroup }),
+        ...(value.clientOrderId === undefined ? {} : { clientOrderId: value.clientOrderId }),
+      });
+    },
+  });
+  add({
+    name: 'protective.list', side: 'host', title: '列出保护单', idempotency: 'pure',
+    args: { type: 'object', properties: { runId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listProtectiveOrders((args as { runId?: string }).runId),
+  });
+  add({
+    name: 'protective.cancel', side: 'host', title: '取消一张保护单', idempotency: 'mutable',
+    args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).cancelProtectiveOrder((args as { id: string }).id),
+  });
+
+  /* ── 组合（只读视图） / 归因 / 审计 ─────────────────────────────────── */
+  add({
+    name: 'portfolio.list', side: 'host', title: '列出组合切片（账户 + 策略）', idempotency: 'pure', args: { type: 'object' },
+    run: async (_args, context) => (await runtime(context)).portfolioViews(),
+  });
+  add({
+    name: 'portfolio.status', side: 'host', title: '读一个组合切片', idempotency: 'pure',
+    args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    run: async (args, context) => {
+      const view = await (await runtime(context)).portfolioViews();
+      const found = view.portfolios.find((item) => item.id === (args as { id: string }).id);
+      if (found !== undefined) return found;
+      const failureEntry = view.failures.find((item) => item.id === (args as { id: string }).id);
+      return failureEntry === undefined ? null : { error: failureEntry.message };
+    },
+  });
+  add({
+    name: 'allocation.list', side: 'host', title: '读归因表', idempotency: 'pure', args: { type: 'object' },
+    run: async (_args, context) => (await runtime(context)).allocations.read(),
+  });
+  add({
+    name: 'allocation.replace', side: 'host', title: '整表替换归因', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['allocations', 'baseRevision'],
+      properties: { allocations: { type: 'array' }, baseRevision: { type: 'number' } },
+    },
+    run: async (args, context) => {
+      const value = args as { allocations: unknown[]; baseRevision: number };
+      const items: Allocation[] = [];
+      for (const entry of value.allocations) {
+        const parsed = parseAllocation(entry);
+        if (!parsed.ok) throw new Error(parsed.message);
+        items.push(parsed.value);
+      }
+      const result = await (await runtime(context)).replaceAllocations(items, value.baseRevision);
+      return { allocations: result.items, revision: result.revision };
+    },
+  });
+  add({
+    name: 'audit.list', side: 'host', title: '读审计流水', idempotency: 'pure',
+    args: { type: 'object', properties: { limit: { type: 'number', minimum: 1, maximum: 500 } } },
+    run: async (args, context) => (await runtime(context)).readAudit((args as { limit?: number }).limit),
+  });
+
+  add({
+    name: 'run.resume', side: 'host', title: '恢复一个 Run', idempotency: 'mutable',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] } } },
     run: async (args, context) => {
       const value = args as { runId: string; approval?: Approval };

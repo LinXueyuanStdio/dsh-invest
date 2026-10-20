@@ -16,13 +16,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { isValidSlug } from './slug.ts';
+import type { ChartIndex } from '../../shared/charts.ts';
 
-/** 索引文档。`open` 的顺序就是标签顺序。 */
-export interface ChartIndex {
-  schemaVersion: 1;
-  open: string[];
-  active: string | null;
-}
+export type { ChartIndex } from '../../shared/charts.ts';
 
 /** 空索引：一张图都没打开。 */
 export const EMPTY_INDEX: ChartIndex = { schemaVersion: 1, open: [], active: null };

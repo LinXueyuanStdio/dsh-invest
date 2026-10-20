@@ -90,6 +90,8 @@ interface Spec {
 /** 动作参数(校验后)。 */
 export interface BacktestArgs {
   readonly name: string;
+  /** 报告要写进哪张图；缺省由调用方解析成「当前图」。 */
+  readonly chart?: string;
   readonly from?: number;
   readonly to?: number;
 }
@@ -134,6 +136,8 @@ export interface BacktestResult {
   readonly metrics: BacktestMetrics;
   readonly scriptHash: string;
   readonly reportAppended: boolean;
+  /** 报告落进哪张图（显式指定或解析出来的 slug）。工作区一张图都没有时缺席。 */
+  readonly chart?: string;
   /** 结果已写出、但报告没追加上时的一句说明。 */
   readonly warning?: string;
 }
@@ -144,8 +148,15 @@ export interface BacktestDeps {
   readonly root: string;
   /** 宿主引擎注册表;`pine` 缺席就是 `engine-missing`。 */
   readonly engines: EngineRegistry;
-  /** 文档存储的**懒**获取(与 `/chart` 共用同一份 `chart.json`)。 */
-  readonly documents: () => DocumentStore;
+  /**
+   * 解析「报告写进哪张图」。
+   *
+   * 返回 `{ slug, store }` 而不是裸的 store：结果摘要要告诉调用方报告落在哪张图上，
+   * 而「哪张」只有解析方知道（缺省是当前 tab 对应的那张）。返回 undefined = 没有可写的图。
+   */
+  readonly documents: (
+    slug?: string,
+  ) => Promise<{ slug: string; store: DocumentStore } | undefined>;
 }
 
 /** 回测执行体。 */
@@ -189,8 +200,13 @@ function readArgs(raw: unknown): BacktestArgs {
   }
   const from = readBound(raw.from, 'from');
   const to = readBound(raw.to, 'to');
+  const chart = raw.chart;
+  if (chart !== undefined && (typeof chart !== 'string' || chart === '')) {
+    throw badArgs(`chart 必须是非空 slug,收到:${JSON.stringify(chart)}`);
+  }
   return {
     name,
+    ...(chart === undefined ? {} : { chart }),
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
   };
@@ -757,6 +773,14 @@ export function createBacktest(deps: BacktestDeps): Backtest {
   return {
     async run(raw) {
       const args = readArgs(raw);
+      /*
+       * 目标图的解析放在跑引擎**之前**：指定了一个不存在的 slug 时，应该立刻
+       * `bad-args`，而不是白跑一遍再告诉用户没地方写报告。
+       */
+      const target = await deps.documents(args.chart);
+      if (target === undefined && args.chart !== undefined) {
+        throw badArgs(`没有这张图:${args.chart}`);
+      }
       const directory = join(deps.root, BACKTEST_DIR, args.name);
       const spec = await readSpec(join(directory, 'spec.json'));
       const from = args.from ?? spec.from;
@@ -810,13 +834,16 @@ export function createBacktest(deps: BacktestDeps): Backtest {
         source,
         metrics,
       };
-      const append = await appendReport(deps.documents(), report);
+      const append = target === undefined
+        ? { appended: false, warning: '报告未追加:工作区里一张图都没有' }
+        : await appendReport(target.store, report);
       return {
         name: args.name,
         resultPath,
         metrics,
         scriptHash,
         reportAppended: append.appended,
+        ...(target === undefined ? {} : { chart: target.slug }),
         ...(append.warning === undefined ? {} : { warning: append.warning }),
       };
     },

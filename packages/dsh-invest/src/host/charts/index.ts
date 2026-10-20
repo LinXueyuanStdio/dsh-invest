@@ -10,11 +10,10 @@
 export {
   ChartsError,
   createChartsStore,
-  type ChartsList,
   type ChartsStore,
-  type ChartSummary,
   type CreateChartInput,
 } from './store.ts';
+export type { ChartIndex, ChartsList, ChartSummary, Migration } from '../../shared/charts.ts';
 export { chartDir, isValidSlug, slugify, uniqueSlug } from './slug.ts';
-export { chartsRoot, legacyDir, legacyFile, migrateLegacy, type Migration } from './migrate.ts';
-export { parseIndex, readIndex, writeIndex, type ChartIndex } from './index-store.ts';
+export { chartsRoot, legacyDir, legacyFile, migrateLegacy } from './migrate.ts';
+export { parseIndex, readIndex, writeIndex } from './index-store.ts';
