@@ -73,6 +73,11 @@ function change(testid: string, value: string): void {
   input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
 }
 
+/** 填一组可提交的数量/价格;抽屉不再预填任何行情,所以每次提交前都要先填。 */
+async function fillOrder(qty: string, price: string): Promise<void> {
+  await flush(() => { change('order-qty', qty); change('order-price', price); });
+}
+
 describe('ManualOrderRiskDialog', () => {
   test('lists all five risks and gates continue behind the acknowledgement', async () => {
     const onContinue = vi.fn();
@@ -135,9 +140,26 @@ describe('ManualOrderDrawer', () => {
     expect(place().getAttribute('data-side')).toBe('sell');
     expect((inBody('[data-testid="order-side-sell"]') as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
 
+    await fillOrder('1', '100');
     await flush(() => { place().click(); });
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ side: 'sell' }));
     view.unmount();
+  });
+
+  test('starts from the real mark price and never invents one', async () => {
+    const withMark = render();
+    // 持仓里有 BTC/USDT 的标记价 61000:限价就是它,数量留空等用户填。
+    expect((inBody('[data-testid="order-price"]') as HTMLInputElement).value).toBe('61000');
+    expect((inBody('[data-testid="order-qty"]') as HTMLInputElement).value).toBe('');
+    // 没有数量就没有订单金额,提交按钮是禁用的。
+    expect((inBody('[data-testid="order-place"]') as HTMLButtonElement).disabled).toBe(true);
+    withMark.view.unmount();
+
+    const noMark = render({ positions: [] });
+    // 读不到标记价时留空,而不是填一个看起来像行情的 60000。
+    expect((inBody('[data-testid="order-price"]') as HTMLInputElement).value).toBe('');
+    expect((inBody('[data-testid="order-place"]') as HTMLButtonElement).disabled).toBe(true);
+    noMark.view.unmount();
   });
 
   test('fills quantity from 25/50/75/Max and recomputes the order value', async () => {
@@ -195,6 +217,7 @@ describe('ManualOrderDrawer', () => {
     expect(select.value).toBe('BTC/USDT');
 
     await flush(() => { change('order-instrument', 'ETH/USDT'); });
+    await fillOrder('1', '100');
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ instrumentId: 'ETH/USDT' }));
     view.unmount();
@@ -233,6 +256,7 @@ describe('ManualOrderDrawer', () => {
   test('shows a rejected submit inside the drawer and keeps it open', async () => {
     const onClose = vi.fn();
     const { view } = render({ onClose, onSubmit: vi.fn(async () => { throw new Error('max-order-notional'); }) });
+    await fillOrder('0.01', '100');
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
     expect(inBody('.dsh-invest-trade-error')?.textContent).toBe('max-order-notional');
     expect(onClose).not.toHaveBeenCalled();
@@ -242,6 +266,7 @@ describe('ManualOrderDrawer', () => {
 
     // 拒绝的原因不是 Error 时也要有一句可读的话,而不是空字符串。
     const other = render({ onSubmit: vi.fn(async () => { throw 'offline'; }) });
+    await fillOrder('0.01', '100');
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
     expect(inBody('.dsh-invest-trade-error')?.textContent).toBe('offline');
     other.view.unmount();
@@ -256,6 +281,7 @@ describe('ManualOrderDrawer', () => {
     let resolve: (() => void) | undefined;
     const onClose = vi.fn();
     const pending = render({ onClose, onSubmit: vi.fn(() => new Promise<void>((done) => { resolve = done; })) });
+    await fillOrder('0.01', '100');
     await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
     expect((inBody('[data-testid="order-place"]') as HTMLButtonElement).disabled).toBe(true);
     await flush(() => { resolve?.(); });
@@ -275,7 +301,7 @@ function api(overrides: Record<string, unknown> = {}): TradingApi & { readRunJou
   const client = {
     readState,
     async listRiskPolicies() { return []; },
-    async accountPositions() { return []; },
+    async accountPositions() { return positions; },
     async accountSummary() { return summary; },
     async readRunReport() { return {}; },
     readRunJournal,

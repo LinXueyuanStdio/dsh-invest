@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import type { TradingRun } from '../../shared/trading/index.ts';
+import { slugOf, type TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import type { TradingApi, TradingState } from '../trading-api.ts';
@@ -37,9 +37,24 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
   const [portfolioName, setPortfolioName] = useState('');
   const [accountId, setAccountId] = useState('');
   const [runPortfolio, setRunPortfolio] = useState('');
-  const [runName, setRunName] = useState('BTC breakout');
-  const [runSlug, setRunSlug] = useState('btc-breakout');
+  /*
+   * Run 名与 slug 都从空白起算。预填 `BTC breakout` / `btc-breakout` 会让每一次
+   * 新建都得到一个与用户无关的名字,并可能撞上已有的 slug —— 那是拿常量冒充输入。
+   * slug 跟随名字自动生成,用户一旦手改就不再覆盖。
+   */
+  const [runName, setRunName] = useState('');
+  const [runSlug, setRunSlug] = useState('');
+  const [slugEdited, setSlugEdited] = useState(false);
   const [runRisk, setRunRisk] = useState<'autonomous' | 'human-approval'>('autonomous');
+
+  const suggestedSlug = (() => {
+    try {
+      return slugOf(runName);
+    } catch {
+      return '';
+    }
+  })();
+  const effectiveSlug = slugEdited ? runSlug : suggestedSlug;
 
   const load = useCallback(async (): Promise<void> => {
     if (client === undefined) { setError(t('trading.unavailable')); return; }
@@ -82,7 +97,7 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
     event.preventDefault();
     void perform(() => client!.createRun({
       portfolioId: runPortfolio, accountId, name: runName, riskMode: runRisk,
-      ...(runSlug === '' ? {} : { slug: runSlug }),
+      ...(effectiveSlug === '' ? {} : { slug: effectiveSlug }),
       ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
     }), 'trading.run.created');
   }
@@ -142,12 +157,12 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
             {state?.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
           </select>
           <input data-testid="run-name" aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
-          <input data-testid="run-slug" aria-label={t('trading.run.slug')} value={runSlug} onChange={(event) => { setRunSlug(event.target.value); }} />
+          <input data-testid="run-slug" aria-label={t('trading.run.slug')} value={effectiveSlug} onChange={(event) => { setSlugEdited(true); setRunSlug(event.target.value); }} />
           <select data-testid="run-risk" aria-label={t('trading.run.riskMode')} value={runRisk} onChange={(event) => { setRunRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
             <option value="autonomous">{t('trading.risk.autonomous')}</option>
             <option value="human-approval">{t('trading.risk.human')}</option>
           </select>
-          <button type="submit" data-testid="run-create" disabled={busy || runPortfolio === '' || accountId === ''}>{t('trading.run.create')}</button>
+          <button type="submit" data-testid="run-create" disabled={busy || runPortfolio === '' || accountId === '' || runName.trim() === ''}>{t('trading.run.create')}</button>
         </form>
         <ul className="dsh-invest-trade-list">
           {runs.map((run) => (

@@ -28,6 +28,11 @@ export interface TradingAccountsProps {
   readonly onChanged?: () => void;
 }
 
+/*
+ * paper 是本地撮合,给一份能直接跑的上限;testnet/live 用更保守的出厂默认,
+ * 且白名单为空(空 = 谁也不许),必须在「编辑账户」里显式放开。把纸面账户那套
+ * 宽松上限套到实盘账户上,等于替用户批准了一笔他从未看过的额度。
+ */
 const PAPER_LIMITS = {
   ...DEFAULT_RISK_LIMITS,
   symbolAllowlist: ['BTC/USDT'],
@@ -35,6 +40,9 @@ const PAPER_LIMITS = {
   maxDailyNotional: 100_000,
   maxPositionNotional: 100_000,
 };
+
+/** paper 账户的默认起始现金;界面上是可改的输入,不是一个隐形常量。 */
+const DEFAULT_PAPER_BALANCE = '10000';
 
 /** 密钥字段的当前输入。 */
 type Secrets = Record<string, string>;
@@ -374,6 +382,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   const [mode, setMode] = useState<TradingAccount['mode']>('paper');
   const [risk, setRisk] = useState<'autonomous' | 'human-approval'>('autonomous');
   const [credentials, setCredentials] = useState<Secrets>({});
+  const [balance, setBalance] = useState(DEFAULT_PAPER_BALANCE);
 
   const load = useCallback(async (): Promise<void> => {
     if (api === undefined) { setLoading(false); return; }
@@ -424,6 +433,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     setMode(nextMode);
     setLabel('');
     setCredentials({});
+    setBalance(DEFAULT_PAPER_BALANCE);
     setRisk(nextMode === 'live' ? 'human-approval' : 'autonomous');
   }
 
@@ -431,11 +441,15 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     setConnect(undefined);
     setLabel('');
     setCredentials({});
+    setBalance(DEFAULT_PAPER_BALANCE);
   }
 
   const orderedExecutors = [...executors].sort((a, b) => a.id === 'paper' ? -1 : b.id === 'paper' ? 1 : a.id.localeCompare(b.id));
   const autoId = suggestAccountId(label, connect?.id ?? 'account', accounts.map((account) => account.id));
   const missingRequired = fieldsOf(connect).some((field) => field.required === true && (credentials[field.key] ?? '').trim() === '');
+  // 纸面账户的起始现金是**输入**,不是常量:它决定 Equity/Cash 的起点。
+  const balanceNumber = Number(balance);
+  const balanceOk = mode !== 'paper' || (Number.isFinite(balanceNumber) && balanceNumber > 0);
 
   function create(event: FormEvent): void {
     event.preventDefault();
@@ -444,9 +458,10 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
       id: autoId, label: label.trim(), executorId: connect!.id, mode,
       // paper 不读市场行情;其余执行器用同名数据源(运行/回测都要它)。
       ...(connect!.id === 'paper' ? {} : { dataProviderId: connect!.id }),
-      balance: 10_000, defaultRiskMode: risk,
+      ...(mode === 'paper' ? { balance: balanceNumber } : {}),
+      defaultRiskMode: risk,
       ...(Object.values(credentials).some((value) => value.trim() !== '') ? { credentials } : {}),
-      limits: { ...PAPER_LIMITS },
+      limits: connect!.id === 'paper' ? { ...PAPER_LIMITS } : { ...DEFAULT_RISK_LIMITS },
       baseRevision: revision,
     };
     void perform(() => api!.createAccount(input), t('trading.account.created')).then(closeConnect);
@@ -563,6 +578,12 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                   {connect.modes.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </label>
+              {/* 起始现金是纸面账户的输入;testnet/live 的余额由交易所给出,不问。 */}
+              {mode === 'paper' ? (
+                <label className="dsh-invest-connect-field"><span>{t('trading.account.balance')}</span>
+                  <input data-testid="account-balance" aria-label={t('trading.account.balance')} title={t('trading.account.balanceHint')} inputMode="decimal" value={balance} onChange={(event) => { setBalance(event.target.value); }} />
+                </label>
+              ) : null}
             </div>
             <p className="dsh-invest-connect-id" title={t('trading.account.idHint')}>
               <Check className="dsh-invest-connect-id-check" size={11} aria-hidden="true" />
@@ -588,7 +609,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
             {mode === 'live' ? <p className="dsh-invest-connect-live"><ShieldAlert size={14} aria-hidden="true" /> {t('trading.connect.liveWarning')}</p> : null}
             </div>
             <footer className="dsh-invest-connect-footer">
-              <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy || label.trim() === '' || missingRequired}>{busy ? t('trading.connect.connecting') : t('trading.provider.connect')}</button>
+              <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy || label.trim() === '' || missingRequired || !balanceOk}>{busy ? t('trading.connect.connecting') : t('trading.provider.connect')}</button>
               <button type="button" className="dsh-invest-connect-later" onClick={closeConnect}>{t('trading.connect.close')}</button>
             </footer>
           </form>

@@ -77,15 +77,21 @@ export interface ManualOrderDrawerProps {
  */
 export function ManualOrderDrawer({ t, open, onClose, run, account, summary, positions, onSubmit }: ManualOrderDrawerProps): ReactElement | null {
   const allowlist = account.limits?.symbolAllowlist ?? [];
-  const [instrumentId, setInstrumentId] = useState<string>(() => allowlist[0] ?? 'BTC/USDT');
+  /*
+   * 空串是「还没读到/还没选」,不是一个可以提交的值。预填 `BTC/USDT`、`0.01`、
+   * `60000` 会让用户把三个编出来的数字当成行情直接下出去 —— 这是在拿假数据下单。
+   */
+  const [instrumentId, setInstrumentId] = useState('');
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
-  const [qty, setQty] = useState('0.01');
-  const [price, setPrice] = useState('60000');
+  const [qty, setQty] = useState('');
+  const [price, setPrice] = useState('');
   const [reduceOnly, setReduceOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const formRef = useRef<HTMLFormElement | null>(null);
   const dialogRef = useRef<HTMLElement | null>(null);
+  /** 用户亲手改过限价:改过就不再被标记价覆盖,否则输入会被下一次报价偷走。 */
+  const priceTouched = useRef(false);
 
   const close = useCallback((): void => {
     /* 焦点归还在页面:它才知道 Header 按钮是哪一个。 */
@@ -113,6 +119,34 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
     return undefined;
   }, [open]);
 
+  const allowlistKey = allowlist.join('\n');
+  /*
+   * 每次打开都从**真实值**重新起算:标的是账户白名单第一项,限价是该标的的标记
+   * 价格。两个都读不到就留空 —— 留空会被 canSubmit 挡住,而编一个数字不会。
+   */
+  useEffect(() => {
+    if (!open) return;
+    priceTouched.current = false;
+    setSide('buy');
+    setQty('');
+    setPrice('');
+    setReduceOnly(false);
+    setError(undefined);
+    /*
+     * 标的有两个**真实**来源:账户白名单第一项;白名单为空时,当前持仓的标的
+     * (你正持有它,它当然是一个可选项)。都没有就留空等用户输入。
+     */
+    setInstrumentId(allowlist[0] ?? (positions ?? [])[0]?.instrumentId ?? '');
+  }, [open, allowlistKey]);
+
+  const position = (positions ?? []).find((item) => item.instrumentId === instrumentId);
+  const markPrice = position?.markPrice;
+  // 标记价晚到(账户事实还在读)时才补进限价;用户改过之后永远不动它。
+  useEffect(() => {
+    if (!open || priceTouched.current || markPrice === undefined) return;
+    setPrice(String(markPrice));
+  }, [open, instrumentId, markPrice]);
+
   if (!open) return null;
 
   const qtyNumber = Number(qty);
@@ -123,8 +157,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
     : undefined;
   // 允许极小的浮点误差:0.1 * 3 = 0.30000000000000004 不该被判成超额。
   const withinLimit = orderValue !== undefined && (riskLimit === undefined || orderValue <= riskLimit + 1e-9);
-  const position = positions?.find((item) => item.instrumentId === instrumentId);
-  const markPrice = position?.markPrice;
+  const filled = instrumentId.trim() !== '' && orderValue !== undefined;
   // paper 执行器不收手续费(真实为 0);testnet/live 没有本地费率数据,画 —。
   const estFee = account.mode === 'paper' ? 0 : undefined;
   /*
@@ -135,7 +168,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
     ? (summary !== undefined && priceNumber > 0 ? summary.cash / priceNumber : undefined)
     : (position === undefined ? undefined : Math.abs(position.qty));
   const maxText = maxQty === undefined ? '—' : qtyText(maxQty);
-  const canSubmit = run.status === 'running' && !busy && withinLimit;
+  const canSubmit = run.status === 'running' && !busy && filled && withinLimit;
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -162,6 +195,12 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
   function applyScale(scale: number): void {
     if (maxQty === undefined) return;
     setQty(qtyText(maxQty * scale));
+  }
+
+  /** 换标的:限价回到该标的的标记价(用户之前手改过的价不属于新标的)。 */
+  function chooseInstrument(next: string): void {
+    priceTouched.current = false;
+    setInstrumentId(next);
   }
 
   return createPortal(
@@ -193,9 +232,9 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
           <label>
             <span>{t('trading.order.instrument')}</span>
             {allowlist.length === 0 ? (
-              <input data-testid="order-instrument" value={instrumentId} onChange={(event) => { setInstrumentId(event.target.value); }} />
+              <input data-testid="order-instrument" value={instrumentId} placeholder={t('trading.order.instrumentPlaceholder')} onChange={(event) => { chooseInstrument(event.target.value); }} />
             ) : (
-              <select data-testid="order-instrument" value={instrumentId} onChange={(event) => { setInstrumentId(event.target.value); }}>
+              <select data-testid="order-instrument" value={instrumentId} onChange={(event) => { chooseInstrument(event.target.value); }}>
                 {allowlist.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}
               </select>
             )}
@@ -222,7 +261,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
 
           <label>
             <span>{t('trading.order.price')}</span>
-            <input data-testid="order-price" value={price} inputMode="decimal" onChange={(event) => { setPrice(event.target.value); }} />
+            <input data-testid="order-price" value={price} inputMode="decimal" placeholder={t('trading.order.pricePlaceholder')} onChange={(event) => { priceTouched.current = true; setPrice(event.target.value); }} />
             <small className="dsh-invest-order-drawer-hint" data-testid="order-mark">{t('trading.order.markPrice')} {formatMoney(markPrice)}</small>
           </label>
 

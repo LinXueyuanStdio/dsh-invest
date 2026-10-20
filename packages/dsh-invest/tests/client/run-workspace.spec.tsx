@@ -28,10 +28,29 @@ function drawerField<T extends HTMLElement>(selector: string): T {
   return document.body.querySelector(selector) as T;
 }
 
+/** 给抽屉填一组可提交的值;抽屉不再预填任何行情,所以每次提交前都要先填。 */
+async function fillManualOrder(qty = '1', price = '100'): Promise<void> {
+  const set = (testid: string, value: string): void => {
+    const input = drawerField<HTMLInputElement | HTMLSelectElement>(`[data-testid="${testid}"]`);
+    const proto = input instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+  };
+  await flush(() => {
+    // 没有白名单也没有持仓时,标的是空输入;测试像用户一样把它填上。
+    if (drawerField<HTMLInputElement>('[data-testid="order-instrument"]').value === '') {
+      set('order-instrument', 'BTC/USDT');
+    }
+    set('order-qty', qty);
+    set('order-price', price);
+  });
+}
+
 async function acknowledgeManualRisk(): Promise<void> {
   // 首次点「手动下单」先出独立风险模态;勾选并继续之后抽屉才出现。
   await flush(() => { drawerField<HTMLInputElement>('[data-testid="manual-risk-ack"]').click(); });
   await flush(() => { drawerField<HTMLButtonElement>('[data-testid="manual-risk-continue"]').click(); });
+  await fillManualOrder();
 }
 
 function api(overrides: Record<string, unknown> = {}): TradingApi {
@@ -300,6 +319,39 @@ describe('RunWorkspace', () => {
     await clickTab(noTriggers, 'run-tab-triggers');
     expect(noTriggers.text()).toContain('trading.trigger.empty');
     noTriggers.unmount();
+  });
+
+  test('starts the trigger form from real configuration instead of a constant', async () => {
+    const withAllowlist = mount(<RunWorkspace t={t} api={api({
+      async accountPositions() { return []; },
+      async listTriggers() { return []; },
+      async listTriggerStates() { return []; },
+      async readState() {
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['ETH/USDT'] }, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [run] } as never;
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    await clickTab(withAllowlist, 'run-tab-triggers');
+    const form = withAllowlist.query('.dsh-invest-run-trigger-form')!;
+    expect((form.querySelectorAll('input')[0] as HTMLInputElement).value).toBe('ETH/USDT');
+    // 阈值不预填 100:没填就是没填,提交按钮因此禁用。
+    expect((form.querySelectorAll('input')[1] as HTMLInputElement).value).toBe('');
+    expect((form.querySelector('button') as HTMLButtonElement).disabled).toBe(true);
+    withAllowlist.unmount();
+
+    // 既没有白名单也没有持仓时留空,不退回 BTC/USDT。
+    const bare = mount(<RunWorkspace t={t} api={api({
+      async accountPositions() { return []; },
+      async listTriggers() { return []; },
+      async listTriggerStates() { return []; },
+      async readState() {
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] }, runs: [run] } as never;
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    await clickTab(bare, 'run-tab-triggers');
+    expect((bare.query('.dsh-invest-run-trigger-form input') as HTMLInputElement).value).toBe('');
+    bare.unmount();
   });
 
   test('maps protocol side and trigger kind to dictionary labels, unknown stays raw', async () => {

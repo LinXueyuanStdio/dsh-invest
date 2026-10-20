@@ -142,7 +142,58 @@ describe('TradingAccounts', () => {
     await flush(() => { (view.query('[data-testid="account-create"]') as HTMLButtonElement).click(); });
     expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
       id: 'paper-one', label: 'Paper One', executorId: 'paper', mode: 'paper',
+      // 起始现金是显式输入(默认 10000),不是写死在请求体里的隐形常量。
+      balance: 10000,
     });
+    view.unmount();
+  });
+
+  test('only paper sends a starting balance; testnet/live keep the safe defaults', async () => {
+    const { api, calls } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'paper');
+    // paper 的起始现金可改;清空/非法时不能提交。
+    const balance = view.query('[data-testid="account-balance"]') as HTMLInputElement;
+    expect(balance.value).toBe('10000');
+    await setInputValue(balance, '2500');
+    await fill(view, 'account-label', 'Paper Two');
+    await submitModal(view);
+    expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({ balance: 2500 });
+    view.unmount();
+
+    const testnet = fakeApi();
+    const second = mount(<TradingAccounts t={t} api={testnet.api} />);
+    await flush(() => {});
+    await openProvider(second, 'binance');
+    // testnet/live 不给初始资金:余额由交易所给出,编一个会盖掉真实值。
+    expect(second.query('[data-testid="account-balance"]')).toBeNull();
+    await fill(second, 'account-label', 'Binance Key');
+    for (const [label, value] of [['API Key', 'k'], ['API Secret', 's']] as const) {
+      await setInputValue(second.query(`input[aria-label="${label}"]`) as HTMLInputElement, value);
+    }
+    await submitModal(second);
+    const created = testnet.calls.find((call) => call.kind === 'create')?.value as { balance?: unknown; limits?: { symbolAllowlist?: readonly string[]; maxOrderNotional?: number } };
+    expect(created).toBeDefined();
+    expect(created.balance).toBeUndefined();
+    // 实盘不继承纸面那套 100k 上限,白名单为空(谁也不许),由用户显式放开。
+    expect(created.limits?.symbolAllowlist).toEqual([]);
+    expect(created.limits?.maxOrderNotional).toBe(DEFAULT_RISK_LIMITS.maxOrderNotional);
+    second.unmount();
+  });
+
+  test('a paper balance must be a positive number before the account can be created', async () => {
+    const { api } = fakeApi();
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'paper');
+    await fill(view, 'account-label', 'Paper Zero');
+    const create = view.query('[data-testid="account-create"]') as HTMLButtonElement;
+    expect(create.disabled).toBe(false);
+    await setInputValue(view.query('[data-testid="account-balance"]') as HTMLInputElement, '0');
+    expect(create.disabled).toBe(true);
+    await setInputValue(view.query('[data-testid="account-balance"]') as HTMLInputElement, '');
+    expect(create.disabled).toBe(true);
     view.unmount();
   });
 
@@ -425,7 +476,11 @@ describe('TradingAccounts', () => {
     expect(input).toMatchObject({
       id: 'no-secrets', label: 'No Secrets', executorId: 'binance', mode: 'testnet',
       defaultRiskMode: 'autonomous',
-      limits: { maxOrderNotional: 100_000, symbolAllowlist: ['BTC/USDT'] },
+      // 非纸面账户拿到的是出厂默认(白名单为空 = 谁也不许),不是纸面那套 100k。
+      limits: {
+        maxOrderNotional: DEFAULT_RISK_LIMITS.maxOrderNotional,
+        symbolAllowlist: [],
+      },
     });
     // 密钥全空 → credentials 整个不发送,而不是发一串空串。
     expect(input).not.toHaveProperty('credentials');

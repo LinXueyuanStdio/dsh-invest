@@ -584,8 +584,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [openOrders, setOpenOrders] = useState<readonly Record<string, unknown>[]>([]);
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
-  const [triggerInstrument, setTriggerInstrument] = useState('BTC/USDT');
-  const [triggerThreshold, setTriggerThreshold] = useState('100');
+  const [triggerInstrument, setTriggerInstrument] = useState('');
+  const [triggerThreshold, setTriggerThreshold] = useState('');
   const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
   const [triggerDirection, setTriggerDirection] = useState<'above' | 'below'>('above');
   const [killed, setKilled] = useState(false);
@@ -639,6 +639,16 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const isBacktest = run?.kind === 'backtest';
   const account = state?.accounts.items.find((item) => item.id === run?.accountId);
   const portfolio = state?.portfolios.items.find((item) => item.id === run?.portfolioId);
+
+  /*
+   * 触发器标的首选项来自**真实配置**:账户白名单第一项,或当前持仓的标的。
+   * 以前预填 `BTC/USDT`/`100`,那是两个与这个账户、这条 Run 都无关的常量。
+   */
+  const firstTradable = account?.limits.symbolAllowlist?.[0] ?? positions[0]?.instrumentId;
+  useEffect(() => {
+    if (triggerInstrument !== '' || firstTradable === undefined) return;
+    setTriggerInstrument(firstTradable);
+  }, [firstTradable, triggerInstrument]);
 
   useEffect(() => {
     setKilled(run?.killSwitch === true);
