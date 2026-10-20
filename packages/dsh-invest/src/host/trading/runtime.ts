@@ -63,6 +63,7 @@ import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
 import { createProtectiveOrderStore } from './protective.ts';
 import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
+import { resolvePolicyRefs } from './policy-selection.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
 import { ensureStrategyDocument, readStrategyDocument, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
 import { listStrategyFiles } from './strategy-files.ts';
@@ -811,6 +812,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const riskMode = input.riskMode ?? strategy.riskMode ?? account?.defaultRiskMode ?? 'autonomous';
       const declaredLimits = input.riskLimits ?? strategy.riskLimits;
       const providerId = input.sourceId ?? strategy.sourceIds?.[0];
+      /*
+       * 回测不下单:它不要求策略引用的执行策略仍然在册,只冻结基线。
+       * paper/testnet/live 在创建时就把引用解析成 refs,缺失直接拒绝。
+       */
+      const policyRefs = execution.kind === 'backtest'
+        ? resolvePolicyRefs([], riskPolicies.list())
+        : resolvePolicyRefs(strategy.riskPolicyIds ?? [], riskPolicies.list());
       const parsed = parseRun({
         id: `run_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         slug,
@@ -820,7 +828,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         sessionId: input.sessionId ?? '',
         status: seed.status,
         riskMode,
-        riskPolicies: [{ id: 'core:limits', version: '1' }],
+        riskPolicies: policyRefs,
         // 快照是「创建时生效的那一份」：账户外包络 + 策略收紧，回测没有账户就只留策略声明。
         ...(account === undefined
           ? (declaredLimits === undefined ? {} : { riskLimitsSnapshot: declaredLimits })
@@ -888,6 +896,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async createStrategy(strategy, baseRevision) {
+      // 先解析一次:不允许把一条永远启动不了的策略落盘。插件可能在之后被卸载,
+      // 那是 createRun/startRun 的第二次校验要回答的问题。
+      resolvePolicyRefs(strategy.riskPolicyIds ?? [], riskPolicies.list());
       const result = await strategies.create(strategy, baseRevision);
       try {
         await ensureStrategyDocument(store, result.value);

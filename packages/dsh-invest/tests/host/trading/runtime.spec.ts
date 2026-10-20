@@ -1185,4 +1185,36 @@ describe('trading runtime', () => {
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-two', riskMode: 'human-approval' });
     await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
   });
+
+  it('rejects a strategy that references an unregistered policy', async () => {
+    const parsed = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskPolicyIds: ['missing'] });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await expect(runtime.createStrategy(parsed.value, 0)).rejects.toThrow('risk-policy-missing');
+    await expect(runtime.strategies.read()).resolves.toMatchObject({ items: [] });
+  });
+
+  it('freezes core plus selected refs on a run, and ignores them for backtests', async () => {
+    runtime.riskPolicies.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    await seed();
+    const parsed = parseStrategy({ id: 'pf2', name: 'P2', slug: 'policy', riskPolicyIds: ['deny:test'] });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await runtime.createStrategy(parsed.value, 1);
+    const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a1' }, name: 'Policy run' });
+    expect(run.riskPolicies).toEqual([{ id: 'core:limits', version: '1' }, { id: 'deny:test', version: '2' }]);
+
+    // 回测不下单,不要求插件策略仍然在册。
+    const backtest = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'backtest', initialCash: 1000 }, name: 'Backtest' });
+    expect(backtest.riskPolicies).toEqual([{ id: 'core:limits', version: '1' }]);
+  });
+
+  it('refuses to create an execution run when a selected policy disappeared', async () => {
+    const remove = runtime.riskPolicies.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    const parsed = parseStrategy({ id: 'pf3', name: 'P3', slug: 'policy3', riskPolicyIds: ['deny:test'] });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await runtime.accounts.create(account(), 0);
+    await runtime.createStrategy(parsed.value, 0);
+    remove();
+    await expect(runtime.createRun({ strategyId: 'pf3', execution: { kind: 'paper', accountId: 'a1' }, name: 'Gone' }))
+      .rejects.toThrow('risk-policy-missing');
+  });
 });
