@@ -12,6 +12,8 @@ import type { AccountSummary, PositionView, TradingRun, TriggerSpec, TriggerStat
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
+import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { RunContext } from './run-context.tsx';
 
 /** 页面入参。 */
 export interface RunWorkspaceProps {
@@ -51,8 +53,42 @@ function messageOf(error: unknown, t: Translate): string {
   return key === undefined ? raw : t(key);
 }
 
-function money(value: number | undefined): string {
-  return value === undefined ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+/** 缺失数据的占位符。 */
+const MISSING = '—';
+
+/**
+ * `result.json` 的 metrics 是按 key 读的未知对象:只有有限数字才算「有值」。
+ *
+ * 关键在「读不到」与「0」的区别:手续费这条数据不存在时不能让界面画出 `$0.00`,
+ * 那是把「不知道」说成「没有」。
+ * @param metrics - `report.metrics`。
+ * @param key - 指标名。
+ * @returns 有限数字,或 undefined。
+ */
+function metricNumber(metrics: Record<string, unknown>, key: string): number | undefined {
+  const value = metrics[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * 敞口是比率,不是涨跌:不带 `+` 号,保留一位小数(设计稿 `14.2%`)。
+ *
+ * 刻意不用 `formatPct`:它给正数加 `+`,那是 PnL 的语法,用在敞口上会把
+ * 「仓位占比」读成「今天赚了」。
+ * @param value - 百分数。
+ * @returns 例如 `14.2%`;缺失时 `—`。
+ */
+function percentOf(value: number | undefined): string {
+  return value === undefined ? MISSING : `${value.toFixed(1)}%`;
+}
+
+/**
+ * 数量:不分组、不带货币、最多 8 位小数(币的最小单位可以很小)。
+ * @param value - 数量(带符号)。
+ * @returns 例如 `0.012`、`-2`。
+ */
+function quantityOf(value: number): string {
+  return Number.isFinite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 8, useGrouping: false }) : MISSING;
 }
 
 /**
@@ -104,6 +140,8 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
   useEffect(() => { void load(); }, [load]);
 
   const run: TradingRun | undefined = state?.runs.find((item) => item.id === runId);
+  const account = state?.accounts.items.find((item) => item.id === run?.accountId);
+  const portfolio = state?.portfolios.items.find((item) => item.id === run?.portfolioId);
 
   useEffect(() => {
     setKilled(run?.killSwitch === true);
@@ -228,6 +266,11 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
       : undefined;
   })();
   const metrics = (report?.['metrics'] ?? {}) as Record<string, unknown>;
+  /*
+   * 路径 = `strategies/<portfolio.slug>/runs/<run.slug>`。portfolio 读不到(slug 为空)
+   * 时整条不画:拿 portfolioId 顶替会指向一个不存在的目录。
+   */
+  const runPath = run === undefined || portfolio === undefined || portfolio.slug === '' ? undefined : `strategies/${portfolio.slug}/runs/${run.slug}`;
   const pendingExpired = pending !== undefined && pending.approval.expiresAt <= clock;
   const decisionRecords = pending === undefined ? decisions : [{ type: 'approval.pending', approval: pending.approval }, ...decisions];
 
@@ -251,40 +294,77 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
       )}
       {run === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : (
         <>
-          <div className="dsh-invest-run-heading"><h2>{run.name}</h2><span>{run.slug}</span></div>
-          <section className="dsh-invest-run-facts">
-            <div className="dsh-invest-run-fact"><span>{t('trading.run.status')}</span><strong data-status={run.status}>{t(`trading.run.status.${run.status}`)}</strong></div>
-            <div className="dsh-invest-run-fact"><span>{t('trading.run.account')}</span><strong>{state?.accounts.items.find((account) => account.id === run.accountId)?.label ?? run.accountId}</strong></div>
-            <div className="dsh-invest-run-fact"><span>{t('trading.run.riskMode')}</span><strong>{t(`trading.risk.${run.riskMode === 'human-approval' ? 'human' : 'autonomous'}`)}</strong></div>
-            <div className="dsh-invest-run-fact"><span>{t('trading.run.executionMode')}</span><strong>{t(`trading.mode.${run.executionMode}`)}</strong></div>
-          </section>
+          <RunContext t={t} run={run} account={account?.label ?? run.accountId} path={runPath} startedAt={run.startedAt} />
 
           <div className="dsh-invest-run-controls">
             <button type="button" data-testid="run-start" disabled={busy || run.status === 'running' || run.status === 'stopped'} onClick={doStart}>{t(run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>
             <button type="button" data-testid="run-pause" disabled={busy || run.status !== 'running'} onClick={() => { void perform(() => client!.pauseRun(run.id), 'trading.run.pause'); }}>{t('trading.run.pause')}</button>
             <button type="button" data-testid="run-stop" disabled={busy || run.status === 'stopped'} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>{t('trading.run.stop')}</button>
             <button type="button" data-testid="run-reconcile" disabled={busy} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
-            <button type="button" data-testid="run-kill" className={killed ? 'is-danger' : undefined} disabled={busy} onClick={toggleKill}>{t(killed ? 'trading.kill.reset' : 'trading.kill.switch')}</button>
+            {/* 危险色是常驻的:熔断按钮不是「已经出事了才红」,它本身就是那个动作。 */}
+            <button type="button" data-testid="run-kill" className="is-danger" disabled={busy} onClick={toggleKill}>{t(killed ? 'trading.kill.reset' : 'trading.kill.switch')}</button>
           </div>
 
-          <section className="dsh-invest-run-kpis">
-            <div><span>{t('trading.metric.equity')}</span><strong>{money(summary?.equity)}</strong></div>
-            <div><span>{t('trading.metric.pnl')}</span><strong data-tone={(summary?.pnl ?? 0) >= 0 ? 'up' : 'down'}>{money(summary?.pnl)}</strong></div>
-            <div><span>{t('trading.metric.exposure')}</span><strong>{String(metrics['exposurePct'] ?? '—')}</strong></div>
-            <div><span>{t('trading.metric.trades')}</span><strong>{String(metrics['trades'] ?? '—')}</strong></div>
+          {/*
+            * 六个数字分成两组来源:权益/现金/今日盈亏来自账户聚合(accountSummary),
+            * 它们描述账户本身;Pnl% 与敞口/手续费来自 Run 的 result.json(host 已按
+            * 起始权益算好)。不在界面里用 equity/pnl 反推百分比 —— 那是把 host 的
+            * 口径复制一份到这里,两处迟早不一致;缺失就单独画 —。
+            */}
+          <section className="dsh-invest-run-kpis" aria-label={t('trading.run.accountSummary')}>
+            <div><span>{t('trading.metric.equity')}</span><strong>{formatMoney(summary?.equity)}</strong></div>
+            <div><span>{t('trading.account.cash')}</span><strong>{formatMoney(summary?.cash)}</strong></div>
+            <div>
+              <span>{t('trading.metric.pnl')}</span>
+              <strong data-tone={pnlTone(summary?.pnl ?? Number.NaN)}>
+                {summary === undefined ? MISSING : formatSignedMoney(summary.pnl)}
+                <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
+              </strong>
+            </div>
+            <div><span>{t('trading.account.dayPnl')}</span><strong data-tone={pnlTone(summary?.dayPnl ?? Number.NaN)}>{summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl)}</strong></div>
+            <div><span>{t('trading.metric.exposure')}</span><strong>{percentOf(metricNumber(metrics, 'exposurePct'))}</strong></div>
+            <div><span>{t('trading.metric.fees')}</span><strong>{formatMoney(metricNumber(metrics, 'fees'))}</strong></div>
           </section>
 
           <div className="dsh-invest-run-columns">
             <div className="dsh-invest-run-main">
               <section className="dsh-invest-run-card">
-                <h3>{t('trading.positions')}</h3>
-                <table className="dsh-invest-run-table">
-                  <thead><tr><th>{t('trading.instrument')}</th><th>{t('trading.qty')}</th><th>{t('trading.avgPrice')}</th><th>{t('trading.pnl')}</th></tr></thead>
+                <div className="dsh-invest-run-card-head">
+                  <h3>{t('trading.positions')}</h3>
+                  <span className="dsh-invest-run-card-count">{positions.length}</span>
+                </div>
+                <table className="dsh-invest-run-table dsh-invest-position-table">
+                  <thead>
+                    <tr>
+                      <th data-col="symbol">{t('trading.instrument')}</th>
+                      <th data-col="side">{t('trading.side')}</th>
+                      <th data-col="qty">{t('trading.qty')}</th>
+                      <th data-col="avg">{t('trading.avgPrice')}</th>
+                      <th data-col="mark">{t('trading.markPrice')}</th>
+                      <th data-col="upnl">{t('trading.upnl')}</th>
+                      <th data-col="notional">{t('trading.notional')}</th>
+                    </tr>
+                  </thead>
                   <tbody>
-                    {positions.map((position) => (
-                      <tr key={position.instrumentId}><td>{position.instrumentId}</td><td>{position.qty}</td><td>{money(position.avgPrice)}</td><td data-tone={(position.markPrice - position.avgPrice) * position.qty >= 0 ? 'up' : 'down'}>{money((position.markPrice - position.avgPrice) * position.qty)}</td></tr>
-                    ))}
-                    {positions.length === 0 ? <tr><td colSpan={4} className="dsh-invest-trade-muted">{t('trading.positions.empty')}</td></tr> : null}
+                    {positions.map((position) => {
+                      const upnl = (position.markPrice - position.avgPrice) * position.qty;
+                      return (
+                        <tr key={position.instrumentId}>
+                          <td data-col="symbol">{position.instrumentId}</td>
+                          <td data-col="side">
+                            <span className="dsh-invest-position-side" data-side={position.qty < 0 ? 'short' : 'long'}>
+                              {t(position.qty < 0 ? 'trading.position.short' : 'trading.position.long')}
+                            </span>
+                          </td>
+                          <td data-col="qty">{quantityOf(position.qty)}</td>
+                          <td data-col="avg">{formatMoney(position.avgPrice)}</td>
+                          <td data-col="mark">{formatMoney(position.markPrice)}</td>
+                          <td data-col="upnl" data-tone={pnlTone(upnl)}>{formatSignedMoney(upnl)}</td>
+                          <td data-col="notional">{formatMoney(position.notional)}</td>
+                        </tr>
+                      );
+                    })}
+                    {positions.length === 0 ? <tr><td colSpan={7} className="dsh-invest-trade-muted">{t('trading.positions.empty')}</td></tr> : null}
                   </tbody>
                 </table>
               </section>

@@ -483,6 +483,16 @@ export const DICT_ZH = {
 
   'trading.metric.fees': '手续费',
 
+  'trading.run.startedAt': '启动于 {at}',
+  'trading.run.meta.account': '账户 {account}',
+  'trading.run.meta.engine': '引擎 {engine}',
+  'trading.run.accountSummary': '账户汇总',
+  'trading.markPrice': '标记价',
+  'trading.upnl': '未实现盈亏',
+  'trading.notional': '名义金额',
+  'trading.position.long': '多头',
+  'trading.position.short': '空头',
+
   'trading.error.reconcileFailed': '启动前对账失败，先处理交易所状态。',
 
   'trading.provider.title': '{provider} 交易',

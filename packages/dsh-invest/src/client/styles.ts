@@ -3405,56 +3405,101 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-run-heading {
+/*
+ * Run 身份条:名称/状态/标签一行,路径与 Started/账户/引擎一行。
+ * 状态色只染左侧的 mark:data-status 是这一块的唯一状态入口,
+ * 胶囊自己已经有 tone(见 .dsh-invest-status)。
+ */
+.dsh-invest-run-context {
+  display: grid;
+  padding: 10px 11px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-run-ident {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
 }
 
-.dsh-invest-run-heading h2 {
+.dsh-invest-run-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-brand-text, var(--dsw-alias-label-secondary, inherit));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.dsh-invest-run-context[data-status='running'] .dsh-invest-run-mark {
+  border-color: var(--dsw-alias-state-success-secondary, currentColor);
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-run-context[data-status='paused'] .dsh-invest-run-mark {
+  border-color: var(--dsw-alias-state-warn-secondary, currentColor);
+  color: var(--dsw-alias-state-warn-primary, #b54708);
+}
+
+.dsh-invest-run-context[data-status='interrupted'] .dsh-invest-run-mark {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-run-ident-body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dsh-invest-run-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-run-name strong {
   overflow: hidden;
-  margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dsh-invest-run-heading span {
+.dsh-invest-run-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.dsh-invest-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 10px;
 }
 
-.dsh-invest-run-facts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.dsh-invest-run-fact {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding: 7px 9px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-}
-
-.dsh-invest-run-fact span {
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.dsh-invest-run-fact strong {
-  overflow: hidden;
-  font-size: 11px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dsh-invest-run-path {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-run-controls {
@@ -3492,15 +3537,17 @@ const CSS = `
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
+/* 六个 KPI 与设计稿一致:Equity / Cash / PnL / Today / Exposure / Fees。 */
 .dsh-invest-run-kpis {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
 }
 
 .dsh-invest-run-kpis div {
   display: grid;
   gap: 2px;
+  min-width: 0;
   padding: 8px 9px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 8px;
@@ -3514,8 +3561,19 @@ const CSS = `
 }
 
 .dsh-invest-run-kpis strong {
+  overflow: hidden;
   font-size: 15px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-run-kpis small {
+  margin-left: 4px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 10px;
+  font-weight: 500;
 }
 
 .dsh-invest-run-kpis [data-tone='up'],
@@ -3557,6 +3615,19 @@ const CSS = `
   margin: 0;
   font-size: 11px;
   font-weight: 600;
+}
+
+.dsh-invest-run-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-run-card-count {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
 }
 
 .dsh-invest-run-card label {
@@ -3619,6 +3690,32 @@ const CSS = `
   border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
 }
 
+/* 持仓七列:Side 是方向标签,空头用错误色(不是「亏损」,是「反向敞口」)。 */
+.dsh-invest-position-table td {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-position-side {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 9px;
+}
+
+.dsh-invest-position-side[data-side='long'] {
+  border-color: var(--dsw-alias-state-success-secondary, currentColor);
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-position-side[data-side='short'] {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
 .dsh-invest-run-list {
   display: grid;
   gap: 3px;
@@ -3650,8 +3747,14 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
 }
 
+/* 六格在窄面板先降到 3 列(两行整齐),再降到 2 列;不是把数字挤没。 */
+@container (max-width: 720px) {
+  .dsh-invest-run-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @container (max-width: 480px) {
-  .dsh-invest-run-facts,
   .dsh-invest-run-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

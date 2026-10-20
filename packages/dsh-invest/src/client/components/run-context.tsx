@@ -1,0 +1,75 @@
+/**
+ * Run 身份条:名称、状态、风控/执行模式、路径、Started、账户、引擎。
+ *
+ * 只回答「这是哪个 Run」;按钮留在 `run-workspace`(busy 与 API 都在那边)。
+ *
+ * 缺的东西一律不画或画 `—`,不拿相近字段顶替:
+ * - 路径缺 portfolio slug 时整条不画(调用方拼不出 `strategies/<slug>/runs/<slug>`
+ *   时不传 `path`,这里不猜一个目录名)。
+ * - 引擎在 `TradingRun` 上**还没有字段**:`dataProviderId` 是数据源,
+ *   `riskPolicies` 是风控策略,都不是执行引擎,所以画 `—`。
+ *
+ * @module dsh-invest/client/components/run-context
+ */
+
+import type { ReactElement } from 'react';
+import type { TradingRun } from '../../shared/trading/index.ts';
+import type { Translate } from '../i18n.ts';
+import { StatusPill } from './status-pill.tsx';
+
+/** 缺失数据的占位符。 */
+const MISSING = '—';
+
+/** 身份条入参。 */
+export interface RunContextProps {
+  readonly t: Translate;
+  readonly run: TradingRun;
+  /** 账户显示名。Run 只存 accountId,由调用方解析成 label 后再传。 */
+  readonly account?: string;
+  /** `strategies/<portfolio.slug>/runs/<run.slug>`;拼不出来时不给。 */
+  readonly path?: string;
+  /** 启动时间(ms);没有就是 `—`。 */
+  readonly startedAt?: number;
+}
+
+/**
+ * 启动时间:精确到分钟、UTC 记录。
+ *
+ * 不写「12 min ago」:Run 页会开着很久,相对时间要么过期要么得每秒重算,
+ * 而且它没法被复核(和详情页日期只到天同一个理由)。
+ * @param ms - 毫秒时间戳。
+ * @returns `2026-10-19 08:02` 形式;缺失/非法/非正数时 `—`。
+ */
+function stampOf(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return MISSING;
+  return new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+/**
+ * Run 身份条。
+ * @param props - 见 {@link RunContextProps}。
+ * @returns 头部身份区。
+ */
+export function RunContext({ t, run, account, path, startedAt }: RunContextProps): ReactElement {
+  return (
+    <section className="dsh-invest-run-context" data-status={run.status}>
+      <div className="dsh-invest-run-ident">
+        <div className="dsh-invest-run-mark" aria-hidden="true">{run.name.slice(0, 1).toUpperCase()}</div>
+        <div className="dsh-invest-run-ident-body">
+          <div className="dsh-invest-run-name">
+            <strong>{run.name}</strong>
+            <StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} />
+            <span className="dsh-invest-run-tag">{t(run.riskMode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous')}</span>
+            <span className="dsh-invest-run-tag">{t(`trading.mode.${run.executionMode}`)}</span>
+          </div>
+          <div className="dsh-invest-run-meta">
+            {path === undefined ? null : <span className="dsh-invest-run-path">{path}</span>}
+            <span>{t('trading.run.startedAt', { at: stampOf(startedAt) })}</span>
+            <span>{t('trading.run.meta.account', { account: account ?? MISSING })}</span>
+            <span>{t('trading.run.meta.engine', { engine: MISSING })}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
