@@ -179,7 +179,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
         <table className="dsh-invest-chart-trading-table">
           <thead><tr><th>{t('chart.trading.column.id')}</th><th>{t('trading.instrument')}</th><th>{t('trading.side')}</th><th>{t('trading.run.status')}</th></tr></thead>
           <tbody>{orders.map((order, index) => (
-            <tr key={`${field(order, 'id') || index}`}><td>{field(order, 'id') || '—'}</td><td>{field(order, 'symbol') || field(order, 'instrumentId') || '—'}</td><td>{field(order, 'side') || '—'}</td><td>{field(order, 'status') || 'open'}</td></tr>
+            <tr key={`${field(order, 'id') || index}`}><td>{field(order, 'id') || '—'}</td><td>{field(order, 'symbol') || field(order, 'instrumentId') || '—'}</td><td>{field(order, 'side') || '—'}</td><td>{field(order, 'status') || '—'}</td></tr>
           ))}</tbody>
         </table>
       );
