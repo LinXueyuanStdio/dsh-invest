@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { orderPrice, parseAccount, parsePortfolio, parseOrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { parseAccount, parsePortfolio, parseOrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { SESSION_HEADER } from '../../shared/session.ts';
 
@@ -101,7 +101,8 @@ function statusOf(code: string): number {
   if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'portfolio-unattached'
     || code === 'position-open' || code === 'account-in-use' || code === 'portfolio-in-use') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
-  if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large') return 400;
+  if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large'
+    || code === 'market-not-allowed-live' || code === 'market-not-supported') return 400;
   return 500;
 }
 
@@ -744,9 +745,10 @@ export async function handleTradingRoute(
         accountId: run.accountId,
         instrumentId: raw.instrumentId,
         side: raw.side,
-        type: 'limit',
+        type: raw.type === 'market' ? 'market' : 'limit',
         qty: raw.qty,
         limitPrice: raw.limitPrice,
+        referencePrice: raw.referencePrice,
         basis: raw.basis,
         ...(raw.reduceOnly === true ? { reduceOnly: true } : {}),
       });
@@ -779,14 +781,20 @@ export async function handleTradingRoute(
         } else if (raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable') {
           approval = raw.approval;
         } else {
+          const priceText = parsed.value.type === 'market'
+            ? `market ~${parsed.value.referencePrice}`
+            : `@ ${parsed.value.limitPrice}`;
           const pending = runtime.approvals.open({
             runId,
-            summary: `${parsed.value.side} ${parsed.value.qty} ${parsed.value.instrumentId} @ ${orderPrice(parsed.value)}`,
+            summary: `${parsed.value.side} ${parsed.value.qty} ${parsed.value.instrumentId} ${priceText}`,
             order: {
               runId, instrumentId: parsed.value.instrumentId, side: parsed.value.side,
-              qty: parsed.value.qty, limitPrice: orderPrice(parsed.value),
-              clientOrderId: parsed.value.clientOrderId, ...(parsed.value.basis === '' ? {} : { basis: parsed.value.basis }),
+              qty: parsed.value.qty, clientOrderId: parsed.value.clientOrderId,
+              ...(parsed.value.basis === '' ? {} : { basis: parsed.value.basis }),
               ...(parsed.value.reduceOnly === true ? { reduceOnly: true } : {}),
+              ...(parsed.value.type === 'market'
+                ? { type: 'market' as const, referencePrice: parsed.value.referencePrice }
+                : { limitPrice: parsed.value.limitPrice }),
             },
           });
           send(res, 202, { approval: pending });

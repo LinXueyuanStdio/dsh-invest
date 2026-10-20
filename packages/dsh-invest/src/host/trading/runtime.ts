@@ -594,7 +594,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const reconciled = await executor.reconcile(account, await credentialsOf(account));
         if (!reconciled.ok) throw new Error(`reconcile-failed: ${reconciled.message ?? 'venue mismatch'}`);
       }
-      const boundExecutor = { place: async (intent: OrderIntent, target: TradingAccount) => executor.place(intent, target, await credentialsOf(target)) };
+      const boundExecutor = {
+        orderTypes: executor.orderTypes ?? (['limit'] as const),
+        place: async (intent: OrderIntent, target: TradingAccount) => executor.place(intent, target, await credentialsOf(target)),
+      };
       const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
       runs.set(next.id, next);
       await save(next);

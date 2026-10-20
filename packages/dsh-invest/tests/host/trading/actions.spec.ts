@@ -71,6 +71,17 @@ describe('trading actions', () => {
     expect(status).toMatchObject({ ok: true, result: { status: 'running' } });
   });
 
+  it('places a paper market order through the broker', async () => {
+    const created = await broker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'Market', slug: 'market' }, {});
+    if (!created.ok) throw new Error('run.create failed');
+    const run = created.result as { id: string };
+    await broker.dispatch('run.start', { runId: run.id }, {});
+    const market = await broker.dispatch('trade.place', {
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000,
+    }, { sessionId: 's1' });
+    expect(market).toMatchObject({ ok: true, result: { ok: true } });
+  });
+
   it('only lets the operator session trade', async () => {
     const created = await broker.dispatch('run.create', { portfolioId: 'pf1', accountId: 'a1', name: 'Operator', slug: 'operator' }, { sessionId: 's1' });
     if (!created.ok) throw new Error('run.create failed');

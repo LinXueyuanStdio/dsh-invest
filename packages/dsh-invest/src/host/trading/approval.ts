@@ -37,6 +37,9 @@ export function createHostApproval(approvalService: unknown, agentsService: unkn
   const agents = typeof agentsService === 'object' && agentsService !== null ? agentsService as AgentsLike : {};
 
   return async (request, context?: ActionRunContext) => {
+    const priceText = request.type === 'market'
+      ? `market ~${request.referencePrice ?? '?'}`
+      : `@ ${request.limitPrice ?? '?'}`;
     const sessionId = context?.sessionId;
     if (sessionId === undefined || typeof approval.request !== 'function' || typeof agents.get !== 'function') {
       return 'unavailable';
@@ -52,7 +55,7 @@ export function createHostApproval(approvalService: unknown, agentsService: unkn
       const outcome = await approval.request({
         agent,
         toolName: 'invest_action',
-        reason: `place ${request.side} ${request.qty} ${request.instrumentId} @ ${request.limitPrice} on run ${request.runId}`,
+        reason: `place ${request.side} ${request.qty} ${request.instrumentId} ${priceText} on run ${request.runId}`,
       });
       return outcomeOf(outcome);
     } catch {

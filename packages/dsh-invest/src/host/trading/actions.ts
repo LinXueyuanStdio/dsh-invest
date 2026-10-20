@@ -29,7 +29,15 @@ type Approval = 'allowed-once' | 'rejected' | 'unavailable';
 
 /** 宿主审批桥：入参是这次要人确认的意图，出参是订单门认的结论。 */
 export type ApprovalBroker = (
-  request: { readonly runId: string; readonly instrumentId: string; readonly side: string; readonly qty: number; readonly limitPrice: number },
+  request: {
+    readonly runId: string;
+    readonly instrumentId: string;
+    readonly side: string;
+    readonly qty: number;
+    readonly type?: 'limit' | 'market';
+    readonly limitPrice?: number;
+    readonly referencePrice?: number;
+  },
   context?: ActionRunContext,
 ) => Promise<Approval>;
 
@@ -269,41 +277,54 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'trade.place', side: 'host', title: '下一张限价单', idempotency: 'mutable',
+    name: 'trade.place', side: 'host', title: '下一张订单', idempotency: 'mutable',
     args: {
-      type: 'object', required: ['runId', 'instrumentId', 'side', 'qty', 'limitPrice'],
+      type: 'object', required: ['runId', 'instrumentId', 'side', 'qty'],
       properties: {
         runId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
-        qty: { type: 'number' }, limitPrice: { type: 'number' }, basis: { type: 'string' },
+        type: { type: 'string', enum: ['limit', 'market'] },
+        qty: { type: 'number' }, limitPrice: { type: 'number' }, referencePrice: { type: 'number' }, basis: { type: 'string' },
         clientOrderId: { type: 'string' }, approval: { type: 'string', enum: ['allowed-once', 'rejected', 'unavailable'] },
         dryRun: { type: 'boolean' }, reduceOnly: { type: 'boolean' },
       },
     },
     run: async (args, context) => {
       const value = args as {
-        runId: string; instrumentId: string; side: 'buy' | 'sell'; qty: number; limitPrice: number;
+        runId: string; instrumentId: string; side: 'buy' | 'sell'; qty: number;
+        type?: 'limit' | 'market'; limitPrice?: number; referencePrice?: number;
         basis?: string; clientOrderId?: string; approval?: Approval; dryRun?: boolean; reduceOnly?: boolean;
       };
+      const type = value.type === 'market' ? 'market' : 'limit';
+      if (type === 'limit' && (typeof value.limitPrice !== 'number' || value.limitPrice <= 0)) {
+        return { ok: false, code: 'bad-args', message: 'limitPrice must be positive' };
+      }
+      if (type === 'market' && (typeof value.referencePrice !== 'number' || value.referencePrice <= 0)) {
+        return { ok: false, code: 'bad-args', message: 'referencePrice must be positive' };
+      }
       const rt = await runtime(context);
       const run = rt.status(value.runId);
       if (run.sessionId !== '' && context?.sessionId !== run.sessionId) {
         return { ok: false, code: 'not-operator', message: 'only the operator session can trade this run' };
       }
-      const intent: OrderIntent = {
+      const common = {
         clientOrderId: value.clientOrderId ?? `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: value.runId,
         accountId: run.accountId,
         instrumentId: value.instrumentId,
         side: value.side,
-        type: 'limit',
         qty: value.qty,
-        limitPrice: value.limitPrice,
         basis: value.basis ?? '',
         ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
       };
+      const intent: OrderIntent = type === 'market'
+        ? { ...common, type: 'market', referencePrice: value.referencePrice as number }
+        : { ...common, type: 'limit', limitPrice: value.limitPrice as number };
       const approval = value.approval
         ?? (run.riskMode === 'human-approval'
-          ? await options.approve?.({ runId: run.id, instrumentId: value.instrumentId, side: value.side, qty: value.qty, limitPrice: value.limitPrice }, context) ?? 'unavailable'
+          ? await options.approve?.({
+            runId: run.id, instrumentId: value.instrumentId, side: value.side, qty: value.qty,
+            type, ...(type === 'market' ? { referencePrice: value.referencePrice } : { limitPrice: value.limitPrice }),
+          }, context) ?? 'unavailable'
           : 'unavailable');
       return rt.placeOrder({ runId: value.runId, intent, approval, ...(value.dryRun === undefined ? {} : { dryRun: value.dryRun }) });
     },

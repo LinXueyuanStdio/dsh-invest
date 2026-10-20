@@ -615,4 +615,38 @@ describe('trading routes', () => {
     await expect(call('/trading/runs', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/orders', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
   });
+  it('accepts a market order for a paper run and rejects it for a live run', async () => {
+    await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
+    await call('/trading/portfolios', { method: 'POST', body: { id: 'pf-market', name: '市价', slug: 'market', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf-market', accountId: 'a1', name: 'Market', slug: 'market', sessionId: 's1' } });
+    const runId = created.body.run.id as string;
+    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
+    await call('/trading/portfolios/pf-market/attach', { method: 'POST', body: { sessionId: 's1' } });
+
+    const paper = await call('/trading/orders', {
+      method: 'POST',
+      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
+      headers: { 'x-dsh-invest-session': 's1' },
+    });
+    expect(paper).toMatchObject({ status: 200, body: { ok: true } });
+
+    const liveRuntime = {
+      status: () => ({ id: 'r-live', accountId: 'a1', sessionId: '', riskMode: 'autonomous', executionMode: 'live' }),
+      placeOrder: async () => ({ ok: false, code: 'market-not-allowed-live', message: 'live accounts only accept limit orders' }),
+    } as unknown as TradingRuntime;
+    const live = await call('/trading/orders', {
+      method: 'POST',
+      runtime: liveRuntime,
+      body: { runId: 'r-live', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
+    });
+    expect(live).toMatchObject({ status: 400, body: { code: 'market-not-allowed-live' } });
+
+    const missing = await call('/trading/orders', {
+      method: 'POST',
+      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01 },
+      headers: { 'x-dsh-invest-session': 's1' },
+    });
+    expect(missing).toMatchObject({ status: 400, body: { code: 'bad-args' } });
+  });
+
 });
