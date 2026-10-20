@@ -7,6 +7,25 @@
 
 ### Added
 
+- **交易页的真实数据落地**(按 `docs/trading/ui.md`):
+  - **策略详情的文件表**改为读 `GET /dsh-invest/trading/portfolios/:id/files` 的真实
+    目录清单:`strategy.md` 的字节与 mtime、`runs/` 的条数与最新 mtime;带加载/空/
+    失败重试三态,旧 host 没有这条路由时退回两条已知项。About 的 Updated 也改用
+    `strategy.md` 的真实 mtime。
+  - **Run 页持仓的「全部平仓」**:二次确认后对每个持仓提交一笔只减仓市价单
+    (多头卖出、空头买回,`reduceOnly`);human-approval 模式下排队而不是声称已成交,
+    部分失败仍保留已提交订单的手动标记与「你」的决策帖。
+  - **图表底部交易面板**的金额/数量改用统一格式化,订单方向与状态、触发器 kind/
+    方向、journal 类型走字典;未知协议值原样保留,不再把 `open` 之类当成默认值。
+  - **「Session attached」徽标**只在策略 attach 到**当前**会话时显示。
+- **交易页不再预填编出来的数值**:
+  - 手动下单抽屉的标的来自账户白名单或当前持仓,限价来自真实标记价;读不到就留空并
+    禁用提交(不再预填 `BTC/USDT` / `0.01` / `60000`)。
+  - 触发器表单的标的同样来自账户/持仓,阈值不留假值;管理工作区的 Run 名与 slug
+    不再预填常量,slug 随名字生成。
+  - 新建 paper 账户的初始资金变成可见、可改的输入;testnet/live 账户不再继承纸面
+    那套 10 万上限与 `BTC/USDT` 白名单,改用保守默认(白名单为空 = 谁也不许)。
+
 - **Binance 永续合约(USDⓈ-M)**:
   - **数据源 `binancefutures`**:走 `/fapi/v1/klines`(响应与现货同形状,单页上限
     1500),预设/baseUrl/代理/图表周期与 ticker 折算都接进现有设置与 HostFeed。

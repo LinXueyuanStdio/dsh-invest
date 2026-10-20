@@ -64,7 +64,12 @@ function sideLabel(t: Translate, side: string): string {
 
 /** 已知的订单状态 → 字典 key;未知值原样保留,不悄悄说成 open。 */
 const ORDER_STATUS_KEYS: Readonly<Record<string, string>> = {
+  // 交易所的 open orders 回的是 NEW/PARTIALLY_FILLED;journal 与 paper 用 open/filled。
+  new: 'chart.trading.orderStatus.open',
+  opened: 'chart.trading.orderStatus.open',
   open: 'chart.trading.orderStatus.open',
+  partially_filled: 'chart.trading.orderStatus.partiallyFilled',
+  partiallyfilled: 'chart.trading.orderStatus.partiallyFilled',
   filled: 'chart.trading.orderStatus.filled',
   canceled: 'chart.trading.orderStatus.canceled',
   cancelled: 'chart.trading.orderStatus.cancelled',

@@ -669,6 +669,7 @@ export const DICT_ZH = {
   'chart.trading.column.type': '类型',
   'chart.trading.column.order': '订单',
   'chart.trading.orderStatus.open': '未成交',
+  'chart.trading.orderStatus.partiallyFilled': '部分成交',
   'chart.trading.orderStatus.filled': '已成交',
   'chart.trading.orderStatus.canceled': '已撤销',
   'chart.trading.orderStatus.cancelled': '已撤销',

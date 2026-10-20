@@ -117,7 +117,10 @@ describe('ChartTradingPanel', () => {
   test('order side/status and trigger kind/direction come from the dictionary', async () => {
     const api = fakeApi({
       state: state([account('a1', 'Paper')]),
-      orders: [{ id: 'o1', symbol: 'BTCUSDT', side: 'buy', status: 'open' }],
+      orders: [
+        { id: 'o1', symbol: 'BTCUSDT', side: 'buy', status: 'NEW' },
+        { id: 'o2', symbol: 'BTCUSDT', side: 'sell', status: 'PARTIALLY_FILLED' },
+      ],
       triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'below' }],
       records: [{ type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } }],
     });
@@ -127,6 +130,8 @@ describe('ChartTradingPanel', () => {
     await flush(() => { tabs('orders').click(); });
     expect(view.text()).toContain('trading.order.buy');
     expect(view.text()).toContain('chart.trading.orderStatus.open');
+    expect(view.text()).toContain('chart.trading.orderStatus.partiallyFilled');
+    expect(view.text()).toContain('trading.order.sell');
     await flush(() => { tabs('algos').click(); });
     expect(view.text()).toContain('trading.trigger.kind.priceCross');
     expect(view.text()).toContain('trading.trigger.direction.below');
