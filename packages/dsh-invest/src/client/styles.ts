@@ -3800,6 +3800,55 @@ const CSS = `
   align-items: center;
 }
 
+/* ── 状态胶囊(列表 / 详情 / Run 页共用) ───────────────────────────────────
+   tone 由 data-tone 决定,结构与颜色分开:组件只说「这是什么状态」,
+   颜色跟着宿主主题走。 */
+.dsh-invest-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.dsh-invest-status-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dsh-invest-status[data-tone='ok'] {
+  border-color: var(--dsw-alias-state-success-secondary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #067647) 10%, transparent);
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-status[data-tone='warn'] {
+  border-color: var(--dsw-alias-state-warn-secondary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b54708) 10%, transparent);
+  color: var(--dsw-alias-state-warn-primary, #b54708);
+}
+
+.dsh-invest-status[data-tone='error'] {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #b42318) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-status[data-tone='idle'] {
+  border-color: var(--dsw-alias-border-l2, currentColor);
+  color: var(--dsw-alias-state-idle-primary, var(--dsw-alias-label-tertiary, inherit));
+}
+
 .dsh-invest-workspace-page {
   gap: 8px;
 }
