@@ -246,6 +246,15 @@ describe('trading actions', () => {
     expect(snapshot.items.find((item) => item.id === id)?.riskPolicyIds).toBeUndefined();
   });
 
+  it('still lets an unrelated edit through when a stored policy is gone', async () => {
+    // 直接写集合模拟「旧数据里有一条已卸载的引用」:改名不该被它挡住。
+    const dead = parseStrategy({ id: 'pf2', name: 'Dead', slug: 'dead', riskPolicyIds: ['missing'] });
+    if (!dead.ok) throw new Error(dead.message);
+    await runtime.strategies.create(dead.value, 1);
+    const renamed = await broker.dispatch('strategy.update', { strategyId: 'pf2', name: 'Renamed' }, {});
+    expect(renamed).toMatchObject({ ok: true, result: { value: { name: 'Renamed' } } });
+  });
+
   it('creates a strategy with extra risk policy ids', async () => {
     // 动作 schema 也要暴露它,否则 agent 自检时会以为没有这个参数。
     const action = broker.manifest().actions.find((item) => item.name === 'strategy.create');
