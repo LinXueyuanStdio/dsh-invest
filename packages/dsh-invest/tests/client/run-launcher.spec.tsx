@@ -110,6 +110,8 @@ describe('RunLauncher', () => {
     expect(view.query('.dsh-invest-backtest-form')).toBeNull();
     expect(view.queryAll('.dsh-invest-run-account')).toHaveLength(2);
     expect(view.query('[data-account="a1"]')?.getAttribute('aria-pressed')).toBe('true');
+    // paper / testnet 不需要实盘确认:勾选框根本不出现。
+    expect(view.query('[data-testid="run-live-approval"]')).toBeNull();
     // live 的校验只有账户这一项:实盘不需要回测引擎。
     expect(view.query('[data-check="engine"]')).toBeNull();
     expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
@@ -122,6 +124,35 @@ describe('RunLauncher', () => {
     expect(createRun).toHaveBeenCalledWith({ portfolioId: 'p1', accountId: 'a2', name: 'Main · Run 1', riskMode: 'human-approval' });
     expect(startRun).toHaveBeenCalledWith('run-new');
     expect(onStarted).toHaveBeenCalledWith('run-new');
+    view.unmount();
+  });
+
+  /*
+   * 实盘 + 自动模式:host 要求 `allowed-once`(一次人类明确确认),否则启动必然失败,
+   * 只留下一条占着账户的 `created` Run。所以确认是勾选出来的,不是默认值。
+   */
+  test('requires an explicit live-autonomous confirmation before starting', async () => {
+    const createRun = vi.fn(async () => ({ id: 'run-live' }));
+    const startRun = vi.fn(async () => ({ id: 'run-live' }));
+    const onStarted = vi.fn();
+    const live = strategyOf({ accounts: [account({ id: 'lv', label: 'Live', mode: 'live', defaultRiskMode: 'autonomous' })] });
+    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={live} mode="live" onClose={vi.fn()} onStarted={onStarted} />);
+    await flush(() => {});
+    const start = view.query('.dsh-invest-run-start') as HTMLButtonElement;
+    expect(view.query('[data-testid="run-live-approval"]')).not.toBeNull();
+    expect(view.text()).toContain('trading.run.confirmLive');
+    // 没勾选:按钮禁用,点了也不该建出一条 Run。
+    expect(start.disabled).toBe(true);
+    await flush(() => { start.click(); });
+    expect(createRun).not.toHaveBeenCalled();
+    expect(startRun).not.toHaveBeenCalled();
+
+    await flush(() => { (view.query('[data-testid="run-live-approval"]') as HTMLInputElement).click(); });
+    expect(start.disabled).toBe(false);
+    await flush(() => { start.click(); });
+    expect(createRun).toHaveBeenCalledWith({ portfolioId: 'p1', accountId: 'lv', name: 'Main · Run 1', riskMode: 'autonomous' });
+    expect(startRun).toHaveBeenCalledWith('run-live', 'allowed-once');
+    expect(onStarted).toHaveBeenCalledWith('run-live');
     view.unmount();
   });
 

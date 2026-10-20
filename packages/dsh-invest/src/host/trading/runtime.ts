@@ -960,7 +960,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async stopRun(runId) {
       const run = runOrThrow(runId);
-      if (run.status !== 'running' && run.status !== 'paused') throw new Error('run-not-running');
+      /*
+       * `created` 也接受:一条建出来但没启动成功的 Run 会一直占着账户(createRun 的
+       * run-active 检查按「未 stopped」判),不给它停止入口就等于把账户锁死。
+       */
+      if (run.status !== 'running' && run.status !== 'paused' && run.status !== 'created') throw new Error('run-not-running');
       const next = replace(run, 'stopped', { stoppedAt: now() });
       runs.set(next.id, next);
       gates.delete(next.id);

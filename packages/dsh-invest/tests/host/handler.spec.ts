@@ -703,4 +703,62 @@ describe('行情到触发器的接线', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  /*
+   * 回测取 K 线走这条只读开关:回放的价格不是「现在」的价格,拿它去更新标记、
+   * 触发保护单或触发器,等于用历史改实盘。
+   */
+  test('observe=0 只读行情,不调用 observePrice', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-invest-bars-observe-'));
+    try {
+      const runtime = createTradingRuntime({ root });
+      const account = parseAccount({ id: 'a1', label: 'P', executorId: 'paper', mode: 'paper', balance: 1000, limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['binance:BTCUSDT'] } });
+      if (!account.ok) throw new Error(account.message);
+      await runtime.accounts.create(account.value, 0);
+      const portfolio = parsePortfolio({ id: 'pf1', name: 'P', slug: 'main', accountIds: ['a1'] });
+      if (!portfolio.ok) throw new Error(portfolio.message);
+      await runtime.portfolios.create(portfolio.value, 0);
+      const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' });
+      await runtime.startRun(run.id);
+      await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
+      let price = 99;
+      const feed = { async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; } };
+      const observed: number[] = [];
+      const spy = {
+        ...runtime,
+        async observePrice(input: { instrumentId: string; price: number; at: number }) {
+          observed.push(input.price);
+          return runtime.observePrice(input);
+        },
+      };
+      const handler = createInvestHandler(DEFAULT_PREFS, undefined, { feed, trading: async () => spy as unknown as typeof runtime });
+      const send = async (query: string): Promise<void> => {
+        await (handler as unknown as (req: unknown, res: unknown) => Promise<void>)({
+          method: 'GET', url: `/data/binance/bars?ticker=BTCUSDT&timeframe=60${query}`, socket: { remoteAddress: '127.0.0.1' },
+        }, { statusCode: 0, setHeader() {}, end() {} });
+      };
+      const signalsOf = async (): Promise<number> =>
+        (await runtime.readJournal(run.id, 'events')).records.filter((record) => record.type === 'signal').length;
+
+      await send('');
+      expect(observed).toEqual([99]);
+
+      // 回测:101 穿过了阈值,但这条读取不该让运行时看见它。
+      price = 101;
+      await send('&observe=0');
+      expect(observed).toEqual([99]);
+      expect(await signalsOf()).toBe(0);
+
+      // 正常读取仍然观察:同一根 K 线这时才真的穿越。
+      await send('');
+      expect(observed).toEqual([99, 101]);
+      expect(await signalsOf()).toBe(1);
+
+      // 只认 `observe=0`;其它取值按默认(观察)处理。
+      await send('&observe=1');
+      expect(observed).toEqual([99, 101, 101]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

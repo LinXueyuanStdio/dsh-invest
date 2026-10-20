@@ -389,7 +389,11 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     },
 
     async readBars(input) {
-      const query = new URLSearchParams({ ticker: input.ticker, timeframe: input.timeframe, limit: String(input.limit) });
+      /*
+       * `observe=0`:这条读取只服务回测。默认请求会把最后一根 K 线的收盘价喂给交易
+       * 运行时(更新标记、触发保护单与触发器),而回放一段历史价格去驱动实盘是错的。
+       */
+      const query = new URLSearchParams({ ticker: input.ticker, timeframe: input.timeframe, limit: String(input.limit), observe: '0' });
       const response = await doFetch(`/dsh-invest/data/${encodeURIComponent(input.venue)}/bars?${query.toString()}`, { headers: withSessionHeader(), signal: AbortSignal.timeout(timeoutMs) });
       const body = await jsonOf(response);
       if (!response.ok) throw new Error(messageOf(body) ?? `行情请求失败(HTTP ${response.status})`);

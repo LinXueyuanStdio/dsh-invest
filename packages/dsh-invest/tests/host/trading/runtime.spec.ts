@@ -282,6 +282,20 @@ describe('trading runtime', () => {
     expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['run.started', 'run.paused', 'run.stopped']));
   });
 
+  /*
+   * 启动失败的 Run 停在 `created`,而 createRun 的 run-active 检查按「未 stopped」判:
+   * 没有这条停止通道,一次被拒绝的实盘启动就会把这个账户永久占住。
+   */
+  it('stops a created run and frees the account', async () => {
+    await seed();
+    const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'stuck', slug: 'stuck' });
+    await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
+    await expect(runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'next', slug: 'next' })).resolves.toMatchObject({ status: 'created' });
+    // 停掉之后不能再启动。
+    await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
+    expect((await runtime.readAudit()).map((entry) => entry.type)).toContain('run.stopped');
+  });
+
   it('restores paper positions and cash after a host restart', async () => {
     await seed();
     const run = await runtime.createRun({ portfolioId: 'pf1', accountId: 'a1', name: 'paper', slug: 'paper' });

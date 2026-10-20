@@ -456,7 +456,7 @@ export const DICT_ZH = {
   'trading.error.portfolioNotFound': '找不到这个 Portfolio。',
   'trading.error.runNotFound': '找不到这个 Run。',
   'trading.error.modeUnsupported': '这个执行器不支持当前执行模式。',
-  'trading.error.approvalRejected': '这笔订单没有获得批准。',
+  'trading.error.approvalRejected': '这次操作没有获得批准。',
   'trading.error.approvalUnavailable': '当前没有可用的审批通道。',
   'trading.error.maxOrder': '超过单笔订单上限。',
   'trading.error.maxDailyNotional': '超过当日成交名义金额上限。',
@@ -602,7 +602,8 @@ export const DICT_ZH = {
 
   'trading.account.confirmRemove': '确认移除',
 
-  'trading.run.confirmLive': '确认实盘启动',
+  'trading.run.confirmLive': '我确认这条实盘 Run 以自动模式立即下单',
+  'trading.run.approvalConfirm': '实盘自动执行会立即下单。确认启动或恢复这条 Run 吗？',
 
   'chart.trading.tab.balance': '余额',
   'chart.trading.tab.positions': '持仓',

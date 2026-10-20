@@ -670,6 +670,8 @@ describe('trading routes', () => {
     const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf1', accountId: 'live1', name: 'L', slug: 'live-one', riskMode: 'autonomous' } });
     await expect(call(`/trading/runs/${created.body.run.id}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
     await expect(call(`/trading/runs/${created.body.run.id}/start`, { method: 'POST', body: { approval: 'unavailable' } })).resolves.toMatchObject({ status: 403 });
+    // 启动被拒后留下的 `created` Run 必须能停:否则这个账户再也建不出新 Run。
+    await expect(call(`/trading/runs/${created.body.run.id}/stop`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200, body: { run: { status: 'stopped' } } });
   });
 
   it('maps unknown runtime errors to 500', async () => {

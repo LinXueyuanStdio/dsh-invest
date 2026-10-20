@@ -228,6 +228,19 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
 }
 
 /**
+ * 这次行情读取要不要喂给交易运行时。
+ *
+ * 默认要:实盘的标记价、保护单与触发器都靠这条路径推进。但**历史读取**(回测取
+ * K 线)必须能关掉 —— 用一段回放的价格去触发真实保护单,是在拿过去改现在。
+ * 只认 `observe=0`:写错取值时按默认(观察)处理,静默停掉观察比多观察一次危险得多。
+ * @param rawUrl - 请求原始 url(可能带 query)。
+ * @returns false = 只读,不产生任何运行时副作用。
+ */
+function observesPrice(rawUrl: string): boolean {
+  return new URL(rawUrl, 'http://localhost').searchParams.get('observe') !== '0';
+}
+
+/**
  * 从请求头取出工作区线索。
  *
  * 头缺席(旧客户端/curl)不是错误:解析器会回退到环境变量/cwd 并告警。空串按
@@ -687,7 +700,10 @@ export function createInvestHandler(
         sendError(res, route, 502, 'upstream-error', `行情配置不可用:${describeError(error)}`);
         return;
       }
+      // 历史区间读取不观察(见 observesPrice);回测再额外用 observe=0 显式关掉。
+      const observe = observesPrice(raw);
       if (await handleBarsRoute(req, res, feed, async (query, result) => {
+        if (!observe) return;
         if (query.from !== undefined || query.to !== undefined) return;
         const last = result.bars.at(-1);
         if (last === undefined || extras?.trading === undefined) return;

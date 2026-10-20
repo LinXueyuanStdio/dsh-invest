@@ -75,6 +75,11 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
   const [accountId, setAccountId] = useState<string | undefined>(() => strategy.accounts[0]?.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  /*
+   * 实盘 + 自动模式会在启动瞬间开始下单,host 因此要求调用方带上一次**人类**的明确
+   * 确认(allowed-once)。这份勾选就是那一次确认:没有它不派发启动请求。
+   */
+  const [liveApproved, setLiveApproved] = useState(false);
   const [result, setResult] = useState<BacktestRunResult | undefined>(undefined);
   const [estimate, setEstimate] = useState<BacktestCostEstimate | undefined>(undefined);
   const [estimateError, setEstimateError] = useState<string | undefined>(undefined);
@@ -117,6 +122,8 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
     && (api.runBacktestAsRun !== undefined || api.runBacktest !== undefined)
     && Number(cash) > 0;
   const canStart = account !== undefined;
+  /* 与 host 的判据逐字一致:只有 live + autonomous 才需要 allowed-once。 */
+  const needsLiveApproval = account !== undefined && account.mode === 'live' && account.defaultRiskMode === 'autonomous';
 
   /*
    * 估算跟着「哪一个引擎覆盖这一组数据源」走;数据源换了就要重新问引擎,不能沿用
@@ -203,7 +210,8 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
         riskMode: account.defaultRiskMode,
       });
       setCreatedRunId(run.id);
-      await api.startRun(run.id);
+      if (needsLiveApproval) await api.startRun(run.id, 'allowed-once');
+      else await api.startRun(run.id);
       onStarted(run.id);
     } catch (caught) {
       setError(messageOf(caught, t));
@@ -245,7 +253,7 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
           <div className="dsh-invest-run-live">
             <div className="dsh-invest-run-accounts" role="group" aria-label={t('trading.run.account')}>
               {strategy.accounts.map((item) => (
-                <button key={item.id} type="button" className="dsh-invest-run-account" data-account={item.id} aria-pressed={item.id === accountId} onClick={() => { setAccountId(item.id); }}>
+                <button key={item.id} type="button" className="dsh-invest-run-account" data-account={item.id} aria-pressed={item.id === accountId} onClick={() => { setAccountId(item.id); setLiveApproved(false); }}>
                   {item.label}
                 </button>
               ))}
@@ -262,8 +270,15 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
                 <small>{strategy.accounts.length === 0 ? t('trading.run.check.noAccount') : strategy.accounts.map((item) => item.label).join(' · ')}</small>
               </div>
             </div>
+            {/* 实盘 + 自动模式:启动即下单。确认必须是勾选(不是默认值),否则禁用启动。 */}
+            {needsLiveApproval ? (
+              <label className="dsh-invest-run-approval">
+                <input type="checkbox" data-testid="run-live-approval" checked={liveApproved} onChange={(event) => { setLiveApproved(event.target.checked); }} />
+                <span>{t('trading.run.confirmLive')}</span>
+              </label>
+            ) : null}
             {/* 已经建出 Run 之后只让用户处理那一条,不再提供「再建一条」的入口。 */}
-            <button type="button" className="dsh-invest-run-start" disabled={!canStart || busy || createdRunId !== undefined} onClick={() => { void startRun(); }}>{t(busy ? 'trading.run.starting' : 'trading.run.start')}</button>
+            <button type="button" className="dsh-invest-run-start" disabled={!canStart || busy || createdRunId !== undefined || (needsLiveApproval && !liveApproved)} onClick={() => { void startRun(); }}>{t(busy ? 'trading.run.starting' : 'trading.run.start')}</button>
             {createdRunId === undefined ? null : (
               <button type="button" className="dsh-invest-run-open" onClick={() => { onStarted(createdRunId); }}>{t('trading.run.openCreated')}</button>
             )}
