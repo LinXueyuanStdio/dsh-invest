@@ -125,6 +125,12 @@ describe('交易页容器与列优先级', () => {
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-list-head\s*\{[^}]*border-bottom:\s*0/);
     expect(STYLE_TEXT).toContain('.dsh-invest-strategy-list .dsh-invest-strategy-table-wrap');
   });
+
+  test('持仓表七列 nowrap,所以卡片里留了一层可横向滚动的容器', () => {
+    // 七列都 nowrap 时没有这层容器,表格要么撑破卡片、要么把 Notional 裁掉。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-run-table-wrap\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*auto/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-position-table td\s*\{[^}]*white-space:\s*nowrap/);
+  });
 });
 
 describe('ensureStyles', () => {

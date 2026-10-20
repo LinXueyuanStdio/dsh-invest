@@ -433,6 +433,7 @@ export const DICT_ZH = {
   'activity.runAudit': 'Run 审计',
 
   'trading.riskPolicies': '生效的风控策略',
+  'trading.risk.none': '还没有风控策略。',
 
   'activity.triggers': '触发器',
   'activity.noTriggers': '这个 Run 没有触发器。',

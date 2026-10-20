@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { RunContext } from '../../src/client/components/run-context.tsx';
 import { RunWorkspace } from '../../src/client/components/run-workspace.tsx';
+import { fallbackTranslate } from '../../src/client/i18n.ts';
 import type { TradingRun } from '../../src/shared/trading/index.ts';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -276,14 +277,18 @@ describe('RunWorkspace', () => {
         return [
           { instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 },
           { instrumentId: 'ETH/USDT', qty: -2, avgPrice: 2000, markPrice: 1990, notional: -3980 },
+          { instrumentId: 'SOL/USDT', qty: Number.NaN, avgPrice: 50, markPrice: 50, notional: 0 },
         ];
       },
     })} runId="r1" />);
     await flush(() => {});
+    // 七列都 nowrap,必须有一层可横向滚动的容器(否则窄侧栏会把 Notional 挤没)。
+    const wrap = view.query('.dsh-invest-run-table-wrap')!;
     const table = view.query('.dsh-invest-position-table')!;
+    expect(wrap.contains(table)).toBe(true);
     expect(table.querySelectorAll('thead th')).toHaveLength(7);
-    expect(table.querySelectorAll('tbody .dsh-invest-position-side')).toHaveLength(2);
-    expect([...table.querySelectorAll('tbody .dsh-invest-position-side')].map((side) => side.getAttribute('data-side'))).toEqual(['long', 'short']);
+    expect(table.querySelectorAll('tbody .dsh-invest-position-side')).toHaveLength(3);
+    expect([...table.querySelectorAll('tbody .dsh-invest-position-side')].map((side) => side.getAttribute('data-side'))).toEqual(['long', 'short', 'long']);
     expect(table.textContent).toContain('trading.position.long');
     expect(table.textContent).toContain('trading.position.short');
     // uPnL 用「(标记价 − 均价) × 带符号数量」:空头在价格下跌时是赚的。
@@ -291,6 +296,10 @@ describe('RunWorkspace', () => {
     expect(table.textContent).toContain('+$20.00');
     expect(table.textContent).toContain('$2,000.00');
     expect(table.textContent).toContain('-$3,980.00');
+    // 非有限数量是「读不到」,不是 0:数量列画 —,uPnL 也画 —。
+    const qtyCells = [...table.querySelectorAll('tbody td[data-col="qty"]')].map((cell) => cell.textContent);
+    expect(qtyCells).toEqual(['1', '-2', '—']);
+    expect(table.querySelector('tbody tr:nth-child(3) td[data-col="upnl"]')?.getAttribute('data-tone')).toBe('flat');
     view.unmount();
   });
 
@@ -344,8 +353,29 @@ describe('RunWorkspace', () => {
   test('the empty position row spans all seven columns', async () => {
     const view = mount(<RunWorkspace t={t} api={api({ async accountPositions() { return []; } })} runId="r1" />);
     await flush(() => {});
-    const cell = view.query('.dsh-invest-position-table tbody td') as HTMLTableCellElement;
+    const cell = view.query('.dsh-invest-run-table-wrap .dsh-invest-position-table tbody td') as HTMLTableCellElement;
     expect(cell.colSpan).toBe(7);
     view.unmount();
+  });
+
+  test('renders risk labels from the real dictionary, never raw keys', async () => {
+    /*
+     * 前面用替身 t(回显 key)钉「渲染了哪个 key」;这里换成真字典,钉「用户看到的
+     * 是文案」。缺 key 时 fallbackTranslate 会把 key 本身画出来 —— 那就是泄漏。
+     */
+    const real = (key: string, params?: Record<string, string | number>): string => fallbackTranslate(key, params);
+    const empty = mount(<RunWorkspace t={real} api={api()} runId="r1" />);
+    await flush(() => {});
+    expect(empty.text()).toContain('Active risk policies');
+    expect(empty.text()).toContain('No risk policies.');
+    expect(empty.text()).not.toMatch(/trading\.[a-z]/);
+    empty.unmount();
+    const filled = mount(<RunWorkspace t={real} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, portfolios: { revision: 1, items: [] }, runs: [{ ...run, riskPolicies: [{ id: 'core:limits', version: '1' }] }] } as never; } })} runId="r1" />);
+    await flush(() => {});
+    expect(filled.text()).toContain('Active risk policies');
+    expect(filled.text()).toContain('core:limits');
+    expect(filled.text()).not.toContain('No risk policies.');
+    expect(filled.text()).not.toMatch(/trading\.[a-z]/);
+    filled.unmount();
   });
 });

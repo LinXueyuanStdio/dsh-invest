@@ -333,40 +333,46 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
                   <h3>{t('trading.positions')}</h3>
                   <span className="dsh-invest-run-card-count">{positions.length}</span>
                 </div>
-                <table className="dsh-invest-run-table dsh-invest-position-table">
-                  <thead>
-                    <tr>
-                      <th data-col="symbol">{t('trading.instrument')}</th>
-                      <th data-col="side">{t('trading.side')}</th>
-                      <th data-col="qty">{t('trading.qty')}</th>
-                      <th data-col="avg">{t('trading.avgPrice')}</th>
-                      <th data-col="mark">{t('trading.markPrice')}</th>
-                      <th data-col="upnl">{t('trading.upnl')}</th>
-                      <th data-col="notional">{t('trading.notional')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {positions.map((position) => {
-                      const upnl = (position.markPrice - position.avgPrice) * position.qty;
-                      return (
-                        <tr key={position.instrumentId}>
-                          <td data-col="symbol">{position.instrumentId}</td>
-                          <td data-col="side">
-                            <span className="dsh-invest-position-side" data-side={position.qty < 0 ? 'short' : 'long'}>
-                              {t(position.qty < 0 ? 'trading.position.short' : 'trading.position.long')}
-                            </span>
-                          </td>
-                          <td data-col="qty">{quantityOf(position.qty)}</td>
-                          <td data-col="avg">{formatMoney(position.avgPrice)}</td>
-                          <td data-col="mark">{formatMoney(position.markPrice)}</td>
-                          <td data-col="upnl" data-tone={pnlTone(upnl)}>{formatSignedMoney(upnl)}</td>
-                          <td data-col="notional">{formatMoney(position.notional)}</td>
-                        </tr>
-                      );
-                    })}
-                    {positions.length === 0 ? <tr><td colSpan={7} className="dsh-invest-trade-muted">{t('trading.positions.empty')}</td></tr> : null}
-                  </tbody>
-                </table>
+                {/*
+                  * 七列都 nowrap,窄侧栏里必须让表格自己横向滚动,否则会把卡片撑破
+                  * 或把数字裁掉(设计稿的 table-wrap 是同一个处理)。
+                  */}
+                <div className="dsh-invest-run-table-wrap">
+                  <table className="dsh-invest-run-table dsh-invest-position-table">
+                    <thead>
+                      <tr>
+                        <th data-col="symbol">{t('trading.instrument')}</th>
+                        <th data-col="side">{t('trading.side')}</th>
+                        <th data-col="qty">{t('trading.qty')}</th>
+                        <th data-col="avg">{t('trading.avgPrice')}</th>
+                        <th data-col="mark">{t('trading.markPrice')}</th>
+                        <th data-col="upnl">{t('trading.upnl')}</th>
+                        <th data-col="notional">{t('trading.notional')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {positions.map((position) => {
+                        const upnl = (position.markPrice - position.avgPrice) * position.qty;
+                        return (
+                          <tr key={position.instrumentId}>
+                            <td data-col="symbol">{position.instrumentId}</td>
+                            <td data-col="side">
+                              <span className="dsh-invest-position-side" data-side={position.qty < 0 ? 'short' : 'long'}>
+                                {t(position.qty < 0 ? 'trading.position.short' : 'trading.position.long')}
+                              </span>
+                            </td>
+                            <td data-col="qty">{quantityOf(position.qty)}</td>
+                            <td data-col="avg">{formatMoney(position.avgPrice)}</td>
+                            <td data-col="mark">{formatMoney(position.markPrice)}</td>
+                            <td data-col="upnl" data-tone={pnlTone(upnl)}>{formatSignedMoney(upnl)}</td>
+                            <td data-col="notional">{formatMoney(position.notional)}</td>
+                          </tr>
+                        );
+                      })}
+                      {positions.length === 0 ? <tr><td colSpan={7} className="dsh-invest-trade-muted">{t('trading.positions.empty')}</td></tr> : null}
+                    </tbody>
+                  </table>
+                </div>
               </section>
 
               <section className="dsh-invest-run-card">
@@ -388,7 +394,8 @@ export function RunWorkspace({ t, api, runId }: RunWorkspaceProps): ReactElement
               </section>
 
               <section className="dsh-invest-run-card">
-                <h3>{t('trading.risk.policies')}</h3>
+                {/* 标题复用已有的 trading.riskPolicies,不再造一个同义的 trading.risk.policies。 */}
+                <h3>{t('trading.riskPolicies')}</h3>
                 <ul className="dsh-invest-run-list">
                   {run.riskPolicies.map((policy) => <li key={policy.id}><span>{policy.id}</span><span className="dsh-invest-trade-muted">{policy.version ?? '—'}</span></li>)}
                   {run.riskPolicies.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.risk.none')}</li> : null}
