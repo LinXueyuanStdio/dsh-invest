@@ -7,8 +7,15 @@
 > 本文定义“如果要做独立 provider 插件，应该长什么样”，用于：
 > ① 指导核心先补扩展点；② 让后续 agent 不要照着不存在的 API 写插件。
 >
-> 今天要交付一个新市场，请走
-> [`02`](./02-host-feed-venue.md) + [`03`](./03-settings-and-client-wiring.md) 的路线 A。
+> 今天要交付一个新市场，可以走
+> [`02`](./02-host-feed-venue.md) + [`03`](./03-settings-and-client-wiring.md) 的路线 A，
+> 或走已经落地的**窄缝**路线 B：`ctx.investSources.register({ …, venue })`。
+>
+> **2026-10-20 更新**：`packages/dsh-invest-provider-tencent` 已用这条窄缝落地
+> （host-only venue / `/sources` 投影 / `createVenues` 合并 / HostFeed 缓存签名）。
+> 本文 §3 的 `kind` / `freshness` / `credentials` / `limits` / `coverage` 字段、
+> per-venue 启停与凭据面**仍然没有实现**；需要 API_KEY 的源还不能照这个包接。
+> 设计记录见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-design.md`。
 
 ## 1. 为什么需要独立插件
 

@@ -25,10 +25,13 @@
 | `binance-testnet` | Binance Testnet | crypto spot | ✅ HostFeed | ✅ | ✅ | ✅ testnet |
 | `coinbase` | Coinbase | crypto spot | ✅ HostFeed | ✅ | ✅ | ❌ |
 | `hyperliquid` | Hyperliquid | crypto perp | ✅ HostFeed | ✅ | ✅ | ❌ |
+| `tencent` | 腾讯行情（`dsh-invest-provider-tencent`） | A 股 / 指数 | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
 | 其它 | — | — | 需新增 Venue | 需接线 | 需目录/类别 | 需 executor |
 
-**没有内置股票/期货/外汇/宏观数据源**。自选“添加标的”的目录目前固定请求 Binance
-`exchangeInfo`（只覆盖 crypto），别把参考图里的美股/CME 当成已支持。
+**核心仍没有内置股票/期货/外汇/宏观数据源**；A 股来自独立的 provider 插件
+`dsh-invest-provider-tencent`（装上才有 `TENCENT.HOST`）。自选“添加标的”的目录目前
+固定请求 Binance `exchangeInfo`（只覆盖 crypto）；A 股靠“按代码加入”手动输入或
+TradingView 导入（`SSE:600519`），不要把它当成目录搜索已经支持股票。
 
 ## 1. 两条实现路线（先选路线，再动手）
 
@@ -49,24 +52,27 @@ watchlist add-symbol + grouping   市场元数据、资产类别、交易所列�
 tests + e2e                见 07
 ```
 
-### 路线 B：独立 provider 插件（目标形态，当前**没有**注册缝）
+### 路线 B：独立 provider 插件（已有**窄缝**，2026-10-20）
 
 适用于：第三方数据源、需要 API_KEY、需要独立版本节奏、不能改核心的场景。
 
-⚠️ **当前核心没有 `ctx.investProviders`/`ctx.investFeed` 这类注册服务**。
-现有 `Venue` 表只从 `BUILTIN_PROVIDERS`/`custom` 设置构造（`createVenues`）。
-因此路线 B 不是“照着模板写个插件”就能装上的；必须先完成：
+现状比 [`06-provider-plugin-contract.md`](./06-provider-plugin-contract.md) 的草案少很多，
+但**取数已经能接**：
 
-1. 核心提供一个 host 服务（建议 `ctx.investProviders.register(descriptor)`），
-   生命周期可 dispose、失败开放；
-2. `createVenues` 从注册表合并，而不是只读内置设置；
-3. 客户端能读到 provider 的展示名、资产类别、默认 ticker 映射；
-4. 权限/凭据/限速/许可字段进入 descriptor；
-5. 测试覆盖“插件缺失/注册失败/重复 id”三种状态。
+1. 核心的 `ctx.investSources` 注册表接受一个 host-only 的 `venue`
+   （`request` / `parse` / 可选 `accepts`）；`/sources` 只把
+   `{ id, timeframes, maxLimit }` 投影给浏览器，函数不会过 wire。
+2. `createVenues(settings, pluginVenues)` 把插件 venue 合并在内置/自定义之后，
+   同 id 先到者胜出；`HostFeed` 对没有设置项的插件 venue 跟随全局代理，注册表版本
+   进缓存签名（晚注册也会在下次取数生效）。
+3. 图表页从 `/sources` 读周期表并注册 `TENCENT.HOST` 这类 provider；
+   自选靠“按代码加入”/TradingView 导入加入 `tencent:600519`。
+4. 参考实现：`packages/dsh-invest-provider-tencent`。
 
-在这些完成前，**批量 agent 请走路线 A**，不要把未实现的 API 写进插件。
-路线 B 的契约草案见 [`06-provider-plugin-contract.md`](./06-provider-plugin-contract.md)；
-它标注了“目标 / 未实现”，不能当作现状引用。
+**仍然没有**：插件级启停、按 venue 的代理设置、凭据面、限速/许可/coverage 声明。
+所以路线 B 目前只适合 `credentials: 'none'` 的公开 K 线源；需要 API_KEY 的源还要先
+补 §3 的凭据与 descriptor 字段。`ctx.investProviders` 这个**应用层派生视图**也还没做
+（注册面是拆开的：数据源 `investSources`、执行器 `investExecutors`）。
 
 ## 2. 文档地图
 
