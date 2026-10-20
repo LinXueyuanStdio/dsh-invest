@@ -465,6 +465,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     }
 
     let workspaceWrite: Promise<void> = Promise.resolve();
+    /**
+     * 上一次真正交给宿主的 workspace 状态。
+     *
+     * 两个作用：避免切 tab 时把没变过的状态再写一遍（每次切换都涨一个 revision 是
+     * 噪音），以及让 `flushAll` 的「强制写当前状态」在没变时不产生请求。
+     */
+    let lastWorkspace: string | undefined;
     const queueWorkspaceWrite = (state: unknown): Promise<void> => {
       const next = workspaceWrite.then(() => writeWorkspace(state));
       workspaceWrite = next;
@@ -482,6 +489,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         }
       },
       set(_key: string, value: string) {
+        if (value === lastWorkspace) return Promise.resolve();
+        lastWorkspace = value;
         const next = queueWorkspaceWrite(JSON.parse(value) as unknown).catch((error: unknown) => {
           setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
         });
@@ -502,6 +511,18 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      * 不是落盘语义，放在这里会让「卸载时的 flush」也跟着被截断。
      */
     const flushAll = async (): Promise<void> => {
+      /*
+       * Vela 的脏标记是**防抖**的（约 500ms）：此刻可能还没有任何东西入队，光等
+       * `workspaceWrite` 会立刻返回，于是「先 flush 再切 tab」对布局状态不成立。
+       * 所以主动向控制器要一份当前状态，塞进同一条队列 —— `set` 内部会去重，
+       * 没变过就没有额外写入。
+       */
+      const state = controller?.getWorkspaceState();
+      if (state !== undefined) {
+        workspaceStorage.set('flush', JSON.stringify(state)).catch(() => {
+          /* 失败会由 set 自己提示；这里只保证队列继续往下走 */
+        });
+      }
       await Promise.allSettled([
         sync === undefined ? Promise.resolve() : sync.flush(),
         workspaceWrite,
@@ -839,7 +860,24 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             await restore(created, document.drawings, document.studies);
             const state = created?.getWorkspaceState();
             if (state !== undefined) {
-              await queueWorkspaceWrite(state);
+              /*
+               * 这一次写是我们自己的升级，不是用户的编辑：同一笔里把
+               * `origin.appliedRevision` 追平到写后的 revision，否则「刚导入、
+               * 还没碰」的图会立刻被判成「本地改过」，更新功能永远不可用。
+               */
+              const current = await documents.read();
+              const nextRevision = current.revision + 1;
+              const origin = document.origin;
+              const result = await documents.commit({
+                workspace: state,
+                ...(origin === undefined
+                  ? {}
+                  : { origin: { ...origin, appliedRevision: nextRevision } }),
+              }, current.revision);
+              if (!result.ok) {
+                throw new Error('message' in result ? result.message : result.code);
+              }
+              lastWorkspace = JSON.stringify(state);
               workspaceReadyRef.current = true;
               sync?.stop();
               sync = undefined;

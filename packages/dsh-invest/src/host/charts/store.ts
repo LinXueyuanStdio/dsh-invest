@@ -162,8 +162,21 @@ export function createChartsStore(options: {
       source: 'default',
     };
     try {
+      /*
+       * 先看文件在不在：`load()` 对「文件缺失」会**建一份默认文档**，事后再看就分不清
+       * 「原本没有」和「原本是坏的」。这两者的用户含义完全不同。
+       */
+      const hadFile = await exists(file);
       const loaded = await storeFor(slug).load();
       if (!loaded.ok) return { ...base, broken: loaded.code };
+      /*
+       * 「文件本来就在、却读成默认文档」= 内容坏了。这条必须报出来：否则坏图会顶着
+       * 默认标的（BINANCE:BTCUSDT）出现在标签条上，用户会以为自己的图被换了，
+       * 而接下来的编辑还会把坏字节连同 `.bak` 一起盖掉。
+       */
+      if (hadFile && loaded.source === 'default') {
+        return { ...base, updatedAt, broken: 'malformed-source' };
+      }
       return {
         slug,
         name: loaded.doc.name ?? loaded.doc.symbol,

@@ -68,6 +68,12 @@ describe('uniqueSlug', () => {
     expect(uniqueSlug('', ['chart'])).toBe('chart-2');
   });
 
+  test('保留名不会被当成 slug 用掉（Active/Explore/Index 是常见图名）', () => {
+    expect(uniqueSlug('active', [])).toBe('active-2');
+    expect(uniqueSlug('explore', [])).toBe('explore-2');
+    expect(uniqueSlug('index', ['index-2'])).toBe('index-3');
+  });
+
   test('后缀也受 64 字符上限约束（先截 base 再拼）', () => {
     const base = 'a'.repeat(64);
     expect(uniqueSlug(base, [base])).toHaveLength(64);

@@ -1009,6 +1009,59 @@ describe('多图：slug 与 flush 句柄', () => {
     view.unmount();
   });
 
+  it('导入的无 workspace 旧图：种子升级把 origin.appliedRevision 追平', async () => {
+    fake.workspaceState = { layout: '1', charts: [] };
+    const doc: ChartDocument = {
+      ...DEFAULT_CHART_DOCUMENT,
+      origin: { kind: 'file', importedAt: 1, appliedRevision: 0 },
+    };
+    const calls: Array<{ url: string; body?: string }> = [];
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: async (input, init) => {
+        calls.push({ url: input, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (input.includes('/settings')) return okSettings();
+        if (input.includes('/sources')) return { ok: true, status: 200, json: async () => ({ sources: [] }) };
+        return okDocument(doc);
+      },
+    });
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    const post = calls.filter((call) => call.url === '/dsh-invest/charts/btc-1h' && call.body !== undefined).at(-1);
+    const body = JSON.parse(post!.body!) as { patch: { workspace?: unknown; origin?: { appliedRevision?: number } }; baseRevision: number };
+    expect(body.patch.workspace).toBeDefined();
+    expect(body.patch.origin?.appliedRevision).toBe(body.baseRevision + 1);
+    view.unmount();
+  });
+
+  it('flush 会把 Vela 还没入队的 workspace 状态补写一次，且没变时不重复写', async () => {
+    /*
+     * 防抖的真实形状：控制器里的状态已经变了，但 `storage.set` 还没被调用。
+     * flush 必须主动去要一份当前状态 —— 只等 write 队列会立刻返回，切 tab 就丢了它。
+     */
+    fake.workspaceState = { layout: '1' };
+    const tracker = mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const seen: Array<(() => Promise<void>) | undefined> = [];
+    const view = mount(createElement(ChartPage, {
+      slug: 'btc-1h',
+      t,
+      registerFlush: (fn: (() => Promise<void>) | undefined) => { seen.push(fn); },
+    }));
+    await settle();
+    const flushFn = seen.at(-1)!;
+
+    fake.workspaceState = { layout: '4' };
+    const before = tracker.fetchCalls;
+    await flushFn();
+    const afterFirst = tracker.fetchCalls;
+    expect(afterFirst).toBeGreaterThan(before);
+
+    await flushFn();
+    // 状态没变：第二次 flush 不该再写一遍。
+    expect(tracker.fetchCalls).toBe(afterFirst);
+    view.unmount();
+  });
+
   it('registerFlush：挂载后交出函数，卸载后收回 undefined', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const seen: Array<(() => Promise<void>) | undefined> = [];
