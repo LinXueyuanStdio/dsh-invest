@@ -235,4 +235,18 @@ describe('trading actions', () => {
   it('lists risk presets', async () => {
     await expect(broker.dispatch('risk.presets', {}, {})).resolves.toMatchObject({ ok: true, result: ['autonomous', 'human-approval'] });
   });
+
+  it('creates a strategy with extra risk policy ids', async () => {
+    // 动作 schema 也要暴露它,否则 agent 自检时会以为没有这个参数。
+    const action = broker.manifest().actions.find((item) => item.name === 'strategy.create');
+    expect((action?.args as { properties?: Record<string, unknown> }).properties).toHaveProperty('riskPolicyIds');
+
+    runtime.riskPolicies.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    const created = await broker.dispatch('strategy.create', {
+      name: 'Policy', slug: 'policy', riskPolicyIds: ['deny:test'],
+    }, {});
+    expect(created.ok).toBe(true);
+    const snapshot = await runtime.strategies.read();
+    expect(snapshot.items.find((item) => item.slug === 'policy')?.riskPolicyIds).toEqual(['deny:test']);
+  });
 });

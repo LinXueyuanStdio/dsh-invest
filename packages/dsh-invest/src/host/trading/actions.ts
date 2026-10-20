@@ -214,6 +214,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         id: { type: 'string' }, slug: { type: 'string' },
         description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
         riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] }, riskLimits: { type: 'object' },
+        /** 额外启用的插件风控策略 id;`core:limits` 隐含,不需要列。 */
+        riskPolicyIds: { type: 'array' },
         /** 省略时读当前集合的 revision（创建仍是 CAS）。 */
         baseRevision: { type: 'number' },
         /** 策略正文（`strategies/<slug>/strategy.md`）。一次调用就写完，免得再补一次。 */
@@ -607,7 +609,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         strategyId: { type: 'string' }, baseRevision: { type: 'number' },
         name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array' },
         sourceIds: { type: 'array' }, riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
-        riskLimits: { type: 'object' },
+        riskLimits: { type: 'object' }, riskPolicyIds: { type: 'array', items: { type: 'string' } },
       },
     },
     run: async (args, context) => {
@@ -617,7 +619,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const current = snapshot.items.find((item) => item.id === value.strategyId);
       if (current === undefined) throw new Error('strategy-not-found');
       const patch: Record<string, unknown> = {};
-      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskMode', 'riskLimits'] as const) {
+      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskMode', 'riskLimits', 'riskPolicyIds'] as const) {
         if (Object.hasOwn(value, key)) patch[key] = value[key];
       }
       const next = { ...current, ...patch };
