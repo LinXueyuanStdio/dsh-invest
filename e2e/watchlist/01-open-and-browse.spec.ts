@@ -43,7 +43,7 @@ test.describe('US-1 打开自选并浏览行情', () => {
 
     await expect(panel).toContainText(/实时|Live/);
     await expect(panel).toContainText('BINANCE');
-    await expect(panel).toContainText(/2 只|2 instruments/);
+    await expect(panel).toContainText(/2 行|2 rows/);
 
     // 点行 → 概览显示前收/开/高/低/量/额，且没有伪造盘口。
     await btc.click();

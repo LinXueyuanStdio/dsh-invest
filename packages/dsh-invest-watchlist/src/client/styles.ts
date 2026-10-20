@@ -1145,16 +1145,6 @@ const CSS = `
   text-align: center;
 }
 
-.dsh-invest-watchlist-add {
-  display: flex;
-  gap: 6px;
-  padding: 6px 10px;
-  border-top: 1px solid var(--wl-border);
-}
-
-.dsh-invest-watchlist-add .dsh-invest-watchlist-search {
-  flex: 1 1 auto;
-}
 
 .dsh-invest-watchlist-detail {
   flex: none;
@@ -1169,8 +1159,6 @@ const CSS = `
   color: var(--wl-text-mute);
   padding: 10px 0;
 }
-
-/* 没选中时的占位:28px 一行,而不是一块 96–46% 的空白详情区。 */
 
 .dsh-invest-watchlist-detail-tabs {
   display: flex;

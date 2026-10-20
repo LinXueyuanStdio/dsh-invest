@@ -36,8 +36,6 @@ export const DICT_ZH = {
   'surface.groups': '分组',
   'surface.close': '关闭',
   'surface.selected': '已选中 {name}',
-  'surface.addPlaceholder': '输入代码,例如 BTCUSDT 或 binance:BTCUSDT',
-  'surface.add': '添加',
   'surface.addHint': '裸代码用当前数据源补 venue;行情来自宿主真实数据源。',
 
   'group.new': '新建分组',

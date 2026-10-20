@@ -634,7 +634,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   } = tablePrefs;
   /** `null` = 没在新建;字符串 = 正在输入的分组名。 */
   const [groupDraft, setGroupDraft] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
   const [toast, setToast] = useState<string | undefined>(undefined);
   /** 设置弹层里的导入结果(见 `announceImport`);关掉弹层就清空。 */
   const [importNotice, setImportNotice] = useState<string | undefined>(undefined);
@@ -1000,24 +999,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 服务)就在面板内落一条 `role=status` 的提示。两者都不做的话,「已添加」这类
    * 结果只存在于网络面板里。
    */
-  /**
-   * 把用户输入折成 `venue:ticker`。
-   *
-   * 支持 `BTCUSDT`(用当前 activeProvider 补 venue)、`binance:BTCUSDT`、
-   * 图表里的 `BINANCE.HOST:BTCUSDT`。股票式 `cn:600519` 原样保留 —— 这个部署
-   * 没有对应 venue,行情会明确失败,而不是伪造一个价格。
-   */
-  function normalizeInstrumentInput(raw: string, venue: string): string {
-    const text = raw.trim();
-    const colon = text.indexOf(':');
-    if (colon < 0) return `${venue}:${text.toUpperCase()}`;
-    const normalizedVenue = text.slice(0, colon).trim().toLowerCase()
-      .replace(/^direct:/, '')
-      .replace(/\.host$/, '');
-    const ticker = text.slice(colon + 1).trim();
-    return `${normalizedVenue}:${ticker.toUpperCase()}`;
-  }
-
   const notify = (message: string): void => {
     setToast(message);
     props.onNotify?.(message);
@@ -1052,30 +1033,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ? prefs.defaultGroup
       : groups[0]?.id)
     : activeGroup);
-
-  const addDraft = async (): Promise<void> => {
-    const raw = draft.trim();
-    if (raw === '') {
-      notify(t('notice.addInvalid'));
-      return;
-    }
-    const targetGroup = addTargetGroup();
-    if (targetGroup === undefined) {
-      notify(t('notice.noGroup'));
-      return;
-    }
-    const instrumentId = normalizeInstrumentInput(raw, activeVenue);
-    // 已经在同组里就别发请求:这不是错误,也不该在 devtools 里留下一条 400。
-    if (document?.items.some((item) => String(item.instrumentId) === instrumentId && item.groupId === targetGroup)) {
-      notify(t('notice.alreadyExists'));
-      return;
-    }
-    const ok = await store.add([{ instrumentId, groupId: targetGroup }]);
-    if (ok) {
-      setDraft('');
-      notify(t('notice.added', { name: raw }));
-    }
-  };
 
   const exportDocument = (): void => {
     if (document === undefined) return;
@@ -2340,20 +2297,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         || selectedItem === undefined
         ? null
         : detailContent)),
-  props.showAddBar === false || activeDynamic !== undefined ? null : createElement('div', { className: 'dsh-invest-watchlist-add' },
-    createElement('input', {
-      className: 'dsh-invest-watchlist-search',
-      value: draft,
-      placeholder: t('surface.addPlaceholder'),
-      'aria-label': t('surface.addPlaceholder'),
-      onChange: (event: { target: { value: string } }) => setDraft(event.target.value),
-      onKeyDown: (event: { key: string }) => { if (event.key === 'Enter') void addDraft(); },
-    }),
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-button is-primary',
-      onClick: () => { void addDraft(); },
-    }, t('surface.add'))),
   /* 页脚只剩 Highcharts 的署名(许可证要求);计数已经在状态行里,不再写第二遍。 */
   menu === null
     ? null

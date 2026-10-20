@@ -43,7 +43,7 @@ test.describe('US-6 一万行长列表', () => {
       buffer: Buffer.from(JSON.stringify(document)),
     });
 
-    await expect(panel).toContainText(/10000 只|10000 instruments/, { timeout: 60_000 });
+    await expect(panel).toContainText(/10000 行|10000 rows/, { timeout: 60_000 });
     const rendered = await page.locator('tbody tr').count();
     expect(rendered).toBeGreaterThan(0);
     expect(rendered).toBeLessThan(60);
