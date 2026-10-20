@@ -145,6 +145,82 @@ describe('runtime protective orders', () => {
     })).rejects.toThrow('protective-market-unsupported');
   });
 
+  it('fires exactly one OCO leg on a crossing and cancels the sibling', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const tp = await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 120, direction: 'above', ocoGroup: 'g1',
+    });
+    const sl = await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 80, direction: 'below', ocoGroup: 'g1',
+    });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
+    expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === tp.id)?.status).toBe('triggered');
+    expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === sl.id)?.status).toBe('cancelled');
+    expect((await runtime.accountPositions('a1')).find((p) => p.instrumentId === 'BTC/USDT')).toBeUndefined();
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 122, at: 3 });
+    expect(runtime.listProtectiveOrders(run.id).filter((o) => o.status === 'triggered')).toHaveLength(1);
+  });
+
+  it('uses a first observation as the baseline', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 120, direction: 'above',
+    });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 120, at: 1 });
+    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 2 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 3 });
+    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
+  });
+
+  it('marks a failed trigger failed, cancels the sibling, and never retries', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const tp = await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 120, direction: 'above', ocoGroup: 'g-fail',
+    });
+    const sl = await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 80, direction: 'below', ocoGroup: 'g-fail',
+    });
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'close-pos', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.5, limitPrice: 100, basis: 'close' },
+    });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
+    expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === tp.id)).toMatchObject({ status: 'failed' });
+    expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === sl.id)?.status).toBe('cancelled');
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 122, at: 3 });
+    expect(runtime.listProtectiveOrders(run.id).filter((o) => o.status === 'failed')).toHaveLength(1);
+  });
+
+  it('restores armed orders after restart and does not replay the first observation', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 120, direction: 'above',
+    });
+    const next = createTradingRuntime({ root, now: () => 1000 });
+    await next.recover();
+    await next.startRun(run.id, 'allowed-once');
+    expect(next.listProtectiveOrders(run.id)).toHaveLength(1);
+    expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+    await next.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 10 });
+    expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+    await next.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 11 });
+    expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
+    expect((await next.accountPositions('a1')).find((p) => p.instrumentId === 'BTC/USDT')).toBeUndefined();
+  });
+
   it('persists and restores the armed list', async () => {
     const run = await seed();
     await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });

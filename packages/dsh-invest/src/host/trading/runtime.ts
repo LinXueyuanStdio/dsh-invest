@@ -31,6 +31,7 @@ import {
   type RunSummary,
   type ProtectiveOrder,
   type ProtectiveOrderInput,
+  protectiveCrossed,
 } from '../../shared/trading/index.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
@@ -232,6 +233,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
   const triggers = createTriggerEngine();
   const protective = createProtectiveOrderStore();
+  const protectivePrevious = new Map<string, number>();
   const marks = new Map<string, number>();
   const killSwitches = new Set<string>();
   const admission = createAdmissionGate({
@@ -251,6 +253,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     if (typeof error !== 'object' || error === null) return undefined;
     const code = (error as { code?: unknown }).code;
     return typeof code === 'string' ? code : undefined;
+  }
+
+  /** `BINANCE:BTCUSDT` 与 `BTC/USDT` 视为同一标的。 */
+  function sameInstrument(left: string, right: string): boolean {
+    const key = (value: string): string => (value.includes(':') ? value.slice(value.indexOf(':') + 1) : value)
+      .replace(/[^a-z0-9]/gi, '').toUpperCase();
+    return key(left) === key(right);
   }
 
   function pathOf(run: TradingRun): string {
@@ -955,6 +964,49 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async observePrice(input) {
       marks.set(input.instrumentId, input.price);
       const acks: AdmissionAck[] = [];
+      const previous = protectivePrevious.get(input.instrumentId);
+      if (Number.isFinite(input.price) && input.price > 0) {
+        protectivePrevious.set(input.instrumentId, input.price);
+        if (previous !== undefined) {
+          for (const order of protective.list().filter((item) => item.status === 'armed' && sameInstrument(item.instrumentId, input.instrumentId))) {
+            if (!protectiveCrossed(order, previous, input.price)) continue;
+            const current = protective.get(order.id);
+            if (current === undefined || current.status !== 'armed') continue;
+            protective.mark(order.id, 'triggered', { triggeredAt: input.at });
+            protective.cancelGroup(order.ocoGroup ?? '', order.id);
+            await saveProtective();
+            let failureCode: string | undefined;
+            try {
+              const result = await this.placeOrder({
+                runId: order.runId,
+                approval: 'unavailable',
+                intent: {
+                  clientOrderId: order.clientOrderId,
+                  runId: order.runId,
+                  accountId: order.accountId,
+                  instrumentId: order.instrumentId,
+                  side: 'sell',
+                  type: 'market',
+                  qty: order.qty,
+                  referencePrice: input.price,
+                  basis: 'protective',
+                  reduceOnly: true,
+                },
+              });
+              if (!result.ok) failureCode = result.code;
+            } catch (error) {
+              failureCode = error instanceof Error ? error.message : 'protective-failed';
+            }
+            if (failureCode === undefined) {
+              await store.append('audit.jsonl', `${JSON.stringify({ type: 'protective.triggered', id: order.id, runId: order.runId, at: now() })}\n`);
+            } else {
+              protective.mark(order.id, 'failed', { failureCode });
+              await store.append('audit.jsonl', `${JSON.stringify({ type: 'protective.failed', id: order.id, runId: order.runId, code: failureCode, at: now() })}\n`);
+            }
+            await saveProtective();
+          }
+        }
+      }
       const affected = new Set<string>();
       for (const signal of triggers.observe(input)) {
         if (signal.runId !== undefined) affected.add(signal.runId);
