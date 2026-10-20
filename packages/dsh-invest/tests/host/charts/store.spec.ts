@@ -80,6 +80,17 @@ describe('list', () => {
     expect(bad?.name).toBe('bad');
   });
 
+  test('损坏但读得下来的图 → broken(malformed-source)，而不是冒充默认图', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    // 形状不对（缺 symbol/timeframe/studies…）：load 会降级成默认文档，source=default。
+    await writeChart('mangled', JSON.stringify({ schemaVersion: 1, revision: 3 }));
+    const list = await store.list();
+    const mangled = list.charts.find((chart) => chart.slug === 'mangled');
+    expect(mangled).toMatchObject({ broken: 'malformed-source' });
+    expect(mangled?.name).toBe('mangled');
+  });
+
   test('缺 chart.json 的目录当默认文档，不报错', async () => {
     const store = createChartsStore({ root: dir });
     await store.list();
@@ -125,6 +136,14 @@ describe('create', () => {
     const list = await store.list();
     expect(list.open).toEqual(['binance-btcusdt-60', 'btc', 'btc-2']);
     expect(list.active).toBe('btc-2');
+  });
+
+  test('名字撞保留名：自动追加序号，而不是 400', async () => {
+    const store = createChartsStore({ root: dir });
+    const active = await store.create({ name: 'Active' });
+    expect(active.slug).toBe('active-2');
+    const explore = await store.create({ name: 'Explore' });
+    expect(explore.slug).toBe('explore-2');
   });
 
   test('导入 malformed 文档 → ChartsError(bad-args)，且磁盘上没多目录', async () => {

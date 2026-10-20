@@ -57,7 +57,8 @@ export function uniqueSlug(base: string, taken: Iterable<string>): string {
   const seed = base === '' ? 'chart' : base;
   let candidate = seed;
   let index = 2;
-  while (used.has(candidate)) {
+  // 保留名（active/index/explore）同样算「被占用」：它们要留给路由与索引文件。
+  while (used.has(candidate) || !isValidSlug(candidate)) {
     const suffix = `-${index}`;
     // 先截 base 再拼后缀：否则拼完超长，而超长的 slug 不合法。
     candidate = `${seed.slice(0, MAX_LENGTH - suffix.length)}${suffix}`;
