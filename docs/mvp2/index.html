@@ -1251,7 +1251,7 @@ html{scroll-padding-top:64px}
 .doc-flow.b3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:760px){.doc-flow.b3{grid-template-columns:1fr}}
 
-/* Portfolio 列表页线框 */
+/* 策略列表页线框 */
 .doc-wire-pf-body{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:430px}
 .doc-wire-pf-list{border-right:1px solid var(--wire-line);padding:13px 12px;display:flex;flex-direction:column;gap:8px;background:var(--wire-soft)}
 .doc-wire-pf-card{border:1px solid var(--wire-line);border-radius:9px;padding:8px 10px;background:#fff;font-size:12.2px}
@@ -1325,16 +1325,31 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 浏览器关掉它还在跑，重启后它先对账、再动手。
 </p>
 
+<div class="doc-warn">
+  <b>修订（2026-10，读本文前必看）：</b>本篇是第二版设计稿。其中两处已被后来的裁定与实现推翻，本文已按新口径改正，
+  但它是<b>设计稿而不是现状说明</b>——现状以 <code>docs/architecture/</code> 与 <code>src/</code> 为准。
+  <ol>
+    <li><b>Portfolio 不是实体。</b>它从「账户组合 + 会话挂载点」退回<b>只读的投资组合视图</b>：
+      由 <code>fill</code> + 持仓 + 价格派生，按 <code>account</code> / <code>strategy</code> 两种切片，不落盘、不可写、没有 <code>accountIds</code>。
+      实体是 <b>Strategy</b>（决策者，不携带账户），<code>Run</code> 是唯一把「策略 + 执行目标 + 数据 + 风控快照」绑成一次尝试的记录；
+      账户不反向引用策略。<code>portfolios.json</code> / <code>portfolioId</code> / active 账户一概不做。
+      裁定与迁移对照见 <a href="../architecture/18-domain-relations.md">18 领域关系</a>（另见 <a href="../architecture/09-decisions.md">09</a> D-19）。</li>
+    <li><b>执行器是 Binance，不是 Hyperliquid。</b>今天内置的执行器是
+      <code>paper</code>、<code>binance</code>（现货，testnet/live）、<code>binancefutures</code>（永续，testnet/live）；
+      Hyperliquid 只是行情 provider 之一，<b>没有</b> Hyperliquid 执行器。本文里的执行器示例已改成 Binance。</li>
+  </ol>
+</div>
+
 <div class="doc-tldr">
   <h2>读前五分钟</h2>
   <ol>
-    <li><b>交易账户是一等对象，Portfolio 是它的组合，Run 是一次交易运行。</b>
-      账户 = <code>执行器 + 执行模式 + 提供商密钥 + 硬上限 + 默认风控模式</code>；Portfolio 把账户组织成
-      一个可挂到当前会话的工作集；Run 有名字与 slug，落到一个可恢复、可审计、coding agent 能直接读的目录。
-      agent 只能对「当前会话挂载的 Portfolio」的 active 账户、且在 running 的 Run 里下单。</li>
+    <li><b>交易账户是一等对象，Strategy 是决策者，Run 是一次尝试。</b>
+      账户 = <code>执行器 + 执行模式 + 提供商密钥 + 硬上限 + 默认风控模式</code>；Strategy 只声明决策规则与自己消费哪些数据源，
+      不携带账户；Run 有名字与 slug，把「策略 + 执行目标 + 数据 + 风控快照」绑成一次可恢复、可审计、
+      coding agent 能直接读的尝试。agent 只能在 running 的 Run 上、对那个 Run 的执行账户下单。</li>
     <li><b>行情来源与执行场所正交。</b>Hyperliquid、Binance 现货、Binance 永续是不同的
-      <b>数据 provider</b>；paper、testnet、live 是不同的<b>执行器插件</b>。
-      你可以看 Binance 的图，用 paper 或 Hyperliquid 下单。</li>
+      <b>数据 provider</b>；paper、binance 现货、binance 永续是不同的<b>执行器</b>。
+      你可以看 Binance 的图，用 paper 账户演练，或用 <code>binance</code> 执行器下单。</li>
     <li><b>全双工是两条链路。</b>上行：<code>market event → 准入门 → agent</code>（steer / followup）；
       下行：<code>agent → 订单门 → 执行器 → 成交 → 账本 → agent / UI</code>。两条链路共用同一份 run journal。</li>
     <li><b>四道硬门。</b>订单先落盘再发单（fsync 屏障）；结果未知不重发、先对账；
@@ -1360,9 +1375,9 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
       这里请确认这条链是否足够。</li>
     <li><b>交易账户页的信息架构。</b>五页设置（通用 / 代理 / 金融数据 / 交易账户 / 关于）、
       账户列表 + 内联表单、动作即时生效、凭据只填引用名。是否就按 §12 的线框实现？</li>
-    <li><b>Portfolio + Run 的抽象。</b>Portfolio 是账户的组合与会话挂载点；Run 有名字/slug、
-      独立目录、checkpoint、append-only journal、result.json 与 run.log。这样切分是否合适？
-      journal 复用 DSH 还是自建窄适配器，见 §08.3。</li>
+    <li><b>Strategy + Run 的抽象。</b>Strategy 是决策者（不携带账户），组合退回只读视图；
+      Run 有名字/slug、独立目录、checkpoint、append-only journal、result.json 与 run.log。
+      这样切分是否合适？journal 复用 DSH 还是自建窄适配器，见 §08.3。</li>
     <li><b>P0 的范围。</b>它不改交易能力，但包含 v1 欠的 <code>client.revision</code>、
       <code>evt doc</code>、按 workspace 的交易运行时与 <code>audience</code>；还要加 host
       <code>ctx.invest</code> 服务面、<code>investRiskPolicies</code>/<code>investRuns</code> 端口与
@@ -1391,7 +1406,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
   <a href="#s11"><span>11</span>崩溃恢复与对账</a>
   <a class="part" href="#p3"><span>第四部分</span>人机界面</a>
   <a href="#s12"><span>12</span>设置里的交易账户页</a>
-  <a href="#s13"><span>13</span>Portfolio、交易页与观测面</a>
+  <a href="#s13"><span>13</span>策略、交易页与观测面</a>
   <a href="#s14"><span>14</span>Agent 的可见面</a>
   <a class="part" href="#p4"><span>第五部分</span>安全</a>
   <a href="#s15"><span>15</span>凭据、权限与审计</a>
@@ -1434,7 +1449,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 </p>
 <ul>
   <li><b>它假设 paper-only。</b>你后来裁定 <b>live 默认可用</b>，但 live 默认逐单审批。这条改变了整条安全链的形状。</li>
-  <li><b>它把账户当成订单上的一个字段。</b>现在「交易账户」要成为可管理、可测试、可切换、可审计的一等对象，还要在设置里有一页。</li>
+  <li><b>它把账户当成订单上的一个字段。</b>现在「交易账户」要成为可管理、可测试、可编辑、可审计的一等对象，还要在设置里有一页。</li>
   <li><b>它没有考虑 v1 后来长出来的东西</b>：<code>ctx.invest</code> 窗口管理器、<code>investEngines</code>、回测报告、截图、双语设置页。新架构要把它们接进去，而不是绕开。</li>
 </ul>
 
@@ -1442,7 +1457,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 <div class="doc-tablewrap"><table>
   <thead><tr><th>你定的</th><th>架构后果</th></tr></thead>
   <tbody>
-    <tr><td>paper、testnet、live 都要；不同 DSH 插件实现不同交易类型</td><td>执行器是<b>插件契约</b>，不是核心里的三个 <code>if</code>。核心只提供订单门、账本、journal 与执行器注册表。</td></tr>
+    <tr><td>paper、testnet、live 都要；不同 DSH 插件实现不同交易类型</td><td>执行器是<b>一套契约</b>，不是核心里的三个 <code>if</code>：核心只提供订单门、账本、journal 与执行器注册表。今天内置 <code>paper</code> / <code>binance</code> / <code>binancefutures</code>，插件化是后续工作。</td></tr>
     <tr><td>Hyperliquid、Binance 现货、Binance 永续是不同的数据 provider</td><td>数据 provider 的 id 是 <code>venue:market</code>，与执行器正交；一个插件可以同时提供行情与执行，但两个注册表分开。</td></tr>
     <tr><td>事件唤醒 agent，agent 决定是否下单；策略/触发器只产生信号</td><td>策略不碰订单；它只发 <code>Signal</code>，由准入门决定「叫不叫、怎么叫、叫几次」。</td></tr>
     <tr><td>live 默认可用；live 默认逐单审批；paper/testnet 默认自主</td><td>风控模式是<b>服务端强制 + human-only</b>，不是界面提示。<code>ctx.approval</code> 的 <code>allowed-once</code> 是 human-approval 的最后一道门；自主模式只去掉人，不去掉硬门。</td></tr>
@@ -1459,10 +1474,11 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 
 <h3>1.4 一句话的范围</h3>
 <p>
-第二版交付的是<b>「Portfolio + Run + 账户 + 全双工 + paper 闭环 + 可插拔 live」</b>：
-账户能连接、Portfolio 能组合并挂载到当前会话、Run 能创建/启动/暂停/恢复并落到可审计目录；
+第二版交付的是<b>「Strategy + Run + 账户 + 全双工 + paper 闭环 + 可插拔 live」</b>：
+账户能连接、策略能挂到当前会话、Run 能创建/启动/暂停/恢复并落到可审计目录；
 一个真实账户能读余额与持仓、能在人工批准后下单、成交能入账、未知能对账；
 策略只负责叫醒 agent，不负责下单；实盘能力由插件提供，核心不碰凭据、不碰交易所。
+投资组合（<code>portfolio</code>）不在这条清单里：它是账本切片的只读视图，不参与任何写入。
 </p>
 
 <h2 id="s2"><span class="doc-num">02</span>目标、非目标与反目标</h2>
@@ -1471,7 +1487,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 <div class="doc-tablewrap"><table>
   <thead><tr><th>#</th><th>目标</th><th>可执行的验收</th></tr></thead>
   <tbody>
-    <tr><td>G1</td><td>交易账户可连接、可测试；Portfolio 可组合、可挂载</td><td>设置页新建 paper 与 live 各一个；Portfolio 页加入两个账户并切换 active；挂载到当前会话后 agent 的 <code>portfolio.status</code> 立刻反映。</td></tr>
+    <tr><td>G1</td><td>交易账户可连接、可测试；策略可创建、可挂载；组合只读</td><td>设置页新建 paper 与 live 各一个；策略列表建一条策略并挂到当前会话后 agent 的 <code>strategy.status</code> 立刻反映；<code>GET /trading/portfolios</code> 的切片与账本一致且没有任何写入接口。</td></tr>
     <tr><td>G2</td><td>宿主侧行情事件</td><td>订阅一个标的，收到 <code>bar.close</code>；断网后状态变 <code>degraded</code>；恢复后补数并标出缺口。</td></tr>
     <tr><td>G3</td><td>事件唤醒 agent</td><td>价格穿越触发；同一 session 的 agent 被 <code>steer</code> 叫醒；摘要带 seq 指针；冷却期内不重复。</td></tr>
     <tr><td>G4</td><td>agent 下单</td><td><code>trade.place</code> 经过风控、审批、落盘、执行器；返回 <code>accepted</code> 或 <code>awaiting_approval</code>。</td></tr>
@@ -1489,12 +1505,12 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 <ul>
   <li><b>不做无人类设定、无硬上限的无人值守策略交易。</b>「完全自主交易」是 Run 的一种风控模式，
     不是无人监管：硬上限、日内亏损/回撤熔断、总闸与 live 自主的运行级确认仍在；策略/触发器仍只产生信号。</li>
-  <li><b>不做跨账户净额、统一保证金、再平衡/组合优化与税务。</b>Portfolio 只是账户的工作集，
+  <li><b>不做跨账户净额、统一保证金、再平衡/组合优化与税务。</b>组合只是账本的只读切片，
     不做资金合并；资金划转、提现仍然不做，API Key 必须关闭提现权限。</li>
   <li><b>不做无限制的自主 live。</b>live 自主必须有人类设定的硬上限、日内亏损/回撤熔断与总闸；
     没有这些配置时只能选逐单审批，不能启动自主 live。</li>
   <li><b>不做期权/期货的复杂订单</b>。v2 只承诺 market / limit（stop 可选），其余能力由执行器声明、订单门拒绝。</li>
-  <li><b>不做移动端、多 chart、网格。</b>一个工作区一份 <code>chart.json</code>、一个 active 账户。</li>
+  <li><b>不做移动端、多 chart、网格。</b>一个工作区一份 <code>chart.json</code>。</li>
   <li><b>不做完整 CLI。</b>先只读 HTTP + 可选的 OpenAPI；CLI 是独立交付物，等契约冻结。</li>
 </ul>
 
@@ -1502,7 +1518,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 <div class="doc-tablewrap"><table>
   <thead><tr><th>反目标</th><th>为什么这是失败</th></tr></thead>
   <tbody>
-    <tr><td>agent 能改自己的风控上限、风控模式、风险插件或 active 账户</td><td>它就能给自己解绑；所有「人类审批」都变成装饰。</td></tr>
+    <tr><td>agent 能改自己的风控上限、风控模式、风险插件或 Run 的执行目标</td><td>它就能给自己解绑；所有「人类审批」都变成装饰。</td></tr>
     <tr><td>超时被记成失败</td><td>订单可能已经进了交易所；错误的确定感比明确的「不知道」危险得多。</td></tr>
     <tr><td>重试产生第二笔订单</td><td>一次意图两笔委托，是这套系统里最贵的 bug。</td></tr>
     <tr><td>市场事件静默丢失</td><td>agent 没被叫醒、也没人知道为什么；复盘时无法回答「当时发生了什么」。</td></tr>
@@ -1517,12 +1533,13 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 <div class="doc-tablewrap"><table>
   <thead><tr><th>术语</th><th>一句话定义</th><th>详见</th></tr></thead>
   <tbody>
-    <tr><td><b>交易账户</b> TradingAccount</td><td><code>executor + executionMode + credentialRef + limits + risk</code> 的组合；工作区级，可多个，归属 Portfolio。</td><td><a href="#s4">04</a></td></tr>
-    <tr><td><b>Portfolio</b></td><td>一组账户的工作集，也是会话的挂载点；一个 Portfolio 一个 active 账户、一个 operator 会话。</td><td><a href="#s4">04.6</a></td></tr>
-    <tr><td><b>交易运行</b> TradingRun</td><td>一次有名字与 slug 的交易运行；目录即审计，checkpoint 可 resume，journal 是事实；运行逻辑在 workspace runtime 内。</td><td><a href="#s4">04.7</a> / <a href="#s8">08.4</a></td></tr>
-    <tr><td><b>挂载</b> attach</td><td>把 Portfolio 挂到当前 agent 会话；只决定 wake-up 发给谁与谁能操作，不等于开始交易。当前会话是 operator，其他会话是 observer。</td><td><a href="#s13">13.0</a></td></tr>
-    <tr><td><b>执行器</b> Executor</td><td>真正发单/撤单/查账户的插件；按 <code>paper | testnet | live</code> 声明模式。</td><td><a href="#s5">05</a></td></tr>
-    <tr><td><b>数据 provider</b></td><td>行情来源插件；id 形如 <code>hyperliquid:perp</code> / <code>binance:spot</code>。</td><td><a href="#s5">05</a></td></tr>
+    <tr><td><b>交易账户</b> TradingAccount</td><td><code>executor + mode + credentialRef + limits + defaultRiskMode</code> 的组合；工作区级，可多个；<b>不携带数据源，也不反向引用策略</b>。</td><td><a href="#s4">04</a></td></tr>
+    <tr><td><b>策略</b> Strategy</td><td>决策者：<code>id/slug/name/说明/标签/声明的数据源/策略级约束/挂载的会话</code>；不携带账户，不知道自己在回测还是实盘里跑。</td><td><a href="../architecture/18-domain-relations.md">18</a></td></tr>
+    <tr><td><b>投资组合</b> Portfolio</td><td><b>派生视图</b>：由 <code>fill</code> + 持仓 + 价格按 <code>account</code> / <code>strategy</code> 切片算出来的持仓与盈亏；没有文件、没有 CRUD、不能下单。</td><td><a href="../architecture/18-domain-relations.md">18</a></td></tr>
+    <tr><td><b>交易运行</b> TradingRun</td><td>一次有名字与 slug 的尝试：把「策略 + 执行目标（回测无账户）+ 数据 + 风控快照」绑在一起；目录即审计，checkpoint 可 resume，journal 是事实；运行逻辑在 workspace runtime 内。</td><td><a href="#s4">04.7</a> / <a href="#s8">08.4</a></td></tr>
+    <tr><td><b>挂载</b> attach</td><td>把<b>策略</b>挂到当前 agent 会话；只决定 wake-up 发给谁、以及哪个会话能操作这个 Run，不等于开始交易。当前会话是 operator，其他会话是 observer。</td><td><a href="#s13">13.0</a></td></tr>
+    <tr><td><b>执行器</b> Executor</td><td>真正发单/撤单/查账户的适配器；声明自己支持 <code>paper | testnet | live</code> 的哪几种。今天内置 <code>paper</code>、<code>binance</code>、<code>binancefutures</code>。</td><td><a href="#s5">05</a></td></tr>
+    <tr><td><b>数据 provider</b></td><td>行情来源。设计里的 id 形如 <code>hyperliquid:perp</code> / <code>binance:spot</code>；今天内置源的 id 是扁平的 <code>binance</code> / <code>binancefutures</code> / <code>coinbase</code> / <code>hyperliquid</code>（两套 id 的合一是 17 的工作）。</td><td><a href="#s5">05</a></td></tr>
     <tr><td><b>执行模式</b> execution mode</td><td><code>paper</code>（纸面演练 / 本地撮合）· <code>testnet</code>（交易所模拟环境）· <code>live</code>（真钱）。</td><td><a href="#s4">04</a></td></tr>
     <tr><td><b>风控模式</b> risk mode</td><td><code>autonomous</code>（自主交易：限额内不逐单问人）· <code>human-approval</code>（逐单审批：每单在宿主对话框确认）。</td><td><a href="#s10">10.9</a></td></tr>
     <tr><td><b>风控策略</b> RiskPolicy</td><td>插件注册的判定单元，返回 <code>allow | deny | ask</code>；只能收紧，不能放宽核心硬上限。</td><td><a href="#s10">10.9</a></td></tr>
@@ -1541,15 +1558,15 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 <div class="doc-tablewrap"><table>
   <thead><tr><th>#</th><th>不变量</th><th>破了会怎样</th></tr></thead>
   <tbody>
-    <tr><td>I1a</td><td><b>一个工作区一个交易运行时</b>（进程内单例，按 canonical path 缓存）：账户/Portfolio/Run 注册表、风控链与审批、执行器与凭据、Run 循环、journal 写者、人机面。</td><td>两个运行时各起一套 Run，账户与 active 状态分叉。</td></tr>
+    <tr><td>I1a</td><td><b>一个工作区一个交易运行时</b>（进程内单例，按 canonical path 缓存）：账户/策略/Run 注册表、风控链与审批、执行器与凭据、Run 循环、journal 写者、人机面。</td><td>两个运行时各起一套 Run，账户与策略状态分叉。</td></tr>
     <tr><td>I1b</td><td><b>每份 Run journal 一个写者</b>：就是该工作区的交易运行时。没有子进程、没有第二个写者；同一工作区开两个宿主进程不受支持。</td><td>两个宿主进程并发写 checkpoint，账本分叉。</td></tr>
-    <tr><td>I2</td><td><b>一个 Portfolio 一个 active 账户；一个账户最多一个未结束 Run</b>；agent 只能对已挂载 Portfolio 的 active 账户、在 running Run 里下单。</td><td>agent 把 paper 的意图发到 live 账户，或同一账户被两段 Run 同时交易。</td></tr>
+    <tr><td>I2</td><td><b>一个账户最多一个未结束 Run</b>；agent 只能在 running 的 Run 上、对它自己的执行账户下单（<code>trade.place</code> 必须带 <code>runId</code>）。</td><td>agent 把 paper 的意图发到 live 账户，或同一账户被两段 Run 同时交易。</td></tr>
     <tr><td>I3</td><td><b>订单先落盘再发单</b>：intent（以及 cancel）的 <code>journal.append</code> resolve 早于 <code>exec.place</code> / <code>exec.cancel</code>；屏障 = 一次已完成的 append resolve；同进程内直接完成。</td><td>崩溃后不知道发过什么，无法对账。</td></tr>
     <tr><td>I4</td><td><b><code>clientOrderId</code> 是幂等键</b>；重试复用同一个键；重复提交是 no-op。</td><td>一次意图两笔委托。</td></tr>
     <tr><td>I5</td><td><b>未知不是失败</b>：超时/断链进 <code>unknown</code>，先查后决定。</td><td>把「可能已成交」当成「没发出去」。</td></tr>
     <tr><td>I6</td><td><b>账本是派生物</b>：任何持仓都能从 Run 的 transactions 重建；<code>result.json</code> 只是快照。</td><td>UI 显示一个无法解释的持仓。</td></tr>
     <tr><td>I7</td><td><b>凭据值不进核心</b>：核心只存引用名，执行器每次操作解析一次。</td><td>密钥进入配置、日志、提示词。</td></tr>
-    <tr><td>I8</td><td><b>人类专属动作 agent 调不到</b>：账户配置、上限、风控模式/预设、风险插件启用、总闸复位、批准/拒绝。</td><td>agent 给自己解绑。</td></tr>
+    <tr><td>I8</td><td><b>没有人类专属动作</b>：账户、策略、上限、风控模式、挂载、总闸、resume 全部是 agent 可调动作。唯一不由 agent 决定的是<b>风控要求的那次审批结论</b> —— 它只能来自宿主审批服务（<code>ctx.approval</code>），动作参数里没有 <code>approval</code> 字段。</td><td>把「agent 自批」当成「有人看着」，或反过来把 agent 能干的活堆给人。</td></tr>
     <tr><td>I9</td><td><b>所有注入只走一道准入门</b>；所有订单只走<b>一条逻辑订单门</b>：<code>gate.evaluate</code> + 一次 intent 落盘；<code>exec.place</code> 只接受 <code>clientOrderId</code> 已落盘证明的请求。</td><td>出现第二条能发单的路径，限流、审批、审计各写一遍。</td></tr>
     <tr><td>I10</td><td><b>没有静默缺口</b>：行情缺口、事件丢弃、审批过期都必须留下带原因的记录。</td><td>复盘时只能猜。</td></tr>
     <tr><td>I11</td><td><b>Run 是恢复/绩效/审计的单位</b>；<code>checkpoint.json</code> 只放 resume 元信息，不是状态快照。</td><td>checkpoint 与 journal 打架，resume 时不知道信谁。</td></tr>
@@ -1563,8 +1580,9 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 
 <p>
 第一版没有「账户」这个概念，只有「工作区」。第二版把它补上，而且刻意做成<b>一等对象</b>：
-它有自己的 id、状态、上限、默认风控模式、凭据引用与生命周期；它能在设置页里被创建、测试、删除；所属组合与 active 在 Portfolio 页决定；
-它能被 agent 读到，但不能被 agent 改写。
+它有自己的 id、状态、上限、默认风控模式、凭据引用与生命周期；它能在设置页里被创建、测试、删除；
+它能被 agent 读到，但不能被 agent 改写。<b>它不携带数据源，也不反向引用策略</b>：数据源归数据平面，
+账户归执行平面；「这笔钱在做什么策略」只能从 Run 读出来（<a href="../architecture/18-domain-relations.md">18 §3</a>）。
 </p>
 
 <figure class="doc-figure">
@@ -1599,8 +1617,8 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 
         <!-- Connection paths (before components for correct z-order) -->
         <path data-edge-from="data" data-edge-to="account" data-edge-label="行情订阅" data-edge-key="0" data-edge-id="data-account" data-composition-points="220,220;290,220;290,275;360,275" d="M 220 220 L 282 220 Q 290 220 290 228 L 290 267 Q 290 275 298 275 L 360 275" class="a-dashed" stroke-width="1.5" marker-end="url(#f2-arrowhead-dashed)"/>
-        <path data-edge-from="account" data-edge-to="exec" data-edge-label="place / cancel" data-edge-key="1" data-edge-id="account-exec" data-composition-points="640,275;705,275;705,230;770,230" d="M 640 275 L 697 275 Q 705 275 705 267 L 705 238 Q 705 230 713 230 L 770 230" class="a-emphasis" stroke-width="1.8" marker-end="url(#f2-arrowhead-emphasis)"/>
-        <path data-edge-from="settings" data-edge-to="account" data-edge-label="创建 / 编辑 / 切换" data-edge-key="2" data-edge-id="settings-account" data-composition-points="500,96;500,180" d="M 500 96 L 500 180" class="a-security" stroke-width="1.5" marker-end="url(#f2-arrowhead-security)"/>
+        <path data-edge-from="account" data-edge-to="exec" data-edge-label="place / cancel" data-edge-key="1" data-edge-id="account-exec" data-composition-points="640,275;705,275;705,230;750,230" d="M 640 275 L 697 275 Q 705 275 705 267 L 705 238 Q 705 230 713 230 L 750 230" class="a-emphasis" stroke-width="1.8" marker-end="url(#f2-arrowhead-emphasis)"/>
+        <path data-edge-from="settings" data-edge-to="account" data-edge-label="创建 / 编辑 / 测试" data-edge-key="2" data-edge-id="settings-account" data-composition-points="500,96;500,180" d="M 500 96 L 500 180" class="a-security" stroke-width="1.5" marker-end="url(#f2-arrowhead-security)"/>
         <path data-edge-from="account" data-edge-to="gate" data-edge-label="OrderIntent" data-edge-key="3" data-edge-id="account-gate" data-composition-points="500,370;500,470" d="M 500 370 L 500 470" class="a-emphasis" stroke-width="1.8" marker-end="url(#f2-arrowhead-emphasis)"/>
         <path data-edge-from="account" data-edge-to="creds" data-edge-label="credentialRef（名字）" data-edge-key="4" data-edge-id="account-creds" data-composition-points="360,275;300,275;300,658;220,658" d="M 360 275 L 308 275 Q 300 275 300 283 L 300 650 Q 300 658 292 658 L 220 658" class="a-security" stroke-width="1.5" marker-end="url(#f2-arrowhead-security)"/>
         <path data-edge-from="gate" data-edge-to="journal" data-edge-label="先落盘" data-edge-key="5" data-edge-id="gate-journal" data-composition-points="640,508;700,508;700,638;770,638" d="M 640 508 L 692 508 Q 700 508 700 516 L 700 630 Q 700 638 708 638 L 770 638" class="a-security" stroke-width="1.5" marker-end="url(#f2-arrowhead-security)"/>
@@ -1619,20 +1637,20 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
         <text data-detail="fine" x="125" y="262" class="t-cloud" font-size="7" text-anchor="middle">venue + market</text>
         </g>
 
-        <g id="f2-node-exec" data-node-id="exec" data-node-label="执行器插件" aria-label="聚焦执行器插件，paper · Hyperliquid · Binance, Host 进程 · 每工作区一个交易运行时" data-node-kind="cloud" data-node-sublabel="paper · Hyperliquid · Binance" data-node-tag="mode 由插件声明" data-node-context="Host 进程 · 每工作区一个交易运行时">
-          <title>执行器插件 · paper · Hyperliquid · Binance · Host 进程 · 每工作区一个交易运行时 · mode 由插件声明</title>
-          <rect x="770" y="150" width="200" height="160" rx="6" class="c-mask"/>
-          <rect x="770" y="150" width="200" height="160" rx="6" class="c-cloud" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(776 156) scale(0.6875)">
+        <g id="f2-node-exec" data-node-id="exec" data-node-label="执行器" aria-label="聚焦执行器，paper · binance · binancefutures, Host 进程 · 每工作区一个交易运行时" data-node-kind="cloud" data-node-sublabel="paper · binance · binancefutures" data-node-tag="mode 由执行器声明" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>执行器 · paper · binance · binancefutures · Host 进程 · 每工作区一个交易运行时 · mode 由执行器声明</title>
+          <rect x="750" y="150" width="240" height="160" rx="6" class="c-mask"/>
+          <rect x="750" y="150" width="240" height="160" rx="6" class="c-cloud" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(756 156) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="870" y="228" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器插件</text>
-        <text data-detail="context" x="870" y="244" class="t-muted" font-size="9" text-anchor="middle">paper · Hyperliquid · Binance</text>
-        <text data-detail="fine" x="870" y="302" class="t-cloud" font-size="7" text-anchor="middle">mode 由插件声明</text>
+          <text data-node-label="" data-detail-anchor="" x="870" y="228" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器</text>
+        <text data-detail="context" x="870" y="244" class="t-muted" font-size="7.5" text-anchor="middle">paper · binance · binancefutures</text>
+        <text data-detail="fine" x="870" y="302" class="t-cloud" font-size="7" text-anchor="middle">mode 由执行器声明</text>
         </g>
 
-        <g id="f2-node-account" data-node-id="account" data-node-label="交易账户 TradingAccount" aria-label="聚焦交易账户 TradingAccount，executionMode · executor · credentialRef · limits · risk, Host 进程 · 每工作区一个交易运行时" data-node-kind="security" data-node-sublabel="executionMode · executor · credentialRef · limits · risk" data-node-tag="每工作区 N 个，1 个 active" data-node-context="Host 进程 · 每工作区一个交易运行时">
-          <title>交易账户 TradingAccount · executionMode · executor · credentialRef · limits · risk · Host 进程 · 每工作区一个交易运行时 · 每工作区 N 个，1 个 active</title>
+        <g id="f2-node-account" data-node-id="account" data-node-label="交易账户 TradingAccount" aria-label="聚焦交易账户 TradingAccount，mode · executor · credentialRef · limits · risk, Host 进程 · 每工作区一个交易运行时" data-node-kind="security" data-node-sublabel="mode · executor · credentialRef · limits · risk" data-node-tag="每工作区 N 个" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>交易账户 TradingAccount · mode · executor · credentialRef · limits · risk · Host 进程 · 每工作区一个交易运行时 · 每工作区 N 个</title>
           <rect x="360" y="180" width="280" height="190" rx="6" class="c-mask"/>
           <rect x="360" y="180" width="280" height="190" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(366 186) scale(0.6875)">
@@ -1640,12 +1658,12 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="500" y="273" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">交易账户 TradingAccount</text>
-        <text data-detail="context" x="500" y="289" class="t-muted" font-size="8.8" text-anchor="middle">executionMode · executor · credentialRef · limits · risk</text>
-        <text data-detail="fine" x="500" y="362" class="t-security" font-size="7" text-anchor="middle">每工作区 N 个，1 个 active</text>
+        <text data-detail="context" x="500" y="289" class="t-muted" font-size="8.8" text-anchor="middle">mode · executor · credentialRef · limits · risk</text>
+        <text data-detail="fine" x="500" y="362" class="t-security" font-size="7" text-anchor="middle">每工作区 N 个</text>
         </g>
 
-        <g id="f2-node-settings" data-node-id="settings" data-node-label="设置 · 交易账户页" aria-label="聚焦设置 · 交易账户页，创建 / 编辑 / 测试 / 切换 active, 架构组件" data-node-kind="frontend" data-node-sublabel="创建 / 编辑 / 测试 / 切换 active" data-node-tag="人类专属" data-node-context="架构组件">
-          <title>设置 · 交易账户页 · 创建 / 编辑 / 测试 / 切换 active · 架构组件 · 人类专属</title>
+        <g id="f2-node-settings" data-node-id="settings" data-node-label="设置 · 交易账户页" aria-label="聚焦设置 · 交易账户页，创建 / 编辑 / 测试, 架构组件" data-node-kind="frontend" data-node-sublabel="创建 / 编辑 / 测试" data-node-tag="人类专属" data-node-context="架构组件">
+          <title>设置 · 交易账户页 · 创建 / 编辑 / 测试 · 架构组件 · 人类专属</title>
           <rect x="380" y="20" width="240" height="76" rx="6" class="c-mask"/>
           <rect x="380" y="20" width="240" height="76" rx="6" class="c-frontend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(386 26) scale(0.6875)">
@@ -1655,7 +1673,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="500" y="56" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">设置 · 交易账户页</text>
-        <text data-detail="context" x="500" y="72" class="t-muted" font-size="9" text-anchor="middle">创建 / 编辑 / 测试 / 切换 active</text>
+        <text data-detail="context" x="500" y="72" class="t-muted" font-size="9" text-anchor="middle">创建 / 编辑 / 测试</text>
         <text data-detail="fine" x="500" y="88" class="t-frontend" font-size="7" text-anchor="middle">人类专属</text>
         </g>
 
@@ -1704,9 +1722,9 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
           <rect x="666.4" y="245" width="77.2" height="14" rx="3" class="c-mask"/>
           <text x="705" y="255" class="t-backend" font-size="8" text-anchor="middle">place / cancel</text>
         </g>
-        <g data-detail="context" data-edge-from="settings" data-edge-to="account" data-edge-label="创建 / 编辑 / 切换" data-edge-key="2" data-edge-id="settings-account">
+        <g data-detail="context" data-edge-from="settings" data-edge-to="account" data-edge-label="创建 / 编辑 / 测试" data-edge-key="2" data-edge-id="settings-account">
           <rect x="471.8" y="130" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="520" y="140" class="t-security" font-size="8" text-anchor="middle">创建 / 编辑 / 切换</text>
+          <text x="520" y="140" class="t-security" font-size="8" text-anchor="middle">创建 / 编辑 / 测试</text>
         </g>
         <g data-detail="context" data-edge-from="account" data-edge-to="gate" data-edge-label="OrderIntent" data-edge-key="3" data-edge-id="account-gate">
           <rect x="488.6" y="410" width="62.8" height="14" rx="3" class="c-mask"/>
@@ -1735,7 +1753,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
 
       </svg>
   </div>
-  <figcaption>图 1：交易账户是数据源、执行器、模式、凭据引用与风控的组合；Portfolio/Run 是它的外层（§04.6/4.7），图中略去。</figcaption>
+  <figcaption>图 1：交易账户是执行器、模式、凭据引用、上限与默认风控模式的组合；它不携带数据源，也不引用策略。Strategy/Run 在它之外（§04.6/4.7），图中略去。</figcaption>
 </figure>
 
 <h3>4.1 形状</h3>
@@ -1743,12 +1761,11 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
   <span class="c">/** 工作区内稳定 id，建议 acct_&lt;slug&gt;_&lt;4&gt;。 */</span>
   id: <span class="k">string</span>
   label: <span class="k">string</span>
-  <span class="c">/** 执行器插件 id；它决定支持哪些 mode。 */</span>
+  <span class="c">/** 执行器 id；它决定支持哪些 mode。 */</span>
   executorId: <span class="k">string</span>
   <span class="c">/** 执行模式：paper | testnet | live。live 默认逐单审批。 */</span>
   mode: <span class="s">'paper'</span> | <span class="s">'testnet'</span> | <span class="s">'live'</span>
-  <span class="c">/** 默认行情源；与执行器无关，可以看 A 的图、用 B 下单。 */</span>
-  dataProviderId?: <span class="k">string</span>
+  <span class="c">/** 没有数据源字段：数据源归数据平面，账户不携带它（18 §4.2）。 */</span>
   <span class="c">/** 只存引用名，永不存值。testnet 与 live 可以各用一个引用。 */</span>
   credentialRef?: {
     testnet?: <span class="k">string</span>
@@ -1760,8 +1777,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
   defaultRiskMode: <span class="s">'autonomous'</span> | <span class="s">'human-approval'</span>
   <span class="c">/** 额外启用的插件策略；core:limits 永远在链上。 */</span>
   riskPolicyIds?: <span class="k">string</span>[]
-  <span class="c">/** 所属 Portfolio；一个账户最多属于一个 Portfolio。 */</span>
-  portfolioId?: <span class="k">string</span>
+  <span class="c">/** 没有 portfolioId / 策略引用：账户不知道策略，也不被策略拥有。 */</span>
   createdAt: <span class="k">number</span>
   updatedAt: <span class="k">number</span>
 }
@@ -1780,27 +1796,33 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
   maxSlippageBps: <span class="k">number</span>          <span class="c">// 预估滑点上限；超了不发</span>
 }
 
-<span class="k">interface</span> <span class="t">Portfolio</span> {
+<span class="k">interface</span> <span class="t">Strategy</span> {
   id: <span class="k">string</span>
   <span class="c">/** 文件夹名：小写、短横线、稳定；见 §04.6。 */</span>
   slug: <span class="k">string</span>
   name: <span class="k">string</span>              <span class="c">// 人类可读</span>
-  accountIds: <span class="k">string</span>[]     <span class="c">// 一个账户最多属于一个 Portfolio</span>
-  activeAccountId?: <span class="k">string</span> <span class="c">// 每个 Portfolio 一个 active</span>
-  activeRunId?: <span class="k">string</span>      <span class="c">// 当前正在跑/暂停的 Run</span>
-  attachedSessionId?: <span class="k">string</span> <span class="c">// 当前 operator session；其他会话只读</span>
+  <span class="c">/** 声明消费哪些数据源；不携带账户。 */</span>
+  sourceIds?: <span class="k">string</span>[]
+  <span class="c">/** 策略级约束：只能收紧账户限额，不能放宽；交集为空则不许建 Run。 */</span>
+  riskLimits?: <span class="t">RiskLimits</span>
+  <span class="c">/** 挂到哪个会话：只决定 wake-up 发给谁、哪个会话能操作这个 Run。 */</span>
+  attachedSessionId?: <span class="k">string</span>
   createdAt: <span class="k">number</span>
   updatedAt: <span class="k">number</span>
 }
 
+<span class="c">/** 投资组合不是实体：由 fill + 持仓 + 价格派生，按 account / strategy 切片；没有文件、不可写、不能下单。 */</span>
+
 <span class="k">interface</span> <span class="t">TradingRun</span> {
   id: <span class="k">string</span>
-  <span class="c">/** 文件夹名：&lt;portfolio-slug&gt;/&lt;run-slug&gt;；创建后不可改。 */</span>
+  <span class="c">/** 文件夹名：&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;；创建后不可改。 */</span>
   slug: <span class="k">string</span>
   name: <span class="k">string</span>              <span class="c">// 人类可读，例如「BTC 突破 · 10月18日」</span>
-  portfolioId: <span class="k">string</span>
-  accountId: <span class="k">string</span>
-  mode: <span class="s">'paper'</span> | <span class="s">'testnet'</span> | <span class="s">'live'</span>
+  strategyId: <span class="k">string</span>
+  <span class="c">/** 执行目标是 tagged union：回测没有账户。 */</span>
+  execution:
+    | { kind: <span class="s">'backtest'</span>; initialCash: <span class="k">number</span>; engineId?: <span class="k">string</span> }
+    | { kind: <span class="s">'paper'</span> | <span class="s">'testnet'</span> | <span class="s">'live'</span>; accountId: <span class="k">string</span> }
   <span class="c">/** 创建它的 operator session；可被人显式改绑。 */</span>
   sessionId: <span class="k">string</span>
   status: <span class="s">'created'</span> | <span class="s">'running'</span> | <span class="s">'paused'</span> | <span class="s">'stopped'</span> | <span class="s">'interrupted'</span>
@@ -1851,37 +1873,40 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
   </tbody>
 </table></div>
 
-<h3>4.4 一个工作区，多个 Portfolio，每个 Portfolio 一个 active 账户</h3>
+<h3>4.4 一个工作区多个账户；「在做什么交易」由策略与 Run 回答</h3>
 <p>
 账户是<b>工作区级</b>的，不是会话级：同一个项目下，paper 账户与 live 账户可以并存。
-但「agent 现在该操作哪个账户」不是账户自己的属性，而是 <b>Portfolio</b> 的属性：
-Portfolio 是一组账户的工作集，也是<b>会话的挂载点</b>；每个 Portfolio 有一个 active 账户，
-agent 只能对「当前会话挂载的 Portfolio」的 active 账户下单。
+但「agent 现在在做什么交易」既不是账户的属性，也不是组合的属性 —— 它由<b>一次 Run</b>回答：
+Run 绑定一个策略与一个执行目标（对实盘类是一个账户）。agent 下单必须带 <code>runId</code>，
+所以系统里不存在「当前账户」这种隐式状态。
 </p>
 
-<p class="doc-note"><b>文件树（节选）：</b>只列与账户/Portfolio/Run 有关的文件；完整树见 §B.1。</p>
+<p class="doc-note"><b>文件树（节选）：</b>只列与账户/策略/Run 有关的文件；完整树见 §B.1。</p>
 <div class="doc-tree">
 <b>&lt;workspace&gt;/.dsh-invest/</b>
 ├─ chart.json                 <i>人机共享的画布状态（v1）</i>
-├─ accounts.json              <i>账户 + 执行模式 + 上限 + 风控模式；无秘密</i>
-├─ portfolios.json            <i>Portfolio + active 账户 + 挂载的会话</i>
-├─ audit.jsonl                <i>工作区级审计：账户/Portfolio/Run 生命周期</i>
-└─ runs/&lt;portfolio-slug&gt;/&lt;run-slug&gt;/   <i>一次交易运行的全部事实（§B.1）</i>
+├─ accounts.json              <i>账户 + 执行模式 + 上限 + 风控模式；无秘密、无策略引用</i>
+├─ strategies.json            <i>策略集合（CAS）；不含账户</i>
+├─ allocations.json           <i>归因表（整表 CAS 替换）</i>
+├─ audit.jsonl                <i>工作区级审计：账户/策略/Run 生命周期</i>
+└─ strategies/&lt;strategy-slug&gt;/
+   ├─ strategy.md             <i>策略正文（人/AI 可编辑）</i>
+   └─ runs/&lt;run-slug&gt;/       <i>一次交易运行的全部事实（§B.1）</i>
 </div>
 
 <div class="doc-flow">
-  <div class="doc-flow-step"><b>会话 A</b><em>operator</em>挂载主组合</div>
-  <div class="doc-flow-step"><b>主组合</b><em>Portfolio</em>active = paper 账户</div>
-  <div class="doc-flow-step"><b>paper 账户</b><em>active</em>当前 Run 的账户</div>
-  <div class="doc-flow-step"><b>active Run</b><em>running</em>挂单/持仓/绩效</div>
+  <div class="doc-flow-step"><b>会话 A</b><em>operator</em>挂载策略</div>
+  <div class="doc-flow-step"><b>策略</b><em>Strategy</em>声明数据源与内层约束</div>
+  <div class="doc-flow-step"><b>Run</b><em>execution</em>绑策略 + 账户（或回测）</div>
+  <div class="doc-flow-step"><b>账本</b><em>book</em>fill → 持仓 → 组合视图</div>
 </div>
-<p class="doc-note">会话 B 挂载同一个 Portfolio 时是 <b>observer</b>：能读、不能下单；后挂载者接管 operator。<br>
-账户示例：paper 属于主组合且 active；live 也属于主组合，当前非 active（不是「未连接 Portfolio」）。</p>
+<p class="doc-note">会话 B 挂同一个策略时是 <b>observer</b>：能读、不能下单；后挂载者接管 operator。<br>
+账户示例：paper 与 live 都在 <code>accounts.json</code> 里，彼此不知道对方；它们不属于任何策略，也不属于任何组合。</p>
 
 <div class="doc-note">
-  <b>为什么账户不挂在会话上。</b>会话是「一次对话」，账户是「一笔钱」，Run 是「一段交易」；
+  <b>为什么账户既不挂在会话上，也不挂在策略上。</b>会话是「一次对话」，账户是「一笔钱」，Run 是「一次尝试」；
   对话结束、页面关闭、agent 重启，账户、挂单与 Run 都应该还在。会话只决定<b>谁在操作</b>
-  这个 Portfolio（operator session），不决定账户是否存在，也不决定 Run 是否继续。
+  （operator session），不决定账户是否存在，也不决定 Run 是否继续。
 </div>
 
 <h3>4.5 账户状态是探出来的，不是猜的</h3>
@@ -1905,29 +1930,29 @@ agent 只能对「当前会话挂载的 Portfolio」的 active 账户下单。
   读不到时明确警告。核心没有提现动作，执行器也不暴露提现方法 —— 这条不是配置建议，是能力边界。
 </div>
 
-<h3>4.6 Portfolio：账户的组合与会话的挂载点</h3>
+<h3>4.6 Strategy：决策者与会话的挂载点</h3>
 <p>
-Portfolio 解决的是一个具体的错位：账户有连接与权限，但「我现在在做哪一组交易」是另一件事。
-一个用户可能同时有「主组合（paper + live 对冲）」与「实验组合（只有 paper）」；
-agent 需要知道当前会话属于哪一组，而不是在十几个账户里猜。
+「我现在在做哪一组交易」这个问题的答案不是组合，而是<b>策略</b>：账户有连接与权限，但「用哪套规则、
+看哪些数据、在哪个会话被叫醒」是策略的事。策略<b>不携带账户</b> —— 同一套规则今天可以在 paper 账户上跑，
+明天在 live 账户上跑，而策略本身不变。
 </p>
 
 <div class="doc-tablewrap"><table>
   <thead><tr><th>规则</th><th>含义</th><th>谁来改</th></tr></thead>
   <tbody>
-    <tr><td>一个工作区 N 个 Portfolio</td><td>按用途分组；每个 Portfolio 有自己的名字与 slug</td><td>人</td></tr>
-    <tr><td>一个 Portfolio N 个账户</td><td>账户在设置页创建；Portfolio 只<b>连接</b>已有账户</td><td>人</td></tr>
-    <tr><td>一个账户最多属于一个 Portfolio</td><td>避免同一账户被两个工作集同时交易；移动要先 detach</td><td>人</td></tr>
-    <tr><td>一个 Portfolio 一个 active 账户</td><td>agent 的 <code>account.*</code> / <code>trade.*</code> 默认用它</td><td>人</td></tr>
-    <tr><td>一个 Portfolio 一个 operator 会话</td><td>wake-up 只发给这个会话；其他会话 observer 只读</td><td>人</td></tr>
+    <tr><td>一个工作区 N 个策略</td><td>按用途区分；每个策略有自己的名字与 slug</td><td>人 / agent</td></tr>
+    <tr><td>一个策略 N 个 Run</td><td>Run 自己带执行目标；策略不做账户绑定</td><td>人 / agent</td></tr>
+    <tr><td>策略只声明消费哪些数据源</td><td>数据源归数据平面；账户不写数据源</td><td>人 / agent</td></tr>
+    <tr><td>一个策略一个挂载会话</td><td>wake-up 只发给这个会话；其他会话 observer 只读</td><td>人</td></tr>
+    <tr><td>策略级约束只能收紧</td><td>与账户限额合成取 min / 交集；交集为空则不许建 Run（18 §4.4）</td><td>人</td></tr>
     <tr><td>挂载不等于开始交易</td><td>挂载只决定 wake-up 与操作权；要交易还要创建并启动 Run</td><td>—</td></tr>
   </tbody>
 </table></div>
 
 <p>
-Portfolio 页（§13.0）负责「组合、加入账户、挂载到当前会话、创建 Run」；
+策略列表页（§13.0）负责「创建策略、打开正文、挂到当前会话、看它的 Run」；
 设置页（§12）只负责「创建账户、凭据引用、风控上限、默认风控模式」。
-两个页面分工明确：设置页管<b>连接</b>，Portfolio 页管<b>工作集</b>。
+组合视图（§13.2）是只读的账本切片，不承担任何「工作集」职责。
 </p>
 
 <h3>4.7 Run：一次可恢复的交易运行</h3>
@@ -1949,15 +1974,15 @@ checkpoint 只放 resume 元信息，append-only journal 放事实，result.json
 </table></div>
 
 <div class="doc-key">
-  <b>下单的前置条件：</b><code>trade.place</code> 必须带一个 <code>runId</code>，或者落到当前 Portfolio 的
-  active Run；Run 状态必须是 <code>running</code>。没有 Run 就回 <code>run-required</code>；
-  Run 不是 running 就回 <code>run-not-running</code>。这条把「agent 开始交易前要创建运行」变成
-  服务端强制，而不是一句约定。
+  <b>下单的前置条件：</b><code>trade.place</code> 必须带一个 <code>runId</code>；Run 状态必须是 <code>running</code>，
+  调用方会话必须是这个 Run 的 operator，且它的策略已经挂到该会话。没有 <code>runId</code> 回 <code>run-required</code>；
+  Run 不是 running 回 <code>run-not-running</code>；策略没挂上回 <code>strategy-unattached</code>。
+  这条把「agent 开始交易前要创建运行」变成服务端强制，而不是一句约定。
 </div>
 
 <ul>
   <li><b>一个账户同一时刻最多一个未结束的 Run</b>（created/running/paused/interrupted）。</li>
-  <li><b>Run 属于 Portfolio + Account</b>；它不拥有账户，也不改变账户的风控上限；但创建时<b>冻结</b>风控模式、策略 id/version 与上限快照。</li>
+  <li><b>Run 属于 Strategy + 执行目标</b>（实盘类才是 Account，回测是 <code>initialCash</code>）；它不拥有账户，也不改变账户的风控上限；但创建时<b>冻结</b>风控模式、策略 id/version 与<b>合成后</b>的上限快照。</li>
   <li><b>风控模式在创建时固定</b>：<code>autonomous</code> 或 <code>human-approval</code>；中途改模式 = 新 Run，否则绩效不可比。</li>
   <li><b>Run 在 workspace runtime 内同进程运行</b>，不引入 <code>ctx.jobs</code> 或子进程；关浏览器不停止，宿主退出则中断。</li>
   <li><b>Run 的 slug 创建后不可改</b>；名字可以改（只改 checkpoint 与 UI，不改目录）。</li>
@@ -1968,16 +1993,16 @@ checkpoint 只放 resume 元信息，append-only journal 放事实，result.json
 </ul>
 
 <div class="doc-flow">
-  <div class="doc-flow-step"><b>1 选组合</b><em>Portfolio 页</em>选 Portfolio 与它的 active 账户</div>
+  <div class="doc-flow-step"><b>1 选策略</b><em>策略列表页</em>选策略与执行账户（回测则填初始资金）</div>
   <div class="doc-flow-step"><b>2 填名字</b><em>人 / agent</em>人类可读 name + 文件夹 slug</div>
-  <div class="doc-flow-step"><b>3 定参数</b><em>人</em>数据 provider、起始权益、<b>风控模式</b></div>
+  <div class="doc-flow-step"><b>3 定参数</b><em>人</em>数据 provider、<b>风控模式</b>（回测另有初始资金）</div>
   <div class="doc-flow-step"><b>4 建目录</b><em>runtime</em>FileStore 建 checkpoint/README/空 journal</div>
   <div class="doc-flow-step"><b>5 启动</b><em>人 / agent</em>runtime 开始循环；live 自主先一次审批</div>
 </div>
 
 <p>
 <code>slug</code> 的规则：小写字母/数字/短横线，<code>[a-z0-9][a-z0-9-]{2,48}</code>，不能含
-<code>/</code>、<code>.</code>、空格；同一个 Portfolio 下重复即 <code>slug-taken</code>。
+<code>/</code>、<code>.</code>、空格；同一个策略下重复即 <code>slug-taken</code>。
 <code>name</code> 可以随时改；<code>slug</code> 创建后不可改，因为它是目录名与审计引用。
 </p>
 
@@ -1990,8 +2015,8 @@ Run 的目录、每个文件的职责、checkpoint 的字段、resume 的顺序�
 
 <p>
 第一版把「数据路径」与「执行侧」混在一起讲；第二版必须把它们拆开。
-<b>你在哪里看行情</b>和<b>你在哪里下单</b>是两件事：可以看 Binance 永续的图，用 Hyperliquid 的账户下单；
-也可以看 Hyperliquid 的图，用 paper 账户演练。把它们绑死，会让「换数据源」变成「换交易所」。
+<b>你在哪里看行情</b>和<b>你在哪里下单</b>是两件事：可以看 Binance 的图，用 paper 账户演练；
+也可以看 Hyperliquid 的图，用 <code>binance</code> 执行器下单。把它们绑死，会让「换数据源」变成「换交易所」。
 </p>
 
 <h3>5.1 两条正交轴</h3>
@@ -1999,13 +2024,14 @@ Run 的目录、每个文件的职责、checkpoint 的字段、resume 的顺序�
   <thead><tr><th>轴</th><th>取值</th><th>注册表</th><th>例子</th></tr></thead>
   <tbody>
     <tr><td><b>行情来源</b></td><td><code>venue:market</code></td><td><code>investMarketData</code></td><td><code>hyperliquid:perp</code> · <code>binance:spot</code> · <code>binance:perp</code></td></tr>
-    <tr><td><b>执行场所</b></td><td><code>executorId × mode</code></td><td><code>investExecutors</code></td><td><code>paper</code> · <code>hyperliquid</code> · <code>binance-spot</code> · <code>binance-perp</code></td></tr>
+    <tr><td><b>执行场所</b></td><td><code>executorId × mode</code></td><td><code>investExecutors</code></td><td><code>paper</code>（本地）· <code>binance</code>（现货 testnet/live）· <code>binancefutures</code>（永续 testnet/live）</td></tr>
   </tbody>
 </table></div>
 
 <p>
-一个插件可以同时注册两边（例如 <code>dsh-invest-hyperliquid</code> 既提供 <code>hyperliquid:perp</code> 行情，
-也提供 <code>hyperliquid</code> 执行器），但两个注册表分开：卸载行情不会卸掉执行能力，反之亦然。
+两边的例子不是「同一家公司」的同义词：<code>hyperliquid</code> 今天只有行情，没有执行器；执行器是 Binance。
+一个插件可以同时注册两边，但两个注册表分开：卸载行情不会卸掉执行能力，反之亦然。
+今天这两边都还在核心内（<code>host/feed/venues.ts</code>、<code>host/trading/binance*.ts</code>），插件化是后话。
 </p>
 
 <h3>5.2 行情 provider 的契约</h3>
@@ -2061,9 +2087,10 @@ Run 的目录、每个文件的职责、checkpoint 的字段、resume 的顺序�
 <p>
 <code>BTCUSDT</code> 在 Binance 现货、Binance 永续、Hyperliquid 上是三个不同的挂牌。
 第二版沿用第一版的 <code>Instrument</code> / <code>Listing</code> 模型：身份是内部 <code>InstrumentId</code>，
-代码只是挂牌的字段（<code>src/shared/market/ids.ts</code>）。执行器在 <code>TradingAccount</code> 上声明
-自己的 <code>venue:market</code>，订单门把 canonical instrument 映射到执行器的 <code>venueSymbol</code>；
+代码只是挂牌的字段（<code>src/shared/market/ids.ts</code>）。<b>执行器</b>声明自己能执行哪些 <code>venue:market</code>
+（<code>executor.venues</code>），订单门把 canonical instrument 映射到它的 <code>venueSymbol</code>；
 映射不到就回 <code>instrument-not-tradable</code>，而不是把 <code>BTCUSDT</code> 原样发过去碰运气。
+账户上<b>没有</b> venue 字段：<code>executorId</code> 已经决定了它能在哪里下单。
 </p>
 
 <h3>5.5 一条比「一份数据一个真相」更窄的规则</h3>
@@ -2071,7 +2098,7 @@ Run 的目录、每个文件的职责、checkpoint 的字段、resume 的顺序�
   <b>交易决策只吃宿主侧、已落盘、带 seq 的数据。</b>
   浏览器画布上的 bar 是「展示用」的：它可能来自直连、可能被缩放、可能和宿主缓存不是同一代。
   所以 <code>trade.*</code> 的风控、触发器、账本都不读它；交易页的状态行必须写明
-  「这次决策用的是 <code>hyperliquid:perp</code> 的 seq 1028704」，而不是一句「实时」。
+  「这次决策用的是 <code>binance:spot</code> 的 seq 1028704」，而不是一句「实时」。
 </div>
 
 <h3>5.6 缺口与新鲜度</h3>
@@ -2372,14 +2399,14 @@ nautilus 在 execution client 边界也做同样的事：重复 submit 会被跳
         <text data-detail="context" x="330" y="354" class="t-muted" font-size="9" text-anchor="middle">bytes 落盘 · 运行时写</text>
         </g>
 
-        <g id="f1-node-exec" data-node-id="exec" data-node-label="执行器插件" aria-label="聚焦执行器插件，paper / testnet / live, Host 进程 · 每工作区一个交易运行时" data-node-kind="cloud" data-node-sublabel="paper / testnet / live" data-node-context="Host 进程 · 每工作区一个交易运行时">
-          <title>执行器插件 · paper / testnet / live · Host 进程 · 每工作区一个交易运行时</title>
+        <g id="f1-node-exec" data-node-id="exec" data-node-label="执行器" aria-label="聚焦执行器，paper / testnet / live, Host 进程 · 每工作区一个交易运行时" data-node-kind="cloud" data-node-sublabel="paper / testnet / live" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>执行器 · paper / testnet / live · Host 进程 · 每工作区一个交易运行时</title>
           <rect x="250" y="500" width="160" height="80" rx="6" class="c-mask"/>
           <rect x="250" y="500" width="160" height="80" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(256 506) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="330" y="538" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器插件</text>
+          <text data-node-label="" data-detail-anchor="" x="330" y="538" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器</text>
         <text data-detail="context" x="330" y="554" class="t-muted" font-size="9" text-anchor="middle">paper / testnet / live</text>
         </g>
 
@@ -2468,7 +2495,7 @@ nautilus 在 execution client 边界也做同样的事：重复 submit 会被跳
 
       </svg>
   </div>
-  <figcaption>图 2：第二版逻辑架构。数据面在左、决策与执行在右，订单门是唯一出口；凭据只到执行器，不进核心。Run 与 session 同进程运行，没有子进程/IPC；Portfolio/Run 是外层，图中略去。</figcaption>
+  <figcaption>图 2：第二版逻辑架构。数据面在左、决策与执行在右，订单门是唯一出口；凭据只到执行器，不进核心。Run 与 session 同进程运行，没有子进程/IPC；Strategy/Run 是外层，图中略去。</figcaption>
 </figure>
 
 <h3>7.1 三个平面</h3>
@@ -2477,7 +2504,7 @@ nautilus 在 execution client 边界也做同样的事：重复 submit 会被跳
   <tbody>
     <tr><td><b>数据面</b></td><td>行情 provider 插件、source actor、事件总线、journal</td><td>把上游变成<b>带 seq 的归一化事件</b>，落盘，分发</td><td>不判断买卖、不碰账户、不读浏览器状态</td></tr>
     <tr><td><b>决策面</b></td><td>触发器/策略插件、准入门、agent 会话</td><td>把事件变成<b>信号</b>，再把信号变成<b>一次 agent 回合</b></td><td>不直接下单、不直接写账本</td></tr>
-    <tr><td><b>执行面</b></td><td>订单门、执行器插件、审批、账本、对账</td><td>把<b>订单意图</b>变成<b>成交</b>，再把成交变成<b>持仓</b></td><td>不做策略判断、不替 agent 决定</td></tr>
+    <tr><td><b>执行面</b></td><td>订单门、执行器、审批、账本、对账</td><td>把<b>订单意图</b>变成<b>成交</b>，再把成交变成<b>持仓</b></td><td>不做策略判断、不替 agent 决定</td></tr>
     <tr><td><b>观测面</b></td><td>交易页、活动页、设置页、agent 工具结果</td><td>把事实<b>如实呈现</b>，把人的动作送进订单门</td><td>不在 UI 里算交易逻辑、不绕过动作面改状态</td></tr>
   </tbody>
 </table></div>
@@ -2486,8 +2513,8 @@ nautilus 在 execution client 边界也做同样的事：重复 submit 会被跳
 <div class="doc-tablewrap"><table>
   <thead><tr><th>角色</th><th>持有</th><th>绝不持有</th></tr></thead>
   <tbody>
-    <tr><td><b>核心</b> <code>dsh-invest</code>（MIT）</td><td>账户/Portfolio/Run 模型、风控<b>注册表与合成规则</b>、内置 <code>core:*</code> 策略、审批、订单门、数据面/seq、准入门、Run 循环、journal 写者、账本、交易页、执行器/数据源注册表、内置 paper 执行器</td><td>交易所凭据、交易所 socket、任何 <code>place</code> 实现、任何 <code>spawn</code></td></tr>
-    <tr><td><b>执行器插件</b></td><td>协议签名、凭据解析、订单/成交/账户调用、该场所的错误映射</td><td>风控上限、审批、账本、其他插件的凭据</td></tr>
+    <tr><td><b>核心</b> <code>dsh-invest</code>（MIT）</td><td>账户/策略/Run 模型、组合的<b>只读视图</b>、风控<b>注册表与合成规则</b>、内置 <code>core:*</code> 策略、审批、订单门、数据面/seq、准入门、Run 循环、journal 写者、账本、交易页、执行器/数据源注册表、内置 paper 与 Binance（现货/永续）执行器</td><td>交易所凭据、交易所 socket、任何 <code>spawn</code></td></tr>
+    <tr><td><b>执行器</b>（今天在核心，将来可拆插件）</td><td>协议签名、凭据解析、订单/成交/账户调用、该场所的错误映射</td><td>风控上限、审批、账本、其他插件的凭据</td></tr>
     <tr><td><b>数据 provider 插件</b></td><td>codec、订阅、快照、限速声明、该场所的能力矩阵</td><td>订单、账户、凭据（除非该源自己需要）</td></tr>
     <tr><td><b>风控插件</b> <code>dsh-invest-risk-*</code></td><td>一个或多个 <code>RiskPolicy</code>：纯判定，返回 <code>allow | deny | ask</code>；只能收紧</td><td>执行器、凭据、journal、账户写、放宽核心上限</td></tr>
     <tr><td><b>触发器/策略插件</b></td><td>纯函数：事件 + 状态 → <code>Signal[]</code></td><td>IO、时钟、订单、agent 句柄</td></tr>
@@ -2516,7 +2543,7 @@ AI 引擎仍是第二级；只把「地基」从回测引擎换成<b>交易内�
 <h3>7.4 工作区交易运行时</h3>
 <p>
 每个工作区一个 <code>WorkspaceTradingRuntime</code>，进程级、按 canonical path 缓存，跨会话共享。
-它持有：Portfolio/账户/Run 注册表、风控链与审批、执行器与数据源连接、事件总线与唯一 seq 分配者、
+它持有：策略/账户/Run 注册表、风控链与审批、执行器与数据源连接、事件总线与唯一 seq 分配者、
 Run 循环、journal 写者、账本、订单门、准入门。
 Run 与 agent session <b>同进程</b>运行：没有子进程、没有 IPC、不接 <code>ctx.jobs</code>。
 它不随页面关闭而销毁；页面只是它的观测面与人类操作面。
@@ -2527,7 +2554,7 @@ Run 与 agent session <b>同进程</b>运行：没有子进程、没有 IPC、�
   <tbody>
     <tr><td>浏览器关掉</td><td>继续</td><td>仍 running</td><td>数据继续落盘、挂单继续被交易所执行、成交继续入账；attach 的会话不在时事件在 journal 里排队</td></tr>
     <tr><td>会话结束 / 归档</td><td>继续</td><td>继续；按策略默认 pause</td><td>wake-up 暂停；待审批过期；不杀 Run</td></tr>
-    <tr><td>同一工作区开两个会话</td><td>同一个</td><td>同一批</td><td>两个会话可挂同一个 Portfolio，但只有一个 operator；另一个 observer 只读</td></tr>
+    <tr><td>同一工作区开两个会话</td><td>同一个</td><td>同一批</td><td>两个会话可挂同一个策略，但只有一个 operator；另一个 observer 只读</td></tr>
     <tr><td>两个工作区</td><td>两个</td><td>各自</td><td>账户、journal、账本完全隔离；不跨工作区借用页面或执行器</td></tr>
     <tr><td>宿主退出/重启</td><td>销毁 → 重建</td><td><code>running</code> → <code>interrupted</code></td><td>先读 journal、再查交易所、对账；对账完成前不接新单</td></tr>
     <tr><td>同一工作区两个宿主进程</td><td colspan="2"><b>不支持</b></td><td>单写者假设；文档明确记录，不做跨进程锁</td></tr>
@@ -2857,13 +2884,14 @@ Run 与 agent session <b>同进程</b>运行：没有子进程、没有 IPC、�
 
 <p>
 Run 目录是这次交易的<b>审计单位</b>，也是 coding agent 的入口。路径固定为
-<code>&lt;workspace&gt;/.dsh-invest/runs/&lt;portfolio-slug&gt;/&lt;run-slug&gt;/</code>：
-Portfolio slug 在前、Run slug 在后，既能按组合浏览，也能保证跨组合不撞名。
+<code>&lt;workspace&gt;/.dsh-invest/strategies/&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;/</code>：
+策略在前、Run 在后，既能按策略浏览，也保证跨策略不撞名（策略本身有自己的目录，正文在
+<code>strategies/&lt;strategy-slug&gt;/strategy.md</code>）。
 </p>
 
 <div class="doc-tree">
-<b>&lt;workspace&gt;/.dsh-invest/runs/&lt;portfolio-slug&gt;/&lt;run-slug&gt;/</b>
-├─ <b>checkpoint.json</b>      <i>只放 resume 元信息：runId / slug / name / status / riskMode / riskPolicies / 账户 / 会话 / lastSeq</i>
+<b>&lt;workspace&gt;/.dsh-invest/strategies/&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;/</b>
+├─ <b>checkpoint.json</b>      <i>只放 resume 元信息：runId / slug / name / status / riskMode / riskPolicies / 执行目标 / 会话 / lastSeq</i>
 ├─ <b>events.jsonl</b>         <i>append-only：行情、信号、准入、订单状态、审批、账户、缺口</i>
 ├─ <b>transactions.jsonl</b>   <i>append-only：intent / submit / ack / cancel / fill / fee；append+fsync</i>
 ├─ <b>positions.jsonl</b>      <i>append-only：每笔 transaction 后的持仓/权益快照；可重建</i>
@@ -2898,14 +2926,14 @@ Portfolio slug 在前、Run slug 在后，既能按组合浏览，也能保证�
   宿主重启后的接管由运行时在启动扫描时写一次 <code>status: interrupted</code>，同时写工作区审计。
 </div>
 <p>
-<b>工作区级审计不在 Run 目录里：</b><code>.dsh-invest/audit.jsonl</code> 记账户/Portfolio/Run 的
+<b>工作区级审计不在 Run 目录里：</b><code>.dsh-invest/audit.jsonl</code> 记账户/策略/Run 的
 生命周期；Run 目录里的 <code>audit.jsonl</code> 只记这次 Run 内的审批/订单/总闸。
 两者共用 <code>AuditRecord</code> 形状，<code>runId</code> 可选。
 </p>
 
 <h4>创建顺序（崩溃安全）</h4>
 <ol>
-  <li><b>mkdir</b>：<code>runs/&lt;portfolio-slug&gt;/&lt;run-slug&gt;</code> 用 <b>非递归</b> 创建；
+  <li><b>mkdir</b>：<code>strategies/&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;</code> 用 <b>非递归</b> 创建；
     已存在就回 <code>slug-taken</code>，绝不复用旧目录。</li>
   <li><b>写 checkpoint</b>：<code>status: created</code>，<code>lastSeq</code> 全 0，
     <code>riskMode</code>/<code>riskPolicies</code>/<code>riskLimitsSnapshot</code> 冻结；
@@ -2938,9 +2966,8 @@ Portfolio slug 在前、Run slug 在后，既能按组合浏览，也能保证�
   <span class="s">"runId"</span>: <span class="s">"run_7f2a"</span>,
   <span class="s">"name"</span>: <span class="s">"BTC 突破 · 10月18日"</span>,
   <span class="s">"slug"</span>: <span class="s">"btc-breakout-20261018"</span>,
-  <span class="s">"portfolioId"</span>: <span class="s">"pf_main"</span>,
-  <span class="s">"accountId"</span>: <span class="s">"acct_paper_1"</span>,
-  <span class="s">"executionMode"</span>: <span class="s">"paper"</span>,
+  <span class="s">"strategyId"</span>: <span class="s">"stg_btc"</span>,
+  <span class="s">"execution"</span>: { <span class="s">"kind"</span>: <span class="s">"paper"</span>, <span class="s">"accountId"</span>: <span class="s">"acct_paper_1"</span> },
   <span class="s">"riskMode"</span>: <span class="s">"autonomous"</span>,
   <span class="s">"riskPolicies"</span>: [{ <span class="s">"id"</span>: <span class="s">"core:limits"</span>, <span class="s">"version"</span>: <span class="s">"1"</span> }],
   <span class="s">"riskLimitsSnapshot"</span>: { <span class="s">"maxOrderNotional"</span>: 100, <span class="s">"maxDailyLoss"</span>: 100 },
@@ -2950,7 +2977,7 @@ Portfolio slug 在前、Run slug 在后，既能按组合浏览，也能保证�
   <span class="s">"startedAt"</span>: 1792300060000,
   <span class="s">"updatedAt"</span>: 1792303600000,
   <span class="s">"lastSeq"</span>: { <span class="s">"events"</span>: 1024, <span class="s">"transactions"</span>: 37, <span class="s">"positions"</span>: 37, <span class="s">"audit"</span>: 12 },
-  <span class="s">"dataProviderId"</span>: <span class="s">"hyperliquid:perp"</span>
+  <span class="s">"provenance"</span>: { <span class="s">"providerId"</span>: <span class="s">"binance:spot"</span> }
 }</code></pre>
 
 <div class="doc-warn">
@@ -2969,7 +2996,7 @@ Portfolio slug 在前、Run slug 在后，既能按组合浏览，也能保证�
   <span class="s">"runId"</span>: <span class="s">"run_7f2a"</span>,
   <span class="s">"asOf"</span>: 1792303600000,
   <span class="s">"lastTransactionSeq"</span>: 37,
-  <span class="s">"data"</span>: { <span class="s">"providerId"</span>: <span class="s">"hyperliquid:perp"</span>, <span class="s">"from"</span>: 1792200000000, <span class="s">"to"</span>: 1792303600000 },
+  <span class="s">"data"</span>: { <span class="s">"providerId"</span>: <span class="s">"binance:spot"</span>, <span class="s">"from"</span>: 1792200000000, <span class="s">"to"</span>: 1792303600000 },
   <span class="s">"metrics"</span>: {
     <span class="s">"startingEquity"</span>: 10000,
     <span class="s">"equity"</span>: 10120.5,
@@ -3701,15 +3728,15 @@ jq '.metrics' result.json
           <text data-detail="context" x="614" y="111" class="t-muted" font-size="7" text-anchor="middle">append + fsync</text>
         </g>
 
-        <g id="f6-node-exec" data-node-id="exec" data-node-label="执行器插件" aria-label="聚焦执行器插件，paper / HL / Binance, 时序参与者" data-node-kind="cloud" data-node-sublabel="paper / HL / Binance" data-node-context="时序参与者">
-          <title>执行器插件 · paper / HL / Binance · 时序参与者</title>
+        <g id="f6-node-exec" data-node-id="exec" data-node-label="执行器" aria-label="聚焦执行器，paper / binance, 时序参与者" data-node-kind="cloud" data-node-sublabel="paper / binance" data-node-context="时序参与者">
+          <title>执行器 · paper / binance · 时序参与者</title>
           <rect x="692" y="72" width="96" height="54" rx="6" class="c-mask"/>
           <rect x="692" y="72" width="96" height="54" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(698 78) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="740" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器插件</text>
-          <text data-detail="context" x="740" y="111" class="t-muted" font-size="7" text-anchor="middle">paper / HL / Binance</text>
+          <text data-node-label="" data-detail-anchor="" x="740" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器</text>
+          <text data-detail="context" x="740" y="111" class="t-muted" font-size="7" text-anchor="middle">paper / binance</text>
         </g>
 
         <g id="f6-node-venue" data-node-id="venue" data-node-label="交易所" aria-label="聚焦交易所，testnet / live, 时序参与者" data-node-kind="external" data-node-sublabel="testnet / live" data-node-context="时序参与者">
@@ -3940,13 +3967,14 @@ jq '.metrics' result.json
 
 <h3>10.1 Run 前置 + 六个检查点</h3>
 <p>
-进门前先确认：当前会话挂载了一个 Portfolio；它的 active 账户存在且可用；这个账户有一个
-<code>running</code> 的 Run。没有 Run 回 <code>run-required</code>，Run 不是 running 回
-<code>run-not-running</code>。这些不通过，下面六个检查点根本不执行。
+进门前先确认：存在一个 <code>runId</code> 指向的 Run；它的策略已挂到调用方会话；执行目标里的账户
+存在且可用。没有 <code>runId</code> 回 <code>run-required</code>，Run 不是 running 回
+<code>run-not-running</code>，策略没挂到该会话回 <code>strategy-unattached</code>，
+调用方不是这个 Run 的 operator 回 <code>not-operator</code>。这些不通过，下面六个检查点根本不执行。
 </p>
 <ol>
   <li><b>Run</b>：状态 <code>running</code>、非 <code>reconciling</code>。</li>
-  <li><b>账户</b>：存在、active、状态 <code>connected</code>；live 与 testnet 不混用凭据。</li>
+  <li><b>账户</b>：执行目标里的账户存在、状态 <code>connected</code>；live 与 testnet 不混用凭据。</li>
   <li><b>总闸</b>：本地闩锁 <code>clear</code>；命中即拒绝，不看 agent 说什么。</li>
   <li><b>标的与能力</b>：执行器声明支持 <code>venue:market</code> / <code>orderType</code> / <code>tif</code>；
     标的映射得到 <code>venueSymbol</code>。</li>
@@ -4043,38 +4071,46 @@ DSH 的 <code>ctx.approval</code>（<code>@deepseek-ai/dsh-user-approval</code>�
   两个批准入口会立刻产生「在 A 点了拒绝、在 B 点了批准」的竞态，而审批的本意是<b>一次决定</b>。
 </div>
 
-<h3>10.4 人类专属动作</h3>
-<p>
-动作契约增加一个字段 <code>audience: 'agent' | 'human'</code>（默认 <code>agent</code>）。
-<code>list_actions</code> 不列 <code>human</code> 动作；工具代理收到 <code>human</code> 动作时回
-<code>human-only</code>，不执行。人类专属动作只在页面里由人触发。
-</p>
-<div class="doc-tablewrap"><table>
-  <thead><tr><th>动作</th><th>audience</th><th>为什么</th></tr></thead>
-  <tbody>
-    <tr><td><code>account.create</code> / <code>update</code> / <code>remove</code> / <code>set_active</code></td><td>human</td><td>账户是边界；agent 不能给自己换一个更宽松的账户</td></tr>
-    <tr><td><code>account.set_limits</code> / <code>set_risk_mode</code> / <code>set_risk_policies</code></td><td>human</td><td>上限、风控模式与策略是「缰绳」，不能由被缰绳拴住的一方改</td></tr>
-    <tr><td><code>run.resume</code> / <code>rebind</code></td><td>human</td><td>恢复与接管会改变谁在操作、是否重新承担风险</td></tr>
-    <tr><td><code>trade.approve</code> / <code>deny</code></td><td>human</td><td>人机回环只能由人完成</td></tr>
-    <tr><td><code>kill_switch.reset</code></td><td>human</td><td>停手可以自动，复位必须是人</td></tr>
-    <tr><td><code>account.list</code> / <code>status</code> / <code>positions</code></td><td>agent</td><td>读是安全的；agent 需要知道自己能用什么</td></tr>
-    <tr><td><code>trade.place</code> / <code>cancel</code> / <code>status</code> / <code>open_orders</code> / <code>history</code></td><td>agent</td><td>经过订单门</td></tr>
-    <tr><td><code>trigger.create</code> / <code>list</code> / <code>delete</code></td><td>agent</td><td>只产生信号，不产生订单；有数量与 TTL 上限</td></tr>
-  </tbody>
-</table></div>
+<h3>10.4 没有人类专属动作（2026-10 修订）</h3>
 <div class="doc-warn">
-  <b>这不是对抗一个拥有 shell 的恶意 agent 的密码学边界。</b>
-  它挡的是模型误用：把「人类专属动作」当成普通工具调用。一个有主机权限的进程当然可以绕过页面；
-  这与宿主的凭据缝是同一条诚实边界 —— <b>审慎，不是边界</b>。
+  <b>本节推翻了此前「人类专属动作」的设计。</b>那条设计假设「人被挡在某些动作外面」能换来安全，
+  代价是把 agent 变成了一个只能看、不能配置的空壳：它建不了账户、挂不了策略、拉不了总闸，
+  每一步都要人点一下界面 —— 而人点在界面上时并没有比 agent 多任何信息。
+  真实的安全来源是<b>订单门 + 风控配置 + 审计</b>，不是「谁点了这个按钮」。
+</div>
+<p>
+动作契约里不再有 <code>audience</code> 字段，也不再有 <code>human-only</code> 失败码。
+界面能做的，<code>invest_action</code> 都能做：建/改/删账户与策略、写 <code>strategy.md</code>、
+挂载/取消挂载、改上限与风控模式、拉/复位总闸、resume、对账、解未知单、读审计与归集。
+</p>
+<p>
+<b>唯一保留的人机回环是「风控要求的那次审批」。</b>它的形状也变了：
+</p>
+<ul>
+  <li>决定要不要审批的是<b>策略自身的风控配置</b>（<code>strategy.riskMode</code>，缺省回落到账户的
+      <code>defaultRiskMode</code>，再缺省 <code>autonomous</code>），建 Run 时冻结在 <code>run.riskMode</code> 上。</li>
+  <li><code>trade.place</code> 的参数里<b>没有</b> <code>approval</code> 字段。human-approval 的 Run 上，
+      结论只能由宿主审批服务（<code>ctx.approval</code>）在<b>打开的那个 agent 回合里</b>取得；
+      没有可用的人机界面时一律 <code>unavailable</code>，订单门把它翻成
+      <code>approval-unavailable</code> —— <b>fail closed</b>，不是放行。</li>
+  <li>同理，启动 live + autonomous 的 Run 需要一次运行级确认，也走同一个服务。</li>
+  <li><code>approval.list</code> 是只读动作：agent 能看见「在等谁、等了多久」，不能替人盖章。</li>
+</ul>
+<div class="doc-note">
+  这条边界的判据只有一句：<b>agent 可以做任何操作，但不能产生「人的同意」。</b>
+  同意的价值来自它是另一个人给的；一旦 agent 能自己盖章，human-approval 就退化成 autonomous。
 </div>
 
 <h3>10.5 执行器的选择</h3>
 <pre><code><span class="c">// 账户上选执行器与模式；订单门只认这个组合</span>
-TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span class="s">'testnet'</span> }
+TradingAccount { executorId: <span class="s">'binance'</span>, mode: <span class="s">'testnet'</span> }
   → 执行器声明 modes: [<span class="s">'testnet'</span>, <span class="s">'live'</span>] ✓
-  → 执行器声明 venues: [<span class="s">'hyperliquid:perp'</span>] ✓
-  → 标的映射: BTC/USDT → BTC ✓
+  → 执行器声明 venues: [<span class="s">'binance:spot'</span>] ✓
+  → 标的映射: BTC/USDT → BTCUSDT ✓
   → place()</code></pre>
+<p class="doc-note">今天的三个内置执行器：<code>paper</code>（只有 <code>paper</code> 模式）、
+<code>binance</code>（现货，<code>testnet</code>/<code>live</code>）、<code>binancefutures</code>（永续，<code>testnet</code>/<code>live</code>）。
+没有 Hyperliquid 执行器。</p>
 
 <h3>10.6 Dry-run</h3>
 <p>
@@ -4097,15 +4133,15 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
   <thead><tr><th>码</th><th>含义</th><th>agent 该做什么</th></tr></thead>
   <tbody>
     <tr><td><code>account-not-found</code></td><td>账户不存在或已归档</td><td>读 <code>account.list</code>，不要猜</td></tr>
-    <tr><td><code>portfolio-unattached</code></td><td>当前会话没有挂载任何 Portfolio</td><td>请人在 Portfolio 页挂载；不要猜账户</td></tr>
-    <tr><td><code>portfolio-not-found</code></td><td>Portfolio 不存在或已归档</td><td>读 <code>portfolio.list</code></td></tr>
-    <tr><td><code>account-not-active</code></td><td>不是当前 Portfolio 的 active 账户</td><td>请人切换 active；不要换账户重试</td></tr>
+    <tr><td><code>strategy-unattached</code></td><td>策略没有挂到调用方会话</td><td>请人挂载，或由 agent 调 <code>strategy.attach</code>；不要换账户重试</td></tr>
+    <tr><td><code>strategy-not-found</code></td><td>策略不存在或已删除</td><td>读 <code>strategy.list</code></td></tr>
+    <tr><td><code>not-operator</code></td><td>调用方会话不是这个 Run 的 operator</td><td>只读；不要下单，也不要批准</td></tr>
     <tr><td><code>account-unavailable</code></td><td>未连接 / degraded / disabled</td><td>读 status，等恢复或请人处理</td></tr>
     <tr><td><code>run-required</code></td><td>还没有 Run，或没有 running 的 Run</td><td>先 <code>run.create</code> + <code>run.start</code>；不要直接下单</td></tr>
     <tr><td><code>run-not-running</code></td><td>Run 不是 running（paused/interrupted/stopped）</td><td>读 <code>run.status</code>；resume 需人</td></tr>
-    <tr><td><code>run-not-found</code></td><td>Run 不存在或不属于这个账户</td><td>读 <code>run.list</code></td></tr>
+    <tr><td><code>run-not-found</code></td><td>Run 不存在或不属于这个策略</td><td>读 <code>run.list</code></td></tr>
     <tr><td><code>run-active</code></td><td>同一账户已有未结束的 Run</td><td>先结束/停止旧 Run；不要并行开第二段</td></tr>
-    <tr><td><code>slug-taken</code></td><td>同一个 Portfolio 下 slug 已存在</td><td>换一个 slug；不要复用旧目录</td></tr>
+    <tr><td><code>slug-taken</code></td><td>同一个策略下 slug 已存在</td><td>换一个 slug；不要复用旧目录</td></tr>
     <tr><td><code>run-corrupt</code></td><td>Run 目录缺文件 / seq 不连续 / journal 中间损坏</td><td>不要继续交易；要求人恢复或显式放弃</td></tr>
     <tr><td><code>human-only</code></td><td>这个动作只能由人做</td><td>不要重试；把请求交给人</td></tr>
     <tr><td><code>risk-rejected</code></td><td>超限 / 不允许的标的 / 数据陈旧</td><td>读原因；不要原样重试</td></tr>
@@ -4163,7 +4199,7 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
   at: <span class="k">number</span>
   account: Readonly&lt;{ id: <span class="k">string</span>; mode: <span class="s">'paper'</span> | <span class="s">'testnet'</span> | <span class="s">'live'</span>
                        executorId: <span class="k">string</span>; limits: Readonly&lt;<span class="t">RiskLimits</span>&gt; }&gt;
-  portfolio: Readonly&lt;{ id: <span class="k">string</span> }&gt;
+  strategy: Readonly&lt;{ id: <span class="k">string</span> }&gt;
   run: Readonly&lt;{ id: <span class="k">string</span>; status: <span class="t">RunStatus</span>; startedAt?: <span class="k">number</span> }&gt;
   intent: Readonly&lt;<span class="t">OrderIntent</span>&gt;
   exposure: Readonly&lt;{ positions: <span class="t">Position</span>[]; openNotional: <span class="k">number</span> }&gt;
@@ -4440,14 +4476,14 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
           <text data-detail="context" x="262.66666666666663" y="111" class="t-muted" font-size="7" text-anchor="middle">append-only</text>
         </g>
 
-        <g id="f8-node-exec" data-node-id="exec" data-node-label="执行器插件" aria-label="聚焦执行器插件，probe / 查询, 时序参与者" data-node-kind="cloud" data-node-sublabel="probe / 查询" data-node-context="时序参与者">
-          <title>执行器插件 · probe / 查询 · 时序参与者</title>
+        <g id="f8-node-exec" data-node-id="exec" data-node-label="执行器" aria-label="聚焦执行器，probe / 查询, 时序参与者" data-node-kind="cloud" data-node-sublabel="probe / 查询" data-node-context="时序参与者">
+          <title>执行器 · probe / 查询 · 时序参与者</title>
           <rect x="350.3333333333333" y="72" width="113" height="54" rx="6" class="c-mask"/>
           <rect x="350.3333333333333" y="72" width="113" height="54" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(356.3333333333333 78) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="406.8333333333333" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器插件</text>
+          <text data-node-label="" data-detail-anchor="" x="406.8333333333333" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器</text>
           <text data-detail="context" x="406.8333333333333" y="111" class="t-muted" font-size="7" text-anchor="middle">probe / 查询</text>
         </g>
 
@@ -4528,10 +4564,10 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
 
 <h3>11.1 启动顺序</h3>
 <ol>
-  <li><b>读 accounts.json / portfolios.json</b>：拿到账户、Portfolio、active 账户、挂载的会话；
+  <li><b>读 accounts.json / strategies.json</b>：拿到账户、策略、挂载的会话；
     凭据只拿引用名。</li>
-  <li><b>扫 runs/*/checkpoint.json</b>：只挑 <code>running</code> / <code>paused</code> /
-    <code>interrupted</code> 的 Run；拿 <code>lastSeq</code>、风控模式与账户。</li>
+  <li><b>扫 strategies/&lt;slug&gt;/runs/*/checkpoint.json</b>：只挑 <code>running</code> / <code>paused</code> /
+    <code>interrupted</code> 的 Run；拿 <code>lastSeq</code>、风控模式与执行目标。</li>
   <li><b>probe 每个非 paper 账户</b>：账户快照、open orders、recent fills。</li>
   <li><b>replay <code>transactions.jsonl</code></b> 到 <code>lastSeq.transactions</code>，重建订单与持仓；
     <code>events.jsonl</code> 只用于回放上下文，不参与账本。</li>
@@ -4584,7 +4620,7 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
 <p>
 第一版的设置对话框有四页：通用、代理、金融数据、关于（<code>src/client/components/preferences-dialog.tsx</code>）。
 第二版加第六页：<b>交易账户</b>。它不是把账户塞进「金融数据」里，而是一页独立的管理面：
-创建、测试、编辑、删除都在这里；Portfolio 的连接与 active 在 §13 的 Portfolio 页。
+创建、测试、编辑、删除都在这里（账户不携带数据源，也没有「所属组合」可切）。
 密钥字段按执行器协议渲染（例如 Binance 的 API Key / API Secret），值存在独立的
 <code>credentials.json</code>，不进入账户文件、journal 或审计。实现说明见
 <a href="./trading-accounts.md">交易账户与凭据</a>。
@@ -4625,7 +4661,7 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
     </aside>
     <section class="doc-wire-main">
       <div class="doc-wire-h">交易账户</div>
-      <p class="doc-wire-sub">账户 = 执行器 + 执行模式 + 提供商密钥 + 硬上限 + 默认风控模式。密钥按执行器声明的字段填写，存在 0600 的 credentials.json；所属组合与 active 由 Portfolio 页决定。</p>
+      <p class="doc-wire-sub">账户 = 执行器 + 执行模式 + 提供商密钥 + 硬上限 + 默认风控模式。密钥按执行器声明的字段填写，存在 0600 的 credentials.json。账户不携带数据源，也不属于任何策略或组合。</p>
 
       <div class="doc-wire-list">
         <div class="doc-wire-account active">
@@ -4639,20 +4675,18 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
         <div class="doc-wire-account">
           <span class="doc-chip live">live</span>
           <div class="grow">
-            <div class="doc-wire-account-name">Hyperliquid · 实盘</div>
-            <div class="doc-wire-account-meta">hyperliquid · 已连接 · 默认逐单审批 · 提现已关闭</div>
+            <div class="doc-wire-account-name">Binance · 实盘</div>
+            <div class="doc-wire-account-meta">binance · 已连接 · 默认逐单审批 · 提现已关闭</div>
           </div>
-          <button class="doc-wire-btn ghost" type="button">所属组合 →</button>
           <button class="doc-wire-btn ghost" type="button">测试</button>
         </div>
         <div class="doc-wire-account editing">
           <span class="doc-chip testnet">testnet</span>
           <div class="grow">
             <div class="doc-wire-account-name">Binance 永续 · 模拟</div>
-            <div class="doc-wire-account-meta">binance-perp · 凭据未配置 · 未连接 · 默认自主</div>
+            <div class="doc-wire-account-meta">binancefutures · 凭据未配置 · 未连接 · 默认自主</div>
           </div>
           <span class="doc-chip mute">正在编辑</span>
-          <button class="doc-wire-btn ghost" type="button">所属组合 →</button>
         </div>
       </div>
 
@@ -4660,7 +4694,7 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
         <div class="doc-wire-form-head">编辑：<b>Binance 永续 · 模拟</b> · <span>testnet</span></div>
         <div class="doc-wire-field">
           <span class="doc-wire-label">执行器</span>
-          <select class="doc-wire-input"><option>binance-perp</option><option>hyperliquid</option><option>paper</option></select>
+          <select class="doc-wire-input"><option>binancefutures</option><option>binance</option><option>paper</option></select>
         </div>
         <div class="doc-wire-field">
           <span class="doc-wire-label">模式</span>
@@ -4677,10 +4711,6 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
           <span class="doc-wire-label">API Key / API Secret</span>
           <input class="doc-wire-input" placeholder="按执行器协议填写；留空表示不修改">
         </div>
-        <div class="doc-wire-field full">
-          <span class="doc-wire-label">默认行情源（与执行器无关）</span>
-          <select class="doc-wire-input"><option>binance:perp</option><option>binance:spot</option><option>hyperliquid:perp</option></select>
-        </div>
         <div class="doc-wire-field"><span class="doc-wire-label">单笔上限 USDT</span><input class="doc-wire-input" value="100" readonly></div>
         <div class="doc-wire-field"><span class="doc-wire-label">单日累计 USDT</span><input class="doc-wire-input" value="1000" readonly></div>
         <div class="doc-wire-field"><span class="doc-wire-label">单日笔数</span><input class="doc-wire-input" value="20" readonly></div>
@@ -4694,7 +4724,6 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
         </div>
         <div class="doc-wire-note">熔断：日亏损 ≤100 USDT · 回撤 ≤10% · 连续 3 笔亏损自动暂停；只能人恢复。</div>
         <div class="doc-wire-note">凭据值由宿主凭据缝持有；这里只显示引用名与「已配置 / 未配置」。执行器每次操作解析一次，不缓存。</div>
-        <div class="doc-wire-note">所属组合：<b>主组合</b> · active 由 Portfolio 页切换；账户页不提供挂载/取消挂载。</div>
         <div class="doc-wire-actions">
           <button class="doc-wire-btn" type="button">测试连接</button>
           <button class="doc-wire-btn primary" type="button">保存账户</button>
@@ -4739,13 +4768,13 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
   <div class="doc-flow-step"><b>4 设上限</b><em>人</em>单笔、单日、笔数、持仓、allowlist、熔断</div>
   <div class="doc-flow-step"><b>5 选风控</b><em>人</em>默认自主 / 逐单审批；插件策略只收紧</div>
   <div class="doc-flow-step"><b>6 测试</b><em>执行器</em>probe → connected / unauthorized / unreachable</div>
-  <div class="doc-flow-step"><b>7 保存</b><em>核心</em>CAS 写 accounts.json + 审计；加入组合由 Portfolio 页做</div>
+  <div class="doc-flow-step"><b>7 保存</b><em>核心</em>CAS 写 accounts.json + 审计；账户不属于任何策略或组合</div>
 </div>
 
 <figure class="doc-figure">
   <div class="doc-figure-inner">
 <svg viewBox="0 0 1080 1120" role="img" lang="zh-CN" aria-labelledby="f3-archify-diagram-title f3-archify-diagram-description" data-preset="classic" data-quality-profile="showcase">
-        <title id="f3-archify-diagram-title">添加一个交易账户：测试连接、落盘、切换 active</title>
+        <title id="f3-archify-diagram-title">添加一个交易账户：测试连接与落盘</title>
         <desc id="f3-archify-diagram-description">由 Archify 生成的时序图。</desc>
         <!-- Definitions -->
         <defs>
@@ -4944,19 +4973,19 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
         </g>
         </g>
 
-        <g data-edge-from="human" data-edge-to="settings" data-edge-label="切换 active" data-edge-key="16">
+        <g data-edge-from="human" data-edge-to="settings" data-edge-label="再次打开设置" data-edge-key="16">
           <path data-composition-edge-from="human" data-composition-edge-to="settings" data-composition-points="125.5,852;255.66666666666663,852" d="M 125.5 852 L 255.66666666666663 852" class="a-default" stroke-width="1.4" marker-end="url(#f3-arrowhead)"/>
         <g data-detail="context">
           <rect x="155.98333333333332" y="832" width="69.2" height="16" rx="3" class="c-mask"/>
-          <text x="190.58333333333331" y="842" class="t-backend" font-size="9" text-anchor="middle">切换 active</text>
+          <text x="190.58333333333331" y="842" class="t-backend" font-size="9" text-anchor="middle">再次打开设置</text>
         </g>
         </g>
 
-        <g data-edge-from="settings" data-edge-to="accounts" data-edge-label="PUT activeAccountId" data-edge-key="17">
+        <g data-edge-from="settings" data-edge-to="accounts" data-edge-label="GET accounts" data-edge-key="17">
           <path data-composition-edge-from="settings" data-composition-edge-to="accounts" data-composition-points="269.66666666666663,894;399.8333333333333,894" d="M 269.66666666666663 894 L 399.8333333333333 894" class="a-default" stroke-width="1.4" marker-end="url(#f3-arrowhead)"/>
         <g data-detail="context">
           <rect x="279.35" y="874" width="110.8" height="16" rx="3" class="c-mask"/>
-          <text x="334.75" y="884" class="t-backend" font-size="9" text-anchor="middle">PUT activeAccountId</text>
+          <text x="334.75" y="884" class="t-backend" font-size="9" text-anchor="middle">GET accounts</text>
         </g>
         </g>
 
@@ -4968,11 +4997,11 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
         </g>
         </g>
 
-        <g data-edge-from="accounts" data-edge-to="settings" data-edge-label="active 已切换" data-edge-key="19">
+        <g data-edge-from="accounts" data-edge-to="settings" data-edge-label="列表已更新" data-edge-key="19">
           <path data-composition-edge-from="accounts" data-composition-edge-to="settings" data-composition-points="399.8333333333333,978;269.66666666666663,978" d="M 399.8333333333333 978 L 269.66666666666663 978" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#f3-arrowhead)"/>
         <g data-detail="context">
           <rect x="294.95" y="958" width="79.60000000000001" height="16" rx="3" class="c-mask"/>
-          <text x="334.75" y="968" class="t-muted" font-size="9" text-anchor="middle">active 已切换</text>
+          <text x="334.75" y="968" class="t-muted" font-size="9" text-anchor="middle">列表已更新</text>
         </g>
         </g>
 
@@ -4991,7 +5020,7 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
         </g>
         <g data-graph-role="segment-label" data-segment-id="3">
           <rect x="56" y="814" width="71.2" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="827" class="t-dim" font-size="9" font-weight="600">切换 active</text>
+          <text x="62" y="827" class="t-dim" font-size="9" font-weight="600">保存后回读</text>
         </g>
 
         <!-- Participants -->
@@ -5032,15 +5061,15 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
           <text data-detail="context" x="406.8333333333333" y="111" class="t-muted" font-size="7" text-anchor="middle">host 半</text>
         </g>
 
-        <g id="f3-node-exec" data-node-id="exec" data-node-label="执行器插件" aria-label="聚焦执行器插件，paper / HL / Binance, 时序参与者" data-node-kind="cloud" data-node-sublabel="paper / HL / Binance" data-node-context="时序参与者">
-          <title>执行器插件 · paper / HL / Binance · 时序参与者</title>
+        <g id="f3-node-exec" data-node-id="exec" data-node-label="执行器" aria-label="聚焦执行器，paper / binance, 时序参与者" data-node-kind="cloud" data-node-sublabel="paper / binance" data-node-context="时序参与者">
+          <title>执行器 · paper / binance · 时序参与者</title>
           <rect x="494.5" y="72" width="113" height="54" rx="6" class="c-mask"/>
           <rect x="494.5" y="72" width="113" height="54" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(500.5 78) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="551" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器插件</text>
-          <text data-detail="context" x="551" y="111" class="t-muted" font-size="7" text-anchor="middle">paper / HL / Binance</text>
+          <text data-node-label="" data-detail-anchor="" x="551" y="94" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器</text>
+          <text data-detail="context" x="551" y="111" class="t-muted" font-size="7" text-anchor="middle">paper / binance</text>
         </g>
 
         <g id="f3-node-creds" data-node-id="creds" data-node-label="宿主凭据缝" aria-label="聚焦宿主凭据缝，resolve(ref), 时序参与者" data-node-kind="security" data-node-sublabel="resolve(ref)" data-node-context="时序参与者">
@@ -5111,8 +5140,8 @@ TradingAccount { executorId: <span class="s">'hyperliquid'</span>, mode: <span c
     <tr><td>读取中</td><td>「正在读取交易账户…」</td><td>不能编辑；可关闭</td></tr>
     <tr><td>读取失败</td><td>「读取失败：…」+ 重试</td><td>重试；不显示空列表</td></tr>
     <tr><td>空</td><td>「还没有交易账户。paper 账户不需要凭据，可以先从它开始。」</td><td>新建</td></tr>
-    <tr><td>有账户</td><td>列表 + 所属组合 + 每个账户的状态</td><td>测试、编辑、查看组合、删除</td></tr>
-    <tr><td>没有执行器插件</td><td>「没有可用的执行器插件」+ 安装说明；paper 仍可用（核心自带最小实现）</td><td>装插件后刷新</td></tr>
+    <tr><td>有账户</td><td>列表 + 每个账户的状态</td><td>测试、编辑、删除</td></tr>
+    <tr><td>没有执行器</td><td>「没有可用的执行器」+ 安装说明；paper 仍可用（核心自带最小实现）</td><td>装插件后刷新</td></tr>
     <tr><td>保存冲突</td><td>「账户已被另一个页面修改」+ 重新读取</td><td>重读，在新版本上重做</td></tr>
   </tbody>
 </table></div>
@@ -5123,11 +5152,10 @@ GET    /dsh-invest/accounts                 <span class="c">// 列表 + 状态(�
 POST   /dsh-invest/accounts/probe           <span class="c">// 草稿测试,不落盘</span>
 POST   /dsh-invest/accounts                 <span class="c">// 创建(带 baseRevision)</span>
 PUT    /dsh-invest/accounts/:id             <span class="c">// 编辑上限/风控模式/引用(带 baseRevision)</span>
-PUT    /dsh-invest/portfolios/:id/active-account  <span class="c">// active 在 Portfolio 页切换</span>
 DELETE /dsh-invest/accounts/:id             <span class="c">// 删除(有挂单/持仓则拒绝)</span></code></pre>
 <p>
-Portfolio 的创建、加入账户、挂载/取消挂载、set active 不在这组路由里 —— 它们归 Portfolio 页
-（§13.0）。账户页只负责「账户本身」。
+策略与挂载不在这组路由里 —— 它们归 §13.0 的 <code>/strategies</code>。账户页只负责「账户本身」，
+它不连接任何策略或组合。
 </p>
 <p>
 写请求带 <code>x-dsh-invest-human</code>：页面在 ready 后从宿主拿到的一次性 token，只存在页面内存里。
@@ -5140,60 +5168,61 @@ Portfolio 的创建、加入账户、挂载/取消挂载、set active 不在这�
   <li>读取失败 → 有文本的失败 + 重试，不是空列表。</li>
   <li>paper 账户不需要引用；live 缺引用 → 保存被拒 + 明确说「缺哪个引用」。</li>
   <li>测试连接成功/失败都不改变列表；只有「保存」才写。</li>
-  <li>所属组合与 active 的切换在 Portfolio 页；账户页只显示「主组合 / 未连接」。</li>
+  <li>策略与挂载的切换在策略列表页；账户页不显示任何策略归属。</li>
   <li>live badge 在明暗两套主题下都可读；自主模式二次确认可取消。</li>
   <li>有挂单/持仓时删除被拒，文案指向交易页。</li>
   <li>两个标签页同时编辑同一账户 → 第二个保存回 <code>stale-revision</code>，页面重读。</li>
 </ul>
 
-<h2 id="s13"><span class="doc-num">13</span>Portfolio、交易页与观测面</h2>
+<h2 id="s13"><span class="doc-num">13</span>策略、交易页与观测面</h2>
 
 <p>
-Portfolio 页是交易的入口：它回答「现在用哪一组账户、挂到哪个会话、哪次 Run 在跑」；
-交易页是详情：它回答「这组账户现在什么状态、有哪些事实需要我处理」。
-设置页只管连接与凭据；Portfolio 页管工作集与会话；交易页管事实与人工动作（撤单、停手、批准）。
-路径分别是 <code>portfolio</code> / <code>trade</code> / <code>activity</code>；
+策略列表页是交易的入口：它回答「用哪条策略、挂到哪个会话、哪次 Run 在跑」；
+交易页是详情：它回答「这次 Run 的账户现在什么状态、有哪些事实需要我处理」。
+设置页只管连接与凭据；策略列表页管策略与会话；交易页管事实与人工动作（撤单、停手、批准）。
+路径分别是 <code>strategy</code> / <code>trade</code> / <code>activity</code>；
 <code>list_actions</code> 的 <code>paths</code> 会列出本部署真的有的页面。
+投资组合不占页面：它是 <code>GET /trading/portfolios</code> 的只读切片。
 </p>
 
-<h3>13.0 Portfolio 列表页</h3>
+<h3>13.0 策略列表页</h3>
 
-<div class="doc-wire" role="group" aria-label="Portfolio 列表页线框">
+<div class="doc-wire" role="group" aria-label="策略列表页线框">
   <div class="doc-wire-top">
     <span class="doc-wire-dot"></span><span class="doc-wire-dot"></span><span class="doc-wire-dot"></span>
-    <span class="doc-wire-title">Portfolio</span>
+    <span class="doc-wire-title">策略</span>
     <span style="flex:1"></span><span style="color:var(--wire-muted);font-size:11.6px">当前会话 · sess-7f2a</span>
   </div>
   <div class="doc-wire-pf-body">
     <aside class="doc-wire-pf-list">
-      <div class="doc-wire-pf-card active"><b>主组合</b><span>main · 已挂到当前会话</span><span>2 个账户 · 权益 20,120 USDT</span></div>
-      <div class="doc-wire-pf-card"><b>实验组合</b><span>lab · 未挂载</span><span>1 个账户 · 权益 10,000 USDT</span></div>
-      <div class="doc-wire-pf-card"><b>+ 新建组合</b><span>名字 + slug</span></div>
+      <div class="doc-wire-pf-card active"><b>BTC 动量</b><span>btc-momentum · 已挂到当前会话</span><span>2 个 Run · 数据 binance</span></div>
+      <div class="doc-wire-pf-card"><b>网格实验</b><span>grid-lab · 未挂载</span><span>1 个 Run · 数据 hyperliquid</span></div>
+      <div class="doc-wire-pf-card"><b>+ 新建策略</b><span>名字 + slug</span></div>
     </aside>
     <section class="doc-wire-pf-main">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <div class="doc-wire-h" style="margin:0">主组合</div>
+        <div class="doc-wire-h" style="margin:0">BTC 动量</div>
         <span class="doc-chip ok">已挂载</span>
-        <span class="doc-chip mute">slug: main</span>
+        <span class="doc-chip mute">slug: btc-momentum</span>
       </div>
-      <p class="doc-wire-sub" style="margin-top:4px">这组账户的 active 是 paper 主账户；当前 Run 正在跑。挂载不等于开始交易，开始交易要创建并启动 Run。</p>
+      <p class="doc-wire-sub" style="margin-top:4px">这条策略当前挂在本会话；它的 Run 各自带执行目标（当前 Run 用 paper 主账户）。挂载不等于开始交易，开始交易要创建并启动 Run。</p>
       <div class="doc-wire-pf-actions">
-        <button class="doc-wire-btn" type="button">加入账户</button>
+        <button class="doc-wire-btn" type="button">打开正文</button>
         <button class="doc-wire-btn" type="button">取消挂载</button>
         <button class="doc-wire-btn primary" type="button">创建 Run</button>
       </div>
 
-      <div class="doc-wire-pf-sub">账户</div>
+      <div class="doc-wire-pf-sub">Runs</div>
       <div class="doc-wire-pf-table">
         <div class="doc-wire-pf-row">
           <span class="doc-chip paper">paper</span>
-          <div class="grow"><b>主账户 · 本地撮合</b><span>paper · connected · 默认自主 · 权益 10,120.5</span></div>
-          <span class="doc-chip ok">当前 active</span>
+          <div class="grow"><b>BTC 突破 · 10月18日</b><span>btc-breakout-20261018 · running · 自主 · 账户 主账户</span></div>
+          <span class="doc-chip ok">当前 Run</span>
         </div>
         <div class="doc-wire-pf-row">
-          <span class="doc-chip live">live</span>
-          <div class="grow"><b>Hyperliquid · 实盘</b><span>hyperliquid · connected · 默认逐单审批 · 权益 10,000</span></div>
-          <button class="doc-wire-btn ghost" type="button">设为 active</button>
+          <span class="doc-chip paper">paper</span>
+          <div class="grow"><b>BTC 摆动 · 10月17日</b><span>btc-swing-20261017 · stopped · 自主 · +2.1%</span></div>
+          <button class="doc-wire-btn ghost" type="button">打开</button>
         </div>
       </div>
 
@@ -5205,7 +5234,7 @@ Portfolio 页是交易的入口：它回答「现在用哪一组账户、挂到�
           <span class="doc-chip auto">自主</span>
           <span class="doc-chip mute">slug: btc-breakout-20261018</span>
         </div>
-        <div class="doc-wire-pf-run-meta">起于 12:00 · PnL +120.5 USDT · 12 笔 · 最大回撤 0.82% · 数据 hyperliquid:perp</div>
+        <div class="doc-wire-pf-run-meta">起于 12:00 · PnL +120.5 USDT · 12 笔 · 最大回撤 0.82% · 数据 binance:spot</div>
                 <div class="doc-wire-pf-actions" style="margin:8px 0 0">
           <button class="doc-wire-btn" type="button">打开交易</button>
           <button class="doc-wire-btn" type="button">暂停</button>
@@ -5218,52 +5247,50 @@ Portfolio 页是交易的入口：它回答「现在用哪一组账户、挂到�
     </section>
   </div>
 </div>
-<p class="doc-note"><b>线框 2：Portfolio 列表页（静态示意）。</b></p>
+<p class="doc-note"><b>线框 2：策略列表页（静态示意）。</b></p>
 <p class="doc-note"><b>线框状态标本（同一张图不重复画）：</b>
 <span class="doc-chip mute">Run created</span> 还没开始交易 · 主按钮「启动 Run」；
 <span class="doc-chip warn">Run paused</span> 不开新仓 · 可 resume/停止；
 <span class="doc-chip bad">Run interrupted</span> 运行时崩溃/宿主重启 · 先对账；
-<span class="doc-chip mute">空组合</span> 「加入账户」与「去设置页建账户」两条路；
+<span class="doc-chip mute">空策略列表</span> 「新建策略」与「去设置页建账户」两条路；
 <span class="doc-chip bad">读取失败</span> 文案 + 重试，不显示空列表。</p>
 
-<h3>13.1 Portfolio 页的规矩</h3>
+<h3>13.1 策略列表页的规矩</h3>
 <ol>
-  <li><b>Portfolio 是账户的组合，不是账户的替代。</b>「加入账户」打开已有账户的 picker；
-    没有账户时深链到设置页。凭据只在设置页输入一次，Portfolio 页永远不碰值。</li>
-  <li><b>挂载是会话级动作。</b>同一时刻一个 Portfolio 只有一个 operator 会话；后挂载者接管，
+  <li><b>策略不是账户的替代，也不是账户的容器。</b>账户在设置页创建；创建 Run 时才选执行账户。
+    凭据只在设置页输入一次，策略页永远不碰值。</li>
+  <li><b>挂载是会话级动作。</b>同一时刻一个策略只有一个 operator 会话；后挂载者接管，
     旧会话转 observer。挂载/取消挂载都写审计。</li>
   <li><b>挂载不等于开始交易。</b>挂载只决定 wake-up 发给谁、谁能操作；要下单必须创建并启动 Run。</li>
-  <li><b>加入账户前先看状态。</b>未 probe 的账户显示「未测试」，不允许设为 active；live 账户显示「默认逐单审批」与提现关闭。</li>
-  <li><b>移出账户有前置条件。</b>有挂单/持仓/未结束 Run 时拒绝，文案指向交易页或 Run 详情。</li>
-  <li><b>Run 卡片必须显示风控模式与运行状态。</b><code>自主</code> / <code>逐单审批</code>
+  <li><b>创建 Run 前先看账户状态。</b>未 probe 的账户显示「未测试」，不允许选；live 账户显示「默认逐单审批」与提现关闭。</li>
+  <li><b>Run 卡片必须显示执行目标、风控模式与运行状态。</b><code>自主</code> / <code>逐单审批</code>
     不能只靠颜色；<code>interrupted</code> 时主按钮是「先对账」，不是「重启」。</li>
-  <li><b>空/失败/加载三态。</b>读取失败显示重试，不显示空列表；没有 Portfolio 时给「新建组合」与「去设置页建账户」两条路。</li>
+  <li><b>空/失败/加载三态。</b>读取失败显示重试，不显示空列表；没有策略时给「新建策略」与「去设置页建账户」两条路。</li>
 </ol>
 
-<pre><code><span class="c">// Portfolio 页;写操作带 human token 与 baseRevision</span>
-GET    /dsh-invest/portfolios
-POST   /dsh-invest/portfolios                      <span class="c">// name + slug</span>
-PUT    /dsh-invest/portfolios/:id                  <span class="c">// 改名 / set activeAccountId</span>
-POST   /dsh-invest/portfolios/:id/attach            <span class="c">// 绑定当前会话</span>
-DELETE /dsh-invest/portfolios/:id/attach            <span class="c">// detach</span>
-POST   /dsh-invest/portfolios/:id/accounts          <span class="c">// 连接已有账户</span>
-DELETE /dsh-invest/portfolios/:id/accounts/:acct    <span class="c">// 断开;有挂单/持仓/Run 时拒绝</span>
-POST   /dsh-invest/runs                             <span class="c">// name + slug + accountId + riskMode</span>
+<pre><code><span class="c">// 策略列表页;写操作带 human token 与 baseRevision</span>
+GET    /dsh-invest/strategies
+POST   /dsh-invest/strategies                       <span class="c">// name + slug</span>
+PUT    /dsh-invest/strategies/:id/document           <span class="c">// 策略正文（strategy.md）</span>
+POST   /dsh-invest/strategies/:id/attach             <span class="c">// 绑定当前会话</span>
+DELETE /dsh-invest/strategies/:id/attach             <span class="c">// detach</span>
+GET    /dsh-invest/portfolios                        <span class="c">// 组合视图：只读，没有写方法</span>
+POST   /dsh-invest/runs                             <span class="c">// name + slug + strategyId + accountId + riskMode</span>
 POST   /dsh-invest/runs/:id/start|pause|stop        <span class="c">// 运行时内处理；不跨进程</span>
 POST   /dsh-invest/runs/:id/resume                  <span class="c">// human；先对账 + 拿锁</span>
 GET    /dsh-invest/runs/:id/logs                    <span class="c">// run.log 尾部</span></code></pre>
 
-<h3>13.2 交易页：当前 Portfolio 的详情</h3>
+<h3>13.2 交易页：当前 Run 的详情</h3>
 <div class="doc-grid2">
   <div class="doc-card">
-    <h4>顶部：Portfolio、账户与 Run</h4>
+    <h4>顶部：策略、执行目标与 Run</h4>
     <ul>
-      <li>当前挂载的 Portfolio 与它的 active 账户；切换在 Portfolio 页</li>
+      <li>当前 Run 的策略与执行账户（回测则显示初始资金，没有账户）</li>
       <li><span class="doc-chip paper">paper</span> / <span class="doc-chip testnet">testnet</span> / <span class="doc-chip live">live</span> 大 badge</li>
       <li>连接状态：connected / degraded / unauthorized / unreachable</li>
       <li>当前 Run：名字 / slug / <code>running</code>·<code>paused</code>·<code>interrupted</code>；没有 Run 就只显示「创建 Run」</li>
       <li>风控模式：<span class="doc-chip auto">自主</span> 或 <span class="doc-chip approval">逐单审批</span> + 生效策略 id/version</li>
-      <li>数据源与 asOf：「决策数据：hyperliquid:perp · seq 1028704 · 2s ago」</li>
+      <li>数据源与 asOf：「决策数据：binance:spot · seq 1028704 · 2s ago」</li>
     </ul>
   </div>
   <div class="doc-card">
@@ -5317,7 +5344,7 @@ GET    /dsh-invest/runs/:id/logs                    <span class="c">// run.log �
 </ul>
 <p>
 活动页不做「重新下单」「修改订单」这种动作；它只读。要动手去交易页，且走同一道门。
-Run 的「查看目录」直接打开 <code>runs/&lt;portfolio&gt;/&lt;run&gt;/</code> 的 README，
+Run 的「查看目录」直接打开 <code>strategies/&lt;strategy&gt;/runs/&lt;run&gt;/</code> 的 README，
 把「为什么」从 UI 延伸到文件。
 </p>
 
@@ -5332,7 +5359,7 @@ Run 的「查看目录」直接打开 <code>runs/&lt;portfolio&gt;/&lt;run&gt;/<
     <tr><td>源降级</td><td>「源 degraded · 缺口 3 个」+ 详情</td><td>装作正常</td></tr>
     <tr><td>订单 unknown</td><td>「结果未知 · 正在对账」+ clientOrderId</td><td>绿色对勾 / 红色失败</td></tr>
     <tr><td>审批等待</td><td>「等待你在审批对话框确认」+ 依据</td><td>在交易页放第二个批准按钮</td></tr>
-    <tr><td>无账户 / 无 Portfolio</td><td>「还没有交易账户 / 组合」+ 去设置页或 Portfolio 页</td><td>空白</td></tr>
+    <tr><td>无账户 / 无策略</td><td>「还没有交易账户 / 策略」+ 去设置页或策略列表页</td><td>空白</td></tr>
     <tr><td>Run created</td><td>「还没有开始交易 · 启动 Run」+ 目录路径</td><td>假装已经在交易</td></tr>
     <tr><td>Run paused / stopped</td><td>「已暂停 · 可 resume/停止」/「已结束 · 只读」</td><td>把 paused 画成 running</td></tr>
     <tr><td>Run interrupted</td><td>「运行时崩溃 / 宿主重启 · 先对账」</td><td>显示「重启」而不是「对账」</td></tr>
@@ -5346,7 +5373,7 @@ Run 的「查看目录」直接打开 <code>runs/&lt;portfolio&gt;/&lt;run&gt;/<
 <h3>13.5 关掉浏览器之后</h3>
 <p>
 运行时继续：Run 仍是 <code>running</code>，数据落盘、挂单仍被交易所执行、成交仍入账、信号仍进 run journal。
-挂载的会话不在时，准入门回 <code>agent_absent</code>，信号不丢；重新打开页面时，Portfolio 页会显示
+挂载的会话不在时，准入门回 <code>agent_absent</code>，信号不丢；重新打开页面时，策略页会显示
 「已挂载 / 未挂载」，挂载回来后从 <code>checkpoint.lastSeq</code> 补快照与事件：
 </p>
 <ol>
@@ -5362,21 +5389,21 @@ Run 的「查看目录」直接打开 <code>runs/&lt;portfolio&gt;/&lt;run&gt;/<
 
 <h3>13.6 Run 驾驶舱：开始、停止、结果</h3>
 <p>
-Portfolio 页负责「建 Run」，交易页负责「操作 Run」。交易页顶部固定一块驾驶舱，回答三个问题：
+策略列表页负责「建 Run」，交易页负责「操作 Run」。交易页顶部固定一块驾驶舱，回答三个问题：
 <b>现在能不能开始？下一步点哪里？停止时挂单/持仓怎么办？</b>
 </p>
 <div class="doc-tablewrap"><table>
   <thead><tr><th>区块</th><th>内容</th><th>唯一主动作</th></tr></thead>
   <tbody>
-    <tr><td>就绪清单</td><td>已挂载 Portfolio · active 账户 connected · 风控模式已选 · 上限已设 · live 自主已确认 · 无未结束 Run</td><td><b>启动 Run</b>（未满足时禁用并指到缺项）</td></tr>
+    <tr><td>就绪清单</td><td>策略已挂载 · 执行账户 connected · 风控模式已选 · 上限已设 · live 自主已确认 · 无未结束 Run</td><td><b>启动 Run</b>（未满足时禁用并指到缺项）</td></tr>
     <tr><td>运行中</td><td>Run 状态 + 风控模式 + 今日额度</td><td><b>暂停</b>；次动作「停止」</td></tr>
     <tr><td>停止对话框</td><td>二选一：<b>保留持仓</b>（agent 可） / <b>平仓后停止</b>（human-only）；勾选「撤销所有挂单」默认开</td><td><b>确认停止</b>（二次确认 + 审计）</td></tr>
     <tr><td>结果</td><td>result.json：收益/回撤/胜率/费用/asOf；与上一段 Run 对比；账户与风控模式 chip</td><td><b>查看目录</b> / <b>新建 Run</b></td></tr>
-    <tr><td>空工作区</td><td>「5 分钟 paper Run」向导：建账户 → 建组合 → 建 Run（自主）→ 启动</td><td><b>开始向导</b></td></tr>
+    <tr><td>空工作区</td><td>「5 分钟 paper Run」向导：建账户 → 建策略 → 建 Run（自主）→ 启动</td><td><b>开始向导</b></td></tr>
   </tbody>
 </table></div>
 <p class="doc-note">
-  页面所有权：<b>设置=连接</b>；<b>Portfolio=工作集/挂载/建 Run</b>；
+  页面所有权：<b>设置=连接</b>；<b>策略列表=策略/挂载/建 Run</b>；
   <b>Trade=操作与事实</b>；<b>Activity=回放</b>；<b>Result=绩效</b>。
   不让同一个动作出现在两个页面，也不在交易页放第二个批准按钮。
 </p>
@@ -5398,60 +5425,66 @@ Portfolio 页负责「建 Run」，交易页负责「操作 Run」。交易页�
       <span class="s">"args"</span>: { <span class="s">"type"</span>: <span class="s">"object"</span>, <span class="s">"required"</span>: [<span class="s">"runId"</span>, <span class="s">"instrumentId"</span>, <span class="s">"side"</span>, <span class="s">"type"</span>, <span class="s">"basis"</span>] } },
     { <span class="s">"name"</span>: <span class="s">"trade.cancel"</span>, <span class="s">"side"</span>: <span class="s">"host"</span>, <span class="s">"idempotency"</span>: <span class="s">"mutable"</span> },
     { <span class="s">"name"</span>: <span class="s">"trade.status"</span>, <span class="s">"side"</span>: <span class="s">"host"</span>, <span class="s">"idempotency"</span>: <span class="s">"pure"</span> },
-    { <span class="s">"name"</span>: <span class="s">"portfolio.list"</span>, <span class="s">"side"</span>: <span class="s">"host"</span>, <span class="s">"idempotency"</span>: <span class="s">"pure"</span> },
+    { <span class="s">"name"</span>: <span class="s">"strategy.list"</span>, <span class="s">"side"</span>: <span class="s">"host"</span>, <span class="s">"idempotency"</span>: <span class="s">"pure"</span> },
     { <span class="s">"name"</span>: <span class="s">"run.create"</span>, <span class="s">"side"</span>: <span class="s">"host"</span>, <span class="s">"idempotency"</span>: <span class="s">"mutable"</span>,
       <span class="s">"args"</span>: { <span class="s">"riskMode"</span>: <span class="s">"autonomous|human-approval"</span> } },
     { <span class="s">"name"</span>: <span class="s">"run.start"</span>, <span class="s">"side"</span>: <span class="s">"host"</span>, <span class="s">"idempotency"</span>: <span class="s">"mutable"</span> },
     { <span class="s">"name"</span>: <span class="s">"run.status"</span>, <span class="s">"side"</span>: <span class="s">"host"</span>, <span class="s">"idempotency"</span>: <span class="s">"pure"</span> },
     { <span class="s">"name"</span>: <span class="s">"trigger.create"</span>, <span class="s">"side"</span>: <span class="s">"host"</span>, <span class="s">"idempotency"</span>: <span class="s">"mutable"</span> }
   ],
-  <span class="s">"portfolios"</span>: [
-    { <span class="s">"id"</span>: <span class="s">"pf_main"</span>, <span class="s">"slug"</span>: <span class="s">"main"</span>, <span class="s">"name"</span>: <span class="s">"主组合"</span>,
-      <span class="s">"attached"</span>: <span class="k">true</span>, <span class="s">"activeAccountId"</span>: <span class="s">"acct_paper_1"</span>,
-      <span class="s">"activeRun"</span>: { <span class="s">"id"</span>: <span class="s">"run_7f2a"</span>, <span class="s">"slug"</span>: <span class="s">"btc-breakout-20261018"</span>, <span class="s">"status"</span>: <span class="s">"running"</span>,
+  <span class="s">"strategies"</span>: [
+    { <span class="s">"id"</span>: <span class="s">"stg_btc"</span>, <span class="s">"slug"</span>: <span class="s">"btc-momentum"</span>, <span class="s">"name"</span>: <span class="s">"BTC 动量"</span>,
+      <span class="s">"attached"</span>: <span class="k">true</span>, <span class="s">"sourceIds"</span>: [<span class="s">"binance:spot"</span>],
+      <span class="s">"latestRun"</span>: { <span class="s">"id"</span>: <span class="s">"run_7f2a"</span>, <span class="s">"slug"</span>: <span class="s">"btc-breakout-20261018"</span>, <span class="s">"status"</span>: <span class="s">"running"</span>,
+        <span class="s">"execution"</span>: { <span class="s">"kind"</span>: <span class="s">"paper"</span>, <span class="s">"accountId"</span>: <span class="s">"acct_paper_1"</span> },
         <span class="s">"riskMode"</span>: <span class="s">"autonomous"</span> } }
   ],
   <span class="s">"accounts"</span>: [
-    { <span class="s">"id"</span>: <span class="s">"acct_paper_1"</span>, <span class="s">"label"</span>: <span class="s">"主账户"</span>, <span class="s">"mode"</span>: <span class="s">"paper"</span>, <span class="s">"portfolioId"</span>: <span class="s">"pf_main"</span>, <span class="s">"state"</span>: <span class="s">"connected"</span> },
-    { <span class="s">"id"</span>: <span class="s">"acct_hl_1"</span>, <span class="s">"label"</span>: <span class="s">"Hyperliquid 实盘"</span>, <span class="s">"mode"</span>: <span class="s">"live"</span>, <span class="s">"portfolioId"</span>: <span class="s">"pf_main"</span>, <span class="s">"state"</span>: <span class="s">"connected"</span> }
+    { <span class="s">"id"</span>: <span class="s">"acct_paper_1"</span>, <span class="s">"label"</span>: <span class="s">"主账户"</span>, <span class="s">"mode"</span>: <span class="s">"paper"</span>, <span class="s">"state"</span>: <span class="s">"connected"</span> },
+    { <span class="s">"id"</span>: <span class="s">"acct_binance_1"</span>, <span class="s">"label"</span>: <span class="s">"Binance 实盘"</span>, <span class="s">"mode"</span>: <span class="s">"live"</span>, <span class="s">"state"</span>: <span class="s">"connected"</span> }
   ],
-  <span class="s">"client"</span>: { <span class="s">"connected"</span>: <span class="k">true</span>, <span class="s">"revision"</span>: 42, <span class="s">"path"</span>: <span class="s">"portfolio"</span>, <span class="s">"paths"</span>: [<span class="s">"chart"</span>, <span class="s">"portfolio"</span>, <span class="s">"trade"</span>, <span class="s">"activity"</span>] },
+  <span class="s">"client"</span>: { <span class="s">"connected"</span>: <span class="k">true</span>, <span class="s">"revision"</span>: 42, <span class="s">"path"</span>: <span class="s">"strategy"</span>, <span class="s">"paths"</span>: [<span class="s">"chart"</span>, <span class="s">"strategy"</span>, <span class="s">"trade"</span>, <span class="s">"activity"</span>] },
   <span class="s">"engines"</span>: [{ <span class="s">"language"</span>: <span class="s">"pine"</span>, <span class="s">"side"</span>: <span class="s">"client"</span> }]
 }</code></pre>
 
 <p>
-清单现在带 <code>portfolios</code>、<code>accounts</code> 与 <code>activeRun</code>：agent 动手之前就知道
-「当前会话挂的是哪个 Portfolio、active 账户是谁、Run 是不是 running」。
+清单现在带 <code>strategies</code>、<code>accounts</code> 与每个策略的 <code>latestRun</code>：agent 动手之前就知道
+「当前会话挂的是哪条策略、这次 Run 的执行账户是谁、Run 是不是 running」。
 <code>client.revision</code> 是第一版欠的债（实现盘点 §4 #1），第二版补上；<code>paths</code> 多了
-<code>portfolio</code>、<code>trade</code> 与 <code>activity</code>。
+<code>strategy</code>、<code>trade</code> 与 <code>activity</code>。
 </p>
 
 <h3>14.2 动作表</h3>
+<p>
+下表是<b>能力分组的示例</b>，不是权威清单：权威是运行期的 <code>list_actions</code>
+（同一份代码里注册的动作）。<b>audience 一列已经废除</b>（见 10.4）—— 除「审批结论」外，
+所有动作 agent 都能调。
+</p>
 <div class="doc-tablewrap"><table>
-  <thead><tr><th>动作</th><th>audience</th><th>做什么</th><th>失败码要点</th></tr></thead>
+  <thead><tr><th>动作</th><th>谁可以调</th><th>做什么</th><th>失败码要点</th></tr></thead>
   <tbody>
-    <tr><td><code>portfolio.list</code></td><td>agent</td><td>Portfolio 列表 + attached 状态 + active 账户/Run</td><td>—</td></tr>
-    <tr><td><code>portfolio.status</code></td><td>agent</td><td>某个 Portfolio 的账户、active、Run</td><td><code>portfolio-not-found</code></td></tr>
-    <tr><td><code>account.list</code></td><td>agent</td><td>账户列表 + 状态 + 所属 Portfolio</td><td>—</td></tr>
-    <tr><td><code>account.status</code></td><td>agent</td><td>某账户的余额/权限/连接状态；默认 active</td><td><code>account-not-found</code></td></tr>
-    <tr><td><code>account.positions</code></td><td>agent</td><td>持仓与 PnL</td><td><code>account-unavailable</code></td></tr>
-    <tr><td><code>run.create</code></td><td>agent</td><td>创建 Run：名字 + slug + account + <code>riskMode</code>；写目录与 checkpoint</td><td><code>slug-taken</code> / <code>run-active</code> / <code>risk-config-incomplete</code></td></tr>
-    <tr><td><code>run.start</code></td><td>agent（live 需人）</td><td>created → running；启动运行时循环；live 自主先一次审批</td><td><code>run-active</code> / <code>approval-rejected</code></td></tr>
-    <tr><td><code>run.pause</code> / <code>run.stop</code></td><td>agent</td><td>暂停（不开新仓）/ 停止（终态；agent 只能保留持仓；平仓需人）</td><td><code>run-not-running</code></td></tr>
-    <tr><td><code>run.resume</code></td><td><b>human</b></td><td>对账后恢复；可改绑会话</td><td><code>human-only</code> / <code>reconcile-required</code></td></tr>
-    <tr><td><code>run.status</code> / <code>run.list</code> / <code>run.report</code> / <code>run.logs</code></td><td>agent</td><td>状态 / 列表 / result / 日志尾</td><td>—</td></tr>
-    <tr><td><code>risk.list</code> / <code>risk.presets</code></td><td>agent</td><td>已注册策略与两种预设；只读</td><td>—</td></tr>
-    <tr><td><code>trade.place</code></td><td>agent</td><td>过订单门；必须有 running Run；支持 <code>dryRun</code></td><td><code>run-required</code> / <code>run-not-running</code>；见 10.8</td></tr>
-    <tr><td><code>trade.cancel</code></td><td>agent</td><td>按 <code>clientOrderId</code> 撤单</td><td><code>reconcile-required</code></td></tr>
-    <tr><td><code>trade.status</code></td><td>agent</td><td>按 <code>clientOrderId</code> 或 <code>intentId</code> 查</td><td>—</td></tr>
-    <tr><td><code>trade.open_orders</code></td><td>agent</td><td>当前挂单</td><td>—</td></tr>
-    <tr><td><code>trade.history</code></td><td>agent</td><td>成交/订单历史，默认有界</td><td><code>bad-args</code>（超上限）</td></tr>
-    <tr><td><code>trigger.create</code></td><td>agent</td><td>创建一个只发信号的触发器</td><td><code>bad-args</code>（超数量/TTL）</td></tr>
-    <tr><td><code>account.create/update/remove</code></td><td><b>human</b></td><td>账户管理（设置页）</td><td><code>human-only</code></td></tr>
-    <tr><td><code>portfolio.create/attach/detach/connect_account/set_active</code></td><td><b>human</b></td><td>Portfolio 组合与会话挂载</td><td><code>human-only</code></td></tr>
-    <tr><td><code>account.set_limits/set_risk_mode/set_risk_policies</code></td><td><b>human</b></td><td>硬上限、风控模式、插件策略</td><td><code>human-only</code></td></tr>
-    <tr><td><code>trade.approve/deny</code></td><td><b>human</b></td><td>人机回环</td><td><code>human-only</code></td></tr>
-    <tr><td><code>kill_switch.reset</code></td><td><b>human</b></td><td>复位总闸</td><td><code>human-only</code></td></tr>
+    <tr><td><code>strategy.list/status/create/update/remove</code></td><td>agent</td><td>策略的完整生命周期；<code>create</code> 可顺带写 <code>strategy.md</code> 并挂到当前会话</td><td><code>strategy-in-use</code> / <code>strategy-has-runs</code></td></tr>
+    <tr><td><code>strategy.attach/detach</code></td><td>agent</td><td>把策略挂到<b>调用方自己的</b>会话（不能替别人挂）</td><td><code>strategy-in-use</code></td></tr>
+    <tr><td><code>strategy.document.get/set</code>、<code>strategy.files</code></td><td>agent</td><td>读/写 <code>strategies/&lt;slug&gt;/strategy.md</code>；列目录</td><td><code>strategy-not-found</code></td></tr>
+    <tr><td><code>account.list/status/positions/summary</code></td><td>agent</td><td>账户与持仓；默认读是安全的</td><td><code>account-not-found</code></td></tr>
+    <tr><td><code>account.create/update/remove/test</code></td><td>agent</td><td>账户管理；<code>create</code> 的 id 按 label 生成，paper 免执行器</td><td><code>executor-missing</code> / <code>mode-unsupported</code></td></tr>
+    <tr><td><code>run.create</code></td><td>agent</td><td>建 Run；<code>riskMode</code> 缺省继承策略配置；实盘类自动挂载策略</td><td><code>slug-taken</code> / <code>run-active</code> / <code>mode-mismatch</code></td></tr>
+    <tr><td><code>run.start</code></td><td>agent（live+autonomous 需人确认一次）</td><td>created → running；启动运行时循环</td><td><code>approval-rejected</code> / <code>approval-unavailable</code></td></tr>
+    <tr><td><code>run.pause/stop/resume/kill_switch</code></td><td>agent</td><td>暂停 / 终止 / 对账后恢复 / 拉与复位总闸</td><td><code>run-not-running</code></td></tr>
+    <tr><td><code>run.status/list/report/logs/journal/files/summaries</code></td><td>agent</td><td>状态与全部持久事实</td><td><code>run-not-found</code></td></tr>
+    <tr><td><code>run.reconcile</code> / <code>run.unknown.resolve</code></td><td>agent</td><td>对账；把状态未知的单标记为未成交</td><td><code>unknown-not-found</code></td></tr>
+    <tr><td><code>trade.place</code></td><td>agent</td><td>过订单门；<b>human-approval 时停在等人</b>，参数里没有 <code>approval</code></td><td><code>approval-unavailable</code> / <code>run-not-running</code>；见 10.8</td></tr>
+    <tr><td><code>trade.cancel/status/open_orders/history</code></td><td>agent</td><td>撤单与查询</td><td><code>reconcile-required</code></td></tr>
+    <tr><td><code>trigger.add/remove/list/states/observe</code></td><td>agent</td><td>只发信号的触发器；<code>observe</code> 是喂价格，<code>states</code> 是已触发次数</td><td><code>bad-args</code>（超数量/TTL）</td></tr>
+    <tr><td><code>network.egress_ip</code></td><td>agent</td><td>宿主出口 IP：建 live 账户时让用户填进交易所白名单</td><td><code>egress-ip-unavailable</code></td></tr>
+    <tr><td><code>backtest.engines</code> / <code>backtest.estimate</code></td><td>agent</td><td>谁覆盖这组数据源、这套回测的费用与滑点估算</td><td><code>engine-not-found</code></td></tr>
+    <tr><td><code>signal.emit</code></td><td>agent</td><td>向准入门发一条信号</td><td><code>not-operator</code></td></tr>
+    <tr><td><code>protective.add/list/cancel</code></td><td>agent</td><td>止损保护单</td><td><code>protective-position-required</code></td></tr>
+    <tr><td><code>portfolio.list/status</code>、<code>allocation.list/replace</code>、<code>audit.list</code></td><td>agent</td><td>组合切片（只读）、归因表、审计流水</td><td>—</td></tr>
+    <tr><td><code>settings.get/set</code>、<code>source.list</code></td><td>agent</td><td>数据源与代理配置</td><td><code>not-implemented</code>（存储缺席）</td></tr>
+    <tr><td><code>approval.list</code> / <code>approval.cancel</code></td><td>agent</td><td>看见在等谁、等了多久；<b>撤掉</b>自己那张待审批单（撤只会让单不发生，不是同意）</td><td>—</td></tr>
+    <tr><td><code>update.check</code></td><td>agent</td><td>检查插件新版本（界面上那个按钮的等价物）</td><td>—</td></tr>
+    <tr><td><b>（无动作）</b>审批结论</td><td><b>人</b></td><td>由 <code>ctx.approval</code> 在回合里取得；没有动作入口</td><td>—</td></tr>
   </tbody>
 </table></div>
 
@@ -5463,15 +5496,31 @@ Portfolio 页负责「建 Run」，交易页负责「操作 Run」。交易页�
 （第一版的教训：把 base64 图片塞进结果会让 transport 断开）。订单详情放在交易页，不塞满上下文。
 </p>
 
-<h3>14.4 Agent 不能做什么</h3>
+<h3>14.4 Agent 能做什么，不能做什么</h3>
+<p>
+<b>能做的：全部动作。</b>账户、策略、<code>strategy.md</code>、挂载、上限、风控模式、总闸、
+resume、对账、保护单、归集、审计、设置面（数据源/代理）—— 只要它在 <code>list_actions</code>
+里，agent 就能调。界面不是另一套权限，只是同一批动作的另一种输入方式。
+</p>
+<p>
+<b>不能做的只有一类：产生「人的同意」。</b>
+</p>
 <ul>
-  <li>改上限、风控模式/策略、Portfolio 的 active 账户、挂载/取消挂载、总闸、凭据引用。</li>
-  <li>启动 live 自主 Run、resume 一个 interrupted Run、改绑 Run 的会话。</li>
-  <li>批准/拒绝自己的订单。</li>
-  <li>提现、转账、创建 API Key。</li>
-  <li>看到凭据值、交易所原始响应里的敏感字段。</li>
-  <li>在 <code>reconcile-required</code> 或 <code>kill-switch</code> 下开新仓。</li>
+  <li>不能自己批准/拒绝订单（没有 <code>approval.decide</code> 这个动作，参数里也没有
+      <code>approval</code> 字段）。human-approval 的结论只能来自 <code>ctx.approval</code>。</li>
+  <li>不能代替人完成 live + autonomous 的运行级确认（同一个服务）。</li>
+  <li>看不到凭据值、交易所原始响应里的敏感字段。</li>
+  <li>不能在 <code>reconcile-required</code> 或 <code>kill-switch</code> 下开新仓（订单门的硬门，
+      与谁在操作无关）。</li>
+  <li>不能操作别的会话的 Run（<code>not-operator</code>）或抢别人挂着的策略
+      （<code>strategy-in-use</code>）—— 这是防跨会话串扰，不是防 agent。</li>
 </ul>
+<div class="doc-warn">
+  <b>诚实条款。</b>「agent 能做全部动作」意味着它也能把账户改成 live、把上限调宽、
+  把 <code>riskMode</code> 改成 autonomous。挡这件事的不是权限位，而是
+  <b>审计</b>（每个动作都留 <code>audit.jsonl</code> 记录）与<b>人随时能拉总闸</b>。
+  凭据值一旦经过会话记录就留在那里 —— 这条必须在使用前告诉用户。
+</div>
 
 <div class="doc-part" id="p4"><b>第五部分</b><span>安全</span><p>凭据、权限、审计、失败。交易系统的安全感不来自「不会出错」，而来自「出错时知道发生了什么、并且能停下来」。</p></div>
 
@@ -5486,7 +5535,7 @@ Portfolio 页负责「建 Run」，交易页负责「操作 Run」。交易页�
 界面<b>describe</b> 一个引用而永不看它的值。
 </p>
 
-<pre><code><span class="c">// 执行器插件的 config:只声明引用名</span>
+<pre><code><span class="c">// 执行器的 config:只声明引用名</span>
 apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<span class="s">'HYPERLIQUID_LIVE_KEY'</span>).volatile()
 
 <span class="c">// 每次操作解析一次;值只在调用点存在</span>
@@ -5515,7 +5564,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
   <thead><tr><th>主体</th><th>拿得到什么</th><th>拿不到什么</th></tr></thead>
   <tbody>
     <tr><td>核心 <code>dsh-invest</code></td><td><code>credentialRef</code> 的名字；<code>configured</code> 布尔</td><td>值、交易所签名、账户 socket</td></tr>
-    <tr><td>执行器插件</td><td>自己声明的那个引用的值（每次操作一次）</td><td>其他执行器的引用、核心的风控状态</td></tr>
+    <tr><td>执行器</td><td>自己声明的那个引用的值（每次操作一次）</td><td>其他执行器的引用、核心的风控状态</td></tr>
     <tr><td>数据 provider</td><td>仅当它自己声明 <code>credentials: 'user-provided'</code></td><td>交易凭据</td></tr>
     <tr><td>agent</td><td>账户列表、状态、权限、余额；<b>不含值、不含引用以外的秘密</b></td><td>凭据值、审批答案、kill switch 复位</td></tr>
     <tr><td>浏览器</td><td>引用名、configured 状态</td><td>值</td></tr>
@@ -5537,8 +5586,8 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
   seq: <span class="k">number</span>
   accountId?: <span class="k">string</span>
   kind: <span class="s">'account.create'</span> | <span class="s">'account.update'</span> | <span class="s">'account.remove'</span>
-      | <span class="s">'portfolio.create'</span> | <span class="s">'portfolio.attach'</span> | <span class="s">'portfolio.detach'</span>
-      | <span class="s">'portfolio.connect_account'</span> | <span class="s">'portfolio.set_active'</span>
+      | <span class="s">'strategy.create'</span> | <span class="s">'strategy.attach'</span> | <span class="s">'strategy.detach'</span>
+      | <span class="s">'strategy.removed'</span>
       | <span class="s">'run.create'</span> | <span class="s">'run.start'</span> | <span class="s">'run.pause'</span> | <span class="s">'run.resume'</span>
       | <span class="s">'run.stop'</span> | <span class="s">'run.rebind'</span>
       | <span class="s">'risk.preset'</span> | <span class="s">'risk.verdict'</span> | <span class="s">'risk.error'</span>
@@ -5546,7 +5595,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
       | <span class="s">'approval.expired'</span> | <span class="s">'operator.superseded'</span>
       | <span class="s">'kill_switch.trigger'</span> | <span class="s">'kill_switch.reset'</span> | <span class="s">'reconciliation.divergence'</span>
   actor: <span class="s">'human'</span> | <span class="s">'agent'</span> | <span class="s">'system'</span>
-  portfolioId?: <span class="k">string</span>
+  strategyId?: <span class="k">string</span>
   runId?: <span class="k">string</span>
   target: <span class="k">string</span>
   params?: <span class="k">unknown</span>      <span class="c">// 不含凭据值</span>
@@ -5554,9 +5603,9 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
   result: <span class="s">'ok'</span> | <span class="s">'rejected'</span> | <span class="s">'unknown'</span>
 }</code></pre>
 <p>
-审计分两层、同一套记录形状：<b>工作区级</b> <code>.dsh-invest/audit.jsonl</code> 记账户/Portfolio/Run
-的生命周期（创建、连接、挂载、start/stop）；<b>Run 级</b>
-<code>runs/&lt;portfolio&gt;/&lt;run&gt;/audit.jsonl</code> 记这次 Run 里的审批、订单、总闸与
+审计分两层、同一套记录形状：<b>工作区级</b> <code>.dsh-invest/audit.jsonl</code> 记账户/策略/Run
+的生命周期（创建、挂载、start/stop）；<b>Run 级</b>
+<code>strategies/&lt;strategy&gt;/runs/&lt;run&gt;/audit.jsonl</code> 记这次 Run 里的审批、订单、总闸与
 <code>risk.verdict</code>/<code>risk.error</code>。
 两层都 append + fsync；<code>AuditRecord.runId?</code> 可选，账户级记录没有 runId。
 审计是 append-only，插件不能删；清理只能由人显式操作。它<b>不是</b>界面状态，不进 <code>tab.meta</code>、
@@ -5603,8 +5652,8 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
     <tr><td>IP 白名单/时钟偏差</td><td><code>unreachable</code> + 原因</td><td>提示具体修法</td><td>是（修后）</td></tr>
     <tr><td>权限不足（无 trade）</td><td><code>read-only</code></td><td>只读；不允许下单</td><td>否</td></tr>
     <tr><td>账户被禁用</td><td><code>disabled</code></td><td>只能撤单/平仓</td><td>否（等人）</td></tr>
-    <tr><td rowspan="6">Portfolio<br>/ Run</td><td>当前会话没有 attach Portfolio</td><td><code>portfolio-unattached</code></td><td>请人在 Portfolio 页 attach</td><td>否</td></tr>
-    <tr><td>active 账户缺失/未连接</td><td>无法下单</td><td>读 Portfolio 与账户状态；请人换 active</td><td>否</td></tr>
+    <tr><td rowspan="6">策略<br>/ Run</td><td>策略没有 attach 到当前会话</td><td><code>strategy-unattached</code></td><td>请人在策略列表页 attach</td><td>否</td></tr>
+    <tr><td>执行账户缺失/未连接</td><td>无法下单</td><td>读 Run 的执行目标与账户状态；请人处理账户</td><td>否</td></tr>
     <tr><td>没有 running Run</td><td><code>run-required</code></td><td>先 <code>run.create</code> + <code>run.start</code></td><td>否</td></tr>
     <tr><td>Run interrupted</td><td><code>run-not-running</code></td><td>先对账；resume 是人</td><td>否（等人）</td></tr>
     <tr><td>slug 冲突 / 目录已存在</td><td><code>slug-taken</code></td><td>换 slug；不复用旧目录</td><td>否</td></tr>
@@ -5657,11 +5706,11 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
           <code>investRiskPolicies</code> 注册表。</li>
         <li>动作错误码封闭联合扩容（<code>ActionErrorCode</code>），至少覆盖 account/run/risk。</li>
         <li><code>x-dsh-invest-human</code> 一次性 token 的签发/校验计划；页面会话 epoch。</li>
-        <li><code>accounts.json</code> / <code>portfolios.json</code> / <code>runs/</code> 骨架 + CAS + 审计；设置对话框加「交易账户」空页，Portfolio 页占位。</li>
+        <li><code>accounts.json</code> / <code>strategies.json</code> / <code>strategies/&lt;slug&gt;/runs/</code> 骨架 + CAS + 审计；设置对话框加「交易账户」空页，策略列表页占位。</li>
         <li>动作注册表支持 host <code>investActions</code> 服务化（第三方可注册宿主动作）。</li>
         <li>Pine 子插件的 <code>markers</code>/<code>inputs</code> 缺口先不动，但契约里留位。</li>
       </ul>
-      <p><b>验收：</b><code>list_actions</code> 带 revision；两个标签页同时写文档时只有一个执行体；账户页与 Portfolio 页在读取失败时显示重试。</p>
+      <p><b>验收：</b><code>list_actions</code> 带 revision；两个标签页同时写文档时只有一个执行体；账户页与策略列表页在读取失败时显示重试。</p>
     </div>
   </div>
 
@@ -5671,7 +5720,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
       <h3>宿主侧实时行情 + journal</h3>
       <p>先把「看见」做对，再谈交易。</p>
       <ul>
-        <li><code>investMarketData</code> 契约 + 第一个 provider（Hyperliquid 永续）。</li>
+        <li><code>investMarketData</code> 契约 + 第一个 provider（Binance 现货）。</li>
         <li>source actor：心跳、重连、订阅恢复、缺口、背压。</li>
         <li><b>先做 <code>FileStore</code></b>（D-15：append+fsync / replace），再做
           <code>RunJournal</code> profile；<code>seq</code> 由运行时分配、<code>FileStore</code> 只落盘。</li>
@@ -5684,10 +5733,10 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
   <div class="doc-mile">
     <div class="doc-mile-id">P2<small>Run + 风控 + paper</small></div>
     <div>
-      <h3>账户、Portfolio、Run、两种风控模式、paper</h3>
+      <h3>账户、策略、Run、两种风控模式、paper</h3>
       <p>这一版的最小可交易闭环。</p>
       <ul>
-        <li>账户模型、设置页、probe、审计；Portfolio 模型 + 列表页（加入账户、set active）。</li>
+        <li>账户模型、设置页、probe、审计；策略模型 + 策略列表页（建策略、挂载、建 Run）。</li>
         <li>Run 模型 + 目录：<code>checkpoint.json</code>、四类 journal、<code>result.json</code>、
           <code>run.log</code>、<code>README.md</code>；<code>run.*</code> 动作。</li>
         <li>订单门：六个检查点、<code>core:limits</code> + 插件链、dry-run、总闸；
@@ -5697,7 +5746,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
           自主的 <code>ask</code> 转拒绝；熔断自动暂停；模式/上限 human-only。</li>
         <li><code>trade.*</code> 动作 + 交易页最小版（余额、持仓、挂单、总闸、风控模式）。</li>
       </ul>
-      <p><b>验收：</b>建 Portfolio → 建 Run（自主）→ paper 下一单 limit →
+      <p><b>验收：</b>建策略 → 建 Run（自主，paper 账户）→ paper 下一单 limit →
         接受 → 成交 → 持仓/PnL；目录 8 个持久文件齐全且 checkpoint 只有
         resume 元信息；同一 <code>clientOrderId</code> 不产生第二笔；关浏览器 Run 继续；
         宿主重启 → interrupted → 从 checkpoint + transactions 恢复；human-approval 下每单弹一次审批。</p>
@@ -5707,10 +5756,10 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
   <div class="doc-mile">
     <div class="doc-mile-id">P3<small>全双工</small></div>
     <div>
-      <h3>Portfolio 挂载 → 触发器 → 准入门 → agent → 订单</h3>
+      <h3>策略挂载 → 触发器 → 准入门 → agent → 订单</h3>
       <p>把上行链路接上，但先不接真钱。</p>
       <ul>
-        <li>Portfolio 挂载到当前会话：同一 Portfolio 一个 operator session；其他会话 observer 只读。</li>
+        <li>策略挂载到当前会话：同一策略一个 operator session；其他会话 observer 只读。</li>
         <li>Run 的 <code>start</code>/<code>pause</code>/<code>resume</code>；wake-up 只发给 operator 会话。</li>
         <li>触发器契约 + 内置 <code>price.cross</code> / <code>pct.change</code>。</li>
         <li>准入门：steer/followup/inject、coalesce、TTL、budget、agent_absent。</li>
@@ -5718,7 +5767,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
           触发器只发信号，不直接 ask。<code>ctx.approval</code> 接入 testnet/live；审批过期与接管。</li>
         <li>活动页：信号 → 回合 → 订单 → 成交的可回放链路；Run 详情页。</li>
       </ul>
-      <p><b>验收：</b>挂载 Portfolio → 创建并启动 Run → 价格穿越 → 同一会话 agent 被叫醒 →
+      <p><b>验收：</b>挂载策略 → 创建并启动 Run → 价格穿越 → 同一会话 agent 被叫醒 →
         <code>trade.place</code> → 审批 → testnet 成交；detach 后不再叫醒；冷却期内不重复。</p>
     </div>
   </div>
@@ -5729,7 +5778,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
       <h3>真实账户、执行器、对账</h3>
       <p>真钱路径，但默认逐单审批。</p>
       <ul>
-        <li><b>只做一个场所</b>：Hyperliquid 执行器（testnet → live）；Binance 与外部成交后置。</li>
+        <li><b>只做一个场所</b>：Binance 执行器（现货 testnet → live；今天内置 <code>binance</code> 与 <code>binancefutures</code>）；其他场所与外部成交后置。</li>
         <li>凭据引用、permissions probe、提现权限检查。</li>
         <li>未知订单、启动对账、持仓差异、外部成交；Run 的 <code>interrupted</code> → 对账 → resume。</li>
         <li>live 只做 <code>human-approval</code> 逐单审批；live 自主作为 P4b/Should，
@@ -5759,9 +5808,9 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
 
 <div class="doc-note">
   <b>P0 是硬前置。</b>没有 <code>audience</code>，人类专属动作挡不住；没有按 workspace 的单执行体，
-  账户与 journal 会分叉；没有 <code>accounts.json</code> / <code>portfolios.json</code> / <code>runs/</code> 的骨架，P2 的账户页、Portfolio 页与 Run 目录没有落点。
+  账户与 journal 会分叉；没有 <code>accounts.json</code> / <code>strategies.json</code> / <code>strategies/&lt;slug&gt;/runs/</code> 的骨架，P2 的账户页、策略列表页与 Run 目录没有落点。
   P1 与 P2 可以并行（数据面不依赖账户），但 P3 必须在 P2 之后 —— 否则会做出一个「能叫醒但下不了单」的半成品。
-  P2 分两半并行：<b>P2a</b> 账户/Portfolio/Run/paper；<b>P2b</b> 风控两模式。
+  P2 分两半并行：<b>P2a</b> 账户/策略/Run/paper；<b>P2b</b> 风控两模式。
   不把「回测抽包」塞进 P2；它不阻塞纸面闭环。
 </div>
 
@@ -5772,8 +5821,8 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
   <tbody>
     <tr><td>新建 paper 账户 → 测试连接 → 保存</td><td>设置页组件 + 宿主路由 + CAS</td><td>真实对话框主题/窄屏</td></tr>
     <tr><td>新建 live 账户缺凭据 → 保存被拒</td><td>路由 + 文案</td><td>凭据域缺失时的降级</td></tr>
-    <tr><td>建 Portfolio → 加入账户 → set active</td><td>Portfolio 页 + 路由 + CAS</td><td>两个标签页同时开</td></tr>
-    <tr><td>挂载 Portfolio 到当前会话 → 另一会话 observer；取消挂载后不再叫醒</td><td>挂载路由 + 会话路由</td><td>两个真实标签页</td></tr>
+    <tr><td>建策略 → 创建 Run（选执行账户）</td><td>策略列表页 + 路由 + CAS</td><td>两个标签页同时开</td></tr>
+    <tr><td>挂载策略到当前会话 → 另一会话 observer；取消挂载后不再叫醒</td><td>挂载路由 + 会话路由</td><td>两个真实标签页</td></tr>
     <tr><td>建 Run：名字 + slug → 8 个持久文件齐全；slug 冲突被拒</td><td>Run 创建 + 目录断言</td><td>真实目录浏览</td></tr>
     <tr><td><code>checkpoint.json</code> 只有 resume 元信息；持仓/订单只从 journal 重建</td><td>schema 断言 + 重放</td><td>人肉读 checkpoint</td></tr>
     <tr><td>没有 running Run → <code>trade.place</code> 回 <code>run-required</code></td><td>订单门</td><td>agent 实机</td></tr>
@@ -5810,13 +5859,13 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
   <thead><tr><th>文档/契约</th><th>v1 或旧文</th><th>第二版</th><th>为什么</th></tr></thead>
   <tbody>
     <tr><td><code>docs/mvp/phase2-full-duplex.md</code></td><td>paper-first、P0 是 session 绑定</td><td><b>删除</b>；本文取代</td><td>P0 已完成；账户成为一等对象；live 默认可用</td></tr>
-    <tr><td><a href="../architecture/11-layering.md">11-layering</a></td><td>回测引擎是交易环节的地基</td><td>执行器/账本契约进核心；回测变成执行器插件</td><td>账本与订单门不能有两份实现；live 不该依赖 backtest 包（D-20）</td></tr>
+    <tr><td><a href="../architecture/11-layering.md">11-layering</a></td><td>回测引擎是交易环节的地基</td><td>执行器/账本契约进核心；回测变成执行器</td><td>账本与订单门不能有两份实现；live 不该依赖 backtest 包（D-20）</td></tr>
     <tr><td><a href="../architecture/07-trust-and-roadmap.md">07-trust</a></td><td>核心停 T0/T1，T2/T3 只能插件</td><td><b>不变</b>；核心仍不碰凭据、不直接下单、不 spawn</td><td>订单门是路由与策略，执行器才是 T3；Run 与 session 同进程</td></tr>
-    <tr><td><a href="../architecture/09-decisions.md">09-decisions</a> D-13/D-16</td><td>文件是权威；storage domain 退役</td><td>沿用；新增 <code>accounts.json</code> / <code>portfolios.json</code> / <code>runs/</code></td><td>账户与流水是文件，不是 domain</td></tr>
-    <tr><td>v1 <code>chart.json</code></td><td>画布共享状态</td><td>不变；新增 <code>accounts.json</code> / <code>portfolios.json</code> / <code>runs/</code></td><td>画布与交易是两份状态，不混</td></tr>
-    <tr><td>v1 的 <code>journal/</code> + <code>state/</code></td><td>按工作区一份流水 + 账本快照</td><td>改为 <code>runs/&lt;portfolio&gt;/&lt;run&gt;/</code>：一次交易一个目录，checkpoint + 四类 journal + result + log + README</td><td>恢复/绩效/审计的单位是 Run，不是整个工作区</td></tr>
+    <tr><td><a href="../architecture/09-decisions.md">09-decisions</a> D-13/D-16</td><td>文件是权威；storage domain 退役</td><td>沿用；新增 <code>accounts.json</code> / <code>strategies.json</code> / <code>strategies/&lt;slug&gt;/runs/</code></td><td>账户与流水是文件，不是 domain</td></tr>
+    <tr><td>v1 <code>chart.json</code></td><td>画布共享状态</td><td>不变；新增 <code>accounts.json</code> / <code>strategies.json</code> / <code>strategies/&lt;slug&gt;/runs/</code></td><td>画布与交易是两份状态，不混</td></tr>
+    <tr><td>v1 的 <code>journal/</code> + <code>state/</code></td><td>按工作区一份流水 + 账本快照</td><td>改为 <code>strategies/&lt;strategy&gt;/runs/&lt;run&gt;/</code>：一次交易一个目录，checkpoint + 四类 journal + result + log + README</td><td>恢复/绩效/审计的单位是 Run，不是整个工作区</td></tr>
     <tr><td>DSH 的 JSONL 会话后端</td><td>会话日志专用</td><td>不 import；<code>RunJournal</code> 是 <code>FileStore</code>（D-15）上的 profile，借 JSONL 格式</td><td>Run 比会话活得久；订单需要 fsync 屏障（见 §08.3）</td></tr>
-    <tr><td>v1 <code>investActions</code>（client）</td><td>只有 <code>chart.*</code></td><td>加 <code>trade.*</code> / <code>account.*</code> / <code>portfolio.*</code> / <code>run.*</code>；host 侧服务化</td><td>动作面是唯一入口</td></tr>
+    <tr><td>v1 <code>investActions</code>（client）</td><td>只有 <code>chart.*</code></td><td>加 <code>trade.*</code> / <code>account.*</code> / <code>strategy.*</code> / <code>run.*</code>；host 侧服务化</td><td>动作面是唯一入口</td></tr>
     <tr><td>§10 的「风控」</td><td>v1 一张上限表 + <code>each/preauthorized</code></td><td>核心 <code>core:limits</code> + <code>ctx.investRiskPolicies</code> 插件链；两种模式 <code>autonomous</code>/<code>human-approval</code>，模式 human-only</td><td>需求 1：风控要能由 DSH 插件扩展，且不能放宽核心保护</td></tr>
     <tr><td>§7/§8 的「运行时」</td><td>一个工作区一个运行时，journal 写在里面</td><td>保持一个工作区一个运行时；Run 在运行时内同进程，不引入子进程/ctx.jobs</td><td>需求 2 修正：Run 与 session 同进程，换取简单性</td></tr>
     <tr><td>v1 <code>investEngines</code></td><td>两侧各一份</td><td>不变；Pine 仍是 AGPL 可选 peer</td><td>许可证边界不动</td></tr>
@@ -5835,21 +5884,21 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
     <tr><td>D-21</td><td>paper 与 testnet 的定义；paper 内置还是插件</td><td>paper = 本地确定性撮合；testnet = 交易所模拟环境；paper 内置，testnet/live 是插件</td><td>把 paper 也拆成插件：核心只留契约，首跑要多装一个包；把 paper 接到交易所模拟：离线演练与可复现性会丢</td></tr>
     <tr><td>D-22</td><td>审批 UI 与 ask 来源</td><td>宿主 <code>ctx.approval</code> 对话框；agent 工具/人点击两种来源；交易页只显示「等待确认」</td><td>交易页自建批准按钮：多一个入口，多一种竞态</td></tr>
     <tr><td>D-23</td><td>live 默认可用</td><td>可用；默认 <code>human-approval</code> 逐单审批；live 自主是 P4b/Should，需运行级确认 + 硬上限 + 熔断</td><td>改成默认关闭/arming：更安全，但多一步；你已裁定可用</td></tr>
-    <tr><td>D-24</td><td>每个 Portfolio 几个 active 账户</td><td>1 个</td><td>多个：agent 需要显式选账户，订单门要按账户隔离风控</td></tr>
+    <tr><td>D-24</td><td><s>每个 Portfolio 几个 active 账户</s></td><td><b>已废弃</b>：没有「当前账户」；每个 Run 自己带执行目标（18 §7）</td><td>要「默认账户」就得再引入一层隐式状态，与「下单必须带 runId」冲突</td></tr>
     <tr><td>D-25</td><td>live 是否允许 market order</td><td>v2 只允许 limit；market 仅 paper/testnet</td><td>允许 market：滑点与「价格未知」的风险进入首版</td></tr>
     <tr><td>D-26</td><td>数据陈旧时是否允许仅减仓</td><td>允许（<code>reduceOnlyWhenStale=true</code>）</td><td>禁止：更安全，但风险来临时无法降仓</td></tr>
     <tr><td>D-27</td><td>Run journal 保留</td><td>events 90 天；transactions/positions 不自动删；run.log 10 MB 轮转</td><td>全删/全留：磁盘与复盘能力的取舍</td></tr>
-    <tr><td>D-28</td><td>数据订阅粒度</td><td>active 账户的 allowlist + 触发器标的的并集</td><td>按 chart 订阅：图表切换会改变交易数据面，不可取</td></tr>
+    <tr><td>D-28</td><td>数据订阅粒度</td><td>执行账户的 allowlist + 触发器标的的并集</td><td>按 chart 订阅：图表切换会改变交易数据面，不可取</td></tr>
     <tr><td>D-29</td><td>标的主数据</td><td>先用 provider 的 listing + 手工映射；不建全量主数据</td><td>建全量 instrument master：更正确，但首版范围爆炸</td></tr>
     <tr><td>D-30</td><td>账户配置的人类门</td><td>页面 token + <code>audience: human</code></td><td>只靠 loopback：agent 有 shell 时挡不住（诚实边界）</td></tr>
     <tr><td>D-31</td><td>agent 能否创建触发器</td><td>能；有数量/TTL/标的 allowlist 上限</td><td>不能：更保守，但「帮我盯一下」这条常用能力没了</td></tr>
     <tr><td>D-32</td><td>v2 是否交 CLI</td><td>不交；只读 HTTP + 可选 OpenAPI</td><td>交 CLI：多一个独立交付物与契约测试，建议 P5 之后</td></tr>
     <tr><td>D-33</td><td>策略是否可产生订单</td><td>不；只产生信号</td><td>允许：需要策略代际、shadow、自主模式与更重的风控，第二版不做</td></tr>
     <tr><td>D-34</td><td>Run journal 用 DSH 的 JSONL 还是自建</td><td><code>RunJournal</code> 是 <code>FileStore</code>（D-15）上的窄 profile；借 JSONL 格式，不 import 会话后端</td><td>直接用 <code>dsh-session-persistence-jsonl</code>：Run 与会话生命周期绑死，且没有订单 fsync 屏障</td></tr>
-    <tr><td>D-35</td><td>Run 目录布局</td><td><code>runs/&lt;portfolio-slug&gt;/&lt;run-slug&gt;/</code></td><td>扁平 <code>runs/&lt;run-slug&gt;/</code>：跨组合可能撞名，列表也不好按组合浏览</td></tr>
+    <tr><td>D-35</td><td>Run 目录布局</td><td><code>strategies/&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;/</code></td><td>扁平 <code>runs/&lt;run-slug&gt;/</code>：跨策略可能撞名，列表也不好按策略浏览</td></tr>
     <tr><td>D-36</td><td>Run 生命周期</td><td>created → running ⇄ paused → stopped；崩溃/宿主重启为 interrupted</td><td>没有 paused：只能停止再新建，绩效会被切成两段；没有 interrupted：重启后状态不可信</td></tr>
-    <tr><td>D-37</td><td>Portfolio 与账户的关系</td><td>账户在设置页创建；Portfolio 只连接已有账户；一个账户最多属于一个 Portfolio</td><td>多对多：同一账户被两组同时交易，风控与绩效都会混</td></tr>
-    <tr><td>D-38</td><td>Portfolio 的会话挂载</td><td>一个 Portfolio 一个 operator 会话；后挂载者接管，旧会话 observer</td><td>多会话同时挂载：同一信号被两个 agent 决策</td></tr>
+    <tr><td>D-37</td><td><s>Portfolio 与账户的关系</s></td><td><b>已废弃</b>：账户不反向引用策略，组合是只读视图（18 §4.2/§4.5）</td><td>恢复「账户属于组合」等于把视图写回实体，与 §18 §4.5 冲突</td></tr>
+    <tr><td>D-38</td><td><s>Portfolio 的会话挂载</s></td><td><b>已废弃</b>：挂载的是策略（<code>attachedSessionId</code>），一个策略一个 operator 会话</td><td>挂到组合上会让「谁被叫醒」与「哪条规则在跑」解耦，信号对不上策略</td></tr>
     <tr><td>D-39</td><td>checkpoint 的内容</td><td>只放 resume 元信息（身份/状态/游标/账户/会话）</td><td>放持仓/订单：与 journal 打架，resume 时不知道信谁</td></tr>
     <tr><td>D-40</td><td>result.json 的定位</td><td>当前绩效快照，可重算；历史在 positions.jsonl</td><td>把 result 当历史：每次重写都会丢掉中间曲线</td></tr>
     <tr><td>D-41</td><td>风控接缝</td><td><code>ctx.investRiskPolicies</code> + <code>allow/deny/ask</code> + 单调收紧 + 两种预设；模式 human-only</td><td>核心 if：需求 1 做不到；插件可放宽：反目标失守</td></tr>
@@ -5906,20 +5955,23 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
 ├─ <b>.dsh-invest/</b>
 │  ├─ chart.json                 <i>v1：标的/周期/studies/drawings/reports</i>
 │  ├─ settings.json              <i>v1：数据源/代理偏好</i>
-│  ├─ accounts.json              <i>v2：账户 + 执行模式 + 上限 + 默认风控模式 + 引用名（无秘密）</i>
-│  ├─ portfolios.json            <i>v2：Portfolio + active 账户 + operator 会话</i>
-│  ├─ audit.jsonl                <i>v2：工作区级审计（账户/Portfolio/Run 生命周期）</i>
-│  ├─ runs/
-│  │  └─ &lt;portfolio-slug&gt;/
-│  │     └─ &lt;run-slug&gt;/
-│  │        ├─ checkpoint.json      <i>只放 resume 元信息</i>
-│  │        ├─ events.jsonl         <i>行情/信号/订单/审批/缺口；批量写</i>
-│  │        ├─ transactions.jsonl   <i>intent/submit/ack/cancel/fill/fee；append+fsync</i>
-│  │        ├─ positions.jsonl      <i>每笔 transaction 后的持仓/权益快照</i>
-│  │        ├─ audit.jsonl          <i>本次 Run 的审批/订单/总闸/risk.verdict；append+fsync</i>
-│  │        ├─ result.json          <i>绩效快照；可重算</i>
-│  │        ├─ run.log              <i>人可读运行日志；append-only；轮转 run.log.&lt;n&gt;</i>
-│  │        └─ README.md            <i>给 coding agent 的读法与 jq 示例</i>
+│  ├─ accounts.json              <i>v2：账户 + 执行模式 + 上限 + 默认风控模式 + 引用名（无秘密、无策略引用）</i>
+│  ├─ strategies.json            <i>v2：策略集合（CAS）；不含账户</i>
+│  ├─ allocations.json           <i>v2：归因表（整表 CAS 替换）</i>
+│  ├─ audit.jsonl                <i>v2：工作区级审计（账户/策略/Run 生命周期）</i>
+│  ├─ strategies/
+│  │  └─ &lt;strategy-slug&gt;/
+│  │     ├─ strategy.md             <i>策略正文（人/AI 可编辑）</i>
+│  │     └─ runs/
+│  │        └─ &lt;run-slug&gt;/
+│  │           ├─ checkpoint.json      <i>只放 resume 元信息</i>
+│  │           ├─ events.jsonl         <i>行情/信号/订单/审批/缺口；批量写</i>
+│  │           ├─ transactions.jsonl   <i>intent/submit/ack/cancel/fill/fee；append+fsync</i>
+│  │           ├─ positions.jsonl      <i>每笔 transaction 后的持仓/权益快照</i>
+│  │           ├─ audit.jsonl          <i>本次 Run 的审批/订单/总闸/risk.verdict；append+fsync</i>
+│  │           ├─ result.json          <i>绩效快照；可重算</i>
+│  │           ├─ run.log              <i>人可读运行日志；append-only；轮转 run.log.&lt;n&gt;</i>
+│  │           └─ README.md            <i>给 coding agent 的读法与 jq 示例</i>
 │  └─ screenshots/               <i>v1：chart.screenshot 的落点</i>
 ├─ backtest/&lt;name&gt;/              <i>v1：spec.json / data / result.json</i>
 └─ data/
@@ -5928,7 +5980,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
 </div>
 
 <div class="doc-note">
-  <b>权威顺序：</b><code>runs/</code> 里的 journal 是交易事实；<code>checkpoint.json</code> 只是入口；
+  <b>权威顺序：</b><code>strategies/&lt;slug&gt;/runs/</code> 里的 journal 是交易事实；<code>checkpoint.json</code> 只是入口；
   <code>result.json</code> 是派生；<code>run.log</code> 只是人读。
   旧的 <code>journal/</code> 与 <code>state/</code> 不再存在 —— 一次交易一个 Run，恢复与绩效都以 Run 为单位。
 </div>
@@ -5974,8 +6026,8 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
         <path data-edge-from="pine" data-edge-to="core" data-edge-label="investEngines" data-edge-key="2" data-edge-id="pine-core" data-composition-points="360,150;360,190;450,190;450,260" d="M 360 150 L 360 182 Q 360 190 368 190 L 442 190 Q 450 190 450 198 L 450 260" class="a-default" stroke-width="1.5" marker-end="url(#f9-arrowhead)"/>
         <path data-edge-from="backtest" data-edge-to="core" data-edge-label="investBacktest" data-edge-key="3" data-edge-id="backtest-core" data-composition-points="625,150;625,200;450,200;450,260" d="M 625 150 L 625 192 Q 625 200 617 200 L 458 200 Q 450 200 450 208 L 450 260" class="a-default" stroke-width="1.5" marker-end="url(#f9-arrowhead)"/>
         <path data-edge-from="ai" data-edge-to="backtest" data-edge-label="type-only" data-edge-key="4" data-edge-id="ai-backtest" data-composition-points="800,110;730,110" d="M 800 110 L 730 110" class="a-dashed" stroke-width="1.5" marker-end="url(#f9-arrowhead-dashed)"/>
-        <path data-edge-from="hyperliquid" data-edge-to="core" data-edge-label="行情 + 执行" data-edge-key="5" data-edge-id="hyperliquid-core" data-composition-points="200,500;200,470;240,470;240,330;330,330;330,330" d="M 200 500 L 200 478 Q 200 470 208 470 L 232 470 Q 240 470 240 462 L 240 338 Q 240 330 248 330 L 330 330 L 330 330" class="a-default" stroke-width="1.5" marker-end="url(#f9-arrowhead)"/>
-        <path data-edge-from="binance" data-edge-to="core" data-edge-label="行情 + 执行" data-edge-key="6" data-edge-id="binance-core" data-composition-points="495,500;495,450;450,450;450,400" d="M 495 500 L 495 458 Q 495 450 487 450 L 458 450 Q 450 450 450 442 L 450 400" class="a-default" stroke-width="1.5" marker-end="url(#f9-arrowhead)"/>
+        <path data-edge-from="hyperliquid" data-edge-to="core" data-edge-label="行情" data-edge-key="5" data-edge-id="hyperliquid-core" data-composition-points="200,500;200,470;240,470;240,330;330,330;330,330" d="M 200 500 L 200 478 Q 200 470 208 470 L 232 470 Q 240 470 240 462 L 240 338 Q 240 330 248 330 L 330 330 L 330 330" class="a-default" stroke-width="1.5" marker-end="url(#f9-arrowhead)"/>
+        <path data-edge-from="binance" data-edge-to="core" data-edge-label="行情" data-edge-key="6" data-edge-id="binance-core" data-composition-points="495,500;495,450;450,450;450,400" d="M 495 500 L 495 458 Q 495 450 487 450 L 458 450 Q 450 450 450 442 L 450 400" class="a-default" stroke-width="1.5" marker-end="url(#f9-arrowhead)"/>
 
         <!-- Components -->
         <g id="f9-node-dsh" data-node-id="dsh" data-node-label="DSH 宿主" aria-label="聚焦DSH 宿主，agents · credentials · webServer, 架构组件" data-node-kind="external" data-node-sublabel="agents · credentials · webServer" data-node-context="架构组件">
@@ -6050,26 +6102,26 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
         <text data-detail="context" x="900" y="124" class="t-muted" font-size="9" text-anchor="middle">第二级 · 只 import type</text>
         </g>
 
-        <g id="f9-node-hyperliquid" data-node-id="hyperliquid" data-node-label="dsh-invest-hyperliquid" aria-label="聚焦dsh-invest-hyperliquid，MIT · 行情 + 执行, Host 进程 · 插件可注册到核心服务" data-node-kind="cloud" data-node-sublabel="MIT · 行情 + 执行" data-node-context="Host 进程 · 插件可注册到核心服务">
-          <title>dsh-invest-hyperliquid · MIT · 行情 + 执行 · Host 进程 · 插件可注册到核心服务</title>
+        <g id="f9-node-hyperliquid" data-node-id="hyperliquid" data-node-label="dsh-invest-hyperliquid" aria-label="聚焦dsh-invest-hyperliquid，MIT · 行情（无执行器）, Host 进程 · 插件可注册到核心服务" data-node-kind="cloud" data-node-sublabel="MIT · 行情（无执行器）" data-node-context="Host 进程 · 插件可注册到核心服务">
+          <title>dsh-invest-hyperliquid · MIT · 行情（无执行器） · Host 进程 · 插件可注册到核心服务</title>
           <rect x="100" y="500" width="200" height="80" rx="6" class="c-mask"/>
           <rect x="100" y="500" width="200" height="80" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(106 506) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="200" y="538" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">dsh-invest-hyperliquid</text>
-        <text data-detail="context" x="200" y="554" class="t-muted" font-size="9" text-anchor="middle">MIT · 行情 + 执行</text>
+        <text data-detail="context" x="200" y="554" class="t-muted" font-size="9" text-anchor="middle">MIT · 行情（无执行器）</text>
         </g>
 
-        <g id="f9-node-binance" data-node-id="binance" data-node-label="dsh-invest-binance" aria-label="聚焦dsh-invest-binance，MIT · 现货 / 永续 · 行情 + 执行, Host 进程 · 插件可注册到核心服务" data-node-kind="cloud" data-node-sublabel="MIT · 现货 / 永续 · 行情 + 执行" data-node-context="Host 进程 · 插件可注册到核心服务">
-          <title>dsh-invest-binance · MIT · 现货 / 永续 · 行情 + 执行 · Host 进程 · 插件可注册到核心服务</title>
+        <g id="f9-node-binance" data-node-id="binance" data-node-label="dsh-invest-binance" aria-label="聚焦dsh-invest-binance，MIT · 现货 / 永续 · 行情（执行器今天在核心）, Host 进程 · 插件可注册到核心服务" data-node-kind="cloud" data-node-sublabel="MIT · 现货 / 永续 · 行情" data-node-context="Host 进程 · 插件可注册到核心服务">
+          <title>dsh-invest-binance · MIT · 现货 / 永续 · 行情（执行器今天在核心） · Host 进程 · 插件可注册到核心服务</title>
           <rect x="380" y="500" width="230" height="80" rx="6" class="c-mask"/>
           <rect x="380" y="500" width="230" height="80" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(386 506) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="495" y="538" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">dsh-invest-binance</text>
-        <text data-detail="context" x="495" y="554" class="t-muted" font-size="9" text-anchor="middle">MIT · 现货 / 永续 · 行情 + 执行</text>
+        <text data-detail="context" x="495" y="554" class="t-muted" font-size="9" text-anchor="middle">MIT · 现货 / 永续 · 行情</text>
         </g>
 
         <!-- Connection labels -->
@@ -6093,13 +6145,13 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
           <rect x="773.4" y="150" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
           <text x="800" y="160" class="t-messagebus" font-size="8" text-anchor="middle">type-only</text>
         </g>
-        <g data-detail="context" data-edge-from="hyperliquid" data-edge-to="core" data-edge-label="行情 + 执行" data-edge-key="5" data-edge-id="hyperliquid-core">
+        <g data-detail="context" data-edge-from="hyperliquid" data-edge-to="core" data-edge-label="行情" data-edge-key="5" data-edge-id="hyperliquid-core">
           <rect x="188.6" y="450" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="220" y="460" class="t-muted" font-size="8" text-anchor="middle">行情 + 执行</text>
+          <text x="220" y="460" class="t-muted" font-size="8" text-anchor="middle">行情</text>
         </g>
-        <g data-detail="context" data-edge-from="binance" data-edge-to="core" data-edge-label="行情 + 执行" data-edge-key="6" data-edge-id="binance-core">
+        <g data-detail="context" data-edge-from="binance" data-edge-to="core" data-edge-label="行情" data-edge-key="6" data-edge-id="binance-core">
           <rect x="441.1" y="430" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="472.5" y="440" class="t-muted" font-size="8" text-anchor="middle">行情 + 执行</text>
+          <text x="472.5" y="440" class="t-muted" font-size="8" text-anchor="middle">行情</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
@@ -6140,7 +6192,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
         </g>
       </svg>
   </div>
-  <figcaption>图 9：数据/执行插件的模块与许可证边界（<code>dsh-invest-risk-*</code> 见 B.2 树，图中略）。核心只提供契约与内核；行情、执行器、Pine、回测、策略、AI 都是插件。</figcaption>
+  <figcaption>图 9：数据/执行插件的模块与许可证边界（<code>dsh-invest-risk-*</code> 见 B.2 树，图中略）。执行器今天在核心内（<code>paper</code> / <code>binance</code> / <code>binancefutures</code>），插件化是后续工作；行情、Pine、回测、策略、AI 是插件。</figcaption>
 </figure>
 
 <div class="doc-tree">
@@ -6148,22 +6200,22 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
 ├─ dsh-invest-risk-* <i>MIT · RiskPolicy（只能收紧；可多个）</i>
 ├─ dsh-invest-pine <i>AGPL · Pine 两适配器（可选 peer）</i>
 ├─ dsh-invest-backtest <i>MIT · 历史撮合 + 评估（执行器之一）</i>
-├─ dsh-invest-hyperliquid <i>MIT · 行情 + 执行（testnet/live）</i>
-├─ dsh-invest-binance <i>MIT · 现货/永续 · 行情 + 执行（testnet/live）</i>
+├─ dsh-invest-hyperliquid <i>MIT · 行情（无执行器）</i>
+├─ dsh-invest-binance <i>MIT · 现货/永续 · 行情</i>
 ├─ dsh-invest-strategy-* <i>MIT · 只发 Signal</i>
 └─ dsh-invest-ai-trader <i>第二级 · 建在 backtest 之上</i>
 
-<i>paper 执行器内置在核心（确定性撮合，无需凭据）；
-只有需要另一种撮合模型时才拆成独立插件。</i>
+<i>执行器今天都在核心（<code>paper</code> / <code>binance</code> / <code>binancefutures</code>）；拆成独立插件是后续工作，
+拆的理由是「换一种撮合/协议」，不是「换一个场所名」。</i>
 </div>
 
 <h3>B.3 里程碑依赖</h3>
 <div class="doc-flow b3">
-  <div class="doc-flow-step"><b>P0</b><em>契约与地基</em><br>audience · revision · 运行时 · accounts/portfolios/runs 骨架</div>
+  <div class="doc-flow-step"><b>P0</b><em>契约与地基</em><br>audience · revision · 运行时 · accounts/strategies/runs 骨架</div>
   <div class="doc-flow-step"><b>P1</b><em>数据面</em><br>source actor · journal · 第一个 provider</div>
-  <div class="doc-flow-step"><b>P2</b><em>账户 + Run + 风控</em><br>Portfolio/Run 目录 · 订单门 · 两种风控模式</div>
+  <div class="doc-flow-step"><b>P2</b><em>账户 + Run + 风控</em><br>策略/Run 目录 · 订单门 · 两种风控模式</div>
   <div class="doc-flow-step"><b>P3</b><em>全双工</em><br>挂载 · 触发器 · 准入门 · ApprovalBroker · 活动页</div>
-  <div class="doc-flow-step"><b>P4</b><em>live</em><br>Hyperliquid testnet→live · 逐单审批 · 对账</div>
+  <div class="doc-flow-step"><b>P4</b><em>live</em><br>Binance testnet→live · 逐单审批 · 对账</div>
   <div class="doc-flow-step"><b>P5</b><em>硬化</em><br>演练 · 限速 · 保留 · 性能</div>
 </div>
 <div class="doc-note">
@@ -6174,12 +6226,12 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
 
 <h3>B.4 一次决策的链路（示例）</h3>
 <div class="doc-tree">
-Portfolio(主组合) attached to session A; Run(btc-breakout-20261018) running
-  → bar.close(seq 1028704, hyperliquid:perp, BTC/USDT)
+Strategy(btc-momentum) attached to session A; Run(btc-breakout-20261018) running on acct_paper_1
+  → bar.close(seq 1028704, binance:spot, BTC/USDT)
   → 触发器 price.cross(60000) → Signal
   → 准入门：coalesce(3s) / ttl(30s) / budget ok → steer
-  → Agent 回合：portfolio.status → run.status → trade.place(runId, intent, basis=signal.id)
-  → 订单门：run running → account active → kill off → 标的 ok
+  → Agent 回合：strategy.status → run.status → trade.place(runId, intent, basis=signal.id)
+  → 订单门：run running → 账户 connected → kill off → 标的 ok
   → 风控链：core:limits + plugin:* → allow；模式 human-approval
   → ctx.approval：人类 allowed-once
   → Run 运行时：intent + verdict 经 FileStore append + fsync

@@ -134,7 +134,7 @@ type RunExecution =
 
 本仓库今天的选择：净额在账户内（`book = account`）；持仓来源分两路（account 切片取
 场所快照，strategy 切片取我方成交）；mark 取场所快照的 `markPrice`，没有时退回成本价
-（与 `PositionView` 同口径）；单币种（每个 venue 自带 `currency`，跨币种换算**未实现**）；
+（与 `HoldingView` 同口径）；单币种（每个 venue 自带 `currency`，跨币种换算**未实现**）；
 现金独立成字段，不进 `positions`。
 
 ### 2.5 Provider 与 Data source：实现与能力
@@ -225,6 +225,12 @@ effective = tighten(account.limits, strategy.riskLimits)
 于是详情页可能画出一个比实际生效**更宽**的上限 —— 用户以为许可比真实的大。
 迁移后快照存**合成后**的值，`effectiveLimits` 仍对当前账户再取一次 min（账户可能后来被收紧）。
 
+插件风控策略是**按策略选用**的：`Strategy.riskPolicyIds` 只存额外 id，`core:limits`
+是隐式基线。创建 Run 时把 id 解析成 `RiskPolicyRef[]` 冻结进 checkpoint（核心永远第一条），
+启动时再对当前注册表解析一次；任一 id 不在册 → `risk-policy-missing`，Run 停在
+`created`/`paused`，**不会**降级成只跑核心。回测不下单，因此只冻结基线，不受已卸载的
+执行策略影响。
+
 ### 4.5 组合是视图：不落盘、不可写、不拥有任何东西
 
 组合没有创建接口，没有 revision，没有 `accountIds`。它每次被读时重算；账本变了，
@@ -262,11 +268,15 @@ account 切片同时给出两样东西：场所快照的持仓，和我方 `fill
 | 通道 | 形状 |
 |---|---|
 | HTTP | `GET /trading/state` → `{ accounts, strategies, runs }`；`/trading/strategies[...]`；`GET /trading/portfolios`（只读） |
+| HTTP | 策略切片 NAV `GET /trading/strategies/:id/nav?from&to&maxPoints` |
+| HTTP | 归因表 `GET / PUT /trading/allocations`（整表 CAS 替换） |
+| HTTP | `GET /trading/risk-policies` 只读列出 `{id, version?, label?}`；策略创建/修改只收 id |
 | HTTP | 策略正文 `GET/PUT /trading/strategies/:id/document`；文件表 `GET /trading/strategies/:id/files` |
 | HTTP | 挂载 `POST /trading/strategies/:id/attach|detach` |
-| 文件 | `strategies.json`（策略集合，CAS）；`accounts.json`（账户集合） |
+| 文件 | `strategies.json`（策略集合，CAS）；`accounts.json`（账户集合）；`allocations.json`（归因表） |
+| 文件 | `marks.jsonl`（mark 观测，每个标的最多一分钟一条；NAV 派生用） |
 | 文件 | `strategies/<slug>/strategy.md`、`strategies/<slug>/runs/<run>/…` |
-| 动作 | `strategy.list|status|create`、`run.*`、`account.*`（组合没有动作：它不可写） |
+| 动作 | `strategy.*`、`account.*`、`run.*`、`trade.*`、`trigger.*`、`protective.*`、`approval.list`（只读）、`portfolio.list|status`（只读）、`allocation.*`、`audit.list`、`settings.*`、`source.list|configure`、`network.egress_ip`、`backtest.engines|estimate`。**没有人类专属动作**；唯一不由 agent 决定的是风控要求的那次审批结论（见 mvp2 §10.4） |
 
 `GET /trading/portfolios` 的每一项：
 
@@ -290,7 +300,7 @@ interface PortfolioPosition {
   instrumentId: string;
   qty: number;                   // 有符号：负数是空头
   avgPrice: number;              // 有符号成本（空头为负）
-  markPrice: number;             // 没有行情时等于 avgPrice（与 PositionView 同口径）
+  markPrice: number;             // 没有行情时等于 avgPrice（与 HoldingView 同口径）
   notional: number;
   unrealizedPnl: number;
   weight: number;                // account 用 equity 作分母，strategy 用 gross；分母 0 → 0
@@ -328,9 +338,10 @@ interface PortfolioPosition {
 | 组合的 UI 页面 | 属于 [02 §2.5](./02-repo.md) 规划的 `dsh-invest-portfolio` 插件；本篇只给只读服务面 |
 | 组合构建（signal → 目标权重 → 订单） | 量化里这是一层独立能力；现在决策是「agent/人直接给订单意图」，先留位不实现 |
 | 多个 Run 并发共用一个账户 | 当前是单账本（每账户一本），并发会让两笔 run 各自以为拥有全部限额；这是**已知限制**，不是领域规则，等 allocation/sub-account 落地再放开 |
-| **NAV 序列（净值曲线）** | 它需要一条「每个 as-of 一个快照」的落盘序列；今天 `positions.jsonl` 是空文件（只建不写），所以没有可读的历史。这是下一步，不是「从 result.json 反推」——反推出来的曲线会和实际成交时点对不上 |
+| **account 切片的 NAV 序列** | strategy 切片的 NAV 已落地：`marks.jsonl` + 该策略各 Run 的成交 → `navSeries()`（`GET /strategies/:id/nav`），每个点都是「填到 t 的成交 + t 之前的 mark」重算出来的。account 切片仍缺**场地权益**的历史快照，拿我方成交冒充账户净值会把外部活动算丢，所以先不做 |
+| **NAV 的抽样频率** | mark 观测现在按「每标的每分钟」节流，曲线分辨率就是分钟级；更细需要行情侧配合，未做 |
 | **多币种 / FX** | 见 §4.8：没有汇率来源就不合并，宁可 `equity` 留空 |
-| **allocation（一笔持仓拆给多个策略）** | 它是 M—N 的归因表，不是组合视图的一部分；没有它之前，strategy 切片是「这些成交合并后的头寸」，不含资金占用 |
+| **allocation 接进 UI / portfolioViews** | 归因表本身已落地：`allocations.json` + 校验（份额 (0,1]、同标的份额和 ≤1、id 必须存在）+ `GET / PUT /allocations` + 纯函数 `buildAllocatedPortfolio()`。它**不进** `portfolioViews`（组合仍只有 account/strategy 两种切片），也没有编辑界面；消费方是将来的组合插件 |
 | provider 三处合并 | 归 17/05；本篇只禁止账户携带数据源 |
 
 ## 9 · 验收
@@ -342,7 +353,13 @@ interface PortfolioPosition {
 - 反例层：策略限额大于账户限额时，生效值等于账户限额（不是策略限额）。
 - 组合层：`exposure.net/gross` 等于持仓行的有符号求和；account 切片给出 venue 快照与
   我方派生两份持仓的差额（`reconciliation`）；权重分母为 0 时不产生 NaN。
-- 形状层：组合行只有一份（`PortfolioPosition`）；`PositionView` 只是适配器输出，
+- 形状层：组合行只有一份（`PortfolioPosition`）；`HoldingView` 只是适配器输出，
   不允许被当成组合行直接传播。
 - 文档层：`docs/trading/ui.md` 的术语表与 [02 §2.5](./02-repo.md) 的包描述不再把
   `Portfolio` 当策略。
+- NAV 层：`GET /strategies/:id/nav` 的点按成交与 mark 的时间并集生成；无 mark 的标的
+  按成本估值；坏 journal / 坏 mark 行只丢那一段，不把整条序列变空。
+- 归因层：`allocations` 的份额和为 100% 以内、id 必须存在；`buildAllocatedPortfolio`
+  只切持仓与未实现盈亏，不复制 cash/equity/realizedPnl。
+- 风控策略层：策略只存额外 id；Run 冻结 `core:limits` + 选中项；启动时缺失 → `risk-policy-missing`
+  且 Run 仍为 `created`；选中的插件策略不能绕过 `core:limits`（超限仍由核心拒绝）。
