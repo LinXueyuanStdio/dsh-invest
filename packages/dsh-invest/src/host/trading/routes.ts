@@ -220,6 +220,40 @@ export async function handleTradingRoute(
       return true;
     }
 
+    if (path === '/backtest/estimate') {
+      if (method !== 'POST') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      if (options.backtestEngines === undefined) {
+        send(res, 503, { code: 'not-implemented', message: '这个部署没有接回测引擎。' });
+        return true;
+      }
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = typeof body.value === 'object' && body.value !== null && !Array.isArray(body.value)
+        ? body.value as Record<string, unknown>
+        : {};
+      const sources = Array.isArray(raw['sources']) ? raw['sources'].filter((source): source is string => typeof source === 'string') : [];
+      if (sources.length === 0) {
+        send(res, 400, { code: 'bad-args', message: 'sources 必填。' });
+        return true;
+      }
+      const engine = options.backtestEngines.find(sources);
+      if (engine === undefined) {
+        send(res, 404, { code: 'engine-not-found', message: '没有引擎覆盖这组数据源。' });
+        return true;
+      }
+      // 估算与 /backtest/run 走同一个「谁覆盖这组数据源」的答案:两处若各自挑引擎,
+      // 界面上看到的费用就可能不是这次回测实际会用的那一套。
+      const estimate = await engine.estimate({ sources });
+      send(res, 200, { estimate });
+      return true;
+    }
+
     if (path === '/egress-ip') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });

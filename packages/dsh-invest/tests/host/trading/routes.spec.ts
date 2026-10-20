@@ -162,6 +162,38 @@ describe('trading routes', () => {
     await expect(call('/trading/backtest/run', { method: 'POST' })).resolves.toMatchObject({ status: 503 });
   });
 
+  it('estimates backtest costs through the covering engine', async () => {
+    const registry = createBacktestEngineRegistry();
+    registry.register(createBuiltinBacktestEngine());
+    const estimated = await call('/trading/backtest/estimate', {
+      method: 'POST', backtestEngines: registry, body: { sources: ['BINANCE'] },
+    });
+    expect(estimated.status).toBe(200);
+    expect(estimated.body.estimate).toMatchObject({ feeBps: 10, slippageBps: 5, fundingBps: 0 });
+    // 非字符串的数据源被丢掉,剩下的才是真的输入。
+    await expect(call('/trading/backtest/estimate', { method: 'POST', backtestEngines: registry, body: { sources: ['BINANCE', 7] } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/backtest/estimate', { method: 'POST', backtestEngines: registry, rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/estimate', { method: 'POST', backtestEngines: registry, body: { sources: [] } })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/estimate', { method: 'POST', backtestEngines: registry, body: [] })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/backtest/estimate', { method: 'POST', backtestEngines: registry, body: { sources: ['NASDAQ'] } })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/backtest/estimate', { method: 'GET', backtestEngines: registry })).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/backtest/estimate', { method: 'POST' })).resolves.toMatchObject({ status: 503 });
+  });
+
+  it('surfaces engine estimate failures', async () => {
+    const registry = createBacktestEngineRegistry();
+    registry.register({
+      info: {
+        id: 'plugin:failing', label: 'Failing', sources: ['LOCAL'],
+        assetClasses: ['spot'], capabilities: { fees: false, slippage: false, funding: false },
+      },
+      async estimate() { throw new Error('estimate-down'); },
+      async run() { throw new Error('run-down'); },
+    });
+    await expect(call('/trading/backtest/estimate', { method: 'POST', backtestEngines: registry, body: { sources: ['LOCAL'] } }))
+      .resolves.toMatchObject({ status: 500, body: { code: 'estimate-down' } });
+  });
+
   it('reads and writes the strategy document under strategies/<slug>', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/portfolios', {

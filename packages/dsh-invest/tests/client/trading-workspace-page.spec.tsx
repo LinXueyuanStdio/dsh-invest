@@ -135,6 +135,32 @@ describe('TradingWorkspacePage', () => {
     view.unmount();
   });
 
+  test('the live launcher creates a run and opens it', async () => {
+    const created = run({ id: 'r9', slug: 'r9', name: 'Run 9', createdAt: 9, status: 'created' });
+    let items: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', name: 'Run 2', createdAt: 3 })];
+    const client = api(items);
+    client.readState = async () => ({
+      accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
+      portfolios: { revision: 1, items: [portfolio] },
+      runs: items,
+    } as never);
+    const createRun = vi.fn(async () => { items = [...items, created]; return created; });
+    client.createRun = createRun;
+    client.startRun = vi.fn(async () => created);
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-run-strategy"]') as HTMLButtonElement).click(); });
+    await flush(() => { (document.body.querySelector('[data-mode="live"]') as HTMLButtonElement).click(); });
+    await flush(() => { (document.body.querySelector('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(createRun).toHaveBeenCalledWith({ portfolioId: 'main', accountId: 'a1', name: 'Main · Run 3', riskMode: 'autonomous' });
+    // 创建并启动成功后页面打开那条 Run,弹窗随之关掉。
+    expect(view.query('.dsh-invest-run-page')).not.toBeNull();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    view.unmount();
+  });
+
   test('the list row run action opens the backtest launcher instead of touching a missing strategy', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
