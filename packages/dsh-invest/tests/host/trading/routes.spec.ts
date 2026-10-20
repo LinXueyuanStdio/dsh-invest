@@ -649,4 +649,23 @@ describe('trading routes', () => {
     expect(missing).toMatchObject({ status: 400, body: { code: 'bad-args' } });
   });
 
+  it('opens a market approval with type and reference price', async () => {
+    await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
+    await call('/trading/portfolios', { method: 'POST', body: { id: 'pf-mkt-appr', name: '市价审批', slug: 'mkt-appr', accountIds: ['a1'], activeAccountId: 'a1', baseRevision: 0 } });
+    const created = await call('/trading/runs', { method: 'POST', body: { portfolioId: 'pf-mkt-appr', accountId: 'a1', name: 'Market approval', slug: 'market-approval', sessionId: 's1', riskMode: 'human-approval' } });
+    const runId = created.body.run.id as string;
+    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
+    await call('/trading/portfolios/pf-mkt-appr/attach', { method: 'POST', body: { sessionId: 's1' } });
+    const pending = await call('/trading/orders', {
+      method: 'POST',
+      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
+      headers: { 'x-dsh-invest-session': 's1' },
+    });
+    expect(pending).toMatchObject({
+      status: 202,
+      body: { approval: { status: 'pending', order: { type: 'market', referencePrice: 60000 } } },
+    });
+    expect(pending.body.approval.summary).toContain('market ~60000');
+  });
+
 });
