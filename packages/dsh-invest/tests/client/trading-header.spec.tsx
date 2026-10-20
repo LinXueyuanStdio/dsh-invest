@@ -49,4 +49,13 @@ describe('TradingHeader', () => {
     expect(onNavigate).toHaveBeenCalledWith({ kind: 'run', strategyId: 'main', runId: 'r1' });
     view.unmount();
   });
+
+  test('hides the manual order action on a backtest run', () => {
+    // 回测已经结束:手工下单会去碰一个没有订单门的 Run。
+    const backtest = { ...run, kind: 'backtest' } as typeof run;
+    const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={backtest} onNavigate={vi.fn()} onAction={vi.fn()} />);
+    expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
+    expect(view.query('[data-testid="trading-activity"]')).not.toBeNull();
+    view.unmount();
+  });
 });

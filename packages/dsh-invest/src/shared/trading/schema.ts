@@ -12,6 +12,7 @@ import {
   type RiskLimits,
   type RiskMode,
   type RiskPolicyRef,
+  type RunKind,
   type RunStatus,
   type TradingAccount,
   type TradingRun,
@@ -23,6 +24,7 @@ export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok
 const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
 const RISK_MODES: readonly RiskMode[] = ['autonomous', 'human-approval'];
 const RUN_STATUSES: readonly RunStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
+const RUN_KINDS: readonly RunKind[] = ['live', 'backtest'];
 const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'degraded', 'unauthorized', 'unreachable', 'read-only'];
 
 /** 非空字符串。 */
@@ -178,6 +180,8 @@ export function parseRun(raw: unknown): Parsed<TradingRun> {
       portfolioId,
       accountId,
       executionMode,
+      // 旧 checkpoint / 旧 host 没有 kind:默认 live,而不是让整条 Run 解析失败。
+      kind: oneOf(value.kind, RUN_KINDS) ?? 'live',
       sessionId: text(value.sessionId) ?? '',
       status: oneOf(value.status, RUN_STATUSES) ?? 'created',
       riskMode,

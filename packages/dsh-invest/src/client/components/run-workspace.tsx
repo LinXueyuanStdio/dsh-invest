@@ -244,6 +244,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   useEffect(() => { void load(); }, [load]);
 
   const run: TradingRun | undefined = state?.runs.find((item) => item.id === runId);
+  const isBacktest = run?.kind === 'backtest';
   const account = state?.accounts.items.find((item) => item.id === run?.accountId);
   const portfolio = state?.portfolios.items.find((item) => item.id === run?.portfolioId);
 
@@ -253,6 +254,15 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
   useEffect(() => {
     if (client === undefined || run === undefined) return undefined;
+    /*
+     * 回测 Run 不描述账户现状:账户权益/持仓属于 live 面,画在回测页上会让人以为
+     * 回测动过那个账户。
+     */
+    if (run.kind === 'backtest') {
+      setPositions([]);
+      setSummary(undefined);
+      return undefined;
+    }
     let cancelled = false;
     void Promise.all([
       client.accountPositions(run.accountId),
@@ -261,7 +271,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       if (!cancelled) { setPositions(nextPositions); setSummary(nextSummary); }
     }).catch(() => { if (!cancelled) { setPositions([]); setSummary(undefined); } });
     return () => { cancelled = true; };
-  }, [client, run?.accountId, runId]);
+  }, [client, run?.accountId, run?.kind, runId]);
 
   useEffect(() => {
     if (client === undefined) return undefined;
@@ -396,6 +406,12 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   })();
   const metrics = (report?.['metrics'] ?? {}) as Record<string, unknown>;
   /*
+   * 回测的数字只从 result.json 读:finalEquity 用和 live 同一个 `equity` 键(host
+   * 写的是期末权益),PnL/回撤/成交数各有一条。缺的那条画 —,不填 0。
+   */
+  const backtestPnl = metricNumber(metrics, 'pnl');
+  const backtestDrawdown = metricNumber(metrics, 'maxDrawdownPct');
+  /*
    * 路径 = `strategies/<portfolio.slug>/runs/<run.slug>`。portfolio 读不到(slug 为空)
    * 时整条不画:拿 portfolioId 顶替会指向一个不存在的目录。
    */
@@ -432,34 +448,45 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
           <RunContext t={t} run={run} account={account?.label ?? run.accountId} path={runPath} startedAt={run.startedAt} />
 
           <div className="dsh-invest-run-controls">
-            <button type="button" data-testid="run-start" disabled={busy || run.status === 'running' || run.status === 'stopped'} onClick={doStart}>{t(run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>
-            <button type="button" data-testid="run-pause" disabled={busy || run.status !== 'running'} onClick={() => { void perform(() => client!.pauseRun(run.id), 'trading.run.pause'); }}>{t('trading.run.pause')}</button>
-            <button type="button" data-testid="run-stop" disabled={busy || run.status === 'stopped'} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>{t('trading.run.stop')}</button>
-            <button type="button" data-testid="run-reconcile" disabled={busy} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
+            <button type="button" data-testid="run-start" disabled={busy || isBacktest || run.status === 'running' || run.status === 'stopped'} onClick={doStart}>{t(run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>
+            <button type="button" data-testid="run-pause" disabled={busy || isBacktest || run.status !== 'running'} onClick={() => { void perform(() => client!.pauseRun(run.id), 'trading.run.pause'); }}>{t('trading.run.pause')}</button>
+            <button type="button" data-testid="run-stop" disabled={busy || isBacktest || run.status === 'stopped'} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>{t('trading.run.stop')}</button>
+            <button type="button" data-testid="run-reconcile" disabled={busy || isBacktest} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
             {/* 危险色是常驻的:熔断按钮不是「已经出事了才红」,它本身就是那个动作。 */}
-            <button type="button" data-testid="run-kill" className="is-danger" disabled={busy} onClick={toggleKill}>{t(killed ? 'trading.kill.reset' : 'trading.kill.switch')}</button>
+            <button type="button" data-testid="run-kill" className="is-danger" disabled={busy || isBacktest} onClick={toggleKill}>{t(killed ? 'trading.kill.reset' : 'trading.kill.switch')}</button>
           </div>
+          {/* 回测已完成:按钮禁用而不是隐藏,用户能看到「这里为什么不能点」。 */}
+          {isBacktest ? <p className="dsh-invest-trade-muted">{t('trading.run.backtest.finished')}</p> : null}
 
-          {/*
-            * 六个数字分成两组来源:权益/现金/今日盈亏来自账户聚合(accountSummary),
-            * 它们描述账户本身;Pnl% 与敞口/手续费来自 Run 的 result.json(host 已按
-            * 起始权益算好)。不在界面里用 equity/pnl 反推百分比 —— 那是把 host 的
-            * 口径复制一份到这里,两处迟早不一致;缺失就单独画 —。
-            */}
-          <section className="dsh-invest-run-kpis" aria-label={t('trading.run.accountSummary')}>
-            <div><span>{t('trading.metric.equity')}</span><strong>{formatMoney(summary?.equity)}</strong></div>
-            <div><span>{t('trading.account.cash')}</span><strong>{formatMoney(summary?.cash)}</strong></div>
-            <div>
-              <span>{t('trading.metric.pnl')}</span>
-              <strong data-tone={pnlTone(summary?.pnl ?? Number.NaN)}>
-                {summary === undefined ? MISSING : formatSignedMoney(summary.pnl)}
-                <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
-              </strong>
-            </div>
-            <div><span>{t('trading.account.dayPnl')}</span><strong data-tone={pnlTone(summary?.dayPnl ?? Number.NaN)}>{summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl)}</strong></div>
-            <div><span>{t('trading.metric.exposure')}</span><strong>{percentOf(metricNumber(metrics, 'exposurePct'))}</strong></div>
-            <div><span>{t('trading.metric.fees')}</span><strong>{formatMoney(metricNumber(metrics, 'fees'))}</strong></div>
-          </section>
+          {isBacktest ? (
+            <section className="dsh-invest-run-kpis" aria-label={t('trading.run.backtest.result')}>
+              <div><span>{t('trading.backtest.finalEquity')}</span><strong>{formatMoney(metricNumber(metrics, 'equity'))}</strong></div>
+              <div>
+                <span>{t('trading.metric.pnl')}</span>
+                <strong data-tone={pnlTone(backtestPnl ?? Number.NaN)}>
+                  {backtestPnl === undefined ? MISSING : formatSignedMoney(backtestPnl)}
+                  <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
+                </strong>
+              </div>
+              <div><span>{t('trading.backtest.maxDrawdown')}</span><strong>{backtestDrawdown === undefined ? MISSING : `${backtestDrawdown.toFixed(2)}%`}</strong></div>
+              <div><span>{t('trading.backtest.trades')}</span><strong>{metricNumber(metrics, 'trades') ?? MISSING}</strong></div>
+            </section>
+          ) : (
+            <section className="dsh-invest-run-kpis" aria-label={t('trading.run.accountSummary')}>
+              <div><span>{t('trading.metric.equity')}</span><strong>{formatMoney(summary?.equity)}</strong></div>
+              <div><span>{t('trading.account.cash')}</span><strong>{formatMoney(summary?.cash)}</strong></div>
+              <div>
+                <span>{t('trading.metric.pnl')}</span>
+                <strong data-tone={pnlTone(summary?.pnl ?? Number.NaN)}>
+                  {summary === undefined ? MISSING : formatSignedMoney(summary.pnl)}
+                  <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
+                </strong>
+              </div>
+              <div><span>{t('trading.account.dayPnl')}</span><strong data-tone={pnlTone(summary?.dayPnl ?? Number.NaN)}>{summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl)}</strong></div>
+              <div><span>{t('trading.metric.exposure')}</span><strong>{percentOf(metricNumber(metrics, 'exposurePct'))}</strong></div>
+              <div><span>{t('trading.metric.fees')}</span><strong>{formatMoney(metricNumber(metrics, 'fees'))}</strong></div>
+            </section>
+          )}
 
           <div className="dsh-invest-run-columns">
             <div className="dsh-invest-run-main">
@@ -658,7 +685,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
             * 刷新都住在本组件;页面只持有 open。key=run.id 让「首次确认」按 Run 归零 ——
             * 换一个 Run 就是一次新的首次下单。
             */}
-          {account === undefined ? null : (
+          {account === undefined || isBacktest ? null : (
             <ManualOrderDrawer
               key={run.id}
               t={t}

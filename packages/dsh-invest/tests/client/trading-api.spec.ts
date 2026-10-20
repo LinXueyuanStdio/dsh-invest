@@ -40,8 +40,22 @@ describe('trading api', () => {
     await expect(apiWith({ result: null }).api.runBacktest?.(input)).rejects.toThrow('回测响应形状不符');
   });
 
-  it('estimates backtest costs and validates the response shape', async () => {
-    const { api, calls } = apiWith({ estimate: { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 } });
+  it('creates a persisted backtest run and validates both halves of the response', async () => {
+    const { api, calls } = apiWith({ run: { id: 'run_b1', kind: 'backtest' }, result: { engineId: 'builtin:simple' } });
+    const input = {
+      portfolioId: 'p1', accountId: 'a1', name: 'Backtest 1', sources: ['BINANCE'],
+      bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }], initialCash: 1000,
+    };
+    await expect(api.runBacktestAsRun?.(input)).resolves.toMatchObject({ run: { id: 'run_b1' }, result: { engineId: 'builtin:simple' } });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/backtest/runs');
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.body).toBe(JSON.stringify(input));
+    // 缺 result 与缺 run 都不能按成功处理:界面拿到一半会打开一条没有结果的 Run。
+    await expect(apiWith({ run: { id: 'r1' }, result: null }).api.runBacktestAsRun?.(input)).rejects.toThrow('回测响应形状不符');
+    await expect(apiWith({ run: null, result: {} }).api.runBacktestAsRun?.(input)).rejects.toThrow('交易响应缺 run');
+  });
+
+  it('estimates backtest costs and validates the response shape', async () => {    const { api, calls } = apiWith({ estimate: { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 } });
     await expect(api.estimateBacktest?.({ sources: ['BINANCE'] })).resolves.toMatchObject({ feeBps: 10, slippageBps: 5 });
     expect(calls[0]?.url).toBe('/dsh-invest/trading/backtest/estimate');
     expect(calls[0]?.init?.method).toBe('POST');

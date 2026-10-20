@@ -15,6 +15,14 @@ export type RiskDecision = 'allow' | 'deny' | 'ask';
 /** Run 状态。 */
 export type RunStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted';
 
+/**
+ * Run 的种类:实盘执行,还是一次历史回测。
+ *
+ * 回测 Run 没有执行器、没有订单门,`status` 落到 `stopped` 表示「已经跑完」。
+ * 共享面里保持可选:旧 checkpoint / 旧 host 的 Run 没有这个字段,按 `live` 读。
+ */
+export type RunKind = 'live' | 'backtest';
+
 /** 账户探活态。 */
 export type AccountState = 'connected' | 'degraded' | 'unauthorized' | 'unreachable' | 'read-only';
 
@@ -113,6 +121,8 @@ export interface TradingRun {
   readonly name: string;
   readonly portfolioId: string;
   readonly accountId: string;
+  /** 缺省(old data / old host)按 `live` 读;`parseRun` 总是把它填成显式值。 */
+  readonly kind?: RunKind;
   readonly executionMode: ExecutionMode;
   readonly sessionId: string;
   readonly status: RunStatus;

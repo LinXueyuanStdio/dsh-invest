@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
+import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
 import type { AccountSummary, CredentialField, ExecutionMode, OrderType, Portfolio, PositionView, RunSummary, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
@@ -71,6 +71,23 @@ export interface CreateRunInput {
   readonly slug?: string;
   readonly riskMode?: 'autonomous' | 'human-approval';
   readonly sessionId?: string;
+}
+
+/** 把一次回测落成 Run 的入参(`POST /trading/backtest/runs`)。 */
+export interface BacktestRunAsRunInput {
+  readonly portfolioId: string;
+  readonly accountId: string;
+  readonly name: string;
+  readonly slug?: string;
+  readonly sources: readonly string[];
+  readonly bars: readonly BacktestBar[];
+  readonly initialCash: number;
+}
+
+/** 回测 Run 的创建结果:Run 与这一次计算的引擎结果一起返回。 */
+export interface BacktestRunAsRun {
+  readonly run: TradingRun;
+  readonly result: BacktestRunResult;
 }
 
 /** 当前出口 IP 的探测结果。 */
@@ -188,6 +205,8 @@ export interface TradingApi {
   /** 旧 host 没有这条估算路由;消费方要判 undefined(界面画 `—`,不要填 0)。 */
   estimateBacktest?(input: { sources: string[] }): Promise<BacktestCostEstimate>;
   runBacktest?(input: BacktestRunInput): Promise<BacktestRunResult>;
+  /** 回测并落成 Run;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
+  runBacktestAsRun?(input: BacktestRunAsRunInput): Promise<BacktestRunAsRun>;
   readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number }): Promise<BacktestRunInput['bars']>;
   readStrategyDocument?(portfolioId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(portfolioId: string, markdown: string): Promise<{ path: string; markdown: string }>;
@@ -358,6 +377,15 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       });
       if (typeof body['result'] !== 'object' || body['result'] === null) throw new Error('回测响应形状不符。');
       return body['result'] as BacktestRunResult;
+    },
+
+    async runBacktestAsRun(input) {
+      const body = await post('/backtest/runs', input);
+      // 先证 Run:没有 run.id 就没有可打开的页面,结果再全也没用。
+      const run = runOf(body);
+      const result = recordOf(body['result']);
+      if (result === null) throw new Error('回测响应形状不符。');
+      return { run, result: result as unknown as BacktestRunResult };
     },
 
     async readBars(input) {

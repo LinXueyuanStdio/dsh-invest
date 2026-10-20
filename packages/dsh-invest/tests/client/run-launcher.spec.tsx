@@ -265,7 +265,27 @@ describe('RunLauncher', () => {
     view.unmount();
   });
 
-  test('runs a backtest with the registered engine and keeps the result transient', async () => {
+  test('persists a backtest as a run and opens it after closing the dialog', async () => {
+    const runBacktestAsRun = vi.fn(async () => ({ run: { id: 'run-b1' }, result: RESULT }));
+    const runBacktest = vi.fn(async () => RESULT);
+    const onStarted = vi.fn();
+    const onClose = vi.fn();
+    const view = mountDialog(<RunLauncher t={t} api={api({ runBacktestAsRun, runBacktest })} strategy={strategyOf()} onClose={onClose} onStarted={onStarted} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
+    // 新 host:回测先落成 Run,再把用户带到那条 Run;弹窗里的临时结果不再画。
+    expect(runBacktestAsRun).toHaveBeenCalledWith({
+      portfolioId: 'p1', accountId: 'a1', name: 'Main · Backtest 1',
+      sources: ['BINANCE'], bars: BARS, initialCash: 10000,
+    });
+    expect(runBacktest).not.toHaveBeenCalled();
+    expect(onStarted).toHaveBeenCalledWith('run-b1');
+    expect(onClose).toHaveBeenCalled();
+    expect(view.text()).not.toContain('trading.backtest.finalEquity');
+    view.unmount();
+  });
+
+  test('keeps a transient result only when the host has no persist route', async () => {
     const runBacktest = vi.fn(async () => RESULT);
     const onStarted = vi.fn();
     const view = mountDialog(<RunLauncher t={t} api={api({ runBacktest })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
@@ -273,7 +293,19 @@ describe('RunLauncher', () => {
     await flush(() => { (view.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
     expect(runBacktest).toHaveBeenCalled();
     expect(view.text()).toContain('trading.backtest.finalEquity');
-    // 回测结果尚未持久化成 Run(任务 11 才做),所以不能把界面带到一个不存在的 Run。
+    // 旧 host 没有持久化路由:没有 Run 可打开,只能留在弹窗里。
+    expect(onStarted).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('keeps the dialog open and surfaces a persist failure', async () => {
+    const runBacktestAsRun = vi.fn(async () => { throw new Error('slug-taken'); });
+    const onStarted = vi.fn();
+    const view = mountDialog(<RunLauncher t={t} api={api({ runBacktestAsRun })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-backtest-form button') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('trading.error.slugTaken');
+    expect(view.query('[role="dialog"]')).not.toBeNull();
     expect(onStarted).not.toHaveBeenCalled();
     view.unmount();
   });

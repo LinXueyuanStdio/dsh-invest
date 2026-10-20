@@ -307,6 +307,41 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
+  test('shows backtest results and disables live-only controls', async () => {
+    const backtestRun: TradingRun = { ...run, kind: 'backtest', status: 'stopped', startedAt: undefined };
+    const view = mount(<RunWorkspace t={t} api={api({
+      async readState() {
+        return {
+          accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] },
+          portfolios: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', accountIds: ['a1'] }] },
+          runs: [backtestRun],
+        } as never;
+      },
+      async readRunReport() {
+        return { metrics: { equity: 10967.05, pnl: 967.05, returnPct: 9.67, maxDrawdownPct: 1.23, trades: 2 } };
+      },
+    })} runId="r1" manualOrderOpen />);
+    await flush(() => {});
+    // 身份条上的 Backtest tag 让「这条 Run 不是实盘」一眼可辨。
+    expect(view.query('.dsh-invest-run-context')?.textContent).toContain('trading.run.backtest.tag');
+    const cells = view.queryAll('.dsh-invest-run-kpis > div');
+    expect(cells).toHaveLength(4);
+    expect(cells[0]!.textContent).toContain('trading.backtest.finalEquity');
+    expect(cells[0]!.textContent).toContain('$10,967.05');
+    expect(cells[1]!.textContent).toContain('+$967.05');
+    expect(cells[1]!.textContent).toContain('+9.67%');
+    expect(cells[2]!.textContent).toContain('1.23%');
+    expect(cells[3]!.textContent).toContain('2');
+    expect(view.text()).toContain('trading.run.backtest.finished');
+    // 回测已经结束:启动/暂停/停止/对账/熔断都不再适用。
+    for (const id of ['run-start', 'run-pause', 'run-stop', 'run-reconcile', 'run-kill']) {
+      expect((view.query(`[data-testid="${id}"]`) as HTMLButtonElement).disabled, id).toBe(true);
+    }
+    // 手工下单抽屉即使被 Header 打开,回测 Run 也不挂载它。
+    expect(document.body.querySelector('.dsh-invest-order-drawer')).toBeNull();
+    view.unmount();
+  });
+
   test('keeps a zero PnL flat instead of up', async () => {
     const view = mount(<RunWorkspace t={t} api={api({
       async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },

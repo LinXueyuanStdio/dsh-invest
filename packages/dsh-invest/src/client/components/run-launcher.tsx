@@ -1,10 +1,11 @@
 /**
  * 运行启动器:同一个弹窗里选「实时 / 模拟盘」或「历史回测」。
  *
- * 两个模式落地方式不同,而且这个差别是这份文件的重点:
- * - live 会真的创建并启动一条 Run,成功后把 id 交给页面去打开;
- * - backtest 只是一次**临时**计算(本地 K 线 + 已注册引擎),结果还没持久化成 Run,
- *   所以它不调用 `onStarted` —— 把用户带到一个不存在的 Run 比留在弹窗里更糟。
+ * 两个模式都落到同一种实体上:
+ * - live 创建并启动一条 Run,成功后把 id 交给页面去打开;
+ * - backtest 让 host 把回测结果落成一条 `kind: 'backtest'` 的 Run(引擎结果写进
+ *   result.json),成功后同样打开它。旧 host 没有持久化路由时才退回临时结果 ——
+ *   没有 Run 可打开,把用户带到一个不存在的 id 比留在弹窗里更糟。
  *
  * 不伪造数据:没有引擎/数据源/标的/账户时按钮禁用并逐项说明原因,费用与滑点只画
  * 引擎估算返回的数字(拿不到就是 `—`,不是 0)。
@@ -39,7 +40,7 @@ export interface RunLauncherProps {
   /** 初始模式;弹窗内部可以切换。缺省回测(策略详情与列表的运行入口都靠它)。 */
   readonly mode?: RunLauncherMode;
   readonly onClose: () => void;
-  /** 只在 live 成功创建并启动之后调用;回测结果不持久化,不调用。 */
+  /** 创建成功后调用:live 是已启动的 Run,backtest 是已落盘的 Run。 */
   readonly onStarted: (runId: string) => void;
 }
 
@@ -98,7 +99,10 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
   const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
   const instrument = strategy.accounts.flatMap((account) => account.limits.symbolAllowlist ?? [])[0];
   const account = strategy.accounts.find((item) => item.id === accountId);
-  const canRun = engine !== undefined && instrument !== undefined && api.readBars !== undefined && api.runBacktest !== undefined && Number(cash) > 0;
+  const canRun = engine !== undefined && account !== undefined && instrument !== undefined
+    && api.readBars !== undefined
+    && (api.runBacktestAsRun !== undefined || api.runBacktest !== undefined)
+    && Number(cash) > 0;
   const canStart = account !== undefined;
 
   /*
@@ -137,7 +141,7 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
   ];
 
   async function runBacktest(): Promise<void> {
-    if (!canRun || engine === undefined || instrument === undefined) return;
+    if (!canRun || engine === undefined || instrument === undefined || account === undefined) return;
     setBusy(true);
     setError(undefined);
     setResult(undefined);
@@ -148,7 +152,23 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
         timeframe,
         limit: 500,
       });
-      setResult(await api.runBacktest!({ sources, bars, initialCash: Number(cash) }));
+      const persist = api.runBacktestAsRun;
+      if (persist === undefined) {
+        // 旧 host:只能留在弹窗里画这次临时计算的结果。
+        setResult(await api.runBacktest!({ sources, bars, initialCash: Number(cash) }));
+        return;
+      }
+      const created = await persist({
+        portfolioId: strategy.portfolio.id,
+        accountId: account.id,
+        // 与 live 同一套命名规则:同名 Run 在同一 Portfolio 里会撞 slug。
+        name: `${strategy.name} · Backtest ${strategy.runs.length + 1}`,
+        sources,
+        bars,
+        initialCash: Number(cash),
+      });
+      onStarted(created.run.id);
+      onClose();
     } catch (caught) {
       setError(messageOf(caught, t));
     } finally {
@@ -259,6 +279,7 @@ export function RunLauncher({ t, api, strategy, mode: initialMode = 'backtest', 
               <label>{t('trading.backtest.initialCash')}<input value={cash} inputMode="decimal" onChange={(event) => { setCash(event.target.value); }} /></label>
               <button type="button" disabled={!canRun || busy} onClick={() => { void runBacktest(); }}>{t(busy ? 'trading.backtest.running' : 'trading.backtest.run')}</button>
             </div>
+            {/* 只有旧 host(没有 `/backtest/runs`)才会走到这块临时结果;新 host 直接打开 Run 页。 */}
             {result === undefined ? null : (
               <dl className="dsh-invest-backtest-result">
                 <div><dt>{t('trading.backtest.finalEquity')}</dt><dd>{result.finalEquity.toFixed(2)}</dd></div>
