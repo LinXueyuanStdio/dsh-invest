@@ -89,6 +89,9 @@ describe('ChartTradingPanel', () => {
     expect(view.text()).toContain('BTC/USDT');
     await flush(() => { tabs('orders').click(); });
     expect(view.text()).toContain('o1');
+    // 缺失的 status 画 —,不编一个 "open":那会让「读不到」看起来像「确认有挂单」。
+    const orderRows = view.queryAll('.dsh-invest-chart-trading-table tbody tr');
+    expect(orderRows[1]?.querySelectorAll('td')[3]?.textContent).toBe('—');
     await flush(() => { tabs('algos').click(); });
     expect(view.text()).toContain('price.cross');
     await flush(() => { tabs('trades').click(); });
