@@ -60,7 +60,7 @@ import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerInvestSkill } from './host/skill.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
-import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './host/trading/risk.ts';
+import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -1194,15 +1194,15 @@ export function createInvestHandler(
  * @param ctx - 宿主上下文。
  * @param registry - 风控注册表。
  */
-function provideRiskPolicies(ctx: HostCtx, registry: RiskRegistry): void {
+function provideRiskRules(ctx: HostCtx, registry: RiskRuleRegistry): void {
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investRiskPolicies 未提供(风控插件无法注册)。');
+    console.warn('[dsh-invest] ctx.provide 不可用,investRiskRules 未提供(风控插件无法注册规则)。');
     return;
   }
   try {
-    ctx.provide('investRiskPolicies', registry);
+    ctx.provide('investRiskRules', registry);
   } catch (error) {
-    console.warn(`[dsh-invest] investRiskPolicies 未提供(可能已被提供):${describeError(error)}`);
+    console.warn(`[dsh-invest] investRiskRules 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -1426,11 +1426,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const path = join(root, '.dsh-invest');
     let runtime = tradingRuntimes.get(path);
     if (runtime === undefined) {
-      runtime = createTradingRuntime({ root: path, wakeup: () => wakeupSink, executors: tradingExecutors, riskPolicies });
+      runtime = createTradingRuntime({ root: path, wakeup: () => wakeupSink, executors: tradingExecutors, riskRules });
       tradingRuntimes.set(path, runtime);
     }
     return runtime;
   };
+  /* v8 ignore start -- 真实 webServer 路由的接线；单测的 createInvestHandler 用替身 trading，e2e 覆盖这条。 */
   const tradingFor = async (hints: WorkspaceHints): Promise<TradingRuntime> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
@@ -1440,9 +1441,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     await runtime.recover();
     return runtime;
   };
-  const riskPolicies = createRiskRegistry();
-  riskPolicies.register(createCoreLimitsPolicy());
-  provideRiskPolicies(ctx, riskPolicies);
+  /* v8 ignore stop */
+  const riskRules = createRiskRuleRegistry();
+  riskRules.register(createFullAccessRule());
+  riskRules.register(createHumanApprovalRule());
+  provideRiskRules(ctx, riskRules);
   provideExecutors(ctx, tradingExecutors);
   ctx.effect(() => registerTradingActions(hostActions, async (context) => {
     const root = await resolveWorkspace.resolve({

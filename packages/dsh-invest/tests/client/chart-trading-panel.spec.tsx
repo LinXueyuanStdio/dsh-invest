@@ -5,12 +5,12 @@ import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string): string => key;
 const account = (id: string, label: string) => ({
-  id, label, executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [],
+  id, label, executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access', 
   createdAt: 0, updatedAt: 0,
 }) as never;
 const summary = { cash: 1000, positionsValue: 0, equity: 1000, pnl: 2, dayPnl: 1 };
 const position = { instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 100, markPrice: 110, notional: 11 };
-const run = { id: 'r1', strategyId: 'p1', name: 'run', slug: 'run', execution: { kind: 'paper', accountId: 'a1' }, status: 'running', riskMode: 'autonomous', sessionId: '', riskPolicies: [] } as never;
+const run = { id: 'r1', strategyId: 'p1', name: 'run', slug: 'run', execution: { kind: 'paper', accountId: 'a1' }, status: 'running', riskRuleId: 'full-access', sessionId: '' } as never;
 const strategy = { id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 };
 
 function state(accounts: readonly unknown[], runs: readonly unknown[] = [run]): TradingState {
@@ -30,11 +30,13 @@ function fakeApi(options: {
   records?: ReadonlyArray<Record<string, unknown>>;
   failState?: boolean;
   failAccount?: boolean;
+  failSync?: boolean;
 } = {}): TradingApi {
   return {
     async readState() { if (options.failState === true) throw new Error('state down'); return options.state ?? state([]); },
     async accountSummary() { if (options.failAccount === true) throw new Error('summary down'); return options.summary ?? summary; },
     async accountPositions() { return options.positions ?? []; },
+    async syncOrders() { if (options.failSync === true) throw new Error('sync down'); return { synced: 0, failures: [] }; },
     async openOrders() { return options.orders ?? []; },
     async listTriggers() { return options.triggers ?? []; },
     async readRunJournal() { return { records: options.records ?? [], lastSeq: 0, badTail: false }; },
@@ -299,6 +301,17 @@ describe('ChartTradingPanel', () => {
     // 重试后回到真实空态(没有账户 → 连接引导),错误不再挂着。
     expect(view.text()).not.toContain('state down');
     expect(view.query('[data-testid="chart-trading-connect"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('keeps showing open orders when the sync call fails', async () => {
+    const { view } = render(fakeApi({ failSync: true, state: state([account('a1', 'Paper')]), orders: [{ clientOrderId: 'c1', side: 'buy', qty: 1 }] }));
+    await flush(() => {});
+    await flush(() => {});
+    (view.query('[data-testid="chart-trading-tab-orders"]') as HTMLButtonElement).click();
+    await flush(() => {});
+    expect(view.text()).toContain('c1');
+    expect(view.text()).not.toContain('sync down');
     view.unmount();
   });
 });

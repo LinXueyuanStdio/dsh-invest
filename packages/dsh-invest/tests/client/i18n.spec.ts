@@ -36,13 +36,13 @@ function tradingApi(): TradingApi {
   const run = {
     id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
     execution: { kind: 'paper', accountId: 'a1' },
-    sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2,
+    sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2,
     startedAt: Date.UTC(2026, 9, 19, 8, 2),
   };
   return {
     async readState() {
       return {
-        accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 }] },
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
         strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: Date.UTC(2026, 9, 19) }] },
         runs: [run],
       } as never;
@@ -179,7 +179,7 @@ describe('交易页用真字典渲染', () => {
     expect(view.query('.dsh-invest-run-page')).not.toBeNull();
     expect(view.text()).not.toMatch(RAW_KEY);
     // Run 页不再画 Risk 卡(输入 52),但风控模式仍用真实 key 渲染。
-    expect(view.text()).toContain(DICT_EN['trading.risk.autonomous']);
+    expect(view.text()).toContain(DICT_EN['trading.risk.fullAccess']);
     expect(view.text()).not.toContain('trading.risk.policies');
 
     // 下单抽屉同样 portal 到 body:正文也要在真字典下没有原始 key。
@@ -234,11 +234,8 @@ describe('交易页字典的 key 契约', () => {
   });
 
   test('风控策略标题只有一组 key,不存在的 `trading.risk.policies` 不会被渲染', () => {
-    // 曾经写成两个同义 key;现在真源是 riskPolicies + risk.none。
     expect(DICT_EN).not.toHaveProperty('trading.risk.policies');
     expect(DICT_ZH).not.toHaveProperty('trading.risk.policies');
-    expect(DICT_EN['trading.riskPolicies']).toBeTruthy();
-    expect(DICT_ZH['trading.riskPolicies']).toBeTruthy();
     expect(DICT_EN['trading.risk.none']).toBeTruthy();
     expect(DICT_ZH['trading.risk.none']).toBeTruthy();
   });

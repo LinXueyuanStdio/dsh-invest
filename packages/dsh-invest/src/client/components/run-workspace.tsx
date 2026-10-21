@@ -14,6 +14,7 @@ import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import type { PendingApproval, PlaceOrderInput, RunFile, TradingApi, TradingState } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
+import { RiskRuleMissingDialog, isRiskRuleMissing } from './risk-rule-missing.tsx';
 import { formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { ManualOrderDrawer } from './manual-order-drawer.tsx';
 import { ManualOrderRiskDialog } from './manual-order-risk.tsx';
@@ -573,6 +574,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [missingRule, setMissingRule] = useState<{ readonly ruleId: string; readonly retry: () => Promise<unknown>; readonly okKey: string } | undefined>(undefined);
   const [positions, setPositions] = useState<readonly HoldingView[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   /*
@@ -719,7 +721,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
        * 旧 host 没有这个 kind 时只该让时间线少一半,不能让整页事实变成错误。
        */
       client.readRunJournal(runId, 'audit', 20).catch(() => ({ records: [], lastSeq: 0, badTail: false })),
-      client.openOrders(runId),
+      Promise.resolve(client.syncOrders?.(runId)).catch(() => undefined).then(() => client.openOrders(runId)),
       client.listTriggers(runId),
       client.listTriggerStates(runId),
     ]).then(([nextReport, nextTransactions, nextEvents, nextAudit, nextOrders, nextTriggers, nextStates]) => {
@@ -784,7 +786,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     }).catch(() => undefined);
   }, [refreshNonce, pending, client]);
 
-  async function perform(task: () => Promise<unknown>, okKey = 'trading.done'): Promise<void> {
+  async function perform(task: () => Promise<unknown>, okKey = 'trading.done', fallbackTask?: () => Promise<unknown>): Promise<void> {
     /* v8 ignore next -- 渲染出按钮后 client 必在;保留防御分支避免回调里非空断言。 */
     if (client === undefined) return;
     setBusy(true);
@@ -795,7 +797,11 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       await load();
       setFactsNonce((value) => value + 1);
     } catch (caught) {
-      setError(messageOf(caught, t));
+      if (fallbackTask !== undefined && isRiskRuleMissing(caught)) {
+        setMissingRule({ ruleId: run?.riskRuleId ?? '', retry: fallbackTask, okKey });
+      } else {
+        setError(messageOf(caught, t));
+      }
     } finally {
       setBusy(false);
     }
@@ -809,14 +815,18 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
      * host 对 live + autonomous 的启动/恢复要求 `allowed-once`(一次人类明确确认),
      * 否则会留下一条启动失败的 `created` Run,把账户占住。所以先问;取消就不发请求。
      */
-    const liveAutonomous = run.execution.kind === 'live' && run.riskMode === 'autonomous';
+    const liveAutonomous = run.execution.kind === 'live' && run.riskRuleId === 'full-access';
     if (liveAutonomous && !window.confirm(t('trading.run.approvalConfirm'))) return;
-    void perform(
-      () => action === 'resume'
-        ? (liveAutonomous ? client!.resumeRun(run.id, 'allowed-once') : client!.resumeRun(run.id))
-        : (liveAutonomous ? client!.startRun(run.id, 'allowed-once') : client!.startRun(run.id)),
-      `trading.run.${action}`,
-    );
+    const task = (fallback: boolean): Promise<unknown> => {
+      if (fallback) {
+        return action === 'resume'
+          ? client!.resumeRun(run.id, undefined, 'human-approval')
+          : client!.startRun(run.id, undefined, 'human-approval');
+      }
+      if (action === 'resume') return liveAutonomous ? client!.resumeRun(run.id, 'allowed-once') : client!.resumeRun(run.id);
+      return liveAutonomous ? client!.startRun(run.id, 'allowed-once') : client!.startRun(run.id);
+    };
+    void perform(() => task(false), `trading.run.${action}`, () => task(true));
   }
 
   /**
@@ -830,10 +840,12 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       const placedAt = Date.now();
       const clientOrderId = order.clientOrderId ?? manualClientOrderId(placedAt);
       const placed = { ...order, clientOrderId };
-      const result = await client.placeOrder(placed) as { approval?: PendingApproval };
+      const result = await client.placeOrder(placed) as { approval?: PendingApproval; order?: unknown };
       setPending(result.approval === undefined ? undefined : { approval: result.approval, order: placed });
-      // 需要审批时只提交了审批请求:说「订单已提交」会让用户以为已经在场上。
-      setNotice(t(result.approval === undefined ? 'trading.order.placed' : 'trading.order.pendingSubmitted'));
+      // 需要审批时只提交了审批请求；挂单还没成交，两者都不能说成「已成交」。
+      setNotice(t(result.approval !== undefined
+        ? 'trading.order.pendingSubmitted'
+        : result.order === undefined ? 'trading.order.placed' : 'trading.order.resting'));
       // 直接成交/提交时,feed 顶部插一条「你」的帖子;等审批的不算完成,不插。
       if (result.approval === undefined) {
         setManualOrderIds((current) => [...current, clientOrderId]);
@@ -1213,7 +1225,21 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 {tab === 'orders' ? (
                   <div className="dsh-invest-run-panel" role="tabpanel" id={runPanelId('orders')} aria-labelledby={runTabId('orders')} tabIndex={0} data-testid="run-panel-orders">
                     <ul className="dsh-invest-run-list">
-                      {openOrders.map((order, index) => <li key={index}><span>{String(order['clientOrderId'] ?? order['id'] ?? 'order')}</span><span>{sideLabel(t, textOf(order['side'])) ?? ''} {String(order['qty'] ?? '')}</span></li>)}
+                      {openOrders.map((order, index) => {
+                        const id = String(order['clientOrderId'] ?? order['id'] ?? 'order');
+                        const filledQty = typeof order['filledQty'] === 'number' ? order['filledQty'] : undefined;
+                        const qty = typeof order['qty'] === 'number' ? order['qty'] : undefined;
+                        const partial = order['status'] === 'partial';
+                        return (
+                          <li key={index}>
+                            <span>{id}</span>
+                            <span>{sideLabel(t, textOf(order['side'])) ?? ''} {String(order['qty'] ?? '')}</span>
+                            {partial ? <span>{t('trading.openOrders.partial')}</span> : null}
+                            {filledQty === undefined || qty === undefined ? null : <span>{t('trading.openOrders.filled', { filled: filledQty, qty })}</span>}
+                            <button type="button" disabled={busy} onClick={() => { void perform(async () => { if (client !== undefined) await client.cancelOrder(runId, id); }, 'trading.openOrders.cancelled'); }}>{t('trading.openOrders.cancel')}</button>
+                          </li>
+                        );
+                      })}
                       {openOrders.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.openOrders.empty')}</li> : null}
                     </ul>
                   </div>
@@ -1381,7 +1407,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                               <button type="button" className="dsh-invest-decision-action" data-testid={`feed-copy-${post.key}`} onClick={() => { copyReason(post.reason); }}>{t('trading.feed.copyReason')}</button>
                             )}
                             {post.author === 'you' ? <span className="dsh-invest-decision-notify">{t('trading.feed.manual.notified')}</span> : null}
-                            {post.author === 'agent' && post.ticket?.kind === 'order' && run.riskMode === 'human-approval' ? <span className="dsh-invest-decision-notify">{t('trading.feed.notifiedApproval')}</span> : null}
+                            {post.author === 'agent' && post.ticket?.kind === 'order' && run.riskRuleId === 'human-approval' ? <span className="dsh-invest-decision-notify">{t('trading.feed.notifiedApproval')}</span> : null}
                           </div>
                         </div>
                       </li>
@@ -1431,6 +1457,18 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
             </>
           )}
         </>
+      )}
+      {missingRule === undefined ? null : (
+        <RiskRuleMissingDialog
+          t={t}
+          ruleId={missingRule.ruleId}
+          onCancel={() => { setMissingRule(undefined); }}
+          onConfirm={() => {
+            const task = missingRule;
+            setMissingRule(undefined);
+            void perform(task.retry, task.okKey);
+          }}
+        />
       )}
     </div>
   );

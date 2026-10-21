@@ -64,7 +64,7 @@ test.describe('US-7 策略回测', () => {
     await expect(wizard.getByTestId('wizard-bindings-summary')).toContainText(/观察|watches/i);
     await wizard.getByTestId('wizard-next').click();
     // 第 4 步风控默认 human approval;第 5 步确认后创建。
-    await expect(wizard.getByTestId('wizard-risk-human')).toHaveAttribute('aria-checked', 'true');
+    await expect(wizard.getByTestId('wizard-rule-human-approval')).toHaveAttribute('aria-checked', 'true');
     await wizard.getByTestId('wizard-next').click();
     await wizard.getByTestId('wizard-create').click();
     await expect(wizard).toBeHidden({ timeout: 20_000 });

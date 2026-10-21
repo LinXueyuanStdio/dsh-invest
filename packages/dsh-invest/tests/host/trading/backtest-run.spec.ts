@@ -121,7 +121,7 @@ afterEach(async () => {
 
 describe('backtest runs', () => {
   it('parses an explicit backtest execution and rejects the old parallel fields', () => {
-    const base = { id: 'r1', slug: 'main-run', name: 'Main', strategyId: 'p1', riskMode: 'autonomous' };
+    const base = { id: 'r1', slug: 'main-run', name: 'Main', strategyId: 'p1', riskRuleId: 'full-access' };
     const backtest = parseRun({ ...base, execution: { kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' } });
     expect(backtest.ok).toBe(true);
     if (backtest.ok) expect(backtest.value.execution).toEqual({ kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' });
@@ -351,8 +351,8 @@ describe('backtest runs', () => {
     await mkdir(join(root, 'strategies', 'main', 'runs', 'legacy'), { recursive: true });
     await writeFile(join(root, 'strategies', 'main', 'runs', 'legacy', 'checkpoint.json'), `${JSON.stringify({
       schemaVersion: 1, runId: 'run_legacy', slug: 'legacy', name: 'Legacy', strategyId: 'p1',
-      accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'stopped', riskMode: 'autonomous',
-      riskPolicies: [], createdAt: 500, lastSeq: {},
+      accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'stopped', riskRuleId: 'full-access',
+       createdAt: 500, lastSeq: {},
     }, null, 2)}\n`);
     await expect(createTradingRuntime({ root, now: () => 3000 }).recover()).rejects.toThrow('run-corrupt');
   });

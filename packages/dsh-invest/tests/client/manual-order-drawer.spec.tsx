@@ -20,14 +20,14 @@ const t = (key: string, params?: Record<string, string | number>): string => (
 const run: TradingRun = {
   id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
   execution: { kind: 'paper', accountId: 'a1' },
-  sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2,
+  sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2,
 };
 
 const account: TradingAccount = {
   id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
   // 默认 100 的单笔限额装不下 60000 的 0.01 手:测试要的是「能下单」的常态。
   limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 1000, maxDailyNotional: 10_000 },
-  defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1,
+  defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1,
 };
 
 /* 测试失败时 portal 会留在 body 里,下一条用例的 inBody 会读到上一条的节点。 */
@@ -301,7 +301,7 @@ function api(overrides: Record<string, unknown> = {}): TradingApi & { readRunJou
   }));
   const client = {
     readState,
-    async listRiskPolicies() { return []; },
+    async listRiskRules() { return []; },
     async accountPositions() { return positions; },
     async accountSummary() { return summary; },
     async readRunReport() { return {}; },

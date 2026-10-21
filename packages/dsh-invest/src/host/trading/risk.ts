@@ -1,8 +1,8 @@
 /**
- * 风控链：核心硬前置 + `core:limits` + 插件策略，最后按风控模式收口。
+ * 风控链：核心硬前置 + `core:limits` + 这条 Run 选中的单个规则。
  *
  * 三个安全语义写死在这里：
- *  - 插件只能返回 allow/deny/ask，不能移除或放宽 `core:limits`；
+ *  - 规则只能返回 allow/deny/ask，不能移除或放宽 `core:limits`；
  *  - 任一策略抛错/超时 → deny（fail closed）；
  *  - `autonomous` 下 ask 转 deny，不会偷偷升级成人审。
  *
@@ -14,7 +14,6 @@ import type {
   OrderIntent,
   RiskDecision,
   RiskLimits,
-  RiskMode,
   RunStatus,
 } from '../../shared/trading/index.ts';
 
@@ -46,6 +45,8 @@ export interface RiskInput {
   };
   readonly day: {
     readonly filledNotional: number;
+    /** 还挂在交易所、尚未成交的名义；与 filledNotional 一起计入日上限。 */
+    readonly openNotional?: number;
     readonly acceptedOrders: number;
     readonly pnl: number;
   };
@@ -57,25 +58,42 @@ export interface RiskInput {
 }
 
 /** 插件策略。 */
-export interface RiskPolicy {
+export interface RiskRule {
   readonly id: string;
   readonly version?: string;
   /** 人读名字；缺省时界面退回 id。 */
   readonly label?: string;
+  readonly description?: string;
+  /** 内置规则不可被插件覆盖；界面会标出来。 */
+  readonly builtin?: true;
+  /** 单次判定超时；缺省用订单门的 50ms，插件规则可声明更长的 LLM 预算。 */
+  readonly timeoutMs?: number;
   evaluate(input: RiskInput): RiskVerdict | Promise<RiskVerdict>;
 }
 
+/** 完全权限：核心硬前置与 core:limits 仍会先跑，规则本身不再加限制。 */
+export function createFullAccessRule(): RiskRule {
+  return { id: 'full-access', label: 'Full access', builtin: true, evaluate: () => ALLOW };
+}
+
+/** 人类审批：把每一单交给人类审批。 */
+export function createHumanApprovalRule(): RiskRule {
+  return {
+    id: 'human-approval', label: 'Human approval', builtin: true,
+    evaluate: () => ({ decision: 'ask', code: 'human-approval', detail: 'human approval required' }),
+  };
+}
+
 /** 注册表。 */
-export interface RiskRegistry {
-  register(policy: RiskPolicy): () => void;
-  list(): readonly RiskPolicy[];
+export interface RiskRuleRegistry {
+  register(rule: RiskRule): () => void;
+  list(): readonly RiskRule[];
 }
 
 /** 判定依赖。 */
 export interface EvaluateRiskOptions {
-  readonly policies: readonly RiskPolicy[];
+  readonly rules: readonly RiskRule[];
   readonly input: RiskInput;
-  readonly mode: RiskMode;
   readonly timeoutMs?: number;
 }
 
@@ -95,13 +113,13 @@ function precondition(input: RiskInput): RiskVerdict | undefined {
 }
 
 /** 带超时的单策略求值。 */
-async function evaluateWithTimeout(policy: RiskPolicy, input: RiskInput, timeoutMs: number): Promise<RiskVerdict> {
+async function evaluateWithTimeout(rule: RiskRule, input: RiskInput, timeoutMs: number): Promise<RiskVerdict> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('risk policy timeout')), timeoutMs);
+    timer = setTimeout(() => reject(new Error('risk rule timeout')), timeoutMs);
   });
   try {
-    return await Promise.race([Promise.resolve().then(() => policy.evaluate(input)), timeout]);
+    return await Promise.race([Promise.resolve().then(() => rule.evaluate(input)), timeout]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -111,7 +129,7 @@ async function evaluateWithTimeout(policy: RiskPolicy, input: RiskInput, timeout
  * 核心硬上限策略。所有限制都在这里；插件只能加限制。
  * @returns `core:limits` 策略。
  */
-export function createCoreLimitsPolicy(): RiskPolicy {
+export function createCoreLimitsRule(): RiskRule {
   return {
     id: 'core:limits',
     version: '1',
@@ -132,8 +150,13 @@ export function createCoreLimitsPolicy(): RiskPolicy {
       if (notional > limits.maxOrderNotional) {
         return deny('max-order-notional', `${notional} > ${limits.maxOrderNotional}`);
       }
-      if (input.day.filledNotional + notional > limits.maxDailyNotional) {
-        return deny('max-daily-notional', `${input.day.filledNotional + notional} > ${limits.maxDailyNotional}`);
+      /*
+       * 挂单也必须计入日名义：否则把一张大单拆成若干张挂着不成交的单，就能绕开
+       * maxDailyNotional（每张单只看 maxOrderNotional）。撤单后这部分立即释放。
+       */
+      const committed = input.day.filledNotional + (input.day.openNotional ?? 0);
+      if (committed + notional > limits.maxDailyNotional) {
+        return deny('max-daily-notional', `${committed + notional} > ${limits.maxDailyNotional}`);
       }
       if (input.day.acceptedOrders >= limits.maxDailyOrders) {
         return deny('max-daily-orders', `${input.day.acceptedOrders} >= ${limits.maxDailyOrders}`);
@@ -173,18 +196,15 @@ export async function evaluateRisk(options: EvaluateRiskOptions): Promise<RiskVe
   const hard = precondition(options.input);
   if (hard !== undefined) return hard;
   let aggregate: RiskVerdict = ALLOW;
-  for (const policy of options.policies) {
+  for (const rule of options.rules) {
     let verdict: RiskVerdict;
     try {
-      verdict = await evaluateWithTimeout(policy, options.input, options.timeoutMs ?? 50);
+      verdict = await evaluateWithTimeout(rule, options.input, rule.timeoutMs ?? options.timeoutMs ?? 50);
     } catch {
-      return deny('risk-policy-error', `policy ${policy.id} failed or timed out`);
+      return deny('risk-rule-error', `rule ${rule.id} failed or timed out`);
     }
     if (verdict.decision === 'deny') return verdict;
     if (verdict.decision === 'ask') aggregate = verdict;
-  }
-  if (options.mode === 'autonomous' && aggregate.decision === 'ask') {
-    return deny('risk-requires-approval', `${aggregate.code}: ${aggregate.detail}`);
   }
   return aggregate;
 }
@@ -193,18 +213,18 @@ export async function evaluateRisk(options: EvaluateRiskOptions): Promise<RiskVe
  * 造一个策略注册表。
  * @returns 注册表。
  */
-export function createRiskRegistry(): RiskRegistry {
-  const entries = new Map<string, RiskPolicy>();
+export function createRiskRuleRegistry(): RiskRuleRegistry {
+  const entries = new Map<string, RiskRule>();
   return {
-    register(policy) {
-      if (policy.id.trim() === '') throw new Error('risk policy id is empty');
-      if (entries.has(policy.id)) throw new Error(`risk policy ${policy.id} already registered`);
-      entries.set(policy.id, policy);
+    register(rule) {
+      if (rule.id.trim() === '') throw new Error('risk rule id is empty');
+      if (entries.has(rule.id)) throw new Error(`risk rule ${rule.id} already registered`);
+      entries.set(rule.id, rule);
       let disposed = false;
       return () => {
         if (disposed) return;
         disposed = true;
-        if (entries.get(policy.id) === policy) entries.delete(policy.id);
+        if (entries.get(rule.id) === rule) entries.delete(rule.id);
       };
     },
     list() {

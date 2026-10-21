@@ -101,8 +101,10 @@ export interface StrategyDetailProps {
 }
 
 /** 风险模式文案。 */
-function riskLabel(t: Translate, mode: string): string {
-  return t(mode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous');
+function riskLabel(t: Translate, ruleId: string): string {
+  if (ruleId === 'human-approval') return t('trading.risk.human');
+  if (ruleId === 'full-access') return t('trading.risk.fullAccess');
+  return ruleId;
 }
 
 /**
@@ -228,12 +230,12 @@ export function StrategyDetail({
    */
   const latestRun = latestRunOf(runs);
   const status: RunStatus = latestRun?.status ?? 'created';
-  const runModes = [...new Set(runs.map((run) => run.riskMode))];
-  const accountModes = [...new Set(strategy.accounts.map((account) => account.defaultRiskMode))];
+  const runModes = [...new Set(runs.map((run) => run.riskRuleId))];
+  const accountModes = [...new Set(strategy.accounts.map((account) => account.defaultRiskRuleId))];
   // 策略自身声明的模式优先于 Run/账户的推导值;没有 Run 时它就是唯一答案。
-  const modes = strategy.strategy.riskMode === undefined
+  const modes = strategy.strategy.riskRuleId === undefined
     ? (runModes.length === 0 ? accountModes : runModes)
-    : [strategy.strategy.riskMode];
+    : [strategy.strategy.riskRuleId];
   const risk = modes.length === 0 ? MISSING : modes.map((mode) => riskLabel(t, mode)).join(' / ');
   const description = strategy.strategy.description;
   const tags = strategy.strategy.tags ?? [];
@@ -292,7 +294,7 @@ export function StrategyDetail({
       const all: Readonly<Record<RunColumn, string>> = {
         type: t(`trading.mode.${executionModeOf(run)}`),
         accounts: account?.label ?? MISSING,
-        risk: riskLabel(t, run.riskMode),
+        risk: riskLabel(t, run.riskRuleId),
         started: run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale),
         duration: summary === undefined ? MISSING : durationOf(summary.durationMs),
         pnl: summary === undefined ? MISSING : `${formatSignedMoney(summary.pnl)} ${formatPct(summary.pnlPct)}`,
@@ -477,7 +479,7 @@ export function StrategyDetail({
                     <td data-col="status"><StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} /></td>
                     {columnOn('type') ? <td data-col="type">{t(`trading.mode.${executionModeOf(run)}`)}</td> : null}
                     {columnOn('accounts') ? <td data-col="accounts">{account?.label ?? MISSING}</td> : null}
-                    {columnOn('risk') ? <td data-col="risk">{riskLabel(t, run.riskMode)}</td> : null}
+                    {columnOn('risk') ? <td data-col="risk">{riskLabel(t, run.riskRuleId)}</td> : null}
                     {columnOn('started') ? <td data-col="started">{run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale)}</td> : null}
                     {columnOn('duration') ? <td data-col="duration">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td> : null}
                     {columnOn('pnl') ? (
@@ -621,7 +623,7 @@ export function StrategyDetail({
                   </dd>
                 </div>
                 <div>
-                  <dt>{t('trading.strategy.riskMode')}</dt>
+                  <dt>{t('trading.strategy.riskRuleId')}</dt>
                   <dd>
                     <span className="dsh-invest-strategy-risk-cell">
                       <span>{risk}</span>

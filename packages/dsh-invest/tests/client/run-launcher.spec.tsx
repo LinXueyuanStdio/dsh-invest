@@ -51,7 +51,7 @@ const RESULT = {
 function account(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
-    limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 }, defaultRiskMode: 'autonomous', riskPolicyIds: [],
+    limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 }, defaultRiskRuleId: 'full-access', 
     createdAt: 1, updatedAt: 1,
     ...overrides,
   };
@@ -60,7 +60,7 @@ function account(overrides: Record<string, unknown> = {}): Record<string, unknow
 function strategyOf(overrides: Record<string, unknown> = {}): StrategyView {
   return {
     id: 'p1', slug: 'main', name: 'Main', strategy: { id: 'p1' },
-    accounts: [account(), account({ id: 'a2', label: 'Binance testnet', mode: 'testnet', defaultRiskMode: 'human-approval' })],
+    accounts: [account(), account({ id: 'a2', label: 'Binance testnet', mode: 'testnet', defaultRiskRuleId: 'human-approval' })],
     runs: [], dataProviderIds: ['binance'],
     ...overrides,
   } as unknown as StrategyView;
@@ -129,7 +129,7 @@ describe('RunLauncher', () => {
     expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
 
     await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
-    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Main · Run 1', riskMode: 'autonomous' });
+    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Main · Run 1', riskRuleId: 'full-access' });
     expect(startRun).toHaveBeenCalledWith('run-new');
     expect(onStarted).toHaveBeenCalledWith('run-new');
     view.unmount();
@@ -139,11 +139,52 @@ describe('RunLauncher', () => {
    * 实盘 + 自动模式:host 要求 `allowed-once`(一次人类明确确认),否则启动必然失败,
    * 只留下一条占着账户的 `created` Run。所以确认是勾选出来的,不是默认值。
    */
+  test('offers an explicit downgrade when the selected rule is missing', async () => {
+    let calls = 0;
+    const startRun = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        const error = new Error('risk-rule-missing') as Error & { code: string };
+        error.code = 'risk-rule-missing';
+        throw error;
+      }
+      return { id: 'run-new' };
+    });
+    const onStarted = vi.fn();
+    const view = mountDialog(<RunLauncher t={t} api={api({ startRun })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="risk-rule-fallback"]')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="risk-rule-fallback"]') as HTMLButtonElement).click(); });
+    expect(startRun).toHaveBeenLastCalledWith('run-new', undefined, 'human-approval');
+    expect(onStarted).toHaveBeenCalledWith('run-new');
+    view.unmount();
+  });
+
+  test('reports a failed downgrade instead of pretending the run started', async () => {
+    let calls = 0;
+    const startRun = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        const error = new Error('risk-rule-missing') as Error & { code: string };
+        error.code = 'risk-rule-missing';
+        throw error;
+      }
+      throw new Error('still broken');
+    });
+    const view = mountDialog(<RunLauncher t={t} api={api({ startRun })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="risk-rule-fallback"]') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('still broken');
+    view.unmount();
+  });
+
   test('requires an explicit live-autonomous confirmation before starting', async () => {
     const createRun = vi.fn(async () => ({ id: 'run-live' }));
     const startRun = vi.fn(async () => ({ id: 'run-live' }));
     const onStarted = vi.fn();
-    const live = strategyOf({ accounts: [account({ id: 'lv', label: 'Live', mode: 'live', defaultRiskMode: 'autonomous' })] });
+    const live = strategyOf({ accounts: [account({ id: 'lv', label: 'Live', mode: 'live', defaultRiskRuleId: 'full-access' })] });
     const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={live} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
     const start = view.query('.dsh-invest-run-start') as HTMLButtonElement;
@@ -157,7 +198,7 @@ describe('RunLauncher', () => {
     await flush(() => { (view.query('[data-testid="run-live-approval"]') as HTMLInputElement).click(); });
     expect(start.disabled).toBe(false);
     await flush(() => { start.click(); });
-    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'live', accountId: 'lv' }, name: 'Main · Run 1', riskMode: 'autonomous' });
+    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'live', accountId: 'lv' }, name: 'Main · Run 1', riskRuleId: 'full-access' });
     expect(startRun).toHaveBeenCalledWith('run-live', 'allowed-once');
     expect(onStarted).toHaveBeenCalledWith('run-live');
     view.unmount();

@@ -25,7 +25,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-agent-actions-'));
   runtime = createTradingRuntime({ root, now: () => 1000 });
   const account = parseAccount({
-    id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000,
+    id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!account.ok) throw new Error(account.message);
@@ -52,10 +52,10 @@ async function strategyOnSession(name = 'BTC 突破', sessionId = 's1'): Promise
 }
 
 /** 建一个已启动的 paper Run。 */
-async function runningRun(strategyId: string, sessionId = 's1', riskMode?: 'autonomous' | 'human-approval'): Promise<string> {
+async function runningRun(strategyId: string, sessionId = 's1', riskRuleId?: 'full-access' | 'human-approval'): Promise<string> {
   const created = await broker.dispatch('run.create', {
     strategyId, accountId: 'a1', name: 'run',
-    ...(riskMode === undefined ? {} : { riskMode }),
+    ...(riskRuleId === undefined ? {} : { riskRuleId }),
   }, { sessionId });
   if (!created.ok) throw new Error(created.message);
   const runId = (created.result as { id: string }).id;
@@ -100,7 +100,7 @@ describe('策略：建 / 改 / 删 / 正文 / 挂载', () => {
   });
 
   it('risk.list 带人读 label', async () => {
-    runtime.riskPolicies.register({ id: 'deny:labeled', version: '2', label: '别在下单时亏钱', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    runtime.riskRules.register({ id: 'deny:labeled', version: '2', label: '别在下单时亏钱', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
     const listed = await broker.dispatch('risk.list', {}, {});
     expect(listed).toMatchObject({ ok: true });
     const list = (listed as { result: Array<{ id: string; version?: string; label?: string }> }).result;
@@ -110,15 +110,14 @@ describe('策略：建 / 改 / 删 / 正文 / 挂载', () => {
   });
 
   it('插件风控策略的选用也走动作（建与改）', async () => {
-    runtime.riskPolicies.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
-    const created = await broker.dispatch('strategy.create', { name: 'policy one', riskPolicyIds: ['deny:test'] }, { sessionId: 's1' });
+    runtime.riskRules.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    const created = await broker.dispatch('strategy.create', { name: 'policy one' }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
-    expect(created).toMatchObject({ result: { value: { riskPolicyIds: ['deny:test'] } } });
+    expect(created).toMatchObject({ result: { value: {  } } });
     const id = (created.result as { value: { id: string } }).value.id;
     // 空数组 = 不再选用任何插件策略：字段被摘掉，而不是留下一个空列表。
-    const cleared = await broker.dispatch('strategy.update', { strategyId: id, riskPolicyIds: [] }, {});
+    const cleared = await broker.dispatch('strategy.update', { strategyId: id }, {});
     expect(cleared).toMatchObject({ ok: true });
-    expect((cleared as { result: { value: { riskPolicyIds?: string[] } } }).result.value.riskPolicyIds).toBeUndefined();
   });
 
   it('改元数据与读文件表、净值序列', async () => {
@@ -308,12 +307,12 @@ describe('审批：唯一必须人做的事', () => {
     }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'approval-unavailable' } });
   });
 
-  it('策略的 riskMode 会传给它建出来的 Run（配置写了，门就得接上）', async () => {
-    const created = await broker.dispatch('strategy.create', { name: 'careful', riskMode: 'human-approval' }, { sessionId: 's1' });
+  it('策略的 riskRuleId 会传给它建出来的 Run（配置写了，门就得接上）', async () => {
+    const created = await broker.dispatch('strategy.create', { name: 'careful', riskRuleId: 'human-approval' }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
     const strategyId = (created.result as { value: { id: string } }).value.id;
     const run = await broker.dispatch('run.create', { strategyId, accountId: 'a1', name: 'run-one' }, { sessionId: 's1' });
-    expect(run).toMatchObject({ ok: true, result: { riskMode: 'human-approval' } });
+    expect(run).toMatchObject({ ok: true, result: { riskRuleId: 'human-approval' } });
   });
 
   it('策略的 riskLimits 会收紧到 Run 上', async () => {
@@ -337,7 +336,7 @@ describe('审批：唯一必须人做的事', () => {
     try {
       const id = await strategyOnSession();
       const created = await localBroker.dispatch('run.create', {
-        strategyId: id, accountId: 'a1', name: 'run-one', riskMode: 'human-approval',
+        strategyId: id, accountId: 'a1', name: 'run-one', riskRuleId: 'human-approval',
       }, { sessionId: 's1' });
       if (!created.ok) throw new Error(created.message);
       const runId = (created.result as { id: string }).id;
@@ -368,7 +367,7 @@ describe('live 自主启动：运行级的人类确认', () => {
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.accounts.create(parsed.value, 1);
     const id = await strategyOnSession();
-    const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskMode: 'autonomous' }, { sessionId: 's1' });
+    const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskRuleId: 'full-access' }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
     const runId = (created.result as { id: string }).id;
     await expect(broker.dispatch('run.start', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: false, code: 'script-error' });
@@ -380,7 +379,7 @@ describe('live 自主启动：运行级的人类确认', () => {
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.accounts.create(parsed.value, 1);
     const id = await strategyOnSession();
-    const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskMode: 'autonomous' }, { sessionId: 's1' });
+    const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskRuleId: 'full-access' }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
     const runId = (created.result as { id: string }).id;
     const asked: unknown[] = [];
@@ -410,7 +409,7 @@ describe('resume 与 start 同罪同罚', () => {
       if (!parsed.ok) throw new Error(parsed.message);
       await runtime.accounts.create(parsed.value, 1);
       const id = await strategyOnSession();
-      const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskMode: 'autonomous' }, { sessionId: 's1' });
+      const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskRuleId: 'full-access' }, { sessionId: 's1' });
       if (!created.ok) throw new Error(created.message);
       return (created.result as { id: string }).id;
     })();

@@ -119,6 +119,7 @@ function statusOf(code: string): number {
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large'
     || code === 'mode-mismatch'
     || code === 'market-not-allowed-live' || code === 'market-not-supported' || code === 'market-reference-out-of-band') return 400;
+  if (code === 'risk-rule-missing') return 409;
   if (code === 'protective-not-found') return 404;
   if (code.startsWith('protective-')) return 400;
   return 500;
@@ -484,7 +485,7 @@ export async function handleTradingRoute(
         name: raw.name,
         execution: execution.value,
         ...(typeof raw.slug === 'string' ? { slug: raw.slug } : {}),
-        ...(raw.riskMode === 'autonomous' || raw.riskMode === 'human-approval' ? { riskMode: raw.riskMode } : {}),
+        ...(typeof raw.riskRuleId === 'string' && raw.riskRuleId !== '' ? { riskRuleId: raw.riskRuleId } : {}),
         ...(typeof raw.riskLimits === 'object' && raw.riskLimits !== null ? { riskLimits: normalizeRiskLimits(raw.riskLimits) } : {}),
         ...(typeof raw.sourceId === 'string' ? { sourceId: raw.sourceId } : {}),
         ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
@@ -549,7 +550,7 @@ export async function handleTradingRoute(
         mode?: TradingAccount['mode'];
         executorId?: string;
         credentialRef?: TradingAccount['credentialRef'];
-        defaultRiskMode?: 'autonomous' | 'human-approval';
+        defaultRiskRuleId?: string;
         limits?: TradingAccount['limits'];
       } = { label: raw.label };
       if (raw.mode === 'paper' || raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
@@ -557,7 +558,8 @@ export async function handleTradingRoute(
       if (typeof raw.credentialRef === 'object' && raw.credentialRef !== null && !Array.isArray(raw.credentialRef)) {
         patch.credentialRef = raw.credentialRef as TradingAccount['credentialRef'];
       }
-      if (raw.defaultRiskMode === 'autonomous' || raw.defaultRiskMode === 'human-approval') patch.defaultRiskMode = raw.defaultRiskMode;
+      const ruleId = typeof raw.riskRuleId === 'string' ? raw.riskRuleId : raw.defaultRiskRuleId;
+      if (typeof ruleId === 'string' && ruleId !== '') patch.defaultRiskRuleId = ruleId;
       if (typeof raw.limits === 'object' && raw.limits !== null && !Array.isArray(raw.limits)) patch.limits = raw.limits as TradingAccount['limits'];
       send(res, 200, await runtime.updateAccount(decodeURIComponent(accountMatch[1]!), patch, credentialsOf(raw)));
       return true;
@@ -728,7 +730,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|reconcile|files))?$/.exec(path);
+    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|sync-orders|reconcile|files))?$/.exec(path);
     if (runMatch !== null) {
       const runId = decodeURIComponent(runMatch[1]!);
       const action = runMatch[2];
@@ -741,7 +743,7 @@ export async function handleTradingRoute(
         return true;
       }
       const run = runtime.status(runId);
-      const mutating = action === 'start' || action === 'pause' || action === 'stop' || action === 'resume' || action === 'kill-switch' || action === 'reconcile';
+      const mutating = action === 'start' || action === 'pause' || action === 'stop' || action === 'resume' || action === 'kill-switch' || action === 'reconcile' || action === 'sync-orders';
       if (mutating && method === 'POST' && run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
         send(res, 403, { code: 'not-operator', message: 'only the operator session can change this run' });
         return true;
@@ -773,6 +775,10 @@ export async function handleTradingRoute(
           return true;
         }
         send(res, 200, { orders: await runtime.openOrders(runId) });
+        return true;
+      }
+      if (action === 'sync-orders') {
+        send(res, 200, await runtime.syncRun(runId));
         return true;
       }
       if (action === 'journal') {
@@ -825,20 +831,23 @@ export async function handleTradingRoute(
       const body = await readJson(req);
       const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
       const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
-      send(res, 200, { run: await runtime.startRun(runId, approval) });
+      const riskRuleId = typeof raw.riskRuleId === 'string' && raw.riskRuleId !== '' ? raw.riskRuleId : undefined;
+      send(res, 200, { run: await runtime.startRun(runId, approval, riskRuleId) });
       return true;
     }
 
-    if (path === '/risk-policies') {
+    if (path === '/risk-rules') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
       send(res, 200, {
-        policies: runtime.riskPolicies.list().map((policy) => ({
-          id: policy.id,
-          ...(policy.version === undefined ? {} : { version: policy.version }),
-          ...(policy.label === undefined ? {} : { label: policy.label }),
+        rules: runtime.riskRules.list().map((rule) => ({
+          id: rule.id,
+          ...(rule.version === undefined ? {} : { version: rule.version }),
+          ...(rule.label === undefined ? {} : { label: rule.label }),
+          ...(rule.description === undefined ? {} : { description: rule.description }),
+          ...(rule.builtin === true ? { builtin: true } : {}),
         })),
       });
       return true;
@@ -1001,7 +1010,7 @@ export async function handleTradingRoute(
         return true;
       }
       let approval: 'allowed-once' | 'rejected' | 'unavailable' | undefined;
-      if (run.riskMode === 'human-approval') {
+      if (run.riskRuleId === 'human-approval') {
         if (typeof raw.approvalId === 'string') {
           const pending = runtime.approvals.consume(raw.approvalId);
           if (pending === undefined) {

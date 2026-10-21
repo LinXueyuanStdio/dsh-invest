@@ -201,6 +201,23 @@ describe('navSeries', () => {
     expect(navSeries(fills, [], { to: 9 })).toEqual([]);
   });
 
+  it('sorts unsorted events and keeps the final point when sampling', () => {
+    const points = navSeries(
+      [
+        { at: 30, instrumentId: 'BTC', side: 'buy' as const, qty: 1, price: 100 },
+        { at: 10, instrumentId: 'BTC', side: 'buy' as const, qty: 1, price: 90 },
+      ],
+      [
+        { at: 20, instrumentId: 'BTC', price: 95 },
+        { at: 5, instrumentId: 'BTC', price: 80 },
+      ],
+      { maxPoints: 2 },
+    );
+    expect(points[0]?.at).toBe(5);
+    expect(points[points.length - 1]?.at).toBe(30);
+    expect(points.length).toBeLessThanOrEqual(3);
+  });
+
   it('returns no points without events and downsamples while keeping the last one', () => {
     expect(navSeries([], [])).toEqual([]);
     const fills = Array.from({ length: 20 }, (_, index) => ({

@@ -104,7 +104,7 @@ describe('trading api', () => {
 it('posts account/strategy/run and reads the run back', async () => {
     const { api, calls } = apiWith({ revision: 1, run: { id: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' } } });
     await api.createAccount({ id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper' });
-    await api.updateAccount('a1', { label: 'Paper', defaultRiskMode: 'human-approval', baseRevision: 1 });
+    await api.updateAccount('a1', { label: 'Paper', defaultRiskRuleId: 'human-approval', baseRevision: 1 });
     await api.createStrategy({ id: 'p1', name: 'P', slug: 'main' });
     await api.attachStrategy('p1', 's1');
     await api.detachStrategy('p1');
@@ -274,6 +274,14 @@ it('posts account/strategy/run and reads the run back', async () => {
     expect(cancel.calls[0]?.url).toBe('/dsh-invest/trading/runs/r1/orders/c1');
   });
 
+  it('syncs open orders and flattens the failure messages', async () => {
+    const { api, calls } = apiWith({ synced: 2, failures: [{ clientOrderId: 'c1', message: 'offline' }, null, { message: 5 }] });
+    await expect(api.syncOrders?.('r1')).resolves.toEqual({ synced: 2, failures: ['offline', 'sync failed'] });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/runs/r1/sync-orders');
+    expect(calls[0]?.init?.method).toBe('POST');
+    await expect(apiWith({ synced: 'x' }).api.syncOrders?.('r1')).resolves.toEqual({ synced: 0, failures: [] });
+  });
+
   it('reads account positions', async () => {
     const { api } = apiWith({ positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 2, markPrice: 3, notional: 3 }] });
     await expect(api.accountPositions('a1')).resolves.toEqual([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 2, markPrice: 3, notional: 3 }]);
@@ -287,21 +295,21 @@ it('posts account/strategy/run and reads the run back', async () => {
     await expect(apiWith({}).api.accountSummary('a1')).rejects.toThrow('缺 summary');
   });
 
-  it('lists risk policies with their labels and drops malformed entries', async () => {
-    const { api } = apiWith({ policies: [
-      { id: 'core:limits', version: '1' },
-      { id: 'deny:test', version: '2', label: 'Test policy' },
+  it('lists risk rules with their labels and drops malformed entries', async () => {
+    const { api } = apiWith({ rules: [
+      { id: 'full-access', label: 'Full access', builtin: true },
+      { id: 'human-approval', label: 'Human approval', builtin: true },
       { id: 7, label: 'bad' },
       { id: 'bad:fields', version: 2, label: 7 },
       null,
       [],
     ] });
-    await expect(api.listRiskPolicies()).resolves.toEqual([
-      { id: 'core:limits', version: '1' },
-      { id: 'deny:test', version: '2', label: 'Test policy' },
+    await expect(api.listRiskRules()).resolves.toEqual([
+      { id: 'full-access', label: 'Full access', builtin: true },
+      { id: 'human-approval', label: 'Human approval', builtin: true },
       { id: 'bad:fields' },
     ]);
-    await expect(apiWith({}).api.listRiskPolicies()).resolves.toEqual([]);
+    await expect(apiWith({}).api.listRiskRules()).resolves.toEqual([]);
   });
 
   it('lists, adds and removes triggers', async () => {

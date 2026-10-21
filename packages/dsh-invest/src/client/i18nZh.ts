@@ -262,7 +262,7 @@ export const DICT_ZH = {
   'trading.files.retry': '重试',
   'trading.about': '关于',
   'trading.configuration': '配置',
-  'trading.strategy.riskMode': '风险模式',
+  'trading.strategy.riskRuleId': '风险模式',
   'trading.strategy.dataProviders': '数据提供方',
   'trading.strategy.accounts': '交易账户',
   'trading.strategy.updated': '更新于 {date}',
@@ -355,6 +355,7 @@ export const DICT_ZH = {
   'trading.order.pricePlaceholder': '还没有标记价格，请填写限价',
   'trading.order.place': '下单',
   'trading.order.placed': '订单已提交。',
+  'trading.order.resting': '订单已挂出，等待成交。',
   'trading.order.pendingSubmitted': '订单已提交待审批。',
   'trading.order.drawerClose': '关闭手动下单',
   'trading.order.drawerCancel': '取消',
@@ -385,7 +386,8 @@ export const DICT_ZH = {
   'chart.action.strategy': '交易',
 
   'trading.account.riskMode': '默认风控模式',
-  'trading.run.riskMode': '风控模式',
+  'trading.run.riskRuleId': '风控模式',
+  'trading.risk.fullAccess': '完全权限',
   'trading.risk.autonomous': '自主',
   'trading.risk.human': '人类审批',
 
@@ -508,7 +510,7 @@ export const DICT_ZH = {
   'trading.error.maxDailyLoss': '达到当日最大亏损上限。',
   'trading.error.maxDrawdown': '达到最大回撤上限。',
   'trading.error.consecutiveLosses': '连续亏损次数达到上限。',
-  'trading.error.riskPolicyMissing': '这个策略引用的风控策略当前不可用,请重新选择后再试。',
+  'trading.error.riskPolicyMissing': '这个策略引用的风控规则当前不可用,请重新选择或降级后再试。',
   'trading.error.symbolNotAllowed': '这个标的在账户白名单之外。',
 
   'trading.account.cash': '现金',
@@ -532,6 +534,10 @@ export const DICT_ZH = {
 
   'trading.openOrders': '挂单',
   'trading.openOrders.empty': '没有挂单。',
+  'trading.openOrders.cancel': '撤单',
+  'trading.openOrders.cancelled': '已撤单。',
+  'trading.openOrders.partial': '部分成交',
+  'trading.openOrders.filled': '已成交 {filled}/{qty}',
   'trading.order.cancel': '撤单',
   'trading.order.cancelled': '撤单已提交。',
 
@@ -567,6 +573,10 @@ export const DICT_ZH = {
 
   'trading.metric.fees': '手续费',
 
+    'trading.run.riskRuleMissing.title': '风控规则不可用',
+  'trading.run.riskRuleMissing.body': '这条策略引用的风控规则「{rule}」当前不可用。要降级为人类审批并启动吗?',
+  'trading.run.riskRuleMissing.confirm': '降级为人类审批',
+  'trading.run.riskRuleMissing.cancel': '取消',
   'trading.run.startedAt': '启动于 {at}',
   'trading.run.meta.account': '账户 {account}',
   'trading.run.meta.engine': '引擎 {engine}',
@@ -689,6 +699,7 @@ export const DICT_ZH = {
   'chart.trading.orderStatus.cancelled': '已撤销',
   'chart.trading.orderStatus.expired': '已过期',
   'chart.trading.orderStatus.rejected': '已拒绝',
+  'chart.trading.orderStatus.venue': '交易所挂单',
 
   'error.title': '这一块没能画出来',
   'error.body': '界面在渲染时抛了错。阶段模型本身没有受影响,重试通常就能恢复。',
@@ -833,6 +844,16 @@ export const DICT_ZH = {
   'trading.wizard.risk.maxOrder': '单笔上限(USDT)',
   'trading.wizard.risk.maxDaily': '每日上限(USDT)',
   'trading.wizard.risk.inherited': '持仓、下单频率、回撤等其余上限沿用所选账户;没选账户时用出厂默认。',
+  'trading.wizard.risk.rule': '风控规则',
+  'trading.wizard.risk.ruleLead': '单选一个规则;硬上限(core:limits)始终生效。',
+  'trading.wizard.risk.rulesLoading': '正在读取风控规则…',
+  'trading.wizard.risk.rulesError': '风控规则读取失败:{message}',
+  'trading.wizard.risk.rulesRetry': '重试',
+  'trading.wizard.risk.noRules': '没有可用的风控规则;创建时会回退到人类审批。',
+  'trading.wizard.risk.rulesDropped': '模板引用的规则不可用,已回退到人类审批:{id}',
+  'trading.wizard.risk.fullAccess': '完全权限',
+  'trading.wizard.risk.fullAccessHint': 'agent 直接下单,只受硬上限约束。',
+  'trading.wizard.confirm.rule': '风控规则',
   'trading.wizard.risk.policies': '风控策略',
   'trading.wizard.risk.policiesLead': '插件注册的额外风控规则;内置限额始终生效。',
   'trading.wizard.risk.coreAlways': '内置限额(core:limits)始终生效',

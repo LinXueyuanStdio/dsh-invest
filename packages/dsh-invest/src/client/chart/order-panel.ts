@@ -13,6 +13,7 @@
 
 import {
   accountIdOfRun,
+  protectiveOrderType,
   type AccountSummary,
   type HoldingView,
   type TradingAccount,
@@ -693,9 +694,11 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   /** 保护单是否可挂:有持仓 + paper/testnet + 执行器支持市价 + 有最新价。 */
   function protectiveEligible(): boolean {
     const account = accountOf();
-    if (account === undefined || account.mode === 'live') return false;
+    if (account === undefined) return false;
     if (positionQtyOf() <= 0 || lastPrice === undefined || !(lastPrice > 0)) return false;
-    return marketSupportedNow();
+    const executor = executors.find((item) => item.id === account.executorId);
+    if (executor === undefined || !executor.modes.includes(account.mode)) return false;
+    return protectiveOrderType(account.mode, executor.orderTypes) !== undefined;
   }
 
   function toggleTpSl(): void {
@@ -742,13 +745,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     paint();
     const knownRun = run;
     try {
-      if (knownRun !== undefined && (knownRun.execution.kind === 'live' || knownRun.riskMode !== 'autonomous')) {
+      if (knownRun !== undefined && (knownRun.execution.kind === 'live' || knownRun.riskRuleId !== 'autonomous')) {
         error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
         return;
       }
       const run = await ensureRun();
       /* v8 ignore start -- knownRun 已挡住;新建 Manual Run 固定 autonomous,这里只是兜底。 */
-      if (run.execution.kind === 'live' || run.riskMode !== 'autonomous') {
+      if (run.execution.kind === 'live' || run.riskRuleId !== 'full-access') {
         error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
         return;
       }
@@ -1044,12 +1047,12 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     marketType.disabled = disabled || !marketSupportedNow();
     limitType.disabled = disabled;
     tpSlRow.disabled = disabled || !protectiveEligible();
-    tpSlRow.title = account?.mode === 'live'
-      ? text('实盘暂不支持保护单。', 'Live accounts do not support protection yet.')
-      : positionQtyOf() <= 0
-        ? text('先有持仓才能挂保护单。', 'Open a position first.')
-        : lastPrice === undefined
-          ? text('等待最新价后可用。', 'Waiting for a last price')
+    tpSlRow.title = positionQtyOf() <= 0
+      ? text('先有持仓才能挂保护单。', 'Open a position first.')
+      : lastPrice === undefined
+        ? text('等待最新价后可用。', 'Waiting for a last price')
+        : account?.mode === 'live'
+          ? text('触发后以限价保护单提交，成交价受滑点上限约束。', 'Fires a marketable limit order; the fill price is capped by your slippage limit.')
           : !marketSupportedNow()
             ? text('当前执行器不支持市价保护单。', 'This executor does not support market protection.')
             : '';
@@ -1306,7 +1309,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       name: 'Manual',
       slug: runSlug,
       execution: { kind: account.mode, accountId: account.id },
-      riskMode: account.mode === 'live' ? 'human-approval' : account.defaultRiskMode,
+      riskRuleId: account.mode === 'live' ? 'human-approval' : account.defaultRiskRuleId,
     });
     next = await api.readState();
     state = next;
@@ -1364,7 +1367,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       const order: PlaceOrderInput = orderType === 'market'
         ? { ...common, type: 'market', referencePrice: priceValue }
         : { ...common, type: 'limit', limitPrice: priceValue };
-      const result = await api.placeOrder(order) as { approval?: PendingApproval; ok?: boolean; code?: string; message?: string };
+      const result = await api.placeOrder(order) as { approval?: PendingApproval; ok?: boolean; code?: string; message?: string; order?: unknown };
       if (result.approval !== undefined) {
         pending = { approval: result.approval, order };
         notice = text('等待审批。', 'Waiting for approval.');
@@ -1372,7 +1375,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       } else if (result.ok === false) {
         error = tradingErrorText(result.code ?? result.message ?? 'order-failed', locale);
       } else {
-        notice = text('订单已提交。', 'Order submitted.');
+        // 挂单与成交是两种结果：说「已提交」会让用户以为已经成交了。
+        notice = result.order === undefined
+          ? text('订单已成交。', 'Order filled.')
+          : text('订单已挂出，等待成交。', 'Order is resting; waiting for a fill.');
         resetDraft();
         pending = undefined;
         stopTimer();
@@ -1398,11 +1404,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     try {
       await api.decideApproval(current.approval.id, outcome);
       if (outcome === 'allowed-once') {
-        const result = await api.placeOrder({ ...current.order, approvalId: current.approval.id }) as { ok?: boolean; code?: string; message?: string };
+        const result = await api.placeOrder({ ...current.order, approvalId: current.approval.id }) as { ok?: boolean; code?: string; message?: string; order?: unknown };
         if (result.ok === false) {
           error = tradingErrorText(result.code ?? result.message ?? 'order-failed', locale);
         } else {
-          notice = text('订单已提交。', 'Order submitted.');
+          notice = result.order === undefined
+            ? text('订单已成交。', 'Order filled.')
+            : text('订单已挂出，等待成交。', 'Order is resting; waiting for a fill.');
           resetDraft();
           pending = undefined;
           stopTimer();

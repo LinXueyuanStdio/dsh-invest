@@ -321,12 +321,12 @@ export async function addAccountAndAttach(page: Page, strategyId: string, accoun
 export async function createRun(
   page: Page,
   name = 'E2E Run',
-  riskMode: 'autonomous' | 'human-approval' = 'autonomous',
+  riskRuleId: 'full-access' | 'human-approval' = 'full-access',
 ): Promise<string> {
   const slug = unique('e2e-run');
   await page.getByTestId('run-name').fill(name);
   await page.getByTestId('run-slug').fill(slug);
-  await page.getByTestId('run-risk').selectOption(riskMode);
+  await page.getByTestId('run-risk').selectOption(riskRuleId);
   await page.getByTestId('run-create').click();
   await expect(page.locator('li.dsh-invest-trade-run').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return slug;

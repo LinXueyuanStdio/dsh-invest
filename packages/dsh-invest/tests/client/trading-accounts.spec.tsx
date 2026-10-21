@@ -15,7 +15,7 @@ function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
   return {
     id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
     limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
-    defaultRiskMode: 'autonomous', riskPolicyIds: ['core:limits'],
+    defaultRiskRuleId: 'full-access', 
     createdAt: 1, updatedAt: 1, ...overrides,
   } as TradingAccount;
 }
@@ -51,7 +51,7 @@ function fakeApi(options: { accounts?: TradingAccount[]; fail?: boolean; executo
     async readAudit() { return []; },
     async accountPositions() { return []; },
     async accountSummary() { return { cash: 0, positionsValue: 0, equity: 0, pnl: 0, dayPnl: 0 }; },
-    async listRiskPolicies() { return [{ id: 'core:limits', version: '1' }]; },
+    async listRiskRules() { return [{ id: 'core:limits', version: '1' }]; },
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async openOrders() { return []; },
@@ -472,7 +472,7 @@ describe('TradingAccounts', () => {
     const input = calls.find((call) => call.kind === 'create')?.value as Record<string, unknown>;
     expect(input).toMatchObject({
       id: 'no-secrets', label: 'No Secrets', executorId: 'binance', mode: 'testnet',
-      defaultRiskMode: 'autonomous',
+      defaultRiskRuleId: 'full-access',
       // 非纸面账户拿到的是出厂默认(白名单为空 = 谁也不许),不是纸面那套 100k。
       limits: {
         maxOrderNotional: DEFAULT_RISK_LIMITS.maxOrderNotional,
@@ -529,7 +529,7 @@ describe('TradingAccounts', () => {
       id: 'a1',
       value: {
         label: 'Paper Renamed', mode: 'testnet', executorId: 'binance',
-        defaultRiskMode: 'human-approval',
+        defaultRiskRuleId: 'human-approval',
         limits: { maxOrderNotional: 250, symbolAllowlist: ['ETH/USDT', 'SOL/USDT'] },
         baseRevision: 3,
       },

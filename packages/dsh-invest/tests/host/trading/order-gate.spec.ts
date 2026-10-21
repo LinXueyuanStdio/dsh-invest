@@ -6,7 +6,7 @@ import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import { createRunJournal, type RunJournal } from '../../../src/host/trading/journal.ts';
 import { createOrderGate } from '../../../src/host/trading/order-gate.ts';
 import { createPaperExecutor } from '../../../src/host/trading/paper.ts';
-import { createCoreLimitsPolicy, type RiskPolicy } from '../../../src/host/trading/risk.ts';
+import { createFullAccessRule, createHumanApprovalRule, type RiskRule } from '../../../src/host/trading/risk.ts';
 import {
   DEFAULT_RISK_LIMITS,
   parseAccount,
@@ -29,10 +29,10 @@ function account(): TradingAccount {
   return parsed.value;
 }
 
-function run(status: TradingRun['status'] = 'running', riskMode: TradingRun['riskMode'] = 'autonomous'): TradingRun {
+function run(status: TradingRun['status'] = 'running', riskRuleId: TradingRun['riskRuleId'] = 'full-access'): TradingRun {
   const parsed = parseRun({
     id: 'r1', slug: 'btc-breakout', name: 'BTC 突破', strategyId: 'pf1',
-    execution: { kind: 'paper', accountId: 'a1' }, status, riskMode,
+    execution: { kind: 'paper', accountId: 'a1' }, status, riskRuleId,
   });
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.value;
@@ -46,11 +46,11 @@ function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}
   };
 }
 
-const ask: RiskPolicy = { id: 'test:ask', evaluate: () => ({ decision: 'ask', code: 'need-human', detail: 'ask' }) };
+const ask: RiskRule = { id: 'test:ask', evaluate: () => ({ decision: 'ask', code: 'need-human', detail: 'ask' }) };
 
-function makeGate(policies: RiskPolicy[] = [createCoreLimitsPolicy()]) {
+function makeGate(rule: RiskRule = createFullAccessRule()) {
   return createOrderGate({
-    policies,
+    rule,
     executor: createPaperExecutor({ now: () => 1000 }),
     journal,
     now: () => 1000,
@@ -86,18 +86,24 @@ describe('order gate', () => {
     await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
   });
 
-  it('turns ask into deny under autonomous and writes audit', async () => {
-    const result = await makeGate([ask]).place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
-    expect(result).toMatchObject({ ok: false, code: 'risk-requires-approval' });
+  it('requires approval when the selected rule asks', async () => {
+    const askGate = makeGate(ask);
+    await expect(askGate.place({ account: account(), run: run(), intent: intent(), approval: 'unavailable' }))
+      .resolves.toMatchObject({ ok: false, code: 'approval-unavailable' });
+    await expect(askGate.place({ account: account(), run: run(), intent: intent(), approval: 'rejected' }))
+      .resolves.toMatchObject({ ok: false, code: 'approval-rejected' });
+    // 人批之后同一单可以执行（clientOrderId 换一个，避免重复命中）。
+    await expect(askGate.place({ account: account(), run: run(), intent: intent({ clientOrderId: 'c-human' }), approval: 'allowed-once' }))
+      .resolves.toMatchObject({ ok: true });
     const audit = await journal.read('audit');
-    expect(audit.records[0]).toMatchObject({ type: 'risk_rejected' });
+    expect(audit.records.some((record) => record.type === 'approval_rejected')).toBe(true);
   });
 
   it('fails closed when human approval is unavailable or rejected', async () => {
-    const human = run('running', 'human-approval');
-    await expect(gate.place({ account: account(), run: human, intent: intent(), approval: 'unavailable' }))
+    const human = makeGate(createHumanApprovalRule());
+    await expect(human.place({ account: account(), run: run(), intent: intent(), approval: 'unavailable' }))
       .resolves.toMatchObject({ ok: false, code: 'approval-unavailable' });
-    await expect(gate.place({ account: account(), run: human, intent: intent(), approval: 'rejected' }))
+    await expect(human.place({ account: account(), run: run(), intent: intent(), approval: 'rejected' }))
       .resolves.toMatchObject({ ok: false, code: 'approval-rejected' });
   });
 
@@ -127,7 +133,7 @@ describe('order gate', () => {
 
   it('passes a configured risk timeout through', async () => {
     const timed = createOrderGate({
-      policies: [createCoreLimitsPolicy()],
+      rule: createFullAccessRule(),
       executor: createPaperExecutor({ now: () => 1000 }),
       journal,
       now: () => 1000,
@@ -154,7 +160,7 @@ describe('order gate', () => {
 
   it('marks a network failure as unknown and never retries it automatically', async () => {
     const flaky = createOrderGate({
-      policies: [createCoreLimitsPolicy()],
+      rule: createFullAccessRule(),
       executor: { async place() { throw new Error('fetch failed'); } },
       journal,
       now: () => 1000,
@@ -167,13 +173,14 @@ describe('order gate', () => {
     await expect(flaky.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect((await journal.read('transactions')).records.filter((record) => record.type === 'order-unknown')).toHaveLength(1);
 
-    const restored = createOrderGate({ policies: [createCoreLimitsPolicy()], executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, unknowns: ['c1'] });
+    const orders = new Map([['c1', { clientOrderId: 'c1', qty: 1, status: 'unknown' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 1 }]]);
+    const restored = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders });
     await expect(restored.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
   });
 
   it('folds a non-Error executor throw into execution-failed', async () => {
     const gate = createOrderGate({
-      policies: [createCoreLimitsPolicy()],
+      rule: createFullAccessRule(),
       executor: { async place() { throw 'boom'; } },
       journal,
       now: () => 1000,
@@ -190,7 +197,7 @@ describe('order gate', () => {
   });
   function gateWith(executor: { place: () => Promise<unknown>; orderTypes?: readonly ('limit' | 'market')[] }): ReturnType<typeof createOrderGate> {
     return createOrderGate({
-      policies: [createCoreLimitsPolicy()],
+      rule: createFullAccessRule(),
       executor: executor as never,
       journal,
       now: () => 1000,
@@ -227,4 +234,142 @@ describe('order gate', () => {
     expect(result).toMatchObject({ ok: false, code: 'market-not-supported' });
   });
 
+
+  it('records a resting order and returns it instead of a fill', async () => {
+    const resting = {
+      resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1000,
+    };
+    const placed: OrderIntent[] = [];
+    const gate2 = createOrderGate({
+      rule: createFullAccessRule(),
+      executor: { async place(value) { placed.push(value); return resting; } },
+      journal, now: () => 1000,
+    });
+    const first = await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    expect(first).toMatchObject({ ok: true, duplicate: false, order: { clientOrderId: 'c1' } });
+    const transactions = await journal.read('transactions');
+    expect(transactions.records.some((record) => record.type === 'order-accepted')).toBe(true);
+    expect(transactions.records.some((record) => record.type === 'fill')).toBe(false);
+    expect((await journal.read('audit')).records.some((record) => record.type === 'order_accepted')).toBe(true);
+
+    const second = await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    expect(second).toMatchObject({ ok: true, duplicate: true, order: { clientOrderId: 'c1' } });
+    expect(placed).toHaveLength(1);
+  });
+
+  it('records the filled part of a partially filled acceptance before the resting order', async () => {
+    const gate2 = createOrderGate({
+      rule: createFullAccessRule(),
+      executor: {
+        async place() {
+          return {
+            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+            side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000,
+            filledQty: 0.004, filledNotional: 240, feeNotional: 0.1, createdAt: 1000,
+          };
+        },
+      },
+      journal, now: () => 1000,
+    });
+    await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const types = (await journal.read('transactions')).records.map((record) => record.type);
+    expect(types).toEqual(['intent', 'fill', 'order-accepted']);
+    const fill = (await journal.read('transactions')).records.find((record) => record.type === 'fill')!;
+    expect(fill['fill']).toMatchObject({ qty: 0.004, price: 60000, notional: 240, feeNotional: 0.1 });
+  });
+
+  it('skips the partial fill when the acceptance did not report an amount', async () => {
+    const gate2 = createOrderGate({
+      rule: createFullAccessRule(),
+      executor: {
+        async place() {
+          return {
+            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+            side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000,
+            filledQty: 0.004, createdAt: 1000,
+          };
+        },
+      },
+      journal, now: () => 1000,
+    });
+    await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    expect((await journal.read('transactions')).records.some((record) => record.type === 'fill')).toBe(false);
+  });
+
+  it('answers a duplicate from the restored journal state', async () => {
+    const filled = new Map([['c1', {
+      clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 0.01,
+      status: 'filled' as const, filledQty: 0.01, filledNotional: 600, feeNotional: 0,
+      fills: [{ clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, qty: 0.01, price: 60000, notional: 600, at: 1000 }],
+      lastSeq: 2,
+    }]]);
+    const gate2 = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders: filled });
+    await expect(gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: true, fill: { qty: 0.01, price: 60000 } });
+
+    const resting = new Map([['c1', {
+      clientOrderId: 'c1', qty: 0.01, status: 'resting' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [],
+      resting: { resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1 },
+      lastSeq: 2,
+    }]]);
+    const gate3 = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders: resting });
+    await expect(gate3.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: true, order: { clientOrderId: 'c1' } });
+
+    const canceled = new Map([['c1', { clientOrderId: 'c1', qty: 0.01, status: 'canceled' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 2 }]]);
+    const gate4 = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders: canceled });
+    await expect(gate4.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-closed' });
+  });
+
+  it('lets a resolved unknown be placed again', async () => {
+    const orders = new Map([['c1', { clientOrderId: 'c1', qty: 0.01, status: 'unknown' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 1 }]]);
+    const placed: OrderIntent[] = [];
+    const gate2 = createOrderGate({
+      rule: createFullAccessRule(),
+      executor: { async place(value) { placed.push(value); return { clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, price: 60000, notional: 600, at: 1000 }; } },
+      journal, now: () => 1000, orders,
+    });
+    await expect(gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    expect(gate2.resolveUnknown('c1')).toBe(true);
+    expect(gate2.resolveUnknown('c1')).toBe(false);
+    await expect(gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: false });
+    expect(placed).toHaveLength(1);
+  });
+
+  it('answers resolveUnknown for known and unknown ids', async () => {
+    const gate2 = createOrderGate({ rule: createFullAccessRule(), executor: createPaperExecutor({ now: () => 1000 }), journal, now: () => 1000 });
+    expect(gate2.resolveUnknown('nope')).toBe(false);
+    const placed = await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    expect(placed.ok).toBe(true);
+    expect(gate2.resolveUnknown('c1')).toBe(false);
+  });
+
+  it('lets a journal-resolved order be placed again and blocks a bare intent', async () => {
+    const resolvedOrder = new Map([['c1', { clientOrderId: 'c1', qty: 0.01, status: 'resolved' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 3 }]]);
+    const executor = createPaperExecutor({ now: () => 1000 });
+    const again = createOrderGate({ rule: createFullAccessRule(), executor, journal, now: () => 1000, orders: resolvedOrder });
+    await expect(again.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: false });
+
+    const bare = new Map([['c1', { clientOrderId: 'c1', qty: 0.01, status: 'intent' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 1 }]]);
+    const blocked = createOrderGate({ rule: createFullAccessRule(), executor: createPaperExecutor({ now: () => 1000 }), journal, now: () => 1000, orders: bare });
+    await expect(blocked.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+  });
+
+  it('records a partial acceptance without inventing a fee', async () => {
+    const gate2 = createOrderGate({
+      rule: createFullAccessRule(),
+      executor: {
+        async place() {
+          return {
+            resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+            side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000,
+            filledQty: 0.004, filledNotional: 240, createdAt: 1000,
+          };
+        },
+      },
+      journal, now: () => 1000,
+    });
+    await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const fill = (await journal.read('transactions')).records.find((record) => record.type === 'fill')!;
+    expect(fill['fill']).not.toHaveProperty('feeNotional');
+  });
 });

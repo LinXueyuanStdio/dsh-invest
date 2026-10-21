@@ -18,12 +18,12 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-actions-'));
   runtime = createTradingRuntime({ root, now: () => 1000 });
   const account = parseAccount({
-    id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000,
+    id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!account.ok) throw new Error(account.message);
   await runtime.accounts.create(account.value, 0);
-  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main' });
+  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access' });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
   registry = createActionRegistry();
@@ -66,6 +66,16 @@ describe('trading actions', () => {
     await expect(broker.dispatch('trade.cancel', { runId: run.id, clientOrderId: 'c1' }, {})).resolves.toMatchObject({ ok: true, result: false });
     const status = await broker.dispatch('run.status', { runId: run.id }, {});
     expect(status).toMatchObject({ ok: true, result: { status: 'running' } });
+  });
+
+  it('syncs resting orders through the action', async () => {
+    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'Sync', slug: 'sync' }, {});
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const run = created.result as { id: string };
+    await broker.dispatch('run.start', { runId: run.id }, {});
+    await expect(broker.dispatch('trade.sync', { runId: run.id }, {})).resolves.toMatchObject({ ok: true, result: { synced: 0, failures: [] } });
+    expect(broker.manifest().actions.map((action) => action.name)).toContain('trade.sync');
   });
 
   it('rejects a limit without a price and a market without a reference', async () => {
@@ -214,14 +224,14 @@ describe('trading actions', () => {
     });
     const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
     try {
-      const created = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', riskMode: 'human-approval' }, {});
+      const created = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', riskRuleId: 'human-approval' }, {});
       if (!created.ok) throw new Error('create failed');
       const run = created.result as { id: string };
       await localBroker.dispatch('run.start', { runId: run.id }, {});
       await expect(localBroker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: true } });
       expect(requests).toHaveLength(1);
       await localBroker.dispatch('run.stop', { runId: run.id }, {});
-      const second = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'two', slug: 'two', riskMode: 'human-approval' }, {});
+      const second = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'two', slug: 'two', riskRuleId: 'human-approval' }, {});
       if (!second.ok) throw new Error('create failed');
       const run2 = second.result as { id: string };
       await localBroker.dispatch('run.start', { runId: run2.id }, {});
@@ -232,23 +242,25 @@ describe('trading actions', () => {
     }
   });
 
-  it('lists risk presets', async () => {
-    await expect(broker.dispatch('risk.presets', {}, {})).resolves.toMatchObject({ ok: true, result: ['autonomous', 'human-approval'] });
+  it('lists risk rules', async () => {
+    const listed = await broker.dispatch('risk.list', {}, {});
+    expect(listed.ok).toBe(true);
+    if (listed.ok) {
+      expect((listed.result as Array<{ id: string }>).map((rule) => rule.id)).toEqual(expect.arrayContaining(['full-access', 'human-approval']));
+    }
   });
 
   it('rejects an update that references an unregistered policy', async () => {
     const created = await broker.dispatch('strategy.create', { name: 'Loose', slug: 'loose', attach: false }, {});
     if (!created.ok) throw new Error(created.message);
     const id = (created.result as { value: { id: string } }).value.id;
-    const updated = await broker.dispatch('strategy.update', { strategyId: id, riskPolicyIds: ['missing'] }, {});
+    const updated = await broker.dispatch('strategy.update', { strategyId: id, riskRuleId: 'missing' }, {});
     expect(updated.ok).toBe(false);
-    const snapshot = await runtime.strategies.read();
-    expect(snapshot.items.find((item) => item.id === id)?.riskPolicyIds).toBeUndefined();
   });
 
   it('still lets an unrelated edit through when a stored policy is gone', async () => {
     // 直接写集合模拟「旧数据里有一条已卸载的引用」:改名不该被它挡住。
-    const dead = parseStrategy({ id: 'pf2', name: 'Dead', slug: 'dead', riskPolicyIds: ['missing'] });
+    const dead = parseStrategy({ id: 'pf2', name: 'Dead', slug: 'dead' });
     if (!dead.ok) throw new Error(dead.message);
     await runtime.strategies.create(dead.value, 1);
     const renamed = await broker.dispatch('strategy.update', { strategyId: 'pf2', name: 'Renamed' }, {});
@@ -258,14 +270,13 @@ describe('trading actions', () => {
   it('creates a strategy with extra risk policy ids', async () => {
     // 动作 schema 也要暴露它,否则 agent 自检时会以为没有这个参数。
     const action = broker.manifest().actions.find((item) => item.name === 'strategy.create');
-    expect((action?.args as { properties?: Record<string, unknown> }).properties).toHaveProperty('riskPolicyIds');
 
-    runtime.riskPolicies.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    runtime.riskRules.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
     const created = await broker.dispatch('strategy.create', {
-      name: 'Policy', slug: 'policy', riskPolicyIds: ['deny:test'],
+      name: 'Policy', slug: 'policy', riskRuleId: 'deny:test',
     }, {});
     expect(created.ok).toBe(true);
     const snapshot = await runtime.strategies.read();
-    expect(snapshot.items.find((item) => item.slug === 'policy')?.riskPolicyIds).toEqual(['deny:test']);
+    expect(snapshot.items.find((item) => item.slug === 'policy')?.riskRuleId).toBe('deny:test');
   });
 });

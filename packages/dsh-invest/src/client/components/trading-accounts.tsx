@@ -235,7 +235,7 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
     label: string;
     mode: TradingAccount['mode'];
     executorId: string;
-    defaultRiskMode: 'autonomous' | 'human-approval';
+    defaultRiskRuleId: string;
     limits: TradingAccount['limits'];
     credentials: Secrets;
   }) => Promise<boolean> | boolean;
@@ -243,7 +243,7 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
   const [label, setLabel] = useState(account.label);
   const [mode, setMode] = useState(account.mode);
   const [executorId, setExecutorId] = useState(account.executorId);
-  const [risk, setRisk] = useState(account.defaultRiskMode);
+  const [risk, setRisk] = useState(account.defaultRiskRuleId);
   const [maxOrder, setMaxOrder] = useState(String(account.limits.maxOrderNotional));
   const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
   const [credentials, setCredentials] = useState<Secrets>({});
@@ -264,7 +264,7 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
       label,
       mode,
       executorId,
-      defaultRiskMode: risk,
+      defaultRiskRuleId: risk,
       limits: {
         ...account.limits,
         maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
@@ -337,8 +337,8 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
                   </select>
                 </label>
                 <label className="dsh-invest-trade-field"><span>{t('trading.account.riskMode')}</span>
-                  <select aria-label={t('trading.account.riskMode')} value={risk} onChange={(event) => { setRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
-                    <option value="autonomous">{t('trading.risk.autonomous')}</option>
+                  <select aria-label={t('trading.account.riskMode')} value={risk} onChange={(event) => { setRisk(event.target.value); }}>
+                    <option value="full-access">{t('trading.risk.fullAccess')}</option>
                     <option value="human-approval">{t('trading.risk.human')}</option>
                   </select>
                 </label>
@@ -380,7 +380,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   const [connect, setConnect] = useState<ExecutorInfo | undefined>(undefined);
   const [label, setLabel] = useState('');
   const [mode, setMode] = useState<TradingAccount['mode']>('paper');
-  const [risk, setRisk] = useState<'autonomous' | 'human-approval'>('autonomous');
+  const [risk, setRisk] = useState('full-access');
   const [credentials, setCredentials] = useState<Secrets>({});
   const [balance, setBalance] = useState(DEFAULT_PAPER_BALANCE);
 
@@ -434,7 +434,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     setLabel('');
     setCredentials({});
     setBalance(DEFAULT_PAPER_BALANCE);
-    setRisk(nextMode === 'live' ? 'human-approval' : 'autonomous');
+    setRisk(nextMode === 'live' ? 'human-approval' : 'full-access');
   }
 
   function closeConnect(): void {
@@ -457,7 +457,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     const input: CreateAccountInput = {
       id: autoId, label: label.trim(), executorId: connect!.id, mode,
       ...(mode === 'paper' ? { balance: balanceNumber } : {}),
-      defaultRiskMode: risk,
+      defaultRiskRuleId: risk,
       ...(Object.values(credentials).some((value) => value.trim() !== '') ? { credentials } : {}),
       limits: connect!.id === 'paper' ? { ...PAPER_LIMITS } : { ...DEFAULT_RISK_LIMITS },
       baseRevision: revision,
@@ -529,7 +529,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                           label: patch.label,
                           mode: patch.mode,
                           executorId: patch.executorId,
-                          defaultRiskMode: patch.defaultRiskMode,
+                          defaultRiskRuleId: patch.defaultRiskRuleId,
                           limits: patch.limits,
                           ...(Object.values(patch.credentials).some((value) => value.trim() !== '') ? { credentials: patch.credentials } : {}),
                           baseRevision: revision,

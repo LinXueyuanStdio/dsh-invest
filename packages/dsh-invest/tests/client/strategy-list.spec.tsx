@@ -9,11 +9,11 @@ const t = (key: string, params?: Record<string, string | number>): string => par
 /** 2026-10-19T00:00:00Z:固定到天,断言才不会随运行日漂移。 */
 const DAY = Date.UTC(2026, 9, 19);
 
-const account = { id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 };
+const account = { id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 };
 const run = (overrides: Partial<TradingRun> = {}): TradingRun => ({
   id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 's1',
   execution: { kind: 'paper', accountId: 'a1' },
-  sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 2, ...overrides,
+  sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2, ...overrides,
 } as TradingRun);
 const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
   runId: 'r1', pnl: 12, pnlPct: 1.2, orders: 2, trades: 1, fees: 0.1, durationMs: 723_000, ...overrides,
@@ -75,7 +75,7 @@ describe('StrategyList', () => {
     expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-status')?.textContent).toContain('trading.run.status.running');
     expect(view.query('[data-testid="strategy-row-empty"] .dsh-invest-status')?.getAttribute('data-tone')).toBe('idle');
     // 有 Run 时风控来自 Run 的冻结值;没有 Run 也没有策略级模式时写 — 而不是空白。
-    expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-risk-tag')?.textContent).toContain('trading.risk.autonomous');
+    expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-risk-tag')?.textContent).toContain('trading.risk.fullAccess');
     expect(view.query('[data-testid="strategy-row-empty"] [data-col="risk"]')?.textContent).toBe('—');
     expect(view.query('[data-testid="run-row-r1"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
@@ -185,8 +185,15 @@ describe('StrategyList', () => {
     zh.unmount();
   });
 
+  test('renders a plugin rule id verbatim', () => {
+    const plugin = { ...strategy, runs: [run({ riskRuleId: 'plugin:auto', slug: 'r1' })] } as StrategyView;
+    const view = mount(<StrategyList {...props({ strategies: [plugin] })} />);
+    expect(view.text()).toContain('plugin:auto');
+    view.unmount();
+  });
+
   test('renders human-approval risk and searches run slugs', async () => {
-    const human = { ...strategy, runs: [run({ riskMode: 'human-approval', slug: 'r1' })] } as StrategyView;
+    const human = { ...strategy, runs: [run({ riskRuleId: 'human-approval', slug: 'r1' })] } as StrategyView;
     const view = mount(<StrategyList {...props({ strategies: [human] })} />);
     expect(view.text()).toContain('trading.risk.human');
     await search(view, 'r1');

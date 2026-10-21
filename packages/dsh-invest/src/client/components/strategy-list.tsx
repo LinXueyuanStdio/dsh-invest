@@ -60,8 +60,10 @@ export interface StrategyListProps {
 }
 
 /** 风险模式文案。 */
-function riskLabel(t: Translate, mode: string): string {
-  return t(mode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous');
+function riskLabel(t: Translate, ruleId: string): string {
+  if (ruleId === 'human-approval') return t('trading.risk.human');
+  if (ruleId === 'full-access') return t('trading.risk.fullAccess');
+  return ruleId;
 }
 
 /** Run 自身名字/别名的命中。 */
@@ -79,8 +81,8 @@ function matches(strategy: StrategyView, needle: string): boolean {
 /** 策略级风控模式:有 Run 时取 Run 的冻结值,否则取 Strategy 自己声明的模式。 */
 function riskModesOf(strategy: StrategyView): readonly string[] {
   return strategy.runs.length > 0
-    ? [...new Set(strategy.runs.map((run) => run.riskMode))]
-    : (strategy.strategy.riskMode === undefined ? [] : [strategy.strategy.riskMode]);
+    ? [...new Set(strategy.runs.map((run) => run.riskRuleId))]
+    : (strategy.strategy.riskRuleId === undefined ? [] : [strategy.strategy.riskRuleId]);
 }
 
 /** 风险模式胶囊:一个策略下可能冻结了多种模式,逐个列而不是拼成一串。 */
@@ -420,7 +422,7 @@ function FragmentRow({ t, strategy, isOpen, riskModes, locale, summaries, column
             </td>
             {columns('sources') ? <td data-col="sources">{MISSING}</td> : null}
             {columns('accounts') ? <td data-col="accounts">{MISSING}</td> : null}
-            {columns('risk') ? <td data-col="risk"><span className="dsh-invest-strategy-risk-tag" data-risk={run.riskMode}>{riskLabel(t, run.riskMode)}</span></td> : null}
+            {columns('risk') ? <td data-col="risk"><span className="dsh-invest-strategy-risk-tag" data-risk={run.riskRuleId}>{riskLabel(t, run.riskRuleId)}</span></td> : null}
             <td className="dsh-invest-strategy-count">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td>
             {columns('last') ? (
               <td data-col="last">

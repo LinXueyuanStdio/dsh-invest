@@ -58,8 +58,8 @@ function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
     executorId: 'paper',
     mode: 'paper',
     limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
-    defaultRiskMode: 'autonomous',
-    riskPolicyIds: [],
+    defaultRiskRuleId: 'full-access',
+    
     createdAt: 1,
     updatedAt: 1,
     ...overrides,
@@ -170,8 +170,8 @@ function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
     id: 'r1', slug: 'btc', name: 'BTC', strategyId: 'p1',
     // 执行目标是 Run 的一部分:回测没有账户,paper/testnet/live 落在具体账户上。
     execution: { kind: 'paper', accountId: 'a1' },
-    sessionId: '', status: 'running', riskMode: 'autonomous',
-    riskPolicies: [], riskLimitsSnapshot: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+    sessionId: '', status: 'running', riskRuleId: 'full-access',
+     riskLimitsSnapshot: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
     createdAt: 1, ...overrides,
   };
 }
@@ -241,12 +241,12 @@ function fakeApi(options: {
       if (options.staleStrategy === true) throw Object.assign(new Error('stale'), { code: 'stale-revision' });
       return { value: created, revision: current.strategies.revision };
     },
-    async createRun(input: { strategyId: string; name: string; execution: { kind: 'paper' | 'testnet' | 'live'; accountId: string }; slug?: string; riskMode?: 'autonomous' | 'human-approval'; sessionId?: string }) {
-      calls.push(`createRun:${input.execution.accountId}:${input.riskMode ?? ''}`);
+    async createRun(input: { strategyId: string; name: string; execution: { kind: 'paper' | 'testnet' | 'live'; accountId: string }; slug?: string; riskRuleId?: 'full-access' | 'human-approval'; sessionId?: string }) {
+      calls.push(`createRun:${input.execution.accountId}:${input.riskRuleId ?? ''}`);
       const created = runOf({
         id: `run_manual_${current.runs.length + 1}`, slug: input.slug ?? 'manual', name: input.name,
         strategyId: input.strategyId, execution: input.execution,
-        sessionId: input.sessionId ?? '', status: 'created', riskMode: input.riskMode ?? 'autonomous',
+        sessionId: input.sessionId ?? '', status: 'created', riskRuleId: input.riskRuleId ?? 'full-access',
       });
       current = { ...current, runs: [...current.runs, created] };
       return created;
@@ -333,11 +333,18 @@ function fakeApi(options: {
     expect(captured[0]).toMatchObject({ runId: 'session-run', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 });
   });
 
-  it('没有会话 Run 时提交会建 Manual strategy/run 并复用', async () => {
-    const captured: PlaceOrderInput[] = [];
-    const { api, calls } = fakeApi({
-      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
-      place: async (input) => { captured.push(input); return { ok: true }; },
+  it('审批通过后成交给出成交提示', async () => {
+    const approval: PendingApproval = {
+      id: 'ap-filled', runId: 'session-run', summary: 'buy 1 BTC/USDT @ 100', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+      order: { runId: 'session-run', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+    };
+    let calls = 0;
+    const { api } = fakeApi({
+      state: stateOf({
+        accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
+        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Run', riskRuleId: 'human-approval' })],
+      }),
+      place: async () => { calls += 1; return calls === 1 ? { approval } : { ok: true }; },
     });
     const body = document.createElement('div');
     mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
@@ -347,6 +354,26 @@ function fakeApi(options: {
     typeInto(body, 'order-panel-qty', '1');
     (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
     await settle();
+    (body.querySelector('[data-testid="order-panel-approve"]') as HTMLButtonElement).click();
+    await settle();
+    expect(body.textContent).toContain('订单已成交');
+  });
+
+  it('没有会话 Run 时提交会建 Manual strategy/run 并复用', async () => {
+    const captured: PlaceOrderInput[] = [];
+    const { api, calls } = fakeApi({
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+      place: async (input) => { captured.push(input); return { ok: true, order: { id: 'o1' } }; },
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    typeInto(body, 'order-panel-price', '100');
+    typeInto(body, 'order-panel-qty', '1');
+    (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+    await settle();
+    expect(body.textContent).toContain('订单已挂出');
     expect(calls).toContain('createStrategy:dsh-manual-a1');
     expect(calls.some((call) => call.startsWith('createRun:a1'))).toBe(true);
     expect(calls.some((call) => call.startsWith('startRun:'))).toBe(true);
@@ -411,9 +438,9 @@ function fakeApi(options: {
     const { api, calls } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
-        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Run', riskMode: 'human-approval' })],
+        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Run', riskRuleId: 'human-approval' })],
       }),
-      place: async (input) => { captured.push(input); return captured.length === 1 ? { approval } : { ok: true }; },
+      place: async (input) => { captured.push(input); return captured.length === 1 ? { approval } : { ok: true, order: { id: 'o1' } }; },
     });
     const body = document.createElement('div');
     mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
@@ -454,7 +481,7 @@ function fakeApi(options: {
     const { api } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Binance Live', executorId: 'binance', mode: 'live' })] },
-        runs: [runOf({ id: 'session-run', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Run', riskMode: 'human-approval' })],
+        runs: [runOf({ id: 'session-run', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Run', riskRuleId: 'human-approval' })],
       }),
       place: async (input) => { captured.push(input); return { ok: true }; },
     });
@@ -994,7 +1021,7 @@ it('实盘卖出确认按钮写卖出', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Live', executorId: 'binance', mode: 'live' })] },
-      runs: [runOf({ id: 'session-run', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Run', riskMode: 'human-approval' })],
+      runs: [runOf({ id: 'session-run', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Run', riskRuleId: 'human-approval' })],
     }),
   });
   const body = document.createElement('div');
@@ -1653,7 +1680,7 @@ it('closes an open TP/SL panel when the account becomes ineligible', async () =>
   const { api } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [
       account({ id: 'a1', label: 'Paper' }),
-      account({ id: 'live', label: 'Live', executorId: 'binance', mode: 'live' }),
+      account({ id: 'live', label: 'Gone', executorId: 'gone', mode: 'live' }),
     ] } }),
     positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
   });
@@ -1678,12 +1705,29 @@ it('closes an open TP/SL panel when the account becomes ineligible', async () =>
   expect(row.disabled).toBe(true);
 });
 
+it('allows TP/SL on a live account and explains the limit fill', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'live', label: 'Binance Live', executorId: 'binance', mode: 'live' })] } }),
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+  const row = body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement;
+  expect(row.disabled).toBe(false);
+  expect(row.title).toContain('限价保护单');
+});
+
 it('shows the host error when ensureRun resolves a human-approval run', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'p1', slug: 'agent', name: 'Agent' })] },
-      runs: [runOf({ id: 'session', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'p1', sessionId: 's1', riskMode: 'human-approval' })],
+      runs: [runOf({ id: 'session', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'p1', sessionId: 's1', riskRuleId: 'human-approval' })],
     }),
     positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
   });

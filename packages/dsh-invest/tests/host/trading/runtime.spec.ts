@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
-import { createCoreLimitsPolicy, createRiskRegistry } from '../../../src/host/trading/risk.ts';
+import { createCoreLimitsRule, createRiskRuleRegistry } from '../../../src/host/trading/risk.ts';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import type { Signal } from '../../../src/shared/trading/index.ts';
 import {
@@ -20,7 +20,7 @@ let runtime: TradingRuntime;
 
 function account(id = 'a1', mode: TradingAccount['mode'] = 'paper', balance = 1000): TradingAccount {
   const parsed = parseAccount({
-    id, label: id, executorId: mode === 'paper' ? 'paper' : 'hyperliquid', mode, balance,
+    id, label: id, executorId: mode === 'paper' ? 'paper' : 'hyperliquid', mode, balance, defaultRiskRuleId: 'full-access',
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!parsed.ok) throw new Error(parsed.message);
@@ -30,7 +30,7 @@ function account(id = 'a1', mode: TradingAccount['mode'] = 'paper', balance = 10
 async function seed(acct = account()): Promise<void> {
   await runtime.accounts.create(acct, 0);
   // 账户不是策略的属性:策略只带自己的决策配置,账户由 Run 的 execution 绑定。
-  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main' });
+  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access' });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
 }
@@ -54,7 +54,7 @@ describe('trading runtime', () => {
       'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl', 'positions.jsonl', 'result.json', 'run.log', 'transactions.jsonl',
     ]);
     const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json');
-    expect(checkpoint).toMatchObject({ status: 'created', riskMode: 'autonomous' });
+    expect(checkpoint).toMatchObject({ status: 'created', riskRuleId: 'full-access' });
     expect(checkpoint).not.toHaveProperty('positions');
     expect(checkpoint).not.toHaveProperty('orders');
   });
@@ -180,7 +180,7 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyLoss: 50, maxDrawdownPct: 100, maxDailyOrders: 10, maxPositionNotional: 100000 } });
     if (!parsed.ok) throw new Error(parsed.message);
     await local.accounts.create(parsed.value, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
     if (!strategy.ok) throw new Error(strategy.message);
     await local.strategies.create(strategy.value, 0);
     const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'daily', slug: 'daily' });
@@ -892,8 +892,8 @@ describe('trading runtime', () => {
 
   it('updates an account risk mode and limits, rejecting unknown ids', async () => {
     await seed();
-    await expect(runtime.updateAccount('a1', { defaultRiskMode: 'human-approval' })).resolves.toMatchObject({ value: { defaultRiskMode: 'human-approval' } });
-    expect((await runtime.accounts.read()).items[0]?.defaultRiskMode).toBe('human-approval');
+    await expect(runtime.updateAccount('a1', { defaultRiskRuleId: 'human-approval' })).resolves.toMatchObject({ value: { defaultRiskRuleId: 'human-approval' } });
+    expect((await runtime.accounts.read()).items[0]?.defaultRiskRuleId).toBe('human-approval');
     expect((await runtime.readAudit()).some((entry) => entry.type === 'account.updated')).toBe(true);
     await expect(runtime.updateAccount('missing', { label: 'x' })).rejects.toThrow('account-not-found');
   });
@@ -977,14 +977,12 @@ describe('trading runtime', () => {
     await expect(runtime.startRun(run.id)).rejects.toThrow('executor-missing');
   });
 
-  it('runs plugin risk policies registered through the shared registry', async () => {
+  it('runs a plugin risk rule selected by the strategy', async () => {
     await seed();
-    const registry = createRiskRegistry();
-    registry.register({ id: 'test:deny', evaluate: () => ({ decision: 'deny', code: 'plugin-deny', detail: 'nope' }) });
-    const rt = createTradingRuntime({ root, now: () => 1000, riskPolicies: registry });
-    await expect(rt.riskPolicies.list().map((policy) => policy.id)).toContain('test:deny');
-    // 插件策略是**按策略选用**的:只在注册表里出现不再自动套到每条 Run 上。
-    const selected = parseStrategy({ id: 'pf2', name: 'Selected', slug: 'selected', riskPolicyIds: ['test:deny'] });
+    const registry = createRiskRuleRegistry();
+    registry.register({ id: 'test:deny', evaluate: () => ({ decision: 'deny' as const, code: 'plugin-deny', detail: 'nope' }) });
+    const rt = createTradingRuntime({ root, now: () => 1000, riskRules: registry });
+    const selected = parseStrategy({ id: 'pf2', name: 'Selected', slug: 'selected', riskRuleId: 'test:deny' });
     if (!selected.ok) throw new Error(selected.message);
     await rt.strategies.create(selected.value, 1);
     const run = await rt.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
@@ -1048,7 +1046,7 @@ describe('trading runtime', () => {
     const external = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet', limits: { ...base.limits, maxPositionNotional: 150 } });
     if (!external.ok) throw new Error(external.message);
     await runtime.accounts.create(external.value, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
     await expect(runtime.accountSummary('sim1')).resolves.toMatchObject({ cash: 5000, positionsValue: 100, equity: 5100 });
@@ -1059,10 +1057,10 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
-    await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
+    await expect(runtime.openOrders(run.id)).resolves.toEqual([{ clientOrderId: 'o1', filledQty: 0, status: 'venue' }]);
     await expect(runtime.cancelOrder(run.id, 'o1')).resolves.toBe(true);
     await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: true });
-    await expect(runtime.openOrders(run.id)).resolves.toEqual([{ id: 'o1' }]);
+    await expect(runtime.openOrders(run.id)).resolves.toEqual([{ clientOrderId: 'o1', filledQty: 0, status: 'venue' }]);
   });
 
   it('prefers an executor-reported equity over cash plus notional (derivatives)', async () => {
@@ -1178,7 +1176,7 @@ describe('trading runtime', () => {
   it('requires a run-level approval for live autonomous', async () => {
     await seed(account('live1', 'live'));
     runtime.executors.register({ id: 'hyperliquid', modes: ['testnet', 'live'], async place() { return {}; } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-one', riskMode: 'autonomous' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-one', riskRuleId: 'full-access' });
     await expect(runtime.startRun(run.id)).rejects.toThrow('approval-rejected');
     await expect(runtime.startRun(run.id, 'allowed-once')).resolves.toMatchObject({ status: 'running' });
   });
@@ -1186,83 +1184,220 @@ describe('trading runtime', () => {
   it('does not require run-level approval for live human-approval', async () => {
     await seed(account('live1', 'live'));
     runtime.executors.register({ id: 'hyperliquid', modes: ['testnet', 'live'], async place() { return {}; } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-two', riskMode: 'human-approval' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-two', riskRuleId: 'human-approval' });
     await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
   });
 
-  it('rejects a strategy that references an unregistered policy', async () => {
-    const parsed = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskPolicyIds: ['missing'] });
+  it('rejects a strategy that references an unregistered rule', async () => {
+    const parsed = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'deny:test' });
     if (!parsed.ok) throw new Error(parsed.message);
-    await expect(runtime.createStrategy(parsed.value, 0)).rejects.toThrow('risk-policy-missing');
+    await expect(runtime.createStrategy(parsed.value, 0)).rejects.toThrow('risk-rule-missing');
     await expect(runtime.strategies.read()).resolves.toMatchObject({ items: [] });
   });
 
-  it('freezes core plus selected refs on a run, and ignores them for backtests', async () => {
-    runtime.riskPolicies.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+  it('freezes the selected rule on a run', async () => {
+    runtime.riskRules.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
     await seed();
-    const parsed = parseStrategy({ id: 'pf2', name: 'P2', slug: 'policy', riskPolicyIds: ['deny:test'] });
+    const parsed = parseStrategy({ id: 'pf2', name: 'P2', slug: 'policy', riskRuleId: 'deny:test' });
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.createStrategy(parsed.value, 1);
     const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a1' }, name: 'Policy run' });
-    expect(run.riskPolicies).toEqual([{ id: 'core:limits', version: '1' }, { id: 'deny:test', version: '2' }]);
-
-    // 回测不下单,不要求插件策略仍然在册。
+    expect(run.riskRuleId).toBe('deny:test');
     const backtest = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'backtest', initialCash: 1000 }, name: 'Backtest' });
-    expect(backtest.riskPolicies).toEqual([{ id: 'core:limits', version: '1' }]);
+    expect(backtest.riskRuleId).toBe('deny:test');
   });
 
-  it('applies only the policies selected by the run, with core as the baseline', async () => {
-    const registry = createRiskRegistry();
-    registry.register(createCoreLimitsPolicy());
-    registry.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'deny' as const, code: 'test-deny', detail: 'blocked' }) });
-    const local = createTradingRuntime({ root, now: () => 1000, riskPolicies: registry });
-    const allowed = parseStrategy({ id: 'pf1', name: 'Allowed', slug: 'allowed' });
-    const denied = parseStrategy({ id: 'pf2', name: 'Denied', slug: 'denied', riskPolicyIds: ['deny:test'] });
-    if (!allowed.ok || !denied.ok) throw new Error('bad strategy');
-    await local.strategies.create(allowed.value, 0);
-    await local.strategies.create(denied.value, 1);
-    await local.accounts.create(account(), 0);
-
-    const plain = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Plain' });
-    await local.startRun(plain.id);
-    await local.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
-    const intent = (runId: string, clientOrderId: string) => ({
-      clientOrderId, runId, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '',
-    });
-    await expect(local.placeOrder({ runId: plain.id, approval: 'allowed-once', intent: intent(plain.id, 'plain-1') }))
-      .resolves.toMatchObject({ ok: true });
-    // 单账户一次只能有一条未停止的 Run:先停掉 plain,再建 blocked。
-    await local.stopRun(plain.id);
-
-    const blocked = await local.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a1' }, name: 'Blocked' });
-    await local.startRun(blocked.id);
-    await expect(local.placeOrder({ runId: blocked.id, approval: 'allowed-once', intent: intent(blocked.id, 'blocked-1') }))
-      .resolves.toMatchObject({ ok: false, code: 'test-deny' });
-  });
-
-  it('refuses to start when a referenced policy was unregistered, and stays created', async () => {
-    const registry = createRiskRegistry();
-    registry.register(createCoreLimitsPolicy());
-    const remove = registry.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
-    const parsed = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskPolicyIds: ['deny:test'] });
+  it('falls back to a surviving rule when the selected one disappeared', async () => {
+    const remove = runtime.riskRules.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    const parsed = parseStrategy({ id: 'pf4', name: 'P4', slug: 'policy4', riskRuleId: 'deny:test' });
     if (!parsed.ok) throw new Error(parsed.message);
-    const local = createTradingRuntime({ root, now: () => 1000, riskPolicies: registry });
-    await local.accounts.create(account(), 0);
-    await local.strategies.create(parsed.value, 0);
-    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Gone' });
+    await runtime.accounts.create(account(), 0);
+    await runtime.createStrategy(parsed.value, 0);
+    const run = await runtime.createRun({ strategyId: 'pf4', execution: { kind: 'paper', accountId: 'a1' }, name: 'Fallback' });
     remove();
-    await expect(local.startRun(run.id)).rejects.toThrow('risk-policy-missing');
-    expect(local.listRuns().find((item) => item.id === run.id)?.status).toBe('created');
+    // 一个不存在的 fallback 仍然要拒绝，不能悄悄换成任何规则。
+    await expect(runtime.startRun(run.id, undefined, 'missing:rule')).rejects.toThrow('risk-rule-missing');
+    const started = await runtime.startRun(run.id, undefined, 'full-access');
+    expect(started.riskRuleId).toBe('full-access');
+    expect(await runtime.readAudit(10)).toContainEqual(expect.objectContaining({ type: 'run.risk-rule-fallback', runId: run.id, from: 'deny:test', to: 'full-access' }));
   });
 
-  it('refuses to create an execution run when a selected policy disappeared', async () => {
-    const remove = runtime.riskPolicies.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
-    const parsed = parseStrategy({ id: 'pf3', name: 'P3', slug: 'policy3', riskPolicyIds: ['deny:test'] });
+  it('refuses to create an execution run when the selected rule disappeared', async () => {
+    const remove = runtime.riskRules.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    const parsed = parseStrategy({ id: 'pf3', name: 'P3', slug: 'policy3', riskRuleId: 'deny:test' });
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.accounts.create(account(), 0);
     await runtime.createStrategy(parsed.value, 0);
     remove();
     await expect(runtime.createRun({ strategyId: 'pf3', execution: { kind: 'paper', accountId: 'a1' }, name: 'Gone' }))
-      .rejects.toThrow('risk-policy-missing');
+      .rejects.toThrow('risk-rule-missing');
+  });
+
+  it('keeps a resting order across a restart and syncs only the delta', async () => {
+    let status: 'partial' | 'filled' = 'partial';
+    runtime.executors.register({
+      id: 'sim', modes: ['testnet', 'live'],
+      async place() {
+        return {
+          resting: true, clientOrderId: 'c1', accountId: 'sim1', instrumentId: 'BTC/USDT',
+          side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0.004,
+          filledNotional: 240, venueOrderId: 'v1', createdAt: 1000,
+        };
+      },
+      async orderStatus() {
+        return status === 'partial'
+          ? { status, filledQty: 0.006, filledNotional: 360, venueOrderId: 'v1' }
+          : { status, filledQty: 0.01, filledNotional: 600, feeNotional: 0.06, venueOrderId: 'v1' };
+      },
+      async openOrders() { return []; },
+      async cancel() { return true; },
+    });
+    const base = account();
+    const parsed = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    const placed = await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    expect(placed).toMatchObject({ ok: true, order: { clientOrderId: 'c1', filledQty: 0.004 } });
+    expect(await runtime.openOrders(run.id)).toMatchObject([{ clientOrderId: 'c1', filledQty: 0.004, status: 'partial' }]);
+
+    // 同步只写差额：0.006 - 0.004 = 0.002，而不是把 0.006 再记一次。
+    await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ clientOrderId: 'c1', filledQty: 0.006, status: 'partial' });
+    let fills = (await runtime.readJournal(run.id, 'transactions')).records.filter((record) => record['type'] === 'fill');
+    expect(fills.map((record) => (record['fill'] as Record<string, unknown>)['qty'])).toEqual([0.004, 0.002]);
+    await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ filledQty: 0.006 });
+    fills = (await runtime.readJournal(run.id, 'transactions')).records.filter((record) => record['type'] === 'fill');
+    expect(fills).toHaveLength(2);
+
+    status = 'filled';
+    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 1, failures: [] });
+    expect(await runtime.openOrders(run.id)).toEqual([]);
+    expect((await runtime.readJournal(run.id, 'transactions')).records.some((record) => record['type'] === 'order-closed')).toBe(true);
+    // 终态之后再同步是空操作：不再问交易所，也不重复写账。
+    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
+    await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ status: 'filled' });
+
+    // 重启后仍知道这张单：从 journal 重建，不依赖内存。
+    const restarted = createTradingRuntime({ root, now: () => 1000, executors: runtime.executors });
+    await restarted.recover();
+    expect(await restarted.openOrders(run.id)).toEqual([]);
+    await restarted.startRun(run.id);
+    await expect(restarted.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: true, duplicate: true });
+  });
+
+  it('counts resting notional against the daily limit', async () => {
+    runtime.executors.register({
+      id: 'sim', modes: ['testnet'],
+      async place(intent) {
+        return {
+          resting: true, clientOrderId: intent.clientOrderId, accountId: 'sim1', instrumentId: 'BTC/USDT',
+          side: 'buy', type: 'limit', qty: intent.qty, price: 60000, filledQty: 0, createdAt: 1,
+        };
+      },
+      async openOrders() { return []; },
+    });
+    const base = account();
+    const parsed = parseAccount({
+      ...base, id: 'sim1', executorId: 'sim', mode: 'testnet',
+      limits: { ...base.limits, maxDailyNotional: 1000, maxDailyOrders: 10 },
+    });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    const place = (id: string) => runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await expect(place('c1')).resolves.toMatchObject({ ok: true });
+    // 第一张 600 在挂；第二张再加 600 就超过 1000 的日上限。
+    await expect(place('c2')).resolves.toMatchObject({ ok: false, code: 'max-daily-notional' });
+  });
+
+  it('reports sync failures per order and cancels a resting order into the journal', async () => {
+    let failing = false;
+    runtime.executors.register({
+      id: 'sim', modes: ['testnet'],
+      async place() {
+        return {
+          resting: true, clientOrderId: 'c1', accountId: 'sim1', instrumentId: 'BTC/USDT',
+          side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, venueOrderId: 'v1', createdAt: 1,
+        };
+      },
+      async orderStatus() {
+        if (failing) throw new Error('exchange offline');
+        return { status: 'open', filledQty: 0, filledNotional: 0 };
+      },
+      async openOrders() { return [{ id: 'v2', side: 'SELL', origQty: '2', price: '50', executedQty: '0.5', orderId: 9 }, null, { id: '' }, { clientOrderId: '' }, { clientOrderId: 'v3', side: 'BUY', qty: '3', price: '1.5', filledQty: '1', orderId: 'abc' }]; },
+      async cancel() { return true; },
+    });
+    const base = account();
+    const parsed = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    expect(await runtime.openOrders(run.id)).toEqual([
+      { clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, price: 60000, filledQty: 0, status: 'open', venueOrderId: 'v1' },
+      { clientOrderId: 'v2', side: 'sell', qty: 2, price: 50, filledQty: 0.5, status: 'venue', venueOrderId: '9' },
+      { clientOrderId: 'v3', side: 'buy', qty: 3, price: 1.5, filledQty: 1, status: 'venue', venueOrderId: 'abc' },
+    ]);
+
+    failing = true;
+    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [{ clientOrderId: 'c1', message: 'exchange offline' }] });
+    failing = false;
+
+    await expect(runtime.cancelOrder(run.id, 'c1')).resolves.toBe(true);
+    expect(await runtime.openOrders(run.id)).toEqual([
+      { clientOrderId: 'v2', side: 'sell', qty: 2, price: 50, filledQty: 0.5, status: 'venue', venueOrderId: '9' },
+      { clientOrderId: 'v3', side: 'buy', qty: 3, price: 1.5, filledQty: 1, status: 'venue', venueOrderId: 'abc' },
+    ]);
+    expect((await runtime.readJournal(run.id, 'transactions')).records.some((record) => record['type'] === 'order-closed' && record['resolution'] === 'canceled')).toBe(true);
+    await expect(runtime.syncOrder(run.id, 'missing')).rejects.toThrow('order-not-found');
+  });
+
+  it('keeps local open orders when the exchange list fails, and skips executors without a status query', async () => {
+    let listFails = false;
+    runtime.executors.register({
+      id: 'sim', modes: ['testnet'],
+      async place() {
+        return {
+          resting: true, clientOrderId: 'c1', accountId: 'sim1', instrumentId: 'BTC/USDT',
+          side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, venueOrderId: 'v1', createdAt: 1,
+        };
+      },
+      async openOrders() {
+        if (listFails) throw new Error('down');
+        return [];
+      },
+      async cancel() { return false; },
+    });
+    const base = account();
+    const parsed = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    listFails = true;
+    expect(await runtime.openOrders(run.id)).toMatchObject([{ clientOrderId: 'c1' }]);
+    // 执行器没有 orderStatus：同步是空操作，不报错也不改账。
+    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
+    await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ clientOrderId: 'c1', status: 'open' });
+    await expect(runtime.cancelOrder(run.id, 'c1')).resolves.toBe(false);
   });
 });
