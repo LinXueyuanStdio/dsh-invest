@@ -72,6 +72,7 @@ export const DICT_EN = {
   'chartTabs.import': 'Import chart.json',
   'chartTabs.exploreCloud': 'needs the cloud service (not connected)',
   'chartTabs.closeMenu': 'Close menu',
+  'chartTabs.tabs': 'Chart tabs',
   'chartTabs.copySuffix': 'copy',
   'chartTabs.importPick': 'Choose a chart.json',
   'chartTabs.importTooLarge': 'That file is over 1 MB; refusing to import.',

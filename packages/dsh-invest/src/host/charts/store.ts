@@ -72,6 +72,12 @@ export interface ChartsStore {
   setActive(input: { active: string | null; open?: readonly string[] }): Promise<ChartIndex>;
 }
 
+/** 标的的展示名：`BINANCE:BTCUSDT` → `BTCUSDT`（没有冒号就原样）。 */
+function defaultNameOf(symbol: string): string {
+  const at = symbol.indexOf(':');
+  return at < 0 ? symbol : symbol.slice(at + 1);
+}
+
 /** 文件/目录是否存在。 */
 async function exists(path: string): Promise<boolean> {
   try {
@@ -178,7 +184,8 @@ export function createChartsStore(options: {
       }
       return {
         slug,
-        name: loaded.doc.name ?? loaded.doc.symbol,
+        // 没起过名字的图：用 ticker 当显示名，别把整个 `BINANCE:BTCUSDT` 塞进标签。
+        name: loaded.doc.name ?? defaultNameOf(loaded.doc.symbol),
         symbol: loaded.doc.symbol,
         timeframe: loaded.doc.timeframe,
         revision: loaded.doc.revision,

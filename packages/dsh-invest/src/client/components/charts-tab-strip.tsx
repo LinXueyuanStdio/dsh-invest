@@ -12,7 +12,7 @@
  */
 
 import { Layers, Plus, X } from 'lucide-react';
-import type { ReactElement } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
 import type { ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -55,8 +55,45 @@ function toneOf(symbol: string): number {
 /** 标签条。 */
 export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
   const { t, charts, active, menuOpen } = props;
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  /*
+   * 当前 tab 自己滚进可视区：tab 一多，横向滚动条又被隐藏，切到一张藏在右边的图
+   * 会让「现在看的是哪张」完全看不出来。
+   */
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (strip === null) return;
+    const selected = strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    selected?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [active]);
+
+  /** 键盘：左右/Home/End 在 tab 之间移动（WAI-ARIA 的自动激活）。 */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number): void => {
+    const keys: Record<string, number> = {
+      ArrowRight: (index + 1) % charts.length,
+      ArrowLeft: (index - 1 + charts.length) % charts.length,
+      Home: 0,
+      End: charts.length - 1,
+    };
+    const next = keys[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const target = charts[next];
+    if (target === undefined) return;
+    props.onSelect(target.slug);
+    stripRef.current
+      ?.querySelector<HTMLElement>(`[role="tab"][data-slug="${target.slug}"]`)
+      ?.focus();
+  };
+
   return (
-    <div className="dsh-invest-chart-tabs" role="tablist" aria-label={t('chartTabs.menu')}>
+    <div
+      className="dsh-invest-chart-tabs"
+      role="tablist"
+      aria-label={t('chartTabs.tabs')}
+      ref={stripRef}
+    >
       <button
         type="button"
         className="dsh-invest-chart-tabs-menu"
@@ -66,12 +103,19 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
       >
         <Layers size={14} aria-hidden="true" />
       </button>
-      {charts.map((chart) => {
+      <div className="dsh-invest-chart-tabs-scroll">
+      {charts.map((chart, index) => {
         const selected = chart.slug === active;
         const ticker = tickerOf(chart.symbol);
+        /*
+         * 没起过名字的图，名字就是 ticker；再在 meta 里重复一遍 ticker 只会把
+         * 标签挤成省略号。所以两者相同就只留周期。
+         */
         const meta = ticker === '' || chart.timeframe === ''
           ? undefined
-          : `${ticker} · ${chart.timeframe}`;
+          : chart.name === ticker
+            ? chart.timeframe
+            : `${ticker} · ${chart.timeframe}`;
         return (
           <div
             key={chart.slug}
@@ -80,9 +124,19 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
             aria-selected={selected}
             data-slug={chart.slug}
             data-active={selected}
-            {...(chart.broken === undefined ? {} : { 'data-broken': 'true', title: t('chartTabs.broken') })}
+            {...(chart.broken === undefined
+              ? { title: meta === undefined ? chart.name : `${chart.name} — ${meta}` }
+              : { 'data-broken': 'true', title: t('chartTabs.broken') })}
             className="dsh-invest-chart-tab"
             onClick={() => props.onSelect(chart.slug)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+            onAuxClick={(event) => {
+              // 中键关闭（与浏览器标签页一致）：只关标签，不动文件。
+              if (event.button !== 1) return;
+              event.preventDefault();
+              event.stopPropagation();
+              props.onClose(chart.slug);
+            }}
           >
             <span
               className="dsh-invest-chart-tab-avatar"
@@ -107,6 +161,7 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
           </div>
         );
       })}
+      </div>
       <button
         type="button"
         className="dsh-invest-chart-tabs-new"

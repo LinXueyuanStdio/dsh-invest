@@ -63,6 +63,50 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
+  test('tablist 有自己的 aria-label（不是「图表菜单」）', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('a')])} />);
+    expect(view.query('.dsh-invest-chart-tabs')?.getAttribute('aria-label')).toBe(t('chartTabs.tabs'));
+    view.unmount();
+  });
+
+  test('键盘：左右 / Home / End 在 tab 之间移动并选中', async () => {
+    const given = props([chart('a', 'BINANCE:BTCUSDT'), chart('b', 'BINANCE:ETHUSDT'), chart('c', 'BINANCE:SOLUSDT')], 'b');
+    const view = mount(<ChartsTabStrip {...given} />);
+    const second = view.queryAll('[role="tab"]')[1]!;
+    second.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(given.onSelect).toHaveBeenLastCalledWith('a');
+    second.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    expect(given.onSelect).toHaveBeenLastCalledWith('c');
+    second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(given.onSelect).toHaveBeenLastCalledWith('a');
+    view.unmount();
+  });
+
+  test('中键关闭只回调 onClose；其它键不动', () => {
+    const given = props([chart('a'), chart('b')]);
+    const view = mount(<ChartsTabStrip {...given} />);
+    const first = view.queryAll('[role="tab"]')[0]!;
+    first.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 0 }));
+    expect(given.onClose).not.toHaveBeenCalled();
+    first.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(given.onClose).toHaveBeenCalledWith('a');
+    expect(given.onSelect).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('名字就是 ticker 时 meta 不重复 ticker，title 仍给全量信息', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
+    expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('60');
+    expect(view.query('[role="tab"]')?.getAttribute('title')).toBe('BTCUSDT — 60');
+    view.unmount();
+  });
+
+  test('起过名字的图：meta 仍然带 ticker · 周期', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT', { name: '我的 BTC' })])} />);
+    expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('BTCUSDT · 60');
+    view.unmount();
+  });
+
   test('点关闭只回调 onClose（不冒泡成切换）', () => {
     const given = props([chart('a'), chart('b')]);
     const view = mount(<ChartsTabStrip {...given} />);
@@ -96,7 +140,7 @@ describe('ChartsTabStrip', () => {
   });
 
   test('窄栏：meta 仍然渲染（可见性交给 CSS 容器查询，DOM 不分支）', () => {
-    const view = mount(<ChartsTabStrip {...props([chart('a')])} />);
+    const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT', { name: 'BTC Spot' })])} />);
     expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('BTCUSDT · 60');
     view.unmount();
   });

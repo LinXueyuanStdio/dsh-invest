@@ -106,7 +106,9 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
             <button type="button" className="dsh-invest-workspace-item">
               <span className="dsh-invest-workspace-name">{chart.name}</span>
               <span className="dsh-invest-workspace-date">
-                {tickerOf(chart.symbol)} · {chart.timeframe}
+                {chart.name === tickerOf(chart.symbol)
+                  ? chart.timeframe
+                  : `${tickerOf(chart.symbol)} · ${chart.timeframe}`}
               </span>
             </button>
           </div>
