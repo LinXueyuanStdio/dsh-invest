@@ -29,17 +29,17 @@
     {
       "id": "exec",
       "type": "cloud",
-      "label": "执行器插件",
-      "sublabel": "paper · Hyperliquid · Binance",
+      "label": "执行器",
+      "sublabel": "paper · binance · binancefutures",
       "pos": [
-        770,
+        750,
         150
       ],
       "size": [
-        200,
+        240,
         160
       ],
-      "tag": "mode 由插件声明"
+      "tag": "mode 由执行器声明"
     },
     {
       "id": "account",
@@ -54,13 +54,13 @@
         280,
         190
       ],
-      "tag": "每工作区 N 个，1 个 active"
+      "tag": "每工作区 N 个"
     },
     {
       "id": "settings",
       "type": "frontend",
       "label": "设置 · 交易账户页",
-      "sublabel": "创建 / 编辑 / 测试 / 切换 active",
+      "sublabel": "创建 / 编辑 / 测试",
       "pos": [
         380,
         20
@@ -156,7 +156,7 @@
       "id": "settings-account",
       "from": "settings",
       "to": "account",
-      "label": "创建 / 编辑 / 切换",
+      "label": "创建 / 编辑 / 测试",
       "variant": "security",
       "fromSide": "bottom",
       "toSide": "top",
@@ -244,15 +244,15 @@
       "title": "账户不是连接",
       "items": [
         "账户 = 执行器 + 模式 + 凭据引用 + 风控上限 + 审批方式",
-        "数据 provider 与执行器互相独立，可在账户上分别选择",
-        "一个工作区可以有多个账户，但只有一个 active"
+        "账户不携带数据源：数据 provider 与执行器各自独立",
+        "账户彼此独立；谁在做事由 Run 的执行目标决定"
       ]
     },
     {
       "dot": "emerald",
       "title": "人类设定，服务端强制",
       "items": [
-        "创建/编辑/切换 active 只在设置页发生",
+        "创建/编辑/删除只在设置页发生",
         "上限与审批方式 agent 不可改",
         "paper / testnet 可不填凭据；live 必须有引用"
       ]

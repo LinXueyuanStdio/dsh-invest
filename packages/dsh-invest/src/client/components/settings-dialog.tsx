@@ -87,6 +87,7 @@ export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }
       onClose={onClose}
       onSave={save}
       checkUpdate={() => client.checkUpdate()}
+      testProxy={(proxy) => client.testProxy(proxy)}
       loadSources={() => client.listSources()}
       {...(trading === undefined ? {} : { trading })}
       version={PLUGIN_VERSION}

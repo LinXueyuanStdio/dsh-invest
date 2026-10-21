@@ -1033,8 +1033,8 @@
 
         <!-- Connection paths (before components for correct z-order) -->
         <path data-edge-from="data" data-edge-to="account" data-edge-label="行情订阅" data-edge-key="0" data-edge-id="data-account" data-composition-points="220,220;290,220;290,275;360,275" d="M 220 220 L 282 220 Q 290 220 290 228 L 290 267 Q 290 275 298 275 L 360 275" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="account" data-edge-to="exec" data-edge-label="place / cancel" data-edge-key="1" data-edge-id="account-exec" data-composition-points="640,275;705,275;705,230;770,230" d="M 640 275 L 697 275 Q 705 275 705 267 L 705 238 Q 705 230 713 230 L 770 230" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="settings" data-edge-to="account" data-edge-label="创建 / 编辑 / 切换" data-edge-key="2" data-edge-id="settings-account" data-composition-points="500,96;500,180" d="M 500 96 L 500 180" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="account" data-edge-to="exec" data-edge-label="place / cancel" data-edge-key="1" data-edge-id="account-exec" data-composition-points="640,275;705,275;705,230;750,230" d="M 640 275 L 697 275 Q 705 275 705 267 L 705 238 Q 705 230 713 230 L 750 230" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="settings" data-edge-to="account" data-edge-label="创建 / 编辑 / 测试" data-edge-key="2" data-edge-id="settings-account" data-composition-points="500,96;500,180" d="M 500 96 L 500 180" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         <path data-edge-from="account" data-edge-to="gate" data-edge-label="OrderIntent" data-edge-key="3" data-edge-id="account-gate" data-composition-points="500,370;500,470" d="M 500 370 L 500 470" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="account" data-edge-to="creds" data-edge-label="credentialRef（名字）" data-edge-key="4" data-edge-id="account-creds" data-composition-points="360,275;300,275;300,658;220,658" d="M 360 275 L 308 275 Q 300 275 300 283 L 300 650 Q 300 658 292 658 L 220 658" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         <path data-edge-from="gate" data-edge-to="journal" data-edge-label="先落盘" data-edge-key="5" data-edge-id="gate-journal" data-composition-points="640,508;700,508;700,638;770,638" d="M 640 508 L 692 508 Q 700 508 700 516 L 700 630 Q 700 638 708 638 L 770 638" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
@@ -1053,20 +1053,20 @@
         <text data-detail="fine" x="125" y="262" class="t-cloud" font-size="7" text-anchor="middle">venue + market</text>
         </g>
 
-        <g id="node-exec" data-node-id="exec" data-node-label="执行器插件" tabindex="0" role="button" aria-label="聚焦执行器插件，paper · Hyperliquid · Binance, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="paper · Hyperliquid · Binance" data-node-tag="mode 由插件声明" data-node-context="Host 进程 · 每工作区一个交易运行时">
-          <title>执行器插件 · paper · Hyperliquid · Binance · Host 进程 · 每工作区一个交易运行时 · mode 由插件声明</title>
-          <rect x="770" y="150" width="200" height="160" rx="6" class="c-mask"/>
-          <rect x="770" y="150" width="200" height="160" rx="6" class="c-cloud" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(776 156) scale(0.6875)">
+        <g id="node-exec" data-node-id="exec" data-node-label="执行器" tabindex="0" role="button" aria-label="聚焦执行器，paper · Hyperliquid · Binance, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="paper · binance · binancefutures" data-node-tag="mode 由执行器声明" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>执行器 · paper · binance · binancefutures · Host 进程 · 每工作区一个交易运行时 · mode 由插件声明</title>
+          <rect x="750" y="150" width="240" height="160" rx="6" class="c-mask"/>
+          <rect x="750" y="150" width="240" height="160" rx="6" class="c-cloud" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(756 156) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="870" y="228" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器插件</text>
-        <text data-detail="context" x="870" y="244" class="t-muted" font-size="9" text-anchor="middle">paper · Hyperliquid · Binance</text>
-        <text data-detail="fine" x="870" y="302" class="t-cloud" font-size="7" text-anchor="middle">mode 由插件声明</text>
+          <text data-node-label="" data-detail-anchor="" x="870" y="228" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">执行器</text>
+        <text data-detail="context" x="870" y="244" class="t-muted" font-size="7.5" text-anchor="middle">paper · binance · binancefutures</text>
+        <text data-detail="fine" x="870" y="302" class="t-cloud" font-size="7" text-anchor="middle">mode 由执行器声明</text>
         </g>
 
-        <g id="node-account" data-node-id="account" data-node-label="交易账户 TradingAccount" tabindex="0" role="button" aria-label="聚焦交易账户 TradingAccount，executionMode · executor · credentialRef · limits · risk, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="security" data-node-sublabel="executionMode · executor · credentialRef · limits · risk" data-node-tag="每工作区 N 个，1 个 active" data-node-context="Host 进程 · 每工作区一个交易运行时">
-          <title>交易账户 TradingAccount · executionMode · executor · credentialRef · limits · risk · Host 进程 · 每工作区一个交易运行时 · 每工作区 N 个，1 个 active</title>
+        <g id="node-account" data-node-id="account" data-node-label="交易账户 TradingAccount" tabindex="0" role="button" aria-label="聚焦交易账户 TradingAccount，executionMode · executor · credentialRef · limits · risk, Host 进程 · 每工作区一个交易运行时" aria-pressed="false" data-node-kind="security" data-node-sublabel="executionMode · executor · credentialRef · limits · risk" data-node-tag="每工作区 N 个" data-node-context="Host 进程 · 每工作区一个交易运行时">
+          <title>交易账户 TradingAccount · executionMode · executor · credentialRef · limits · risk · Host 进程 · 每工作区一个交易运行时 · 每工作区 N 个</title>
           <rect x="360" y="180" width="280" height="190" rx="6" class="c-mask"/>
           <rect x="360" y="180" width="280" height="190" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(366 186) scale(0.6875)">
@@ -1075,11 +1075,11 @@
           </g>
           <text data-node-label="" data-detail-anchor="" x="500" y="273" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">交易账户 TradingAccount</text>
         <text data-detail="context" x="500" y="289" class="t-muted" font-size="8.8" text-anchor="middle">executionMode · executor · credentialRef · limits · risk</text>
-        <text data-detail="fine" x="500" y="362" class="t-security" font-size="7" text-anchor="middle">每工作区 N 个，1 个 active</text>
+        <text data-detail="fine" x="500" y="362" class="t-security" font-size="7" text-anchor="middle">每工作区 N 个</text>
         </g>
 
-        <g id="node-settings" data-node-id="settings" data-node-label="设置 · 交易账户页" tabindex="0" role="button" aria-label="聚焦设置 · 交易账户页，创建 / 编辑 / 测试 / 切换 active, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="创建 / 编辑 / 测试 / 切换 active" data-node-tag="人类专属" data-node-context="架构组件">
-          <title>设置 · 交易账户页 · 创建 / 编辑 / 测试 / 切换 active · 架构组件 · 人类专属</title>
+        <g id="node-settings" data-node-id="settings" data-node-label="设置 · 交易账户页" tabindex="0" role="button" aria-label="聚焦设置 · 交易账户页，创建 / 编辑 / 测试, 架构组件" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="创建 / 编辑 / 测试" data-node-tag="人类专属" data-node-context="架构组件">
+          <title>设置 · 交易账户页 · 创建 / 编辑 / 测试 · 架构组件 · 人类专属</title>
           <rect x="380" y="20" width="240" height="76" rx="6" class="c-mask"/>
           <rect x="380" y="20" width="240" height="76" rx="6" class="c-frontend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(386 26) scale(0.6875)">
@@ -1089,7 +1089,7 @@
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="500" y="56" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">设置 · 交易账户页</text>
-        <text data-detail="context" x="500" y="72" class="t-muted" font-size="9" text-anchor="middle">创建 / 编辑 / 测试 / 切换 active</text>
+        <text data-detail="context" x="500" y="72" class="t-muted" font-size="9" text-anchor="middle">创建 / 编辑 / 测试</text>
         <text data-detail="fine" x="500" y="88" class="t-frontend" font-size="7" text-anchor="middle">人类专属</text>
         </g>
 
@@ -1138,9 +1138,9 @@
           <rect x="666.4" y="245" width="77.2" height="14" rx="3" class="c-mask"/>
           <text x="705" y="255" class="t-backend" font-size="8" text-anchor="middle">place / cancel</text>
         </g>
-        <g data-detail="context" data-edge-from="settings" data-edge-to="account" data-edge-label="创建 / 编辑 / 切换" data-edge-key="2" data-edge-id="settings-account">
+        <g data-detail="context" data-edge-from="settings" data-edge-to="account" data-edge-label="创建 / 编辑 / 测试" data-edge-key="2" data-edge-id="settings-account">
           <rect x="471.8" y="130" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="520" y="140" class="t-security" font-size="8" text-anchor="middle">创建 / 编辑 / 切换</text>
+          <text x="520" y="140" class="t-security" font-size="8" text-anchor="middle">创建 / 编辑 / 测试</text>
         </g>
         <g data-detail="context" data-edge-from="account" data-edge-to="gate" data-edge-label="OrderIntent" data-edge-key="3" data-edge-id="account-gate">
           <rect x="488.6" y="410" width="62.8" height="14" rx="3" class="c-mask"/>

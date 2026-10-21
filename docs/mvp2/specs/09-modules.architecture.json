@@ -101,7 +101,7 @@
       "id": "hyperliquid",
       "type": "cloud",
       "label": "dsh-invest-hyperliquid",
-      "sublabel": "MIT · 行情 + 执行",
+      "sublabel": "MIT · 行情（无执行器）",
       "pos": [
         100,
         500
@@ -115,7 +115,7 @@
       "id": "binance",
       "type": "cloud",
       "label": "dsh-invest-binance",
-      "sublabel": "MIT · 现货 / 永续 · 行情 + 执行",
+      "sublabel": "MIT · 现货 / 永续 · 行情",
       "pos": [
         380,
         500
@@ -225,7 +225,7 @@
       "id": "hyperliquid-core",
       "from": "hyperliquid",
       "to": "core",
-      "label": "行情 + 执行",
+      "label": "行情",
       "fromSide": "top",
       "toSide": "left",
       "via": [
@@ -251,7 +251,7 @@
       "id": "binance-core",
       "from": "binance",
       "to": "core",
-      "label": "行情 + 执行",
+      "label": "行情",
       "fromSide": "top",
       "toSide": "bottom",
       "via": [

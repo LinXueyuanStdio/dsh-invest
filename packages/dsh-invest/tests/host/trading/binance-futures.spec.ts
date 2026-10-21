@@ -400,7 +400,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
         ? reply({ enableWithdrawals: true })
         : reply({ canTrade: true, canWithdraw: false }),
     });
-    await expect(withdrawing.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'degraded' });
+    await expect(withdrawing.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'connected' });
 
     const unreachable = createBinanceFuturesExecutor({
       env: creds,

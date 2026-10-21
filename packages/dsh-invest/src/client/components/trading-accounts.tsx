@@ -13,12 +13,13 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
-import { Bitcoin, Check, Copy, Eye, EyeOff, Link2, Pencil, RefreshCw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
+import { Bitcoin, Check, CircleAlert, CircleCheck, CircleX, Eye, EyeOff, Link2, Loader2, Lock, Pencil, RefreshCw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { DEFAULT_RISK_LIMITS, type CredentialField, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { CreateAccountInput, ExecutorInfo, TradingApi } from '../trading-api.ts';
 import { formatMoney } from '../trading-format.ts';
+import { EgressIpPanel } from './egress-ip-panel.tsx';
 
 /** 入参。 */
 export interface TradingAccountsProps {
@@ -26,6 +27,8 @@ export interface TradingAccountsProps {
   readonly api?: TradingApi;
   /** 账户变化后通知宿主页面刷新。 */
   readonly onChanged?: () => void;
+  /** 跳到「交易所」页:Binance 账户只从那里派生,不再在这里手工连接。 */
+  readonly onOpenExchange?: () => void;
 }
 
 /** paper 账户的默认起始现金;界面上是可改的输入,不是一个隐形常量。 */
@@ -145,76 +148,17 @@ function CredentialInputs({ t, fields, values, onChange, editing, showHint = tru
   );
 }
 
-/** 当前宿主出口 IP：Binance API Key 白名单要用的地址。 */
-function EgressIpPanel({ t, api }: { t: Translate; api?: TradingApi }): ReactElement {
-  const [ip, setIp] = useState<string | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
-
-  const probe = useCallback(async (): Promise<void> => {
-    if (api === undefined) { setLoading(false); return; }
-    setLoading(true);
-    try {
-      const result = await api.egressIp();
-      setIp(result.ip);
-    } catch {
-      setIp(undefined);
-    } finally {
-      setLoading(false);
-    }
-  }, [api]);
-
-  useEffect(() => { void probe(); }, [probe]);
-
-  async function copy(): Promise<void> {
-    if (ip === undefined) return;
-    try {
-      await navigator.clipboard.writeText(ip);
-    } catch {
-      const area = document.createElement('textarea');
-      area.value = ip;
-      document.body.append(area);
-      area.select();
-      document.execCommand('copy');
-      area.remove();
-    }
-    setCopied(true);
-    window.setTimeout(() => { setCopied(false); }, 2000);
-  }
-
-  return (
-    <div className="dsh-invest-connect-ip">
-      <div className="dsh-invest-connect-ip-head">
-        <span className="dsh-invest-connect-section">{t('trading.connect.ipTitle')}</span>
-        <button type="button" className="dsh-invest-connect-ip-refresh" aria-label={t('trading.connect.retry')} onClick={() => { void probe(); }} disabled={loading}>
-          <RefreshCw size={12} aria-hidden="true" />
-        </button>
-      </div>
-      {loading ? <p className="dsh-invest-connect-ip-note">{t('trading.connect.ipLoading')}</p> : null}
-      {!loading && ip === undefined ? (
-        <p className="dsh-invest-connect-ip-note">{t('trading.connect.ipUnavailable')} <button type="button" className="dsh-invest-connect-ip-link" onClick={() => { void probe(); }}>{t('trading.connect.retry')}</button></p>
-      ) : null}
-      {ip === undefined ? null : (
-        <div className="dsh-invest-connect-ip-row">
-          <code>{ip}</code>
-          <button type="button" className="dsh-invest-connect-copy" onClick={() => { void copy(); }} aria-label={t('trading.connect.copyIp')}>
-            {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-            {copied ? t('trading.connect.copied') : t('trading.connect.copyIp')}
-          </button>
-        </div>
-      )}
-      <p className="dsh-invest-connect-ip-hint">{t('trading.connect.ipHint')}</p>
-    </div>
-  );
-}
-
 /** 一个已有账户：连接状态、测试、编辑、移除。 */
-function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove, onSave }: {
+function AccountRow({ account, t, api, error, busy, testing, testResult, executors, onTest, onRemove, onSave }: {
   account: TradingAccount;
   t: Translate;
   api?: TradingApi;
   error?: string;
   busy: boolean;
+  /** 这一行的「测试连接」正在进行。 */
+  testing: boolean;
+  /** 这一行的测试结果；挂在这一行上，不占整页的 notice。 */
+  testResult?: { readonly kind: 'ok' | 'warn' | 'error'; readonly text: string };
   executors: readonly ExecutorInfo[];
   onTest: () => void;
   onRemove: () => void;
@@ -237,6 +181,16 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
   const [credentials, setCredentials] = useState<Secrets>({});
   const [editing, setEditing] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  /*
+   * 测试结果出现在行尾;账户行在列表底部时它会被滚动容器裁掉。结论一出现就把
+   * 这一行滚进可视区,用户才看得到「已连接 / 警告」而不是一个没反应的按钮。
+   */
+  const rowRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    if (testResult !== undefined) rowRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [testResult]);
+  // 交易所 Key 派生的账户卡是**派生视图**:改它等于让卡与 Key 的能力脱节。
+  const managed = account.connectionId !== undefined;
   const executor = executors.find((item) => item.id === executorId);
   const perp = executor?.market === 'perp';
   const leverageOk = !perp || leverage.trim() === '' || (Number(leverage) >= 1 && Number(leverage) <= 125);
@@ -270,25 +224,49 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
   useModalLayer(editRef, editing, () => { setEditing(false); });
 
   return (
-    <li className="dsh-invest-account-row">
+    <li className="dsh-invest-account-row" ref={rowRef}>
       <div className="dsh-invest-account-row-head">
-        <span className="dsh-invest-account-meta">
-          <span>{account.label}</span>
-          <span className="dsh-invest-trade-muted"> · {account.id} · {account.mode} · {providerName(t, executorId)}</span>
-          <span className={`dsh-invest-account-state is-${account.state ?? 'none'}`}>
-            {account.state === undefined ? t('trading.account.state.none') : t(`trading.account.state.${account.state}`)}
-          </span>
-        </span>
-        <span className="dsh-invest-trade-actions">
-          <button type="button" onClick={() => { setConfirmingRemove(false); setEditing(true); }}><Pencil size={11} aria-hidden="true" /> {t('trading.account.edit')}</button>
-          <button type="button" disabled={busy} onClick={() => { setConfirmingRemove(false); onTest(); }}>{t('trading.account.test')}</button>
-          <button type="button" className={confirmingRemove ? 'is-danger' : undefined} disabled={busy} onClick={() => {
-            if (!confirmingRemove) { setConfirmingRemove(true); return; }
-            setConfirmingRemove(false);
-            onRemove();
-          }}>{t(confirmingRemove ? 'trading.account.confirmRemove' : 'trading.account.remove')}</button>
-        </span>
+        <div className="dsh-invest-account-identity">
+          <div className="dsh-invest-account-title">
+            <span className="dsh-invest-account-name" title={account.label}>{account.label}</span>
+            <span className={`dsh-invest-account-state is-${account.state ?? 'none'}`}>
+              {account.state === undefined ? t('trading.account.state.none') : t(`trading.account.state.${account.state}`)}
+            </span>
+          </div>
+          <span className="dsh-invest-account-sub">{account.id} · {account.mode} · {providerName(t, executorId)}</span>
+          {managed ? (
+            <span className="dsh-invest-account-managed" title={t('trading.account.managedHint')}>
+              <Lock size={10} aria-hidden="true" /> {t('trading.account.managed')}
+            </span>
+          ) : null}
+        </div>
+        <div className="dsh-invest-trade-actions">
+          {managed ? null : (
+            <button type="button" onClick={() => { setConfirmingRemove(false); setEditing(true); }}><Pencil size={12} aria-hidden="true" /> {t('trading.account.edit')}</button>
+          )}
+          <button type="button" data-testid={`account-test-${account.id}`} disabled={busy || testing} onClick={() => { setConfirmingRemove(false); onTest(); }}>
+            {testing ? <Loader2 size={12} className="dsh-invest-exchange-spin" aria-hidden="true" /> : <RefreshCw size={12} aria-hidden="true" />}
+            {testing ? t('trading.account.testing') : t('trading.account.test')}
+          </button>
+          {managed ? null : (
+            <button type="button" className={confirmingRemove ? 'is-danger' : undefined} disabled={busy} onClick={() => {
+              if (!confirmingRemove) { setConfirmingRemove(true); return; }
+              setConfirmingRemove(false);
+              onRemove();
+            }}>{t(confirmingRemove ? 'trading.account.confirmRemove' : 'trading.account.remove')}</button>
+          )}
+        </div>
       </div>
+      {testResult === undefined ? null : (
+        <p className={`dsh-invest-account-test-note is-${testResult.kind}`} role="status" data-testid={`account-test-note-${account.id}`}>
+          {testResult.kind === 'ok'
+            ? <CircleCheck size={12} aria-hidden="true" />
+            : testResult.kind === 'warn'
+              ? <CircleAlert size={12} aria-hidden="true" />
+              : <CircleX size={12} aria-hidden="true" />}
+          <span>{testResult.text}</span>
+        </p>
+      )}
       {editing ? (
         <div className="dsh-invest-account-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setEditing(false); }}>
           <form ref={editRef} className="dsh-invest-account-dialog" role="dialog" aria-modal="true" aria-label={t('trading.account.edit')} onSubmit={(event) => { event.preventDefault(); void save(); }}>
@@ -357,14 +335,18 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
  * @param props - 见 {@link TradingAccountsProps}。
  * @returns 提供商卡片 + 连接表单。
  */
-export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): ReactElement {
+export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAccountsProps): ReactElement {
   const [accounts, setAccounts] = useState<readonly TradingAccount[]>([]);
   const [executors, setExecutors] = useState<readonly ExecutorInfo[]>([]);
+  /** 由某个交易所适配器创建的执行器;它们的账户只能从交易所页派生。 */
+  const [exchangeExecutorIds, setExchangeExecutorIds] = useState<readonly string[]>([]);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [testingId, setTestingId] = useState<string | undefined>(undefined);
+  const [testResults, setTestResults] = useState<Record<string, { kind: 'ok' | 'warn' | 'error'; text: string }>>({});
 
   const [connect, setConnect] = useState<ExecutorInfo | undefined>(undefined);
   const [label, setLabel] = useState('');
@@ -379,10 +361,23 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     if (api === undefined) { setLoading(false); return; }
     setLoading(true);
     try {
-      const [state, list] = await Promise.all([api.readState(), api.listExecutors()]);
+      const [state, list, exchangeList] = await Promise.all([
+        api.readState(),
+        api.listExecutors(),
+        // 交易所目录是可选信息:读不到只影响「哪些执行器走交易所页」的提示,
+        // 不该把整个账户面板打成错误。
+        api.listExchanges === undefined
+          ? Promise.resolve(undefined)
+          : api.listExchanges().catch(() => undefined),
+      ]);
       setAccounts(state.accounts.items);
       setRevision(state.accounts.revision);
       setExecutors(list);
+      setExchangeExecutorIds(
+        exchangeList === undefined
+          ? []
+          : [...new Set(exchangeList.exchanges.flatMap((descriptor) => descriptor.executorIds))],
+      );
       setError(undefined);
     } catch (failure) {
       setError(describeError(failure));
@@ -415,6 +410,47 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
       return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  /**
+   * 测试连接。结论落在**这一行**上，而不是整页的 notice：测试是单行动作，
+   * 页面级横幅会让人以为整个账户列表坏了。read-only 是「连上了、但没有交易
+   * 权限」，按警告处理而不是失败。
+   */
+  async function test(account: TradingAccount): Promise<void> {
+    if (api === undefined) return;
+    setTestingId(account.id);
+    setTestResults((prev) => {
+      const next = { ...prev };
+      delete next[account.id];
+      return next;
+    });
+    try {
+      const result = await api.testAccount(account.id);
+      const state = result.state ?? 'unknown';
+      const label = state === 'unknown' ? state : t(`trading.account.state.${state}`);
+      let kind: 'ok' | 'warn' | 'error';
+      let text: string;
+      if (result.ok === false) {
+        kind = 'error';
+        text = result.message ?? result.code ?? t('trading.account.testFailed');
+      } else if (state === 'read-only') {
+        kind = 'warn';
+        text = t('trading.account.testWarn.readOnly');
+      } else if (state === 'connected' || state === 'unknown') {
+        kind = 'ok';
+        text = t('trading.account.testOk');
+      } else {
+        kind = 'error';
+        text = t('trading.account.notConnected', { state: label });
+      }
+      setTestResults((prev) => ({ ...prev, [account.id]: { kind, text } }));
+      if (result.ok !== false) await load();
+    } catch (failure) {
+      setTestResults((prev) => ({ ...prev, [account.id]: { kind: 'error', text: describeError(failure) } }));
+    } finally {
+      setTestingId(undefined);
     }
   }
 
@@ -480,7 +516,10 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
       <div className="dsh-invest-provider-grid">
         {orderedExecutors.map((executor) => {
           const providerAccounts = accounts.filter((account) => account.executorId === executor.id);
-          const connected = providerAccounts.some((account) => account.state === 'connected');
+          // read-only 仍然是「连上了」:它是权限收窄,不是连接失败。
+          const connected = providerAccounts.some((account) =>
+            account.state === 'connected' || account.state === 'read-only');
+          const exchangeExecutor = exchangeExecutorIds.includes(executor.id);
           const name = providerName(t, executor.id);
           return (
             <section key={executor.id} data-testid={`provider-${executor.id}`} className="dsh-invest-provider-card">
@@ -493,11 +532,21 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                 </span>
               </header>
               <div className="dsh-invest-provider-body">
-                <p>{providerDescription(t, executor.id, name)}</p>
-                <button data-testid={`provider-${executor.id}-connect`} type="button" disabled={busy} onClick={() => { openConnect(executor); }}>
-                  <Link2 size={14} aria-hidden="true" />
-                  {providerAccounts.length === 0 ? t('trading.provider.connect') : t('trading.provider.add')}
-                </button>
+                <p className="dsh-invest-provider-desc">{providerDescription(t, executor.id, name)}</p>
+                {exchangeExecutor && onOpenExchange !== undefined ? (
+                  <>
+                    <button data-testid={`provider-${executor.id}-connect`} type="button" onClick={() => { onOpenExchange(); }}>
+                      <Link2 size={14} aria-hidden="true" />
+                      {t('trading.provider.goExchange')}
+                    </button>
+                    <p className="dsh-invest-provider-managed-note">{t('trading.provider.exchangeManaged', { provider: name })}</p>
+                  </>
+                ) : (
+                  <button data-testid={`provider-${executor.id}-connect`} type="button" disabled={busy} onClick={() => { openConnect(executor); }}>
+                    <Link2 size={14} aria-hidden="true" />
+                    {providerAccounts.length === 0 ? t('trading.provider.connect') : t('trading.provider.add')}
+                  </button>
+                )}
               </div>
               {/* 空态明说,而不是只画一个按钮让用户猜这张卡是不是没加载出来。 */}
               {providerAccounts.length === 0 ? <p className="dsh-invest-provider-empty">{t('trading.provider.empty')}</p> : null}
@@ -511,14 +560,10 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                       api={api}
                       error={error}
                       busy={busy}
+                      testing={testingId === account.id}
+                      testResult={testResults[account.id]}
                       executors={executors}
-                      onTest={() => {
-                        void perform(async () => {
-                          const result = await api.testAccount(account.id);
-                          if (!result.ok) throw new Error(result.message ?? result.code ?? 'probe failed');
-                          if (result.state !== 'connected') throw new Error(t('trading.account.notConnected', { state: result.state ?? 'unknown' }));
-                        }, t('trading.account.tested'));
-                      }}
+                      onTest={() => { void test(account); }}
                       onRemove={() => { void perform(() => api.removeAccount(account.id), t('trading.account.removed')); }}
                       onSave={(patch) => {
                         return perform(() => api.updateAccount(account.id, {

@@ -2,8 +2,9 @@
  * 用户故事 1：账户管理搬进设置后，第一次从投资进入交易。
  *
  * 行为轨迹：打开 DSH → 新会话 → 右侧栏「投资」→ 图表右上角设置 → 交易账户
- * → paper 下执行器只有 paper → 切 testnet 看 binance 与 API Key/API Secret
- * → 关闭设置 → 图表右上角钱包 → 交易页，确认交易页只剩只读账户入口。
+ * → 看到 Paper / Binance 提供商卡 → 点 Binance 跳到「交易所」页，看到 API Key/
+ * API Secret 与探针按钮 → 关闭设置 → 图表右上角钱包 → 交易页，确认交易页只剩
+ * 只读账户入口。
  */
 
 import { expect, test } from '@playwright/test';
@@ -26,29 +27,30 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     await expect(accounts.getByTestId('provider-binance')).toContainText(/Binance/);
     await page.screenshot({ path: testInfo.outputPath('us1-providers.png'), fullPage: true });
 
-    // 点 Binance「连接」：testnet 模式与它的密钥字段一起出现。
+    // 点 Binance「添加 Key」：跳到交易所页，不再在这里手工建账户。
     await accounts.getByTestId('provider-binance-connect').click();
-    await expect(accounts.getByTestId('account-mode')).toHaveValue('testnet');
-    await expect(accounts.getByLabel('API Key', { exact: true })).toBeVisible();
-    await expect(accounts.getByLabel('API Secret', { exact: true })).toBeVisible();
-    await expect(accounts.getByTestId('account-create')).toBeDisabled();
-    await accounts.getByTestId('account-label').fill('US-1 Binance');
-    await expect(accounts.getByTestId('account-create')).toBeDisabled();
-    await expect(accounts.getByTestId('account-id')).toHaveText('us-1-binance');
-    await accounts.getByLabel('API Key', { exact: true }).fill('e2e-key');
-    await accounts.getByLabel('API Secret', { exact: true }).fill('e2e-secret');
-    await expect(accounts.getByTestId('account-create')).toBeEnabled();
-    const egressIp = accounts.locator('.dsh-invest-connect-ip-row code');
+    const exchange = page.locator('.dsh-invest-exchange');
+    await expect(exchange).toBeVisible({ timeout: 20_000 });
+    await expect(exchange.getByTestId('exchange-mode')).toHaveValue('live');
+    await expect(exchange.getByTestId('exchange-api-key')).toBeVisible();
+    await expect(exchange.getByTestId('exchange-api-secret')).toBeVisible();
+    await expect(exchange.getByTestId('exchange-probe')).toBeDisabled();
+    await exchange.getByTestId('exchange-label').fill('US-1 Binance');
+    await expect(exchange.getByTestId('exchange-probe')).toBeDisabled();
+    await exchange.getByTestId('exchange-api-key').fill('e2e-key');
+    await exchange.getByTestId('exchange-api-secret').fill('e2e-secret');
+    await expect(exchange.getByTestId('exchange-probe')).toBeEnabled();
+    const egressIp = exchange.locator('.dsh-invest-connect-ip-row code');
     await expect(egressIp).toBeVisible({ timeout: 15_000 });
     await expect(egressIp).toHaveText(/^\d{1,3}(?:\.\d{1,3}){3}$/);
-    await expect(accounts.getByLabel(/复制 IP|Copy IP/i)).toBeVisible();
+    await expect(exchange.getByLabel(/复制 IP|Copy IP/i)).toBeVisible();
     const ipText = (await egressIp.textContent() ?? '').trim();
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await accounts.getByLabel(/复制 IP|Copy IP/i).click();
-    await expect(accounts.getByText(/已复制|Copied/i)).toBeVisible();
+    await exchange.getByLabel(/复制 IP|Copy IP/i).click();
+    await expect(exchange.getByText(/已复制|Copied/i)).toBeVisible();
     await expect.poll(async () => page.evaluate(async () => navigator.clipboard.readText())).toBe(ipText);
 
-    await page.screenshot({ path: testInfo.outputPath('us1-settings-testnet.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('us1-exchange-key.png'), fullPage: true });
 
     // 关设置、进交易：交易页只保留只读账户选择，不再有创建账户表单。
     await closeSettings(page);

@@ -142,7 +142,7 @@ function requestOver(
   socket: Socket,
   target: URL,
   init: FetchJsonInit & { signal?: AbortSignal },
-): Promise<{ status: number; json(): Promise<unknown> }> {
+): Promise<ProxyResponse> {
   return new Promise((resolve, reject) => {
     const agent = oneShotAgent(socket);
     const secure = target.protocol === 'https:';
@@ -161,8 +161,11 @@ function requestOver(
       response.on('end', () => {
         agent.destroy();
         const text = chunks.join('');
+        const status = response.statusCode ?? 0;
         resolve({
-          status: response.statusCode ?? 0,
+          ok: status >= 200 && status < 300,
+          status,
+          text: async () => text,
           // 解析失败由调用方(createFetchJson)折成「读不出 body」,与直连时的语义一致。
           json: async () => JSON.parse(text),
         });
@@ -182,15 +185,30 @@ function requestOver(
 }
 
 /**
+ * 经代理的一次响应。
+ *
+ * 比 `fetch` 少的只是流式 body 与 header:这里的消费者要么读 JSON(行情),要么
+ * 读一小段纯文本(出口 IP),两种都装得下。`ok` 是给出口 IP 探测这类「按状态码
+ * 分流」的调用方用的 —— 只给 `status` 会让每个调用方各写一遍 `>= 200 && < 300`。
+ */
+export interface ProxyResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+}
+
+/**
  * 造一个经 HTTP 代理出站的 `fetch` 替身。
  *
- * 契约与全局 `fetch` 只对齐到这里需要的部分:`status` + `json()`。失败以 reject
- * 表达(网络、代理拒绝、TLS),由 `createFetchJson` 统一折成一句可读的话。
+ * 契约与全局 `fetch` 对齐到这里需要的部分:`ok` / `status` / `text()` / `json()`。
+ * 失败以 reject 表达(网络、代理拒绝、TLS),由 `createFetchJson` 统一折成一句
+ * 可读的话。
  * @param proxy - 已解析的代理。
- * @returns 可注入 `createFetchJson` 的读取面。
+ * @returns 可注入 `createFetchJson` 或出口 IP 探测的读取面。
  */
-export function createProxyFetch(proxy: ProxyEndpoint): FetchImpl {
-  return async (url, init = {}) => {
+export function createProxyFetch(proxy: ProxyEndpoint): (url: string, init?: FetchJsonInit & { signal?: AbortSignal }) => Promise<ProxyResponse> {
+  return async (url: string, init: (FetchJsonInit & { signal?: AbortSignal }) = {}) => {
     const target = new URL(url);
     const port = target.port === ''
       ? (target.protocol === 'https:' ? 443 : 80)

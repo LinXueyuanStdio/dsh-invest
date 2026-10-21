@@ -15,6 +15,7 @@
 import type {
   BuiltinProviderSettings,
   CustomProviderSettings,
+  ExchangeSourceSettings,
   InvestSettings,
 } from '../../shared/settings.ts';
 import type { FeedBar } from './index.ts';
@@ -461,6 +462,27 @@ function genericVenue(provider: CustomProviderSettings): Venue {
 }
 
 /**
+ * 一个由交易所 Key 派生的数据源。
+ *
+ * 生产路径由 `ctx.investExchanges` 的适配器提供 venue;这个缺省实现只服务核心
+ * 自己的 Binance 源(以及没有适配器注册表的测试/简化部署)。它与内置
+ * `binance` / `binancefutures` 共用请求与解析,**只换 id**:每把 Key 的数据源卡
+ * 是一条独立的 venue,否则两张卡会互相覆盖。
+ * @param source - 派生数据源设置。
+ * @returns venue;非 Binance 源返回 undefined。
+ */
+function defaultExchangeVenue(source: ExchangeSourceSettings): Venue | undefined {
+  if (source.exchangeId !== 'binance') return undefined;
+  const venue = source.market === 'perp'
+    ? binanceFuturesVenue(source.baseUrl)
+    : source.market === 'spot' ? binanceVenue(source.baseUrl) : undefined;
+  return venue === undefined ? undefined : { ...venue, id: source.id, provider: venue.provider };
+}
+
+/** 把一条派生数据源折成 venue 的工厂(生产环境由适配器注册表提供)。 */
+export type ExchangeVenueFactory = (source: ExchangeSourceSettings) => Venue | undefined;
+
+/**
  * 把设置折成交给 `HostFeed` 的 venue 集合。
  *
  * 只收**启用**的:关掉一个源必须让它从路由上消失(否则图表会继续取它的数,
@@ -470,11 +492,13 @@ function genericVenue(provider: CustomProviderSettings): Venue {
  * —— 一个插件与内置/自定义撞名时只是它自己不生效,不能让整条行情路径抛错。
  * @param settings - 规整后的设置。
  * @param pluginVenues - 注册表里的插件 venue(缺省空)。
+ * @param exchangeVenueFor - 交易所适配器的 venue 工厂;缺省只认核心 Binance。
  * @returns venue 列表(可能为空:用户把所有源都关了)。
  */
 export function createVenues(
   settings: InvestSettings,
   pluginVenues: readonly Venue[] = [],
+  exchangeVenueFor: ExchangeVenueFactory = defaultExchangeVenue,
 ): Venue[] {
   const builtins = settings.builtins
     .filter((provider: BuiltinProviderSettings) => provider.enabled)
@@ -482,9 +506,15 @@ export function createVenues(
   const custom = settings.custom
     .filter((provider) => provider.enabled)
     .map(genericVenue);
+  const exchanges = settings.exchangeSources
+    .filter((provider) => provider.enabled)
+    .flatMap((source) => {
+      const venue = exchangeVenueFor(source);
+      return venue === undefined ? [] : [venue];
+    });
   const seen = new Set<string>();
   const venues: Venue[] = [];
-  for (const venue of [...builtins, ...custom, ...pluginVenues]) {
+  for (const venue of [...builtins, ...custom, ...exchanges, ...pluginVenues]) {
     if (seen.has(venue.id)) continue;
     seen.add(venue.id);
     venues.push(venue);

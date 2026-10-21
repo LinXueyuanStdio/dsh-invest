@@ -19,20 +19,48 @@
 
 | 故事 | 用户行为轨迹 | 关键断言 / 证据 |
 |---|---|---|
-| **US-1 从投资进入交易并选择执行器** | 新会话 → 右侧栏「投资」→ 图表右上角设置 → tab「交易账户」→ 看到 Binance / Paper 提供商卡 → 点 Binance「连接」→ 看 testnet 与密钥字段 → 关闭设置 → 图表钱包 → 交易页 | tab `aria-selected=true`；Binance、Paper 两张提供商卡都在；点 Binance 后连接弹窗默认 testnet，`API Key`/`API Secret` 可见；关闭后交易页有「设置 → 交易账户」说明、没有 `account-create`/`account-id`，仍有创建 Strategy/Run；`us1-providers.png`、`us1-settings-testnet.png`、`us1-trading.png` |
+| **US-1 从投资进入交易并选择执行器** | 新会话 → 右侧栏「投资」→ 图表右上角设置 → tab「交易账户」→ 看到 Binance / Paper 提供商卡 → 点 Binance「添加 Key」→ 跳到「交易所」页看 API Key/Secret 与探针按钮 → 关闭设置 → 图表钱包 → 交易页 | tab `aria-selected=true`；Binance、Paper 两张提供商卡都在；点 Binance 后停在交易所页，`API Key`/`API Secret` 与出口 IP 可见，探针按钮在必填项齐全前禁用；关闭后交易页有「设置 → 交易账户」说明、没有 `account-create`/`account-id`，仍有创建 Strategy/Run；`us1-providers.png`、`us1-exchange-key.png`、`us1-trading.png` |
 | **US-2 paper Run 下单闭环** | 设置 → 交易账户建 paper 账户 → 打开编辑账户弹窗并取消（标的白名单填 `BTC/USDT`）→ 关闭设置 → 图表钱包进交易 → 建 Strategy → 挂会话 → 建 Run（在弹窗里选执行账户）→ 启动 → 下多单 → 右栏「日志」页签 | 账户出现在设置列表里（label + id）；Run 事实出现成交数、持仓有 `BTC/USDT 0.001`；日志时间线有本 Run 的 `run.created` 与手动订单（kind `manual`）；右栏没有第三个「活动」页签；`us2-paper-order.png` |
 | **US-3 人工审批** | 设置 → 交易账户建 paper 账户 → 关闭设置 → 进交易 → 建 human-approval Run → 启动 → 下单 → 看到「等待确认」→ 批准 | 下单先暂停在待确认区；批准后变成已提交/成交；面包屑 inbox 的审计里有 `approval.*`；`us3-approval.png` |
 | **US-5 图表底部交易面板** | 进入投资 tab 图表 → 看底部余额/持仓/当前订单/算法/交易历史/订单历史/投资组合 tab → 点连接 Binance | 面板真实挂在图表底部；空态显示连接文案；点击连接直接打开设置里的交易账户页；`us5-chart-trading-panel.png` |
-| **US-4 testnet 账户与密钥** | 设置 → 交易账户 → testnet / binance → 填 API Key/Secret → 创建 → 打开编辑弹窗 → 改名保存 → 移除 | `accounts.json` 不含密钥；`credentials.json` 权限 0600 且含密钥；编辑弹窗显示出口 IP；保存后 label 更新而 id 不变；移除后密钥被清理；`us4-edit-credentials.png` |
+| **US-4 只看行情的 Key** | 设置 → 交易所 → 填一把没有账户权限的 Key/Secret → 探针 | 四项能力逐项显示；现货行情可用、账户能力不可用；连接仍保存且状态是「仅行情」；只生成两张数据源卡、不生成账户卡；移除连接可干净回收；`us4-data-only.png` |
+| **US-15 交易所 Key 派生只读卡片**（需真实 Key） | 设置 → 代理页填并测试代理 → 保存 → 交易所页填真实 Key/Secret → 探针并连接 → 看四项能力、账户卡、数据源卡 → 数据源页看只读卡 → 交易账户页看「由交易所 Key 管理」→ 尝试移除连接 | 现货行情能力可用；连接卡出现；两张账户卡与两张数据源卡都是 Read-only；`accounts.json` 不含 secret，`credentials.json` 0600 且含 secret；仓位/运行中 Run 存在时移除被拒绝并给出可读原因；`us15-proxy-test.png`、`us15-probe-result.png`、`us15-exchange-connected.png`、`us15-derived-source.png`、`us15-managed-account.png`、`us15-remove-refused.png` |
 | **US-7 策略列表版式与按钮** | 建 paper 账户 → 管理工作区建 Strategy/Run → 返回策略列表 → Filter / Columns / Export / Auto / Refresh / Run / 展开 / 打开 Run → 打开「更多」→ Esc 关闭 | 标题与工具条中心线对齐（差 <3px）；行尾 Run 按钮贴右（与动作单元格右边缘差 <24px）；Filter 选 Stopped 行消失、选回 All 恢复；Columns 取消账户列后表头消失、勾回恢复；Export 真实触发 `strategies.csv` 下载；Auto 是 `aria-pressed` 开关；Refresh 重读后行仍在；Run 打开弹窗且 Esc 关闭；展开后能进 Run 页；「更多」可开可关；`us7-strategy-list-default.png`、`us7-strategy-list-more.png` |
 | **US-8 创建策略向导** | 策略列表 → 新建策略 → 免责确认 → 提示词 → 名称 → 第 3 步只有数据源（账户在执行时随 Run 指定）→ 「添加数据源」打开设置的数据页 → 风控（Autonomous 标红、上限）→ 确认创建 | 步骤条五步、footer 的禁用原因可见；提示词步骤显示预览路径；设置对话框停在数据页，关掉后向导不丢状态；900×560 下「创建策略」仍在视口内；创建后列表出现该策略；`us8-1-source.png`、`us8-1-prompt.png`、`us8-2-name.png`、`us8-3-settings.png`、`us8-3-bindings.png`、`us8-4-risk.png`、`us8-5-confirm.png`、`us8-5-small.png`、`us8-strategy-wizard.png` |
 | **US-9 投资策略是独立的 tab** | 右侧栏「投资」→ 图表右上角钱包 → 新的「投资策略」tab → 点回「投资」tab 看图表 | 钱包之后多出且只多出一个 tab，chip 为「投资策略」且 `aria-selected=true`；点回「投资」后图表可见、交易页不可见；再点钱包仍是同一个 tab；`us9-chart.png`、`us9-strategy-tab.png`、`us9-back-to-chart.png` |
 | **US-10 活动 / 待审批与审计的归属** | 设置建 paper 账户 → 进交易 → 建 Strategy/Run → 打开 Run → 右栏切「日志」→ 点面包屑末尾 inbox | Run 右栏只有决策/日志两档（活动是日志的一部分，没有第三个页签）；日志时间线出现 `run.created`（本 Run 的 journal）；inbox 在面包屑末尾、对话框里有「待审批」「审计」与 `account.created` 审计记录；关掉对话框后「投资策略」chip 仍选中，「投资」tab 仍是图表；`us10-run-activity.png`、`us10-inbox.png`、`us10-back-to-chart.png` |
 | **US-12 策略详情版式与窄屏** | 建 paper 账户 → 管理工作区建 Strategy/Run → 返回列表 → 点策略名 → 看 Runs/文件/About → 切排序、日期范围、列、导出、刷新、更多 → 把插件根节点依次压到 480 / 390 / 360 再截图 | 第一行是 Runs 表，且与策略列表同款单卡（卡片头+表格拼成一张，无内嵌圆角表格）；工具条贴右且每个按钮都做事；strategy.md 卡片与文件表也贴边（无内嵌圆角代码卡/表格卡）；About 里有 Configuration 与 Hard limits（不是独立卡片）；文件表头 Name/Size/Updated；面包屑段按钮不压 inbox；默认 647 面板 GitHub 两栏退回单栏；480/390/360 下没有横向溢出、主行动不被裁掉、表格只留 Run/状态/账户、配置行改成上下两行；矮视口里根节点是纵向滚动容器，真实滚轮能滚到 About；`us12-strategy-detail.png`、`us12-strategy-detail-480.png`、`us12-strategy-detail-390.png`、`us12-strategy-detail-360.png` |
 | **US-13 Run 详情版式与窄屏** | 建 paper 账户 → 进交易 → 建 Strategy/Run → 启动 → 手下一笔单 → 看身份条/持仓/日志 → 把右侧栏拖到约 390 再截图 → 全屏看两栏 | 默认 650 面板下单列（右栏落到左栏下方）；身份条 Engine 是执行器名字；Run files 的 Updated 是真实 mtime；右栏两档且日志有 `run.created` 与 kind `manual`；窄栏无横向溢出、能纵向滚动（滚轮后看到页面下半段）、Header 动作/四个明细页签都在、KPI 两列、持仓只留 Symbol/Side/Qty/uPnL/Notional；全屏恢复「左事实 / 右决策」两栏；`us13-run-default.png`、`us13-run-log.png`、`us13-run-narrow.png`、`us13-run-narrow-scrolled.png`、`us13-run-narrow-log.png`、`us13-run-wide.png` |
+| **US-14 一句话让 agent 自己把交易配起来**（需真实模型） | 新会话里只说「帮我交易…」→ agent 调 `list_actions`（`auto_open_path=strategy`）→ 右侧栏打开并停在「投资策略」→ 读 `account.list`/`strategy.list`/`settings.get`/`source.list` → 缺配置时用 `ask_user_question` 问（用例自动作答）→ 建策略（含 `document`）、建 paper 账户、建 Run、启动、`trade.place` 下第一笔 → 一次价格观察让信号把 agent 叫醒 | 右侧栏停在「投资策略」且 `.dsh-invest-strategy-list` 可见；`strategies.json` 里有本用例 uuid 前缀的策略，`strategy.md` 里写着 `BTC/USDT`；`accounts.json` 里是 `mode: "paper"`、白名单与单笔上限就是话里给的值；`strategies/<slug>/runs/**/checkpoint.json` 的 `execution.kind` 是 paper、`transactions.jsonl` 里有配对的 intent/fill；`us14-agent-trading.png` |
 | **US-16 下单面板对照参考图** | 深色 1440×1100 → 收起图表底部交易面板 → 打开右侧栏「订单」→ 面板拉到 590px → 建 paper 账户看现货 → 切市价 / 条件委托 / 止盈止损 → 用 host 路由建一个没有 Key 的永续账户并选中 → 看保证金/杠杆胶囊 → 打开「调整杠杆」→ +2 → 确认 → 切平仓 | 现货有 Spot 胶囊、买入/卖出、限价/市价/条件委托、可用、价格/数量卡、菱形刻度滑杆、GTC、双动作按钮、强平/保证金/可开与手续费；永续多出全仓/20x 与开仓/平仓，动作按钮变开多/开空（平仓后是平多/平空）；杠杆弹层从 20x 改到 22x 并写回账户；没有 Key 的永续账户读余额失败时落在「可用」那一行的可重试说明里，不挡表单；`impl-spot-limit.png`、`impl-spot-market.png`、`impl-advanced-menu.png`、`impl-spot-tpsl.png`、`impl-perp-limit.png`、`impl-perp-leverage.png`、`impl-perp-leverage-22x.png`、`impl-perp-close.png` |
 
+**US-14 需要「一个 agent」**（[`14-agent-led-trading.spec.ts`](./14-agent-led-trading.spec.ts)），
+默认跳过。两种跑法：
+
+```bash
+# 脚本化模型：不需要任何凭据，CI 也能跑（只替换模型那一层，agent loop / 工具 / 订单门都是真的）
+DSH_E2E_SCRIPTED_MODEL=1 \
+  DSH_E2E_PATH=e2e/trading/14-agent-led-trading.spec.ts pnpm run e2e:run
+
+# 真实模型：验证的是「模型会不会照着 playbook 做」，需要凭据
+DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
+  DSH_E2E_PATH=e2e/trading/14-agent-led-trading.spec.ts pnpm run e2e:run
+```
+
+它不点设置、不点向导、不点下单抽屉：所有状态都由 agent 用 `invest_action` 造出来，
+用例只断言「面板开了」与「文件真的落盘了」。脚本化模型在
+[`../scripted-model.mjs`](../scripted-model.mjs)，故事与逐轮进度见
+[`14-agent-led-trading.story.md`](./14-agent-led-trading.story.md)。
+
 US-5 的文件编号是 `00`：它要求临时工作区还是空的（没有前序故事创建的账户）。
+
+US-15 需要一把真实 Binance Key（探针要签名）；没有 `DSH_E2E_BINANCE_KEY_FILE`
+时整条跳过。本地用本机凭据跑：
+
+```bash
+DSH_E2E_BINANCE_KEY_FILE=$PWD/.dsh-invest/credentials.json \
+  DSH_E2E_PATH=e2e/trading/15-exchange-key.spec.ts pnpm run e2e:run
+```
 
 每个故事用唯一 id（`unique()` 带时间戳后缀），互不依赖执行顺序；Playwright
 `workers: 1` 因为 DSH 是单进程、单工作区，故事顺序共享同一份 profile/布局。

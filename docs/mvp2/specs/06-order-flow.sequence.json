@@ -14,7 +14,7 @@
     { "id": "gate", "type": "security", "label": "订单门", "sublabel": "风控 / 幂等" },
     { "id": "approval", "type": "security", "label": "人类审批", "sublabel": "ctx.approval" },
     { "id": "journal", "type": "database", "label": "Journal", "sublabel": "append + fsync" },
-    { "id": "exec", "type": "cloud", "label": "执行器插件", "sublabel": "paper / HL / Binance" },
+    { "id": "exec", "type": "cloud", "label": "执行器", "sublabel": "paper / binance" },
     { "id": "venue", "type": "external", "label": "交易所", "sublabel": "testnet / live" },
     { "id": "bus", "type": "messagebus", "label": "账本 + 总线", "sublabel": "fill → position" }
   ],

@@ -93,6 +93,66 @@ describe('createVenues', () => {
     expect(request.url.startsWith('https://mirror.test/api/v3/klines?')).toBe(true);
   });
 
+  it('交易所 Key 派生的源是独立 venue,请求走自己的 origin', () => {
+    const settings = normalizeSettings({
+      exchanges: [{
+        id: 'binance-live-test1',
+        exchange: 'binance',
+        mode: 'live',
+        label: 'test',
+        createdAt: 1,
+        updatedAt: 1,
+        proxy: { mode: 'global', url: '' },
+        capabilities: [],
+        accountIds: [],
+        sourceIds: ['binance_spot_test1', 'binance_perp_test1'],
+      }],
+      exchangeSources: [
+        {
+          id: 'binance_spot_test1', label: 'spot', baseUrl: 'https://spot.mirror.test', enabled: true,
+          proxy: { mode: 'global', url: '' }, connectionId: 'binance-live-test1', market: 'spot',
+        },
+        {
+          id: 'binance_perp_test1', label: 'perp', baseUrl: 'https://fapi.mirror.test', enabled: true,
+          proxy: { mode: 'global', url: '' }, connectionId: 'binance-live-test1', market: 'perp',
+        },
+      ],
+    });
+    const spot = createVenues(settings).find((venue) => venue.id === 'binance_spot_test1')!;
+    const perp = createVenues(settings).find((venue) => venue.id === 'binance_perp_test1')!;
+    expect(spot.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 }).url)
+      .toMatch(/^https:\/\/spot\.mirror\.test\/api\/v3\/klines\?/);
+    expect(perp.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 }).url)
+      .toMatch(/^https:\/\/fapi\.mirror\.test\/fapi\/v1\/klines\?/);
+    expect(perp.maxLimit).toBe(1500);
+  });
+
+  it('插件交易所的 venue 工厂接管派生源;缺省工厂不认非 Binance 源', () => {
+    const settings = normalizeSettings({
+      exchanges: [{
+        id: 'okx-live-a1', exchangeId: 'okx', mode: 'live', label: 'OKX', createdAt: 1, updatedAt: 1,
+        proxy: { mode: 'global', url: '' }, capabilities: [], accountIds: [], sourceIds: ['okx_spot_x'],
+      }],
+      exchangeSources: [{
+        id: 'okx_spot_x', label: 'spot', baseUrl: 'https://okx.test', enabled: true,
+        proxy: { mode: 'global', url: '' }, connectionId: 'okx-live-a1', exchangeId: 'okx', market: 'spot',
+      }],
+    });
+    expect(createVenues(settings).find((venue) => venue.id === 'okx_spot_x')).toBeUndefined();
+    const venue = createVenues(settings, [], (source) => source.exchangeId === 'okx'
+      ? {
+        id: source.id,
+        provider: 'generic',
+        timeframes: ['60'],
+        maxLimit: 100,
+        notCoveredStatus: [400],
+        request: () => ({ url: source.baseUrl }),
+        parse: () => [],
+      }
+      : undefined).find((item) => item.id === 'okx_spot_x');
+    expect(venue?.request({ ticker: 'BTC', timeframe: '60', from: 1, to: 2, limit: 10 }).url).toBe('https://okx.test');
+  });
+
   it('禁用的内置源不出现(关掉之后路由上也没有它)', () => {
     const settings = settingsWith({
       builtins: [{ id: 'coinbase', enabled: false }],

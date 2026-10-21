@@ -135,7 +135,7 @@ afterEach(() => {
 });
 
 describe('结构与打开', () => {
-  it('role=dialog + aria-modal,六个 tab,焦点在第一个控件上', async () => {
+  it('role=dialog + aria-modal,七个 tab,焦点在第一个控件上', async () => {
     const { view } = render();
     const dialog = q('[role="dialog"]');
     expect(dialog.getAttribute('aria-modal')).toBe('true');
@@ -146,6 +146,7 @@ describe('结构与打开', () => {
         DICT_ZH['prefs.tab.replay'],
         DICT_ZH['prefs.tab.proxy'],
         DICT_ZH['prefs.tab.data'],
+        DICT_ZH['prefs.tab.exchange'],
         DICT_ZH['prefs.tab.trading'],
         DICT_ZH['prefs.tab.about'],
       ]);

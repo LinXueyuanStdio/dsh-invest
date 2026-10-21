@@ -652,8 +652,10 @@ describe('TradingAccounts', () => {
     const cases: Array<[Awaited<ReturnType<TradingApi['testAccount']>>, string]> = [
       [{ ok: false, message: 'bad key' }, 'bad key'],
       [{ ok: false, code: 'E_KEY' }, 'E_KEY'],
-      [{ ok: false }, 'probe failed'],
-      [{ ok: true }, 'Connection is not ready: unknown'],
+      // 没有 message / code 时给一句人话，不再回显内部字符串。
+      [{ ok: false }, 'Connection test failed.'],
+      // 探测成功但没有 state：按「连上了」处理，不再报「not ready: unknown」。
+      [{ ok: true }, 'Connected.'],
     ];
     for (const [result, expected] of cases) {
       const { api } = fakeApi({ accounts: [account()] });
@@ -665,6 +667,42 @@ describe('TradingAccounts', () => {
       expect(view.text()).toContain(expected);
       view.unmount();
     }
+  });
+
+  test('测试连接：按钮转圈，结论落在这一行；只读是警告而不是失败', async () => {
+    const { api } = fakeApi({ accounts: [account({ id: 'b1', label: 'Binance', executorId: 'binance', mode: 'live' })] });
+    let resolve: (value: { ok: boolean; state?: string }) => void = () => {};
+    api.testAccount = () => new Promise((done) => { resolve = done; });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    const button = view.query('[data-testid="account-test-b1"]') as HTMLButtonElement;
+    await flush(() => { button.click(); });
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain(t('trading.account.testing'));
+    expect(view.query('[data-testid="account-test-note-b1"]')).toBeNull();
+    resolve({ ok: true, state: 'read-only' });
+    await flush(() => {});
+    const note = view.query('[data-testid="account-test-note-b1"]') as HTMLElement;
+    expect(note.textContent).toBe(t('trading.account.testWarn.readOnly'));
+    expect(note.className).toContain('is-warn');
+    // 页面上不再出现「连接未就绪」：这不是失败。
+    expect(view.text()).not.toContain('not ready');
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain(t('trading.account.test'));
+    view.unmount();
+  });
+
+  test('测试连接失败也落在这一行，而不是整页横幅', async () => {
+    const { api } = fakeApi({ accounts: [account({ id: 'b1', label: 'Binance', executorId: 'binance', mode: 'live' })] });
+    api.testAccount = async () => ({ ok: false, message: 'bad key' });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await click(view, t('trading.account.test'));
+    await flush(() => {});
+    const note = view.query('[data-testid="account-test-note-b1"]') as HTMLElement;
+    expect(note.textContent).toBe('bad key');
+    expect(note.className).toContain('is-error');
+    view.unmount();
   });
 
   test('folds a non-Error probe throw into a message', async () => {

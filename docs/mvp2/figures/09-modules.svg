@@ -1041,8 +1041,8 @@
         <path data-edge-from="pine" data-edge-to="core" data-edge-label="investEngines" data-edge-key="2" data-edge-id="pine-core" data-composition-points="360,150;360,190;450,190;450,260" d="M 360 150 L 360 182 Q 360 190 368 190 L 442 190 Q 450 190 450 198 L 450 260" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="backtest" data-edge-to="core" data-edge-label="investBacktest" data-edge-key="3" data-edge-id="backtest-core" data-composition-points="625,150;625,200;450,200;450,260" d="M 625 150 L 625 192 Q 625 200 617 200 L 458 200 Q 450 200 450 208 L 450 260" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="ai" data-edge-to="backtest" data-edge-label="type-only" data-edge-key="4" data-edge-id="ai-backtest" data-composition-points="800,110;730,110" d="M 800 110 L 730 110" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="hyperliquid" data-edge-to="core" data-edge-label="行情 + 执行" data-edge-key="5" data-edge-id="hyperliquid-core" data-composition-points="200,500;200,470;240,470;240,330;330,330;330,330" d="M 200 500 L 200 478 Q 200 470 208 470 L 232 470 Q 240 470 240 462 L 240 338 Q 240 330 248 330 L 330 330 L 330 330" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="binance" data-edge-to="core" data-edge-label="行情 + 执行" data-edge-key="6" data-edge-id="binance-core" data-composition-points="495,500;495,450;450,450;450,400" d="M 495 500 L 495 458 Q 495 450 487 450 L 458 450 Q 450 450 450 442 L 450 400" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="hyperliquid" data-edge-to="core" data-edge-label="行情" data-edge-key="5" data-edge-id="hyperliquid-core" data-composition-points="200,500;200,470;240,470;240,330;330,330;330,330" d="M 200 500 L 200 478 Q 200 470 208 470 L 232 470 Q 240 470 240 462 L 240 338 Q 240 330 248 330 L 330 330 L 330 330" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="binance" data-edge-to="core" data-edge-label="行情" data-edge-key="6" data-edge-id="binance-core" data-composition-points="495,500;495,450;450,450;450,400" d="M 495 500 L 495 458 Q 495 450 487 450 L 458 450 Q 450 450 450 442 L 450 400" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
 
         <!-- Components -->
         <g id="node-dsh" data-node-id="dsh" data-node-label="DSH 宿主" tabindex="0" role="button" aria-label="聚焦DSH 宿主，agents · credentials · webServer, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="agents · credentials · webServer" data-node-context="架构组件">
@@ -1117,26 +1117,26 @@
         <text data-detail="context" x="900" y="124" class="t-muted" font-size="9" text-anchor="middle">第二级 · 只 import type</text>
         </g>
 
-        <g id="node-hyperliquid" data-node-id="hyperliquid" data-node-label="dsh-invest-hyperliquid" tabindex="0" role="button" aria-label="聚焦dsh-invest-hyperliquid，MIT · 行情 + 执行, Host 进程 · 插件可注册到核心服务" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="MIT · 行情 + 执行" data-node-context="Host 进程 · 插件可注册到核心服务">
-          <title>dsh-invest-hyperliquid · MIT · 行情 + 执行 · Host 进程 · 插件可注册到核心服务</title>
+        <g id="node-hyperliquid" data-node-id="hyperliquid" data-node-label="dsh-invest-hyperliquid" tabindex="0" role="button" aria-label="聚焦dsh-invest-hyperliquid，MIT · 行情（无执行器）, Host 进程 · 插件可注册到核心服务" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="MIT · 行情（无执行器）" data-node-context="Host 进程 · 插件可注册到核心服务">
+          <title>dsh-invest-hyperliquid · MIT · 行情（无执行器） · Host 进程 · 插件可注册到核心服务</title>
           <rect x="100" y="500" width="200" height="80" rx="6" class="c-mask"/>
           <rect x="100" y="500" width="200" height="80" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(106 506) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="200" y="538" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">dsh-invest-hyperliquid</text>
-        <text data-detail="context" x="200" y="554" class="t-muted" font-size="9" text-anchor="middle">MIT · 行情 + 执行</text>
+        <text data-detail="context" x="200" y="554" class="t-muted" font-size="9" text-anchor="middle">MIT · 行情（无执行器）</text>
         </g>
 
-        <g id="node-binance" data-node-id="binance" data-node-label="dsh-invest-binance" tabindex="0" role="button" aria-label="聚焦dsh-invest-binance，MIT · 现货 / 永续 · 行情 + 执行, Host 进程 · 插件可注册到核心服务" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="MIT · 现货 / 永续 · 行情 + 执行" data-node-context="Host 进程 · 插件可注册到核心服务">
-          <title>dsh-invest-binance · MIT · 现货 / 永续 · 行情 + 执行 · Host 进程 · 插件可注册到核心服务</title>
+        <g id="node-binance" data-node-id="binance" data-node-label="dsh-invest-binance" tabindex="0" role="button" aria-label="聚焦dsh-invest-binance，MIT · 现货 / 永续 · 行情, Host 进程 · 插件可注册到核心服务" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="MIT · 现货 / 永续 · 行情" data-node-context="Host 进程 · 插件可注册到核心服务">
+          <title>dsh-invest-binance · MIT · 现货 / 永续 · 行情 · Host 进程 · 插件可注册到核心服务</title>
           <rect x="380" y="500" width="230" height="80" rx="6" class="c-mask"/>
           <rect x="380" y="500" width="230" height="80" rx="6" class="c-cloud" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(386 506) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="495" y="538" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">dsh-invest-binance</text>
-        <text data-detail="context" x="495" y="554" class="t-muted" font-size="9" text-anchor="middle">MIT · 现货 / 永续 · 行情 + 执行</text>
+        <text data-detail="context" x="495" y="554" class="t-muted" font-size="9" text-anchor="middle">MIT · 现货 / 永续 · 行情</text>
         </g>
 
         <!-- Connection labels -->
@@ -1160,13 +1160,13 @@
           <rect x="773.4" y="150" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
           <text x="800" y="160" class="t-messagebus" font-size="8" text-anchor="middle">type-only</text>
         </g>
-        <g data-detail="context" data-edge-from="hyperliquid" data-edge-to="core" data-edge-label="行情 + 执行" data-edge-key="5" data-edge-id="hyperliquid-core">
+        <g data-detail="context" data-edge-from="hyperliquid" data-edge-to="core" data-edge-label="行情" data-edge-key="5" data-edge-id="hyperliquid-core">
           <rect x="188.6" y="450" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="220" y="460" class="t-muted" font-size="8" text-anchor="middle">行情 + 执行</text>
+          <text x="220" y="460" class="t-muted" font-size="8" text-anchor="middle">行情</text>
         </g>
-        <g data-detail="context" data-edge-from="binance" data-edge-to="core" data-edge-label="行情 + 执行" data-edge-key="6" data-edge-id="binance-core">
+        <g data-detail="context" data-edge-from="binance" data-edge-to="core" data-edge-label="行情" data-edge-key="6" data-edge-id="binance-core">
           <rect x="441.1" y="430" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="472.5" y="440" class="t-muted" font-size="8" text-anchor="middle">行情 + 执行</text>
+          <text x="472.5" y="440" class="t-muted" font-size="8" text-anchor="middle">行情</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->

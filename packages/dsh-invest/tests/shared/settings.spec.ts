@@ -17,8 +17,12 @@ import {
   SETTINGS_SCHEMA_VERSION,
   hostProviderLabel,
   isCustomProviderId,
+  isExchangeSource,
   isHttpUrl,
   normalizeSettings,
+  hostProviderOf,
+  providerProxyOf,
+  exchangeSourcesOf,
 } from '../../src/shared/settings.ts';
 
 describe('出厂设置', () => {
@@ -274,5 +278,91 @@ describe('general / replay', () => {
   it('旧文件的 general.replayIntervalMs 迁到 replay', () => {
     expect(normalizeSettings({ general: { replayIntervalMs: 2000, compact: true } }).replay.intervalMs)
       .toBe(2000);
+  });
+});
+
+describe('交易所 Key 派生的数据源', () => {
+  const connection = {
+    id: 'binance-live-abc123',
+    exchange: 'binance',
+    mode: 'live',
+    label: '主账户',
+    createdAt: 1,
+    updatedAt: 2,
+    apiKeyHint: '5678',
+    proxy: { mode: 'custom', url: 'http://127.0.0.1:7891' },
+    capabilities: [
+      { id: 'spot-data', available: true, state: 'connected' },
+      { id: 'futures-account', available: false, state: 'unauthorized', message: 'no permission' },
+      { id: 'Bad Id', available: true },
+    ],
+    accountIds: ['binance-live-abc123-spot'],
+    sourceIds: ['binance_spot_liveliveabc123'],
+  };
+
+  it('合法连接与派生源原样保留(能力 id 收敛)', () => {
+    const settings = normalizeSettings({
+      exchanges: [connection],
+      exchangeSources: [{
+        id: 'binance_spot_liveliveabc123',
+        label: '主账户 · Spot',
+        baseUrl: 'https://data-api.binance.vision',
+        enabled: true,
+        proxy: { mode: 'global', url: '' },
+        connectionId: connection.id,
+        market: 'spot',
+      }],
+    });
+    expect(settings.exchanges).toHaveLength(1);
+    expect(settings.exchanges[0]!.capabilities.map((capability) => capability.id))
+      .toEqual(['spot-data', 'futures-account']);
+    expect(settings.exchangeSources).toHaveLength(1);
+    expect(isExchangeSource(settings, 'binance_spot_liveliveabc123')).toBe(true);
+    expect(exchangeSourcesOf(settings, connection.id)).toHaveLength(1);
+    expect(hostProviderOf(settings, 'binance_spot_liveliveabc123')?.id)
+      .toBe('binance_spot_liveliveabc123');
+  });
+
+  it('旧档案里的 degraded 能力状态并回 connected,而不是丢掉这条连接', () => {
+    // 曾经把「Key 还能提现」记成 degraded。它既不是降级,也不该让读档失败。
+    const settings = normalizeSettings({
+      exchanges: [{
+        ...connection,
+        capabilities: [{ id: 'spot-account', available: true, state: 'degraded' }],
+      }],
+    });
+    expect(settings.exchanges).toHaveLength(1);
+    expect(settings.exchanges[0]!.capabilities[0]).toMatchObject({ id: 'spot-account', state: 'connected' });
+  });
+
+  it('孤儿源 / 带连字符的源 id / 未知连接一律丢弃', () => {
+    const settings = normalizeSettings({
+      exchanges: [connection],
+      exchangeSources: [
+        { id: 'binance-spot-x', connectionId: connection.id, market: 'spot', baseUrl: 'https://x.test' },
+        { id: 'binance_spot_orphan', connectionId: 'missing', market: 'spot', baseUrl: 'https://x.test' },
+        { id: 'binance_spot_liveliveabc123', connectionId: connection.id, market: 'perp', baseUrl: 'https://x.test' },
+      ],
+    });
+    expect(settings.exchangeSources).toHaveLength(1);
+    expect(settings.exchangeSources[0]!.market).toBe('perp');
+  });
+
+  it('当前源可以指向派生源;标的用它的 id 作 provider 段', () => {
+    const settings = normalizeSettings({
+      activeProvider: 'binance_spot_liveliveabc123',
+      exchanges: [connection],
+      exchangeSources: [{
+        id: 'binance_spot_liveliveabc123',
+        connectionId: connection.id,
+        market: 'spot',
+        baseUrl: 'https://data-api.binance.vision',
+        enabled: true,
+      }],
+    });
+    expect(settings.activeProvider).toBe('binance_spot_liveliveabc123');
+    expect(providerSymbol(settings.activeProvider)).toBe('BINANCE_SPOT_LIVELIVEABC123.HOST');
+    expect(providerProxyOf(settings, hostProviderOf(settings, 'binance_spot_liveliveabc123')!))
+      .toEqual(settings.proxy);
   });
 });

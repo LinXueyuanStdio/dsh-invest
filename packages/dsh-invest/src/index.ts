@@ -52,16 +52,18 @@ import type { CommitResult, DocumentStore, LoadResult } from './host/document/in
 import { createEngineRegistry } from './host/engines/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
-import { createInvestRuntime } from './host/settings/runtime.ts';
+import { createInvestRuntime, type InvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
+import { DIRECT_PREFIX } from './shared/settings.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerInvestSkill } from './host/skill.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
+import { createPricePoller } from './host/trading/price-poller.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
@@ -69,6 +71,12 @@ import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, type ExecutorRegistry } from './host/trading/executors.ts';
 import { createBinanceExecutor } from './host/trading/binance.ts';
 import { createBinanceFuturesExecutor } from './host/trading/binance-futures.ts';
+import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
+import { createExchangeRegistry, type InvestExchanges } from './host/trading/exchange-registry.ts';
+import { createBinanceExchange } from './host/trading/binance-exchange.ts';
+import type { BinanceFetch } from './host/trading/binance-rest.ts';
+import type { TradingAccount } from './shared/trading/index.ts';
+import { createEgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
@@ -77,7 +85,8 @@ import { createWatchlistStore } from './host/watchlist/store.ts';
 import type { SettingsStore } from './host/settings/store.ts';
 import type { UpdateCheckResult } from './shared/about.ts';
 import { BUILD_STAMP, PLUGIN_VERSION } from './shared/about.ts';
-import type { InvestSettings } from './shared/settings.ts';
+import { isHttpUrl, providerProxyOf, type InvestSettings, type ProxySettings } from './shared/settings.ts';
+import { testProxyConnection } from './host/feed/egress.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import {
   createWorkspaceResolver,
@@ -136,6 +145,27 @@ export type {
 export type { FeedBar } from './host/feed/index.ts';
 export type { Venue, VenueInit, VenueQuery } from './host/feed/venues.ts';
 export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
+export type {
+  ExchangeDescriptor,
+  ExchangeCapabilityDescriptor,
+  ExchangeCredentialField,
+  ExchangeSymbolHint,
+} from './shared/exchanges.ts';
+export type {
+  ExchangeCapabilitySettings,
+  ExchangeConnectionSettings,
+  ExchangeSourceSettings,
+} from './shared/settings.ts';
+export type {
+  ExchangeAccountSpec,
+  ExchangeAdapter,
+  ExchangeCardsInput,
+  ExchangeProbeCapability,
+  ExchangeProbeInput,
+  ExchangeProbeResult,
+  ExchangeSourceSpec,
+  InvestExchanges,
+} from './host/trading/exchange-registry.ts';
 
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade)。 */
@@ -382,6 +412,11 @@ export interface InvestHandlerExtras {
    * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Strategy/Run/订单都走它。
    */
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
+  /**
+   * 交易所 Key 服务。缺席时 `/trading/exchanges*` 回 503 —— 账户/数据源卡由它
+   * 派生,不能在没有它的部署里假装成功。
+   */
+  exchanges?: (hints: WorkspaceHints) => ExchangeService | Promise<ExchangeService>;
   /**
    * 自选 host 服务。缺席时 `/watchlist` 回 503(而不是 404):「这个部署没接
    * 自选存储」与「没这条路由」是两件事。
@@ -903,6 +938,47 @@ async function writeSettings(
 }
 
 /**
+ * POST /settings/proxy-test。
+ *
+ * 只测**请求体里那一份**代理草稿,不读也不写 settings.json:用户还没保存就点
+ * 「测试」是正常动作,先落盘再测会让一次失败的测试改掉他的配置。
+ */
+async function testSettingsProxy(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+): Promise<void> {
+  const body = await readBody(req);
+  if (body.status === 'too-large') {
+    sendJson(res, 413, { code: 'payload-too-large', message: '请求体超过 1 MB。' });
+    req.destroy?.();
+    return;
+  }
+  if (body.status === 'unreadable') {
+    sendJson(res, 400, { code: 'bad-args', message: '请求体读不出来。' });
+    return;
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body.text);
+  } catch {
+    sendJson(res, 400, { code: 'bad-args', message: '请求体不是合法 JSON。' });
+    return;
+  }
+  const raw = typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+    ? payload as Record<string, unknown>
+    : {};
+  const url = typeof raw['url'] === 'string' ? raw['url'].trim() : '';
+  const enabled = raw['enabled'] !== false;
+  if (!isHttpUrl(url)) {
+    sendJson(res, 400, { code: 'bad-args', message: '代理地址必须是 http(s) URL。' });
+    return;
+  }
+  const proxy: ProxySettings = { enabled, url };
+  const result = await testProxyConnection(proxy, { warn: (message) => console.warn(message) });
+  sendJson(res, 200, result);
+}
+
+/**
  * 发一条错误响应,信封**按路径**选。
  *
  * `/chart` 用扁平 `{ code, message }`(与它的 200/409 是同一套);health/stages 保持
@@ -1017,7 +1093,11 @@ export function createInvestHandler(
         return;
       }
       const runtime = await extras.trading(sessionHintOf(req));
-      await handleTradingRoute(req, res, route, runtime, { backtestEngines: extras?.backtestEngines });
+      const exchanges = extras.exchanges === undefined ? undefined : await extras.exchanges(sessionHintOf(req));
+      await handleTradingRoute(req, res, route, runtime, {
+        backtestEngines: extras?.backtestEngines,
+        ...(exchanges === undefined ? {} : { exchanges }),
+      });
       return;
     }
     /*
@@ -1094,6 +1174,13 @@ export function createInvestHandler(
       if (method === 'PUT') return writeSettings(req, res, extras);
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
+    }
+    if (route === '/settings/proxy-test') {
+      if (method !== 'POST') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      return testSettingsProxy(req, res);
     }
     if (route === '/sources') {
       if (method !== 'GET' && method !== 'HEAD') {
@@ -1204,6 +1291,23 @@ function provideRiskRules(ctx: HostCtx, registry: RiskRuleRegistry): void {
     ctx.provide('investRiskRules', registry);
   } catch (error) {
     console.warn(`[dsh-invest] investRiskRules 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
+ * 把交易所适配器注册表作为 `investExchanges` 服务提供出去。
+ * @param ctx - 宿主上下文。
+ * @param registry - 交易所注册表。
+ */
+function provideExchanges(ctx: HostCtx, registry: InvestExchanges): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investExchanges 未提供(插件交易所无法注册)。');
+    return;
+  }
+  try {
+    ctx.provide('investExchanges', registry);
+  } catch (error) {
+    console.warn(`[dsh-invest] investExchanges 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -1393,6 +1497,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const tradingExecutors: ExecutorRegistry = createExecutorRegistry();
   tradingExecutors.register(createBinanceExecutor());
   tradingExecutors.register(createBinanceFuturesExecutor());
+  /** 交易所适配器:核心只内置 Binance,其余由插件 `ctx.investExchanges` 注册。 */
+  const exchangeRegistry = createExchangeRegistry();
+  exchangeRegistry.register(createBinanceExchange());
   let wakeupSink: WakeupSink | undefined;
   let approvalBroker: ApprovalBroker | undefined;
   let userQuestions: unknown;
@@ -1436,15 +1543,112 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   } catch (error) {
     console.warn(`[dsh-invest] skills 接线失败(交易 playbook 未注册):${describeError(error)}`);
   }
+  /*
+   * 按工作区建核心执行器。
+   *
+   * 代理是**用户随时会改的设置**,而执行器是按工作区常驻的:出站面必须在每次
+   * 请求时按「该工作区当前设置 + 该账户所属连接」重新解析。把 fetch 在构造时
+   * 定死,表现就是「改完代理 probe 还是失败」。
+   *
+   * 插件执行器仍在全局表里;这张按工作区的表用 fallback 挂上去,所以插件后注册
+   * 也看得见。
+   */
+  const egressForRoot = async (root: string): Promise<import('./host/feed/egress.ts').EgressFetch> => {
+    const settings = await (await runtime.settings({ cwd: root })).read();
+    return createEgressFetch(settings.proxy, { warn: (message) => console.warn(message) });
+  };
+  const binanceFetchForRoot = (root: string) => async (account: TradingAccount): Promise<BinanceFetch> => {
+    const settings = await (await runtime.settings({ cwd: root })).read();
+    const connection = account.connectionId === undefined
+      ? undefined
+      : settings.exchanges.find((item) => item.id === account.connectionId);
+    const proxy = connection === undefined ? settings.proxy : providerProxyOf(settings, connection);
+    const egress = createEgressFetch(proxy, { warn: (message) => console.warn(message) });
+    return async (url, init) => {
+      const response = await egress(url, init);
+      return { ok: response.ok, status: response.status, json: () => response.json() };
+    };
+  };
+  const executorsForRoot = (root: string): ExecutorRegistry => {
+    const registry = createExecutorRegistry({ fallback: tradingExecutors });
+    const fetchOf = binanceFetchForRoot(root);
+    registry.register(createBinanceExecutor({ fetchOf }));
+    registry.register(createBinanceFuturesExecutor({ fetchOf }));
+    return registry;
+  };
+  /*
+   * 设置/行情运行时在下面才创建，而价格轮询在拿到 Run 之后才需要它：用 getter
+   * 持有，轮询真正 tick 时它一定已经就绪。
+   */
+  let settingsRuntime: InvestRuntime | undefined;
+  /** workspace 根 → 停止函数。插件卸载时统一停表。 */
+  const pricePollerStops = new Map<string, () => void>();
+
+  /** `direct:binance` → `binance`；空串表示没有可用的行情源。 */
+  const venueOfActive = (activeProvider: string): string | undefined => {
+    const id = activeProvider.startsWith(DIRECT_PREFIX) ? activeProvider.slice(DIRECT_PREFIX.length) : activeProvider;
+    return id.trim() === '' ? undefined : id.trim();
+  };
+
   const tradingRuntimeFor = (root: string): TradingRuntime => {
     const path = join(root, '.dsh-invest');
     let runtime = tradingRuntimes.get(path);
     if (runtime === undefined) {
-      runtime = createTradingRuntime({ root: path, wakeup: () => wakeupSink, executors: tradingExecutors, riskRules });
+      runtime = createTradingRuntime({
+        root: path,
+        wakeup: () => wakeupSink,
+        executors: executorsForRoot(root),
+        riskRules,
+        egress: () => egressForRoot(root),
+      });
       tradingRuntimes.set(path, runtime);
+      // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。
+      const created = runtime;
+      /*
+       * 行情喂给运行中的 Run：没有它，marks 永远停在成交价，Run 详情页的权益/盈亏
+       * 就不会动。失败只警告，不影响交易本身。
+       */
+      const poller = createPricePoller({
+        runs: () => created.listRuns(),
+        positionsOf: (accountId) => created.accountPositions(accountId),
+        venue: async () => {
+          const settings = settingsRuntime;
+          if (settings === undefined) return undefined;
+          const current = await settings.read({ cwd: root });
+          return venueOfActive(current.activeProvider);
+        },
+        bars: async ({ venue, ticker, timeframe, limit }) => {
+          const settings = settingsRuntime;
+          if (settings === undefined) return [];
+          const feed = await settings.feed({ cwd: root });
+          const result = await feed.bars({ venue, ticker, timeframe, limit });
+          return result.bars;
+        },
+        observe: (input) => created.observePrice(input),
+        warn: (message) => console.warn(`[dsh-invest] ${message}`),
+      });
+      pricePollerStops.set(path, poller.start());
     }
     return runtime;
   };
+  /** 交易所 Key 服务按工作区缓存:它持有该工作区的 runtime 与设置存储。 */
+  const exchangeServices = new Map<string, ExchangeService>();
+  const exchangeServiceFor = (root: string): ExchangeService => {
+    const key = join(root, '.dsh-invest');
+    let service = exchangeServices.get(key);
+    if (service === undefined) {
+      service = createExchangeService({
+        runtime: tradingRuntimeFor(root),
+        settings: () => runtime.settings({ cwd: root }),
+        exchanges: exchangeRegistry,
+        warn: (message) => console.warn(message),
+      });
+      exchangeServices.set(key, service);
+    }
+    return service;
+  };
+  const exchangesFor = async (hints: WorkspaceHints): Promise<ExchangeService> =>
+    exchangeServiceFor(await resolveWorkspace.resolve(hints));
   /* v8 ignore start -- 真实 webServer 路由的接线；单测的 createInvestHandler 用替身 trading，e2e 覆盖这条。 */
   const tradingFor = async (hints: WorkspaceHints): Promise<TradingRuntime> => {
     const root = await resolveWorkspace.resolve({
@@ -1461,6 +1665,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   riskRules.register(createHumanApprovalRule());
   provideRiskRules(ctx, riskRules);
   provideExecutors(ctx, tradingExecutors);
+  provideExchanges(ctx, exchangeRegistry);
   ctx.effect(() => registerTradingActions(hostActions, async (context) => {
     const root = await resolveWorkspace.resolve({
       ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
@@ -1529,8 +1734,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => console.warn(message),
     // 插件 venue 是注册表的活视图:每次造 feed 时现读,注册表版本进缓存签名。
     pluginVenues: () => sourceRegistry.venues(),
-    venueSignature: () => sourceRegistry.signature(),
+    // 交易所派生源由适配器折成 venue;适配器增删也要让 feed 缓存失效。
+    exchangeVenueFor: (source) => exchangeRegistry.venueFor(source),
+    venueSignature: () => `${sourceRegistry.signature()}:${exchangeRegistry.signature()}`,
   });
+  settingsRuntime = runtime;
   /*
    * 设置也是动作面的一部分:用户没配数据源时，agent 要能**看见**缺什么、并把
    * 补好的那几项写进 settings.json —— 否则「引导用户填写」只能停在嘴上。
@@ -1652,6 +1860,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           feed: (hints) => runtime.feed(hints),
           settings: (hints) => runtime.settings(hints),
           trading: tradingFor,
+          exchanges: exchangesFor,
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
           watchlist,
@@ -1762,6 +1971,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   // 租约最后释放(清理循环倒序,所以 unshift 让它最后一个跑):先撤路由/工具,
   // 再断开客户端并结算在途请求。
   disposers.unshift(() => channelLease.release());
+  // 轮询是 apply 里唯一自己跑起来的计时器:跟着同一份清理链停表,别让它卸下后还打上游。
+  disposers.push(() => {
+    for (const stop of pricePollerStops.values()) stop();
+    pricePollerStops.clear();
+  });
   ctx.effect(() => () => {
     for (const dispose of disposers.reverse()) {
       try {

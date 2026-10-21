@@ -131,7 +131,7 @@ describe('risk chain', () => {
   it('hard preconditions deny before any policy', async () => {
     await expect(run([allow], input({ status: 'paused' }))).resolves.toMatchObject({ decision: 'deny', code: 'run-not-running' });
     await expect(run([allow], input({ killSwitch: true }))).resolves.toMatchObject({ decision: 'deny', code: 'kill-switch' });
-    await expect(run([allow], input({ state: 'degraded' }))).resolves.toMatchObject({ decision: 'deny', code: 'account-unavailable' });
+    await expect(run([allow], input({ state: 'unauthorized' }))).resolves.toMatchObject({ decision: 'deny', code: 'account-unavailable' });
   });
 
   it('passes ask through for the order gate to require human approval', async () => {

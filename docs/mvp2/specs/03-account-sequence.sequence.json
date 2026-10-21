@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "添加一个交易账户：测试连接、落盘、切换 active",
+    "title": "添加一个交易账户：测试连接与落盘",
     "locale": "zh-CN",
     "quality_profile": "showcase",
     "column_fit": "spread",
@@ -33,8 +33,8 @@
     {
       "id": "exec",
       "type": "cloud",
-      "label": "执行器插件",
-      "sublabel": "paper / HL / Binance"
+      "label": "执行器",
+      "sublabel": "paper / binance"
     },
     {
       "id": "creds",
@@ -74,7 +74,7 @@
     {
       "from": 836,
       "to": 1000,
-      "label": "切换 active"
+      "label": "保存后回读"
     }
   ],
   "messages": [
@@ -187,13 +187,13 @@
       "from": "human",
       "to": "settings",
       "y": 852,
-      "label": "切换 active"
+      "label": "再次打开设置"
     },
     {
       "from": "settings",
       "to": "accounts",
       "y": 894,
-      "label": "PUT activeAccountId"
+      "label": "GET accounts"
     },
     {
       "from": "accounts",
@@ -205,7 +205,7 @@
       "from": "accounts",
       "to": "settings",
       "y": 978,
-      "label": "active 已切换",
+      "label": "列表已更新",
       "variant": "return"
     }
   ],

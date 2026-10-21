@@ -23,7 +23,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
-import { Database, History, Info, Network, SlidersHorizontal, Wallet, X } from 'lucide-react';
+import { Bitcoin, Database, History, Info, Network, SlidersHorizontal, Wallet, X } from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import {
@@ -47,12 +47,16 @@ import {
   type BuiltinProviderSettings,
   type CustomProviderSettings,
   type DirectProviderSettings,
+  type ExchangeSourceSettings,
   type InvestSettings,
   type ProviderProxySettings,
 } from '../../shared/settings.ts';
+import { exchangeMarketKind } from '../../shared/exchanges.ts';
+import type { ProxyTestResult } from '../../host/feed/egress.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { TradingAccounts } from './trading-accounts.tsx';
+import { ExchangeConnections } from './exchange-connections.tsx';
 
 /** 三个 tab;顺序即渲染顺序。 */
 const TABS = [
@@ -60,6 +64,7 @@ const TABS = [
   { id: 'replay', label: 'prefs.tab.replay', Icon: History },
   { id: 'proxy', label: 'prefs.tab.proxy', Icon: Network },
   { id: 'data', label: 'prefs.tab.data', Icon: Database },
+  { id: 'exchange', label: 'prefs.tab.exchange', Icon: Bitcoin },
   { id: 'trading', label: 'prefs.tab.trading', Icon: Wallet },
   { id: 'about', label: 'prefs.tab.about', Icon: Info },
 ] as const;
@@ -105,6 +110,8 @@ export interface PreferencesDialogProps {
   ) => Promise<InvestSettings>;
   /** 检查更新;网络失败会 reject。 */
   readonly checkUpdate: () => Promise<UpdateCheckResult>;
+  /** 用尚未保存的代理草稿测一次出站;网络失败会 reject。 */
+  readonly testProxy?: (proxy: { readonly enabled: boolean; readonly url: string }) => Promise<ProxyTestResult>;
   /** 读取其他 DSH 插件注册的数据源。 */
   readonly loadSources: () => Promise<readonly PluginSourceInfo[]>;
   /** 交易运行时；没有时交易账户页只显示不可用。 */
@@ -130,6 +137,7 @@ export function PreferencesDialog({
   onClose,
   onSave,
   checkUpdate,
+  testProxy,
   loadSources,
   trading,
   initialTab,
@@ -141,6 +149,12 @@ export function PreferencesDialog({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
   const [update, setUpdate] = useState<UpdateState>({ kind: 'idle' });
+  const [proxyTest, setProxyTest] = useState<
+    | { readonly kind: 'idle' }
+    | { readonly kind: 'testing' }
+    | { readonly kind: 'done'; readonly result: ProxyTestResult }
+    | { readonly kind: 'failed'; readonly message: string }
+  >({ kind: 'idle' });
   const [add, setAdd] = useState<AddDraft>(EMPTY_ADD);
   const [addError, setAddError] = useState<string | undefined>(undefined);
   const [pluginSources, setPluginSources] = useState<readonly PluginSourceInfo[]>([]);
@@ -425,48 +439,122 @@ export function PreferencesDialog({
     </div>
   );
 
+  /**
+   * 用**草稿里的**代理测一次出站。
+   *
+   * 不先保存再测:用户点了「测试」却发现配置被写进磁盘、或者一次失败的测试把
+   * 原来的代理改掉了,都会让人不再相信这个按钮。
+   */
+  const runProxyTest = async (proxy: { enabled: boolean; url: string }): Promise<void> => {
+    if (testProxy === undefined) return;
+    if (!isHttpUrl(proxy.url.trim())) {
+      setProxyTest({ kind: 'failed', message: t('prefs.proxy.testInvalid') });
+      return;
+    }
+    setProxyTest({ kind: 'testing' });
+    try {
+      const result = await testProxy({ enabled: true, url: proxy.url.trim() });
+      setProxyTest({ kind: 'done', result });
+    } catch (failure) {
+      setProxyTest({ kind: 'failed', message: describeError(failure) });
+    }
+  };
+
   /** 代理页。 */
-  const proxyPanel = (current: InvestSettings): ReactElement => (
-    <div className="dsh-invest-dialog-panel">
-      {sectionHead(t('prefs.tab.proxy'), t('prefs.proxy.desc'))}
-      <div className="dsh-invest-dialog-card">
-        <label className="dsh-invest-dialog-toggle-row">
-          <span className="dsh-invest-dialog-toggle-copy">
-            <span className="dsh-invest-dialog-toggle-title">{t('prefs.proxy.enabled')}</span>
-            <span className="dsh-invest-dialog-toggle-desc">{t('prefs.proxy.enabledDesc')}</span>
-          </span>
-          <input
-            type="checkbox"
-            className="dsh-invest-dialog-switch"
-            checked={current.proxy.enabled}
-            onChange={(event) => {
-              const enabled = event.currentTarget.checked;
-              void autoSave({ ...current, proxy: { ...current.proxy, enabled } });
-            }}
-          />
-        </label>
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.proxy.url')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={current.proxy.url}
-            placeholder="http://127.0.0.1:7890"
-            spellCheck={false}
-            disabled={!current.proxy.enabled}
-            onChange={(event) => {
-              const url = event.currentTarget.value;
-              setDraft({ ...current, proxy: { ...current.proxy, url } });
-            }}
-          />
-        </label>
-        <p className="dsh-invest-dialog-hint">{t('prefs.proxy.hint')}</p>
+  const proxyPanel = (current: InvestSettings): ReactElement => {
+    /*
+     * 哪些源覆盖了全局代理。它把「代理页只管全局」这句解释变成一份可核对的清单:
+     * 用户不必逐个打开数据源卡才知道为什么某条请求没走代理。
+     */
+    const overrides = [
+      ...current.builtins.map((provider) => ({ label: provider.label, proxy: provider.proxy })),
+      ...current.custom.map((provider) => ({ label: provider.label, proxy: provider.proxy })),
+      ...current.exchangeSources.map((provider) => ({ label: provider.label, proxy: provider.proxy })),
+    ].filter((provider) => provider.proxy.mode !== 'global');
+    return (
+      <div className="dsh-invest-dialog-panel">
+        {sectionHead(t('prefs.tab.proxy'), t('prefs.proxy.desc'))}
+        <div className="dsh-invest-dialog-card">
+          <label className="dsh-invest-dialog-toggle-row">
+            <span className="dsh-invest-dialog-toggle-copy">
+              <span className="dsh-invest-dialog-toggle-title">{t('prefs.proxy.enabled')}</span>
+              <span className="dsh-invest-dialog-toggle-desc">{t('prefs.proxy.enabledDesc')}</span>
+            </span>
+            <input
+              type="checkbox"
+              className="dsh-invest-dialog-switch"
+              checked={current.proxy.enabled}
+              onChange={(event) => {
+                const enabled = event.currentTarget.checked;
+                void autoSave({ ...current, proxy: { ...current.proxy, enabled } });
+              }}
+            />
+          </label>
+          <label className="dsh-invest-dialog-field">
+            <span>{t('prefs.proxy.url')}</span>
+            <input
+              data-testid="proxy-url"
+              className="dsh-invest-dialog-input"
+              value={current.proxy.url}
+              placeholder="http://127.0.0.1:7890"
+              spellCheck={false}
+              onChange={(event) => {
+                const url = event.currentTarget.value;
+                setDraft({ ...current, proxy: { ...current.proxy, url } });
+                setProxyTest({ kind: 'idle' });
+              }}
+            />
+          </label>
+          <div className="dsh-invest-proxy-test-row">
+            <button
+              data-testid="proxy-test"
+              type="button"
+              className="dsh-invest-dialog-button"
+              disabled={testProxy === undefined || proxyTest.kind === 'testing' || current.proxy.url.trim() === ''}
+              onClick={() => { void runProxyTest({ enabled: current.proxy.enabled, url: current.proxy.url }); }}
+            >
+              {proxyTest.kind === 'testing' ? t('prefs.proxy.testing') : t('prefs.proxy.test')}
+            </button>
+            <span
+              className="dsh-invest-proxy-test-status"
+              data-kind={proxyTest.kind === 'done' ? (proxyTest.result.ok ? 'ok' : 'failed') : proxyTest.kind}
+            >
+              {proxyTest.kind === 'idle' ? t('prefs.proxy.testIdle') : null}
+              {proxyTest.kind === 'testing' ? t('prefs.proxy.testingHint') : null}
+              {proxyTest.kind === 'done' && proxyTest.result.ok
+                ? t('prefs.proxy.testOk', { ms: proxyTest.result.latencyMs, target: proxyTest.result.target })
+                : null}
+              {proxyTest.kind === 'done' && !proxyTest.result.ok
+                ? t('prefs.proxy.testFailed', { message: proxyTest.result.message ?? `HTTP ${proxyTest.result.status ?? '?'}` })
+                : null}
+              {proxyTest.kind === 'failed' ? t('prefs.proxy.testFailed', { message: proxyTest.message }) : null}
+            </span>
+          </div>
+          <p className="dsh-invest-dialog-hint">{t('prefs.proxy.hint')}</p>
+        </div>
+        <div className="dsh-invest-dialog-note-card">
+          <span className="dsh-invest-dialog-note-title">{t('prefs.proxy.scopeTitle')}</span>
+          <p className="dsh-invest-dialog-hint">{t('prefs.proxy.scope')}</p>
+          <p className="dsh-invest-dialog-hint">{t('prefs.proxy.socks')}</p>
+        </div>
+        {overrides.length === 0 ? null : (
+          <div className="dsh-invest-dialog-note-card">
+            <span className="dsh-invest-dialog-note-title">{t('prefs.proxy.overrideTitle')}</span>
+            <ul className="dsh-invest-proxy-overrides">
+              {overrides.map((provider) => (
+                <li key={provider.label}>
+                  <span>{provider.label}</span>
+                  <span className="dsh-invest-dialog-kind">
+                    {provider.proxy.mode === 'none' ? t('prefs.data.proxyNone') : `${t('prefs.data.proxyCustom')} · ${provider.proxy.url}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
-      <div className="dsh-invest-dialog-note-card">
-        <span className="dsh-invest-dialog-note-title">{t('prefs.proxy.scopeTitle')}</span>
-        <p className="dsh-invest-dialog-hint">{t('prefs.proxy.socks')}</p>
-      </div>
-    </div>
-  );
+    );
+  };
 
   /** 一个宿主源的代理选择:跟随全局 / 不使用 / 自定义。 */
   const proxyEditor = (
@@ -657,6 +745,93 @@ export function PreferencesDialog({
     </div>
   );
 
+  /**
+   * 交易所操作写回了设置:只合并 `exchanges` / `exchangeSources`,其余草稿保留。
+   *
+   * 整份替换会把用户在其它 tab 还没保存的改动冲掉 —— 而那正是「对话框」存在的
+   * 意义。这两项本来就是宿主权威,合并它们不会覆盖用户的本地编辑。
+   */
+  const applyExchangeCards = (cards: {
+    readonly exchanges: readonly import('../../shared/settings.ts').ExchangeConnectionSettings[];
+    readonly exchangeSources: readonly ExchangeSourceSettings[];
+  }): void => {
+    setDraft((current) => {
+      if (current === undefined) return current;
+      /*
+       * 只在新卡片出现/消失时修 `activeProvider`。新建一把 Key 不自动把图表切到
+       * 它的源:那是用户点「设为当前」的动作,静默切换会让人以为图自己变了。
+       */
+      const alive = new Set([
+        ...current.builtins.filter((provider) => provider.enabled).map((provider) => provider.id),
+        ...current.custom.filter((provider) => provider.enabled).map((provider) => provider.id),
+        ...current.direct.filter((provider) => provider.enabled).map((provider) => `${DIRECT_PREFIX}${provider.id}`),
+        ...cards.exchangeSources.map((source) => source.id),
+      ]);
+      const nextActive = alive.has(current.activeProvider)
+        ? current.activeProvider
+        : current.builtins.find((provider) => provider.enabled)?.id
+          ?? cards.exchangeSources[0]?.id
+          ?? current.activeProvider;
+      return {
+        ...current,
+        exchanges: [...cards.exchanges],
+        exchangeSources: [...cards.exchangeSources],
+        activeProvider: nextActive,
+      };
+    });
+  };
+
+  /** 交易所页。 */
+  const exchangePanel = (current: InvestSettings): ReactElement => (
+    <div className="dsh-invest-dialog-panel">
+      {sectionHead(t('prefs.tab.exchange'), t('prefs.exchange.desc'))}
+      <ExchangeConnections
+        t={t}
+        {...(trading === undefined ? {} : { api: trading })}
+        sources={current.exchangeSources}
+        onCardsChanged={applyExchangeCards}
+      />
+    </div>
+  );
+
+  /** 一张由交易所 Key 派生的数据源卡(只读,可设为当前源)。 */
+  const exchangeSourceRow = (source: ExchangeSourceSettings, current: InvestSettings): ReactElement => {
+    const connection = current.exchanges.find((item) => item.id === source.connectionId);
+    const marketKind = exchangeMarketKind(source.market);
+    return (
+      <div
+        className="dsh-invest-dialog-provider"
+        key={`exchange:${source.id}`}
+        data-active={source.id === current.activeProvider}
+        data-managed="true"
+      >
+        <div className="dsh-invest-dialog-provider-head">
+          <span className="dsh-invest-dialog-provider-name">{source.label}</span>
+          <span className="dsh-invest-dialog-kind">{t('prefs.data.exchange')}</span>
+          <code className="dsh-invest-dialog-provider-code">{source.id.toUpperCase()}.HOST</code>
+          <div className="dsh-invest-dialog-provider-actions">
+            <button
+              type="button"
+              className="dsh-invest-dialog-use"
+              aria-pressed={source.id === current.activeProvider}
+              onClick={() => { chooseActive(source.id); }}
+            >
+              {source.id === current.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
+            </button>
+          </div>
+        </div>
+        <p className="dsh-invest-dialog-hint">
+          {connection === undefined ? source.connectionId : connection.label}
+          {' · '}
+          {marketKind === undefined ? source.market : t(`prefs.exchange.market.${marketKind}`)}
+          {' · '}
+          <code className="dsh-invest-dialog-provider-code">{source.baseUrl}</code>
+        </p>
+        <p className="dsh-invest-dialog-hint">{t('prefs.data.exchangeReadOnly')}</p>
+      </div>
+    );
+  };
+
   /** 金融数据页。 */
   const dataPanel = (current: InvestSettings): ReactElement => (
     <div className="dsh-invest-dialog-panel">
@@ -671,6 +846,13 @@ export function PreferencesDialog({
       </div>
       {current.builtins.map(builtinRow)}
       {current.custom.map(customRow)}
+      <div className="dsh-invest-dialog-list-head">
+        <span>{t('prefs.data.exchangeTitle')}</span>
+        <span className="dsh-invest-dialog-count">{current.exchangeSources.length}</span>
+      </div>
+      {current.exchangeSources.length === 0
+        ? <p className="dsh-invest-dialog-hint">{t('prefs.data.exchangeEmpty')}</p>
+        : current.exchangeSources.map((source) => exchangeSourceRow(source, current))}
       <div className="dsh-invest-dialog-list-head">
         <span>{t('prefs.data.pluginTitle')}</span>
         <span className="dsh-invest-dialog-count">{pluginSources.length}</span>
@@ -852,7 +1034,11 @@ export function PreferencesDialog({
   const tradingPanel = (
     <div className="dsh-invest-dialog-section">
       {sectionHead(t('prefs.tab.trading'), t('prefs.trading.desc'))}
-      <TradingAccounts t={t} {...(trading === undefined ? {} : { api: trading })} />
+      <TradingAccounts
+        t={t}
+        {...(trading === undefined ? {} : { api: trading })}
+        onOpenExchange={() => { setTab('exchange'); }}
+      />
     </div>
   );
 
@@ -866,9 +1052,11 @@ export function PreferencesDialog({
       ? proxyPanel(draft)
       : tab === 'data'
         ? dataPanel(draft)
-        : tab === 'trading'
-          ? tradingPanel
-          : aboutPanel();
+        : tab === 'exchange'
+          ? exchangePanel(draft)
+          : tab === 'trading'
+            ? tradingPanel
+            : aboutPanel();
 
   return (
     <Modal
@@ -933,7 +1121,7 @@ export function PreferencesDialog({
             )}
           </section>
         </div>
-        {draft === undefined || tab === 'trading' ? null : (
+        {draft === undefined || tab === 'trading' || tab === 'exchange' ? null : (
           <div className="dsh-invest-dialog-footer">
             <button type="button" className="dsh-invest-dialog-button" onClick={onClose}>
               {t('prefs.cancel')}

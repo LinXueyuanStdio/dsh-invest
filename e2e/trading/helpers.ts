@@ -182,6 +182,28 @@ export async function openTradingAccounts(page: Page): Promise<Locator> {
   return accounts;
 }
 
+/**
+ * 打开「设置 → 交易所」。
+ * @param page - Playwright 页面。
+ * @returns 交易所面板。
+ */
+export async function openExchangeTab(page: Page): Promise<Locator> {
+  const panel = page.locator('.dsh-invest-exchange');
+  if (await panel.isVisible().catch(() => false)) return panel;
+
+  await openChart(page);
+  const dialog = page.locator('.dsh-invest-dialog');
+  if (!(await dialog.isVisible().catch(() => false))) {
+    await page.locator('.dsh-invest-chart-settings').click({ timeout: 8000 });
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+  }
+  const tab = dialog.getByRole('tab', { name: /交易所|Exchanges/i }).first();
+  await expect(tab).toBeVisible({ timeout: 20_000 });
+  await tab.click();
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  return panel;
+}
+
 /** 关闭设置对话框，回到图表。 */
 export async function closeSettings(page: Page): Promise<void> {
   const dialog = page.locator('.dsh-invest-dialog');
@@ -267,28 +289,6 @@ export async function createPaperAccount(page: Page, label = 'E2E Paper'): Promi
   const row = accounts.locator('.dsh-invest-account-row').filter({ hasText: id }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await expect(row).toContainText(label);
-  return id;
-}
-
-/** 在设置里创建一个 testnet Binance 账户（用于验证密钥字段与存储）。 */
-export async function createTestnetBinanceAccount(
-  page: Page,
-  label = 'E2E Testnet',
-  apiKey = 'e2e-key',
-  apiSecret = 'e2e-secret',
-): Promise<string> {
-  const accounts = await openTradingAccounts(page);
-  await accounts.getByTestId('provider-binance-connect').click();
-  const form = accounts.locator('.dsh-invest-trade-account-create');
-  await form.getByTestId('account-label').fill(label);
-  await expect(form.getByTestId('account-mode')).toHaveValue('testnet');
-  await form.getByLabel('API Key', { exact: true }).fill(apiKey);
-  await form.getByLabel('API Secret', { exact: true }).fill(apiSecret);
-  const id = (await form.getByTestId('account-id').textContent() ?? '').trim();
-  expect(id).not.toBe('');
-  await form.getByTestId('account-create').click();
-  const row = accounts.locator('.dsh-invest-account-row').filter({ hasText: id }).first();
-  await expect(row).toBeVisible({ timeout: 20_000 });
   return id;
 }
 

@@ -22,7 +22,10 @@ export interface BinanceFetchResponse {
 }
 
 /** fetch 形状。 */
-export type BinanceFetch = (url: string, init?: { method?: string; headers?: Record<string, string> }) => Promise<BinanceFetchResponse>;
+export type BinanceFetch = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string>; signal?: AbortSignal },
+) => Promise<BinanceFetchResponse>;
 
 /** 一个账户的凭据。 */
 export interface BinanceCredentials {
@@ -153,7 +156,16 @@ export function formatStep(value: number, step: string | undefined): string {
 export interface BinanceRestOptions {
   readonly env?: Record<string, string | undefined>;
   readonly fetch?: BinanceFetch;
+  /**
+   * 按账户取一次出站面。
+   *
+   * 每次请求都取,而不是在构造时定死:代理是**用户随时会改的设置**,而执行器
+   * 是按工作区常驻的。构造时定死会让「改完代理要重启宿主」变成一条隐形的坑。
+   */
+  readonly fetchOf?: (account: TradingAccount) => Promise<BinanceFetch>;
   readonly now?: () => number;
+  /** 单次请求时限;缺省 15 秒。挂住的上游不能把 probe/下单永远留在 pending。 */
+  readonly timeoutMs?: number;
   /** 某个账户的接口 origin(现货/永续各一个)。 */
   readonly baseUrlOf: (account: TradingAccount) => string;
   /** 某个账户缺省的环境变量前缀。 */
@@ -179,9 +191,22 @@ const RECV_WINDOW = 5000;
  */
 export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
   const env = options.env ?? process.env;
-  const fetchImpl = options.fetch ?? (globalThis.fetch as unknown as BinanceFetch);
+  const defaultFetch = options.fetch ?? (globalThis.fetch as unknown as BinanceFetch);
   const now = options.now ?? (() => Date.now());
+  const timeoutMs = options.timeoutMs ?? 15_000;
   const filterCache = new Map<string, SymbolFilters>();
+  /**
+   * 本机时钟与交易所的偏差(按 origin 缓存)。
+   *
+   * Binance 用 `timestamp + recvWindow` 拒签:-1021 不是密钥错,而是本机时钟偏了
+   * 几秒。把 -1021 当权限错误会让一次本来能成功的 probe 看起来像密钥坏了。
+   */
+  const timeOffsets = new Map<string, { offset: number; at: number }>();
+  const TIME_CACHE_MS = 5 * 60_000;
+
+  async function fetchFor(account: TradingAccount): Promise<BinanceFetch> {
+    return options.fetchOf === undefined ? defaultFetch : await options.fetchOf(account);
+  }
 
   function credentialsOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): BinanceCredentials | undefined {
     if (supplied?.['apiKey'] !== undefined && supplied['apiSecret'] !== undefined
@@ -194,6 +219,31 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
     return key === undefined || key === '' || secret === undefined || secret === '' ? undefined : { key, secret };
   }
 
+  /** 读一次服务器时间,得到「本机 → 交易所」的偏移。失败时 0(退回本机时钟)。 */
+  async function timeOffsetFor(account: TradingAccount): Promise<number> {
+    const origin = options.baseUrlOf(account);
+    const cached = timeOffsets.get(origin);
+    if (cached !== undefined && now() - cached.at < TIME_CACHE_MS) return cached.offset;
+    const timePath = account.executorId === 'binancefutures' || origin.includes('fapi')
+      ? '/fapi/v1/time'
+      : '/api/v3/time';
+    try {
+      const response = await (await fetchFor(account))(`${origin}${timePath}`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await response.json().catch(() => undefined);
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const serverTime = typeof record['serverTime'] === 'number' ? record['serverTime'] : undefined;
+      if (!response.ok || serverTime === undefined) return cached?.offset ?? 0;
+      const offset = serverTime - now();
+      timeOffsets.set(origin, { offset, at: now() });
+      return offset;
+    } catch {
+      return cached?.offset ?? 0;
+    }
+  }
+
   async function request(
     account: TradingAccount,
     method: string,
@@ -201,25 +251,37 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
     params: Record<string, string> = {},
     credentials?: BinanceCredentials,
   ): Promise<unknown> {
-    const query = new URLSearchParams(params);
-    if (credentials !== undefined) {
-      query.set('timestamp', String(now()));
-      query.set('recvWindow', String(RECV_WINDOW));
-      const signature = createHmac('sha256', credentials.secret).update(query.toString()).digest('hex');
-      query.set('signature', signature);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const query = new URLSearchParams(params);
+      if (credentials !== undefined) {
+        // 先按已知偏移签;没有偏移就用本机时钟。-1021 才去对时,正常路径不多打一次
+        // `/time`(交易所对签名请求本来就有频率限制)。
+        const offset = timeOffsets.get(options.baseUrlOf(account))?.offset ?? 0;
+        query.set('timestamp', String(now() + offset));
+        query.set('recvWindow', String(RECV_WINDOW));
+        const signature = createHmac('sha256', credentials.secret).update(query.toString()).digest('hex');
+        query.set('signature', signature);
+      }
+      const url = `${options.baseUrlOf(account)}${path}?${query.toString()}`;
+      const headers: Record<string, string> = {};
+      if (credentials !== undefined) headers['X-MBX-APIKEY'] = credentials.key;
+      const response = await (await fetchFor(account))(url, { method, headers, signal: AbortSignal.timeout(timeoutMs) });
+      const body = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+        const code = typeof record['code'] === 'number' ? record['code'] : response.status;
+        const message = typeof record['msg'] === 'string' ? record['msg'] : 'request failed';
+        // -1021 = timestamp 落在 recvWindow 之外。丢缓存、重新对时,只重试一次。
+        if (code === -1021 && credentials !== undefined && attempt === 0) {
+          timeOffsets.delete(options.baseUrlOf(account));
+          await timeOffsetFor(account);
+          continue;
+        }
+        throw new Error(`binance-error-${code}: ${message}`);
+      }
+      return body;
     }
-    const url = `${options.baseUrlOf(account)}${path}?${query.toString()}`;
-    const headers: Record<string, string> = {};
-    if (credentials !== undefined) headers['X-MBX-APIKEY'] = credentials.key;
-    const response = await fetchImpl(url, { method, headers });
-    const body = await response.json().catch(() => undefined);
-    if (!response.ok) {
-      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      const code = typeof record['code'] === 'number' ? record['code'] : response.status;
-      const message = typeof record['msg'] === 'string' ? record['msg'] : 'request failed';
-      throw new Error(`binance-error-${code}: ${message}`);
-    }
-    return body;
+    throw new Error('binance-error--1021: timestamp outside recvWindow');
   }
 
   function rowsOf(value: unknown, key: string): Record<string, unknown>[] {

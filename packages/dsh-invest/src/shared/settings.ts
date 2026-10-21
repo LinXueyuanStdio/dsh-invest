@@ -15,6 +15,8 @@
  * @module dsh-invest/shared/settings
  */
 
+import type { ExchangeSymbolHint } from './exchanges.ts';
+
 /** 设置的 schema 版本。读到的旧版本一律按当前版本规整(只增不改的字段才有意义)。 */
 export const SETTINGS_SCHEMA_VERSION = 1;
 
@@ -143,6 +145,71 @@ export interface ProviderProxySettings {
   url: string;
 }
 
+/**
+ * 一项能力的探针结论。
+ *
+ * id 是**交易所适配器**定义的稳定契约(核心 Binance 的四项、插件交易所自己的若干项)。
+ * `label/kind/market` 是目录投影,跟着结果一起落盘,插件卸载后旧连接仍然画得出来。
+ */
+export interface ExchangeCapabilitySettings {
+  readonly id: string;
+  /** 展示名;核心能力可以缺省,由界面按已知 id 翻译。 */
+  readonly label?: string;
+  /** 数据能力决定数据源卡,账户能力决定账户卡。 */
+  readonly kind?: 'data' | 'account';
+  /** 稳定市场标识(用于卡片 id 后缀与界面分组)。 */
+  readonly market?: string;
+  /** 探针是否拿到了肯定答复。 */
+  readonly available: boolean;
+  /** 账户能力的状态(数据能力只有可用/不可用)。没有「降级」:能交易就是 connected。 */
+  readonly state?: 'connected' | 'read-only' | 'unauthorized' | 'unreachable';
+  /** 失败原因;成功时缺省。 */
+  readonly message?: string;
+}
+
+/**
+ * 一个交易所 API Key 连接。
+ *
+ * 它是**唯一可编辑的实体**:账户卡与数据源卡都在探针后由它派生、不可单独改。
+ * 密钥不进这里,只在 `credentials.json` 里按 `id` 保存。
+ */
+export interface ExchangeConnectionSettings {
+  readonly id: string;
+  /** 适配器 id(`ctx.investExchanges` 注册的 id)。旧文件里的 `exchange` 会迁移到这里。 */
+  readonly exchangeId: string;
+  /** 适配器展示名;插件卸载后仍能让用户认出这是哪家交易所。 */
+  readonly exchangeLabel?: string;
+  readonly mode: 'live' | 'testnet';
+  readonly label: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  /** 凭据末四位,只用于让用户认出是哪一把;不是凭据。 */
+  readonly credentialHint?: string;
+  /** 这个连接的出站代理;缺省跟随全局。 */
+  readonly proxy: ProviderProxySettings;
+  readonly capabilities: readonly ExchangeCapabilitySettings[];
+  /** 派生出的账户卡 id。 */
+  readonly accountIds: readonly string[];
+  /** 派生出的数据源卡 id。 */
+  readonly sourceIds: readonly string[];
+}
+
+/** 由交易所 Key 派生出的数据源卡(不可编辑,随连接一起增删)。 */
+export interface ExchangeSourceSettings {
+  /** 同时是 venue id 与图表标的的 provider 段;不能带连字符(Vela 的解析规则)。 */
+  readonly id: string;
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly enabled: boolean;
+  readonly proxy: ProviderProxySettings;
+  readonly connectionId: string;
+  /** 哪个适配器负责把这条源变成 venue。 */
+  readonly exchangeId: string;
+  readonly market: string;
+  /** 浏览器换源时怎么折 ticker;缺省 `keep`。 */
+  readonly symbolHint?: ExchangeSymbolHint;
+}
+
 /** 通用界面偏好。 */
 export interface GeneralSettings {
   /** 紧凑模式:减小图表 header 与画布之间的间距。 */
@@ -170,6 +237,10 @@ export interface InvestSettings {
   builtins: BuiltinProviderSettings[];
   custom: CustomProviderSettings[];
   direct: DirectProviderSettings[];
+  /** 交易所 API Key 连接;账户卡与数据源卡由它的探针结果派生。 */
+  exchanges: ExchangeConnectionSettings[];
+  /** 交易所 Key 派生出的数据源卡;不能在数据源页单独编辑。 */
+  exchangeSources: ExchangeSourceSettings[];
 }
 
 /**
@@ -207,6 +278,8 @@ export const DEFAULT_SETTINGS: InvestSettings = {
     label: preset.label,
     enabled: true,
   })),
+  exchanges: [],
+  exchangeSources: [],
 };
 
 /** 把任意值收成普通对象;其余形状(含数组)返回 undefined。 */
@@ -324,6 +397,139 @@ function normalizeDirect(raw: unknown): DirectProviderSettings[] {
   });
 }
 
+/** 交易所连接 id 的形状(可以带连字符;它不是 venue/标的段)。 */
+const EXCHANGE_ID = /^[a-z][a-z0-9-]{1,47}$/;
+/** 适配器 id 的形状;由 `ctx.investExchanges` 注册时保证。 */
+const EXCHANGE_ADAPTER_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+/** 派生数据源 id 的形状:Vela 的 provider 段只认 `[A-Za-z0-9_.]`。 */
+const EXCHANGE_SOURCE_ID = /^[a-z][a-z0-9_]{1,47}$/;
+/** 市场标识;同时用作账户卡 id 后缀与数据源 id 的一段,所以不允许连字符。 */
+const EXCHANGE_MARKET = /^[a-z][a-z0-9]{0,15}$/;
+/** 能力 id;插件可以带连字符,但必须以小写字母开头。 */
+const EXCHANGE_CAPABILITY = /^[a-z][a-z0-9-]{0,31}$/;
+/** 连接数上限:设置文件是用户可手改的。 */
+export const MAX_EXCHANGE_CONNECTIONS = 16;
+
+/** 规整一项能力;id 由适配器定义,核心不维护白名单。 */
+function normalizeCapability(raw: unknown): ExchangeCapabilitySettings | undefined {
+  const item = asRecord(raw);
+  if (item === undefined) return undefined;
+  const id = textOf(item['id']).toLowerCase();
+  if (!EXCHANGE_CAPABILITY.test(id)) return undefined;
+  const state = item['state'];
+  // 旧版本把「Key 还能提现」写成 degraded;那不是降级,读档时并回 connected。
+  const capabilityState = state === 'degraded' ? 'connected' : state;
+  const message = textOf(item['message']);
+  const label = textOf(item['label']);
+  const kind = item['kind'];
+  const market = textOf(item['market']).toLowerCase();
+  return {
+    id,
+    ...(label === '' ? {} : { label }),
+    ...(kind === 'data' || kind === 'account' ? { kind } : {}),
+    ...(EXCHANGE_MARKET.test(market) ? { market } : {}),
+    available: flagOf(item['available'], false),
+    ...(capabilityState === 'connected' || capabilityState === 'read-only'
+      || capabilityState === 'unauthorized' || capabilityState === 'unreachable' ? { state: capabilityState } : {}),
+    ...(message === '' ? {} : { message }),
+  };
+}
+
+/** 规整交易所连接:坏项丢弃,id 重复时取第一条。 */
+function normalizeExchanges(raw: unknown): ExchangeConnectionSettings[] {
+  const entries = Array.isArray(raw) ? raw : [];
+  const seen = new Set<string>();
+  const items: ExchangeConnectionSettings[] = [];
+  for (const entry of entries) {
+    if (items.length >= MAX_EXCHANGE_CONNECTIONS) break;
+    const item = asRecord(entry);
+    if (item === undefined) continue;
+    const id = textOf(item['id']).toLowerCase();
+    if (!EXCHANGE_ID.test(id) || seen.has(id)) continue;
+    // 旧文件用 `exchange: 'binance'`;新文件用 `exchangeId`。两者都认。
+    const exchangeId = textOf(item['exchangeId'] ?? item['exchange']).toLowerCase() || 'binance';
+    if (!EXCHANGE_ADAPTER_ID.test(exchangeId)) continue;
+    const mode = item['mode'];
+    if (mode !== 'live' && mode !== 'testnet') continue;
+    seen.add(id);
+    const label = textOf(item['label']);
+    const exchangeLabel = textOf(item['exchangeLabel']);
+    const capabilities = (Array.isArray(item['capabilities']) ? item['capabilities'] : [])
+      .map(normalizeCapability)
+      .filter((capability): capability is ExchangeCapabilitySettings => capability !== undefined);
+    const accountIds = (Array.isArray(item['accountIds']) ? item['accountIds'] : [])
+      .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+      .map((value) => value.trim());
+    const sourceIds = (Array.isArray(item['sourceIds']) ? item['sourceIds'] : [])
+      .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+      .map((value) => value.trim());
+    const hint = textOf(item['credentialHint'] ?? item['apiKeyHint']);
+    const createdAt = typeof item['createdAt'] === 'number' && Number.isFinite(item['createdAt']) ? item['createdAt'] : 0;
+    const updatedAt = typeof item['updatedAt'] === 'number' && Number.isFinite(item['updatedAt']) ? item['updatedAt'] : createdAt;
+    items.push({
+      id,
+      exchangeId,
+      ...(exchangeLabel === '' ? {} : { exchangeLabel }),
+      mode,
+      label: label === '' ? `${exchangeLabel === '' ? exchangeId : exchangeLabel} ${mode}` : label,
+      createdAt,
+      updatedAt,
+      ...(hint === '' ? {} : { credentialHint: hint.slice(-4) }),
+      proxy: normalizeProviderProxy(item['proxy']),
+      capabilities,
+      accountIds,
+      sourceIds,
+    });
+  }
+  return items;
+}
+
+/** 规整派生的数据源卡:只能挂在已存在的连接上,id 不能与内置/自定义重复。 */
+function normalizeExchangeSources(
+  raw: unknown,
+  connections: readonly ExchangeConnectionSettings[],
+  custom: readonly CustomProviderSettings[],
+): ExchangeSourceSettings[] {
+  const entries = Array.isArray(raw) ? raw : [];
+  const connectionById = new Map(connections.map((connection) => [connection.id, connection]));
+  const seen = new Set([
+    ...BUILTIN_PROVIDERS.map((preset) => preset.id),
+    ...custom.map((provider) => provider.id),
+  ]);
+  const sources: ExchangeSourceSettings[] = [];
+  for (const entry of entries) {
+    if (sources.length >= MAX_EXCHANGE_CONNECTIONS * 2) break;
+    const item = asRecord(entry);
+    if (item === undefined) continue;
+    const id = textOf(item['id']).toLowerCase();
+    if (!EXCHANGE_SOURCE_ID.test(id) || seen.has(id)) continue;
+    const connectionId = textOf(item['connectionId']);
+    const connection = connectionById.get(connectionId);
+    if (connection === undefined) continue;
+    const exchangeId = textOf(item['exchangeId']).toLowerCase() || connection.exchangeId;
+    if (!EXCHANGE_ADAPTER_ID.test(exchangeId)) continue;
+    const market = textOf(item['market']).toLowerCase();
+    if (!EXCHANGE_MARKET.test(market)) continue;
+    const baseUrl = urlOf(item['baseUrl'], '');
+    if (baseUrl === '') continue;
+    seen.add(id);
+    const label = textOf(item['label']);
+    const symbolHint = item['symbolHint'];
+    sources.push({
+      id,
+      label: label === '' ? id : label,
+      baseUrl,
+      enabled: flagOf(item['enabled'], true),
+      proxy: normalizeProviderProxy(item['proxy']),
+      connectionId,
+      exchangeId,
+      market,
+      ...(symbolHint === 'binance' || symbolHint === 'keep' ? { symbolHint } : {}),
+    });
+  }
+  return sources;
+}
+
 /** 规整通用偏好。 */
 function normalizeGeneral(raw: unknown): GeneralSettings {
   const item = asRecord(raw);
@@ -372,9 +578,10 @@ function normalizeActive(
   builtins: readonly BuiltinProviderSettings[],
   custom: readonly CustomProviderSettings[],
   direct: readonly DirectProviderSettings[],
+  exchangeSources: readonly ExchangeSourceSettings[],
 ): string {
   const requested = textOf(raw).toLowerCase();
-  const host = [...builtins, ...custom];
+  const host = [...builtins, ...custom, ...exchangeSources];
   const directIds = direct.map((provider) => `${DIRECT_PREFIX}${provider.id}`);
   const allIds = [...host.map((provider) => provider.id), ...directIds];
   const enabledIds = [
@@ -398,6 +605,8 @@ function defaultSettings(): InvestSettings {
     builtins: DEFAULT_SETTINGS.builtins.map((provider) => ({ ...provider })),
     custom: [],
     direct: DEFAULT_SETTINGS.direct.map((provider) => ({ ...provider })),
+    exchanges: [],
+    exchangeSources: [],
   };
 }
 
@@ -412,16 +621,20 @@ export function normalizeSettings(raw: unknown): InvestSettings {
   const builtins = normalizeBuiltins(record['builtins']);
   const custom = normalizeCustom(record['custom']);
   const direct = normalizeDirect(record['direct']);
+  const exchanges = normalizeExchanges(record['exchanges']);
+  const exchangeSources = normalizeExchangeSources(record['exchangeSources'], exchanges, custom);
   return {
     // 版本号由代码决定:让调用方写它等于允许把文件写成一个我们不认识的版本。
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     general: normalizeGeneral(record['general']),
     replay: normalizeReplay(record['replay'], asRecord(record['general'])?.['replayIntervalMs']),
     proxy: normalizeProxy(record['proxy']),
-    activeProvider: normalizeActive(record['activeProvider'], builtins, custom, direct),
+    activeProvider: normalizeActive(record['activeProvider'], builtins, custom, direct, exchangeSources),
     builtins,
     custom,
     direct,
+    exchanges,
+    exchangeSources,
   };
 }
 
@@ -464,11 +677,25 @@ export function providerProxyOf(
   return settings.proxy;
 }
 
-/** 取宿主源(内置或自定义)的配置;直连源返回 undefined。 */
+/** 取宿主源(内置/自定义/交易所派生)的配置;直连源返回 undefined。 */
 export function hostProviderOf(
   settings: InvestSettings,
   providerId: string,
-): BuiltinProviderSettings | CustomProviderSettings | undefined {
+): BuiltinProviderSettings | CustomProviderSettings | ExchangeSourceSettings | undefined {
   return settings.builtins.find((provider) => provider.id === providerId)
-    ?? settings.custom.find((provider) => provider.id === providerId);
+    ?? settings.custom.find((provider) => provider.id === providerId)
+    ?? settings.exchangeSources.find((provider) => provider.id === providerId);
+}
+
+/** 一个 provider id 是不是交易所 Key 派生的数据源。 */
+export function isExchangeSource(settings: InvestSettings, providerId: string): boolean {
+  return settings.exchangeSources.some((provider) => provider.id === providerId);
+}
+
+/** 取某个交易所连接派生的数据源卡。 */
+export function exchangeSourcesOf(
+  settings: InvestSettings,
+  connectionId: string,
+): ExchangeSourceSettings[] {
+  return settings.exchangeSources.filter((provider) => provider.connectionId === connectionId);
 }

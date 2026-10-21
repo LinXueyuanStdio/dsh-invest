@@ -63,12 +63,26 @@ export interface ExecutorRegistry {
   list(): readonly TradingExecutor[];
 }
 
+/** 构造参数。 */
+export interface ExecutorRegistryOptions {
+  /**
+   * 后备表:本表没有的 id 从这里找。
+   *
+   * 按工作区建的那张表用它挂到全局插件表上:核心执行器是**每工作区一份**(它们
+   * 要按该工作区的代理设置出站),而插件执行器仍然只有一份。`list` 会合并两张
+   * 表并按 id 去重(本表先到先得)。
+   */
+  readonly fallback?: ExecutorRegistry;
+}
+
 /**
  * 造一个执行器注册表。
+ * @param options - 后备表(可选)。
  * @returns 空表。
  */
-export function createExecutorRegistry(): ExecutorRegistry {
+export function createExecutorRegistry(options: ExecutorRegistryOptions = {}): ExecutorRegistry {
   const entries = new Map<string, TradingExecutor>();
+  const fallback = options.fallback;
   return {
     register(executor) {
       if (executor.id.trim() === '') throw new Error('executor id is required');
@@ -78,7 +92,14 @@ export function createExecutorRegistry(): ExecutorRegistry {
         if (entries.get(executor.id) === executor) entries.delete(executor.id);
       };
     },
-    get: (id) => entries.get(id),
-    list: () => [...entries.values()],
+    get: (id) => entries.get(id) ?? fallback?.get(id),
+    list: () => {
+      const merged = new Map<string, TradingExecutor>();
+      for (const executor of entries.values()) merged.set(executor.id, executor);
+      for (const executor of fallback?.list() ?? []) {
+        if (!merged.has(executor.id)) merged.set(executor.id, executor);
+      }
+      return [...merged.values()];
+    },
   };
 }

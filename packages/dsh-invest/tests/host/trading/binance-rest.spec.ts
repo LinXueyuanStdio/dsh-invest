@@ -78,6 +78,29 @@ describe('Binance REST 公共层', () => {
     expect(url.searchParams.get('signature')).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('时钟偏移(-1021)时对一次时再重试,而不是报成密钥错误', async () => {
+    let accountCalls = 0;
+    const urls: string[] = [];
+    const rest = createBinanceRest({
+      fetch: async (url: string) => {
+        urls.push(url);
+        const target = new URL(url);
+        if (target.pathname === '/fapi/v1/time') return reply({ serverTime: 9000 });
+        accountCalls += 1;
+        if (accountCalls === 1) return reply({ code: -1021, msg: 'Timestamp for this request is outside of the recvWindow.' }, 400);
+        return reply({ ok: true });
+      },
+      now: () => 1000,
+      baseUrlOf: () => 'https://rest.test',
+      credentialPrefixOf: () => 'BINANCE_REST_TEST',
+    });
+    await expect(rest.request(account(), 'GET', '/account', {}, { key: 'k', secret: 's' }))
+      .resolves.toEqual({ ok: true });
+    expect(urls.some((url) => new URL(url).pathname === '/fapi/v1/time')).toBe(true);
+    const retried = urls.filter((url) => new URL(url).pathname === '/account').at(-1)!;
+    expect(new URL(retried).searchParams.get('timestamp')).toBe('9000');
+  });
+
   it('账户存储的凭据优先;缺一半或空串时退回环境前缀', () => {
     const rest = createBinanceRest({
       fetch: async () => reply({}),

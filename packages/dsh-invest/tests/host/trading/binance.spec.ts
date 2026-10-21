@@ -412,14 +412,15 @@ describe('Binance Spot executor', () => {
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
   });
 
-  it('degrades a probe when withdrawals are enabled', async () => {
+  it('keeps a probe connected when withdrawals are enabled', async () => {
+    // 我们不提现:一把还能提现的 Key 在交易上完全可用,不该被记成降级态。
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
       fetch: async (url) => url.includes('/sapi/v1/account/apiRestrictions')
         ? reply({ enableWithdrawals: true })
-        : reply({ balances: [] }),
+        : reply({ balances: [], canWithdraw: true }),
     });
-    await expect(executor.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'degraded' });
+    await expect(executor.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'connected' });
   });
 
   it('reports read-only and withdrawal-enabled API keys', async () => {
@@ -432,7 +433,7 @@ describe('Binance Spot executor', () => {
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
       fetch: async (url) => url.includes('/sapi/v1/account/apiRestrictions') ? reply({}) : reply({ balances: [], canWithdraw: true }),
     });
-    await expect(withdrawing.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'degraded' });
+    await expect(withdrawing.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'connected' });
   });
 
   it('keeps a probe connected when the restrictions endpoint is unavailable', async () => {

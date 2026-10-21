@@ -18,7 +18,7 @@
 import { join } from 'node:path';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
-import type { Venue } from '../feed/venues.ts';
+import type { ExchangeVenueFactory, Venue } from '../feed/venues.ts';
 import type { FetchImpl, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
 import { checkUpdate } from '../update/index.ts';
@@ -39,6 +39,8 @@ export interface InvestRuntimeOptions {
   readonly now?: () => number;
   /** 当前注册表里的插件 venue(每次造 feed 时读)。 */
   readonly pluginVenues?: () => readonly Venue[];
+  /** 交易所 Key 派生源的 venue 工厂(来自 `ctx.investExchanges`)。 */
+  readonly exchangeVenueFor?: ExchangeVenueFactory;
   /** 注册表版本;它变了就必须重建 feed(插件可能比第一次取数晚注册)。 */
   readonly venueSignature?: () => string;
 }
@@ -114,6 +116,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       const feed = createHostFeedFor(settings, {
         ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
         pluginVenues,
+        ...(options.exchangeVenueFor === undefined ? {} : { exchangeVenueFor: options.exchangeVenueFor }),
         warn,
       });
       feeds.set(root, { signature, feed });
