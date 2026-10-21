@@ -31,12 +31,14 @@ function fakeApi(options: {
   failState?: boolean;
   failAccount?: boolean;
   failSync?: boolean;
+  funding?: Record<string, { instrumentId: string; rate: number; markPrice?: number }>;
 } = {}): TradingApi {
   return {
     async readState() { if (options.failState === true) throw new Error('state down'); return options.state ?? state([]); },
     async accountSummary() { if (options.failAccount === true) throw new Error('summary down'); return options.summary ?? summary; },
     async accountPositions() { return options.positions ?? []; },
     async syncOrders() { if (options.failSync === true) throw new Error('sync down'); return { synced: 0, failures: [] }; },
+    async funding(instrumentId: string) { return options.funding?.[instrumentId] ?? Promise.reject(new Error('no funding')); },
     async openOrders() { return options.orders ?? []; },
     async listTriggers() { return options.triggers ?? []; },
     async readRunJournal() { return { records: options.records ?? [], lastSeq: 0, badTail: false }; },
@@ -312,6 +314,21 @@ describe('ChartTradingPanel', () => {
     await flush(() => {});
     expect(view.text()).toContain('c1');
     expect(view.text()).not.toContain('sync down');
+    view.unmount();
+  });
+
+  test('shows funding and liquidation price for a perpetual position', async () => {
+    const { view } = render(fakeApi({
+      state: state([account('a1', 'Perp')]),
+      positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110, liquidationPrice: 55, leverage: 5 }],
+      funding: { 'BTC/USDT': { instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 110 } },
+    }));
+    await flush(() => {});
+    await flush(() => {});
+    (view.query('[data-testid="chart-trading-tab-positions"]') as HTMLButtonElement).click();
+    await flush(() => {});
+    expect(view.text()).toContain('0.0100%');
+    expect(view.text()).toContain('$55.00');
     view.unmount();
   });
 });

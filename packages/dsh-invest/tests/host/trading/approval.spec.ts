@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createHostApproval } from '../../../src/host/trading/approval.ts';
 
-const request = { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 };
+const request = { kind: 'order' as const, runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 };
 
 describe('host approval bridge', () => {
   it('maps allowed/rejected/cancelled and sends a bounded reason', async () => {
@@ -18,7 +18,7 @@ describe('host approval bridge', () => {
   it('describes a market request without a limit price', async () => {
     const calls: Array<Record<string, unknown>> = [];
     const bridge = createHostApproval({ async request(req: Record<string, unknown>) { calls.push(req); return 'allowed-once'; } }, { get: () => ({}) });
-    await expect(bridge({ runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, type: 'market', referencePrice: 60000 }, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    await expect(bridge({ kind: 'order' as const, runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, type: 'market', referencePrice: 60000 }, { sessionId: 's1' })).resolves.toBe('allowed-once');
     expect(String(calls[0]?.['reason'])).toContain('market ~60000');
   });
 
@@ -106,6 +106,26 @@ describe('host approval bridge', () => {
     const bridge = createHostApproval({}, { get: () => ({}) }, () => service);
     service = { async ask() { return { answers: [{ id: 'trade-approval', selected: ['拒绝 (Reject)'] }] }; } };
     await expect(bridge(request, { sessionId: 's1' })).resolves.toBe('rejected');
+  });
+
+  it('honors fallback deny instead of asking approval', async () => {
+    let approvalCalls = 0;
+    const questions = { async ask() { throw Object.assign(new Error('no provider'), { code: 'NO_PROVIDER' }); } };
+    const bridge = createHostApproval({ async request() { approvalCalls += 1; return 'allowed-once'; } }, { get: () => ({}) }, questions);
+    await expect(bridge({ ...request, fallback: 'deny' }, { sessionId: 's1' })).resolves.toBe('unavailable');
+    expect(approvalCalls).toBe(0);
+  });
+
+  it('times out an unanswered question and fails closed', async () => {
+    const questions = {
+      async ask(req: { signal?: AbortSignal }) {
+        return await new Promise((_, reject) => {
+          req.signal?.addEventListener('abort', () => reject(Object.assign(new Error('timeout'), { code: 'ASK_ABORTED' })), { once: true });
+        });
+      },
+    };
+    const bridge = createHostApproval({}, { get: () => ({}) }, questions);
+    await expect(bridge({ ...request, timeoutMs: 1 }, { sessionId: 's1' })).resolves.toBe('unavailable');
   });
 
   it('passes the action signal to the question', async () => {

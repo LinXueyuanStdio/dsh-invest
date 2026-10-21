@@ -509,7 +509,7 @@ export async function handleTradingRoute(
         execution: execution.value,
         ...(typeof raw.slug === 'string' ? { slug: raw.slug } : {}),
         ...(typeof raw.riskRuleId === 'string' && raw.riskRuleId !== '' ? { riskRuleId: raw.riskRuleId } : {}),
-        ...(typeof raw.riskLimits === 'object' && raw.riskLimits !== null ? { riskLimits: normalizeRiskLimits(raw.riskLimits) } : {}),
+        ...(typeof raw.riskRuleConfig === 'object' && raw.riskRuleConfig !== null ? { riskRuleConfig: raw.riskRuleConfig as never } : {}),
         ...(typeof raw.sourceId === 'string' ? { sourceId: raw.sourceId } : {}),
         ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
       });
@@ -574,7 +574,6 @@ export async function handleTradingRoute(
         executorId?: string;
         credentialRef?: TradingAccount['credentialRef'];
         defaultRiskRuleId?: string;
-        limits?: TradingAccount['limits'];
         leverage?: number;
         marginMode?: TradingAccount['marginMode'];
       } = { label: raw.label };
@@ -600,7 +599,6 @@ export async function handleTradingRoute(
       }
       const ruleId = typeof raw.riskRuleId === 'string' ? raw.riskRuleId : raw.defaultRiskRuleId;
       if (typeof ruleId === 'string' && ruleId !== '') patch.defaultRiskRuleId = ruleId;
-      if (typeof raw.limits === 'object' && raw.limits !== null && !Array.isArray(raw.limits)) patch.limits = raw.limits as TradingAccount['limits'];
       send(res, 200, await runtime.updateAccount(decodeURIComponent(accountMatch[1]!), patch, credentialsOf(raw)));
       return true;
     }
@@ -1050,7 +1048,8 @@ export async function handleTradingRoute(
         return true;
       }
       let approval: 'allowed-once' | 'rejected' | 'unavailable' | undefined;
-      if (run.riskRuleId === 'human-approval') {
+      const orderRule = runtime.riskRules?.list().find((rule) => rule.id === run.riskRuleId);
+      if (orderRule?.requiresHuman !== false) {
         if (typeof raw.approvalId === 'string') {
           const pending = runtime.approvals.consume(raw.approvalId);
           if (pending === undefined) {

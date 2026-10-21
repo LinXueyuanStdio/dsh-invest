@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
-import { accountIdOfRun, type AccountSummary, type HoldingView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
+import { accountIdOfRun, riskLimitsOf, type AccountSummary, type HoldingView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
 import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
@@ -654,7 +654,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 触发器标的首选项来自**真实配置**:账户白名单第一项,或当前持仓的标的。
    * 以前预填 `BTC/USDT`/`100`,那是两个与这个账户、这条 Run 都无关的常量。
    */
-  const firstTradable = account?.limits.symbolAllowlist?.[0] ?? positions[0]?.instrumentId;
+  const firstTradable = riskLimitsOf(run?.riskRuleConfigSnapshot).symbolAllowlist[0] ?? positions[0]?.instrumentId;
   useEffect(() => {
     if (triggerInstrument !== '' || firstTradable === undefined) return;
     setTriggerInstrument(firstTradable);

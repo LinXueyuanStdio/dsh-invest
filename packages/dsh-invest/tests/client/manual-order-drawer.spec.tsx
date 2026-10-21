@@ -26,7 +26,7 @@ const run: TradingRun = {
 const account: TradingAccount = {
   id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
   // 默认 100 的单笔限额装不下 60000 的 0.01 手:测试要的是「能下单」的常态。
-  limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 1000, maxDailyNotional: 10_000 },
+  // 硬上限在 Run 的规则配置里，账户不再携带。
   defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1,
 };
 
@@ -188,7 +188,7 @@ describe('ManualOrderDrawer', () => {
 
     // 超出 Run 冻结的单笔限额:文案变、提交禁用。
     await flush(() => {
-      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={{ ...run, riskLimitsSnapshot: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 } }} account={account} summary={summary} positions={positions} onSubmit={vi.fn(async () => {})} />);
+      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={{ ...run, riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 } } }} account={account} summary={summary} positions={positions} onSubmit={vi.fn(async () => {})} />);
     });
     await flush(() => { change('order-qty', '3'); change('order-price', '100'); });
     expect(inBody('[data-testid="order-risk"]')?.getAttribute('data-ok')).toBe('false');
@@ -210,7 +210,7 @@ describe('ManualOrderDrawer', () => {
     const { view, onSubmit } = render();
     expect((inBody('[data-testid="order-instrument"]') as HTMLElement).tagName).toBe('INPUT');
     await flush(() => {
-      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={run} account={{ ...account, limits: { ...account.limits, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } }} summary={summary} onSubmit={onSubmit} />);
+      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={{ ...run, riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } } }} account={account} summary={summary} onSubmit={onSubmit} />);
     });
     const select = inBody('[data-testid="order-instrument"]') as HTMLSelectElement;
     expect(select.tagName).toBe('SELECT');

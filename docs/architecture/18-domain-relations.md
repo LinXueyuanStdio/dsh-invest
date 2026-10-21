@@ -225,10 +225,11 @@ effective = tighten(account.limits, strategy.riskLimits)
 于是详情页可能画出一个比实际生效**更宽**的上限 —— 用户以为许可比真实的大。
 迁移后快照存**合成后**的值，`effectiveLimits` 仍对当前账户再取一次 min（账户可能后来被收紧）。
 
-风控规则是**单选**的：`Strategy.riskRuleId` 只存一个 id，`core:limits` 是显式硬前置、
-不是可选项。内置规则是 `full-access`（完全权限：硬上限内直接下单）与 `human-approval`
-（每单转人批）；插件可以通过 `ctx.investRiskRules` 注册自定义规则（例如应用层的自动审查），
-规则只能返回 allow / ask / deny，不能移除或放宽 `core:limits`。
+风控规则是**单选**的：`Strategy.riskRuleId` 只存一个 id，硬上限与规则自己的字段都在
+`Strategy.riskRuleConfig` 里；账户不携带 limits。内置规则是 `full-access`（执行配置的
+硬上限，不额外问人）与 `human-approval`（执行同一份 limits，通过后每单转人批）。
+插件可以通过 `ctx.investRiskRules` 注册自定义规则（例如应用层的自动审查）；规则返回
+allow / ask / deny，ask 由规则自己的 `resolveAsk` 收口。
 
 创建 Run 时冻结 `riskRuleId`，启动时对当前注册表再解析一次；规则不在册 →
 `risk-rule-missing`，Run 停在 `created`/`paused`。界面弹窗让用户**显式选择**是否降级为
@@ -368,5 +369,6 @@ interface PortfolioPosition {
   按成本估值；坏 journal / 坏 mark 行只丢那一段，不把整条序列变空。
 - 归因层：`allocations` 的份额和为 100% 以内、id 必须存在；`buildAllocatedPortfolio`
   只切持仓与未实现盈亏，不复制 cash/equity/realizedPnl。
-- 风控规则层：策略只存一个 `riskRuleId`；`core:limits` 始终先跑；Run 启动时规则缺失 → `risk-rule-missing`
-  且 Run 仍为 `created`/`paused`，界面只能经用户确认降级为 `human-approval`；插件规则不能绕过硬上限。
+- 风控规则层：策略只存一个 `riskRuleId` 和一份 `riskRuleConfig`；Run 启动时规则缺失 → `risk-rule-missing`
+  且 Run 仍为 `created`/`paused`，界面只能经用户确认降级为 `human-approval`；规则自己执行
+  `riskRuleConfig.limits`，不再有隐式核心层。

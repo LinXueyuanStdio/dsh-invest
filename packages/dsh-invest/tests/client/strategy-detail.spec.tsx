@@ -22,9 +22,9 @@ const limits = {
   maxSlippageBps: 50,
 };
 /* 策略实体本身:账户不是它的属性,账户视图由 Run 反查。 */
-const entity = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
+const entity = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10, riskRuleConfig: { limits } };
 const accounts = [{
-  id: 'paper', label: 'Paper', executorId: 'paper', mode: 'paper', limits,
+  id: 'paper', label: 'Paper', executorId: 'paper', mode: 'paper',
   defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1,
 }];
 const run = {
@@ -216,22 +216,19 @@ describe('StrategyDetail / About', () => {
     view.unmount();
   });
 
-  test('账户没有数值上限时不画 Hard limits,不编 0', () => {
-    const account = accounts[0]!;
+  test('规则配置缺省时落回默认硬上限,而不是编 0', () => {
     const view = detail({
-      strategy: { ...strategy, accounts: [{ ...account, limits: {} }] } as unknown as StrategyView,
+      strategy: { ...strategy, strategy: { ...entity, riskRuleConfig: undefined } } as unknown as StrategyView,
     });
-    expect(view.query('.dsh-invest-strategy-limit-line')).toBeNull();
-    expect(view.text()).not.toContain('trading.strategy.hardLimits');
+    expect(view.text()).toContain('trading.strategy.hardLimits');
+    expect(view.text()).toContain('$100.00');
     view.unmount();
   });
 
   test('白名单为空或缺失时不画 Allowlist 片段', () => {
-    const account = accounts[0]!;
     const empty = detail({
       strategy: {
-        ...strategy,
-        accounts: [{ ...account, limits: { ...limits, symbolAllowlist: [] } }],
+        ...strategy, strategy: { ...entity, riskRuleConfig: { limits: { ...limits, symbolAllowlist: [] } } },
       } as unknown as StrategyView,
     });
     expect(empty.text()).toContain('trading.strategy.hardLimits');
@@ -240,8 +237,7 @@ describe('StrategyDetail / About', () => {
 
     const missing = detail({
       strategy: {
-        ...strategy,
-        accounts: [{ ...account, limits: { maxOrderNotional: 1000, maxDailyNotional: 5000 } }],
+        ...strategy, strategy: { ...entity, riskRuleConfig: { limits: { ...limits, maxOrderNotional: 1000, maxDailyNotional: 5000, symbolAllowlist: [] } } },
       } as unknown as StrategyView,
     });
     expect(missing.text()).toContain('trading.strategy.hardLimitOrder');
@@ -425,7 +421,7 @@ describe('StrategyDetail / 文件区', () => {
   test('strategy-level risk mode and hard limits override account fallbacks', () => {
     const custom = {
       ...strategy,
-      strategy: { ...strategy, riskRuleId: 'human-approval', riskLimits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } },
+      strategy: { ...strategy, riskRuleId: 'human-approval', riskRuleConfig: { limits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } } },
       runs: [],
     } as unknown as StrategyView;
     const view = detail({ strategy: custom });

@@ -48,6 +48,8 @@ function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}
 
 const ask: RiskRule = { id: 'test:ask', evaluate: () => ({ decision: 'ask', code: 'need-human', detail: 'ask' }) };
 
+const CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
+
 function makeGate(rule: RiskRule = createFullAccessRule()) {
   return createOrderGate({
     rule,
@@ -72,24 +74,35 @@ describe('order gate', () => {
     const asked: string[] = [];
     const human = makeGate(createHumanApprovalRule());
     const allowed = await human.place({
-      account: account(), run: run('running', 'human-approval'), intent: intent(),
+      config: CONFIG, account: account(), run: run('running', 'human-approval'), intent: intent(),
       requestApproval: async () => { asked.push('allowed'); return 'allowed-once'; },
     });
     expect(allowed).toMatchObject({ ok: true });
     expect(asked).toEqual(['allowed']);
 
     const rejected = await human.place({
-      account: account(), run: run('running', 'human-approval'), intent: intent({ clientOrderId: 'c2' }),
+      config: CONFIG, account: account(), run: run('running', 'human-approval'), intent: intent({ clientOrderId: 'c2' }),
       requestApproval: async () => { asked.push('rejected'); return 'rejected'; },
     });
     expect(rejected).toMatchObject({ ok: false, code: 'approval-rejected' });
     expect(asked).toEqual(['allowed', 'rejected']);
   });
 
+  it('uses the default clock and treats a non-Error approval throw as unavailable', async () => {
+    const defaultClock = createOrderGate({
+      rule: createFullAccessRule(), executor: createPaperExecutor(), journal,
+    });
+    await expect(defaultClock.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' }))
+      .resolves.toMatchObject({ ok: true });
+    const human = makeGate(createHumanApprovalRule());
+    await expect(human.place({ config: CONFIG, account: account(), run: run('running', 'human-approval'), intent: intent({ clientOrderId: 'c-string' }), requestApproval: async () => { throw 'no'; } }))
+      .resolves.toMatchObject({ ok: false, code: 'approval-unavailable' });
+  });
+
   it('fails closed when an ask has neither approval nor a callback', async () => {
     const human = makeGate(createHumanApprovalRule());
     const result = await human.place({
-      account: account(), run: run('running', 'human-approval'), intent: intent(),
+      config: CONFIG, account: account(), run: run('running', 'human-approval'), intent: intent(),
     });
     expect(result).toMatchObject({ ok: false, code: 'approval-unavailable' });
   });
@@ -98,7 +111,7 @@ describe('order gate', () => {
     let asked = 0;
     const human = makeGate(createHumanApprovalRule());
     const result = await human.place({
-      account: account(), run: run('running', 'human-approval'), intent: intent(), approval: 'allowed-once',
+      config: CONFIG, account: account(), run: run('running', 'human-approval'), intent: intent(), approval: 'allowed-once',
       requestApproval: async () => { asked += 1; return 'rejected'; },
     });
     expect(result).toMatchObject({ ok: true });
@@ -109,7 +122,7 @@ describe('order gate', () => {
     let asked = 0;
     const human = makeGate(createHumanApprovalRule());
     const denied = await human.place({
-      account: account(), run: run('running', 'human-approval'),
+      config: CONFIG, account: account(), run: run('running', 'human-approval'),
       intent: intent({ instrumentId: 'DOGE/USDT' }),
       requestApproval: async () => { asked += 1; return 'allowed-once'; },
     });
@@ -120,38 +133,38 @@ describe('order gate', () => {
   it('treats a thrown approval as unavailable', async () => {
     const human = makeGate(createHumanApprovalRule());
     const result = await human.place({
-      account: account(), run: run('running', 'human-approval'), intent: intent(),
+      config: CONFIG, account: account(), run: run('running', 'human-approval'), intent: intent(),
       requestApproval: async () => { throw new Error('boom'); },
     });
     expect(result).toMatchObject({ ok: false, code: 'approval-unavailable' });
   });
 
   it('fills and journals intent + fill', async () => {
-    const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const result = await gate.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     expect(result).toMatchObject({ ok: true });
     const journalRead = await journal.read('transactions');
     expect(journalRead.records.map((record) => record.type)).toEqual(['intent', 'fill']);
   });
 
   it('rejects an intent from another run/account', async () => {
-    const result = await gate.place({ account: account(), run: run(), intent: intent({ accountId: 'other' }), approval: 'allowed-once' });
+    const result = await gate.place({ config: CONFIG, account: account(), run: run(), intent: intent({ accountId: 'other' }), approval: 'allowed-once' });
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });
   });
 
   it('rejects a paused run before writing', async () => {
-    const result = await gate.place({ account: account(), run: run('paused'), intent: intent(), approval: 'allowed-once' });
+    const result = await gate.place({ config: CONFIG, account: account(), run: run('paused'), intent: intent(), approval: 'allowed-once' });
     expect(result).toMatchObject({ ok: false, code: 'run-not-running' });
     await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
   });
 
   it('requires approval when the selected rule asks', async () => {
     const askGate = makeGate(ask);
-    await expect(askGate.place({ account: account(), run: run(), intent: intent(), approval: 'unavailable' }))
+    await expect(askGate.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'unavailable' }))
       .resolves.toMatchObject({ ok: false, code: 'approval-unavailable' });
-    await expect(askGate.place({ account: account(), run: run(), intent: intent(), approval: 'rejected' }))
+    await expect(askGate.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'rejected' }))
       .resolves.toMatchObject({ ok: false, code: 'approval-rejected' });
     // 人批之后同一单可以执行（clientOrderId 换一个，避免重复命中）。
-    await expect(askGate.place({ account: account(), run: run(), intent: intent({ clientOrderId: 'c-human' }), approval: 'allowed-once' }))
+    await expect(askGate.place({ config: CONFIG, account: account(), run: run(), intent: intent({ clientOrderId: 'c-human' }), approval: 'allowed-once' }))
       .resolves.toMatchObject({ ok: true });
     const audit = await journal.read('audit');
     expect(audit.records.some((record) => record.type === 'approval_rejected')).toBe(true);
@@ -159,15 +172,15 @@ describe('order gate', () => {
 
   it('fails closed when human approval is unavailable or rejected', async () => {
     const human = makeGate(createHumanApprovalRule());
-    await expect(human.place({ account: account(), run: run(), intent: intent(), approval: 'unavailable' }))
+    await expect(human.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'unavailable' }))
       .resolves.toMatchObject({ ok: false, code: 'approval-unavailable' });
-    await expect(human.place({ account: account(), run: run(), intent: intent(), approval: 'rejected' }))
+    await expect(human.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'rejected' }))
       .resolves.toMatchObject({ ok: false, code: 'approval-rejected' });
   });
 
   it('returns the existing fill for a duplicate clientOrderId', async () => {
-    const first = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
-    const second = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const first = await gate.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const second = await gate.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     expect(first).toMatchObject({ ok: true, duplicate: false });
     expect(second).toMatchObject({ ok: true, duplicate: true });
     expect((await journal.read('transactions')).records).toHaveLength(2);
@@ -175,7 +188,7 @@ describe('order gate', () => {
 
   it('passes a full exposure/day/market snapshot into risk', async () => {
     const result = await gate.place({
-      account: account(), run: run(), intent: intent(), approval: 'allowed-once',
+      config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once',
       exposure: { positions: [], drawdownPct: 1, consecutiveLosses: 1 },
       day: { filledNotional: 1, acceptedOrders: 1, pnl: 1 },
       market: { sourceState: 'ready', slippageBps: 1 },
@@ -184,7 +197,7 @@ describe('order gate', () => {
   });
 
   it('denies everything while the kill switch is latched', async () => {
-    const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once', killSwitch: true });
+    const result = await gate.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once', killSwitch: true });
     expect(result).toMatchObject({ ok: false, code: 'kill-switch' });
     await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
   });
@@ -197,21 +210,21 @@ describe('order gate', () => {
       now: () => 1000,
       timeoutMs: 1000,
     });
-    await expect(timed.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
+    await expect(timed.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
   });
 
   it('evaluates risk against the supplied run limits, not only the account limits', async () => {
     // 账户允许 100000,但这一单的 Run 上限是 100 → 拒绝。
-    const capped = { ...account().limits, maxOrderNotional: 100 };
-    await expect(gate.place({ account: account(), run: run(), limits: capped, intent: intent(), approval: 'allowed-once' }))
+    const capped = { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100, symbolAllowlist: ['BTC/USDT'] };
+    await expect(gate.place({ config: CONFIG, account: account(), run: run(), limits: capped, intent: intent(), approval: 'allowed-once' }))
       .resolves.toMatchObject({ ok: false, code: 'max-order-notional' });
     // 同一笔、不带 limits 时能过:拒绝来自 limits,不是账户。
-    await expect(gate.place({ account: account(), run: run(), intent: intent({ clientOrderId: 'c2' }), approval: 'allowed-once' }))
+    await expect(gate.place({ config: CONFIG, account: account(), run: run(), intent: intent({ clientOrderId: 'c2' }), approval: 'allowed-once' }))
       .resolves.toMatchObject({ ok: true });
   });
 
   it('dry run does not write or place', async () => {
-    const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once', dryRun: true });
+    const result = await gate.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once', dryRun: true });
     expect(result).toMatchObject({ ok: true, dryRun: true });
     await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
   });
@@ -223,17 +236,17 @@ describe('order gate', () => {
       journal,
       now: () => 1000,
     });
-    const first = await flaky.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const first = await flaky.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     expect(first).toMatchObject({ ok: false, code: 'order-unknown' });
     const transactions = await journal.read('transactions');
     expect(transactions.records.some((record) => record.type === 'order-unknown')).toBe(true);
     expect((await journal.read('audit')).records.some((record) => record.type === 'order_unknown')).toBe(true);
-    await expect(flaky.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    await expect(flaky.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect((await journal.read('transactions')).records.filter((record) => record.type === 'order-unknown')).toHaveLength(1);
 
     const orders = new Map([['c1', { clientOrderId: 'c1', qty: 1, status: 'unknown' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 1 }]]);
     const restored = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders });
-    await expect(restored.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    await expect(restored.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
   });
 
   it('folds a non-Error executor throw into execution-failed', async () => {
@@ -243,12 +256,12 @@ describe('order gate', () => {
       journal,
       now: () => 1000,
     });
-    await expect(gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'execution-failed' });
+    await expect(gate.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'execution-failed' });
   });
 
   it('maps executor rejection to a failure and audits it', async () => {
     const oversized = intent({ qty: 1 });
-    const result = await gate.place({ account: account(), run: run(), intent: oversized, approval: 'allowed-once' });
+    const result = await gate.place({ config: CONFIG, account: account(), run: run(), intent: oversized, approval: 'allowed-once' });
     expect(result).toMatchObject({ ok: false, code: 'insufficient-funds' });
     const audit = await journal.read('audit');
     expect(audit.records.some((record) => record.type === 'order_rejected')).toBe(true);
@@ -304,14 +317,14 @@ describe('order gate', () => {
       executor: { async place(value) { placed.push(value); return resting; } },
       journal, now: () => 1000,
     });
-    const first = await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const first = await gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     expect(first).toMatchObject({ ok: true, duplicate: false, order: { clientOrderId: 'c1' } });
     const transactions = await journal.read('transactions');
     expect(transactions.records.some((record) => record.type === 'order-accepted')).toBe(true);
     expect(transactions.records.some((record) => record.type === 'fill')).toBe(false);
     expect((await journal.read('audit')).records.some((record) => record.type === 'order_accepted')).toBe(true);
 
-    const second = await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const second = await gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     expect(second).toMatchObject({ ok: true, duplicate: true, order: { clientOrderId: 'c1' } });
     expect(placed).toHaveLength(1);
   });
@@ -330,7 +343,7 @@ describe('order gate', () => {
       },
       journal, now: () => 1000,
     });
-    await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    await gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     const types = (await journal.read('transactions')).records.map((record) => record.type);
     expect(types).toEqual(['intent', 'fill', 'order-accepted']);
     const fill = (await journal.read('transactions')).records.find((record) => record.type === 'fill')!;
@@ -351,7 +364,7 @@ describe('order gate', () => {
       },
       journal, now: () => 1000,
     });
-    await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    await gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     expect((await journal.read('transactions')).records.some((record) => record.type === 'fill')).toBe(false);
   });
 
@@ -363,7 +376,7 @@ describe('order gate', () => {
       lastSeq: 2,
     }]]);
     const gate2 = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders: filled });
-    await expect(gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: true, fill: { qty: 0.01, price: 60000 } });
+    await expect(gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: true, fill: { qty: 0.01, price: 60000 } });
 
     const resting = new Map([['c1', {
       clientOrderId: 'c1', qty: 0.01, status: 'resting' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [],
@@ -371,11 +384,11 @@ describe('order gate', () => {
       lastSeq: 2,
     }]]);
     const gate3 = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders: resting });
-    await expect(gate3.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: true, order: { clientOrderId: 'c1' } });
+    await expect(gate3.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: true, order: { clientOrderId: 'c1' } });
 
     const canceled = new Map([['c1', { clientOrderId: 'c1', qty: 0.01, status: 'canceled' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 2 }]]);
     const gate4 = createOrderGate({ rule: createFullAccessRule(), executor: { async place() { throw new Error('must not run'); } }, journal, now: () => 1000, orders: canceled });
-    await expect(gate4.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-closed' });
+    await expect(gate4.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-closed' });
   });
 
   it('lets a resolved unknown be placed again', async () => {
@@ -386,17 +399,17 @@ describe('order gate', () => {
       executor: { async place(value) { placed.push(value); return { clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, price: 60000, notional: 600, at: 1000 }; } },
       journal, now: () => 1000, orders,
     });
-    await expect(gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    await expect(gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect(gate2.resolveUnknown('c1')).toBe(true);
     expect(gate2.resolveUnknown('c1')).toBe(false);
-    await expect(gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: false });
+    await expect(gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: false });
     expect(placed).toHaveLength(1);
   });
 
   it('answers resolveUnknown for known and unknown ids', async () => {
     const gate2 = createOrderGate({ rule: createFullAccessRule(), executor: createPaperExecutor({ now: () => 1000 }), journal, now: () => 1000 });
     expect(gate2.resolveUnknown('nope')).toBe(false);
-    const placed = await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    const placed = await gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     expect(placed.ok).toBe(true);
     expect(gate2.resolveUnknown('c1')).toBe(false);
   });
@@ -405,11 +418,11 @@ describe('order gate', () => {
     const resolvedOrder = new Map([['c1', { clientOrderId: 'c1', qty: 0.01, status: 'resolved' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 3 }]]);
     const executor = createPaperExecutor({ now: () => 1000 });
     const again = createOrderGate({ rule: createFullAccessRule(), executor, journal, now: () => 1000, orders: resolvedOrder });
-    await expect(again.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: false });
+    await expect(again.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: true, duplicate: false });
 
     const bare = new Map([['c1', { clientOrderId: 'c1', qty: 0.01, status: 'intent' as const, filledQty: 0, filledNotional: 0, feeNotional: 0, fills: [], lastSeq: 1 }]]);
     const blocked = createOrderGate({ rule: createFullAccessRule(), executor: createPaperExecutor({ now: () => 1000 }), journal, now: () => 1000, orders: bare });
-    await expect(blocked.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
+    await expect(blocked.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
   });
 
   it('records a partial acceptance without inventing a fee', async () => {
@@ -426,7 +439,7 @@ describe('order gate', () => {
       },
       journal, now: () => 1000,
     });
-    await gate2.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
+    await gate2.place({ config: CONFIG, account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     const fill = (await journal.read('transactions')).records.find((record) => record.type === 'fill')!;
     expect(fill['fill']).not.toHaveProperty('feeNotional');
   });

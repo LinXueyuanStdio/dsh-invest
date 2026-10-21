@@ -28,7 +28,7 @@ const t = (key: string, params?: Record<string, string | number>): string => {
 
 function account(id = 'a1', label = 'Paper'): TradingAccount {
   return {
-    id, label, executorId: 'paper', mode: 'paper', limits: { ...DEFAULT_LIMITS }, defaultRiskRuleId: 'full-access',
+    id, label, executorId: 'paper', mode: 'paper', defaultRiskRuleId: 'full-access',
      createdAt: 1, updatedAt: 1,
   };
 }
@@ -233,7 +233,7 @@ describe('StrategyWizard', () => {
       description: 'A simple breakout.', tags: ['trend', 'btc'],
       sourceIds: [], baseRevision: 4,
       riskRuleId: 'human-approval',
-      riskLimits: expect.objectContaining({ maxOrderNotional: 1000, maxDailyNotional: 10000, symbolAllowlist: [] }),
+      riskRuleConfig: { limits: expect.objectContaining({ maxOrderNotional: 1000, maxDailyNotional: 10000, symbolAllowlist: [] }) },
     }));
     expect(client.writeStrategyDocument).toHaveBeenCalledWith('my-breakout', '# My Breakout!\n\nBuy breakouts.\n');
     expect(created).toHaveBeenCalledWith('my-breakout');
@@ -261,7 +261,7 @@ describe('StrategyWizard', () => {
       strategy: {
         id: 'base', slug: 'base', name: 'Base Strategy', createdAt: 1, updatedAt: 1,
         riskRuleId: 'full-access',
-        riskLimits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] },
+        riskRuleConfig: { limits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] } },
       },
       accounts: [account('a1', 'Paper')], runs: [], dataProviderIds: ['binance'],
       status: 'created', lastActivityAt: 1,
@@ -309,7 +309,7 @@ describe('StrategyWizard', () => {
       id: 'fade-the-move', name: 'Fade The Move', slug: 'fade-the-move',
       sourceIds: ['binance'], baseRevision: 4,
       riskRuleId: 'full-access',
-      riskLimits: expect.objectContaining({ maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] }),
+      riskRuleConfig: { limits: expect.objectContaining({ maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] }) },
     }));
     // 模板正文被复制到新策略的 strategy.md,但旧标题不会跟着复制(否则两个 H1)。
     const markdown = client.writeStrategyDocument.mock.calls[0]?.[1] as string;
@@ -590,7 +590,7 @@ describe('StrategyWizard', () => {
       strategy: {
         id: 'base', slug: 'base', name: 'Base Strategy', createdAt: 1, updatedAt: 1,
         riskRuleId: 'full-access',
-        riskLimits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] },
+        riskRuleConfig: { limits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] } },
       },
       accounts: [account('a1', 'Paper')], runs: [], dataProviderIds: ['binance'],
       status: 'created', lastActivityAt: 1,
@@ -662,6 +662,28 @@ describe('StrategyWizard', () => {
     await reachRiskStep(stub().api);
     await click('[data-testid="wizard-rule-full-access"]');
     expect(bodyQuery('.dsh-invest-wizard-danger')?.textContent).toContain('trading.wizard.risk.autonomousWarning');
+  });
+
+  test('falls back to the plugin id when the registry has no label', async () => {
+    const template = {
+      id: 'tpl3', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      strategy: { id: 'tpl3', slug: 'template', name: 'Template', riskRuleId: 'plugin:bare', createdAt: 1, updatedAt: 1 },
+    } as unknown as StrategyView;
+    await reachRiskStep(stub({ listRiskRules: async () => [{ id: 'plugin:bare' }] }).api, {
+      templates: [template], mode: 'template', templateId: 'tpl3',
+    });
+    expect(bodyQuery('[data-testid="wizard-rule-plugin:bare"]')?.textContent).toContain('plugin:bare');
+  });
+
+  test('shows a plugin rule label from the registry', async () => {
+    const template = {
+      id: 'tpl2', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      strategy: { id: 'tpl2', slug: 'template', name: 'Template', riskRuleId: 'plugin:auto', createdAt: 1, updatedAt: 1 },
+    } as unknown as StrategyView;
+    await reachRiskStep(stub({ listRiskRules: async () => [{ id: 'plugin:auto', label: '自动审查' }] }).api, {
+      templates: [template], mode: 'template', templateId: 'tpl2',
+    });
+    expect(bodyQuery('[data-testid="wizard-rule-plugin:auto"]')?.textContent).toContain('自动审查');
   });
 
   test('falls back to human approval when a template rule is gone', async () => {

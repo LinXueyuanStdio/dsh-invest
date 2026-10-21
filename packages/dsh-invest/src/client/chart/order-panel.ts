@@ -13,6 +13,7 @@
 
 import {
   accountIdOfRun,
+  DEFAULT_RISK_LIMITS,
   protectiveOrderType,
   type AccountSummary,
   type HoldingView,
@@ -745,14 +746,14 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     paint();
     const knownRun = run;
     try {
-      if (knownRun !== undefined && (knownRun.execution.kind === 'live' || knownRun.riskRuleId !== 'full-access')) {
-        error = text('保护单只支持 paper/testnet 的完全权限 Run。', 'Protection only supports full-access paper/testnet runs.');
+      if (knownRun !== undefined && knownRun.execution.kind === 'live') {
+        error = text('保护单只支持 paper/testnet Run。', 'Protection only supports paper/testnet runs.');
         return;
       }
       const run = await ensureRun();
-      /* v8 ignore start -- knownRun 已挡住;新建 Manual Run 固定 autonomous,这里只是兜底。 */
-      if (run.execution.kind === 'live' || run.riskRuleId !== 'full-access') {
-        error = text('保护单只支持 paper/testnet 的完全权限 Run。', 'Protection only supports full-access paper/testnet runs.');
+      /* v8 ignore start -- knownRun 已挡住 live,这里只是兜底。 */
+      if (run.execution.kind === 'live') {
+        error = text('保护单只支持 paper/testnet Run。', 'Protection only supports paper/testnet runs.');
         return;
       }
       /* v8 ignore stop */
@@ -984,9 +985,22 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     if (reduceOnly && side === 'buy') {
       return text('只减仓只能用于卖出。', 'Reduce-only only applies to sells.');
     }
-    const limits = account.limits;
+    const held = positions.find((position) => position.instrumentId === instrumentId)?.qty ?? 0;
+    if (side === 'buy') {
+      if (summary !== undefined && notional > summary.cash) {
+        return text('可用资金不足。', 'Not enough cash.');
+      }
+    } else if (qtyValue > held) {
+      return text('持仓不足。', 'Not enough position.');
+    }
+    /*
+     * 硬上限只存在于 Run 的规则配置里。没有 Run（还没选账户/还没建 Manual Run）
+     * 时这里没有可依据的上限：资金检查仍然做，限额/白名单提示留给 host 的规则。
+     */
+    const limits = run?.riskRuleConfigSnapshot?.limits;
+    if (limits === undefined) return undefined;
     if (!limits.symbolAllowlist.includes(instrumentId)) {
-      return text('标的不在账户允许列表里。', 'Symbol is not in the account allowlist.');
+      return text('标的不在规则允许列表里。', 'Symbol is not in the rule allowlist.');
     }
     if (notional > limits.maxOrderNotional) {
       return text(
@@ -994,16 +1008,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
         `Above the ${formatAmount(limits.maxOrderNotional)} ${quote} per-order limit.`,
       );
     }
-    const held = positions.find((position) => position.instrumentId === instrumentId)?.qty ?? 0;
-    if (side === 'buy') {
-      if (summary !== undefined && notional > summary.cash) {
-        return text('可用资金不足。', 'Not enough cash.');
-      }
-      if ((held + qtyValue) * Number(price) > limits.maxPositionNotional) {
-        return text('预计超过账户持仓上限。', 'Projected position is above the account limit.');
-      }
-    } else if (qtyValue > held) {
-      return text('持仓不足。', 'Not enough position.');
+    if (side === 'buy' && (held + qtyValue) * Number(price) > limits.maxPositionNotional) {
+      return text('预计超过账户持仓上限。', 'Projected position is above the account limit.');
     }
     return undefined;
   }
@@ -1282,6 +1288,18 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
           name: 'Manual',
           slug,
           baseRevision: next.strategies.revision,
+          riskRuleId: account.mode === 'live' ? 'human-approval' : account.defaultRiskRuleId,
+          // 随手单也要有可执行的规则配置：只放行当前图表标的，并给 paper 一个
+          // 能容纳常见手数的默认上限；用户仍可在策略里改这份配置。
+          riskRuleConfig: {
+            limits: {
+              ...DEFAULT_RISK_LIMITS,
+              maxOrderNotional: 100_000,
+              maxDailyNotional: 1_000_000,
+              maxPositionNotional: 1_000_000,
+              symbolAllowlist: instrumentId === '' ? [] : [instrumentId],
+            },
+          },
         });
       } catch (caught) {
         /* v8 ignore next -- 非 CAS 冲突没有可恢复的路径,原样抛。 */

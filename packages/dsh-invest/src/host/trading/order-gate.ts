@@ -13,13 +13,15 @@ import type {
   OrderIntent,
   OrderType,
   RestingOrder,
+  RiskRuleConfig,
   RiskLimits,
   TradingAccount,
   TradingRun,
 } from '../../shared/trading/index.ts';
+import { DEFAULT_RISK_RULE_CONFIG } from '../../shared/trading/index.ts';
 import type { RunJournal } from './journal.ts';
 import { aggregateFill, restingOrderOf, type OrderRecord } from './order-state.ts';
-import { createCoreLimitsRule, evaluateRisk, type RiskInput, type RiskRule, type RiskVerdict } from './risk.ts';
+import { evaluateRisk, type RiskInput, type RiskRule, type RiskRuleContext, type RiskVerdict } from './risk.ts';
 
 /** 执行器最小面。 */
 export interface OrderExecutor {
@@ -35,20 +37,15 @@ export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'unavailable';
 export interface PlaceOrderInput {
   readonly account: TradingAccount;
   readonly run: TradingRun;
-  /**
-   * 这个 Run 生效的硬上限;缺省用账户自己的。
-   *
-   * Run 创建时冻结了策略级上限,账户也有自己的上限 —— 执行侧拿到的是两者合并后的
-   * 更严那份(见 runtime 的 effectiveLimits),而不是账户那一份。
-   */
-  readonly limits?: RiskLimits;
+  /** 这条 Run 的规则配置（含硬上限）；Rule 自己决定怎么用。 */
+  readonly config?: RiskRuleConfig;
   readonly intent: OrderIntent;
-  /** 预先算好的审批结论；给出时不再调用 `requestApproval`（测试/路由消费用）。 */
+  /** 规则收口 ask 时可用的宿主能力。 */
+  readonly riskContext?: RiskRuleContext;
+  /** 兼容旧调用/测试的预置上限；新调用应走 config。 */
+  readonly limits?: RiskLimits;
+  /** 兼容旧调用/测试的预置结论；新调用由规则自己问。 */
   readonly approval?: ApprovalOutcome;
-  /**
-   * 风控返回 `ask` 时才调用的人机审批。放在判定之后：插件规则也可能 ask，
-   * 而判 deny 的单不该先骚扰人。
-   */
   readonly requestApproval?: () => Promise<ApprovalOutcome>;
   readonly dryRun?: boolean;
   readonly killSwitch?: boolean;
@@ -65,7 +62,7 @@ export type OrderResult =
 
 /** 依赖。 */
 export interface OrderGateDeps {
-  /** 这条 Run 选中的规则；core:limits 由订单门自己始终加在它前面。 */
+  /** 这条 Run 选中的规则；订单门只跑它，不再附加隐式规则。 */
   readonly rule: RiskRule;
   readonly executor: OrderExecutor;
   readonly journal: RunJournal;
@@ -119,7 +116,6 @@ export function createOrderGate(deps: OrderGateDeps) {
       account: {
         id: input.account.id,
         state: input.account.state ?? 'connected',
-        limits: input.limits ?? input.account.limits,
       },
       run: { id: input.run.id, status: input.run.status },
       intent: input.intent,
@@ -202,9 +198,16 @@ export function createOrderGate(deps: OrderGateDeps) {
         }
       }
 
-      const verdict = await evaluateRisk({
-        rules: [createCoreLimitsRule(), deps.rule],
-        input: riskInput(input),
+      const snapshot = riskInput(input);
+      const config = input.limits === undefined ? (input.config ?? DEFAULT_RISK_RULE_CONFIG) : { limits: input.limits };
+      const riskContext: RiskRuleContext = input.riskContext ?? {
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+        ...(input.requestApproval === undefined ? {} : { approve: async () => await input.requestApproval!() }),
+      };
+      let verdict = await evaluateRisk({
+        rules: [deps.rule],
+        input: snapshot,
+        config,
         ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
       });
       if (verdict.decision === 'deny') {
@@ -214,20 +217,31 @@ export function createOrderGate(deps: OrderGateDeps) {
       if (input.dryRun === true) {
         return { ok: true, fill: null, duplicate: false, dryRun: true, verdict };
       }
-      // 规则返回 ask（human-approval 或插件的自动审查拒绝了某单）时才需要人批。
+      /*
+       * ask 由规则自己收口：它可以问人、问审查器、直接拒。门不知道规则 id，
+       * 也不替规则决定审批通道；没有 resolveAsk 的 ask 一律 fail closed。
+       */
       if (verdict.decision === 'ask') {
-        let approval = input.approval ?? 'unavailable';
-        if (input.approval === undefined && input.requestApproval !== undefined) {
-          try {
-            approval = await input.requestApproval();
-          } catch {
-            approval = 'unavailable';
+        if (deps.rule.resolveAsk === undefined) {
+          const legacy = input.approval ?? 'unavailable';
+          if (legacy === 'allowed-once') {
+            verdict = { decision: 'allow', code: 'ok', detail: 'legacy approval' };
+          } else {
+            const code = legacy === 'rejected' ? 'approval-rejected' : 'approval-unavailable';
+            await audit('approval_rejected', input, verdict);
+            return failure(code, `approval is ${legacy}`);
           }
-        }
-        if (approval !== 'allowed-once') {
-          const code = approval === 'rejected' ? 'approval-rejected' : 'approval-unavailable';
+        } else try {
+          const resolved = await deps.rule.resolveAsk(snapshot, config, riskContext);
+          if (resolved.decision === 'allow') {
+            verdict = resolved;
+          } else {
+            await audit('approval_rejected', input, resolved);
+            return failure(resolved.code, resolved.detail);
+          }
+        } catch (error) {
           await audit('approval_rejected', input, verdict);
-          return failure(code, `approval is ${approval}`);
+          return failure('approval-unavailable', error instanceof Error ? error.message : 'approval failed');
         }
       }
 

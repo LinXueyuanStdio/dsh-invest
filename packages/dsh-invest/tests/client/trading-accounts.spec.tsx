@@ -14,7 +14,6 @@ const t = (key: string, params?: Record<string, string | number>): string => {
 function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
   return {
     id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
-    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
     defaultRiskRuleId: 'full-access', 
     createdAt: 1, updatedAt: 1, ...overrides,
   } as TradingAccount;
@@ -170,12 +169,9 @@ describe('TradingAccounts', () => {
       await setInputValue(second.query(`input[aria-label="${label}"]`) as HTMLInputElement, value);
     }
     await submitModal(second);
-    const created = testnet.calls.find((call) => call.kind === 'create')?.value as { balance?: unknown; limits?: { symbolAllowlist?: readonly string[]; maxOrderNotional?: number } };
+    const created = testnet.calls.find((call) => call.kind === 'create')?.value as { balance?: unknown };
     expect(created).toBeDefined();
     expect(created.balance).toBeUndefined();
-    // 实盘不继承纸面那套 100k 上限,白名单为空(谁也不许),由用户显式放开。
-    expect(created.limits?.symbolAllowlist).toEqual([]);
-    expect(created.limits?.maxOrderNotional).toBe(DEFAULT_RISK_LIMITS.maxOrderNotional);
     second.unmount();
   });
 
@@ -498,7 +494,7 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
-  test('creates with edited risk mode and limits, resetting the form', async () => {
+  test('creates with edited risk mode, resetting the form', async () => {
     const { api, calls } = fakeApi({ executors: [{ id: 'binance', modes: ['testnet', 'live'], credentialFields: [{ key: 'apiKey', label: 'API Key' }] }] });
     let changed = 0;
     const view = mount(<TradingAccounts t={t} api={api} onChanged={() => { changed += 1; }} />);
@@ -511,11 +507,6 @@ describe('TradingAccounts', () => {
     expect(input).toMatchObject({
       id: 'no-secrets', label: 'No Secrets', executorId: 'binance', mode: 'testnet',
       defaultRiskRuleId: 'full-access',
-      // 非纸面账户拿到的是出厂默认(白名单为空 = 谁也不许),不是纸面那套 100k。
-      limits: {
-        maxOrderNotional: DEFAULT_RISK_LIMITS.maxOrderNotional,
-        symbolAllowlist: [],
-      },
     });
     // 密钥全空 → credentials 整个不发送,而不是发一串空串。
     expect(input).not.toHaveProperty('credentials');
@@ -525,7 +516,7 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
-  test('edits label, mode, executor and limits, omitting blank secrets', async () => {
+  test('edits label, mode and executor, omitting blank secrets', async () => {
     const { api, calls } = fakeApi({ accounts: [account()] });
     let changed = 0;
     const view = mount(<TradingAccounts t={t} api={api} onChanged={() => { changed += 1; }} />);
@@ -556,8 +547,6 @@ describe('TradingAccounts', () => {
     expect(secret.value).toBe('');
     expect(secret.placeholder).toContain('leave blank to keep');
     await setSelectValue(select('select[aria-label="Default risk mode"]'), 'human-approval');
-    await setInputValue(input('input[aria-label="Max order"]'), '250');
-    await setInputValue(input('input[aria-label="Symbol allowlist"]'), 'ETH/USDT, SOL/USDT');
     await click(view, t('trading.account.save'));
     await flush(() => {});
     const updates = calls.filter((call) => call.kind === 'update');
@@ -568,7 +557,6 @@ describe('TradingAccounts', () => {
       value: {
         label: 'Paper Renamed', mode: 'testnet', executorId: 'binance',
         defaultRiskRuleId: 'human-approval',
-        limits: { maxOrderNotional: 250, symbolAllowlist: ['ETH/USDT', 'SOL/USDT'] },
         baseRevision: 3,
       },
     });
@@ -578,18 +566,12 @@ describe('TradingAccounts', () => {
     // 第二次保存:上限清空 → 回落到账户原值;这次填了密钥 → credentials 才出现。
     await openEditor(view);
     await setInputValue(view.query('input[aria-label="API Secret"]') as HTMLInputElement, 'brand-new');
-    await setInputValue(input('input[aria-label="Max order"]'), '');
-    await setInputValue(input('input[aria-label="Symbol allowlist"]'), '');
     await click(view, t('trading.account.save'));
     await flush(() => {});
     const after = calls.filter((call) => call.kind === 'update');
     expect(after).toHaveLength(2);
     const second = after[1]!.value as { value: Record<string, unknown> };
     expect(second.value).toMatchObject({ credentials: { apiSecret: 'brand-new' } });
-    expect(second.value['limits']).toMatchObject({
-      maxOrderNotional: DEFAULT_RISK_LIMITS.maxOrderNotional,
-      symbolAllowlist: [],
-    });
     expect(changed).toBe(2);
     view.unmount();
   });

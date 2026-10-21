@@ -51,7 +51,7 @@ const RESULT = {
 function account(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
-    limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 }, defaultRiskRuleId: 'full-access', 
+    defaultRiskRuleId: 'full-access',
     createdAt: 1, updatedAt: 1,
     ...overrides,
   };
@@ -59,7 +59,7 @@ function account(overrides: Record<string, unknown> = {}): Record<string, unknow
 
 function strategyOf(overrides: Record<string, unknown> = {}): StrategyView {
   return {
-    id: 'p1', slug: 'main', name: 'Main', strategy: { id: 'p1' },
+    id: 'p1', slug: 'main', name: 'Main', strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } },
     accounts: [account(), account({ id: 'a2', label: 'Binance testnet', mode: 'testnet', defaultRiskRuleId: 'human-approval' })],
     runs: [], dataProviderIds: ['binance'],
     ...overrides,
@@ -91,6 +91,25 @@ function setInput(element: HTMLInputElement | HTMLSelectElement, value: string):
 }
 
 describe('RunLauncher', () => {
+  test('falls back to an injected account when the strategy has none', async () => {
+    const strategy = strategyOf({ accounts: [], strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } } });
+    const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategy} accounts={[account() as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(false);
+    view.unmount();
+  });
+
+  test('accepts an injected account list and falls back to the account default rule', async () => {
+    const createRun = vi.fn(async () => ({ id: 'run-default' }));
+    const startRun = vi.fn(async () => ({ id: 'run-default' }));
+    const strategy = strategyOf({ strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } } });
+    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={strategy} accounts={[account() as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    expect(createRun).toHaveBeenCalledWith(expect.objectContaining({ riskRuleId: 'full-access', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } }));
+    view.unmount();
+  });
+
   test('portals the dialog to document.body and starts in live mode', async () => {
     const view = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
@@ -129,7 +148,7 @@ describe('RunLauncher', () => {
     expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
 
     await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
-    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Main · Run 1', riskRuleId: 'full-access' });
+    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Main · Run 1', riskRuleId: 'full-access', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } });
     expect(startRun).toHaveBeenCalledWith('run-new');
     expect(onStarted).toHaveBeenCalledWith('run-new');
     view.unmount();
@@ -158,6 +177,37 @@ describe('RunLauncher', () => {
     await flush(() => { (view.query('[data-testid="risk-rule-fallback"]') as HTMLButtonElement).click(); });
     expect(startRun).toHaveBeenLastCalledWith('run-new', undefined, 'human-approval');
     expect(onStarted).toHaveBeenCalledWith('run-new');
+    view.unmount();
+  });
+
+  test('falls back to human-approval when neither strategy nor account names a rule', async () => {
+    const startRun = vi.fn(async () => {
+      const error = new Error('risk-rule-missing') as Error & { code: string };
+      error.code = 'risk-rule-missing';
+      throw error;
+    });
+    const strategy = strategyOf({
+      accounts: [account({ defaultRiskRuleId: undefined as never })],
+      strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } },
+    });
+    const view = mountDialog(<RunLauncher t={t} api={api({ startRun })} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="risk-rule-fallback"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('falls back to human-approval in the dialog when the strategy has no rule id', async () => {
+    const startRun = vi.fn(async () => {
+      const error = new Error('risk-rule-missing') as Error & { code: string };
+      error.code = 'risk-rule-missing';
+      throw error;
+    });
+    const strategy = strategyOf({ strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } } });
+    const view = mountDialog(<RunLauncher t={t} api={api({ startRun })} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="risk-rule-fallback"]')).not.toBeNull();
     view.unmount();
   });
 
@@ -198,7 +248,7 @@ describe('RunLauncher', () => {
     await flush(() => { (view.query('[data-testid="run-live-approval"]') as HTMLInputElement).click(); });
     expect(start.disabled).toBe(false);
     await flush(() => { start.click(); });
-    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'live', accountId: 'lv' }, name: 'Main · Run 1', riskRuleId: 'full-access' });
+    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'live', accountId: 'lv' }, name: 'Main · Run 1', riskRuleId: 'full-access', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } });
     expect(startRun).toHaveBeenCalledWith('run-live', 'allowed-once');
     expect(onStarted).toHaveBeenCalledWith('run-live');
     view.unmount();
@@ -301,6 +351,12 @@ describe('RunLauncher', () => {
     await flush(() => { setInput(start, '2026-10-01'); setInput(end, '2026-10-20'); setInput(cash, '0'); });
     expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     expect(view.query('[data-testid="run-disabled-reason"]')?.textContent).toBe('trading.backtest.badCash');
+
+    // 非法日期与空日期都走 fail closed 的解析分支。
+    await flush(() => { setInput(start, 'not-a-date'); setInput(end, '2026-10-20'); });
+    expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
+    await flush(() => { setInput(start, ''); setInput(end, ''); });
+    expect((view.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
 
@@ -462,7 +518,7 @@ describe('RunLauncher', () => {
     expect((noBars.query('.dsh-invest-run-start') as HTMLButtonElement).disabled).toBe(true);
     noBars.unmount();
 
-    const noInstrument = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf({ accounts: [account({ limits: { symbolAllowlist: [] } })] })} onClose={vi.fn()} onStarted={vi.fn()} />);
+    const noInstrument = mountDialog(<RunLauncher t={t} api={api()} strategy={strategyOf({ strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: [] } } } })} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await toBacktest(noInstrument);
     expect(noInstrument.query('[data-check="instrument"]')?.getAttribute('data-ok')).toBe('false');
@@ -478,7 +534,7 @@ describe('RunLauncher', () => {
   });
 
   test('explains missing sources and accounts in the validation list', async () => {
-    const bare = strategyOf({ dataProviderIds: [], accounts: [] });
+    const bare = strategyOf({ dataProviderIds: [], accounts: [], strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: [] } } } });
     const view = mountDialog(<RunLauncher t={t} api={api({ async listBacktestEngines() { return []; } })} strategy={bare} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await toBacktest(view);

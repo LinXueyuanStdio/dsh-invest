@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, FundingView, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, FundingView, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
@@ -29,7 +29,6 @@ export interface CreateAccountInput {
   readonly mode: TutorialAccountMode;
   readonly balance?: number;
   readonly defaultRiskRuleId?: string;
-  readonly limits?: Record<string, unknown>;
   readonly leverage?: number;
   readonly marginMode?: 'cross' | 'isolated';
   /** 提供商协议声明的密钥；只写不读。 */
@@ -47,7 +46,6 @@ export interface UpdateAccountInput {
   readonly executorId?: string;
   readonly credentialRef?: TradingAccount['credentialRef'];
   readonly defaultRiskRuleId?: string;
-  readonly limits?: TradingAccount['limits'];
   readonly leverage?: number;
   readonly marginMode?: 'cross' | 'isolated';
   /** 留空表示保持不变。 */
@@ -62,6 +60,7 @@ export interface RiskRuleInfo {
   readonly label?: string;
   readonly description?: string;
   readonly builtin?: boolean;
+  readonly requiresHuman?: boolean;
 }
 
 /** 创建 Strategy 的入参(description/tags/sourceIds 由 Task 5 的 schema 落盘)。 */
@@ -74,7 +73,7 @@ export interface CreateStrategyInput {
   readonly sourceIds?: readonly string[];
   /** 单选的风控规则 id;由创建向导的第 4 步写入。 */
   readonly riskRuleId?: string;
-  readonly riskLimits?: RiskLimits;
+  readonly riskRuleConfig?: RiskRuleConfig;
   readonly baseRevision?: number;
 }
 
@@ -86,7 +85,7 @@ export interface CreateRunInput {
   readonly slug?: string;
   readonly riskRuleId?: string;
   /** 策略级硬上限;缺省时读策略声明。 */
-  readonly riskLimits?: RiskLimits;
+  readonly riskRuleConfig?: RiskRuleConfig;
   readonly sourceId?: string;
   readonly sessionId?: string;
 }

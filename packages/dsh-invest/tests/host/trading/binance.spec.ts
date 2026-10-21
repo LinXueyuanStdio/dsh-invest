@@ -99,7 +99,7 @@ describe('Binance Spot executor', () => {
     expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(false);
   });
 
-  it('rejects a market reference far from the exchange ticker', async () => {
+  it('lets the risk rule, not the executor, decide a far market reference', async () => {
     const calls: string[] = [];
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
@@ -114,9 +114,8 @@ describe('Binance Spot executor', () => {
     await expect(executor.place({
       clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 30000, basis: 'sig',
-    }, account('testnet'))).rejects.toThrow('market-reference-out-of-band');
-    expect(calls.some((url) => url.includes('/ticker/price'))).toBe(true);
-    expect(calls.some((url) => url.includes('/api/v3/order'))).toBe(false);
+    }, account('testnet'))).resolves.toMatchObject({ qty: 0.01 });
+    expect(calls.some((url) => url.includes('/api/v3/order'))).toBe(true);
   });
 
   it('accepts a market reference inside the exchange ticker band', async () => {

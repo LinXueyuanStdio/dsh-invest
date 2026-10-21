@@ -15,6 +15,8 @@ import { registerTradingActions } from '../../../src/host/trading/actions.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount } from '../../../src/shared/trading/index.ts';
 
+const TEST_RULE_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
+
 let root = '';
 let runtime: TradingRuntime;
 let registry: ActionRegistry;
@@ -46,7 +48,7 @@ afterEach(async () => {
 
 /** 建一个策略并挂到 s1。 */
 async function strategyOnSession(name = 'BTC 突破', sessionId = 's1'): Promise<string> {
-  const created = await broker.dispatch('strategy.create', { name }, { sessionId });
+  const created = await broker.dispatch('strategy.create', { name, riskRuleConfig: TEST_RULE_CONFIG }, { sessionId });
   if (!created.ok) throw new Error(created.message);
   return (created.result as { value: { id: string } }).value.id;
 }
@@ -308,7 +310,7 @@ describe('审批：唯一必须人做的事', () => {
   });
 
   it('策略的 riskRuleId 会传给它建出来的 Run（配置写了，门就得接上）', async () => {
-    const created = await broker.dispatch('strategy.create', { name: 'careful', riskRuleId: 'human-approval' }, { sessionId: 's1' });
+    const created = await broker.dispatch('strategy.create', { name: 'careful', riskRuleId: 'human-approval', riskRuleConfig: TEST_RULE_CONFIG }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
     const strategyId = (created.result as { value: { id: string } }).value.id;
     const run = await broker.dispatch('run.create', { strategyId, accountId: 'a1', name: 'run-one' }, { sessionId: 's1' });
@@ -317,12 +319,12 @@ describe('审批：唯一必须人做的事', () => {
 
   it('策略的 riskLimits 会收紧到 Run 上', async () => {
     const created = await broker.dispatch('strategy.create', {
-      name: 'tight', riskLimits: { maxOrderNotional: 10 },
+      name: 'tight', riskRuleConfig: { limits: { ...TEST_RULE_CONFIG.limits, maxOrderNotional: 10 } },
     }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
     const strategyId = (created.result as { value: { id: string } }).value.id;
     const run = await broker.dispatch('run.create', { strategyId, accountId: 'a1', name: 'run-one' }, { sessionId: 's1' });
-    const snapshot = (run as { result: { riskLimitsSnapshot: { maxOrderNotional: number } } }).result.riskLimitsSnapshot;
+    const snapshot = (run as { result: { riskRuleConfigSnapshot: { limits: { maxOrderNotional: number } } } }).result.riskRuleConfigSnapshot.limits;
     expect(snapshot.maxOrderNotional).toBe(10);
   });
 

@@ -15,6 +15,8 @@ interface CallResult {
   body: any;
 }
 
+const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
+
 async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
@@ -39,7 +41,13 @@ async function call(route: string, options: { method?: string; body?: unknown; r
     ...(options.backtestEngines === undefined ? {} : { backtestEngines: options.backtestEngines }),
   });
   if (options.rawBody !== undefined || options.body !== undefined) {
-    req._events.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(options.body)));
+    let body = options.body;
+    if ((options.method ?? 'GET') === 'POST' && route === '/trading/strategies'
+      && typeof body === 'object' && body !== null && !Array.isArray(body)
+      && !Object.hasOwn(body, 'riskRuleConfig')) {
+      body = { ...(body as Record<string, unknown>), riskRuleConfig: TEST_CONFIG };
+    }
+    req._events.get('data')?.(new TextEncoder().encode(options.rawBody ?? JSON.stringify(body)));
     req._events.get('end')?.();
   }
   await promise;
@@ -270,12 +278,12 @@ describe('trading routes', () => {
       body: {
         id: 'pf-risk', name: 'Risk', slug: 'risk', baseRevision: 0,
         riskRuleId: 'human-approval',
-        riskLimits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['BTC/USDT'] },
+        riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['BTC/USDT'] } },
       },
     });
     expect(created).toMatchObject({
       status: 200,
-      body: { value: { riskRuleId: 'human-approval', riskLimits: { maxOrderNotional: 250 } } },
+      body: { value: { riskRuleId: 'human-approval', riskRuleConfig: { limits: { maxOrderNotional: 250 } } } },
     });
 
     const run = await call('/trading/runs', {
@@ -283,17 +291,17 @@ describe('trading routes', () => {
       body: {
         strategyId: 'pf-risk', execution: { kind: 'paper', accountId: 'a1' }, name: 'Risk run',
         riskRuleId: 'human-approval',
-        riskLimits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 },
+        riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 } },
       },
     });
     expect(run).toMatchObject({
       status: 200,
-      body: { run: { riskRuleId: 'human-approval', riskLimitsSnapshot: { maxOrderNotional: 250 } } },
+      body: { run: { riskRuleId: 'human-approval', riskRuleConfigSnapshot: { limits: { maxOrderNotional: 250 } } } },
     });
     // 策略级风控真的落盘:重读 state 仍然在。
     const state = await call('/trading/state');
     const strategy = (state.body.strategies.items as Array<Record<string, unknown>>).find((item) => item['id'] === 'pf-risk');
-    expect(strategy).toMatchObject({ riskRuleId: 'human-approval', riskLimits: { maxOrderNotional: 250 } });
+    expect(strategy).toMatchObject({ riskRuleId: 'human-approval', riskRuleConfig: { limits: { maxOrderNotional: 250 } } });
   });
 
   it('stores leverage and margin mode, and rejects out-of-range values', async () => {
@@ -648,6 +656,17 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts/missing/test', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
   });
 
+  it('queues an HTTP order when a rule leaves requiresHuman undefined', async () => {
+    runtime.riskRules.register({ id: 'no-human', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
+    await call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } });
+    await call('/trading/strategies', { method: 'POST', body: { id: 'pf-undefined', name: 'U', slug: 'undef', baseRevision: 0 } });
+    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf-undefined', execution: { kind: 'paper', accountId: 'a1' }, name: 'U', slug: 'u-run', riskRuleId: 'no-human' } });
+    const runId = created.body.run.id as string;
+    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} });
+    const pending = await call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } });
+    expect(pending).toMatchObject({ status: 202, body: { approval: { status: 'pending' } } });
+  });
+
   it('requires explicit approval for HTTP orders in human-approval mode', async () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { ...account, baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
@@ -850,6 +869,28 @@ describe('trading routes', () => {
     await expect(call('/trading/nope')).resolves.toMatchObject({ status: 404 });
   });
 
+  it('maps edge errors and empty query args', async () => {
+    const missingRule = {
+      status: () => ({ id: 'r-x', sessionId: '', riskRuleId: 'full-access', execution: { kind: 'paper', accountId: 'a1' } }),
+      riskRules: { list: () => [{ id: 'full-access', requiresHuman: false }] },
+      startRun: async () => { throw new Error('risk-rule-missing'); },
+    } as unknown as TradingRuntime;
+    await expect(call('/trading/runs/r-x/start', { method: 'POST', body: {}, runtime: missingRule }))
+      .resolves.toMatchObject({ status: 409, body: { code: 'risk-rule-missing' } });
+
+    const thrown = {
+      status: () => ({ id: 'r-x', sessionId: '', riskRuleId: 'full-access', execution: { kind: 'paper', accountId: 'a1' } }),
+      riskRules: { list: () => [{ id: 'full-access', requiresHuman: false }] },
+      placeOrder: async () => { throw 'boom'; },
+    } as unknown as TradingRuntime;
+    await expect(call('/trading/orders', { method: 'POST', runtime: thrown, body: { runId: 'r-x', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } }))
+      .resolves.toMatchObject({ status: 500, body: { code: 'error' } });
+
+    await expect(call('/trading/runs/summaries?ids=')).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/audit?limit=0')).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/strategies', { method: 'POST', rawBody: 'null' })).resolves.toMatchObject({ status: 400 });
+  });
+
   it('returns 405 for wrong methods and 400 for invalid args', async () => {
     await expect(call('/trading/accounts', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/runs', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
@@ -883,6 +924,7 @@ describe('trading routes', () => {
 
     const liveRuntime = {
       status: () => ({ id: 'r-live', sessionId: '', riskRuleId: 'full-access', execution: { kind: 'live', accountId: 'a1' } }),
+      riskRules: { list: () => [{ id: 'full-access', requiresHuman: false }] },
       placeOrder: async () => ({ ok: false, code: 'market-not-allowed-live', message: 'live accounts only accept limit orders' }),
     } as unknown as TradingRuntime;
     const live = await call('/trading/orders', {

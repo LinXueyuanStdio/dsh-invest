@@ -16,10 +16,6 @@
 import type { ActionRunContext } from '../../shared/actions.ts';
 import type { ApprovalBroker } from './actions.ts';
 
-/** 两个选项的标签同时给人看的中英文；解析按完整标签匹配。 */
-const APPROVE_LABEL = '批准 (Approve)';
-const REJECT_LABEL = '拒绝 (Reject)';
-
 /** approval 服务的最小面。 */
 interface ApprovalLike {
   request?(req: { agent: unknown; toolName: string; reason?: string }): Promise<unknown>;
@@ -71,13 +67,13 @@ function codeOf(error: unknown): string | undefined {
 }
 
 /** 从一条回答里取“恰好一个选项”的结论；自由文本与多选都不批准。 */
-function answerOutcome(answer: QuestionAnswer | undefined): 'allowed-once' | 'rejected' | 'unavailable' {
+function answerOutcome(answer: QuestionAnswer | undefined, approve: string, reject: string): 'allowed-once' | 'rejected' | 'unavailable' {
   if (answer === undefined) return 'unavailable';
   if (typeof answer.custom === 'string' && answer.custom.trim() !== '') return 'unavailable';
   const selected = answer.selected;
   if (!Array.isArray(selected) || selected.length !== 1) return 'unavailable';
-  if (selected[0] === APPROVE_LABEL) return 'allowed-once';
-  if (selected[0] === REJECT_LABEL) return 'rejected';
+  if (selected[0] === approve) return 'allowed-once';
+  if (selected[0] === reject) return 'rejected';
   return 'unavailable';
 }
 
@@ -102,18 +98,23 @@ export function createHostApproval(
 
   return async (request, context?: ActionRunContext) => {
     /*
-     * 两类需要人确认的意图：一张单、或一次 live 自主运行。措辞在这里拼，
-     * 是因为「人在对话框里读到的那句话」就是这个函数的输出 —— 拼在调用点会
-     * 让同一个问题在两个动作里长出两种说法。
+     * 问题/选项文案由规则给，桥只负责把它送到两条人机通道并归一化结论。
+     * 规则没说时用安全的中英默认值。
      */
-    const reason = request.kind === 'run-start'
-      ? `start full-access ${request.execution} run ${request.runId}`
+    const approveLabel = request.approveLabel ?? '批准 (Approve)';
+    const rejectLabel = request.rejectLabel ?? '拒绝 (Reject)';
+    const reason = request.detail ?? (request.kind === 'run-start'
+      ? `start full-access ${request.execution ?? 'live'} run ${request.runId}`
       : (() => {
         const priceText = request.type === 'market'
           ? `market ~${request.referencePrice ?? '?'}`
           : `@ ${request.limitPrice ?? '?'}`;
-        return `place ${request.side} ${request.qty} ${request.instrumentId} ${priceText} on run ${request.runId}`;
-      })();
+        return `place ${request.side ?? ''} ${request.qty ?? ''} ${request.instrumentId ?? ''} ${priceText} on run ${request.runId}`;
+      })());
+    const header = request.header ?? '交易审批 / Trade approval';
+    const question = request.question ?? (request.kind === 'run-start'
+      ? '要启动这条实盘 Run 吗? / Approve starting this live trading run?'
+      : '要批准这笔单吗? / Approve this order?');
     const sessionId = context?.sessionId;
     if (sessionId === undefined || typeof agents.get !== 'function') {
       return 'unavailable';
@@ -133,33 +134,42 @@ export function createHostApproval(
     const questions = questionsNow();
     if (typeof questions.ask === 'function') {
       let outcome: QuestionOutcome;
+      let controller: AbortController | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      if (request.timeoutMs !== undefined) {
+        controller = new AbortController();
+        const abort = (): void => { controller?.abort(); };
+        context?.signal?.addEventListener('abort', abort, { once: true });
+        timer = setTimeout(abort, request.timeoutMs);
+      }
       try {
         const result = await questions.ask({
           agent,
-          ...(context?.signal === undefined ? {} : { signal: context.signal }),
+          ...(controller !== undefined ? { signal: controller.signal } : context?.signal === undefined ? {} : { signal: context.signal }),
           questions: [{
             id: 'trade-approval',
-            header: '交易审批 / Trade approval',
-            question: request.kind === 'run-start'
-              ? '要启动这条实盘 Run 吗? / Approve starting this live trading run?'
-              : '要批准这笔单吗? / Approve this order?',
+            header,
+            question,
             detail: reason,
             options: [
-              { label: APPROVE_LABEL, description: request.kind === 'run-start' ? 'Start this run once.' : 'Place this order once.' },
-              { label: REJECT_LABEL, description: 'Do not place it.' },
+              { label: approveLabel, description: 'Approve once.' },
+              { label: rejectLabel, description: 'Do not approve.' },
             ],
           }],
         });
         const answers = result !== null && typeof result === 'object' && Array.isArray(result.answers) ? result.answers : [];
         const answer = answers.find((item): item is QuestionAnswer => typeof item === 'object' && item !== null && (item as QuestionAnswer).id === 'trade-approval');
-        outcome = answerOutcome(answer);
+        outcome = answerOutcome(answer, approveLabel, rejectLabel);
       } catch (error) {
         const code = codeOf(error);
         outcome = code === 'NO_PROVIDER' ? 'fallback' : 'unavailable';
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
       }
       if (outcome !== 'fallback') return outcome;
     }
 
+    if (request.fallback === 'deny') return 'unavailable';
     if (typeof approval.request !== 'function') return 'unavailable';
     try {
       const outcome = await approval.request({ agent, toolName: 'invest_action', reason });

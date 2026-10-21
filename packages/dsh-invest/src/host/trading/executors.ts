@@ -8,7 +8,7 @@
  * @module dsh-invest/host/trading/executors
  */
 
-import type { AccountState, CredentialField, ExecutionMode, OrderIntent, OrderType, HoldingView, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, FundingView, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
@@ -19,7 +19,26 @@ export interface TradingExecutor {
   readonly orderTypes?: readonly OrderType[];
   /** 账户页按提供商协议渲染的凭据字段；不声明表示不需要密钥。 */
   readonly credentialFields?: readonly CredentialField[];
+  /** 这个执行器是现货还是衍生品；界面据此决定要不要显示杠杆/保证金字段。 */
+  readonly market?: 'spot' | 'perp';
+  /**
+   * 可选：读某个标的的资金费率/标记价。衍生品才有；没有它界面就不画这一行。
+   */
+  funding?(account: TradingAccount, instrumentId: string, credentials?: Readonly<Record<string, string>>): Promise<FundingView>;
+  /**
+   * 提交订单。
+   *
+   * 返回 {@link RestingOrder} 表示「已受理但没完全成交」，其余返回值按成交处理
+   * （旧插件只实现后者）。未成交不再是异常 —— 挂单是实盘的正常状态。
+   */
   place(intent: OrderIntent, account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<unknown>;
+  /**
+   * 可选：查一张挂单现在怎么样了。
+   *
+   * 没有这个方法的执行器只会产生「立即成交或失败」，与加挂单之前完全一样。
+   * 成交量/成交额都是**累计**值，同步侧只写差额。
+   */
+  orderStatus?(account: TradingAccount, order: RestingOrder, credentials?: Readonly<Record<string, string>>): Promise<OrderStatusView>;
   /**
    * 可选：真实账户的现金与持仓；testnet/live 插件实现后，账户页与风控使用同一视图。
    *

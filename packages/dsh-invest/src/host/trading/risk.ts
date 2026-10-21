@@ -1,8 +1,8 @@
 /**
- * 风控链：核心硬前置 + `core:limits` + 这条 Run 选中的单个规则。
+ * 风控链：核心硬前置 + 这条 Run 选中的单个规则。
  *
  * 三个安全语义写死在这里：
- *  - 规则只能返回 allow/deny/ask，不能移除或放宽 `core:limits`；
+ *  - 规则返回 allow/deny/ask；`ask` 由规则自己收口；
  *  - 任一策略抛错/超时 → deny（fail closed）；
  *  - `autonomous` 下 ask 转 deny，不会偷偷升级成人审。
  *
@@ -11,9 +11,12 @@
 
 import { orderPrice } from '../../shared/trading/index.ts';
 import type {
+  ApprovalOutcome,
   OrderIntent,
+  RiskApprovalRequest,
   RiskDecision,
   RiskLimits,
+  RiskRuleConfig,
   RunStatus,
 } from '../../shared/trading/index.ts';
 
@@ -31,7 +34,6 @@ export interface RiskInput {
   readonly account: {
     readonly id: string;
     readonly state: 'connected' | 'degraded' | 'unauthorized' | 'unreachable' | 'read-only';
-    readonly limits: RiskLimits;
   };
   readonly run: {
     readonly id: string;
@@ -70,22 +72,32 @@ export interface RiskRule {
   readonly builtin?: true;
   /** 单次判定超时；缺省用订单门的 50ms，插件规则可声明更长的 LLM 预算。 */
   readonly timeoutMs?: number;
-  evaluate(input: RiskInput): RiskVerdict | Promise<RiskVerdict>;
+  /**
+   * 这条规则是否允许无人下单；缺省 true（fail closed）。订单门/界面只读它，
+   * 不用规则 id 猜。
+   */
+  readonly requiresHuman?: boolean;
+  evaluate(input: RiskInput, config: RiskRuleConfig): RiskVerdict | Promise<RiskVerdict>;
+  /**
+   * `evaluate` 返回 `ask` 后由规则自己收口：它可以问人、问审查器或直接拒绝。
+   * 返回最终的 allow/deny；没有这个方法的规则 ask 一律 fail closed。
+   */
+  resolveAsk?(
+    input: RiskInput,
+    config: RiskRuleConfig,
+    context: RiskRuleContext,
+  ): RiskVerdict | Promise<RiskVerdict>;
 }
 
-/** 完全权限：核心硬前置与 core:limits 仍会先跑，规则本身不再加限制。 */
-export function createFullAccessRule(): RiskRule {
-  return { id: 'full-access', label: 'Full access', builtin: true, evaluate: () => ALLOW };
+/** 规则收口 ask 时可用的宿主能力；由订单门注入，规则不直接 import 服务。 */
+export interface RiskRuleContext {
+  /** HTTP/UI 队列已经给出的结论；有值时规则不应再问。 */
+  readonly approval?: ApprovalOutcome;
+  /** agent 回合内请求一次人批。 */
+  readonly approve?: (request: RiskApprovalRequest) => Promise<ApprovalOutcome>;
 }
 
-/** 人类审批：把每一单交给人类审批。 */
-export function createHumanApprovalRule(): RiskRule {
-  return {
-    id: 'human-approval', label: 'Human approval', builtin: true,
-    evaluate: () => ({ decision: 'ask', code: 'human-approval', detail: 'human approval required' }),
-  };
-}
-
+/** 完全权限：硬上限仍由这条规则执行，只是不再加人批。 */
 /** 注册表。 */
 export interface RiskRuleRegistry {
   register(rule: RiskRule): () => void;
@@ -96,6 +108,8 @@ export interface RiskRuleRegistry {
 export interface EvaluateRiskOptions {
   readonly rules: readonly RiskRule[];
   readonly input: RiskInput;
+  /** 规则的配置（含硬上限）。 */
+  readonly config: RiskRuleConfig;
   readonly timeoutMs?: number;
 }
 
@@ -115,87 +129,129 @@ function precondition(input: RiskInput): RiskVerdict | undefined {
 }
 
 /** 带超时的单策略求值。 */
-async function evaluateWithTimeout(rule: RiskRule, input: RiskInput, timeoutMs: number): Promise<RiskVerdict> {
+async function evaluateWithTimeout(rule: RiskRule, input: RiskInput, config: RiskRuleConfig, timeoutMs: number): Promise<RiskVerdict> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('risk rule timeout')), timeoutMs);
   });
   try {
-    return await Promise.race([Promise.resolve().then(() => rule.evaluate(input)), timeout]);
+    return await Promise.race([Promise.resolve().then(() => rule.evaluate(input, config)), timeout]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
 }
 
 /**
- * 核心硬上限策略。所有限制都在这里；插件只能加限制。
- * @returns `core:limits` 策略。
+ * 硬上限检查。它是**规则的可复用实现**，不是恒在链上的核心层：规则自己决定
+ * 用不用、用哪份配置。
+ * @param input - 只读快照。
+ * @param limits - 这条规则配置里的硬上限。
+ * @returns 超限的 deny；全部通过时 allow。
  */
-export function createCoreLimitsRule(): RiskRule {
+export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdict {
+  const { intent } = input;
+  // 只减仓单必须始终能走：否则达到回撤/亏损上限后无法平仓。
+  // 但它只能作用于已有仓位，不能成为绕过所有上限开新仓的后门。
+  if (intent.reduceOnly === true) {
+    const held = input.exposure.positions.find((position) => position.instrumentId === intent.instrumentId);
+    if (held === undefined || held.notional <= 0) return deny('reduce-only-no-position', `no position in ${intent.instrumentId}`);
+    return ALLOW;
+  }
+  const notional = intent.qty * orderPrice(intent);
+  if (!limits.symbolAllowlist.includes(intent.instrumentId)) {
+    return deny('symbol-not-allowed', `${intent.instrumentId} is not in the allowlist`);
+  }
+  if (notional > limits.maxOrderNotional) {
+    return deny('max-order-notional', `${notional} > ${limits.maxOrderNotional}`);
+  }
+  /*
+   * 挂单也必须计入日名义：否则把一张大单拆成若干张挂着不成交的单，就能绕开
+   * maxDailyNotional（每张单只看 maxOrderNotional）。撤单后这部分立即释放。
+   */
+  const committed = input.day.filledNotional + (input.day.openNotional ?? 0);
+  if (committed + notional > limits.maxDailyNotional) {
+    return deny('max-daily-notional', `${committed + notional} > ${limits.maxDailyNotional}`);
+  }
+  if (input.day.acceptedOrders >= limits.maxDailyOrders) {
+    return deny('max-daily-orders', `${input.day.acceptedOrders} >= ${limits.maxDailyOrders}`);
+  }
+  const current = input.exposure.positions
+    .filter((position) => position.instrumentId === intent.instrumentId)
+    .reduce((sum, position) => sum + position.notional, 0);
+  if (current + notional > limits.maxPositionNotional) {
+    return deny('max-position-notional', `${current + notional} > ${limits.maxPositionNotional}`);
+  }
+  /*
+   * 杠杆上限只在拿到权益时生效：paper/回测没有真实权益，拿现金冒充会让
+   * 一个 100 元的 paper 账户被 1 倍杠杆直接判死。
+   */
+  if (limits.maxLeverage !== undefined && input.exposure.equity !== undefined && input.exposure.equity > 0) {
+    const gross = input.exposure.positions.reduce((sum, position) => sum + position.notional, 0)
+      + (input.day.openNotional ?? 0);
+    if ((gross + notional) / input.exposure.equity > limits.maxLeverage) {
+      return deny('max-leverage', `gross ${gross + notional} / equity ${input.exposure.equity} > ${limits.maxLeverage}x`);
+    }
+  }
+  if (input.day.pnl <= -limits.maxDailyLoss) {
+    return deny('max-daily-loss', `pnl ${input.day.pnl} <= -${limits.maxDailyLoss}`);
+  }
+  if (input.exposure.drawdownPct >= limits.maxDrawdownPct) {
+    return deny('max-drawdown', `${input.exposure.drawdownPct}% >= ${limits.maxDrawdownPct}%`);
+  }
+  if (input.exposure.consecutiveLosses >= limits.pauseAfterConsecutiveLosses) {
+    return deny('consecutive-losses', `${input.exposure.consecutiveLosses} >= ${limits.pauseAfterConsecutiveLosses}`);
+  }
+  if (input.market.slippageBps > limits.maxSlippageBps) {
+    return deny('max-slippage', `${input.market.slippageBps}bps > ${limits.maxSlippageBps}bps`);
+  }
+  if (input.market.sourceState !== 'ready') {
+    return deny('stale-market-data', `source is ${input.market.sourceState}; only reduceOnly is allowed`);
+  }
+  return ALLOW;
+}
+
+/**
+ * 完全权限：不额外问人，但硬上限仍由这条规则自己执行。
+ * @returns full-access 规则。
+ */
+export function createFullAccessRule(): RiskRule {
   return {
-    id: 'core:limits',
-    version: '1',
-    evaluate(input) {
-      const { limits } = input.account;
-      const { intent } = input;
-      // 只减仓单必须始终能走：否则达到回撤/亏损上限后无法平仓。
-      // 但它只能作用于已有仓位，不能成为绕过所有上限开新仓的后门。
-      if (intent.reduceOnly === true) {
-        const held = input.exposure.positions.find((position) => position.instrumentId === intent.instrumentId);
-        if (held === undefined || held.notional <= 0) return deny('reduce-only-no-position', `no position in ${intent.instrumentId}`);
-        return ALLOW;
-      }
-      const notional = intent.qty * orderPrice(intent);
-      if (!limits.symbolAllowlist.includes(intent.instrumentId)) {
-        return deny('symbol-not-allowed', `${intent.instrumentId} is not in the allowlist`);
-      }
-      if (notional > limits.maxOrderNotional) {
-        return deny('max-order-notional', `${notional} > ${limits.maxOrderNotional}`);
-      }
-      /*
-       * 挂单也必须计入日名义：否则把一张大单拆成若干张挂着不成交的单，就能绕开
-       * maxDailyNotional（每张单只看 maxOrderNotional）。撤单后这部分立即释放。
-       */
-      const committed = input.day.filledNotional + (input.day.openNotional ?? 0);
-      if (committed + notional > limits.maxDailyNotional) {
-        return deny('max-daily-notional', `${committed + notional} > ${limits.maxDailyNotional}`);
-      }
-      if (input.day.acceptedOrders >= limits.maxDailyOrders) {
-        return deny('max-daily-orders', `${input.day.acceptedOrders} >= ${limits.maxDailyOrders}`);
-      }
-      const current = input.exposure.positions
-        .filter((position) => position.instrumentId === intent.instrumentId)
-        .reduce((sum, position) => sum + position.notional, 0);
-      if (current + notional > limits.maxPositionNotional) {
-        return deny('max-position-notional', `${current + notional} > ${limits.maxPositionNotional}`);
-      }
-      /*
-       * 杠杆上限只在拿到权益时生效：paper/回测没有真实权益，拿现金冒充会让
-       * 一个 100 元的 paper 账户被 1 倍杠杆直接判死。
-       */
-      if (limits.maxLeverage !== undefined && input.exposure.equity !== undefined && input.exposure.equity > 0) {
-        const gross = input.exposure.positions.reduce((sum, position) => sum + position.notional, 0)
-          + (input.day.openNotional ?? 0);
-        if ((gross + notional) / input.exposure.equity > limits.maxLeverage) {
-          return deny('max-leverage', `gross ${gross + notional} / equity ${input.exposure.equity} > ${limits.maxLeverage}x`);
-        }
-      }
-      if (input.day.pnl <= -limits.maxDailyLoss) {
-        return deny('max-daily-loss', `pnl ${input.day.pnl} <= -${limits.maxDailyLoss}`);
-      }
-      if (input.exposure.drawdownPct >= limits.maxDrawdownPct) {
-        return deny('max-drawdown', `${input.exposure.drawdownPct}% >= ${limits.maxDrawdownPct}%`);
-      }
-      if (input.exposure.consecutiveLosses >= limits.pauseAfterConsecutiveLosses) {
-        return deny('consecutive-losses', `${input.exposure.consecutiveLosses} >= ${limits.pauseAfterConsecutiveLosses}`);
-      }
-      if (input.market.slippageBps > limits.maxSlippageBps) {
-        return deny('max-slippage', `${input.market.slippageBps}bps > ${limits.maxSlippageBps}bps`);
-      }
-      if (input.market.sourceState !== 'ready') {
-        return deny('stale-market-data', `source is ${input.market.sourceState}; only reduceOnly is allowed`);
-      }
-      return ALLOW;
+    id: 'full-access', label: 'Full access', builtin: true, requiresHuman: false,
+    evaluate: (input, config) => checkRiskLimits(input, config.limits),
+  };
+}
+
+/**
+ * 人类审批：硬上限通过后每单 ask；ask 的收口由规则决定（默认走宿主问题面板，
+ * 没有 answerer 时回退 approval）。
+ * @returns human-approval 规则。
+ */
+export function createHumanApprovalRule(): RiskRule {
+  return {
+    id: 'human-approval', label: 'Human approval', builtin: true, requiresHuman: true,
+    evaluate: (input, config) => {
+      const limited = checkRiskLimits(input, config.limits);
+      return limited.decision === 'allow'
+        ? { decision: 'ask', code: 'human-approval', detail: 'every order needs human approval' }
+        : limited;
+    },
+    async resolveAsk(input, config, context) {
+      const custom = config.approval;
+      const spec: RiskApprovalRequest = {
+        kind: 'order',
+        runId: input.run.id,
+        instrumentId: input.intent.instrumentId,
+        side: input.intent.side,
+        qty: input.intent.qty,
+        type: input.intent.type,
+        ...(input.intent.type === 'market' ? { referencePrice: input.intent.referencePrice } : { limitPrice: input.intent.limitPrice }),
+        ...(custom === undefined ? {} : { ...custom }),
+        timeoutMs: custom?.timeoutMs ?? 120_000,
+      };
+      const outcome = context.approval
+        ?? (context.approve === undefined ? 'unavailable' : await context.approve(spec));
+      if (outcome === 'allowed-once') return ALLOW;
+      return deny(outcome === 'rejected' ? 'approval-rejected' : 'approval-unavailable', `approval is ${outcome}`);
     },
   };
 }
@@ -212,7 +268,7 @@ export async function evaluateRisk(options: EvaluateRiskOptions): Promise<RiskVe
   for (const rule of options.rules) {
     let verdict: RiskVerdict;
     try {
-      verdict = await evaluateWithTimeout(rule, options.input, rule.timeoutMs ?? options.timeoutMs ?? 50);
+      verdict = await evaluateWithTimeout(rule, options.input, options.config, rule.timeoutMs ?? options.timeoutMs ?? 50);
     } catch {
       return deny('risk-rule-error', `rule ${rule.id} failed or timed out`);
     }

@@ -54,7 +54,7 @@ describe('account credentials', () => {
     });
     const parsed = parseAccount({
       id: 'secure', label: 'Secure', executorId: 'simcred', mode: 'testnet',
-      limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] }, state: 'connected',
+      state: 'connected',
     });
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.createAccount(parsed.value, 0, { apiKey: 'key-value', apiSecret: 'super-secret' });
@@ -69,7 +69,7 @@ describe('account credentials', () => {
     await expect(runtime.accountSummary('secure')).resolves.toMatchObject({ cash: 100 });
     expect(seen.at(-1)).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
 
-    const strategy = parseStrategy({ id: 'pf', name: 'P', slug: 'secure' });
+    const strategy = parseStrategy({ id: 'pf', name: 'P', slug: 'secure', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
     const run = await runtime.createRun({ strategyId: 'pf', execution: { kind: 'testnet', accountId: 'secure' }, name: 'Secure', slug: 'secure' });

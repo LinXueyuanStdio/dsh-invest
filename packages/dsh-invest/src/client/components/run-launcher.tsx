@@ -23,7 +23,7 @@ import { RefreshCw, X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestRunResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
-import type { TradingAccount } from '../../shared/trading/index.ts';
+import { riskLimitsOf, type TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { sourceLabel } from '../trading-format.ts';
@@ -140,7 +140,7 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
   const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
   // 账户是 Run 的执行目标:用户在这里选,默认沿用策略上一次用过的那个。
   const account = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0];
-  const instrument = account?.limits.symbolAllowlist?.[0];
+  const instrument = riskLimitsOf(strategy.strategy.riskRuleConfig).symbolAllowlist[0];
   const from = instantOf(startDate, false);
   const to = instantOf(endDate, true);
   const datesOk = from !== undefined && to !== undefined && to > from;
@@ -243,7 +243,7 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
         name: `${strategy.name} · Run ${strategy.runs.length + 1}`,
         // 策略级风控优先:用户在向导里选的模式/上限才是这个策略的执行口径。
         riskRuleId: strategy.strategy.riskRuleId ?? account.defaultRiskRuleId,
-        ...(strategy.strategy.riskLimits === undefined ? {} : { riskLimits: strategy.strategy.riskLimits }),
+        ...(strategy.strategy.riskRuleConfig === undefined ? {} : { riskRuleConfig: strategy.strategy.riskRuleConfig }),
       });
       created = run;
       setCreatedRunId(run.id);

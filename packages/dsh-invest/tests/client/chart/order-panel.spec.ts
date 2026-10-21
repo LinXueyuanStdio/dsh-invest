@@ -57,7 +57,6 @@ function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
     label: 'Paper',
     executorId: 'paper',
     mode: 'paper',
-    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
     defaultRiskRuleId: 'full-access',
     
     createdAt: 1,
@@ -171,7 +170,7 @@ function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
     // 执行目标是 Run 的一部分:回测没有账户,paper/testnet/live 落在具体账户上。
     execution: { kind: 'paper', accountId: 'a1' },
     sessionId: '', status: 'running', riskRuleId: 'full-access',
-     riskLimitsSnapshot: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
+     riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } },
     createdAt: 1, ...overrides,
   };
 }
@@ -413,7 +412,7 @@ function fakeApi(options: {
 
   it('百分比按钮按可用资金/持仓算数量', async () => {
     const { api } = fakeApi({
-      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] }, runs: [runOf({ riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 150 } } })] }),
       summary: { cash: 1000, positionsValue: 50, equity: 1050, pnl: 50, dayPnl: 0 },
       positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
     });
@@ -1348,7 +1347,8 @@ it('只减仓会带进下单入参', async () => {
 it('超过账户单笔上限时只提示,不替 host 拒单', async () => {
   const { api } = fakeApi({
     state: stateOf({
-      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper', limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 50, maxPositionNotional: 1000 } })] },
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
+      runs: [runOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 50, maxPositionNotional: 1000 } } })],
     }),
   });
   const body = document.createElement('div');
@@ -1383,9 +1383,25 @@ it('quote 模式下百分比按 USDT 金额算数量', async () => {
   expect(captured[0]?.qty).toBe(25);
 });
 
+it('标的不在规则白名单里时给出提示', async () => {
+  const { api } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
+      runs: [runOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } })],
+    }),
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext('BINANCE.HOST:ETHUSDT'), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  expect((body.querySelector('[data-testid="order-panel-warning"]') as HTMLElement).textContent).toContain('允许列表');
+});
+
 it('可用资金不足时给出提示', async () => {
   const { api } = fakeApi({
-    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper', limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 1000 } })] } }),
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
     summary: { cash: 50, positionsValue: 0, equity: 50, pnl: 0, dayPnl: 0 },
   });
   const body = document.createElement('div');
@@ -1399,7 +1415,7 @@ it('可用资金不足时给出提示', async () => {
 
 it('预计超过持仓上限时给出提示', async () => {
   const { api } = fakeApi({
-    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper', limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 150 } })] } }),
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] }, runs: [runOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 150 } } })] }),
     summary: { cash: 10_000, positionsValue: 0, equity: 10_000, pnl: 0, dayPnl: 0 },
   });
   const body = document.createElement('div');
@@ -1722,7 +1738,31 @@ it('allows TP/SL on a live account and explains the limit fill', async () => {
   expect(row.title).toContain('限价保护单');
 });
 
-it('shows the host error when ensureRun resolves a human-approval run', async () => {
+it('rejects protection on a live run', async () => {
+  const { api } = fakeApi({
+    state: stateOf({
+      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Live', mode: 'live', executorId: 'binance' })] },
+      strategies: { revision: 1, items: [strategyOf({ id: 'p1', slug: 'agent', name: 'Agent' })] },
+      runs: [runOf({ id: 'live', execution: { kind: 'live', accountId: 'a1' }, strategyId: 'p1', sessionId: 's1' })],
+    }),
+    listExecutors: async () => [{ id: 'binance', modes: ['live'], orderTypes: ['limit'] }],
+    positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
+  });
+  const body = document.createElement('div');
+  const ctx = fakeContext();
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+  (body.querySelector('[data-testid="order-panel-tpsl"]') as HTMLButtonElement).click();
+  typeInto(body, 'order-panel-take-profit', '120');
+  (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
+  await settle();
+  expect(body.textContent).toContain('只支持 paper/testnet');
+});
+
+it('allows protection on a human-approval run (the trigger still goes through the rule)', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
@@ -1742,7 +1782,7 @@ it('shows the host error when ensureRun resolves a human-approval run', async ()
   typeInto(body, 'order-panel-take-profit', '120');
   (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
   await settle();
-  expect(body.textContent).toContain('完全权限 Run');
+  expect(body.textContent).toContain('保护单已挂');
 });
 
 it('cancels the first leg when the second protective order fails', async () => {

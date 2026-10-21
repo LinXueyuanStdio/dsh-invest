@@ -12,7 +12,7 @@
  */
 
 import { createHmac } from 'node:crypto';
-import type { TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderStatusView, TradingAccount } from '../../shared/trading/index.ts';
 
 /** 最小 fetch 面,便于测试注入。 */
 export interface BinanceFetchResponse {
@@ -51,6 +51,76 @@ export function binanceSymbol(instrumentId: string): string {
 /** 数字转成 Binance 接受的字符串,避免科学计数法。 */
 export function numberText(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/**
+ * 读一个可能是数字、也可能是数字字符串的字段。
+ * @param record - 交易所返回的行。
+ * @param key - 字段名。
+ * @returns 有限数值；缺失或非数字时 undefined。
+ */
+export function fieldNumber(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * 交易所的订单状态 → 内部状态。认不出来的状态标 `unknown`，绝不猜成成交。
+ * @param raw - `status` 字段的原文。
+ * @returns 内部状态。
+ */
+export function orderStatusOf(raw: unknown): OrderStatusView['status'] {
+  switch (raw) {
+    case 'NEW':
+    case 'PENDING_CANCEL':
+      return 'open';
+    case 'PARTIALLY_FILLED':
+      return 'partial';
+    case 'FILLED':
+      return 'filled';
+    case 'CANCELED':
+      return 'canceled';
+    case 'EXPIRED':
+    case 'EXPIRED_IN_MATCH':
+      return 'expired';
+    case 'REJECTED':
+      return 'rejected';
+    default:
+      return 'unknown';
+  }
+}
+
+/**
+ * 从成交流水里汇总手续费。
+ *
+ * 折不出来时返回 undefined 而不是 0：用 BNB 抵扣、或换成第三种资产结算的佣金，
+ * 都是「不知道」，把它记成 0 会让 PnL 悄悄偏乐观。
+ * @param rows - `myTrades` / `userTrades` 的行。
+ * @param baseAsset - 基础资产。
+ * @param quoteAsset - 计价资产。
+ * @returns 折成计价币的手续费；有折不了的佣金时 undefined。
+ */
+export function feesFromTrades(
+  rows: readonly Record<string, unknown>[],
+  baseAsset: string,
+  quoteAsset: string,
+): number | undefined {
+  let total = 0;
+  for (const row of rows) {
+    const commission = fieldNumber(row, 'commission');
+    if (commission === undefined || commission === 0) continue;
+    const asset = row['commissionAsset'];
+    const price = fieldNumber(row, 'price') ?? 0;
+    if (asset === quoteAsset) total += commission;
+    else if (asset === baseAsset) total += commission * price;
+    else return undefined;
+  }
+  return total;
 }
 
 /** 一个交易对的精度约束。两个市场的过滤器拼写不同,这里归一到同一形状。 */
@@ -164,13 +234,7 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
   }
 
   function numberField(record: Record<string, unknown>, key: string): number | undefined {
-    const value = record[key];
-    if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-    if (typeof value === 'string' && value.trim() !== '') {
-      const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : undefined;
-    }
-    return undefined;
+    return fieldNumber(record, key);
   }
 
   async function filtersFor(account: TradingAccount, symbol: string, path: string): Promise<SymbolFilters> {

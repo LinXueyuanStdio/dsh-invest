@@ -8,6 +8,7 @@ import {
   parseAccount,
   parseOrderIntent,
   parseStrategy,
+  normalizeRiskLimits,
   parseRun,
   slugOf,
 } from '../../src/shared/trading/index.ts';
@@ -17,7 +18,6 @@ describe('trading contracts', () => {
     const ok = parseAccount({ id: 'acct_1', label: 'Paper', executorId: 'paper', mode: 'paper' });
     expect(ok.ok).toBe(true);
     if (ok.ok) {
-      expect(ok.value.limits).toEqual(DEFAULT_RISK_LIMITS);
       expect(ok.value.defaultRiskRuleId).toBe('full-access');
     }
     const live = parseAccount({ id: 'acct_live', label: 'Live', executorId: 'binance', mode: 'live' });
@@ -48,17 +48,17 @@ describe('trading contracts', () => {
       expect(Object.hasOwn(ok.value, 'activeRunId')).toBe(false);
       // 缺省就是「没写」:不把默认风控补成一份用户没填过的配置。
       expect(ok.value.riskRuleId).toBeUndefined();
-      expect(ok.value.riskLimits).toBeUndefined();
+      expect(ok.value.riskRuleConfig).toBeUndefined();
     }
     // 策略级风控会随文件往返;非法模式当作没写。
     const risky = parseStrategy({
       id: 'pf_2', name: 'Risky', slug: 'risky', riskRuleId: 'full-access',
-      riskLimits: { maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT', 2] },
+      riskRuleConfig: { limits: { maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT', 2] } },
     });
     expect(risky.ok).toBe(true);
     if (risky.ok) {
       expect(risky.value.riskRuleId).toBe('full-access');
-      expect(risky.value.riskLimits).toMatchObject({ maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT'] });
+      expect(risky.value.riskRuleConfig?.limits).toMatchObject({ maxOrderNotional: 250, symbolAllowlist: ['BTC/USDT'] });
     }
     const invalid = parseStrategy({ id: 'pf_3', name: 'Bad', slug: 'bad', riskRuleId: 'yolo' });
     expect(invalid.ok && invalid.value.riskRuleId).toBe('yolo');
@@ -76,14 +76,14 @@ describe('trading contracts', () => {
       id: 'run_1', slug: 'btc-breakout', name: 'BTC 突破', strategyId: 'pf_1',
       execution: { kind: 'paper', accountId: 'acct_1' },
       riskRuleId: 'human-approval', 
-      riskLimitsSnapshot: { maxOrderNotional: 50 },
+      riskRuleConfigSnapshot: { limits: { maxOrderNotional: 50 } },
     });
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.value.status).toBe('created');
       expect(ok.value.execution).toEqual({ kind: 'paper', accountId: 'acct_1' });
       expect(ok.value.riskRuleId).toBe('human-approval');
-      expect(ok.value.riskLimitsSnapshot?.maxOrderNotional).toBe(50);
+      expect(ok.value.riskRuleConfigSnapshot?.limits.maxOrderNotional).toBe(50);
     }
     // 规则 id 是开放的（插件可以注册任意 id），存在性由创建/启动时校验。
     expect(parseRun({
@@ -182,20 +182,49 @@ describe('trading contracts', () => {
   });
 });
 
+describe('risk limit normalization branches', () => {
+  it('falls back for a non-object and preserves partial values', () => {
+    expect(normalizeRiskLimits(null)).toEqual({ ...DEFAULT_RISK_LIMITS });
+    expect(normalizeRiskLimits('x')).toEqual({ ...DEFAULT_RISK_LIMITS });
+    const partial = normalizeRiskLimits({ maxOrderNotional: 7, symbolAllowlist: ['BTC/USDT', 2] });
+    expect(partial.maxOrderNotional).toBe(7);
+    expect(partial.symbolAllowlist).toEqual(['BTC/USDT']);
+    expect(partial.maxDailyNotional).toBe(DEFAULT_RISK_LIMITS.maxDailyNotional);
+  });
+});
+
+describe('risk rule config schema branches', () => {
+  it('drops a non-object config and keeps plugin fields on an object one', () => {
+    const dropped = parseStrategy({ id: 'p', name: 'P', slug: 'main', riskRuleConfig: 'nope' });
+    expect(dropped.ok).toBe(true);
+    if (dropped.ok) expect(dropped.value.riskRuleConfig).toBeUndefined();
+    const kept = parseStrategy({ id: 'p', name: 'P', slug: 'main', riskRuleConfig: { limits: { maxOrderNotional: 5 }, reviewer: 'auto' } });
+    expect(kept.ok).toBe(true);
+    if (kept.ok) {
+      expect(kept.value.riskRuleConfig?.limits.maxOrderNotional).toBe(5);
+      expect(kept.value.riskRuleConfig?.['reviewer']).toBe('auto');
+    }
+    const run = parseRun({
+      id: 'r', slug: 'main-run', name: 'R', strategyId: 'p', riskRuleId: 'full-access',
+      execution: { kind: 'paper', accountId: 'a' }, riskRuleConfigSnapshot: 'nope',
+    });
+    expect(run.ok).toBe(true);
+    if (run.ok) expect(run.value.riskRuleConfigSnapshot).toBeUndefined();
+  });
+});
+
 describe('trading schema branches', () => {
   it('normalizes all optional account fields and limits', () => {
     const parsed = parseAccount({
       id: ' a1 ', label: ' Paper ', executorId: 'paper', mode: 'paper',
       credentialRef: { live: 'L' }, balance: 12, state: 'degraded',
        defaultRiskRuleId: 'human-approval',
-      limits: { symbolAllowlist: ['BTC', 3], maxLeverage: 2, reduceOnlyWhenStale: false },
     });
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(parsed.value.id).toBe('a1');
       expect(parsed.value.state).toBe('degraded');
-      expect(parsed.value.limits.maxLeverage).toBe(2);
-      expect(parsed.value.limits.reduceOnlyWhenStale).toBe(false);
+      expect(parsed.value).not.toHaveProperty('limits');
     }
     expect(parseAccount(null).ok).toBe(false);
     expect(parseAccount({ id: 'a', label: 'l', executorId: 'e', mode: 'paper', limits: 'x' }).ok).toBe(true);

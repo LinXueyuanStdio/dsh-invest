@@ -365,7 +365,7 @@ export const DICT_ZH = {
   'trading.order.available': '可用资金',
   'trading.order.riskLimit': '单笔限额',
   'trading.order.risk.title': '首次手动下单确认',
-  'trading.order.risk.agent': '手动订单不经过 Agent 的决策链,它仍会经过 core:limits 检查。',
+  'trading.order.risk.agent': '手动订单不经过 Agent 的决策链,它仍会经过该 Run 的 risk rule 检查。',
   'trading.order.risk.account': '订单只在 Run 运行中时才能提交;human-approval 模式下会先停下来等你批准。成交、部分成交或失败都可能发生,滑点与手续费由你承担。',
   'trading.order.risk.record': '手动订单会通知当前 Agent,并写入本 Run 的决策记录,可能影响后续的仓位判断。',
   'trading.order.risk.paused': 'Run 暂停、已停止或尚未启动时不能手动下单,请先让它运行起来;等待审批的订单要先批准才会提交。',
