@@ -7,7 +7,7 @@
  * - 路径缺 strategy slug 时整条不画(调用方拼不出 `strategies/<slug>/runs/<slug>`
  *   时不传 `path`,这里不猜一个目录名)。
  * - 引擎在 `TradingRun` 上**还没有字段**:`provenance.providerId` 是数据来源、
- *   `riskPolicies` 是风控策略、`execution` 是执行目标,都不是执行引擎,所以画 `—`。
+ *   `riskRuleId` 是风控规则、`execution` 是执行目标,都不是执行引擎,所以画 `—`。
  *
  * @module dsh-invest/client/components/run-context
  */
@@ -68,7 +68,9 @@ export function RunContext({ t, run, account, path, startedAt, engine, children 
           <div className="dsh-invest-run-name">
             <strong>{run.name}</strong>
             <StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} />
-            <span className="dsh-invest-run-tag">{t(run.riskMode === 'human-approval' ? 'trading.risk.human' : 'trading.risk.autonomous')}</span>
+            <span className="dsh-invest-run-tag">{run.riskRuleId === 'human-approval'
+              ? t('trading.risk.human')
+              : run.riskRuleId === 'full-access' ? t('trading.risk.fullAccess') : run.riskRuleId}</span>
             {/* 回测 Run 的执行模式就是『回测』:把 data-tag 挂在同一个胶囊上,不重复画。 */}
             <span className="dsh-invest-run-tag" {...(run.execution.kind === 'backtest' ? { 'data-tag': 'backtest' } : {})}>{t(`trading.mode.${executionModeOf(run)}`)}</span>
           </div>

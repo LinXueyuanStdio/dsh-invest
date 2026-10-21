@@ -10,8 +10,6 @@ import {
   type OrderIntent,
   type Strategy,
   type RiskLimits,
-  type RiskMode,
-  type RiskPolicyRef,
   type RunExecution,
   type RunStatus,
   type TradingAccount,
@@ -22,7 +20,6 @@ import {
 export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
 
 const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
-const RISK_MODES: readonly RiskMode[] = ['autonomous', 'human-approval'];
 const RUN_STATUSES: readonly RunStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
 const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'degraded', 'unauthorized', 'unreachable', 'read-only'];
 
@@ -85,8 +82,7 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
       executorId,
       mode,
       limits: normalizeRiskLimits(value.limits),
-      defaultRiskMode: oneOf(value.defaultRiskMode, RISK_MODES) ?? (mode === 'live' ? 'human-approval' : 'autonomous'),
-      riskPolicyIds: strings(value.riskPolicyIds),
+      defaultRiskRuleId: text(value.defaultRiskRuleId) ?? 'human-approval',
       createdAt: amount(value.createdAt) ?? 0,
       updatedAt: amount(value.updatedAt) ?? 0,
       ...(typeof value.credentialRef === 'object' && value.credentialRef !== null ? { credentialRef: value.credentialRef as TradingAccount['credentialRef'] } : {}),
@@ -118,8 +114,7 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
   const description = text(value.description);
   const tags = strings(value.tags);
   const sourceIds = strings(value.sourceIds);
-  const riskPolicyIds = [...new Set(strings(value.riskPolicyIds))];
-  const riskMode = oneOf(value.riskMode, ['autonomous', 'human-approval'] as const);
+  const riskRuleId = text(value.riskRuleId);
   // 只有真的写了对象才规整:缺省不该被默认限额「补全」成一份用户没填过的配置。
   const riskLimits = typeof value.riskLimits === 'object' && value.riskLimits !== null
     ? normalizeRiskLimits(value.riskLimits)
@@ -137,8 +132,7 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
       ...(description === undefined ? {} : { description }),
       ...(tags.length === 0 ? {} : { tags }),
       ...(sourceIds.length === 0 ? {} : { sourceIds }),
-      ...(riskPolicyIds.length === 0 ? {} : { riskPolicyIds }),
-      ...(riskMode === undefined ? {} : { riskMode }),
+      ...(riskRuleId === undefined ? {} : { riskRuleId }),
       ...(riskLimits === undefined ? {} : { riskLimits }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),
     },
@@ -185,24 +179,14 @@ export function parseRun(raw: unknown): Parsed<TradingRun> {
   const name = text(value.name);
   const strategyId = text(value.strategyId);
   const execution = parseExecution(value.execution);
-  const riskMode = oneOf(value.riskMode, RISK_MODES);
+  const riskRuleId = text(value.riskRuleId);
   if (id === undefined) return { ok: false, message: 'run.id is required' };
   if (slug === undefined || !/^[a-z0-9][a-z0-9-]{2,48}$/.test(slug)) return { ok: false, message: 'run.slug is invalid' };
   if (name === undefined) return { ok: false, message: 'run.name is required' };
   if (strategyId === undefined) return { ok: false, message: 'run.strategyId is required' };
   if (!execution.ok) return { ok: false, message: execution.message };
-  if (riskMode === undefined) return { ok: false, message: 'run.riskMode is invalid' };
+  if (riskRuleId === undefined) return { ok: false, message: 'run.riskRuleId is invalid' };
   const provenance = provenanceOf(value.provenance);
-  const policies: RiskPolicyRef[] = Array.isArray(value.riskPolicies)
-    ? value.riskPolicies
-      .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-      .map((item) => ({
-        id: text(item.id) ?? '',
-        ...(text(item.version) === undefined ? {} : { version: text(item.version) }),
-        ...(text(item.configHash) === undefined ? {} : { configHash: text(item.configHash) }),
-      }))
-      .filter((item) => item.id !== '')
-    : [];
   return {
     ok: true,
     value: {
@@ -213,8 +197,7 @@ export function parseRun(raw: unknown): Parsed<TradingRun> {
       execution: execution.value,
       sessionId: text(value.sessionId) ?? '',
       status: oneOf(value.status, RUN_STATUSES) ?? 'created',
-      riskMode,
-      riskPolicies: policies,
+      riskRuleId,
       createdAt: amount(value.createdAt) ?? 0,
       ...(value.riskLimitsSnapshot === undefined ? {} : { riskLimitsSnapshot: normalizeRiskLimits(value.riskLimitsSnapshot) }),
       ...(provenance === undefined ? {} : { provenance }),

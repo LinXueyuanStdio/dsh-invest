@@ -21,7 +21,7 @@ import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { X } from 'lucide-react';
 import { DEFAULT_RISK_LIMITS, slugOf } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
-import type { RiskPolicyInfo, TradingApi } from '../trading-api.ts';
+import type { RiskRuleInfo, TradingApi } from '../trading-api.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { messageOf } from '../trading-errors.ts';
 import { formatMoney } from '../trading-format.ts';
@@ -50,9 +50,9 @@ export interface StrategyWizardProps {
 }
 
 /** 风控策略列表的读取状态。 */
-type PolicyState =
+type RulesState =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly items: readonly RiskPolicyInfo[] }
+  | { readonly kind: 'ready'; readonly items: readonly RiskRuleInfo[] }
   | { readonly kind: 'unsupported' }
   | { readonly kind: 'error'; readonly message: string };
 
@@ -125,7 +125,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
   const [sourceIds, setSourceIds] = useState<readonly string[]>([]);
-  const [riskMode, setRiskMode] = useState<'human-approval' | 'autonomous'>('human-approval');
+  const [riskRuleId, setRiskRuleId] = useState('human-approval');
   const [maxOrder, setMaxOrder] = useState('1000');
   const [maxDaily, setMaxDaily] = useState('10000');
   const [allowlist, setAllowlist] = useState('');
@@ -133,10 +133,9 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   /** 有内容时关闭要先问一次「放弃创建?」;确认之后才真的关。 */
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [policies, setPolicies] = useState<PolicyState>({ kind: 'loading' });
-  const [policyAttempt, setPolicyAttempt] = useState(0);
-  const [riskPolicyIds, setRiskPolicyIds] = useState<readonly string[]>([]);
-  const [droppedPolicies, setDroppedPolicies] = useState<readonly string[]>([]);
+  const [rules, setRules] = useState<RulesState>({ kind: 'loading' });
+  const [rulesAttempt, setRulesAttempt] = useState(0);
+  const [ruleDropped, setRuleDropped] = useState<string | undefined>(undefined);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   /*
    * api/t 由页面持有,身份稳定;用 ref 取当前值,effect 只依赖 policyAttempt,
@@ -146,9 +145,6 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   apiRef.current = api;
   const tRef = useRef(t);
   tRef.current = t;
-  const selectedRef = useRef<readonly string[]>([]);
-  selectedRef.current = riskPolicyIds;
-
   const slug = slugFor(name);
   const path = slug === '' ? '' : `strategies/${slug}/strategy.md`;
   /*
@@ -158,11 +154,12 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   const promptSlug = slugFor(prompt.trim().split(/\s+/).slice(0, 3).join(' ')) || 'untitled-strategy';
   /** 界面只说人能读的名字;数据源 id 只进请求体。 */
   const labelOfSource = (id: string): string => sourceLabels?.[id] ?? id;
-  /** 核心基线不可选;只列插件额外提供的策略。 */
-  const policyItems = policies.kind === 'ready' ? policies.items.filter((item) => item.id !== 'core:limits') : [];
-  const labelOfPolicy = (id: string): string => (policies.kind === 'ready'
-    ? policies.items.find((item) => item.id === id)?.label ?? id
-    : id);
+  const ruleItems = rules.kind === 'ready' ? rules.items : [];
+  const labelOfRule = (id: string): string => {
+    if (id === 'full-access') return t('trading.wizard.risk.fullAccess');
+    if (id === 'human-approval') return t('trading.wizard.risk.human');
+    return rules.kind === 'ready' ? rules.items.find((item) => item.id === id)?.label ?? id : id;
+  };
   const template = (templates ?? []).find((item) => item.id === templateId);
   const slugInvalid = name.trim() !== '' && !SLUG_PATTERN.test(slug);
   const orderLimit = Number(maxOrder);
@@ -210,51 +207,26 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
    */
   useEffect(() => {
     let alive = true;
-    const list = apiRef.current.listRiskPolicies;
+    const list = apiRef.current.listRiskRules;
     if (list === undefined) {
-      setPolicies({ kind: 'unsupported' });
+      setRules({ kind: 'unsupported' });
       return () => { alive = false; };
     }
-    setPolicies({ kind: 'loading' });
+    setRules({ kind: 'loading' });
     void list.call(apiRef.current).then(
       (items) => {
-        if (alive) setPolicies({ kind: 'ready', items });
+        if (alive) setRules({ kind: 'ready', items });
       },
       (caught: unknown) => {
-        if (alive) setPolicies({ kind: 'error', message: messageOf(caught, tRef.current) });
+        if (alive) setRules({ kind: 'error', message: messageOf(caught, tRef.current) });
       },
     );
     return () => { alive = false; };
-  }, [policyAttempt]);
-
-  /*
-   * 列表到达后,把已选但已不存在的 id 移除并明说。模板可能带着一个已卸载的策略,
-   * 静默留着会让创建失败在一个用户看不见的字段上。
-   */
-  useEffect(() => {
-    if (policies.kind !== 'ready') return;
-    const available = new Set(policies.items.map((item) => item.id));
-    const removed = selectedRef.current.filter((id) => !available.has(id));
-    if (removed.length === 0) return;
-    setRiskPolicyIds((current) => current.filter((id) => available.has(id)));
-    setDroppedPolicies(removed);
-  }, [policies]);
-
-  /*
-   * 列表失败/不可用时,不能把模板带来的 id 留在 payload 里:那只会换来一次
-   * risk-policy-missing,而错误态又没有可取消的 checkbox。清掉并明说。
-   */
-  useEffect(() => {
-    if (policies.kind !== 'error' && policies.kind !== 'unsupported') return;
-    const current = selectedRef.current;
-    if (current.length === 0) return;
-    setRiskPolicyIds([]);
-    setDroppedPolicies((dropped) => [...new Set([...dropped, ...current])]);
-  }, [policies]);
+  }, [rulesAttempt]);
 
   /** 只要用户动过任何一步就当作有内容:关闭前问一次,避免误点丢掉一整页输入。 */
   const dirty = step > 1 || choice !== undefined || prompt.trim() !== '' || name.trim() !== ''
-    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0 || riskPolicyIds.length > 0;
+    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0 || riskRuleId !== 'human-approval';
 
   /** 关闭请求:有内容先出确认,没有就直接关。 */
   function requestClose(): void {
@@ -280,21 +252,17 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   function pickTemplate(item: StrategyView): void {
     setTemplateId(item.id);
     setSourceIds(item.dataProviderIds.filter((id) => sources.includes(id)));
-    const ids = item.strategy.riskPolicyIds ?? [];
-    if (policies.kind === 'ready') {
-      const available = new Set(policies.items.map((policy) => policy.id));
-      setRiskPolicyIds(ids.filter((id) => available.has(id)));
-      setDroppedPolicies(ids.filter((id) => !available.has(id)));
-    } else if (policies.kind === 'loading') {
-      // 列表还没到时先留着;ready/error-effect 会做同样的过滤并说明。
-      setRiskPolicyIds(ids);
-      setDroppedPolicies([]);
-    } else {
-      // 已经读不到了:没有可取消的控件,不能把 id 留在 payload 里。
-      setRiskPolicyIds([]);
-      setDroppedPolicies(ids);
+    const wanted = item.strategy.riskRuleId;
+    if (wanted !== undefined) {
+      const available = rules.kind === 'ready' ? rules.items.some((rule) => rule.id === wanted) : true;
+      if (available) {
+        setRiskRuleId(wanted);
+        setRuleDropped(undefined);
+      } else {
+        setRiskRuleId('human-approval');
+        setRuleDropped(wanted);
+      }
     }
-    if (item.strategy.riskMode !== undefined) setRiskMode(item.strategy.riskMode);
     const limits = item.strategy.riskLimits;
     if (limits !== undefined) {
       setMaxOrder(String(limits.maxOrderNotional));
@@ -314,9 +282,8 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     if (choice !== next) {
       setTemplateId(undefined);
       setSourceIds([]);
-      setRiskPolicyIds([]);
-      setDroppedPolicies([]);
-      setRiskMode('human-approval');
+      setRiskRuleId('human-approval');
+      setRuleDropped(undefined);
       setMaxOrder('1000');
       setMaxDaily('10000');
       setAllowlist('');
@@ -411,8 +378,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         ...(description.trim() === '' ? {} : { description: description.trim() }),
         ...(tagsOf(tags).length === 0 ? {} : { tags: tagsOf(tags) }),
         sourceIds,
-        ...(riskPolicyIds.length === 0 ? {} : { riskPolicyIds }),
-        riskMode,
+        riskRuleId,
         // 第 ④ 步收集的硬上限随 Strategy 落盘;Run 启动时用它做快照。
         riskLimits: {
           ...baseLimits,
@@ -581,48 +547,38 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
             <section>
               <h3 data-testid="wizard-step-title">{t('trading.wizard.risk.heading')}</h3>
               <p className="dsh-invest-wizard-lead">{t('trading.wizard.risk.lead')}</p>
-              <div className="dsh-invest-wizard-choice-row" role="radiogroup" aria-label={t('trading.wizard.risk.mode')}>
-                <button type="button" role="radio" className="dsh-invest-wizard-choice" data-testid="wizard-risk-human" aria-checked={riskMode === 'human-approval'} onClick={() => { setRiskMode('human-approval'); }}>
-                  <strong>{t('trading.wizard.risk.human')}</strong>
-                  <small>{t('trading.wizard.risk.humanHint')}</small>
-                </button>
-                <button type="button" role="radio" className="dsh-invest-wizard-choice is-danger" data-testid="wizard-risk-autonomous" aria-checked={riskMode === 'autonomous'} onClick={() => { setRiskMode('autonomous'); }}>
-                  <strong>{t('trading.wizard.risk.autonomous')}</strong>
-                  <small>{t('trading.wizard.risk.autonomousHint')}</small>
-                </button>
-              </div>
-              {/* Autonomous 是危险选项:既标红,也用一句话说清楚风险更高(输入 37)。 */}
-              {riskMode === 'autonomous' ? <p className="dsh-invest-wizard-danger" role="alert">{t('trading.wizard.risk.autonomousWarning')}</p> : null}
-              <h4>{t('trading.wizard.risk.policies')}</h4>
-              <p className="dsh-invest-wizard-lead">{t('trading.wizard.risk.policiesLead')}</p>
-              <p className="dsh-invest-wizard-lead" data-testid="wizard-policy-baseline">{t('trading.wizard.risk.coreAlways')}</p>
-              {policies.kind === 'loading' ? <p className="dsh-invest-wizard-lead" data-testid="wizard-policies-loading">{t('trading.wizard.risk.policiesLoading')}</p> : null}
-              {policies.kind === 'error' ? (
+              <h4>{t('trading.wizard.risk.rule')}</h4>
+              <p className="dsh-invest-wizard-lead">{t('trading.wizard.risk.ruleLead')}</p>
+              {rules.kind === 'loading' ? <p className="dsh-invest-wizard-lead" data-testid="wizard-rules-loading">{t('trading.wizard.risk.rulesLoading')}</p> : null}
+              {rules.kind === 'error' ? (
                 <>
-                  <p className="dsh-invest-trade-error" role="alert" data-testid="wizard-policies-error">{t('trading.wizard.risk.policiesError', { message: policies.message })}</p>
-                  <button type="button" data-testid="wizard-policies-retry" onClick={() => { setPolicyAttempt((current) => current + 1); }}>{t('trading.wizard.risk.policiesRetry')}</button>
+                  <p className="dsh-invest-trade-error" role="alert" data-testid="wizard-rules-error">{t('trading.wizard.risk.rulesError', { message: rules.message })}</p>
+                  <button type="button" data-testid="wizard-rules-retry" onClick={() => { setRulesAttempt((current) => current + 1); }}>{t('trading.wizard.risk.rulesRetry')}</button>
                 </>
               ) : null}
-              {policies.kind === 'unsupported' || (policies.kind === 'ready' && policyItems.length === 0) ? (
-                <p className="dsh-invest-wizard-lead" data-testid="wizard-policies-empty">{t('trading.wizard.risk.noPolicies')}</p>
-              ) : null}
-              {policyItems.length === 0 ? null : (
-                <div className="dsh-invest-wizard-checks">
-                  {policyItems.map((policy) => (
-                    <label key={policy.id} className="dsh-invest-wizard-check">
-                      <input
-                        type="checkbox"
-                        data-testid={`wizard-policy-${policy.id}`}
-                        checked={riskPolicyIds.includes(policy.id)}
-                        onChange={() => { setRiskPolicyIds((current) => toggle(current, policy.id)); }}
-                      />
-                      <span>{policy.label ?? policy.id}</span>
-                    </label>
+              {ruleItems.length === 0 ? (
+                <p className="dsh-invest-wizard-lead" data-testid="wizard-rules-empty">{t('trading.wizard.risk.noRules')}</p>
+              ) : (
+                <div className="dsh-invest-wizard-choice-row" role="radiogroup" aria-label={t('trading.wizard.risk.rule')}>
+                  {ruleItems.map((rule) => (
+                    <button
+                      key={rule.id}
+                      type="button"
+                      role="radio"
+                      className={`dsh-invest-wizard-choice${rule.id === 'full-access' ? ' is-danger' : ''}`}
+                      data-testid={`wizard-rule-${rule.id}`}
+                      aria-checked={riskRuleId === rule.id}
+                      onClick={() => { setRiskRuleId(rule.id); }}
+                    >
+                      <strong>{labelOfRule(rule.id)}</strong>
+                      <small>{rule.id === 'full-access' ? t('trading.wizard.risk.fullAccessHint') : rule.description ?? ''}</small>
+                    </button>
                   ))}
                 </div>
               )}
-              {droppedPolicies.length === 0 ? null : (
-                <p className="dsh-invest-wizard-lead" role="status" data-testid="wizard-policies-dropped">{t('trading.wizard.risk.policiesDropped', { ids: droppedPolicies.join(', ') })}</p>
+              {riskRuleId === 'full-access' ? <p className="dsh-invest-wizard-danger" role="alert">{t('trading.wizard.risk.autonomousWarning')}</p> : null}
+              {ruleDropped === undefined ? null : (
+                <p className="dsh-invest-wizard-lead" role="status" data-testid="wizard-rules-dropped">{t('trading.wizard.risk.rulesDropped', { id: ruleDropped })}</p>
               )}
               <h4>{t('trading.wizard.risk.limits')}</h4>
               {/* 两个金额并排:它们是同一类输入,竖排会把窗口撑高一级。 */}
@@ -654,9 +610,8 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
                 <div><dt>{t('trading.wizard.name')}</dt><dd>{name.trim()}</dd></div>
                 <div><dt>{t('trading.wizard.path')}</dt><dd data-testid="wizard-confirm-path">{path}</dd></div>
                 <div><dt>{t('trading.wizard.sources')}</dt><dd>{sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', ')}</dd></div>
-                <div><dt>{t('trading.wizard.confirm.risk')}</dt><dd>{`${t(riskMode === 'autonomous' ? 'trading.wizard.risk.autonomous' : 'trading.wizard.risk.human')} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
+                <div><dt>{t('trading.wizard.confirm.rule')}</dt><dd>{`${labelOfRule(riskRuleId)} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.trim() === '' ? '—' : allowlist}</dd></div>
-                <div><dt>{t('trading.wizard.confirm.policies')}</dt><dd>{[t('trading.wizard.risk.coreShort'), ...riskPolicyIds.map(labelOfPolicy)].join(' · ')}</dd></div>
               </dl>
             </section>
           ) : null}

@@ -6,10 +6,10 @@ import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string): string => key;
 const strategy = { id: 'p1', name: 'Main', slug: 'main', attachedSessionId: undefined };
-const run = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, status: 'created', riskMode: 'autonomous', sessionId: '', riskPolicies: [], createdAt: 1 };
+const run = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, status: 'created', riskRuleId: 'full-access', sessionId: '',  createdAt: 1 };
 function api(overrides: Record<string, unknown> = {}): TradingApi {
   return {
-    async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskMode: 'autonomous' }] }, strategies: { revision: 1, items: [strategy] }, runs: [run] } as never; },
+    async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [strategy] }, runs: [run] } as never; },
     async createStrategy() { return {}; },
     async attachStrategy() { return {}; },
     async detachStrategy() { return {}; },
@@ -68,7 +68,7 @@ describe('StrategyManage', () => {
       strategyId: 'p1',
       name: 'Run 2',
       execution: { kind: 'paper', accountId: 'a1' },
-      riskMode: 'human-approval',
+      riskRuleId: 'human-approval',
     }));
     await flush(() => { (view.query('[data-testid="manage-run-open-r1"]') as HTMLButtonElement).click(); });
     expect(open).toHaveBeenCalledWith('r1', 'p1');
@@ -96,7 +96,7 @@ describe('StrategyManage', () => {
     const attached = { ...strategy, attachedSessionId: 's1' };
     const detach = vi.fn(async () => ({}));
     setSessionId('s1');
-    const view = mount(<StrategyManage t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous' }] }, strategies: { revision: 1, items: [attached] }, runs: [] } as never; }, detachStrategy: detach })} onOpenRun={vi.fn()} />);
+    const view = mount(<StrategyManage t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [attached] }, runs: [] } as never; }, detachStrategy: detach })} onOpenRun={vi.fn()} />);
     await flush(() => {});
     expect(view.text()).toContain('attached');
     await flush(() => { (view.query('[data-testid="strategy-p1-attach"]') as HTMLButtonElement).click(); });

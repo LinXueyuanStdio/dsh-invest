@@ -18,6 +18,7 @@ import {
   type OrderIntent,
   type Strategy,
   type RunExecution,
+  type OpenOrderView,
   type PortfolioFill,
   type PortfolioView,
   buildAccountPortfolio,
@@ -26,7 +27,6 @@ import {
   type RiskLimits,
   type AccountState,
   type AdmissionAck,
-  type RiskMode,
   type PriceObservation,
   type Signal,
   type TradingAccount,
@@ -59,11 +59,12 @@ import { createRunJournal, type JournalKind, type RunJournal } from './journal.t
 import { listRunFiles as listRunFilesIn, type RunFile } from './run-files.ts';
 import { readRunSummary } from './run-summaries.ts';
 import { createTriggerEngine } from './triggers.ts';
+import { isOrderOpen, reduceOrderState, type OrderRecord } from './order-state.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
+import { protectiveOrderType, protectiveSellLimit } from '../../shared/trading/protective.ts';
 import { createProtectiveOrderStore } from './protective.ts';
-import { createCoreLimitsPolicy, createRiskRegistry, type RiskRegistry } from './risk.ts';
-import { resolvePolicies, resolvePolicyRefs } from './policy-selection.ts';
+import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
 import { ensureStrategyDocument, readStrategyDocument, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
 import { listStrategyFiles } from './strategy-files.ts';
@@ -79,7 +80,8 @@ export interface CreateRunInput {
   readonly name: string;
   readonly slug?: string;
   readonly execution: RunExecution;
-  readonly riskMode?: RiskMode;
+  /** 覆盖策略/账户的默认规则;缺省依次回落。 */
+  readonly riskRuleId?: string;
   /** 策略级硬上限;缺省时读策略自己的声明。 */
   readonly riskLimits?: RiskLimits;
   /** 这次运行实际用的数据源(只进 provenance,不参与账本)。 */
@@ -147,7 +149,7 @@ export interface TradingRuntime {
   writeStrategyDocument(strategyId: string, markdown: string): Promise<StrategyDocument>;
   /** 策略目录的真实清单(详情页文件表)。 */
   listStrategyFiles(strategyId: string): Promise<StrategyFiles>;
-  readonly riskPolicies: RiskRegistry;
+  readonly riskRules: RiskRuleRegistry;
   readonly approvals: ApprovalQueue;
   createRun(input: CreateRunInput): Promise<TradingRun>;
   /**
@@ -156,7 +158,7 @@ export interface TradingRuntime {
    * 不启动、不建订单门、不派单;只写 checkpoint/result.json 与 journal 目录。
    */
   createBacktestRun(input: CreateBacktestRunInput): Promise<BacktestRunCreated>;
-  startRun(runId: string, approval?: ApprovalOutcome): Promise<TradingRun>;
+  startRun(runId: string, approval?: ApprovalOutcome, fallbackRiskRuleId?: string): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
   stopRun(runId: string): Promise<TradingRun>;
   status(runId: string): TradingRun;
@@ -202,7 +204,11 @@ export interface TradingRuntime {
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrder>;
   listProtectiveOrders(runId?: string): readonly ProtectiveOrder[];
   cancelProtectiveOrder(id: string): Promise<boolean>;
-  openOrders(runId: string): Promise<readonly unknown[]>;
+  openOrders(runId: string): Promise<readonly OpenOrderView[]>;
+  /** 与交易所同步一张挂单：只写增量成交，终态写 order-closed。 */
+  syncOrder(runId: string, clientOrderId: string): Promise<OpenOrderView>;
+  /** 同步这个 Run 的所有非终态订单；单条失败不拖垮其余。 */
+  syncRun(runId: string): Promise<{ readonly synced: number; readonly failures: readonly { readonly clientOrderId: string; readonly message: string }[] }>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
   resolveUnknownOrder(runId: string, clientOrderId: string): Promise<TradingRun>;
@@ -216,8 +222,8 @@ export interface TradingRuntimeOptions {
   readonly wakeup?: () => WakeupSink | undefined;
   /** 共享执行器注册表；缺省时每个 runtime 自己建一个（测试/单工作区）。 */
   readonly executors?: ExecutorRegistry;
-  /** 共享风控注册表；缺省时每个 runtime 自己建一个并注入 core:limits。 */
-  readonly riskPolicies?: RiskRegistry;
+  /** 共享风控规则注册表；缺省时每个 runtime 自己建一个并注入内置规则。 */
+  readonly riskRules?: RiskRuleRegistry;
 }
 
 /** Run 的 resume 元信息。 */
@@ -231,8 +237,7 @@ function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<
     execution: run.execution,
     sessionId: run.sessionId,
     status: run.status,
-    riskMode: run.riskMode,
-    riskPolicies: run.riskPolicies,
+    riskRuleId: run.riskRuleId,
     riskLimitsSnapshot: run.riskLimitsSnapshot,
     provenance: run.provenance,
     killSwitch: run.killSwitch === true,
@@ -314,7 +319,7 @@ function readmeOf(run: TradingRun): string {
   const where = run.execution.kind === 'backtest'
     ? `backtest (sim:${run.id})`
     : `${run.execution.accountId} (${run.execution.kind})`;
-  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   book: ${where}\nriskMode: ${run.riskMode}\n\n## 先读什么\n1. checkpoint.json  —— 只放 resume 元信息，不是状态快照\n2. result.json      —— 当前绩效快照；历史在 positions.jsonl\n3. transactions.jsonl —— 资金/订单事实，最高权威\n4. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n5. run.log          —— 人读日志；不参与恢复\n\n## 常用 jq\njq -c 'select(.type=="fill")' transactions.jsonl | tail -5\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- 不要手改 .jsonl 或 checkpoint；只追加、不重排。\n- 恢复只信 transactions.jsonl 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
+  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   book: ${where}\nriskRuleId: ${run.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— 只放 resume 元信息，不是状态快照\n2. result.json      —— 当前绩效快照；历史在 positions.jsonl\n3. transactions.jsonl —— 资金/订单事实，最高权威\n4. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n5. run.log          —— 人读日志；不参与恢复\n\n## 常用 jq\njq -c 'select(.type=="fill")' transactions.jsonl | tail -5\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- 不要手改 .jsonl 或 checkpoint；只追加、不重排。\n- 恢复只信 transactions.jsonl 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
 }
 
 /**
@@ -378,10 +383,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   async function saveApprovals(): Promise<void> {
     await store.replace('approvals.json', `${JSON.stringify({ schemaVersion: 1, entries: approvals.snapshot() }, null, 2)}\n`);
   }
-  const riskPolicies = options.riskPolicies ?? createRiskRegistry();
-  if (!riskPolicies.list().some((policy) => policy.id === 'core:limits')) {
-    riskPolicies.register(createCoreLimitsPolicy());
-  }
+  const riskRules = options.riskRules ?? createRiskRuleRegistry();
+  if (!riskRules.list().some((rule) => rule.id === 'full-access')) riskRules.register(createFullAccessRule());
+  if (!riskRules.list().some((rule) => rule.id === 'human-approval')) riskRules.register(createHumanApprovalRule());
   const executors = options.executors ?? createExecutorRegistry();
   if (executors.get('paper') === undefined) {
     executors.register({
@@ -688,12 +692,133 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return applyStrategyLimits(account.limits, run.riskLimitsSnapshot);
   }
 
-  async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; acceptedOrders: number; pnl: number } }> {
+  async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; openNotional: number; acceptedOrders: number; pnl: number } }> {
     const positions = (await positionsOfAccount(account)).map((position) => ({ instrumentId: position.instrumentId, notional: position.notional }));
     const stats = await accountStats(account);
+    /*
+     * 挂单占用的名义也要算进当日上限。按**剩余数量 × 限价**计：部分成交的部分已经
+     * 在 filledNotional 里，重复计入会让用户以为额度用完了。
+     */
+    let openNotional = 0;
+    for (const record of (await orderStateOf(run)).values()) {
+      if (!isOrderOpen(record) || record.status === 'intent' || record.resting === undefined) continue;
+      openNotional += Math.max(0, record.qty - record.filledQty) * record.resting.price;
+    }
     return {
       exposure: { positions, drawdownPct: stats.drawdownPct, consecutiveLosses: stats.consecutiveLosses },
-      day: { filledNotional: stats.filledNotional, acceptedOrders: stats.acceptedOrders, pnl: stats.pnl },
+      day: { filledNotional: stats.filledNotional, openNotional, acceptedOrders: stats.acceptedOrders, pnl: stats.pnl },
+    };
+  }
+
+  /** 从 journal 重建这个 Run 的订单表。 */
+  async function orderStateOf(run: TradingRun): Promise<Map<string, OrderRecord>> {
+    const transactions = await journalOf(run).read('transactions');
+    return reduceOrderState(transactions.records);
+  }
+
+  /** 本地订单记录 → 挂单表一行。 */
+  function viewOfRecord(record: OrderRecord): OpenOrderView {
+    const order = record.resting;
+    return {
+      clientOrderId: record.clientOrderId,
+      ...(record.instrumentId === undefined ? {} : { instrumentId: record.instrumentId }),
+      ...(record.side === undefined ? {} : { side: record.side }),
+      ...(record.qty === 0 ? {} : { qty: record.qty }),
+      ...(order === undefined ? {} : { price: order.price }),
+      filledQty: record.filledQty,
+      status: record.status === 'resting' || record.status === 'intent' ? 'open'
+        : record.status === 'resolved' ? 'canceled' : record.status,
+      ...(record.venueOrderId === undefined ? {} : { venueOrderId: record.venueOrderId }),
+    };
+  }
+
+  /** 交易所的挂单行 → 同一个视图；字段拼写按现货/永续的常见形状宽松读取。 */
+  function venueOrderViewOf(raw: unknown): OpenOrderView | undefined {
+    const row = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
+    const clientOrderId = typeof row['clientOrderId'] === 'string'
+      ? row['clientOrderId']
+      : typeof row['id'] === 'string' ? row['id'] : undefined;
+    if (clientOrderId === undefined || clientOrderId === '') return undefined;
+    const numeric = (key: string): number | undefined => {
+      const value = row[key];
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+      if (typeof value === 'string' && value.trim() !== '') {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : undefined;
+      }
+      return undefined;
+    };
+    const side = row['side'] === 'buy' || row['side'] === 'BUY' ? 'buy'
+      : row['side'] === 'sell' || row['side'] === 'SELL' ? 'sell' : undefined;
+    const qty = numeric('origQty') ?? numeric('qty');
+    const price = numeric('price');
+    const filledQty = numeric('executedQty') ?? numeric('filledQty') ?? 0;
+    const venueOrderId = row['orderId'];
+    return {
+      clientOrderId,
+      ...(side === undefined ? {} : { side }),
+      ...(qty === undefined ? {} : { qty }),
+      ...(price === undefined ? {} : { price }),
+      filledQty,
+      status: 'venue',
+      ...(typeof venueOrderId === 'string' ? { venueOrderId } : typeof venueOrderId === 'number' ? { venueOrderId: String(venueOrderId) } : {}),
+    };
+  }
+
+  /** 与交易所同步一张挂单；只把**增量**写成 `fill`。 */
+  async function syncRecord(run: TradingRun, record: OrderRecord): Promise<{ view: OpenOrderView; queried: boolean }> {
+    const order = record.resting;
+    if (order === undefined) throw new Error('order-not-resting');
+    const accountId = accountIdOf(run);
+    if (accountId === undefined) throw new Error('run-backtest');
+    const account = (await accounts.read()).items.find((item) => item.id === accountId);
+    if (account === undefined) throw new Error('account-not-found');
+    const executor = executors.get(account.executorId);
+    if (executor?.orderStatus === undefined) return { view: viewOfRecord(record), queried: false };
+    const status = await executor.orderStatus(account, order, await credentialsOf(account));
+    const journal = journalOf(run);
+    const deltaQty = status.filledQty - record.filledQty;
+    const deltaNotional = status.filledNotional - record.filledNotional;
+    if (deltaQty > 0) {
+      if (deltaNotional <= 0) throw new Error('order-fill-unpriced');
+      const feeDelta = status.feeNotional === undefined ? 0 : status.feeNotional - record.feeNotional;
+      await journal.append('transactions', {
+        type: 'fill',
+        fill: {
+          clientOrderId: record.clientOrderId,
+          ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
+          accountId: account.id,
+          instrumentId: order.instrumentId,
+          side: order.side,
+          qty: deltaQty,
+          price: deltaNotional / deltaQty,
+          notional: deltaNotional,
+          ...(feeDelta > 0 ? { feeNotional: feeDelta } : {}),
+          at: now(),
+        },
+      });
+    }
+    const filledQty = Math.max(record.filledQty, status.filledQty);
+    /*
+     * 交易所可能还报 PARTIALLY_FILLED，但数量已经到齐 —— 以数量为准，否则本地永远
+     * 停在 partial，下一次同步会以为还有余额。
+     */
+    const terminal = record.qty > 0 && filledQty >= record.qty ? 'filled' : status.status;
+    if (terminal === 'filled' || terminal === 'canceled' || terminal === 'expired' || terminal === 'rejected') {
+      await journal.append('transactions', { type: 'order-closed', clientOrderId: record.clientOrderId, resolution: terminal });
+    }
+    return {
+      queried: true,
+      view: {
+        clientOrderId: record.clientOrderId,
+        instrumentId: order.instrumentId,
+        side: order.side,
+        qty: record.qty,
+        price: order.price,
+        filledQty,
+        status: terminal,
+        ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
+      },
     };
   }
 
@@ -803,22 +928,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         if (run.strategyId === strategy.id && run.slug === slug) throw new Error('slug-taken');
       }
       /*
-       * 风控模式的优先级：调用方显式 → **策略自己的配置** → 账户默认。
+       * 风控规则的优先级：调用方显式 → **策略自己的配置** → 账户默认。
        *
        * 策略那一档不能省：用户把策略配成 human-approval 之后，建 Run 若不显式带
-       * riskMode 就会落回账户默认（paper 默认 autonomous），下单会一声不响地绕过
-       * 人类审批 —— 配置写了，门却没接上。
+       * riskRuleId 就会落回账户默认，可能一声不响地绕过人类审批。
        */
-      const riskMode = input.riskMode ?? strategy.riskMode ?? account?.defaultRiskMode ?? 'autonomous';
+      const riskRuleId = input.riskRuleId ?? strategy.riskRuleId ?? account?.defaultRiskRuleId ?? 'human-approval';
+      if (!riskRules.list().some((rule) => rule.id === riskRuleId)) throw new Error('risk-rule-missing');
       const declaredLimits = input.riskLimits ?? strategy.riskLimits;
       const providerId = input.sourceId ?? strategy.sourceIds?.[0];
-      /*
-       * 回测不下单:它不要求策略引用的执行策略仍然在册,只冻结基线。
-       * paper/testnet/live 在创建时就把引用解析成 refs,缺失直接拒绝。
-       */
-      const policyRefs = execution.kind === 'backtest'
-        ? resolvePolicyRefs([], riskPolicies.list())
-        : resolvePolicyRefs(strategy.riskPolicyIds ?? [], riskPolicies.list());
       const parsed = parseRun({
         id: `run_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         slug,
@@ -827,8 +945,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         execution,
         sessionId: input.sessionId ?? '',
         status: seed.status,
-        riskMode,
-        riskPolicies: policyRefs,
+        riskRuleId,
         // 快照是「创建时生效的那一份」：账户外包络 + 策略收紧，回测没有账户就只留策略声明。
         ...(account === undefined
           ? (declaredLimits === undefined ? {} : { riskLimitsSnapshot: declaredLimits })
@@ -896,9 +1013,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async createStrategy(strategy, baseRevision) {
-      // 先解析一次:不允许把一条永远启动不了的策略落盘。插件可能在之后被卸载,
+      // 不允许把一条永远启动不了的规则引用落盘;插件可能在之后被卸载,
       // 那是 createRun/startRun 的第二次校验要回答的问题。
-      resolvePolicyRefs(strategy.riskPolicyIds ?? [], riskPolicies.list());
+      if (strategy.riskRuleId !== undefined && !riskRules.list().some((rule) => rule.id === strategy.riskRuleId)) {
+        throw new Error('risk-rule-missing');
+      }
       const result = await strategies.create(strategy, baseRevision);
       try {
         await ensureStrategyDocument(store, result.value);
@@ -923,7 +1042,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       return result;
     },
-    riskPolicies,
+    riskRules,
     approvals,
 
     async removeStrategy(strategyId, baseRevision) {
@@ -1043,14 +1162,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return { run, result };
     },
 
-    async startRun(runId, approval) {
+    async startRun(runId, approval, fallbackRiskRuleId) {
       const run = runOrThrow(runId);
       if (run.status !== 'created' && run.status !== 'paused' && run.status !== 'interrupted') {
         throw new Error('run-not-startable');
       }
       const execution = run.execution;
       if (execution.kind === 'backtest') throw new Error('run-backtest');
-      if (execution.kind === 'live' && run.riskMode === 'autonomous') {
+      if (execution.kind === 'live' && run.riskRuleId === 'full-access') {
         if (approval === undefined || approval === 'rejected') throw new Error('approval-rejected');
         if (approval === 'unavailable') throw new Error('approval-unavailable');
       }
@@ -1069,38 +1188,27 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         place: async (intent: OrderIntent, target: TradingAccount) => executor.place(intent, target, await credentialsOf(target)),
       };
       /*
-       * 先解析再改状态:引用的策略被卸载时,Run 必须停在 created/paused,
-       * 而不是先变成 running、再建一个少一道风控的门。
+       * 先解析再改状态:规则被卸载时,Run 必须停在 created/paused。
+       * 只有用户显式传来 fallback(界面弹窗确认降级)才改写 run 的规则。
        */
-      const policies = resolvePolicies(run.riskPolicies, riskPolicies.list());
-      const next = replace(run, 'running', { startedAt: run.startedAt ?? now() });
+      let rule = riskRules.list().find((item) => item.id === run.riskRuleId);
+      let fallback: string | undefined;
+      if (rule === undefined && fallbackRiskRuleId !== undefined) {
+        rule = riskRules.list().find((item) => item.id === fallbackRiskRuleId);
+        if (rule === undefined) throw new Error('risk-rule-missing');
+        fallback = fallbackRiskRuleId;
+      }
+      if (rule === undefined) throw new Error('risk-rule-missing');
+      if (fallback !== undefined) {
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.risk-rule-fallback', runId: run.id, from: run.riskRuleId, to: fallback, at: now() })}\n`);
+      }
+      const next = replace(run, 'running', { startedAt: run.startedAt ?? now(), ...(fallback === undefined ? {} : { riskRuleId: fallback }) });
       runs.set(next.id, next);
       await save(next);
       const journal = journalOf(next);
       const transactions = await journal.read('transactions');
-      const seen = transactions.records
-        .filter((record) => record['type'] === 'fill')
-        .map((record) => {
-          const fill = record['fill'];
-          if (typeof fill !== 'object' || fill === null) return undefined;
-          const clientOrderId = (fill as { clientOrderId?: unknown }).clientOrderId;
-          return typeof clientOrderId === 'string' ? { clientOrderId, fill } : undefined;
-        })
-        .filter((item): item is { clientOrderId: string; fill: object } => item !== undefined);
-      const unknowns = transactions.records
-        .filter((record) => record['type'] === 'order-unknown')
-        .map((record) => {
-          const intentRecord = record['intent'];
-          if (typeof intentRecord !== 'object' || intentRecord === null) return undefined;
-          const clientOrderId = (intentRecord as { clientOrderId?: unknown }).clientOrderId;
-          return typeof clientOrderId === 'string' ? clientOrderId : undefined;
-        })
-        .filter((item): item is string => item !== undefined);
-      const resolved = new Set(transactions.records
-        .filter((record) => record['type'] === 'order-resolved')
-        .map((record) => typeof record['clientOrderId'] === 'string' ? record['clientOrderId'] : undefined)
-        .filter((item): item is string => item !== undefined));
-      gates.set(next.id, createOrderGate({ policies, executor: boundExecutor, journal, now, seen, unknowns: unknowns.filter((id) => !resolved.has(id)) }));
+      const orders = reduceOrderState(transactions.records);
+      gates.set(next.id, createOrderGate({ rule, executor: boundExecutor, journal, now, orders }));
       await journalOf(next).log(`run.started run=${next.id}`);
       await store.append('audit.jsonl', `${JSON.stringify({ type: run.status === 'paused' ? 'run.resumed' : 'run.started', runId: next.id, at: now() })}\n`);
       return next;
@@ -1409,21 +1517,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             await saveProtective();
             let failureCode: string | undefined;
             try {
+              const protectiveAccount = (await accounts.read()).items.find((item) => item.id === order.accountId);
+              const live = protectiveAccount?.mode === 'live';
+              const common = {
+                clientOrderId: order.clientOrderId,
+                runId: order.runId,
+                accountId: order.accountId,
+                instrumentId: order.instrumentId,
+                side: 'sell' as const,
+                qty: order.qty,
+                basis: 'protective',
+                reduceOnly: true,
+              };
               const result = await this.placeOrder({
                 runId: order.runId,
                 approval: 'unavailable',
-                intent: {
-                  clientOrderId: order.clientOrderId,
-                  runId: order.runId,
-                  accountId: order.accountId,
-                  instrumentId: order.instrumentId,
-                  side: 'sell',
-                  type: 'market',
-                  qty: order.qty,
-                  referencePrice: input.price,
-                  basis: 'protective',
-                  reduceOnly: true,
-                },
+                intent: live && protectiveAccount !== undefined
+                  ? { ...common, type: 'limit', limitPrice: protectiveSellLimit(input.price, protectiveAccount.limits.maxSlippageBps) }
+                  : { ...common, type: 'market', referencePrice: input.price },
               });
               if (!result.ok) failureCode = result.code;
             } catch (error) {
@@ -1605,11 +1716,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
-      if (account.mode === 'live') throw new Error('protective-live-not-supported');
-      if (run.riskMode !== 'autonomous') throw new Error('protective-requires-autonomous');
+      if (run.riskRuleId !== 'full-access') throw new Error('protective-requires-full-access');
       const executor = executors.get(account.executorId);
       if (executor === undefined || !executor.modes.includes(account.mode)) throw new Error('protective-mode-unsupported');
-      if (!(executor.orderTypes ?? ['limit']).includes('market')) throw new Error('protective-market-unsupported');
+      /*
+       * live 走限价保护单（D-25 不允许 live 市价），paper/testnet 仍用市价立即成交。
+       * 因此两边要检查的能力不同，不能共用一个 protective-market-unsupported。
+       */
+      if (protectiveOrderType(account.mode, executor.orderTypes) === undefined) {
+        throw new Error(account.mode === 'live' ? 'protective-limit-unsupported' : 'protective-market-unsupported');
+      }
       if (!Number.isFinite(input.qty) || input.qty <= 0 || !Number.isFinite(input.triggerPrice) || input.triggerPrice <= 0) {
         throw new Error('protective-invalid');
       }
@@ -1654,12 +1770,54 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async openOrders(runId) {
       const run = runOrThrow(runId);
       const accountId = accountIdOf(run);
-      if (accountId === undefined) return [];
+      const views: OpenOrderView[] = [];
+      for (const record of (await orderStateOf(run)).values()) {
+        if (!isOrderOpen(record) || record.status === 'intent') continue;
+        views.push(viewOfRecord(record));
+      }
+      if (accountId === undefined) return views;
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
-      if (account === undefined) return [];
+      if (account === undefined) return views;
       const executor = executors.get(account.executorId);
-      return executor?.openOrders === undefined ? [] : await executor.openOrders(account, await credentialsOf(account));
+      if (executor?.openOrders === undefined) return views;
+      let venue: readonly unknown[];
+      try {
+        venue = await executor.openOrders(account, await credentialsOf(account));
+      } catch {
+        // 交易所读不到不该把本地账本也藏起来：界面至少还能看到我们自己的挂单。
+        return views;
+      }
+      const known = new Set(views.map((view) => view.clientOrderId));
+      for (const row of venue) {
+        const view = venueOrderViewOf(row);
+        if (view !== undefined && !known.has(view.clientOrderId)) views.push(view);
+      }
+      return views;
+    },
+
+    async syncOrder(runId, clientOrderId) {
+      const run = runOrThrow(runId);
+      const record = (await orderStateOf(run)).get(clientOrderId);
+      if (record === undefined) throw new Error('order-not-found');
+      if (!isOrderOpen(record)) return viewOfRecord(record);
+      return (await syncRecord(run, record)).view;
+    },
+
+    async syncRun(runId) {
+      const run = runOrThrow(runId);
+      const failures: Array<{ clientOrderId: string; message: string }> = [];
+      let synced = 0;
+      for (const record of (await orderStateOf(run)).values()) {
+        if (!isOrderOpen(record) || record.status === 'intent' || record.resting === undefined) continue;
+        try {
+          const result = await syncRecord(run, record);
+          if (result.queried) synced += 1;
+        } catch (error) {
+          failures.push({ clientOrderId: record.clientOrderId, message: error instanceof Error ? error.message : 'sync failed' });
+        }
+      }
+      return { synced, failures };
     },
 
     async cancelOrder(runId, clientOrderId) {
@@ -1670,7 +1828,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) return false;
       const executor = executors.get(account.executorId);
-      return executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId, await credentialsOf(account));
+      const cancelled = executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId, await credentialsOf(account));
+      if (!cancelled) return false;
+      const journal = journalOf(run);
+      await journal.append('transactions', { type: 'order-closed', clientOrderId, resolution: 'canceled' });
+      await journal.append('audit', { type: 'order_canceled', clientOrderId });
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'order.canceled', runId: run.id, clientOrderId, at: now() })}\n`);
+      return true;
     },
 
     async reconcileRun(runId) {

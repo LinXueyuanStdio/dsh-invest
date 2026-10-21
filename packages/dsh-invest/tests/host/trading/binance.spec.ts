@@ -7,7 +7,7 @@ function account(mode: TradingAccount['mode'] = 'testnet', credentialRef?: { tes
   return {
     id: 'a1', label: 'binance', executorId: 'binance', mode,
     ...(credentialRef === undefined ? {} : { credentialRef }),
-    limits: DEFAULT_RISK_LIMITS, defaultRiskMode: 'autonomous', riskPolicyIds: ['core:limits'], state: 'connected', createdAt: 1, updatedAt: 1,
+    limits: DEFAULT_RISK_LIMITS, defaultRiskRuleId: 'full-access',  state: 'connected', createdAt: 1, updatedAt: 1,
   } as TradingAccount;
 }
 
@@ -41,7 +41,7 @@ describe('Binance Spot executor', () => {
       fetch: fetchImpl, now: () => 1000,
     });
     await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
-      clientOrderId: 'c1', qty: 0.01, price: 60000, notional: 600, feeNotional: expect.closeTo(0.6, 10), at: 1000, venueOrderId: 7,
+      clientOrderId: 'c1', qty: 0.01, price: 60000, notional: 600, feeNotional: expect.closeTo(0.6, 10), at: 1000, venueOrderId: '7',
     });
     const call = calls.find((entry) => entry.init?.method === 'POST')!;
     expect(call.url.startsWith('https://testnet.binance.vision/api/v3/order?')).toBe(true);
@@ -82,7 +82,7 @@ describe('Binance Spot executor', () => {
     expect(fill).toMatchObject({ qty: 0.01, price: 60050, notional: 600.5 });
   });
 
-  it('does not leave a resting order when a market response is not FILLED', async () => {
+  it('reports a market order that did not fill without sending a cancel', async () => {
     const calls: Array<{ url: string; init?: { method?: string } }> = [];
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
@@ -96,7 +96,7 @@ describe('Binance Spot executor', () => {
       clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     }, account('testnet'))).rejects.toThrow('binance-order-not-filled');
-    expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(true);
+    expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(false);
   });
 
   it('rejects a market reference far from the exchange ticker', async () => {
@@ -133,7 +133,7 @@ describe('Binance Spot executor', () => {
     }, account('testnet'))).resolves.toMatchObject({ qty: 0.01, price: 60000 });
   });
 
-  it('reports the filled part of a partial market response and cancels the rest', async () => {
+  it('reports the filled part of a partial market response', async () => {
     const calls: Array<{ url: string; init?: { method?: string } }> = [];
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
@@ -148,7 +148,7 @@ describe('Binance Spot executor', () => {
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     }, account('testnet'));
     expect(fill).toMatchObject({ qty: 0.005, price: 60000, notional: 300 });
-    expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(true);
+    expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(false);
   });
 
   it('uses the live base URL and a custom credential prefix', async () => {
@@ -175,22 +175,17 @@ describe('Binance Spot executor', () => {
     expect(headers).toEqual(['stored-key']);
   });
 
-  it('rejects a missing credential and an unfilled order', async () => {
+  it('rejects a missing credential but keeps an unfilled limit order as resting', async () => {
     const executor = createBinanceExecutor({ env: {}, fetch: async () => reply({}) });
     await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-credentials-missing');
     const unfilled = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
-      fetch: async () => reply({ executedQty: '0' }),
+      fetch: async () => reply({ orderId: 21, status: 'NEW', executedQty: '0' }),
+      now: () => 1000,
     });
-    await expect(unfilled.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
-  });
-
-  it('still reports an unfilled order when the compensating cancel fails', async () => {
-    const executor = createBinanceExecutor({
-      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
-      fetch: async (_url, init) => init?.method === 'DELETE' ? reply({ code: -2011, msg: 'unknown order' }, 400) : reply({ executedQty: '0' }),
+    await expect(unfilled.place(intent, account('testnet'))).resolves.toMatchObject({
+      resting: true, clientOrderId: 'c1', qty: 0.01, price: 60000, filledQty: 0, venueOrderId: '21', createdAt: 1000,
     });
-    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
   });
 
   it('normalizes quantity and price to exchange filters', async () => {
@@ -284,19 +279,19 @@ describe('Binance Spot executor', () => {
     await expect(strict.place(intent, account('testnet'))).rejects.toThrow('binance-order-too-small');
   });
 
-  it('cancels the remainder of a partial fill and keeps the filled qty', async () => {
+  it('keeps a partially filled limit order resting with its filled part', async () => {
     const methods: string[] = [];
     const executor = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
       fetch: async (_url, init) => {
         methods.push(init?.method ?? 'GET');
-        return init?.method === 'DELETE'
-          ? reply({ status: 'CANCELED' })
-          : reply({ status: 'PARTIALLY_FILLED', executedQty: '0.005', cummulativeQuoteQty: '300' });
+        return reply({ status: 'PARTIALLY_FILLED', executedQty: '0.005', cummulativeQuoteQty: '300' });
       },
     });
-    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({ qty: 0.005, price: 60000, notional: 300 });
-    expect(methods.filter((method) => method !== 'GET')).toEqual(['POST', 'DELETE']);
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
+      resting: true, filledQty: 0.005, filledNotional: 300, qty: 0.01, price: 60000,
+    });
+    expect(methods.filter((method) => method !== 'GET')).toEqual(['POST']);
   });
 
   it('surfaces a Binance API error', async () => {
@@ -395,7 +390,7 @@ describe('Binance Spot executor', () => {
         return reply(null);
       },
     });
-    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({ resting: true, filledQty: 0 });
     await expect(executor.openOrders?.(account('testnet'))).resolves.toEqual([]);
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
     const empty = createBinanceExecutor({
@@ -481,5 +476,123 @@ describe('Binance Spot executor', () => {
     });
     await expect(unreachable.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable' });
     await expect(unreachable.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'offline' });
+  });
+
+  it('queries a resting order and sums fees from myTrades', async () => {
+    const urls: string[] = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => {
+        urls.push(url);
+        if (url.includes('/api/v3/myTrades')) {
+          return reply([{ commission: '0.01', commissionAsset: 'USDT', price: '60000' }, { commission: '0.000001', commissionAsset: 'BTC', price: '60000' }]);
+        }
+        return reply({ orderId: 31, status: 'PARTIALLY_FILLED', executedQty: '0.005', cummulativeQuoteQty: '300' });
+      },
+    });
+    await expect(executor.orderStatus?.(account('testnet'), {
+      resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    })).resolves.toMatchObject({ status: 'partial', filledQty: 0.005, filledNotional: 300, feeNotional: expect.closeTo(0.07, 10), venueOrderId: '31' });
+    expect(urls.some((url) => url.includes('orderId=31'))).toBe(true);
+  });
+
+  it('leaves the fee unknown for a resting order with no trades', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => url.includes('/myTrades')
+        ? reply([{ commission: '0.01', commissionAsset: 'BNB', price: '60000' }])
+        : reply({ status: 'NEW', executedQty: '0' }),
+    });
+    await expect(executor.orderStatus?.(account('testnet'), {
+      resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    })).resolves.toMatchObject({ status: 'open', filledQty: 0, filledNotional: 0 });
+  });
+
+  it('survives a failing trades lookup and an unknown status', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => {
+        if (url.includes('/myTrades')) throw new Error('offline');
+        return reply({ orderId: 41, status: 'SOMETHING_NEW', executedQty: '0.002', cummulativeQuoteQty: '120' });
+      },
+    });
+    const status = await executor.orderStatus?.(account('testnet'), {
+      resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    });
+    expect(status).toMatchObject({ status: 'unknown', filledQty: 0.002, venueOrderId: '41' });
+    expect(status?.feeNotional).toBeUndefined();
+  });
+
+  it('keeps a resting order without an exchange order id and without a convertible fee', async () => {
+    const resting = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({ status: 'NEW', executedQty: '0' }),
+      now: () => 1000,
+    });
+    await expect(resting.place(intent, account('testnet'))).resolves.toMatchObject({ resting: true, filledQty: 0 });
+    await expect(resting.place(intent, account('testnet'))).resolves.not.toHaveProperty('venueOrderId');
+
+    const bnbFee = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({
+        status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600',
+        fills: [{ price: '60000', commission: '1', commissionAsset: 'BNB' }],
+      }),
+      now: () => 1000,
+    });
+    const fill = await bnbFee.place(intent, account('testnet')) as Record<string, unknown>;
+    expect(fill['feeNotional']).toBeUndefined();
+  });
+
+  it('skips the trade lookup when the status has no exchange order id', async () => {
+    const urls: string[] = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async (url) => {
+        urls.push(url);
+        return reply({ status: 'PARTIALLY_FILLED', executedQty: '0.005', cummulativeQuoteQty: '300' });
+      },
+    });
+    await expect(executor.orderStatus?.(account('testnet'), {
+      resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    })).resolves.toMatchObject({ status: 'partial' });
+    expect(urls.some((url) => url.includes('/myTrades'))).toBe(false);
+  });
+
+  it('maps a canceled or rejected order status', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({ status: 'CANCELED', executedQty: '0' }),
+    });
+    const order = {
+      resting: true as const, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    };
+    await expect(executor.orderStatus?.(account('testnet'), order)).resolves.toMatchObject({ status: 'canceled' });
+    const rejected = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({ status: 'REJECTED', executedQty: '0' }),
+    });
+    await expect(rejected.orderStatus?.(account('testnet'), order)).resolves.toMatchObject({ status: 'rejected' });
+  });
+
+  it('falls back to the recorded venue id and rejects a status query without credentials', async () => {
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
+      fetch: async () => reply({ status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' }),
+    });
+    await expect(executor.orderStatus?.(account('testnet'), {
+      resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, venueOrderId: '77', createdAt: 1,
+    })).resolves.toMatchObject({ status: 'filled', filledNotional: 600, venueOrderId: '77' });
+    const missing = createBinanceExecutor({ env: {}, fetch: async () => reply({}) });
+    await expect(missing.orderStatus?.(account('testnet'), {
+      resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    })).rejects.toThrow('binance-credentials-missing');
   });
 });

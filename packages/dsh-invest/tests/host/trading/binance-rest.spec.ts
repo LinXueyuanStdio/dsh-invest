@@ -10,8 +10,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createBinanceRest,
   credentialPrefixOf,
+  feesFromTrades,
   formatStep,
   numberText,
+  orderStatusOf,
   type BinanceFetchResponse,
 } from '../../../src/host/trading/binance-rest.ts';
 import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
@@ -23,7 +25,7 @@ function account(
   return {
     id: 'a1', label: 'rest', executorId: 'binancefutures', mode,
     ...(credentialRef === undefined ? {} : { credentialRef }),
-    limits: DEFAULT_RISK_LIMITS, defaultRiskMode: 'autonomous', riskPolicyIds: ['core:limits'],
+    limits: DEFAULT_RISK_LIMITS, defaultRiskRuleId: 'full-access', 
     createdAt: 1, updatedAt: 1,
   } as TradingAccount;
 }
@@ -164,5 +166,25 @@ describe('Binance REST 公共层', () => {
       fetch: async () => reply({ code: -1, msg: 'nope' }, 500),
     });
     await expect(rest.filtersFor(account(), 'BTCUSDT', '/fapi/v1/exchangeInfo')).resolves.toEqual({});
+  });
+
+  it('maps exchange statuses and folds fees without guessing', () => {
+    expect(orderStatusOf('NEW')).toBe('open');
+    expect(orderStatusOf('PENDING_CANCEL')).toBe('open');
+    expect(orderStatusOf('PARTIALLY_FILLED')).toBe('partial');
+    expect(orderStatusOf('FILLED')).toBe('filled');
+    expect(orderStatusOf('CANCELED')).toBe('canceled');
+    expect(orderStatusOf('EXPIRED_IN_MATCH')).toBe('expired');
+    expect(orderStatusOf('REJECTED')).toBe('rejected');
+    expect(orderStatusOf('WHATEVER')).toBe('unknown');
+
+    expect(feesFromTrades([
+      { commission: '0.1', commissionAsset: 'USDT', price: '10' },
+      { commission: '0', commissionAsset: 'BNB' },
+      { commission: '2', commissionAsset: 'BTC', price: '10' },
+    ], 'BTC', 'USDT')).toBeCloseTo(20.1, 10);
+    expect(feesFromTrades([{ commission: '1', commissionAsset: 'BNB', price: '10' }], 'BTC', 'USDT')).toBeUndefined();
+    expect(feesFromTrades([{ commission: 1, commissionAsset: 'BTC', price: 10 }], 'BTC', 'USDT')).toBe(10);
+    expect(feesFromTrades([], 'BTC', 'USDT')).toBe(0);
   });
 });

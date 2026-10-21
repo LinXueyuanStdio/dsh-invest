@@ -8450,6 +8450,32 @@ const CSS = `
   justify-content: flex-end;
   gap: 8px;
 }
+.dsh-invest-risk-rule-missing {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--dsh-color-bg) 55%, transparent);
+}
+
+.dsh-invest-risk-rule-missing-card {
+  width: min(420px, calc(100vw - 32px));
+  padding: 18px;
+  border-radius: var(--dsh-radius-lg, 12px);
+  border: 1px solid var(--dsh-color-border);
+  background: var(--dsh-color-bg-elevated, var(--dsh-color-bg));
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dsh-color-text) 18%, transparent);
+}
+
+.dsh-invest-risk-rule-missing-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

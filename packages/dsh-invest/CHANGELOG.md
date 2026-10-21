@@ -7,7 +7,7 @@
 
 ### Added
 
-- 创建策略的风控步骤会读取插件注册表(`/trading/risk-policies`),可多选额外策略;`core:limits` 始终为基线。策略引用缺失时创建/启动 Run 会以 `risk-policy-missing` 拒绝(fail closed)。
+- 创建策略的风控步骤改为**单选一个风控规则**(`/trading/risk-rules`):内置完全权限/人类审批,应用层插件可注册自动审查等自定义规则;`core:limits` 始终是硬前置。策略引用的规则在启动时缺失会以 `risk-rule-missing` 拒绝,并由界面弹窗让用户显式选择是否降级为人类审批。
 - **交易页的真实数据落地**(按 `docs/trading/ui.md`):
   - **策略详情的文件表**改为读 `GET /dsh-invest/trading/portfolios/:id/files` 的真实
     目录清单:`strategy.md` 的字节与 mtime、`runs/` 的条数与最新 mtime;带加载/空/

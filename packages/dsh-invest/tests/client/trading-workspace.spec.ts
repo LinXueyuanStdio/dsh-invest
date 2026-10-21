@@ -14,9 +14,9 @@ const state = {
   accounts: {
     revision: 1,
     items: [
-      { id: 'paper', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 },
+      { id: 'paper', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 },
       // 这个账户从没被任何 Run 用过:它不属于任何策略的账户视图。
-      { id: 'testnet', label: 'Testnet', executorId: 'binance', mode: 'testnet', limits: {}, defaultRiskMode: 'human-approval', riskPolicyIds: [], createdAt: 1, updatedAt: 1 },
+      { id: 'testnet', label: 'Testnet', executorId: 'binance', mode: 'testnet', limits: {}, defaultRiskRuleId: 'human-approval',  createdAt: 1, updatedAt: 1 },
     ],
   },
   strategies: {
@@ -27,13 +27,13 @@ const state = {
     ],
   },
   runs: [
-    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, provenance: { providerId: 'binance' }, sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 3 },
-    { id: 'lost', slug: 'lost', name: 'Lost', strategyId: 'gone', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'created', riskMode: 'autonomous', riskPolicies: [], createdAt: 2 },
+    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, provenance: { providerId: 'binance' }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 3 },
+    { id: 'lost', slug: 'lost', name: 'Lost', strategyId: 'gone', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'created', riskRuleId: 'full-access',  createdAt: 2 },
   ],
 } as unknown as TradingState;
 
-const account = { executorId: 'paper', mode: 'paper', limits: {}, defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1 };
-const run = { slug: 'r', name: 'R', execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', riskMode: 'autonomous', riskPolicies: [] };
+const account = { executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 };
+const run = { slug: 'r', name: 'R', execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', riskRuleId: 'full-access' };
 const rich = {
   accounts: { revision: 1, items: [
     { ...account, id: 'a1', label: 'A1' },

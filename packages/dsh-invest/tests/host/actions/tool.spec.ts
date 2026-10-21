@@ -765,8 +765,7 @@ describe('apply 的接线', () => {
       'strategy.create', 'run.create', 'run.start', 'run.pause', 'run.stop', 'run.resume',
       'run.status', 'run.list', 'run.report', 'run.logs', 'trigger.add', 'trigger.remove',
       'trigger.list', 'trigger.observe', 'signal.emit', 'trade.place', 'trade.status',
-      'trade.open_orders', 'trade.history', 'trade.cancel', 'executor.list', 'risk.list',
-      'risk.presets', 'run.reconcile', 'backtest.run',
+      'trade.open_orders', 'trade.history', 'trade.cancel', 'executor.list', 'risk.list', 'run.reconcile', 'backtest.run',
     ]));
     expect(manifest.client).toEqual({ connected: false, paths: [] });
     expect(manifest.engines).toEqual([]);
@@ -801,7 +800,7 @@ describe('apply 的接线', () => {
     expect(() => apply(host.ctx as never)).not.toThrow();
   });
 
-  test('apply 提供 investRiskPolicies 注册表', () => {
+  test('apply 提供 investRiskRules 注册表', () => {
     const host = fakeHost();
     const provided = new Map<string, unknown>();
     const ctx = {
@@ -809,7 +808,7 @@ describe('apply 的接线', () => {
       provide(name: string, value: unknown) { provided.set(name, value); },
     };
     apply(ctx as never);
-    expect(provided.has('investRiskPolicies')).toBe(true);
+    expect(provided.has('investRiskRules')).toBe(true);
     expect(provided.has('investEngines')).toBe(true);
     expect(provided.has('investSources')).toBe(true);
     expect(provided.has('investExecutors')).toBe(true);

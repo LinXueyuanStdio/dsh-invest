@@ -25,12 +25,12 @@ const limits = {
 const entity = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
 const accounts = [{
   id: 'paper', label: 'Paper', executorId: 'paper', mode: 'paper', limits,
-  defaultRiskMode: 'autonomous', riskPolicyIds: [], createdAt: 1, updatedAt: 1,
+  defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1,
 }];
 const run = {
   id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
-  execution: { kind: 'paper', accountId: 'paper' }, sessionId: 'sess-1', status: 'running', riskMode: 'autonomous',
-  riskPolicies: [], createdAt: 2, startedAt: 5,
+  execution: { kind: 'paper', accountId: 'paper' }, sessionId: 'sess-1', status: 'running', riskRuleId: 'full-access',
+   createdAt: 2, startedAt: 5,
 };
 const strategy = {
   id: 'main', slug: 'main', name: 'Main', strategy: entity, accounts, runs: [run], dataProviderIds: ['binance'],
@@ -105,6 +105,13 @@ describe('StrategyDetail / Runs 表', () => {
     view.unmount();
   });
 
+  test('renders a plugin rule id verbatim', () => {
+    const plugin = { ...strategy, runs: [{ ...run, riskRuleId: 'plugin:auto' }] } as StrategyView;
+    const view = detail({ strategy: plugin });
+    expect(view.text()).toContain('plugin:auto');
+    view.unmount();
+  });
+
   test('summary 的 PnL/订单/成交/时长落在对应格子', () => {
     const view = detail({ summaries: { r1: summary } });
     const row = view.query('.dsh-invest-strategy-table > tbody > tr') as HTMLTableRowElement;
@@ -116,7 +123,7 @@ describe('StrategyDetail / Runs 表', () => {
     expect(cell('trades')).toBe('2');
     expect(cell('duration')).toBe('12m 03s');
     expect(cell('accounts')).toBe('Paper');
-    expect(cell('risk')).toBe('trading.risk.autonomous');
+    expect(cell('risk')).toBe('trading.risk.fullAccess');
     expect(cell('type')).toBe('trading.mode.paper');
     expect(cell('session')).toBe('trading.session.attached');
     view.unmount();
@@ -175,10 +182,10 @@ describe('StrategyDetail / Runs 表', () => {
   });
 
   test('没有 Run 时风险模式回退到账户默认值,而不是显示 —', () => {
-    // 设计里 About 永远有一个风险标签;Run 还没建时,账户的 defaultRiskMode 才是真话。
+    // 设计里 About 永远有一个风险标签;Run 还没建时,账户的 defaultRiskRuleId 才是真话。
     const view = detail({ strategy: { ...strategy, runs: [] } as unknown as StrategyView });
     expect(view.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.run.status.created');
-    expect(view.query('.dsh-invest-strategy-about .dsh-invest-strategy-tag')?.textContent).toBe('trading.risk.autonomous');
+    expect(view.query('.dsh-invest-strategy-about .dsh-invest-strategy-tag')?.textContent).toBe('trading.risk.fullAccess');
     view.unmount();
   });
 
@@ -199,7 +206,7 @@ describe('StrategyDetail / About', () => {
     expect(pill?.textContent).toBe('trading.run.status.running');
     expect(pill?.getAttribute('data-tone')).toBe('ok');
     expect(view.text()).toContain('strategies/main');
-    expect(view.text()).toContain('trading.risk.autonomous');
+    expect(view.text()).toContain('trading.risk.fullAccess');
     expect(view.text()).toContain('trading.strategy.hardLimits');
     expect(view.text()).toContain('$1,000.00');
     expect(view.text()).toContain('$10,000.00');
@@ -418,7 +425,7 @@ describe('StrategyDetail / 文件区', () => {
   test('strategy-level risk mode and hard limits override account fallbacks', () => {
     const custom = {
       ...strategy,
-      strategy: { ...strategy, riskMode: 'human-approval', riskLimits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } },
+      strategy: { ...strategy, riskRuleId: 'human-approval', riskLimits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } },
       runs: [],
     } as unknown as StrategyView;
     const view = detail({ strategy: custom });
@@ -429,7 +436,7 @@ describe('StrategyDetail / 文件区', () => {
 
     // 没有策略级模式时退回账户的默认模式。
     const fallback = detail({ strategy: { ...strategy, runs: [] } as unknown as StrategyView });
-    expect(fallback.text()).toContain('trading.risk.autonomous');
+    expect(fallback.text()).toContain('trading.risk.fullAccess');
     fallback.unmount();
   });
 

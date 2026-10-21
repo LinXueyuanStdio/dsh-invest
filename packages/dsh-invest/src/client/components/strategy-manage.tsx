@@ -45,7 +45,7 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
   const [runName, setRunName] = useState('');
   const [runSlug, setRunSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
-  const [runRisk, setRunRisk] = useState<'autonomous' | 'human-approval'>('autonomous');
+  const [runRisk, setRunRisk] = useState('full-access');
 
   const suggestedSlug = (() => {
     try {
@@ -101,7 +101,7 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
       strategyId: runStrategy,
       name: runName,
       execution: { kind: target.mode, accountId: target.id },
-      riskMode: runRisk,
+      riskRuleId: runRisk,
       ...(effectiveSlug === '' ? {} : { slug: effectiveSlug }),
       ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
     }), 'trading.run.created');
@@ -154,8 +154,8 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
           </select>
           <input data-testid="run-name" aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
           <input data-testid="run-slug" aria-label={t('trading.run.slug')} value={effectiveSlug} onChange={(event) => { setSlugEdited(true); setRunSlug(event.target.value); }} />
-          <select data-testid="run-risk" aria-label={t('trading.run.riskMode')} value={runRisk} onChange={(event) => { setRunRisk(event.target.value as 'autonomous' | 'human-approval'); }}>
-            <option value="autonomous">{t('trading.risk.autonomous')}</option>
+          <select data-testid="run-risk" aria-label={t('trading.run.riskRuleId')} value={runRisk} onChange={(event) => { setRunRisk(event.target.value); }}>
+            <option value="full-access">{t('trading.risk.fullAccess')}</option>
             <option value="human-approval">{t('trading.risk.human')}</option>
           </select>
           <button type="submit" data-testid="run-create" disabled={busy || runStrategy === '' || accountId === '' || runName.trim() === ''}>{t('trading.run.create')}</button>

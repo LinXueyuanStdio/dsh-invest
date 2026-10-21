@@ -18,14 +18,12 @@ import {
   slugOf,
   type Allocation,
   type OrderIntent,
-  type RiskMode,
   type RunExecution,
   type SignalKind,
   type SignalSeverity,
 } from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import type { TradingRuntime } from './runtime.ts';
-import { resolvePolicyRefs } from './policy-selection.ts';
 import type { SecretValues } from './secret-store.ts';
 
 /**
@@ -148,7 +146,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         mode: { type: 'string', enum: ['paper', 'testnet', 'live'] },
         /** 省略时读当前集合的 revision：创建仍是 CAS，只是不必先读一遍。 */
         baseRevision: { type: 'number' },
-        balance: { type: 'number' }, defaultRiskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
+        balance: { type: 'number' }, defaultRiskRuleId: { type: 'string' },
         limits: { type: 'object' },
         /** 执行器声明的凭据字段。**值会留在会话记录里**，见 §15 的告知义务。 */
         credentials: { type: 'object' },
@@ -214,9 +212,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         /** 省略时按 name 生成。 */
         id: { type: 'string' }, slug: { type: 'string' },
         description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
-        riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] }, riskLimits: { type: 'object' },
-        /** 额外启用的插件风控策略 id;`core:limits` 隐含,不需要列。 */
-        riskPolicyIds: { type: 'array' },
+        /** 单选的风控规则 id（内置或插件注册）。 */
+        riskRuleId: { type: 'string' }, riskLimits: { type: 'object' },
         /** 省略时读当前集合的 revision（创建仍是 CAS）。 */
         baseRevision: { type: 'number' },
         /** 策略正文（`strategies/<slug>/strategy.md`）。一次调用就写完，免得再补一次。 */
@@ -270,11 +267,11 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         strategyId: { type: 'string' }, name: { type: 'string' },
         /** 给了账户就是 paper/testnet/live（模式取账户的）；没给就是回测。 */
         accountId: { type: 'string' }, initialCash: { type: 'number' },
-        slug: { type: 'string' }, riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
+        slug: { type: 'string' }, riskRuleId: { type: 'string' },
       },
     },
     run: async (args, context) => {
-      const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; slug?: string; riskMode?: RiskMode };
+      const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; slug?: string; riskRuleId?: string };
       /*
        * Run 的 slug 是它自己的目录名：中文名或过短的名字转写不出合法 slug，
        * 与策略同一个判据 —— 说清楚要一个 slug，而不是替调用方猜一个。
@@ -312,7 +309,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         strategyId: value.strategyId,
         name: value.name,
         slug,
-        ...(value.riskMode === undefined ? {} : { riskMode: value.riskMode }),
+        ...(value.riskRuleId === undefined ? {} : { riskRuleId: value.riskRuleId }),
         execution,
         ...(sessionId === undefined ? {} : { sessionId }),
       });
@@ -322,23 +319,22 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'run.start', side: 'host', title: '启动一个 Run', idempotency: 'mutable',
     args: {
       type: 'object', required: ['runId'],
-      properties: { runId: { type: 'string' } },
+      properties: { runId: { type: 'string' }, riskRuleId: { type: 'string' } },
     },
     run: async (args, context) => {
-      const value = args as { runId: string };
+      const value = args as { runId: string; riskRuleId?: string };
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.runId, context);
       if (denied !== undefined) return denied;
       const run = rt.status(value.runId);
       /*
-       * live + autonomous 的一次运行级确认：同样只能由人给。别的组合直接启动。
-       * （paper/testnet 的自主模式、以及任何 human-approval 模式都不需要这一步。）
+       * live + full-access 的一次运行级确认：同样只能由人给。别的组合直接启动。
        */
-      if (run.execution.kind === 'live' && run.riskMode === 'autonomous') {
+      if (run.execution.kind === 'live' && run.riskRuleId === 'full-access') {
         const approval = await options.approve?.({ kind: 'run-start', runId: run.id, execution: run.execution.kind }, context) ?? 'unavailable';
-        return rt.startRun(value.runId, approval);
+        return rt.startRun(value.runId, approval, value.riskRuleId);
       }
-      return rt.startRun(value.runId);
+      return rt.startRun(value.runId, undefined, value.riskRuleId);
     },
   });
   add({
@@ -523,7 +519,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        * 人的决定在**那个回合里**返回。没有桥（子 agent、无人页面、无会话）时
        * 一律 `unavailable` —— 订单门会把它翻成 `approval-unavailable`，fail closed。
        */
-      const approval = run.riskMode === 'human-approval'
+      const approval = run.riskRuleId === 'human-approval'
         ? await options.approve?.({
           kind: 'order',
           runId: run.id, instrumentId: value.instrumentId, side: value.side, qty: value.qty,
@@ -550,6 +546,16 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'trade.open_orders', side: 'host', title: '列出挂单', idempotency: 'pure',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).openOrders((args as { runId: string }).runId),
+  });
+  add({
+    name: 'trade.sync', side: 'host', title: '与交易所同步挂单成交', idempotency: 'mutable',
+    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    run: async (args, context) => {
+      const value = args as { runId: string };
+      const rt = await runtime(context);
+      const denied = operatorFailure(rt, value.runId, context);
+      return denied ?? rt.syncRun(value.runId);
+    },
   });
   add({
     name: 'trade.history', side: 'host', title: '列出成交', idempotency: 'pure',
@@ -580,20 +586,18 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     })),
   });
   add({
-    name: 'risk.list', side: 'host', title: '列出已注册风险策略', idempotency: 'pure', args: { type: 'object' },
+    name: 'risk.list', side: 'host', title: '列出已注册风控规则', idempotency: 'pure', args: { type: 'object' },
     /*
-     * 带 label：agent 要把「这条策略会拦什么」讲给用户听，只有 id 它只能照念一串标识符。
+     * 带 label：agent 要把「这条规则会拦什么」讲给用户听，只有 id 它只能照念一串标识符。
      * 缺省 label 由消费方退回 id（与界面同一条规则）。
      */
-    run: async (_args, context) => (await runtime(context)).riskPolicies.list().map((policy) => ({
-      id: policy.id,
-      ...(policy.version === undefined ? {} : { version: policy.version }),
-      ...(policy.label === undefined ? {} : { label: policy.label }),
+    run: async (_args, context) => (await runtime(context)).riskRules.list().map((rule) => ({
+      id: rule.id,
+      ...(rule.version === undefined ? {} : { version: rule.version }),
+      ...(rule.label === undefined ? {} : { label: rule.label }),
+      ...(rule.description === undefined ? {} : { description: rule.description }),
+      ...(rule.builtin === true ? { builtin: true } : {}),
     })),
-  });
-  add({
-    name: 'risk.presets', side: 'host', title: '列出两种风控模式', idempotency: 'pure', args: { type: 'object' },
-    run: async () => ['autonomous', 'human-approval'],
   });
   add({
     name: 'run.reconcile', side: 'host', title: '与执行器对账一个 Run', idempotency: 'pure',
@@ -617,8 +621,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       properties: {
         strategyId: { type: 'string' }, baseRevision: { type: 'number' },
         name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array' },
-        sourceIds: { type: 'array' }, riskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
-        riskLimits: { type: 'object' }, riskPolicyIds: { type: 'array', items: { type: 'string' } },
+        sourceIds: { type: 'array' }, riskRuleId: { type: 'string' },
+        riskLimits: { type: 'object' },
       },
     },
     run: async (args, context) => {
@@ -628,18 +632,20 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const current = snapshot.items.find((item) => item.id === value.strategyId);
       if (current === undefined) throw new Error('strategy-not-found');
       const patch: Record<string, unknown> = {};
-      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskMode', 'riskLimits', 'riskPolicyIds'] as const) {
+      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskRuleId', 'riskLimits'] as const) {
         if (Object.hasOwn(value, key)) patch[key] = value[key];
       }
       const next = { ...current, ...patch };
       const parsed = parseStrategy(next);
       if (!parsed.ok) throw new Error(parsed.message);
       /*
-       * 只在这次真的改引用时校验:旧数据里可能躺着一条已卸载的引用,改名/改标签
-       * 不该被它挡住(那样连修数据都做不到)。写引用本身仍然 fail closed。
+       * 只在这次真的改规则时校验:旧数据里可能躺着一条已卸载的规则,改名/改标签
+       * 不该被它挡住(那样连修数据都做不到)。写规则本身仍然 fail closed。
        */
-      if (Object.hasOwn(value, 'riskPolicyIds')) {
-        resolvePolicyRefs(parsed.value.riskPolicyIds ?? [], rt.riskPolicies.list());
+      if (Object.hasOwn(value, 'riskRuleId')
+        && parsed.value.riskRuleId !== undefined
+        && !rt.riskRules.list().some((rule) => rule.id === parsed.value.riskRuleId)) {
+        throw new Error('risk-rule-missing');
       }
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
       return rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision);
@@ -732,8 +738,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       properties: {
         accountId: { type: 'string' }, label: { type: 'string' },
         mode: { type: 'string', enum: ['paper', 'testnet', 'live'] }, executorId: { type: 'string' },
-        defaultRiskMode: { type: 'string', enum: ['autonomous', 'human-approval'] },
-        limits: { type: 'object' }, riskPolicyIds: { type: 'array' }, balance: { type: 'number' },
+        defaultRiskRuleId: { type: 'string' },
+        limits: { type: 'object' }, balance: { type: 'number' },
         credentials: { type: 'object' },
       },
     },
@@ -741,7 +747,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const value = args as Record<string, unknown>;
       const accountId = value.accountId as string;
       const patch: Record<string, unknown> = {};
-      for (const key of ['label', 'mode', 'executorId', 'defaultRiskMode', 'limits', 'riskPolicyIds', 'balance'] as const) {
+      for (const key of ['label', 'mode', 'executorId', 'defaultRiskRuleId', 'limits', 'balance'] as const) {
         if (Object.hasOwn(value, key)) patch[key] = value[key];
       }
       if (Object.keys(patch).length === 0 && value.credentials === undefined) {
@@ -944,22 +950,25 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
 
   add({
     name: 'run.resume', side: 'host', title: '恢复一个 Run', idempotency: 'mutable',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    args: {
+      type: 'object', required: ['runId'],
+      properties: { runId: { type: 'string' }, riskRuleId: { type: 'string' } },
+    },
     run: async (args, context) => {
-      const value = args as { runId: string };
+      const value = args as { runId: string; riskRuleId?: string };
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.runId, context);
       if (denied !== undefined) return denied;
       const run = rt.status(value.runId);
       /*
-       * resume 一个新的 live + autonomous Run 与 start 同义（都会重新承担风险），
+       * resume 一个新的 live + full-access Run 与 start 同义（都会重新承担风险），
        * 所以也必须过同一道人机确认。参数里没有 approval —— 同上，别让它可自填。
        */
-      if (run.execution.kind === 'live' && run.riskMode === 'autonomous') {
+      if (run.execution.kind === 'live' && run.riskRuleId === 'full-access') {
         const approval = await options.approve?.({ kind: 'run-start', runId: run.id, execution: run.execution.kind }, context) ?? 'unavailable';
-        return rt.startRun(value.runId, approval);
+        return rt.startRun(value.runId, approval, value.riskRuleId);
       }
-      return rt.startRun(value.runId);
+      return rt.startRun(value.runId, undefined, value.riskRuleId);
     },
   });
 

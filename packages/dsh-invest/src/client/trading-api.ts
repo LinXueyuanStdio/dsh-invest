@@ -28,7 +28,7 @@ export interface CreateAccountInput {
   readonly executorId: string;
   readonly mode: TutorialAccountMode;
   readonly balance?: number;
-  readonly defaultRiskMode?: 'autonomous' | 'human-approval';
+  readonly defaultRiskRuleId?: string;
   readonly limits?: Record<string, unknown>;
   /** 提供商协议声明的密钥；只写不读。 */
   readonly credentials?: Record<string, string>;
@@ -44,7 +44,7 @@ export interface UpdateAccountInput {
   readonly mode?: TradingAccount['mode'];
   readonly executorId?: string;
   readonly credentialRef?: TradingAccount['credentialRef'];
-  readonly defaultRiskMode?: 'autonomous' | 'human-approval';
+  readonly defaultRiskRuleId?: string;
   readonly limits?: TradingAccount['limits'];
   /** 留空表示保持不变。 */
   readonly credentials?: Record<string, string>;
@@ -52,10 +52,12 @@ export interface UpdateAccountInput {
 }
 
 /** 风控策略的可读快照；`label` 缺省时界面退回 id。 */
-export interface RiskPolicyInfo {
+export interface RiskRuleInfo {
   readonly id: string;
   readonly version?: string;
   readonly label?: string;
+  readonly description?: string;
+  readonly builtin?: boolean;
 }
 
 /** 创建 Strategy 的入参(description/tags/sourceIds 由 Task 5 的 schema 落盘)。 */
@@ -66,11 +68,9 @@ export interface CreateStrategyInput {
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly sourceIds?: readonly string[];
-  /** 策略级风控;由创建向导的第 4 步写入。 */
-  readonly riskMode?: 'autonomous' | 'human-approval';
+  /** 单选的风控规则 id;由创建向导的第 4 步写入。 */
+  readonly riskRuleId?: string;
   readonly riskLimits?: RiskLimits;
-  /** 额外启用的插件风控策略 id;`core:limits` 始终生效，不写在这里。 */
-  readonly riskPolicyIds?: readonly string[];
   readonly baseRevision?: number;
 }
 
@@ -80,7 +80,7 @@ export interface CreateRunInput {
   readonly name: string;
   readonly execution: RunExecution;
   readonly slug?: string;
-  readonly riskMode?: 'autonomous' | 'human-approval';
+  readonly riskRuleId?: string;
   /** 策略级硬上限;缺省时读策略声明。 */
   readonly riskLimits?: RiskLimits;
   readonly sourceId?: string;
@@ -241,10 +241,12 @@ export interface TradingApi {
   listProtectiveOrders(runId?: string): Promise<readonly ProtectiveOrderView[]>;
   cancelProtectiveOrder(id: string): Promise<boolean>;
   openOrders(runId: string): Promise<readonly unknown[]>;
+  /** 与交易所同步挂单的成交；旧 host 没有这个接口时调用方跳过即可。 */
+  syncOrders?(runId: string): Promise<{ readonly synced: number; readonly failures: readonly string[] }>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
   resolveUnknown(runId: string, clientOrderId: string): Promise<void>;
-  listRiskPolicies(): Promise<readonly RiskPolicyInfo[]>;
+  listRiskRules(): Promise<readonly RiskRuleInfo[]>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createStrategy(input: CreateStrategyInput): Promise<unknown>;
   /** 删除一个还没有 Run 的 Strategy;创建向导的回滚入口。旧 host 没有这条路由。 */
@@ -259,10 +261,10 @@ export interface TradingApi {
   writeAllocations?(allocations: readonly Allocation[], baseRevision: number): Promise<{ readonly allocations: readonly Allocation[]; readonly revision: number }>;
   /** 策略切片的 NAV/PnL 序列；旧 host 没有这条路由。 */
   readStrategyNav?(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
-  startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
+  startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
   stopRun(runId: string): Promise<TradingRun>;
-  resumeRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable'): Promise<TradingRun>;
+  resumeRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<TradingRun>;
   placeOrder(input: PlaceOrderInput): Promise<unknown>;
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   readRunReport(runId: string): Promise<Record<string, unknown>>;
@@ -496,6 +498,16 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return Array.isArray(body['orders']) ? body['orders'] : [];
     },
 
+    async syncOrders(runId) {
+      const body = await post(`/runs/${encodeURIComponent(runId)}/sync-orders`, {});
+      const failures = Array.isArray(body['failures'])
+        ? body['failures']
+          .filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null)
+          .map((entry) => typeof entry['message'] === 'string' ? entry['message'] : 'sync failed')
+        : [];
+      return { synced: typeof body['synced'] === 'number' ? body['synced'] : 0, failures };
+    },
+
     async resolveUnknown(runId, clientOrderId) {
       await request(`/runs/${encodeURIComponent(runId)}/unknown-orders/${encodeURIComponent(clientOrderId)}/resolve`, { method: 'POST' });
     },
@@ -612,8 +624,11 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return { strategyId: body['strategyId'], points };
     },
 
-    async startRun(runId, approval) {
-      return runOf(await post(`/runs/${encodeURIComponent(runId)}/start`, approval === undefined ? {} : { approval }));
+    async startRun(runId, approval, riskRuleId) {
+      return runOf(await post(`/runs/${encodeURIComponent(runId)}/start`, {
+        ...(approval === undefined ? {} : { approval }),
+        ...(riskRuleId === undefined ? {} : { riskRuleId }),
+      }));
     },
 
     async pauseRun(runId) {
@@ -624,8 +639,11 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return runOf(await post(`/runs/${encodeURIComponent(runId)}/stop`, {}));
     },
 
-    async resumeRun(runId, approval) {
-      return runOf(await post(`/runs/${encodeURIComponent(runId)}/resume`, approval === undefined ? {} : { approval }));
+    async resumeRun(runId, approval, riskRuleId) {
+      return runOf(await post(`/runs/${encodeURIComponent(runId)}/resume`, {
+        ...(approval === undefined ? {} : { approval }),
+        ...(riskRuleId === undefined ? {} : { riskRuleId }),
+      }));
     },
 
     async placeOrder(input) {
@@ -637,10 +655,10 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       await post(`/runs/${encodeURIComponent(runId)}/kill-switch`, { latched });
     },
 
-    async listRiskPolicies() {
-      const body = await request('/risk-policies');
-      const policies = Array.isArray(body['policies']) ? body['policies'] : [];
-      return policies.flatMap((entry): RiskPolicyInfo[] => {
+    async listRiskRules() {
+      const body = await request('/risk-rules');
+      const rules = Array.isArray(body['rules']) ? body['rules'] : [];
+      return rules.flatMap((entry): RiskRuleInfo[] => {
         if (typeof entry !== 'object' || entry === null) return [];
         const value = entry as Record<string, unknown>;
         if (typeof value['id'] !== 'string' || value['id'] === '') return [];
@@ -648,6 +666,8 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
           id: value['id'],
           ...(typeof value['version'] === 'string' ? { version: value['version'] } : {}),
           ...(typeof value['label'] === 'string' ? { label: value['label'] } : {}),
+          ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
+          ...(value['builtin'] === true ? { builtin: true } : {}),
         }];
       });
     },

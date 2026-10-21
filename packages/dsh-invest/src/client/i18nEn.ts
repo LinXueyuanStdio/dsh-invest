@@ -266,7 +266,7 @@ export const DICT_EN = {
   'trading.files.retry': 'Retry',
   'trading.about': 'About',
   'trading.configuration': 'Configuration',
-  'trading.strategy.riskMode': 'Risk mode',
+  'trading.strategy.riskRuleId': 'Risk mode',
   'trading.strategy.dataProviders': 'Data providers',
   'trading.strategy.accounts': 'Trading accounts',
   'trading.strategy.updated': 'Updated {date}',
@@ -421,6 +421,7 @@ export const DICT_EN = {
   'trading.order.pricePlaceholder': 'No mark price yet — enter a limit price',
   'trading.order.place': 'Place order',
   'trading.order.placed': 'Order submitted.',
+  'trading.order.resting': 'Order is resting; waiting for a fill.',
   'trading.order.pendingSubmitted': 'Order submitted for approval.',
   'trading.order.drawerClose': 'Close manual order',
   'trading.order.drawerCancel': 'Cancel',
@@ -451,7 +452,8 @@ export const DICT_EN = {
   'chart.action.strategy': 'Trading',
 
   'trading.account.riskMode': 'Default risk mode',
-  'trading.run.riskMode': 'Risk mode',
+  'trading.run.riskRuleId': 'Risk mode',
+  'trading.risk.fullAccess': 'Full access',
   'trading.risk.autonomous': 'Autonomous',
   'trading.risk.human': 'Human approval',
 
@@ -574,7 +576,7 @@ export const DICT_EN = {
   'trading.error.maxDailyLoss': 'The daily loss limit was reached.',
   'trading.error.maxDrawdown': 'The drawdown limit was reached.',
   'trading.error.consecutiveLosses': 'The consecutive-loss limit was reached.',
-  'trading.error.riskPolicyMissing': 'A risk policy referenced by this strategy is unavailable; choose another one and retry.',
+  'trading.error.riskPolicyMissing': 'A risk rule referenced by this strategy is unavailable; choose another one or downgrade and retry.',
   'trading.error.symbolNotAllowed': 'The instrument is outside the account allowlist.',
 
   'trading.account.cash': 'Cash',
@@ -598,6 +600,10 @@ export const DICT_EN = {
 
   'trading.openOrders': 'Open orders',
   'trading.openOrders.empty': 'No open orders.',
+  'trading.openOrders.cancel': 'Cancel',
+  'trading.openOrders.cancelled': 'Order cancelled.',
+  'trading.openOrders.partial': 'Partially filled',
+  'trading.openOrders.filled': 'Filled {filled}/{qty}',
   'trading.order.cancel': 'Cancel',
   'trading.order.cancelled': 'Cancel submitted.',
 
@@ -633,6 +639,10 @@ export const DICT_EN = {
 
   'trading.metric.fees': 'Fees',
 
+    'trading.run.riskRuleMissing.title': 'Risk rule unavailable',
+  'trading.run.riskRuleMissing.body': 'The risk rule "{rule}" referenced by this strategy is unavailable. Downgrade to human approval and start?',
+  'trading.run.riskRuleMissing.confirm': 'Downgrade to human approval',
+  'trading.run.riskRuleMissing.cancel': 'Cancel',
   'trading.run.startedAt': 'Started {at}',
   'trading.run.meta.account': 'Account {account}',
   'trading.run.meta.engine': 'Engine {engine}',
@@ -755,6 +765,7 @@ export const DICT_EN = {
   'chart.trading.orderStatus.cancelled': 'Cancelled',
   'chart.trading.orderStatus.expired': 'Expired',
   'chart.trading.orderStatus.rejected': 'Rejected',
+  'chart.trading.orderStatus.venue': 'At venue',
 
   'error.title': 'This panel failed to render',
   'error.body': 'The panel threw while rendering. The stage model itself is unaffected; retrying usually recovers.',
@@ -837,6 +848,16 @@ export const DICT_EN = {
   'trading.wizard.risk.maxOrder': 'Max order (USDT)',
   'trading.wizard.risk.maxDaily': 'Max daily (USDT)',
   'trading.wizard.risk.inherited': 'Other limits (position, order rate, drawdown) follow the selected accounts; factory defaults apply when none is selected.',
+  'trading.wizard.risk.rule': 'Risk rule',
+  'trading.wizard.risk.ruleLead': 'Select one rule; hard limits (core:limits) always apply.',
+  'trading.wizard.risk.rulesLoading': 'Loading risk rules…',
+  'trading.wizard.risk.rulesError': 'Could not read risk rules: {message}',
+  'trading.wizard.risk.rulesRetry': 'Retry',
+  'trading.wizard.risk.noRules': 'No risk rules are available; creation falls back to human approval.',
+  'trading.wizard.risk.rulesDropped': 'The template rule is unavailable; fell back to human approval: {id}',
+  'trading.wizard.risk.fullAccess': 'Full access',
+  'trading.wizard.risk.fullAccessHint': 'The agent places orders directly, bounded only by hard limits.',
+  'trading.wizard.confirm.rule': 'Risk rule',
   'trading.wizard.risk.policies': 'Risk policies',
   'trading.wizard.risk.policiesLead': 'Extra rules registered by plugins; built-in limits always apply.',
   'trading.wizard.risk.coreAlways': 'Built-in limits (core:limits) always apply',

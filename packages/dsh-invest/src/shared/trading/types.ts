@@ -6,9 +6,6 @@
 /** 执行模式。 */
 export type ExecutionMode = 'paper' | 'testnet' | 'live';
 
-/** 风控模式。 */
-export type RiskMode = 'autonomous' | 'human-approval';
-
 /** 风险判定。 */
 export type RiskDecision = 'allow' | 'deny' | 'ask';
 
@@ -85,8 +82,8 @@ export interface TradingAccount {
   readonly mode: ExecutionMode;
   readonly credentialRef?: CredentialRefs;
   readonly limits: RiskLimits;
-  readonly defaultRiskMode: RiskMode;
-  readonly riskPolicyIds: readonly string[];
+  /** 新 Run 在策略没写 riskRuleId 时用的默认规则 id。 */
+  readonly defaultRiskRuleId: string;
   readonly balance?: number;
   readonly state?: AccountState;
   readonly createdAt: number;
@@ -105,27 +102,15 @@ export interface Strategy {
   /** 这个策略消费哪些数据源；缺省时由它的 Run 推导。 */
   readonly sourceIds?: readonly string[];
   /**
-   * 策略级风控模式与硬上限。缺省时回落到 Run / 账户的既有口径 ——
-   * 缺省读成「没写」，而不是「默认自主」。
+   * 单选的风控规则 id（`full-access` / `human-approval` / 插件规则）。
+   * 缺省时回落到 Run / 账户的默认规则。`core:limits` 是隐式硬前置，不是可选项。
    */
-  readonly riskMode?: RiskMode;
+  readonly riskRuleId?: string;
   readonly riskLimits?: RiskLimits;
-  /**
-   * 额外启用的插件风控策略 id。`core:limits` 是隐式基线，不写在这里；
-   * Run 创建时解析成 refs，启动时再解析成当前注册表里的策略。
-   */
-  readonly riskPolicyIds?: readonly string[];
   /** 挂到哪个 agent 会话；这是工作区绑定，不是账户或 Run 的所有权。 */
   readonly attachedSessionId?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
-}
-
-/** 冻结的风险策略引用。 */
-export interface RiskPolicyRef {
-  readonly id: string;
-  readonly version?: string;
-  readonly configHash?: string;
 }
 
 /** Run 的执行方式；回测是 `backtest`。 */
@@ -165,8 +150,8 @@ export interface TradingRun {
   readonly execution: RunExecution;
   readonly sessionId: string;
   readonly status: RunStatus;
-  readonly riskMode: RiskMode;
-  readonly riskPolicies: readonly RiskPolicyRef[];
+  /** 这条 Run 生效的风控规则；规则缺失时启动会被拒绝，除非用户显式降级。 */
+  readonly riskRuleId: string;
   readonly riskLimitsSnapshot?: RiskLimits;
   /**
    * 数据来源快照（provender id）。只用于「这次看的是哪个源」，不参与任何账本计算。
@@ -222,6 +207,82 @@ export type OrderIntent = OrderIntentBase & (
 /** 执行/风控使用的价格：限价取限价，市价取参考价。 */
 export function orderPrice(intent: OrderIntent): number {
   return intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+}
+
+/**
+ * 一笔成交。同一张单可以有多笔（部分成交），所以 `clientOrderId` 不是唯一键，
+ * `fillId` 才是；缺省时按数组位置区分。
+ */
+export interface OrderFill {
+  readonly clientOrderId: string;
+  readonly fillId?: string;
+  readonly venueOrderId?: string;
+  readonly accountId: string;
+  readonly instrumentId: string;
+  readonly side: OrderSide;
+  readonly qty: number;
+  readonly price: number;
+  readonly notional: number;
+  /** 手续费折成计价币；读不到时缺省，不编 0。 */
+  readonly feeNotional?: number;
+  readonly at: number;
+}
+
+/**
+ * 已被交易所受理、但还没有完全成交的订单。
+ *
+ * 它刻意不是 {@link OrderFill} 的变体：成交进 `fill` 记录，挂单进 `order-accepted`，
+ * 两条路径写进 journal 的东西不同，读侧才不会把「在挂」当成交去算 PnL。
+ */
+export interface RestingOrder {
+  readonly resting: true;
+  readonly clientOrderId: string;
+  readonly accountId: string;
+  readonly instrumentId: string;
+  readonly side: OrderSide;
+  readonly type: 'limit';
+  readonly qty: number;
+  readonly price: number;
+  /** 受理时已经成交的数量（部分成交），剩余部分仍在挂。 */
+  readonly filledQty: number;
+  /** 受理时已成交部分的成交额；与 `filledQty` 一起算出均价。 */
+  readonly filledNotional?: number;
+  /** 受理时已成交部分的手续费（折计价币）；折不出来时缺省。 */
+  readonly feeNotional?: number;
+  readonly venueOrderId?: string;
+  readonly createdAt: number;
+}
+
+/**
+ * 交易所对一张单的当前说法。
+ *
+ * `filledQty` / `filledNotional` 是**累计**值，不是增量 —— 同步只写差额。
+ */
+export interface OrderStatusView {
+  readonly status: 'open' | 'partial' | 'filled' | 'canceled' | 'expired' | 'rejected' | 'unknown';
+  readonly filledQty: number;
+  readonly filledNotional: number;
+  readonly feeNotional?: number;
+  readonly venueOrderId?: string;
+}
+
+/** 一张单在 journal 里的终态。 */
+export type OrderTerminal = 'filled' | 'canceled' | 'expired' | 'rejected';
+
+/**
+ * 挂单表的一行：本地账本与交易所两边都折成这个形状。
+ *
+ * `status: 'venue'` 表示这条只在交易所侧看到（可能是别的系统下的单），我们不认领它。
+ */
+export interface OpenOrderView {
+  readonly clientOrderId: string;
+  readonly instrumentId?: string;
+  readonly side?: OrderSide;
+  readonly qty?: number;
+  readonly price?: number;
+  readonly filledQty: number;
+  readonly status: OrderStatusView['status'] | 'venue';
+  readonly venueOrderId?: string;
 }
 
 /**

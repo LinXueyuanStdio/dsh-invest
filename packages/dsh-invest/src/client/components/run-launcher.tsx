@@ -27,6 +27,7 @@ import type { TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { sourceLabel } from '../trading-format.ts';
+import { RiskRuleMissingDialog, isRiskRuleMissing } from './risk-rule-missing.tsx';
 
 /** 启动器的两种模式。 */
 export type RunLauncherMode = 'live' | 'backtest';
@@ -121,13 +122,14 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
    * 所以主按钮停用,改由「打开已创建的 Run」接管。
    */
   const [createdRunId, setCreatedRunId] = useState<string | undefined>(undefined);
+  const [missingRule, setMissingRule] = useState<{ readonly runId: string; readonly ruleId: string } | undefined>(undefined);
   useEffect(() => {
     if (api.listBacktestEngines === undefined) return undefined;
     let cancelled = false;
     void api.listBacktestEngines().then((next) => { if (!cancelled) setEngines(next); }).catch((caught: unknown) => {
       if (!cancelled) setError(messageOf(caught, t));
     });
-    return () => { cancelled = true; };
+  return () => { cancelled = true; };
   }, [api, t]);
 
   /*
@@ -149,8 +151,8 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
     && datesOk && cashOk;
   const canStart = account !== undefined && createdRunId === undefined && !busy;
   /* 与 host 的判据逐字一致:只有 live + autonomous 才需要 allowed-once。 */
-  const riskMode = strategy.strategy.riskMode ?? account?.defaultRiskMode;
-  const needsLiveApproval = account !== undefined && account.mode === 'live' && riskMode === 'autonomous';
+  const riskRuleId = strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId;
+  const needsLiveApproval = account !== undefined && account.mode === 'live' && riskRuleId === 'full-access';
 
   /*
    * 估算跟着「哪一个引擎覆盖这一组数据源」走;范围/刷新只决定重新问一次,不改变
@@ -231,6 +233,7 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
     if (account === undefined) return;
     setBusy(true);
     setError(undefined);
+    let created: { id: string } | undefined;
     try {
       const run = await api.createRun({
         strategyId: strategy.strategy.id,
@@ -239,15 +242,20 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
         // (slug-taken),序号让它默认就是可用的。
         name: `${strategy.name} · Run ${strategy.runs.length + 1}`,
         // 策略级风控优先:用户在向导里选的模式/上限才是这个策略的执行口径。
-        riskMode: strategy.strategy.riskMode ?? account.defaultRiskMode,
+        riskRuleId: strategy.strategy.riskRuleId ?? account.defaultRiskRuleId,
         ...(strategy.strategy.riskLimits === undefined ? {} : { riskLimits: strategy.strategy.riskLimits }),
       });
+      created = run;
       setCreatedRunId(run.id);
       if (needsLiveApproval) await api.startRun(run.id, 'allowed-once');
       else await api.startRun(run.id);
       onStarted(run.id);
     } catch (caught) {
-      setError(messageOf(caught, t));
+      if (created !== undefined && isRiskRuleMissing(caught)) {
+        setMissingRule({ runId: created.id, ruleId: riskRuleId ?? 'human-approval' });
+      } else {
+        setError(messageOf(caught, t));
+      }
     } finally {
       setBusy(false);
     }
@@ -258,6 +266,24 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
   }
 
   // 两个来源共用同一条告警:估算失败不该冒充成运行失败,但两条同时说也没有意义。
+  async function confirmFallback(): Promise<void> {
+  if (missingRule === undefined) return;
+  setBusy(true);
+  setError(undefined);
+  try {
+    if (needsLiveApproval) await api.startRun(missingRule.runId, 'allowed-once', 'human-approval');
+    else await api.startRun(missingRule.runId, undefined, 'human-approval');
+    setMissingRule(undefined);
+    onStarted(missingRule.runId);
+  } catch (caught) {
+    setError(messageOf(caught, t));
+    setMissingRule(undefined);
+  } finally {
+    setBusy(false);
+  }
+}
+
+
   const alert = error ?? estimateError;
 
   /*
@@ -405,6 +431,14 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
               : (busy ? 'trading.backtest.running' : 'trading.backtest.run'))}
           </button>
         </footer>
+        {missingRule === undefined ? null : (
+          <RiskRuleMissingDialog
+            t={t}
+            ruleId={missingRule.ruleId}
+            onConfirm={() => { void confirmFallback(); }}
+            onCancel={() => { setMissingRule(undefined); }}
+          />
+        )}
     </Modal>
   );
 }

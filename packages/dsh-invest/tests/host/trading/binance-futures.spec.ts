@@ -25,7 +25,7 @@ function account(
     id: 'fut1', label: 'binance perpetual', executorId: 'binancefutures', mode,
     ...(credentialRef === undefined ? {} : { credentialRef }),
     limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], ...limits },
-    defaultRiskMode: 'autonomous', riskPolicyIds: ['core:limits'], state: 'connected', createdAt: 1, updatedAt: 1,
+    defaultRiskRuleId: 'full-access',  state: 'connected', createdAt: 1, updatedAt: 1,
   } as TradingAccount;
 }
 
@@ -101,7 +101,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1000 });
     await expect(executor.place({ ...intent, qty: 0.0123, limitPrice: 60000.05 }, account('testnet'))).resolves.toMatchObject({
       clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT', side: 'buy',
-      qty: 0.012, notional: 720.001, feeNotional: 0, at: 1000, venueOrderId: 11,
+      qty: 0.012, notional: 720.001, feeNotional: 0, at: 1000, venueOrderId: '11',
     });
 
     const post = calls.find((call) => call.init?.method === 'POST')!;
@@ -163,16 +163,20 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     }, account('testnet'))).resolves.toMatchObject({ qty: 1, notional: 60000 });
   });
 
-  it('撤单失败时仍报告未成交,而不是把错误换成另一个错误', async () => {
+  it('未成交的限价单成为挂单,不再发撤单', async () => {
+    const methods: string[] = [];
     const executor = createBinanceFuturesExecutor({
       env: creds, now: () => 1,
       fetch: async (url, init) => {
+        methods.push(init?.method ?? 'GET');
         if (new URL(url).pathname === '/fapi/v1/exchangeInfo') return reply(EXCHANGE_INFO);
-        if (init?.method === 'DELETE') throw new Error('cancel down');
-        return reply({ status: 'NEW', executedQty: '0' });
+        return reply({ orderId: 12, status: 'NEW', executedQty: '0' });
       },
     });
-    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
+      resting: true, clientOrderId: 'c1', qty: 0.01, price: 60000, filledQty: 0, venueOrderId: '12', createdAt: 1,
+    });
+    expect(methods).not.toContain('DELETE');
   });
 
   it('把 reduceOnly 原样交给交易所', async () => {
@@ -186,31 +190,30 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(query.get('reduceOnly')).toBe('true');
   });
 
-  it('未成交时撤掉余量并报 binance-order-not-filled', async () => {
+  it('挂单保留交易所订单号,下单仍走 testnet 订单端点', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
-      '/fapi/v1/order': (_url, init) => init?.method === 'DELETE'
-        ? reply({ status: 'CANCELED' })
-        : reply({ orderId: 13, status: 'NEW', executedQty: '0' }),
+      '/fapi/v1/order': () => reply({ orderId: 13, status: 'NEW', executedQty: '0' }),
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
-    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
-    const cancel = calls.find((call) => call.init?.method === 'DELETE')!;
-    const query = new URL(cancel.url).searchParams;
-    expect(cancel.url.startsWith('https://testnet.binancefuture.com/fapi/v1/order?')).toBe(true);
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({ resting: true, venueOrderId: '13' });
+    const post = calls.find((call) => call.init?.method === 'POST')!;
+    const query = new URL(post.url).searchParams;
+    expect(post.url.startsWith('https://testnet.binancefuture.com/fapi/v1/order?')).toBe(true);
     expect(query.get('symbol')).toBe('BTCUSDT');
-    expect(query.get('origClientOrderId')).toBe('c1');
+    expect(query.get('newClientOrderId')).toBe('c1');
+    expect(calls.some((call) => call.init?.method === 'DELETE')).toBe(false);
   });
 
-  it('部分成交按成交量入账,余量撤掉', async () => {
+  it('部分成交的限价单带着已成交部分继续挂着', async () => {
     const { fetch } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
-      '/fapi/v1/order': (_url, init) => init?.method === 'DELETE'
-        ? reply({ status: 'CANCELED' })
-        : reply({ status: 'PARTIALLY_FILLED', executedQty: '0.005', cumQuote: '300' }),
+      '/fapi/v1/order': () => reply({ status: 'PARTIALLY_FILLED', executedQty: '0.005', cumQuote: '300' }),
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
-    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({ qty: 0.005, notional: 300, price: 60000 });
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
+      resting: true, filledQty: 0.005, filledNotional: 300, price: 60000,
+    });
   });
 
   it('成交额按 cumQuote → cummulativeQuoteQty → avgPrice → 参考价 的顺序回退', async () => {
@@ -238,7 +241,6 @@ describe('Binance USDⓈ-M 永续执行器', () => {
           { price: '60000', commission: '0.06', commissionAsset: 'USDT' },
           null,
           { price: '60000', commission: '0.00001', commissionAsset: 'BTC' },
-          { commission: '1', commissionAsset: 'BNB' },
         ],
       }),
     });
@@ -246,6 +248,19 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
       feeNotional: expect.closeTo(0.66, 10),
     });
+  });
+
+  it('折不成计价币的佣金不编成 0', async () => {
+    const { fetch } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/order': () => reply({
+        status: 'FILLED', executedQty: '0.01', cumQuote: '600',
+        fills: [{ price: '60000', commission: '0.06', commissionAsset: 'USDT' }, { commission: '1', commissionAsset: 'BNB' }],
+      }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    const fill = await executor.place(intent, account('testnet')) as Record<string, unknown>;
+    expect(fill['feeNotional']).toBeUndefined();
   });
 
   it('市价单没有 MARKET_LOT_SIZE 时退回 LOT_SIZE,非 USDT 计价不查 ticker', async () => {
@@ -477,6 +492,61 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
     await expect(malformed.openOrders?.(account('testnet'))).resolves.toEqual([]);
     await expect(malformed.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, equity: 0, positions: [] });
-    await expect(malformed.place(intent, account('testnet'))).rejects.toThrow('binance-order-not-filled');
+    await expect(malformed.place(intent, account('testnet'))).resolves.toMatchObject({ resting: true, filledQty: 0 });
+  });
+
+  it('查询挂单:状态映射、手续费与失败降级', async () => {
+    const order = {
+      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    };
+    const partial = createBinanceFuturesExecutor({
+      env: creds, now: () => 1,
+      fetch: async (url) => new URL(url).pathname === '/fapi/v1/userTrades'
+        ? reply([{ commission: '0.01', commissionAsset: 'USDT', price: '60000' }])
+        : reply({ orderId: 51, status: 'PARTIALLY_FILLED', executedQty: '0.005', cumQuote: '300' }),
+    });
+    await expect(partial.orderStatus?.(account('testnet'), order)).resolves.toMatchObject({
+      status: 'partial', filledQty: 0.005, filledNotional: 300, feeNotional: expect.closeTo(0.01, 10), venueOrderId: '51',
+    });
+
+    const noTrades = createBinanceFuturesExecutor({
+      env: creds, now: () => 1,
+      fetch: async (url) => new URL(url).pathname === '/fapi/v1/userTrades'
+        ? reply([{ commission: '0.01', commissionAsset: 'BNB', price: '60000' }])
+        : reply({ status: 'NEW', executedQty: '0' }),
+    });
+    await expect(noTrades.orderStatus?.(account('testnet'), order)).resolves.toMatchObject({ status: 'open', filledQty: 0, filledNotional: 0 });
+
+    const failedTrades = createBinanceFuturesExecutor({
+      env: creds, now: () => 1,
+      fetch: async (url) => {
+        if (new URL(url).pathname === '/fapi/v1/userTrades') throw new Error('trades down');
+        return reply({ orderId: 52, status: 'EXPIRED', executedQty: '0.002', avgPrice: '60000' });
+      },
+    });
+    const status = await failedTrades.orderStatus?.(account('testnet'), order);
+    expect(status).toMatchObject({ status: 'expired', filledQty: 0.002, filledNotional: 120, venueOrderId: '52' });
+    expect(status?.feeNotional).toBeUndefined();
+
+    const unknown = createBinanceFuturesExecutor({
+      env: creds, now: () => 1,
+      fetch: async () => reply({ status: 'SOMETHING_NEW', executedQty: '0' }),
+    });
+    await expect(unknown.orderStatus?.(account('testnet'), order)).resolves.toMatchObject({ status: 'unknown' });
+  });
+
+  it('查询挂单需要凭据,并把交易所错误原样抛出', async () => {
+    const order = {
+      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    };
+    const missing = createBinanceFuturesExecutor({ env: {}, fetch: async () => reply({}) });
+    await expect(missing.orderStatus?.(account('testnet'), order)).rejects.toThrow('binance-credentials-missing');
+    const rejected = createBinanceFuturesExecutor({
+      env: creds,
+      fetch: async () => reply({ code: -2013, msg: 'Order does not exist.' }, 400),
+    });
+    await expect(rejected.orderStatus?.(account('testnet'), order)).rejects.toThrow('binance-error--2013: Order does not exist.');
   });
 });

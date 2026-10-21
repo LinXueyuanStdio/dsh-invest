@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createCoreLimitsPolicy,
-  createRiskRegistry,
+  createCoreLimitsRule,
+  createFullAccessRule,
+  createHumanApprovalRule,
+  createRiskRuleRegistry,
   evaluateRisk,
   type RiskInput,
-  type RiskPolicy,
+  type RiskRule,
 } from '../../../src/host/trading/risk.ts';
-import { DEFAULT_RISK_LIMITS, type RiskLimits, type RiskPolicyRef } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, type RiskLimits } from '../../../src/shared/trading/index.ts';
 
 function input(overrides: {
   limits?: Partial<RiskLimits>;
@@ -15,6 +17,7 @@ function input(overrides: {
   state?: RiskInput['account']['state'];
   notional?: number;
   filled?: number;
+  open?: number;
   accepted?: number;
   position?: number;
   pnl?: number;
@@ -46,6 +49,7 @@ function input(overrides: {
     },
     day: {
       filledNotional: overrides.filled ?? 0,
+      ...(overrides.open === undefined ? {} : { openNotional: overrides.open }),
       acceptedOrders: overrides.accepted ?? 0,
       pnl: overrides.pnl ?? 0,
     },
@@ -57,50 +61,53 @@ function input(overrides: {
   };
 }
 
-const allow: RiskPolicy = {
+const allow: RiskRule = {
   id: 'test:allow',
   evaluate: () => ({ decision: 'allow', code: 'ok', detail: 'ok' }),
 };
 
-const ask: RiskPolicy = {
+const ask: RiskRule = {
   id: 'test:ask',
   evaluate: () => ({ decision: 'ask', code: 'need-human', detail: 'ask' }),
 };
 
-const deny: RiskPolicy = {
+const deny: RiskRule = {
   id: 'test:deny',
   evaluate: () => ({ decision: 'deny', code: 'nope', detail: 'deny' }),
 };
 
-async function run(policies: RiskPolicy[], value: RiskInput, mode: 'autonomous' | 'human-approval' = 'autonomous') {
-  return evaluateRisk({ policies, input: value, mode, timeoutMs: 20 });
+async function run(rules: RiskRule[], value: RiskInput) {
+  return evaluateRisk({ rules, input: value, timeoutMs: 20 });
 }
 
 describe('risk chain', () => {
   it('allows an order inside core:limits', async () => {
-    const verdict = await run([createCoreLimitsPolicy(), allow], input());
+    const verdict = await run([createCoreLimitsRule(), allow], input());
     expect(verdict.decision).toBe('allow');
   });
 
   it('denies order notional and daily caps', async () => {
-    await expect(run([createCoreLimitsPolicy()], input({ notional: 101 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-order-notional' });
-    await expect(run([createCoreLimitsPolicy()], input({ filled: 950 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-notional' });
-    await expect(run([createCoreLimitsPolicy()], input({ accepted: 20 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-orders' });
+    await expect(run([createCoreLimitsRule()], input({ notional: 101 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-order-notional' });
+    await expect(run([createCoreLimitsRule()], input({ filled: 950 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-notional' });
+    // 挂单占用的名义与已成交的一起算：否则拆单挂着就能绕开日上限。
+    await expect(run([createCoreLimitsRule()], input({ filled: 400, open: 600 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-notional' });
+    await expect(run([createCoreLimitsRule()], input({ filled: 400, open: 500 }))).resolves.toMatchObject({ decision: 'allow' });
+    await expect(run([createCoreLimitsRule()], input({ accepted: 20 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-orders' });
   });
 
   it('denies symbol, position, loss, drawdown, consecutive loss and slippage', async () => {
-    await expect(run([createCoreLimitsPolicy()], input({ limits: { symbolAllowlist: ['ETH/USDT'] } }))).resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
-    await expect(run([createCoreLimitsPolicy()], input({ position: 290 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-position-notional' });
-    await expect(run([createCoreLimitsPolicy()], input({ pnl: -100 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-loss' });
-    await expect(run([createCoreLimitsPolicy()], input({ drawdown: 10 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-drawdown' });
-    await expect(run([createCoreLimitsPolicy()], input({ losses: 3 }))).resolves.toMatchObject({ decision: 'deny', code: 'consecutive-losses' });
-    await expect(run([createCoreLimitsPolicy()], input({ slippage: 51 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-slippage' });
+    await expect(run([createCoreLimitsRule()], input({ limits: { symbolAllowlist: ['ETH/USDT'] } }))).resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
+    await expect(run([createCoreLimitsRule()], input({ position: 290 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-position-notional' });
+    await expect(run([createCoreLimitsRule()], input({ pnl: -100 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-loss' });
+    await expect(run([createCoreLimitsRule()], input({ drawdown: 10 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-drawdown' });
+    await expect(run([createCoreLimitsRule()], input({ losses: 3 }))).resolves.toMatchObject({ decision: 'deny', code: 'consecutive-losses' });
+    await expect(run([createCoreLimitsRule()], input({ slippage: 51 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-slippage' });
   });
 
   it('allows reduce-only when the source is stale, denies new exposure', async () => {
-    await expect(run([createCoreLimitsPolicy()], input({ source: 'degraded' }))).resolves.toMatchObject({ decision: 'deny', code: 'stale-market-data' });
-    await expect(run([createCoreLimitsPolicy()], input({ source: 'degraded', reduceOnly: true, position: 600 }))).resolves.toMatchObject({ decision: 'allow' });
-    await expect(run([createCoreLimitsPolicy()], input({ reduceOnly: true }))).resolves.toMatchObject({ decision: 'deny', code: 'reduce-only-no-position' });
+    await expect(run([createCoreLimitsRule()], input({ source: 'degraded' }))).resolves.toMatchObject({ decision: 'deny', code: 'stale-market-data' });
+    await expect(run([createCoreLimitsRule()], input({ source: 'degraded', reduceOnly: true, position: 600 }))).resolves.toMatchObject({ decision: 'allow' });
+    await expect(run([createCoreLimitsRule()], input({ reduceOnly: true }))).resolves.toMatchObject({ decision: 'deny', code: 'reduce-only-no-position' });
   });
 
   it('hard preconditions deny before any policy', async () => {
@@ -109,9 +116,10 @@ describe('risk chain', () => {
     await expect(run([allow], input({ state: 'degraded' }))).resolves.toMatchObject({ decision: 'deny', code: 'account-unavailable' });
   });
 
-  it('turns ask into deny in autonomous mode and keeps it in human-approval', async () => {
-    await expect(run([ask], input(), 'autonomous')).resolves.toMatchObject({ decision: 'deny', code: 'risk-requires-approval' });
-    await expect(run([ask], input(), 'human-approval')).resolves.toMatchObject({ decision: 'ask' });
+  it('passes ask through for the order gate to require human approval', async () => {
+    await expect(run([ask], input())).resolves.toMatchObject({ decision: 'ask', code: 'need-human' });
+    await expect(run([createHumanApprovalRule()], input())).resolves.toMatchObject({ decision: 'ask' });
+    await expect(run([createFullAccessRule()], input())).resolves.toMatchObject({ decision: 'allow' });
   });
 
   it('deny wins over ask and allow', async () => {
@@ -119,14 +127,15 @@ describe('risk chain', () => {
   });
 
   it('fails closed on throw and timeout', async () => {
-    const throwing: RiskPolicy = { id: 'test:throw', evaluate: () => { throw new Error('boom'); } };
-    await expect(run([throwing], input())).resolves.toMatchObject({ decision: 'deny', code: 'risk-policy-error' });
-    const hanging: RiskPolicy = { id: 'test:hang', evaluate: () => new Promise(() => {}) };
-    await expect(run([hanging], input())).resolves.toMatchObject({ decision: 'deny', code: 'risk-policy-error' });
+    const throwing: RiskRule = { id: 'test:throw', evaluate: () => { throw new Error('boom'); } };
+    await expect(run([throwing], input())).resolves.toMatchObject({ decision: 'deny', code: 'risk-rule-error' });
+    const hanging: RiskRule = { id: 'test:hang', evaluate: () => new Promise(() => {}) };
+    await expect(run([hanging], input())).resolves.toMatchObject({ decision: 'deny', code: 'risk-rule-error' });
   });
 
-  it('registry rejects duplicate ids and disposes idempotently', () => {
-    const registry = createRiskRegistry();
+  it('registry rejects empty and duplicate ids and disposes idempotently', () => {
+    const registry = createRiskRuleRegistry();
+    expect(() => registry.register({ id: ' ', evaluate: () => ({ decision: 'allow', code: 'ok', detail: '' }) })).toThrow('id is empty');
     const dispose = registry.register(allow);
     expect(() => registry.register(allow)).toThrow('already registered');
     expect(registry.list()).toHaveLength(1);
@@ -135,12 +144,10 @@ describe('risk chain', () => {
     expect(registry.list()).toHaveLength(0);
   });
 
-  it('exposes core limits as a frozen policy ref', () => {
-    const policy = createCoreLimitsPolicy();
-    expect(policy.id).toBe('core:limits');
-    expect(policy.version).toBe('1');
-    const ref: RiskPolicyRef = { id: policy.id, version: policy.version };
-    expect(ref).toEqual({ id: 'core:limits', version: '1' });
+  it('exposes the built-in rule ids', () => {
+    expect(createCoreLimitsRule()).toMatchObject({ id: 'core:limits', version: '1' });
+    expect(createFullAccessRule()).toMatchObject({ id: 'full-access', builtin: true });
+    expect(createHumanApprovalRule()).toMatchObject({ id: 'human-approval', builtin: true });
   });
   it('uses referencePrice for a market notional', async () => {
     const base = input({ limits: { maxOrderNotional: 100 } });
@@ -151,7 +158,7 @@ describe('risk chain', () => {
         side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
       },
     };
-    const verdict = await evaluateRisk({ policies: [createCoreLimitsPolicy()], input: market, mode: 'autonomous' });
+    const verdict = await evaluateRisk({ rules: [createCoreLimitsRule()], input: market });
     expect(verdict).toMatchObject({ decision: 'deny', code: 'max-order-notional' });
   });
 

@@ -9,7 +9,7 @@ const strategy = {
   id: 'main', slug: 'main', name: 'Main',
   strategy: { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 },
   accounts: [], runs: [
-    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'running', riskMode: 'autonomous', riskPolicies: [], createdAt: 1 },
+    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1 },
   ], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
 const run = strategy.runs[0]!;

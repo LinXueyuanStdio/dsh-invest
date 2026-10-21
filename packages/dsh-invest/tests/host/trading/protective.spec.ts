@@ -5,13 +5,47 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProtectiveOrderStore } from '../../../src/host/trading/protective.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, protectiveCrossed, protectiveOrderType, protectiveSellLimit, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
 
 const order = {
   id: 'p1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell' as const,
   qty: 1, triggerPrice: 120, direction: 'above' as const, ocoGroup: 'g1',
   clientOrderId: 'c1', createdAt: 1, status: 'armed' as const,
 };
+
+describe('protectiveSellLimit', () => {
+  it('discounts by the slippage cap and keeps a floor', () => {
+    expect(protectiveSellLimit(100, 50)).toBeCloseTo(99.5, 6);
+    expect(protectiveSellLimit(100, 0)).toBe(100);
+    expect(protectiveSellLimit(100, Number.NaN)).toBe(100);
+    expect(protectiveSellLimit(100, 20_000)).toBeCloseTo(10, 6);
+  });
+});
+
+describe('protectiveCrossed', () => {
+  it('needs a baseline and finite numbers', () => {
+    const up = { triggerPrice: 120, direction: 'above' as const };
+    expect(protectiveCrossed(up, undefined, 121)).toBe(false);
+    expect(protectiveCrossed(up, Number.NaN, 121)).toBe(false);
+    expect(protectiveCrossed(up, 110, Number.NaN)).toBe(false);
+    expect(protectiveCrossed({ triggerPrice: Number.NaN, direction: 'above' }, 110, 121)).toBe(false);
+    expect(protectiveCrossed(up, 110, 121)).toBe(true);
+    expect(protectiveCrossed(up, 121, 121)).toBe(false);
+    const down = { triggerPrice: 80, direction: 'below' as const };
+    expect(protectiveCrossed(down, 90, 79)).toBe(true);
+    expect(protectiveCrossed(down, 79, 79)).toBe(false);
+  });
+});
+
+describe('protectiveOrderType', () => {
+  it('picks limit on live and market elsewhere', () => {
+    expect(protectiveOrderType('live', ['limit', 'market'])).toBe('limit');
+    expect(protectiveOrderType('live', ['market'])).toBeUndefined();
+    expect(protectiveOrderType('live', undefined)).toBe('limit');
+    expect(protectiveOrderType('paper', ['limit', 'market'])).toBe('market');
+    expect(protectiveOrderType('testnet', undefined)).toBeUndefined();
+  });
+});
 
 describe('protective order store', () => {
   it('adds, lists, cancels and snapshots', () => {
@@ -83,7 +117,7 @@ const buyIntent = (runId: string, qty = 0.5): OrderIntent => ({
 async function seed(accountOverrides: Partial<TradingAccount> = {}): Promise<TradingRun> {
   const acct = account(accountOverrides);
   await runtime.accounts.create(acct, 0);
-  const strategy = parseStrategy({ id: 'pf1', name: 'Strategy', slug: 'main' });
+  const strategy = parseStrategy({ id: 'pf1', name: 'Strategy', slug: 'main', riskRuleId: accountOverrides.defaultRiskRuleId ?? 'full-access' });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
   const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: acct.id }, name: 'Protective', slug: 'protective' });
@@ -120,30 +154,43 @@ describe('runtime protective orders', () => {
     expect(runtime.listProtectiveOrders(run.id)).toHaveLength(2);
   });
 
-  it('rejects a live account', async () => {
+  it('arms a live protective order and submits a marketable sell limit', async () => {
+    const placed: OrderIntent[] = [];
     const liveRuntime = createTradingRuntime({ root: join(root, 'live'), now: () => 1000 });
     liveRuntime.executors.register({
       id: 'sim-live', modes: ['live'], orderTypes: ['limit', 'market'],
-      place: async () => ({ ok: true }),
+      place: async (intent) => { placed.push(intent); return { ok: true }; },
       snapshot: async () => ({ cash: 1000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }),
     });
-    const acct = account({ id: 'live', executorId: 'sim-live', mode: 'live' });
+    const acct = account({
+      id: 'live', executorId: 'sim-live', mode: 'live',
+      limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'], maxSlippageBps: 50 },
+    });
     await liveRuntime.accounts.create(acct, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
     if (!strategy.ok) throw new Error(strategy.message);
     await liveRuntime.strategies.create(strategy.value, 0);
     const run = await liveRuntime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live' }, name: 'Live', slug: 'live' });
     await liveRuntime.startRun(run.id, 'allowed-once');
-    await expect(liveRuntime.addProtectiveOrder({
+    const armed = await liveRuntime.addProtectiveOrder({
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
-    })).rejects.toThrow('protective-live-not-supported');
+    });
+    expect(armed.status).toBe('armed');
+    await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1000 });
+    await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 130, at: 2000 });
+    expect(placed).toHaveLength(1);
+    const intent = placed[0]!;
+    expect(intent).toMatchObject({ type: 'limit', side: 'sell', reduceOnly: true, qty: 1, basis: 'protective' });
+    // 卖单按滑点上限往下让价：130 × (1 - 50/10000) = 129.35。
+    expect(intent.type === 'limit' ? intent.limitPrice : 0).toBeCloseTo(129.35, 6);
+    expect(liveRuntime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
   });
 
   it('rejects human-approval, stopped, flat and limit-only cases', async () => {
-    const run = await seed({ defaultRiskMode: 'human-approval' });
+    const run = await seed({ defaultRiskRuleId: 'human-approval' });
     await expect(runtime.addProtectiveOrder({
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
-    })).rejects.toThrow('protective-requires-autonomous');
+    })).rejects.toThrow('protective-requires-full-access');
 
     await runtime.stopRun(run.id);
     await expect(runtime.addProtectiveOrder({
@@ -165,7 +212,7 @@ describe('runtime protective orders', () => {
     });
     const acct = account({ id: 'limited', executorId: 'sim-limit' });
     await limited.accounts.create(acct, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
     if (!strategy.ok) throw new Error(strategy.message);
     await limited.strategies.create(strategy.value, 0);
     const limitedRun = await limited.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'limited' }, name: 'Limit', slug: 'limit' });
@@ -302,7 +349,7 @@ describe('runtime protective orders', () => {
     });
     const acct = account({ id: 'a2', executorId: 'sim-venue', mode: 'testnet' });
     await custom.accounts.create(acct, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
     if (!strategy.ok) throw new Error(strategy.message);
     await custom.strategies.create(strategy.value, 0);
     const run = await custom.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'a2' }, name: 'Mismatch', slug: 'mismatch' });

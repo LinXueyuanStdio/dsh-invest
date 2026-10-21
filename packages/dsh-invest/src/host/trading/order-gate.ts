@@ -9,15 +9,17 @@
  */
 
 import type {
+  OrderFill,
   OrderIntent,
   OrderType,
+  RestingOrder,
   RiskLimits,
-  RiskMode,
   TradingAccount,
   TradingRun,
 } from '../../shared/trading/index.ts';
 import type { RunJournal } from './journal.ts';
-import { evaluateRisk, type RiskInput, type RiskPolicy, type RiskVerdict } from './risk.ts';
+import { aggregateFill, restingOrderOf, type OrderRecord } from './order-state.ts';
+import { createCoreLimitsRule, evaluateRisk, type RiskInput, type RiskRule, type RiskVerdict } from './risk.ts';
 
 /** 执行器最小面。 */
 export interface OrderExecutor {
@@ -49,22 +51,22 @@ export interface PlaceOrderInput {
   readonly market?: Partial<RiskInput['market']>;
 }
 
-/** 结果。 */
+/** 结果：成交、受理为挂单、或失败。 */
 export type OrderResult =
   | { readonly ok: true; readonly fill: unknown; readonly duplicate: boolean; readonly dryRun?: true; readonly verdict?: RiskVerdict }
+  | { readonly ok: true; readonly order: RestingOrder; readonly duplicate: boolean; readonly verdict?: RiskVerdict }
   | { readonly ok: false; readonly code: string; readonly message: string };
 
 /** 依赖。 */
 export interface OrderGateDeps {
-  readonly policies: readonly RiskPolicy[];
+  /** 这条 Run 选中的规则；core:limits 由订单门自己始终加在它前面。 */
+  readonly rule: RiskRule;
   readonly executor: OrderExecutor;
   readonly journal: RunJournal;
   readonly timeoutMs?: number;
   readonly now?: () => number;
-  /** 重启后从 journal 恢复的已成交订单。 */
-  readonly seen?: ReadonlyArray<{ readonly clientOrderId: string; readonly fill: unknown }>;
-  /** 重启后仍处于 unknown 的订单；重试前必须先对账。 */
-  readonly unknowns?: readonly string[];
+  /** 从 journal 重建的订单状态；同一 clientOrderId 不会二次下单。 */
+  readonly orders?: ReadonlyMap<string, OrderRecord>;
 }
 
 /** 失败。 */
@@ -79,9 +81,31 @@ function failure(code: string, message: string): OrderResult {
  */
 export function createOrderGate(deps: OrderGateDeps) {
   const now = deps.now ?? (() => Date.now());
-  const seen = new Map<string, unknown>();
-  for (const item of deps.seen ?? []) seen.set(item.clientOrderId, item.fill);
-  const unknowns = new Set(deps.unknowns ?? []);
+  const orders = deps.orders ?? new Map<string, OrderRecord>();
+  /** 这次门实例里已经问过交易所的单：挂单/成交/未知都以它为准，覆盖 journal 快照。 */
+  const outcomes = new Map<string, { fill?: OrderFill; order?: RestingOrder }>();
+  const unknowns = new Set<string>();
+  const resolved = new Set<string>();
+
+  /**
+   * 交易所已受理的部分成交先记成一笔 `fill`，剩下的再记成挂单 —— 这样组合只读
+   * `fill` 的那条约定不用改，而挂单里也不会重复计入已成交的数量。
+   */
+  function fillOfResting(order: RestingOrder): OrderFill | undefined {
+    if (order.filledQty <= 0 || (order.filledNotional ?? 0) <= 0) return undefined;
+    return {
+      clientOrderId: order.clientOrderId,
+      ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
+      accountId: order.accountId,
+      instrumentId: order.instrumentId,
+      side: order.side,
+      qty: order.filledQty,
+      price: order.filledNotional! / order.filledQty,
+      notional: order.filledNotional!,
+      ...(order.feeNotional === undefined ? {} : { feeNotional: order.feeNotional }),
+      at: order.createdAt,
+    };
+  }
 
   function riskInput(input: PlaceOrderInput): RiskInput {
     return {
@@ -100,6 +124,7 @@ export function createOrderGate(deps: OrderGateDeps) {
       },
       day: {
         filledNotional: input.day?.filledNotional ?? 0,
+        ...(input.day?.openNotional === undefined ? {} : { openNotional: input.day.openNotional }),
         acceptedOrders: input.day?.acceptedOrders ?? 0,
         pnl: input.day?.pnl ?? 0,
       },
@@ -122,6 +147,13 @@ export function createOrderGate(deps: OrderGateDeps) {
 
   return {
     resolveUnknown(clientOrderId: string): boolean {
+      if (resolved.has(clientOrderId)) return false;
+      const record = orders.get(clientOrderId);
+      if (record !== undefined && (record.status === 'unknown' || record.status === 'intent')) {
+        resolved.add(clientOrderId);
+        unknowns.delete(clientOrderId);
+        return true;
+      }
       return unknowns.delete(clientOrderId);
     },
 
@@ -132,9 +164,27 @@ export function createOrderGate(deps: OrderGateDeps) {
       if (input.intent.runId !== input.run.id || input.intent.accountId !== input.account.id) {
         return failure('bad-args', 'intent does not belong to this run/account');
       }
-      if (unknowns.has(input.intent.clientOrderId)) return failure('order-unknown', 'previous attempt is unknown; reconcile before retrying');
-      const duplicate = seen.get(input.intent.clientOrderId);
-      if (duplicate !== undefined) return { ok: true, fill: duplicate, duplicate: true };
+      const local = outcomes.get(input.intent.clientOrderId);
+      if (local?.fill !== undefined) return { ok: true, fill: local.fill, duplicate: true };
+      if (local?.order !== undefined) return { ok: true, order: local.order, duplicate: true };
+      if (unknowns.has(input.intent.clientOrderId)) {
+        return failure('order-unknown', 'previous attempt has no outcome; reconcile before retrying');
+      }
+      const previous = orders.get(input.intent.clientOrderId);
+      if (previous !== undefined && !resolved.has(previous.clientOrderId)) {
+        if (previous.status === 'filled') {
+          return { ok: true, fill: aggregateFill(previous) ?? null, duplicate: true };
+        }
+        if (previous.status === 'resting' || previous.status === 'partial') {
+          const order = previous.resting;
+          if (order !== undefined) return { ok: true, order, duplicate: true };
+        }
+        if (previous.status === 'unknown' || previous.status === 'intent') {
+          return failure('order-unknown', 'previous attempt has no outcome; reconcile before retrying');
+        }
+        // resolved 是人确认过「没成交」的单，允许用同一个 id 重下；其余终态不允许复用。
+        if (previous.status !== 'resolved') return failure('order-closed', `order is ${previous.status}`);
+      }
 
       if (input.intent.type === 'market') {
         if (input.run.execution.kind === 'live' || input.account.mode === 'live') {
@@ -146,9 +196,8 @@ export function createOrderGate(deps: OrderGateDeps) {
       }
 
       const verdict = await evaluateRisk({
-        policies: deps.policies,
+        rules: [createCoreLimitsRule(), deps.rule],
         input: riskInput(input),
-        mode: input.run.riskMode as RiskMode,
         ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
       });
       if (verdict.decision === 'deny') {
@@ -158,16 +207,17 @@ export function createOrderGate(deps: OrderGateDeps) {
       if (input.dryRun === true) {
         return { ok: true, fill: null, duplicate: false, dryRun: true, verdict };
       }
-      if (input.run.riskMode === 'human-approval' && input.approval !== 'allowed-once') {
+      // 规则返回 ask（human-approval 或插件的自动审查拒绝了某单）时才需要人批。
+      if (verdict.decision === 'ask' && input.approval !== 'allowed-once') {
         const code = input.approval === 'rejected' ? 'approval-rejected' : 'approval-unavailable';
         await audit('approval_rejected', input, verdict);
         return failure(code, `approval is ${input.approval}`);
       }
 
       await deps.journal.append('transactions', { type: 'intent', intent: input.intent, verdict });
-      let fill: unknown;
+      let outcome: unknown;
       try {
-        fill = await deps.executor.place(input.intent, input.account);
+        outcome = await deps.executor.place(input.intent, input.account);
       } catch (error) {
         const code = error instanceof Error ? error.message : 'execution-failed';
         /*
@@ -183,9 +233,18 @@ export function createOrderGate(deps: OrderGateDeps) {
         await audit('order_rejected', input, verdict);
         return failure(code, code);
       }
-      await deps.journal.append('transactions', { type: 'fill', fill });
-      seen.set(input.intent.clientOrderId, fill);
-      return { ok: true, fill, duplicate: false };
+      const resting = restingOrderOf(outcome);
+      if (resting !== undefined) {
+        const partial = fillOfResting(resting);
+        if (partial !== undefined) await deps.journal.append('transactions', { type: 'fill', fill: partial });
+        await deps.journal.append('transactions', { type: 'order-accepted', intent: input.intent, order: resting });
+        await audit('order_accepted', input, verdict);
+        outcomes.set(resting.clientOrderId, { order: resting });
+        return { ok: true, order: resting, duplicate: false };
+      }
+      await deps.journal.append('transactions', { type: 'fill', fill: outcome });
+      outcomes.set(input.intent.clientOrderId, { fill: outcome as OrderFill });
+      return { ok: true, fill: outcome, duplicate: false };
     },
   };
 }

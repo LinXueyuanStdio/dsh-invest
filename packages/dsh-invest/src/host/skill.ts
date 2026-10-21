@@ -81,7 +81,7 @@ invest_action { "name": "strategy.create",
     "name": "BTC 突破",
     "slug": "btc-breakout",
     "document": "# 规则\\n- 只做 BTC/USDT\\n- 跌破 5 日线平仓\\n",
-    "riskMode": "human-approval",
+    "riskRuleId": "human-approval",
     "riskLimits": { "maxOrderNotional": 1000 }
   } }
 \`\`\`
@@ -92,10 +92,13 @@ invest_action { "name": "strategy.create",
   以后用 \`strategy.document.get/set\` 读改写。
 - **它会自动挂到当前会话**（\`attach\` 默认 true）。挂载 = 这个会话有权操作它的 Run；
   不挂载的话订单会被 \`strategy-unattached\` 拒掉。
-- \`riskMode\` 决定下单要不要人批：
-  - \`autonomous\`：你直接下单。
+- \`riskRuleId\` 单选一个风控规则（\`risk.list\` 看当前注册表）：
+  - \`full-access\`：硬上限内你直接下单。
   - \`human-approval\`：每张单都要人在对话里点一次。**这是唯一需要人介入的地方**，
     你没法自己批（没有 \`approval.decide\` 这个动作），也不该反复重试。
+  - 插件规则（例如应用层的自动审查）各有自己的判定；\`risk.list\` 会给出 label/description。
+  - 规则缺失时 \`run.start\` 返回 \`risk-rule-missing\`；只有人明确同意后才能带
+    \`riskRuleId: "human-approval"\` 降级启动，不要自己决定。
 
 ## 4. 数据源（只在真的取不到行情时）
 

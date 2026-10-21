@@ -77,8 +77,8 @@ function intentOf(runId: string): OrderIntent {
 function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
   return {
     id: 'r1', slug: 'r1', name: 'R', strategyId: 'pf1',
-    execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskMode: 'autonomous',
-    riskPolicies: [], createdAt: 1000, ...overrides,
+    execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskRuleId: 'full-access',
+     createdAt: 1000, ...overrides,
   };
 }
 
