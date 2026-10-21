@@ -26,7 +26,7 @@ import { describeError } from '../../shared/errors.ts';
 import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
 import { createLru } from './lru.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
-import { createVenues, normalizeBars, VENUES, type Venue } from './venues.ts';
+import { createVenues, normalizeBars, VENUES, type ExchangeVenueFactory, type Venue } from './venues.ts';
 import { hostProviderOf, providerProxyOf } from '../../shared/settings.ts';
 
 export { BINANCE, BINANCE_FUTURES, COINBASE, HYPERLIQUID, VENUES } from './venues.ts';
@@ -197,6 +197,8 @@ export function createFetchJsonFor(
 export interface HostFeedBuildOptions extends FeedTransportOptions {
   /** 注册表里的插件 venue;它们没有 `settings.providers` 配置,代理走全局。 */
   readonly pluginVenues?: readonly Venue[];
+  /** 交易所 Key 派生源的 venue 工厂;缺省只认核心 Binance。 */
+  readonly exchangeVenueFor?: ExchangeVenueFactory;
 }
 
 /**
@@ -212,7 +214,11 @@ export function createHostFeedFor(
   settings: InvestSettings,
   options: HostFeedBuildOptions = {},
 ): HostFeed {
-  const venues = createVenues(settings, options.pluginVenues ?? []);
+  const venues = createVenues(
+    settings,
+    options.pluginVenues ?? [],
+    options.exchangeVenueFor,
+  );
   const transports = new Map<string, FetchJson>();
   const transportFor = (venueId: string): FetchJson => {
     let transport = transports.get(venueId);

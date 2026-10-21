@@ -22,8 +22,14 @@ export type RunExecution =
   | { readonly kind: 'backtest'; readonly initialCash: number; readonly engineId?: string }
   | { readonly kind: ExecutionMode; readonly accountId: string };
 
-/** 账户探活态。 */
-export type AccountState = 'connected' | 'degraded' | 'unauthorized' | 'unreachable' | 'read-only';
+/**
+ * 账户探活态。
+ *
+ * 只有「连得上/连不上、有没有交易权限」这几种;**没有「降级」** —— 一把还能
+ * 提现的 Key 交易照常可用,那不是一种降级态。旧版本写过 `degraded`,
+ * 读档时并回 `connected`(见 schema.ts 的 parseAccount)。
+ */
+export type AccountState = 'connected' | 'unauthorized' | 'unreachable' | 'read-only';
 
 /** 硬上限；规则配置里的 `limits`。 */
 export interface RiskLimits {
@@ -113,6 +119,15 @@ export interface TradingAccount {
   readonly marginMode?: 'cross' | 'isolated';
   readonly balance?: number;
   readonly state?: AccountState;
+  /**
+   * 这张账户卡由哪个交易所 Key 连接派生。
+   *
+   * 有它就是**受管账户**:卡片不可编辑/单独删除,只能连同连接一起移除。没有它的
+   * 账户(paper、手工 testnet/live)行为与过去完全一样。
+   */
+  readonly connectionId?: string;
+  /** 受管账户对应的市场(由交易所适配器定义);手工账户不填。 */
+  readonly market?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }

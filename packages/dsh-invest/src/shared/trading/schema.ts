@@ -21,7 +21,7 @@ export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok
 
 const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
 const RUN_STATUSES: readonly RunStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
-const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'degraded', 'unauthorized', 'unreachable', 'read-only'];
+const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'unauthorized', 'unreachable', 'read-only'];
 const MARGIN_MODES: readonly TradingAccount['marginMode'][] = ['cross', 'isolated'];
 
 /** 非空字符串。 */
@@ -81,12 +81,18 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
   if (label === undefined) return { ok: false, message: 'account.label is required' };
   if (executorId === undefined) return { ok: false, message: 'account.executorId is required' };
   if (mode === undefined) return { ok: false, message: 'account.mode is invalid' };
-  const state = oneOf(value.state, ACCOUNT_STATES);
+  const state = oneOf(value.state, ACCOUNT_STATES)
+    // 旧版本把「这把 Key 还能提现」记成 degraded。交易照常可用,那不是降级:
+    // 并回 connected,而不是让它变成「未连接」或被整条丢弃。
+    ?? (value.state === 'degraded' ? 'connected' : undefined);
   const leverage = amount(value.leverage);
   if (leverage !== undefined && (leverage < 1 || leverage > 125)) {
     return { ok: false, message: 'account.leverage must be between 1 and 125' };
   }
   const marginMode = oneOf<'cross' | 'isolated'>(value.marginMode, MARGIN_MODES as readonly ('cross' | 'isolated')[]);
+  const connectionId = text(value.connectionId);
+  // 市场由交易所适配器定义,核心不维护白名单;空的/非字符串按缺省处理。
+  const market = text(value.market);
   return {
     ok: true,
     value: {
@@ -102,6 +108,8 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
       ...(marginMode === undefined ? {} : { marginMode }),
       ...(amount(value.balance) === undefined ? {} : { balance: amount(value.balance) }),
       ...(state === undefined ? {} : { state }),
+      ...(connectionId === undefined ? {} : { connectionId }),
+      ...(market === undefined ? {} : { market }),
     },
   };
 }

@@ -13,6 +13,8 @@ import type { ApprovalOrder } from './approval-queue.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { SESSION_HEADER } from '../../shared/session.ts';
 import { probeEgressIp } from './egress.ts';
+import type { EgressFetch } from '../feed/egress.ts';
+import { ExchangeError, type ExchangeService } from './exchanges.ts';
 
 /** 请求最小面。 */
 interface TradingRequest {
@@ -141,7 +143,12 @@ export async function handleTradingRoute(
   res: TradingResponse,
   route: string,
   runtime: TradingRuntime,
-  options: { readonly fetch?: typeof fetch; readonly backtestEngines?: import('../backtest/engines.ts').BacktestEngineRegistry } = {},
+  options: {
+    readonly fetch?: typeof fetch;
+    readonly backtestEngines?: import('../backtest/engines.ts').BacktestEngineRegistry;
+    /** 交易所 Key 服务;没有时 `/exchanges*` 回 503,而不是假装成功。 */
+    readonly exchanges?: ExchangeService;
+  } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
   const method = (req.method ?? 'GET').toUpperCase();
@@ -281,12 +288,96 @@ export async function handleTradingRoute(
       return true;
     }
 
+    if (path === '/exchanges' || path.startsWith('/exchanges/')) {
+      if (options.exchanges === undefined) {
+        send(res, 503, { code: 'not-implemented', message: '这个部署没有接交易所 Key 服务。' });
+        return true;
+      }
+      if (path === '/exchanges') {
+        if (method === 'GET' || method === 'HEAD') {
+          const { connections, exchanges } = await options.exchanges.list();
+          send(res, 200, { connections, exchanges });
+          return true;
+        }
+        if (method !== 'POST') {
+          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+          return true;
+        }
+        const body = await readJson(req);
+        if (!body.ok) {
+          send(res, 400, { code: 'bad-args', message: body.message });
+          return true;
+        }
+        const raw = typeof body.value === 'object' && body.value !== null && !Array.isArray(body.value)
+          ? body.value as Record<string, unknown>
+          : {};
+        if (typeof raw['exchange'] !== 'string' || raw['exchange'].trim() === ''
+          || (raw['mode'] !== 'live' && raw['mode'] !== 'testnet')) {
+          send(res, 400, { code: 'bad-args', message: 'exchange/mode are required' });
+          return true;
+        }
+        const credentials = typeof raw['credentials'] === 'object' && raw['credentials'] !== null && !Array.isArray(raw['credentials'])
+          ? Object.fromEntries(Object.entries(raw['credentials'] as Record<string, unknown>)
+            .filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+          : {
+            // 旧客户端只发 apiKey/apiSecret;把它折成通用的凭据对象。
+            ...(typeof raw['apiKey'] === 'string' ? { apiKey: raw['apiKey'] } : {}),
+            ...(typeof raw['apiSecret'] === 'string' ? { apiSecret: raw['apiSecret'] } : {}),
+          };
+        const proxy = typeof raw['proxy'] === 'object' && raw['proxy'] !== null && !Array.isArray(raw['proxy'])
+          ? raw['proxy'] as Record<string, unknown>
+          : undefined;
+        const proxyMode = proxy?.['mode'];
+        const connection = await options.exchanges.create({
+          exchange: raw['exchange'].trim(),
+          mode: raw['mode'],
+          ...(typeof raw['label'] === 'string' ? { label: raw['label'] } : {}),
+          credentials,
+          ...(proxy === undefined ? {} : {
+            proxy: {
+              mode: proxyMode === 'none' || proxyMode === 'custom' ? proxyMode : 'global',
+              url: typeof proxy['url'] === 'string' ? proxy['url'] : '',
+            },
+          }),
+        });
+        const { settings, exchanges } = await options.exchanges.list();
+        send(res, 200, { connection, settings, exchanges });
+        return true;
+      }
+      const match = /^\/exchanges\/([^/]+)(\/refresh)?$/.exec(path);
+      if (match === null) {
+        send(res, 404, { code: 'not-found', message: `没有这条交易所路由:${path}` });
+        return true;
+      }
+      const connectionId = decodeURIComponent(match[1]!);
+      if (match[2] === '/refresh') {
+        if (method !== 'POST') {
+          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+          return true;
+        }
+        const connection = await options.exchanges.refresh(connectionId);
+        const { settings, exchanges } = await options.exchanges.list();
+        send(res, 200, { connection, settings, exchanges });
+        return true;
+      }
+      if (method !== 'DELETE') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const removed = await options.exchanges.remove(connectionId);
+      const { settings, exchanges } = await options.exchanges.list();
+      send(res, 200, { ...removed, settings, exchanges });
+      return true;
+    }
+
     if (path === '/egress-ip') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      const found = await probeEgressIp(options.fetch ?? fetch);
+      const found = options.fetch === undefined
+        ? await runtime.egressIp()
+        : await probeEgressIp(options.fetch as unknown as EgressFetch);
       if (found === undefined) {
         send(res, 502, { code: 'egress-ip-unavailable', message: '无法探测当前出口 IP。' });
         return true;
@@ -1104,6 +1195,16 @@ export async function handleTradingRoute(
     send(res, 404, { code: 'not-found', message: `没有这条交易路由:${path}` });
     return true;
   } catch (error) {
+    if (error instanceof ExchangeError) {
+      // 探针失败要带着四项能力回给界面,否则用户只看到一句「失败」,无从知道
+      // 是行情不通还是这把 Key 没有该市场权限。
+      send(res, error.code === 'exchange-not-found' ? 404 : error.code === 'exchange-probe-failed' ? 422 : statusOf(error.code), {
+        code: error.code,
+        message: error.message,
+        ...(error.details === undefined ? {} : { details: error.details }),
+      });
+      return true;
+    }
     const info = errorOf(error);
     send(res, statusOf(info.code), info);
     return true;

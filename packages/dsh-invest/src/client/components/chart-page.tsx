@@ -153,9 +153,10 @@ function providerIdOf(symbol: string): string {
  * 标的,表现是「设为当前后图没变」。
  * @param providerId - 设置里的 activeProvider(host 或 direct: 前缀)。
  * @param current - 当前 ticker。
+ * @param symbolHint - 交易所派生源的符号提示(来自适配器);缺省按 id 回退。
  * @returns 目标源的 ticker。
  */
-export function tickerForProvider(providerId: string, current: string): string {
+export function tickerForProvider(providerId: string, current: string, symbolHint?: 'binance' | 'keep'): string {
   const ticker = current.trim().toUpperCase();
   if (ticker === '') return ticker;
   const base = ticker
@@ -164,7 +165,9 @@ export function tickerForProvider(providerId: string, current: string): string {
     .replace(/-USDC$/, '');
   const id = providerId.replace(/^direct:/, '').toLowerCase();
   // 永续与现货的 ticker 写法相同(都是 `BTCUSDT`),只是端点不同。
-  if (id === 'binance' || id === 'binancefutures') return `${base}USDT`;
+  // 交易所 Key 派生的源沿用适配器给的符号提示;旧设置没有提示时按 id 前缀回退。
+  if (symbolHint === 'binance' || id === 'binance' || id === 'binancefutures' || id.startsWith('binance_')) return `${base}USDT`;
+  if (symbolHint === 'keep') return current;
   if (id === 'coinbase') return `${base}-USD`;
   if (id === 'hyperliquid') return base;
   return current;
@@ -189,6 +192,8 @@ function providerIdsOf(
   return [
     ...settings.builtins.filter((provider) => provider.enabled).map((provider) => provider.id),
     ...settings.custom.filter((provider) => provider.enabled).map((provider) => provider.id),
+    // 交易所 Key 派生的数据源卡也是宿主 venue;不注册的话 `<id>.HOST` 无人认领。
+    ...settings.exchangeSources.filter((provider) => provider.enabled).map((provider) => provider.id),
     ...pluginVenueIds,
   ];
 }
@@ -208,7 +213,8 @@ function isKnownProvider(settings: InvestSettings, provider: string): boolean {
     return settings.direct.some((one) => one.id === id);
   }
   return settings.builtins.some((one) => one.id === provider)
-    || settings.custom.some((one) => one.id === provider);
+    || settings.custom.some((one) => one.id === provider)
+    || settings.exchangeSources.some((one) => one.id === provider);
 }
 
 /**
@@ -958,7 +964,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       target.ensureProviders(providerIdsOf(saved, pluginVenueIdsRef.current));
       const provider = options?.switchProvider === true ? saved.activeProvider : documentProvider;
       // 保留当前 ticker:设置页换的是数据源,不是标的。
-      const ticker = tickerForProvider(provider, tickerOf(documentStateRef.current.symbol));
+      const sourceHint = saved.exchangeSources.find((source) => source.id === provider)?.symbolHint;
+      const ticker = tickerForProvider(provider, tickerOf(documentStateRef.current.symbol), sourceHint);
       const symbol = `${providerSymbol(provider)}:${ticker}`;
       if (ticker !== '' && symbol !== documentStateRef.current.symbol) {
         try {
@@ -1103,6 +1110,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           onClose={() => { setDialogOpen(false); }}
           onSave={saveSettings}
           checkUpdate={() => settingsApiRef.current!.checkUpdate()}
+          testProxy={(proxy) => settingsApiRef.current!.testProxy(proxy)}
           loadSources={() => settingsApiRef.current!.listSources()}
           {...(getShell()?.trading === undefined ? {} : { trading: getShell()!.trading })}
           version={PLUGIN_VERSION}

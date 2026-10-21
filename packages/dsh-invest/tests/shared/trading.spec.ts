@@ -223,7 +223,8 @@ describe('trading schema branches', () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(parsed.value.id).toBe('a1');
-      expect(parsed.value.state).toBe('degraded');
+      // 旧档案里的 degraded(「Key 还能提现」)并回 connected:那不是降级态。
+      expect(parsed.value.state).toBe('connected');
       expect(parsed.value).not.toHaveProperty('limits');
     }
     expect(parseAccount(null).ok).toBe(false);

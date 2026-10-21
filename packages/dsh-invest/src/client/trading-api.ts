@@ -10,6 +10,8 @@
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
 import type { AccountSummary, CredentialField, ExecutionMode, FundingView, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
+import type { ExchangeDescriptor } from '../shared/exchanges.ts';
 import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
@@ -19,6 +21,34 @@ export interface TradingState {
   readonly accounts: { readonly items: readonly TradingAccount[]; readonly revision: number };
   readonly strategies: { readonly items: readonly Strategy[]; readonly revision: number };
   readonly runs: readonly TradingRun[];
+}
+
+/** 交易所 Key 探针失败时附带的四项能力(界面逐项显示)。 */
+export interface ExchangeProbeDetails {
+  readonly capabilities: readonly ExchangeCapabilitySettings[];
+  readonly keyInfo?: {
+    readonly ipRestrict?: boolean;
+    readonly withdrawals?: boolean;
+    readonly spotTrading?: boolean;
+    readonly futuresTrading?: boolean;
+  };
+}
+
+/** 建交易所连接的入参。 */
+export interface CreateExchangeInput {
+  /** 适配器 id(`ctx.investExchanges` 注册的 id)。 */
+  readonly exchange: string;
+  readonly mode: 'live' | 'testnet';
+  readonly label?: string;
+  /** 适配器声明的凭据字段;只写不读。 */
+  readonly credentials: Readonly<Record<string, string>>;
+  readonly proxy?: ProviderProxySettings;
+}
+
+/** 交易所目录 + 已连接快照。 */
+export interface ExchangeList {
+  readonly connections: readonly ExchangeConnectionSettings[];
+  readonly exchanges: readonly ExchangeDescriptor[];
 }
 
 /** 创建账户的入参（与 host 的 parseAccount 对齐）。 */
@@ -236,6 +266,12 @@ export interface TradingApi {
    * `strategyId` 就是策略 id(与 `readStrategyDocument` 同一个入参)。
    */
   readStrategyFiles?(strategyId: string): Promise<StrategyFiles>;
+  /** 交易所 Key 连接(旧 host 没有这组方法;界面按 undefined 降级)。 */
+  listExchanges?(): Promise<ExchangeList>;
+  /** 探针并建连接;失败时 Error 上带 `details.capabilities`。 */
+  createExchange?(input: CreateExchangeInput): Promise<{ readonly connection: ExchangeConnectionSettings; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
+  refreshExchange?(connectionId: string): Promise<{ readonly connection: ExchangeConnectionSettings; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
+  removeExchange?(connectionId: string): Promise<{ readonly removed: boolean; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
   createAccount(input: CreateAccountInput): Promise<unknown>;
   updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
   removeAccount(accountId: string): Promise<unknown>;
@@ -318,6 +354,15 @@ function messageOf(body: Record<string, unknown> | null): string | undefined {
   return typeof body?.['message'] === 'string' ? body['message'] : undefined;
 }
 
+/** 交易所写回设置后,从响应里取宿主规整过的那一份。 */
+function settingsOf(body: Record<string, unknown>): InvestSettings {
+  const settings = body['settings'];
+  if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) {
+    throw new Error('交易所响应形状不符:缺 settings 对象。');
+  }
+  return normalizeSettings(settings);
+}
+
 /** 证保护单形状。 */
 function protectiveOrderOf(value: unknown): ProtectiveOrderView {
   const entry = recordOf(value);
@@ -333,6 +378,93 @@ function protectiveOrderOf(value: unknown): ProtectiveOrderView {
   return entry as unknown as ProtectiveOrderView;
 }
 
+/** 证一项能力;缺 id/available 的项直接丢掉。 */
+function capabilityOf(value: unknown): ExchangeCapabilitySettings | undefined {
+  const item = recordOf(value);
+  if (item === null || typeof item['id'] !== 'string' || typeof item['available'] !== 'boolean') return undefined;
+  return {
+    id: item['id'],
+    ...(typeof item['label'] === 'string' ? { label: item['label'] } : {}),
+    ...(item['kind'] === 'data' || item['kind'] === 'account' ? { kind: item['kind'] } : {}),
+    ...(typeof item['market'] === 'string' ? { market: item['market'] } : {}),
+    available: item['available'],
+    ...(typeof item['state'] === 'string' ? { state: item['state'] as ExchangeCapabilitySettings['state'] } : {}),
+    ...(typeof item['message'] === 'string' ? { message: item['message'] } : {}),
+  };
+}
+
+/** 证一个交易所连接形状。缺关键字段时抛形状错误,不猜。 */
+function exchangeOf(value: unknown): ExchangeConnectionSettings {
+  const entry = recordOf(value);
+  if (entry === null || typeof entry['id'] !== 'string' || typeof entry['label'] !== 'string'
+    || (entry['mode'] !== 'live' && entry['mode'] !== 'testnet')
+    || !Array.isArray(entry['capabilities'])
+    || !Array.isArray(entry['accountIds']) || !Array.isArray(entry['sourceIds'])) {
+    throw new Error('交易所连接响应形状不符。');
+  }
+  const exchangeId = typeof entry['exchangeId'] === 'string'
+    ? entry['exchangeId']
+    : typeof entry['exchange'] === 'string' ? entry['exchange'] : '';
+  if (exchangeId === '') throw new Error('交易所连接响应缺 exchangeId。');
+  const proxy = recordOf(entry['proxy']);
+  const capabilities = entry['capabilities']
+    .map(capabilityOf)
+    .filter((capability): capability is ExchangeCapabilitySettings => capability !== undefined);
+  return {
+    id: entry['id'],
+    exchangeId,
+    ...(typeof entry['exchangeLabel'] === 'string' ? { exchangeLabel: entry['exchangeLabel'] } : {}),
+    mode: entry['mode'],
+    label: entry['label'],
+    createdAt: typeof entry['createdAt'] === 'number' ? entry['createdAt'] : 0,
+    updatedAt: typeof entry['updatedAt'] === 'number' ? entry['updatedAt'] : 0,
+    ...(typeof entry['credentialHint'] === 'string'
+      ? { credentialHint: entry['credentialHint'] }
+      : typeof entry['apiKeyHint'] === 'string' ? { credentialHint: entry['apiKeyHint'] } : {}),
+    proxy: proxy !== null
+      ? {
+        mode: proxy['mode'] === 'none' || proxy['mode'] === 'custom' ? proxy['mode'] as ProviderProxySettings['mode'] : 'global',
+        url: typeof proxy['url'] === 'string' ? proxy['url'] : '',
+      }
+      : { mode: 'global', url: '' },
+    capabilities,
+    accountIds: entry['accountIds'].filter((id): id is string => typeof id === 'string'),
+    sourceIds: entry['sourceIds'].filter((id): id is string => typeof id === 'string'),
+  };
+}
+
+/** 证一个交易所目录项;坏项返回 undefined,由调用方丢掉。 */
+function exchangeDescriptorOf(value: unknown): ExchangeDescriptor | undefined {
+  const entry = recordOf(value);
+  if (entry === null || typeof entry['id'] !== 'string' || typeof entry['label'] !== 'string'
+    || !Array.isArray(entry['modes']) || !Array.isArray(entry['credentialFields']) || !Array.isArray(entry['capabilities'])) {
+    return undefined;
+  }
+  const modes = entry['modes'].filter((mode): mode is 'live' | 'testnet' => mode === 'live' || mode === 'testnet');
+  if (modes.length === 0) return undefined;
+  const credentialFields = entry['credentialFields'].flatMap((field) => {
+    const item = recordOf(field);
+    if (item === null || typeof item['key'] !== 'string' || typeof item['label'] !== 'string') return [];
+    return [{
+      key: item['key'],
+      label: item['label'],
+      ...(item['secret'] === true ? { secret: true } : {}),
+      ...(item['required'] === true ? { required: true } : {}),
+      ...(typeof item['placeholder'] === 'string' ? { placeholder: item['placeholder'] } : {}),
+    }];
+  });
+  const capabilities = entry['capabilities'].flatMap((capability) => {
+    const item = recordOf(capability);
+    if (item === null || typeof item['id'] !== 'string' || typeof item['label'] !== 'string'
+      || (item['kind'] !== 'data' && item['kind'] !== 'account') || typeof item['market'] !== 'string') return [];
+    return [{ id: item['id'], label: item['label'], kind: item['kind'] as 'data' | 'account', market: item['market'] }];
+  });
+  const executorIds = Array.isArray(entry['executorIds'])
+    ? entry['executorIds'].filter((id): id is string => typeof id === 'string')
+    : [];
+  return { id: entry['id'], label: entry['label'], modes, executorIds, credentialFields, capabilities };
+}
+
 /**
  * 造一个交易 HTTP 客户端。
  * @param options - transport 与时限。
@@ -342,29 +474,37 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
   const doFetch: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init) as Promise<FetchResponseLike>);
   const timeoutMs = options.timeoutMs ?? 10_000;
 
-  async function request(path: string, init: FetchInitLike = {}): Promise<Record<string, unknown>> {
+  async function request(path: string, init: FetchInitLike = {}, limitMs = timeoutMs): Promise<Record<string, unknown>> {
     const response = await doFetch(`/dsh-invest/trading${path}`, {
       ...init,
       headers: { ...withSessionHeader(), ...(init.headers ?? {}) },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(limitMs),
     });
     const body = await jsonOf(response);
     if (!response.ok) {
-      const error = new Error(messageOf(body) ?? `交易请求失败(HTTP ${response.status})`) as Error & { code?: string };
+      const error = new Error(messageOf(body) ?? `交易请求失败(HTTP ${response.status})`) as Error & {
+        code?: string;
+        details?: ExchangeProbeDetails;
+      };
       // 失败码比 message 稳定:message 常是人类句子,界面按 code 才能给出可操作提示。
       const code = body?.['code'];
       if (typeof code === 'string' && code !== '') error.code = code;
+      // 探针失败的四项能力跟着错误一起回来;没有它,界面只能显示一句「失败」。
+      const details = recordOf(body?.['details']);
+      if (details !== null && Array.isArray(details['capabilities'])) {
+        error.details = details as unknown as ExchangeProbeDetails;
+      }
       throw error;
     }
     if (body === null) throw new Error('交易响应不是 JSON 对象。');
     return body;
   }
 
-  const post = (path: string, value: unknown): Promise<Record<string, unknown>> => request(path, {
+  const post = (path: string, value: unknown, limitMs = timeoutMs): Promise<Record<string, unknown>> => request(path, {
     method: 'POST',
     body: JSON.stringify(value),
     headers: { 'content-type': 'application/json' },
-  });
+  }, limitMs);
 
   function runOf(body: Record<string, unknown>): TradingRun {
     const run = recordOf(body['run']);
@@ -391,6 +531,53 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
 
     createAccount(input) {
       return post('/accounts', input);
+    },
+
+    async listExchanges() {
+      const body = await request('/exchanges');
+      if (!Array.isArray(body['connections']) || !Array.isArray(body['exchanges'])) {
+        throw new Error('交易所响应形状不符。');
+      }
+      return {
+        connections: body['connections'].map(exchangeOf),
+        exchanges: body['exchanges']
+          .map(exchangeDescriptorOf)
+          .filter((descriptor): descriptor is ExchangeDescriptor => descriptor !== undefined),
+      };
+    },
+
+    async createExchange(input) {
+      // 探针要打多个端点(含慢代理/交易所限速),不能套用 10 秒的普通请求时限。
+      const body = await post('/exchanges', input, 60_000);
+      return {
+        connection: exchangeOf(body['connection']),
+        settings: settingsOf(body),
+        exchanges: Array.isArray(body['exchanges'])
+          ? body['exchanges'].map(exchangeDescriptorOf).filter((descriptor): descriptor is ExchangeDescriptor => descriptor !== undefined)
+          : [],
+      };
+    },
+
+    async refreshExchange(connectionId) {
+      const body = await post(`/exchanges/${encodeURIComponent(connectionId)}/refresh`, {}, 60_000);
+      return {
+        connection: exchangeOf(body['connection']),
+        settings: settingsOf(body),
+        exchanges: Array.isArray(body['exchanges'])
+          ? body['exchanges'].map(exchangeDescriptorOf).filter((descriptor): descriptor is ExchangeDescriptor => descriptor !== undefined)
+          : [],
+      };
+    },
+
+    async removeExchange(connectionId) {
+      const body = await request(`/exchanges/${encodeURIComponent(connectionId)}`, { method: 'DELETE' });
+      return {
+        removed: body['removed'] === true,
+        settings: settingsOf(body),
+        exchanges: Array.isArray(body['exchanges'])
+          ? body['exchanges'].map(exchangeDescriptorOf).filter((descriptor): descriptor is ExchangeDescriptor => descriptor !== undefined)
+          : [],
+      };
     },
 
     async listBacktestEngines() {

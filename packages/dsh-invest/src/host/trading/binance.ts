@@ -34,6 +34,8 @@ export { binanceSymbol, type BinanceFetch, type BinanceFetchResponse } from './b
 export interface BinanceExecutorOptions {
   readonly env?: Record<string, string | undefined>;
   readonly fetch?: BinanceFetch;
+  /** 按账户取一次出站面(代理设置随时可改)。 */
+  readonly fetchOf?: (account: TradingAccount) => Promise<BinanceFetch>;
   readonly now?: () => number;
   readonly liveBaseUrl?: string;
   readonly testnetBaseUrl?: string;
@@ -64,7 +66,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
   const maxPositions = options.maxPositions ?? 20;
   const rest = createBinanceRest({
     env: options.env,
-    fetch: options.fetch,
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.fetchOf === undefined ? {} : { fetchOf: options.fetchOf }),
     now,
     baseUrlOf: (account) => account.mode === 'testnet' ? testnetBase : liveBase,
     credentialPrefixOf: binanceCredentialPrefix,
@@ -268,23 +271,17 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       }
     },
 
-    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'degraded' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
+    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
       const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) return { state: 'unauthorized', message: 'binance credentials are not configured' };
       try {
         const accountInfo = await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
         const info = typeof accountInfo === 'object' && accountInfo !== null ? accountInfo as Record<string, unknown> : {};
+        /*
+         * 只看「能不能交易」。提现权限不参与判定:我们不提现,一把还能提现的 Key
+         * 在交易上是完全可用的 —— 把它记成「降级」会让人以为有功能被关掉了。
+         */
         if (info['canTrade'] === false) return { state: 'read-only', message: 'trading is disabled on this API key' };
-        if (info['canWithdraw'] === true) return { state: 'degraded', message: 'withdrawals are enabled on this API key' };
-        try {
-          const restrictions = await rest.request(account, 'GET', '/sapi/v1/account/apiRestrictions', {}, credentials);
-          const record = typeof restrictions === 'object' && restrictions !== null ? restrictions as Record<string, unknown> : {};
-          if (record['enableWithdrawals'] === true) {
-            return { state: 'degraded', message: 'withdrawals are enabled on this API key' };
-          }
-        } catch {
-          // 这个 key 没有 sapi 权限时仍可交易;不要把 probe 判成失败。
-        }
         return { state: 'connected' };
       } catch (error) {
         return { state: 'unreachable', message: error instanceof Error ? error.message : 'binance probe failed' };

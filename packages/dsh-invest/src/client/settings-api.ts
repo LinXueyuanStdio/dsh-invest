@@ -13,7 +13,8 @@
  */
 
 import type { UpdateCheckResult } from '../shared/about.ts';
-import { normalizeSettings, type InvestSettings } from '../shared/settings.ts';
+import { normalizeSettings, type InvestSettings, type ProxySettings } from '../shared/settings.ts';
+import type { ProxyTestResult } from '../host/feed/egress.ts';
 import type { PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
@@ -54,6 +55,11 @@ export interface SettingsApi {
    * `ok:false` 的结果返回 —— 前者是「请求没成」,后者是「检查有结论」。
    */
   checkUpdate(): Promise<UpdateCheckResult>;
+  /**
+   * 用一份**尚未保存**的代理草稿测一次出站。地址非法/请求不成会 reject;
+   * 测通了但上游拒答以 `ok:false` 返回。
+   */
+  testProxy(proxy: ProxySettings): Promise<ProxyTestResult>;
 }
 
 /** 构造参数。 */
@@ -202,6 +208,30 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
       }
       if (body === null) throw new Error('检查更新失败:响应不是 JSON 对象。');
       return updateOf(body);
+    },
+
+    async testProxy(proxy) {
+      const response = await doFetch('/dsh-invest/settings/proxy-test', {
+        method: 'POST',
+        headers: withSessionHeader({ 'content-type': 'application/json' }),
+        body: JSON.stringify(proxy),
+        // 代理测试本身要等一条 CONNECT+TLS;10 秒的请求时限会把慢代理误报成失败。
+        signal: AbortSignal.timeout(Math.max(timeoutMs, 20_000)),
+      });
+      const body = await jsonOf(response);
+      if (!response.ok) {
+        throw new Error(messageOf(body) ?? `代理测试失败(HTTP ${response.status})`);
+      }
+      if (body === null || typeof body['ok'] !== 'boolean') {
+        throw new Error('代理测试响应形状不符。');
+      }
+      return {
+        ok: body['ok'],
+        target: typeof body['target'] === 'string' ? body['target'] : '',
+        latencyMs: typeof body['latencyMs'] === 'number' ? body['latencyMs'] : 0,
+        ...(typeof body['status'] === 'number' ? { status: body['status'] } : {}),
+        ...(typeof body['message'] === 'string' ? { message: body['message'] } : {}),
+      };
     },
   };
 }

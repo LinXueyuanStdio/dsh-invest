@@ -53,6 +53,8 @@ import {
   protectiveCrossed,
 } from '../../shared/trading/index.ts';
 import type { BacktestBar, BacktestRunResult } from '../../shared/backtest/engines.ts';
+import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
+import { probeEgressIp } from './egress.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
@@ -186,6 +188,17 @@ export interface TradingRuntime {
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   updateAccount(accountId: string, patch: Partial<TradingAccount>, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
+  /**
+   * 交易所 Key 连接的密钥。
+   *
+   * 与账户密钥同一条纪律:只进 `credentials.json`,读接口永不返回;用 `exchange:`
+   * 前缀与账户 id 分开,免得一个叫 `binance` 的账户吃掉连接的密钥。
+   */
+  readExchangeSecret(connectionId: string): Promise<SecretValues | undefined>;
+  writeExchangeSecret(connectionId: string, values: Readonly<Record<string, string>>): Promise<void>;
+  removeExchangeSecret(connectionId: string): Promise<void>;
+  /** 当前出口 IP;走与交易请求相同的代理设置。 */
+  egressIp(): Promise<{ ip: string; source: string } | undefined>;
   /** 删除一个还没有 Run 的策略;rollback 用,也防止把 Run 变成孤儿。 */
   removeStrategy(strategyId: string, baseRevision: number): Promise<{ revision: number }>;
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
@@ -232,6 +245,8 @@ export interface TradingRuntimeOptions {
   readonly executors?: ExecutorRegistry;
   /** 共享风控规则注册表；缺省时每个 runtime 自己建一个并注入内置规则。 */
   readonly riskRules?: RiskRuleRegistry;
+  /** 出口 IP 探测用的出站面；缺省全局 `fetch`(测试可注入,生产由宿主按代理设置给)。 */
+  readonly egress?: () => Promise<EgressFetch>;
 }
 
 /** Run 的 resume 元信息。 */
@@ -1403,7 +1418,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const result = await executor.probe(current, await credentialsOf(current));
         await accounts.update(accountId, { state: result.state }, snapshot.revision);
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.tested', accountId, state: result.state, at: now() })}\n`);
-        return { ok: true, state: result.state };
+        // degrade/read-only 的原因要跟结果一起回界面,否则用户只看到状态词。
+        return { ok: true, state: result.state, ...(result.message === undefined ? {} : { message: result.message }) };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return { ok: false, code: 'probe-failed', message };
@@ -1436,6 +1452,26 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       await savePaper();
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, unverified, at: now() })}\n`);
       return result;
+    },
+
+    async readExchangeSecret(connectionId) {
+      return await secrets.get(`exchange:${connectionId}`, 'live');
+    },
+
+    async writeExchangeSecret(connectionId, values) {
+      await secrets.set(`exchange:${connectionId}`, 'live', values);
+      await store.append('audit.jsonl', `${JSON.stringify({ type: 'exchange.credentials-updated', connectionId, fields: Object.keys(values), at: now() })}\n`);
+    },
+
+    async removeExchangeSecret(connectionId) {
+      await secrets.remove(`exchange:${connectionId}`);
+    },
+
+    async egressIp() {
+      const fetchImpl: EgressFetch = options.egress === undefined
+        ? (url, init) => fetch(url, init) as unknown as Promise<EgressResponse>
+        : await options.egress();
+      return await probeEgressIp(fetchImpl);
     },
 
     async readAudit(limit = 100) {

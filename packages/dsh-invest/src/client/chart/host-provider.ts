@@ -171,10 +171,20 @@ export function createHostProvider(venueId: string, fetchImpl?: FetchLike): Host
     },
 
     info() {
+      /*
+       * 交易所 Key 派生的源(`binance_spot_*` / `binance_perp_*`)与内置源共用
+       * 同一套周期表;派生 id 不在表里,不回落的话 Vela 会认为它不支持任何周期。
+       */
+      const derived = venueId.startsWith('binance_perp_')
+        ? 'binancefutures'
+        : venueId.startsWith('binance_spot_') ? 'binance' : undefined;
       return {
         name: venueId,
         displayName: venueId,
-        supportedTimeframes: SUPPORTED_TIMEFRAMES[venueId] ?? HOST_TIMEFRAMES.get(venueId) ?? [],
+        supportedTimeframes: SUPPORTED_TIMEFRAMES[venueId]
+          ?? (derived === undefined ? undefined : SUPPORTED_TIMEFRAMES[derived])
+          ?? HOST_TIMEFRAMES.get(venueId)
+          ?? [],
         capabilities: { enumerate: false, stream: false, symbolInfo: false },
       };
     },

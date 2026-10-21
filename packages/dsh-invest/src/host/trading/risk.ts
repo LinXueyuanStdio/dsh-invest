@@ -33,7 +33,7 @@ export interface RiskInput {
   readonly at: number;
   readonly account: {
     readonly id: string;
-    readonly state: 'connected' | 'degraded' | 'unauthorized' | 'unreachable' | 'read-only';
+    readonly state: 'connected' | 'unauthorized' | 'unreachable' | 'read-only';
   };
   readonly run: {
     readonly id: string;

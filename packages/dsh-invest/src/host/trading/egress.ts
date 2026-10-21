@@ -11,6 +11,8 @@
  * @module dsh-invest/host/trading/egress
  */
 
+import type { EgressFetch } from '../feed/egress.ts';
+
 /** 判断一个字符串像不像公网 IP。 */
 export function isIp(value: string): boolean {
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value)) return value.split('.').every((part) => Number(part) <= 255);
@@ -22,7 +24,7 @@ export function isIp(value: string): boolean {
  * @param fetchImpl - 出站实现（测试注入）。
  * @returns IP 与它来自哪个源；全部失败时 undefined（由调用方报可重试错误）。
  */
-export async function probeEgressIp(fetchImpl: typeof fetch): Promise<{ ip: string; source: string } | undefined> {
+export async function probeEgressIp(fetchImpl: EgressFetch): Promise<{ ip: string; source: string } | undefined> {
   const sources = ['https://ifconfig.me/ip', 'https://api.ipify.org?format=json'];
   for (const source of sources) {
     try {
