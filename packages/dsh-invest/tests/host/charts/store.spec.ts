@@ -65,6 +65,18 @@ describe('list', () => {
     expect(bad?.name).toBe('bad');
   });
 
+  test('列表是只读的：坏图读第二次仍然 broken（不会被 load 的自愈修好）', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    await writeChart('twice-broken', '{ this is not json');
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const list = await store.list();
+      expect(list.charts.find((chart) => chart.slug === 'twice-broken')?.broken).toBe('malformed-source');
+    }
+    // 文件没被改写，也没有多出 .bak。
+    expect(await readFile(join(chartsRoot(dir), 'twice-broken', 'chart.json'), 'utf8')).toBe('{ this is not json');
+  });
+
   test('损坏但读得下来的图 → broken(malformed-source)，而不是冒充默认图', async () => {
     const store = createChartsStore({ root: dir });
     await store.list();

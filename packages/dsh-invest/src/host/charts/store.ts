@@ -16,7 +16,7 @@
  * @module dsh-invest/host/charts/store
  */
 
-import { access, copyFile, mkdir, readdir, rename, stat } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   ChartDocument,
@@ -166,12 +166,32 @@ export function createChartsStore(options: {
       updatedAt,
       source: 'default',
     };
+    /*
+     * 先**自己读一遍原始文件**，再决定要不要 `load()`。
+     *
+     * `load()` 对损坏文件会把它备份成 `.bak` 再写一份默认文档（这是自愈，不是读失败）。
+     * 如果 `list()` 依赖那个副作用来判断「坏不坏」，那么第二次列表就会看到一份刚被
+     * 修好的默认文档，坏图悄悄变成正常图 —— 标签上的警告点会自己消失。列表是读操作，
+     * 不该改文件，也不该受「之前读没读过」影响。
+     */
+    let raw: string | undefined;
     try {
-      /*
-       * 先看文件在不在：`load()` 对「文件缺失」会**建一份默认文档**，事后再看就分不清
-       * 「原本没有」和「原本是坏的」。这两者的用户含义完全不同。
-       */
-      const hadFile = await exists(file);
+      raw = await readFile(file, 'utf8');
+    } catch {
+      raw = undefined;
+    }
+    if (raw !== undefined) {
+      let malformed: ChartSummary['broken'];
+      try {
+        const parsed = parseDocument(JSON.parse(raw));
+        if (!parsed.ok) malformed = parsed.code;
+      } catch {
+        malformed = 'malformed-source';
+      }
+      if (malformed !== undefined) return { ...base, updatedAt, broken: malformed };
+    }
+    try {
+      const hadFile = raw !== undefined;
       const loaded = await storeFor(slug).load();
       if (!loaded.ok) return { ...base, broken: loaded.code };
       /*
