@@ -55,6 +55,7 @@ async function seed(): Promise<void> {
   await runtime.accounts.create(secondAccount.value, 1);
   const parsedStrategy = parseStrategy({
     id: 'pf1', name: '主组合', slug: 'main',
+    riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } },
   });
   if (!parsedStrategy.ok) throw new Error(parsedStrategy.message);
   await runtime.strategies.create(parsedStrategy.value, 0);

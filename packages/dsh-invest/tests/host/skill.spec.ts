@@ -24,6 +24,12 @@ describe('invest skill', () => {
     expect(content).toContain('human-approval');
     // 自审批不在动作面上：正文必须说清楚，否则模型会去猜一个不存在的动作。
     expect(content).toContain('approval.decide');
+    // 缺配置时用宿主的结构化提问，而不是把问题堆给用户。
+    expect(content).toContain('ask_user_question');
+    // 白名单为空 = 一单都下不了：这是建账户时最容易漏、且最晚才暴露的一条。
+    expect(content).toContain('symbolAllowlist');
+    // 「跑成了但没过门」与「调用没跑成」是两种结果，正文必须教模型分开读。
+    expect(content).toContain('未完成');
     expect(typeof dispose).toBe('function');
   });
 

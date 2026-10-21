@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
-import { createCoreLimitsRule, createRiskRuleRegistry } from '../../../src/host/trading/risk.ts';
+import { createRiskRuleRegistry } from '../../../src/host/trading/risk.ts';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import type { Signal } from '../../../src/shared/trading/index.ts';
 import {
@@ -12,27 +12,39 @@ import {
   orderPrice,
   parseAccount,
   parseStrategy,
+  type RiskRuleConfig,
   type TradingAccount,
 } from '../../../src/shared/trading/index.ts';
 
 let root = '';
 let runtime: TradingRuntime;
 
+const TEST_LIMITS = { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] };
+
 function account(id = 'a1', mode: TradingAccount['mode'] = 'paper', balance = 1000): TradingAccount {
   const parsed = parseAccount({
     id, label: id, executorId: mode === 'paper' ? 'paper' : 'hyperliquid', mode, balance, defaultRiskRuleId: 'full-access',
-    limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.value;
 }
 
-async function seed(acct = account()): Promise<void> {
-  await runtime.accounts.create(acct, 0);
+async function seedInto(target: TradingRuntime, acct = account(), config: RiskRuleConfig = { limits: TEST_LIMITS }): Promise<void> {
+  await target.accounts.create(acct, 0);
   // 账户不是策略的属性:策略只带自己的决策配置,账户由 Run 的 execution 绑定。
-  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access' });
+  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: config });
   if (!strategy.ok) throw new Error(strategy.message);
-  await runtime.strategies.create(strategy.value, 0);
+  await target.strategies.create(strategy.value, 0);
+}
+
+function external(id: string, executorId: string, mode: TradingAccount['mode'] = 'testnet'): TradingAccount {
+  const parsed = parseAccount({ ...account(id, mode), executorId });
+  if (!parsed.ok) throw new Error(parsed.message);
+  return parsed.value;
+}
+
+async function seed(acct = account(), config: RiskRuleConfig = { limits: TEST_LIMITS }): Promise<void> {
+  await seedInto(runtime, acct, config);
 }
 
 beforeEach(async () => {
@@ -78,10 +90,7 @@ describe('trading runtime', () => {
   });
 
   it('enforces position and daily limits with live paper exposure', async () => {
-    const base = account();
-    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxPositionNotional: 600, maxDailyOrders: 10 } });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
+    await seed(account(), { limits: { ...TEST_LIMITS, maxPositionNotional: 600, maxDailyOrders: 10 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'limit', slug: 'limit' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
@@ -92,37 +101,27 @@ describe('trading runtime', () => {
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
   });
 
-  it('enforces the strategy snapshot without relaxing the account limits', async () => {
-    // 账户自己允许 100000;策略快照只给 500,执行必须取更严的那份。
+  it('enforces the rule config snapshot and refuses an empty allowlist', async () => {
     await seed();
     const capped = await runtime.createRun({
       strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'strategy cap', slug: 'strategy-cap',
-      riskLimits: {
-        ...DEFAULT_RISK_LIMITS, maxOrderNotional: 500, maxDailyNotional: 100000,
-        maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'],
-      },
+      riskRuleConfig: { limits: { ...TEST_LIMITS, maxOrderNotional: 500 } },
     });
     await runtime.startRun(capped.id);
     const place = (runId: string, id: string, limitPrice: number, instrumentId = 'BTC/USDT') => runtime.placeOrder({
       runId, approval: 'allowed-once',
       intent: { clientOrderId: id, runId, accountId: 'a1', instrumentId, side: 'buy', type: 'limit', qty: 0.01, limitPrice, basis: '' },
     });
-    // 600 > 500:账户放得过,策略不放宽。
     await expect(place(capped.id, 'cap-1', 60000)).resolves.toMatchObject({ ok: false, code: 'max-order-notional' });
-    // 400 在两份上限之内。
     await expect(place(capped.id, 'cap-2', 40000)).resolves.toMatchObject({ ok: true });
 
-    // 策略白名单留空 = 不额外限制:账户自己的 BTC/USDT 仍然生效,ETH 被它拒绝。
     await runtime.stopRun(capped.id);
     const open = await runtime.createRun({
-      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'open allowlist', slug: 'open-allowlist',
-      riskLimits: {
-        ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000,
-        maxPositionNotional: 100000, symbolAllowlist: [],
-      },
+      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'empty allowlist', slug: 'empty-allowlist',
+      riskRuleConfig: { limits: { ...TEST_LIMITS, symbolAllowlist: [] } },
     });
     await runtime.startRun(open.id);
-    await expect(place(open.id, 'open-1', 60000, 'ETH/USDT')).resolves.toMatchObject({ ok: false, code: 'symbol-not-allowed' });
+    await expect(place(open.id, 'open-1', 60000)).resolves.toMatchObject({ ok: false, code: 'symbol-not-allowed' });
   });
 
   it('marks positions to the latest observed price', async () => {
@@ -153,10 +152,7 @@ describe('trading runtime', () => {
   });
 
   it('denies new orders after the drawdown limit', async () => {
-    const base = account();
-    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDrawdownPct: 1, maxDailyLoss: 1000, maxPositionNotional: 100000 } });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
+    await seed(account(), { limits: { ...TEST_LIMITS, maxDrawdownPct: 1, maxDailyLoss: 1000, maxPositionNotional: 100000 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'drawdown', slug: 'drawdown' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
@@ -176,13 +172,7 @@ describe('trading runtime', () => {
   it('uses the day-start equity for the daily loss limit', async () => {
     let clock = Date.UTC(2026, 0, 1, 12);
     const local = createTradingRuntime({ root, now: () => clock });
-    const base = account();
-    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyLoss: 50, maxDrawdownPct: 100, maxDailyOrders: 10, maxPositionNotional: 100000 } });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await local.accounts.create(parsed.value, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
-    if (!strategy.ok) throw new Error(strategy.message);
-    await local.strategies.create(strategy.value, 0);
+    await seedInto(local, account(), { limits: { ...TEST_LIMITS, maxDailyLoss: 50, maxDrawdownPct: 100, maxDailyOrders: 10, maxPositionNotional: 100000 } });
     const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'daily', slug: 'daily' });
     await local.startRun(run.id);
     await local.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: clock });
@@ -199,10 +189,7 @@ describe('trading runtime', () => {
   });
 
   it('denies new orders after consecutive losing closes', async () => {
-    const base = account();
-    const parsed = parseAccount({ ...base, limits: { ...base.limits, pauseAfterConsecutiveLosses: 1, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
+    await seed(account(), { limits: { ...TEST_LIMITS, pauseAfterConsecutiveLosses: 1, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'streak', slug: 'streak' });
     await runtime.startRun(run.id);
     const place = (id: string, side: 'buy' | 'sell') => runtime.placeOrder({
@@ -238,10 +225,7 @@ describe('trading runtime', () => {
   });
 
   it('keeps a partial position open after a losing close', async () => {
-    const base = account();
-    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
+    await seed(account(), { limits: { ...TEST_LIMITS, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'partial', slug: 'partial' });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
@@ -256,10 +240,7 @@ describe('trading runtime', () => {
   });
 
   it('enforces the daily order count', async () => {
-    const base = account();
-    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyOrders: 1, maxPositionNotional: 100000, maxDailyNotional: 100000 } });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
+    await seed(account(), { limits: { ...TEST_LIMITS, maxDailyOrders: 1, maxPositionNotional: 100000, maxDailyNotional: 100000 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'orders', slug: 'orders' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
@@ -271,10 +252,7 @@ describe('trading runtime', () => {
   });
 
   it('enforces the daily notional cap', async () => {
-    const base = account();
-    const parsed = parseAccount({ ...base, limits: { ...base.limits, maxDailyOrders: 10, maxPositionNotional: 100000, maxDailyNotional: 600 } });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
+    await seed(account(), { limits: { ...TEST_LIMITS, maxDailyOrders: 10, maxPositionNotional: 100000, maxDailyNotional: 600 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'notional', slug: 'notional' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
@@ -554,7 +532,7 @@ describe('trading runtime', () => {
     let clock = 1000;
     const timed = createTradingRuntime({ root, now: () => clock });
     await timed.accounts.create(account(), 0);
-    const parsed = parseStrategy({ id: 'pf1', name: 'NAV', slug: 'main' });
+    const parsed = parseStrategy({ id: 'pf1', name: 'NAV', slug: 'main', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!parsed.ok) throw new Error(parsed.message);
     await timed.strategies.create(parsed.value, 0);
     const run = await timed.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'NAV Run' });
@@ -788,7 +766,7 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: false, code: 'account-not-found' });
-    await expect(runtime.updateAccount('a1', { label: 'x', limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: -1 } })).rejects.toThrow('account-not-found');
+    await expect(runtime.updateAccount('a1', { label: 'x' })).rejects.toThrow('account-not-found');
   });
 
   it('removes an idle account and audits it without touching strategies', async () => {
@@ -1042,13 +1020,7 @@ describe('trading runtime', () => {
       async cancel() { return true; },
       async reconcile() { return { ok: true }; },
     });
-    const base = account();
-    const external = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet', limits: { ...base.limits, maxPositionNotional: 150 } });
-    if (!external.ok) throw new Error(external.message);
-    await runtime.accounts.create(external.value, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
-    if (!strategy.ok) throw new Error(strategy.message);
-    await runtime.strategies.create(strategy.value, 0);
+    await seed(external('sim1', 'sim'), { limits: { ...TEST_LIMITS, maxPositionNotional: 150 } });
     await expect(runtime.accountSummary('sim1')).resolves.toMatchObject({ cash: 5000, positionsValue: 100, equity: 5100 });
     await expect(runtime.accountPositions('sim1')).resolves.toMatchObject([{ instrumentId: 'BTC/USDT', notional: 100 }]);
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
@@ -1092,10 +1064,8 @@ describe('trading runtime', () => {
       async place() { calls += 1; throw new Error('fetch failed'); },
     });
     const base = account();
-    const external = parseAccount({ ...base, id: 'flaky1', executorId: 'flaky', mode: 'testnet' });
-    if (!external.ok) throw new Error(external.message);
-    await runtime.accounts.create(external.value, 0);
-    const strategy = parseStrategy({ id: 'pfflaky', name: 'Flaky', slug: 'flaky' });
+    await runtime.accounts.create(external('flaky1', 'flaky'), 0);
+    const strategy = parseStrategy({ id: 'pfflaky', name: 'Flaky', slug: 'flaky', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
     const run = await runtime.createRun({ strategyId: 'pfflaky', execution: { kind: 'testnet', accountId: 'flaky1' }, name: 'flaky', slug: 'flaky' });
@@ -1124,10 +1094,8 @@ describe('trading runtime', () => {
       async place(intent) { return { clientOrderId: intent.clientOrderId, accountId: 'sim2', instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: orderPrice(intent), notional: intent.qty * orderPrice(intent), feeNotional: 1, at: 1 }; },
       async snapshot() { return { cash: 500, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }; },
     });
-    const external = parseAccount({ ...account(), id: 'sim2', executorId: 'simx', mode: 'testnet' });
-    if (!external.ok) throw new Error(external.message);
-    await runtime.accounts.create(external.value, 0);
-    const strategy = parseStrategy({ id: 'pf2', name: 'P2', slug: 'second' });
+    await runtime.accounts.create(external('sim2', 'simx'), 0);
+    const strategy = parseStrategy({ id: 'pf2', name: 'P2', slug: 'second', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
     const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'testnet', accountId: 'sim2' }, name: 'ext', slug: 'ext' });
@@ -1303,13 +1271,7 @@ describe('trading runtime', () => {
       },
       async openOrders() { return []; },
     });
-    const base = account();
-    const parsed = parseAccount({
-      ...base, id: 'sim1', executorId: 'sim', mode: 'testnet',
-      limits: { ...base.limits, maxDailyNotional: 1000, maxDailyOrders: 10 },
-    });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
+    await seed(external('sim1', 'sim'), { limits: { ...TEST_LIMITS, maxDailyNotional: 1000, maxDailyOrders: 10 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
     await runtime.startRun(run.id);
     const place = (id: string) => runtime.placeOrder({
@@ -1332,13 +1294,7 @@ describe('trading runtime', () => {
         };
       },
     });
-    const base = account();
-    const parsed = parseAccount({
-      ...base, id: 'sim1', executorId: 'sim', mode: 'testnet',
-      limits: { ...base.limits, maxLeverage: 2, maxPositionNotional: 100000, maxDailyNotional: 100000, maxOrderNotional: 100000 },
-    });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
+    await seed(external('sim1', 'sim'), { limits: { ...TEST_LIMITS, maxLeverage: 2, maxPositionNotional: 100000, maxDailyNotional: 100000, maxOrderNotional: 100000 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
     await runtime.startRun(run.id);
     await expect(runtime.placeOrder({

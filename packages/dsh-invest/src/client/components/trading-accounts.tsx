@@ -28,19 +28,6 @@ export interface TradingAccountsProps {
   readonly onChanged?: () => void;
 }
 
-/*
- * paper 是本地撮合,给一份能直接跑的上限;testnet/live 用更保守的出厂默认,
- * 且白名单为空(空 = 谁也不许),必须在「编辑账户」里显式放开。把纸面账户那套
- * 宽松上限套到实盘账户上,等于替用户批准了一笔他从未看过的额度。
- */
-const PAPER_LIMITS = {
-  ...DEFAULT_RISK_LIMITS,
-  symbolAllowlist: ['BTC/USDT'],
-  maxOrderNotional: 100_000,
-  maxDailyNotional: 100_000,
-  maxPositionNotional: 100_000,
-};
-
 /** paper 账户的默认起始现金;界面上是可改的输入,不是一个隐形常量。 */
 const DEFAULT_PAPER_BALANCE = '10000';
 
@@ -236,7 +223,6 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
     mode: TradingAccount['mode'];
     executorId: string;
     defaultRiskRuleId: string;
-    limits: TradingAccount['limits'];
     leverage?: number;
     marginMode?: 'cross' | 'isolated';
     credentials: Secrets;
@@ -246,8 +232,6 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
   const [mode, setMode] = useState(account.mode);
   const [executorId, setExecutorId] = useState(account.executorId);
   const [risk, setRisk] = useState(account.defaultRiskRuleId);
-  const [maxOrder, setMaxOrder] = useState(String(account.limits.maxOrderNotional));
-  const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
   const [leverage, setLeverage] = useState(account.leverage === undefined ? '' : String(account.leverage));
   const [marginMode, setMarginMode] = useState<'inherit' | 'cross' | 'isolated'>(account.marginMode ?? 'inherit');
   const [credentials, setCredentials] = useState<Secrets>({});
@@ -271,11 +255,6 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
       mode,
       executorId,
       defaultRiskRuleId: risk,
-      limits: {
-        ...account.limits,
-        maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
-        symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
-      },
       ...(perp && leverage.trim() !== '' ? { leverage: Number(leverage) } : {}),
       ...(perp && marginMode !== 'inherit' ? { marginMode } : {}),
       credentials,
@@ -310,12 +289,6 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
           }}>{t(confirmingRemove ? 'trading.account.confirmRemove' : 'trading.account.remove')}</button>
         </span>
       </div>
-      {/* 限额摘要是账户行的一等信息:下单前用户要能一眼核对单笔/每日/标的。 */}
-      <p className="dsh-invest-account-limits">
-        {t('trading.account.limits')} · {t('trading.wizard.risk.maxOrder')} {formatMoney(account.limits.maxOrderNotional)}
-        {' · '}{t('trading.wizard.risk.maxDaily')} {formatMoney(account.limits.maxDailyNotional)}
-        {' · '}{t('trading.wizard.risk.allowlist')} {account.limits.symbolAllowlist.length === 0 ? '—' : account.limits.symbolAllowlist.join(', ')}
-      </p>
       {editing ? (
         <div className="dsh-invest-account-dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setEditing(false); }}>
           <form ref={editRef} className="dsh-invest-account-dialog" role="dialog" aria-modal="true" aria-label={t('trading.account.edit')} onSubmit={(event) => { event.preventDefault(); void save(); }}>
@@ -349,12 +322,6 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
                     <option value="full-access">{t('trading.risk.fullAccess')}</option>
                     <option value="human-approval">{t('trading.risk.human')}</option>
                   </select>
-                </label>
-                <label className="dsh-invest-trade-field"><span>{t('trading.account.maxOrder')}</span>
-                  <input aria-label={t('trading.account.maxOrder')} value={maxOrder} onChange={(event) => { setMaxOrder(event.target.value); }} />
-                </label>
-                <label className="dsh-invest-trade-field"><span>{t('trading.account.symbols')}</span>
-                  <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
                 </label>
                 {perp ? (
                   <>
@@ -489,7 +456,6 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
       ...(connect!.market === 'perp' && marginMode !== 'inherit' ? { marginMode } : {}),
       defaultRiskRuleId: risk,
       ...(Object.values(credentials).some((value) => value.trim() !== '') ? { credentials } : {}),
-      limits: connect!.id === 'paper' ? { ...PAPER_LIMITS } : { ...DEFAULT_RISK_LIMITS },
       baseRevision: revision,
     };
     void perform(() => api!.createAccount(input), t('trading.account.created')).then(closeConnect);
@@ -560,7 +526,6 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                           mode: patch.mode,
                           executorId: patch.executorId,
                           defaultRiskRuleId: patch.defaultRiskRuleId,
-                          limits: patch.limits,
                           ...(patch.leverage === undefined ? {} : { leverage: patch.leverage }),
                           ...(patch.marginMode === undefined ? {} : { marginMode: patch.marginMode }),
                           ...(Object.values(patch.credentials).some((value) => value.trim() !== '') ? { credentials: patch.credentials } : {}),

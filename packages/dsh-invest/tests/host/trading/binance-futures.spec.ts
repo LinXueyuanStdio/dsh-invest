@@ -19,12 +19,10 @@ import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/tr
 function account(
   mode: TradingAccount['mode'] = 'testnet',
   credentialRef?: { testnet?: string; live?: string },
-  limits: Partial<TradingAccount['limits']> = {},
 ): TradingAccount {
   return {
     id: 'fut1', label: 'binance perpetual', executorId: 'binancefutures', mode,
     ...(credentialRef === undefined ? {} : { credentialRef }),
-    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], ...limits },
     defaultRiskRuleId: 'full-access',  state: 'connected', createdAt: 1, updatedAt: 1,
   } as TradingAccount;
 }
@@ -79,6 +77,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(executor.id).toBe('binancefutures');
     expect(executor.modes).toEqual(['testnet', 'live']);
     expect(executor.orderTypes).toEqual(['limit', 'market']);
+    expect(executor.market).toBe('perp');
     expect(executor.credentialFields?.map((field) => field.key)).toEqual(['apiKey', 'apiSecret']);
   });
 
@@ -121,7 +120,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(query.get('signature')).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('市价单用 MARKET_LOT_SIZE,并校验参考价与交易所 ticker 的偏离', async () => {
+  it('市价单用 MARKET_LOT_SIZE,参考价偏离交给 risk rule', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
       '/fapi/v1/ticker/price': () => reply({ symbol: 'BTCUSDT', price: '60000' }),
@@ -140,11 +139,6 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(query.has('price')).toBe(false);
     expect(query.has('timeInForce')).toBe(false);
 
-    const strict = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
-    await expect(strict.place({
-      clientOrderId: 'c-far', runId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT',
-      side: 'buy', type: 'market', qty: 1, referencePrice: 30000, basis: 'sig',
-    }, account('testnet'))).rejects.toThrow('market-reference-out-of-band');
   });
 
   it('ticker 读不到时市价单按参考价继续,不把行情故障当成拒单', async () => {
@@ -548,5 +542,117 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       fetch: async () => reply({ code: -2013, msg: 'Order does not exist.' }, 400),
     });
     await expect(rejected.orderStatus?.(account('testnet'), order)).rejects.toThrow('binance-error--2013: Order does not exist.');
+  });
+
+  it('下单前按账户设置对齐杠杆与保证金，并且只对齐一次', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/marginType': () => reply({ code: 200, msg: 'success' }),
+      '/fapi/v1/leverage': () => reply({ leverage: 5, maxNotionalValue: '1000000', symbol: 'BTCUSDT' }),
+      '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    const configured = { ...account('testnet'), leverage: 5, marginMode: 'isolated' as const };
+    await executor.place(intent, configured);
+    const methods = calls.map((call) => `${call.init?.method ?? 'GET'} ${new URL(call.url).pathname}`);
+    expect(methods).toEqual([
+      'GET /fapi/v1/exchangeInfo',
+      'POST /fapi/v1/marginType',
+      'POST /fapi/v1/leverage',
+      'POST /fapi/v1/order',
+    ]);
+    const marginType = new URL(calls[1]!.url).searchParams;
+    expect(marginType.get('marginType')).toBe('ISOLATED');
+    const leverage = new URL(calls[2]!.url).searchParams;
+    expect(leverage.get('leverage')).toBe('5');
+
+    // 第二单不再重复对齐；账户设置没变时交易所要的只是下单本身。
+    await executor.place({ ...intent, clientOrderId: 'c2' }, configured);
+    expect(calls.filter((call) => new URL(call.url).pathname === '/fapi/v1/leverage')).toHaveLength(1);
+  });
+
+  it('保证金已经是目标值时容忍 -4046，其它错误让下单失败', async () => {
+    const tolerant = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/marginType': () => reply({ code: -4046, msg: 'No need to change margin type.' }, 400),
+      '/fapi/v1/leverage': () => reply({ leverage: 3 }),
+      '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch: tolerant.fetch, now: () => 1 });
+    await expect(executor.place(intent, { ...account('testnet'), leverage: 3, marginMode: 'cross' })).resolves.toMatchObject({ qty: 0.01 });
+
+    const rejecting = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/marginType': () => reply({ code: -1, msg: 'nope' }, 400),
+      '/fapi/v1/leverage': () => reply({ leverage: 3 }),
+      '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' }),
+    });
+    const failing = createBinanceFuturesExecutor({ env: creds, fetch: rejecting.fetch, now: () => 1 });
+    await expect(failing.place(intent, { ...account('testnet'), marginMode: 'cross' })).rejects.toThrow('binance-error--1');
+    expect(rejecting.calls.some((call) => new URL(call.url).pathname === '/fapi/v1/order')).toBe(false);
+
+    // 非 Error 的抛出也要走同一条失败路径，不能被当成 -4046 吞掉。
+    const throwing = createBinanceFuturesExecutor({
+      env: creds, now: () => 1,
+      fetch: async (url) => {
+        const path = new URL(url).pathname;
+        if (path === '/fapi/v1/exchangeInfo') return reply(EXCHANGE_INFO);
+        if (path === '/fapi/v1/marginType') throw 'margin down';
+        return reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' });
+      },
+    });
+    await expect(throwing.place(intent, { ...account('testnet'), marginMode: 'cross' })).rejects.toBe('margin down');
+
+    const leverageFails = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/leverage': () => reply({ code: -2027, msg: 'Exceeded the maximum leverage' }, 400),
+      '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' }),
+    });
+    const forbidden = createBinanceFuturesExecutor({ env: creds, fetch: leverageFails.fetch, now: () => 1 });
+    await expect(forbidden.place(intent, { ...account('testnet'), leverage: 200 })).rejects.toThrow('binance-error--2027');
+  });
+
+  it('只读快照带出强平价、杠杆与保证金模式', async () => {
+    const { fetch } = exchange({
+      '/fapi/v2/account': () => reply({
+        totalWalletBalance: '1000', totalMarginBalance: '1015', totalUnrealizedProfit: '15',
+        positions: [
+          { symbol: 'BTCUSDT', positionAmt: '0.5', entryPrice: '60000', markPrice: '61000', liquidationPrice: '55000', leverage: '5', marginType: 'isolated' },
+          { symbol: 'ETHUSDT', positionAmt: '-2', entryPrice: '3000', markPrice: '2900', liquidationPrice: '0', leverage: '3', marginType: 'cross' },
+        ],
+      }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toMatchObject({
+      positions: [
+        { instrumentId: 'BTC/USDT', liquidationPrice: 55000, leverage: 5, marginMode: 'isolated' },
+        { instrumentId: 'ETH/USDT', leverage: 3, marginMode: 'cross' },
+      ],
+    });
+    const snapshot = await executor.snapshot?.(account('testnet')) as unknown as { positions: Array<Record<string, unknown>> };
+    expect(snapshot.positions[1]).not.toHaveProperty('liquidationPrice');
+  });
+
+  it('读资金费率不需要私钥，缺字段时报可读错误', async () => {
+    const withCredentials = exchange({
+      '/fapi/v1/premiumIndex': () => reply({ lastFundingRate: '0.00010000', markPrice: '60000', nextFundingTime: 1_700_000_000_000 }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch: withCredentials.fetch, now: () => 1 });
+    await expect(executor.funding?.(account('testnet'), 'BTC/USDT')).resolves.toEqual({
+      instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 60000, nextFundingTime: 1_700_000_000_000,
+    });
+    // 公共端点：请求不应该带 API Key 头。
+    expect(withCredentials.calls[0]?.init?.headers?.['X-MBX-APIKEY']).toBeUndefined();
+
+    const emptyBody = exchange({ '/fapi/v1/premiumIndex': () => reply(null) });
+    const empty = createBinanceFuturesExecutor({ env: creds, fetch: emptyBody.fetch, now: () => 1 });
+    await expect(empty.funding?.(account('testnet'), 'BTC/USDT')).rejects.toThrow('binance-funding-unavailable');
+
+    const partial = exchange({ '/fapi/v1/premiumIndex': () => reply({ markPrice: '60000' }) });
+    const missing = createBinanceFuturesExecutor({ env: {}, fetch: partial.fetch, now: () => 1 });
+    await expect(missing.funding?.(account('testnet'), 'BTC/USDT')).rejects.toThrow('binance-funding-unavailable');
+    const bare = exchange({ '/fapi/v1/premiumIndex': () => reply({ lastFundingRate: '0.0001' }) });
+    const minimal = createBinanceFuturesExecutor({ env: creds, fetch: bare.fetch, now: () => 1 });
+    await expect(minimal.funding?.(account('testnet'), 'BTC/USDT')).resolves.toEqual({ instrumentId: 'BTC/USDT', rate: 0.0001 });
   });
 });

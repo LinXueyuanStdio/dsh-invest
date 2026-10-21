@@ -117,7 +117,10 @@ const buyIntent = (runId: string, qty = 0.5): OrderIntent => ({
 async function seed(accountOverrides: Partial<TradingAccount> = {}): Promise<TradingRun> {
   const acct = account(accountOverrides);
   await runtime.accounts.create(acct, 0);
-  const strategy = parseStrategy({ id: 'pf1', name: 'Strategy', slug: 'main', riskRuleId: accountOverrides.defaultRiskRuleId ?? 'full-access' });
+  const strategy = parseStrategy({
+    id: 'pf1', name: 'Strategy', slug: 'main', riskRuleId: accountOverrides.defaultRiskRuleId ?? 'full-access',
+    riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } },
+  });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
   const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: acct.id }, name: 'Protective', slug: 'protective' });
@@ -164,10 +167,9 @@ describe('runtime protective orders', () => {
     });
     const acct = account({
       id: 'live', executorId: 'sim-live', mode: 'live',
-      limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'], maxSlippageBps: 50 },
     });
     await liveRuntime.accounts.create(acct, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await liveRuntime.strategies.create(strategy.value, 0);
     const run = await liveRuntime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live' }, name: 'Live', slug: 'live' });
@@ -186,12 +188,8 @@ describe('runtime protective orders', () => {
     expect(liveRuntime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
   });
 
-  it('rejects human-approval, stopped, flat and limit-only cases', async () => {
-    const run = await seed({ defaultRiskRuleId: 'human-approval' });
-    await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
-    })).rejects.toThrow('protective-requires-full-access');
-
+  it('rejects stopped, flat and limit-only cases', async () => {
+    const run = await seed();
     await runtime.stopRun(run.id);
     await expect(runtime.addProtectiveOrder({
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
@@ -212,7 +210,7 @@ describe('runtime protective orders', () => {
     });
     const acct = account({ id: 'limited', executorId: 'sim-limit' });
     await limited.accounts.create(acct, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await limited.strategies.create(strategy.value, 0);
     const limitedRun = await limited.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'limited' }, name: 'Limit', slug: 'limit' });
@@ -349,7 +347,7 @@ describe('runtime protective orders', () => {
     });
     const acct = account({ id: 'a2', executorId: 'sim-venue', mode: 'testnet' });
     await custom.accounts.create(acct, 0);
-    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access' });
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await custom.strategies.create(strategy.value, 0);
     const run = await custom.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'a2' }, name: 'Mismatch', slug: 'mismatch' });

@@ -25,7 +25,7 @@ export type RunExecution =
 /** 账户探活态。 */
 export type AccountState = 'connected' | 'degraded' | 'unauthorized' | 'unreachable' | 'read-only';
 
-/** 硬上限；`core:limits` 的默认配置。 */
+/** 硬上限；规则配置里的 `limits`。 */
 export interface RiskLimits {
   readonly maxOrderNotional: number;
   readonly maxDailyNotional: number;
@@ -40,7 +40,23 @@ export interface RiskLimits {
   readonly maxSlippageBps: number;
 }
 
-/** 默认值：paper 可直接跑；live 必须在账户配置里显式收紧。 */
+/** 规则的配置：硬上限 + 规则自己的字段。插件可读 `limits`，也可放自己的键。 */
+export interface RiskRuleConfig {
+  readonly limits: RiskLimits;
+  /** 这条规则的审批呈现；规则自己决定用不用。 */
+  readonly approval?: {
+    readonly header?: string;
+    readonly question?: string;
+    readonly detail?: string;
+    readonly approveLabel?: string;
+    readonly rejectLabel?: string;
+    readonly fallback?: 'approval' | 'deny';
+    readonly timeoutMs?: number;
+  };
+  readonly [key: string]: unknown;
+}
+
+/** 默认值：paper 可直接跑；live 必须在规则配置里显式收紧。 */
 export const DEFAULT_RISK_LIMITS: RiskLimits = {
   maxOrderNotional: 100,
   maxDailyNotional: 1000,
@@ -53,6 +69,14 @@ export const DEFAULT_RISK_LIMITS: RiskLimits = {
   pauseAfterConsecutiveLosses: 3,
   maxSlippageBps: 50,
 };
+
+/** 默认 rules 配置；策略没写时用它，保证仍然有硬上限。 */
+export const DEFAULT_RISK_RULE_CONFIG: RiskRuleConfig = { limits: DEFAULT_RISK_LIMITS };
+
+/** 取规则配置里的硬上限；没有配置时回落到默认值。 */
+export function riskLimitsOf(config: RiskRuleConfig | undefined): RiskLimits {
+  return config?.limits ?? DEFAULT_RISK_LIMITS;
+}
 
 /** 凭据引用：只存名字。 */
 export interface CredentialRefs {
@@ -81,7 +105,6 @@ export interface TradingAccount {
   readonly executorId: string;
   readonly mode: ExecutionMode;
   readonly credentialRef?: CredentialRefs;
-  readonly limits: RiskLimits;
   /** 新 Run 在策略没写 riskRuleId 时用的默认规则 id。 */
   readonly defaultRiskRuleId: string;
   /** 衍生品账户的杠杆倍数；现货账户不用它。 */
@@ -107,10 +130,11 @@ export interface Strategy {
   readonly sourceIds?: readonly string[];
   /**
    * 单选的风控规则 id（`full-access` / `human-approval` / 插件规则）。
-   * 缺省时回落到 Run / 账户的默认规则。`core:limits` 是隐式硬前置，不是可选项。
+   * 缺省时回落到 Run / 账户的默认规则。
    */
   readonly riskRuleId?: string;
-  readonly riskLimits?: RiskLimits;
+  /** 这条规则的配置：硬上限与规则自己的字段。Run 创建时冻结。 */
+  readonly riskRuleConfig?: RiskRuleConfig;
   /** 挂到哪个 agent 会话；这是工作区绑定，不是账户或 Run 的所有权。 */
   readonly attachedSessionId?: string;
   readonly createdAt: number;
@@ -156,7 +180,7 @@ export interface TradingRun {
   readonly status: RunStatus;
   /** 这条 Run 生效的风控规则；规则缺失时启动会被拒绝，除非用户显式降级。 */
   readonly riskRuleId: string;
-  readonly riskLimitsSnapshot?: RiskLimits;
+  readonly riskRuleConfigSnapshot?: RiskRuleConfig;
   /**
    * 数据来源快照（provender id）。只用于「这次看的是哪个源」，不参与任何账本计算。
    */
@@ -166,6 +190,32 @@ export interface TradingRun {
   readonly createdAt: number;
   readonly startedAt?: number;
   readonly stoppedAt?: number;
+}
+
+/** 一次人机审批的结论。 */
+export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'unavailable';
+
+/** 规则请求审批时给宿主的最小描述；宿主只负责呈现与收口。 */
+export interface RiskApprovalRequest {
+  readonly kind: 'order' | 'run-start' | 'protective';
+  readonly runId: string;
+  readonly instrumentId?: string;
+  readonly side?: string;
+  readonly qty?: number;
+  readonly type?: 'limit' | 'market';
+  readonly limitPrice?: number;
+  readonly referencePrice?: number;
+  readonly execution?: string;
+  /** 问题呈现；缺省由宿主补。 */
+  readonly header?: string;
+  readonly question?: string;
+  readonly detail?: string;
+  readonly approveLabel?: string;
+  readonly rejectLabel?: string;
+  /** 没有 userQuestions answerer 时是否回退到 ctx.approval；缺省回退。 */
+  readonly fallback?: 'approval' | 'deny';
+  /** 没有回答时最多等多久；超时按 unavailable 处理。 */
+  readonly timeoutMs?: number;
 }
 
 /**

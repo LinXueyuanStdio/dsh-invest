@@ -62,6 +62,13 @@ export function normalizeRiskLimits(raw: unknown): RiskLimits {
   };
 }
 
+/** 规整规则配置：保留插件字段，只把 limits 补成完整形状。 */
+function normalizeRiskRuleConfig(value: unknown): import('./types.ts').RiskRuleConfig | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  return { ...raw, limits: normalizeRiskLimits(raw.limits) };
+}
+
 /** 规整账户。 */
 export function parseAccount(raw: unknown): Parsed<TradingAccount> {
   if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'account must be an object' };
@@ -87,7 +94,6 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
       label,
       executorId,
       mode,
-      limits: normalizeRiskLimits(value.limits),
       defaultRiskRuleId: text(value.defaultRiskRuleId) ?? (mode === 'live' ? 'human-approval' : 'full-access'),
       createdAt: amount(value.createdAt) ?? 0,
       updatedAt: amount(value.updatedAt) ?? 0,
@@ -123,10 +129,8 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
   const tags = strings(value.tags);
   const sourceIds = strings(value.sourceIds);
   const riskRuleId = text(value.riskRuleId);
-  // 只有真的写了对象才规整:缺省不该被默认限额「补全」成一份用户没填过的配置。
-  const riskLimits = typeof value.riskLimits === 'object' && value.riskLimits !== null
-    ? normalizeRiskLimits(value.riskLimits)
-    : undefined;
+  // 只有真的写了对象才规整:缺省不该被默认配置「补全」成一份用户没填过的配置。
+  const riskRuleConfig = normalizeRiskRuleConfig(value.riskRuleConfig);
   return {
     ok: true,
     value: {
@@ -141,7 +145,7 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
       ...(tags.length === 0 ? {} : { tags }),
       ...(sourceIds.length === 0 ? {} : { sourceIds }),
       ...(riskRuleId === undefined ? {} : { riskRuleId }),
-      ...(riskLimits === undefined ? {} : { riskLimits }),
+      ...(riskRuleConfig === undefined ? {} : { riskRuleConfig }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),
     },
   };
@@ -207,7 +211,7 @@ export function parseRun(raw: unknown): Parsed<TradingRun> {
       status: oneOf(value.status, RUN_STATUSES) ?? 'created',
       riskRuleId,
       createdAt: amount(value.createdAt) ?? 0,
-      ...(value.riskLimitsSnapshot === undefined ? {} : { riskLimitsSnapshot: normalizeRiskLimits(value.riskLimitsSnapshot) }),
+      ...(normalizeRiskRuleConfig(value.riskRuleConfigSnapshot) === undefined ? {} : { riskRuleConfigSnapshot: normalizeRiskRuleConfig(value.riskRuleConfigSnapshot) }),
       ...(provenance === undefined ? {} : { provenance }),
       ...(value.killSwitch === true ? { killSwitch: true } : {}),
       ...(amount(value.startedAt) === undefined ? {} : { startedAt: amount(value.startedAt) }),

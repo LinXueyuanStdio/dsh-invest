@@ -263,7 +263,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         setRuleDropped(wanted);
       }
     }
-    const limits = item.strategy.riskLimits;
+    const limits = item.strategy.riskRuleConfig?.limits;
     if (limits !== undefined) {
       setMaxOrder(String(limits.maxOrderNotional));
       setMaxDaily(String(limits.maxDailyNotional));
@@ -363,7 +363,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     /*
      * 第 ④ 步只收三项;其余字段(持仓、频率、回撤……)取默认值。
      * 账户的外包络不在这里合成:策略不绑账户,合成发生在创建 Run 时
-     * (`applyStrategyLimits`),用户设的「单笔 1000」不会因为某个账户的默认值
+     * (规则配置)，用户设的「单笔 1000」不会因为某个账户的默认值
      * 在向导里就被静默改掉。
      */
     const baseLimits = DEFAULT_RISK_LIMITS;
@@ -379,12 +379,14 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         ...(tagsOf(tags).length === 0 ? {} : { tags: tagsOf(tags) }),
         sourceIds,
         riskRuleId,
-        // 第 ④ 步收集的硬上限随 Strategy 落盘;Run 启动时用它做快照。
-        riskLimits: {
-          ...baseLimits,
-          maxOrderNotional: orderLimit,
-          maxDailyNotional: dailyLimit,
-          symbolAllowlist: allowlist.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+        // 第 ④ 步收集的硬上限属于规则配置;Run 启动时冻结整份配置。
+        riskRuleConfig: {
+          limits: {
+            ...baseLimits,
+            maxOrderNotional: orderLimit,
+            maxDailyNotional: dailyLimit,
+            symbolAllowlist: allowlist.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
+          },
         },
         baseRevision,
       });

@@ -15,12 +15,14 @@
  */
 
 import { orderPrice } from '../../shared/trading/index.ts';
-import type { OrderIntent, HoldingView, TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderIntent, OrderStatusView, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 import {
   binanceSymbol,
   createBinanceRest,
   credentialPrefixOf,
+  feesFromTrades,
   formatStep,
+  orderStatusOf,
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
@@ -81,6 +83,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
   return {
     id: 'binance',
     modes: ['testnet', 'live'],
+    market: 'spot',
     orderTypes: ['limit', 'market'],
     credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
@@ -102,10 +105,6 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
         if (quoteAsset === 'USDT') {
           const ticker = await tickerPrice(account, baseAsset);
-          if (ticker !== undefined && ticker > 0) {
-            const deviationBps = Math.abs(referencePrice - ticker) / ticker * 10_000;
-            if (deviationBps > account.limits.maxSlippageBps) throw new Error('market-reference-out-of-band');
-          }
         }
       }
       const body = await rest.request(account, 'POST', '/api/v3/order', intent.type === 'market'
@@ -129,34 +128,40 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;
-      const status = typeof record['status'] === 'string' ? record['status'] : '';
-      if (qty <= 0 || status !== 'FILLED') {
-        /*
-         * 核心只认「成交」这一种结果:未成交或只成交一部分时,把剩余挂单撤掉,
-         * 否则会留下一个 journal 不知道的 resting order。部分成交仍按成交数量入账,
-         * 剩余部分由交易所取消。
-         */
-        try {
-          await rest.request(account, 'DELETE', '/api/v3/order', { symbol, origClientOrderId: intent.clientOrderId }, credentials);
-        } catch {
-          // 撤单失败也只能报告未成交;下一次 reconcile 仍能看到它。
-        }
+      const state = orderStatusOf(record['status']);
+      const quote = rest.numberField(record, 'cummulativeQuoteQty') ?? qty * referencePrice;
+      const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
+      const fillPrice = qty > 0 ? quote / qty : orderPrice(intent);
+      const fills = Array.isArray(record['fills']) ? record['fills'] : [];
+      const feeNotional = feesFromTrades(
+        fills.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null),
+        baseAsset,
+        quoteAsset,
+      );
+      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : undefined;
+      /*
+       * 限价单没成交是**正常状态**：返回挂单快照，由订单门写 order-accepted。
+       * 市价单不会挂在簿子上，未成交只能报告成交不了（部分成交按已成交部分入账）。
+       */
+      const complete = qty > 0 && (state === 'filled' || qty >= intent.qty);
+      if (!complete && intent.type === 'limit') {
+        return {
+          resting: true,
+          clientOrderId: intent.clientOrderId,
+          accountId: account.id,
+          instrumentId: intent.instrumentId,
+          side: intent.side,
+          type: 'limit',
+          qty: intent.qty,
+          price: intent.limitPrice,
+          filledQty: qty,
+          ...(qty > 0 ? { filledNotional: quote } : {}),
+          ...(feeNotional === undefined ? {} : { feeNotional }),
+          ...(venueOrderId === undefined ? {} : { venueOrderId }),
+          createdAt: now(),
+        };
       }
       if (qty <= 0) throw new Error('binance-order-not-filled');
-      const quote = rest.numberField(record, 'cummulativeQuoteQty') ?? qty * referencePrice;
-      const fillPrice = quote / qty;
-      const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
-      let feeNotional = 0;
-      const fills = Array.isArray(record['fills']) ? record['fills'] : [];
-      for (const row of fills) {
-        if (typeof row !== 'object' || row === null) continue;
-        const fill = row as Record<string, unknown>;
-        const commission = rest.numberField(fill, 'commission') ?? 0;
-        const asset = typeof fill['commissionAsset'] === 'string' ? fill['commissionAsset'] : '';
-        const fillPriceValue = rest.numberField(fill, 'price') ?? fillPrice;
-        if (asset === quoteAsset) feeNotional += commission;
-        else if (asset === baseAsset) feeNotional += commission * fillPriceValue;
-      }
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
@@ -165,9 +170,44 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         qty,
         price: fillPrice,
         notional: quote,
-        feeNotional,
+        ...(feeNotional === undefined ? {} : { feeNotional }),
         at: now(),
-        venueOrderId: typeof record['orderId'] === 'number' ? record['orderId'] : undefined,
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      };
+    },
+
+    async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
+      const credentials = rest.credentialsOf(account, supplied);
+      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      const symbol = binanceSymbol(order.instrumentId);
+      const body = await rest.request(account, 'GET', '/api/v3/order', {
+        symbol,
+        origClientOrderId: order.clientOrderId,
+      }, credentials);
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const filledQty = rest.numberField(record, 'executedQty') ?? 0;
+      const filledNotional = rest.numberField(record, 'cummulativeQuoteQty') ?? filledQty * order.price;
+      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
+      const [baseAsset = '', quoteAsset = ''] = order.instrumentId.split('/');
+      let feeNotional: number | undefined;
+      if (filledQty > 0 && venueOrderId !== undefined) {
+        try {
+          const trades = await rest.request(account, 'GET', '/api/v3/myTrades', {
+            symbol,
+            orderId: venueOrderId,
+          }, credentials);
+          feeNotional = feesFromTrades(rest.arrayOf(trades), baseAsset, quoteAsset);
+        } catch {
+          // 手续费只是附加信息：读不到就留空，不影响这张单的成交与终态。
+          feeNotional = undefined;
+        }
+      }
+      return {
+        status: orderStatusOf(record['status']),
+        filledQty,
+        filledNotional,
+        ...(feeNotional === undefined ? {} : { feeNotional }),
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
       };
     },
 

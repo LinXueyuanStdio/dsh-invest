@@ -76,7 +76,7 @@ export interface ManualOrderDrawerProps {
  * @returns portal 到 body 的对话框;关闭时渲染空。
  */
 export function ManualOrderDrawer({ t, open, onClose, run, account, summary, positions, onSubmit }: ManualOrderDrawerProps): ReactElement | null {
-  const allowlist = account.limits?.symbolAllowlist ?? [];
+  const allowlist = run.riskRuleConfigSnapshot?.limits.symbolAllowlist ?? [];
   /*
    * 空串是「还没读到/还没选」,不是一个可以提交的值。预填 `BTC/USDT`、`0.01`、
    * `60000` 会让用户把三个编出来的数字当成行情直接下出去 —— 这是在拿假数据下单。
@@ -151,7 +151,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
 
   const qtyNumber = Number(qty);
   const priceNumber = Number(price);
-  const riskLimit: number | undefined = (run.riskLimitsSnapshot ?? account.limits)?.maxOrderNotional;
+  const riskLimit: number | undefined = run.riskRuleConfigSnapshot?.limits.maxOrderNotional;
   const orderValue = Number.isFinite(qtyNumber) && Number.isFinite(priceNumber) && qtyNumber > 0 && priceNumber > 0
     ? qtyNumber * priceNumber
     : undefined;
@@ -235,7 +235,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
               <input data-testid="order-instrument" value={instrumentId} placeholder={t('trading.order.instrumentPlaceholder')} onChange={(event) => { chooseInstrument(event.target.value); }} />
             ) : (
               <select data-testid="order-instrument" value={instrumentId} onChange={(event) => { chooseInstrument(event.target.value); }}>
-                {allowlist.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}
+                {allowlist.map((symbol: string) => <option key={symbol} value={symbol}>{symbol}</option>)}
               </select>
             )}
           </label>

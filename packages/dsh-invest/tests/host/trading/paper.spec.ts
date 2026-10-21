@@ -67,10 +67,9 @@ describe('paper executor', () => {
     await expect(paper.place(intent({ reduceOnly: true }), account())).rejects.toThrow('reduce-only-no-short');
   });
 
-  it('rejects insufficient funds and disallowed symbols', async () => {
+  it('rejects insufficient funds; symbol policy belongs to the risk rule', async () => {
     const paper = createPaperExecutor();
     await expect(paper.place(intent({ qty: 1 }), account('a1', 1000))).rejects.toThrow('insufficient-funds');
-    await expect(paper.place(intent({ instrumentId: 'ETH/USDT' }), account())).rejects.toThrow('instrument-not-tradable');
   });
 
   it('sells down a position and rejects overselling', async () => {

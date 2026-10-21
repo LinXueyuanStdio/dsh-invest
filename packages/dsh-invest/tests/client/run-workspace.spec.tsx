@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { RunContext } from '../../src/client/components/run-context.tsx';
 import { RunWorkspace } from '../../src/client/components/run-workspace.tsx';
 import { DICT_ZH, fallbackTranslate, interpolate } from '../../src/client/i18n.ts';
-import type { TradingRun } from '../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, type TradingRun } from '../../src/shared/trading/index.ts';
 import type { PendingApproval, TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -374,7 +374,7 @@ describe('RunWorkspace', () => {
       async listTriggers() { return []; },
       async listTriggerStates() { return []; },
       async readState() {
-        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['ETH/USDT'] }, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [run] } as never;
+        return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [{ ...run, riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['ETH/USDT'] } } }] } as never;
       },
     })} runId="r1" />);
     await flush(() => {});

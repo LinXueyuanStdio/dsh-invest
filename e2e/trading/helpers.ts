@@ -296,6 +296,7 @@ export async function createTestnetBinanceAccount(
 export async function createStrategy(page: Page, id = unique('e2e-pf'), name = 'E2E Strategy'): Promise<string> {
   await page.getByTestId('strategy-id').fill(id);
   await page.getByTestId('strategy-name').fill(name);
+  await page.getByTestId('strategy-allowlist').fill('BTC/USDT');
   await page.getByTestId('strategy-create').click();
   await expect(page.locator('li.dsh-invest-trade-run').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return id;

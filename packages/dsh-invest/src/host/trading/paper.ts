@@ -132,9 +132,6 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
     async place(intent, account) {
       const existing = fills.get(intent.clientOrderId);
       if (existing !== undefined) return existing;
-      if (!account.limits.symbolAllowlist.includes(intent.instrumentId)) {
-        throw new Error('instrument-not-tradable');
-      }
       const price = orderPrice(intent);
       const notional = intent.qty * price;
       const before = cashOf(account);

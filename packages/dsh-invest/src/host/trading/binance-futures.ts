@@ -19,12 +19,14 @@
  */
 
 import { orderPrice } from '../../shared/trading/index.ts';
-import type { OrderIntent, HoldingView, TradingAccount } from '../../shared/trading/index.ts';
+import type { FundingView, OrderIntent, OrderStatusView, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 import {
   binanceSymbol,
   createBinanceRest,
   credentialPrefixOf,
+  feesFromTrades,
   formatStep,
+  orderStatusOf,
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
@@ -83,6 +85,42 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     credentialPrefixOf: binanceFuturesCredentialPrefix,
   });
 
+  /*
+   * 杠杆/保证金只需在**变化时**对齐一次：每单都发两条 POST 会把延迟翻倍，而交易所
+   * 对「已经是这个设置」的请求会回 -4046，那不是错误。
+   */
+  const applied = new Map<string, string>();
+
+  async function alignAccount(
+    account: TradingAccount,
+    credentials: { readonly key: string; readonly secret: string },
+    symbol: string,
+  ): Promise<void> {
+    if (account.leverage === undefined && account.marginMode === undefined) return;
+    const signature = `${account.leverage ?? ''}:${account.marginMode ?? ''}`;
+    const key = `${account.id}:${symbol}`;
+    if (applied.get(key) === signature) return;
+    if (account.marginMode !== undefined) {
+      try {
+        await rest.request(account, 'POST', '/fapi/v1/marginType', {
+          symbol,
+          marginType: account.marginMode === 'isolated' ? 'ISOLATED' : 'CROSSED',
+        }, credentials);
+      } catch (error) {
+        // -4046 = No need to change margin type；其余错误必须让下单失败，不能假装对齐了。
+        const message = error instanceof Error ? error.message : '';
+        if (!message.includes('binance-error--4046')) throw error;
+      }
+    }
+    if (account.leverage !== undefined) {
+      await rest.request(account, 'POST', '/fapi/v1/leverage', {
+        symbol,
+        leverage: String(account.leverage),
+      }, credentials);
+    }
+    applied.set(key, signature);
+  }
+
   async function tickerPrice(account: TradingAccount, symbol: string): Promise<number | undefined> {
     try {
       const body = await rest.request(account, 'GET', '/fapi/v1/ticker/price', { symbol });
@@ -96,6 +134,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
   return {
     id: 'binancefutures',
     modes: ['testnet', 'live'],
+    market: 'perp',
     orderTypes: ['limit', 'market'],
     credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
@@ -115,14 +154,11 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (Number(quantity) <= 0) throw new Error('binance-order-too-small');
       if (minQty !== undefined && Number(quantity) < minQty) throw new Error('binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw new Error('binance-order-too-small');
+      await alignAccount(account, credentials, symbol);
       if (intent.type === 'market') {
         const [, quoteAsset = ''] = intent.instrumentId.split('/');
         if (quoteAsset === 'USDT') {
           const ticker = await tickerPrice(account, symbol);
-          if (ticker !== undefined && ticker > 0) {
-            const deviationBps = Math.abs(referencePrice - ticker) / ticker * 10_000;
-            if (deviationBps > account.limits.maxSlippageBps) throw new Error('market-reference-out-of-band');
-          }
         }
       }
       const common = {
@@ -139,39 +175,39 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         : { ...common, type: 'LIMIT', timeInForce: 'GTC', price }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;
-      /*
-       * 与现货同一条约定:核心只认成交。未成交或部分成交留下的 resting order
-       * 必须撤掉,否则 journal 不知道它存在,下一次 reconcile 才会发现。
-       */
-      if (qty <= 0 || record['status'] !== 'FILLED') {
-        try {
-          await rest.request(account, 'DELETE', '/fapi/v1/order', { symbol, origClientOrderId: intent.clientOrderId }, credentials);
-        } catch {
-          // 撤单失败也只能报告未成交;残留订单仍会被 reconcile 看到。
-        }
-      }
-      if (qty <= 0) throw new Error('binance-order-not-filled');
       const averagePrice = rest.numberField(record, 'avgPrice');
       const quote = rest.numberField(record, 'cumQuote')
         ?? rest.numberField(record, 'cummulativeQuoteQty')
         ?? (averagePrice === undefined ? undefined : averagePrice * qty)
-        ?? qty * referencePrice;
-      const fillPrice = quote / qty;
-      let feeNotional = 0;
-      // 永续的 RESULT 响应通常不带手续费;带了就按现货同一套规则折成计价币。
+        ?? qty * orderPrice(intent);
+      const fillPrice = qty > 0 ? quote / qty : orderPrice(intent);
+      const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
       const fills = Array.isArray(record['fills']) ? record['fills'] : [];
-      if (fills.length > 0) {
-        const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
-        for (const row of fills) {
-          if (typeof row !== 'object' || row === null) continue;
-          const fill = row as Record<string, unknown>;
-          const commission = rest.numberField(fill, 'commission') ?? 0;
-          const asset = typeof fill['commissionAsset'] === 'string' ? fill['commissionAsset'] : '';
-          const fillPriceValue = rest.numberField(fill, 'price') ?? fillPrice;
-          if (asset === quoteAsset) feeNotional += commission;
-          else if (asset === baseAsset) feeNotional += commission * fillPriceValue;
-        }
+      const feeNotional = feesFromTrades(
+        fills.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null),
+        baseAsset,
+        quoteAsset,
+      );
+      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : undefined;
+      const complete = qty > 0 && (orderStatusOf(record['status']) === 'filled' || qty >= intent.qty);
+      if (!complete && intent.type === 'limit') {
+        return {
+          resting: true,
+          clientOrderId: intent.clientOrderId,
+          accountId: account.id,
+          instrumentId: intent.instrumentId,
+          side: intent.side,
+          type: 'limit',
+          qty: intent.qty,
+          price: intent.limitPrice,
+          filledQty: qty,
+          ...(qty > 0 ? { filledNotional: quote } : {}),
+          ...(feeNotional === undefined ? {} : { feeNotional }),
+          ...(venueOrderId === undefined ? {} : { venueOrderId }),
+          createdAt: now(),
+        };
       }
+      if (qty <= 0) throw new Error('binance-order-not-filled');
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
@@ -180,9 +216,60 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         qty,
         price: fillPrice,
         notional: quote,
-        feeNotional,
+        ...(feeNotional === undefined ? {} : { feeNotional }),
         at: now(),
-        venueOrderId: typeof record['orderId'] === 'number' ? record['orderId'] : undefined,
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      };
+    },
+
+    async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
+      const credentials = rest.credentialsOf(account, supplied);
+      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      const symbol = binanceSymbol(order.instrumentId);
+      const body = await rest.request(account, 'GET', '/fapi/v1/order', {
+        symbol,
+        origClientOrderId: order.clientOrderId,
+      }, credentials);
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const filledQty = rest.numberField(record, 'executedQty') ?? 0;
+      const averagePrice = rest.numberField(record, 'avgPrice');
+      const filledNotional = rest.numberField(record, 'cumQuote')
+        ?? (averagePrice === undefined ? filledQty * order.price : averagePrice * filledQty);
+      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
+      let feeNotional: number | undefined;
+      if (filledQty > 0 && venueOrderId !== undefined) {
+        try {
+          const trades = await rest.request(account, 'GET', '/fapi/v1/userTrades', { symbol, orderId: venueOrderId }, credentials);
+          const [baseAsset = '', quoteAsset = ''] = order.instrumentId.split('/');
+          feeNotional = feesFromTrades(rest.arrayOf(trades), baseAsset, quoteAsset);
+        } catch {
+          // 手续费只是附加信息：读不到就留空，不影响成交与终态。
+          feeNotional = undefined;
+        }
+      }
+      return {
+        status: orderStatusOf(record['status']),
+        filledQty,
+        filledNotional,
+        ...(feeNotional === undefined ? {} : { feeNotional }),
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      };
+    },
+
+    async funding(account: TradingAccount, instrumentId: string): Promise<FundingView> {
+      // premiumIndex 是公开端点:不签名也能读,所以没有密钥时仍能看到资金费率。
+      const symbol = binanceSymbol(instrumentId);
+      const body = await rest.request(account, 'GET', '/fapi/v1/premiumIndex', { symbol });
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const rate = rest.numberField(record, 'lastFundingRate');
+      if (rate === undefined) throw new Error('binance-funding-unavailable');
+      const markPrice = rest.numberField(record, 'markPrice');
+      const nextFundingTime = rest.numberField(record, 'nextFundingTime');
+      return {
+        instrumentId,
+        rate,
+        ...(markPrice === undefined ? {} : { markPrice }),
+        ...(nextFundingTime === undefined ? {} : { nextFundingTime }),
       };
     },
 
@@ -210,6 +297,9 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         if (symbol === '' || qty === 0) continue;
         const avgPrice = rest.numberField(position, 'entryPrice') ?? 0;
         const markPrice = rest.numberField(position, 'markPrice') ?? avgPrice;
+        const liquidationPrice = rest.numberField(position, 'liquidationPrice');
+        const leverage = rest.numberField(position, 'leverage');
+        const marginType = position['marginType'];
         positions.push({
           instrumentId: binanceFuturesInstrument(symbol),
           qty,
@@ -217,6 +307,11 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           markPrice,
           // 空头 qty 为负,但敞口是正的:notional 不跟着符号走。
           notional: Math.abs(qty) * markPrice,
+          // 强平价 0 表示这个仓位没有强平风险,不画成 "0.00"。
+          ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice }),
+          ...(leverage === undefined ? {} : { leverage }),
+          ...(marginType === 'isolated' ? { marginMode: 'isolated' as const }
+            : marginType === 'cross' ? { marginMode: 'cross' as const } : {}),
         });
       }
       return { cash, equity, positions };

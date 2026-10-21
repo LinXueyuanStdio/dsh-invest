@@ -14,7 +14,6 @@ import {
   parseStrategy,
   parseRun,
   slugOf,
-  applyStrategyLimits,
   type OrderIntent,
   type Strategy,
   type RunExecution,
@@ -26,6 +25,9 @@ import {
   buildStrategyPortfolio,
   bookFromFills,
   type RiskLimits,
+  type RiskRuleConfig,
+  type RiskApprovalRequest,
+  DEFAULT_RISK_RULE_CONFIG,
   type AccountState,
   type AdmissionAck,
   type PriceObservation,
@@ -84,7 +86,7 @@ export interface CreateRunInput {
   /** 覆盖策略/账户的默认规则;缺省依次回落。 */
   readonly riskRuleId?: string;
   /** 策略级硬上限;缺省时读策略自己的声明。 */
-  readonly riskLimits?: RiskLimits;
+  readonly riskRuleConfig?: RiskRuleConfig;
   /** 这次运行实际用的数据源(只进 provenance,不参与账本)。 */
   readonly sourceId?: string;
   readonly sessionId?: string;
@@ -132,9 +134,10 @@ interface RunSeed {
 export interface PlaceInput {
   readonly runId: string;
   readonly intent: OrderIntent;
-  /** 预先算好的审批；缺省时由 `requestApproval` 在风控 ask 之后请求。 */
+  /** HTTP/UI 队列已经给出的审批结论；有值时规则不再问。 */
   readonly approval?: ApprovalOutcome;
-  readonly requestApproval?: () => Promise<ApprovalOutcome>;
+  /** agent 回合内由规则调用的审批入口。 */
+  readonly approve?: (request: RiskApprovalRequest) => Promise<ApprovalOutcome>;
   readonly dryRun?: boolean;
   readonly killSwitch?: boolean;
 }
@@ -243,7 +246,7 @@ function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<
     sessionId: run.sessionId,
     status: run.status,
     riskRuleId: run.riskRuleId,
-    riskLimitsSnapshot: run.riskLimitsSnapshot,
+    riskRuleConfigSnapshot: run.riskRuleConfigSnapshot,
     provenance: run.provenance,
     killSwitch: run.killSwitch === true,
     createdAt: run.createdAt,
@@ -681,20 +684,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   /**
-   * 这个 Run 真正生效的硬上限:策略级快照与账户上限里更严的那份。
-   *
-   * 快照在 Run 创建时冻结(向导第 ④ 步),账户上限则可能后来被收紧;只认快照会绕过
-   * 账户的收紧,只认账户又会让向导里设的上限形同虚设。两份都留着,取 min。
-   *
-   * 白名单的空数组在两边的含义不同:策略级空 = 「不额外限制」(向导的文案),所以直接
-   * 沿用账户那份;账户白名单空 = 「谁也不许」,交集自然为空。
+   * 这个 Run 生效的规则配置:创建时冻结的快照;旧数据没有快照时用默认配置。
+   * 硬上限只在规则配置里，不再从账户合并。
    * @param run - Run(带创建时的快照)。
-   * @param account - 当前账户。
-   * @returns 生效上限。
+   * @returns 规则配置。
    */
-  function effectiveLimits(run: TradingRun, account: TradingAccount): RiskLimits {
-    // 快照是创建时的「账户外包络 + 策略收紧」;账户后来若被收紧,这里再取一次 min。
-    return applyStrategyLimits(account.limits, run.riskLimitsSnapshot);
+  function riskConfigOf(run: TradingRun): RiskRuleConfig {
+    return run.riskRuleConfigSnapshot ?? DEFAULT_RISK_RULE_CONFIG;
   }
 
   async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number; equity: number }; day: { filledNotional: number; openNotional: number; acceptedOrders: number; pnl: number } }> {
@@ -944,7 +940,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        */
       const riskRuleId = input.riskRuleId ?? strategy.riskRuleId ?? account?.defaultRiskRuleId ?? 'human-approval';
       if (!riskRules.list().some((rule) => rule.id === riskRuleId)) throw new Error('risk-rule-missing');
-      const declaredLimits = input.riskLimits ?? strategy.riskLimits;
+      const riskRuleConfig = input.riskRuleConfig ?? strategy.riskRuleConfig ?? DEFAULT_RISK_RULE_CONFIG;
       const providerId = input.sourceId ?? strategy.sourceIds?.[0];
       const parsed = parseRun({
         id: `run_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
@@ -955,10 +951,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         sessionId: input.sessionId ?? '',
         status: seed.status,
         riskRuleId,
-        // 快照是「创建时生效的那一份」：账户外包络 + 策略收紧，回测没有账户就只留策略声明。
-        ...(account === undefined
-          ? (declaredLimits === undefined ? {} : { riskLimitsSnapshot: declaredLimits })
-          : { riskLimitsSnapshot: applyStrategyLimits(account.limits, declaredLimits) }),
+        // 快照是创建时生效的那一份：硬上限和审批配置都冻结在这里，不再从账户合并。
+        riskRuleConfigSnapshot: riskRuleConfig,
         createdAt: now(),
         ...(seed.stoppedAt === undefined ? {} : { stoppedAt: seed.stoppedAt }),
         ...(providerId === undefined ? {} : { provenance: { providerId } }),
@@ -1178,7 +1172,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       const execution = run.execution;
       if (execution.kind === 'backtest') throw new Error('run-backtest');
-      if (execution.kind === 'live' && run.riskRuleId === 'full-access') {
+      const startRule = riskRules.list().find((rule) => rule.id === run.riskRuleId);
+      if (execution.kind === 'live' && startRule?.requiresHuman === false) {
         if (approval === undefined || approval === 'rejected') throw new Error('approval-rejected');
         if (approval === 'unavailable') throw new Error('approval-unavailable');
       }
@@ -1289,10 +1284,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const result = await gate.place({
         account,
         run,
-        limits: effectiveLimits(run, account),
+        config: riskConfigOf(run),
         intent: input.intent,
-        ...(input.approval === undefined ? {} : { approval: input.approval }),
-        ...(input.requestApproval === undefined ? {} : { requestApproval: input.requestApproval }),
+        riskContext: {
+          ...(input.approval === undefined ? {} : { approval: input.approval }),
+          ...(input.approve === undefined ? {} : { approve: input.approve }),
+        },
         exposure: risk.exposure,
         day: risk.day,
         ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
@@ -1543,7 +1540,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
                 runId: order.runId,
                 approval: 'unavailable',
                 intent: live && protectiveAccount !== undefined
-                  ? { ...common, type: 'limit', limitPrice: protectiveSellLimit(input.price, protectiveAccount.limits.maxSlippageBps) }
+                  ? { ...common, type: 'limit', limitPrice: protectiveSellLimit(input.price, riskConfigOf(activeRun).limits.maxSlippageBps) }
                   : { ...common, type: 'market', referencePrice: input.price },
               });
               if (!result.ok) failureCode = result.code;
@@ -1726,7 +1723,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
-      if (run.riskRuleId !== 'full-access') throw new Error('protective-requires-full-access');
       const executor = executors.get(account.executorId);
       if (executor === undefined || !executor.modes.includes(account.mode)) throw new Error('protective-mode-unsupported');
       /*

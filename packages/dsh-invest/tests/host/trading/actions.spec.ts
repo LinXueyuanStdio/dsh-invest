@@ -8,6 +8,8 @@ import { registerTradingActions } from '../../../src/host/trading/actions.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
+const TEST_RULE_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
+
 let root = '';
 let runtime: TradingRuntime;
 let registry: ActionRegistry;
@@ -23,7 +25,7 @@ beforeEach(async () => {
   });
   if (!account.ok) throw new Error(account.message);
   await runtime.accounts.create(account.value, 0);
-  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access' });
+  const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: TEST_RULE_CONFIG });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
   registry = createActionRegistry();
@@ -246,6 +248,12 @@ describe('trading actions', () => {
     runtime.riskRules.register({
       id: 'ask:test', label: 'Ask test',
       evaluate: () => ({ decision: 'ask', code: 'needs-review', detail: 'review this order' }),
+      resolveAsk: async (_input, _config, context) => {
+        const outcome = context.approve === undefined ? 'unavailable' : await context.approve({ kind: 'order', runId: 'r' });
+        return outcome === 'allowed-once'
+          ? { decision: 'allow', code: 'ok', detail: 'approved' }
+          : { decision: 'deny', code: 'approval-rejected', detail: outcome };
+      },
     });
     let asked = 0;
     const local = createActionRegistry();

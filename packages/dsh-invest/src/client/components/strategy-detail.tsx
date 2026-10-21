@@ -17,7 +17,7 @@ import {
   ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
   Folder, FolderCog, RefreshCw, Search, SlidersHorizontal, Timer,
 } from 'lucide-react';
-import { accountIdOfRun, executionModeOf, type RunStatus, type RunSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
+import { accountIdOfRun, executionModeOf, riskLimitsOf, type RunStatus, type RunSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { latestRunOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -239,7 +239,7 @@ export function StrategyDetail({
   const risk = modes.length === 0 ? MISSING : modes.map((mode) => riskLabel(t, mode)).join(' / ');
   const description = strategy.strategy.description;
   const tags = strategy.strategy.tags ?? [];
-  const limits = strategy.strategy.riskLimits ?? strategy.accounts.find((account) => Number.isFinite(account.limits?.maxOrderNotional))?.limits;
+  const limits = riskLimitsOf(strategy.strategy.riskRuleConfig);
   const allowlist = limits?.symbolAllowlist ?? [];
   const lastRunAt = latestRun?.createdAt ?? 0;
   /*

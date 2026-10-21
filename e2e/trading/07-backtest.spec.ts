@@ -65,6 +65,8 @@ test.describe('US-7 策略回测', () => {
     await wizard.getByTestId('wizard-next').click();
     // 第 4 步风控默认 human approval;第 5 步确认后创建。
     await expect(wizard.getByTestId('wizard-rule-human-approval')).toHaveAttribute('aria-checked', 'true');
+    // 硬上限与白名单在规则配置里;回测只需要标的能通过启动器的校验。
+    await wizard.getByTestId('wizard-allowlist').fill('BTC/USDT');
     await wizard.getByTestId('wizard-next').click();
     await wizard.getByTestId('wizard-create').click();
     await expect(wizard).toBeHidden({ timeout: 20_000 });
