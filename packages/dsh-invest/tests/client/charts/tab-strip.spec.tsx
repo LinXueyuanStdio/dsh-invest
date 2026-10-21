@@ -118,6 +118,19 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
+  test('菜单按钮是「图标 + 朝向」：关闭朝下、打开朝上', () => {
+    const closed = mount(<ChartsTabStrip {...props([chart('a')])} menuOpen={false} />);
+    const closedButton = closed.query('.dsh-invest-chart-tabs-menu')!;
+    expect(closedButton.getAttribute('data-state')).toBe('closed');
+    expect(closed.query('.dsh-invest-chart-tabs-caret svg')?.getAttribute('class')).toContain('chevron-down');
+    closed.unmount();
+
+    const open = mount(<ChartsTabStrip {...props([chart('a')])} menuOpen />);
+    expect(open.query('.dsh-invest-chart-tabs-menu')?.getAttribute('data-state')).toBe('open');
+    expect(open.query('.dsh-invest-chart-tabs-caret svg')?.getAttribute('class')).toContain('chevron-up');
+    open.unmount();
+  });
+
   test('新建与菜单按钮各自回调，菜单按钮带 aria-expanded', () => {
     const given = props([chart('a')]);
     const view = mount(<ChartsTabStrip {...given} menuOpen />);
