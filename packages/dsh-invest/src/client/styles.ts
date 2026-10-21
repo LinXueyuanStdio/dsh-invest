@@ -665,33 +665,6 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-workspace-footer {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
-}
-
-.dsh-invest-workspace-close {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.dsh-invest-workspace-close:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
-}
-
 .dsh-invest-workspace-item {
   display: flex;
   align-items: center;
@@ -6276,8 +6249,14 @@ const CSS = `
   align-items: center;
   gap: 10px;
   justify-content: space-between;
+  flex-wrap: wrap;
   border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
   padding-top: 10px;
+}
+
+.dsh-invest-provider-body > button {
+  flex: none;
+  white-space: nowrap;
 }
 
 .dsh-invest-provider-body p {
@@ -6329,6 +6308,7 @@ const CSS = `
 .dsh-invest-account-meta {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
   min-width: 0;
 }
@@ -6360,9 +6340,16 @@ const CSS = `
 
 .dsh-invest-account-row-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.dsh-invest-account-row-head > .dsh-invest-trade-actions {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .dsh-invest-account-dialog-backdrop {
@@ -8599,6 +8586,400 @@ const CSS = `
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
+}
+
+/* ── 代理测试与覆盖清单 ─────────────────────────────────────────── */
+
+.dsh-invest-proxy-test-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.dsh-invest-proxy-test-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  word-break: break-word;
+}
+
+.dsh-invest-proxy-test-status[data-kind="ok"] {
+  color: var(--dsw-alias-state-success-primary, #2e7d32);
+}
+
+.dsh-invest-proxy-test-status[data-kind="failed"] {
+  color: var(--dsw-alias-state-error-primary, #c62828);
+}
+
+.dsh-invest-proxy-overrides {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.dsh-invest-proxy-overrides li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ── 交易所 Key 连接 ───────────────────────────────────────────── */
+
+.dsh-invest-account-managed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  font-size: 9px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-account-managed-hint {
+  flex-basis: 100%;
+  text-align: right;
+  font-size: 9.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-provider-managed-note {
+  flex: 1 1 20ch;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-exchange {
+  display: grid;
+  gap: 12px;
+}
+
+.dsh-invest-exchange-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-exchange-form-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.dsh-invest-exchange-form-head h4 {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.dsh-invest-exchange-form-head p {
+  margin: 2px 0 0;
+}
+
+.dsh-invest-exchange-form-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.12));
+}
+
+.dsh-invest-exchange-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.dsh-invest-exchange-security {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-exchange-probe {
+  display: grid;
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-exchange-probe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-exchange-probe-failed {
+  color: var(--dsw-alias-state-error-primary, #c62828);
+}
+
+.dsh-invest-exchange-probe-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-state-success-primary, #2e7d32);
+}
+
+.dsh-invest-exchange-probe-message {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--dsw-alias-state-error-primary, #c62828);
+  word-break: break-word;
+}
+
+.dsh-invest-exchange-capabilities {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.dsh-invest-exchange-capability {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.08));
+  font-size: 11px;
+}
+
+.dsh-invest-exchange-capability[data-available="true"] .dsh-invest-exchange-capability-icon {
+  color: var(--dsw-alias-state-success-primary, #2e7d32);
+}
+
+.dsh-invest-exchange-capability[data-available="false"] .dsh-invest-exchange-capability-icon {
+  color: var(--dsw-alias-state-error-primary, #c62828);
+}
+
+.dsh-invest-exchange-capability[data-unknown="true"] .dsh-invest-exchange-capability-icon {
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-exchange-capability-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-exchange-capability-state {
+  font-size: 9.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  white-space: nowrap;
+}
+
+.dsh-invest-exchange-capability-message {
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  color: var(--dsw-alias-state-error-primary, #c62828);
+}
+
+.dsh-invest-exchange-spin {
+  animation: dsh-invest-spin 0.9s linear infinite;
+}
+
+.dsh-invest-exchange-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dsh-invest-exchange-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-exchange-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-exchange-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.12));
+}
+
+.dsh-invest-exchange-card-title {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-invest-exchange-card-name {
+  font-weight: 600;
+}
+
+.dsh-invest-exchange-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-exchange-status.is-connected {
+  color: var(--dsw-alias-state-success-primary, #2e7d32);
+}
+
+.dsh-invest-exchange-card-actions {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-exchange-card-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-exchange-card-actions button:hover {
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.1));
+}
+
+.dsh-invest-exchange-card-actions button.is-danger {
+  border-color: var(--dsw-alias-state-error-primary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-exchange-card-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dsh-invest-exchange-derived-group {
+  display: grid;
+  gap: 5px;
+  padding-top: 9px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-exchange-derived-group-title {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-exchange-derived {
+  display: grid;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.08));
+}
+
+.dsh-invest-exchange-derived-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-exchange-derived-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.dsh-invest-exchange-derived-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-size: 9px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-exchange-derived-id {
+  font-size: 9.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-exchange-derived-detail {
+  font-size: 9.5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  word-break: break-all;
+}
+
+.dsh-invest-exchange-footnote {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+@keyframes dsh-invest-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@container dsh-invest-dialog (max-width: 560px) {
+  .dsh-invest-exchange-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dsh-invest-exchange-card-actions {
+    width: 100%;
+  }
 }
 
 `;
