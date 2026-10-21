@@ -15,7 +15,8 @@ import http from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createProxyFetch, parseProxyUrl } from '../../../src/host/feed/proxy.ts';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createProxyFetch, createWebSocketAgent, parseProxyUrl } from '../../../src/host/feed/proxy.ts';
 
 /** 一个本机回环服务器。 */
 interface Server {
@@ -336,6 +337,120 @@ describe('createProxyFetch:HTTPS 目标', () => {
       expect(proxy.connects).toEqual(['CONNECT example.test:443 HTTP/1.1']);
     } finally {
       await proxy.close();
+    }
+  });
+});
+
+
+/** 起一个 echo WebSocket 目标；`secure` 时用同一份自签证书走 wss。 */
+async function wsTarget(secure = false): Promise<Server> {
+  let server: http.Server;
+  if (secure) {
+    const key = await readFile(new URL('./fixtures/localhost-key.pem', import.meta.url), 'utf8');
+    const cert = await readFile(new URL('./fixtures/localhost-cert.pem', import.meta.url), 'utf8');
+    server = createHttpsServer({ key, cert });
+  } else {
+    server = http.createServer();
+  }
+  const wss = new WebSocketServer({ server });
+  wss.on('connection', (socket) => {
+    socket.on('message', (data) => { socket.send(`echo:${String(data)}`); });
+  });
+  const listening = await listen(server);
+  return {
+    port: listening.port,
+    close: async () => {
+      for (const client of wss.clients) client.terminate();
+      await new Promise<void>((resolve) => { wss.close(() => { resolve(); }); });
+      await listening.close();
+    },
+  };
+}
+
+/** 发一句话并等 echo；超时按时失败，免得挂住用例。 */
+function echoOnce(client: WebSocket, text: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { reject(new Error('WebSocket 用例超时')); }, 5_000);
+    client.on('open', () => { client.send(text); });
+    client.on('message', (data) => {
+      clearTimeout(timer);
+      resolve(String(data));
+    });
+    client.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
+
+describe('WebSocket 经 HTTP 代理', () => {
+  it('ws:// 目标经 CONNECT 隧道连通', async () => {
+    const target = await wsTarget();
+    const proxy = await proxyServer();
+    try {
+      const client = new WebSocket(`ws://127.0.0.1:${target.port}`, {
+        agent: createWebSocketAgent(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!, false),
+      });
+      expect(await echoOnce(client, 'hi')).toBe('echo:hi');
+      expect(proxy.connects).toEqual([`CONNECT 127.0.0.1:${target.port} HTTP/1.1`]);
+      client.close();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('wss:// 目标：CONNECT 之后再做 TLS（自签证书只在这一条里放行）', async () => {
+    const target = await wsTarget(true);
+    const proxy = await proxyServer();
+    process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0';
+    try {
+      const client = new WebSocket(`wss://localhost:${target.port}`, {
+        agent: createWebSocketAgent(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!, true),
+      });
+      expect(await echoOnce(client, 'secure')).toBe('echo:secure');
+      expect(proxy.connects).toEqual([`CONNECT localhost:${target.port} HTTP/1.1`]);
+      client.close();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('代理凭据进 Proxy-Authorization，与行情 HTTP 同一套规则', async () => {
+    const target = await wsTarget();
+    const proxy = await proxyServer();
+    try {
+      const client = new WebSocket(`ws://127.0.0.1:${target.port}`, {
+        agent: createWebSocketAgent(parseProxyUrl(`http://user:pa%20ss@127.0.0.1:${proxy.port}`)!, false),
+      });
+      await echoOnce(client, 'auth');
+      expect(proxy.authorizations[0]).toBe(`Basic ${btoa('user:pa ss')}`);
+      client.close();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('代理拒绝 CONNECT 时连接失败，不假装连上', async () => {
+    const target = await wsTarget();
+    const proxy = await proxyServer({ mode: 'deny' });
+    try {
+      const client = new WebSocket(`ws://127.0.0.1:${target.port}`, {
+        agent: createWebSocketAgent(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!, false),
+      });
+      const outcome = await new Promise<string>((resolve) => {
+        const timer = setTimeout(() => { resolve('timeout'); }, 5_000);
+        client.on('open', () => { clearTimeout(timer); resolve('open'); });
+        client.on('error', () => { clearTimeout(timer); resolve('error'); });
+        client.on('close', () => { clearTimeout(timer); resolve('close'); });
+      });
+      expect(outcome).not.toBe('open');
+      client.terminate();
+    } finally {
+      await proxy.close();
+      await target.close();
     }
   });
 });

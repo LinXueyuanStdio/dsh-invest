@@ -3,10 +3,10 @@
  *
  * ## 为什么不是 `https-proxy-agent`
  *
- * 这里的传输面只有「GET 一个 JSON」一种请求。一个依赖换来的是一条供应链与一个
- * 只在宿主侧生效的 `agent` 类型;而真正需要的部分(CONNECT 之后把裸 socket 交给
- * Node 的 `http` 客户端解析响应)是两个内置模块的组合。所以自己实现,并且把所有
- * 状态机交给 `node:http` —— 我们只负责「建立到目标的隧道」这一步。
+ * 这里的传输面只有「GET 一个 JSON」与「建一条 WebSocket」两种请求。一个依赖换来
+ * 的是一条供应链与一个只在宿主侧生效的 `agent` 类型;而真正需要的部分(CONNECT
+ * 之后把裸 socket 交给 Node 的 `http` 客户端/`ws`)是两个内置模块的组合。所以自己
+ * 实现,并且把所有状态机交给 `node:http` —— 我们只负责「建立到目标的隧道」这一步。
  *
  * ## 只支持 `http://`
  *
@@ -28,6 +28,7 @@
  */
 
 import { Agent, request as httpRequest } from 'node:http';
+import { Agent as HttpsAgent } from 'node:https';
 import { isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import type { FetchImpl, FetchJsonInit } from './index.ts';
@@ -196,6 +197,62 @@ export interface ProxyResponse {
   readonly status: number;
   text(): Promise<string>;
   json(): Promise<unknown>;
+}
+
+/**
+ * 造一个经 HTTP 代理建 WebSocket 连接的 agent。
+ *
+ * `ws` 把 `agent` 原样交给 `http.request` / `https.request`,所以只要把
+ * `createConnection` 换成「先 CONNECT 隧道、再(必要时代理侧 TLS)」,WebSocket
+ * 就走与行情 HTTP **同一条**代理规则(含 `Proxy-Authorization`),不需要第二个
+ * 代理配置、也不需要 `https-proxy-agent`。
+ *
+ * 回调式而不是返回 socket:CONNECT 与 TLS 都是异步的,而 Node 的 Agent 允许
+ * `createConnection(options, callback)` 这种写法;返回一个还没连通的 socket 会
+ * 让 `ws` 在错误的时机发握手。
+ * @param proxy - 已解析的代理。
+ * @param secure - 目标是 `wss:`(需要再叠一层 TLS)。
+ * @returns 给 `ws` 的 `agent` 选项。
+ */
+export function createWebSocketAgent(proxy: ProxyEndpoint, secure: boolean): Agent {
+  const agent = secure ? new HttpsAgent({ keepAlive: false }) : new Agent({ keepAlive: false });
+  (agent as unknown as {
+    createConnection: (
+      options: {
+        readonly host?: string;
+        readonly hostname?: string;
+        readonly port?: number | string;
+        readonly servername?: string;
+      },
+      callback: (error: Error | null, socket?: Socket) => void,
+    ) => void;
+  }).createConnection = (options, callback) => {
+    const host = options.host ?? options.hostname ?? '';
+    const port = Number(options.port ?? (secure ? 443 : 80));
+    if (host === '') {
+      callback(new Error('代理 WebSocket 缺少目标主机。'));
+      return;
+    }
+    void openTunnel(proxy, host, port).then(
+      (socket) => {
+        if (!secure) {
+          callback(null, socket);
+          return;
+        }
+        void secureSocket(socket, options.servername ?? host).then(
+          (tls) => callback(null, tls),
+          (error: unknown) => {
+            socket.destroy();
+            callback(error instanceof Error ? error : new Error(String(error)));
+          },
+        );
+      },
+      (error: unknown) => {
+        callback(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  };
+  return agent;
 }
 
 /**

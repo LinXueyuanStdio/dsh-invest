@@ -35,7 +35,7 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { WebSocketServer } from 'ws';
+import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
 import { createBroker } from './host/actions/broker.ts';
 import { createActionRegistry } from './host/actions/registry.ts';
@@ -63,7 +63,10 @@ import { registerInvestSkill } from './host/skill.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
-import { createPricePoller } from './host/trading/price-poller.ts';
+import { createMarketWatch } from './host/trading/market-watch.ts';
+import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
+import type { LiveSocket } from './host/feed/live.ts';
+import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
@@ -85,7 +88,7 @@ import { createWatchlistStore } from './host/watchlist/store.ts';
 import type { SettingsStore } from './host/settings/store.ts';
 import type { UpdateCheckResult } from './shared/about.ts';
 import { BUILD_STAMP, PLUGIN_VERSION } from './shared/about.ts';
-import { isHttpUrl, providerProxyOf, type InvestSettings, type ProxySettings } from './shared/settings.ts';
+import { hostProviderOf, isHttpUrl, providerProxyOf, type InvestSettings, type ProxySettings } from './shared/settings.ts';
 import { testProxyConnection } from './host/feed/egress.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import {
@@ -1582,7 +1585,29 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   let settingsRuntime: InvestRuntime | undefined;
   /** workspace 根 → 停止函数。插件卸载时统一停表。 */
-  const pricePollerStops = new Map<string, () => void>();
+  const marketWatchStops = new Map<string, () => void>();
+  /** 没有 Pine 引擎只该说一次:每次 tick 都警告一遍会把日志刷满。 */
+  let warnedNoPine = false;
+  /** 代理地址不可用时也只说一次:WebSocket 会退回直连。 */
+  let warnedBadWsProxy = false;
+  /**
+   * WebSocket 与行情 HTTP 走**同一份**代理规则(含 per-provider 的 custom 代理)。
+   * 只支持 `http://` 的 CONNECT 隧道,与 feed 的声明一致;地址不可用时回退直连并告警。
+   */
+  const openLiveSocket = (url: string, proxy: ProxySettings): LiveSocket => {
+    if (!proxy.enabled) return new WsWebSocket(url) as unknown as LiveSocket;
+    const endpoint = parseProxyUrl(proxy.url);
+    if (endpoint === undefined) {
+      if (!warnedBadWsProxy) {
+        warnedBadWsProxy = true;
+        console.warn(`[dsh-invest] 代理地址不可用(只支持 http://),WebSocket 已回退直连:${proxy.url}`);
+      }
+      return new WsWebSocket(url) as unknown as LiveSocket;
+    }
+    return new WsWebSocket(url, {
+      agent: createWebSocketAgent(endpoint, url.startsWith('wss:')),
+    }) as unknown as LiveSocket;
+  };
 
   /** `direct:binance` → `binance`；空串表示没有可用的行情源。 */
   const venueOfActive = (activeProvider: string): string | undefined => {
@@ -1605,10 +1630,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。
       const created = runtime;
       /*
-       * 行情喂给运行中的 Run：没有它，marks 永远停在成交价，Run 详情页的权益/盈亏
-       * 就不会动。失败只警告，不影响交易本身。
+       * 盯盘：WebSocket 优先（建不起来时由 feed/live 自己回退到 HTTP 轮询），把价格
+       * 喂给运行时；每根新收盘的 K 线再跑一次策略的 Pine 信号脚本，状态切换时叫醒
+       * agent。引擎来自子插件注册的 `investEngines` —— 没装 Pine 插件时只剩喂价。
        */
-      const poller = createPricePoller({
+      const watch = createMarketWatch({
         runs: () => created.listRuns(),
         positionsOf: (accountId) => created.accountPositions(accountId),
         venue: async () => {
@@ -1625,9 +1651,30 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           return result.bars;
         },
         observe: (input) => created.observePrice(input),
+        connect: async (url, query) => {
+          const settings = settingsRuntime;
+          if (settings === undefined) return new WsWebSocket(url) as unknown as LiveSocket;
+          const current = await settings.read({ cwd: root });
+          const provider = hostProviderOf(current, query.venue);
+          return openLiveSocket(url, provider === undefined ? current.proxy : providerProxyOf(current, provider));
+        },
+        signalScript: (strategyId) => created.readSignalScript(strategyId),
+        runScript: async (script, bars, plot) => {
+          const engine = hostEngines.get('pine');
+          if (engine === undefined) {
+            if (!warnedNoPine) {
+              warnedNoPine = true;
+              console.warn('[dsh-invest] 没有注册 pine 引擎，策略信号脚本不会执行（安装 dsh-invest-pine 后重试）。');
+            }
+            return undefined;
+          }
+          const output = await engine.run(script, bars);
+          return selectSignalPlot(output, plot)?.values;
+        },
+        emit: (signal) => created.emitSignal(signal),
         warn: (message) => console.warn(`[dsh-invest] ${message}`),
       });
-      pricePollerStops.set(path, poller.start());
+      marketWatchStops.set(path, watch.start());
     }
     return runtime;
   };
@@ -1988,10 +2035,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   // 租约最后释放(清理循环倒序,所以 unshift 让它最后一个跑):先撤路由/工具,
   // 再断开客户端并结算在途请求。
   disposers.unshift(() => channelLease.release());
-  // 轮询是 apply 里唯一自己跑起来的计时器:跟着同一份清理链停表,别让它卸下后还打上游。
+  // 盯盘是 apply 里唯一自己跑起来的计时器:跟着同一份清理链停表,别让它卸下后还打上游。
   disposers.push(() => {
-    for (const stop of pricePollerStops.values()) stop();
-    pricePollerStops.clear();
+    for (const stop of marketWatchStops.values()) stop();
+    marketWatchStops.clear();
   });
   ctx.effect(() => () => {
     for (const dispose of disposers.reverse()) {

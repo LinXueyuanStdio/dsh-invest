@@ -14,7 +14,7 @@
 
 import type { Strategy, StrategyFileEntry, StrategyFiles } from '../../shared/trading/index.ts';
 import type { FileStore } from './file-store.ts';
-import { strategyDirectory, strategyPath } from './strategy-document.ts';
+import { strategyDirectory } from './strategy-document.ts';
 
 /** 文件不存在是「这一项没有」,不是读取失败。 */
 function missing(error: unknown): boolean {
@@ -22,7 +22,8 @@ function missing(error: unknown): boolean {
 }
 
 /**
- * 列一个策略目录:先 `runs/`,后 `strategy.md`（与详情页的阅读顺序一致）。
+ * 列一个策略目录:先 `runs/`,后 `strategy.md`、`signal.pine` 与 `signal.json`
+ * （与详情页的阅读顺序一致）。
  *
  * 目录行的 `updatedAt` 取它下面各 Run 目录 mtime 的最大值 —— 那是「这个目录最后
  * 什么时候被改过」;一个 Run 目录在两次 stat 之间被删掉只跳过它。
@@ -51,11 +52,13 @@ export async function listStrategyFiles(store: FileStore, strategy: Strategy): P
   }
   files.push({ name: 'runs/', kind: 'directory', size: 0, entries: runs.length, updatedAt: runsUpdatedAt });
 
-  try {
-    const meta = await store.stat(strategyPath(strategy));
-    files.push({ name: 'strategy.md', kind: 'file', size: meta.size, updatedAt: meta.mtimeMs });
-  } catch (error) {
-    if (!missing(error)) throw error;
+  for (const name of ['strategy.md', 'signal.pine', 'signal.json']) {
+    try {
+      const meta = await store.stat(`${directory}/${name}`);
+      files.push({ name, kind: 'file', size: meta.size, updatedAt: meta.mtimeMs });
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
   }
 
   return { path: directory, files };

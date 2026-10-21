@@ -189,6 +189,35 @@ invest_action { "name": "strategy.create",
   - 规则缺失时 \`run.start\` 返回 \`risk-rule-missing\`；只有人明确同意后才能带
     \`riskRuleId: "human-approval"\` 降级启动，不要自己决定。
 
+## 5b. 可选：写一段 Pine，让策略自己产生信号
+
+用户想「数据到了就叫我」而不是你每次亲自读原始行情时，把处理逻辑写成 Pine 交给宿主：
+
+\`\`\`
+invest_action { "name": "strategy.signal.set",
+  "args": {
+    "strategyId": "strat_…",
+    "timeframe": "1",
+    "script": "plot(close > ta.sma(close, 20) ? 1 : -1, title=\"signal\")"
+  } }
+\`\`\`
+
+宿主会按 \`timeframe\`（缺省 1 分钟）订阅行情（**WebSocket 优先，建不起来才回退 HTTP
+轮询**），每根**收盘**的 K 线跑一次脚本，读 \`plot\` 指定标题的那条线（缺省 \`signal\`）：
+
+- \`> 0\` 多头、\`< 0\` 空头、\`0\` 平；
+- **只在状态切换时**产生一条 \`bar.close\` 信号（一直持多不会每分钟叫你一次）；
+- 信号进准入门后以 \`[dsh-invest signal]\` 消息到达你，里面带 runId 与摘要。
+
+约定：
+
+- 只用 \`plot\` 输出数值线；\`plotshape\` / \`alert\` 宿主读不到。
+- 脚本需要 warmup，宿主会先补一段历史；补历史里的切换**不会**补发给你。
+- \`strategy.signal.get\` 读回，\`strategy.signal.remove\` 摘掉。改脚本不用重建策略或 Run。
+- 没装 Pine 引擎（\`dsh-invest-pine\`）时脚本不执行，但喂价与其它动作照常；日志里会说明。
+
+写不出来就别硬写：\`strategy.md\` 仍是交易依据，信号脚本只是可选的自动化。
+
 ## 6. 数据源（只在真的取不到行情时）
 
 判据：\`settings.get\` 里 \`activeProvider\` 为空，或当前启用的源里没有它 → 需要配。
