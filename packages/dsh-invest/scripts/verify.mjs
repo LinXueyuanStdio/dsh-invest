@@ -334,6 +334,7 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
   host.apply(ctx, host.Config({ showArtifacts: 'hide', density: 'compact' }));
   check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
   check(requested.includes('investEngines'), 'apply 用 ctx.provide 提供 investEngines 服务');
+  check(requested.includes('investExchanges'), 'apply 用 ctx.provide 提供 investExchanges 服务');
   check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
   check(requested.includes('tools'), 'apply 也注入了 tools(agent 工具是可选接缝)');
   check(registered.length === 1, 'apply 注册了 1 条路由', String(registered.length));
@@ -792,7 +793,10 @@ for (const [index, type] of tabTypes.entries()) {
   } catch (error) {
     iconEl = error;
   }
-  check(iconEl?.type === 'svg', `第 ${index + 1} 个 tab 的 guide 图标返回 svg 元素`, String(iconEl?.type ?? iconEl));
+  // 图标来自 lucide-react,产物里是组件而不是内联 svg;组件类型是对象/函数。
+  const isComponent = typeof iconEl?.type === 'object' || typeof iconEl?.type === 'function';
+  check(isComponent, `第 ${index + 1} 个 tab 的 guide 图标返回图标组件`, String(iconEl?.type ?? iconEl));
+  check(iconEl?.props?.size === 16, `第 ${index + 1} 个 tab 的 guide 图标默认 16px`, String(iconEl?.props?.size));
 }
 
 // 正文席位 + 标题席位:两个 tab 共用席位名,按 key 分开。

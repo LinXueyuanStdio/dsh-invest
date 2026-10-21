@@ -18,6 +18,7 @@
  */
 
 import { createElement, type ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test, vi } from 'vitest';
 import { apply, inject, name } from '../../src/client/index.ts';
 import { getShell } from '../../src/client/shell.ts';
@@ -170,9 +171,10 @@ describe('服务到达时序', () => {
     ctx.provide('sidebarRightTabs', tabs);
     const icon = tabs.types[0]?.guide?.[0]?.icon as ((props: { size?: number }) => ReactElement) | undefined;
     const element = icon?.({ size: 16 });
-    expect(element?.type).toBe('svg');
+    // 图标来自 lucide-react(第三方),但必须真的渲染成 svg,不能是一个空占位。
+    expect(renderToStaticMarkup(element!)).toContain('<svg');
     // 不给 size 时也有默认值(宿主不保证传)。
-    expect(icon?.({})?.props?.width).toBe(16);
+    expect(icon?.({})?.props?.size).toBe(16);
   });
 
   test('sidebarRightTabs 形状不符时跳过注册,不抛错', () => {
@@ -659,7 +661,8 @@ describe('投资策略 tab', () => {
     expect(strategy?.guide?.[0]?.description?.()).toBe(DICT_EN['sidebar.guideStrategyDescription']);
     // 图标不给 size 时也有默认值(宿主不保证传)。
     const icon = strategy?.guide?.[0]?.icon as ((props: { size?: number }) => ReactElement) | undefined;
-    expect(icon?.({})?.props?.width).toBe(16);
+    expect(renderToStaticMarkup(icon!({}))).toContain('<svg');
+    expect(icon?.({})?.props?.size).toBe(16);
     // 两个 tab 的 key 不能撞:席位按 id 查,撞了就是一个 tab 画两次。
     expect(new Set(tabs.types.map((one) => one.id)).size).toBe(2);
   });

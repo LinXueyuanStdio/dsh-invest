@@ -33,6 +33,7 @@
  */
 
 import { createElement, type ReactElement } from 'react';
+import { TrendingUp, Wallet } from 'lucide-react';
 import { BUILD_STAMP } from '../shared/about.ts';
 import type { LocaleId } from '../shared/locale.ts';
 import { ChartTabsPage } from './components/chart-tabs-page.tsx';
@@ -309,7 +310,7 @@ export function apply(ctx: ClientCtx): void {
         titleKey: 'tab.invest',
         descriptionKey: 'sidebar.guideDescription',
         order: 60,
-        icon: (props) => investIcon(props?.size ?? 16),
+        icon: (props) => createElement(TrendingUp, { size: props?.size ?? 16, 'aria-hidden': true }),
       }),
       /*
        * 交易工作区**自己的** tab:图表页右上角那个按钮打开它,而不是把当前 tab 的
@@ -320,7 +321,7 @@ export function apply(ctx: ClientCtx): void {
         titleKey: 'tab.strategy',
         descriptionKey: 'sidebar.guideStrategyDescription',
         order: 61,
-        icon: (props) => walletIcon(props?.size ?? 16),
+        icon: (props) => createElement(Wallet, { size: props?.size ?? 16, 'aria-hidden': true }),
         page: TradingWorkspacePage,
       }),
     ];
@@ -349,67 +350,4 @@ function InvestTabTitle(localeSource: LocaleSource, titleKey: string, icon: Reac
   translateWith(localeSource, NAMESPACE, titleKey));
 }
 
-/**
- * 投资图标(上升折线 + 基点),行内 SVG。
- *
- * 刻意**不**依赖宿主的图标包:`@deepseek-ai/*` 是同类外部依赖,为了一个 16px 的
- * 图标去建立一条 external 依赖(以及它在模块图里的顺序约束)不划算。
- * @param size - 边长(像素)。
- * @returns SVG 元素。
- */
-function investIcon(size: number): ReactElement {
-  return createElement('svg', {
-    width: size,
-    height: size,
-    viewBox: '0 0 16 16',
-    fill: 'none',
-    'aria-hidden': 'true',
-    style: { flex: 'none' },
-  },
-  createElement('path', {
-    d: 'M1.5 12.5 5 8.5l2.5 2.5L14.5 4',
-    stroke: 'currentColor',
-    strokeWidth: 1.5,
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-  }),
-  createElement('path', {
-    d: 'M10.5 4h4v4',
-    stroke: 'currentColor',
-    strokeWidth: 1.5,
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-  }));
-}
 
-/**
- * 钱夹图标(投资策略 tab 用),行内 SVG。
- *
- * 与图表页右上角那个按钮的 lucide `Wallet` 同形,于是「按钮 → 新 tab」在视觉上
- * 是同一件东西。
- * @param size - 边长(像素)。
- * @returns SVG 元素。
- */
-function walletIcon(size: number): ReactElement {
-  return createElement('svg', {
-    width: size,
-    height: size,
-    viewBox: '0 0 16 16',
-    fill: 'none',
-    'aria-hidden': 'true',
-    style: { flex: 'none' },
-  },
-  createElement('rect', {
-    x: 1.5,
-    y: 3.5,
-    width: 13,
-    height: 9,
-    rx: 1.5,
-    stroke: 'currentColor',
-    strokeWidth: 1.5,
-  }),
-  createElement('path', {
-    d: 'M10 7h4v2h-4z',
-    fill: 'currentColor',
-  }));
-}
