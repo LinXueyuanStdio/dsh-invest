@@ -220,9 +220,9 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
       },
     });
 
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-header')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
     expect(fake.created).toHaveLength(0);
@@ -239,7 +239,7 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
 
   it('文档来源:default 提"默认",backup 提"已用备份"', async () => {
     mountServer({ source: 'default' });
-    const first = mount(createElement(ChartPage, { t }));
+    const first = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(first.text()).toContain(DICT_ZH['chart.document.default']);
     first.unmount();
@@ -248,7 +248,7 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
 
   it('数据源失败 → 第一行给引导与设置/刷新,不再有「重试」', async () => {
     mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
@@ -265,7 +265,7 @@ describe('apply_script', () => {
     fake.bars = BARS;
     const server = mountServer();
     registerPine(server.shell, async () => ({ plots: [{ title: 'EMA', values: [1, 2] }] }));
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     const before = server.revision;
@@ -284,7 +284,7 @@ describe('apply_script', () => {
     fake.bars = BARS;
     const server = mountServer();
     registerPine(server.shell, async () => { throw new Error('第 3 行:未声明变量'); });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     const error = await server.shell.actions.get('chart.apply_script')
@@ -301,7 +301,7 @@ describe('画线:防抖落盘', () => {
   it('200 次拖动只提交一次,提交的是最后一次', async () => {
     vi.useFakeTimers();
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     let last: Parameters<ReturnType<typeof lastController>['emitDrawings']>[0] = [];
@@ -321,7 +321,7 @@ describe('画线:防抖落盘', () => {
   it('卸载时先 flush 再 stop/destroy(最多 1 秒的编辑不丢)', async () => {
     vi.useFakeTimers();
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     const created = controller();
@@ -343,7 +343,7 @@ describe('画线:防抖落盘', () => {
   it('提交失败只上报(状态行给出说明),不炸掉页面', async () => {
     vi.useFakeTimers();
     mountServer({ failCommit: true });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
@@ -365,7 +365,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
      * 提交前重读成功,然后把整块画线写进一份从没读到的文档 —— 静默覆盖。
      */
     const server = mountServer({ failFirstRead: true });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
@@ -382,7 +382,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const server = mountServer({ failReadsAfter: 0 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
@@ -399,7 +399,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
   it('成功读到的默认文档仍然保存(守卫不能过宽)', async () => {
     vi.useFakeTimers();
     const server = mountServer({ source: 'default' });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.text()).not.toContain(DICT_ZH['chart.notice.drawingsDisabled']);
 
@@ -417,7 +417,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
 describe('刷新恢复', () => {
   it('卸载再挂载:重新读文档,画线与指标都铺回去', async () => {
     const server = mountServer({ document: RESTORABLE });
-    const first = mount(createElement(ChartPage, { t }));
+    const first = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(server.reads).toBe(1);
     expect(controller().calls.setDrawings).toHaveLength(1);
@@ -425,7 +425,7 @@ describe('刷新恢复', () => {
     first.unmount();
     await microtasks();
 
-    const second = mount(createElement(ChartPage, { t }));
+    const second = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(server.reads).toBe(2);
     expect(fake.created).toHaveLength(2);
@@ -440,7 +440,7 @@ describe('刷新恢复', () => {
 describe('失败面:不留在永恒的转圈', () => {
   it('文档 GET 挂住 → 超时后按读失败降级,而不是永远停在加载中', async () => {
     mountServer({ hangRead: true, timeoutMs: 5 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 
     expect(view.text()).toContain(DICT_ZH['chart.document.degraded']);
@@ -454,7 +454,7 @@ describe('失败面:不留在永恒的转圈', () => {
   it('控制器初始化失败 → 数据源不可用 + 重试,并给出可读说明', async () => {
     fake.failCreate = true;
     mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
@@ -469,7 +469,7 @@ describe('失败面:不留在永恒的转圈', () => {
   it('mount 抛错:半成品控制器被拆掉,状态不可用', async () => {
     fake.failMount = true;
     mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     expect(fake.created).toHaveLength(1);
@@ -483,7 +483,7 @@ describe('失败面:不留在永恒的转圈', () => {
   it('文档里的指标恢复失败 → 只给一条告警,图还在', async () => {
     fake.failAddStudy = true;
     mountServer({ document: RESTORABLE });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain('未能恢复');
@@ -496,7 +496,7 @@ describe('失败面:不留在永恒的转圈', () => {
 describe('workspace 文档', () => {
   it('已有 workspace 时不再铺 root 单图;active cell 回调更新第一行', async () => {
     mountServer({ document: { ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } } });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(controller().options['drawings']).toBeUndefined();
     expect(controller().options['studies']).toBeUndefined();
@@ -504,7 +504,6 @@ describe('workspace 文档', () => {
       (controller().options['onActiveCellChange'] as (symbol: string, timeframe: string) => void)('COINBASE.HOST:BTC-USD', '60');
       for (let index = 0; index < 10; index += 1) await Promise.resolve();
     });
-    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
     view.unmount();
     await microtasks();
   });
@@ -512,7 +511,7 @@ describe('workspace 文档', () => {
   it('首次写 workspace 成功:状态提交后 root 同步停止', async () => {
     fake.workspaceState = { layout: '1' };
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(server.commits.some((commit) => commit.patch['workspace'] !== undefined)).toBe(true);
     view.unmount();
@@ -522,7 +521,7 @@ describe('workspace 文档', () => {
   it('首次写 workspace 失败:第一行提示,不假装已保存', async () => {
     fake.workspaceState = { layout: '1' };
     mountServer({ failCommit: true });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.text()).toContain(DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''));
     view.unmount();
@@ -531,7 +530,7 @@ describe('workspace 文档', () => {
 
   it('storage get/set 的失败路径被收口', async () => {
     const server = mountServer({ document: { ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } } });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const storage = controller().options['workspaceStorage'] as {
       get(): Promise<string | null>;
@@ -550,7 +549,7 @@ describe('workspace 文档', () => {
 
   it('storage.get 读失败时返回 null,不把页面卡在错误上', async () => {
     const server = mountServer({ document: { ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } } });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const storage = controller().options['workspaceStorage'] as { get(): Promise<string | null> };
     server.failCommits = false;
@@ -564,7 +563,7 @@ describe('workspace 文档', () => {
 describe('扩展桥', () => {
   it('read/update/saveReplayInterval/locale 都接到 chart.json 与 settings', async () => {
     const server = mountServer({ document: { ...DEFAULT_CHART_DOCUMENT, extensions: {} } });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const bridge = currentVelaExtensionsBridge()!;
     expect(await bridge.read()).toMatchObject({ extensions: {} });
@@ -583,7 +582,7 @@ describe('扩展桥', () => {
 describe('指标与图表类型也写回文档', () => {
   it('Vela 指标事件 → studies 整份提交', async () => {
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     controller().emitStudies([
@@ -599,7 +598,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('指标写回时读失败:第一行给出可读告警,图不消失', async () => {
     mountServer({ failReadsAfter: 1 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(async () => {
@@ -616,7 +615,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('视窗变化防抖后写回 view', async () => {
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(async () => {
@@ -630,7 +629,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('视窗写回时读失败:第一行给出可读告警', async () => {
     mountServer({ failReadsAfter: 1 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(async () => {
@@ -644,7 +643,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('视窗提交失败:第一行给出可读告警', async () => {
     mountServer({ failCommit: true });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(async () => {
@@ -658,7 +657,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('外观配置提交失败:第一行给出可读告警', async () => {
     mountServer({ failCommit: true });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(async () => {
@@ -672,7 +671,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('外观配置变化防抖后写回 config', async () => {
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(async () => {
@@ -688,7 +687,7 @@ describe('指标与图表类型也写回文档', () => {
     mountServer({
       document: { ...DEFAULT_CHART_DOCUMENT, view: { from: 100, to: 100 } },
     });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(controller().options['visibleRange']).toBeUndefined();
     view.unmount();
@@ -703,7 +702,7 @@ describe('指标与图表类型也写回文档', () => {
         config: { grid: false },
       },
     });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(controller().options['visibleRange']).toEqual({ from: 1_700_000_000_000, to: 1_700_000_000_000 + 20 * 3_600_000 });
     expect(controller().options['config']).toEqual({ grid: false });
@@ -713,7 +712,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('外观配置写回时读失败:第一行给出可读告警', async () => {
     mountServer({ failReadsAfter: 1 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(async () => {
@@ -727,7 +726,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('图表类型写回时读失败:第一行给出可读告警', async () => {
     mountServer({ failReadsAfter: 1 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(async () => {
@@ -741,7 +740,7 @@ describe('指标与图表类型也写回文档', () => {
 
   it('Vela 图表类型事件 → priceStyle 提交', async () => {
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     controller().emitPriceStyle('line');
@@ -756,7 +755,7 @@ describe('卸载有上限:挂住的提交不能钉住 Vela', () => {
   it('提交永不结算时,1 秒后仍然 stop + destroy', async () => {
     vi.useFakeTimers();
     mountServer({ hangCommit: true });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
@@ -772,7 +771,7 @@ describe('卸载有上限:挂住的提交不能钉住 Vela', () => {
 describe('顶栏换市场要落盘', () => {
   it('market:changed → 提交 {symbol, timeframe};文档已经是新值时不重复提交', async () => {
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
@@ -797,7 +796,7 @@ describe('顶栏换市场要落盘', () => {
      * 就会把默认的 `BINANCE:BTCUSDT` 写成文档内容。
      */
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitMarketChange('BINANCE:BTCUSDT', '60'); });
@@ -811,7 +810,7 @@ describe('顶栏换市场要落盘', () => {
 
   it('降级启动(第一次读失败)+ 合成事件 → 不把默认市场写回文档', async () => {
     const server = mountServer({ failReadsAfter: 0 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.text()).toContain(DICT_ZH['chart.document.degraded']);
 
@@ -828,7 +827,7 @@ describe('顶栏换市场要落盘', () => {
   it('保存前的重读失败也只告警(不冒未处理拒绝)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     mountServer({ failReadsAfter: 1 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
@@ -843,7 +842,7 @@ describe('顶栏换市场要落盘', () => {
   it('保存失败只告警(画布已经是新市场,下一次读取会纠正文档)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const server = mountServer({ failCommit: true });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
@@ -858,7 +857,7 @@ describe('顶栏换市场要落盘', () => {
 
   it('动作已经提交过市场 → 工具栏事件不再重复提交(读到的文档已是新值)', async () => {
     const server = mountServer();
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     /*
@@ -879,7 +878,7 @@ describe('顶栏换市场要落盘', () => {
 
   it('提交撞车 → 重读重提一次,文档最终是新市场(只接受一次提交)', async () => {
     const server = mountServer({ staleCommits: 1 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
@@ -898,7 +897,7 @@ describe('顶栏换市场要落盘', () => {
   it('两次都撞车 → 不再无限重试,给出翻译后的告警', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const server = mountServer({ staleCommits: 2 });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
@@ -926,7 +925,7 @@ describe('告警的生命周期', () => {
   it('一次成功装载之后,上一条"没保存"的告警被清掉', async () => {
     vi.useFakeTimers();
     mountServer({ failCommit: true });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
@@ -944,7 +943,7 @@ describe('告警的生命周期', () => {
   it('窄屏也会换行显示告警(CSS 不再隐藏它)', async () => {
     // 行为判据在 styles.spec.ts;这里只钉住"页面确实把这行文字放在 DOM 里"。
     mountServer({ source: 'default' });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const note = view.query('.dsh-invest-chart-guide');
     expect(note?.textContent).toBe(DICT_ZH['chart.document.default']);

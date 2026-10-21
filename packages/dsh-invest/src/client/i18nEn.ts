@@ -111,7 +111,6 @@ export const DICT_EN = {
   'layout.sync.timeframe': 'Interval',
   'layout.sync.crosshair': 'Crosshair',
   'layout.sync.style': 'Style',
-  'chart.toolbar.provider': 'Source {provider}',
   'chart.replay.label': 'Market replay',
   'chart.replay.start': 'Replay',
   'chart.replay.step': 'Step',

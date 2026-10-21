@@ -24,7 +24,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { ChevronDown, FolderOpen, LayoutGrid, Settings as SettingsIcon, Wallet } from 'lucide-react';
+import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
@@ -33,6 +33,7 @@ import {
   configureVelaExtensions,
   configureVelaReplay,
   currentVelaExtensionsBridge,
+  OPEN_CHART_SETTINGS_EVENT,
   OPEN_LAYOUT_EVENT,
   OPEN_TRADING_SETTINGS_EVENT,
   type DshInvestExtensions,
@@ -57,11 +58,8 @@ import { LayoutDialog } from './layout-dialog.tsx';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
 export interface ChartPageProps {
-  /**
-   * 要画哪张图。不给时走过渡期的 `/chart`（= 当前那张图）；
-   * 标签页宿主永远给。
-   */
-  readonly slug?: string;
+  /** 要画哪张图。 */
+  readonly slug: string;
   /** 界面装饰词的翻译函数。 */
   readonly t?: Translate;
   /** DSH 当前语言;Vela 贡献面(自选/订单/日记)用它,不读 navigator。 */
@@ -222,23 +220,6 @@ function pluginVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
   return [...new Set(sources.flatMap((source) => (source.venue === undefined ? [] : [source.venue.id])))];
 }
 
-/**
- * 第一行左侧的当前数据源文案。
- *
- * 设置读到之前按文档里的标的回答(而不是假装 `BINANCE.HOST`):一个直连的文档
- * 说成宿主源,会让「为什么没走缓存」变成一个无解的问题。
- * @param settings - 已读到的设置(可能还没到)。
- * @param symbol - 文档里的标的。
- * @returns provider 的展示名。
- */
-function providerHintOf(settings: InvestSettings | undefined, symbol: string): string {
-  // 第一行是**当前图**的数据源,不是设置里「上次保存的当前源」。两者在刚打开
-  // 一份已有文档时可能不同(文档是 HYPERLIQUID.HOST,设置还是出厂 BINANCE);
-  // 把图说成 BINANCE 会让「为什么没有 asOf」变成一个无解的问题。
-  const provider = providerOf(symbol).toUpperCase();
-  if (provider !== '') return provider;
-  return (settings?.activeProvider ?? DEFAULT_SETTINGS.activeProvider).toUpperCase() + '.HOST';
-}
 
 /**
  * 把注册表里带 Vela 适配器的引擎收成工厂表。
@@ -449,9 +430,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      */
     const actions = shell.actions;
     const engines = shell.engines;
-    const documents = props.slug === undefined
-      ? shell.documents
-      : shell.documentsFor(props.slug);
+    const documents = shell.documentsFor(props.slug);
 
     /** Vela 的 workspace 状态写入 chart.json.workspace;CAS 与 root 摘要共用文档客户端。 */
     async function writeWorkspace(state: unknown): Promise<void> {
@@ -922,7 +901,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     };
   }, []);
 
-  const hintProvider = providerHintOf(settings, documentState.symbol);
   /*
    * 第一行同时是状态行。这里刻意不显示「直连 / 宿主缓存」这种实现细节:
    * 用户只需要知道当前是哪个数据源、现在能不能用、下一步该做什么。
@@ -1023,28 +1001,42 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   }, []);
 
   useEffect(() => {
-    const open = (): void => {
+    const openTrading = (): void => {
       setSettingsTab('trading');
       setDialogOpen(true);
     };
-    window.addEventListener(OPEN_TRADING_SETTINGS_EVENT, open);
-    return () => { window.removeEventListener(OPEN_TRADING_SETTINGS_EVENT, open); };
+    const openGeneral = (): void => {
+      setSettingsTab('general');
+      setDialogOpen(true);
+    };
+    window.addEventListener(OPEN_TRADING_SETTINGS_EVENT, openTrading);
+    window.addEventListener(OPEN_CHART_SETTINGS_EVENT, openGeneral);
+    return () => {
+      window.removeEventListener(OPEN_TRADING_SETTINGS_EVENT, openTrading);
+      window.removeEventListener(OPEN_CHART_SETTINGS_EVENT, openGeneral);
+    };
   }, []);
+
+  /*
+   * 数据源信息不再占一行：它已经体现在图表自身（Vela 的 symbol 行）。
+   * 状态行只在**有话说**的时候出现（加载中/不可用/告警/引导），没有就不占高度。
+   */
+  const hasStatus = stateText !== undefined
+    || guide !== undefined
+    || (note !== undefined && note !== guide)
+    || drawingsDisabled
+    || marketFailed
+    || actionable;
 
   const compact = settings?.general.compact === true;
 
   return (
     <div className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`} ref={rootRef}>
 
-      <div className="dsh-invest-chart-header">
-        <div className="dsh-invest-chart-header-info">
-          <span className="dsh-invest-chart-provider">
-            {t('chart.toolbar.provider', { provider: hintProvider })}
-          </span>
+      {hasStatus ? (
+        <div className="dsh-invest-chart-status">
           {stateText === undefined ? null : (
-            <span className="dsh-invest-chart-state" data-state={status.kind}>
-              {stateText}
-            </span>
+            <span className="dsh-invest-chart-state" data-state={status.kind}>{stateText}</span>
           )}
           {guide === undefined ? null : <span className="dsh-invest-chart-guide">{guide}</span>}
           {note === undefined || note === guide ? null : (
@@ -1071,27 +1063,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             </div>
           ) : null}
         </div>
-        <button
-          type="button"
-          className="dsh-invest-chart-trade"
-          aria-label={t('chart.action.strategy')}
-          title={t('chart.action.strategy')}
-          /* 交易工作区在**自己的** tab 里:切本页路径会让图表页没有回去的入口。 */
-          onClick={() => { getShell()?.openTab(STRATEGY_TAB_ID); }}
-        >
-          <Wallet size={15} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-
-        <button
-          type="button"
-          className="dsh-invest-chart-settings"
-          aria-label={t('chart.toolbar.settings')}
-          title={t('chart.toolbar.settings')}
-          onClick={() => { setSettingsTab('general'); setDialogOpen(true); }}
-        >
-          <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-      </div>
+      ) : null}
       {layoutOpen ? (
         <LayoutDialog
           t={t}

@@ -9,12 +9,15 @@
  * @module dsh-invest/client/components/chart-tabs-page
  */
 
+import { Settings as SettingsIcon, Wallet } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ChartsList } from '../../shared/charts.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
+import { OPEN_CHART_SETTINGS_EVENT } from '../chart/extensions.ts';
+import { STRATEGY_TAB_ID } from '../constants.ts';
 import { ChartPage } from './chart-page.tsx';
 import { ChartsTabStrip } from './charts-tab-strip.tsx';
 import { ChartsMenu } from './charts-menu.tsx';
@@ -223,16 +226,37 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
 
   return (
     <div className="dsh-invest-chart-tabs-page">
-      <ChartsTabStrip
-        t={t}
-        charts={openCharts}
-        active={active}
-        menuOpen={menuOpen}
-        onSelect={onSelect}
-        onClose={onClose}
-        onCreate={() => { void onCreate(); }}
-        onOpenMenu={() => setMenuOpen((value) => !value)}
-      />
+      <div className="dsh-invest-chart-tabs-header">
+        <ChartsTabStrip
+          t={t}
+          charts={openCharts}
+          active={active}
+          menuOpen={menuOpen}
+          onSelect={onSelect}
+          onClose={onClose}
+          onCreate={() => { void onCreate(); }}
+          onOpenMenu={() => setMenuOpen((value) => !value)}
+        />
+        <button
+          type="button"
+          className="dsh-invest-chart-trade"
+          aria-label={t('chart.action.strategy')}
+          title={t('chart.action.strategy')}
+          /* 交易工作区在**自己的** tab 里：切本页路径会让图表页没有回去的入口。 */
+          onClick={() => { getShell()?.openTab(STRATEGY_TAB_ID); }}
+        >
+          <Wallet size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="dsh-invest-chart-settings"
+          aria-label={t('chart.toolbar.settings')}
+          title={t('chart.toolbar.settings')}
+          onClick={() => { window.dispatchEvent(new CustomEvent(OPEN_CHART_SETTINGS_EVENT)); }}
+        >
+          <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      </div>
       {menuOpen ? (
         <ChartsMenu
           t={t}

@@ -574,22 +574,27 @@ const CSS = `
  *
  * 左右 12px 与画布容器对齐;顶部留 8px,避免贴着 tab 标题。
  */
-.dsh-invest-chart-header {
+.dsh-invest-chart-tabs-header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
   flex: none;
-  gap: 10px;
-  padding: 8px 10px 0;
+  gap: 4px;
+  padding: 4px 8px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
 }
 
-.dsh-invest-chart-header-info {
+.dsh-invest-chart-tabs-header .dsh-invest-chart-tabs {
+  flex: 1 1 auto;
+  border-bottom: 0;
+}
+
+.dsh-invest-chart-status {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  flex: 1;
-  min-width: 0;
+  flex: none;
   gap: 4px 8px;
+  padding: 6px 10px 0;
 }
 
 .dsh-invest-chart-provider {
@@ -3327,9 +3332,9 @@ const CSS = `
 }
 
 @container dsh-invest-chart (max-width: 420px) {
-  .dsh-invest-chart-header {
-    gap: 6px;
-    padding: 6px 8px 0;
+  .dsh-invest-chart-tabs-header {
+    gap: 2px;
+    padding: 4px 6px 0;
   }
   .dsh-invest-chart-guide {
     font-size: 10.5px;
@@ -8096,8 +8101,7 @@ const CSS = `
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 6px 8px 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  padding: 2px 0 0;
   overflow-x: auto;
   scrollbar-width: none;
 }

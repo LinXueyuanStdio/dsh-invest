@@ -21,19 +21,11 @@ export interface ChartSummary {
   broken?: string;
 }
 
-/** 一次迁移的结果。 */
-export interface Migration {
-  slug: string;
-  from: string;
-}
-
 /** 一次列表的结果。 */
 export interface ChartsList {
   charts: ChartSummary[];
   open: string[];
   active: string | null;
-  /** 本次（且仅本次）取用触发了旧文件迁移。 */
-  migrated?: Migration;
 }
 
 /** 标签页状态：开着哪些、当前是哪个。 */

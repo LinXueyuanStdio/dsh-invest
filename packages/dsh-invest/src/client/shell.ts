@@ -117,11 +117,6 @@ export interface Shell {
   readonly actions: ActionRegistry;
   /** 客户端引擎注册表。 */
   readonly engines: EngineRegistry;
-  /**
-   * 过渡期：当前那张图的文档客户端（= `/chart`）。
-   * @deprecated 新代码用 {@link Shell.documentsFor}。
-   */
-  readonly documents: DocumentsClient;
   /** 某张图的文档客户端（同一 slug 只有一个实例）。 */
   documentsFor(slug: string): DocumentsClient;
   /** 图库客户端（列表/建图/改名/删除/当前 tab）。 */
@@ -246,14 +241,11 @@ function createDocumentsClient(options: {
   readonly epoch: number;
   readonly timeoutMs: number;
   readonly isReadonly: () => boolean;
-  /** 给了 slug 就打 `/charts/{slug}`；没给走过渡期的 `/chart`（= 当前那张图）。 */
-  readonly slug?: string;
+  readonly slug: string;
 }): DocumentsClient {
   const doFetch: FetchLike = options.fetchImpl
     ?? ((input, init) => globalThis.fetch(input, init));
-  const url = options.slug === undefined
-    ? '/dsh-invest/chart'
-    : `/dsh-invest/charts/${encodeURIComponent(options.slug)}`;
+  const url = `/dsh-invest/charts/${encodeURIComponent(options.slug)}`;
   return {
     async read() {
       const response = await doFetch(url, {
@@ -518,12 +510,6 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
 
   const epoch = options.epoch ?? channel.epoch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS;
-  const documents = createDocumentsClient({
-    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-    epoch,
-    timeoutMs,
-    isReadonly: () => snapshot.readonly,
-  });
   /** slug → 客户端。缓存住实例，依赖身份才不会每次渲染都变。 */
   const perSlug = new Map<string, DocumentsClient>();
   const documentsFor = (slug: string): DocumentsClient => {
@@ -556,7 +542,6 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   const shell: Shell = {
     actions,
     engines,
-    documents,
     documentsFor,
     charts: createChartsApi({
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),

@@ -107,7 +107,6 @@ export const DICT_ZH = {
   'layout.sync.timeframe': 'Interval',
   'layout.sync.crosshair': 'Crosshair',
   'layout.sync.style': 'Style',
-  'chart.toolbar.provider': '数据源 {provider}',
   'chart.replay.label': '行情回放',
   'chart.replay.start': '回放',
   'chart.replay.step': '下一步',

@@ -222,8 +222,8 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 19,
-  '404 响应里列出可用路由(含 /chart、/charts、/settings、watchlist、update-check 与行情路由)',
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 17,
+  '404 响应里列出可用路由(含 /charts、/settings、watchlist、update-check 与行情路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -232,12 +232,6 @@ check(
     && json(missing)?.error?.routes?.includes('DELETE /dsh-invest/charts/:slug')
     && json(missing)?.error?.routes?.includes('PUT /dsh-invest/charts/active'),
   '路由清单里点名 /charts 的读、建、删与 active',
-  JSON.stringify(json(missing)?.error?.routes),
-);
-check(
-  json(missing)?.error?.routes?.some((route) => route.startsWith('GET /dsh-invest/chart'))
-    && json(missing)?.error?.routes?.some((route) => route.startsWith('POST /dsh-invest/chart')),
-  '路由清单里点名 GET/POST /dsh-invest/chart（过渡期别名）',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -254,23 +248,23 @@ check(
 );
 
 /*
- * `/chart` 在**没有文档存储**时降级成 503,而不是 500 或静默 404 ——
+ * `/charts` 在**没有图库**时降级成 503,而不是 500 或静默 404 ——
  * "这个部署没接上文件存储"与"路由不存在"是两件事,界面据此决定要不要提示用户。
  */
-const chartNoStore = await callAsync(handler, { url: '/chart' });
-check(chartNoStore.statusCode === 503, 'GET /chart 无存储 → 503', String(chartNoStore.statusCode));
-check(json(chartNoStore)?.code === 'not-implemented', '无存储的 GET /chart 回 not-implemented',
-  JSON.stringify(json(chartNoStore)));
-const chartPostNoStore = await callAsync(handler, { url: '/chart', method: 'POST' });
-check(chartPostNoStore.statusCode === 503, 'POST /chart 无存储 → 503',
+const chartsNoStore = await callAsync(handler, { url: '/charts' });
+check(chartsNoStore.statusCode === 503, 'GET /charts 无存储 → 503', String(chartsNoStore.statusCode));
+check(json(chartsNoStore)?.code === 'not-implemented', '无存储的 GET /charts 回 not-implemented',
+  JSON.stringify(json(chartsNoStore)));
+const chartPostNoStore = await callAsync(handler, { url: '/charts', method: 'POST' });
+check(chartPostNoStore.statusCode === 503, 'POST /charts 无存储 → 503',
   String(chartPostNoStore.statusCode));
-const chartPut = await callAsync(handler, { url: '/chart', method: 'PUT' });
-check(chartPut.statusCode === 405, 'PUT /chart → 405', String(chartPut.statusCode));
-check(json(chartPut)?.code === 'method-not-allowed', '/chart 的 405 用扁平错误体',
+const chartPut = await callAsync(handler, { url: '/charts/main', method: 'PUT' });
+check(chartPut.statusCode === 503, 'PUT /charts/:slug 无存储 → 503', String(chartPut.statusCode));
+check(json(chartPut)?.code === 'not-implemented', '/charts 的 503 用扁平错误体',
   JSON.stringify(json(chartPut)));
-const chartRemote = await callAsync(handler, { url: '/chart', address: '10.0.0.5' });
-check(chartRemote.statusCode === 403, '非 loopback 的 GET /chart → 403', String(chartRemote.statusCode));
-check(json(chartRemote)?.code === 'forbidden', '/chart 的 403 用扁平错误体(与 200/409 同一套)',
+const chartRemote = await callAsync(handler, { url: '/charts', address: '10.0.0.5' });
+check(chartRemote.statusCode === 403, '非 loopback 的 GET /charts → 403', String(chartRemote.statusCode));
+check(json(chartRemote)?.code === 'forbidden', '/charts 的 403 用扁平错误体(与 200/409 同一套)',
   JSON.stringify(json(chartRemote)));
 
 /*
@@ -391,7 +385,7 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
 }
 
 /*
- * `/chart` 的接线:默认文档必须落在 `DSH_INVEST_WORKSPACE` 下,而且是在**第一次请求**
+ * 图库的接线:默认图必须落在 `DSH_INVEST_WORKSPACE` 下,而且是在**第一次请求**
  * 时才落盘(apply 期间不碰磁盘)。这两条一起才有意义:只测"文件建出来了"会漏掉
  * "apply 时就把目录写了",而那会让插件加载依赖工作区的可写性。
  */
@@ -424,20 +418,22 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
     }
     check(!createdEarly, 'apply 期间不碰磁盘(默认文档在第一次请求时才落盘)');
 
-    const first = await callAsync(registered[0].handler, { url: '/chart' });
-    check(first.statusCode === 200, '经 apply 的 GET /chart → 200', String(first.statusCode));
-    // 图库第一次取用会建一张默认图；create 的那次提交把它写成 revision 1。
-    check(json(first)?.revision === 1, 'GET /chart 首次回 revision 1', String(json(first)?.revision));
-    check(json(first)?.source === 'file', 'GET /chart 首次的 source 是 file(默认图已落盘)',
-      String(json(first)?.source));
+    const first = await callAsync(registered[0].handler, { url: '/charts' });
+    check(first.statusCode === 200, '经 apply 的 GET /charts → 200', String(first.statusCode));
+    const firstBody = json(first);
+    check(
+      firstBody?.charts?.length === 1 && firstBody?.active === 'binance-btcusdt-60',
+      '第一次 GET /charts 建出默认图并设为当前',
+      JSON.stringify({ charts: firstBody?.charts?.length, active: firstBody?.active }),
+    );
     const onDisk = JSON.parse(await readFile(join(workspace, '.dsh-invest', 'charts', 'binance-btcusdt-60', 'chart.json'), 'utf8'));
     check(
       onDisk?.schemaVersion === 1 && onDisk?.symbol === 'BINANCE:BTCUSDT' && onDisk?.timeframe === '60',
       '默认文档落盘(schemaVersion 1 / BTCUSDT / 60)',
       JSON.stringify({ v: onDisk?.schemaVersion, s: onDisk?.symbol, t: onDisk?.timeframe }),
     );
-    const again = await callAsync(registered[0].handler, { url: '/chart' });
-    check(json(again)?.source === 'file', '第二次 GET /chart 的 source 变成 file',
+    const again = await callAsync(registered[0].handler, { url: '/charts/binance-btcusdt-60' });
+    check(json(again)?.source === 'file', '按 slug 读到同一份文档（source=file）',
       String(json(again)?.source));
 
     // 设置走同一个会话工作区:第一次 GET 读出厂值,且**不**建 settings.json。

@@ -66,16 +66,6 @@ describe('GET /charts', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  test('有旧 chart.json 时列表带 migrated（界面据此提示一句）', async () => {
-    await mkdir(join(dir, '.dsh-invest'), { recursive: true });
-    await writeFile(join(dir, '.dsh-invest', 'chart.json'), JSON.stringify({
-      ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:ETHUSDT', timeframe: '1D',
-    }), 'utf8');
-    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: `${ROUTE_PREFIX}/charts` });
-    const body = JSON.parse(res.body) as { migrated: { slug: string; from: string }; charts: Array<{ slug: string }> };
-    expect(body.migrated).toEqual({ slug: 'binance-ethusdt-1d', from: join(dir, '.dsh-invest', 'chart.json') });
-    expect(body.charts.map((chart) => chart.slug)).toEqual(['binance-ethusdt-1d']);
-  });
 
   test('没有图库 → 503 not-implemented（不是 500：这不是坏掉，是没接上）', async () => {
     const res = await invoke(createInvestHandler(DEFAULT_PREFS) as unknown as Handler, { url: `${ROUTE_PREFIX}/charts` });
@@ -196,6 +186,17 @@ describe('POST /charts', () => {
     expect(res.statusCode).toBe(413);
     expect(JSON.parse(res.body)).toMatchObject({ code: 'payload-too-large' });
     expect((await readdir(root)).sort()).toEqual(before);
+  });
+
+  test('patch / baseRevision 形状不对 → 400（三种都试）', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    for (const body of ['[]', JSON.stringify({ patch: [], baseRevision: 1 }), JSON.stringify({ patch: {}, baseRevision: -1 })]) {
+      const res = await invoke(handlerFor(store), {
+        method: 'POST', url: `${ROUTE_PREFIX}/charts/${slug}`, chunks: [body],
+      });
+      expect(res.statusCode).toBe(400);
+    }
   });
 
   test('没有请求体 → 400', async () => {

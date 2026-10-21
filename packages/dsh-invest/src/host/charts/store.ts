@@ -27,8 +27,8 @@ import { createDocumentStore, type DocumentStore } from '../document/index.ts';
 import type { CommitResult } from '../document/store.ts';
 import { parseDocument } from '../document/shape.ts';
 import { readIndex, writeIndex, type ChartIndex } from './index-store.ts';
-import { chartsRoot, migrateLegacy, type Migration } from './migrate.ts';
 import type { ChartsList, ChartSummary } from '../../shared/charts.ts';
+import { chartsRoot } from './paths.ts';
 
 export type { ChartsList, ChartSummary } from '../../shared/charts.ts';
 import { chartDir, isValidSlug, slugify, uniqueSlug } from './slug.ts';
@@ -101,7 +101,6 @@ export function createChartsStore(options: {
   /** 按 `chart.json` 的绝对路径缓存：同一份文件的 CAS 不分裂。 */
   const documents = new Map<string, DocumentStore>();
   let ensuring: Promise<void> | undefined;
-  let pendingMigration: Migration | undefined;
 
   /** 目录下可寻址的图（点开头跳过，非法 slug 跳过）。 */
   const slugs = async (): Promise<string[]> => {
@@ -250,12 +249,7 @@ export function createChartsStore(options: {
   const ensure = (): Promise<void> => {
     if (ensuring === undefined) {
       ensuring = (async () => {
-        const migrated = await migrateLegacy({
-          root: options.root,
-          ...(options.warn === undefined ? {} : { warn: options.warn }),
-        });
-        if (migrated !== undefined) pendingMigration = migrated;
-        // 迁移之后仍然一张图都没有，才是「第一次用这个工作区」。
+        // 第一次用这个工作区：一张图都没有就建一张默认图。
         if ((await slugs()).length === 0) await createInternal();
       })();
       // 失败不要被 memo 住：磁盘临时不可用时，下一次请求应该能重试。
@@ -280,14 +274,7 @@ export function createChartsStore(options: {
           .filter((summary) => !open.includes(summary.slug))
           .sort((left, right) => right.updatedAt - left.updatedAt),
       ];
-      const migrated = pendingMigration;
-      pendingMigration = undefined;
-      return {
-        charts: ordered,
-        open,
-        active: index.active,
-        ...(migrated === undefined ? {} : { migrated }),
-      };
+      return { charts: ordered, open, active: index.active };
     },
 
     async create(input) {

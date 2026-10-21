@@ -794,7 +794,7 @@ describe('只读与接管', () => {
     const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
     await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'superseded' }); });
 
-    expect(await shell.documents.commit({ symbol: 'ETH' }, 0)).toMatchObject({
+    expect(await shell.documentsFor('main').commit({ symbol: 'ETH' }, 0)).toMatchObject({
       ok: false,
       code: 'superseded',
     });
@@ -811,7 +811,7 @@ describe('documents 客户端', () => {
         source: 'file',
       }),
     });
-    expect(await shell.documents.read()).toEqual({
+    expect(await shell.documentsFor('main').read()).toEqual({
       document: DEFAULT_CHART_DOCUMENT,
       revision: 3,
       source: 'file',
@@ -826,7 +826,7 @@ describe('documents 客户端', () => {
       source: 'file',
     }));
     const shell = mountTestShell(undefined, { fetchImpl: tracker.fetchImpl });
-    await shell.documents.read();
+    await shell.documentsFor('main').read();
     expect(tracker.calls[0]?.init?.headers).toEqual({ 'x-dsh-invest-session': 'session-a' });
   });
 
@@ -834,7 +834,7 @@ describe('documents 客户端', () => {
     const backup = mountTestShell(undefined, {
       fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 5, source: 'backup' }),
     });
-    expect(await backup.documents.read()).toEqual({
+    expect(await backup.documentsFor('main').read()).toEqual({
       document: DEFAULT_CHART_DOCUMENT,
       revision: 5,
       source: 'backup',
@@ -843,7 +843,7 @@ describe('documents 客户端', () => {
     const unknown = mountTestShell(undefined, {
       fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'mystery' }),
     });
-    expect(await unknown.documents.read()).toEqual({
+    expect(await unknown.documentsFor('main').read()).toEqual({
       document: DEFAULT_CHART_DOCUMENT,
       revision: 1,
       source: 'default',
@@ -855,7 +855,7 @@ describe('documents 客户端', () => {
       const shell = mountTestShell(undefined, {
         fetchImpl: async () => response(200, { document: DEFAULT_CHART_DOCUMENT, revision, source: 'file' }),
       });
-      await expect(shell.documents.read()).rejects.toThrow('revision');
+      await expect(shell.documentsFor('main').read()).rejects.toThrow('revision');
     }
   });
 
@@ -863,36 +863,36 @@ describe('documents 客户端', () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(503, { code: 'not-implemented', message: '没有存储' }),
     });
-    await expect(shell.documents.read()).rejects.toThrow('没有存储');
+    await expect(shell.documentsFor('main').read()).rejects.toThrow('没有存储');
   });
 
   test('read 非 2xx:也认 `{ error: { message } }` 信封', async () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(500, { error: { code: 'x', message: '坏了' } }),
     });
-    await expect(shell.documents.read()).rejects.toThrow('坏了');
+    await expect(shell.documentsFor('main').read()).rejects.toThrow('坏了');
   });
 
   test('read 响应不是 JSON / 形状不对时抛出可读错误', async () => {
     const brokenJson = mountTestShell(undefined, {
       fetchImpl: async () => ({ ok: false, status: 500, json: async () => { throw new Error('bad json'); } }),
     });
-    await expect(brokenJson.documents.read()).rejects.toThrow('HTTP 500');
+    await expect(brokenJson.documentsFor('main').read()).rejects.toThrow('HTTP 500');
 
     const noDocument = mountTestShell(undefined, {
       fetchImpl: async () => response(200, { revision: 0, source: 'file' }),
     });
-    await expect(noDocument.documents.read()).rejects.toThrow('形状');
+    await expect(noDocument.documentsFor('main').read()).rejects.toThrow('形状');
   });
 
   test('commit 带 x-dsh-invest-epoch,body 是 {patch, baseRevision}', async () => {
     const tracker = trackedFetch(async () => response(200, { revision: 4 }));
     const shell = mountTestShell(undefined, { epoch: 17, fetchImpl: tracker.fetchImpl });
 
-    expect(await shell.documents.commit({ symbol: 'ETH' }, 3)).toEqual({ ok: true, revision: 4 });
+    expect(await shell.documentsFor('main').commit({ symbol: 'ETH' }, 3)).toEqual({ ok: true, revision: 4 });
     expect(tracker.calls).toHaveLength(1);
     const [call] = tracker.calls;
-    expect(call?.input).toBe('/dsh-invest/chart');
+    expect(call?.input).toBe('/dsh-invest/charts/main');
     expect(call?.init?.method).toBe('POST');
     expect(call?.init?.headers).toEqual({
       'content-type': 'application/json',
@@ -905,7 +905,7 @@ describe('documents 客户端', () => {
     setSessionId('session-a');
     const tracker = trackedFetch(async () => response(200, { revision: 2 }));
     const shell = mountTestShell(undefined, { epoch: 9, fetchImpl: tracker.fetchImpl });
-    await shell.documents.commit({ symbol: 'ETH' }, 1);
+    await shell.documentsFor('main').commit({ symbol: 'ETH' }, 1);
     expect(tracker.calls[0]?.init?.headers).toEqual({
       'content-type': 'application/json',
       'x-dsh-invest-epoch': '9',
@@ -917,7 +917,7 @@ describe('documents 客户端', () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(409, { code: 'stale-revision', revision: 8 }),
     });
-    expect(await shell.documents.commit({}, 1)).toEqual({
+    expect(await shell.documentsFor('main').commit({}, 1)).toEqual({
       ok: false,
       code: 'stale-revision',
       revision: 8,
@@ -928,7 +928,7 @@ describe('documents 客户端', () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(409, { code: 'stale-revision' }),
     });
-    const result = await shell.documents.commit({}, 1);
+    const result = await shell.documentsFor('main').commit({}, 1);
     expect(result).toMatchObject({ ok: false, code: 'not-implemented' });
     if (result.ok) throw new Error('预期失败');
     expect(result.code).not.toBe('stale-revision');
@@ -939,7 +939,7 @@ describe('documents 客户端', () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(400, { code: 'bad-args', message: 'symbol 不能为空' }),
     });
-    expect(await shell.documents.commit({}, 1)).toEqual({
+    expect(await shell.documentsFor('main').commit({}, 1)).toEqual({
       ok: false,
       code: 'bad-args',
       message: 'symbol 不能为空',
@@ -950,7 +950,7 @@ describe('documents 客户端', () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(409, { error: { code: 'superseded', message: '已被接管' } }),
     });
-    expect(await shell.documents.commit({}, 1)).toEqual({
+    expect(await shell.documentsFor('main').commit({}, 1)).toEqual({
       ok: false,
       code: 'superseded',
       message: '已被接管',
@@ -961,7 +961,7 @@ describe('documents 客户端', () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(500, {}),
     });
-    expect(await shell.documents.commit({}, 1)).toMatchObject({
+    expect(await shell.documentsFor('main').commit({}, 1)).toMatchObject({
       ok: false,
       message: expect.stringContaining('HTTP 500'),
     });
@@ -971,7 +971,7 @@ describe('documents 客户端', () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => response(200, {}),
     });
-    expect(await shell.documents.commit({}, 1)).toMatchObject({
+    expect(await shell.documentsFor('main').commit({}, 1)).toMatchObject({
       ok: false,
       code: 'not-implemented',
     });
@@ -981,7 +981,7 @@ describe('documents 客户端', () => {
     const shell = mountTestShell(undefined, {
       fetchImpl: async () => { throw new Error('ECONNREFUSED'); },
     });
-    expect(await shell.documents.commit({}, 1)).toMatchObject({
+    expect(await shell.documentsFor('main').commit({}, 1)).toMatchObject({
       ok: false,
       code: 'timeout',
       message: expect.stringContaining('ECONNREFUSED'),
@@ -995,8 +995,8 @@ describe('documents 客户端', () => {
       return response(200, { document: DEFAULT_CHART_DOCUMENT, revision: 1, source: 'file' });
     });
     const shell = mountTestShell();
-    await shell.documents.read();
-    expect(calls).toEqual(['/dsh-invest/chart']);
+    await shell.documentsFor('main').read();
+    expect(calls).toEqual(['/dsh-invest/charts/main']);
   });
 
   test('每次读/写都带超时信号:挂住的请求会被 abort(read 拒绝、commit 按 timeout 返回)', async () => {
@@ -1013,9 +1013,9 @@ describe('documents 客户端', () => {
     });
 
     // 读超时 = 一次读失败(ChartPage 据此降级),不是永恒的 loading。
-    await expect(shell.documents.read()).rejects.toThrow();
+    await expect(shell.documentsFor('main').read()).rejects.toThrow();
     // 写超时 = 状态未知,按已有的 timeout 语义返回 —— 不冒未处理拒绝。
-    expect(await shell.documents.commit({ symbol: 'ETH' }, 1)).toMatchObject({
+    expect(await shell.documentsFor('main').commit({ symbol: 'ETH' }, 1)).toMatchObject({
       ok: false,
       code: 'timeout',
     });

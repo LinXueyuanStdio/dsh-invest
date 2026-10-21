@@ -22,11 +22,10 @@ vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vel
 
 import { ChartPage, tickerForProvider } from '../../../src/client/components/chart-page.tsx';
 import { createHostProvider } from '../../../src/client/chart/host-provider.ts';
-import { OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
+import { OPEN_CHART_SETTINGS_EVENT, OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
-import { STRATEGY_TAB_ID } from '../../../src/client/constants.ts';
 import { DICT_ZH } from '../../../src/client/i18n.ts';
 import { interpolate } from '../../../src/client/i18n.ts';
 import {
@@ -44,6 +43,11 @@ import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
 import { fake, lastController, providerIdsSeen } from './fake-vela.ts';
 import { setPageInvest } from '../../../src/client/invest/page-link.ts';
+
+/** 打开设置：按钮在标签条宿主里，页面通过窗口事件收（与真实点击同一条路）。 */
+async function openSettings(): Promise<void> {
+  await flush(() => { window.dispatchEvent(new CustomEvent(OPEN_CHART_SETTINGS_EVENT)); });
+}
 
 /** 中文翻译:用例断言的是可见文案,不是 key。 */
 const t = (key: string, params?: Record<string, string | number>): string =>
@@ -170,7 +174,7 @@ describe('自选联动', () => {
         };
       },
     } as never);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     active = 'binance:SOLUSDT';
     for (const listener of [...listeners]) listener();
@@ -205,7 +209,7 @@ describe('自选联动', () => {
         return () => { listeners.splice(listeners.indexOf(fn), 1); };
       },
     } as never);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     active = 'bad';
     for (const listener of [...listeners]) listener();
@@ -224,9 +228,9 @@ describe('首帧:框架先出来', () => {
     });
     void shell;
 
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-header')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
     // 控制器还没造:先画框架,再读数据。
@@ -244,7 +248,7 @@ describe('首帧:框架先出来', () => {
     };
     mountTestShell([okDocument(document, 'file')]);
 
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     expect(fake.created).toHaveLength(1);
@@ -280,7 +284,7 @@ describe('首帧:框架先出来', () => {
       run: async () => ({ plots: [] }),
     });
 
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     const engines = controller().options['engines'] as Record<string, () => unknown>;
@@ -290,7 +294,7 @@ describe('首帧:框架先出来', () => {
   });
 
   it('没有壳时只画框架(不炸,也不造控制器)', async () => {
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
     expect(fake.created).toHaveLength(0);
@@ -301,7 +305,7 @@ describe('首帧:框架先出来', () => {
 describe('文档来源与降级', () => {
   it('读失败 → 用默认文档,状态行说"默认"(是降级,不是错误页)', async () => {
     mountTestShell([failed()]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     expect(view.text()).toContain(DICT_ZH['chart.document.degraded']);
@@ -314,7 +318,7 @@ describe('文档来源与降级', () => {
 
   it('source=default → 状态行说"默认文档"(不是错误)', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.text()).toContain(DICT_ZH['chart.document.default']);
     expect(view.text()).not.toContain(DICT_ZH['chart.document.degraded']);
@@ -323,7 +327,7 @@ describe('文档来源与降级', () => {
 
   it('source=backup → 状态行说"已用备份"', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'backup')]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.text()).toContain(DICT_ZH['chart.document.backup']);
     view.unmount();
@@ -331,7 +335,7 @@ describe('文档来源与降级', () => {
 
   it('source=file → 不提文档来源(正常情况不该有噪音)', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'file')]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.text()).not.toContain(DICT_ZH['chart.document.default']);
     expect(view.text()).not.toContain(DICT_ZH['chart.document.backup']);
@@ -340,27 +344,22 @@ describe('文档来源与降级', () => {
   });
 });
 
-describe('第一行:当前数据源 + 设置入口', () => {
-  it('显示当前 provider,没有旧的数据源下拉', async () => {
+describe('数据源信息不再占一行', () => {
+  it('页面里没有 provider 文案，也没有设置/交易按钮（它们在标签条 header 里）', async () => {
     mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    const bar = view.query('.dsh-invest-chart-header');
-    expect(bar).not.toBeNull();
-    expect(bar?.textContent).toContain(interpolate(DICT_ZH['chart.toolbar.provider'], { provider: 'BINANCE.HOST' }));
+    expect(view.query('.dsh-invest-chart-provider')).toBeNull();
+    expect(view.query('.dsh-invest-chart-settings')).toBeNull();
+    expect(view.query('.dsh-invest-chart-trade')).toBeNull();
     expect(view.query('select')).toBeNull();
     expect(view.query('.dsh-invest-chart-symbol-input')).toBeNull();
     expect(view.query('.dsh-invest-chart-apply')).toBeNull();
-
-    const gear = view.query('.dsh-invest-chart-settings') as HTMLButtonElement;
-    expect(gear).not.toBeNull();
-    expect(gear.getAttribute('aria-label')).toBe(DICT_ZH['chart.toolbar.settings']);
-    expect(gear.querySelector('svg')).not.toBeNull();
     view.unmount();
   });
 
-  it('文档是自定义源、设置还是出厂值:第一行显示它,save 时同步成它', async () => {
+  it('文档是自定义源、设置还是出厂值：保存时同步成文档的源', async () => {
     let put: InvestSettings | undefined;
     const custom = normalizeSettings({
       custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars' }],
@@ -368,20 +367,18 @@ describe('第一行:当前数据源 + 设置入口', () => {
     mountTestShell(
       [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI.HOST:BTC' })],
       undefined,
-      (init) => {
-        if ((init?.method ?? 'GET') === 'PUT') {
-          put = JSON.parse(String(init?.body)) as InvestSettings;
-          return okSettings(put);
+      async (init) => {
+        if (init?.method === 'PUT') {
+          put = JSON.parse(String(init.body)) as InvestSettings;
+          return okSettings(custom);
         }
         return okSettings(custom);
       },
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(view.query('.dsh-invest-chart-provider')?.textContent)
-      .toContain('MYAPI.HOST');
+    await openSettings();
     await flush(async () => {
-      (view.query('.dsh-invest-chart-settings') as HTMLButtonElement).click();
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
     const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
@@ -392,53 +389,24 @@ describe('第一行:当前数据源 + 设置入口', () => {
     expect(put?.activeProvider).toBe('myapi');
     view.unmount();
   });
-
-  it('文档是内置源、设置还是出厂 binance:save 时同步成文档的源', async () => {
-    let put: InvestSettings | undefined;
-    mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'COINBASE.HOST:BTC-USD' })],
-      undefined,
-      (init) => {
-        if ((init?.method ?? 'GET') === 'PUT') {
-          put = JSON.parse(String(init?.body)) as InvestSettings;
-          return okSettings(put);
-        }
-        return okSettings(DEFAULT_SETTINGS);
-      },
-    );
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-    await flush(async () => {
-      (view.query('.dsh-invest-chart-settings') as HTMLButtonElement).click();
-      await new Promise((resolve) => { setTimeout(resolve, 0); });
-    });
-    const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
-    await flush(async () => {
-      footer.at(-1)?.click();
-      await new Promise((resolve) => { setTimeout(resolve, 0); });
-    });
-    expect(put?.activeProvider).toBe('coinbase');
-    expect(controller().getState().symbol).toBe('COINBASE.HOST:BTC-USD');
-    view.unmount();
-  });
 });
 
 describe('第一行的状态与引导', () => {
   it('宿主标的也不显示「宿主缓存」/asOf —— 实现细节只在设置里', async () => {
     fake.asOf = 1729000000000;
     mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     expect(view.text()).not.toContain('宿主缓存');
     expect(view.text()).not.toContain('asOf');
-    expect(view.query('.dsh-invest-chart-header')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
     view.unmount();
   });
 
   it('数据源不可用:第一行给引导 + 打开设置/刷新,不再有孤零零的「重试」', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
@@ -459,7 +427,7 @@ describe('第一行的状态与引导', () => {
 
   it('「打开设置」直接打开 dialog;unresolved 也有引导', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unresolved', symbol: 'FOO:bar' }); });
@@ -473,7 +441,7 @@ describe('第一行的状态与引导', () => {
 
   it('下单面板的设置事件直接打开交易账户页', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     await flush(() => { window.dispatchEvent(new CustomEvent(OPEN_TRADING_SETTINGS_EVENT)); });
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -485,7 +453,7 @@ describe('第一行的状态与引导', () => {
 
   it('Vela 扩展跟着 DSH locale,而不是 navigator', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t, locale: 'zh' }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t, locale: 'zh' }));
     await settle();
     expect(currentVelaExtensionsBridge()?.locale()).toBe('zh');
     view.unmount();
@@ -493,7 +461,7 @@ describe('第一行的状态与引导', () => {
 
   it('ready 时不显示状态文案,也不显示引导按钮', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 1 }); });
     expect(view.text()).not.toContain(DICT_ZH['chart.status.ready']);
@@ -508,7 +476,7 @@ describe('动作的注册与注销', () => {
     // 而让它在 act 之外发生只会刷一屏警告。
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, () => new Promise<FetchResponseLike>(() => {}));
     const shell = getShell()!;
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
 
     // 同步注册:还没等文档读完,动作就已经进了宿主看得见的那张表。
     for (const name of [
@@ -539,7 +507,7 @@ describe('动作的注册与注销', () => {
   it('动作读到的是当前控制器(挂载前 ui-not-ready,挂载后能读文档)', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, () => new Promise<FetchResponseLike>(() => {}));
     const shell = getShell()!;
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
 
     // 控制器还没造:动作给出可重试的 ui-not-ready,而不是空结果。
     await expect(shell.actions.get('chart.get_state')?.run({}))
@@ -556,7 +524,7 @@ describe('卸载', () => {
   it('刷新(卸载再挂载)会重新读文档并重新造控制器', async () => {
     const shell = mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     void shell;
-    const first = mount(createElement(ChartPage, { t }));
+    const first = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(fake.created).toHaveLength(1);
     first.unmount();
@@ -564,7 +532,7 @@ describe('卸载', () => {
     await settle();
     expect(controller().calls.destroy).toBe(1);
 
-    const second = mount(createElement(ChartPage, { t }));
+    const second = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(fake.created).toHaveLength(2);
     second.unmount();
@@ -577,7 +545,7 @@ describe('卸载', () => {
       fetchImpl: () => new Promise<FetchResponseLike>((resolve) => { resolveRead = resolve; }),
     });
 
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     view.unmount();
     resolveRead?.(okDocument(DEFAULT_CHART_DOCUMENT));
     await settle();
@@ -588,7 +556,7 @@ describe('卸载', () => {
 describe('布局菜单', () => {
   it('打开布局 popover;选预设/切同步都调控制器;onWorkspaceChange 更新计数', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     await flush(() => { window.dispatchEvent(new Event(OPEN_LAYOUT_EVENT)); });
     expect(document.querySelector('.dsh-invest-layout-popover')).not.toBeNull();
@@ -616,7 +584,7 @@ describe('布局菜单', () => {
 describe('布局弹窗开关', () => {
   it('同一个 topbar 事件第二次到达时关闭', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     await flush(() => { window.dispatchEvent(new Event(OPEN_LAYOUT_EVENT)); });
     expect(document.querySelector('.dsh-invest-layout-popover')).not.toBeNull();
@@ -629,7 +597,7 @@ describe('布局弹窗开关', () => {
 describe('布局弹窗定位', () => {
   it('按 topbar 触发的实际位置落在按钮下方', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const root = view.query('.dsh-invest-chart-root') as HTMLElement;
     const trigger = document.createElement('button');
@@ -660,7 +628,7 @@ describe('workspace 状态存储', () => {
       okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
       okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
     ]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const storage = controller().options['workspaceStorage'] as {
       get(): Promise<string | null>;
@@ -673,7 +641,7 @@ describe('workspace 状态存储', () => {
     view.unmount();
 
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const bare = mount(createElement(ChartPage, { t }));
+    const bare = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const bareStorage = controller().options['workspaceStorage'] as { get(): Promise<string | null> };
     await expect(bareStorage.get()).resolves.toBeNull();
@@ -687,7 +655,7 @@ describe('扩展桥的失败路径', () => {
       if ((init?.method ?? 'GET') === 'PUT') throw new Error('磁盘满');
       return okSettings();
     });
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     currentVelaExtensionsBridge()!.saveReplayInterval(500);
     await settle();
@@ -724,10 +692,10 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
   it('点齿轮打开对话框;Esc 关闭', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    await press(view.query('.dsh-invest-chart-settings'));
+    await openSettings();
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(q('.dsh-invest-dialog').getAttribute('aria-modal')).toBe('true');
 
@@ -751,15 +719,14 @@ describe('设置对话框:打开、读取失败与保存', () => {
         return settingsCalls === 1 ? failed() : okSettings();
       },
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     // fail open:框架、画布与降级前的当前源都在。
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(controller().options['symbol']).toBe('COINBASE.HOST:BTC-USD');
-    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
 
-    await press(view.query('.dsh-invest-chart-settings'));
+    await openSettings();
     expect(q('.dsh-invest-dialog-state').textContent)
       .toContain(interpolate(DICT_ZH['prefs.loadFailed'], { message: '磁盘不可读' }));
 
@@ -782,11 +749,10 @@ describe('设置对话框:打开、读取失败与保存', () => {
         return okSettings(DEFAULT_SETTINGS);
       },
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('BINANCE.HOST');
 
-    await press(view.query('.dsh-invest-chart-settings'));
+    await openSettings();
     const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
     await press(tabs[3] ?? null);
     // 第四行(Coinbase)的「设为当前」:前三行是 binance / testnet / 永续。
@@ -798,7 +764,6 @@ describe('设置对话框:打开、读取失败与保存', () => {
     expect(put?.activeProvider).toBe('coinbase');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(controller().getState().symbol).toBe('COINBASE.HOST:BTC-USD');
-    expect(view.query('.dsh-invest-chart-provider')?.textContent).toContain('COINBASE.HOST');
     view.unmount();
   });
 
@@ -814,11 +779,11 @@ describe('设置对话框:打开、读取失败与保存', () => {
           : DEFAULT_SETTINGS);
       },
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     fake.failSetSymbol = true;
 
-    await press(view.query('.dsh-invest-chart-settings'));
+    await openSettings();
     const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
     await press(tabs[3] ?? null);
     const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
@@ -839,10 +804,10 @@ describe('设置对话框:打开、读取失败与保存', () => {
       undefined,
       (init) => ((init?.method ?? 'GET') === 'PUT' ? failed() : okSettings(DEFAULT_SETTINGS)),
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    await press(view.query('.dsh-invest-chart-settings'));
+    await openSettings();
     const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
     await press(footer.at(-1) ?? null);
 
@@ -862,7 +827,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
       undefined,
       () => new Promise<FetchResponseLike>((resolve) => { release = resolve; }),
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     // 控制器已经建好,但设置还没到:provider 列表里还没有自定义源。
     expect(providerIdsSeen.at(-1)).toEqual([]);
@@ -876,32 +841,6 @@ describe('设置对话框:打开、读取失败与保存', () => {
   });
 });
 
-
-describe('交易入口', () => {
-  it('右上角交易按钮打开投资策略 tab,不把当前页面切走', async () => {
-    /*
-     * 这条钉住的是「回不去图表」那个缺陷的修法:交易工作区在**另一个** tab 里。
-     * 断言两件事 —— 打开的是 STRATEGY_TAB_ID,以及本页路径仍是 chart。
-     */
-    const ctx = new TestCtx();
-    const opened: string[] = [];
-    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
-    const shell = mountShell(ctx, {
-      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
-      fetchImpl: async (input) => input.includes('/settings') ? okSettings() : okDocument(DEFAULT_CHART_DOCUMENT),
-    });
-    const view = mount(createElement(ChartPage, { t }));
-    await settle();
-
-    const button = view.query('.dsh-invest-chart-trade');
-    expect(button).not.toBeNull();
-    await flush(() => { button!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-
-    expect(opened).toEqual([STRATEGY_TAB_ID]);
-    expect(shell.getSnapshot().path).toBe('chart');
-    view.unmount();
-  });
-});
 
 describe('tickerForProvider', () => {
   it('把主流 ticker 折成各数据源写法;自定义源保持原样', () => {
@@ -933,7 +872,7 @@ describe('插件 venue', () => {
       undefined,
       [tencent, { id: 'meta-only', label: '元数据源' }],
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     expect(providerIdsSeen.at(-1)).toContain('tencent');
@@ -949,7 +888,7 @@ describe('插件 venue', () => {
       [],
       true,
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(controller().getState().symbol).toBe('BINANCE:BTCUSDT');
@@ -970,13 +909,10 @@ describe('插件 venue', () => {
       },
       [tencent],
     );
-    const view = mount(createElement(ChartPage, { t }));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    await flush(async () => {
-      (view.query('.dsh-invest-chart-settings') as HTMLButtonElement).click();
-      await new Promise((resolve) => { setTimeout(resolve, 0); });
-    });
+    await openSettings();
     const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
     await flush(async () => {
       footer.at(-1)?.click();
@@ -1066,6 +1002,7 @@ describe('多图：slug 与 flush 句柄', () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const seen: Array<(() => Promise<void>) | undefined> = [];
     const view = mount(createElement(ChartPage, {
+      slug: 'btc-1h',
       t,
       registerFlush: (fn: (() => Promise<void>) | undefined) => { seen.push(fn); },
     }));

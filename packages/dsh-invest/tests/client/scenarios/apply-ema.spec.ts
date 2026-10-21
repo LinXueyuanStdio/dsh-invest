@@ -45,6 +45,7 @@ import { createDocumentStore } from '../../../src/host/document/index.ts';
 import { createInvestHandler } from '../../../src/index.ts';
 import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
+import { oneChartCharts } from '../../host/helpers/charts.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { bridgeFactory, type ClientSide } from '../helpers/bridge.ts';
 import { flush, mount } from '../helpers/kit.ts';
@@ -168,7 +169,7 @@ describe('场景二全栈:agent 说「加一条 EMA」', () => {
       clientActions: () => host!.actions(),
     });
     const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
-      documents: () => store,
+      charts: () => oneChartCharts(store),
       isCurrentEpoch: (epoch) => host!.isCurrentEpoch(epoch),
     }) as unknown as Handler;
 
@@ -180,7 +181,10 @@ describe('场景二全栈:agent 说「加一条 EMA」', () => {
       epoch: 1,
     });
     sockets[0]!.open();
-    shell.setPage('chart', ChartPage);
+    // 壳只传 t/locale；这里包一层补上 slug，等价于 ChartTabsPage 里挂当前那张图。
+    const Page = (props: { t?: never; locale?: never }): ReturnType<typeof createElement> =>
+      createElement(ChartPage, { ...props, slug: 'main' } as never);
+    shell.setPage('chart', Page);
 
     // 客户端 pine 引擎:执行体在浏览器侧,这里只替身它的产出。
     const output: EngineOutput = { plots: [{ title: 'EMA', values: [1, 2] }] };
