@@ -22,7 +22,7 @@ test.describe('US-6 策略工作区壳', () => {
 
     const strategy = await createStrategy(page, unique('e2e-workspace'), 'Workspace Strategy');
     await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Workspace Run', 'autonomous');
+    await createRun(page, 'Workspace Run', 'full-access');
 
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
     const list = page.locator('.dsh-invest-strategy-list');
@@ -221,7 +221,7 @@ test.describe('US-6 策略工作区壳', () => {
     await expect(page.getByTestId('trading-manual-order')).toBeVisible();
     // Run 页不再画 Risk 卡片(输入 52):风控模式留在身份条里,不要断言已删掉的标题。
     await expect(page.locator('body')).not.toContainText('trading.risk.policies');
-    await expect(runRoot).toContainText(/Autonomous|自主/);
+    await expect(runRoot).toContainText(/Full access|完全权限/);
     await expect(runRoot).not.toContainText(/Active risk policies|生效的风控策略/);
     await page.screenshot({ path: testInfo.outputPath('us6-run-status.png'), fullPage: true });
 

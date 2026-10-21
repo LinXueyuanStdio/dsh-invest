@@ -270,6 +270,44 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
+  test('collects leverage and margin mode for a perpetual executor', async () => {
+    const { api, calls } = fakeApi({ executors: [{
+      id: 'binancefutures', modes: ['testnet', 'live'], market: 'perp',
+      credentialFields: [
+        { key: 'apiKey', label: 'API Key', required: true },
+        { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
+      ],
+    }] });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    expect(view.query('[data-testid="account-leverage"]')).toBeNull();
+    await openProvider(view, 'binancefutures');
+    await flush(() => {});
+    const leverage = view.query('[data-testid="account-leverage"]') as HTMLInputElement;
+    expect(leverage).not.toBeNull();
+    const key = view.query('input[aria-label="API Key"]') as HTMLInputElement;
+    const secret = view.query('input[aria-label="API Secret"]') as HTMLInputElement;
+    await flush(() => {
+      for (const [input, value] of [[key, 'k'], [secret, 's']] as const) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await fill(view, 'account-label', 'Perp');
+    await fill(view, 'account-leverage', '5');
+    await choose(view, 'account-margin-mode', 'isolated');
+    await submitModal(view);
+    expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({ leverage: 5, marginMode: 'isolated' });
+
+    // 超出 1–125 的杠杆不允许提交，输入框旁不是静默失败。
+    await openProvider(view, 'binancefutures');
+    await flush(() => {});
+    await fill(view, 'account-leverage', '200');
+    expect((view.query('[data-testid="account-create"]') as HTMLButtonElement).disabled).toBe(true);
+    view.unmount();
+  });
+
   test('requires provider-declared credential fields', async () => {
     const { api } = fakeApi();
     const view = mount(<TradingAccounts t={t} api={api} />);
@@ -553,6 +591,54 @@ describe('TradingAccounts', () => {
       symbolAllowlist: [],
     });
     expect(changed).toBe(2);
+    view.unmount();
+  });
+
+  test('edits leverage and margin mode on a perpetual account', async () => {
+    const { api, calls } = fakeApi({
+      accounts: [account({ id: 'fut1', executorId: 'binancefutures', mode: 'testnet', leverage: 5, marginMode: 'isolated' })],
+      executors: [{ id: 'binancefutures', modes: ['testnet', 'live'], market: 'perp', credentialFields: [] }],
+    });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openEditor(view);
+    const leverage = view.query('input[aria-label="Leverage"]') as HTMLInputElement;
+    const margin = view.query('select[aria-label="Margin mode"]') as HTMLSelectElement;
+    expect(leverage.value).toBe('5');
+    expect(margin.value).toBe('isolated');
+    await setInputValue(leverage, '10');
+    await setSelectValue(margin, 'cross');
+    await click(view, t('trading.account.save'));
+    await flush(() => {});
+    const update = calls.find((call) => call.kind === 'update')?.value as { value: Record<string, unknown> };
+    expect(update.value).toMatchObject({ leverage: 10, marginMode: 'cross' });
+
+    // 超出范围时保存按钮禁用，而不是把 300 倍发出去让交易所拒单。
+    await openEditor(view);
+    await setInputValue(view.query('input[aria-label="Leverage"]') as HTMLInputElement, '300');
+    const save = [...view.queryAll('button')].find((button) => button.textContent === t('trading.account.save')) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    view.unmount();
+  });
+
+  test('omits an untouched leverage and margin mode when saving a perpetual account', async () => {
+    const { api, calls } = fakeApi({
+      accounts: [account({ id: 'fut2', executorId: 'binancefutures', mode: 'testnet' })],
+      executors: [{ id: 'binancefutures', modes: ['testnet', 'live'], market: 'perp', credentialFields: [] }],
+    });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openEditor(view);
+    const leverage = view.query('input[aria-label="Leverage"]') as HTMLInputElement;
+    const margin = view.query('select[aria-label="Margin mode"]') as HTMLSelectElement;
+    expect(leverage.value).toBe('');
+    expect(margin.value).toBe('inherit');
+    await click(view, t('trading.account.save'));
+    await flush(() => {});
+    const update = calls.find((call) => call.kind === 'update')?.value as { value: Record<string, unknown> };
+    // 空白杠杆/「沿用交易所」不该把 0 或 undefined 写成账户配置。
+    expect(update.value).not.toHaveProperty('leverage');
+    expect(update.value).not.toHaveProperty('marginMode');
     view.unmount();
   });
 

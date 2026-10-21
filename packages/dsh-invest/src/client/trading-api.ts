@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, ExecutionMode, FundingView, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
@@ -30,6 +30,8 @@ export interface CreateAccountInput {
   readonly balance?: number;
   readonly defaultRiskRuleId?: string;
   readonly limits?: Record<string, unknown>;
+  readonly leverage?: number;
+  readonly marginMode?: 'cross' | 'isolated';
   /** 提供商协议声明的密钥；只写不读。 */
   readonly credentials?: Record<string, string>;
   readonly baseRevision?: number;
@@ -46,6 +48,8 @@ export interface UpdateAccountInput {
   readonly credentialRef?: TradingAccount['credentialRef'];
   readonly defaultRiskRuleId?: string;
   readonly limits?: TradingAccount['limits'];
+  readonly leverage?: number;
+  readonly marginMode?: 'cross' | 'isolated';
   /** 留空表示保持不变。 */
   readonly credentials?: Record<string, string>;
   readonly baseRevision: number;
@@ -119,6 +123,8 @@ export interface ExecutorInfo {
   /** 执行器声明的订单类型；旧 host 可能没有，消费方按 ['limit'] 兜底。 */
   readonly orderTypes?: readonly OrderType[];
   readonly credentialFields?: readonly CredentialField[];
+  /** 现货还是衍生品；旧 host 没有这个字段时按现货处理。 */
+  readonly market?: 'spot' | 'perp';
 }
 
 /** 保护单方向。 */
@@ -243,6 +249,8 @@ export interface TradingApi {
   openOrders(runId: string): Promise<readonly unknown[]>;
   /** 与交易所同步挂单的成交；旧 host 没有这个接口时调用方跳过即可。 */
   syncOrders?(runId: string): Promise<{ readonly synced: number; readonly failures: readonly string[] }>;
+  /** 资金费率；只有衍生品账户有。旧 host 没有这个接口时调用方跳过。 */
+  funding?(instrumentId: string, accountId?: string): Promise<FundingView>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
   resolveUnknown(runId: string, clientOrderId: string): Promise<void>;
@@ -496,6 +504,21 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async openOrders(runId) {
       const body = await request(`/runs/${encodeURIComponent(runId)}/open-orders`);
       return Array.isArray(body['orders']) ? body['orders'] : [];
+    },
+
+    async funding(instrumentId, accountId) {
+      const query = new URLSearchParams({ instrumentId });
+      if (accountId !== undefined) query.set('accountId', accountId);
+      const body = await request(`/funding?${query.toString()}`);
+      const funding = recordOf(body['funding']) ?? {};
+      const rate = typeof funding['rate'] === 'number' && Number.isFinite(funding['rate']) ? funding['rate'] : undefined;
+      if (rate === undefined) throw new Error('资金费率响应形状不符。');
+      return {
+        instrumentId: typeof funding['instrumentId'] === 'string' ? funding['instrumentId'] : instrumentId,
+        rate,
+        ...(typeof funding['markPrice'] === 'number' ? { markPrice: funding['markPrice'] } : {}),
+        ...(typeof funding['nextFundingTime'] === 'number' ? { nextFundingTime: funding['nextFundingTime'] } : {}),
+      };
     },
 
     async syncOrders(runId) {

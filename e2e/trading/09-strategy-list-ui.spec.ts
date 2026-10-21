@@ -23,7 +23,7 @@ test.describe('US-7 策略列表版式', () => {
 
     const strategy = await createStrategy(page, unique('e2e-list-ui'), 'List Layout Strategy');
     await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Layout Run', 'autonomous');
+    await createRun(page, 'Layout Run', 'full-access');
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
 
     const list = page.locator('.dsh-invest-strategy-list');

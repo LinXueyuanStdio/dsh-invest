@@ -18,7 +18,7 @@ describe('trading contracts', () => {
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.value.limits).toEqual(DEFAULT_RISK_LIMITS);
-      expect(ok.value.defaultRiskRuleId).toBe('human-approval');
+      expect(ok.value.defaultRiskRuleId).toBe('full-access');
     }
     const live = parseAccount({ id: 'acct_live', label: 'Live', executorId: 'binance', mode: 'live' });
     expect(live.ok).toBe(true);

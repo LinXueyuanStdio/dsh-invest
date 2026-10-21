@@ -1742,7 +1742,7 @@ it('shows the host error when ensureRun resolves a human-approval run', async ()
   typeInto(body, 'order-panel-take-profit', '120');
   (body.querySelector('[data-testid="order-panel-arm-protection"]') as HTMLButtonElement).click();
   await settle();
-  expect(body.textContent).toContain('autonomous Run');
+  expect(body.textContent).toContain('完全权限 Run');
 });
 
 it('cancels the first leg when the second protective order fails', async () => {

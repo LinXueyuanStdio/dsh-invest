@@ -26,7 +26,7 @@ test.describe('US-2 paper Run 下单闭环', () => {
     await enterTrading(page);
     const strategy = await createStrategy(page, unique('e2e-pf'), 'E2E Strategy');
     await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'E2E Paper Run', 'autonomous');
+    await createRun(page, 'E2E Paper Run', 'full-access');
     await startRun(page);
     await selectRun(page, 'E2E Paper Run');
     await placePaperOrder(page);

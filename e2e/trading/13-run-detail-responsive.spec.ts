@@ -48,7 +48,7 @@ test.describe('US-13 Run 详情版式与响应式', () => {
 
     const strategy = await createStrategy(page, unique('e2e-run-detail'), 'Run Detail Strategy');
     await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Run Detail', 'autonomous');
+    await createRun(page, 'Run Detail', 'full-access');
     await startRun(page);
     await placePaperOrder(page);
 

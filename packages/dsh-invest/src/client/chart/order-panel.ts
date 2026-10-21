@@ -745,14 +745,14 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     paint();
     const knownRun = run;
     try {
-      if (knownRun !== undefined && (knownRun.execution.kind === 'live' || knownRun.riskRuleId !== 'autonomous')) {
-        error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
+      if (knownRun !== undefined && (knownRun.execution.kind === 'live' || knownRun.riskRuleId !== 'full-access')) {
+        error = text('保护单只支持 paper/testnet 的完全权限 Run。', 'Protection only supports full-access paper/testnet runs.');
         return;
       }
       const run = await ensureRun();
       /* v8 ignore start -- knownRun 已挡住;新建 Manual Run 固定 autonomous,这里只是兜底。 */
       if (run.execution.kind === 'live' || run.riskRuleId !== 'full-access') {
-        error = text('保护单只支持 paper/testnet 的 autonomous Run。', 'Protection only supports autonomous paper/testnet runs.');
+        error = text('保护单只支持 paper/testnet 的完全权限 Run。', 'Protection only supports full-access paper/testnet runs.');
         return;
       }
       /* v8 ignore stop */

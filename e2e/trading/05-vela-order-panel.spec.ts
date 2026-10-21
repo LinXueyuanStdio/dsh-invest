@@ -48,7 +48,7 @@ test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ pa
   await panel.getByTestId('order-panel-qty').fill('1');
   await expect(panel.getByTestId('order-panel-submit')).toBeEnabled({ timeout: 15_000 });
   await panel.getByTestId('order-panel-submit').click();
-  await expect(panel.getByTestId('order-panel-status')).toContainText(/订单已提交|Order submitted/, { timeout: 20_000 });
+  await expect(panel.getByTestId('order-panel-status')).toContainText(/订单已成交|订单已挂出|Order filled|Order is resting/, { timeout: 20_000 });
   await page.waitForTimeout(1_000);
   await panel.locator('.dsh-invest-order-scroll').evaluate((el) => { el.scrollTop = 0; });
   await page.waitForTimeout(200);

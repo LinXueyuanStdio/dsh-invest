@@ -237,6 +237,8 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
     executorId: string;
     defaultRiskRuleId: string;
     limits: TradingAccount['limits'];
+    leverage?: number;
+    marginMode?: 'cross' | 'isolated';
     credentials: Secrets;
   }) => Promise<boolean> | boolean;
 }): ReactElement {
@@ -246,10 +248,14 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
   const [risk, setRisk] = useState(account.defaultRiskRuleId);
   const [maxOrder, setMaxOrder] = useState(String(account.limits.maxOrderNotional));
   const [symbols, setSymbols] = useState(account.limits.symbolAllowlist.join(','));
+  const [leverage, setLeverage] = useState(account.leverage === undefined ? '' : String(account.leverage));
+  const [marginMode, setMarginMode] = useState<'inherit' | 'cross' | 'isolated'>(account.marginMode ?? 'inherit');
   const [credentials, setCredentials] = useState<Secrets>({});
   const [editing, setEditing] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const executor = executors.find((item) => item.id === executorId);
+  const perp = executor?.market === 'perp';
+  const leverageOk = !perp || leverage.trim() === '' || (Number(leverage) >= 1 && Number(leverage) <= 125);
 
   function changeMode(next: TradingAccount['mode']): void {
     setMode(next);
@@ -270,6 +276,8 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
         maxOrderNotional: Number(maxOrder) || account.limits.maxOrderNotional,
         symbolAllowlist: symbols.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
       },
+      ...(perp && leverage.trim() !== '' ? { leverage: Number(leverage) } : {}),
+      ...(perp && marginMode !== 'inherit' ? { marginMode } : {}),
       credentials,
     });
     if (ok) setEditing(false);
@@ -348,13 +356,27 @@ function AccountRow({ account, t, api, error, busy, executors, onTest, onRemove,
                 <label className="dsh-invest-trade-field"><span>{t('trading.account.symbols')}</span>
                   <input aria-label={t('trading.account.symbols')} value={symbols} onChange={(event) => { setSymbols(event.target.value); }} />
                 </label>
+                {perp ? (
+                  <>
+                    <label className="dsh-invest-trade-field"><span>{t('trading.account.leverage')}</span>
+                      <input aria-label={t('trading.account.leverage')} inputMode="numeric" placeholder="1–125" value={leverage} onChange={(event) => { setLeverage(event.target.value); }} />
+                    </label>
+                    <label className="dsh-invest-trade-field"><span>{t('trading.account.marginMode')}</span>
+                      <select aria-label={t('trading.account.marginMode')} value={marginMode} onChange={(event) => { setMarginMode(event.target.value as 'inherit' | 'cross' | 'isolated'); }}>
+                        <option value="inherit">{t('trading.account.marginInherit')}</option>
+                        <option value="cross">{t('trading.account.marginCross')}</option>
+                        <option value="isolated">{t('trading.account.marginIsolated')}</option>
+                      </select>
+                    </label>
+                  </>
+                ) : null}
                 <CredentialInputs t={t} fields={fieldsOf(executor)} values={credentials} editing onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
                 {isBinance(executor?.id ?? '') ? <EgressIpPanel t={t} api={api} /> : null}
               </div>
             </div>
             <footer className="dsh-invest-account-dialog-foot">
               <button type="button" className="dsh-invest-account-cancel" onClick={() => { setEditing(false); }}>{t('trading.account.cancel')}</button>
-              <button type="submit" disabled={busy || label.trim() === '' || !executors.some((item) => item.modes.includes(mode))}>{t('trading.account.save')}</button>
+              <button type="submit" disabled={busy || label.trim() === '' || !leverageOk || !executors.some((item) => item.modes.includes(mode))}>{t('trading.account.save')}</button>
             </footer>
           </form>
         </div>
@@ -383,6 +405,8 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
   const [risk, setRisk] = useState('full-access');
   const [credentials, setCredentials] = useState<Secrets>({});
   const [balance, setBalance] = useState(DEFAULT_PAPER_BALANCE);
+  const [leverage, setLeverage] = useState('');
+  const [marginMode, setMarginMode] = useState<'inherit' | 'cross' | 'isolated'>('inherit');
 
   const load = useCallback(async (): Promise<void> => {
     if (api === undefined) { setLoading(false); return; }
@@ -434,6 +458,8 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     setLabel('');
     setCredentials({});
     setBalance(DEFAULT_PAPER_BALANCE);
+    setLeverage('');
+    setMarginMode('inherit');
     setRisk(nextMode === 'live' ? 'human-approval' : 'full-access');
   }
 
@@ -442,6 +468,8 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     setLabel('');
     setCredentials({});
     setBalance(DEFAULT_PAPER_BALANCE);
+    setLeverage('');
+    setMarginMode('inherit');
   }
 
   const orderedExecutors = [...executors].sort((a, b) => a.id === 'paper' ? -1 : b.id === 'paper' ? 1 : a.id.localeCompare(b.id));
@@ -457,6 +485,8 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
     const input: CreateAccountInput = {
       id: autoId, label: label.trim(), executorId: connect!.id, mode,
       ...(mode === 'paper' ? { balance: balanceNumber } : {}),
+      ...(connect!.market === 'perp' && leverage.trim() !== '' ? { leverage: Number(leverage) } : {}),
+      ...(connect!.market === 'perp' && marginMode !== 'inherit' ? { marginMode } : {}),
       defaultRiskRuleId: risk,
       ...(Object.values(credentials).some((value) => value.trim() !== '') ? { credentials } : {}),
       limits: connect!.id === 'paper' ? { ...PAPER_LIMITS } : { ...DEFAULT_RISK_LIMITS },
@@ -531,6 +561,8 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                           executorId: patch.executorId,
                           defaultRiskRuleId: patch.defaultRiskRuleId,
                           limits: patch.limits,
+                          ...(patch.leverage === undefined ? {} : { leverage: patch.leverage }),
+                          ...(patch.marginMode === undefined ? {} : { marginMode: patch.marginMode }),
                           ...(Object.values(patch.credentials).some((value) => value.trim() !== '') ? { credentials: patch.credentials } : {}),
                           baseRevision: revision,
                         }), t('trading.account.updated'));
@@ -581,6 +613,20 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
                   <input data-testid="account-balance" aria-label={t('trading.account.balance')} title={t('trading.account.balanceHint')} inputMode="decimal" value={balance} onChange={(event) => { setBalance(event.target.value); }} />
                 </label>
               ) : null}
+              {connect.market === 'perp' ? (
+                <>
+                  <label className="dsh-invest-connect-field"><span>{t('trading.account.leverage')}</span>
+                    <input data-testid="account-leverage" aria-label={t('trading.account.leverage')} inputMode="numeric" placeholder="1–125" value={leverage} onChange={(event) => { setLeverage(event.target.value); }} />
+                  </label>
+                  <label className="dsh-invest-connect-field"><span>{t('trading.account.marginMode')}</span>
+                    <select data-testid="account-margin-mode" aria-label={t('trading.account.marginMode')} value={marginMode} onChange={(event) => { setMarginMode(event.target.value as 'inherit' | 'cross' | 'isolated'); }}>
+                      <option value="inherit">{t('trading.account.marginInherit')}</option>
+                      <option value="cross">{t('trading.account.marginCross')}</option>
+                      <option value="isolated">{t('trading.account.marginIsolated')}</option>
+                    </select>
+                  </label>
+                </>
+              ) : null}
             </div>
             <p className="dsh-invest-connect-id" title={t('trading.account.idHint')}>
               <Check className="dsh-invest-connect-id-check" size={11} aria-hidden="true" />
@@ -606,7 +652,7 @@ export function TradingAccounts({ t, api, onChanged }: TradingAccountsProps): Re
             {mode === 'live' ? <p className="dsh-invest-connect-live"><ShieldAlert size={14} aria-hidden="true" /> {t('trading.connect.liveWarning')}</p> : null}
             </div>
             <footer className="dsh-invest-connect-footer">
-              <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy || label.trim() === '' || missingRequired || !balanceOk}>{busy ? t('trading.connect.connecting') : t('trading.provider.connect')}</button>
+              <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy || label.trim() === '' || missingRequired || !balanceOk || (connect.market === 'perp' && leverage.trim() !== '' && !(Number(leverage) >= 1 && Number(leverage) <= 125))}>{busy ? t('trading.connect.connecting') : t('trading.provider.connect')}</button>
               <button type="button" className="dsh-invest-connect-later" onClick={closeConnect}>{t('trading.connect.close')}</button>
             </footer>
           </form>

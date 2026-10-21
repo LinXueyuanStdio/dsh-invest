@@ -22,6 +22,7 @@ export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok
 const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
 const RUN_STATUSES: readonly RunStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
 const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'degraded', 'unauthorized', 'unreachable', 'read-only'];
+const MARGIN_MODES: readonly TradingAccount['marginMode'][] = ['cross', 'isolated'];
 
 /** 非空字符串。 */
 function text(value: unknown): string | undefined {
@@ -74,6 +75,11 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
   if (executorId === undefined) return { ok: false, message: 'account.executorId is required' };
   if (mode === undefined) return { ok: false, message: 'account.mode is invalid' };
   const state = oneOf(value.state, ACCOUNT_STATES);
+  const leverage = amount(value.leverage);
+  if (leverage !== undefined && (leverage < 1 || leverage > 125)) {
+    return { ok: false, message: 'account.leverage must be between 1 and 125' };
+  }
+  const marginMode = oneOf<'cross' | 'isolated'>(value.marginMode, MARGIN_MODES as readonly ('cross' | 'isolated')[]);
   return {
     ok: true,
     value: {
@@ -82,10 +88,12 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
       executorId,
       mode,
       limits: normalizeRiskLimits(value.limits),
-      defaultRiskRuleId: text(value.defaultRiskRuleId) ?? 'human-approval',
+      defaultRiskRuleId: text(value.defaultRiskRuleId) ?? (mode === 'live' ? 'human-approval' : 'full-access'),
       createdAt: amount(value.createdAt) ?? 0,
       updatedAt: amount(value.updatedAt) ?? 0,
       ...(typeof value.credentialRef === 'object' && value.credentialRef !== null ? { credentialRef: value.credentialRef as TradingAccount['credentialRef'] } : {}),
+      ...(leverage === undefined ? {} : { leverage }),
+      ...(marginMode === undefined ? {} : { marginMode }),
       ...(amount(value.balance) === undefined ? {} : { balance: amount(value.balance) }),
       ...(state === undefined ? {} : { state }),
     },
