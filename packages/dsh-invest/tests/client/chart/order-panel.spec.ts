@@ -196,6 +196,7 @@ function fakeApi(options: {
   readonly protective?: ProtectiveOrderView[];
   readonly protectiveError?: Error;
   readonly protectiveErrorOn?: 'first' | 'second';
+  readonly updateError?: boolean;
 } = {}) {
   const calls: string[] = [];
   let current = options.state ?? stateOf();
@@ -229,6 +230,25 @@ function fakeApi(options: {
       return order;
     },
     async listProtectiveOrders() { return options.protective ?? []; },
+    async updateAccount(id: string, input: { leverage?: number; marginMode?: 'cross' | 'isolated' }) {
+      calls.push(`updateAccount:${id}:${input.leverage ?? ''}:${input.marginMode ?? ''}`);
+      if (options.updateError === true) throw new Error('update-failed');
+      current = {
+        ...current,
+        accounts: {
+          ...current.accounts,
+          revision: current.accounts.revision + 1,
+          items: current.accounts.items.map((item) => item.id === id
+            ? {
+              ...item,
+              ...(input.leverage === undefined ? {} : { leverage: input.leverage }),
+              ...(input.marginMode === undefined ? {} : { marginMode: input.marginMode }),
+            }
+            : item),
+        },
+      };
+      return { ok: true };
+    },
     async cancelProtectiveOrder() { calls.push('cancelProtective'); return true; },
     async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.runId}:${input.side}:${input.qty}:${input.limitPrice ?? input.referencePrice}`); return place(input); },
     async createStrategy(input: { id: string; name: string; slug: string; baseRevision?: number }) {
@@ -904,7 +924,7 @@ it('英文界面与没有 provider 段的标的也能画出来', async () => {
   mountOrderPanel({ ctx: fakeContext('FOO'), body, locale: 'en', api });
   document.body.append(body);
   await settle();
-  expect(body.textContent).toContain('Summary');
+  expect(body.textContent).toContain('Available');
   expect(body.textContent).not.toContain('Price (');
 });
 
@@ -969,7 +989,9 @@ it('汇总还没到时百分比按钮不会炸', async () => {
   await settle();
   typeInto(body, 'order-panel-price', '100');
   (body.querySelector('[data-testid="order-panel-percent-25"]') as HTMLButtonElement).click();
-  expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('0');
+  // 余额还没到时不写 0（那会被当成一个已经读到的答案），只给一句可读说明。
+  expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('');
+  expect(body.textContent).toContain('还没有读到可用资金');
 });
 
 it('切标的时同 symbol 不重读,没有 payload symbol 时按 ctx.symbol', async () => {
@@ -1213,7 +1235,7 @@ it('齿轮打开交易设置', async () => {
   expect(opened).toBe(1);
 });
 
-it('单账户不显示账户下拉,多账户才显示', async () => {
+it('账户胶囊在单个账户时也可见,多账户时同样保留', async () => {
   const one = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
   });
@@ -1221,7 +1243,7 @@ it('单账户不显示账户下拉,多账户才显示', async () => {
   mountOrderPanel({ ctx: fakeContext(), body: oneBody, locale: 'zh', api: one.api, sessionId: 's1' });
   document.body.append(oneBody);
   await settle();
-  expect((oneBody.querySelector('.dsh-invest-order-account-row') as HTMLElement).hidden).toBe(true);
+  expect((oneBody.querySelector('.dsh-invest-order-account-row') as HTMLElement).hidden).toBe(false);
 
   const many = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [
@@ -1265,7 +1287,7 @@ it('高级菜单展示合约订单类型但都不可用', async () => {
   (body.querySelector('[data-testid="order-panel-advanced"]') as HTMLButtonElement).click();
   expect(menu.hidden).toBe(false);
   expect(menu.textContent).toContain('止损限价');
-  expect(menu.textContent).toContain('当前执行器只支持限价单');
+  expect(menu.textContent).toContain('只支持限价与市价');
   expect([...menu.querySelectorAll('button')].every((item) => (item as HTMLButtonElement).disabled)).toBe(true);
   document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
   expect(menu.hidden).toBe(true);
@@ -1838,4 +1860,105 @@ it('tolerates a chart provider that cannot serve bars', async () => {
   document.body.append(body);
   await settle();
   expect((body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('永续账户画出保证金/杠杆胶囊、开仓平仓与强平价', async () => {
+  const captured: PlaceOrderInput[] = [];
+  const { api } = fakeApi({
+    state: stateOf({
+      accounts: {
+        revision: 1,
+        items: [account({
+          id: 'f1', label: 'Binance Perp', executorId: 'binancefutures', mode: 'testnet',
+          leverage: 20, marginMode: 'cross',
+        })],
+      },
+    }),
+    listExecutors: async () => [
+      { id: 'paper', modes: ['paper'], orderTypes: ['limit', 'market'] },
+      { id: 'binancefutures', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'], market: 'perp' },
+    ],
+    positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 90, markPrice: 100, notional: 100, liquidationPrice: 80, leverage: 20 }],
+    place: async (input) => { captured.push(input); return { ok: true }; },
+  });
+  const ctx = fakeContext();
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  ctx.emit('bar', { close: 100 });
+  await settle();
+
+  expect((body.querySelector('[data-testid="order-panel-margin-mode"]') as HTMLElement).textContent).toBe('全仓');
+  expect((body.querySelector('[data-testid="order-panel-leverage"]') as HTMLElement).textContent).toBe('20x');
+  expect((body.querySelector('[data-testid="order-panel-side-buy"]') as HTMLElement).textContent).toBe('开仓');
+  expect((body.querySelector('[data-testid="order-panel-side-sell"]') as HTMLElement).textContent).toBe('平仓');
+  expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLElement).textContent).toBe('开多');
+  expect((body.querySelector('[data-testid="order-panel-submit-alt"]') as HTMLElement).textContent).toBe('开空');
+  // 页脚两列都画强平/保证金/可开；有持仓时多头强平价来自交易所。
+  expect(body.textContent).toContain('强平价格');
+  expect(body.textContent).toContain('80.00 USDT');
+
+  // 切到平仓：底部按钮变成平空/平多，勾上的 reduceOnly 进入下单入参。
+  (body.querySelector('[data-testid="order-panel-side-sell"]') as HTMLButtonElement).click();
+  expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLElement).textContent).toBe('平多');
+  expect((body.querySelector('[data-testid="order-panel-submit-alt"]') as HTMLElement).textContent).toBe('平空');
+  typeInto(body, 'order-panel-price', '100');
+  typeInto(body, 'order-panel-qty', '1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(captured[0]?.side).toBe('sell');
+  expect(captured[0]?.reduceOnly).toBe(true);
+});
+
+it('永续的调整杠杆弹层能改倍数与保证金模式', async () => {
+  const { api, calls } = fakeApi({
+    state: stateOf({
+      accounts: {
+        revision: 1,
+        items: [account({
+          id: 'f1', label: 'Binance Perp', executorId: 'binancefutures', mode: 'testnet',
+          leverage: 20, marginMode: 'cross',
+        })],
+      },
+    }),
+    listExecutors: async () => [
+      { id: 'binancefutures', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'], market: 'perp' },
+    ],
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+
+  (body.querySelector('[data-testid="order-panel-leverage"]') as HTMLButtonElement).click();
+  const dialog = body.querySelector('[data-testid="order-panel-leverage-dialog"]') as HTMLElement;
+  const value = dialog.querySelector('.dsh-invest-order-leverage-value') as HTMLElement;
+  expect(dialog.hidden).toBe(false);
+  expect(value.textContent).toBe('20x');
+  (body.querySelector('[data-testid="order-panel-leverage-plus"]') as HTMLButtonElement).click();
+  (body.querySelector('[data-testid="order-panel-leverage-plus"]') as HTMLButtonElement).click();
+  expect(value.textContent).toBe('22x');
+  (body.querySelector('[data-testid="order-panel-margin-isolated"]') as HTMLButtonElement).click();
+  (body.querySelector('[data-testid="order-panel-leverage-confirm"]') as HTMLButtonElement).click();
+  await settle();
+
+  expect(calls).toContain('updateAccount:f1:22:isolated');
+  expect(dialog.hidden).toBe(true);
+  expect((body.querySelector('[data-testid="order-panel-leverage"]') as HTMLElement).textContent).toBe('22x');
+  expect((body.querySelector('[data-testid="order-panel-margin-mode"]') as HTMLElement).textContent).toBe('逐仓');
+});
+
+it('余额读取失败落在可用那一行并带重试,不占状态行', async () => {
+  const { api } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    failSummary: true,
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  expect(body.textContent).toContain('余额读取失败');
+  expect((body.querySelector('[data-testid="order-panel-account-note"]') as HTMLElement).hidden).toBe(false);
+  expect((body.querySelector('[data-testid="order-panel-status"]') as HTMLElement).textContent).not.toContain('summary-failed');
 });
