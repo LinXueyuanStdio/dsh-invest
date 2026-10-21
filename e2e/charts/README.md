@@ -9,10 +9,13 @@
 | 故事 | 用户行为轨迹 | 关键断言 / 证据 |
 |---|---|---|
 | **图表标签页** | 打开图表 → 点 `+` 新建 → 切回第一张 → 菜单里改名 → 关掉当前 tab → 在「我的全部布局」里重新打开 → 菜单「导入 chart.json」选 `fixtures/friend-chart.json` → 确认页 → 导入 → 在「我的全部布局」里删除它 → 刷新 | 标签数随建/关/重开/导入增减；`aria-selected` 跟着切换；改名只改显示名（目录名不变）；**关 tab 后目录仍在**；导入确认页写明脚本指标数与「会在你的浏览器里运行」；**删除后 `.trash/` 里出现同名目录**；刷新后当前 tab 仍是同一张；截图 `charts-tabs.png`/`charts-tabs-created.png`/`charts-import-confirm.png`/`charts-after-reload.png` |
+| **面板其余操作** | 菜单「复制当前布局」→ 菜单搜索一个不存在的名字 → 关掉一个**非当前** tab → 点 header 右侧的交易按钮（进策略页再回「投资」）→ 点设置按钮（设置对话框出现再关掉）→ 在磁盘上放一份坏的 `chart.json` 并刷新 → 从「我的全部布局」打开它 → 把 tab 全关掉 → 在空态里新建 | 复制出的 tab 名字带「副本」且 slug 不同、成为当前；搜索无命中显示空说明；关非当前 tab 后 active 不变且文件还在；交易按钮进策略页、设置按钮打开对话框；坏图在「我的全部布局」里带「读不出来」、打开后 tab 上有 `data-broken` + 警告点、图表仍能降级画出；关到 0 张出现空态、空态里能新建；截图 `charts-menu-search.png`/`charts-broken-tab.png`/`charts-empty.png` |
 
 ## 本地运行
 
 前置：`dsh` 在 PATH、本机有 Chrome、能访问 Binance 公共行情端点（图表首屏）。
+第二条故事里的「设置」会弹出首启的 API key 引导；`dismissStartupGates` 在每次 `reload`
+之后负责关掉这些启动门，否则遮罩会让后续每一次点击都等满超时。
 
 ```bash
 pnpm run build:all

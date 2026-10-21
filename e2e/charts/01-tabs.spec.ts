@@ -11,10 +11,10 @@
  * @module e2e/charts/tabs
  */
 
-import { readdir } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs, openMenu, tabs } from './helpers.ts';
+import { dismissStartupGates, openChartTabs, openMenu, tabs } from './helpers.ts';
 
 /** 这次运行的工作区（由 scripts/e2e.mjs 注入）。 */
 function workspace(): string {
@@ -103,11 +103,99 @@ test.describe('US 图表标签页', () => {
 
     // 刷新：上次看的那张（改名后重新打开的那张）仍是 active。
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await dismissStartupGates(page);
     await openChartTabs(page);
     await expect(tabs(page)).not.toHaveCount(0, { timeout: 20_000 });
     // aria-selected 在 tab 自己身上，所以必须直接选它（filter({ has }) 只找后代）。
     await expect(page.locator(`.dsh-invest-chart-tabs [role="tab"][data-slug="${renamedSlug}"]`))
       .toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('charts-after-reload.png'), fullPage: true });
+  });
+});
+
+test.describe('US 图表标签页 · 其余面板操作', () => {
+  test('复制 / 搜索 / 关非当前 / header 按钮 / 坏图 / 关到空态', async ({ page }, testInfo) => {
+    // 这条故事走完七八个面板操作，默认 90s 不够；slow 把它放宽到三倍。
+    test.slow();
+    await openChartTabs(page);
+    const before = await tabs(page).count();
+
+    // 复制当前布局：新 tab 名字带「副本」，slug 不同。
+    const activeSlug = await page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')
+      .getAttribute('data-slug');
+    const menu = await openMenu(page);
+    await menu.locator('[data-role="duplicate"]').click();
+    await expect(tabs(page)).toHaveCount(before + 1, { timeout: 20_000 });
+    const copiedSlug = await page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')
+      .getAttribute('data-slug');
+    expect(copiedSlug).not.toBe(activeSlug);
+    await expect(page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]'))
+      .toContainText(/副本|copy/i);
+
+    // 搜索只留命中的那张。
+    const searchMenu = await openMenu(page);
+    await searchMenu.locator('.dsh-invest-workspace-search-input').fill('zzz-no-such-chart');
+    await expect(searchMenu.locator('.dsh-invest-workspace-empty')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('charts-menu-search.png'), fullPage: true });
+    await page.keyboard.press('Escape');
+
+    // 关掉一个**非当前** tab：active 不变，文件还在。
+    const other = tabs(page).filter({ hasNot: page.locator('[aria-selected="true"]') }).first();
+    const otherSlug = await other.getAttribute('data-slug');
+    await other.locator('.dsh-invest-chart-tab-close').click();
+    await expect(tabs(page)).toHaveCount(before, { timeout: 15_000 });
+    await expect(page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]'))
+      .toHaveAttribute('data-slug', copiedSlug!);
+    expect(await chartSlugs()).toContain(otherSlug);
+
+    // header 右侧的按钮：交易 → 投资策略 tab；设置 → 设置对话框。
+    await page.locator('.dsh-invest-chart-trade').click();
+    await expect(page.locator('.dsh-invest-trade-root')).toBeVisible({ timeout: 20_000 });
+    // 交易页在另一个 DSH tab 里；点回「投资」那个 tab（不是「投资策略」）。
+    await page.getByRole('tab', { name: /投资(?!策略)|Invest(?!\s*Strategy)/i }).first().click();
+    await expect(page.locator('.dsh-invest-chart-tabs')).toBeVisible({ timeout: 20_000 });
+
+    await page.locator('.dsh-invest-chart-settings').click();
+    const settings = page.locator('.dsh-invest-dialog');
+    await expect(settings).toBeVisible({ timeout: 20_000 });
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden({ timeout: 10_000 });
+
+    // 坏图：直接在磁盘上放一份坏 chart.json，刷新后标签上必须有警告。
+    const brokenDir = join(workspace(), '.dsh-invest', 'charts', 'e2e-broken');
+    await mkdir(brokenDir, { recursive: true });
+    await writeFile(join(brokenDir, 'chart.json'), '{ this is not json', 'utf8');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await dismissStartupGates(page);
+    await openChartTabs(page);
+    // 磁盘上出现、但没被打开过的图不会自动占一个 tab（tab = 打开集合）。
+    // 它必须先出现在「我的全部布局」里，并且带 broken 说明。
+    const allMenu = await openMenu(page);
+    await allMenu.locator('[data-role="all"]').click();
+    const allDialog = page.locator('.dsh-invest-all-charts');
+    const brokenRow = allDialog.locator('.dsh-invest-all-charts-row[data-slug="e2e-broken"]');
+    await expect(brokenRow).toBeVisible({ timeout: 20_000 });
+    await expect(brokenRow).toContainText(/读不出来|can't be read/);
+    await brokenRow.locator('.dsh-invest-all-charts-open').click();
+    const broken = page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="e2e-broken"]');
+    await expect(broken).toHaveAttribute('data-broken', 'true', { timeout: 20_000 });
+    await expect(broken.locator('.dsh-invest-chart-tab-dot')).toBeVisible();
+    await expect(broken).toHaveAttribute('title', /读不出来|can't be read/);
+    await page.screenshot({ path: testInfo.outputPath('charts-broken-tab.png'), fullPage: true });
+    // 点开它仍然画得出图（降级成默认文档，而不是错误页）。
+    await broken.click();
+    await expect(page.locator('.dsh-invest-chart-canvas')).toBeVisible({ timeout: 20_000 });
+
+    // 关到一张不剩 → 空态；空态里还能新建。
+    for (let index = 0; index < 16; index += 1) {
+      const count = await tabs(page).count();
+      if (count === 0) break;
+      await tabs(page).first().locator('.dsh-invest-chart-tab-close').click();
+      await expect(tabs(page)).toHaveCount(count - 1, { timeout: 10_000 });
+    }
+    await expect(page.locator('.dsh-invest-chart-tabs-empty')).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('charts-empty.png'), fullPage: true });
+    await page.locator('.dsh-invest-chart-tabs-empty-new').click();
+    await expect(tabs(page)).toHaveCount(1, { timeout: 20_000 });
   });
 });

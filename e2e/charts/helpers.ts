@@ -10,10 +10,46 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openChart } from '../trading/helpers.ts';
 
+/**
+ * 关掉首启/重载后冒出来的启动门（API key 引导、预览说明）。
+ *
+ * `openChart` 只在进入图表时过一遍；故事中途 `page.reload()` 之后这些门会再来一次，
+ * 而遮罩会让后面每一次点击都等满超时。
+ */
+export async function dismissStartupGates(page: Page): Promise<void> {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
+    if (await later.count()) {
+      await later.first().click({ timeout: 4_000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      continue;
+    }
+    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
+    if (await preview.count()) {
+      if (await preview.first().isEnabled().catch(() => false)) {
+        await preview.first().click({ timeout: 4_000 }).catch(() => {});
+      }
+      await page.waitForTimeout(400);
+      continue;
+    }
+    break;
+  }
+}
+
 /** 打开 DSH 并等到标签条出现。 */
 export async function openChartTabs(page: Page): Promise<Locator> {
-  await openChart(page);
+  try {
+    await openChart(page);
+  } catch {
+    /* 落到下面的兜底：DSH 恢复到了策略页/其它 tab 时，openChart 找不到「投资」指南入口 */
+  }
+  await dismissStartupGates(page);
   const strip = page.locator('.dsh-invest-chart-tabs');
+  if (!(await strip.isVisible().catch(() => false))) {
+    // 已在图表/策略 tab 之间恢复时，指南入口不存在；直接点右侧栏的「投资」tab。
+    const investTab = page.getByRole('tab', { name: /投资(?!策略)|Invest(?!\s*Strategy)/i }).first();
+    if (await investTab.count()) await investTab.click().catch(() => {});
+  }
   await expect(strip).toBeVisible({ timeout: 20_000 });
   return strip;
 }
