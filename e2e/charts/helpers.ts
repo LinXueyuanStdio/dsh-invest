@@ -38,20 +38,30 @@ export async function dismissStartupGates(page: Page): Promise<void> {
 
 /** 打开 DSH 并等到标签条出现。 */
 export async function openChartTabs(page: Page): Promise<Locator> {
-  try {
-    await openChart(page);
-  } catch {
-    /* 落到下面的兜底：DSH 恢复到了策略页/其它 tab 时，openChart 找不到「投资」指南入口 */
-  }
-  await dismissStartupGates(page);
-  const strip = page.locator('.dsh-invest-chart-tabs');
-  if (!(await strip.isVisible().catch(() => false))) {
+  /*
+   * 宿主偶尔会把已注册的 tab 渲染成「Nothing here can view this kind of content」
+   * （一次性加载失败）。刷新一次能自愈，所以这里最多重试一次；仍失败就把原错误抛出去。
+   */
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await openChart(page);
+    } catch {
+      /* 落到下面的兜底：DSH 恢复到了策略页/其它 tab 时，openChart 找不到「投资」指南入口 */
+    }
+    await dismissStartupGates(page);
+    const strip = page.locator('.dsh-invest-chart-tabs');
+    if (await strip.isVisible().catch(() => false)) return strip;
+    if (attempt === 0 && await page.getByText(/Nothing here can view this kind of content/).count() > 0) {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      continue;
+    }
     // 已在图表/策略 tab 之间恢复时，指南入口不存在；直接点右侧栏的「投资」tab。
     const investTab = page.getByRole('tab', { name: /投资(?!策略)|Invest(?!\s*Strategy)/i }).first();
     if (await investTab.count()) await investTab.click().catch(() => {});
+    await expect(strip).toBeVisible({ timeout: 20_000 });
+    return strip;
   }
-  await expect(strip).toBeVisible({ timeout: 20_000 });
-  return strip;
+  return expect(page.locator('.dsh-invest-chart-tabs')).toBeVisible({ timeout: 20_000 });
 }
 
 /** 标签条上「打开着的」tab。 */

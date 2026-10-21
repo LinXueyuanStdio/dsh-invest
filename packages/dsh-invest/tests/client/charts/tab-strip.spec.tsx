@@ -99,11 +99,13 @@ describe('ChartsTabStrip', () => {
     expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('BTCUSDT · 60');
     const tab = view.query('[role="tab"]')!;
     expect(tab.getAttribute('title')).toBeNull();
-    expect(view.query('[role="tooltip"]')).toBeNull();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
     await flush(() => { tab.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
-    expect(view.query('[role="tooltip"]')?.textContent).toBe('BTCUSDT — BTCUSDT · 60');
+    await new Promise((resolve) => { setTimeout(resolve, 450); });
+    await flush(() => {});
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('BTCUSDT — BTCUSDT · 60');
     await flush(() => { tab.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
-    expect(view.query('[role="tooltip"]')).toBeNull();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
     view.unmount();
   });
 
@@ -155,7 +157,9 @@ describe('ChartsTabStrip', () => {
     expect(tab?.getAttribute('data-broken')).toBe('true');
     expect(view.query('.dsh-invest-chart-tab-dot')).not.toBeNull();
     await flush(() => { tab!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
-    expect(view.query('[role="tooltip"]')?.textContent).toContain(t('chartTabs.broken'));
+    await new Promise((resolve) => { setTimeout(resolve, 450); });
+    await flush(() => {});
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(t('chartTabs.broken'));
     view.unmount();
   });
 

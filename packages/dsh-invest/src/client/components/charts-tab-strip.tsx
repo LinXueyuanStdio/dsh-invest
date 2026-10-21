@@ -12,11 +12,11 @@
  */
 
 import { ChevronDown, ChevronUp, PanelsTopLeft, Plus, X } from 'lucide-react';
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
 import type { ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
 import { avatarInitialOf, avatarToneOf, tickerOf } from './chart-avatar.ts';
+import { ChartTip } from './chart-tip.tsx';
 
 /** 入参。 */
 export interface ChartsTabStripProps {
@@ -97,7 +97,7 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
           ? (meta === undefined ? chart.name : `${chart.name} — ${meta}`)
           : `${chart.name} — ${t('chartTabs.broken')}`;
         return (
-          <Tooltip key={chart.slug} label={tip} side="bottom" delayMs={400} portal>
+          <ChartTip key={chart.slug} label={tip}>
           <div
             role="tab"
             tabIndex={selected ? 0 : -1}
@@ -137,7 +137,7 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
               <X size={12} aria-hidden="true" />
             </button>
           </div>
-          </Tooltip>
+          </ChartTip>
         );
       })}
       </div>
