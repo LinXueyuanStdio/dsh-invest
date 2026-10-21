@@ -225,11 +225,14 @@ effective = tighten(account.limits, strategy.riskLimits)
 于是详情页可能画出一个比实际生效**更宽**的上限 —— 用户以为许可比真实的大。
 迁移后快照存**合成后**的值，`effectiveLimits` 仍对当前账户再取一次 min（账户可能后来被收紧）。
 
-插件风控策略是**按策略选用**的：`Strategy.riskPolicyIds` 只存额外 id，`core:limits`
-是隐式基线。创建 Run 时把 id 解析成 `RiskPolicyRef[]` 冻结进 checkpoint（核心永远第一条），
-启动时再对当前注册表解析一次；任一 id 不在册 → `risk-policy-missing`，Run 停在
-`created`/`paused`，**不会**降级成只跑核心。回测不下单，因此只冻结基线，不受已卸载的
-执行策略影响。
+风控规则是**单选**的：`Strategy.riskRuleId` 只存一个 id，`core:limits` 是显式硬前置、
+不是可选项。内置规则是 `full-access`（完全权限：硬上限内直接下单）与 `human-approval`
+（每单转人批）；插件可以通过 `ctx.investRiskRules` 注册自定义规则（例如应用层的自动审查），
+规则只能返回 allow / ask / deny，不能移除或放宽 `core:limits`。
+
+创建 Run 时冻结 `riskRuleId`，启动时对当前注册表再解析一次；规则不在册 →
+`risk-rule-missing`，Run 停在 `created`/`paused`。界面弹窗让用户**显式选择**是否降级为
+`human-approval`，绝不静默换规则。回测不下单，只冻结规则 id，不需要规则实例。
 
 ### 4.5 组合是视图：不落盘、不可写、不拥有任何东西
 
@@ -270,7 +273,7 @@ account 切片同时给出两样东西：场所快照的持仓，和我方 `fill
 | HTTP | `GET /trading/state` → `{ accounts, strategies, runs }`；`/trading/strategies[...]`；`GET /trading/portfolios`（只读） |
 | HTTP | 策略切片 NAV `GET /trading/strategies/:id/nav?from&to&maxPoints` |
 | HTTP | 归因表 `GET / PUT /trading/allocations`（整表 CAS 替换） |
-| HTTP | `GET /trading/risk-policies` 只读列出 `{id, version?, label?}`；策略创建/修改只收 id |
+| HTTP | `GET /trading/risk-rules` 只读列出 `{id, version?, label?, description?, builtin?}`；策略创建/修改只收一个 `riskRuleId` |
 | HTTP | 策略正文 `GET/PUT /trading/strategies/:id/document`；文件表 `GET /trading/strategies/:id/files` |
 | HTTP | 挂载 `POST /trading/strategies/:id/attach|detach` |
 | 文件 | `strategies.json`（策略集合，CAS）；`accounts.json`（账户集合）；`allocations.json`（归因表） |
@@ -361,5 +364,5 @@ interface PortfolioPosition {
   按成本估值；坏 journal / 坏 mark 行只丢那一段，不把整条序列变空。
 - 归因层：`allocations` 的份额和为 100% 以内、id 必须存在；`buildAllocatedPortfolio`
   只切持仓与未实现盈亏，不复制 cash/equity/realizedPnl。
-- 风控策略层：策略只存额外 id；Run 冻结 `core:limits` + 选中项；启动时缺失 → `risk-policy-missing`
-  且 Run 仍为 `created`；选中的插件策略不能绕过 `core:limits`（超限仍由核心拒绝）。
+- 风控规则层：策略只存一个 `riskRuleId`；`core:limits` 始终先跑；Run 启动时规则缺失 → `risk-rule-missing`
+  且 Run 仍为 `created`/`paused`，界面只能经用户确认降级为 `human-approval`；插件规则不能绕过硬上限。
