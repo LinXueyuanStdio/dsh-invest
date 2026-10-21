@@ -20,6 +20,7 @@ function input(overrides: {
   open?: number;
   accepted?: number;
   position?: number;
+  equity?: number;
   pnl?: number;
   drawdown?: number;
   losses?: number;
@@ -46,6 +47,7 @@ function input(overrides: {
       positions: [{ instrumentId: 'BTC/USDT', notional: overrides.position ?? 0 }],
       drawdownPct: overrides.drawdown ?? 0,
       consecutiveLosses: overrides.losses ?? 0,
+      ...(overrides.equity === undefined ? {} : { equity: overrides.equity }),
     },
     day: {
       filledNotional: overrides.filled ?? 0,
@@ -89,6 +91,11 @@ describe('risk chain', () => {
   it('denies order notional and daily caps', async () => {
     await expect(run([createCoreLimitsRule()], input({ notional: 101 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-order-notional' });
     await expect(run([createCoreLimitsRule()], input({ filled: 950 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-notional' });
+    // 杠杆：总敞口（持仓 + 在挂 + 本单）除以权益。
+    await expect(run([createCoreLimitsRule()], input({ limits: { maxLeverage: 2, maxPositionNotional: 100000 }, equity: 1000, position: 2100 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-leverage' });
+    await expect(run([createCoreLimitsRule()], input({ limits: { maxLeverage: 2, maxPositionNotional: 100000 }, equity: 1000, position: 100 }))).resolves.toMatchObject({ decision: 'allow' });
+    // 没有权益（paper/回测）时这条不生效；否则 paper 账户会被一个假权益判死。
+    await expect(run([createCoreLimitsRule()], input({ limits: { maxLeverage: 2, maxPositionNotional: 100000 } }))).resolves.toMatchObject({ decision: 'allow' });
     // 挂单占用的名义与已成交的一起算：否则拆单挂着就能绕开日上限。
     await expect(run([createCoreLimitsRule()], input({ filled: 400, open: 600 }))).resolves.toMatchObject({ decision: 'deny', code: 'max-daily-notional' });
     await expect(run([createCoreLimitsRule()], input({ filled: 400, open: 500 }))).resolves.toMatchObject({ decision: 'allow' });

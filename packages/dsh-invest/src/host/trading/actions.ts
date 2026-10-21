@@ -582,6 +582,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       id: executor.id,
       modes: [...executor.modes],
       orderTypes: [...(executor.orderTypes ?? ['limit'])],
+      ...(executor.market === undefined ? {} : { market: executor.market }),
       ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
     })),
   });

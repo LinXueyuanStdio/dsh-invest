@@ -122,6 +122,7 @@ function statusOf(code: string): number {
   if (code === 'risk-rule-missing') return 409;
   if (code === 'protective-not-found') return 404;
   if (code.startsWith('protective-')) return 400;
+  if (code === 'funding-unsupported') return 400;
   return 500;
 }
 
@@ -294,12 +295,34 @@ export async function handleTradingRoute(
       return true;
     }
 
+    if (path === '/funding') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
+      const instrumentId = query.get('instrumentId')?.trim() ?? '';
+      if (instrumentId === '') {
+        send(res, 400, { code: 'bad-args', message: 'instrumentId 必填。' });
+        return true;
+      }
+      const accountId = query.get('accountId')?.trim();
+      send(res, 200, { funding: await runtime.funding(instrumentId, accountId === undefined || accountId === '' ? undefined : accountId) });
+      return true;
+    }
+
     if (path === '/executors') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      send(res, 200, { executors: runtime.executors.list().map((executor) => ({ id: executor.id, modes: executor.modes, orderTypes: executor.orderTypes ?? ['limit'], ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }) })) });
+      send(res, 200, { executors: runtime.executors.list().map((executor) => ({
+        id: executor.id,
+        modes: executor.modes,
+        orderTypes: executor.orderTypes ?? ['limit'],
+        ...(executor.market === undefined ? {} : { market: executor.market }),
+        ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
+      })) });
       return true;
     }
 
@@ -552,7 +575,24 @@ export async function handleTradingRoute(
         credentialRef?: TradingAccount['credentialRef'];
         defaultRiskRuleId?: string;
         limits?: TradingAccount['limits'];
+        leverage?: number;
+        marginMode?: TradingAccount['marginMode'];
       } = { label: raw.label };
+      if (raw.leverage !== undefined) {
+        const leverage = Number(raw.leverage);
+        if (!Number.isFinite(leverage) || leverage < 1 || leverage > 125) {
+          send(res, 400, { code: 'bad-args', message: 'leverage 必须是 1–125 之间的数字。' });
+          return true;
+        }
+        patch.leverage = leverage;
+      }
+      if (raw.marginMode !== undefined) {
+        if (raw.marginMode !== 'cross' && raw.marginMode !== 'isolated') {
+          send(res, 400, { code: 'bad-args', message: 'marginMode 只能是 cross 或 isolated。' });
+          return true;
+        }
+        patch.marginMode = raw.marginMode;
+      }
       if (raw.mode === 'paper' || raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
       if (typeof raw.executorId === 'string' && raw.executorId.trim() !== '') patch.executorId = raw.executorId;
       if (typeof raw.credentialRef === 'object' && raw.credentialRef !== null && !Array.isArray(raw.credentialRef)) {

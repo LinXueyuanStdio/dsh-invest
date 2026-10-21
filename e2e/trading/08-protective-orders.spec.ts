@@ -26,7 +26,7 @@ test('paper 持仓可以从 Vela 面板挂止盈止损', async ({ page }, testIn
   await panel.getByTestId('order-panel-qty').fill('0.001');
   await expect(panel.getByTestId('order-panel-submit')).toBeEnabled({ timeout: 15_000 });
   await panel.getByTestId('order-panel-submit').click();
-  await expect(panel.getByTestId('order-panel-status')).toContainText(/订单已提交|Order submitted/, { timeout: 20_000 });
+  await expect(panel.getByTestId('order-panel-status')).toContainText(/订单已成交|订单已挂出|Order filled|Order is resting/, { timeout: 20_000 });
 
   const tpsl = panel.getByTestId('order-panel-tpsl');
   await expect(tpsl).toBeEnabled({ timeout: 20_000 });

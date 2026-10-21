@@ -121,6 +121,7 @@ export function createOrderGate(deps: OrderGateDeps) {
         positions: input.exposure?.positions ?? [],
         drawdownPct: input.exposure?.drawdownPct ?? 0,
         consecutiveLosses: input.exposure?.consecutiveLosses ?? 0,
+        ...(input.exposure?.equity === undefined ? {} : { equity: input.exposure.equity }),
       },
       day: {
         filledNotional: input.day?.filledNotional ?? 0,

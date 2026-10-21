@@ -18,6 +18,7 @@ import {
   type OrderIntent,
   type Strategy,
   type RunExecution,
+  type FundingView,
   type OpenOrderView,
   type PortfolioFill,
   type PortfolioView,
@@ -201,6 +202,8 @@ export interface TradingRuntime {
   /** 整表替换归因；校验账户/策略存在与份额之和。 */
   replaceAllocations(items: readonly Allocation[], baseRevision: number): Promise<{ readonly items: readonly Allocation[]; readonly revision: number }>;
   accountSummary(accountId: string): Promise<AccountSummary>;
+  /** 读一个标的的资金费率；没有指定账户时用第一个声明了该能力的账户。 */
+  funding(instrumentId: string, accountId?: string): Promise<FundingView>;
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrder>;
   listProtectiveOrders(runId?: string): readonly ProtectiveOrder[];
   cancelProtectiveOrder(id: string): Promise<boolean>;
@@ -692,8 +695,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return applyStrategyLimits(account.limits, run.riskLimitsSnapshot);
   }
 
-  async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number }; day: { filledNotional: number; openNotional: number; acceptedOrders: number; pnl: number } }> {
-    const positions = (await positionsOfAccount(account)).map((position) => ({ instrumentId: position.instrumentId, notional: position.notional }));
+  async function riskSnapshot(run: TradingRun, account: TradingAccount): Promise<{ exposure: { positions: Array<{ instrumentId: string; notional: number }>; drawdownPct: number; consecutiveLosses: number; equity: number }; day: { filledNotional: number; openNotional: number; acceptedOrders: number; pnl: number } }> {
+    const accountSnapshot = await snapshotOf(account);
+    const positions = accountSnapshot.positions.map((position) => ({ instrumentId: position.instrumentId, notional: position.notional }));
+    const positionsValue = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
+    // 与 accountSummary 同一个口径：衍生品用执行器给的权益，现货用现金 + 持仓。
+    const equity = accountSnapshot.equity ?? accountSnapshot.cash + positionsValue;
     const stats = await accountStats(account);
     /*
      * 挂单占用的名义也要算进当日上限。按**剩余数量 × 限价**计：部分成交的部分已经
@@ -705,7 +712,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       openNotional += Math.max(0, record.qty - record.filledQty) * record.resting.price;
     }
     return {
-      exposure: { positions, drawdownPct: stats.drawdownPct, consecutiveLosses: stats.consecutiveLosses },
+      exposure: { positions, drawdownPct: stats.drawdownPct, consecutiveLosses: stats.consecutiveLosses, equity },
       day: { filledNotional: stats.filledNotional, openNotional, acceptedOrders: stats.acceptedOrders, pnl: stats.pnl },
     };
   }
@@ -1980,6 +1987,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         marksLog.push({ at, instrumentId, price });
       }
       return { strategyId, points: navSeries(fills, marksLog, options) };
+    },
+
+    async funding(instrumentId, accountId) {
+      const snapshot = await accounts.read();
+      const account = accountId === undefined
+        ? snapshot.items.find((item) => executors.get(item.executorId)?.funding !== undefined)
+        : snapshot.items.find((item) => item.id === accountId);
+      // 没有指定账户时「找不到能读资金费率的场所」是能力缺失，不是账户不存在。
+      if (account === undefined) throw new Error(accountId === undefined ? 'funding-unsupported' : 'account-not-found');
+      const executor = executors.get(account.executorId);
+      if (executor?.funding === undefined) throw new Error('funding-unsupported');
+      return executor.funding(account, instrumentId, await credentialsOf(account));
     },
 
     async accountSummary(accountId) {

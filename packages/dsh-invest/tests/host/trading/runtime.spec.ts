@@ -1321,6 +1321,32 @@ describe('trading runtime', () => {
     await expect(place('c2')).resolves.toMatchObject({ ok: false, code: 'max-daily-notional' });
   });
 
+  it('denies an order that would exceed the account leverage cap', async () => {
+    runtime.executors.register({
+      id: 'sim', modes: ['testnet'],
+      async place() { return { status: 'FILLED' }; },
+      async snapshot() {
+        return {
+          cash: 1000, equity: 1000,
+          positions: [{ instrumentId: 'BTC/USDT', qty: 0.035, avgPrice: 60000, markPrice: 60000, notional: 2100 }],
+        };
+      },
+    });
+    const base = account();
+    const parsed = parseAccount({
+      ...base, id: 'sim1', executorId: 'sim', mode: 'testnet',
+      limits: { ...base.limits, maxLeverage: 2, maxPositionNotional: 100000, maxDailyNotional: 100000, maxOrderNotional: 100000 },
+    });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.001, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: false, code: 'max-leverage' });
+  });
+
   it('reports sync failures per order and cancels a resting order into the journal', async () => {
     let failing = false;
     runtime.executors.register({

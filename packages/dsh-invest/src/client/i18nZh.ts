@@ -430,6 +430,13 @@ export const DICT_ZH = {
   'trading.account.maxOrder': '单笔上限',
   'trading.account.symbols': '标的白名单',
 
+  'trading.funding': '资金费率',
+  'trading.liqPrice': '强平价',
+  'trading.account.leverage': '杠杆倍数',
+  'trading.account.marginInherit': '沿用交易所',
+  'trading.account.marginMode': '保证金模式',
+  'trading.account.marginCross': '全仓',
+  'trading.account.marginIsolated': '逐仓',
   'trading.account.limits': '限额',
   'trading.account.saveLimits': '保存限额',
   'trading.account.limitsSaved': '账户限额已保存。',

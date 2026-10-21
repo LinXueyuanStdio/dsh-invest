@@ -282,6 +282,14 @@ it('posts account/strategy/run and reads the run back', async () => {
     await expect(apiWith({ synced: 'x' }).api.syncOrders?.('r1')).resolves.toEqual({ synced: 0, failures: [] });
   });
 
+  it('reads a funding rate and rejects a malformed response', async () => {
+    const { api, calls } = apiWith({ funding: { instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 100, nextFundingTime: 5 } });
+    await expect(api.funding?.('BTC/USDT', 'a1')).resolves.toEqual({ instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 100, nextFundingTime: 5 });
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/funding?instrumentId=BTC%2FUSDT&accountId=a1');
+    await expect(apiWith({ funding: { rate: 'x' } }).api.funding?.('BTC/USDT')).rejects.toThrow('资金费率响应形状不符');
+    await expect(apiWith({}).api.funding?.('BTC/USDT')).rejects.toThrow('资金费率响应形状不符');
+  });
+
   it('reads account positions', async () => {
     const { api } = apiWith({ positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 2, markPrice: 3, notional: 3 }] });
     await expect(api.accountPositions('a1')).resolves.toEqual([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 2, markPrice: 3, notional: 3 }]);

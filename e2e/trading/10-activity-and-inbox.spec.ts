@@ -30,7 +30,7 @@ test.describe('US-10 活动与待审批各自的归属', () => {
 
     const strategy = await createStrategy(page, unique('e2e-activity'), 'Activity Strategy');
     await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Activity Run', 'autonomous');
+    await createRun(page, 'Activity Run', 'full-access');
 
     // 管理工作区的列表里直接打开刚建的 Run。
     await page.locator('[data-testid^="manage-run-open-"]').last().click();

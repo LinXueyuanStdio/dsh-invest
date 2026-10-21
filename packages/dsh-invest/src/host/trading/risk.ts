@@ -42,6 +42,8 @@ export interface RiskInput {
     readonly positions: ReadonlyArray<{ readonly instrumentId: string; readonly notional: number }>;
     readonly drawdownPct: number;
     readonly consecutiveLosses: number;
+    /** 账户权益；衍生品才有意义。缺省时杠杆上限这条不生效。 */
+    readonly equity?: number;
   };
   readonly day: {
     readonly filledNotional: number;
@@ -166,6 +168,17 @@ export function createCoreLimitsRule(): RiskRule {
         .reduce((sum, position) => sum + position.notional, 0);
       if (current + notional > limits.maxPositionNotional) {
         return deny('max-position-notional', `${current + notional} > ${limits.maxPositionNotional}`);
+      }
+      /*
+       * 杠杆上限只在拿到权益时生效：paper/回测没有真实权益，拿现金冒充会让
+       * 一个 100 元的 paper 账户被 1 倍杠杆直接判死。
+       */
+      if (limits.maxLeverage !== undefined && input.exposure.equity !== undefined && input.exposure.equity > 0) {
+        const gross = input.exposure.positions.reduce((sum, position) => sum + position.notional, 0)
+          + (input.day.openNotional ?? 0);
+        if ((gross + notional) / input.exposure.equity > limits.maxLeverage) {
+          return deny('max-leverage', `gross ${gross + notional} / equity ${input.exposure.equity} > ${limits.maxLeverage}x`);
+        }
       }
       if (input.day.pnl <= -limits.maxDailyLoss) {
         return deny('max-daily-loss', `pnl ${input.day.pnl} <= -${limits.maxDailyLoss}`);

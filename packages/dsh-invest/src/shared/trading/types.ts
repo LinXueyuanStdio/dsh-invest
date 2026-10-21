@@ -84,6 +84,10 @@ export interface TradingAccount {
   readonly limits: RiskLimits;
   /** 新 Run 在策略没写 riskRuleId 时用的默认规则 id。 */
   readonly defaultRiskRuleId: string;
+  /** 衍生品账户的杠杆倍数；现货账户不用它。 */
+  readonly leverage?: number;
+  /** 衍生品账户的保证金模式；缺省沿用交易所现状。 */
+  readonly marginMode?: 'cross' | 'isolated';
   readonly balance?: number;
   readonly state?: AccountState;
   readonly createdAt: number;
@@ -299,6 +303,21 @@ export interface HoldingView {
   /** 最近观察价；没有行情时等于 avgPrice。 */
   readonly markPrice: number;
   readonly notional: number;
+  /** 交易所给的强平价；没有这个字段表示这个场所不提供，不是 0。 */
+  readonly liquidationPrice?: number;
+  /** 这个仓位当前的杠杆倍数（衍生品）。 */
+  readonly leverage?: number;
+  /** 这个仓位的保证金模式（衍生品）。 */
+  readonly marginMode?: 'cross' | 'isolated';
+}
+
+/** 永续的资金费率快照；`rate` 是小数（0.0001 = 0.01%）。 */
+export interface FundingView {
+  readonly instrumentId: string;
+  readonly rate: number;
+  readonly markPrice?: number;
+  /** 下一次结算时间（epoch 毫秒）。 */
+  readonly nextFundingTime?: number;
 }
 
 /** 账户聚合视图。 */

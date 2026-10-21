@@ -496,6 +496,13 @@ export const DICT_EN = {
   'trading.account.maxOrder': 'Max order',
   'trading.account.symbols': 'Symbol allowlist',
 
+  'trading.funding': 'Funding',
+  'trading.liqPrice': 'Liq. price',
+  'trading.account.leverage': 'Leverage',
+  'trading.account.marginInherit': 'Venue default',
+  'trading.account.marginMode': 'Margin mode',
+  'trading.account.marginCross': 'Cross',
+  'trading.account.marginIsolated': 'Isolated',
   'trading.account.limits': 'Limits',
   'trading.account.saveLimits': 'Save limits',
   'trading.account.limitsSaved': 'Account limits saved.',

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from '../../../src/host/backtest/engines.ts';
-import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount } from '../../../src/shared/trading/index.ts';
 
 let root = '';
 let runtime: TradingRuntime;
@@ -294,6 +294,51 @@ describe('trading routes', () => {
     const state = await call('/trading/state');
     const strategy = (state.body.strategies.items as Array<Record<string, unknown>>).find((item) => item['id'] === 'pf-risk');
     expect(strategy).toMatchObject({ riskRuleId: 'human-approval', riskLimits: { maxOrderNotional: 250 } });
+  });
+
+  it('stores leverage and margin mode, and rejects out-of-range values', async () => {
+    const created = await call('/trading/accounts', { method: 'POST', body: { ...account, leverage: 5, marginMode: 'isolated', baseRevision: 0 } });
+    expect(created).toMatchObject({ status: 200, body: { value: { leverage: 5, marginMode: 'isolated' } } });
+    const revision = created.body.revision as number;
+
+    await expect(call('/trading/accounts', { method: 'POST', body: { ...account, id: 'a2', leverage: 200, baseRevision: 0 } }))
+      .resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'paper', baseRevision: revision, marginMode: 'sideways' } }))
+      .resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'paper', baseRevision: revision, leverage: 300 } }))
+      .resolves.toMatchObject({ status: 400 });
+
+    const updated = await call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'paper', baseRevision: revision, leverage: 10, marginMode: 'cross' } });
+    expect(updated).toMatchObject({ status: 200, body: { value: { leverage: 10, marginMode: 'cross' } } });
+  });
+
+  it('reads the funding rate from a derivative executor', async () => {
+    runtime.executors.register({
+      id: 'sim-perp', modes: ['testnet'], market: 'perp',
+      async place() { return {}; },
+      async funding(_account, instrumentId) { return { instrumentId, rate: 0.0001, markPrice: 100, nextFundingTime: 2000 }; },
+    });
+    await expect(call('/trading/accounts', {
+      method: 'POST',
+      body: { ...account, id: 'perp1', executorId: 'sim-perp', mode: 'testnet', baseRevision: 0 },
+    })).resolves.toMatchObject({ status: 200 });
+
+    await expect(call('/trading/funding?instrumentId=BTC/USDT')).resolves.toMatchObject({
+      status: 200,
+      body: { funding: { instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 100, nextFundingTime: 2000 } },
+    });
+    await expect(call('/trading/funding?instrumentId=BTC/USDT&accountId=perp1')).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/funding?instrumentId=BTC/USDT&accountId=perp1')).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/funding?instrumentId=BTC/USDT&accountId=')).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/funding?instrumentId=BTC/USDT&accountId=missing')).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/funding')).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/funding', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    // 只有现货账户时：找不到能读资金费率的场所，报可读的 400 而不是 500。
+    const spot = createTradingRuntime({ root: join(root, 'spot'), now: () => 1000 });
+    const spotAccount = parseAccount({ ...account, id: 'spot1' });
+    if (!spotAccount.ok) throw new Error(spotAccount.message);
+    await spot.accounts.create(spotAccount.value, 0);
+    await expect(call('/trading/funding?instrumentId=BTC/USDT', { runtime: spot })).resolves.toMatchObject({ status: 400, body: { code: 'funding-unsupported' } });
   });
 
   it('creates account, strategy, run, starts and places an order', async () => {
