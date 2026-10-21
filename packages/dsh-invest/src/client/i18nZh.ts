@@ -64,6 +64,7 @@ export const DICT_ZH = {
   'chartTabs.openTabs': '已打开的标签页',
   'chartTabs.noMatch': '没有匹配的布局。',
   'chartTabs.duplicate': '复制当前布局',
+  'chartTabs.publish': '发布当前工作区',
   'chartTabs.rename': '重命名当前布局',
   'chartTabs.import': '导入 chart.json',
   'chartTabs.exploreCloud': '需要云端服务(未接入)',

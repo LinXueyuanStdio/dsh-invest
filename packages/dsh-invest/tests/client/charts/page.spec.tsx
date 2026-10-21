@@ -51,7 +51,10 @@ function summary(slug: string, name: string): ChartSummary {
 }
 
 /** 一个会记住 open/active 的假图库。 */
-function fakeServer(initial: ChartSummary[] = [summary('btc', 'BTC'), summary('eth', 'ETH')]) {
+function fakeServer(
+  initial: ChartSummary[] = [summary('btc', 'BTC'), summary('eth', 'ETH')],
+  capabilities?: { explore: boolean; publish: boolean },
+) {
   const state = {
     charts: [...initial],
     open: initial.map((chart) => chart.slug),
@@ -70,7 +73,12 @@ function fakeServer(initial: ChartSummary[] = [summary('btc', 'BTC'), summary('e
     if (input === '/dsh-invest/charts') {
       if (method === 'GET') {
         if (failList) return response(500, { code: 'not-implemented', message: '列表坏了' });
-        return response(200, { charts: state.charts, open: state.open, active: state.active });
+        return response(200, {
+          charts: state.charts,
+          open: state.open,
+          active: state.active,
+          ...(capabilities === undefined ? {} : { capabilities }),
+        });
       }
       const parsed = JSON.parse(body ?? '{}') as { name?: string };
       const slug = (parsed.name ?? 'new').toLowerCase();
@@ -429,8 +437,22 @@ describe('ChartTabsPage', () => {
     view.unmount();
   });
 
-  test('探索布局：如实说需要云端服务，不假装在加载', async () => {
+  test('云端能力关闭（默认）：菜单里没有探索/发布', async () => {
     const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.query('[data-role="explore"]')).toBeNull();
+    expect(view.query('[data-role="publish"]')).toBeNull();
+    // 本地的「我的全部布局」仍在（重开/删除走它）。
+    expect(view.query('[data-role="all"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('探索布局：能力开启才显示，点击如实说需要云端服务', async () => {
+    const server = fakeServer(undefined, { explore: true, publish: false });
     servers.push(server);
     mountWith(server);
     const view = mount(createElement(ChartTabsPage, { t }));

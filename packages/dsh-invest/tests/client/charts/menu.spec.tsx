@@ -61,23 +61,43 @@ describe('ChartsMenu', () => {
     view.unmount();
   });
 
-  test('新建 / 复制 / 探索 各自回调', () => {
-    const given = props();
+  test('新建 / 复制 各自回调；本地「我的全部布局」还在', () => {
+    const given = props({ onAll: vi.fn() });
     const view = mount(<ChartsMenu {...given} />);
     view.query('[data-role="new"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     view.query('[data-role="duplicate"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    view.query('[data-role="explore"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    view.query('[data-role="all"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(given.onCreate).toHaveBeenCalledTimes(1);
     expect(given.onDuplicate).toHaveBeenCalledTimes(1);
-    expect(given.onExplore).toHaveBeenCalledTimes(1);
+    expect(given.onAll).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
-  test('探索布局如实说明需要云端服务（副标题，不装成能用）', () => {
-    const view = mount(<ChartsMenu {...props()} />);
-    const explore = view.query('[data-role="explore"]');
-    expect(explore?.textContent).toContain(t('workspace.explore'));
-    expect(explore?.textContent).toContain(t('chartTabs.exploreCloud'));
+  test('云端能力关闭（默认）：探索/发布不渲染', () => {
+    const given = props({ onPublish: vi.fn() });
+    const view = mount(<ChartsMenu {...given} />);
+    expect(view.query('[data-role="explore"]')).toBeNull();
+    expect(view.query('[data-role="publish"]')).toBeNull();
+    expect(given.onExplore).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('云端能力开启：探索/发布渲染，点击各自回调', () => {
+    const given = props({
+      capabilities: { explore: true, publish: true },
+      onPublish: vi.fn(),
+    });
+    const view = mount(<ChartsMenu {...given} />);
+    view.query('[data-role="explore"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    view.query('[data-role="publish"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(given.onExplore).toHaveBeenCalledTimes(1);
+    expect(given.onPublish).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('能力说能发布、但没给处理器 → 不画一个点了没反应的入口', () => {
+    const view = mount(<ChartsMenu {...props({ capabilities: { explore: false, publish: true } })} />);
+    expect(view.query('[data-role="publish"]')).toBeNull();
     view.unmount();
   });
 

@@ -11,10 +11,10 @@
  * @module dsh-invest/client/components/charts-menu
  */
 
-import { ChevronRight, Compass, Copy, List, Pencil, Plus, Search, Upload } from 'lucide-react';
+import { ChevronRight, Compass, Copy, List, Pencil, Plus, Search, Upload, UploadCloud } from 'lucide-react';
 import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import type { ChartSummary } from '../../shared/charts.ts';
+import type { ChartCapabilities, ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
 import { avatarInitialOf, avatarToneOf, tickerOf } from './chart-avatar.ts';
 
@@ -34,11 +34,23 @@ export interface ChartsMenuProps {
   readonly onClose: () => void;
   readonly onAll?: () => void;
   readonly onImport?: () => void;
+  /**
+   * 云端能力。缺席 = 全关：探索/发布这两个入口**不渲染**。
+   *
+   * `onPublish` 是留给未来云端发布流程的接口；今天没人传，能力也是关的，所以
+   * 不会出现一个点了没反应的入口。
+   */
+  readonly capabilities?: ChartCapabilities;
+  readonly onPublish?: () => void;
 }
+
+/** 能力缺席时按全关处理。 */
+const NO_CLOUD: ChartCapabilities = { explore: false, publish: false };
 
 /** 布局菜单。 */
 export function ChartsMenu(props: ChartsMenuProps): ReactElement {
   const { t, open, active } = props;
+  const cloud = props.capabilities ?? NO_CLOUD;
   const [query, setQuery] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -176,12 +188,19 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
           {t('chartTabs.import')}
         </button>
       )}
-      <button type="button" className="dsh-invest-workspace-item" data-role="explore" onClick={props.onExplore}>
-        <Compass size={14} aria-hidden="true" />
-        {t('workspace.explore')}
-        <span className="dsh-invest-workspace-soon">{t('chartTabs.exploreCloud')}</span>
-        <ChevronRight size={13} className="dsh-invest-workspace-chevron" aria-hidden="true" />
-      </button>
+      {cloud.publish && props.onPublish !== undefined ? (
+        <button type="button" className="dsh-invest-workspace-item" data-role="publish" onClick={props.onPublish}>
+          <UploadCloud size={14} aria-hidden="true" />
+          {t('chartTabs.publish')}
+        </button>
+      ) : null}
+      {cloud.explore ? (
+        <button type="button" className="dsh-invest-workspace-item" data-role="explore" onClick={props.onExplore}>
+          <Compass size={14} aria-hidden="true" />
+          {t('workspace.explore')}
+          <ChevronRight size={13} className="dsh-invest-workspace-chevron" aria-hidden="true" />
+        </button>
+      ) : null}
     </MenuSurface>
   );
 }

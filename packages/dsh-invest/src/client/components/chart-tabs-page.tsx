@@ -268,6 +268,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           onDuplicate={() => { setMenuOpen(false); void onDuplicate(); }}
           onRename={(name) => { setMenuOpen(false); void onRename(name); }}
           onExplore={() => { setMenuOpen(false); setNotice(t('chartTabs.exploreCloud')); }}
+          capabilities={list.capabilities}
           onImport={() => { setMenuOpen(false); setImportOpen(true); }}
           onAll={() => { setMenuOpen(false); setAllOpen(true); }}
           onClose={() => setMenuOpen(false)}

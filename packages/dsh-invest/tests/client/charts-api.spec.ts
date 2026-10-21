@@ -61,6 +61,26 @@ describe('会话头', () => {
     for (const call of calls) expect(call.headers[SESSION_HEADER]).toBe('session-a');
   });
 
+  test('列表带能力时原样解析；缺字段/形状怪 → 当全关（不拖垮整张表）', async () => {
+    const withCaps = createChartsApi({
+      fetchImpl: async () => ({
+        ok: true, status: 200,
+        json: async () => ({ charts: [], open: [], active: null, capabilities: { explore: true, publish: false } }),
+      }),
+      epoch: 1, timeoutMs: 1_000, isReadonly: () => false,
+    });
+    expect((await withCaps.list()).capabilities).toEqual({ explore: true, publish: false });
+
+    const garbage = createChartsApi({
+      fetchImpl: async () => ({
+        ok: true, status: 200,
+        json: async () => ({ charts: [], open: [], active: null, capabilities: 'soon' }),
+      }),
+      epoch: 1, timeoutMs: 1_000, isReadonly: () => false,
+    });
+    expect((await garbage.list()).capabilities).toBeUndefined();
+  });
+
   test('没有会话时不写空头（Host 才能区分「没声明」与「空会话」）', async () => {
     setSessionId(undefined);
     const calls: Recorded[] = [];
