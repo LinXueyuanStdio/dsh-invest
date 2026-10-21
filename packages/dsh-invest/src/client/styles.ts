@@ -3479,6 +3479,7 @@ const CSS = `
 }
 
 .dsh-invest-chart-trading {
+  position: relative;
   flex: none;
   height: 238px;
   min-height: 0;
@@ -3490,6 +3491,54 @@ const CSS = `
 
 .dsh-invest-chart-trading.is-collapsed {
   height: 36px;
+}
+
+/*
+ * 上沿的拖动条。
+ *
+ * 用绝对定位压在边框上而不是占一行高度:面板的高度是用户自己拖出来的,
+ * 再让把手分走 10px 会让「拖到这里」和「看到的高度」永远差一截。
+ * 上下各露出 5px 是为了在触屏上也有够大的命中区。
+ */
+.dsh-invest-chart-trading-resize {
+  position: absolute;
+  top: -5px;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.dsh-invest-chart-trading-resize::after {
+  content: '';
+  width: 36px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--dsw-alias-border-l2, currentColor);
+  /* 常驻一点透明度:完全藏起来的话,没人会去拖一条看不见的线。 */
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+
+.dsh-invest-chart-trading-resize:hover::after,
+.dsh-invest-chart-trading-resize:focus-visible::after,
+.dsh-invest-chart-trading.is-resizing .dsh-invest-chart-trading-resize::after {
+  opacity: 1;
+}
+
+.dsh-invest-chart-trading-resize:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  border-radius: 6px;
+}
+
+.dsh-invest-chart-trading.is-resizing {
+  user-select: none;
 }
 
 .dsh-invest-chart-trading-head {

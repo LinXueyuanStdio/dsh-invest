@@ -754,6 +754,7 @@ export const DICT_EN = {
   'chart.trading.settings': 'Trading settings',
   'chart.trading.collapse': 'Collapse trading panel',
   'chart.trading.expand': 'Expand trading panel',
+  'chart.trading.resize': 'Drag or use arrow keys to resize the trading panel',
   'chart.trading.loading': 'Reading the account…',
   'chart.trading.runRequired': 'Create a Run to see open orders and algos.',
   'chart.trading.noOrders': 'No open orders.',

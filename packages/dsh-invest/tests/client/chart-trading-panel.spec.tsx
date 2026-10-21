@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { act } from 'react';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { ChartTradingPanel } from '../../src/client/components/chart-trading-panel.tsx';
+import type { FrameScheduler } from '../../src/client/frame-batch.ts';
 import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -45,16 +47,131 @@ function fakeApi(options: {
   } as unknown as TradingApi;
 }
 
-function render(api: TradingApi | undefined = fakeApi()) {
+/**
+ * 挂载面板。
+ *
+ * 面板默认折叠,而绝大多数用例要断言的是展开后的内容,所以这里先替用户点一下
+ * 展开;「默认折叠」本身由 {@link renderCollapsed} 单独钉住。
+ */
+async function render(api: TradingApi | undefined = fakeApi()) {
+  const mounted = renderCollapsed(api);
+  await flush(() => { (mounted.view.query('[data-testid="chart-trading-collapse"]') as HTMLButtonElement).click(); });
+  return mounted;
+}
+
+/** 按默认状态挂载:折叠。 */
+function renderCollapsed(api: TradingApi | undefined = fakeApi(), scheduler?: FrameScheduler) {
   let connects = 0;
   let settings = 0;
-  const view = mount(<ChartTradingPanel t={t} {...(api === undefined ? {} : { api })} onConnect={() => { connects += 1; }} onSettings={() => { settings += 1; }} />);
+  const view = mount(<ChartTradingPanel
+    t={t}
+    {...(api === undefined ? {} : { api })}
+    {...(scheduler === undefined ? {} : { scheduler })}
+    onConnect={() => { connects += 1; }}
+    onSettings={() => { settings += 1; }}
+  />);
   return { view, connects: () => connects, settings: () => settings };
 }
 
+/** 一个可以手动推进的假调度器(拖动高度走帧批处理,不能等真的 requestAnimationFrame)。 */
+function fakeScheduler() {
+  const queued = new Map<number, () => void>();
+  let next = 1;
+  const scheduler: FrameScheduler = {
+    request(callback) {
+      const handle = next;
+      next += 1;
+      queued.set(handle, callback);
+      return handle;
+    },
+    cancel(handle) { queued.delete(handle); },
+  };
+  /** 推进一帧。 */
+  const frame = (): void => {
+    for (const [handle, callback] of [...queued]) {
+      queued.delete(handle);
+      act(() => { callback(); });
+    }
+  };
+  return { scheduler, frame };
+}
+
+/** 在 window 上派发一个指针事件。 */
+function pointer(type: string, clientY: number): void {
+  act(() => {
+    window.dispatchEvent(new MouseEvent(type, { bubbles: true, clientY, button: 0 }));
+  });
+}
+
+/** 在元素上按下主键。 */
+function press(element: Element | null, clientY: number): void {
+  if (element === null) throw new Error('要按的元素不存在');
+  act(() => {
+    element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientY, button: 0 }));
+  });
+}
+
 describe('ChartTradingPanel', () => {
+  // 高度记在 localStorage 里;不清掉的话上一条用例拖出来的高度会漏到下一条。
+  beforeEach(() => { localStorage.clear(); });
+
+  test('starts collapsed and expands when a tab is picked', async () => {
+    const { view } = renderCollapsed();
+    await flush(() => {});
+    expect(view.query('[data-testid="chart-trading-panel"]')?.classList.contains('is-collapsed')).toBe(true);
+    expect(view.query('.dsh-invest-chart-trading-body')).toBeNull();
+    // 折叠时不画拖动条:没有可调的高度,画出来只会让人去拖一条拖不动的线。
+    expect(view.query('[data-testid="chart-trading-resize"]')).toBeNull();
+
+    await flush(() => { (view.query('[data-testid="chart-trading-tab-positions"]') as HTMLButtonElement).click(); });
+    // 点页签就是「我要看这个」——展开和切换一起做,不让用户再点一次。
+    expect(view.query('.dsh-invest-chart-trading-body')).not.toBeNull();
+    expect(view.query('[data-testid="chart-trading-resize"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('drags the top edge to resize and remembers the height', async () => {
+    const { scheduler, frame } = fakeScheduler();
+    const first = renderCollapsed(fakeApi(), scheduler);
+    await flush(() => { (first.view.query('[data-testid="chart-trading-collapse"]') as HTMLButtonElement).click(); });
+    const panel = first.view.query('[data-testid="chart-trading-panel"]') as HTMLElement;
+    const handle = first.view.query('[data-testid="chart-trading-resize"]');
+
+    // 指针从 y=300 拖到 y=200:面板应当比默认的 238px 高 100px。
+    press(handle, 300);
+    pointer('pointermove', 200);
+    frame();
+    expect(panel.style.height).toBe('338px');
+    pointer('pointerup', 200);
+    expect(panel.style.height).toBe('338px');
+    expect(localStorage.getItem('dsh-invest:trading-panel-height')).toBe('338');
+    expect(handle?.getAttribute('aria-valuenow')).toBe('338');
+    first.view.unmount();
+
+    // 重新打开(相当于刷新)之后还记着这个高度。
+    const second = await render(fakeApi());
+    expect((second.view.query('[data-testid="chart-trading-panel"]') as HTMLElement).style.height).toBe('338px');
+    second.view.unmount();
+  });
+
+  test('arrow keys resize the panel and clamp at the bottom', async () => {
+    const { view } = await render();
+    const panel = view.query('[data-testid="chart-trading-panel"]') as HTMLElement;
+    const handle = view.query('[data-testid="chart-trading-resize"]') as HTMLElement;
+    expect(panel.style.height).toBe('');
+
+    const key = (name: string): void => { act(() => { handle.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true })); }); };
+    key('ArrowUp');
+    expect(panel.style.height).toBe('254px');
+    expect(handle.getAttribute('aria-valuenow')).toBe('254');
+    for (let step = 0; step < 40; step += 1) key('ArrowDown');
+    // 下界不是 0:表头和一行表格还得看得见。
+    expect(panel.style.height).toBe('132px');
+    view.unmount();
+  });
+
   test('renders the empty connect state, tabs, collapse and actions', async () => {
-    const { view, connects, settings } = render();
+    const { view, connects, settings } = await render();
     await flush(() => {});
     expect(view.query('[data-testid="chart-trading-panel"]')).not.toBeNull();
     expect(view.query('[data-testid="chart-trading-connect"]')).not.toBeNull();
@@ -85,7 +202,7 @@ describe('ChartTradingPanel', () => {
       triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }],
       records,
     });
-    const { view } = render(api);
+    const { view } = await render(api);
     await flush(() => {});
     expect(view.text()).toContain('$1,000.00');
     expect(view.text()).toContain('+$2.00');
@@ -120,7 +237,7 @@ describe('ChartTradingPanel', () => {
 
   test('the strategies tab uses strategy headers, not strategy headers', async () => {
     const api = fakeApi({ state: state([account('a1', 'Paper')]) });
-    const { view } = render(api);
+    const { view } = await render(api);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="chart-trading-tab-strategies"]') as HTMLButtonElement).click(); });
     const headers = view.queryAll('.dsh-invest-chart-trading-table th').map((cell) => cell.textContent);
@@ -146,7 +263,7 @@ describe('ChartTradingPanel', () => {
       triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'below' }],
       records: [{ type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } }],
     });
-    const { view } = render(api);
+    const { view } = await render(api);
     await flush(() => {});
     const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
     await flush(() => { tabs('orders').click(); });
@@ -175,7 +292,7 @@ describe('ChartTradingPanel', () => {
         { type: 'run.created' },
       ],
     });
-    const { view } = render(api);
+    const { view } = await render(api);
     await flush(() => {});
     const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
     await flush(() => { tabs('orders').click(); });
@@ -201,7 +318,7 @@ describe('ChartTradingPanel', () => {
       triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }],
       records: [{ type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } }],
     });
-    const { view } = render(api);
+    const { view } = await render(api);
     await flush(() => {});
     const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
     for (const id of ['positions', 'orders', 'algos', 'trades', 'orderHistory', 'strategies'] as const) {
@@ -215,7 +332,7 @@ describe('ChartTradingPanel', () => {
 
   test('shows the run/empty states when the account has no run or data', async () => {
     const api = fakeApi({ state: state([account('a1', 'Paper')], []), positions: [], orders: [], triggers: [], records: [] });
-    const { view } = render(api);
+    const { view } = await render(api);
     await flush(() => {});
     const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
     for (const [id, text] of [['positions', 'trading.positions.empty'], ['orders', 'chart.trading.runRequired'], ['algos', 'chart.trading.runRequired'], ['trades', 'chart.trading.noTrades']] as const) {
@@ -234,7 +351,7 @@ describe('ChartTradingPanel', () => {
       triggers: [],
       records: [{ type: 'other' }, { type: 'fill', fill: {}, intent: {} }],
     });
-    const { view } = render(api);
+    const { view } = await render(api);
     await flush(() => {});
     const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
     await flush(() => { tabs('orders').click(); });
@@ -253,7 +370,7 @@ describe('ChartTradingPanel', () => {
       state: emptyStrategies,
       triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100 }],
     });
-    const second = render(emptyStrategyApi);
+    const second = await render(emptyStrategyApi);
     await flush(() => {});
     const secondTabs = (id: string) => second.view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
     await flush(() => { secondTabs('algos').click(); });
@@ -266,7 +383,7 @@ describe('ChartTradingPanel', () => {
   test('surfaces state and account read failures', async () => {
     const failedApi = fakeApi();
     failedApi.readState = async () => { throw 'state down'; };
-    const failed = render(failedApi);
+    const failed = await render(failedApi);
     await flush(() => {});
     // 读失败不等于「没有账户」:给错误 + 重试,而不是连接引导。
     expect(failed.view.text()).toContain('state down');
@@ -276,7 +393,7 @@ describe('ChartTradingPanel', () => {
 
     const accountApi = fakeApi({ state: state([account('a1', 'Paper')]) });
     accountApi.accountSummary = async () => { throw 'summary down'; };
-    const accountFailed = render(accountApi);
+    const accountFailed = await render(accountApi);
     await flush(() => {});
     expect(accountFailed.view.text()).toContain('summary down');
     accountFailed.view.unmount();
@@ -292,7 +409,7 @@ describe('ChartTradingPanel', () => {
         return state([]);
       },
     } as TradingApi;
-    const { view } = render(api);
+    const { view } = await render(api);
     await flush(() => {});
     expect(view.text()).toContain('state down');
     const retry = view.query('[data-testid="chart-trading-retry"]') as HTMLButtonElement;
@@ -307,7 +424,7 @@ describe('ChartTradingPanel', () => {
   });
 
   test('keeps showing open orders when the sync call fails', async () => {
-    const { view } = render(fakeApi({ failSync: true, state: state([account('a1', 'Paper')]), orders: [{ clientOrderId: 'c1', side: 'buy', qty: 1 }] }));
+    const { view } = await render(fakeApi({ failSync: true, state: state([account('a1', 'Paper')]), orders: [{ clientOrderId: 'c1', side: 'buy', qty: 1 }] }));
     await flush(() => {});
     await flush(() => {});
     (view.query('[data-testid="chart-trading-tab-orders"]') as HTMLButtonElement).click();
@@ -318,7 +435,7 @@ describe('ChartTradingPanel', () => {
   });
 
   test('shows funding and liquidation price for a perpetual position', async () => {
-    const { view } = render(fakeApi({
+    const { view } = await render(fakeApi({
       state: state([account('a1', 'Perp')]),
       positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110, liquidationPrice: 55, leverage: 5 }],
       funding: { 'BTC/USDT': { instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 110 } },

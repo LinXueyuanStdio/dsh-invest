@@ -8,9 +8,10 @@
  * @module dsh-invest/client/components/chart-trading-panel
  */
 
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 import { Bitcoin, ChevronDown, ChevronUp, RefreshCw, SettingsIcon } from 'lucide-react';
 import { accountIdsOfRuns, accountIdOfRun, type AccountSummary, type FundingView, type Strategy, type HoldingView, type TradingAccount, type TradingRun, type TriggerSpec } from '../../shared/trading/index.ts';
+import { createFrameBatcher, type FrameScheduler } from '../frame-batch.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { formatMoney, formatSignedMoney, pnlTone } from '../trading-format.ts';
@@ -27,6 +28,67 @@ const TABS: ReadonlyArray<{ id: PanelTab; label: string }> = [
   { id: 'strategies', label: 'chart.trading.tab.strategies' },
 ];
 
+/** 面板展开时的默认高度;CSS 里的 238px 与它同源,改一处要改两处。 */
+const DEFAULT_PANEL_HEIGHT = 238;
+
+/**
+ * 可拖范围的下界:表头 36px 加上一整行表格还能看见,再矮就只剩一条缝。
+ * 上界是固定值,同时还会被「图表至少留下 {@link MIN_CHART_HEIGHT}」进一步压低。
+ */
+const MIN_PANEL_HEIGHT = 132;
+const MAX_PANEL_HEIGHT = 620;
+const MIN_CHART_HEIGHT = 180;
+
+/** 方向键一次移动的像素。16 与拖动条的可视高度同量级,按住能连续调。 */
+const KEYBOARD_STEP = 16;
+
+/** 高度的本机记忆键。它是浏览器侧的界面尺寸,不进工作区文件。 */
+const HEIGHT_STORAGE_KEY = 'dsh-invest:trading-panel-height';
+
+/** 生产用的帧调度器;组件把它作为可注入项暴露给测试。 */
+const FRAME_SCHEDULER: FrameScheduler = {
+  request: (callback) => requestAnimationFrame(callback),
+  cancel: (handle) => { cancelAnimationFrame(handle); },
+};
+
+/** 把高度夹进固定区间。 */
+function clampHeight(value: number): number {
+  return Math.min(Math.max(value, MIN_PANEL_HEIGHT), MAX_PANEL_HEIGHT);
+}
+
+/**
+ * 当前图表还装得下多高的面板。
+ *
+ * 只留一个固定上限会在矮窗口里把图表挤没:面板是 `height` 定的,图表是 `flex: 1`
+ * 剩下的那一点。父容器量不到高度(测试环境没有布局)时退回固定上限。
+ */
+function maxHeightFor(panel: HTMLElement | null): number {
+  const parent = panel?.parentElement;
+  if (parent === null || parent === undefined || parent.clientHeight <= 0) return MAX_PANEL_HEIGHT;
+  return Math.min(MAX_PANEL_HEIGHT, Math.max(MIN_PANEL_HEIGHT, parent.clientHeight - MIN_CHART_HEIGHT));
+}
+
+/** 读上次拖出来的高度;没有记录、存储不可用或值不可解析时返回 undefined。 */
+function readStoredHeight(): number | undefined {
+  try {
+    const raw = localStorage.getItem(HEIGHT_STORAGE_KEY);
+    if (raw === null) return undefined;
+    const value = Number.parseFloat(raw);
+    return Number.isFinite(value) ? clampHeight(value) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 记住这次高度;存储不可用只影响「刷新后还记不记得」,不影响本次拖动。 */
+function storeHeight(value: number): void {
+  try {
+    localStorage.setItem(HEIGHT_STORAGE_KEY, String(Math.round(value)));
+  } catch {
+    // 隐私模式等场景下 localStorage 会抛;下一次重新拖即可。
+  }
+}
+
 /** 面板入参。 */
 export interface ChartTradingPanelProps {
   readonly t: Translate;
@@ -35,6 +97,8 @@ export interface ChartTradingPanelProps {
   readonly onConnect: () => void;
   /** 打开设置(通用页)。 */
   readonly onSettings: () => void;
+  /** 拖动调整高度时的帧调度器;测试注入以摆脱 requestAnimationFrame。 */
+  readonly scheduler?: FrameScheduler;
 }
 
 /** 安全读对象字段。 */
@@ -125,8 +189,15 @@ function Empty({ children }: { children: string }): ReactElement {
  * @param props - 见 {@link ChartTradingPanelProps}。
  * @returns 标签页、账户视图或连接空态。
  */
-export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradingPanelProps): ReactElement {
-  const [open, setOpen] = useState(true);
+export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = FRAME_SCHEDULER }: ChartTradingPanelProps): ReactElement {
+  // 默认折叠:底部面板是常驻的次要区域,展开与否交给用户决定。
+  const [open, setOpen] = useState(false);
+  /** 用户拖出来的高度;undefined 表示还没拖过,高度仍由 CSS(含窄容器那一档)决定。 */
+  const [height, setHeight] = useState<number | undefined>(readStoredHeight);
+  const [resizing, setResizing] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+  /** 拖动中挂在 window 上的监听;卸载时用它收尾,避免留下改别人高度的回调。 */
+  const detachRef = useRef<(() => void) | undefined>(undefined);
   const [tab, setTab] = useState<PanelTab>('balance');
   const [accounts, setAccounts] = useState<readonly TradingAccount[]>([]);
   const [strategies, setStrategys] = useState<readonly Strategy[]>([]);
@@ -207,6 +278,90 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
   useEffect(() => { void loadAccount(); }, [loadAccount]);
 
   const orderRecords = records.filter((record) => ['intent', 'fill', 'order-unknown', 'order-resolved'].includes(String(record['type'])));
+
+  // 卸载时把拖动监听摘掉:指针还按着就换页的话,监听会一直改一个已经不存在的面板。
+  useEffect(() => () => { detachRef.current?.(); detachRef.current = undefined; }, []);
+
+  /** 面板此刻的实际高度:CSS 可能比默认值矮(窄容器那一档),所以优先量。 */
+  function measuredHeight(): number {
+    const measured = panelRef.current?.getBoundingClientRect().height ?? 0;
+    return measured > 0 ? measured : height ?? DEFAULT_PANEL_HEIGHT;
+  }
+
+  /** 一次「用户把高度改成这个值」的收尾:状态、本机记忆一起落。 */
+  function commitHeight(value: number): void {
+    const next = clampHeight(value);
+    setHeight(next);
+    storeHeight(next);
+  }
+
+  function startResize(event: ReactPointerEvent<HTMLDivElement>): void {
+    const current = panelRef.current;
+    // 只响应主键:右键在窗口管理器里另有语义,不该顺手开始调高度。
+    if (current === null || event.button !== 0) return;
+    // 闭包里再判一次 null 只会把每处都写脏;判过之后就固定下来。
+    const panel: HTMLElement = current;
+    event.preventDefault();
+    detachRef.current?.();
+
+    const startY = event.clientY;
+    const startHeight = measuredHeight();
+    const ceiling = maxHeightFor(panel);
+    let latest = startHeight;
+    // 拖动期间直写 DOM,松手才提交 state:每帧一次,且不触发 React 重渲染。
+    const batcher = createFrameBatcher<number>((value) => { panel.style.height = `${value}px`; }, scheduler);
+
+    function detach(): void {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onCommit);
+      window.removeEventListener('pointercancel', onAbort);
+      detachRef.current = undefined;
+    }
+
+    function onMove(move: { clientY: number }): void {
+      // 指针往上 → 面板变高,所以是 startY - clientY。
+      latest = Math.min(Math.max(startHeight + startY - move.clientY, MIN_PANEL_HEIGHT), ceiling);
+      batcher.schedule(latest);
+    }
+
+    function onCommit(): void {
+      detach();
+      // 先落地最后一帧,再写 state/store:反过来松手瞬间会弹回上一帧。
+      batcher.flush();
+      setResizing(false);
+      // 只点了一下没拖动时不固化成内联高度,窄容器那一档的响应式值才留得住。
+      if (latest !== startHeight || height !== undefined) commitHeight(latest);
+    }
+
+    function onAbort(): void {
+      detach();
+      // 中断(pointercancel)时「用户想要的最后位置」并不存在,丢掉待提交值。
+      batcher.cancel();
+      panel.style.height = height === undefined ? '' : `${height}px`;
+      setResizing(false);
+    }
+
+    detachRef.current = () => { detach(); batcher.cancel(); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onCommit);
+    window.addEventListener('pointercancel', onAbort);
+    setResizing(true);
+  }
+
+  function resizeBy(delta: number): void {
+    const panel = panelRef.current;
+    if (panel === null) return;
+    const next = Math.min(Math.max(measuredHeight() + delta, MIN_PANEL_HEIGHT), maxHeightFor(panel));
+    // 键盘调整走 state(不需要逐帧),但先写一次 DOM 让这一下立刻可见。
+    panel.style.height = `${next}px`;
+    commitHeight(next);
+  }
+
+  function onHandleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'ArrowUp') { event.preventDefault(); resizeBy(KEYBOARD_STEP); }
+    else if (event.key === 'ArrowDown') { event.preventDefault(); resizeBy(-KEYBOARD_STEP); }
+  }
+
 
   function body(): ReactElement {
     /*
@@ -316,7 +471,28 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings }: ChartTradin
   }
 
   return (
-    <section className={`dsh-invest-chart-trading${open ? '' : ' is-collapsed'}`} data-testid="chart-trading-panel">
+    <section
+      ref={panelRef}
+      className={`dsh-invest-chart-trading${open ? '' : ' is-collapsed'}${resizing ? ' is-resizing' : ''}`}
+      style={open && height !== undefined ? { height: `${height}px` } : undefined}
+      data-testid="chart-trading-panel"
+    >
+      {open ? (
+        <div
+          className="dsh-invest-chart-trading-resize"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={t('chart.trading.resize')}
+          title={t('chart.trading.resize')}
+          aria-valuenow={Math.round(height ?? DEFAULT_PANEL_HEIGHT)}
+          aria-valuemin={MIN_PANEL_HEIGHT}
+          aria-valuemax={MAX_PANEL_HEIGHT}
+          tabIndex={0}
+          data-testid="chart-trading-resize"
+          onPointerDown={startResize}
+          onKeyDown={onHandleKeyDown}
+        />
+      ) : null}
       <header className="dsh-invest-chart-trading-head">
         <div className="dsh-invest-chart-trading-tabs" role="tablist" aria-label={t('chart.trading.account')}>
           {TABS.map((entry) => (
