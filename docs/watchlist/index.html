@@ -2218,6 +2218,139 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
 
 
 
+      <h3><span class="h3num">8.10</span>把自选能力开放给新插件</h3>
+
+      <div class="callout warn">
+        <b class="t">当前缺口</b>
+        <p>核心 <code>ctx.invest</code> 目前只开放了 <b>窗口 / widget / data view</b> 三个注册面；
+        自选如果写死在 <code>dsh-invest-watchlist</code> 里，后续的提醒、笔记、AI 选股、风控都只能各自
+        fork 一份表。正确做法是：<b>dsh-invest 拥有自选数据与扩展注册表；主表由 dsh-invest-watchlist 渲染，其他插件只注入列、动作、详情页与行情源</b>。</p>
+      </div>
+
+      <p>
+        这不是“多开几个 slot”，而是一条<b>能力面</b>：自选是用户意图的单一真源，
+        插件不能各自存一份；但插件必须能扩展“看见什么、能做什么、详情里有什么”。
+        两者分开，才不会出现“两个自选列表互不同步”。
+      </p>
+
+      <div class="tablewrap">
+        <table class="grid">
+          <thead><tr><th>扩展点</th><th>谁提供</th><th>插件拿到什么</th><th>插件不能做什么</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><code>registerColumn</code></td>
+              <td>client · <code>ctx.invest.watchlist</code></td>
+              <td><code>{ instrumentId, row, quote, t }</code> + 自己的 cell 组件</td>
+              <td>不能改主表 DOM、不能读文件、不能在 render 里发请求</td>
+            </tr>
+            <tr>
+              <td><code>registerRowAction</code></td>
+              <td>client · <code>ctx.invest.watchlist</code></td>
+              <td>右键菜单 / 行操作栏的一项；<code>run(row, api)</code></td>
+              <td>不能直接写 <code>watchlist.json</code>；增删移必须走 <code>api.add/remove/move</code></td>
+            </tr>
+            <tr>
+              <td><code>registerDetailTab</code></td>
+              <td>client · <code>ctx.invest.watchlist</code></td>
+              <td>详情栏的一页（笔记 / 提醒 / 新闻 / AI）</td>
+              <td>不能替换整个详情栏；渲染异常只坏自己那一页</td>
+            </tr>
+            <tr>
+              <td><code>registerQuoteSource</code></td>
+              <td>host · <code>ctx.investWatchlist</code></td>
+              <td><code>panel</code> / <code>series</code> 的 provider 契约</td>
+              <td>不能绕过 as-of、缓存、单飞与 provider 声明</td>
+            </tr>
+            <tr>
+              <td><code>on(event)</code></td>
+              <td>client · <code>ctx.invest.watchlist</code></td>
+              <td>选中 / 增删 / 移动 / 导入 / 行情更新的只读广播</td>
+              <td>不能阻塞主流程；事件无返回值</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><b>先只开放四个稳定点：column / rowAction / detailTab / quoteSource。</b>
+        presets、filters、toolbar 等留到 v2 —— 扩展点一旦发布就难收回，宁可先少后多。
+        每个扩展点都带 <code>requires</code>，核心按单调的 <code>features</code> 清单探测，不比较版本号。</p>
+
+      <p><b>Host 与 client 的分工：</b></p>
+      <div class="tablewrap">
+        <table class="grid">
+          <thead><tr><th>层</th><th>服务</th><th>职责</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>host</td>
+              <td><code>ctx.investWatchlist</code></td>
+              <td>自选文档（membership id + instrumentId + 分组/顺序/备注/置顶/tags；可选 labels 缓存与 view 列；<b>绝不存价格</b>）、按工作区隔离、原子写、版本迁移、quote source 注册、agent tools 的只读/写入入口</td>
+            </tr>
+            <tr>
+              <td>client</td>
+              <td><code>ctx.invest.watchlist</code></td>
+              <td>列 / 行动作 / 详情页 / 事件四个 UI 注册表；主表、分组树、搜索、列设置、详情容器由 dsh-invest-watchlist 渲染</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout note">
+        <b class="t">watchlist.json v2（摘要）</b>
+        <p><code>items[]</code> 是 <b>membership</b>：<code>id / instrumentId / groupId / order / pinned? / note? / tags? / addedAt</code>；
+        同一只票可以在多个组（两条 membership），“全部”按 instrumentId 去重。<code>labels</code> 只是
+        <code>code/name/market</code> 显示缓存（行情优先）；<code>view</code> 只存本自选的 <code>sort</code> 与
+        <code>columns</code>。完整字段、v1→v2 迁移、上限见
+        <code>docs/superpowers/plans/2026-10-19-dsh-invest-watchlist/WATCHLIST-SCHEMA.md</code>。</p>
+      </div>
+
+      <p><b>插件侧长什么样（只 type-import 核心，动态注入 + 形状再证）：</b></p>
+      <pre class="ascii">ctx.inject(['invest'], (i) => {
+  const wl = i.get('invest')?.watchlist;
+  if (!wl || !wl.features.includes('columns')) return;
+
+  ctx.effect(() => wl.registerColumn({
+    id: 'alert:pe',                 // 必须带命名空间前缀
+    title: () => t('alert.pe'),
+    width: 72,
+    cell: ({ row, quote }) => h(PeCell, { row, quote }),
+  }), 'alert:pe');
+});</pre>
+
+      <p><b>行情源在 host 注册，不在 cell 里 fetch：</b></p>
+      <pre class="ascii">ctx.inject(['investWatchlist'], (i) => {
+  const wl = i.get('investWatchlist');
+  if (!wl) return;
+
+  ctx.effect(() => wl.registerQuoteSource({
+    id: 'my:quotes',
+    panel: (req) => myPanel(req),     // 返回 PanelResult
+    series: (req) => mySeries(req),   // 返回 SeriesResult
+  }), 'my:quotes');
+});</pre>
+
+      <p><b>dsh-invest 需要先补的五件事：</b></p>
+      <ol class="small" style="line-height:1.9">
+        <li>在 client <code>ctx.invest</code> 上增加 <code>watchlist</code> 子服务（四个注册表 + <code>features</code> + <code>requires</code> 兜底）。</li>
+        <li>在 host 增加 <code>ctx.investWatchlist</code> 服务（文档读写、订阅、quote source 注册），并用 <code>ctx.provide</code> 暴露。</li>
+        <li>把类型通过 <code>./client/service</code> / <code>.</code> 只导出 <b>type</b>；插件只允许 <code>import type</code>。</li>
+        <li>每个注册返回 disposer，所有注册走 <code>ctx.effect</code>；同 id 第二次注册必须拒绝，不能静默覆盖。</li>
+        <li>测试：重复 id、disposer、单个 cell/detail 渲染异常隔离、缺 feature 时降级、写动作审计。</li>
+      </ol>
+
+      <div class="callout note">
+        <b class="t">红线</b>
+        <p>插件不能拥有第二份自选数据，不能直接读 <code>watchlist.json</code>，除 dsh-invest-watchlist 外，不能替换整张主表；
+        增删移只能通过 <code>api.add/remove/move</code>，写动作可审计。主表只负责“把插件贡献拼起来”，
+        插件负责“自己的那一列/那一项/那一页”。</p>
+      </div>
+
+      <p class="small">
+        第一个消费者就是 <code>dsh-invest-watchlist</code>：它先按这份契约实现主表，再让
+        <code>dsh-invest-alert</code> / <code>dsh-invest-notes</code> 之类的插件注入。
+        如果主表把列和动作写死，这份契约就只是文档；验收要看“第三方插件只改自己的包，
+        不改 dsh-invest 一行代码，就能多出一列/一个动作/一个详情页”。
+      </p>
+
       <!-- ============================================================ -->
       <h2 class="sec" id="s9"><span class="num">09</span>里程碑与验收</h2>
 
@@ -2451,7 +2584,7 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
           <tbody>
             <tr>
               <td>Glide + 自绘</td><td class="m">1,000</td><td class="m">25</td><td class="m">1 张 canvas</td>
-              <td class="m">—（未暴露）</td><td class="m">115–193 ms（冷启动）</td>
+              <td class="m">20–160 ms</td><td class="m">60–200 ms</td>
               <td>视觉最稳；React 包 476KB；排序是自建，冷启动偏慢</td>
             </tr>
             <tr>
@@ -2478,6 +2611,56 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
         <p>① 排序的一瞬间，行有没有“跳/闪/白屏”；② 10 Hz 下价格闪动是否跟得上、滚轮是否仍然顺；
         ③ 可见行的 sparkline 是否按 symbol 绑定（排序后不串行）。这三件事比“首屏多快”更能区分实现。</p>
       </div>
+
+      <h3><span class="h3num">11.3</span>覆盖与未覆盖（第 12 轮）</h3>
+      <p class="small">
+        12 轮循环的最终覆盖面。P1 通过 7 项、未做 7 项；未做项必须写明原因，不能静默缺项。
+      </p>
+      <div class="tablewrap">
+        <table class="grid compact">
+          <thead><tr><th>层</th><th>通过</th><th>部分</th><th>未做</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>P0</td>
+              <td>F01–F05、F07、F09–F12</td>
+              <td>F06 添加/移除（四个 demo 都有入口，未逐项验收边界）；F08 Perspective（无行内 sparkline，用选中行面板）</td>
+              <td>—</td>
+            </tr>
+            <tr>
+              <td>P1</td>
+              <td>F15 右键、F16 键盘、F17 置顶、F18 导入导出、F20 五档、F22 指数条、F23 停牌</td>
+              <td>—</td>
+              <td>F13 二级分组、F14 拖拽、F19 多市场、F21 图表区、F24 列预设、F25 行密度、F26 红绿互换</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout note">
+        <b class="t">未覆盖项与原因</b>
+        <ul class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.9">
+          <li><b>F13 二级分组 / F14 拖拽</b>：需要分组树与拖拽落点，Glide 还要改 React 源码重建；12 轮预算内没做。</li>
+          <li><b>F19 多市场</b>：mock 只有 SH/SZ，没有 ETF/指数/数字货币；只加一个“市场”筛选会假装支持，所以没做。</li>
+          <li><b>F21 图表区</b>：需要四个 demo 各自加布局 + 图表数据，没做。</li>
+          <li><b>F24 列预设</b>：AG/Grid/Perspective 有列显隐，但没有“行情/资金/精简”预设；Glide 在 src 内，没做。</li>
+          <li><b>F25 行密度</b>：三个 DOM demo 容易，Glide canvas 的 rowHeight 要重建，没做。</li>
+          <li><b>F26 红绿互换</b>：文本色可换 CSS 变量，但三个 demo 的 sparkline 颜色写死在 canvas；只换文本会半吊子，没做。</li>
+        </ul>
+      </div>
+
+      <div class="callout warn">
+        <b class="t">硬约束的例外（需要你确认）</b>
+        <ul class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.9">
+          <li><b>Perspective 的 client 仍走 esm.sh</b>：本地 esm bundle 的 worker 会挂起，运行时不满足“零 CDN”。这是四个 demo 里唯一的 CDN 例外。</li>
+          <li><b>Grid Lite 的 Highcharts credit 保留</b>：免费许可要求，没有商业许可不隐藏水印。</li>
+          <li><b>F06 添加/移除</b>：四个 demo 都有入口，但边界（重复代码、空输入、超长名称）没有逐项验。</li>
+        </ul>
+      </div>
+
+      <p class="small">
+        <b>用户决定（2026-10-18）：其余 7 项不做了</b>，F13/F14/F19/F21/F24/F25/F26 作为 P2/backlog 豁免，不再加轮。
+        未做原因与替代方案见上；Perspective 的 esm.sh 与 Grid Lite 的 credit 也按“例外”保留。
+      </p>
 
       <!-- ============================================================ -->
       <h2 class="sec" id="a1"><span class="num">A</span>版本与许可</h2>

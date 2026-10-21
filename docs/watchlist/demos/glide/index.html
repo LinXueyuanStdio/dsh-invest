@@ -95,5 +95,23 @@
 })();
 </script>
 <input type="file" id="wl-file" accept="application/json" hidden>
+<script>
+(function () {
+  var tries = 0;
+  var t = setInterval(function () {
+    if (window.__demoStats) {
+      clearInterval(t);
+      var orig = window.__demoStats;
+      window.__demoStats = function () {
+        var s = orig();
+        var m = document.body.innerText.match(/可见\s+(\d+)\s+行/);
+        if (m) s.visible = +m[1];
+        return s;
+      };
+    }
+    if (++tries > 40) clearInterval(t);
+  }, 250);
+})();
+</script>
 </body>
 </html>
