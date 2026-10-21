@@ -738,6 +738,20 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   }, [client, runId, factsNonce, refreshNonce, t]);
 
   /*
+   * 运行中的 Run 每 5 秒自己重读一次:价格由宿主的行情轮询喂进 marks,这一页只要把
+   * 「权益 / 盈亏 / 持仓 / 状态」读回来。回测不描述账户现状,停了的 Run 也不再动。
+   */
+  useEffect(() => {
+    if (client === undefined || run === undefined) return undefined;
+    if (run.execution.kind === 'backtest' || run.status !== 'running') return undefined;
+    const timer = window.setInterval(() => {
+      void load();
+      setFactsNonce((value) => value + 1);
+    }, 5_000);
+    return () => { window.clearInterval(timer); };
+  }, [client, run?.execution.kind, run?.status, load]);
+
+  /*
    * 文件清单单独一条请求:旧 host 没有 `/files` 路由,它的失败只该让这一张卡说话,
    * 不能把整页事实一起压成错误。
    */
