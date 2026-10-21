@@ -68,6 +68,7 @@ export const DICT_EN = {
   'chartTabs.openTabs': 'Open tabs',
   'chartTabs.noMatch': 'No matching layouts.',
   'chartTabs.duplicate': 'Duplicate this layout',
+  'chartTabs.publish': 'Publish this layout',
   'chartTabs.rename': 'Rename this layout',
   'chartTabs.import': 'Import chart.json',
   'chartTabs.exploreCloud': 'needs the cloud service (not connected)',

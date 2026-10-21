@@ -476,3 +476,13 @@ v1 只钉四件事，不发明协议：
    原来第二行左侧的数据源文案（`chart.toolbar.provider`）整段删除 —— 数据源已经体现在图表里。
    状态/引导只剩「有话说」时才渲染的一行 `.dsh-invest-chart-status`（加载中、不可用、告警、设置/刷新入口），
    没有就完全不占高度。设置对话框通过窗口事件 `OPEN_CHART_SETTINGS_EVENT` 从 header 打开。
+
+## 16 · 云端入口的能力开关（2026-10-21）
+
+「探索布局」「发布当前工作区」是云端能力，v1 不实现，所以**不显示**，而不是显示一个
+点了只弹「未接入」的入口（`我的全部布局` 仍是本地的重开/删除入口，保留）。
+
+开关在一处：`host/cloud` 的 `CLOUD_CAPABILITIES = { explore: false, publish: false }`，
+随 `GET /charts` 的 `capabilities` 下发。将来接上云端只改这个常量（或让 provider 报告），
+客户端按能力渲染；`ChartsMenu.onPublish` 是预留的发布回调，能力为真且有人传处理器时
+才会出现那一行。能力缺席按全关处理，老 Host 不会让界面冒出空入口。

@@ -55,7 +55,7 @@ import { handleBarsRoute } from './host/feed/route.ts';
 import { createInvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
-import { CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
+import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerInvestSkill } from './host/skill.ts';
@@ -539,7 +539,8 @@ async function serveCharts(res: HttpResponseLike, charts: ChartsStore): Promise<
     });
     return;
   }
-  sendJson(res, 200, list);
+  // 云端能力随列表一起下发：界面不在客户端猜「这个部署有没有云端」。
+  sendJson(res, 200, { ...list, capabilities: CLOUD_CAPABILITIES });
 }
 
 /** POST /charts 的入参。 */

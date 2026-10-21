@@ -21,11 +21,24 @@ export interface ChartSummary {
   broken?: string;
 }
 
+/** 云端布局的能力开关。v1 全关，接上服务后由 Host 报告。 */
+export interface ChartCapabilities {
+  /** 「探索布局」：浏览/导入别人发布的工作区。 */
+  explore: boolean;
+  /** 「发布当前工作区」：把自己的布局发布到云端。 */
+  publish: boolean;
+}
+
 /** 一次列表的结果。 */
 export interface ChartsList {
   charts: ChartSummary[];
   open: string[];
   active: string | null;
+  /**
+   * 云端能力。缺席按「全关」处理 —— 老 Host 没这个字段时界面也不该冒出点了没反应的
+   * 云端入口（这正是「以后实现了云端服务后再显示」的开关）。
+   */
+  capabilities?: ChartCapabilities;
 }
 
 /** 标签页状态：开着哪些、当前是哪个。 */

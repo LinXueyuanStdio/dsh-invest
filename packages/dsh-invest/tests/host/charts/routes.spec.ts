@@ -48,6 +48,12 @@ async function firstSlug(store: ChartsStore): Promise<string> {
 }
 
 describe('GET /charts', () => {
+  test('列表带云端能力开关（v1 全关：界面据此隐藏探索/发布）', async () => {
+    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: `${ROUTE_PREFIX}/charts` });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ capabilities: { explore: false, publish: false } });
+  });
+
   test('列表带 open/active，首次会建默认图', async () => {
     const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: `${ROUTE_PREFIX}/charts` });
     expect(res.statusCode).toBe(200);

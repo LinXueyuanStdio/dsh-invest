@@ -92,7 +92,19 @@ export function createChartsApi(options: ChartsApiOptions): ChartsClient {
       if (!Array.isArray(body.charts) || !Array.isArray(body.open)) throw shapeError('图表列表');
       const active = body.active;
       if (active !== null && typeof active !== 'string') throw shapeError('图表列表');
-      return body as unknown as ChartsList;
+      /*
+       * 能力是**可选**的：老 Host 不带这个字段，界面按全关处理。这里不因为形状怪就
+       * 让整张表读不出来 —— 云端入口少显示，比图表列表整页失败轻得多。
+       */
+      const raw = body.capabilities;
+      const capabilities: ChartsList['capabilities'] = typeof raw === 'object' && raw !== null
+        ? {
+            explore: (raw as Record<string, unknown>).explore === true,
+            publish: (raw as Record<string, unknown>).publish === true,
+          }
+        : undefined;
+      // 显式覆盖：body 里如果是个怪形状（比如字符串），不能让它漏到返回值里。
+      return { ...(body as unknown as ChartsList), capabilities };
     },
 
     async create(input = {}) {
