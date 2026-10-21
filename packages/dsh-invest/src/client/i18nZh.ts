@@ -688,6 +688,7 @@ export const DICT_ZH = {
   'chart.trading.settings': '交易设置',
   'chart.trading.collapse': '收起交易面板',
   'chart.trading.expand': '展开交易面板',
+  'chart.trading.resize': '拖动或按方向键调整交易面板高度',
   'chart.trading.loading': '正在读取账户…',
   'chart.trading.runRequired': '先创建一个 Run 才能看当前订单和算法。',
   'chart.trading.noOrders': '当前没有挂单。',
