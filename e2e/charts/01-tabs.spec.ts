@@ -58,6 +58,12 @@ test.describe('US 图表标签页', () => {
     await rename.fill('E2E 改名后的图');
     await rename.press('Enter');
     await expect(tabs(page).first()).toContainText('E2E 改名后的图', { timeout: 15_000 });
+    // 悬停 tab 出宿主的 tooltip（名字 + ticker · 周期）。
+    await tabs(page).first().hover();
+    await expect(page.getByRole('tooltip')).toContainText('E2E 改名后的图', { timeout: 10_000 });
+    // 气泡有 150ms 的淡入：等它稳定再截，否则截到半透明的「裸文字」。
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('charts-tab-tooltip.png'), fullPage: true });
 
     // 关 tab ≠ 删文件：目录还在。
     const renamedSlug = await tabs(page).first().getAttribute('data-slug');
@@ -138,6 +144,16 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
     await expect(searchMenu.locator('.dsh-invest-workspace-empty')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('charts-menu-search.png'), fullPage: true });
     await page.keyboard.press('Escape');
+
+    // 点菜单外部（图表画布）也要关掉 —— 不能只认 Esc。
+    const outsideMenu = await openMenu(page);
+    await expect(outsideMenu).toBeVisible();
+    // 点画布右下角（左上角被菜单盖住了，点它会落在菜单自己身上）。
+    const canvas = page.locator('.dsh-invest-chart-canvas');
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + box!.width - 30, box!.y + box!.height - 30);
+    await expect(page.locator('.dsh-invest-workspace-popover')).toHaveCount(0, { timeout: 10_000 });
 
     // 关掉一个**非当前** tab：active 不变，文件还在。
     const other = tabs(page).filter({ hasNot: page.locator('[aria-selected="true"]') }).first();
