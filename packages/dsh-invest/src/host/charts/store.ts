@@ -152,8 +152,16 @@ export function createChartsStore(options: {
   const summarize = async (slug: string): Promise<ChartSummary> => {
     const file = join(root, slug, 'chart.json');
     let updatedAt = 0;
+    let createdAt = 0;
     try {
-      updatedAt = (await stat(file)).mtimeMs;
+      const info = await stat(file);
+      updatedAt = info.mtimeMs;
+      /*
+       * birthtime 是「这份文件何时出现」的唯一可信来源；部分文件系统（老 ext4、
+       * 某些网络盘）不给，会返回 0。退回到 mtime 而不是隐藏「创建日期」排序项 ——
+       * 同一套排序在不同机器上少一项，比一个近似值更难解释。
+       */
+      createdAt = info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs;
     } catch {
       /* 缺文件时 0：不阻止它出现在列表里 */
     }
@@ -164,6 +172,7 @@ export function createChartsStore(options: {
       timeframe: '',
       revision: 0,
       updatedAt,
+      createdAt,
       source: 'default',
     };
     /*
@@ -210,6 +219,7 @@ export function createChartsStore(options: {
         timeframe: loaded.doc.timeframe,
         revision: loaded.doc.revision,
         updatedAt,
+        createdAt,
         source: loaded.source,
       };
     } catch {

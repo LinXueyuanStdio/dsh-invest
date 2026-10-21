@@ -121,6 +121,19 @@ async function settle(): Promise<void> {
   await flush(() => {});
 }
 
+/**
+ * 从「我的布局」弹窗里删掉一张图：行尾菜单 → 删除 → 二次确认。
+ *
+ * 弹窗是宿主 `Modal`，挂在 `document.body` 上，所以这里查 document 而不是挂载容器。
+ */
+async function deleteFromAllDialog(slug: string): Promise<void> {
+  const row = document.querySelector(`.dsh-invest-all-charts-row[data-slug="${slug}"]`);
+  await flush(() => { row?.querySelector('.dsh-invest-layouts-more')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  const item = [...document.querySelectorAll('[role="menuitem"]')].find((one) => one.textContent === t('chartTabs.delete'));
+  await flush(() => { item?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  await flush(() => { document.querySelector('.dsh-invest-all-charts-confirmed')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+}
+
 const servers: Array<ReturnType<typeof fakeServer>> = [];
 
 beforeEach(() => { servers.length = 0; });
@@ -259,10 +272,9 @@ describe('ChartTabsPage', () => {
     await settle();
     await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush(() => { view.query('[data-role="all"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const rows = view.queryAll('.dsh-invest-all-charts-row');
+    const rows = document.querySelectorAll('.dsh-invest-all-charts-row');
     expect(rows).toHaveLength(2);
-    await flush(() => { rows[1]?.querySelector('.dsh-invest-all-charts-delete')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    await flush(() => { view.query('.dsh-invest-all-charts-confirmed')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await deleteFromAllDialog('eth');
     await settle();
     expect(deletes).toEqual(['/dsh-invest/charts/eth']);
     view.unmount();
@@ -430,8 +442,8 @@ describe('ChartTabsPage', () => {
 
     await menu();
     await flush(() => { view.query('[data-role="all"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    await flush(() => { view.queryAll('.dsh-invest-all-charts-delete')[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    await flush(() => { view.query('.dsh-invest-all-charts-confirmed')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const firstSlug = document.querySelector('.dsh-invest-all-charts-row')?.getAttribute('data-slug') ?? '';
+    await deleteFromAllDialog(firstSlug);
     await settle();
     expect(view.text()).toContain('删除失败');
     view.unmount();
@@ -476,8 +488,8 @@ describe('ChartTabsPage', () => {
 
     await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush(() => { view.query('[data-role="all"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    await flush(() => { view.query('.dsh-invest-all-charts-close')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    expect(view.query('.dsh-invest-all-charts')).toBeNull();
+    await flush(() => { document.querySelector('.dsh-invest-all-charts-close')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(document.querySelector('.dsh-invest-layouts')).toBeNull();
     view.unmount();
   });
 

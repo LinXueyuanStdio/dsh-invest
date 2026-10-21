@@ -14,7 +14,7 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, openMenu, tabs } from './helpers.ts';
+import { dismissStartupGates, layoutRowAction, openAllLayouts, openChartTabs, openMenu, tabs } from './helpers.ts';
 
 /** 这次运行的工作区（由 scripts/e2e.mjs 注入）。 */
 function workspace(): string {
@@ -72,11 +72,8 @@ test.describe('US 图表标签页', () => {
     expect(await chartSlugs()).toContain(renamedSlug);
 
     // 「我的全部布局」里重新打开：它回到标签条上。
-    const all = await openMenu(page);
-    await all.locator('[data-role="all"]').click();
-    const dialog = page.locator('.dsh-invest-all-charts');
-    await expect(dialog).toBeVisible();
-    await dialog.locator(`.dsh-invest-all-charts-row[data-slug="${renamedSlug}"] .dsh-invest-all-charts-open`).click();
+    const dialog = await openAllLayouts(page);
+    await layoutRowAction(page, dialog, renamedSlug!, /打开|Open/);
     await expect(tabs(page)).toHaveCount(before + 1, { timeout: 15_000 });
 
     // 导入朋友的 chart.json：确认页必须先说清会跑几个脚本。
@@ -96,13 +93,10 @@ test.describe('US 图表标签页', () => {
     expect(await chartSlugs()).toContain('friend-chart');
 
     // 删除导入的那张：进回收站，标签条上消失。
-    const menu3 = await openMenu(page);
-    await menu3.locator('[data-role="all"]').click();
-    const dialog2 = page.locator('.dsh-invest-all-charts');
-    const row = dialog2.locator('.dsh-invest-all-charts-row[data-slug="friend-chart"]');
-    await row.locator('.dsh-invest-all-charts-delete').click();
-    await expect(row.locator('.dsh-invest-all-charts-confirm')).toContainText(/\.trash/);
-    await row.locator('.dsh-invest-all-charts-confirmed').click();
+    const dialog2 = await openAllLayouts(page);
+    await layoutRowAction(page, dialog2, 'friend-chart', /删除|Delete/);
+    await expect(dialog2.locator('.dsh-invest-all-charts-confirm')).toContainText(/\.trash/);
+    await dialog2.locator('.dsh-invest-all-charts-confirmed').click();
     await expect(page.locator('.dsh-invest-all-charts-row[data-slug="friend-chart"]')).toHaveCount(0, { timeout: 20_000 });
     const trash = await readdir(join(workspace(), '.dsh-invest', 'charts', '.trash'));
     expect(trash.some((name) => name.startsWith('friend-chart-'))).toBe(true);
@@ -186,13 +180,11 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
     await openChartTabs(page);
     // 磁盘上出现、但没被打开过的图不会自动占一个 tab（tab = 打开集合）。
     // 它必须先出现在「我的全部布局」里，并且带 broken 说明。
-    const allMenu = await openMenu(page);
-    await allMenu.locator('[data-role="all"]').click();
-    const allDialog = page.locator('.dsh-invest-all-charts');
+    const allDialog = await openAllLayouts(page);
     const brokenRow = allDialog.locator('.dsh-invest-all-charts-row[data-slug="e2e-broken"]');
     await expect(brokenRow).toBeVisible({ timeout: 20_000 });
     await expect(brokenRow).toContainText(/读不出来|can't be read/);
-    await brokenRow.locator('.dsh-invest-all-charts-open').click();
+    await layoutRowAction(page, allDialog, 'e2e-broken', /打开|Open/);
     const broken = page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="e2e-broken"]');
     await expect(broken).toHaveAttribute('data-broken', 'true', { timeout: 20_000 });
     await expect(broken.locator('.dsh-invest-chart-tab-dot')).toBeVisible();

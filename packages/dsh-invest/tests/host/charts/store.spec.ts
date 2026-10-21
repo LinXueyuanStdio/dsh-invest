@@ -54,6 +54,14 @@ describe('ensure', () => {
 });
 
 describe('list', () => {
+  test('摘要带 createdAt；文件系统不给 birthtime 时退回落盘时间', async () => {
+    const list = await createChartsStore({ root: dir }).list();
+    const first = list.charts[0]!;
+    expect(typeof first.createdAt).toBe('number');
+    expect(first.createdAt).toBeGreaterThan(0);
+    expect(first.createdAt!).toBeLessThanOrEqual(first.updatedAt + 1);
+  });
+
   test('读不出来的图仍然出现，并带 broken 原因', async () => {
     const store = createChartsStore({ root: dir });
     await store.list();

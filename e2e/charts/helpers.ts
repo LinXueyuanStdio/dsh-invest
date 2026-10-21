@@ -76,3 +76,30 @@ export async function openMenu(page: Page): Promise<Locator> {
   await expect(menu).toBeVisible({ timeout: 10_000 });
   return menu;
 }
+
+/** 布局菜单 →「我的布局」→ 管理弹窗。 */
+export async function openAllLayouts(page: Page): Promise<Locator> {
+  const menu = await openMenu(page);
+  await menu.locator('[data-role="all"]').click();
+  const dialog = page.locator('.dsh-invest-layouts');
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  return dialog;
+}
+
+/**
+ * 在「我的布局」弹窗里点某一行行尾 `…` 菜单里的一项。
+ *
+ * 菜单由宿主 `Menu` portal 到 `document.body`，所以 locator 必须从 `page` 取，
+ * 不能从 `dialog` 里找。
+ */
+export async function layoutRowAction(
+  page: Page,
+  dialog: Locator,
+  slug: string,
+  label: RegExp,
+): Promise<void> {
+  const row = dialog.locator(`.dsh-invest-all-charts-row[data-slug="${slug}"]`);
+  await expect(row).toBeVisible({ timeout: 10_000 });
+  await row.locator('.dsh-invest-layouts-more').click();
+  await page.getByRole('menuitem', { name: label }).click();
+}
