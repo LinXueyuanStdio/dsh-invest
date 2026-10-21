@@ -8104,12 +8104,16 @@ const CSS = `
   padding: 2px 0 0;
 }
 
-/* 只让 tab 列表滚，菜单按钮与「+」永远钉在两端。 */
+/*
+ * tab 列表按内容宽度排：新建按钮因此紧跟最后一张 tab。
+ * 只有排不下时才收缩（flex-shrink），横向滚动；此时新建按钮自然被推到右侧按钮左边。
+ */
 .dsh-invest-chart-tabs-scroll {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
   min-width: 0;
   padding: 2px 2px 0;
   overflow-x: auto;
@@ -8124,8 +8128,10 @@ const CSS = `
 .dsh-invest-chart-tabs-menu,
 .dsh-invest-chart-tabs-new {
   flex: none;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
   width: 28px;
   height: 28px;
   border: 0;
@@ -8133,6 +8139,17 @@ const CSS = `
   background: transparent;
   color: var(--dsw-alias-label-secondary, #8a8f98);
   cursor: pointer;
+}
+
+.dsh-invest-chart-tabs-menu {
+  width: auto;
+  padding: 0 4px;
+}
+
+.dsh-invest-chart-tabs-caret {
+  display: flex;
+  align-items: center;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
 }
 
 .dsh-invest-chart-tabs-menu:hover,

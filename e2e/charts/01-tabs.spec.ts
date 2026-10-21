@@ -197,5 +197,34 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
     await page.screenshot({ path: testInfo.outputPath('charts-empty.png'), fullPage: true });
     await page.locator('.dsh-invest-chart-tabs-empty-new').click();
     await expect(tabs(page)).toHaveCount(1, { timeout: 20_000 });
+
+    // 只有一张时：新建按钮紧跟在最后一张 tab 右边（不是钉在最右）。
+    const adjacent = await page.evaluate(() => {
+      const last = [...document.querySelectorAll<HTMLElement>('.dsh-invest-chart-tabs [role="tab"]')].at(-1)!;
+      const plus = document.querySelector<HTMLElement>('.dsh-invest-chart-tabs-new')!;
+      return plus.getBoundingClientRect().left - last.getBoundingClientRect().right;
+    });
+    expect(adjacent).toBeLessThan(12);
+
+    // 建到排不下：tab 列表横向滚动，新建按钮被挤到右侧按钮的左边并停住。
+    for (let index = 0; index < 6; index += 1) {
+      const count = await tabs(page).count();
+      await page.locator('.dsh-invest-chart-tabs-new').click();
+      await expect(tabs(page)).toHaveCount(count + 1, { timeout: 20_000 });
+    }
+    const overflow = await page.evaluate(() => {
+      const scroll = document.querySelector<HTMLElement>('.dsh-invest-chart-tabs-scroll')!;
+      const plus = document.querySelector<HTMLElement>('.dsh-invest-chart-tabs-new')!;
+      const trade = document.querySelector<HTMLElement>('.dsh-invest-chart-trade')!;
+      return {
+        scrolls: scroll.scrollWidth > scroll.clientWidth + 1,
+        gapToTrade: trade.getBoundingClientRect().left - plus.getBoundingClientRect().right,
+        plusLeftOfTrade: plus.getBoundingClientRect().left < trade.getBoundingClientRect().left,
+      };
+    });
+    expect(overflow.scrolls).toBe(true);
+    expect(overflow.plusLeftOfTrade).toBe(true);
+    expect(overflow.gapToTrade).toBeLessThan(12);
+    await page.screenshot({ path: testInfo.outputPath('charts-tabs-overflow.png'), fullPage: true });
   });
 });

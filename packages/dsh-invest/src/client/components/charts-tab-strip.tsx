@@ -11,7 +11,7 @@
  * @module dsh-invest/client/components/charts-tab-strip
  */
 
-import { Layers, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, SquareStack, X } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
 import type { ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
@@ -99,9 +99,13 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
         className="dsh-invest-chart-tabs-menu"
         aria-label={t('chartTabs.menu')}
         aria-expanded={menuOpen}
+        data-state={menuOpen ? 'open' : 'closed'}
         onClick={props.onOpenMenu}
       >
-        <Layers size={14} aria-hidden="true" />
+        <SquareStack size={14} aria-hidden="true" />
+        <span className="dsh-invest-chart-tabs-caret" aria-hidden="true">
+          {menuOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+        </span>
       </button>
       <div className="dsh-invest-chart-tabs-scroll">
       {charts.map((chart, index) => {
