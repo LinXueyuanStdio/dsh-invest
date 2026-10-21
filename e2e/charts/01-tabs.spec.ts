@@ -180,7 +180,10 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
     const broken = page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="e2e-broken"]');
     await expect(broken).toHaveAttribute('data-broken', 'true', { timeout: 20_000 });
     await expect(broken.locator('.dsh-invest-chart-tab-dot')).toBeVisible();
-    await expect(broken).toHaveAttribute('title', /读不出来|can't be read/);
+    // 悬停出 tooltip（不再是原生 title）：坏图必须说清楚为什么。
+    await broken.hover();
+    await expect(page.getByRole('tooltip').filter({ hasText: /读不出来|can't be read/ }))
+      .toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: testInfo.outputPath('charts-broken-tab.png'), fullPage: true });
     // 点开它仍然画得出图（降级成默认文档，而不是错误页）。
     await broken.click();

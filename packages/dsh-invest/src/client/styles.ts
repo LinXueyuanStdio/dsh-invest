@@ -578,8 +578,8 @@ const CSS = `
   display: flex;
   align-items: center;
   flex: none;
-  gap: 4px;
-  padding: 4px 8px 0;
+  gap: 8px;
+  padding: 8px 12px 0;
   border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
 }
 
@@ -607,55 +607,84 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
+/*
+ * 卡片本体用宿主 MenuSurface：底色/描边/圆角/阴影（以及 macOS 的背衬）都由它给，
+ * 这里只管位置与内部留白。我们自己再画一层会随主题漂移，正是「用宿主 UI」要避免的。
+ */
 .dsh-invest-workspace-popover {
   position: absolute;
-  top: 38px;
-  left: 8px;
+  top: 42px;
+  left: 10px;
   z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  width: min(300px, calc(100% - 16px));
+  gap: 2px;
+  width: min(320px, calc(100% - 20px));
   padding: 8px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-1, #1b1b1b);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  /* 宿主 Menu 的卡片还带这两条，直接复用它的浮起方式（而不是自己画阴影）。 */
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  box-shadow: var(--dsw-elevation-prominent, 0 12px 32px rgba(0, 0, 0, 0.3));
   color: var(--dsw-alias-label-primary, inherit);
 }
 
 .dsh-invest-workspace-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 6px;
+  gap: 8px;
+  height: 34px;
+  padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
 .dsh-invest-workspace-search-input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: 32px;
   border: 0;
   background: transparent;
   color: var(--dsw-alias-label-primary, inherit);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   outline: none;
+}
+
+/* 斜杠键聚焦搜索 —— 提示得能按，才不是画上去的装饰。 */
+.dsh-invest-workspace-kbd {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-workspace-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
 }
 
 .dsh-invest-workspace-close {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-tertiary, inherit);
+  font: inherit;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -666,18 +695,23 @@ const CSS = `
 .dsh-invest-workspace-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  min-height: 32px;
-  padding: 5px 7px;
+  min-height: 34px;
+  padding: 5px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--dsw-alias-label-primary, inherit);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
+}
+
+.dsh-invest-workspace-item > svg {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, inherit);
 }
 
 .dsh-invest-workspace-item:hover:not(:disabled) {
@@ -700,6 +734,11 @@ const CSS = `
 
 .dsh-invest-workspace-soon {
   margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
   font-size: 9.5px;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
@@ -707,9 +746,9 @@ const CSS = `
 .dsh-invest-workspace-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: 210px;
-  padding: 2px 0 4px 22px;
+  gap: 1px;
+  max-height: 240px;
+  padding: 0 0 4px;
   overflow-y: auto;
 }
 
@@ -741,7 +780,29 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
 }
 
+.dsh-invest-workspace-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #fff;
+  background: #8a8f98;
+}
+
+.dsh-invest-workspace-avatar[data-tone='0'] { background: #f7931a; }
+.dsh-invest-workspace-avatar[data-tone='1'] { background: #627eea; }
+.dsh-invest-workspace-avatar[data-tone='2'] { background: #14b8a6; }
+.dsh-invest-workspace-avatar[data-tone='3'] { background: #8b5cf6; }
+.dsh-invest-workspace-avatar[data-tone='4'] { background: #ef4444; }
+.dsh-invest-workspace-avatar[data-tone='5'] { background: #0ea5e9; }
+
 .dsh-invest-workspace-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -750,7 +811,12 @@ const CSS = `
 .dsh-invest-workspace-date {
   flex: none;
   color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9.5px;
+  font-size: 10.5px;
+}
+
+.dsh-invest-workspace-chevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, inherit);
 }
 
 .dsh-invest-workspace-delete {
@@ -8099,9 +8165,8 @@ const CSS = `
   container-type: inline-size;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
-  padding: 2px 0 0;
 }
 
 /*
@@ -8111,11 +8176,10 @@ const CSS = `
 .dsh-invest-chart-tabs-scroll {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex: 0 1 auto;
   max-width: 100%;
   min-width: 0;
-  padding: 2px 2px 0;
   overflow-x: auto;
   scrollbar-width: none;
   scroll-behavior: smooth;
@@ -8143,7 +8207,11 @@ const CSS = `
 
 .dsh-invest-chart-tabs-menu {
   width: auto;
-  padding: 0 4px;
+  height: 32px;
+  padding: 0 7px;
+  gap: 3px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 8px;
 }
 
 .dsh-invest-chart-tabs-caret {
@@ -8171,12 +8239,15 @@ const CSS = `
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
-  max-width: 220px;
-  height: 34px;
-  padding: 0 6px 0 8px;
-  border-radius: 10px 10px 0 0;
+  max-width: 260px;
+  height: 40px;
+  padding: 0 9px;
+  /* 参考图里当前 tab 是一张「凸起的卡片」：边框把它和下面的面板分开。 */
+  border: 1px solid transparent;
+  border-bottom-color: transparent;
+  border-radius: 9px 9px 0 0;
   color: var(--dsw-alias-label-secondary, #8a8f98);
   cursor: pointer;
   user-select: none;
@@ -8190,23 +8261,20 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.2));
   color: var(--dsw-alias-label-primary, inherit);
   font-weight: 600;
-  /*
-   * 两道提示：底色把当前 tab 抬起来（参考图的「凸起卡片」），一条品牌色下划线让
-   * 浅色主题下也能一眼看出是哪一张。
-   */
-  box-shadow:
-    inset 0 -2px 0 0 var(--dsw-alias-brand-primary, #4c8dff),
-    0 1px 0 0 var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.2));
+  border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  /* 卡片的底边压住 header 的那条分隔线，看起来才是「连到下面」的。 */
+  border-bottom-color: transparent;
+  margin-bottom: -1px;
 }
 
 .dsh-invest-chart-tab-avatar {
   flex: none;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #fff;
   background: #8a8f98;
@@ -8224,12 +8292,12 @@ const CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .dsh-invest-chart-tab-meta {
   flex: none;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--dsw-alias-label-tertiary, #6b7280);
 }
 
@@ -8245,8 +8313,8 @@ const CSS = `
   flex: none;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -8260,7 +8328,7 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.18));
 }
 
-@container (max-width: 520px) {
+@container (max-width: 480px) {
   .dsh-invest-chart-tab-meta {
     display: none;
   }
@@ -8314,9 +8382,9 @@ const CSS = `
 
 
 .dsh-invest-workspace-label {
-  padding: 4px 10px;
+  padding: 8px 8px 4px;
   font-size: 11px;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   color: var(--dsw-alias-label-tertiary, #6b7280);
 }
 

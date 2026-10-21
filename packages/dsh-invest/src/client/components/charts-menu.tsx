@@ -11,10 +11,12 @@
  * @module dsh-invest/client/components/charts-menu
  */
 
-import { Search, Upload } from 'lucide-react';
+import { ChevronRight, Compass, Copy, List, Pencil, Plus, Search, Upload, X } from 'lucide-react';
+import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
+import { avatarInitialOf, avatarToneOf, tickerOf } from './chart-avatar.ts';
 
 /** 入参。 */
 export interface ChartsMenuProps {
@@ -32,12 +34,6 @@ export interface ChartsMenuProps {
   readonly onClose: () => void;
   readonly onAll?: () => void;
   readonly onImport?: () => void;
-}
-
-/** 标的的 ticker 段。 */
-function tickerOf(symbol: string): string {
-  const at = symbol.indexOf(':');
-  return at < 0 ? symbol : symbol.slice(at + 1);
 }
 
 /** 布局菜单。 */
@@ -58,10 +54,19 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
       if (target instanceof Element && target.closest('.dsh-invest-chart-tabs') !== null) return;
       props.onClose();
     };
+    const onSlash = (event: KeyboardEvent): void => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (event.key !== '/') return;
+      event.preventDefault();
+      popoverRef.current?.querySelector<HTMLInputElement>('.dsh-invest-workspace-search-input')?.focus();
+    };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onSlash);
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onSlash);
       document.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [props]);
@@ -78,9 +83,14 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
   };
 
   return (
-    <div className="dsh-invest-workspace-popover" role="dialog" aria-label={t('chartTabs.menu')} ref={popoverRef}>
+    <MenuSurface
+      className="dsh-invest-workspace-popover"
+      role="dialog"
+      aria-label={t('chartTabs.menu')}
+      ref={popoverRef}
+    >
       <label className="dsh-invest-workspace-search">
-        <Search size={14} aria-hidden="true" />
+        <Search size={15} aria-hidden="true" />
         <input
           type="search"
           className="dsh-invest-workspace-search-input"
@@ -89,6 +99,7 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
           onChange={(event) => setQuery(event.target.value)}
           autoFocus
         />
+        <kbd className="dsh-invest-workspace-kbd" aria-hidden="true">/</kbd>
       </label>
       <div className="dsh-invest-workspace-label">{t('chartTabs.openTabs')}</div>
       <div className="dsh-invest-workspace-list">
@@ -104,6 +115,13 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
             onKeyDown={(event) => { if (event.key === 'Enter') props.onSelect(chart.slug); }}
           >
             <button type="button" className="dsh-invest-workspace-item">
+              <span
+                className="dsh-invest-workspace-avatar"
+                data-tone={avatarToneOf(chart.symbol || chart.slug)}
+                aria-hidden="true"
+              >
+                {avatarInitialOf(chart)}
+              </span>
               <span className="dsh-invest-workspace-name">{chart.name}</span>
               <span className="dsh-invest-workspace-date">
                 {chart.name === tickerOf(chart.symbol)
@@ -116,9 +134,11 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
         {visible.length === 0 ? <div className="dsh-invest-workspace-empty">{t('chartTabs.noMatch')}</div> : null}
       </div>
       <button type="button" className="dsh-invest-workspace-item" data-role="new" onClick={props.onCreate}>
+        <Plus size={14} aria-hidden="true" />
         {t('workspace.new')}
       </button>
       <button type="button" className="dsh-invest-workspace-item" data-role="duplicate" onClick={props.onDuplicate}>
+        <Copy size={14} aria-hidden="true" />
         {t('chartTabs.duplicate')}
       </button>
       {renaming === null ? (
@@ -128,6 +148,7 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
           data-role="rename"
           onClick={() => setRenaming(props.activeName)}
         >
+          <Pencil size={14} aria-hidden="true" />
           {t('chartTabs.rename')}
         </button>
       ) : (
@@ -145,6 +166,7 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
       )}
       {props.onAll === undefined ? null : (
         <button type="button" className="dsh-invest-workspace-item" data-role="all" onClick={props.onAll}>
+          <List size={14} aria-hidden="true" />
           {t('workspace.mine')}
         </button>
       )}
@@ -155,12 +177,17 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
         </button>
       )}
       <button type="button" className="dsh-invest-workspace-item" data-role="explore" onClick={props.onExplore}>
+        <Compass size={14} aria-hidden="true" />
         {t('workspace.explore')}
         <span className="dsh-invest-workspace-soon">{t('chartTabs.exploreCloud')}</span>
+        <ChevronRight size={13} className="dsh-invest-workspace-chevron" aria-hidden="true" />
       </button>
-      <button type="button" className="dsh-invest-workspace-close" aria-label={t('workspace.close')} onClick={props.onClose}>
-        {t('chartTabs.closeMenu')}
-      </button>
-    </div>
+      <div className="dsh-invest-workspace-footer">
+        <button type="button" className="dsh-invest-workspace-close" onClick={props.onClose}>
+          <X size={12} aria-hidden="true" />
+          {t('chartTabs.closeMenu')}
+        </button>
+      </div>
+    </MenuSurface>
   );
 }

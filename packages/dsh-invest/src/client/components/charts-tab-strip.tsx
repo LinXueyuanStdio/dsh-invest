@@ -11,10 +11,12 @@
  * @module dsh-invest/client/components/charts-tab-strip
  */
 
-import { ChevronDown, ChevronUp, Plus, SquareStack, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, PanelsTopLeft, Plus, X } from 'lucide-react';
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
 import type { ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
+import { avatarInitialOf, avatarToneOf, tickerOf } from './chart-avatar.ts';
 
 /** 入参。 */
 export interface ChartsTabStripProps {
@@ -27,29 +29,6 @@ export interface ChartsTabStripProps {
   readonly onClose: (slug: string) => void;
   readonly onCreate: () => void;
   readonly onOpenMenu: () => void;
-}
-
-/** 标的的 ticker 段（`BINANCE:BTCUSDT` → `BTCUSDT`）。 */
-function tickerOf(symbol: string): string {
-  const at = symbol.indexOf(':');
-  return at < 0 ? symbol : symbol.slice(at + 1);
-}
-
-/** 头像里的那个字母：ticker 首字母；没有标的时退回名字首字母。 */
-function initialOf(chart: ChartSummary): string {
-  const source = tickerOf(chart.symbol) || chart.name;
-  return (source.trim()[0] ?? '?').toUpperCase();
-}
-
-/**
- * 稳定色位：同一个 symbol 永远同一个底色。
- *
- * 用简单累加而不是随机/索引：数组顺序一变，颜色跟着变会让人以为认错了图。
- */
-function toneOf(symbol: string): number {
-  let sum = 0;
-  for (const char of symbol) sum = (sum + char.codePointAt(0)!) % 6;
-  return sum;
 }
 
 /** 标签条。 */
@@ -102,35 +81,30 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
         data-state={menuOpen ? 'open' : 'closed'}
         onClick={props.onOpenMenu}
       >
-        <SquareStack size={14} aria-hidden="true" />
+        <PanelsTopLeft size={15} aria-hidden="true" />
         <span className="dsh-invest-chart-tabs-caret" aria-hidden="true">
-          {menuOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+          {menuOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </span>
       </button>
       <div className="dsh-invest-chart-tabs-scroll">
       {charts.map((chart, index) => {
         const selected = chart.slug === active;
         const ticker = tickerOf(chart.symbol);
-        /*
-         * 没起过名字的图，名字就是 ticker；再在 meta 里重复一遍 ticker 只会把
-         * 标签挤成省略号。所以两者相同就只留周期。
-         */
         const meta = ticker === '' || chart.timeframe === ''
           ? undefined
-          : chart.name === ticker
-            ? chart.timeframe
-            : `${ticker} · ${chart.timeframe}`;
+          : `${ticker} · ${chart.timeframe}`;
+        const tip = chart.broken === undefined
+          ? (meta === undefined ? chart.name : `${chart.name} — ${meta}`)
+          : `${chart.name} — ${t('chartTabs.broken')}`;
         return (
+          <Tooltip key={chart.slug} label={tip} side="bottom" delayMs={400} portal>
           <div
-            key={chart.slug}
             role="tab"
             tabIndex={selected ? 0 : -1}
             aria-selected={selected}
             data-slug={chart.slug}
             data-active={selected}
-            {...(chart.broken === undefined
-              ? { title: meta === undefined ? chart.name : `${chart.name} — ${meta}` }
-              : { 'data-broken': 'true', title: t('chartTabs.broken') })}
+            {...(chart.broken === undefined ? {} : { 'data-broken': 'true' })}
             className="dsh-invest-chart-tab"
             onClick={() => props.onSelect(chart.slug)}
             onKeyDown={(event) => onKeyDown(event, index)}
@@ -144,10 +118,10 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
           >
             <span
               className="dsh-invest-chart-tab-avatar"
-              data-tone={toneOf(chart.symbol || chart.slug)}
+              data-tone={avatarToneOf(chart.symbol || chart.slug)}
               aria-hidden="true"
             >
-              {initialOf(chart)}
+              {avatarInitialOf(chart)}
             </span>
             <span className="dsh-invest-chart-tab-label">{chart.name}</span>
             {meta === undefined ? null : <span className="dsh-invest-chart-tab-meta">{meta}</span>}
@@ -163,6 +137,7 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
               <X size={12} aria-hidden="true" />
             </button>
           </div>
+          </Tooltip>
         );
       })}
       </div>
