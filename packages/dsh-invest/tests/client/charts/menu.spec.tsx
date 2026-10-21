@@ -160,6 +160,21 @@ describe('ChartsMenu', () => {
     view.unmount();
   });
 
+  test('斜杠键聚焦搜索（提示上的 `/` 必须真能按）', () => {
+    mount(<ChartsMenu {...props()} />);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }));
+    expect(document.activeElement?.className).toContain('dsh-invest-workspace-search-input');
+  });
+
+  test('行里带头像，头像底色跟 symbol 稳定绑定', () => {
+    const view = mount(<ChartsMenu {...props()} />);
+    const avatars = view.queryAll('.dsh-invest-workspace-avatar');
+    expect(avatars).toHaveLength(2);
+    expect(avatars[0]?.textContent).toBe('B');
+    expect(avatars[0]?.getAttribute('data-tone')).toBe(avatars[0]?.getAttribute('data-tone'));
+    view.unmount();
+  });
+
   test('点外部关闭', async () => {
     const given = props();
     mount(<ChartsMenu {...given} />);

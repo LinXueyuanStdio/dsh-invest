@@ -10,7 +10,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { ChartsTabStrip } from '../../../src/client/components/charts-tab-strip.tsx';
 import type { ChartSummary } from '../../../src/shared/charts.ts';
 import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
-import { mount } from '../helpers/kit.ts';
+import { flush, mount } from '../helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string =>
   interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
@@ -94,10 +94,16 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
-  test('名字就是 ticker 时 meta 不重复 ticker，title 仍给全量信息', () => {
+  test('hover 出 tooltip：名字 + ticker · 周期；不再用原生 title', async () => {
     const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
-    expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('60');
-    expect(view.query('[role="tab"]')?.getAttribute('title')).toBe('BTCUSDT — 60');
+    expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('BTCUSDT · 60');
+    const tab = view.query('[role="tab"]')!;
+    expect(tab.getAttribute('title')).toBeNull();
+    expect(view.query('[role="tooltip"]')).toBeNull();
+    await flush(() => { tab.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    expect(view.query('[role="tooltip"]')?.textContent).toBe('BTCUSDT — BTCUSDT · 60');
+    await flush(() => { tab.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
+    expect(view.query('[role="tooltip"]')).toBeNull();
     view.unmount();
   });
 
@@ -143,12 +149,13 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
-  test('读不出来的图带 data-broken 与小圆点（不能静默消失）', () => {
+  test('读不出来的图带 data-broken 与小圆点（不能静默消失）', async () => {
     const view = mount(<ChartsTabStrip {...props([chart('bad', 'BINANCE:BTCUSDT', { broken: 'not-implemented' })])} />);
     const tab = view.query('[role="tab"]');
     expect(tab?.getAttribute('data-broken')).toBe('true');
-    expect(tab?.getAttribute('title')).toBe(t('chartTabs.broken'));
     expect(view.query('.dsh-invest-chart-tab-dot')).not.toBeNull();
+    await flush(() => { tab!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    expect(view.query('[role="tooltip"]')?.textContent).toContain(t('chartTabs.broken'));
     view.unmount();
   });
 
