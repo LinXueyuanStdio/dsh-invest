@@ -16,6 +16,11 @@ export interface ChartSummary {
   revision: number;
   /** `chart.json` 的 mtime（epoch ms）；读不到时 0。 */
   updatedAt: number;
+  /**
+   * 文件的创建时间（epoch ms）；读不到或文件系统不提供 birthtime 时等于
+   * `updatedAt`。客户端按「创建日期」排序用它。
+   */
+  createdAt?: number;
   source: 'file' | 'backup' | 'default';
   /** 这份文件读不出来时的可读原因。 */
   broken?: string;

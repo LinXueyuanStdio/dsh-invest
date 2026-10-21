@@ -128,19 +128,42 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     void persist(nextActive, nextOpen);
   }, [active, open, persist]);
 
-  const onDuplicate = useCallback(async (): Promise<void> => {
+  /** 复制任意一张图：读它的文档，再用同一个文档建一份新图。 */
+  const duplicateChart = useCallback(async (slug: string): Promise<void> => {
     const shell = getShell();
-    /* v8 ignore next -- 没有壳/没有当前图时菜单根本不会渲染 */
-    if (shell === undefined || active === null) return;
+    /* v8 ignore next -- 没有壳时页面自己也不渲染 */
+    if (shell === undefined) return;
     try {
-      const current = await shell.documentsFor(active).read();
-      const name = list?.charts.find((chart) => chart.slug === active)?.name ?? current.document.symbol;
+      const current = await shell.documentsFor(slug).read();
+      const name = list?.charts.find((chart) => chart.slug === slug)?.name ?? current.document.symbol;
       await shell.charts.create({ document: current.document, name: `${name} ${t('chartTabs.copySuffix')}` });
       await reload();
+      setNotice(null);
     } catch (failure) {
       setNotice(describeError(failure));
     }
-  }, [active, list, reload, t]);
+  }, [list, reload, t]);
+
+  const onDuplicate = useCallback(async (): Promise<void> => {
+    /* v8 ignore next -- 没有当前图时菜单根本不会渲染 */
+    if (active === null) return;
+    await duplicateChart(active);
+  }, [active, duplicateChart]);
+
+  /**
+   * 导出一份 `chart.json`：走文档客户端读**当前落盘版本**，而不是重新序列化界面状态
+   * —— 导出的东西必须和磁盘上那份一致，否则「导出再导入」会悄悄丢字段。
+   */
+  const exportChart = useCallback(async (slug: string): Promise<void> => {
+    const shell = getShell();
+    /* v8 ignore next -- 没有壳时页面自己也不渲染 */
+    if (shell === undefined) throw new Error('图表客户端不可用');
+    const record = await shell.documentsFor(slug).read();
+    const anchor = document.createElement('a');
+    anchor.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(record.document, null, 2))}`;
+    anchor.download = `${slug}.json`;
+    anchor.click();
+  }, []);
 
   const renameChart = useCallback(async (slug: string, name: string): Promise<void> => {
     const shell = getShell();
@@ -151,6 +174,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         ...current,
         charts: current.charts.map((chart) => (chart.slug === slug ? { ...chart, name } : chart)),
       }));
+      setNotice(null);
     } catch (failure) {
       setNotice(describeError(failure));
     }
@@ -179,6 +203,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
       await shell.charts.remove(slug);
       await persist(nextActive, nextOpen);
       await reload();
+      setNotice(null);
     } catch (failure) {
       setNotice(describeError(failure));
     }
@@ -190,6 +215,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     try {
       await shell.charts.create();
       await reload();
+      setNotice(null);
     } catch (failure) {
       setNotice(describeError(failure));
     }
@@ -270,7 +296,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           onExplore={() => { setMenuOpen(false); setNotice(t('chartTabs.exploreCloud')); }}
           capabilities={list.capabilities}
           onImport={() => { setMenuOpen(false); setImportOpen(true); }}
-          onAll={() => { setMenuOpen(false); setAllOpen(true); }}
+          onAll={() => { setMenuOpen(false); setNotice(null); setAllOpen(true); }}
           onClose={() => setMenuOpen(false)}
         />
       ) : null}
@@ -278,12 +304,16 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         <AllChartsDialog
           t={t}
           charts={list.charts}
-          open={open}
           active={active}
+          {...(props.locale === undefined ? {} : { locale: props.locale })}
+          {...(list.capabilities === undefined ? {} : { capabilities: list.capabilities })}
           onOpen={(slug) => { setAllOpen(false); onSelect(slug); }}
+          onCreate={() => { setAllOpen(false); void onCreate(); }}
+          onDuplicate={(slug) => { void duplicateChart(slug); }}
           onRename={(slug, name) => { void renameChart(slug, name); }}
           onDelete={(slug) => { void deleteChart(slug); }}
-          onImport={() => { setAllOpen(false); setImportOpen(true); }}
+          onExport={exportChart}
+          error={notice}
           onClose={() => setAllOpen(false)}
         />
       ) : null}
