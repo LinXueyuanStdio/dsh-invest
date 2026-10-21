@@ -7,6 +7,7 @@
 
 ### Added
 
+- Agent 发起的 `human-approval`（以及插件规则返回 `ask`）订单改为在风控判定之后请求审批：优先走宿主 `ctx.userQuestions`（`ask_user_question` 同一面板），没有 answerer 时回退 `ctx.approval`；HTTP/UI 下单仍走待审批队列。`trade.place` 本身仍然没有 `approval` 参数。
 - 创建策略的风控步骤改为**单选一个风控规则**(`/trading/risk-rules`):内置完全权限/人类审批,应用层插件可注册自动审查等自定义规则;`core:limits` 始终是硬前置。策略引用的规则在启动时缺失会以 `risk-rule-missing` 拒绝,并由界面弹窗让用户显式选择是否降级为人类审批。
 - **交易页的真实数据落地**(按 `docs/trading/ui.md`):
   - **策略详情的文件表**改为读 `GET /dsh-invest/trading/portfolios/:id/files` 的真实

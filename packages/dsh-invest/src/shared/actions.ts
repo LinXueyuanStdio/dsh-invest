@@ -50,6 +50,11 @@ export interface ActionRunContext {
   readonly cwd?: string;
   /** 调用方会话 id;缺省表示没有会话线索(旧客户端/非会话调用)。 */
   readonly sessionId?: string;
+  /**
+   * 调用方工具回合的取消信号。只给宿主动作用:审批要能在用户停止回合时撤回,
+   * 否则问题面板会挂到一个已经结束的回合上。不随客户端动作下发。
+   */
+  readonly signal?: AbortSignal;
 }
 
 /** 动作的元数据面 —— 也就是 `list_actions` 返回的那一份。 */

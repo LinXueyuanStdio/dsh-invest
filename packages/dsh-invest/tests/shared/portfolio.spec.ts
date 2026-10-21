@@ -163,6 +163,16 @@ describe('组合：strategy 切片', () => {
     expect(view.unrealizedPnl).toBe(100 + 50);
   });
 
+  it('零价格持仓的 gross 为 0，权重也不产生 NaN', () => {
+    const view = buildStrategyPortfolio({
+      strategyId: 's1', label: 'Zero', asOf: 1,
+      fills: [fill({ side: 'buy', qty: 1, price: 0 })],
+      marks: new Map([['BTC/USDT', 0]]),
+    });
+    expect(view.exposure).toEqual({ net: 0, gross: 0 });
+    expect(view.positions.map((position) => position.weight)).toEqual([0]);
+  });
+
   it('空策略：gross 为 0 时权重不产生 NaN', () => {
     const view = buildStrategyPortfolio({ strategyId: 's1', label: 'Empty', asOf: 1, fills: [], marks: new Map() });
     expect(view.exposure).toEqual({ net: 0, gross: 0 });

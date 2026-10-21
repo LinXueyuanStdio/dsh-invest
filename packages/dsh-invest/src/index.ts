@@ -1394,6 +1394,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   tradingExecutors.register(createBinanceFuturesExecutor());
   let wakeupSink: WakeupSink | undefined;
   let approvalBroker: ApprovalBroker | undefined;
+  let userQuestions: unknown;
   try {
     ctx.inject(['agents'], (injected) => {
       wakeupSink = createAgentWakeup(injected.get('agents'));
@@ -1402,9 +1403,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   } catch (error) {
     console.warn(`[dsh-invest] agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
   }
+  /*
+   * userQuestions 是可选能力:没有装 UI 问题面板的部署仍然可以用 approval 服务。
+   * 单独 inject,避免它缺席时把 approval/agents 的接线一起挡住。
+   */
+  try {
+    ctx.inject(['userQuestions'], (injected) => {
+      userQuestions = injected.get('userQuestions');
+      return () => { userQuestions = undefined; };
+    });
+  } catch (error) {
+    console.warn(`[dsh-invest] userQuestions 接线失败(审批回退到 approval):${describeError(error)}`);
+  }
   try {
     ctx.inject(['approval', 'agents'], (injected) => {
-      approvalBroker = createHostApproval(injected.get('approval'), injected.get('agents'));
+      approvalBroker = createHostApproval(injected.get('approval'), injected.get('agents'), () => userQuestions);
       return () => { approvalBroker = undefined; };
     });
   } catch (error) {

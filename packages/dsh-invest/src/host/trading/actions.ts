@@ -72,9 +72,10 @@ type Approval = 'allowed-once' | 'rejected' | 'unavailable';
 /**
  * 一次需要人确认的请求。
  *
- * 这是整个动作面上**唯一**不由 agent 决定的事：风控模式要求人类审批时，结论只能
- * 来自宿主审批服务（`ctx.approval`，在人机界面上弹给人）。动作参数里**没有**
- * `approval` 字段 —— 允许 agent 自己填 `allowed-once`，也就等于没有这道门。
+ * 这是整个动作面上**唯一**不由 agent 决定的事：风控返回 `ask` 时，结论只能
+ * 来自宿主人机通道（`ctx.userQuestions`，即 `ask_user_question` 面板；没有时回退
+ * `ctx.approval`）。动作参数里**没有** `approval` 字段 —— 允许 agent 自己填
+ * `allowed-once`，也就等于没有这道门。
  */
 export type ApprovalRequest =
   | {
@@ -486,7 +487,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         type?: 'limit' | 'market'; limitPrice?: number; referencePrice?: number;
         basis?: string; clientOrderId?: string; dryRun?: boolean; reduceOnly?: boolean;
       };
-      const type = value.type === 'market' ? 'market' : 'limit';
+      const type: 'limit' | 'market' = value.type === 'market' ? 'market' : 'limit';
       if (type === 'limit' && (typeof value.limitPrice !== 'number' || value.limitPrice <= 0)) {
         return { ok: false, code: 'bad-args', message: 'limitPrice must be positive' };
       }
@@ -515,18 +516,21 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         ? { ...common, type: 'market', referencePrice: value.referencePrice as number }
         : { ...common, type: 'limit', limitPrice: value.limitPrice as number };
       /*
-       * human-approval 的结论只能来自宿主审批桥：它把请求交给 `ctx.approval`，
-       * 人的决定在**那个回合里**返回。没有桥（子 agent、无人页面、无会话）时
-       * 一律 `unavailable` —— 订单门会把它翻成 `approval-unavailable`，fail closed。
+       * 审批只在订单门真的返回 ask 时才请求（human-approval，或插件规则按单 ask）。
+       * 判 deny 的单不骚扰人；预先算好结论还会让插件规则永远拿不到人批。
+       * 没有桥（子 agent、无人页面、无会话）时订单门拿 `unavailable`，fail closed。
        */
-      const approval = run.riskRuleId === 'human-approval'
-        ? await options.approve?.({
-          kind: 'order',
-          runId: run.id, instrumentId: value.instrumentId, side: value.side, qty: value.qty,
-          type, ...(type === 'market' ? { referencePrice: value.referencePrice } : { limitPrice: value.limitPrice }),
-        }, context) ?? 'unavailable'
-        : 'unavailable';
-      return rt.placeOrder({ runId: value.runId, intent, approval, ...(value.dryRun === undefined ? {} : { dryRun: value.dryRun }) });
+      const approvalRequest: ApprovalRequest = {
+        kind: 'order' as const,
+        runId: run.id, instrumentId: value.instrumentId, side: value.side, qty: value.qty,
+        type, ...(type === 'market' ? { referencePrice: value.referencePrice } : { limitPrice: value.limitPrice }),
+      };
+      return rt.placeOrder({
+        runId: value.runId,
+        intent,
+        requestApproval: async () => await options.approve?.(approvalRequest, context) ?? 'unavailable',
+        ...(value.dryRun === undefined ? {} : { dryRun: value.dryRun }),
+      });
     },
   });
   add({

@@ -365,6 +365,16 @@ describe('调用上下文(exec.agent.session.id / header.cwd)', () => {
       .toEqual({ cwd: '/ws/a' });
   });
 
+  test('actionContextOf 把工具回合的取消信号带进宿主动作', () => {
+    const controller = new AbortController();
+    expect(actionContextOf({ signal: controller.signal })).toEqual({ signal: controller.signal });
+    expect(actionContextOf({ agent: { session: { id: 's1' } }, signal: controller.signal }))
+      .toEqual({ sessionId: 's1', signal: controller.signal });
+    // 形状不对的信号丢弃;别把任意对象当 AbortSignal 传给审批。
+    expect(actionContextOf({ signal: { aborted: true } })).toEqual({});
+    expect(actionContextOf({ signal: null })).toEqual({});
+  });
+
   test('actionContextOf 从 session.id 取会话 id,并与 cwd 一起给出', () => {
     expect(actionContextOf({ agent: { session: { id: 'session-a' } } }))
       .toEqual({ sessionId: 'session-a' });
@@ -796,6 +806,7 @@ describe('apply 的接线', () => {
     const host = fakeHost({
       agents: { get: () => ({ status: 'idle', followup() {}, steer() {} }) },
       approval: { async request() { return 'unavailable'; } },
+      userQuestions: { async ask() { return { answers: [] }; } },
     });
     expect(() => apply(host.ctx as never)).not.toThrow();
   });

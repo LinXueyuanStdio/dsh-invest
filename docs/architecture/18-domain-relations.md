@@ -234,6 +234,10 @@ effective = tighten(account.limits, strategy.riskLimits)
 `risk-rule-missing`，Run 停在 `created`/`paused`。界面弹窗让用户**显式选择**是否降级为
 `human-approval`，绝不静默换规则。回测不下单，只冻结规则 id，不需要规则实例。
 
+人批只在订单门真的返回 `ask` 时请求：agent 回合内优先用 `ctx.userQuestions`
+（宿主 `ask_user_question` 的同一个服务），没有 answerer 时回退 `ctx.approval`；
+HTTP/UI 下单仍用待审批队列。两者都 fail closed，且 agent 永远拿不到 `approval.decide`。
+
 ### 4.5 组合是视图：不落盘、不可写、不拥有任何东西
 
 组合没有创建接口，没有 revision，没有 `accountIds`。它每次被读时重算；账本变了，
