@@ -159,15 +159,15 @@ describe('全链路', () => {
     expect(pineCheckAt).toBeGreaterThan(coreCheckAt);
   });
 
-  it('CI:装依赖 → 建 pine → 建核心 → 核心 verify/coverage → pine check:all', async () => {
+  it('CI:装依赖 → 建 pine → 建核心 → 核心 verify/test → pine check:all', async () => {
     const ci = await readFile(new URL('../../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const ordered = [
       'pnpm install --frozen-lockfile',
       'run: pnpm --filter dsh-invest-pine run build',
       'run: pnpm run build',
-      // 带换行的 needle:排除 `verify:plugin` 与 `coverage` 的相似前缀。
+      // 带换行的 needle:排除 `verify:plugin` 的相似前缀。
       'run: pnpm run verify\n',
-      'run: pnpm run coverage\n',
+      'run: pnpm run test\n',
       'pnpm --filter dsh-invest-pine run check:all',
     ];
     let previous = -1;
