@@ -126,7 +126,7 @@ src/client/frame-batch.ts 每帧批处理原语(拖动与缩放共用;调度器�
 `verify.mjs` **刻意不装 React 渲染器**(它的替身只提供 `createElement`/`Component`),
 所以**不要**在那里断言渲染结果 —— 那些属于 `tests/client/`。
 
-`tests/` 一律 import `src/**`,不 import `lib/**`:测试不需要先构建,覆盖率反映将要发布的源码。
+`tests/` 一律 import `src/**`,不 import `lib/**`:测试不需要先构建。
 
 ## 服务注入的判据
 
@@ -264,7 +264,7 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
 ## 提交前
 
 ```bash
-pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/verify/verify:plugin/coverage)→ pine check:all
+pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/verify/verify:plugin/test)→ pine check:all
 ```
 
 根 `check:all` 是 CI 用的那条链;核心包的 `prepublishOnly` 仍只跑**核心自己**的
@@ -275,7 +275,6 @@ pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/veri
 # 直接 `npx vitest` 会去 registry 现装一个 —— 跑的不是这个仓库的测试。
 pnpm --filter dsh-invest exec vitest run tests/client/apply.spec.tsx   # 单个测试文件
 pnpm --filter dsh-invest exec vitest run -t "服务到达时序"                # 按用例名筛
-pnpm run coverage                                                      # 覆盖率(棘轮:100% 语句/行)
 ```
 
 改动过 `pnpm-lock.yaml` 时多一条:**判据是 CI 那次 `install`,本机绿不算数**。

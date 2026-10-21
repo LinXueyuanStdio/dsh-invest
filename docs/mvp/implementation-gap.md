@@ -188,7 +188,7 @@
 
 - 核心包 `dsh-invest` 双半导出 `.` / `./client`；`dsh-invest-pine` 独立 AGPL 包。
 - `pnpm run build`（esbuild + 五条预构建自检）、`verify`（替身宿主跑 `lib/**`）、
-  `verify:plugin`（`pnpm pack` 清单检查）、`coverage` 都在 `package.json` 的 `check:all` 里。
+  `verify:plugin`（`pnpm pack` 清单检查）与 `test` 都在 `package.json` 的 `check:all` 里。
 - 测试覆盖：host（node）+ client（jsdom）两个项目；四场景有全栈用例
   （`tests/client/scenarios/apply-ema.spec.ts` 走真工具→真 WS→真动作→真 HTTP→临时 `chart.json`）。
 - 现有验收记录：[`acceptance.md`](./acceptance.md)。

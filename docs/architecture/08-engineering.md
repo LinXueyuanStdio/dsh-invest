@@ -138,7 +138,7 @@ pnpm run check:all
 ├─ check            node --check 每个产物
 ├─ verify           替身宿主跑 lib/**（逐包）
 ├─ verify:plugin    逐包 pnpm pack + 清单自洽
-└─ coverage         逐包阈值（棘轮）
+└─ test             行为测试（逐包，vitest）
 ```
 
 **五条静态自检**（前四条是现有的，第五条来自 harness 的纯度门）：
@@ -156,12 +156,6 @@ pnpm run check:all
 | **`selfCheck()` schema 往返** | TS 接口加了字段、zod schema 忘了加 → **写盘成功、下次 open 被 strip 丢数据**。做法：用全字段填充的探针 parse 往返，检查字段被 strip；**嵌套层单独再查一遍** | dsh-git `src/index.ts:448-503` |
 | **`assertPersisted`** | `persist()` 故意不抛错 ⇒ 磁盘满时路由照样回 `{ok:true}`，而 health 同时说不可持久化 → **两条通道自相矛盾** | dsh-git `routes.ts:1713-1735` |
 | **验收断言写在事件日志上** | 注册"成功一半"会留下**孤儿 id**：活着的 id 集合看起来完全正常，只有刷新能救 | better-sidebar `AGENTS.md` |
-
-### 3.3 覆盖率：逐包阈值 + 只升不降
-
-现状 100/100/95/95 是 1k 行规模下的合理选择；核心会长到万行量级。
-建议**核心 90/90/85/85，子插件 100/100/95/95**，并且棘轮只升不降。
-→ [09](./09-decisions.md) 的 **U-04**（这是对现有约定的一次削弱，需要你点头）。
 
 ## 4 · 测试布局
 

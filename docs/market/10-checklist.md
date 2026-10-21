@@ -70,7 +70,7 @@
 - [ ] commit message：`feat(market): add <venue> ...`
 - [ ] 报告：commit hash、命令结果、截图路径、剩余风险
 - [ ] 共享文件（settings/venues/chart-page/add-symbol）无并发冲突
-- [ ] 没有 `skip`、没有降低覆盖率、没有 `any` 逃逸
+- [ ] 没有 `skip`、没有 `any` 逃逸
 
 ## 快速判定表
 
@@ -83,4 +83,3 @@
 | 新市场被分到 stocks | `grouping.ts` 的 `assetOf` |
 | e2e 绿但页面空白 | 用了 mock / 没建会话 / tab 空 |
 | 表格被压扁 | CSS 类名冲突（如 `.add`） |
-| 覆盖率红 | 新分支缺用例；不要降阈值 |

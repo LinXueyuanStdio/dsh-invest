@@ -169,7 +169,6 @@ water mark and cannot mark session B's write as stale.
 pnpm install
 pnpm run build          # lib/index.js (host, esm) + lib/client.js (browser, ModuleLoader wrapper)
 pnpm run test           # vitest: host on node, browser half on jsdom with a real React renderer
-pnpm run coverage       # the same, plus the coverage ratchet (100% statements/lines)
 pnpm run typecheck      # tsc --noEmit (src + tests; esbuild bundles but never type-checks)
 pnpm run verify         # wiring of both **artifacts** against stand-in host contracts
 pnpm run verify:plugin  # package usability (manifest / ModuleLoader id / externals / pack contents)
@@ -220,7 +219,7 @@ error boundary and its retry, and the settings card staying absent while the nam
 unserved.
 
 Publishing runs the whole `check:all` chain first (build → types → artifact syntax →
-artifact behaviour → behaviour tests + coverage → package usability), so what lands on npm
+artifact behaviour → behaviour tests → package usability), so what lands on npm
 is always fresh and verified.
 
 `prepublishOnly` runs `build` + `verify` + `check`, so whatever lands on npm is fresh and

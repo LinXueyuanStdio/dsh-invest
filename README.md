@@ -35,7 +35,7 @@ references/             8 个参照项目的 symlink（只读）
 
 ```bash
 pnpm install            # workspace 根；成员在 pnpm-workspace.yaml，锁文件是 pnpm-lock.yaml
-pnpm run check:all      # pine build → 核心 check:all → pine check:all（含 typecheck / verify / coverage）
+pnpm run check:all      # pine build → 核心 check:all → pine check:all（含 typecheck / verify / verify:plugin / test）
 pnpm run dev:watch      # 监听核心包两半；每次重建都会说明「该重启 dsh」还是「刷新页面」
 pnpm run dev:web        # 重启 dsh web（先杀旧实例），打印带 token 的 URL
 pnpm run dev:register   # 把包目录 packages/dsh-invest 注册进 profile（**不是仓库根**）

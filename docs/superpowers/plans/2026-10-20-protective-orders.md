@@ -602,7 +602,7 @@ Confirm the TP/SL row is enabled, the panel shows both prices, and the status sa
 - [ ] **Step 4: Run the full gate**
 
 Run: `pnpm --filter dsh-invest run check:all`
-Expected: exit 0 (build, typecheck, all tests, verify, verify:plugin, coverage).
+Expected: exit 0 (build, typecheck, all tests, verify, verify:plugin).
 
 - [ ] **Step 5: Run the existing trading stories**
 

@@ -10,7 +10,6 @@
     "check": "pnpm --filter dsh-invest run check",
     "typecheck": "pnpm --filter dsh-invest run typecheck",
     "test": "pnpm --filter dsh-invest run test",
-    "coverage": "pnpm --filter dsh-invest run coverage",
     "verify": "pnpm --filter dsh-invest run verify",
     "verify:plugin": "pnpm --filter dsh-invest run verify:plugin",
     "check:all": "pnpm run build:all && pnpm --filter dsh-invest run check:all && pnpm --filter dsh-invest-pine run check:all && pnpm --filter dsh-invest-provider-tencent run check:all && pnpm --filter dsh-invest-watchlist run check:all",

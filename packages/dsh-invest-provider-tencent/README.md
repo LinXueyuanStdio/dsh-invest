@@ -97,7 +97,7 @@ ctx.inject(['investSources'], (injected) => {
 ```bash
 pnpm --filter dsh-invest-provider-tencent test        # vitest，import src/**
 pnpm --filter dsh-invest-provider-tencent build       # lib/index.js
-pnpm --filter dsh-invest-provider-tencent check:all   # build → typecheck → verify:pack → coverage
+pnpm --filter dsh-invest-provider-tencent check:all   # build → typecheck → verify:pack → test
 ```
 
 真实端点核对（一次性，不进测试套件）：

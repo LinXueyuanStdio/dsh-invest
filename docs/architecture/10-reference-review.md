@@ -378,7 +378,7 @@ data / oms / trading 切分被排除在构建、发布与 CI 之外。
 3. **可控的不确定性**：*"Make time, randomness, input ordering, and external effects explicit
    at the boundaries that consume them"* → 这正是"服务到达时序要可注入"的理由。
 4. **可执行的不变量 + 非对称投入**：*"without applying the same assurance cost to every path"* ——
-   100% 覆盖率棘轮该守住装载链路与配置接缝，而不是每个视图组件。
+   测试该守住装载链路与配置接缝，而不是每个视图组件。
 5. **显式的质量排序**（它写的是 Reliability → Performance → Modularity → Testability →
    Maintainability → Deployability）。我们该抄的是**排序这个动作**，顺序要改：
    桌面工作台没有延迟预算，性能不该排在模块化与可测性前面。

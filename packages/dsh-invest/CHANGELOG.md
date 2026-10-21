@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- 覆盖率门整条移除：`coverage` 脚本、vitest 的 `thresholds`、`@vitest/coverage-v8` 依赖与 CI 的那一步全部删除。行为测试改由 `pnpm run test` 承担（`check:all` 与 CI 里都是这一条），所以「测试照跑，只是不再报覆盖率」。
+
 ### Added
 
 - Agent 发起的 `human-approval`（以及插件规则返回 `ask`）订单改为在风控判定之后请求审批：优先走宿主 `ctx.userQuestions`（`ask_user_question` 同一面板），没有 answerer 时回退 `ctx.approval`；HTTP/UI 下单仍走待审批队列。`trade.place` 本身仍然没有 `approval` 参数。

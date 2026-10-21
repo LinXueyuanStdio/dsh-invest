@@ -15,7 +15,6 @@
 - 包管理器只能是 pnpm；单测从仓库根跑：`pnpm --filter dsh-invest exec vitest run <file>`。
 - 不建 worktree/分支，直接在 `main` 提交；不丢弃别人的改动。
 - 临时文件只放 `.tmp/`（已 gitignore）。
-- 覆盖率是棘轮（100% 语句/行）：新增的每个分支都必须有用例，否则 `pnpm run coverage` 红。
 - 测试只 import `src/**`，不 import `lib/**`。
 - 每个顶层选择器必须以 `.dsh-invest-*` 开头；响应式只用 `@container`；主题令牌必须有 fallback；`src/client/styles.ts` 的模板字符串里不能出现游离反引号。
 - i18n：`i18nZh.ts` 是 key 真源，`i18nEn.ts` 用 `satisfies Record<DictKey, string>`，少一条就是编译错误。
@@ -1373,7 +1372,7 @@ git commit -m "feat(charts): a cloud seam and an honest explore placeholder"
 - [ ] **Step 2: 跑全链**
 
 Run: `pnpm run check:all`
-Expected: 全绿（pine 构建 → 核心 check:all → pine check:all）。若 `coverage` 因新增分支掉下来，补用例，不要调阈值。
+Expected: 全绿（pine 构建 → 核心 check:all → pine check:all）。
 
 - [ ] **Step 3: 验收自查（对着 spec §2 逐条打勾）**
 

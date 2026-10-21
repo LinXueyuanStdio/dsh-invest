@@ -12,7 +12,7 @@
 
 ```bash
 pnpm install
-pnpm --filter dsh-invest-watchlist run check:all   # build + typecheck + verify + verify:plugin + coverage
+pnpm --filter dsh-invest-watchlist run check:all   # build + typecheck + verify + verify:plugin + test
 pnpm dev:register                                  # 把核心与子插件注册进 profile（见根 README）
 pnpm dev:web                                       # 重启 dsh web
 ```

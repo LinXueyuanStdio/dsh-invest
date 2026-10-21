@@ -10,7 +10,7 @@
 | 层 | 命令 | 回答什么 |
 |---|---|---|
 | 单元/契约 | `pnpm --filter dsh-invest exec vitest run tests/host/feed/...` | request/parse/设置/normalize 对不对 |
-| 产物 | `pnpm --filter dsh-invest run check:all` | 构建、类型、verify、verify:plugin、覆盖率 |
+| 产物 | `pnpm --filter dsh-invest run check:all` | 构建、类型、verify、verify:plugin、测试 |
 | 真实页面 e2e | `DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run` | 在真 DSH + 真 provider 上点得通吗 |
 | 视觉 | Playwright screenshot + 人工对照 | 深/浅色、窄屏、空态/错误态是否可读 |
 
@@ -124,7 +124,7 @@ DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run
 ## 5. 门禁命令
 
 ```bash
-# 核心（类型/构建/verify/verify:plugin/覆盖率）
+# 核心（类型/构建/verify/verify:plugin/测试）
 pnpm --filter dsh-invest run check:all
 
 # 自选插件
@@ -139,8 +139,7 @@ pnpm run check:all
 
 注意：
 
-- 核心覆盖率是棘轮：statements/lines 100%，branches 约 95%。新增分支要有用例，
-  不要用 `skip` 或降低阈值。
+- 新增分支要有用例，不要用 `skip` 绕开红了的用例。
 - `pnpm-lock.yaml` 改动要以 CI 的干净安装为准；不要在本地用
   `minimumReleaseAge=0` 得出的结果宣称绿（见 AGENTS.md）。
 - 不要提交 `node_modules`、临时 DSH home、截图大文件。

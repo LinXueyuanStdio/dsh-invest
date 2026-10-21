@@ -57,7 +57,7 @@ interface InvestEngine {
 ```bash
 pnpm --filter dsh-invest-pine test       # vitest,import src/**
 pnpm --filter dsh-invest-pine build      # lib/index.js + lib/client.js
-pnpm --filter dsh-invest-pine check:all  # build → typecheck → coverage
+pnpm --filter dsh-invest-pine check:all  # build → typecheck → test
 ```
 
 ## 许可证

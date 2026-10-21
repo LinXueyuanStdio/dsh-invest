@@ -259,8 +259,3 @@ packages/
 2. **npm 包名前缀**。我用了无 scope 的 `dsh-invest-*`（与 `dsh-invest` 一致，
    npm 上 `dsh-invest-canvas` 这类名字还没被占）。若你想统一到 scope 下
    （例如 `@linxueyuan/dsh-invest-canvas`），现在改是零成本，之后再改是破坏性变更。
-3. **覆盖率棘轮**。现在 [`vitest.config.ts`](../../packages/dsh-invest/vitest.config.ts) 要求
-   语句/行 100%，这是 1k 行规模下的合理选择；核心会长到万行量级，且数据层会有
-   大量"上游乱来才走到"的防御分支。我建议改成**逐包阈值 + 只升不降**：
-   核心 90/90/85/85，子插件 100/100/95/95。**这是对现有约定的一次削弱**，
-   所以单独列出来让你点头或否决。

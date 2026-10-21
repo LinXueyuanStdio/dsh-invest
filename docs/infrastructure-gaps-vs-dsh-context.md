@@ -27,7 +27,6 @@
 | 版本与落点 | 0.1.0 预览版；monorepo，核心在 `packages/dsh-invest` | 0.70.0（HEAD `854ce14`，2026-10-14）；单包 |
 | src | 49 文件 / **6,606 行** | 131 文件 / **23,658 行**（`.ts` 84 文件 13,431 行 + `.tsx` 47 文件 10,227 行） |
 | tests | 21 个 spec（+4 个支撑文件）/ 5,643 行 / **390 用例** | 163 文件 / **41,271 行**，其中 **147 个 spec** |
-| 覆盖率门 | 语句 100 · 行 100 · 分支 95 · 函数 95（棘轮）；实测 100 / 100 / 98.74 / 98.15 | **per-file** 100 / 100 / 100 / 100 |
 | `@deepseek-ai/*` peer | **两个 `dsh-*` peer 已于本轮复核期间落地**：`dsh-client-ui-primitives` + `dsh-client-ui-dockkit`，均 `>=0.2.0-rc.2`、`optional`；另有 `schemastery`（不在两族内）⇒ **预检会读我们**（见 C1） | `dsh-session`、`dsh-client-ui-primitives`，均 `>=0.1.7-rc.2` ⇒ **被预检审查** |
 | `dsh.client.inject` | 2 个包 | 6 个包 |
 | 宿主服务依赖方式 | **确有真实 value-import**：`schemastery`（配置 schema）与 `@deepseek-ai/dsh-client-ui-primitives`（关闭图标，`window-layer.tsx:45`）；其余服务面仍走结构化重述 + 使用点形状再证 | 直接 peer 依赖宿主包 |
@@ -119,8 +118,7 @@ DSH 安装时会打印一行说明并**跳过** —— 也就是在干净的 CI 
 替身模拟了 cordis 的两条语义（**pending inject 在服务到达时重放**、**effect LIFO 清理**）：
 `tests/client/helpers/harness.ts` 的 `TestCtx`（注意：`TestClientCtx` 是 **dsh-context** 那个替身的名字，
 我们的叫 `TestCtx`）；另有 `TestSlots`（暴露 `entries()`，
-A3 的守卫靠它）与 `TestLocale`。覆盖率棘轮两个测不到的分支类别**逐条记在**
-[`COMPATIBILITY.md §8`](../COMPATIBILITY.md) —— 不是「没测」，是「记下来为什么测不到」。
+A3 的守卫靠它）与 `TestLocale`。
 
 > 第一版对 `verify.mjs` 的批评（「手写调用函数组件而不是真渲染」，旧 `:382`）**已经不成立**：
 > 那个脚本现在**不再手动调用组件**，并把这条限制**写成了显式分工** ——
@@ -464,7 +462,7 @@ dsh-context 那边对应的资产是它的**兼容矩阵**与**运行时版本�
 
 | 当时漂的 | 现在 |
 |---|---|
-| `README.md` 状态表：`6,575 行 / 388 用例`、覆盖率 `98.73 / 98.14` | ✅ 实测 **6,606 / 390**、**98.74 / 98.15** |
+| `README.md` 状态表：`6,575 行 / 388 用例` | ✅ 实测 **6,606 / 390** |
 | 参照项目数：`README.md` 与 `AGENTS.md` 说「四个」，`docs/architecture/README.md` 说「七个」 | ✅ 三处统一为 **8 个**（`references/` 下真实数量） |
 | `README.md` 说架构文档「11 篇 + 索引」 | ✅ **13 篇 + 索引**（复核期间又落了 `13-layout-state.md`） |
 | `README.md` 把「HTTP 面（只读路由 + 出站 schema）」整体记成 ❌ **未做**（卡在 U-07） | ✅ 改成 🟡：**只读路由已挂**（`/dsh-invest/health`、`/stages`），未做的是**出站 schema**与**承载方式**（后者才是 U-07） |
@@ -501,8 +499,8 @@ dsh-context 那边对应的资产是它的**兼容矩阵**与**运行时版本�
 ## 6 · 怎么重新核对这份文档
 
 ```bash
-# 本仓规模与覆盖率(数字会漂,这是它们的来源)
-pnpm run coverage          # 21 spec / 390 用例 / 100 · 100 · 98.74 · 98.15
+# 本仓规模(数字会漂,这是它的来源)
+pnpm run test              # 21 spec / 390 用例
 
 # 对照轴那一侧(引用的是哪个修订)
 cd references/dsh-context && git log -1 --format='%h %ad %s' --date=short

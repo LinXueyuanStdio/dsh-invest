@@ -243,12 +243,8 @@ node_modules/
 # 注:这里曾经忽略 `/docs`。架构文档从 M0 起是**交付物**而非本地笔记 ——
 # 一份进不了版本库的设计文档等于不存在,所以这一行被删掉了。
 
-# 开发态临时文件:watch 的 pid、需要人工看的日志、覆盖率原始数据。
+# 开发态临时文件:watch 的 pid、需要人工看的日志。
 # 这些都不该进仓库 —— 它们的内容取决于「谁最后一次跑了什么」。
 /.tmp/
-# vitest --coverage 的输出目录(报告是派生数据,不是源码)。
-# 包内跑覆盖率时输出在 packages/*/coverage,所以三种写法都要有。
-/coverage/
-/packages/*/coverage/
 # E2E Playwright 截图/HTML 报告:派生证据,CI 以 artifact 上传。
 /artifacts/

@@ -245,7 +245,6 @@ B 会话的动作。
 pnpm install
 pnpm run build          # lib/index.js(host, esm) + lib/client.js(browser, ModuleLoader 包装)
 pnpm run test           # vitest：host 走 node、浏览器半走 jsdom + 真 React 渲染器
-pnpm run coverage       # 同上，并检查覆盖率棘轮（语句/行 100%）
 pnpm run typecheck      # tsc --noEmit（src + tests；esbuild 只打包、不做类型检查）
 pnpm run verify         # 用替身宿主验证两半**产物**的接线（发布前必跑）
 pnpm run verify:plugin  # 包可用性（清单 / ModuleLoader id / 外部依赖 / 打包内容）
@@ -288,7 +287,7 @@ pnpm run dev:register   # 把本包目录（packages/dsh-invest）注册到 prof
 界面重渲染、偏好开关、错误边界与重试、以及命名空间未被服务时不画设置卡片。
 
 发布时 `prepublishOnly` 会先跑整条 `check:all`（构建 → 类型 → 产物语法 → 产物行为 →
-行为测试 + 覆盖率 → 包可用性），所以 npm 上的产物一定是新鲜且验过的。
+行为测试 → 包可用性），所以 npm 上的产物一定是新鲜且验过的。
 
 ### 目录
 

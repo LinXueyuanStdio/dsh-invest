@@ -29,7 +29,6 @@ pnpm install
 pnpm run build         # lib/index.js(host, esm) + lib/client.js(browser, ModuleLoader 包装)
 pnpm run typecheck     # tsc --noEmit（src + tests；esbuild 只打包、不做类型检查，这条补上）
 pnpm run test          # vitest：host 走 node、浏览器半走 jsdom + 真 React 渲染器
-pnpm run coverage      # 同上，并检查覆盖率棘轮（语句/行 100%）
 pnpm run check         # 产物语法检查（node --check）
 pnpm run verify        # 用替身宿主逐条验证两半**产物**的接线
 pnpm run verify:plugin # 包可用性（清单 / ModuleLoader id / 外部依赖 / 打包内容）
@@ -104,7 +103,6 @@ pnpm run check:all     # 一条命令跑齐上面全部（prepublishOnly 与 CI 
 | `pnpm run build` | `0` / `1` | `1` = 预构建自检或产物自检有缺陷（会在 stderr 列出**全部**问题） |
 | `pnpm run typecheck` | `0` / `1` | `1` = `tsc` 报类型错。**esbuild 会放过这些错**，所以这条不能省 |
 | `pnpm run test` | `0` / `1` | `1` = 有用例失败（逐条用例名与位置） |
-| `pnpm run coverage` | `0` / `1` | 同 `test`，外加覆盖率棘轮：语句/行 100%，分支/函数 95%。**棘轮只许往上调** |
 | `pnpm run verify` | `0` / `1` | `1` = 有断言失败；输出是逐条 `✓` / `✗`，**不早停**，末尾报总数 |
 | `pnpm run verify:plugin` | `0` / `1` | `1` = 包装缺陷（清单指向不存在的文件、外部依赖没声明、包里混进 sourcemap/源码…） |
 | `pnpm run check` | `0` / `1` | `node --check` 的语法错 |

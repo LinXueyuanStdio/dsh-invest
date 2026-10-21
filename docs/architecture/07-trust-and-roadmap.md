@@ -120,7 +120,7 @@ broker 适配插件执行 → 回报 → 写审计
 ### M0 · 文档与骨架（本轮）
 - ✅ `docs/architecture/01..07`
 - ⬜ 仓库重构成 workspace，`packages/dsh-invest` 可构建、可 typecheck、
-  `verify` / `verify:plugin` / 覆盖率四条链在**逐包**模式下跑通。
+  `verify` / `verify:plugin` / `test` 四条链在**逐包**模式下跑通。
 - **验收**：根目录一条 `pnpm run check:all` 全绿；`pnpm pack` 出来的 tarball 与今天等价
   （包名、`dsh` 清单、`lib/index.js` + `lib/client.js`、locale）。
 

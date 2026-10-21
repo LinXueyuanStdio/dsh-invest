@@ -21,7 +21,7 @@
 > - **C 类 · 路线差异**：差距要知情，但不一定要抄（参照物的成本由它自己的负载支付）。
 >
 > 本文的范围**严格限定在基础设施与代码工具链**：包管理、构建、类型产物、静态检查、
-> 测试分层、覆盖率、命令面、CI/发布、文档形态、安装分发。产品功能差距（窗口管理器、
+> 测试分层、命令面、CI/发布、文档形态、安装分发。产品功能差距（窗口管理器、
 > 数据层、UI 能力）一律不在本文里 —— 那些见 [`02`](./architecture/02-repo.md)、
 > [`04`](./architecture/04-window-manager.md)、[`05`](./architecture/05-data.md)。
 >
@@ -70,16 +70,14 @@ grep -rE '(^|[^p])npm (run|ci|install|pack|publish|exec|test)' --include='*.md' 
 | **替身宿主的产物行为验证** | [`scripts/verify.mjs`](../packages/dsh-invest/scripts/verify.mjs)（589 行 / 81 条断言）：把 `lib/**` 当纯产物，用替身契约真的调用一次 | **无对应物**（它的产物面靠 mount lane + vitest，两层都不看"打包出来的那份 JS 还认不认得宿主的席位） |
 | **打包可用性验证** | [`scripts/verify-plugin.mjs`](../packages/dsh-invest/scripts/verify-plugin.mjs)（306 行 / 28 条断言）：`pnpm pack --dry-run --json` 清单自洽 + ModuleLoader id == 包名 + **外部依赖都已声明** + 包里不含 sourcemap 与源码 | 有 `tests/market-manifest.spec.ts` 一类用例，但**没有一条独立的"产物里的外部 import 是否都写进了 package.json"判据** |
 | **vitest 双 project** | [`vitest.config.ts`](../packages/dsh-invest/vitest.config.ts) 的 `projects: [host(node), client(jsdom + 真 React)]`，报告里一眼可辨"哪一侧坏了" | 单 project（`tests/setup.ts` 24 行 + jsdom） |
-| **覆盖率棘轮** | [`vitest.config.ts`](../packages/dsh-invest/vitest.config.ts) 的 `thresholds: { statements: 100, lines: 100, branches: 95, functions: 95 }`，外加三份纯类型文件的 `exclude` 与注释说明 | **完全没有覆盖率门**：`package.json` 的 devDependencies 里没有 `@vitest/coverage-v8`，`vitest.config.ts` 里没有 `coverage` 段，三个 CI job 都没有覆盖率步骤。这是本文里**最大的一条"我们领先"** |
 | **一条命令跑齐门禁** | [`package.json`](../packages/dsh-invest/package.json) 的 `check:all`（6 段）+ 根 [`package.json`](../package.json) 的转发；`prepublishOnly` 与 CI 都指向它 | 等价物是 [`Makefile`](../references/DSH-better-sidebar/Makefile)(44 行) 的 `check` 目标，手工串 5 段 |
 | **`cordis.patch.yml` 随包** | [`cordis.patch.yml`](../packages/dsh-invest/cordis.patch.yml) + `package.json` 的 `dsh.bundle.patch` | **对等**：它也有（根目录 `cordis.patch.yml` + `dsh.bundle.patch`）。这条不是缺口，只是不要忘 |
 | **`files` 白名单** | [`package.json`](../packages/dsh-invest/package.json) 的 `files`（9 条）+ `verify-plugin.mjs:264` 那条"包里不含 sourcemap 与源码"的断言 | 它有一条更长的 `files`（14 条）；**我们的净增量是那条断言**，不是清单本身 |
-| **已接受限制台账** | [`COMPATIBILITY.md`](../COMPATIBILITY.md)(180 行：§7 已接受的限制 / §8 已接受的覆盖缺口 / §9 手动核对记录) | **它没有这个文件**：等价内容散在 `AGENTS.md` §1/§5 与 `docs/external-plugin-guide.md` §12 里 |
+| **已接受限制台账** | [`COMPATIBILITY.md`](../COMPATIBILITY.md)(180 行：§7 已接受的限制 / §8 手动核对记录) | **它没有这个文件**：等价内容散在 `AGENTS.md` §1/§5 与 `docs/external-plugin-guide.md` §12 里 |
 | **行尾策略写进仓库** | [`.gitattributes`](../.gitattributes)(21 行，`* text=auto eol=lf`) | **它没有 `.gitattributes`**：它的 CRLF 类缺陷是 `ci-windows` 车道事后抓出来的（`CHANGELOG.md` 里有一条"CRLF 文件在预览里的三层 `\r` 误判"的真实事故） |
 | **包管理器迁移已落地** | 根 [`package.json`](../package.json) 的 `"packageManager": "pnpm@11.8.0"`（`workspaces` 字段已删）、[`pnpm-workspace.yaml`](../pnpm-workspace.yaml)(41 行：`packages` + `allowBuilds: {esbuild: true}` + `minimumReleaseAgeExclude: ['@rollup/*']`)、[`pnpm-lock.yaml`](../pnpm-lock.yaml)、两个 workflow 的 `pnpm/action-setup@v6` + `cache: pnpm` + `pnpm install --frozen-lockfile`、`verify-plugin.mjs` 改用 `pnpm pack`、release 用 `pnpm -C packages/dsh-invest publish --provenance --access public --no-git-checks` | 同款（`pnpm-workspace.yaml` 68 行，`packageManager: pnpm@11.8.0`，`minimumReleaseAgeExclude` 56 条） |
 
-**结论**：包管理器**不是**缺口（迁移已发生）；构建器**不该**换（见 C1）；覆盖率**不是**缺口
-（见 B4，缺的只是粒度）；`cordis.patch.yml`、`files` 白名单、`COMPATIBILITY.md`、`.gitattributes`
+**结论**：包管理器**不是**缺口（迁移已发生）；构建器**不该**换（见 C1）；`cordis.patch.yml`、`files` 白名单、`COMPATIBILITY.md`、`.gitattributes`
 都是我们已经有的东西。下面的 A/B/C 三类只谈剩下的部分。
 
 ---
@@ -351,9 +349,9 @@ release 改用 `pnpm -C packages/dsh-invest publish --provenance --access public
 
 | 来源 | 顺序 |
 |---|---|
-| [`package.json`](../packages/dsh-invest/package.json) 的 `check:all` | build → typecheck → check → verify → verify:plugin → coverage |
-| [`ci.yml`](../.github/workflows/ci.yml) 的 9 步 | build → check → typecheck → verify → coverage → verify:plugin |
-| [`08 §3.1`](./architecture/08-engineering.md) 的门禁链 | build → typecheck → **check:consumer-types** → check → verify → verify:plugin → coverage |
+| [`package.json`](../packages/dsh-invest/package.json) 的 `check:all` | build → typecheck → check → verify → verify:plugin → test |
+| [`ci.yml`](../.github/workflows/ci.yml) 的 9 步 | build → check → typecheck → verify → test → verify:plugin |
+| [`08 §3.1`](./architecture/08-engineering.md) 的门禁链 | build → typecheck → **check:consumer-types** → check → verify → verify:plugin → test |
 
 而 [`ci.yml`](../.github/workflows/ci.yml) 的注释逐字写着"顺序与 `pnpm check:all` 一致；
 **发版用的是同一条链**"。
@@ -427,30 +425,10 @@ release 改用 `pnpm -C packages/dsh-invest publish --provenance --access public
 [`AGENTS.md`](../AGENTS.md) 的第一条原则就是"代码能自证的不重复" ——
 文档之间的引用目前连"自证"的门槛都没到。
 
-### B4 · 覆盖率阈值是全局的：语句/行 100 已经等价于逐文件，**分支/函数 95 不是**
+### B4 · ~~覆盖率 `perFile`~~（已作废）
 
-**先说清楚这条为什么不是"向参照物看齐"。** §0 已经写了：ref **完全没有覆盖率门**
-（`package.json` 里没有 `@vitest/coverage-v8`，`vitest.config.ts` 里没有 `coverage` 段，
-三个 CI job 都没有覆盖率步骤）。所以这一条**不能**拿 ref 当理由，它的理由是**我们自己的
-棘轮在规模变大时会自己失效**。
-
-**精确的洞在哪里（不要笼统说"阈值不是逐文件"）。** [`vitest.config.ts`](../packages/dsh-invest/vitest.config.ts)
-写的是 `thresholds: { statements: 100, lines: 100, branches: 95, functions: 95 }`。
-因为覆盖率**不可能超过 100%**，全局 `statements: 100` / `lines: 100` 在数学上**已经强制了
-逐文件 100%** —— 一个 0% 的新文件不可能被"别人更满"掩盖（别人的最大值就是 100%）。
-真正能藏东西的是 `branches: 95` / `functions: 95`：核心长到万行量级时，
-一个 300 行、分支一条没走的新文件可以被一批 100% 的旧文件平均掉，而
-`skipFull: true` 又让报告的表格**只列未达标的文件**（全绿时是一张空表），
-于是"哪个文件在拖后腿"这个问题在报告里看不到。
-
-**补上要付什么代价。** `thresholds` 加 `perFile: true` 是一行 —— 但它会把
-"全局 95% 达标"变成"**每个文件**都要 95%"，需要先跑一次看有多少文件低于 95%。
-[`09-decisions.md`](./architecture/09-decisions.md) 的 U-04 已经预告了这次决定
-（建议核心 90/90/85/85、子插件 100/100/95/95），而那是一次**需要你点头的削弱**。
-
-**建议。** 不一次跳到 95。**只对 `branches`/`functions` 打开 `perFile`，阈值设成
-"当前最差文件的值"**（棘轮只升不降，下一次改代码时它自然往上走）。这样今天的红为零，
-而"新加一个 0 分支的文件"立刻可见。
+2026-10 起覆盖率门整条移除（[`09`](./architecture/09-decisions.md) 的 U-04 已裁定），
+这条建议不再有落点。
 
 ### B5 · 静态检查与编辑器基线：`lint` / `format` / `.editorconfig` 一个都没有
 
@@ -647,9 +625,6 @@ bundle id === plugin id），于是 ref 编了两份 client bundle，只差注�
   **建议**：等这次发布验证过一次之后再做（先确保发布链本身是绿的），
   本身是 3 行 + 一次网页配置。
 
-### C8 · 一条参照物也不做的：覆盖率不设门
-
-已并入 §0/B4。**不要抄。**
 
 ---
 
@@ -667,7 +642,7 @@ bundle id === plugin id），于是 ref 编了两份 client bundle，只差注�
 | 6 | **A5 单包 `install.sh`（60 行，先不随包发）** | 同时解决 A4②（幂等预写 `minimumReleaseAgeExclude`）与"用户装法是一段散文"。**不做** registry 通道（C6） | 低 | ⚡ |
 | 7 | **B2 `check-chain.mjs`**（`check:all` ↔ CI 步骤一致） | 与 #4 同类、可写在同一个脚本里。现在有三份清单且注释谎称一致；A1 落地后会变四份 | 低 | ⚡ |
 | 8 | **B5 `.editorconfig`** | 15 行、零风险（不进 CI 判据），而我们的 `.gitattributes` 已经比参照物严 | 极低 | ⚡ |
-| 9 | **B4 覆盖率 `perFile`（只对 `branches`/`functions`，阈值取当前最差值）** | 需要你点头（`09` 的 U-04 已预告）。价值随核心行数增长；现在做的好处是"最差值"还很小 | 中（一轮补测试） | ⚡ |
+| 9 | ~~**B4 覆盖率 `perFile`**~~（已作废：覆盖率门整条移除，见 `09` 的 U-04） | 不再需要 | — | — |
 | 10 | **A2 真机挂载的最小版**（结构 + "装得上、起得来、路由在"，**不引入 playwright**） | 这是我们唯一整层缺失的验证层。同时让 B6 现状 3 那条**从来没跑过**的主题令牌检查真的生效（两者要的是同一个 DSH 安装）。先做骨架是因为它不依赖渲染断言 | 中（~200 行编排 + 1 个 job） | ⚡→⏳ |
 | 11 | **C1 第五条自检：跨包 value-import 纯度门** | 现在没有跨包导入可查，写了是恒真。触发条件是第二个包 | 低（~30 行 esbuild 插件） | ⏳ |
 | 12 | **A2 的 playwright 渲染层 + B6 现状 1/2 的参数化** | 边际收益随宿主交互面增长：现在只注册一个 tab，席位/DOM 行为变多之后才值得断言渲染 | 中 | ⏳ |
@@ -724,11 +699,8 @@ bundle id === plugin id），于是 ref 编了两份 client bundle，只差注�
    > 引成了"`09` 的 **D-13**"，但 `D-13` 在 [`09`](./architecture/09-decisions.md) 里是
    > "落盘走 storage domain"，这条其实是 **U-11**。我没有改那个文件（见文末说明）。
 
-5. **不要抄 Windows lane 与"覆盖率不设门"这两件事。** 前者见 C2：它的成本由真
-   PowerShell/ConPTY、git 子进程、fd/ripgrep 解析、`.ps1` 安装脚本支付，
-   而我们的代码里零 win32 分支、测试零文件系统依赖。后者见 §0/B4：
-   参照物**没有**覆盖率门，而我们有棘轮 —— 方向是反的，
-   我们该做的是把棘轮修**准**（B4 的 `perFile`），不是把它拆掉。
+5. **不要抄 Windows lane。** 见 C2：它的成本由真 PowerShell/ConPTY、git 子进程、
+   fd/ripgrep 解析、`.ps1` 安装脚本支付，而我们的代码里零 win32 分支、测试零文件系统依赖。
 
 **另外两条"反向的不该抄"，它们抄的是参照物的做法，但我们不能照抄**：
 
