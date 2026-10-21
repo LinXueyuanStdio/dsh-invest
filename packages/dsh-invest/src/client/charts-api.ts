@@ -12,6 +12,7 @@
 
 import type { ChartIndex, ChartsList } from '../shared/charts.ts';
 import type { ChartDocument, ChartOrigin } from '../shared/document.ts';
+import { withSessionHeader } from './session.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
 
 /** 一次 fetch 的最小契约（与 shell 的 FetchLike 结构相同）。 */
@@ -65,10 +66,15 @@ export function createChartsApi(options: ChartsApiOptions): ChartsClient {
     const response = await doFetch(path, {
       ...(init.method === undefined ? {} : { method: init.method }),
       ...(init.body === undefined ? {} : { body: init.body }),
-      headers: {
+      /*
+       * 会话头**必须**有：Host 靠它把请求落到会话的工作区。少了它，列表与文档读写
+       * 会分裂到两个工作区（列表在建图的工作区，文档在会话的工作区），表现就是
+       * 「+ 建出来的图读不到」「画线保存说没有这张图」。
+       */
+      headers: withSessionHeader({
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...(writable ? { 'x-dsh-invest-epoch': String(options.epoch) } : {}),
-      },
+      }),
       signal: AbortSignal.timeout(options.timeoutMs),
     });
     const body = await jsonOf(response);
