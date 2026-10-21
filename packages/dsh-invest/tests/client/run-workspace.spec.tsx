@@ -1383,4 +1383,40 @@ describe('RunWorkspace', () => {
     expect(view.query('[data-testid="run-files-no-match"]')).not.toBeNull();
     view.unmount();
   });
+
+  test('运行中的 Run 每 5 秒重读状态与事实（价格由宿主行情轮询喂入）', async () => {
+    vi.useFakeTimers();
+    try {
+      const state = { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [run] };
+      const readState = vi.fn(async () => state as never);
+      const accountPositions = vi.fn(async () => [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]);
+      const view = mount(<RunWorkspace t={t} api={api({ readState, accountPositions })} runId="r1" />);
+      await flush(() => {});
+      expect(readState).toHaveBeenCalledTimes(1);
+      const factsBefore = accountPositions.mock.calls.length;
+      await flush(() => { vi.advanceTimersByTime(5_000); });
+      await flush(() => {});
+      expect(readState).toHaveBeenCalledTimes(2);
+      expect(accountPositions.mock.calls.length).toBeGreaterThan(factsBefore);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('停了的 Run 不轮询', async () => {
+    vi.useFakeTimers();
+    try {
+      const stopped = { ...run, status: 'stopped' as const };
+      const readState = vi.fn(async () => ({ accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [stopped] }) as never);
+      const view = mount(<RunWorkspace t={t} api={api({ readState })} runId="r1" />);
+      await flush(() => {});
+      expect(readState).toHaveBeenCalledTimes(1);
+      await flush(() => { vi.advanceTimersByTime(15_000); });
+      expect(readState).toHaveBeenCalledTimes(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
