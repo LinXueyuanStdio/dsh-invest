@@ -5466,6 +5466,7 @@ Run 的「查看目录」直接打开 <code>strategies/&lt;strategy&gt;/runs/&lt
     <tr><td><code>strategy.list/status/create/update/remove</code></td><td>agent</td><td>策略的完整生命周期；<code>create</code> 可顺带写 <code>strategy.md</code> 并挂到当前会话</td><td><code>strategy-in-use</code> / <code>strategy-has-runs</code></td></tr>
     <tr><td><code>strategy.attach/detach</code></td><td>agent</td><td>把策略挂到<b>调用方自己的</b>会话（不能替别人挂）</td><td><code>strategy-in-use</code></td></tr>
     <tr><td><code>strategy.document.get/set</code>、<code>strategy.files</code></td><td>agent</td><td>读/写 <code>strategies/&lt;slug&gt;/strategy.md</code>；列目录</td><td><code>strategy-not-found</code></td></tr>
+    <tr><td><code>strategy.signal.get/set/remove</code></td><td>agent</td><td>读/写/删 <code>strategies/&lt;slug&gt;/signal.pine</code>：让策略自己把行情折成信号（&gt;0 多 / &lt;0 空 / 0 平），宿主每根收盘 K 线执行一次，状态切换时叫醒 agent</td><td><code>strategy-not-found</code></td></tr>
     <tr><td><code>account.list/status/positions/summary</code></td><td>agent</td><td>账户与持仓；默认读是安全的</td><td><code>account-not-found</code></td></tr>
     <tr><td><code>account.create/update/remove/test</code></td><td>agent</td><td>账户管理；<code>create</code> 的 id 按 label 生成，paper 免执行器</td><td><code>executor-missing</code> / <code>mode-unsupported</code></td></tr>
     <tr><td><code>run.create</code></td><td>agent</td><td>建 Run；<code>riskMode</code> 缺省继承策略配置；实盘类自动挂载策略</td><td><code>slug-taken</code> / <code>run-active</code> / <code>mode-mismatch</code></td></tr>

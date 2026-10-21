@@ -1,0 +1,401 @@
+/**
+ * 盯盘循环:行情推送 → 喂价 → 跑策略的 Pine 信号脚本 → 进准入门叫醒 agent。
+ *
+ * 它替代了「页面取 bar 的副作用」与「每 5 秒 HTTP 轮询」这两条旧生产者:
+ *
+ * 1. **订阅优先**:每条 (venue, ticker, timeframe) 走 {@link createLiveBars} 的
+ *    WebSocket;建不起来时同一层已经回退到轮询,这里不需要分支。
+ * 2. **每根新收盘的 K 线跑一次脚本**:正在形成的那根不跑 —— 用未收盘价算出来的
+ *    信号会随最后一秒反复改写,而 agent 一旦被叫醒就会去做决定。
+ * 3. **只报状态切换**:`signalTransitions` 在 `>0 / <0 / 0` 之间翻转时才产生信号,
+ *    所以「一直持多」不会每分钟叫一次 agent。
+ *
+ * 行情喂给 `observePrice` 仍然每次 tick 都做(节流到 `observeIntervalMs`),因为
+ * 权益、盈亏与保护单要的是价格,不是信号。
+ *
+ * @module dsh-invest/host/trading/market-watch
+ */
+
+import type { EngineBar } from '../../shared/engines.ts';
+import type { Signal, TradingRun } from '../../shared/trading/index.ts';
+import type { FeedBar } from '../feed/index.ts';
+import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket } from '../feed/live.ts';
+import { tickerOf } from '../feed/streams.ts';
+import { signalTransitions, type StrategySignalScript } from './signal-script.ts';
+
+/** 一次订阅的标识。 */
+interface WatchQuery {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly timeframe: string;
+}
+
+/** 一个 Run 在这个 watch 里的身份。 */
+interface WatchRun {
+  readonly runId: string;
+  readonly strategyId: string;
+  readonly instrumentId: string;
+}
+
+/** 一条订阅及其缓冲区。 */
+interface Watch {
+  readonly key: string;
+  readonly query: WatchQuery;
+  readonly runs: Map<string, WatchRun>;
+  /** 按 bar 开盘时间索引;同一根被推送多次时留最后一份。 */
+  readonly buffer: Map<number, FeedBar>;
+  /** 已经看到过的最新 bar 时间。 */
+  latest: number;
+  lastObserveAt: number;
+  /** 每个 Run 已经评估到哪个 bar 时间(只报它之后的切换)。 */
+  readonly evaluated: Map<string, number>;
+  /** 串行化评估:同一根 bar 的两次推送不能各算一遍并各发一条信号。 */
+  queue: Promise<void>;
+  /** 同一 watch 上不同 Run 的标的写法可能不同。 */
+  readonly instruments: Set<string>;
+  readonly subscription: { stop(): void; transport(): string };
+  /** 上一次看到这条订阅的传输方式;从轮询回到推送时补一次历史。 */
+  transport: string;
+}
+
+/** 构造参数。 */
+export interface MarketWatchDeps {
+  /** 当前全部 Run;只有 running 且非回测的会被盯。 */
+  runs(): readonly TradingRun[];
+  /** 某个账户的持仓。 */
+  positionsOf(accountId: string): Promise<readonly { readonly instrumentId: string }[]>;
+  /** 当前工作区选中的行情 venue;undefined 表示没配数据源。 */
+  venue(): Promise<string | undefined>;
+  /** 取一段行情:首次补历史与轮询回退都走它。 */
+  bars(input: {
+    readonly venue: string;
+    readonly ticker: string;
+    readonly timeframe: string;
+    readonly limit: number;
+  }): Promise<readonly FeedBar[]>;
+  /** 把价格交给交易运行时(marks / 保护单 / 触发器 / 结果重算)。 */
+  observe(input: { readonly instrumentId: string; readonly price: number; readonly at: number }): Promise<unknown>;
+  /** 读策略的信号脚本;没有脚本时 undefined(这条 Run 只喂价)。 */
+  signalScript(strategyId: string): Promise<StrategySignalScript | undefined>;
+  /**
+   * 用宿主引擎跑脚本并选出配置的那条线。
+   *
+   * 返回 undefined 表示「跑不了」(没注册引擎/脚本报错),调用方只警告、不把它
+   * 当成空信号 —— 两者的区别是「脚本说平」与「脚本没跑」。
+   */
+  runScript(
+    script: string,
+    bars: readonly EngineBar[],
+    plot: string,
+  ): Promise<readonly (number | null)[] | undefined>;
+  /** 把算出来的信号交给准入门。 */
+  emit(signal: Signal): Promise<unknown>;
+  /** 注入实时行情源(测试);缺省用 {@link createLiveBars}。 */
+  readonly live?: LiveBars;
+  /**
+   * WebSocket 工厂;缺省直连。宿主用它按设置决定走哪个代理(异步读设置)。
+   */
+  readonly connect?: (
+    url: string,
+    query: { readonly venue: string; readonly ticker: string; readonly timeframe: string },
+  ) => LiveSocket | Promise<LiveSocket>;
+  /** 重建订阅集合的间隔,缺省 5 秒。 */
+  readonly intervalMs?: number;
+  /** 喂价的节流间隔,缺省 5 秒(与旧轮询同频)。 */
+  readonly observeIntervalMs?: number;
+  /** 缓冲区保留多少根(也是脚本能看到的窗口),缺省 200。 */
+  readonly historyLimit?: number;
+  /** 一次 tick 最多看多少个标的(白名单可能很长)。 */
+  readonly maxInstruments?: number;
+  readonly now?: () => number;
+  /** 诊断出口;每类失败只报一次。 */
+  readonly warn?: (message: string) => void;
+}
+
+/** 盯盘循环。 */
+export interface MarketWatch {
+  /** 重建订阅集合并拉一次历史;失败被吞掉(下一次 tick 会再试)。 */
+  tick(): Promise<void>;
+  /** 开始盯盘;返回停止函数(重复调用只保留第一个计时器)。 */
+  start(): () => void;
+  /** 诊断:当前订阅的传输方式。 */
+  transports(): readonly { readonly venue: string; readonly ticker: string; readonly timeframe: string; readonly transport: string }[];
+}
+
+/** 缺省保留的窗口。 */
+const DEFAULT_HISTORY = 200;
+/** 缺省一次 tick 的标的上限。 */
+const DEFAULT_MAX_INSTRUMENTS = 12;
+
+/** 造一个盯盘循环。 */
+export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
+  const now = deps.now ?? (() => Date.now());
+  const intervalMs = deps.intervalMs ?? 5_000;
+  const observeIntervalMs = deps.observeIntervalMs ?? 5_000;
+  const historyLimit = deps.historyLimit ?? DEFAULT_HISTORY;
+  const maxInstruments = deps.maxInstruments ?? DEFAULT_MAX_INSTRUMENTS;
+  const warn = deps.warn ?? (() => {});
+  const warned = new Set<string>();
+  const watches = new Map<string, Watch>();
+  const live = deps.live ?? createLiveBars({
+    bars: deps.bars,
+    warn,
+    ...(deps.connect === undefined ? {} : { connect: deps.connect }),
+  });
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  const warnOnce = (key: string, message: string): void => {
+    if (warned.has(key)) return;
+    warned.add(key);
+    warn(message);
+  };
+
+  /** 按时间排序的缓冲区;只保留窗口内的最近 N 根。 */
+  const sortedBars = (watch: Watch, through?: number): FeedBar[] => {
+    const bars = [...watch.buffer.values()]
+      .filter((bar) => through === undefined || bar.time <= through)
+      .sort((a, b) => a.time - b.time);
+    return bars.length > historyLimit ? bars.slice(-historyLimit) : bars;
+  };
+
+  const upsert = (watch: Watch, bar: FeedBar): void => {
+    watch.buffer.set(bar.time, bar);
+    if (bar.time > watch.latest) watch.latest = bar.time;
+    if (watch.buffer.size <= historyLimit * 2) return;
+    for (const time of [...watch.buffer.keys()].sort((a, b) => a - b).slice(0, watch.buffer.size - historyLimit)) {
+      watch.buffer.delete(time);
+    }
+  };
+
+  /** 把一个 Run 的信号算出来并投递。 */
+  const evaluate = async (watch: Watch, entry: WatchRun, through: number): Promise<void> => {
+    /*
+     * 没有游标（首次补历史失败、或推送先于历史到达）时**只报最近这一根**：
+     * 用 `through - 1` 当起点，历史切换不会被补发成一批迟到的叫醒。
+     */
+    const last = watch.evaluated.get(entry.runId) ?? Math.max(0, through - 1);
+    if (through <= last) return;
+    let script: StrategySignalScript | undefined;
+    try {
+      script = await deps.signalScript(entry.strategyId);
+    } catch (error) {
+      warnOnce(`script:${entry.runId}`, `读取策略信号脚本失败(${entry.strategyId}):${String(error)}`);
+      return;
+    }
+    if (script === undefined) {
+      // 没有脚本也要推进游标:否则之后补上脚本时会把整段历史当成新信号。
+      watch.evaluated.set(entry.runId, through);
+      return;
+    }
+    const bars = sortedBars(watch, through);
+    if (bars.length === 0) return;
+    let values: readonly (number | null)[] | undefined;
+    try {
+      values = await deps.runScript(script.script, bars, script.config.plot);
+    } catch (error) {
+      warnOnce(`run:${entry.runId}`, `信号脚本执行失败(${entry.strategyId}):${String(error)}`);
+      return;
+    }
+    if (values === undefined) return;
+    const signals = signalTransitions({
+      runId: entry.runId,
+      strategyId: entry.strategyId,
+      instrumentId: entry.instrumentId,
+      timeframe: watch.query.timeframe,
+      plot: script.config.plot,
+      bars,
+      values,
+      after: last,
+      through,
+    });
+    watch.evaluated.set(entry.runId, through);
+    for (const signal of signals) {
+      try {
+        await deps.emit(signal);
+      } catch (error) {
+        warnOnce(`emit:${entry.runId}`, `投递信号失败(${entry.runId}):${String(error)}`);
+      }
+    }
+  };
+
+  /** 一根 K 线到达:喂价,并在它收盘(或出现更晚的一根)时跑脚本。 */
+  const onBar = (watch: Watch, event: LiveBarEvent): void => {
+    const bar = event.bar;
+    const newer = bar.time > watch.latest;
+    upsert(watch, bar);
+    const at = now();
+    if (at - watch.lastObserveAt >= observeIntervalMs || watch.lastObserveAt === 0) {
+      watch.lastObserveAt = at;
+      for (const instrumentId of watch.instruments) {
+        void deps.observe({ instrumentId, price: bar.close, at }).catch((error: unknown) => {
+          warnOnce(`observe:${instrumentId}`, `喂价失败(${instrumentId}):${String(error)}`);
+        });
+      }
+    }
+    /*
+     * 收盘只有两种可靠信号:上游明确说 `closed`(Binance 的 `k.x`),或出现了更晚
+     * 的一根(形成中的那根已经翻篇)。其余更新只喂价,不跑脚本。
+     */
+    if (!event.closed && !newer) return;
+    const through = event.closed ? bar.time : bar.time - 1;
+    for (const entry of [...watch.runs.values()]) {
+      // 串行:评估里有 await(读脚本、跑引擎),并发会让同一段窗口被算两遍。
+      watch.queue = watch.queue
+        .then(() => evaluate(watch, entry, through))
+        .catch((error: unknown) => {
+          warnOnce(`evaluate:${entry.runId}`, `信号评估失败(${entry.runId}):${String(error)}`);
+        });
+    }
+  };
+
+  /** 首次补历史:脚本需要 warmup,不能从一根 bar 开始算。 */
+  const seed = async (watch: Watch): Promise<void> => {
+    try {
+      const rows = await deps.bars({ ...watch.query, limit: historyLimit });
+      for (const bar of rows) upsert(watch, bar);
+      // 历史只用于 warmup:游标停在这里,所以补历史本身不会产生信号。
+      for (const entry of watch.runs.values()) {
+        if (!watch.evaluated.has(entry.runId)) watch.evaluated.set(entry.runId, watch.latest);
+      }
+    } catch (error) {
+      warnOnce(`seed:${watch.key}`, `补历史失败(${watch.key}):${String(error)}`);
+    }
+  };
+
+  const addWatch = (key: string, query: WatchQuery, entries: readonly WatchRun[]): Watch => {
+    // 订阅可能在 subscribe 内部同步产生第一帧(轮询的立即首拉);那时 watch 还没建好。
+    let watch: Watch | undefined;
+    const subscription = live.subscribe(query, (event) => {
+      if (watch !== undefined) onBar(watch, event);
+    });
+    watch = {
+      key,
+      query,
+      runs: new Map(entries.map((entry) => [entry.runId, entry])),
+      buffer: new Map(),
+      latest: 0,
+      lastObserveAt: 0,
+      evaluated: new Map(),
+      queue: Promise.resolve(),
+      instruments: new Set(entries.map((entry) => entry.instrumentId)),
+      subscription,
+      transport: subscription.transport(),
+    };
+    watches.set(key, watch);
+    void seed(watch);
+    return watch;
+  };
+
+  const removeWatch = (watch: Watch): void => {
+    watch.subscription.stop();
+    watches.delete(watch.key);
+  };
+
+  const tick = async (): Promise<void> => {
+    const running = deps.runs().filter((run) => run.status === 'running' && run.execution.kind !== 'backtest');
+    if (running.length === 0) {
+      for (const watch of [...watches.values()]) removeWatch(watch);
+      return;
+    }
+    let venue: string | undefined;
+    try {
+      venue = await deps.venue();
+    } catch (error) {
+      warnOnce('venue', `读取行情源失败:${String(error)}`);
+      return;
+    }
+    if (venue === undefined || venue === '') {
+      for (const watch of [...watches.values()]) removeWatch(watch);
+      return;
+    }
+
+    /** key → 这次 tick 期望的订阅。 */
+    const desired = new Map<string, { query: WatchQuery; entries: WatchRun[] }>();
+    for (const run of running) {
+      const execution = run.execution;
+      if (execution.kind === 'backtest') continue;
+      const positions = await deps.positionsOf(execution.accountId).catch((error: unknown) => {
+        warnOnce(`positions:${execution.accountId}`, `读取持仓失败(${execution.accountId}):${String(error)}`);
+        return [] as const;
+      });
+      let timeframe = '1';
+      try {
+        const script = await deps.signalScript(run.strategyId);
+        if (script !== undefined) timeframe = script.config.timeframe;
+      } catch (error) {
+        warnOnce(`script:${run.strategyId}`, `读取策略信号脚本失败(${run.strategyId}):${String(error)}`);
+      }
+      const allowlist = run.riskRuleConfigSnapshot?.limits.symbolAllowlist ?? [];
+      const seen = new Set<string>();
+      for (const instrumentId of [...positions.map((position) => position.instrumentId), ...allowlist]) {
+        if (instrumentId === '') continue;
+        const ticker = tickerOf(instrumentId);
+        if (ticker === '' || seen.has(ticker)) continue;
+        if (seen.size >= maxInstruments) break;
+        seen.add(ticker);
+        const key = `${venue}|${ticker}|${timeframe}`;
+        const query: WatchQuery = { venue, ticker, timeframe };
+        const slice = desired.get(key);
+        const entry: WatchRun = { runId: run.id, strategyId: run.strategyId, instrumentId };
+        if (slice === undefined) desired.set(key, { query, entries: [entry] });
+        else slice.entries.push(entry);
+      }
+    }
+
+    for (const [key, want] of desired) {
+      const existing = watches.get(key);
+      if (existing === undefined) {
+        addWatch(key, want.query, want.entries);
+        continue;
+      }
+      // 复用订阅,只更新它替谁看:新来的 Run 从当前 bar 开始,不补历史信号。
+      for (const entry of want.entries) {
+        if (existing.runs.has(entry.runId)) continue;
+        existing.runs.set(entry.runId, entry);
+        existing.instruments.add(entry.instrumentId);
+        existing.evaluated.set(entry.runId, existing.latest);
+      }
+      const keep = new Set(want.entries.map((entry) => entry.runId));
+      for (const runId of [...existing.runs.keys()]) {
+        if (!keep.has(runId)) {
+          existing.runs.delete(runId);
+          existing.evaluated.delete(runId);
+        }
+      }
+      existing.instruments.clear();
+      for (const entry of existing.runs.values()) existing.instruments.add(entry.instrumentId);
+    }
+    for (const [key, watch] of [...watches]) {
+      if (!desired.has(key)) {
+        removeWatch(watch);
+        continue;
+      }
+      /*
+       * 从轮询回到推送 = 断线期间可能漏了若干根。补一次历史把它们填回缓冲区;
+       * 游标不后退,所以补进来的历史不会变成一批迟到的信号。
+       */
+      const transport = watch.subscription.transport();
+      if (transport !== watch.transport) {
+        watch.transport = transport;
+        if (transport === 'websocket') void seed(watch);
+      }
+    }
+  };
+
+  return {
+    tick,
+    start: () => {
+      if (timer !== undefined) return () => {};
+      void tick().catch(() => { /* tick 自己吞错;这里只防未处理的拒绝 */ });
+      timer = setInterval(() => { void tick().catch(() => { /* 同上 */ }); }, intervalMs);
+      return () => {
+        if (timer === undefined) return;
+        clearInterval(timer);
+        timer = undefined;
+        for (const watch of [...watches.values()]) removeWatch(watch);
+        live.stopAll();
+      };
+    },
+    transports: () => live.transports(),
+  };
+}

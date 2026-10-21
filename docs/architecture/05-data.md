@@ -166,6 +166,24 @@ interface ProviderDescriptor {
 - 质量检查（在归一化层之前跑）：乱序、重复、零成交、跳空异常、
   复权因子不自洽、时区错位（同一条数据两个 provider 差 N 小时）。
 
+### 4.2 已落地的实时入口（2026-10）
+
+上面那张扇出图是目标形态；**今天真正在跑的实时路径在交易侧**，不经过
+`host/service/**`：
+
+- `host/feed/live.ts`：每条 `(venue, ticker, timeframe)` 先建 WebSocket；握手失败、
+  超时或断开时**同一订阅**回退到 HTTP 轮询，并在后台按指数退避重连（重连成功即停
+  轮询并补一次历史）。`transport()` 暴露当前是推还是拉。WebSocket 与行情 HTTP 共用
+  同一份代理规则（`host/feed/proxy.ts` 的 CONNECT 隧道，只支持 `http://`）。
+- `host/feed/streams.ts`：只有描述过的 venue 才建 WebSocket（Binance 现货/测试网/
+  永续、Hyperliquid）。没有描述的源、或周期拼不出频道，直接轮询 —— 不猜频道。
+- `host/trading/market-watch.ts`：每 5 秒按 running Run 的「持仓 ∪ 白名单」重建
+  订阅集合；每根到达的 bar 喂 `observePrice`（节流 5 秒），每根**新收盘**的 bar
+  跑策略自己的 Pine 信号脚本（`strategies/<slug>/signal.pine`）。
+
+这条路径刻意不先等 4.1 的调度器：交易信号需要的是「一根序列 + 一个脚本 + 一个
+准入门」，复用现有 `feed` 的 LRU/单飞会让推送与轮询的语义混在一起。
+
 ## 5 · 归一化层：四条不可妥协的规则
 
 1. **价格以不复权为准，复权因子单独存。**

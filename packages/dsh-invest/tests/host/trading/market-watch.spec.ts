@@ -1,0 +1,324 @@
+import { describe, expect, it } from 'vitest';
+import type { EngineBar } from '../../../src/shared/engines.ts';
+import type { FeedBar } from '../../../src/host/feed/index.ts';
+import type { LiveBars, LiveBarEvent, LiveSubscription } from '../../../src/host/feed/live.ts';
+import { createMarketWatch, type MarketWatchDeps } from '../../../src/host/trading/market-watch.ts';
+import type { StrategySignalScript } from '../../../src/host/trading/signal-script.ts';
+import { DEFAULT_RISK_LIMITS, type Signal, type TradingRun } from '../../../src/shared/trading/index.ts';
+
+/** 一根 bar。 */
+function bar(time: number, close = 100): FeedBar {
+  return { time, open: close, high: close, low: close, close, volume: 1 };
+}
+
+/** 一条最小可用的 running Run。 */
+function run(overrides: Partial<TradingRun> = {}): TradingRun {
+  return {
+    id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 's1',
+    execution: { kind: 'paper', accountId: 'a1' },
+    sessionId: 'sess', status: 'running', riskRuleId: 'full-access',
+    riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } },
+    createdAt: 1,
+    ...overrides,
+  };
+}
+
+/** 假实时源:记下订阅并允许测试手动推帧。 */
+function fakeLive() {
+  const subscriptions: Array<{
+    query: { venue: string; ticker: string; timeframe: string };
+    onBar: (event: LiveBarEvent) => void;
+    stopped: boolean;
+    transport: 'websocket' | 'polling';
+  }> = [];
+  const live: LiveBars = {
+    subscribe(query, onBar) {
+      const entry = { query, onBar, stopped: false, transport: 'websocket' as const };
+      subscriptions.push(entry);
+      const subscription: LiveSubscription = {
+        query,
+        transport: () => entry.transport,
+        stop() { entry.stopped = true; },
+      };
+      return subscription;
+    },
+    transports: () => subscriptions.map((entry) => ({ ...entry.query, transport: 'websocket' })),
+    stopAll: () => { for (const entry of subscriptions) entry.stopped = true; },
+  };
+  return { live, subscriptions };
+}
+
+/** 等一轮微任务/宏任务(seed 与 evaluate 都是 fire-and-forget)。 */
+async function flush(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** 造一套依赖;`history` 是首次补的历史。 */
+function harness(options: {
+  runs?: readonly TradingRun[];
+  positions?: readonly string[];
+  venue?: string | undefined;
+  history?: readonly FeedBar[];
+  /** null = 明确「没有脚本/引擎跑不了」。 */
+  script?: StrategySignalScript | null;
+  values?: readonly (number | null)[] | null;
+  now?: () => number;
+} = {}) {
+  const observed: Array<{ instrumentId: string; price: number; at: number }> = [];
+  const polled: Array<{ venue: string; ticker: string; timeframe: string; limit: number }> = [];
+  const scriptCalls: Array<{ script: string; bars: readonly EngineBar[]; plot: string }> = [];
+  const emitted: Signal[] = [];
+  const warnings: string[] = [];
+  const { live, subscriptions } = fakeLive();
+  const deps: MarketWatchDeps = {
+    runs: () => options.runs ?? [run()],
+    positionsOf: async () => (options.positions ?? []).map((instrumentId) => ({ instrumentId })),
+    venue: async () => (options.venue === undefined ? 'binance' : options.venue),
+    bars: async (query) => {
+      polled.push(query);
+      return options.history ?? [bar(1000, 10), bar(2000, 11), bar(3000, 12)];
+    },
+    observe: async (input) => { observed.push(input); },
+    signalScript: async () => (options.script === null ? undefined : options.script ?? {
+      path: 'strategies/main/signal.pine',
+      script: 'plot(close)',
+      config: { timeframe: '1', plot: 'signal' },
+    }),
+    runScript: async (script, bars, plot) => {
+      scriptCalls.push({ script, bars, plot });
+      return options.values === null ? undefined : options.values ?? [0, 0, 0, 1];
+    },
+    emit: async (signal) => { emitted.push(signal); },
+    live,
+    now: options.now ?? (() => 10_000),
+    warn: (message) => { warnings.push(message); },
+  };
+  return { deps, observed, polled, scriptCalls, emitted, warnings, subscriptions };
+}
+
+describe('订阅集合', () => {
+  it('为运行中的 Run 的「持仓 ∪ 白名单」建订阅，并补一次历史', async () => {
+    const { deps, subscriptions, polled } = harness({ positions: ['BTC/USDT', 'ETH/USDT'] });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    expect(subscriptions.map((entry) => entry.query)).toEqual([
+      { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' },
+      { venue: 'binance', ticker: 'ETHUSDT', timeframe: '1' },
+    ]);
+    expect(polled.map((query) => query.limit)).toEqual([200, 200]);
+  });
+
+  it('回测、已停止的 Run、以及没有数据源时一条订阅都不建', async () => {
+    const stopped = harness({ runs: [run({ status: 'stopped' })] });
+    await createMarketWatch(stopped.deps).tick();
+    expect(stopped.subscriptions).toHaveLength(0);
+
+    const backtest = harness({ runs: [run({ execution: { kind: 'backtest', initialCash: 1000 } })] });
+    await createMarketWatch(backtest.deps).tick();
+    expect(backtest.subscriptions).toHaveLength(0);
+
+    const noVenue = harness({ venue: '' });
+    await createMarketWatch(noVenue.deps).tick();
+    expect(noVenue.subscriptions).toHaveLength(0);
+  });
+
+  it('同一个标的被两条 Run 共用时只订阅一次', async () => {
+    const { deps, subscriptions } = harness({ runs: [run(), run({ id: 'r2' })] });
+    await createMarketWatch(deps).tick();
+    expect(subscriptions).toHaveLength(1);
+  });
+
+  it('Run 停了之后下一次 tick 撤掉订阅', async () => {
+    let runs: readonly TradingRun[] = [run()];
+    const { deps, subscriptions } = harness({ runs: [] });
+    deps.runs = () => runs;
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    expect(subscriptions).toHaveLength(1);
+    runs = [];
+    await watch.tick();
+    expect(subscriptions[0]?.stopped).toBe(true);
+  });
+
+  it('从轮询回到推送时补一次历史（断线期间漏的 bar）', async () => {
+    const { deps, subscriptions, polled } = harness();
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    expect(polled).toHaveLength(1);
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.transport = 'polling';
+    await watch.tick();
+    expect(polled).toHaveLength(1);
+    entry.transport = 'websocket';
+    await watch.tick();
+    await flush();
+    expect(polled).toHaveLength(2);
+  });
+
+  it('信号脚本的周期决定订阅周期；没有脚本时用 1 分钟', async () => {
+    const { deps, subscriptions } = harness({
+      script: {
+        path: 'strategies/main/signal.pine',
+        script: 'plot(close)',
+        config: { timeframe: '5', plot: 'signal' },
+      },
+    });
+    await createMarketWatch(deps).tick();
+    expect(subscriptions[0]?.query.timeframe).toBe('5');
+  });
+});
+
+describe('喂价', () => {
+  it('每根到达的 bar 都把收盘价喂给运行时（节流）', async () => {
+    let clock = 10_000;
+    const { deps, subscriptions, observed } = harness({ now: () => clock });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(4000, 55), closed: false, transport: 'websocket' });
+    expect(observed).toEqual([{ instrumentId: 'BTC/USDT', price: 55, at: 10_000 }]);
+    // 5 秒内再来一根:只更新缓冲区,不再喂价。
+    clock = 11_000;
+    entry.onBar({ bar: bar(4000, 56), closed: false, transport: 'websocket' });
+    expect(observed).toHaveLength(1);
+    clock = 16_000;
+    entry.onBar({ bar: bar(4000, 57), closed: false, transport: 'websocket' });
+    expect(observed).toHaveLength(2);
+    expect(observed[1]).toMatchObject({ price: 57, at: 16_000 });
+  });
+});
+
+describe('信号脚本', () => {
+  it('收盘的那一根才跑脚本，状态切换进 emit', async () => {
+    const { deps, subscriptions, scriptCalls, emitted } = harness();
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(4000, 20), closed: true, transport: 'websocket' });
+    await flush();
+    expect(scriptCalls).toHaveLength(1);
+    expect(scriptCalls[0]?.bars.map((item) => item.time)).toEqual([1000, 2000, 3000, 4000]);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      runId: 'r1', instrumentId: 'BTC/USDT', kind: 'bar.close', at: 4000,
+      dedupeKey: 'pine:s1:BTC/USDT:4000',
+    });
+  });
+
+  it('形成中的那根只喂价，不跑脚本', async () => {
+    const { deps, subscriptions, scriptCalls } = harness();
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(3000, 13), closed: false, transport: 'websocket' });
+    await flush();
+    expect(scriptCalls).toHaveLength(0);
+  });
+
+  it('没有信号脚本时只喂价、不跑引擎', async () => {
+    const { deps, subscriptions, scriptCalls, emitted } = harness({ script: null });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(4000, 20), closed: true, transport: 'websocket' });
+    await flush();
+    expect(scriptCalls).toHaveLength(0);
+    expect(emitted).toHaveLength(0);
+  });
+
+  it('引擎跑不了（undefined）时不发信号，也不推进游标', async () => {
+    const { deps, subscriptions, scriptCalls, emitted } = harness({ values: null });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(4000, 20), closed: true, transport: 'websocket' });
+    await flush();
+    entry.onBar({ bar: bar(5000, 21), closed: true, transport: 'websocket' });
+    await flush();
+    expect(scriptCalls).toHaveLength(2);
+    expect(emitted).toHaveLength(0);
+  });
+
+  it('游标之前的历史切换不会被补发', async () => {
+    // values 在 2000 就从 0 翻到 1，但那是补历史里的 bar：不应该叫醒 agent。
+    const { deps, subscriptions, emitted } = harness({ values: [0, 1, 1, 1] });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(4000, 20), closed: true, transport: 'websocket' });
+    await flush();
+    expect(emitted).toHaveLength(0);
+  });
+
+  it('补历史失败也能从第一根收盘 bar 开始算', async () => {
+    const { deps, subscriptions, scriptCalls, warnings } = harness();
+    deps.bars = async () => { throw new Error('history down'); };
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(4000, 20), closed: true, transport: 'websocket' });
+    await flush();
+    expect(scriptCalls).toHaveLength(1);
+    expect(scriptCalls[0]?.bars.map((item) => item.time)).toEqual([4000]);
+    expect(warnings.join('\n')).toContain('history down');
+  });
+
+  it('脚本抛错只警告一次，下一根继续重试', async () => {
+    const { deps, subscriptions, warnings, emitted } = harness();
+    let calls = 0;
+    deps.runScript = async () => {
+      calls += 1;
+      throw new Error('pine failed');
+    };
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(4000, 20), closed: true, transport: 'websocket' });
+    await flush();
+    entry.onBar({ bar: bar(5000, 21), closed: true, transport: 'websocket' });
+    await flush();
+    expect(calls).toBe(2);
+    expect(emitted).toHaveLength(0);
+    expect(warnings.filter((message) => message.includes('pine failed'))).toHaveLength(1);
+  });
+});
+
+describe('诊断', () => {
+  it('transports 透传实时源的状态', async () => {
+    const { deps } = harness();
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    expect(watch.transports()).toEqual([
+      { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', transport: 'websocket' },
+    ]);
+  });
+
+  it('start 建计时器；stop 撤订阅', async () => {
+    const { deps, subscriptions } = harness();
+    const watch = createMarketWatch(deps);
+    const stop = watch.start();
+    await flush();
+    expect(subscriptions).toHaveLength(1);
+    stop();
+    expect(subscriptions[0]?.stopped).toBe(true);
+  });
+});

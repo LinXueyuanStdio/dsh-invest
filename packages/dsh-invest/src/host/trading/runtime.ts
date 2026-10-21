@@ -71,7 +71,14 @@ import { protectiveOrderType, protectiveSellLimit } from '../../shared/trading/p
 import { createProtectiveOrderStore } from './protective.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
-import { ensureStrategyDocument, readStrategyDocument, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
+import { ensureStrategyDocument, readStrategyDocument, strategyDirectory, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
+import {
+  readSignalScript,
+  removeSignalScript,
+  writeSignalScript,
+  type StrategySignalScript,
+  type WriteSignalScriptInput,
+} from './signal-script.ts';
 import { listStrategyFiles } from './strategy-files.ts';
 
 /**
@@ -157,6 +164,12 @@ export interface TradingRuntime {
   writeStrategyDocument(strategyId: string, markdown: string): Promise<StrategyDocument>;
   /** 策略目录的真实清单(详情页文件表)。 */
   listStrategyFiles(strategyId: string): Promise<StrategyFiles>;
+  /** 读策略的信号脚本(`signal.pine`);没有脚本时 undefined。 */
+  readSignalScript(strategyId: string): Promise<StrategySignalScript | undefined>;
+  /** 写策略的信号脚本与配置。 */
+  writeSignalScript(strategyId: string, input: WriteSignalScriptInput): Promise<StrategySignalScript>;
+  /** 删掉策略的信号脚本;返回是否真的删掉了。 */
+  removeSignalScript(strategyId: string): Promise<boolean>;
   readonly riskRules: RiskRuleRegistry;
   readonly approvals: ApprovalQueue;
   createRun(input: CreateRunInput): Promise<TradingRun>;
@@ -1098,10 +1111,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 却把文件留着,下一次同 slug 创建就会读到上一份正文。删文件失败不回滚删除:
        * 实体已经不在,报错只会让调用方以为删除失败。
        */
-      try {
-        await store.remove(strategyPath(current));
-      } catch {
-        // 目录/文件可能还不存在;这里不阻止实体删除。
+      for (const path of [strategyPath(current), `${strategyDirectory(current)}/signal.pine`, `${strategyDirectory(current)}/signal.json`]) {
+        try {
+          await store.remove(path);
+        } catch {
+          // 目录/文件可能还不存在;这里不阻止实体删除。
+        }
       }
       // 删除已经成功;审计写不进去不能让调用方以为回滚失败(M2)。
       try {
@@ -1131,6 +1146,33 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const strategy = snapshot.items.find((item) => item.id === strategyId);
       if (strategy === undefined) throw new Error('strategy-not-found');
       return listStrategyFiles(store, strategy);
+    },
+
+    async readSignalScript(strategyId) {
+      const snapshot = await strategies.read();
+      const strategy = snapshot.items.find((item) => item.id === strategyId);
+      if (strategy === undefined) throw new Error('strategy-not-found');
+      return readSignalScript(store, strategy);
+    },
+
+    async writeSignalScript(strategyId, input) {
+      const snapshot = await strategies.read();
+      const strategy = snapshot.items.find((item) => item.id === strategyId);
+      if (strategy === undefined) throw new Error('strategy-not-found');
+      const written = await writeSignalScript(store, strategy, input);
+      try {
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.signal.set', strategyId, at: now() })}\n`);
+      } catch {
+        // 审计是旁路:脚本已经写成功,不该因为审计失败而回滚。
+      }
+      return written;
+    },
+
+    async removeSignalScript(strategyId) {
+      const snapshot = await strategies.read();
+      const strategy = snapshot.items.find((item) => item.id === strategyId);
+      if (strategy === undefined) throw new Error('strategy-not-found');
+      return removeSignalScript(store, strategy);
     },
 
     async createRun(input) {

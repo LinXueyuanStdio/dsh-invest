@@ -770,6 +770,47 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       return (await runtime(context)).writeStrategyDocument(value.strategyId, value.markdown);
     },
   });
+  /*
+   * 信号脚本:策略自己把行情折成信号的那段 Pine。宿主每根新收盘的 K 线跑一次,
+   * 状态切换时进准入门叫醒 agent。脚本与配置落在策略目录里(与 strategy.md 同级),
+   * 改脚本不会推进 strategies.json 的 revision。
+   */
+  add({
+    name: 'strategy.signal.get', side: 'host', title: '读策略的 Pine 信号脚本', idempotency: 'pure',
+    args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
+    run: async (args, context) => {
+      const value = args as { strategyId: string };
+      const script = await (await runtime(context)).readSignalScript(value.strategyId);
+      if (script === undefined) return { strategyId: value.strategyId, configured: false };
+      return { strategyId: value.strategyId, configured: true, path: script.path, script: script.script, config: script.config };
+    },
+  });
+  add({
+    name: 'strategy.signal.set', side: 'host', title: '写策略的 Pine 信号脚本（>0 多、<0 空、0 平）', idempotency: 'mutable',
+    args: {
+      type: 'object', required: ['strategyId', 'script'],
+      properties: {
+        strategyId: { type: 'string' }, script: { type: 'string' },
+        timeframe: { type: 'string' }, plot: { type: 'string' },
+      },
+    },
+    run: async (args, context) => {
+      const value = args as { strategyId: string; script: string; timeframe?: string; plot?: string };
+      const written = await (await runtime(context)).writeSignalScript(value.strategyId, {
+        script: value.script,
+        ...(value.timeframe === undefined ? {} : { timeframe: value.timeframe }),
+        ...(value.plot === undefined ? {} : { plot: value.plot }),
+      });
+      return { path: written.path, config: written.config, chars: written.script.length };
+    },
+  });
+  add({
+    name: 'strategy.signal.remove', side: 'host', title: '删策略的 Pine 信号脚本', idempotency: 'mutable',
+    args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
+    run: async (args, context) => ({
+      removed: await (await runtime(context)).removeSignalScript((args as { strategyId: string }).strategyId),
+    }),
+  });
   add({
     name: 'strategy.files', side: 'host', title: '列策略目录里的文件', idempotency: 'pure',
     args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },

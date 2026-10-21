@@ -30,7 +30,7 @@ US-2 替代的价值：证明「界面没被人碰过，交易也真的发生了
 
 ```
 策略   strategy.list/status/create/update/remove/attach/detach/files/nav
-       strategy.document.get/set
+       strategy.document.get/set  strategy.signal.get/set/remove
 账户   account.list/status/create/update/remove/test/summary/positions
        executor.list  network.egress_ip
 设置   source.list  source.configure  settings.get  settings.set
@@ -274,18 +274,29 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 
 ### R9 数据源推送 → 唤醒 agent
 
-目标链路（每一段都在，但第一段是**拉取式**的）：
+目标链路（第一段已是**宿主自己的循环**，不再依赖页面）：
 
 ```
-页面取 /data/:venue/bars（每根未完成的查询都算一次观察）
-  → index.ts:990 把最后一根 bar 的 close 喂给 runtime.observePrice
-  → trigger.observe（触发器：price.cross / pct.change）
+宿主盯盘循环（market-watch.ts，每 5 秒重建一次订阅集合）
+  → 对 running 且非回测的 Run 的「持仓 ∪ 白名单」订阅行情
+      WebSocket 优先（Binance 现货/测试网/永续、Hyperliquid）
+      握手失败/超时/断开 → 同一订阅回退 HTTP 轮询，并在后台继续重连
+  → 每根到达的 bar 把 close 喂给 runtime.observePrice（节流 5 秒）
+      → trigger.observe（price.cross / pct.change）
+  → 每根**新收盘**的 bar 跑一次策略自己的 Pine 信号脚本
+      strategies/<slug>/signal.pine（strategy.signal.set 写入）
+      → 输出线 >0 多 / <0 空 / 0 平；只在状态切换时产生 Signal(kind: bar.close)
   → Signal（dedupeKey / cooldownMs / ttlMs）
   → 准入门（TTL、冷却合并、每会话 12 次/分钟、暂停、kill switch、agent 缺席）
   → agent.steer（info、attention）/ agent.followup（risk）
   → 会话里多一条 user message
   → agent 读 run.status / trade.open_orders，再决定 trade.place / trade.cancel / run.stop
 ```
+
+信号脚本的意义：agent 不必每次都被原始行情叫醒后再自己算一遍题。它写一段 Pine
+把「数据怎么处理成信号」固化下来，宿主按根执行；**改脚本不用重建策略或 Run**。
+`strategy.signal.get` 读回、`strategy.signal.remove` 摘掉。没有安装 Pine 引擎
+（`dsh-invest-pine`）时脚本不执行，喂价与其它动作照常。
 
 - 投递文本是**可重建的摘要**，不是原始 payload：
   `[dsh-invest signal] <kind> <instrument> @ <iso> seq <a>..<b>: <digest 前 600 字>`
@@ -294,10 +305,14 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
   `dropped/ttl_expired`，冷却窗口内重复是 `dropped/coalesced`，agent 不在是
   `queued/agent_absent`，超过预算是 `dropped/budget_exceeded`（预算 12/分钟、
   TTL 60 秒，`admission.ts:56-57`）。
-- **今天的样子**：没有订阅/重连/补缺的循环；价格只在**页面拉 bar 时**被动喂进
-  `observePrice`（`index.ts:990`，`observe=0` 可关）。e2e 里既可以用「让页面取一次
-  bar」触发，也可以直接 `trigger.observe`；两者都证明「信号到了 agent 会怎么做」，
-  都不证明「关掉页面它还在收」。真实订阅仍是 §5 的待办。
+- **今天的样子**：宿主自己订阅、自己重连，页面关掉也照常收（`market-watch.ts` +
+  `feed/live.ts`）。**只有描述过推送的 venue 才建 WebSocket**（现货/测试网/永续、
+  Hyperliquid）；Coinbase 与插件源直接走轮询。WebSocket **与行情 HTTP 走同一份代理
+  设置**（只支持 `http://` 的 CONNECT 隧道，含 per-provider 的 custom 代理），
+  代理不可用时才回退直连并告警；直连也失败则回退轮询。
+- **e2e 的触发方式**：仍可以直接 `trigger.observe`（它证明准入门与唤醒），但更接近
+  产品的是 `strategy.signal.set` 写一段最小脚本（例如 `plot(close > 0 ? 1 : 0)`），
+  等一根新收盘的 bar 让宿主自己叫醒 agent。断言落在 `ack.delivery` 与 Run 日志上。
 
 | | |
 |---|---|
@@ -344,7 +359,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 | R1b | 面板没开起来 → 清单照常 + `reminder` | ✅ | `broker.ensurePage`（冷启动等 `OPEN_NOTICE_MS` 5 s）+ `tool.ts` 的 `autoOpenReminder`；先建议重试、再说手动打开；`reminder` 排在 `actions` 前，避免被 4000 字符截断 |
 | R3b | 先问「新建还是接着用」，已有 Run 先报事实再问「新开 or 恢复」 | ✅（遵守仍靠模型） | playbook §2（`skill.ts`）+ §7 的恢复分支 |
 | R7b | `strategy-in-use` 给码并带接管指引 | ✅ | `StrategyInUseError`（`runtime.ts`）+ `guideStrategyInUse`（`actions.ts`）；`sessionAlive` 由 `index.ts` 接到 `ctx.sessions` |
-| R9 | 数据源 → 叫醒 agent | ⚠️ | 宿主每 5s 轮询运行中 Run 的「持仓 ∪ 白名单」并喂 `observePrice`（`price-poller.ts`），页面再 5s 重读权益/盈亏；页面取 bar 那条仍在（`index.ts:1042`）。**仍是轮询，不是订阅/重连/补缺** |
+| R9 | 数据源 → 叫醒 agent | ✅ | 宿主盯盘：`market-watch.ts` 每 5 秒重建订阅集合；行情走 `feed/live.ts`（WebSocket 优先 → 失败回退 HTTP 轮询 → 后台重连）；每根收盘 bar 跑策略的 `signal.pine`（`signal-script.ts`），状态切换进准入门。`strategy.signal.get/set/remove` 是 agent 写脚本的入口 |
 | — | e2e spec | ✅ | [`14-agent-led-trading.spec.ts`](./14-agent-led-trading.spec.ts)：断言「面板开了 + 文件真的落盘」。脚本化模型（`DSH_E2E_SCRIPTED_MODEL=1`）已连跑两次通过（~5s）；真实模型那次被本机凭据拒（AUTH），待在有效凭据上补一遍 |
 
 **还差什么**（按重要性）：
@@ -355,9 +370,9 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
    就停了，是环境凭据问题，不是用例问题。
 2. **R3 的遵守程度**：playbook 已写明用 `ask_user_question` 一次一条、只问用户才知道的
    选择；脚本化模型会跳过这一层，所以「模型真的照做吗」只能由真实模型那次运行回答。
-3. **R9 的真实订阅**：现在的生产者是「页面拉 bar 的副作用」，页面关掉就停。数据源推送
-   要成为一条独立的循环（订阅 → 重连 → 补缺 → `observe`），否则「关掉浏览器还在盯盘」
-   这条产品承诺只兑现了一半。
+3. **R9 的交易所覆盖**：订阅/重连/回退循环已经成立，但 WebSocket 目前只覆盖
+   Binance（现货/测试网/永续）与 Hyperliquid。Coinbase 与插件源仍走轮询；要给它们
+   推送能力，在 `feed/streams.ts` 加一个描述即可，不必改连接层。
 4. ~~`strategy-in-use` 以 `script-error` 到达~~：已改成带码的 `失败(strategy-in-use)`，
    消息里给出「问人 → detach → attach → resume」的指引，并按宿主 `ctx.sessions`
    区分「死会话 / 还开着 / 无法判断」。playbook 里那句「不要抢」也一起改了。
@@ -393,8 +408,10 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
   settings；本故事要主动改空。产品里新用户第一次打开时到底有没有数据源，是另一个问题。
 - **paper 的成交价来自 intent 里的 `referencePrice` / `limitPrice`，不是市场价**：
   断言不能拿它与行情比，只能断言「按给定的参考价成交了」。
-- **推送是拉取式的**：价格来自「页面取了一次 bar」这个副作用（`index.ts:990`），
-  页面关掉就停。R9 能证明准入门与唤醒，不能证明「关掉浏览器还在盯盘」。
+- **推送有覆盖边界**：只有 `feed/streams.ts` 描述过的 venue 建 WebSocket；没有描述的
+  源走 HTTP 轮询（WebSocket 失败时同一订阅也会回退轮询）。WebSocket 与行情 HTTP 走
+  同一份代理设置（`http://` CONNECT 隧道）；SOCKS / https 代理仍不支持，填了会回退
+  直连并告警。
 - **「agent 直连」的准确含义是「没有引擎在后台跑策略」**：`run.start` 不启动任何循环，
   策略逻辑在策略文档里、由 agent 读；这既是本故事的形状，也是它比回测弱的地方 ——
   没有确定性重放，同一份输入重跑结果可以不同。
