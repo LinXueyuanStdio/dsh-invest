@@ -136,10 +136,23 @@ async function main() {
   requireDsh();
   const home = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
   /*
+   * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
+   * 只替换模型那一层（`DEEPSEEK_BASE_URL` 指到本地），会话、agent loop、
+   * invest_action 与订单门都是真的。与真实凭据互斥 —— 有它就不复制凭据。
+   */
+  let scripted;
+  if (process.env.DSH_E2E_SCRIPTED_MODEL === '1') {
+    const { startScriptedModel } = await import('../e2e/scripted-model.mjs');
+    scripted = await startScriptedModel({ log: (line) => { console.info(line); } });
+    process.env.DEEPSEEK_BASE_URL = scripted.url;
+    process.env.DEEPSEEK_API_KEY = 'scripted-key';
+    console.info(`[e2e] 脚本化模型: ${scripted.url}`);
+  }
+  /*
    * 真实模型 e2e 需要宿主的模型凭据。默认**不**复制，保证干净机器/CI 的隔离；
    * 只有显式 `DSH_E2E_REUSE_CREDENTIALS=1` 才把本机凭据放进临时 HOME，退出即删。
    */
-  if (process.env.DSH_E2E_REUSE_CREDENTIALS === '1') {
+  if (process.env.DSH_E2E_REUSE_CREDENTIALS === '1' && scripted === undefined) {
     try {
       await copyFile(join(homedir(), '.dsh', '.credentials.yaml'), join(home, '.credentials.yaml'));
       console.info('[e2e] 已把本机模型凭据复制到临时 HOME（仅本次运行）');
@@ -225,6 +238,7 @@ async function main() {
     if (dsh !== undefined) console.error(`\n[e2e] dsh 输出:\n${dsh.output()}`);
   } finally {
     await stopChild(dsh?.child);
+    await scripted?.close();
     if (process.env.DSH_E2E_KEEP === '1') {
       console.log(`[e2e] 保留现场: home=${home} workspace=${workspace}`);
     } else {

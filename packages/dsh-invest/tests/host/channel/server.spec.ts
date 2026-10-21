@@ -139,6 +139,69 @@ describe('没有客户端', () => {
     expect(channel.clients()).toBe(0);
     channel.dispose();
   });
+
+  test('shellRequest 同样立即回 client-unavailable', async () => {
+    const channel = createChannel();
+    expect(await channel.shellRequest('ui.ensure', {})).toMatchObject({
+      ok: false,
+      code: 'client-unavailable',
+    });
+    channel.dispose();
+  });
+});
+
+describe('shellRequest(页面壳的请求)', () => {
+  /*
+   * 这条路径的全部意义:页面**还没 ready** 时也能把请求送进浏览器 ——
+   * 「把面板摆出来」正是 ready 之前要发生的事。所以这里刻意不先发 ready。
+   */
+  test('socket 连着但没有 ready:请求照样送达页面壳并拿回结果', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+
+    const pending = channel.shellRequest('ui.ensure', { path: 'strategy' }, 5000);
+    const [req] = socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    expect(req).toMatchObject({ ch: 'req', action: 'ui.ensure', args: { path: 'strategy' } });
+
+    socket.receive({
+      ch: 'res',
+      id: req!.id,
+      ok: true,
+      result: { path: 'strategy', readyExpected: false },
+    });
+    expect(await pending).toEqual({
+      ok: true,
+      result: { path: 'strategy', readyExpected: false },
+    });
+    channel.dispose();
+  });
+
+  test('活动页面 ready 后,壳级请求仍然落在它上面', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready());
+
+    const pending = channel.shellRequest('ui.ensure', {}, 5000);
+    const [req] = socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    socket.receive({ ch: 'res', id: req!.id, ok: true, result: { path: 'chart' } });
+    expect(await pending).toEqual({ ok: true, result: { path: 'chart' } });
+    channel.dispose();
+  });
+
+  test('不跨会话借用:只连着别的会话的页面时回 client-unavailable', async () => {
+    const channel = createChannel();
+    const socket = new FakeSocket();
+    channel.attach(socket);
+    socket.receive(ready({ sessionId: 'session-a' }));
+
+    expect(await channel.shellRequest('ui.ensure', {}, 50, 'session-b')).toMatchObject({
+      ok: false,
+      code: 'client-unavailable',
+    });
+    channel.dispose();
+  });
 });
 
 describe('ready 与活动客户端', () => {

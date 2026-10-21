@@ -23,9 +23,10 @@ import {
   type RunExecution,
   type SignalKind,
   type SignalSeverity,
+  type Strategy,
 } from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
-import type { TradingRuntime } from './runtime.ts';
+import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
 import type { SecretValues } from './secret-store.ts';
 
 /**
@@ -82,6 +83,13 @@ export interface TradingActionOptions {
   readonly approve?: ApprovalBroker;
   /** 出口 IP 探测用的出站实现（测试注入；缺省全局 fetch）。 */
   readonly fetchImpl?: typeof fetch;
+  /**
+   * 一个会话是否还活着（宿主 `ctx.sessions` 能回答）。
+   *
+   * 只用来决定「策略被占」这条失败该说成哪一种：会话已经结束 → 可以问人要不要接管；
+   * 还开着 → 不要抢。省略（或返回 undefined）时如实说「无法判断」，**不猜**。
+   */
+  readonly sessionAlive?: (sessionId: string) => boolean | undefined;
 }
 
 /** 注册结果：撤销全部动作。 */
@@ -93,12 +101,98 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     disposers.push(registry.register(action));
   };
   const runtime = (context?: ActionRunContext): Promise<TradingRuntime> => Promise.resolve(runtimeFor(context));
+  /**
+   * 这条 Run 归谁：不属于调用方会话时给出 `not-operator`，并说清下一步。
+   *
+   * 两种「不属于」必须分开：操作者的会话**已经消失**（宿主重启、窗口关掉、会话被删）
+   * 时放行，让下一个会话领养 —— 否则这条 Run 永远停在「只有那个已消失的会话能操作」，
+   * 连停都停不了；会话**还开着**时才拒绝，并在消息里给出该问什么。
+   * 拿不到会话服务时按「还开着」处理（fail closed）：宁可让 agent 去问人，也不
+   * 悄悄把一个活会话正在用的 Run 交出去。
+   * @param rt - 运行时。
+   * @param runId - Run id。
+   * @param context - 本次调用。
+   * @returns 业务拒绝；可以操作时 undefined。
+   */
   const operatorFailure = (rt: TradingRuntime, runId: string, context?: ActionRunContext): { ok: false; code: string; message: string } | undefined => {
     const run = rt.status(runId);
-    if (run.sessionId !== '' && context?.sessionId !== run.sessionId) {
-      return { ok: false, code: 'not-operator', message: 'only the operator session can change this run' };
+    if (run.status === 'interrupted') return undefined;
+    if (run.sessionId === '' || context?.sessionId === run.sessionId) return undefined;
+    if (options.sessionAlive?.(run.sessionId) === false) return undefined;
+    return {
+      ok: false,
+      code: 'not-operator',
+      message: `run ${runId} 属于会话 ${run.sessionId}，那个会话现在还开着。`
+        + '不要抢：在那个会话里继续；如果你想在这里接管，先用 ask_user_question 问用户，'
+        + '并说明「接管要先在那个会话里 run.stop 掉这条 Run，再在这里新开一条」。',
+    };
+  };
+
+  /**
+   * 把「策略被别人占着」翻译成 agent 能照着做的一条说明。
+   *
+   * 三种情况必须分开说，含糊成一句 `strategy-in-use` 的后果是 agent 去新建一条
+   * 策略绕开 —— 用户原来的 Run 与成交历史就断在那里了：
+   *  · 占着它的会话已经结束（宿主重启/进程退出）→ 问人要不要接管；
+   *  · 那个会话还开着 → 不要抢，回那个会话继续，或新建；
+   *  · 拿不到会话服务 → 只说不知道，让 agent 去问人。
+   * @param error - 运行时抛出的值。
+   * @param strategyId - 要挂的策略。
+   * @param context - 本次调用的上下文（用来写清「当前会话」）。
+   * @returns 带码与新消息的错误；不是「被占用」时 undefined。
+   */
+  const guideStrategyInUse = (
+    error: unknown,
+    strategyId: string,
+    context?: ActionRunContext,
+  ): Error | undefined => {
+    if (!(error instanceof StrategyInUseError)) return undefined;
+    const holder = error.attachedSessionId;
+    const alive = options.sessionAlive?.(holder);
+    const state = alive === true
+      ? `持有它的会话 ${holder} 还开着`
+      : alive === false
+        ? `持有它的会话 ${holder} 已经结束（宿主重启或进程退出）`
+        : `持有它的会话是 ${holder}，但拿不到会话服务，无法确认它是否还在`;
+    const ask = alive === true
+      ? '用 ask_user_question 告诉用户这条策略正被另一个会话使用，问是在那个会话里继续，还是新建一条策略；不要自己抢。'
+      : '用 ask_user_question 问用户：「要不要把这条策略（和它的 Run）绑到当前会话？」';
+    const takeover = alive === true
+      ? '只有用户明确要求接管时，才 strategy.detach → strategy.attach。'
+      : '同意后依次：strategy.detach → strategy.attach；再用 run.list 找出这条策略的 Run，'
+        + '对 created/paused/interrupted 的那条调 run.resume（谁 resume 谁成为操作者）。';
+    const guided = new Error(
+      `strategy-in-use:策略 ${strategyId} 已挂在另一个会话上（${state}）。`
+      + `${context?.sessionId === undefined ? '' : `当前会话是 ${context.sessionId}。`}`
+      + `${ask}${takeover}不要新建一条同名策略来绕开：那条 Run 的成交与日志都挂在原策略下。`,
+    );
+    guided.name = 'StrategyInUseError';
+    return Object.assign(guided, { code: 'strategy-in-use' });
+  };
+
+  /**
+   * 挂载策略，并在「被占用」时给出上面那段指引。
+   *
+   * 三个调用点（`strategy.create` 的自动挂载、`run.create` 的自动挂载、
+   * `strategy.attach`）都走这里：一个地方漏了，agent 就会在其中一条路径上重新
+   * 看到不带指引的 `strategy-in-use`。
+   * @param rt - 运行时。
+   * @param strategyId - 策略 id。
+   * @param sessionId - 目标会话。
+   * @param context - 本次调用的上下文。
+   * @returns 挂载结果。
+   */
+  const attachStrategy = async (
+    rt: TradingRuntime,
+    strategyId: string,
+    sessionId: string,
+    context?: ActionRunContext,
+  ): Promise<{ value: Strategy; revision: number }> => {
+    try {
+      return await rt.attachStrategy(strategyId, sessionId);
+    } catch (error) {
+      throw guideStrategyInUse(error, strategyId, context) ?? error;
     }
-    return undefined;
   };
 
   add({
@@ -234,7 +328,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        * 建出来的 Run 既下不了单也收不到叫醒。
        */
       if (value.attach !== false && context?.sessionId !== undefined && context.sessionId !== '') {
-        await rt.attachStrategy(created.value.id, context.sessionId);
+        await attachStrategy(rt, created.value.id, context.sessionId, context);
       }
       return created;
     },
@@ -277,13 +371,14 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        * 实盘类 Run 在建时就挂载它的策略：`trade.place` 与 `emitSignal` 都以
        * 「策略挂在这个会话上」为操作权判据。放在 create 而不是 start，是因为
        * 用户可能在建完 Run 之后、启动之前就让 agent 先下一张 dry-run 单。
-       * 已经被别的会话挂走的策略不抢（`strategy-in-use`），agent 可以先 detach。
+       * 已经被别的会话挂走的策略不抢（`strategy-in-use`）—— 那条失败会带上「问人
+       * 要不要接管」的指引，agent 不必自己想该不该新建一条策略。
        */
       if (execution.kind !== 'backtest' && sessionId !== undefined && sessionId !== '') {
         const snapshot = await rt.strategies.read();
         const strategy = snapshot.items.find((item) => item.id === value.strategyId);
         if (strategy !== undefined && strategy.attachedSessionId !== sessionId) {
-          await rt.attachStrategy(value.strategyId, sessionId);
+          await attachStrategy(rt, value.strategyId, sessionId, context);
         }
       }
       return rt.createRun({
@@ -314,9 +409,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const startRule = rt.riskRules.list().find((rule) => rule.id === run.riskRuleId);
       if (run.execution.kind === 'live' && startRule?.requiresHuman === false) {
         const approval = await options.approve?.({ kind: 'run-start', runId: run.id, execution: run.execution.kind }, context) ?? 'unavailable';
-        return rt.startRun(value.runId, approval, value.riskRuleId);
+        return rt.startRun(value.runId, approval, value.riskRuleId, context?.sessionId);
       }
-      return rt.startRun(value.runId, undefined, value.riskRuleId);
+      return rt.startRun(value.runId, undefined, value.riskRuleId, context?.sessionId);
     },
   });
   add({
@@ -478,7 +573,20 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const rt = await runtime(context);
       const run = rt.status(value.runId);
       if (run.sessionId !== '' && context?.sessionId !== run.sessionId) {
-        return { ok: false, code: 'not-operator', message: 'only the operator session can trade this run' };
+        /*
+         * 操作者的会话没了也能下单？不行 —— 但要说清怎么把这条 Run 交回自己：
+         * `run.resume` 会把 `sessionId` 改成调用方（谁 resume 谁是操作者）。
+         */
+        const alive = options.sessionAlive?.(run.sessionId);
+        return {
+          ok: false,
+          code: 'not-operator',
+          message: alive === false
+            ? (run.status === 'running'
+              ? `run ${value.runId} 的操作者会话 ${run.sessionId} 已经结束，但它还标着 running：先 run.pause，再 run.resume 领养（谁 resume 谁是操作者），然后才能下单。`
+              : `run ${value.runId} 的操作者会话 ${run.sessionId} 已经结束：先 run.resume 领养这条 Run（它会把操作者改成当前会话），再下单。`)
+            : `run ${value.runId} 属于会话 ${run.sessionId}（${alive === true ? '还开着' : '无法确认是否还开着'}）：先在那个会话里下单，或用 ask_user_question 问用户要不要在这里接管。`,
+        };
       }
       if (run.execution.kind === 'backtest') {
         return { ok: false, code: 'run-backtest', message: 'backtest run does not trade' };
@@ -681,7 +789,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        */
       const sessionId = context?.sessionId ?? value.sessionId;
       if (sessionId === undefined || sessionId === '') throw new Error('sessionId is required');
-      return (await runtime(context)).attachStrategy(value.strategyId, sessionId);
+      return attachStrategy(await runtime(context), value.strategyId, sessionId, context);
     },
   });
   add({
@@ -942,15 +1050,27 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       if (denied !== undefined) return denied;
       const run = rt.status(value.runId);
       /*
+       * 已经在跑的 Run 没有「恢复」可言，而 `startRun` 只会回一句 run-not-startable。
+       * 唯一要恢复的其实是**操作者**（换了会话/宿主重启），那条路是 pause → resume：
+       * 说清楚它，比让 agent 对着一个裸码重试有用。
+       */
+      if (run.status === 'running') {
+        return {
+          ok: false,
+          code: 'run-not-startable',
+          message: `run ${value.runId} 已经在运行，不需要 resume；要换操作者就先 run.pause，再 run.resume（谁 resume 谁是操作者）。`,
+        };
+      }
+      /*
        * resume 一个 live + 不需要人批的 Run 与 start 同义（都会重新承担风险），
        * 所以也必须过同一道人机确认。参数里没有 approval —— 同上，别让它可自填。
        */
       const resumeRule = rt.riskRules.list().find((rule) => rule.id === run.riskRuleId);
       if (run.execution.kind === 'live' && resumeRule?.requiresHuman === false) {
         const approval = await options.approve?.({ kind: 'run-start', runId: run.id, execution: run.execution.kind }, context) ?? 'unavailable';
-        return rt.startRun(value.runId, approval, value.riskRuleId);
+        return rt.startRun(value.runId, approval, value.riskRuleId, context?.sessionId);
       }
-      return rt.startRun(value.runId, undefined, value.riskRuleId);
+      return rt.startRun(value.runId, undefined, value.riskRuleId, context?.sessionId);
     },
   });
 

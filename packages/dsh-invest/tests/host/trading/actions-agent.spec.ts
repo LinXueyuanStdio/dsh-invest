@@ -22,6 +22,8 @@ let runtime: TradingRuntime;
 let registry: ActionRegistry;
 let broker: ReturnType<typeof createBroker>;
 let dispose: () => void;
+/** 「哪些会话还活着」：默认全活（不改变既有用例的语义），用例按需覆写。 */
+let alive: ((sessionId: string) => boolean | undefined) | undefined;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-agent-actions-'));
@@ -33,7 +35,8 @@ beforeEach(async () => {
   if (!account.ok) throw new Error(account.message);
   await runtime.accounts.create(account.value, 0);
   registry = createActionRegistry();
-  dispose = registerTradingActions(registry, () => runtime);
+  alive = () => true;
+  dispose = registerTradingActions(registry, () => runtime, { sessionAlive: (sessionId) => alive?.(sessionId) });
   broker = createBroker({ hostActions: registry, clientActions: () => [], engines: () => [] });
 });
 
@@ -328,6 +331,18 @@ describe('审批：唯一必须人做的事', () => {
     expect(snapshot.maxOrderNotional).toBe(10);
   });
 
+  it('重启后 interrupted 的 Run 可以被新会话领养，并把操作者换成它', async () => {
+    const strategy = await strategyOnSession();
+    const runId = await runningRun(strategy, 's1');
+    // 模拟宿主重启：同一个 root 上的新实例 recover 会把 running 标成 interrupted。
+    const restarted = createTradingRuntime({ root, now: () => 2000 });
+    await restarted.recover();
+    runtime = restarted;
+    const resumed = await broker.dispatch('run.resume', { runId }, { sessionId: 's2' });
+    if (!resumed.ok) throw new Error(resumed.message);
+    expect(resumed.result).toMatchObject({ status: 'running', sessionId: 's2' });
+  });
+
   it('宿主批准之后订单真的落地', async () => {
     let asked = 0;
     const local = createActionRegistry();
@@ -519,11 +534,58 @@ describe('挂载自动化', () => {
     }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });
   });
 
-  it('策略已被别的会话挂走时不抢，报错让 agent 自己决定', async () => {
+  it('策略被一个已经结束的会话占着：给码，并让 agent 问人要不要接管', async () => {
     const id = await strategyOnSession('busy', 's1');
-    await expect(broker.dispatch('run.create', { strategyId: id, accountId: 'a1', name: 'run-one' }, { sessionId: 's2' })).resolves.toMatchObject({
-      ok: false, code: 'script-error',
+    alive = () => false;
+    const result = await broker.dispatch('run.create', { strategyId: id, accountId: 'a1', name: 'run-one' }, { sessionId: 's2' });
+    expect(result).toMatchObject({ ok: false, code: 'strategy-in-use' });
+    const message = (result as { message: string }).message;
+    // 事实：谁占着、它还活不活。
+    expect(message).toContain('s1');
+    expect(message).toContain('已经结束');
+    // 指引：先问人，同意后接管（detach → attach → resume），不要新建策略绕开。
+    expect(message).toContain('ask_user_question');
+    expect(message).toContain('strategy.detach');
+    expect(message).toContain('run.resume');
+    expect(message).toContain('不要新建');
+  });
+
+  it('策略被一个还开着的会话占着：明说不要抢，也不给「直接接管」的指引', async () => {
+    const id = await strategyOnSession('busy', 'alive');
+    alive = (sessionId) => sessionId === 'alive';
+    const result = await broker.dispatch('strategy.attach', { strategyId: id }, { sessionId: 's2' });
+    expect(result).toMatchObject({ ok: false, code: 'strategy-in-use' });
+    const message = (result as { message: string }).message;
+    expect(message).toContain('还开着');
+    expect(message).toContain('不要自己抢');
+    expect(message).not.toContain('run.resume');
+  });
+
+  it('拿不到会话服务时如实说「无法确认」，不猜死活', async () => {
+    const id = await strategyOnSession('busy', 's1');
+    alive = () => undefined;
+    const result = await broker.dispatch('strategy.attach', { strategyId: id }, { sessionId: 's2' });
+    expect(result).toMatchObject({ ok: false, code: 'strategy-in-use' });
+    expect((result as { message: string }).message).toContain('无法确认');
+  });
+
+  it('操作者会话已经结束的 paused Run：新会话 resume 能领养它', async () => {
+    const id = await strategyOnSession('adopt', 's1');
+    const runId = await runningRun(id, 's1');
+    await broker.dispatch('run.pause', { runId }, { sessionId: 's1' });
+    alive = () => false;
+    await expect(broker.dispatch('run.resume', { runId }, { sessionId: 's2' })).resolves.toMatchObject({
+      ok: true, result: { status: 'running', sessionId: 's2' },
     });
+  });
+
+  it('操作者会话还开着时别想抢：not-operator，并告诉 agent 先问人', async () => {
+    const id = await strategyOnSession('busy-run', 's1');
+    const runId = await runningRun(id, 's1');
+    alive = () => true;
+    const result = await broker.dispatch('run.resume', { runId }, { sessionId: 's2' });
+    expect(result).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    expect((result as { result: { message: string } }).result.message).toContain('ask_user_question');
   });
 
   it('回测 Run 不挂载（回测不发单）', async () => {

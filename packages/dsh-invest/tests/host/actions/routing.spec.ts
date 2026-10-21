@@ -18,6 +18,7 @@ import type { HostFrame } from '../../../src/host/channel/frames.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import { invoke, registerInvestActionTool, type InvestActionToolDefinition } from '../../../src/host/actions/tool.ts';
 import {
+  ENSURE_UI_ACTION,
   failure,
   type ActionErrorCode,
   type ActionResult,
@@ -52,7 +53,7 @@ function hostAction(name = 'backtest.run', overrides: Partial<InvestAction> = {}
   };
 }
 
-/** 一个默认「已连接且停在 chart」的客户端面;用例只覆写关心的成员。 */
+/** 一个默认「已连接、面板已开、停在 chart」的客户端面;用例只覆写关心的成员。 */
 function face(overrides: Partial<ClientFace> = {}): ClientFace {
   return {
     connected: () => true,
@@ -61,6 +62,8 @@ function face(overrides: Partial<ClientFace> = {}): ClientFace {
     actions: () => [],
     engines: () => [],
     request: async () => ({ ok: true, result: null }),
+    // 壳级请求:默认「已经开在 chart 上,而且要等 ready」。
+    shellRequest: async () => ({ ok: true, result: { path: 'chart', readyExpected: true } }),
     navigate: () => {},
     waitReady: async () => true,
     ...overrides,
@@ -463,36 +466,202 @@ describe('openPath(list_actions 的起手式)', () => {
   });
 });
 
-describe('list_actions 的 auto_open_path', () => {
-  test('带 auto_open_path 时先导航,仍然返回清单', async () => {
+describe('ensurePage(把面板摆到位的那一步)', () => {
+  test('已经停在目标路径:请壳确认一次(它负责展开侧栏),不等 ready', async () => {
+    const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
+    const waitReady = vi.fn(async () => true);
+    const broker = makeBroker({ face: face({ shellRequest, waitReady, readyPath: () => 'chart' }) });
+    await expect(broker.ensurePage('chart')).resolves.toEqual({ opened: true, path: 'chart' });
+    expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, { path: 'chart' }, expect.any(Number), undefined);
+    expect(waitReady).not.toHaveBeenCalled();
+  });
+
+  test('壳打开 tab 后等到就绪:opened true', async () => {
+    let ready = false;
+    const broker = makeBroker({
+      face: face({ readyPath: () => (ready ? 'chart' : undefined), waitReady: async () => { ready = true; return true; } }),
+    });
+    await expect(broker.ensurePage('chart')).resolves.toEqual({ opened: true, path: 'chart' });
+  });
+
+  test('壳说不用等 ready(固定页面 tab):立刻算打开,不等', async () => {
+    const waitReady = vi.fn(async () => false);
+    const broker = makeBroker({
+      face: face({
+        shellRequest: async () => ({ ok: true, result: { path: 'strategy', readyExpected: false } }),
+        readyPath: () => undefined,
+        waitReady,
+      }),
+    });
+    await expect(broker.ensurePage('strategy')).resolves.toEqual({ opened: true, path: 'strategy' });
+    expect(waitReady).not.toHaveBeenCalled();
+  });
+
+  test('不带路径:把空 args 交给壳,由它决定停在哪', async () => {
+    const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
+    const broker = makeBroker({ face: face({ shellRequest }) });
+    await expect(broker.ensurePage(undefined)).resolves.toEqual({ opened: true, path: 'chart' });
+    expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, {}, expect.any(Number), undefined);
+  });
+
+  test('壳报「这个部署做不到」:opened false + 壳给的原因,不退回导航', async () => {
     const navigate = vi.fn();
-    const broker = makeBroker({ face: face({ navigate }) });
+    const broker = makeBroker({
+      face: face({
+        shellRequest: async () => failure('not-implemented', '页面里没有 sidebarRight 服务'),
+        navigate,
+      }),
+    });
+    const outcome = await broker.ensurePage('chart');
+    expect(outcome).toEqual({ opened: false, reason: '页面里没有 sidebarRight 服务' });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test('旧页面半只有 navigate:退回「导航 + 等 ready」', async () => {
+    const navigate = vi.fn();
+    let ready = false;
+    const broker = makeBroker({
+      face: face({
+        shellRequest: undefined,
+        navigate,
+        readyPath: () => (ready ? 'chart' : undefined),
+        waitReady: async () => { ready = true; return true; },
+      }),
+    });
+    await expect(broker.ensurePage('chart')).resolves.toEqual({ opened: true, path: 'chart' });
+    expect(navigate).toHaveBeenCalledWith('chart');
+  });
+
+  test('旧页面半回 action-unknown:退回 navigate(混合部署不必刷新页面)', async () => {
+    const navigate = vi.fn();
+    let ready = false;
+    const broker = makeBroker({
+      face: face({
+        shellRequest: async () => failure('action-unknown', '没有这个动作'),
+        navigate,
+        readyPath: () => (ready ? 'chart' : undefined),
+        waitReady: async () => { ready = true; return true; },
+      }),
+    });
+    await expect(broker.ensurePage('chart')).resolves.toEqual({ opened: true, path: 'chart' });
+    expect(navigate).toHaveBeenCalledWith('chart');
+  });
+
+  test('旧页面半没 ready,先回 ui-not-ready:同样退回 navigate', async () => {
+    const navigate = vi.fn();
+    let ready = false;
+    const broker = makeBroker({
+      face: face({
+        shellRequest: async () => failure('ui-not-ready', 'ui.ensure:页面还没就绪(动作不排队)'),
+        navigate,
+        readyPath: () => (ready ? 'chart' : undefined),
+        waitReady: async () => { ready = true; return true; },
+      }),
+    });
+    await expect(broker.ensurePage('chart')).resolves.toEqual({ opened: true, path: 'chart' });
+    expect(navigate).toHaveBeenCalledWith('chart');
+  });
+
+  test('旧页面半 + 没有目标路径:已经 ready 就算开好,不 ready 就如实说做不到', async () => {
+    const shellRequest = undefined;
+    await expect(
+      makeBroker({ face: face({ shellRequest }) }).ensurePage(undefined),
+    ).resolves.toEqual({ opened: true, path: 'chart' });
+    await expect(
+      makeBroker({ face: face({ shellRequest, readyPath: () => undefined }) }).ensurePage(undefined),
+    ).resolves.toMatchObject({ opened: false });
+  });
+
+  test('等不到就绪:opened false + 一句原因(不是失败)', async () => {
+    const broker = makeBroker({ face: face({ readyPath: () => undefined, waitReady: async () => false }) });
+    const outcome = await broker.ensurePage('chart');
+    expect(outcome.opened).toBe(false);
+    expect((outcome as { reason: string }).reason).toContain('chart');
+  });
+
+  test('没有客户端/该会话没有页面时回 opened false,而不是抛', async () => {
+    await expect(makeBroker().ensurePage('chart')).resolves.toMatchObject({ opened: false });
+    await expect(
+      makeBroker({ face: face({ connected: () => false }) }).ensurePage('chart'),
+    ).resolves.toMatchObject({ opened: false, reason: expect.stringContaining('没有页面连着') });
+  });
+
+  test('waitReady 抛错被折成 opened false:发现调用不该被它带崩', async () => {
+    const broker = makeBroker({
+      face: face({ readyPath: () => undefined, waitReady: async () => { throw new Error('socket gone'); } }),
+    });
+    const outcome = await broker.ensurePage('chart');
+    expect(outcome).toMatchObject({ opened: false });
+    expect((outcome as { reason: string }).reason).toContain('socket gone');
+  });
+});
+
+describe('list_actions 的 auto_open_path', () => {
+  test('带 auto_open_path 时先请壳停在那个页面,仍然返回清单', async () => {
+    const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
+    const broker = makeBroker({ face: face({ shellRequest }) });
 
     const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
     const manifest = resultOf(result) as { actions: unknown[]; client: { path?: string } };
     expect(manifest.client.path).toBe('chart');
-    expect(navigate).toHaveBeenCalledWith('chart');
+    expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, { path: 'chart' }, expect.any(Number), undefined);
   });
 
-  test('没有客户端时 auto_open_path 不报错,照样返回清单', async () => {
+  test('不带 auto_open_path 也会打开面板(发现之前先把面板摆出来)', async () => {
+    const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
+    const broker = makeBroker({ face: face({ shellRequest }) });
+    const result = await invoke(broker, { name: 'list_actions' });
+    expect(result.ok).toBe(true);
+    expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, {}, expect.any(Number), undefined);
+  });
+
+  test('没有客户端时照样返回清单,不是失败', async () => {
     const broker = makeBroker();
     const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
+    expect(result.ok).toBe(true);
     expect((resultOf(result) as { actions: unknown[] }).actions).toEqual([]);
   });
 
-  test('路径缺失时仍然返回清单(发现是发现,不因导航失败而失败)', async () => {
-    const navigate = vi.fn();
-    const broker = makeBroker({ face: face({ paths: () => ['backtest/1'], navigate }) });
+  test('壳打不开时仍然返回清单:发现是发现,不因打开失败而失败', async () => {
+    const broker = makeBroker({
+      face: face({ shellRequest: async () => failure('unknown-path', '没有路径 chart') }),
+    });
     const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } });
     expect(result.ok).toBe(true);
-    expect(navigate).not.toHaveBeenCalled();
+    expect((resultOf(result) as { reminder?: string }).reminder).toContain('没有路径 chart');
   });
 
-  test('auto_open_path 不是字符串时忽略', async () => {
-    const navigate = vi.fn();
-    const broker = makeBroker({ face: face({ navigate }) });
+  test('面板没开起来也照样返回清单：只带一句 reminder，不是失败', async () => {
+    // 这正是「一句话开仓」的第一步会撞上的现场：socket 在、ready 一直不来。
+    const broker = makeBroker({
+      face: face({ readyPath: () => undefined, paths: () => [], waitReady: async () => false }),
+    });
+    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'strategy' } });
+    expect(result.ok).toBe(true);
+    const body = resultOf(result) as { actions: unknown[]; reminder?: string };
+    // 清单还是那份清单（宿主动作照常可发现）。
+    expect(Array.isArray(body.actions)).toBe(true);
+    const reminder = body.reminder ?? '';
+    expect(reminder).toContain('右侧栏');
+    expect(reminder).toContain('strategy');
+    expect(reminder).toContain('ui-not-ready');
+    // 重试在「请用户手动打开」之前：一次没开成多半是页面还在加载。
+    expect(reminder.indexOf('重试')).toBeLessThan(reminder.indexOf('手动打开'));
+    // 提醒必须排在 actions **前面**：渲染层按 4000 字符截断，写在末尾等于没写。
+    expect(Object.keys(body)[0]).toBe('reminder');
+  });
+
+  test('开起来了就没有 reminder（没有提醒本身就是成功）', async () => {
+    const broker = makeBroker({ face: face({ readyPath: () => 'chart' }) });
+    const body = resultOf(await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } })) as { reminder?: string };
+    expect(body.reminder).toBeUndefined();
+  });
+
+  test('auto_open_path 不是字符串时忽略(但面板照常打开)', async () => {
+    const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
+    const broker = makeBroker({ face: face({ shellRequest }) });
     await invoke(broker, { name: 'list_actions', args: { auto_open_path: 42 } });
-    expect(navigate).not.toHaveBeenCalled();
+    expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, {}, expect.any(Number), undefined);
   });
 
   test('工具 schema 声明了 nested auto_open_path', () => {
@@ -514,6 +683,35 @@ describe('list_actions 的 auto_open_path', () => {
 
 
 describe('真实通道 + 代理(integration)', () => {
+  test('socket 连上但从不 ready:发现照样成功,清单里带 reminder', async () => {
+    const channel = createChannel();
+    const broker = createBroker({
+      hostActions: createActionRegistry(),
+      client: channel,
+      clientActions: () => channel.actions(),
+      openNoticeMs: 20,
+      ensureTimeoutMs: 20,
+    });
+    const socket = new FakeSocket();
+    channel.attach(socket);
+
+    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'strategy' } });
+    expect(result.ok).toBe(true);
+    const body = resultOf(result) as { reminder?: string; client: { connected: boolean; paths: string[] } };
+    // connected 为真但 paths 为空：正是「socket 在、页面没开」的样子。
+    expect(body.client).toMatchObject({ connected: true, paths: [] });
+    expect(body.reminder).toContain('右侧栏');
+    /*
+     * 壳级请求确实发出去了 —— 页面壳在 ready 之前就挂着连接,展开侧栏、开 tab
+     * 都是它做的;「socket 在、页面没开」正是它要处理的状态。
+     */
+    expect(
+      (socket.frames() as Array<Extract<HostFrame, { ch: 'req' }>>)
+        .some((frame) => frame.ch === 'req' && frame.action === ENSURE_UI_ACTION),
+    ).toBe(true);
+    channel.dispose();
+  });
+
   test('ready 之前动作名不可见:回可重试的 ui-not-ready,而不是 action-unknown', async () => {
     const channel = createChannel();
     const broker = createBroker({

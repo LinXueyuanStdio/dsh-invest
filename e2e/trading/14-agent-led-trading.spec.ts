@@ -145,7 +145,11 @@ async function turnError(page: Page): Promise<string | undefined> {
  * @param page - Playwright 页面。
  */
 async function waitForPanel(page: Page): Promise<void> {
-  const panel = page.locator('.dsh-invest-page-root[data-page="strategy"]');
+  /*
+   * 交易工作区有**自己的 tab**（US-9）。agent 的 `auto_open_path: "strategy"` 打开
+   * 的是它，而不是把投资 tab 的路径切成 strategy —— 后者会让图表 tab 没有回程。
+   */
+  const panel = page.locator('.dsh-invest-trade-root').first();
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     if (await panel.isVisible().catch(() => false)) return;
@@ -154,7 +158,7 @@ async function waitForPanel(page: Page): Promise<void> {
     if (error !== undefined) throw new Error(`模型回合失败：${error}`);
     await page.waitForTimeout(1_000);
   }
-  throw new Error('agent 没有在 120s 内打开投资面板（可能没调 list_actions 的 auto_open_path）');
+  throw new Error('agent 没有在 120s 内打开投资面板（可能没调 list_actions）');
 }
 
 /**

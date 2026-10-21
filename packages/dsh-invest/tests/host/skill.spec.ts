@@ -15,6 +15,8 @@ describe('invest skill', () => {
     const dispose = registerInvestSkill({ register(skill: Record<string, unknown>) { calls.push(skill); return () => {}; } });
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ name: SKILL_NAME, description: SKILL_DESCRIPTION, whenToUse: SKILL_WHEN_TO_USE });
+    // 宿主的 SkillDefinition 要求 source 是非空字符串；缺了它，目录能列出、点开就报错。
+    expect(calls[0]?.['source']).toBe('runtime');
     const content = String(calls[0]?.['content']);
     expect(content).toContain('auto_open_path');
     expect(content).toContain('account.create');
@@ -31,6 +33,25 @@ describe('invest skill', () => {
     // 「跑成了但没过门」与「调用没跑成」是两种结果，正文必须教模型分开读。
     expect(content).toContain('未完成');
     expect(typeof dispose).toBe('function');
+  });
+
+  it('开场就把「新建还是接着用」问清楚，恢复走 resume 而不是重开', () => {
+    // 有策略就先问这条：否则 agent 会直接新建一条，用户原来的 Run 就断了。
+    expect(SKILL_CONTENT).toContain('新建策略，还是接着用');
+    // 读现状那一步必须读 Run，不然它不知道「已有 Run」这回事。
+    expect(SKILL_CONTENT).toContain('"name": "run.list"');
+    expect(SKILL_CONTENT).toContain('run.resume');
+    // strategy-in-use 要落到「问人 → detach → attach → resume」这条链上。
+    expect(SKILL_CONTENT).toContain('strategy-in-use');
+    expect(SKILL_CONTENT).toContain('strategy.detach');
+    expect(SKILL_CONTENT).toContain('strategy.attach');
+  });
+
+  it('账户状态里没有「降级」这一档：只有能不能交易', () => {
+    // 曾经有一档 degraded 表示「Key 还能提现」。它被当成降级读，会让人以为有功能
+    // 被关掉了 —— 提现权限与交易无关，不该出现在状态里。
+    expect(SKILL_CONTENT).toContain('read-only');
+    expect(SKILL_CONTENT).toContain('没有「降级」');
   });
 
   it('服务缺失/形状不符/注册抛错都只是少一份说明书', () => {

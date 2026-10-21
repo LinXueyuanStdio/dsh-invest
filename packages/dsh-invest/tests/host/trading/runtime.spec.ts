@@ -398,13 +398,51 @@ describe('trading runtime', () => {
     await next.recover();
     expect(next.listRuns()).toHaveLength(1);
     expect(next.status(run.id).status).toBe('interrupted');
-    await expect(next.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
+    // 重启后原操作者会话已经不在了:清空它,别把 Run 锁在一个不存在的会话上。
+    expect(next.status(run.id).sessionId).toBe('');
+    // 谁 resume 谁成为操作者。
+    await expect(next.startRun(run.id, undefined, undefined, 's-new')).resolves.toMatchObject({ status: 'running', sessionId: 's-new' });
     await next.pauseRun(run.id);
     const third = createTradingRuntime({ root, now: () => 3000 });
     await third.recover();
     expect(third.status(run.id).status).toBe('paused');
     await third.recover();
     expect(third.listRuns()).toHaveLength(1);
+  });
+
+  it('stops an interrupted run so the account is usable again', async () => {
+    await seed();
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    await runtime.startRun(run.id);
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.status(run.id).status).toBe('interrupted');
+    // 未 stopped 的 Run 占着账户:interrupted 若不能 stop,这条账户就再也开不出新 Run。
+    await expect(next.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'two', slug: 'two' })).rejects.toThrow('run-active');
+    await expect(next.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
+    await expect(next.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'two', slug: 'two' })).resolves.toMatchObject({ status: 'created' });
+  });
+
+  it('backfills strategyId for legacy run checkpoints, and skips runs whose strategy is gone', async () => {
+    await seed();
+    const legacyDir = join(root, 'strategies', 'main', 'runs', 'legacy');
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(join(legacyDir, 'checkpoint.json'), JSON.stringify({
+      schemaVersion: 1, runId: 'run_legacy', slug: 'legacy', name: 'legacy',
+      execution: { kind: 'backtest', initialCash: 1000 }, sessionId: '',
+      status: 'stopped', riskRuleId: 'full-access', createdAt: 1,
+    }));
+    const orphanDir = join(root, 'strategies', 'ghost', 'runs', 'orphan');
+    await mkdir(orphanDir, { recursive: true });
+    await writeFile(join(orphanDir, 'checkpoint.json'), JSON.stringify({
+      schemaVersion: 1, runId: 'run_orphan', slug: 'orphan', name: 'orphan',
+      execution: { kind: 'backtest', initialCash: 1000 }, sessionId: '',
+      status: 'stopped', riskRuleId: 'full-access', createdAt: 1,
+    }));
+    const next = createTradingRuntime({ root, now: () => 2000 });
+    await next.recover();
+    expect(next.listRuns().map((run) => run.id)).toEqual(['run_legacy']);
+    expect(next.status('run_legacy').strategyId).toBe('pf1');
   });
 
   it('migrates legacy runs/<strategy>/<run> directories under the strategy directory', async () => {

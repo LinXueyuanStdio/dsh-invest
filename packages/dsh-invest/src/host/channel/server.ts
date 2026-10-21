@@ -126,6 +126,15 @@ export interface Channel {
   attach(socket: ChannelSocket): () => void;
   /** 向指定会话的活动页面(省略 = legacy)下发一次动作并等回复。 */
   request(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
+  /**
+   * 向指定会话的**页面壳**下发一次请求并等回复 —— 不要求页面已 ready。
+   *
+   * 与 {@link request} 的分工:普通动作需要一个就绪的执行体;壳级请求要处理的
+   * 恰恰是「页面还没挂载」——例如请它展开右侧栏、把 tab 打开。落点是该会话的
+   * 活动页面,没有活动页面时取一条还没自报会话的连接(宿主在 ready 之前无从知道
+   * 它属于哪个会话,而那正是最需要被指挥的那一页);已经自报成别的会话的连接不取。
+   */
+  shellRequest(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
   /** 向所有连接发一帧;死连接被容忍。 */
   broadcast(frame: HostFrame): void;
   /** 当前连着的 socket 数。 */
@@ -402,6 +411,40 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     for (const entry of entries.values()) send(entry, frame);
   }
 
+  /**
+   * 向一条连接下发请求并等它回包。
+   *
+   * `request` 与 `shellRequest` 只差「挑哪条连接」;发帧、计时、关联回包都在这里,
+   * 免得两处各写一份超时与发送失败的收尾。
+   * @param entry - 目标连接。
+   * @param action - 动作名或壳级请求名。
+   * @param args - 请求参数。
+   * @param timeout - 超时上限(毫秒)。
+   * @returns 客户端的结果。
+   */
+  function requestEntry(
+    entry: Entry,
+    action: string,
+    args: unknown,
+    timeout: number,
+  ): Promise<ActionResult> {
+    const id = `req-${++sequence}`;
+    return new Promise<ActionResult>((resolve) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        resolve(failure('timeout', `${action}:超时(${timeout}ms),动作状态未知`));
+      }, timeout);
+      unref(timer);
+      pending.set(id, { action, entry, resolve, timer });
+      if (!send(entry, { ch: 'req', id, action, args, deadlineMs: timeout })) {
+        // 连发送都失败,就一定不会有回包;立刻按「状态未知」收尾,而不是等满超时。
+        clearTimeout(timer);
+        pending.delete(id);
+        resolve(failure('timeout', `${action}:发送失败,动作状态未知`));
+      }
+    });
+  }
+
   return {
     attach(socket) {
       // dispose 是终态;同一 socket 的二次 attach 也只该有一条连接与一份监听。
@@ -435,22 +478,27 @@ export function createChannel(options: ChannelOptions = {}): Channel {
         }
         return failure('ui-not-ready', `${action}:页面还没就绪`);
       }
-      const timeout = timeoutMs ?? defaultTimeoutMs;
-      const id = `req-${++sequence}`;
-      return new Promise<ActionResult>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          resolve(failure('timeout', `${action}:超时(${timeout}ms),动作状态未知`));
-        }, timeout);
-        unref(timer);
-        pending.set(id, { action, entry, resolve, timer });
-        if (!send(entry, { ch: 'req', id, action, args, deadlineMs: timeout })) {
-          // 连发送都失败,就一定不会有回包;立刻按「状态未知」收尾,而不是等满超时。
-          clearTimeout(timer);
-          pending.delete(id);
-          resolve(failure('timeout', `${action}:发送失败,动作状态未知`));
-        }
-      });
+      return requestEntry(entry, action, args, timeoutMs ?? defaultTimeoutMs);
+    },
+
+    async shellRequest(action, args, timeoutMs, sessionId) {
+      const key = sessionKey(sessionId);
+      if (entries.size === 0) {
+        return failure('client-unavailable', `${action}:没有客户端连接(先打开 dsh-invest 面板)`);
+      }
+      /*
+       * 落点:该会话的活动页面优先;没有就取第一条**还没自报会话**的连接 ——
+       * 页面壳在 apply 时就连上了,所以它能在页面组件挂载之前把面板摆好。
+       * 已经自报成别的会话的连接不取,否则会把 tab 开进别人的页面。
+       */
+      const entry = sessions.get(key)?.active ?? candidateEntries(key)[0];
+      if (entry === undefined) {
+        return failure(
+          'client-unavailable',
+          `${action}:会话 ${sessionId ?? '(legacy)'} 没有客户端页面连接`,
+        );
+      }
+      return requestEntry(entry, action, args, timeoutMs ?? defaultTimeoutMs);
     },
 
     broadcast(frame) {

@@ -1674,7 +1674,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const runtime = tradingRuntimeFor(root);
     await runtime.recover();
     return runtime;
-  }, { approve: (request, context) => approvalBroker?.(request, context) ?? Promise.resolve('unavailable') }), 'dsh-invest: trading actions');
+  }, {
+    approve: (request, context) => approvalBroker?.(request, context) ?? Promise.resolve('unavailable'),
+    /*
+     * 只回答一件事：那个会话还在不在。用来区分「策略被一个已经消失的会话占着」
+     * （可以问人要不要接管）与「别的会话正开着它」（不要抢）。拿不到服务时返回
+     * undefined，让动作层如实说「无法判断」，而不是替它猜一个。
+     */
+    sessionAlive: (sessionId) => {
+      const service = sessionsService;
+      if (service === undefined) return undefined;
+      try {
+        return service.get(sessionId) !== undefined;
+      } catch (error) {
+        console.warn(`[dsh-invest] 查询会话 ${sessionId} 失败(按无法判断处理):${describeError(error)}`);
+        return undefined;
+      }
+    },
+  }), 'dsh-invest: trading actions');
   /*
    * 自选:数据 + 文件存储由核心拥有。按**路径**缓存 store —— 同一个文件上的内存
    * 文档、队列与 CAS 必须在同一个实例上;不同工作区/全局各一个文件,互不相通。
