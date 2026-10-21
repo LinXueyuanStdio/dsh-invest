@@ -8,6 +8,7 @@
  */
 
 import {
+  ENSURE_UI_ACTION,
   failure,
   isActionErrorCode,
   type ActionResult,
@@ -49,6 +50,12 @@ export interface ClientFace {
   binding?(sessionId?: string): ClientBinding | undefined;
   /** 发一条命令给该会话的活动页面并等回复。 */
   request(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
+  /**
+   * 发给该会话**页面壳**的一条请求:不要求页面已就绪。
+   *
+   * 旧页面半没有这个面 —— 那时 `ensurePage` 退回 `navigate` + `waitReady`。
+   */
+  shellRequest?(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
   /** 让该会话的客户端导航到某个路径;宿主不等待响应,ready 由 `waitReady` 轮询。 */
   navigate(path: string, sessionId?: string): void;
   /** 等该会话的页面停在某个路径;超时返回 false,由调用方翻译成 `ui-not-ready`。 */
@@ -100,7 +107,26 @@ export interface Broker {
    * @returns 成功(含 no-op)或 `unknown-path`。
    */
   openPath(path: string, context?: ActionRunContext): ActionResult;
+  /**
+   * 发现调用的起手式:**把面板摆到位**,再让人去读清单。
+   *
+   * 分两步,少一步都会在真实页面里失败:
+   *  1. 请**页面壳**展开右侧栏,并打开目标 tab 或切到已经打开的那个 —— 这一请求
+   *     不要求页面 ready,因为「面板还没开」正是它要处理的状态;
+   *  2. 等那个路径的页面真的 ready —— 只有 ready 之后客户端动作才会出现在清单里。
+   *
+   * 等不到不是失败:发现调用必须照常返回清单,只把「为什么没开」写成一句提醒。
+   * @param path - 目标路径;省略 = 「让面板可见就行」(由页面壳选它已有的 tab)。
+   * @param context - 调用方会话;给出时只动该会话的页面。
+   * @returns 开了就是 `opened: true`(带壳报告的实际路径),否则带一句原因。
+   */
+  ensurePage(path: string | undefined, context?: ActionRunContext): Promise<EnsurePageOutcome>;
 }
+
+/** 一次「把面板摆到位」的结果。 */
+export type EnsurePageOutcome =
+  | { readonly opened: true; readonly path?: string }
+  | { readonly opened: false; readonly reason: string };
 
 /** 代理的依赖。 */
 export interface BrokerDeps {
@@ -112,6 +138,18 @@ export interface BrokerDeps {
   readonly client?: ClientFace;
   /** 已注册引擎。 */
   readonly engines?: () => readonly EngineInfo[];
+  /**
+   * 发现调用里等页面就绪的上限（毫秒）。省略时用 {@link OPEN_NOTICE_MS}。
+   *
+   * 留成注入项只为了测试不必真的等几秒；产品里没有理由改它。
+   */
+  readonly openNoticeMs?: number;
+  /**
+   * 等页面壳回答 `ui.ensure` 的上限（毫秒）。省略时用 {@link SHELL_ENSURE_TIMEOUT_MS}。
+   *
+   * 同上：只为测试而存在。
+   */
+  readonly ensureTimeoutMs?: number;
 }
 
 /**
@@ -121,6 +159,28 @@ export interface BrokerDeps {
  */
 export function createBroker(deps: BrokerDeps): Broker {
   const client = deps.client;
+  const openNoticeMs = deps.openNoticeMs ?? OPEN_NOTICE_MS;
+  const ensureTimeoutMs = deps.ensureTimeoutMs ?? SHELL_ENSURE_TIMEOUT_MS;
+
+  /** 把导航请求送出去;送出去就算完成(是否真的打开由 `openPage` 回答)。 */
+  const openPath = (path: string, context?: ActionRunContext): ActionResult => {
+    if (client === undefined) {
+      // 发现调用(列清单)在没有页面时也必须工作:这里不是失败,只是没有可执行体。
+      return { ok: true, result: null };
+    }
+    const sessionId = context?.sessionId;
+    try {
+      if (!client.connected(sessionId)) return { ok: true, result: null };
+      const missing = missingPath(client, path, sessionId);
+      if (missing !== undefined) return failure('unknown-path', missing);
+      if (sessionId === undefined) client.navigate(path);
+      else client.navigate(path, sessionId);
+      return { ok: true, result: null };
+    } catch (error) {
+      // 客户端面自己坏了也要有返回值:openPath 的调用方是 invoke,它不该 catch。
+      return clientFaceFailure(`openPath(${path})`, error);
+    }
+  };
 
   return {
     manifest(context) {
@@ -196,22 +256,92 @@ export function createBroker(deps: BrokerDeps): Broker {
       return runClient(action as InvestActionInfo, value, client, sessionId);
     },
 
-    openPath(path, context) {
-      if (client === undefined) {
-        // 发现调用(列清单)在没有页面时也必须工作:这里不是失败,只是没有可执行体。
-        return { ok: true, result: null };
-      }
+    openPath,
+
+    async ensurePage(path, context) {
       const sessionId = context?.sessionId;
       try {
-        if (!client.connected(sessionId)) return { ok: true, result: null };
-        const missing = missingPath(client, path, sessionId);
-        if (missing !== undefined) return failure('unknown-path', missing);
-        if (sessionId === undefined) client.navigate(path);
-        else client.navigate(path, sessionId);
-        return { ok: true, result: null };
+        if (client === undefined) return { opened: false, reason: '没有客户端连接(只装了宿主半)' };
+        if (!client.connected(sessionId)) {
+          return { opened: false, reason: '该会话没有页面连着(面板没开或页面已关)' };
+        }
+
+        /*
+         * 1) 请**页面壳**把面板摆出来。它不要求页面 ready —— 侧栏展开、tab 打开/
+         *    切换都发生在页面组件挂载之前,这正是 `navigate` 做不到的那一步。
+         */
+        let target = path;
+        if (client.shellRequest !== undefined) {
+          const reply = await client.shellRequest(
+            ENSURE_UI_ACTION,
+            path === undefined ? {} : { path },
+            ensureTimeoutMs,
+            sessionId,
+          );
+          if (!reply.ok) {
+            /*
+             * 旧页面半不认这个保留名(`action-unknown`),或者页面还没就绪时它
+             * 先回 `ui-not-ready` —— 两种都是「老路子还有机会」的信号。有目标
+             * 路径时退回 navigate:在老客户端里它正是「展开侧栏 + 开/切 tab」那一步。
+             *
+             * 其他失败是壳给的确定答案(没有 sidebarRight、路径不存在……),
+             * 再导航一次只会把同一件事再失败一遍。
+             */
+            const legacy = reply.code === 'action-unknown'
+              || reply.code === 'ui-not-ready'
+              || reply.code === 'timeout';
+            if (!legacy || path === undefined) {
+              return { opened: false, reason: reply.message };
+            }
+            const navigated = openPath(path, context);
+            if (!navigated.ok) return { opened: false, reason: reply.message };
+            target = path;
+          } else {
+            const reported = fieldText(reply.result, 'path');
+            if (reported !== undefined) target = reported;
+            /*
+             * 固定页面的 tab(交易工作区)不参与壳的路径路由,也就永远不会 ready。
+             * 它说「不用等」时,「面板开了」就是这次调用的全部答案。
+             */
+            if (fieldFlag(reply.result, 'readyExpected') === false) {
+              return { opened: true, ...(target === undefined ? {} : { path: target }) };
+            }
+          }
+        } else {
+          /*
+           * 旧页面半只认 navigate。没有目标路径时它不知道要开哪个 tab,只能如实说
+           * 做不到;有路径时退回老路:导航 + 等 ready。
+           */
+          if (path === undefined) {
+            const ready = client.readyPath(sessionId);
+            return ready === undefined
+              ? { opened: false, reason: '页面半是旧版本,不支持自动打开面板,请让用户手动打开右侧栏' }
+              : { opened: true, path: ready };
+          }
+          const navigated = openPath(path, context);
+          if (!navigated.ok) return { opened: false, reason: navigated.message };
+        }
+
+        // 2) 目标页面就绪了吗?只有 ready 之后客户端动作才会出现在清单里。
+        if (target === undefined) {
+          const ready = client.readyPath(sessionId);
+          return ready === undefined
+            ? { opened: false, reason: '面板已展开,但没有就绪的页面' }
+            : { opened: true, path: ready };
+        }
+        if (client.readyPath(sessionId) === target) return { opened: true, path: target };
+        const ready = sessionId === undefined
+          ? await client.waitReady(target, openNoticeMs)
+          : await client.waitReady(target, openNoticeMs, sessionId);
+        if (ready) return { opened: true, path: target };
+        return {
+          opened: false,
+          reason: `已请求打开 ${target},但 ${openNoticeMs / 1000}s 内页面没有就绪`,
+        };
       } catch (error) {
-        // 客户端面自己坏了也要有返回值:openPath 的调用方是 invoke,它不该 catch。
-        return clientFaceFailure(`openPath(${path})`, error);
+        // 等不到就绪已经够糟了,再抛一次只会把「发现」也带崩。
+        const message = error instanceof Error ? error.message : String(error);
+        return { opened: false, reason: `等待页面就绪时出错(${message})` };
       }
     },
   };
@@ -221,6 +351,23 @@ export function createBroker(deps: BrokerDeps): Broker {
 const DEFAULT_CLIENT_TIMEOUT_MS = 20_000;
 /** 请客户端开窗并等 ready 的上限(设计 §7:1 000 ms × 10)。 */
 const OPEN_TIMEOUT_MS = 10_000;
+/**
+ * 发现调用里愿意为「面板开没开」等的时间。
+ *
+ * 不能取 1.5 秒这个量级:冷启动那一次要做的事是「挂载右侧栏 → 挂载 tab 正文 →
+ * 图表页加载 Vela」,几秒很正常。等太短会把「正在开」误报成「没开」,agent 于是
+ * 转告用户「请手动点开」—— 而它其实下一秒就好了。
+ *
+ * 仍然短于 `OPEN_TIMEOUT_MS`:发现调用欠的只是一份清单,动作调用还欠一个结果。
+ */
+const OPEN_NOTICE_MS = 5_000;
+/**
+ * 发现调用等页面壳回话的上限。
+ *
+ * 页面壳自己最多等 1.5 秒的 `sidebarRight` 注入,这里留一倍余量;壳级请求只是
+ * 一次本地往返,真正的等待在随后的 ready 轮询里。
+ */
+const SHELL_ENSURE_TIMEOUT_MS = 4_000;
 
 /**
  * 目标路径是否「确定不存在」。
@@ -240,6 +387,32 @@ function missingPath(client: ClientFace, path: string, sessionId?: string): stri
   if (known.includes(path)) return undefined;
   if (known.length === 0 && client.readyPath(sessionId) === undefined) return undefined;
   return `客户端没有路径 ${path}(可用:${known.length === 0 ? '无' : known.join(', ')})`;
+}
+
+/**
+ * 读壳回来的某个字符串字段。
+ *
+ * 壳的回复跨了一条 socket,不能信它的形状:类型不对或空串一律当「没报告」。
+ * @param value - 壳回来的 `result`。
+ * @param key - 字段名。
+ * @returns 可用的字符串;没有时 undefined。
+ */
+function fieldText(value: unknown, key: string): string | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const field = (value as Record<string, unknown>)[key];
+  return typeof field === 'string' && field !== '' ? field : undefined;
+}
+
+/**
+ * 读壳回来的某个布尔字段。
+ * @param value - 壳回来的 `result`。
+ * @param key - 字段名。
+ * @returns 布尔值;缺席或类型不符时 undefined。
+ */
+function fieldFlag(value: unknown, key: string): boolean | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const field = (value as Record<string, unknown>)[key];
+  return typeof field === 'boolean' ? field : undefined;
 }
 
 /**

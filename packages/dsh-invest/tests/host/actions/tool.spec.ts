@@ -416,6 +416,7 @@ describe('render', () => {
     timeout: '未知',
     'engine-missing': '引擎',
     'script-error': '脚本',
+    'strategy-in-use': '另一个会话',
     'stale-revision': '版本',
     superseded: '接管',
     'not-implemented': '尚未实现',

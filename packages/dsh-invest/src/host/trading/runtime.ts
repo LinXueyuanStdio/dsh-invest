@@ -166,7 +166,7 @@ export interface TradingRuntime {
    * 不启动、不建订单门、不派单;只写 checkpoint/result.json 与 journal 目录。
    */
   createBacktestRun(input: CreateBacktestRunInput): Promise<BacktestRunCreated>;
-  startRun(runId: string, approval?: ApprovalOutcome, fallbackRiskRuleId?: string): Promise<TradingRun>;
+  startRun(runId: string, approval?: ApprovalOutcome, fallbackRiskRuleId?: string, operator?: string): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
   stopRun(runId: string): Promise<TradingRun>;
   status(runId: string): TradingRun;
@@ -364,6 +364,26 @@ function portfolioFillOf(raw: unknown): PortfolioFill | undefined {
   if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return undefined;
   const fee = typeof fill['feeNotional'] === 'number' && Number.isFinite(fill['feeNotional']) ? fill['feeNotional'] : 0;
   return { instrumentId, side, qty, price, fee };
+}
+
+/**
+ * 策略被另一个会话挂着。
+ *
+ * 为什么不抛裸 `Error('strategy-in-use')`:代理只保留**封闭集合里的码**,裸错误会被
+ * 折成 `script-error` —— agent 读到的就成了「运行时炸了,按消息里的位置修」,而事实
+ * 是「这条策略属于别的会话,要么回到那个会话,要么先问人能不能接管」。消息文本本身
+ * 不写指引(那是动作层的事,它知道会话还活不活);这里只带事实:谁占着。
+ */
+export class StrategyInUseError extends Error {
+  readonly code = 'strategy-in-use';
+
+  /**
+   * @param attachedSessionId - 现在挂着这条策略的会话。
+   */
+  constructor(readonly attachedSessionId: string) {
+    super(`strategy-in-use: attached to session ${attachedSessionId}`);
+    this.name = 'StrategyInUseError';
+  }
 }
 
 /**
@@ -1180,7 +1200,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return { run, result };
     },
 
-    async startRun(runId, approval, fallbackRiskRuleId) {
+    async startRun(runId, approval, fallbackRiskRuleId, operator) {
       const run = runOrThrow(runId);
       if (run.status !== 'created' && run.status !== 'paused' && run.status !== 'interrupted') {
         throw new Error('run-not-startable');
@@ -1221,7 +1241,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (fallback !== undefined) {
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.risk-rule-fallback', runId: run.id, from: run.riskRuleId, to: fallback, at: now() })}\n`);
       }
-      const next = replace(run, 'running', { startedAt: run.startedAt ?? now(), ...(fallback === undefined ? {} : { riskRuleId: fallback }) });
+      /*
+       * 谁发起 resume/start,谁就是操作者:进程重启后原来的会话 id 不再存在,
+       * 不重新绑定的话这条 Run 会永远停在「只有那个已消失的会话能操作」。
+       */
+      const next = replace(run, 'running', {
+        startedAt: run.startedAt ?? now(),
+        ...(fallback === undefined ? {} : { riskRuleId: fallback }),
+        ...(operator === undefined || operator === '' ? {} : { sessionId: operator }),
+      });
       runs.set(next.id, next);
       await save(next);
       const journal = journalOf(next);
@@ -1247,10 +1275,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async stopRun(runId) {
       const run = runOrThrow(runId);
       /*
-       * `created` 也接受:一条建出来但没启动成功的 Run 会一直占着账户(createRun 的
-       * run-active 检查按「未 stopped」判),不给它停止入口就等于把账户锁死。
+       * `created` 与 `interrupted` 也接受:两条都会一直占着账户(createRun 的 run-active
+       * 检查按「未 stopped」判),不给它们停止入口就等于把账户锁死。`interrupted` 是宿主
+       * 重启后留下的状态,设计上就有「先对账,再 resume;或 stop」两条出口。
        */
-      if (run.status !== 'running' && run.status !== 'paused' && run.status !== 'created') throw new Error('run-not-running');
+      if (run.status !== 'running' && run.status !== 'paused' && run.status !== 'created' && run.status !== 'interrupted') throw new Error('run-not-running');
       const next = replace(run, 'stopped', { stoppedAt: now() });
       runs.set(next.id, next);
       gates.delete(next.id);
@@ -1496,7 +1525,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const current = snapshot.items.find((item) => item.id === strategyId);
       if (current === undefined) throw new Error('strategy-not-found');
       if (current.attachedSessionId !== undefined && current.attachedSessionId !== sessionId) {
-        throw new Error('strategy-in-use');
+        throw new StrategyInUseError(current.attachedSessionId);
       }
       const parsed = parseStrategy({ ...current, attachedSessionId: sessionId });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
@@ -1714,9 +1743,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         } catch {
           throw new Error('run-corrupt');
         }
-        const normalized = typeof raw === 'object' && raw !== null
-          ? { ...(raw as Record<string, unknown>), id: (raw as { runId?: unknown }).runId ?? (raw as { id?: unknown }).id }
-          : raw;
+        /*
+         * 策略拆分之前写下的 Run 没有 strategyId:目录名里还有 slug,策略也还在的话
+         * 就按 slug 补回去。策略已经删掉的孤儿目录则**跳过**——一条无主数据不该让
+         * 整个工作区的交易面起不来(而且它的 Run 也没有可挂靠的策略)。
+         */
+        const rawRecord = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : undefined;
+        // 非对象是坏数据:交给 parseRun 报 run-corrupt,不按「孤儿」跳过。
+        if (rawRecord !== undefined) {
+          const declared = rawRecord['strategyId'];
+          const strategyOfSlug = (await strategies.read()).items.find((item) => item.slug === entry.strategySlug);
+          const strategyId = typeof declared === 'string' && declared !== '' ? declared : strategyOfSlug?.id;
+          if (strategyId === undefined) {
+            console.warn(`[dsh-invest] 跳过没有策略的 Run:${dir}`);
+            continue;
+          }
+          raw = { ...rawRecord, strategyId, id: rawRecord['runId'] ?? rawRecord['id'] };
+        }
+        const normalized = raw;
         const parsed = parseRun(normalized);
         if (!parsed.ok) throw new Error(`run-corrupt: ${parsed.message}`);
         let run = parsed.value;
@@ -1724,7 +1768,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         if (run.killSwitch === true) killSwitches.add(run.id);
         const journal = journalOf(run);
         if (run.status === 'running') {
-          run = { ...run, status: 'interrupted' };
+          // 操作者会话属于进程生命周期:重启后它已经不在了,留着只会把 Run 锁死。
+          run = { ...run, status: 'interrupted', sessionId: '' };
           const lastSeq = (raw as { lastSeq?: Record<string, number> }).lastSeq ?? {};
           await journal.replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
         }

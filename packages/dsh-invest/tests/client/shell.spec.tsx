@@ -24,7 +24,7 @@ import {
 import { apply } from '../../src/client/index.ts';
 import type { FetchResponseLike, FetchLike } from '../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
-import type { InvestAction, InvestActionInfo } from '../../src/shared/actions.ts';
+import { ENSURE_UI_ACTION, type InvestAction, type InvestActionInfo } from '../../src/shared/actions.ts';
 import type { InvestEngine } from '../../src/shared/engines.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -110,7 +110,7 @@ async function ticks(): Promise<void> {
 /** 挂 shell(默认注入假 socket)。 */
 function mountTestShell(
   ctx: TestCtx = new TestCtx(),
-  options: { epoch?: number; fetchImpl?: FetchLike; url?: string; timeoutMs?: number } = {},
+  options: { epoch?: number; fetchImpl?: FetchLike; url?: string; timeoutMs?: number; sidebarWaitMs?: number } = {},
 ): Shell {
   return mountShell(ctx, { WebSocketImpl: FakeSocket, ...options });
 }
@@ -580,6 +580,27 @@ describe('导航', () => {
     view.unmount();
   });
 
+  /*
+   * 旧宿主只有 `navigate`(没有 `ui.ensure`),而它对 strategy 的导航曾经把投资 tab
+   * 自己画成交易工作区 —— 之后既看不到图表,也没有「回到图表」的入口。这条钉住
+   * 「导航到 strategy = 开它自己的 tab」,与 `ui.ensure` 那条同义。
+   */
+  test('navigate(strategy):开它自己的 tab,不把投资 tab 画成策略页', async () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    const view = renderTab();
+
+    shell.router.register('strategy', () => createElement('div', null, 'strategy'));
+    await flush(() => { shell.navigate('strategy'); });
+
+    expect(opened).toEqual([STRATEGY_TAB_ID]);
+    // 关键:投资 tab 的路径还停在 chart —— 否则它就变成策略页了。
+    expect(shell.getSnapshot().path).toBe('chart');
+    view.unmount();
+  });
+
   test('openTab(kind) 只开 tab,不切本页路径(交易工作区的入口)', () => {
     const ctx = new TestCtx();
     const shell = mountTestShell(ctx);
@@ -715,6 +736,165 @@ describe('导航', () => {
     ctx.provide('sidebarRight', {});
     expect(() => shell.navigate('chart')).not.toThrow();
     expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe('ui.ensure(把面板摆到位)', () => {
+  /** 送一条壳级请求并等回包。 */
+  async function ensureOn(socket: FakeSocket, args: unknown, id = 'e0'): Promise<Record<string, unknown>> {
+    socket.deliver({ ch: 'req', id, action: ENSURE_UI_ACTION, args });
+    await ticks();
+    return socket.frames().at(-1) as Record<string, unknown>;
+  }
+
+  test('页面还没 ready 也处理:展开右侧栏并打开投资 tab', async () => {
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      isExpanded: () => false,
+      active: () => undefined,
+    });
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, {});
+    expect(opened).toEqual([TAB_ID]);
+    expect(reply).toMatchObject({
+      ch: 'res',
+      id: 'e0',
+      ok: true,
+      result: { path: 'chart', kind: TAB_ID, readyExpected: true },
+    });
+    // 壳自己还没有 ready:这正是它能被调用的理由。
+    expect(shell.getSnapshot().ready).toBe(false);
+    shell.dispose();
+  });
+
+  test('strategy 打开它自己的 tab,不把投资 tab 画成策略页', async () => {
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      isExpanded: () => false,
+      active: () => undefined,
+    });
+    const shell = mountTestShell(ctx);
+    // 真实入口(index.ts)会登记 strategy 路径;这里手工补上,才能测到 tab 映射。
+    shell.setPage('strategy', () => createElement('div', null, 'strategy'));
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, { path: 'strategy' });
+    expect(opened).toEqual([STRATEGY_TAB_ID]);
+    // 路径不动:交易工作区有它自己的 tab,切路径会让图表 tab 没有回程。
+    expect(shell.getSnapshot().path).toBe('chart');
+    expect(reply).toMatchObject({
+      ok: true,
+      result: { path: 'strategy', kind: STRATEGY_TAB_ID, readyExpected: false },
+    });
+    shell.dispose();
+  });
+
+  test('已经展开且停在本插件的 tab 上:不抢焦点', async () => {
+    const ctx = new TestCtx();
+    const openTab = vi.fn();
+    ctx.provide('sidebarRight', {
+      openTab,
+      isExpanded: () => true,
+      active: () => ({ kind: TAB_ID }),
+    });
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, {});
+    expect(openTab).not.toHaveBeenCalled();
+    expect(reply).toMatchObject({ ok: true, result: { path: 'chart', kind: TAB_ID } });
+    shell.dispose();
+  });
+
+  test('没有 sidebarRight 服务:回 not-implemented(不是超时,也不假装成功)', async () => {
+    const shell = mountTestShell(undefined, { sidebarWaitMs: 1 });
+    const socket = lastSocket();
+    socket.open();
+    socket.deliver({ ch: 'req', id: 'e1', action: ENSURE_UI_ACTION, args: {} });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await ticks();
+    // not-implemented = 这个部署里做不到,宿主不该退回 navigate 再等一次。
+    expect(socket.frames().at(-1)).toMatchObject({ ch: 'res', id: 'e1', ok: false, code: 'not-implemented' });
+    shell.dispose();
+  });
+
+  test('sidebarRight 晚到:请求等它一次,到了就把 tab 打开', async () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    socket.open();
+    socket.deliver({ ch: 'req', id: 'e2', action: ENSURE_UI_ACTION, args: {} });
+    await ticks();
+    // 服务还没到,请求在等(不该已经回包)。
+    expect(socket.frames()).toEqual([]);
+
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => { opened.push(kind); } });
+    await ticks();
+    expect(opened).toEqual([TAB_ID]);
+    expect(socket.frames().at(-1)).toMatchObject({ ch: 'res', id: 'e2', ok: true });
+    shell.dispose();
+  });
+
+  test('不指定路径时,交易工作区已在前台就留在那儿(它也是本插件的 tab)', async () => {
+    const ctx = new TestCtx();
+    const openTab = vi.fn();
+    ctx.provide('sidebarRight', {
+      openTab,
+      isExpanded: () => true,
+      active: () => ({ kind: STRATEGY_TAB_ID }),
+    });
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, {});
+    expect(openTab).not.toHaveBeenCalled();
+    expect(reply).toMatchObject({
+      ok: true,
+      result: { path: 'strategy', kind: STRATEGY_TAB_ID, readyExpected: false },
+    });
+    shell.dispose();
+  });
+
+  test('显式要 strategy 且它已经在前台:不抢焦点', async () => {
+    const ctx = new TestCtx();
+    const openTab = vi.fn();
+    ctx.provide('sidebarRight', {
+      openTab,
+      isExpanded: () => true,
+      active: () => ({ kind: STRATEGY_TAB_ID }),
+    });
+    const shell = mountTestShell(ctx);
+    shell.setPage('strategy', () => createElement('div', null, 'strategy'));
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, { path: 'strategy' });
+    expect(openTab).not.toHaveBeenCalled();
+    expect(reply).toMatchObject({ ok: true, result: { path: 'strategy', readyExpected: false } });
+    shell.dispose();
+  });
+
+  test('未登记的路径回 unknown-path', async () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    socket.open();
+    ctx.provide('sidebarRight', { openTab: () => {} });
+
+    const reply = await ensureOn(socket, { path: 'nope' });
+    expect(reply).toMatchObject({ ok: false, code: 'unknown-path' });
+    shell.dispose();
   });
 });
 

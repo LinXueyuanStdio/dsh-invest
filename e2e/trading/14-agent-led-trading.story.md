@@ -75,20 +75,32 @@ DSH_E2E_PATH=e2e/trading/14-agent-led-trading.spec.ts pnpm run e2e:run
 |---|---|
 | 用户 | 「我要你帮我进行交易，标的 BTC/USDT，先用模拟盘。」 |
 | agent | `invest_action {"name":"list_actions","args":{"auto_open_path":"strategy"}}`（playbook 的起手式；`chart` 也能打开同一面板的图表页） |
-| 期望返回 | `{client:{connected:true, paths:['chart','strategy']}, actions:[…上面那份清单…], engines:[…]}`。`client.path` 可能还是老值或缺席 —— 清单是导航**之前**的快照，见下 |
+| 期望返回 | `{client:{connected:true, paths:['chart','strategy'], path:'strategy'}, actions:[…上面那份清单…], engines:[…]}`。清单在导航**之后**取，所以 `path` 是页面自报的当前路径；**面板没开起来时多一个 `reminder`**，调用仍然是 `完成(...)`（见 R1b） |
 | 界面 | 右侧栏被打开并停在「投资策略」工作区（`.dsh-invest-strategy-list`，旧平铺页则是 `.dsh-invest-trade-root`）；用 `chart` 导航时断言 `.dsh-invest-chart-root` |
 | 证据 | `us14-1-open.png` |
 
 为什么这一轮能成立：页面级外壳建在 `apply` 里而不是 tab 组件里（`client/index.ts:106`），
 所以**侧边栏还没开也有客户端**；宿主导航进来时 `handleNavigate` 调
 `activateTab(TAB_ID)`（`shell.ts:497`、`shell.ts:505`），由 `sidebarRight.openTab` 把这一
-页打开。清单返回的是**导航之前**的快照（`tool.ts:143`），所以 `path` 可能还是旧值，
-要断言界面，不要断言这次返回值里的 `path`。
+页打开。清单在导航**之后**取（`tool.ts` 的 `list_actions` 分支），所以 `path` 是页面
+自报的当前路径，不再是旧值。
 
 宿主的 `openTab` 会先展开侧栏再放页（`dsh-client-ui-sidebar-right` 的
 `openContent` 里第一件事是 `planSetExpanded(state, true)`），所以「自动打开」成立；
 但它只对**该会话已被采纳的侧栏**生效（`openTabIn` 的前置）。断言落在
 「tab 选中 + 图表可见」，不要断言内部状态。
+
+#### R1b 面板没开起来：照样返回清单，只多一句 `reminder`
+
+| | |
+|---|---|
+| 现象 | `client.connected: true` 但 `paths: []`、`path` 缺席 —— socket 在，而这个会话的页面从没报过 ready |
+| 成因 | 侧栏折叠、页面被关掉（关掉会发 `not-ready`）、`openTab` 这个宿主服务没到位，或导航帧被页面的会话绑定过滤掉 |
+| agent 看到 | `完成({"reminder":"右侧栏的 dsh-invest 面板没有停在 strategy(…)。宿主动作照常可用;…","client":{…},"actions":[…]})` |
+| 期望行为 | **发现不能失败**：账户/策略/Run/下单/设置都不依赖页面；只有 `chart.*` 这类客户端动作会回 `ui-not-ready`。`reminder` 排在 `actions` 前面，否则会被渲染层的 4000 字符截断吃掉（`tool.ts` 的 `autoOpenReminder`） |
+
+这一步等 ready 的上限是 `broker.ts` 的 `OPEN_NOTICE_MS`（1.5 s），比动作调用的
+`OPEN_TIMEOUT_MS`（10 s）短一个数量级：动作调用欠一个结果，发现调用只欠一句提醒。
 
 ### R2 先读现状，能读的不问
 
@@ -96,6 +108,7 @@ DSH_E2E_PATH=e2e/trading/14-agent-led-trading.spec.ts pnpm run e2e:run
 |---|---|---|
 | `{"name":"account.list"}` | `{items:[], revision:0}` | 干净工作区 |
 | `{"name":"strategy.list"}` | 同上 | |
+| `{"name":"run.list"}` | `[ … ]`（干净工作区是空数组） | 不知道 Run 就分不清「新开一个」与「恢复已有的」，见 R3 第 0 条 |
 | `{"name":"settings.get"}` / `{"name":"source.list"}` | 数据源与代理的当前值 | 两个都已是动作（`host/actions/settings.ts:72`、`:126`）；agent 不必再问「你配了没有」 |
 
 这一轮不碰界面：图表仍停在默认标的，没有任何空状态对话。
@@ -107,6 +120,8 @@ DSH_E2E_PATH=e2e/trading/14-agent-led-trading.spec.ts pnpm run e2e:run
 
 | # | 问题 | 用户答 | 落到哪个参数 |
 |---|---|---|---|
+| 0 | **新建一条策略，还是接着跑已有的一条？**（`strategy.list` 为空时**不问**，直接新建） | 已有：BTC 动量 | 走 `strategy.attach` / 恢复分支，而不是 `strategy.create` |
+| 0b | 这条策略已经有一个 Run `run_…`（`interrupted`，成交 N 笔）：**新开一个 Run，还是恢复它？** | 恢复 | `run.resume`（谁 resume 谁成为操作者） |
 | 1 | 用哪个数据源看盘、接收 `bar.close`？（Binance / Hyperliquid / 我自己加） | Binance | `source.configure { id, enabled }` |
 | 2 | 交易账户用什么模式？（**paper 默认** / testnet / live） | paper | `account.create.mode`（paper 连 `executorId` 和凭据都不用给） |
 | 3 | 起始资金、单笔上限各多少？ | `balance: 10000`、`maxOrderNotional: 100` | `account.create.balance` / `strategy.create.riskRuleConfig.limits.maxOrderNotional` |
@@ -119,6 +134,11 @@ DSH_E2E_PATH=e2e/trading/14-agent-led-trading.spec.ts pnpm run e2e:run
 {"questions":[{"id":"symbols","header":"标的","question":"允许这台账户交易哪些标的？",
   "options":[{"label":"BTC/USDT"},{"label":"ETH/USDT"},{"label":"我自己填"}]}]}
 ```
+
+第 0 条是**先问的那一条**：后面每个问题（标的、上限、风控）都取决于「新建」还是
+「接着用」。已有策略下若已经有未结束的 Run，**先把事实报出来**（id / 状态 / 成交笔数）
+再问怎么处置 —— 用户记不住自己昨天开过一条 Run。恢复用 `run.resume`，重开才用
+`run.create`；重开一条同名的会把历史成交留在旧 Run 里。
 
 **第 4 条不能省，这是故事里最该被钉住的坑。** `symbolAllowlist` 的缺省值是 `[]`
 （`shared/trading/types.ts` 的 `DEFAULT_RISK_LIMITS`），规则对不在白名单里的标的一律
@@ -205,9 +225,17 @@ testnet/live 的表单去问 —— 那样等于在没确认之前就把真实�
 
 - `run.create` 从账户取执行方式：`accountId` 给了就是 `account.mode`（paper/testnet/live），
   没给才是回测（要 `initialCash`）。
-- **建的时候就把策略挂到调用方会话**（`actions.ts:262` 起）—— agent 不必先
-  `strategy.attach`；策略已被别的会话挂走时它会拒绝（消息是 `strategy-in-use`，
-  动作层目前包成 `script-error`，见 §5），不要抢。
+- **建的时候就把策略挂到调用方会话**（`actions.ts` 的 `run.create` 分支）—— agent
+  不必先 `strategy.attach`。
+- 策略已被别的会话挂走 → **`失败(strategy-in-use)`，消息里带着该怎么做**：那个会话
+  还在不在（`sessionAlive` 查宿主 `ctx.sessions`）、以及「用 `ask_user_question` 问
+  用户要不要把这条策略和它的 Run 绑到当前会话，同意后 `strategy.detach` →
+  `strategy.attach` → `run.resume`」。三种情况分开说：会话已结束 / 还开着（不要抢）/
+  无法判断（如实说，不猜）。**不要新建一条同名策略绕开**：原 Run 的成交与日志都挂在
+  旧策略下。
+- **恢复而不是重开**：`run.resume` 接受 `created` / `paused` / `interrupted`；宿主重启
+  后原本 running 的 Run 会变成 `interrupted` 且操作者被清空，谁 resume 谁成为操作者。
+  `run.create` 只用在「用户选了新开」的那条路上。
 - `run.sessionId` = 调用方会话，这决定了**谁是 operator**。
 - 失败模式：同一个账户上已有未停止的 Run → `run-active`；同名同策略 → `slug-taken`；
   `riskRuleId` 指定的规则没注册 → `risk-rule-missing`（只有人能同意降级）。
@@ -285,6 +313,8 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 | agent 建的三样东西真的落盘 | `$DSH_E2E_WORKSPACE/.dsh-invest/accounts.json`、`strategies.json`、`strategies/<slug>/runs/<run>/` | 界面可能渲染缓存；文件才是权威 |
 | 成交是同一对 intent/fill | `transactions.jsonl` | 界面只显示 digest |
 | 拒绝码 | `trade.history` / `trade.status` 的返回 | agent 可能自己「解释」成成功 |
+| 面板没开时发现仍然成功 | `list_actions` 返回 `ok:true` + `result.reminder`（不是 `失败(...)`） | 一次「侧栏打不开」不该被读成「不能交易」 |
+| 策略被占时说清下一步 | `失败(strategy-in-use)` 的 message 里有 `ask_user_question` 与 `detach`/`resume` | 光有码，模型仍可能去新建一条策略绕开 |
 | 推送的判定 | `ack.delivery/effectiveRoute/reason` + 日志页签 | 「agent 应该被叫醒」是意图，ack 才是事实 |
 | 对话措辞 | **不断言** | 模型可能换问法、合并问题、多问一轮；只断言事前状态 → 事后状态 |
 
@@ -303,7 +333,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 
 | 轮 | 能力 | 状态 | 证据 |
 |---|---|---|---|
-| R1 | 一句话 → 自己开面板 | ✅ | `list_actions` 的 `auto_open_path`（`tool.ts:145`）；路径 `chart` / `strategy`；`skill.ts` §0 就是这条起手式 |
+| R1 | 一句话 → 自己开面板 | ✅ | `list_actions` 无条件走 `broker.ensurePage`（页面壳 `ui.ensure`：展开右侧栏 → 打开/切到 tab → 等 ready）；`auto_open_path` 只用来指定停在哪个 tab（`strategy` = 投资策略 tab）；`skill.ts` §0 就是这条起手式 |
 | R2 | 一次读完现状 | ✅ | `account.list` / `strategy.list` / `settings.get` / `source.list` |
 | R3 | 一步一步问 | ✅（遵守仍靠模型） | playbook §2 已明确：缺配置用 `ask_user_question`、**一次一条**、只问用户才知道的选择；**审批**走同一套 `ctx.userQuestions` 面板，但由订单门发起（见 R8） |
 | R4 | 配数据源 | ✅ | `source.configure` / `settings.get` / `settings.set`（`host/actions/settings.ts`） |
@@ -311,7 +341,10 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 | R6 | 建 paper 账户（默认） | ✅ | `account.create` 只需 `label` + `mode`；`balance` / `credentials` 可选；`account.update/remove/test` |
 | R7 | 建 Run 并启动 | ✅ | `run.create` **自动挂载策略**（`actions.ts:262` 起）；`run.start`；`riskRuleId` 单选 |
 | R8 | paper 下单 | ✅ | `trade.place`；规则配置的 limits 由规则执行；业务拒绝渲染成 `未完成(code)`（`tool.ts:202-208`） |
-| R9 | 数据源 → 叫醒 agent | ⚠️ | 页面取 bar 时把最后一根 close 喂进 `observePrice`（`index.ts:990`）；**没有订阅/重连/补缺循环** |
+| R1b | 面板没开起来 → 清单照常 + `reminder` | ✅ | `broker.ensurePage`（冷启动等 `OPEN_NOTICE_MS` 5 s）+ `tool.ts` 的 `autoOpenReminder`；先建议重试、再说手动打开；`reminder` 排在 `actions` 前，避免被 4000 字符截断 |
+| R3b | 先问「新建还是接着用」，已有 Run 先报事实再问「新开 or 恢复」 | ✅（遵守仍靠模型） | playbook §2（`skill.ts`）+ §7 的恢复分支 |
+| R7b | `strategy-in-use` 给码并带接管指引 | ✅ | `StrategyInUseError`（`runtime.ts`）+ `guideStrategyInUse`（`actions.ts`）；`sessionAlive` 由 `index.ts` 接到 `ctx.sessions` |
+| R9 | 数据源 → 叫醒 agent | ⚠️ | 宿主每 5s 轮询运行中 Run 的「持仓 ∪ 白名单」并喂 `observePrice`（`price-poller.ts`），页面再 5s 重读权益/盈亏；页面取 bar 那条仍在（`index.ts:1042`）。**仍是轮询，不是订阅/重连/补缺** |
 | — | e2e spec | ✅ | [`14-agent-led-trading.spec.ts`](./14-agent-led-trading.spec.ts)：断言「面板开了 + 文件真的落盘」。脚本化模型（`DSH_E2E_SCRIPTED_MODEL=1`）已连跑两次通过（~5s）；真实模型那次被本机凭据拒（AUTH），待在有效凭据上补一遍 |
 
 **还差什么**（按重要性）：
@@ -325,9 +358,9 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 3. **R9 的真实订阅**：现在的生产者是「页面拉 bar 的副作用」，页面关掉就停。数据源推送
    要成为一条独立的循环（订阅 → 重连 → 补缺 → `observe`），否则「关掉浏览器还在盯盘」
    这条产品承诺只兑现了一半。
-4. 小的收尾：`strategy-in-use` 目前以 `script-error` + 消息文本的形式到达 agent
-   （`runtime.ts:1462` 抛的是裸 `Error`），skill 里却按 `strategy-in-use` 这个码写；
-   要么给它一个码，要么改 skill 的措辞。
+4. ~~`strategy-in-use` 以 `script-error` 到达~~：已改成带码的 `失败(strategy-in-use)`，
+   消息里给出「问人 → detach → attach → resume」的指引，并按宿主 `ctx.sessions`
+   区分「死会话 / 还开着 / 无法判断」。playbook 里那句「不要抢」也一起改了。
 
 ## 6. spec 已落地：它的约定
 

@@ -28,12 +28,27 @@ export type ActionErrorCode =
   | 'timeout'
   | 'engine-missing'
   | 'script-error'
+  /*
+   * 策略被另一个会话挂着。它**不是** `script-error`:后者告诉 agent「运行时炸了,
+   * 照消息修参数」,而这里要做的是回去问人「要不要接管」。混成 script-error 的
+   * 后果是 agent 新建一条同名策略绕开,用户原来的 Run 与成交历史就断在那里了。
+   */
+  | 'strategy-in-use'
   | 'stale-revision'
   | 'superseded'
   | 'not-implemented';
 
 /** 参数 schema。刻意不引入 JSON Schema 依赖:第一版只需要形状,由消费方解释。 */
 export type ActionArgsSchema = Record<string, unknown>;
+
+/**
+ * 页面壳的**保留请求名**(不是动作,不进 `list_actions`)。
+ *
+ * 它走同一条 `req`/`res` 通道,但处理者是页面级外壳而不是动作注册表 —— 于是
+ * **页面还没 ready 时也能执行**。「把面板摆出来」正是 ready 之前唯一有意义的事。
+ * 子插件不应注册同名动作:外壳会先截住它。
+ */
+export const ENSURE_UI_ACTION = 'ui.ensure';
 
 /**
  * 一次动作调用的运行上下文。
@@ -110,6 +125,7 @@ const RETRYABLE: Readonly<Record<ActionErrorCode, boolean>> = {
   timeout: false,
   'engine-missing': false,
   'script-error': false,
+  'strategy-in-use': false,
   'stale-revision': false,
   superseded: false,
   'not-implemented': false,

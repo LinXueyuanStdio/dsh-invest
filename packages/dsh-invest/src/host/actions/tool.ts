@@ -104,7 +104,7 @@ export const TOOL_NAME = 'invest_action';
 
 /** 工具描述。写死「先 list_actions」,因为能力只能从清单里发现。 */
 export const TOOL_DESCRIPTION =
-  '调用 dsh-invest 的一个动作。先用 {"name":"list_actions"} 查看动作、参数 schema 与可用路径,再调用具体动作;画布没打开时清单里的 autoOpen 会告诉你要去哪个路径。';
+  '调用 dsh-invest 的一个动作。先用 {"name":"list_actions"} 查看动作、参数 schema 与可用路径 —— 它会自动打开 dsh-invest 面板(可用 auto_open_path 指定停在哪个页面),再调用具体动作。';
 
 /** 每个失败码的一句人话。类型保证封闭集合里一个都不缺。 */
 const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
@@ -116,10 +116,34 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
   timeout: '动作超时,状态未知:可能已经生效,请先读 revision 确认,不要直接重试',
   'engine-missing': '没有注册这个语言的脚本引擎,请安装引擎或换一条路径',
   'script-error': '脚本/动作执行失败,请按消息里的位置修正',
+  'strategy-in-use': '这条策略挂在另一个会话上,先按消息里的指引征得人同意再接管',
   'stale-revision': '要改的文档已经不是最新版本,请重读后在新版本上重做',
   superseded: '当前页面已被另一个标签页接管,请交给人工处理',
   'not-implemented': '这个动作尚未实现,不要重试',
 };
+
+/**
+ * 面板没打开时附在清单后面的那句提醒。
+ *
+ * 只写三件事:哪一步没成、哪些能力仍然可用、下一步该做什么。刻意不提失败码 ——
+ * 这次调用没有失败,写成失败会让 agent 去修一个并不存在的错误。
+ *
+ * 「请用户手动打开」放在**重试之后**:list_actions 自己会去开面板,一次没开成
+ * 多半是页面还在加载;让 agent 立刻把这句话转告用户,会把「正在开」说成「开不了」。
+ * @param target - 请求停在哪个路径;省略 = 「面板可见就行」。
+ * @param reason - 代理给的「为什么没开」。
+ * @returns 一句可读的提醒。
+ */
+function autoOpenReminder(target: string | undefined, reason: string): string {
+  const where = target === undefined
+    ? '右侧栏的 dsh-invest 面板没有打开'
+    : `右侧栏的 dsh-invest 面板没有停在 ${target}`;
+  return `${where}(${reason})。`
+    + '宿主动作(账户/策略/Run/下单/设置/行情读取)照常可用;只有要在页面里跑的动作'
+    + '(chart.* 这类客户端动作)会回 ui-not-ready。'
+    + '请先重试一次 list_actions(可带同一个 auto_open_path);连续失败再请用户手动打开'
+    + '右侧栏的 dsh-invest tab。不要据此判断「这台机器不能交易」。';
+}
 
 /**
  * 把一次工具调用交给代理。
@@ -145,14 +169,32 @@ export async function invoke(
     return failure('bad-args', '动作参数 args 必须是对象');
   }
   if (input.name === 'list_actions') {
-    // 起手式:发现清单的同时可以请客户端打开某个页面。导航失败不该让发现失败,
-    // 所以 `openPath` 的结果不参与返回值 —— 清单本身就是这次调用的答案。
-    // 注意清单返回的是**导航之前**的状态(`manifest.client.path` 不会同步变化):
-    // 导航是异步的,页面会在之后用 ready 回报。
-    // 清单与导航都只在**调用方会话**里找页面:别的会话的路径/动作不进这份答案。
+    /*
+     * 起手式:先把面板摆到位,再回答清单。
+     *
+     * 这不是「顺手打开一个页面」:面板没开时客户端动作**根本不在清单里**
+     * (清单来自页面 ready 的 self-report),agent 会据此以为这台机器没有图表能力。
+     *
+     * 打开**失败**也不能让发现失败 —— 侧栏开不出来时账户/策略/Run/下单全都照常,
+     * 而一次失败会把 agent 逼到「交易做不了」的错误结论上。所以把失败写成
+     * `reminder`:清单还是那份清单,只是多了一句「面板没开」。
+     * 打开成功时不写 `reminder` —— 没有提醒本身就是「一切正常」。
+     */
     const autoOpenPath = args?.auto_open_path;
-    if (typeof autoOpenPath === 'string') broker.openPath(autoOpenPath, context);
-    return { ok: true, result: broker.manifest(context) };
+    const target = typeof autoOpenPath === 'string' ? autoOpenPath : undefined;
+    const ensured = await broker.ensurePage(target, context);
+    // 清单在**摆好之后**取:页面刚 ready 时它就是新页面的自报,agent 不必再猜。
+    const manifest = broker.manifest(context);
+    if (ensured.opened) return { ok: true, result: manifest };
+    /*
+     * `reminder` 必须排在 `actions` **前面**:渲染层按 4000 字符截断,而一份完整
+     * 清单放不下。写在最后等于写进被截掉的那一半 —— agent 只会看到清单、看不到
+     * 「面板没开」。
+     */
+    return {
+      ok: true,
+      result: { reminder: autoOpenReminder(target, ensured.reason), ...manifest },
+    };
   }
   return broker.dispatch(input.name, args ?? {}, context ?? {});
 }
@@ -334,11 +376,11 @@ export function registerInvestActionTool(
         name: { type: 'string', description: '动作名,例如 chart.run_script' },
         args: {
           type: 'object',
-          description: '动作参数,缺省为空对象;list_actions 可带 auto_open_path 请求打开某个页面',
+          description: '动作参数,缺省为空对象;list_actions 可带 auto_open_path 指定面板停在哪个页面',
           properties: {
             auto_open_path: {
               type: 'string',
-              description: '仅 list_actions:导航到该路径(发现调用,不执行任何动作)',
+              description: '仅 list_actions:把面板停在哪个页面(strategy = 投资策略 tab);缺省 = 打开面板即可',
             },
           },
         },

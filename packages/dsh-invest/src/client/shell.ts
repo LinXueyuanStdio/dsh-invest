@@ -37,6 +37,7 @@
  */
 
 import {
+  ENSURE_UI_ACTION,
   failure,
   isActionErrorCode,
   type ActionResult,
@@ -56,7 +57,7 @@ import {
   type ClientChannel,
   type WebSocketLike,
 } from './channel/client.ts';
-import { TAB_ID } from './constants.ts';
+import { STRATEGY_TAB_ID, TAB_ID } from './constants.ts';
 import { createRouter, type PageComponent, type Router } from './router.ts';
 import { asRecord } from './services.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
@@ -109,6 +110,22 @@ export interface ShellBinding {
   readonly sessionId?: string;
   /** 该会话的工作区(`session.header.cwd`)。 */
   readonly workspace?: string;
+}
+
+/**
+ * 右侧栏服务面。
+ *
+ * 只声明本文件用到的成员,而且每个都**可选**(`openTab` 除外):宿主的
+ * `ISidebarRight` 会演进,缺 `isExpanded`/`active` 时退回「总是打开一次」,
+ * 而不是让整条打开流程失败。
+ */
+interface SidebarRightFace {
+  /** 展开右侧栏,并把该 kind 的 tab 打开或切过去。 */
+  openTab(kind: string): void;
+  /** 右侧栏当前是否展开。 */
+  isExpanded?(): boolean;
+  /** 当前活动 tab;没有 on-screen surface 时 undefined。 */
+  active?(): { kind?: unknown } | undefined;
 }
 
 /** 页面级外壳。 */
@@ -194,6 +211,14 @@ export type FetchLike = (input: string, init?: FetchInitLike) => Promise<FetchRe
  */
 const DEFAULT_DOCUMENT_TIMEOUT_MS = 10_000;
 
+/**
+ * `ui.ensure` 愿意等 `sidebarRight` 注入的时间。
+ *
+ * 它只覆盖「服务比页面壳晚一步到」这种毫秒级时序;服务永远不来的部署(精简外壳)
+ * 不该把一次发现调用拖成超时,所以上限取 1.5 秒。
+ */
+const SIDEBAR_WAIT_MS = 1_500;
+
 /** `mountShell` 的可选依赖。 */
 export interface MountShellOptions {
   /** 覆盖通道端点;缺省由 `location` 推出。 */
@@ -206,6 +231,12 @@ export interface MountShellOptions {
   timeoutMs?: number;
   /** 固定 epoch(测试/接管用例)。 */
   epoch?: number;
+  /**
+   * `ui.ensure` 等 `sidebarRight` 注入的上限(毫秒)。省略时用 {@link SIDEBAR_WAIT_MS}。
+   *
+   * 留成注入项只为了测试不必真的等 1.5 秒;产品里没有理由改它。
+   */
+  sidebarWaitMs?: number;
 }
 
 /** 当前页面的壳;`undefined` 表示本页没有挂载(InvestTab 回退静态页)。 */
@@ -354,6 +385,12 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   const warn = (message: string): void => {
     console.warn(`[dsh-invest] ${message}`);
   };
+  /*
+   * 在建连接**之前**定下来:`ui.ensure` 可能在挂载完成后立刻到达,而它要用这个值。
+   * 放到下面和 timeoutMs 一起声明也「多半能跑」—— 靠的只是一条消息不会在同一个
+   * 同步块里被投递,不值得赌。
+   */
+  const sidebarWaitMs = options.sidebarWaitMs ?? SIDEBAR_WAIT_MS;
   // 先撤旧壳再提供新服务:真实 cordis 的 provide 对同名服务会抛,
   // 旧壳晚撤一步就会让「重新挂载」变成一次 provide 失败。
   currentShell?.dispose();
@@ -388,6 +425,11 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
 
   /** 执行一条宿主下发的动作(绝不抛;失败是返回值)。 */
   async function handleRequest(id: string, name: string, args: unknown): Promise<ActionResult> {
+    /*
+     * 壳级请求先于 ready 门:`ui.ensure` 要处理的恰恰是「页面还没挂载」。
+     * 普通动作仍然要求 ready —— 它们的执行体就在那个还没挂载的页面里。
+     */
+    if (name === ENSURE_UI_ACTION) return ensureUi(args);
     const state = snapshot;
     if (!state.ready) return failure('ui-not-ready', `${name}:页面还没就绪(动作不排队)`);
     const action = actions.get(name);
@@ -412,35 +454,73 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * sidebarRight 只注入一次。
    *
    * 每次 navigate 都 `ctx.inject` 会为新请求各建一条等待 fiber —— 反复导航的页面
-   * 会留下一串回调,服务一旦晚到就开好几次 tab。所以这里只登记一条,把 `openTab`
+   * 会留下一串回调,服务一旦晚到就开好几次 tab。所以这里只登记一条,把服务面
    * 存进闭包;服务没到时把「要开哪个 tab」记成一个待办,注入回调到达时补一次。
    *
    * 待办只记**最后一个** kind:它是一条"请把用户带到某个页面"的意图,连点两次
    * 不需要把两个 tab 都打开 —— 后一个才是用户最后要看的。
    */
-  let sidebarOpenTab: ((kind: string) => void) | undefined;
+  let sidebarFace: SidebarRightFace | undefined;
   let detachSidebarRight: (() => void) | undefined;
   let pendingOpenKind: string | undefined;
+  /**
+   * 正在等 `sidebarRight` 的壳级请求(见 {@link sidebarFaceOrWait})。
+   *
+   * 服务可能比 `ui.ensure` 晚到;「等不到」与「没有」对宿主必须是两个答案 ——
+   * 前者该说 `ui-not-ready`,后者才该让用户去手动打开。
+   */
+  const sidebarWaiters = new Set<(face: SidebarRightFace | undefined) => void>();
 
-  /** 调一次宿主服务;宿主抛错只能变成一句 warn,不能冒回消息循环。 */
-  function activateTab(kind: string): void {
-    if (sidebarOpenTab === undefined) {
+  /**
+   * 调一次宿主服务;宿主抛错只能变成一句 warn,不能冒回消息循环。
+   * @param kind - 要打开/切到的 tab 类型。
+   * @returns 失败原因;成功了就是 undefined(调用方据此决定要不要报错)。
+   */
+  function activateTab(kind: string): string | undefined {
+    const face = sidebarFace;
+    if (face === undefined) {
       pendingOpenKind = kind;
-      return;
+      return '宿主里还没有 sidebarRight 服务';
     }
     pendingOpenKind = undefined;
     try {
-      sidebarOpenTab(kind);
+      face.openTab(kind);
+      return undefined;
     } catch (error) {
-      warn(`打开 ${kind} tab 失败:${describeError(error)}`);
+      const message = describeError(error);
+      warn(`打开 ${kind} tab 失败:${message}`);
+      return message;
     }
   }
 
   /** 补做导航期间排下的开 tab 请求。 */
   function flushPendingOpen(): void {
     const kind = pendingOpenKind;
-    if (kind === undefined || sidebarOpenTab === undefined) return;
+    if (kind === undefined || sidebarFace === undefined) return;
     activateTab(kind);
+  }
+
+  /**
+   * 取 `sidebarRight`;还没到就等一小会儿。
+   *
+   * 等的时间**必须有限**:没有这个服务的部署(旧宿主/精简外壳)不该把一次发现
+   * 调用拖成一次超时。
+   * @param timeoutMs - 最多等多久。
+   * @returns 服务面;等不到就是 undefined。
+   */
+  function sidebarFaceOrWait(timeoutMs: number): Promise<SidebarRightFace | undefined> {
+    if (sidebarFace !== undefined) return Promise.resolve(sidebarFace);
+    if (timeoutMs <= 0) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      const finish = (face: SidebarRightFace | undefined): void => {
+        clearTimeout(timer);
+        sidebarWaiters.delete(finish);
+        resolve(face);
+      };
+      const timer = setTimeout(() => finish(undefined), timeoutMs);
+      (timer as { unref?: () => void }).unref?.();
+      sidebarWaiters.add(finish);
+    });
   }
 
   // 页面级 apply 时就登记:这样「先 navigate、后服务到达」也不会丢。
@@ -450,7 +530,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     const injection = ctx.inject(['sidebarRight'], (injected) => {
       const service = asRecord(injected.get('sidebarRight'));
       const openTab = service?.openTab;
-      if (typeof openTab !== 'function') {
+      if (service === null || typeof openTab !== 'function') {
         warn('sidebarRight 到了但形状不符(没有 openTab),无法打开本插件的 tab。');
         return;
       }
@@ -459,10 +539,26 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
        * 拆成裸函数保存再调用会让 this 变成 undefined —— 测试里的箭头替身看不出来,
        * 但宿主里 openTab 会抛错,于是 navigate 永远打不开 tab。
        */
-      sidebarOpenTab = (kind: string) => {
-        (openTab as (this: unknown, kind: string) => void).call(service, kind);
+      const face: SidebarRightFace = {
+        openTab: (kind: string) => {
+          (openTab as (this: unknown, kind: string) => void).call(service, kind);
+        },
+        ...(typeof service.isExpanded === 'function'
+          ? {
+              isExpanded: () => (service.isExpanded as (this: unknown) => boolean).call(service),
+            }
+          : {}),
+        ...(typeof service.active === 'function'
+          ? { active: () => asRecord((service.active as (this: unknown) => unknown).call(service)) ?? undefined }
+          : {}),
       };
+      sidebarFace = face;
       flushPendingOpen();
+      // 晚到的服务立刻兑现正在等的壳级请求,不让它们白等满超时。
+      for (const finish of [...sidebarWaiters]) finish(face);
+      return () => {
+        if (sidebarFace === face) sidebarFace = undefined;
+      };
     });
     if (injection !== undefined && typeof injection.dispose === 'function') {
       detachSidebarRight = injection.dispose;
@@ -470,10 +566,87 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   }
 
   /**
+   * 本插件的哪个 tab 在**前台**,以及它是不是「固定页面 tab」。
+   *
+   * @param face - 右侧栏服务面。
+   * @returns 属于本插件的 kind;别的插件的 tab / 没有 surface 时 undefined。
+   */
+  function activeOwnKind(face: SidebarRightFace): string | undefined {
+    const kind = face.active?.()?.kind;
+    return kind === TAB_ID || kind === STRATEGY_TAB_ID ? kind : undefined;
+  }
+
+  /**
+   * 一个路径由哪个 tab 承载。
+   *
+   * `strategy` 有自己的 tab(交易工作区):它**不参与**壳的路径路由 —— 否则
+   * 「切到策略」会把图表 tab 自己画成策略页,而且没有回图表的入口。
+   * 其余路径(含 `chart`)都渲染在投资 tab 里。
+   * @param path - 目标路径。
+   * @returns tab 类型。
+   */
+  function tabFor(path: string): string {
+    return path === 'strategy' ? STRATEGY_TAB_ID : TAB_ID;
+  }
+
+  /**
+   * 处理壳级请求 `ui.ensure`:展开右侧栏、打开目标 tab 或切到已打开的那个。
+   *
+   * 它在**ready 之前**也会被调用 —— 这正是它存在的理由。返回的 `path` 是壳认为
+   * 的目的地,`readyExpected` 告诉宿主「这个 tab 会不会回报 ready」(交易工作区是
+   * 固定页面 tab,永远不会,等它就是白等)。
+   * @param args - `{ path?: string }`。
+   * @returns 结果;失败是返回值。
+   */
+  async function ensureUi(args: unknown): Promise<ActionResult> {
+    const requested = asRecord(args)?.path;
+    const path = typeof requested === 'string' && requested !== '' ? requested : undefined;
+    if (path !== undefined && !router.has(path)) {
+      const known = router.paths();
+      return failure('unknown-path', `没有路径 ${path}(可用:${known.length === 0 ? '无' : known.join(', ')})`);
+    }
+    const face = await sidebarFaceOrWait(sidebarWaitMs);
+    /*
+     * 用 `not-implemented` 而不是 `ui-not-ready`:后者会让宿主退回 navigate 再等
+     * 一次 ready,而导航同样要经过 `sidebarRight` —— 这个部署里就是没有它。
+     */
+    if (face === undefined) {
+      return failure('not-implemented', '页面里没有 sidebarRight 服务,无法展开右侧栏');
+    }
+
+    const own = activeOwnKind(face);
+    const expanded = face.isExpanded?.() === true;
+    /*
+     * 不指定路径时:本插件的某个 tab 已经在前台就留在那儿(交易工作区也是本插件的
+     * tab,用户可能正看着它),别的插件的 tab 或没有 tab 才打开投资 tab。
+     * 「如果没打开就打开」——不是「每次都切回图表」。
+     */
+    const kind = path === undefined ? (own ?? TAB_ID) : tabFor(path);
+    const readyExpected = kind !== STRATEGY_TAB_ID;
+    const target = path ?? (readyExpected ? snapshot.path : 'strategy');
+    // routed 的路径由投资 tab 内部渲染:先切路由,再保证 tab 在前台。
+    if (readyExpected && path !== undefined && path !== snapshot.path) {
+      publish({ ...snapshot, path, ready: false });
+    }
+    // 已经展开、而且前台就是这个 tab:什么都不用做(避免每次 discovery 都抢焦点)。
+    if (!(expanded && own === kind)) {
+      const problem = activateTab(kind);
+      // 同上:openTab 已经试过一次,再让宿主导航一次只会以同样的方式失败。
+      if (problem !== undefined) return failure('not-implemented', `打开 ${kind} 失败:${problem}`);
+    }
+    return {
+      ok: true,
+      result: { path: target, kind, readyExpected },
+    };
+  }
+
+  /**
    * 宿主导航:未登记路径直接忽略(不谎报可选路径)。
    *
    * 帧里带会话时按本页绑定过滤:别的会话的导航不是给这一页的。本页还没绑定
    * (旧宿主/拿不到会话)时放行 —— 否则旧部署的导航会全部失效。
+   *
+   * `strategy` 走它自己的 tab,不切本页路径(见 {@link tabFor})。
    */
   function handleNavigate(path: string, frameSessionId?: string): void {
     if (
@@ -482,6 +655,10 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       && frameSessionId !== binding.sessionId
     ) return;
     if (!router.has(path)) return;
+    if (path === 'strategy') {
+      activateTab(STRATEGY_TAB_ID);
+      return;
+    }
     if (path !== snapshot.path) publish({ ...snapshot, path, ready: false });
     activateTab(TAB_ID);
   }
@@ -613,8 +790,12 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
 
     dispose() {
       pendingOpenKind = undefined;
+      // 等着 sidebarRight 的壳级请求随页面一起结束:留着它们会永远挂着。
+      for (const finish of [...sidebarWaiters]) finish(undefined);
+      sidebarWaiters.clear();
       detachSidebarRight?.();
       detachSidebarRight = undefined;
+      sidebarFace = undefined;
       for (const off of unsubscribeRegistries) off();
       channel.dispose();
       listeners.clear();

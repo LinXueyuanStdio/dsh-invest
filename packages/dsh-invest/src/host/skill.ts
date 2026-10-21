@@ -34,8 +34,9 @@ export const SKILL_CONTENT = `# 用 invest_action 走完一次交易
 所有能力都在这一个工具里：\`invest_action({name, args})\`。
 动作清单与参数 schema **只能**从 \`list_actions\` 拿，不要凭记忆猜参数。
 
-标准顺序：**开面板 → 读现状 → 只问缺的 → 建账户（带上限）→ 建策略（写正文）→ 建 Run →
-下单 → 收尾**。paper 是默认；live 只有用户明确要求时才碰。
+标准顺序：**开面板 → 读现状 → 先定「新建还是接着用」（策略 / Run）→ 只问缺的 →
+建账户（带上限）→ 建策略（写正文）→ 建 Run 或恢复 Run → 下单 → 收尾**。
+paper 是默认；live 只有用户明确要求时才碰。
 
 ## 0. 先把面板打开（第一步就要做）
 
@@ -43,27 +44,72 @@ export const SKILL_CONTENT = `# 用 invest_action 走完一次交易
 invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" } }
 \`\`\`
 
-这会打开右侧栏的 dsh-invest 面板（path \`strategy\` = 投资/交易工作区），同时返回
-\`actions\` / \`client.paths\` / \`engines\`。**每次开始新的交易任务都先调它**：
+\`list_actions\` 会**自己把面板打开**：先展开右侧栏，再打开/切到目标 tab
+（\`strategy\` = 「投资策略」tab；不传 \`auto_open_path\` 就打开投资 tab），
+然后才返回 \`actions\` / \`client.paths\` / \`engines\`。**每次开始新的交易任务都先调它**：
 清单是运行期事实，用户可能刚装/禁了子插件。
+
+- 返回里**带 \`reminder\`** = 这一次没开成（页面还在加载、用户关了那一页、或部署里
+  没有右侧栏）。先按提醒里的建议**重试一次 list_actions**；只有连续失败，才把
+  「请手动打开右侧栏」转告用户。
+- 照常往下做：宿主动作（账户/策略/Run/下单/设置）不依赖面板，只有 \`chart.*\` 这类
+  要在页面里跑的动作会回 \`ui-not-ready\`。**不要**因此停下、更不要说「这台机器不能交易」。
+- 没有 \`reminder\` 就是开好了，不必再查 \`client.path\`。
 
 ## 1. 摸清现状（一次读完；能读的别问，偏好留到下一步）
 
 \`\`\`
 invest_action { "name": "account.list" }
 invest_action { "name": "strategy.list" }
+invest_action { "name": "run.list" }
 invest_action { "name": "settings.get" }
 invest_action { "name": "source.list" }
 \`\`\`
 
 判据：
 
-- **有没有 paper 账户 / 策略**：没有就建（第 3、4 步）。
-- **数据源配没配**：只在真的取不到行情时才处理（第 5 步）。
+- **有没有 paper 账户 / 策略**：没有就建（第 4、5 步）。
+- **有没有未结束的 Run**：\`run.list\` 里 \`created\` / \`running\` / \`paused\` /
+  \`interrupted\` 都算「还在」，第 2 步要用它问用户。
+- **数据源配没配**：只在真的取不到行情时才处理（第 6 步）。
 - 读完把结论用一句话告诉用户（「现在没有账户，也没有策略；数据源是 binance」），
   不要让他替你去查。
 
-## 2. 缺什么问什么（\`ask_user_question\`，一次一条）
+## 2. 先定「新建策略，还是接着用已有的」
+
+\`strategy.list\` 为空就跳过这一节（没有可选项时问「要不要新建」等于问废话），
+直接去第 5 步建一条。
+
+有策略时**先问这一条**，再问别的 —— 后面每个问题（标的、上限、风控）都取决于
+「新建」还是「接着用」：
+
+\`\`\`
+ask_user_question { "questions": [{
+  "id": "which-strategy", "header": "策略",
+  "question": "要新建一条策略，还是接着跑已有的一条？",
+  "options": [
+    { "label": "跑已有：BTC 动量（只做 BTC/USDT，full-access）" },
+    { "label": "新建一条" }
+  ]
+}] }
+\`\`\`
+
+选项里带上已有策略的名字、白名单与风控规则：用户看不到 \`strategy.list\` 的原文。
+
+选了已有策略之后，**先把 Run 的事实报出来，再问怎么处置**：
+
+- 这条策略下有 \`created\` / \`running\` / \`paused\` / \`interrupted\` 的 Run →
+  说清 id、状态、成交笔数、什么时候建的，然后问「新开一个 Run，还是恢复它？」：
+  - **恢复** = \`run.resume\`（谁 resume 谁成为操作者，见第 7 步）；已经 \`running\`
+    的不必再 resume。
+  - **新开** = 第 7 步的 \`run.create\`；同一个账户上还有未结束的 Run 会回
+    \`run-active\`，先把旧的那个 \`run.stop\` 再建。
+- 只有 \`stopped\` 的 → 直接新开，不用问：那是历史记录，不是正在跑的东西。
+- 有两条以上未结束的 → 列出 id + 状态让用户挑一条，不要自己选。
+- 策略挂不到你的会话（\`strategy-in-use\`）→ 按第 7 步那样**先问人要授权**，
+  不要新建一条同名策略绕开。
+
+## 3. 缺什么问什么（\`ask_user_question\`，一次一条）
 
 \`ask_user_question\` 是**宿主工具**，不是 \`invest_action\` 里的动作。用它只问一件事：
 **只有用户才知道的选择**。能读到的事实（有没有账户/策略、数据源配没配）不要问 ——
@@ -77,17 +123,17 @@ invest_action { "name": "source.list" }
 - 拿到回答就直接填进下一步的 args，**不要复述一遍再问**；用户改主意用
   \`account.update\` / \`strategy.update\` 改，不要重建。
 - 审批卡不在这条流程里：\`human-approval\` 的「批准 / 拒绝」由订单门自己弹，你既不能
-  发起它，也不能替人回答（见第 8 步）。
+  发起它，也不能替人回答（见第 9 步）。
 
 \`\`\`
 ask_user_question { "questions": [{
   "id": "symbols", "header": "标的",
-  "question": "这台账户允许交易哪些标的？（白名单为空时任何订单都会被拒）",
+  "question": "这条策略允许交易哪些标的？（白名单为空时任何订单都会被拒）",
   "options": [{ "label": "BTC/USDT" }, { "label": "ETH/USDT" }]
 }] }
 \`\`\`
 
-## 3. 缺账户就建（paper 默认；上限属于策略规则配置）
+## 4. 缺账户就建（paper 默认；上限属于策略规则配置）
 
 ⚠️ 账户不再携带硬上限。上限与白名单是**策略选中的 risk rule 的配置**
 （\`riskRuleConfig.limits\`）；\`symbolAllowlist\` 为空 = 任何标的都下不了单。
@@ -107,8 +153,11 @@ invest_action { "name": "account.create", "args": {
   让用户把它填进交易所的 API Key 白名单 —— 不填那一步，密钥第一次用就会被拒。
   ⚠️ 凭据会留在会话记录里 —— 先告诉用户这件事，再问要不要继续。
 - 建完把 \`id\` 记下来：下一步的 Run 要用它。
+- 读账户状态时：只有 \`connected\` / \`read-only\` / \`unauthorized\` / \`unreachable\`，
+  **没有「降级」这一档** —— 一把还能提现的 Key 交易照常可用，提现权限不参与判定。
+  真正不能下单的是 \`read-only\`（交易权限被关）。
 
-## 4. 建策略（顺便写交易逻辑）
+## 5. 建策略（顺便写交易逻辑）
 
 \`\`\`
 invest_action { "name": "strategy.create",
@@ -126,9 +175,12 @@ invest_action { "name": "strategy.create",
 - \`document\` 写进 \`strategies/<slug>/strategy.md\`，那是**这份策略的交易依据**；
   以后用 \`strategy.document.get/set\` 读改写。
 - 用户只说了「帮我交易」时，正文至少写清 **标的 / 入场 / 出场 / 仓位 / 风控**；
-  写不出来就回第 2 步问，不要留一份空模板当策略。
+  写不出来就回第 3 步问，不要留一份空模板当策略。
 - **它会自动挂到当前会话**（\`attach\` 默认 true）。挂载 = 这个会话有权操作它的 Run；
   不挂载的话订单会被 \`strategy-unattached\` 拒掉。
+- \`riskRuleConfig\` 是**整份替换**：\`strategy.update\` 只写你给的那份，不会和旧值深合并；
+  要保留 \`approval\` 之类的字段就一起带上。已经启动的 Run 用创建时冻结的快照，
+  改配置只影响**下一个 Run**。
 - \`riskRuleId\` 单选一个风控规则（\`risk.list\` 看当前注册表）：
   - \`full-access\`：硬上限内你直接下单。
   - \`human-approval\`：每张单都要人在对话里点一次。**这是下单链路上唯一需要人介入的
@@ -137,7 +189,7 @@ invest_action { "name": "strategy.create",
   - 规则缺失时 \`run.start\` 返回 \`risk-rule-missing\`；只有人明确同意后才能带
     \`riskRuleId: "human-approval"\` 降级启动，不要自己决定。
 
-## 5. 数据源（只在真的取不到行情时）
+## 6. 数据源（只在真的取不到行情时）
 
 判据：\`settings.get\` 里 \`activeProvider\` 为空，或当前启用的源里没有它 → 需要配。
 \`source.list\` 看有哪些 venue 可选；它列的是**已注册**的源，所以「列表里没有」时先问
@@ -157,7 +209,7 @@ invest_action { "name": "settings.set", "args": { "settings": { "proxy": { "enab
 ⚠️ **paper 下单不依赖数据源**：没有数据源时账户、策略、Run、下单、成交全都能跑，
 缺的只是看盘与数据推送。不要把「没配数据源」说成「不能交易」。
 
-## 6. 跑一个 Run（默认 paper）
+## 7. 跑一个 Run（默认 paper；也可以是恢复）
 
 \`\`\`
 invest_action { "name": "run.create",
@@ -166,12 +218,28 @@ invest_action { "name": "run.start", "args": { "runId": "run_7f2a" } }
 \`\`\`
 
 - 给 \`accountId\` = 在账户上跑（模式取账户的）；不给 = 回测（要 \`initialCash\`）。
-- \`run.create\` 会把策略挂到你的会话。报告 \`not-operator\` 说明这个 Run 属于另一个会话，
-  不要抢，换一个或先 \`run.list\` 看清楚；报 \`strategy-in-use\` 同理（别的会话挂着这条策略）。
 - 一个账户同一时刻只能有一个未结束的 Run；\`run-active\` 时先问用户旧的那个怎么处理。
 - 启动后：\`run.status\` / \`run.logs\` / \`run.journal\` / \`run.files\` 都能读。
+- **恢复而不是重开**：用户选的那条 Run 已经是 \`paused\` / \`interrupted\`（或建好没启动的
+  \`created\`）时用 \`run.resume\`，不要 \`run.create\` 一个同名的。宿主重启后原本 running 的
+  Run 会变成 \`interrupted\` 且操作者被清空，\`run.resume\` 把它交回给你（谁 resume 谁是
+  操作者）—— 这是唯一一条不丢历史成交的入口。
 
-## 7. 数据与叫醒
+**\`失败(strategy-in-use)\`：这条策略被另一个会话占着。** 消息里已经写清了那个会话
+**还在不在**、该问什么，照着做，不要换个策略名绕开（那条 Run 的成交与日志都挂在原策略下）：
+
+- 那个会话**已经结束**（宿主重启、进程退出）→ 用 \`ask_user_question\` 问用户：
+  「要不要把这条策略（和它的 Run）绑到当前会话？」同意后依次
+  \`strategy.detach\` → \`strategy.attach\` → 对\`created\`/\`paused\`/\`interrupted\` 的那条
+  \`run.resume\`。
+- 那个会话**还开着** → 不要抢；问用户是回那个会话继续，还是新建一条策略。
+- 措辞里没写「还开着」也没写「已经结束」= 拿不到会话服务、无法判断 —— 一样问人，
+  不要自己决定。
+
+\`not-operator\`（这个 Run 属于别的会话）同理：先 \`run.list\` 看清是谁的，
+\`interrupted\` 的可以用 \`run.resume\` 领养，其余的问用户，不要抢。
+
+## 8. 数据与叫醒
 
 没有实时推送时，价格来自：
 
@@ -182,7 +250,7 @@ invest_action { "name": "run.start", "args": { "runId": "run_7f2a" } }
 \`[dsh-invest signal] price.cross BTC/USDT ... run=run_7f2a: ...\`。
 处理顺序固定：**先看事实**（\`run.status\` / \`run.journal\`）→ 再决定 → 才 \`trade.place\`。
 
-## 8. 下单
+## 9. 下单
 
 \`\`\`
 invest_action { "name": "trade.place", "args": {
@@ -202,12 +270,14 @@ invest_action { "name": "trade.place", "args": {
 - 工具结果有两种写法，别混：
   - \`失败(码)\`：这次调用没跑成（参数错、没有会话、超时）。
   - \`未完成(码)\`：调用跑成了，但订单没过门。常见码：
-    \`symbol-not-allowed\`（白名单）、\`max-order-notional\` / \`max-daily-*\`（上限）、
+    \`symbol-not-allowed\`（白名单）、\`max-order-notional\` / \`max-daily-*\`（上限）——
+    这两类要改 \`strategy.riskRuleConfig\`（\`strategy.update\`），然后**新建** Run
+    （旧 Run 用的是旧快照）；
     \`not-operator\`（换了会话）、\`strategy-unattached\`（策略没挂）、
     \`stale-market-data\`（数据不新鲜，只允许减仓）、\`kill-switch\`（总闸）。
   被拒时读码、按码修，**不要原样重试**。
 
-## 9. 停手与收尾
+## 10. 停手与收尾
 
 \`run.kill_switch { runId, latched: true }\` 拉总闸（新开仓会被拒），
 \`run.pause\` 暂停，\`run.stop\` 终止。**你比人更早看到失控，所以该拉就拉。**
@@ -221,7 +291,8 @@ invest_action { "name": "trade.place", "args": {
   想做的是**撤回**就用 \`approval.cancel\` —— 撤只会让单不发生，不会替人给出同意。
   live + \`full-access\` 的 \`run.start\` / \`run.resume\` 同样要人在回合里确认一次
   （也是一张「批准 / 拒绝」问题卡）。
-- 不要跨会话写别人的 Run（\`not-operator\`）或抢别人挂着的策略（\`strategy-in-use\`）。
+- 不要在**用户同意之前**跨会话写别人的 Run（\`not-operator\`）或接管别人挂着的策略
+  （\`strategy-in-use\`）；同意之后按第 7 步的 detach → attach → resume 做。
 - 不要把 API Key / Secret 回显在回复里；它们已经在会话记录里了，别再扩散。
 - 用户没要求时不要开 live；默认 paper。
 - 不要用 \`settings.set\` 手拼整份设置去开关一个源：用 \`source.configure\`（它只能改已有的源；
@@ -236,6 +307,12 @@ export interface SkillsLike {
     readonly description: string;
     readonly whenToUse?: string;
     readonly content: string;
+    /*
+     * 宿主的 `SkillDefinition` 要求它是个非空字符串（`skill/src/index.ts` 的
+     * `validateDefinition`），运行期注册省略它的后果是：skill 出现在目录里，
+     * 但 `get` 时报 `loaded skill "..." source must be a string` —— 点开就坏。
+     */
+    readonly source: string;
   }): () => void;
 }
 
@@ -256,6 +333,7 @@ export function registerInvestSkill(service: unknown): () => void {
       description: SKILL_DESCRIPTION,
       whenToUse: SKILL_WHEN_TO_USE,
       content: SKILL_CONTENT,
+      source: 'runtime',
     });
   } catch (error) {
     // 同名 skill 被别的来源占住时宿主会抛:少一份说明书不该影响插件。
