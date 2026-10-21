@@ -30,7 +30,7 @@ export interface ChartTipProps {
 }
 
 /** 气泡与锚点、视口边缘的距离。 */
-const GAP = 6;
+const GAP = 8;
 const EDGE = 8;
 const HALF_MIN = 60;
 
@@ -60,6 +60,7 @@ export function ChartTip({ label, delayMs = 400, children }: ChartTipProps): Rea
         Math.max(rect.left + rect.width / 2, EDGE + HALF_MIN),
         Math.max(EDGE + HALF_MIN, window.innerWidth - EDGE - HALF_MIN),
       );
+      // 固定放在锚点**下方**：盖住 tab 本身会让「我悬停的是哪一张」反而看不清。
       setPos({ left, top: rect.bottom + GAP });
     }, delayMs);
   };
@@ -84,7 +85,12 @@ export function ChartTip({ label, delayMs = 400, children }: ChartTipProps): Rea
     <>
       {element}
       {pos === null ? null : createPortal(
-        <span className="dsh-invest-chart-tip" role="tooltip" style={{ left: pos.left, top: pos.top }}>
+        <span
+          className="dsh-invest-chart-tip"
+          role="tooltip"
+          data-side="bottom"
+          style={{ left: pos.left, top: pos.top }}
+        >
           {label}
         </span>,
         document.body,

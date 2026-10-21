@@ -11,7 +11,7 @@
  * @module dsh-invest/client/components/charts-menu
  */
 
-import { ChevronRight, Compass, Copy, List, Pencil, Plus, Search, Upload, X } from 'lucide-react';
+import { ChevronRight, Compass, Copy, List, Pencil, Plus, Search, Upload } from 'lucide-react';
 import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ChartSummary } from '../../shared/charts.ts';
@@ -182,12 +182,6 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
         <span className="dsh-invest-workspace-soon">{t('chartTabs.exploreCloud')}</span>
         <ChevronRight size={13} className="dsh-invest-workspace-chevron" aria-hidden="true" />
       </button>
-      <div className="dsh-invest-workspace-footer">
-        <button type="button" className="dsh-invest-workspace-close" onClick={props.onClose}>
-          <X size={12} aria-hidden="true" />
-          {t('chartTabs.closeMenu')}
-        </button>
-      </div>
     </MenuSurface>
   );
 }

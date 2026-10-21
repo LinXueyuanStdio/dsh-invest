@@ -175,6 +175,13 @@ describe('ChartsMenu', () => {
     view.unmount();
   });
 
+  test('卡片里不再有「关闭菜单」按钮（Esc / 点外部已经够了）', () => {
+    const view = mount(<ChartsMenu {...props()} />);
+    expect(view.query('.dsh-invest-workspace-close')).toBeNull();
+    expect(view.query('.dsh-invest-workspace-footer')).toBeNull();
+    view.unmount();
+  });
+
   test('点外部关闭', async () => {
     const given = props();
     mount(<ChartsMenu {...given} />);

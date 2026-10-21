@@ -100,10 +100,19 @@ describe('ChartsTabStrip', () => {
     const tab = view.query('[role="tab"]')!;
     expect(tab.getAttribute('title')).toBeNull();
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    // 固定在 tab 下方：top = tab.bottom + 8，水平居中。
+    tab.getBoundingClientRect = () => ({
+      left: 100, top: 10, width: 80, height: 40, right: 180, bottom: 50, x: 100, y: 10,
+      toJSON: () => ({}),
+    }) as DOMRect;
     await flush(() => { tab.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
     await new Promise((resolve) => { setTimeout(resolve, 450); });
     await flush(() => {});
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('BTCUSDT — BTCUSDT · 60');
+    const tip = document.querySelector('[role="tooltip"]') as HTMLElement;
+    expect(tip.textContent).toBe('BTCUSDT — BTCUSDT · 60');
+    expect(tip.getAttribute('data-side')).toBe('bottom');
+    expect(tip.style.top).toBe('58px');
+    expect(tip.style.left).toBe('140px');
     await flush(() => { tab.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     view.unmount();
