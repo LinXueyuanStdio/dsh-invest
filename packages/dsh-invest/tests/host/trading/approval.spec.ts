@@ -26,7 +26,7 @@ describe('host approval bridge', () => {
     const calls: Array<Record<string, unknown>> = [];
     const bridge = createHostApproval({ async request(req: Record<string, unknown>) { calls.push(req); return 'allowed-once'; } }, { get: () => ({}) });
     await expect(bridge({ kind: 'run-start', runId: 'run_1', execution: 'live' }, { sessionId: 's1' })).resolves.toBe('allowed-once');
-    expect(String(calls[0]?.['reason'])).toContain('autonomous live run run_1');
+    expect(String(calls[0]?.['reason'])).toContain('full-access live run run_1');
   });
 
   it('fails closed without session, agent or usable service', async () => {
@@ -42,5 +42,78 @@ describe('host approval bridge', () => {
     const throwingGet = createHostApproval({ async request() { return 'allowed-once'; } }, { get() { throw new Error('x'); } });
     await expect(throwingGet(request, { sessionId: 's1' })).resolves.toBe('unavailable');
     await expect(bridge(request, { sessionId: 's1' })).resolves.toBe('unavailable');
+  });
+  it('asks through userQuestions and maps one selected option', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const questions = {
+      async ask(req: Record<string, unknown>) {
+        calls.push(req);
+        return { answers: [{ id: 'trade-approval', selected: ['批准 (Approve)'] }] };
+      },
+    };
+    const bridge = createHostApproval({ request: async () => 'rejected' }, { get: () => ({}) }, questions);
+    await expect(bridge(request, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    const question = (calls[0]?.['questions'] as Array<Record<string, unknown>>)[0]!;
+    expect(String(question['detail'])).toContain('BTC/USDT');
+    expect((question['options'] as Array<{ label: string }>).map((option) => option.label)).toEqual(['批准 (Approve)', '拒绝 (Reject)']);
+  });
+
+  it('maps reject and refuses custom or multi-select answers', async () => {
+    const bridge = (answer: unknown): ReturnType<typeof createHostApproval> => createHostApproval({}, { get: () => ({}) }, {
+      async ask() { return { answers: [answer] }; },
+    });
+    await expect(bridge({ id: 'trade-approval', selected: ['拒绝 (Reject)'] })(request, { sessionId: 's1' })).resolves.toBe('rejected');
+    await expect(bridge({ id: 'trade-approval', selected: ['批准 (Approve)'], custom: 'yes' })(request, { sessionId: 's1' })).resolves.toBe('unavailable');
+    await expect(bridge({ id: 'trade-approval', selected: ['批准 (Approve)', '拒绝 (Reject)'] })(request, { sessionId: 's1' })).resolves.toBe('unavailable');
+    await expect(bridge({ id: 'trade-approval', selected: ['other'] })(request, { sessionId: 's1' })).resolves.toBe('unavailable');
+    await expect(bridge({ id: 'other', selected: ['批准 (Approve)'] })(request, { sessionId: 's1' })).resolves.toBe('unavailable');
+  });
+
+  it('falls back to approval when no question answerer is available', async () => {
+    let asked = 0;
+    const approval = { async request() { asked += 1; return 'allowed-once'; } };
+    const questions = { async ask() { throw Object.assign(new Error('no provider'), { code: 'NO_PROVIDER' }); } };
+    const bridge = createHostApproval(approval, { get: () => ({}) }, questions);
+    await expect(bridge(request, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    expect(asked).toBe(1);
+  });
+
+  it('does not fall back when the user cancels or the question errors', async () => {
+    let asked = 0;
+    const approval = { async request() { asked += 1; return 'allowed-once'; } };
+    for (const code of ['ASK_CANCELLED', 'ASK_ABORTED', 'DELEGATED_CALLER', 'other']) {
+      const questions = { async ask() { throw Object.assign(new Error(code), { code }); } };
+      const bridge = createHostApproval(approval, { get: () => ({}) }, questions);
+      await expect(bridge(request, { sessionId: 's1' })).resolves.toBe('unavailable');
+    }
+    expect(asked).toBe(0);
+  });
+
+  it('asks a run-start question through userQuestions', async () => {
+    let askedQuestion = '';
+    const questions = { async ask(req: Record<string, unknown>) {
+      const question = (req['questions'] as Array<{ question: string }>)[0]!;
+      askedQuestion = question.question;
+      return { answers: [{ id: 'trade-approval', selected: ['批准 (Approve)'] }] };
+    } };
+    const bridge = createHostApproval({}, { get: () => ({}) }, questions);
+    await expect(bridge({ kind: 'run-start', runId: 'run_1', execution: 'live' }, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    expect(askedQuestion).toContain('启动');
+  });
+
+  it('accepts a late-arriving questions getter', async () => {
+    let service: unknown;
+    const bridge = createHostApproval({}, { get: () => ({}) }, () => service);
+    service = { async ask() { return { answers: [{ id: 'trade-approval', selected: ['拒绝 (Reject)'] }] }; } };
+    await expect(bridge(request, { sessionId: 's1' })).resolves.toBe('rejected');
+  });
+
+  it('passes the action signal to the question', async () => {
+    const controller = new AbortController();
+    let signal: unknown;
+    const questions = { async ask(req: Record<string, unknown>) { signal = req['signal']; return { answers: [{ id: 'trade-approval', selected: ['拒绝 (Reject)'] }] }; } };
+    const bridge = createHostApproval({}, { get: () => ({}) }, questions);
+    await bridge(request, { sessionId: 's1', signal: controller.signal });
+    expect(signal).toBe(controller.signal);
   });
 });

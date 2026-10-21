@@ -242,6 +242,29 @@ describe('trading actions', () => {
     }
   });
 
+  it('asks for approval when a plugin rule returns ask', async () => {
+    runtime.riskRules.register({
+      id: 'ask:test', label: 'Ask test',
+      evaluate: () => ({ decision: 'ask', code: 'needs-review', detail: 'review this order' }),
+    });
+    let asked = 0;
+    const local = createActionRegistry();
+    const off = registerTradingActions(local, () => runtime, {
+      approve: async () => { asked += 1; return 'allowed-once'; },
+    });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    try {
+      const created = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'ask-run', slug: 'ask-run', riskRuleId: 'ask:test' }, {});
+      if (!created.ok) throw new Error('create failed');
+      const run = created.result as { id: string };
+      await localBroker.dispatch('run.start', { runId: run.id }, {});
+      await expect(localBroker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: true } });
+      expect(asked).toBe(1);
+    } finally {
+      off();
+    }
+  });
+
   it('lists risk rules', async () => {
     const listed = await broker.dispatch('risk.list', {}, {});
     expect(listed.ok).toBe(true);

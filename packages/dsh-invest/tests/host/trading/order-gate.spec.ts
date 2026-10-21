@@ -68,6 +68,64 @@ afterEach(async () => {
 });
 
 describe('order gate', () => {
+  it('requests approval only after an ask verdict and maps its outcome', async () => {
+    const asked: string[] = [];
+    const human = makeGate(createHumanApprovalRule());
+    const allowed = await human.place({
+      account: account(), run: run('running', 'human-approval'), intent: intent(),
+      requestApproval: async () => { asked.push('allowed'); return 'allowed-once'; },
+    });
+    expect(allowed).toMatchObject({ ok: true });
+    expect(asked).toEqual(['allowed']);
+
+    const rejected = await human.place({
+      account: account(), run: run('running', 'human-approval'), intent: intent({ clientOrderId: 'c2' }),
+      requestApproval: async () => { asked.push('rejected'); return 'rejected'; },
+    });
+    expect(rejected).toMatchObject({ ok: false, code: 'approval-rejected' });
+    expect(asked).toEqual(['allowed', 'rejected']);
+  });
+
+  it('fails closed when an ask has neither approval nor a callback', async () => {
+    const human = makeGate(createHumanApprovalRule());
+    const result = await human.place({
+      account: account(), run: run('running', 'human-approval'), intent: intent(),
+    });
+    expect(result).toMatchObject({ ok: false, code: 'approval-unavailable' });
+  });
+
+  it('uses a precomputed approval without calling the callback', async () => {
+    let asked = 0;
+    const human = makeGate(createHumanApprovalRule());
+    const result = await human.place({
+      account: account(), run: run('running', 'human-approval'), intent: intent(), approval: 'allowed-once',
+      requestApproval: async () => { asked += 1; return 'rejected'; },
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(asked).toBe(0);
+  });
+
+  it('does not ask for a denied order', async () => {
+    let asked = 0;
+    const human = makeGate(createHumanApprovalRule());
+    const denied = await human.place({
+      account: account(), run: run('running', 'human-approval'),
+      intent: intent({ instrumentId: 'DOGE/USDT' }),
+      requestApproval: async () => { asked += 1; return 'allowed-once'; },
+    });
+    expect(denied).toMatchObject({ ok: false, code: 'symbol-not-allowed' });
+    expect(asked).toBe(0);
+  });
+
+  it('treats a thrown approval as unavailable', async () => {
+    const human = makeGate(createHumanApprovalRule());
+    const result = await human.place({
+      account: account(), run: run('running', 'human-approval'), intent: intent(),
+      requestApproval: async () => { throw new Error('boom'); },
+    });
+    expect(result).toMatchObject({ ok: false, code: 'approval-unavailable' });
+  });
+
   it('fills and journals intent + fill', async () => {
     const result = await gate.place({ account: account(), run: run(), intent: intent(), approval: 'allowed-once' });
     expect(result).toMatchObject({ ok: true });

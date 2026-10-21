@@ -44,6 +44,8 @@ export interface ToolRunContextLike {
       };
     };
   };
+  /** 宿主工具回合的取消信号(见 ToolRunContext)。 */
+  readonly signal?: unknown;
 }
 
 /** 宿主 tools 服务要求的工具定义(只写本包用得到的部分)。 */
@@ -68,12 +70,18 @@ export interface InvestActionToolDefinition {
 export function actionContextOf(exec: ToolRunContextLike | undefined): ActionRunContext {
   const cwd = exec?.agent?.session?.header?.cwd;
   const sessionId = exec?.agent?.session?.id;
+  const signal = exec?.signal;
   const hasCwd = typeof cwd === 'string' && cwd.trim() !== '';
   const hasSession = typeof sessionId === 'string' && sessionId.trim() !== '';
-  if (!hasCwd && !hasSession) return {};
+  // 跨 realm 的 AbortSignal 形状判定:只认 aborted + addEventListener,不 `instanceof`。
+  const hasSignal = typeof signal === 'object' && signal !== null
+    && typeof (signal as { aborted?: unknown }).aborted === 'boolean'
+    && typeof (signal as { addEventListener?: unknown }).addEventListener === 'function';
+  if (!hasCwd && !hasSession && !hasSignal) return {};
   return {
     ...(hasCwd ? { cwd: cwd as string } : {}),
     ...(hasSession ? { sessionId: sessionId as string } : {}),
+    ...(hasSignal ? { signal: signal as AbortSignal } : {}),
   };
 }
 

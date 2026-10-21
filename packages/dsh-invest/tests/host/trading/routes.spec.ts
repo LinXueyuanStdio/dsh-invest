@@ -662,7 +662,7 @@ describe('trading routes', () => {
     await expect(call('/trading/approvals', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/approvals/${approvalId}/decide`, { method: 'POST', body: { outcome: 'allowed-once' } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/orders', { method: 'POST', body: { ...order, approvalId } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
-    const third = await call('/trading/orders', { method: 'POST', body: order });
+    const third = await call('/trading/orders', { method: 'POST', body: { ...order, clientOrderId: 'coid-third', basis: 'sig', reduceOnly: true } });
     expect(third).toMatchObject({ status: 202 });
     const thirdId = third.body.approval.id as string;
     await expect(call('/trading/approvals', { method: 'POST' })).resolves.toMatchObject({ status: 405 });

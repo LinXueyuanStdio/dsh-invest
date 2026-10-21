@@ -132,7 +132,9 @@ interface RunSeed {
 export interface PlaceInput {
   readonly runId: string;
   readonly intent: OrderIntent;
-  readonly approval: ApprovalOutcome;
+  /** 预先算好的审批；缺省时由 `requestApproval` 在风控 ask 之后请求。 */
+  readonly approval?: ApprovalOutcome;
+  readonly requestApproval?: () => Promise<ApprovalOutcome>;
   readonly dryRun?: boolean;
   readonly killSwitch?: boolean;
 }
@@ -1289,7 +1291,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         run,
         limits: effectiveLimits(run, account),
         intent: input.intent,
-        approval: input.approval,
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+        ...(input.requestApproval === undefined ? {} : { requestApproval: input.requestApproval }),
         exposure: risk.exposure,
         day: risk.day,
         ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),

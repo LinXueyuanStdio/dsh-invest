@@ -43,7 +43,13 @@ export interface PlaceOrderInput {
    */
   readonly limits?: RiskLimits;
   readonly intent: OrderIntent;
-  readonly approval: ApprovalOutcome;
+  /** 预先算好的审批结论；给出时不再调用 `requestApproval`（测试/路由消费用）。 */
+  readonly approval?: ApprovalOutcome;
+  /**
+   * 风控返回 `ask` 时才调用的人机审批。放在判定之后：插件规则也可能 ask，
+   * 而判 deny 的单不该先骚扰人。
+   */
+  readonly requestApproval?: () => Promise<ApprovalOutcome>;
   readonly dryRun?: boolean;
   readonly killSwitch?: boolean;
   readonly exposure?: Partial<RiskInput['exposure']>;
@@ -209,10 +215,20 @@ export function createOrderGate(deps: OrderGateDeps) {
         return { ok: true, fill: null, duplicate: false, dryRun: true, verdict };
       }
       // 规则返回 ask（human-approval 或插件的自动审查拒绝了某单）时才需要人批。
-      if (verdict.decision === 'ask' && input.approval !== 'allowed-once') {
-        const code = input.approval === 'rejected' ? 'approval-rejected' : 'approval-unavailable';
-        await audit('approval_rejected', input, verdict);
-        return failure(code, `approval is ${input.approval}`);
+      if (verdict.decision === 'ask') {
+        let approval = input.approval ?? 'unavailable';
+        if (input.approval === undefined && input.requestApproval !== undefined) {
+          try {
+            approval = await input.requestApproval();
+          } catch {
+            approval = 'unavailable';
+          }
+        }
+        if (approval !== 'allowed-once') {
+          const code = approval === 'rejected' ? 'approval-rejected' : 'approval-unavailable';
+          await audit('approval_rejected', input, verdict);
+          return failure(code, `approval is ${approval}`);
+        }
       }
 
       await deps.journal.append('transactions', { type: 'intent', intent: input.intent, verdict });
