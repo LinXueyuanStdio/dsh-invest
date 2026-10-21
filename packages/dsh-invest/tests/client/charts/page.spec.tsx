@@ -481,6 +481,34 @@ describe('ChartTabsPage', () => {
     view.unmount();
   });
 
+  test('header 右侧的交易按钮打开投资策略 tab，不切走当前页', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    mountShell(ctx, {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: server.fetchImpl,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-trade')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(opened).toEqual(['dsh-invest-strategy']);
+    view.unmount();
+  });
+
+  test('header 右侧的设置按钮打开图表设置对话框', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-settings')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(document.querySelector('.dsh-invest-dialog')).not.toBeNull();
+    view.unmount();
+  });
+
   test('列表失败：显示可重试说明；重试成功后正常渲染', async () => {
     const server = fakeServer();
     server.setFailList(true);

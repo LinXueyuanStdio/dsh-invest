@@ -414,6 +414,14 @@ export const OPEN_LAYOUT_EVENT = 'dsh-invest:open-layout';
 /** 下单面板要求页面打开「设置 → 交易账户」。 */
 export const OPEN_TRADING_SETTINGS_EVENT = 'dsh-invest:open-trading-settings';
 
+/**
+ * 打开设置（通用页）。
+ *
+ * 标签条宿主把「设置」按钮放在共享 header 里，而对话框状态在 `ChartPage` 内部 ——
+ * 用窗口事件把它接起来，避免为了让一个按钮跨组件去提升整棵状态。
+ */
+export const OPEN_CHART_SETTINGS_EVENT = 'dsh-invest:open-chart-settings';
+
 export function installVelaExtensions(): void {
   if (installed) return;
   installed = true;

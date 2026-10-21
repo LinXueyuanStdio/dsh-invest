@@ -21,12 +21,11 @@
 [`docs/architecture/11-layering.md`](docs/architecture/11-layering.md),**冲突时以它为准**。
 
 界面目前会发四类请求:**图表库**(`/charts` 列/建/改名/删/切,**一份图一个目录**:
-`<workspace>/.dsh-invest/charts/{slug}/chart.json`,旧的单数
-`<workspace>/.dsh-invest/chart.json` 会在第一次取用时迁移进 `charts/` 并把原件归档到
-`.dsh-invest/legacy/`)、**设置**(`/settings` 读写数据源与代理,存
+`<workspace>/.dsh-invest/charts/{slug}/chart.json`;插件未发布,所以**不读也不迁移**旧的
+单数 `chart.json`)、**设置**(`/settings` 读写数据源与代理,存
 `<workspace>/.dsh-invest/settings.json`)、**行情**(`/data/:venue/bars`,经宿主缓存)与
 **自选**(`/watchlist*`);更新检查只在用户点「检查更新」时发。
-旧单数 `/chart` 仍作为「当前那张图」的别名存在(404 清单里标了 deprecated)。它仍不碰凭据、不执行外部命令、不写宿主 domain。
+它仍不碰凭据、不执行外部命令、不写宿主 domain。
 但**这不是"刻意不做"**:数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,
 缺的是**把它接进插件**(`apply` 目前既不 import `host/providers/**` 也不 import
 `host/service/**`)与**给 provider 一个 IO 端口**(HTTP 出站 + 本地文件读的围栏)。

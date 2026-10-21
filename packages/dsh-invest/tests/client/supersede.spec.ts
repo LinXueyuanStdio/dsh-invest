@@ -22,6 +22,7 @@ import { createChannel, type Channel } from '../../src/host/channel/server.ts';
 import { createInvestHandler } from '../../src/index.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
+import { oneChartCharts } from '../host/helpers/charts.ts';
 import type { ActionResult } from '../../src/shared/actions.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { bridgeFactory, type ClientSide } from './helpers/bridge.ts';
@@ -67,7 +68,7 @@ async function postChart(
   const result = { statusCode: 0, body: undefined as unknown };
   const req = {
     method: 'POST',
-    url: '/chart',
+    url: '/charts/main',
     socket: { remoteAddress: '127.0.0.1' },
     headers: epoch === undefined ? {} : { 'x-dsh-invest-epoch': epoch },
     on(event: string, listener: (...args: unknown[]) => void) {
@@ -161,7 +162,7 @@ describe('单执行体(真宿主通道)', () => {
     const sockets: ClientSide[] = [];
     const channel = openChannel(host, sockets, { epoch: 2 });
     const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
-      documents: () => ({
+      charts: () => oneChartCharts({
         load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
         commit: async () => ({ ok: true, revision: 1 }),
         replace: async () => ({ ok: true, revision: 1 }),
@@ -211,7 +212,7 @@ describe('客户端的只读面(真 shell + 真 React)', () => {
     expect(shell.getSnapshot().readonly).toBe(true);
     expect(view.text()).toContain(DICT_EN['page.readonly']);
 
-    expect(await shell.documents.commit({ symbol: 'ETH' }, 0)).toMatchObject({
+    expect(await shell.documentsFor('main').commit({ symbol: 'ETH' }, 0)).toMatchObject({
       ok: false,
       code: 'superseded',
     });
@@ -227,7 +228,7 @@ describe('客户端的只读面(真 shell + 真 React)', () => {
     const sockets: ClientSide[] = [];
     openChannel(host, sockets, { epoch: 2 });
     const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
-      documents: () => ({
+      charts: () => oneChartCharts({
         load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
         commit: async () => ({ ok: true, revision: 1 }),
         replace: async () => ({ ok: true, revision: 1 }),

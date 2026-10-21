@@ -335,15 +335,6 @@ function readCommitArgs(
 /** 处理器需要的额外依赖。全部可选:缺席时对应路由降级,而不是让插件装不上。 */
 export interface InvestHandlerExtras {
   /**
-   * **过渡期**：旧 `/chart` 的文档存储，语义是「当前那张图」。
-   *
-   * 客户端还在一张一张地迁到 `/charts/{slug}`；在它迁完之前保留这条入口，避免
-   * 中间提交出现「宿主没了、界面还在打」的假绿。T19 删除。
-   */
-  documents?: (
-    hints: WorkspaceHints,
-  ) => DocumentStore | undefined | Promise<DocumentStore | undefined>;
-  /**
    * 图库（多张图 + 索引）的按工作区懒获取。
    *
    * 入参是本次请求的工作区线索(`x-dsh-invest-session`)。**懒**是刻意的:apply
@@ -403,47 +394,6 @@ export interface InvestHandlerExtras {
   cloud?: () => CloudProvider | undefined;
   /** 服务端解析自选作用域(工作区来自会话 cwd;全局来自固定目录)。 */
   watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
-}
-
-/** GET|HEAD /chart（过渡期：= 当前那张图；T19 删除）。 */
-async function serveActiveChart(
-  req: HttpRequestLike,
-  res: HttpResponseLike,
-  extras?: InvestHandlerExtras,
-): Promise<void> {
-  const store = await extras?.documents?.(sessionHintOf(req));
-  if (store === undefined) {
-    sendJson(res, 503, {
-      code: 'not-implemented',
-      message: '文档存储不可用:本部署没有接上 charts。',
-    });
-    return;
-  }
-  await serveDocument(res, store);
-}
-
-/** POST /chart（过渡期：= 当前那张图；T19 删除）。 */
-async function commitActiveChart(
-  req: HttpRequestLike,
-  res: HttpResponseLike,
-  extras?: InvestHandlerExtras,
-): Promise<void> {
-  // body 监听必须先注册：工作区解析是异步的，而分片由事件循环投递。
-  const bodyPromise = readBody(req);
-  const store = await extras?.documents?.(sessionHintOf(req));
-  if (store === undefined) {
-    sendJson(res, 503, {
-      code: 'not-implemented',
-      message: '文档存储不可用:本部署没有接上 charts。',
-    });
-    return;
-  }
-  const gate = checkEpoch(req, extras);
-  if (!gate.ok) {
-    sendJson(res, gate.status, { code: gate.code, message: gate.message });
-    return;
-  }
-  await commitDocument(req, res, store, bodyPromise);
 }
 
 /**
@@ -970,7 +920,7 @@ function sendError(
   code: string,
   message: string,
 ): void {
-  if (route === '/chart' || route === '/charts' || route.startsWith('/charts/')
+  if (route === '/charts' || route.startsWith('/charts/')
     || route === '/settings' || route === '/update-check'
     || route === '/watchlist' || route.startsWith('/watchlist/')) {
     sendJson(res, status, { code, message });
@@ -1069,12 +1019,6 @@ export function createInvestHandler(
       await handleTradingRoute(req, res, route, runtime, { backtestEngines: extras?.backtestEngines });
       return;
     }
-    if (route === '/chart') {
-      if (method === 'GET' || method === 'HEAD') return serveActiveChart(req, res, extras);
-      if (method === 'POST') return commitActiveChart(req, res, extras);
-      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
-      return;
-    }
     /*
      * 图库：`/charts` 与 `/charts/*`。
      *
@@ -1082,7 +1026,7 @@ export function createInvestHandler(
      * 工作区/图库，最后才分派。`/charts/active` 必须排在 `/charts/:slug` 之前 ——
      * 否则状态接口会被当成一张叫 active 的图。
      */
-    if (route === '/chart' || route === '/charts' || route.startsWith('/charts/')) {
+    if (route === '/charts' || route.startsWith('/charts/')) {
       const writesBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
       const bodyPromise = writesBody ? readBody(req) : undefined;
       const charts = extras?.charts === undefined ? undefined : await extras.charts(sessionHintOf(req));
@@ -1224,8 +1168,6 @@ export function createInvestHandler(
         routes: [
           `GET ${ROUTE_PREFIX}/health`,
           `GET ${ROUTE_PREFIX}/stages`,
-          `GET ${ROUTE_PREFIX}/chart (deprecated: = the active chart)`,
-          `POST ${ROUTE_PREFIX}/chart (deprecated: = the active chart)`,
           `GET ${ROUTE_PREFIX}/charts`,
           `POST ${ROUTE_PREFIX}/charts`,
           `GET ${ROUTE_PREFIX}/charts/:slug`,
@@ -1561,18 +1503,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const charts = async (hints: WorkspaceHints = {}): Promise<ChartsStore> =>
     chartsStoreFor(await resolveWorkspace.resolve(hints));
   /*
-   * 过渡期的 `/chart` = 当前那张图。resolver 不再自己拿文件，而是问图库要
-   * `index.active`（没有就第一张）—— 于是两个入口指向同一份文档，不会出现
-   * 「界面写 A、回测写 B」。
-   */
-  const activeDocuments = async (hints: WorkspaceHints = {}): Promise<DocumentStore | undefined> => {
-    const store = chartsStoreFor(await resolveWorkspace.resolve(hints));
-    const list = await store.list();
-    // ensure() 保证至少有一张图；这条不变式由 store 自己的用例钉住。
-    const slug = list.active ?? list.charts[0]!.slug;
-    return store.open(slug);
-  };
-  /*
    * 设置/行情/更新检查共用一个运行时:三者都必须落在**同一个工作区根**上,
    * 否则会出现「设置存到 A、行情读 B」这种只在一台机器多会话时出现的错配。
    */
@@ -1699,7 +1629,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         kind: 'prefix',
         path: ROUTE_PREFIX,
         handler: createInvestHandler(prefs, () => store.status, {
-          documents: activeDocuments,
           charts,
           backtestEngines,
         isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),

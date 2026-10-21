@@ -36,8 +36,7 @@
 
 1. **磁盘**：`.dsh-invest/charts/{slug}/chart.json`（+ 同目录 `chart.json.bak`），
    `charts/index.json` 记「打开顺序 + 当前 tab」。
-2. **迁移**：旧 `.dsh-invest/chart.json` 一次性搬进 `charts/`，旧文件不删（移到
-   `.dsh-invest/legacy/`），迁移可重入、可崩。
+2. **不迁移**（用户 2026-10-21 追加：插件未发布，无兼容包袱）。见 §4。
 3. **Wire**：`/charts`、`/charts/:slug`、`/charts/active` 取代 `/chart`；错误信封与
    `/chart` 同一套扁平 `{code,message}`；slug 是不可信输入，必须过白名单与目录围栏。
 4. **界面**：标签栏（名称 + `标的 · 周期`、关闭 `×`、新建 `+`、布局菜单）、切换、改名、
@@ -149,9 +148,6 @@ origin?: {
       chart.json
       chart.json.bak
     .trash/{slug}-{ISO}/       ← 删除不是 rm -rf，是搬进这里（点开头的目录不参与列举）
-  legacy/
-    chart.json                 ← 迁移后的旧文件（只读化石，永不改）
-    chart.json.bak
   settings.json  watchlist.json  trading/  ...   （其余不变）
 ```
 
@@ -176,36 +172,19 @@ charts/                    目录树：每个子目录 = 一张图
 - 解析是**逐文件独立**的：某一张读不出来只让那一张 `broken`，不影响其它 tab（区分
   `not-implemented` 与 malformed 的既有规矩不变，见 `host/document/shape.ts` 文件头）。
 
-## 4 · 迁移
+## 4 · 不迁移（插件未发布）
 
-触发点：**`ChartsStore` 的第一次取用**，不是某条 HTTP 路由。apply 期间仍然不碰磁盘
-（与今天「第一次 `/chart` 请求才建目录与文件」同一条纪律，`src/index.ts:1138-1151`），
-但「第一次取用」必须包含 **host 侧工具**：`backtest.run` 可以在没人打开过界面的工作区里
-跑（`src/index.ts:1198`）。所以 `ensure()` 放在 store 里、路由与工具共用；挂在
-`GET /charts` 上会让「agent 先跑一次回测」的工作区永远不迁移。
+**【用户】2026-10-21 追加**：这个插件还没给用户用上，所以**不做迁移、不考虑兼容**。
 
-步骤（全部幂等）：
+由此删掉的东西：
 
-1. **判据是「旧文件在不在」，不是「`charts/` 在不在」**：旧 `.dsh-invest/chart.json` 存在，
-   且目标 `charts/{slug}/chart.json` 不存在 → 迁移。这条判据让「崩在 `mkdir` 之后、复制
-   之前」和「用户手建了一个空 `charts/`」都能自愈（下次仍然复制），也直接守住反目标里
-   那条「旧图消失」。
-2. 迁移动作：
-   - 宽松解析出 `symbol`/`timeframe`（解析失败也不中止，slug 用 `chart`）；
-   - 建 `charts/{slug}/`，**复制** `chart.json` 与 `chart.json.bak`（复制而不是移动：
-     移动是单点失败，复制成功后才动原件）；
-   - 把原件**移动**到 `.dsh-invest/legacy/`（连同 `.bak`）。为什么不原地留着：旧版本
-     插件会继续往 `chart.json` 写，于是同一份数据有两个「活的」副本，用户升级回来会看到
-     一张过时的图。移走之后，降级的表现是「回到默认图」，而不是「看到旧图并以为它是当前」。
-3. 旧文件不存在、且 `charts/` 里一张图都没有：建一个默认图
-   （`DEFAULT_CHART_DOCUMENT`），名字 `未命名工作区 1`。有图就不建 —— 删除最后一张图之后
-   的「空态」是用户自己造的，不该被下一次请求悄悄撤销。
-4. 写 `index.json`：`open: [slug]`、`active: slug`。响应里带 `migrated: { from, slug }`，
-   界面提示一句「已把旧的 chart.json 迁移为「BTC 1h」」。
+- 不再读 `.dsh-invest/chart.json`，不再把旧文件搬到 `charts/`，也没有 `legacy/` 归档目录；
+- `GET /charts` 不再返回 `migrated`，界面没有「已迁移」提示；
+- `/chart` 不再是 `/charts/{slug}` 的别名：它整条删除（`extras.documents`、`shell.documents` 一并删）；
+- 第一次取用图库时只做一件事：`charts/` 里一张图都没有 → 建一张默认图。
 
-崩溃窗口逐个看一遍：复制前崩 → 旧文件还在，下次照旧；复制后、移动前崩 → 旧文件还在、
-`charts/{slug}/chart.json` 也在了，下次判据第 1 条不成立 → 跳过（旧文件成多余化石，
-无害）；移动后、写索引前崩 → 索引缺失 → 列表 fail-open（全部打开），**没有数据被销毁**。
+迁移那段「复制→归档、崩溃窗口自愈」的设计仍然是对的，只是**现在没有旧文件要搬**；等真有
+存量用户时再按需加回来（版本号与 `origin` 字段已经就位）。
 
 ## 5 · Wire API
 
@@ -214,7 +193,7 @@ charts/                    目录树：每个子目录 = 一张图
 
 | 方法 | 路径 | 请求 | 成功 | 失败 |
 |---|---|---|---|---|
-| GET | `/charts` | 会话头 | `{ charts: Summary[], open: string[], active: string \| null, migrated?: {from,slug} }` | 503 `not-implemented`（这个部署没接存储） |
+| GET | `/charts` | 会话头 | `{ charts: Summary[], open: string[], active: string \| null }` | 503 `not-implemented`（这个部署没接存储） |
 | POST | `/charts` | `{ name?, document?, origin? }` | 201 `{ slug }` | 400 `bad-args`、409 `not-implemented`（文件比我们新）、413 `payload-too-large`、500 |
 | GET | `/charts/:slug` | — | 200 `{ document, revision, source }` | 404 `unknown-chart`、500 |
 | POST | `/charts/:slug` | `{ patch, baseRevision }` | 200 `{ revision }` | 400、404、409 `stale-revision`/`superseded`、500 |
@@ -237,9 +216,8 @@ charts/                    目录树：每个子目录 = 一张图
   N 张图 = N 次小文件读，本地盘可接受；**不要**为它加缓存层（缓存会引入「列表与文件不一致」
   这一类新 bug，而它正是 D-17 否决 cache 的理由）。
 
-`GET/POST /chart` **退役**，不保留别名：两份入口会带来「哪一张才是 /chart」的第二种真相，
-而唯一的消费者（本仓库的客户端）在同一次改动里切过去。`scripts/verify.mjs:230-232` 的路由
-断言与 `tests/client/shell.spec.tsx` 的 URL 断言一起改。
+`GET/POST /chart` **整条删除**（2026-10-21 复决）：不做兼容，就不留别名。客户端只走
+`/charts/{slug}`；`extras.documents`、`shell.documents` 同步删除。
 
 ## 6 · Host 结构
 
@@ -331,7 +309,7 @@ workspace 写入队列（`chart-page.tsx:447-470` 的 `queueWorkspaceWrite`）�
 
 | 元素 | 参考图 | 我们怎么做 |
 |---|---|---|
-| 最左的触发器 | 一个「工作区」图标按钮 + chevron，点开菜单 | 同形：`.dsh-invest-chart-tabs-menu`，`aria-label` 用 `chartTabs.menu` |
+| 整行 header | 标签条在上、设置图标在右侧另占一行（参考图） | **【用户】改成一行**：标签条 + 右侧交易/设置按钮合进同一个 header；不再有第二行 |
 | tab | 头像 + 名字（截断）+ `×`；当前 tab 有更亮的底、圆角，像一张凸起的卡片 | 同形；当前 tab `aria-selected="true"` + `data-active`，底色用 `--dsh-color-surface-raised` 一类已声明令牌 |
 | tab 头像 | 币种圆形徽标（₿） | **不伪造交易所 logo**：`.dsh-invest-chart-tab-avatar` 里放 ticker 首字母，底色由 symbol 哈希到 6 个自声明色的一个（确定性：同一标的每次同色） |
 | tab 右侧 `+` | 竖线分隔后一个 `+` | 同形：`.dsh-invest-chart-tabs-new` |
@@ -432,7 +410,7 @@ v1 只钉四件事，不发明协议：
 - 新 key（中文/英文各一份）：`chartTabs.new`、`chartTabs.close`、`chartTabs.rename`、
   `chartTabs.duplicate`、`chartTabs.delete`、`chartTabs.deleteConfirm`、`chartTabs.import`、
   `chartTabs.importConfirm`、`chartTabs.all`、`chartTabs.empty`、`chartTabs.listFailed`、
-  `chartTabs.flushTimeout`、`chartTabs.broken`、`chartTabs.migrated`、`chartTabs.exploreCloud`。
+  `chartTabs.flushTimeout`、`chartTabs.broken`、`chartTabs.exploreCloud`。
   退役：`workspace.*` 里只服务「已保存布局」的那几条。
 - 样式一律容器查询（面板宽度随侧栏变，视口不变）。窄到放不下 meta 时只有名字。
 - 文档更新：`AGENTS.md` 的「布局(核心包内)」加 `src/host/charts/` 与
@@ -451,7 +429,6 @@ v1 只钉四件事，不发明协议：
    `savedWorkspaces` 一整套、`WorkspaceMenu` 的保存/全部/重命名/删除 props（组件改成
    `ChartsMenu`，数据源从「保存的布局」换成「打开 / 全部图」）。删错会连带删掉 2×2 宫格 ——
    这条单独写出来就是为了让人别一把梭。
-5. **迁移把旧文件移到 `legacy/`** 而不是原地留着（§4）。
 6. **slug 创建后不变**，改名只改 `name`（§3.3）。
 7. **新建图用默认文档**（BTCUSDT 60m），不继承当前图 —— 新建的意思是一张空白的图，
    想复制请用「复制当前布局」。
@@ -491,3 +468,11 @@ v1 只钉四件事，不发明协议：
    我们没有那些能力，画一个按不动的提示就是骗人。头像用 ticker 首字母 + 稳定色位。
 5. **e2e 故事在 `e2e/charts/`**（`01-tabs.spec.ts`），用 `DSH_E2E_WORKSPACE` 读磁盘
    断言「关 tab 不删文件、删除进 `.trash`」。
+
+## 15 · 2026-10-21 第二次收口（用户追加）
+
+1. **不做迁移/兼容**：删掉迁移、`migrated`、`/chart` 别名与 `shell.documents`。第一次取用只建默认图。
+2. **header 合并成一行**：标签条与右上角的交易/设置按钮同处 `.dsh-invest-chart-tabs-header`；
+   原来第二行左侧的数据源文案（`chart.toolbar.provider`）整段删除 —— 数据源已经体现在图表里。
+   状态/引导只剩「有话说」时才渲染的一行 `.dsh-invest-chart-status`（加载中、不可用、告警、设置/刷新入口），
+   没有就完全不占高度。设置对话框通过窗口事件 `OPEN_CHART_SETTINGS_EVENT` 从 header 打开。

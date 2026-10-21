@@ -232,8 +232,6 @@ describe('方法门与 404', () => {
     expect(error.routes).toEqual([
       `GET ${ROUTE_PREFIX}/health`,
       `GET ${ROUTE_PREFIX}/stages`,
-      `GET ${ROUTE_PREFIX}/chart (deprecated: = the active chart)`,
-      `POST ${ROUTE_PREFIX}/chart (deprecated: = the active chart)`,
       `GET ${ROUTE_PREFIX}/charts`,
       `POST ${ROUTE_PREFIX}/charts`,
       `GET ${ROUTE_PREFIX}/charts/:slug`,

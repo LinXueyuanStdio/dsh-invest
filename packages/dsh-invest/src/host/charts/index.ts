@@ -13,7 +13,7 @@ export {
   type ChartsStore,
   type CreateChartInput,
 } from './store.ts';
-export type { ChartIndex, ChartsList, ChartSummary, Migration } from '../../shared/charts.ts';
+export type { ChartIndex, ChartsList, ChartSummary } from '../../shared/charts.ts';
 export { chartDir, isValidSlug, slugify, uniqueSlug } from './slug.ts';
-export { chartsRoot, legacyDir, legacyFile, migrateLegacy } from './migrate.ts';
 export { parseIndex, readIndex, writeIndex } from './index-store.ts';
+export { chartsRoot } from './paths.ts';

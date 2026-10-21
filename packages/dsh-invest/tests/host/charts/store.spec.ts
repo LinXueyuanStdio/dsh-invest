@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createChartsStore, ChartsError } from '../../../src/host/charts/store.ts';
-import { chartsRoot } from '../../../src/host/charts/migrate.ts';
+import { chartsRoot } from '../../../src/host/charts/paths.ts';
 import { readIndex } from '../../../src/host/charts/index-store.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
 
@@ -41,11 +41,6 @@ async function writeChart(slug: string, content: string): Promise<void> {
   await writeFile(join(chartsRoot(dir), slug, 'chart.json'), content, 'utf8');
 }
 
-/** 写旧单图文件。 */
-async function writeLegacy(document: unknown): Promise<void> {
-  await mkdir(join(dir, '.dsh-invest'), { recursive: true });
-  await writeFile(join(dir, '.dsh-invest', 'chart.json'), JSON.stringify(document), 'utf8');
-}
 
 describe('ensure', () => {
   test('什么都没有 → 建一张默认图，open 与 active 都指向它', async () => {
@@ -54,17 +49,6 @@ describe('ensure', () => {
     expect(list.charts[0]?.slug).toBe('binance-btcusdt-60');
     expect(list.active).toBe('binance-btcusdt-60');
     expect(list.open).toEqual(['binance-btcusdt-60']);
-    expect(list.migrated).toBeUndefined();
-  });
-
-  test('有旧文件 → 先迁移，旧图成为唯一 tab，并带上 migrated', async () => {
-    await writeLegacy({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:ETHUSDT', timeframe: '1D' });
-    const store = createChartsStore({ root: dir });
-    const list = await store.list();
-    expect(list.charts.map((chart) => chart.slug)).toEqual(['binance-ethusdt-1d']);
-    expect(list.migrated?.slug).toBe('binance-ethusdt-1d');
-    // 只报一次：下一次列表不再重复说「刚迁移过」。
-    expect((await store.list()).migrated).toBeUndefined();
   });
 });
 
