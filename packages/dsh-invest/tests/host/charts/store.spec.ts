@@ -47,6 +47,7 @@ describe('ensure', () => {
     const list = await createChartsStore({ root: dir }).list();
     expect(list.charts).toHaveLength(1);
     expect(list.charts[0]?.slug).toBe('binance-btcusdt-60');
+    expect(list.charts[0]?.name).toBe('BTCUSDT');
     expect(list.active).toBe('binance-btcusdt-60');
     expect(list.open).toEqual(['binance-btcusdt-60']);
   });

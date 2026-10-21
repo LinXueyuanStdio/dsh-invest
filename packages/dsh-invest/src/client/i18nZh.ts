@@ -68,6 +68,7 @@ export const DICT_ZH = {
   'chartTabs.import': '导入 chart.json',
   'chartTabs.exploreCloud': '需要云端服务(未接入)',
   'chartTabs.closeMenu': '关闭菜单',
+  'chartTabs.tabs': '图表标签页',
   'chartTabs.copySuffix': '副本',
   'chartTabs.importPick': '选择一份 chart.json',
   'chartTabs.importTooLarge': '文件超过 1 MB,拒绝导入。',

@@ -8102,11 +8102,22 @@ const CSS = `
   gap: 4px;
   min-width: 0;
   padding: 2px 0 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-.dsh-invest-chart-tabs::-webkit-scrollbar {
+/* 只让 tab 列表滚，菜单按钮与「+」永远钉在两端。 */
+.dsh-invest-chart-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 2px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+}
+
+.dsh-invest-chart-tabs-scroll::-webkit-scrollbar {
   display: none;
 }
 
@@ -8139,13 +8150,14 @@ const CSS = `
 }
 
 .dsh-invest-chart-tab {
-  flex: 0 1 auto;
+  /* 不缩：tab 一多就都变成省略号，比横向滚动更难用。 */
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 240px;
-  height: 32px;
+  max-width: 220px;
+  height: 34px;
   padding: 0 6px 0 8px;
   border-radius: 10px 10px 0 0;
   color: var(--dsw-alias-label-secondary, #8a8f98);
@@ -8158,10 +8170,16 @@ const CSS = `
 }
 
 .dsh-invest-chart-tab[data-active='true'] {
-  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.14));
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.2));
   color: var(--dsw-alias-label-primary, inherit);
-  /* 盖住 tab 条下面那条 1px 分隔线：参考图里当前 tab 是「凸起来」的。 */
-  box-shadow: 0 1px 0 0 var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.14));
+  font-weight: 600;
+  /*
+   * 两道提示：底色把当前 tab 抬起来（参考图的「凸起卡片」），一条品牌色下划线让
+   * 浅色主题下也能一眼看出是哪一张。
+   */
+  box-shadow:
+    inset 0 -2px 0 0 var(--dsw-alias-brand-primary, #4c8dff),
+    0 1px 0 0 var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.2));
 }
 
 .dsh-invest-chart-tab-avatar {
