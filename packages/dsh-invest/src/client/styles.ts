@@ -8161,6 +8161,28 @@ const CSS = `
 }
 
 /* ── 图表标签条（视觉目标：docs/openchart/charts.png） ───────────────── */
+.dsh-invest-chart-tip {
+  position: fixed;
+  z-index: 1100;
+  transform: translateX(-50%);
+  max-width: min(320px, 80vw);
+  padding: 5px 9px;
+  border-radius: 7px;
+  /*
+   * 宿主没有声明 tooltip 专用的底色令牌。用「正文色当底、底色当字」反色：
+   * 亮色主题是深底白字，暗色主题是浅底深字，两边都保证对比度。
+   */
+  background: var(--dsw-alias-label-primary, #1f2328);
+  color: var(--dsw-alias-bg-base, #ffffff);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: var(--dsw-elevation-prominent, 0 8px 24px rgba(0, 0, 0, 0.28));
+}
 .dsh-invest-chart-tabs {
   container-type: inline-size;
   display: flex;

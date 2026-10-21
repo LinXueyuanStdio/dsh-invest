@@ -31,7 +31,7 @@
  * @module tests/client/helpers/primitives-stub
  */
 
-import { cloneElement, createElement, Fragment, forwardRef, useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { createElement, forwardRef, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 /** 与真身 `icons/props.ts` 的 `IconProps` 同形(只声明我们真的会传的两个)。 */
@@ -40,45 +40,6 @@ export interface IconProps {
   readonly size?: number | undefined;
   /** 额外类名;颜色跟 `currentColor` 走。 */
   readonly className?: string | undefined;
-}
-
-/** 等宽字体里的快捷键标签形状(只覆盖我们真的会传的字段)。 */
-export interface StubTooltipProps {
-  /** 气泡文字;函数形式只在显示时求值。 */
-  readonly label: string | (() => string);
-  readonly side?: 'right' | 'bottom' | 'top';
-  /** 真身用 portal 逃出裁剪容器;替身直接内联,用例只关心文字。 */
-  readonly portal?: boolean;
-  /** 显示延迟(真身是毫秒);替身忽略延迟,立即显示。 */
-  readonly delayMs?: number;
-  readonly disabled?: boolean;
-  readonly children: ReactElement<{
-    onMouseEnter?: (event: unknown) => void;
-    onMouseLeave?: (event: unknown) => void;
-    onFocus?: (event: unknown) => void;
-    onBlur?: (event: unknown) => void;
-  }>;
-}
-
-/**
- * 宿主 `Tooltip` 的最小替身。
- *
- * **只实现我们依赖的那条契约**:hover/focus 时锚点旁边出现 `role="tooltip"` 的
- * 气泡文字。真身的延时、定位、portal、`ResizeObserver` 消除抖动都属上游;替身
- * 复刻它们只会养第二套实现。
- */
-export function Tooltip({ label, side = 'right', disabled = false, children }: StubTooltipProps) {
-  const [shown, setShown] = useState(false);
-  const text = typeof label === 'function' ? label() : label;
-  const anchor = cloneElement(children, {
-    onMouseEnter: (event: unknown) => { children.props.onMouseEnter?.(event); if (!disabled) setShown(true); },
-    onMouseLeave: (event: unknown) => { children.props.onMouseLeave?.(event); setShown(false); },
-    onFocus: (event: unknown) => { children.props.onFocus?.(event); if (!disabled) setShown(true); },
-    onBlur: (event: unknown) => { children.props.onBlur?.(event); setShown(false); },
-  });
-  return createElement(Fragment, null, anchor, shown
-    ? createElement('span', { role: 'tooltip', 'data-side': side, className: 'stub-tooltip' }, text)
-    : null);
 }
 
 /**
