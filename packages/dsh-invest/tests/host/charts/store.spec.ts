@@ -151,6 +151,82 @@ describe('create', () => {
     expect(explore.slug).toBe('explore-2');
   });
 
+  test('显示名去重：没起名字的图，第二张起叫 `BTCUSDT 2`', async () => {
+    const store = createChartsStore({ root: dir });
+    // list 会 ensure 出第一张默认图（`BTCUSDT` / 60）。
+    await store.list();
+    await store.create();
+    await store.create();
+    const list = await store.list();
+    expect(list.charts.map((chart) => chart.name)).toEqual(['BTCUSDT', 'BTCUSDT 2', 'BTCUSDT 3']);
+  });
+
+  test('序号不落盘：chart.json 里仍然没有 name', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    const second = await store.create();
+    const raw = JSON.parse(
+      await readFile(join(chartsRoot(dir), second.slug, 'chart.json'), 'utf8'),
+    ) as { name?: string };
+    expect(raw.name).toBeUndefined();
+    // 展示名仍然带序号（只在列表这一层）。
+    const list = await store.list();
+    expect(list.charts.find((chart) => chart.slug === second.slug)?.name).toBe('BTCUSDT 2');
+  });
+
+  test('用户起的名字先占位：未命名的同标的图让位到 `2` / `3`', async () => {
+    const store = createChartsStore({ root: dir });
+    const first = await store.list();
+    const named = await store.create({ name: 'BTCUSDT' });
+    const last = await store.create();
+    const list = await store.list();
+    const nameOf = (slug: string): string | undefined =>
+      list.charts.find((chart) => chart.slug === slug)?.name;
+    // 显式名原样保留；两张未命名的按创建先后排在它后面。
+    expect(nameOf(named.slug)).toBe('BTCUSDT');
+    expect(nameOf(first.charts[0]!.slug)).toBe('BTCUSDT 2');
+    expect(nameOf(last.slug)).toBe('BTCUSDT 3');
+  });
+
+  test('关掉中间那张，后面的序号前移（与浏览器标签页一致）', async () => {
+    const store = createChartsStore({ root: dir });
+    await store.list();
+    await store.create();
+    const third = await store.create();
+    const before = await store.list();
+    expect(before.charts.find((chart) => chart.slug === third.slug)?.name).toBe('BTCUSDT 3');
+    const second = before.charts.find((chart) => chart.name === 'BTCUSDT 2')!;
+    expect(await store.remove(second.slug)).toBe(true);
+    const after = await store.list();
+    expect(after.charts.map((chart) => chart.name)).toEqual(['BTCUSDT', 'BTCUSDT 2']);
+  });
+
+  test('序号跟着标签顺序，不跟文件创建时间', async () => {
+    const store = createChartsStore({ root: dir });
+    const first = await store.list();
+    const second = await store.create();
+    // 把后建的那张挪到标签条最前：它拿 base 名，先建的那张让位。
+    await store.setActive({ active: second.slug, open: [second.slug, first.charts[0]!.slug] });
+    const list = await store.list();
+    const nameOf = (slug: string): string | undefined =>
+      list.charts.find((chart) => chart.slug === slug)?.name;
+    expect(nameOf(second.slug)).toBe('BTCUSDT');
+    expect(nameOf(first.charts[0]!.slug)).toBe('BTCUSDT 2');
+  });
+
+  test('关掉的图不带序号（它不在标签条上）', async () => {
+    const store = createChartsStore({ root: dir });
+    const first = await store.list();
+    const second = await store.create();
+    // 只留第二张开着。
+    await store.setActive({ active: second.slug, open: [second.slug] });
+    const list = await store.list();
+    const nameOf = (slug: string): string | undefined =>
+      list.charts.find((chart) => chart.slug === slug)?.name;
+    expect(nameOf(second.slug)).toBe('BTCUSDT');
+    expect(nameOf(first.charts[0]!.slug)).toBe('BTCUSDT');
+  });
+
   test('导入 malformed 文档 → ChartsError(bad-args)，且磁盘上没多目录', async () => {
     const store = createChartsStore({ root: dir });
     await store.list();

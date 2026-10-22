@@ -94,9 +94,13 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
-  test('hover 出 tooltip：名字 + ticker · 周期；不再用原生 title', async () => {
+  test('行上只有名字；ticker · 周期只进 tooltip', async () => {
     const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
-    expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('BTCUSDT · 60');
+    // 标签右边不再摆 ticker · 周期（窄栏里最先被挤掉的那一截）。
+    expect(view.query('.dsh-invest-chart-tab-label')?.textContent).toBe('BTCUSDT');
+    expect(view.query('.dsh-invest-chart-tab-meta')).toBeNull();
+    // 整行只剩「头像 + 名字」，没有 ` · 60` 那一截。
+    expect(view.query('[role="tab"]')?.textContent).not.toContain('·');
     const tab = view.query('[role="tab"]')!;
     expect(tab.getAttribute('title')).toBeNull();
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
@@ -118,9 +122,10 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
-  test('起过名字的图：meta 仍然带 ticker · 周期', () => {
+  test('起过名字的图：行上就是那个名字，序号由宿主给', () => {
     const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT', { name: '我的 BTC' })])} />);
-    expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('BTCUSDT · 60');
+    expect(view.query('.dsh-invest-chart-tab-label')?.textContent).toBe('我的 BTC');
+    expect(view.query('[role="tab"]')?.textContent).not.toContain('BTCUSDT');
     view.unmount();
   });
 
@@ -172,9 +177,9 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
-  test('窄栏：meta 仍然渲染（可见性交给 CSS 容器查询，DOM 不分支）', () => {
-    const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT', { name: 'BTC Spot' })])} />);
-    expect(view.query('.dsh-invest-chart-tab-meta')?.textContent).toBe('BTCUSDT · 60');
+  test('宿主给的重名序号原样显示（`BTCUSDT 2`）', () => {
+    const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT', { name: 'BTCUSDT 2' })])} />);
+    expect(view.query('.dsh-invest-chart-tab-label')?.textContent).toBe('BTCUSDT 2');
     view.unmount();
   });
 
@@ -189,13 +194,13 @@ describe('ChartsTabStrip', () => {
   });
 });
 
-describe('头像与 meta 的边角', () => {
-  test('没有标的（坏图）：头像退回名字首字母，meta 不渲染', () => {
+describe('头像的边角', () => {
+  test('没有标的（坏图）：头像退回名字首字母', () => {
     const view = mount(<ChartsTabStrip {...props([{
       slug: 'broken', name: 'Broken', symbol: '', timeframe: '', revision: 0, updatedAt: 0, source: 'default', broken: 'io-error',
     }])} />);
     expect(view.query('.dsh-invest-chart-tab-avatar')?.textContent).toBe('B');
-    expect(view.query('.dsh-invest-chart-tab-meta')).toBeNull();
+    expect(view.query('.dsh-invest-chart-tab-label')?.textContent).toBe('Broken');
     view.unmount();
   });
 });
