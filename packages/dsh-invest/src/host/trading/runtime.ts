@@ -576,6 +576,48 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return protectiveSave;
   }
 
+  /**
+   * 一张成交把某标的的持仓打成 0 之后,撤掉这条 Run 在该标的上还挂着的保护单。
+   *
+   * 不撤的代价不是"留下一个没人用的对象":下一次开仓时那条旧止盈/止损还在,价格
+   * 一碰就会把**新**仓位平掉。这次它撞上的是空仓(reduce-only-no-position),只是
+   * 时机凑巧 —— 如果它在新仓建立之后触发,就是一次毫无理由的平仓。
+   *
+   * 读不到持仓时**不撤**:撤错保护单比多留一条更危险。
+   */
+  async function cancelProtectivesWhenFlat(
+    run: TradingRun,
+    account: TradingAccount,
+    instrumentId: string,
+  ): Promise<void> {
+    let held: number;
+    try {
+      const positions = await positionsOfAccount(account);
+      held = positions
+        .filter((position) => sameInstrument(position.instrumentId, instrumentId))
+        .reduce((sum, position) => sum + Math.abs(position.qty), 0);
+    } catch (error) {
+      warn(`检查保护单时读持仓失败(${instrumentId}):${String(error)}`);
+      return;
+    }
+    if (held > 0) return;
+    const stale = protective.list().filter((order) => order.runId === run.id
+      && order.status === 'armed'
+      && sameInstrument(order.instrumentId, instrumentId));
+    if (stale.length === 0) return;
+    for (const order of stale) {
+      if (!protective.cancel(order.id)) continue;
+      await store.append('audit.jsonl', `${JSON.stringify({
+        type: 'protective.cancelled',
+        id: order.id,
+        runId: run.id,
+        reason: 'position-closed',
+        at: now(),
+      })}\n`);
+    }
+    await saveProtective();
+  }
+
   async function refreshResult(run: TradingRun, account: TradingAccount): Promise<void> {
     const journal = journalOf(run);
     const transactions = await journal.read('transactions');
@@ -1395,6 +1437,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       });
       if (input.dryRun !== true && result.ok) {
         await savePaper();
+        // 平掉最后一手之后,这条 Run 还挂着的保护单已经没有保护对象了。
+        await cancelProtectivesWhenFlat(run, account, input.intent.instrumentId);
         await this.emitSignal({
           id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: run.id,
           instrumentId: input.intent.instrumentId, kind: 'order.fill', at: now(),

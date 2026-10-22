@@ -157,6 +157,39 @@ describe('runtime protective orders', () => {
     expect(runtime.listProtectiveOrders(run.id)).toHaveLength(2);
   });
 
+  it('cancels armed protective orders once the fill leaves the position flat', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id, 0.5), approval: 'allowed-once' });
+    const armed = await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 90, direction: 'below',
+    });
+    expect(armed.status).toBe('armed');
+
+    // 还有一半仓位:保护单必须继续挂着(它保护的是剩下的那一半)。
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: {
+        clientOrderId: 'sell-part', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT',
+        side: 'sell', type: 'limit', qty: 0.25, limitPrice: 110, basis: 'exit',
+      },
+    });
+    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+
+    // 平到 0:没有保护对象了,这张单必须在同一笔成交里被撤掉 —— 否则它会在下一次
+    // 开仓后把新仓位平掉(实测踩过一次:reduce-only-no-position)。
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: {
+        clientOrderId: 'sell-all', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT',
+        side: 'sell', type: 'limit', qty: 0.25, limitPrice: 110, basis: 'exit',
+      },
+    });
+    expect(runtime.listProtectiveOrders(run.id)).toEqual([
+      expect.objectContaining({ id: armed.id, status: 'cancelled' }),
+    ]);
+  });
+
   it('arms a live protective order and submits a marketable sell limit', async () => {
     const placed: OrderIntent[] = [];
     const liveRuntime = createTradingRuntime({ root: join(root, 'live'), now: () => 1000 });
@@ -265,10 +298,12 @@ describe('runtime protective orders', () => {
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 80, direction: 'below', ocoGroup: 'g-fail',
     });
-    await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'close-pos', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.5, limitPrice: 100, basis: 'close' },
-    });
+    /*
+     * 让成交**故意失败**:平掉仓位会让这条 Run 的保护单在本模块的「平仓即撤」里
+     * 一起消失,那样就测不到 failed 这条路径了。kill switch 拒绝的是一次真实的
+     * 触发尝试 —— 仓位还在,保护单还在,failed 之后不再重试。
+     */
+    await runtime.setKillSwitch(run.id, true);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
     expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === tp.id)).toMatchObject({ status: 'failed' });
