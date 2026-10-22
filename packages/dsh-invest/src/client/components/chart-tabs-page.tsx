@@ -19,6 +19,7 @@ import { getShell } from '../shell.ts';
 import { OPEN_CHART_SETTINGS_EVENT } from '../chart/extensions.ts';
 import { STRATEGY_TAB_ID } from '../constants.ts';
 import { ChartPage } from './chart-page.tsx';
+import { tickerOf } from './chart-avatar.ts';
 import { ChartsTabStrip } from './charts-tab-strip.tsx';
 import { ChartsMenu } from './charts-menu.tsx';
 import { ImportChartDialog } from './import-chart-dialog.tsx';
@@ -128,21 +129,30 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     void persist(nextActive, nextOpen);
   }, [active, open, persist]);
 
-  /** 复制任意一张图：读它的文档，再用同一个文档建一份新图。 */
+  /**
+   * 复制任意一张图:读它的文档,再用同一个文档建一份新图。
+   *
+   * 名字取**基础名**(文档里的 name,没有就用标的 ticker)再加「副本」—— 不能拿标签上
+   * 的展示名,那个可能已经带序号(`BTCUSDT 2`),拼出来会变成 `BTCUSDT 2 副本`。
+   * 第二份副本开始由列表层的同名去重加序号(`X 副本 2`)。
+   */
   const duplicateChart = useCallback(async (slug: string): Promise<void> => {
     const shell = getShell();
     /* v8 ignore next -- 没有壳时页面自己也不渲染 */
     if (shell === undefined) return;
     try {
       const current = await shell.documentsFor(slug).read();
-      const name = list?.charts.find((chart) => chart.slug === slug)?.name ?? current.document.symbol;
-      await shell.charts.create({ document: current.document, name: `${name} ${t('chartTabs.copySuffix')}` });
+      const base = current.document.name ?? tickerOf(current.document.symbol);
+      await shell.charts.create({
+        document: current.document,
+        name: `${base} ${t('chartTabs.copySuffix')}`,
+      });
       await reload();
       setNotice(null);
     } catch (failure) {
       setNotice(describeError(failure));
     }
-  }, [list, reload, t]);
+  }, [reload, t]);
 
   const onDuplicate = useCallback(async (): Promise<void> => {
     /* v8 ignore next -- 没有当前图时菜单根本不会渲染 */

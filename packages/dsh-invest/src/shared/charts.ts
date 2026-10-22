@@ -10,6 +10,11 @@
 /** 列表里一张图的摘要。`broken` 的图也必须在列表里（否则用户看不见也删不掉）。 */
 export interface ChartSummary {
   slug: string;
+  /**
+   * 展示名。用户起过名字就是那个名字，否则是标的的 ticker；**同名已去重**
+   * （第二张起加序号，如 `BTCUSDT 2`，见 host/charts 的 `uniqueDisplayNames`）。
+   * 序号只活在列表里，不写进 `chart.json`。
+   */
   name: string;
   symbol: string;
   timeframe: string;

@@ -78,6 +78,53 @@ function defaultNameOf(symbol: string): string {
   return at < 0 ? symbol : symbol.slice(at + 1);
 }
 
+/** 一条摘要,外加「这个名字是用户起的吗」—— 去重时谁先占位靠它。 */
+interface ListedChart {
+  readonly summary: ChartSummary;
+  readonly named: boolean;
+}
+
+/**
+ * 同名去重:第二张起加序号(`BTCUSDT 2`、`BTCUSDT 3`…)。
+ *
+ * 只管**开着的**图,顺序就是标签顺序 —— 用户看到的是标签条,序号该跟标签走:
+ * 只开一张时它就叫 `BTCUSDT`,而不是按文件创建时间算出来的 `BTCUSDT 6`。关掉的图
+ * 用 base 名(它不在标签条上),重新打开时按当时的标签位置重新编号。
+ *
+ * 为什么在**列表**这一层而不是创建时:没起过名字的图,显示名跟着标的走(换个标的
+ * 就换个名字),把序号写进 `chart.json` 会把这层关系冻住。序号只是展示层的区分。
+ *
+ * 两遍:先让显式名(用户起过的)各就各位,再给没名字的挑空格子 —— 用户起的名字
+ * 不该被一个自动序号抢走。序号取**最小的未占用**值,所以关掉一张时后面的编号会
+ * 前移(与浏览器标签页一致)。
+ * @param items - 开着的图,按标签顺序:slug、base 名、是否显式起名。
+ * @returns slug → 展示名。
+ */
+function uniqueDisplayNames(
+  items: readonly {
+    readonly slug: string;
+    readonly base: string;
+    readonly named: boolean;
+  }[],
+): Map<string, string> {
+  const used = new Set<string>();
+  const names = new Map<string, string>();
+  const assign = (item: (typeof items)[number]): void => {
+    let name = item.base;
+    if (used.has(name)) {
+      let index = 2;
+      // `used` 已经含显式名(第一遍先放完),所以这里不会抢走别人的名字。
+      while (used.has(`${item.base} ${index}`)) index += 1;
+      name = `${item.base} ${index}`;
+    }
+    used.add(name);
+    names.set(item.slug, name);
+  };
+  for (const item of items) if (item.named) assign(item);
+  for (const item of items) if (!item.named) assign(item);
+  return names;
+}
+
 /** 文件/目录是否存在。 */
 async function exists(path: string): Promise<boolean> {
   try {
@@ -149,7 +196,7 @@ export function createChartsStore(options: {
   };
 
   /** 一次摘要：读不出来也要给出一行（`broken`），不能让图从界面上消失。 */
-  const summarize = async (slug: string): Promise<ChartSummary> => {
+  const summarize = async (slug: string): Promise<ListedChart> => {
     const file = join(root, slug, 'chart.json');
     let updatedAt = 0;
     let createdAt = 0;
@@ -197,34 +244,45 @@ export function createChartsStore(options: {
       } catch {
         malformed = 'malformed-source';
       }
-      if (malformed !== undefined) return { ...base, updatedAt, broken: malformed };
+      if (malformed !== undefined) {
+        return { summary: { ...base, updatedAt, broken: malformed }, named: false };
+      }
     }
     try {
       const hadFile = raw !== undefined;
       const loaded = await storeFor(slug).load();
-      if (!loaded.ok) return { ...base, broken: loaded.code };
+      if (!loaded.ok) return { summary: { ...base, broken: loaded.code }, named: false };
       /*
        * 「文件本来就在、却读成默认文档」= 内容坏了。这条必须报出来：否则坏图会顶着
        * 默认标的（BINANCE:BTCUSDT）出现在标签条上，用户会以为自己的图被换了，
        * 而接下来的编辑还会把坏字节连同 `.bak` 一起盖掉。
        */
       if (hadFile && loaded.source === 'default') {
-        return { ...base, updatedAt, broken: 'malformed-source' };
+        return { summary: { ...base, updatedAt, broken: 'malformed-source' }, named: false };
       }
+      /*
+       * 基础名：用户起过名就用它，否则用 ticker（别把整个 `BINANCE:BTCUSDT` 塞进
+       * 标签）。同名去重与序号在 `list()` 里统一做 —— 这里只回答「这张图本来叫什么」。
+       */
+      const explicit = typeof loaded.doc.name === 'string' && loaded.doc.name.trim() !== ''
+        ? loaded.doc.name
+        : undefined;
       return {
-        slug,
-        // 没起过名字的图：用 ticker 当显示名，别把整个 `BINANCE:BTCUSDT` 塞进标签。
-        name: loaded.doc.name ?? defaultNameOf(loaded.doc.symbol),
-        symbol: loaded.doc.symbol,
-        timeframe: loaded.doc.timeframe,
-        revision: loaded.doc.revision,
-        updatedAt,
-        createdAt,
-        source: loaded.source,
+        summary: {
+          slug,
+          name: explicit ?? defaultNameOf(loaded.doc.symbol),
+          symbol: loaded.doc.symbol,
+          timeframe: loaded.doc.timeframe,
+          revision: loaded.doc.revision,
+          updatedAt,
+          createdAt,
+          source: loaded.source,
+        },
+        named: explicit !== undefined,
       };
     } catch {
       /* v8 ignore next 2 */
-      return { ...base, broken: 'io-error' };
+      return { summary: { ...base, broken: 'io-error' }, named: false };
     }
   };
 
@@ -302,7 +360,23 @@ export function createChartsStore(options: {
       await ensure();
       const existing = await slugs();
       const index = await currentIndex(existing);
-      const summaries = await Promise.all(existing.map(async (slug) => summarize(slug)));
+      const listed = await Promise.all(existing.map(async (slug) => summarize(slug)));
+      const byListed = new Map(listed.map((one) => [one.summary.slug, one]));
+      /*
+       * 展示名在这里统一去重:同名第二张起加序号。只看**开着的**图,且顺序就是标签
+       * 顺序 —— 关掉的图用 base 名(它不在标签条上)。序号只是"界面上怎么区分",
+       * 不落进 chart.json(见 `uniqueDisplayNames`)。
+       */
+      const names = uniqueDisplayNames(index.open.flatMap((slug) => {
+        const one = byListed.get(slug);
+        return one === undefined
+          ? []
+          : [{ slug, base: one.summary.name, named: one.named }];
+      }));
+      const summaries: ChartSummary[] = listed.map(({ summary }) => ({
+        ...summary,
+        name: names.get(summary.slug) ?? summary.name,
+      }));
       const bySlug = new Map(summaries.map((summary) => [summary.slug, summary]));
       const open = index.open;
       const ordered = [

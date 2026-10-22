@@ -86,7 +86,11 @@ export interface ChartDocument {
   config?: unknown;
   /** Vela workspace 的完整状态(多 cell / 布局 / 同步 / 每格指标与画线)。 */
   workspace?: unknown;
-  /** 显示名。缺省时界面用 `${symbol} · ${timeframe}`。 */
+  /**
+   * 显示名(用户起过的名字)。缺省时界面用标的的 ticker(`BINANCE:BTCUSDT` → `BTCUSDT`),
+   * 同名时列表层再加序号(`BTCUSDT 2`);序号与目录名都不写进这份文件 —— 没起过名字的图
+   * 应当继续跟着标的走。
+   */
   name?: string;
   /** 这份图从哪来的。本地新建的图没有这个字段。 */
   origin?: ChartOrigin;

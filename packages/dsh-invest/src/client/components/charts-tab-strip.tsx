@@ -8,6 +8,10 @@
  * 那条 1px 分隔线；头像是 ticker 首字母（**不伪造交易所 logo**），底色由 symbol
  * 稳定哈希到 6 个色位。
  *
+ * 行上**只放名字**（重名时名字里已经带序号，见 host/charts 的 `uniqueDisplayNames`）；
+ * ticker 与周期收进 tooltip —— 多出来的那一截在窄栏里最先被挤掉，而图表的顶栏本来
+ * 就写着当前标的与周期。
+ *
  * @module dsh-invest/client/components/charts-tab-strip
  */
 
@@ -124,7 +128,6 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
               {avatarInitialOf(chart)}
             </span>
             <span className="dsh-invest-chart-tab-label">{chart.name}</span>
-            {meta === undefined ? null : <span className="dsh-invest-chart-tab-meta">{meta}</span>}
             {chart.broken === undefined
               ? null
               : <span className="dsh-invest-chart-tab-dot" aria-hidden="true" />}
