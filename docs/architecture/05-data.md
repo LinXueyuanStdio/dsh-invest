@@ -184,6 +184,47 @@ interface ProviderDescriptor {
 这条路径刻意不先等 4.1 的调度器：交易信号需要的是「一根序列 + 一个脚本 + 一个
 准入门」，复用现有 `feed` 的 LRU/单飞会让推送与轮询的语义混在一起。
 
+**图表这一侧走的是另一条（2026-10，浏览器半）**：
+
+- **推送走宿主，浏览器不直连交易所**。控制器显式传 `live: true`（Vela 的缺省是
+  `false`：不传它既不订阅尾巴、指标也不跟 tick 重跑，图停在下发那一刻）。浏览器的
+  `subscribe` 打开**一条** `ws://…/dsh-invest/market`，帧里按 `id` 复用多个
+  `(venue, ticker, timeframe)` —— 宿主侧的 `host/feed/market-stream.ts` 把订阅按
+  `(工作区, venue, ticker, timeframe)` 引用计数，同一条上游只建一次，最后一个
+  订阅者走了才停。上游本身仍是 `host/feed/live.ts`（交易所 WS 优先、失败回退轮询、
+  后台重连），所以代理/限速/凭据全在宿主侧。**浏览器连不上这条 WS**（宿主没有
+  `registerUpgrade`、中间层拦 WS）时，适配器自己回退 `getBars({limit:2})` 轮询，
+  连上后自动停 —— 推送是加速，不是可用性的前提。
+- **最新价能不能真的动，取决于 HostFeed 的两条细节**：
+  1. **缺省窗口的 `to` 取到 bar 的最后一毫秒**，不是开盘时刻 —— 交易所把 `endTime`
+     恰好吃在开盘上时**不含**那根（实测 Binance），于是窗口里最新的永远是上一根
+     已收盘的 bar，图上根本没有形成中的蜡烛；
+  2. **含形成中那根的窗口只缓存 1 秒**（已收盘窗口永久命中）。鉴于此前的键是"按
+     bar 取整的窗口"，轮询会在整整一个周期里拿到同一份快照 —— 表现就是"最新价是
+     静态的、`asOf` 却一直在走"。
+- **往左翻历史要自己接住**：Vela 0.8.4 不会因为平移去取历史。控制器在视图贴到最老
+  一根时把深度翻倍后下发 `setMarket({ bars })`，走 Vela 的 depth-only 路径（不重载
+  市场、不重跑指标、视图保持），更老的数据按块 prepend；到创世点（最老一根不再前移）
+  就记住不再请求。适配器同时把 `limit` 夹到路由的 5000 根上限 —— Vela 的补历史按
+  10001 根一块要，原样发出去会被路由按 `bad-args` 拒掉。
+- **标的枚举也走宿主**：`GET /data/:venue/symbols` 由 HostFeed 去交易所取目录
+  （Binance `exchangeInfo`、Coinbase `/products`、Hyperliquid `meta`）并缓存一小时，
+  浏览器只收一份精简列表（`{ ticker, description?, type? }`）。客户端适配器实现
+  `listSymbols()` 之后，Vela 的 symbol search 才会**同时**列出多个源的标的；选中
+  `.HOST` 那一行写的是 `BINANCE.HOST:BTCUSDT`（provider 名即前缀），因此不会和直连
+  源的 `BINANCE:BTCUSDT` 混在一起。通用/自定义源没有可移植的目录约定，不实现枚举。
+- **标的元数据**：`GET /data/:venue/symbol?ticker=` 从**同一份**目录缓存里查
+  （最小价格变动在解析目录时就抓好：Binance `PRICE_FILTER.tickSize`、Coinbase
+  `quote_increment`、Hyperliquid `szDecimals`），不额外打上游。客户端据此实现
+  `getSymbolInfo()`（`syminfo.*`、价格轴小数位）；宿主实现没有这个能力时回 404，
+  引擎自己兜底 —— 「不知道精度」比「猜一个精度」好。
+- **历史分页**：`getBarsProgressive` 从最新一页往回拉，每页 `onBatch` 一次累计快照
+  （冷标的先画出最新一屏，再补历史）。`getCalendar` 对 24×7 的源返回整段开市；
+  `resolveSymbolIcon` 是纯客户端的 Ledger CDN；`configure` 是空操作 —— 凭据、代理、
+  限速都在宿主侧。
+- **还没做的口径**：`range.session` 仍被忽略（内置源都是 24×7）；接股票/期货源时
+  要同时补「路由的 session 参数」与真实的交易所日历。
+
 ## 5 · 归一化层：四条不可妥协的规则
 
 1. **价格以不复权为准，复权因子单独存。**

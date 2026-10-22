@@ -173,6 +173,11 @@ function makeController(
     async addStudy(study) {
       if (fake.failAddStudy) throw new Error('画布拒绝了这条指标');
       calls.addStudy.push(study);
+      /*
+       * 真实控制器的 `getState()` 带图上的指标(页面按标题去重就靠它)。替身也要
+       * 跟着记,否则"同一条指标别画两遍"这条纪律在测试里永远不会被触发。
+       */
+      state.studies = [...(state.studies ?? []), study];
     },
 
     onDrawingsChange(callback) {

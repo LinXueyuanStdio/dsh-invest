@@ -8,7 +8,13 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createHostProvider, registerHostTimeframes, type FetchLike } from '../../../src/client/chart/host-provider.ts';
+import {
+  createHostProvider,
+  registerHostTimeframes,
+  type FetchLike,
+} from '../../../src/client/chart/host-provider.ts';
+import type { MarketStream, MarketStreamQuery } from '../../../src/client/chart/market-stream.ts';
+import type { OHLCV } from '@luxalgo/vela';
 import { setSessionId } from '../../../src/client/session.ts';
 import { VENUES } from '../../../src/host/feed/index.ts';
 
@@ -95,6 +101,24 @@ describe('URL 与查询参数', () => {
     await createHostProvider('binance', fetchImpl).getBars('BTCUSDT', '60', {});
     expect(calls[0]?.init?.headers).toEqual({ 'x-dsh-invest-session': 'session-a' });
   });
+
+  it('limit 夹到路由的传输层上限:Vela 的 10001 根深拉不能被 400 拒掉', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+    await createHostProvider('binance', fetchImpl)
+      .getBars('BTCUSDT', '60', { to: 1_600_000_000_000, limit: 10_001 });
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    // 路由只接受 1..5000(host/feed 的 MAX_LIMIT);超了就是 bad-args,
+    // 表现是"往左拖历史什么都不来"。
+    expect(url.searchParams.get('limit')).toBe('5000');
+    // 窗口参数原样保留:宿主会用它判定"同一 key 的哪个窗口"。
+    expect(url.searchParams.get('to')).toBe('1600000000000');
+  });
+
+  it('limit 不合法时收成至少 1 根(路由不接受 0/负数)', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+    await createHostProvider('binance', fetchImpl).getBars('BTCUSDT', '60', { limit: 0 });
+    expect(new URL(calls[0]?.url ?? '', 'http://localhost').searchParams.get('limit')).toBe('1');
+  });
 });
 
 describe('成功映射', () => {
@@ -152,13 +176,13 @@ describe('成功映射', () => {
 });
 
 describe('info', () => {
-  it('声明不支持枚举/流/标的元数据', () => {
+  it('能列标的,但不声明流式与标的元数据', () => {
     const info = createHostProvider('binance', stubFetch().fetchImpl).info();
     expect(info.name).toBe('binance');
     expect(info.displayName).toBe('binance');
     expect(info.supportedTimeframes).toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
-    expect(info.capabilities).toEqual({ enumerate: false, stream: false, symbolInfo: false });
-    expect(info.capabilities.stream).toBe(false);
+    // 三项都报"实现了这个方法";某个 venue 到底有没有目录/元数据由宿主回答。
+    expect(info.capabilities).toEqual({ enumerate: true, stream: true, symbolInfo: true });
   });
 
   it('未知 venue 声明空周期表(Vela 仍可注册,只是解析不到)', () => {
@@ -177,6 +201,335 @@ describe('info', () => {
     for (const venue of VENUES) {
       const info = createHostProvider(venue.id, stubFetch().fetchImpl).info();
       expect(info.supportedTimeframes, venue.id).toEqual([...venue.timeframes]);
+    }
+  });
+});
+
+describe('listSymbols', () => {
+  /** 一份宿主标的列表响应。 */
+  const SYMBOLS = {
+    symbols: [
+      { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' },
+      { ticker: 'ETHUSDT' },
+    ],
+    asOf: 1_700_000_000_000,
+  };
+
+  it('打 /data/:venue/symbols,映射成 SymbolDescriptor', async () => {
+    setSessionId('session-b');
+    const { fetchImpl, calls } = stubFetch({ body: SYMBOLS });
+    const symbols = await createHostProvider('binance', fetchImpl).listSymbols();
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.pathname).toBe('/dsh-invest/data/binance/symbols');
+    expect(calls[0]?.init?.headers).toEqual({ 'x-dsh-invest-session': 'session-b' });
+    expect(symbols).toEqual([
+      { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' },
+      // 可选字段缺席就不补空串:Vela 的 picker 会自己退回 type/ticker。
+      { ticker: 'ETHUSDT' },
+    ]);
+  });
+
+  it('目录在本实例上只取一次:重复查询不再打请求', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: SYMBOLS });
+    const provider = createHostProvider('binance', fetchImpl);
+    await provider.listSymbols();
+    await provider.listSymbols();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('失败不记:下一次查询会重试', async () => {
+    let attempt = 0;
+    const calls: string[] = [];
+    const fetchImpl: FetchLike = async (url) => {
+      calls.push(url);
+      attempt += 1;
+      return attempt === 1
+        ? { ok: false, status: 502, async json() { return { code: 'upstream-error', message: '上游挂了' }; } }
+        : { ok: true, status: 200, async json() { return SYMBOLS; } };
+    };
+    const provider = createHostProvider('binance', fetchImpl);
+    await expect(provider.listSymbols()).rejects.toThrow(/upstream-error/);
+    await expect(provider.listSymbols()).resolves.toHaveLength(2);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('venue id 做 URL 编码', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: SYMBOLS });
+    await createHostProvider('binance_perp_1', fetchImpl).listSymbols();
+    expect(new URL(calls[0]?.url ?? '', 'http://localhost').pathname)
+      .toBe('/dsh-invest/data/binance_perp_1/symbols');
+  });
+
+  it('不可枚举的源:把宿主的 not-covered 折成 reject(选择器里只是不出行)', async () => {
+    const { fetchImpl } = stubFetch({
+      status: 404,
+      body: { code: 'not-covered', message: 'myapi 不提供标的列表。' },
+    });
+    await expect(createHostProvider('myapi', fetchImpl).listSymbols())
+      .rejects.toThrow('not-covered: myapi 不提供标的列表。');
+  });
+
+  it('形状不符时逐项报错', async () => {
+    for (const body of [
+      null,
+      {},
+      { symbols: { length: 1 } },
+      { symbols: [1] },
+      { symbols: [{}] },
+      { symbols: [{ ticker: '  ' }] },
+    ]) {
+      const { fetchImpl } = stubFetch({ body });
+      await expect(createHostProvider('binance', fetchImpl).listSymbols()).rejects.toThrow();
+    }
+  });
+
+  it('响应体不是 JSON 时给出可读状态', async () => {
+    const { fetchImpl } = stubFetch({ status: 500, jsonThrows: true });
+    await expect(createHostProvider('binance', fetchImpl).listSymbols())
+      .rejects.toThrow(/HTTP 500/);
+  });
+});
+
+describe('getBarsProgressive', () => {
+  /** 一页 bar。 */
+  function page(times: number[]): unknown {
+    return {
+      bars: times.map((time) => ({ time, open: 1, high: 2, low: 0.5, close: 1.5 })),
+      asOf: 1,
+    };
+  }
+
+  it('先给最新一页,再往里补;每批都是累计快照', async () => {
+    const calls: string[] = [];
+    const fetchImpl: FetchLike = async (url) => {
+      calls.push(url);
+      // 第一页(最新)两根,第二页(更老)两根 —— 宿主/交易所的短页是合法响应。
+      return {
+        ok: true,
+        status: 200,
+        json: async () => (calls.length === 1 ? page([2_000, 3_000]) : page([0, 1_000])),
+      };
+    };
+    const provider = createHostProvider('binance', fetchImpl);
+    const batches: OHLCV[][] = [];
+    const final = await provider.getBarsProgressive!(
+      'BTCUSDT',
+      '1',
+      { to: 3_000, limit: 4 },
+      (bars) => { batches.push(bars); },
+    );
+
+    expect(calls[0]).toContain('to=3000');
+    expect(calls[1]).toContain('to=1999');
+    expect(batches.map((bars) => bars.map((bar) => bar.time))).toEqual([
+      [2_000, 3_000],
+      [0, 1_000, 2_000, 3_000],
+    ]);
+    expect(final.map((bar) => bar.time)).toEqual([0, 1_000, 2_000, 3_000]);
+  });
+
+  it('signal 中止:用已确认的部分落定,不再拉下一页', async () => {
+    let calls = 0;
+    const controller = new AbortController();
+    const fetchImpl: FetchLike = async () => {
+      calls += 1;
+      return { ok: true, status: 200, json: async () => page([2_000, 3_000]) };
+    };
+    const provider = createHostProvider('binance', fetchImpl);
+    const final = await provider.getBarsProgressive!(
+      'BTCUSDT',
+      '1',
+      { to: 3_000, limit: 10 },
+      () => { controller.abort(); },
+      { signal: controller.signal },
+    );
+    expect(calls).toBe(1);
+    expect(final.map((bar) => bar.time)).toEqual([2_000, 3_000]);
+  });
+
+  it('空页即停(上游不再往回给)', async () => {
+    let calls = 0;
+    const fetchImpl: FetchLike = async () => {
+      calls += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => (calls === 1 ? page([3_000]) : { bars: [], asOf: 1 }),
+      };
+    };
+    const provider = createHostProvider('binance', fetchImpl);
+    const final = await provider.getBarsProgressive!('BTCUSDT', '1', { limit: 5 }, () => {});
+    expect(calls).toBe(2);
+    expect(final.map((bar) => bar.time)).toEqual([3_000]);
+  });
+});
+
+describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
+  it('getSymbolInfo:URL、字段与 pricescale 都来自宿主', async () => {
+    const { fetchImpl, calls } = stubFetch({
+      body: { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
+    });
+    const info = await createHostProvider('binance', fetchImpl).getSymbolInfo!('BTCUSDT');
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.pathname).toBe('/dsh-invest/data/binance/symbol');
+    expect(url.searchParams.get('ticker')).toBe('BTCUSDT');
+    expect(info).toEqual({
+      ticker: 'BTCUSDT',
+      tickerid: 'binance.host:BTCUSDT',
+      prefix: 'binance.host',
+      description: 'BTC / USDT',
+      type: 'crypto',
+      basecurrency: 'BTC',
+      currency: 'USDT',
+      timezone: 'Etc/UTC',
+      session: '24x7',
+      mintick: 0.01,
+      pricescale: 100,
+    });
+  });
+
+  it('getSymbolInfo:宿主不认识这个标的(404)→ undefined,让引擎兜底', async () => {
+    const { fetchImpl } = stubFetch({ status: 404, body: { code: 'not-covered', message: '没有这个标的' } });
+    await expect(createHostProvider('binance', fetchImpl).getSymbolInfo!('NOPE'))
+      .resolves.toBeUndefined();
+  });
+
+  it('getSymbolInfo:其它失败照常 reject;没有 mintick 就不猜精度', async () => {
+    const { fetchImpl } = stubFetch({ status: 502, body: { code: 'upstream-error', message: '上游挂了' } });
+    await expect(createHostProvider('binance', fetchImpl).getSymbolInfo!('BTCUSDT'))
+      .rejects.toThrow(/upstream-error/);
+
+    const bare = stubFetch({ body: { ticker: 'SHIBUSDT', description: 'SHIB / USDT', type: 'crypto' } });
+    const info = await createHostProvider('binance', bare.fetchImpl).getSymbolInfo!('SHIBUSDT');
+    expect(info).not.toHaveProperty('mintick');
+    expect(info).not.toHaveProperty('pricescale');
+  });
+
+  it('resolveSymbolIcon:从描述/ ticker 推 base,走 Ledger CDN', () => {
+    const provider = createHostProvider('binance', stubFetch().fetchImpl);
+    expect(provider.resolveSymbolIcon!({ ticker: 'BTCUSDT', description: 'BTC / USDT' }))
+      .toBe('https://crypto-icons.ledger.com/BTC.png');
+    expect(provider.resolveSymbolIcon!({ ticker: 'BTC', description: 'BTC / USD Perpetual' }))
+      .toBe('https://crypto-icons.ledger.com/BTC.png');
+    // 没有描述时从 ticker 剥计价后缀。
+    expect(provider.resolveSymbolIcon!({ ticker: 'ETHUSDT' }))
+      .toBe('https://crypto-icons.ledger.com/ETH.png');
+  });
+
+  it('getCalendar:24×7 的源整段开市', async () => {
+    const provider = createHostProvider('binance', stubFetch().fetchImpl);
+    await expect(provider.getCalendar!('BTCUSDT', { from: 1_000, to: 2_000 }))
+      .resolves.toEqual([[1_000, 2_000]]);
+    await expect(provider.getCalendar!('BTCUSDT', { from: 2_000, to: 1_000 }))
+      .resolves.toEqual([]);
+  });
+
+  it('configure 是空操作(凭据/代理都在宿主)', () => {
+    const provider = createHostProvider('binance', stubFetch().fetchImpl);
+    expect(() => provider.configure!({ apiKey: 'x' })).not.toThrow();
+  });
+});
+
+describe('subscribe', () => {
+  /** 一条可控的推送替身。 */
+  class FakeStream implements MarketStream {
+    readonly subs = new Map<string, { query: MarketStreamQuery; onBar: (bar: OHLCV) => void; onError?: (code: string, message: string) => void }>();
+    private readonly listeners = new Set<(connected: boolean) => void>();
+    connected = false;
+    private nextId = 0;
+
+    subscribe(
+      query: MarketStreamQuery,
+      onBar: (bar: OHLCV) => void,
+      onError?: (code: string, message: string) => void,
+    ): () => void {
+      const id = `s${++this.nextId}`;
+      this.subs.set(id, { query, onBar, ...(onError === undefined ? {} : { onError }) });
+      return () => { this.subs.delete(id); };
+    }
+
+    onStatus(callback: (connected: boolean) => void): () => void {
+      this.listeners.add(callback);
+      callback(this.connected);
+      return () => { this.listeners.delete(callback); };
+    }
+
+    get connectedNow(): boolean {
+      return this.connected;
+    }
+
+    setConnected(connected: boolean): void {
+      this.connected = connected;
+      for (const listener of [...this.listeners]) listener(connected);
+    }
+
+    push(bar: OHLCV, id = 's1'): void {
+      this.subs.get(id)?.onBar(bar);
+    }
+
+    fail(code: string, message: string, id = 's1'): void {
+      this.subs.get(id)?.onError?.(code, message);
+    }
+
+    dispose(): void {}
+  }
+
+  /** 刷干净微任务(轮询是 async 的)。 */
+  async function flush(): Promise<void> {
+    for (let index = 0; index < 4; index += 1) await Promise.resolve();
+  }
+
+  it('连不上就轮询;连上后停轮询,bar 交给 onBar', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+      const stream = new FakeStream();
+      const provider = createHostProvider('binance', fetchImpl, { stream });
+      const bars: OHLCV[] = [];
+      const off = provider.subscribe!('BTCUSDT', '1', (bar) => { bars.push(bar); });
+      await flush();
+      // 断开状态:立刻轮询一次(limit 2),拿到一根。
+      expect(calls).toHaveLength(1);
+      expect(new URL(calls[0]?.url ?? '', 'http://localhost').searchParams.get('limit')).toBe('2');
+      expect(bars).toHaveLength(1);
+
+      stream.setConnected(true);
+      vi.advanceTimersByTime(10_000);
+      await flush();
+      expect(calls).toHaveLength(1);
+      expect(stream.subs.size).toBe(1);
+
+      stream.push({ time: 2, open: 1, high: 2, low: 0.5, close: 2 });
+      expect(bars).toHaveLength(2);
+
+      off();
+      expect(stream.subs.size).toBe(0);
+      vi.advanceTimersByTime(10_000);
+      await flush();
+      expect(calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('宿主拒绝这条订阅 → 先把轮询顶上来', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+      const stream = new FakeStream();
+      stream.connected = true; // 连接是通的,只是这条源不支持推送
+      const provider = createHostProvider('myapi', fetchImpl, { stream });
+      const bars: OHLCV[] = [];
+      const off = provider.subscribe!('X', '60', (bar) => { bars.push(bar); });
+      await flush();
+      expect(calls).toHaveLength(0);
+      stream.fail('not-covered', '不提供推送');
+      await flush();
+      expect(calls).toHaveLength(1);
+      expect(bars).toHaveLength(1);
+      off();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
