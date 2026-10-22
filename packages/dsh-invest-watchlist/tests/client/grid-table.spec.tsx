@@ -3,7 +3,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { GridTable } from '../../src/client/components/grid-table.tsx';
 import { builtInColumns, resolveColumns, type ResolvedColumn } from '../../src/client/columns.ts';
 import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
@@ -131,6 +132,27 @@ describe('GridTable', () => {
     expect(gridFake.setColumnsCalls).toBeGreaterThan(0);
     expect(view.query('tbody tr')).not.toBeNull();
     view.unmount();
+  });
+
+  it('首帧就按外层实测宽度摊列,不等测量回来再撑开', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    // jsdom 没有布局:直接给外层一个实测宽度。
+    Object.defineProperty(host, 'clientWidth', { configurable: true, value: 400 });
+    let root: ReturnType<typeof createRoot> | undefined;
+    await act(async () => {
+      root = createRoot(host);
+      root.render(createElement(GridTable, props()));
+      await Promise.resolve();
+    });
+    // name 176 + price 94 = 270;差额 130 由名称列吸收。
+    const widths = (gridFake.options[0]?.columns ?? []).map((column) => [column.id, column.width]);
+    expect(widths).toEqual([
+      ['name', 306],
+      ['price', 94],
+    ]);
+    act(() => { root?.unmount(); });
+    host.remove();
   });
 
   it('分组标题行:标 is-section、点它不选中、选中/摘要都按数据行算', async () => {

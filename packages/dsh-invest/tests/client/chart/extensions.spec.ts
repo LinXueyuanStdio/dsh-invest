@@ -591,8 +591,14 @@ describe('富自选视图宿主', () => {
     expect(setMaximized).toHaveBeenCalledTimes(1);
     expect(body.querySelector('[data-rich="yes"]')).not.toBeNull();
     expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE.HOST:ETHUSDT');
+    // Vela 的 .vela-panel-body 默认 8px 内边距 + overflow:auto;富表要铺满、自己滚动。
+    expect(body.style.padding).toBe('0px');
+    expect(body.style.overflow).toBe('hidden');
     handle?.destroy?.();
     expect(dispose).toHaveBeenCalledTimes(1);
+    // 内联样式属于宿主元素,销毁后还回去。
+    expect(body.style.padding).toBe('');
+    expect(body.style.overflow).toBe('');
     off();
   });
 });

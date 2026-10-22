@@ -38,7 +38,7 @@ const CSS = `
    * 两种底色,用途不同:
    *  · --wl-bg-soft 是宿主的一个**层**(浅色主题里几乎不透光)—— 浮层/输入框用它,
    *    浮层必须挡住下面的数字;
-   *  · --wl-bg-hover 是**半透明染色** —— 表头、行 hover、选中项用它,浅色与深色
+   *  · --wl-bg-hover 是**半透明染色** —— 行 hover、选中项用它,浅色与深色
    *    主题里都看得见那一点点灰。
    */
   --wl-bg-soft: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
@@ -787,7 +787,11 @@ const CSS = `
   --hcg-row-background: transparent;
   --hcg-background: transparent;
   --hcg-border-color: var(--wl-border);
-  --hcg-header-background: var(--wl-surface-soft);
+  /*
+   * 表头不铺底色:在面板底色上再压一层更深的色块只是噪音,表头与表体之间已经有
+   * 一条 border 分隔。允许透明 —— 表头是独立的 thead,不压在滚动行上面。
+   */
+  --hcg-header-background: transparent;
   --hcg-header-color: var(--wl-text-mute);
   --hcg-header-font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
   --hcg-header-font-size: 10px;
@@ -818,7 +822,7 @@ const CSS = `
   --hcg-table-background: transparent;
   --hcg-border-color: var(--wl-border);
   --hcg-row-border-color: var(--wl-border);
-  --hcg-header-background: var(--wl-surface-soft);
+  --hcg-header-background: transparent;
   --hcg-header-color: var(--wl-text-mute);
   --hcg-header-row-border-color: var(--wl-border);
   color: var(--wl-text);
@@ -847,7 +851,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-grid .hcg-table thead th {
-  background-color: var(--wl-surface-soft) !important;
+  background-color: transparent !important;
   color: var(--wl-text-mute) !important;
 }
 
@@ -919,7 +923,7 @@ const CSS = `
 .dsh-invest-watchlist-grid .hcg-table thead th {
   height: 30px !important;
   padding: 0 8px;
-  background: var(--wl-surface-soft) !important;
+  background: transparent !important;
   border-color: var(--wl-border) !important;
   border-right: 0 !important;
   color: var(--wl-text-mute) !important;
@@ -1009,7 +1013,11 @@ const CSS = `
 
 .dsh-invest-watchlist-grid .hcg-table thead th:first-child {
   z-index: 3;
-  background: var(--wl-surface-soft) !important;
+  /*
+   * 表头其余格子是透明的,但吸附的这一格不能:横向滚动时右侧表头会从它底下滑过。
+   * 用面板自己的底色(= 看起来和透明一样,面板换了主题也跟着换)。
+   */
+  background: var(--wl-surface) !important;
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr:hover td {
