@@ -2037,10 +2037,17 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).not.toMatch(/--wl-bg-soft:[^;]*--dsw-alias-bg-elevated/);
   });
 
-  it('表头/行 hover 用半透明染色,深浅主题都看得见', () => {
+  it('行 hover 用半透明染色,深浅主题都看得见', () => {
     expect(WATCHLIST_CSS).toContain('--wl-bg-hover: var(--dsw-alias-interactive-bg-hover,');
-    expect(WATCHLIST_CSS).toMatch(/--hcg-header-background: var\(--wl-surface-soft\)/);
     expect(WATCHLIST_CSS).toMatch(/--hcg-row-hover-background: var\(--wl-bg-hover\)/);
+  });
+
+  it('表头不铺底色(透明),吸附的第一格用面板底色挡住在它底下滑过的表头', () => {
+    expect(WATCHLIST_CSS).toMatch(/--hcg-header-background: transparent/);
+    expect(WATCHLIST_CSS).not.toMatch(/--hcg-header-background: var\(--wl-surface-soft\)/);
+    expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th \{[^}]*background-color: transparent !important/);
+    expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th \{[^}]*background: transparent !important/);
+    expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th:first-child \{[^}]*background: var\(--wl-surface\) !important/);
   });
 
   it('紧凑密度用 26px 行高', () => {

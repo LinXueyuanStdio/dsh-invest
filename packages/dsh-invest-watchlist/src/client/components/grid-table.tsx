@@ -134,6 +134,20 @@ export function stretchColumnsToWidth(
 }
 
 /**
+ * 表格外层的当前宽度。
+ *
+ * 不能只信 `availableWidth` 这个 state:它在挂载后的 effect 里才第一次被写入,
+ * 首帧还是 0 —— 拿 0 建出来的表是一张列宽之和小于容器的窄表,要等测量回来重建
+ * 才撑满,中间那一帧就是「表格宽度没占满」。建表时直接读一次 DOM。
+ * @param container - 表格容器(其父元素是滚动视口)。
+ * @returns 宽度(px);量不到时为 0。
+ */
+function parentWidthOf(container: HTMLElement | null): number {
+  const parent = container?.parentElement;
+  return parent === null || parent === undefined ? 0 : Math.max(0, Math.floor(parent.clientWidth));
+}
+
+/**
  * 主表。
  * @param props - 行、行情、列与回调。
  * @returns 表格容器。
@@ -168,11 +182,11 @@ export function GridTable(props: GridTableProps): ReactElement {
   }, []);
 
   const presentation = props.presentation ?? DEFAULT_GRID_PRESENTATION;
-  const layoutColumns = stretchColumnsToWidth(props.columns, availableWidth);
-  const payload = buildGridPayload(
+  /** 按给定宽度摊好列之后的一帧数据。 */
+  const payloadFor = (width: number) => buildGridPayload(
     props.rows,
     props.quotes,
-    layoutColumns,
+    stretchColumnsToWidth(props.columns, width),
     props.t,
     props.labels,
     props.locale,
@@ -180,6 +194,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     props.venueCounts,
     presentation,
   );
+  const payload = payloadFor(availableWidth);
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
   /*
@@ -360,6 +375,14 @@ export function GridTable(props: GridTableProps): ReactElement {
     const container = containerRef.current;
     if (container === null) return undefined;
     container.innerHTML = '';
+    /*
+     * 首帧 `availableWidth` 还是 0(测量在 effect 里),这里改读 DOM:否则会先用
+     * 自然列宽建一张不满宽的窄表,等 state 回来再重建 —— 那一帧就是用户看到的
+     * 「表格宽度没占满」。读到之后 payloadRef 也换成同一份,推数据时才不会和
+     * 建表用的列对不上。
+     */
+    const liveWidth = availableWidth > 0 ? availableWidth : parentWidthOf(container);
+    if (liveWidth !== availableWidth) payloadRef.current = payloadFor(liveWidth);
     let grid: GridInstance;
     try {
       grid = createGrid(container, {

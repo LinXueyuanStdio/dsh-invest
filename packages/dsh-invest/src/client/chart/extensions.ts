@@ -852,6 +852,15 @@ export function installVelaExtensions(): void {
     mount(ctx, body, header) {
       const rich = currentWatchlistPanelView();
       if (rich !== undefined) {
+        /*
+         * Vela 的 .vela-panel-body 自带 8px 内边距与 overflow:auto。富自选表自己管
+         * 滚动,留着那圈内边距会在表格四周空出一条边、还多一层外层滚动条。只松开
+         * 这一个面板的 body,销毁时还原(同一个元素可能被别的视图接着用)。
+         */
+        const previousPadding = body.style.padding;
+        const previousOverflow = body.style.overflow;
+        body.style.padding = '0';
+        body.style.overflow = 'hidden';
         const host = el('div', 'dsh-invest-ext-rich');
         host.style.height = '100%';
         host.style.overflow = 'hidden';
@@ -874,7 +883,11 @@ export function installVelaExtensions(): void {
             header.setMaximized(true);
             rich.onOpen?.();
           },
-          destroy: dispose,
+          destroy: () => {
+            dispose();
+            body.style.padding = previousPadding;
+            body.style.overflow = previousOverflow;
+          },
         };
       }
       panelBody(body);
