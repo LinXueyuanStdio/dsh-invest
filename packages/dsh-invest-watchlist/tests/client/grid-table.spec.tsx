@@ -155,6 +155,18 @@ describe('GridTable', () => {
     host.remove();
   });
 
+  it('横向滚动把偏移写进 --wl-sticky-x:表头第一格靠它反向抵消,和名称列一起粘住', async () => {
+    const view = mount(createElement(GridTable, props()));
+    await flush(async () => { await Promise.resolve(); });
+    const grid = view.query('[data-testid="watchlist-grid"]') as HTMLElement;
+    const tbody = view.query('tbody') as HTMLElement;
+    // jsdom 没有真实滚动位置:直接给它一个读数。
+    Object.defineProperty(tbody, 'scrollLeft', { configurable: true, value: 120 });
+    tbody.dispatchEvent(new Event('scroll'));
+    expect(grid.style.getPropertyValue('--wl-sticky-x')).toBe('120px');
+    view.unmount();
+  });
+
   it('分组标题行:标 is-section、点它不选中、选中/摘要都按数据行算', async () => {
     const onSelect = vi.fn();
     const onVisibleRange = vi.fn();
@@ -271,11 +283,11 @@ describe('GridTable', () => {
     view.unmount();
   });
 
-  it('按列宽之和给容器最小宽度(窄面板横向滚动而不是裁列)', async () => {
+  it('不给网格设 min-width:横向溢出交给 Grid 的 tbody(表头靠它一起平移)', async () => {
     const view = mount(createElement(GridTable, props()));
     await flush(async () => { await Promise.resolve(); });
     const grid = view.query('[data-testid="watchlist-grid"]') as HTMLElement;
-    expect(grid.style.minWidth).toBe('270px');
+    expect(grid.style.minWidth).toBe('');
     view.unmount();
   });
 

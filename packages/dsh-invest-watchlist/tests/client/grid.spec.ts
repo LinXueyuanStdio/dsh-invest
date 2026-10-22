@@ -1,5 +1,5 @@
 /**
- * 纯函数:Grid 数据/列、格式化/配色、sparkline、宽度裁列、可见窗口。
+ * 纯函数:Grid 数据/列、格式化/配色、sparkline、可见窗口。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -12,10 +12,7 @@ import {
   INTL_SPARK_PALETTE,
   buildGridPayload,
   columnMinWidth,
-  columnPriority,
-  fitColumnsToWidth,
   isSectionRow,
-  maxPriorityForWidth,
   presentationClass,
   SECTION_MARK,
   nodeToText,
@@ -604,99 +601,6 @@ describe('默认显隐', () => {
   });
 });
 
-describe('宽度裁列', () => {
-  const resolved = resolveColumns(builtInColumns(() => t), undefined);
-  const injected: WatchlistColumnContribution = { id: 'alert:pe', title: 'PE', width: 60, cell: () => '—' };
-
-  it('档位边界:0 不裁、<430 保留到 2、<552 保留到 4、其余全开', () => {
-    expect(maxPriorityForWidth(0)).toBe(Number.POSITIVE_INFINITY);
-    expect(maxPriorityForWidth(429)).toBe(2);
-    expect(maxPriorityForWidth(430)).toBe(4);
-    expect(maxPriorityForWidth(551)).toBe(4);
-    // 552 正好放得下 status(552px 的内容宽度),552–559 不该再被误藏。
-    expect(maxPriorityForWidth(552)).toBe(Number.POSITIVE_INFINITY);
-    expect(maxPriorityForWidth(559)).toBe(Number.POSITIVE_INFINITY);
-  });
-
-  it('窄档只剩 name/price/spark;中档加 amount/pct(不含 status);全开才加 status', () => {
-    expect(kinds(fitColumnsToWidth(resolved, 400))).toEqual(['name', 'price', 'spark']);
-    expect(kinds(fitColumnsToWidth(resolved, 500))).toEqual(['name', 'price', 'amount', 'pct', 'spark']);
-    expect(kinds(fitColumnsToWidth(resolved, 700))).toEqual(['name', 'price', 'amount', 'pct', 'spark', 'status']);
-  });
-
-  it('注入列按优先级 4:窄档隐藏、中档回来', () => {
-    const withInjected = resolveColumns([...builtInColumns(() => t), injected], undefined);
-    expect(kinds(fitColumnsToWidth(withInjected, 400))).not.toContain('pe');
-    expect(kinds(fitColumnsToWidth(withInjected, 500))).toContain('pe');
-  });
-
-  it('用户隐藏优先于宽度:任何档位都不回来', () => {
-    const hidden = resolveColumns(builtInColumns(() => t), {
-      sort: { key: 'order', dir: 'asc' },
-      columns: [{ id: 'dsh-invest-watchlist:pct', order: 0, width: 80, visible: false }],
-    });
-    expect(kinds(fitColumnsToWidth(hidden, 700))).not.toContain('pct');
-  });
-
-  it('显式勾选的列越过档位:窄表面仍保留涨跌额,未勾选时被裁掉', () => {
-    const untouched = resolveColumns(builtInColumns(() => t), undefined);
-    expect(kinds(fitColumnsToWidth(untouched, 343))).not.toContain('chg');
-    // 用户列菜单里勾上 chg(默认隐藏)→ 显式选择优先于自动裁列。
-    const explicit = resolveColumns(builtInColumns(() => t), {
-      sort: { key: 'order', dir: 'asc' },
-      columns: [{ id: 'dsh-invest-watchlist:chg', order: 5, width: 80, visible: true }],
-    });
-    const fitted = fitColumnsToWidth(explicit, 343);
-    expect(kinds(fitted)).toContain('chg');
-    // 放不下时横向滚动的依据:列宽之和大于视口,由 Grid 容器的 min-width 承担。
-    const sum = fitted.reduce((total, column) => total + (COLUMN_MIN_WIDTHS[columnKind(column.contribution.id)] ?? 0), 0);
-    expect(sum).toBeGreaterThan(343);
-    // 用户取消勾选 → 显式选择是「不显示」,自动裁列也不会把它拉回来。
-    const hidden = resolveColumns(builtInColumns(() => t), {
-      sort: { key: 'order', dir: 'asc' },
-      columns: [{ id: 'dsh-invest-watchlist:chg', order: 5, width: 80, visible: false }],
-    });
-    expect(kinds(fitColumnsToWidth(hidden, 343))).not.toContain('chg');
-  });
-
-  it('状态列被自动隐藏(500px)时,名字格的状态点仍能区分过期行', () => {
-    // 生产默认(amount/turnover/vr 默认隐藏,其余按档位裁),不是本文件那个全显列集。
-    const fitted = fitColumnsToWidth(resolveColumns(builtInColumns(() => t), undefined), 500);
-    expect(kinds(fitted)).not.toContain('status');
-    const nameId = fitted.find((column) => columnKind(column.contribution.id) === 'name')!.contribution.id;
-    const payloadOfQuote = (patch: Partial<WatchlistQuote>): GridPayload => buildGridPayload(
-      [item(0)],
-      new Map([['cn:0', { ...quote(0), ...patch }]]),
-      fitted,
-      t,
-      undefined,
-      'en',
-      NOW,
-    );
-    const nameCell = (payload: GridPayload): string =>
-      format(payload, nameId, payload.data[nameId]?.[0]);
-    const stale = nameCell(payloadOfQuote({ asOf: NOW - 31 * 60_000 }));
-    expect(stale).toContain('dsh-invest-watchlist-row-status is-stale');
-    expect(stale).toContain('title="status.stale"');
-    expect(stale).toContain('aria-label="status.stale"');
-    const live = nameCell(payloadOfQuote({}));
-    // 实时行不点绿点,状态列已经说了「实时」。
-    expect(live).not.toContain('dsh-invest-watchlist-row-status');
-    expect(live).not.toContain('is-stale');
-  });
-
-  it('按内容宽度分档:343px→name+price+spark=324,498px→+pct+amount=488,552px→+status=544', () => {
-    const widthOf = (kind: string): number => COLUMN_MIN_WIDTHS[kind] ?? 0;
-    const sumOf = (list: readonly string[]): number => list.reduce((sum, kind) => sum + widthOf(kind), 0);
-    expect(sumOf(['name', 'price', 'spark'])).toBe(324);
-    expect(sumOf(['name', 'price', 'spark', 'pct', 'amount'])).toBe(488);
-    expect(sumOf(['name', 'price', 'spark', 'pct', 'amount', 'status'])).toBe(544);
-    expect(sumOf(['name', 'price', 'spark'])).toBeLessThanOrEqual(343);
-    expect(sumOf(['name', 'price', 'spark', 'pct', 'amount'])).toBeLessThanOrEqual(498);
-    expect(sumOf(['name', 'price', 'spark', 'pct', 'amount', 'status'])).toBeLessThanOrEqual(552);
-  });
-});
-
 describe('注入列与内建列短名撞车', () => {
   const injected: WatchlistColumnContribution[] = [
     { id: 'x:amount', title: 'X amount', width: 50, cell: () => 'A' },
@@ -710,13 +614,6 @@ describe('注入列与内建列短名撞车', () => {
     expect(byId.get('x:amount')?.visible).toBe(true);
     expect(byId.get('x:price')?.visible).toBe(true);
     expect(byId.get('x:pct')?.visible).toBe(true);
-  });
-
-  it('优先级按注入列(4),不继承 price 的 1 / amount 的 6', () => {
-    expect(columnPriority('x:price')).toBe(4);
-    expect(columnPriority('x:amount')).toBe(4);
-    expect(columnPriority('dsh-invest-watchlist:price')).toBe(1);
-    expect(columnPriority('dsh-invest-watchlist:amount')).toBe(4);
   });
 
   it('没有最小宽度,也不走内建列的格式化/配色', () => {
@@ -735,12 +632,6 @@ describe('注入列与内建列短名撞车', () => {
     })).toMatchObject({ color: 'var(--wl-text-soft)' });
   });
 
-  it('窄档按注入列优先级裁掉,而不是当成内建 price 保留', () => {
-    const resolved = resolveColumns([...builtInColumns(() => t), ...injected], undefined);
-    const ids = fitColumnsToWidth(resolved, 400).map((column) => column.contribution.id);
-    expect(ids).not.toContain('x:price');
-    expect(ids).toContain('dsh-invest-watchlist:price');
-  });
 });
 
 describe('buildGridPayload', () => {

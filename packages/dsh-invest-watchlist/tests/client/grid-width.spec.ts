@@ -6,7 +6,7 @@ import { stretchColumnsToWidth } from '../../src/client/components/grid-table.ts
 import type { ResolvedColumn } from '../../src/client/columns.ts';
 
 function column(id: string, width: number): ResolvedColumn {
-  return { contribution: { id }, width, explicit: true } as unknown as ResolvedColumn;
+  return { contribution: { id }, width, visible: true } as unknown as ResolvedColumn;
 }
 
 describe('stretchColumnsToWidth', () => {

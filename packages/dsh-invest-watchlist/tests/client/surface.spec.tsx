@@ -1867,7 +1867,7 @@ describe('更多交互', () => {
   });
 });
 
-describe('窄表面裁列', () => {
+describe('窄表面的列与横向滚动', () => {
   /** 可手动触发 resize 的 ResizeObserver 替身。 */
   function stubResizeObserver() {
     let notify: ((width: number) => void) | undefined;
@@ -1893,27 +1893,26 @@ describe('窄表面裁列', () => {
     return text === '' ? [] : text.split(',');
   }
 
-  it('400px 只留 name/price/pct;500px 加上 amount/spark(不含 status)', async () => {
+  it('列不随宽度裁:400/500/700 都是同一组可见列,放不下交给横向滚动', async () => {
     makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(400); });
-    expect(columnIds(view)).toEqual([
-      'dsh-invest-watchlist:name',
-      'dsh-invest-watchlist:price',
-      'dsh-invest-watchlist:spark',
-    ]);
-    await flush(() => { resize.resize(500); });
-    expect(columnIds(view)).toEqual([
+    const narrow = columnIds(view);
+    // 默认可见:name/price/amount/pct/spark/status —— 400px 也全都在。
+    expect(narrow).toEqual([
       'dsh-invest-watchlist:name',
       'dsh-invest-watchlist:price',
       'dsh-invest-watchlist:amount',
       'dsh-invest-watchlist:pct',
       'dsh-invest-watchlist:spark',
+      'dsh-invest-watchlist:status',
     ]);
+    await flush(() => { resize.resize(500); });
+    expect(columnIds(view)).toEqual(narrow);
     await flush(() => { resize.resize(700); });
-    expect(columnIds(view)).toContain('dsh-invest-watchlist:status');
+    expect(columnIds(view)).toEqual(narrow);
     view.unmount();
   });
 
@@ -1929,7 +1928,7 @@ describe('窄表面裁列', () => {
     view.unmount();
   });
 
-  it('自动隐藏不写回 view:缩放不发 PUT;列菜单仍有全部 10 列', async () => {
+  it('缩放不改视图:不发 PUT;列菜单仍有全部 10 列', async () => {
     const fake = makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -1941,7 +1940,7 @@ describe('窄表面裁列', () => {
     view.unmount();
   });
 
-  it('换档重建后选中项还是同一个(selectedId 不被丢)', async () => {
+  it('缩放后选中项还是同一个(selectedId 不被丢)', async () => {
     makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -1955,7 +1954,7 @@ describe('窄表面裁列', () => {
     view.unmount();
   });
 
-  it('窄表面勾上涨跌额:显式选择越过档位,表头出现;取消勾选后消失', async () => {
+  it('勾上默认隐藏的涨跌额:表头出现、列宽之和超过面板;取消勾选后消失', async () => {
     const fake = makeFetch();
     const resize = stubResizeObserver();
     const { view } = render();
@@ -1976,7 +1975,7 @@ describe('窄表面裁列', () => {
       await Promise.resolve();
     });
     expect(fake.calls.some((call) => call.method === 'PUT')).toBe(true);
-    // 400px 档位本来会裁掉涨跌额;显式勾选必须真的出现。
+    // 勾选必须真的出现(不按宽度裁列)。
     expect(columnIds(view)).toContain('dsh-invest-watchlist:chg');
     // 放不下 → 由 Grid 容器的最小宽度触发横向滚动,而不是静默吞列。
     const minWidths: Record<string, number> = {
@@ -2010,6 +2009,108 @@ describe('窄表面裁列', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(700); });
     expect(columnIds(view)).not.toContain('dsh-invest-watchlist:pct');
+    view.unmount();
+  });
+
+  /**
+   * 面板宽度 → 折叠工具栏。所有 ResizeObserver 一起通知:根(面板宽度)与 Grid
+   * (表格宽度)各有一个,只通知最后一个会把宽度喂给错的组件。
+   */
+  function stubPanelWidth() {
+    const callbacks: ResizeObserverCallback[] = [];
+    class TestResizeObserver {
+      constructor(callback: ResizeObserverCallback) { callbacks.push(callback); }
+      observe(): void { /* jsdom 没有布局 */ }
+      unobserve(): void { /* noop */ }
+      disconnect(): void { /* noop */ }
+    }
+    vi.stubGlobal('ResizeObserver', TestResizeObserver);
+    return {
+      resize(width: number): void {
+        for (const callback of [...callbacks]) {
+          callback([{ contentRect: { width } } as ResizeObserverEntry], {} as never);
+        }
+      },
+    };
+  }
+
+  /** 面板根 + Vela header 槽;返回两边都能查的句柄。 */
+  async function renderInVelvaPanel(width: number) {
+    const chrome = document.createElement('div');
+    document.body.append(chrome);
+    const resize = stubPanelWidth();
+    const made = render({ chromeTarget: chrome });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(width); });
+    return { ...made, chrome };
+  }
+
+  it('Vela 侧栏窄到 400:筛选/行模式/列挪进「更多」,设置也收进去', async () => {
+    makeFetch();
+    const { view, chrome } = await renderInVelvaPanel(400);
+    const root = part(view, 'watchlist-surface') as HTMLElement;
+    expect(root.className).toContain('is-toolbar-compact');
+    expect(root.className).not.toContain('is-toolbar-tiny');
+    // 三个控件整组挂进「更多」的锚点;设置留在原位但带 is-settings-anchor(由 CSS 隐藏)。
+    expect(chrome.querySelector('.is-more-anchor > .is-filter-anchor')).not.toBeNull();
+    expect(chrome.querySelector('.is-more-anchor > .is-rowmode-anchor')).not.toBeNull();
+    expect(chrome.querySelector('.is-more-anchor > .is-columns-anchor')).not.toBeNull();
+    expect(chrome.querySelector('.is-settings-anchor')).not.toBeNull();
+    // 工具栏里不再有它们(不在「更多」之外)。
+    expect(chrome.querySelector('.dsh-invest-watchlist-toolbar > .is-filter-anchor')).toBeNull();
+
+    await click(chrome.querySelector('[data-testid="more-button"]') as HTMLElement);
+    const more = chrome.querySelector('[data-testid="more-menu"]') as HTMLElement;
+    expect(more).not.toBeNull();
+    const actions = [...more.querySelectorAll('[data-action]')].map((one) => one.getAttribute('data-action'));
+    expect(actions).toContain('filter');
+    expect(actions).toContain('rowmode');
+    expect(actions).toContain('columns');
+    expect(actions).toContain('settings');
+    // 400px 还放得下「添加」,不折叠它。
+    expect(actions).not.toContain('add');
+
+    // 从「更多」打开列弹层:弹层挂在同一个锚点下,菜单收起。
+    await click([...more.querySelectorAll('[data-action]')].find((one) => one.getAttribute('data-action') === 'columns') as HTMLElement);
+    expect(chrome.querySelector('[data-testid="columns-popover"]')).not.toBeNull();
+    expect(chrome.querySelector('[data-testid="more-menu"]')).toBeNull();
+    view.unmount();
+    chrome.remove();
+  });
+
+  it('Vela 侧栏窄到 320:添加也进菜单;宽度回到 700 后工具栏复原', async () => {
+    makeFetch();
+    const chrome = document.createElement('div');
+    document.body.append(chrome);
+    const resize = stubPanelWidth();
+    const { view } = render({ chromeTarget: chrome });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(320); });
+    const root = part(view, 'watchlist-surface') as HTMLElement;
+    expect(root.className).toContain('is-toolbar-tiny');
+    await click(chrome.querySelector('[data-testid="more-button"]') as HTMLElement);
+    const more = chrome.querySelector('[data-testid="more-menu"]') as HTMLElement;
+    const actions = [...more.querySelectorAll('[data-action]')].map((one) => one.getAttribute('data-action'));
+    expect(actions).toContain('add');
+    await click(chrome.querySelector('[data-testid="more-button"]') as HTMLElement);
+
+    await flush(() => { resize.resize(700); });
+    expect(root.className).not.toContain('is-toolbar-compact');
+    expect(chrome.querySelector('.is-more-anchor > .is-columns-anchor')).toBeNull();
+    expect(chrome.querySelector('.dsh-invest-watchlist-toolbar > .is-columns-anchor')).not.toBeNull();
+    view.unmount();
+    chrome.remove();
+  });
+
+  it('tab / 工作台窗口(没有 Vela header 槽)不折叠:工具栏一直完整', async () => {
+    makeFetch();
+    const resize = stubPanelWidth();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(340); });
+    const root = part(view, 'watchlist-surface') as HTMLElement;
+    expect(root.className).not.toContain('is-toolbar-compact');
+    expect(part(view, 'table-settings-button')).not.toBeUndefined();
     view.unmount();
   });
 });
@@ -2048,6 +2149,8 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th \{[^}]*background-color: transparent !important/);
     expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th \{[^}]*background: transparent !important/);
     expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th:first-child \{[^}]*background: var\(--wl-surface\) !important/);
+    // Grid 用 translateX 平移表头,第一格要反向抵消才能和名称列的数据格一起粘住。
+    expect(WATCHLIST_CSS).toMatch(/\.hcg-table thead th:first-child \{[^}]*transform: translateX\(var\(--wl-sticky-x, 0px\)\)/);
   });
 
   it('紧凑密度用 26px 行高', () => {
@@ -2132,11 +2235,27 @@ describe('表格样式契约', () => {
     const block = WATCHLIST_CSS.slice(WATCHLIST_CSS.indexOf('@container (max-width: 399px)'));
     expect(block).toMatch(/\.dsh-invest-watchlist-search-icon \{\s*display: inline-flex/);
     expect(block).toMatch(/::placeholder \{\s*color: transparent/);
+    // 这条只管 tab/窗口的工具栏;Vela header 里的宽度另有阈值(见下一条)。
+    expect(block).toContain('.dsh-invest-watchlist-root:not(.is-chrome)');
   });
 
-  it('横向滚动条可达但不吃行高(thin / 9px)', () => {
+  it('Vela 侧栏折叠:设置/添加按类隐藏,被收进「更多」的控件只留弹层', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root\.is-toolbar-compact \.is-settings-anchor/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root\.is-toolbar-tiny \.is-add-anchor/);
+    expect(WATCHLIST_CSS).toMatch(/\.is-popover-host > \.is-columns-anchor > \.dsh-invest-watchlist-icon-button \{\s*display: none/);
+    expect(WATCHLIST_CSS).toMatch(/\.is-popover-host > \.is-rowmode-anchor > \.dsh-invest-watchlist-rowmode \{\s*left: auto !important;\s*right: 0 !important/);
+    // 工具栏是 header 槽里的一棵独立根:容器查询按**它**的宽度,不是面板宽度。
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root\.is-chrome \{[^}]*container-type: inline-size/);
+    const chromeQuery = WATCHLIST_CSS.slice(WATCHLIST_CSS.indexOf('@container (max-width: 180px)'));
+    expect(chromeQuery).toMatch(/\.is-chrome \.dsh-invest-watchlist-search \{[^}]*min-width: 36px/);
+    expect(chromeQuery).toMatch(/\.is-chrome \.dsh-invest-watchlist-search-icon \{\s*display: inline-flex/);
+  });
+
+  it('横向滚动条可达但不吃行高(thin / 9px),真正的滚动口是 Grid 的 tbody', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table \{[^}]*scrollbar-width: thin/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table::-webkit-scrollbar \{[^}]*height: 9px/);
+    expect(WATCHLIST_CSS).toMatch(/\.hcg-table > tbody \{[^}]*scrollbar-width: thin/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table::-webkit-scrollbar,[^{]*\{[^}]*height: 9px/);
+    expect(WATCHLIST_CSS).toMatch(/\.hcg-table > tbody::-webkit-scrollbar \{[^}]*height: 9px/);
   });
 
   it('移除确认是面板内的一层 role=dialog(不是原生 confirm)', () => {
