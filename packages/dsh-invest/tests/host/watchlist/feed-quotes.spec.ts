@@ -85,6 +85,9 @@ function makeFeed(options: {
 } = {}): HostFeed {
   const calls = options.calls ?? [];
   return {
+    async symbols(): Promise<never> {
+      throw new Error('报价测试不列标的');
+    },
     async bars(query: FeedQuery): Promise<FeedResult> {
       calls.push(query);
       if ((options.failVenues ?? []).includes(query.venue)) {

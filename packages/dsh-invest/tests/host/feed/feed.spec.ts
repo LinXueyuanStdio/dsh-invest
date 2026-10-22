@@ -8,9 +8,13 @@
  * @module tests/host/feed/feed
  */
 
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   BINANCE,
+  BINANCE_FUTURES,
   COINBASE,
   HYPERLIQUID,
   VENUES,
@@ -20,6 +24,8 @@ import {
   type FeedResult,
   type FetchJson,
 } from '../../../src/host/feed/index.ts';
+import { createBarsDiskCache } from '../../../src/host/feed/bars-cache.ts';
+import { binanceVenue } from '../../../src/host/feed/venues.ts';
 
 /** 一次上游调用的记录。 */
 interface Call {
@@ -201,6 +207,96 @@ describe('venue 解析', () => {
   });
 });
 
+describe('venue 标的枚举', () => {
+  it('BINANCE 现货:只留 TRADING,description 是 BASE / QUOTE', () => {
+    expect(BINANCE.symbolsRequest?.().url).toBe('https://data-api.binance.vision/api/v3/exchangeInfo');
+    expect(BINANCE.parseSymbols?.({
+      symbols: [
+        { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
+        { symbol: 'OLDUSDT', status: 'BREAK', baseAsset: 'OLD', quoteAsset: 'USDT' },
+      ],
+    })).toEqual([{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' }]);
+  });
+
+  it('BINANCE 永续:走 fapi,只留 PERPETUAL/TRADING,type=futures', () => {
+    expect(BINANCE_FUTURES.symbolsRequest?.().url).toBe('https://fapi.binance.com/fapi/v1/exchangeInfo');
+    expect(BINANCE_FUTURES.parseSymbols?.({
+      symbols: [
+        { symbol: 'BTCUSDT', contractType: 'PERPETUAL', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
+        { symbol: 'BTCUSDT_240628', contractType: 'CURRENT_QUARTER', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
+        { symbol: 'ETHUSDT', contractType: 'PERPETUAL', status: 'SETTLING', baseAsset: 'ETH', quoteAsset: 'USDT' },
+      ],
+    })).toEqual([{ ticker: 'BTCUSDT', description: 'BTC / USDT Perpetual', type: 'futures' }]);
+  });
+
+  it('COINBASE:online 且未禁用,走 /products', () => {
+    expect(COINBASE.symbolsRequest?.().url).toBe('https://api.exchange.coinbase.com/products');
+    expect(COINBASE.parseSymbols?.([
+      { id: 'BTC-USD', status: 'online', base_currency: 'BTC', quote_currency: 'USD' },
+      { id: 'ETH-USD', status: 'online', base_currency: 'ETH', quote_currency: 'USD', trading_disabled: true },
+      { id: 'OLD-USD', status: 'delisted', base_currency: 'OLD', quote_currency: 'USD' },
+    ])).toEqual([{ ticker: 'BTC-USD', description: 'BTC / USD', type: 'crypto' }]);
+  });
+
+  it('HYPERLIQUID:POST meta,跳过 isDelisted', () => {
+    const request = HYPERLIQUID.symbolsRequest?.();
+    expect(request?.url).toBe('https://api.hyperliquid.xyz/info');
+    expect(request?.init?.method).toBe('POST');
+    expect(JSON.parse(request?.init?.body ?? '{}')).toEqual({ type: 'meta' });
+    expect(HYPERLIQUID.parseSymbols?.({
+      universe: [{ name: 'BTC' }, { name: 'OLD', isDelisted: true }],
+    })).toEqual([{ ticker: 'BTC', description: 'BTC / USD Perpetual', type: 'futures' }]);
+  });
+
+  it('最小价格变动:Binance PRICE_FILTER / Coinbase quote_increment / HL szDecimals', () => {
+    const binance = BINANCE.parseSymbols?.({
+      symbols: [{
+        symbol: 'BTCUSDT',
+        status: 'TRADING',
+        baseAsset: 'BTC',
+        quoteAsset: 'USDT',
+        filters: [
+          { filterType: 'LOT_SIZE', stepSize: '0.0001' },
+          { filterType: 'PRICE_FILTER', tickSize: '0.01000000' },
+        ],
+      }],
+    });
+    expect(binance?.[0]?.mintick).toBe(0.01);
+
+    const coinbase = COINBASE.parseSymbols?.([
+      { id: 'BTC-USD', status: 'online', base_currency: 'BTC', quote_currency: 'USD', quote_increment: '0.01' },
+    ]);
+    expect(coinbase?.[0]?.mintick).toBe(0.01);
+
+    const hyperliquid = HYPERLIQUID.parseSymbols?.({ universe: [{ name: 'BTC', szDecimals: 5 }] });
+    // 与 Vela 内置 provider 同一公式:10^-(6 - szDecimals)。
+    expect(hyperliquid?.[0]?.mintick).toBeCloseTo(0.1, 10);
+  });
+
+  it('tick 读不出来只是缺席,不该毁掉整份列表', () => {
+    const parsed = BINANCE.parseSymbols?.({
+      symbols: [{
+        symbol: 'ETHUSDT',
+        status: 'TRADING',
+        baseAsset: 'ETH',
+        quoteAsset: 'USDT',
+        filters: [{ filterType: 'PRICE_FILTER', tickSize: 'not-a-number' }],
+      }],
+    });
+    expect(parsed).toEqual([{ ticker: 'ETHUSDT', description: 'ETH / USDT', type: 'crypto' }]);
+  });
+
+  it('形状不对/缺字段 → 整份列表作废(抛错,由 HostFeed 折成 upstream-error)', () => {
+    expect(() => BINANCE.parseSymbols?.({})).toThrow();
+    // 缺 symbol 的 TRADING 行不会被状态过滤掉,它会整份作废 —— 静默丢掉才是坏的。
+    expect(() => BINANCE.parseSymbols?.({ symbols: [{ status: 'TRADING' }] })).toThrow();
+    expect(() => COINBASE.parseSymbols?.({})).toThrow();
+    expect(() => HYPERLIQUID.parseSymbols?.({})).toThrow();
+    expect(() => HYPERLIQUID.parseSymbols?.({ universe: [{}] })).toThrow();
+  });
+
+});
+
 describe('createHostFeed:缓存与单飞', () => {
   it('同一个 key 连续两次只打一次上游,并返回同一份 asOf', async () => {
     const { feed, calls } = makeFeed({ now: 1_700_000_000_001 });
@@ -234,18 +330,49 @@ describe('createHostFeed:缓存与单飞', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('只给 limit 的轮询:同一根 bar 内共享缓存,跨到下一根重拉', async () => {
+  it('只给 limit 的轮询:形成中的那根只在短 TTL 内复用,过期就重拉', async () => {
     let now = 1_700_000_000_000;
     const { feed, calls } = makeFeed({ now: () => now });
     const poll: FeedQuery = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', limit: 2 };
     await feed.bars(poll);
+    // TTL(1s)内:并发的调用方共享同一次上游。
     await feed.bars(poll);
     expect(calls).toHaveLength(1);
-    // now 前进一个周期:生效窗口换了,必须重拉(asOf 才会前进)。
-    now += 3_600_000;
+    // 过了 TTL:形成中的那根可能已经变了,必须重拉 —— 否则最新价会冻住一整个周期。
+    now += 1_500;
     await feed.bars(poll);
     expect(calls).toHaveLength(2);
-    // 同一根 bar 内再轮询一次:命中第二次的结果。
+    // 跨到下一根 bar:生效窗口换了,自然重拉。
+    now += 3_600_000;
+    await feed.bars(poll);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('已收盘的窗口永不重拉(历史不会被"新鲜度"规则搅动)', async () => {
+    let now = 1_700_000_000_000;
+    const { feed, calls } = makeFeed({ now: () => now });
+    // to 比 now 早了好几天:这一段不会有形成中的 bar。
+    const history = query({ from: 1_600_000_000_000, to: 1_600_100_000_000 });
+    await feed.bars(history);
+    now += 86_400_000;
+    await feed.bars(history);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('TTL 可注入:0 表示形成中的那根每次都要新的', async () => {
+    let now = 1_700_000_000_000;
+    const calls: Call[] = [];
+    const feed = createHostFeed({
+      fetchJson: async (url) => {
+        calls.push({ url });
+        return { status: 200, body: [kline(1_600_000_000_000)] };
+      },
+      now: () => now,
+      liveTtlMs: 0,
+    });
+    const poll: FeedQuery = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', limit: 2 };
+    await feed.bars(poll);
+    now += 1;
     await feed.bars(poll);
     expect(calls).toHaveLength(2);
   });
@@ -325,6 +452,169 @@ describe('createHostFeed:缓存与单飞', () => {
     expect(calls).toHaveLength(3);
     await feed.bars(query({ ticker: 'B' })); // 重新拉
     expect(calls).toHaveLength(4);
+  });
+});
+
+describe('createHostFeed:标的列表', () => {
+  /** 一份 Binance exchangeInfo 形态的响应。 */
+  const EXCHANGE_INFO = {
+    symbols: [
+      {
+        symbol: 'BTCUSDT',
+        status: 'TRADING',
+        baseAsset: 'BTC',
+        quoteAsset: 'USDT',
+        filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01000000' }],
+      },
+      { symbol: 'ETHUSDT', status: 'TRADING', baseAsset: 'ETH', quoteAsset: 'USDT' },
+    ],
+  };
+
+  /** 造一个只认 exchangeInfo 的 feed。 */
+  function symbolsFeed(options: { status?: number; body?: unknown; now?: () => number } = {}) {
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      fetchJson: async (url) => {
+        calls.push(url);
+        return { status: options.status ?? 200, body: options.body ?? EXCHANGE_INFO };
+      },
+      now: options.now ?? (() => 1_700_000_000_000),
+    });
+    return { feed, calls };
+  }
+
+  it('打 exchangeInfo,映射成 {ticker, description, type}', async () => {
+    const { feed, calls } = symbolsFeed();
+    const result = await feed.symbols('binance');
+    expect(calls).toEqual(['https://data-api.binance.vision/api/v3/exchangeInfo']);
+    expect(result.symbols).toEqual([
+      { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
+      { ticker: 'ETHUSDT', description: 'ETH / USDT', type: 'crypto' },
+    ]);
+    expect(result.asOf).toBe(1_700_000_000_000);
+  });
+
+  it('缓存:两次查询只打一次上游;TTL 过期后重拉', async () => {
+    let now = 1_700_000_000_000;
+    const { feed, calls } = symbolsFeed({ now: () => now });
+    await feed.symbols('binance');
+    await feed.symbols('binance');
+    expect(calls).toHaveLength(1);
+    // 缺省 TTL 一小时:59 分钟内仍然命中,过了就重拉。
+    now += 59 * 60_000;
+    await feed.symbols('binance');
+    expect(calls).toHaveLength(1);
+    now += 2 * 60_000;
+    await feed.symbols('binance');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('缓存键按请求 URL 归一:同一个上游的多个派生源只拉一次', async () => {
+    const calls: string[] = [];
+    const spot = binanceVenue('https://data-api.binance.vision');
+    // 交易所 Key 派生源:同一个 baseUrl、不同的 venue id(每张 Key 一张卡)。
+    const derivedA = { ...spot, id: 'binance_spot_a', provider: spot.provider };
+    const derivedB = { ...spot, id: 'binance_spot_b', provider: spot.provider };
+    const feed = createHostFeed({
+      fetchJson: async (url) => {
+        calls.push(url);
+        return { status: 200, body: EXCHANGE_INFO };
+      },
+      venues: [derivedA, derivedB],
+      now: () => 1_700_000_000_000,
+    });
+    await feed.symbols('binance_spot_a');
+    await feed.symbols('binance_spot_b');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('并发查询共享一个 Promise', async () => {
+    let release: (value: { status: number; body: unknown }) => void = () => {};
+    const pending = new Promise<{ status: number; body: unknown }>((resolve) => { release = resolve; });
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      fetchJson: async (url) => { calls.push(url); return pending; },
+    });
+    const first = feed.symbols('binance');
+    const second = feed.symbols('binance');
+    expect(calls).toHaveLength(1);
+    release({ status: 200, body: EXCHANGE_INFO });
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toEqual(b);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('未知 venue / 没有枚举的 venue → not-covered,且不打上游', async () => {
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      fetchJson: async (url) => {
+        calls.push(url);
+        return { status: 200, body: {} };
+      },
+      // 没有 symbolsRequest/parseSymbols 的源不能列标的(通用源就是这种)。
+      venues: [{
+        id: 'binance',
+        provider: 'binance',
+        timeframes: ['60'],
+        maxLimit: 1000,
+        notCoveredStatus: [400],
+        request: () => ({ url: 'http://x/klines' }),
+        parse: () => [],
+      }],
+    });
+    await expect(feed.symbols('kraken')).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(feed.symbols('binance')).rejects.toMatchObject({ code: 'not-covered' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('429 → rate-limited;失败不缓存(重试会再打上游)', async () => {
+    const { feed, calls } = symbolsFeed({ status: 429 });
+    await expect(feed.symbols('binance')).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(feed.symbols('binance')).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('非 2xx → upstream-error;解析失败也折成 upstream-error', async () => {
+    await expect(symbolsFeed({ status: 500 }).feed.symbols('binance'))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+    await expect(symbolsFeed({ body: { symbols: [{ status: 'TRADING' }] } }).feed.symbols('binance'))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('上游请求抛错(网络/超时)→ upstream-error', async () => {
+    const feed = createHostFeed({
+      fetchJson: async () => { throw new Error('offline'); },
+    });
+    await expect(feed.symbols('binance'))
+      .rejects.toMatchObject({ code: 'upstream-error', message: expect.stringContaining('offline') });
+  });
+
+  it('返回副本:调用方改 symbols 不会污染缓存', async () => {
+    const { feed } = symbolsFeed();
+    const first = await feed.symbols('binance');
+    first.symbols[0]!.ticker = 'HACKED';
+    const second = await feed.symbols('binance');
+    expect(second.symbols[0]?.ticker).toBe('BTCUSDT');
+  });
+
+  it('symbolInfo 从同一份目录里查(不额外打上游),大小写不敏感', async () => {
+    const { feed, calls } = symbolsFeed();
+    await expect(feed.symbolInfo!('binance', 'btcusdt')).resolves.toEqual({
+      ticker: 'BTCUSDT',
+      description: 'BTC / USDT',
+      type: 'crypto',
+      mintick: 0.01,
+    });
+    // 第二次(以及目录命中)都走缓存:一次上游。
+    await feed.symbolInfo!('binance', 'BTCUSDT');
+    await feed.symbols('binance');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('symbolInfo:目录里没有 → not-covered;空 ticker → bad-args', async () => {
+    const { feed } = symbolsFeed();
+    await expect(feed.symbolInfo!('binance', 'NOPE')).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(feed.symbolInfo!('binance', '   ')).rejects.toMatchObject({ code: 'bad-args' });
   });
 });
 
@@ -451,19 +741,21 @@ describe('createHostFeed:参数校验与窗口', () => {
     expect(body.req.startTime).toBe(to - 5000 * 3_600_000);
   });
 
-  it('缺省窗口按周期取整后反推,不会从 1970 年开始数', async () => {
+  it('缺省窗口的 to 是当前 bar 的最后一毫秒(否则形成中的那根不在响应里)', async () => {
     const now = 1_700_000_000_000;
     const { feed, calls } = makeFeed({ now });
     await feed.bars({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' });
-    // 60 分钟 × 300 根;`to` 对齐到当前 bar 的开盘时间。
+    // 60 分钟 × 300 根;`to` 落到当前 bar 的末尾而不是开盘时刻 —— 交易所把 endTime
+    // 恰好吃在开盘上时**不含**那根(实测 Binance),于是最新价只能每根跳一次。
     const hour = 3_600_000;
-    const hourTo = Math.floor(now / hour) * hour;
-    expect(paramsOf(calls[0]?.url ?? '').get('startTime')).toBe(String(hourTo - 300 * hour));
-    expect(paramsOf(calls[0]?.url ?? '').get('endTime')).toBe(String(hourTo));
+    const bucket = Math.floor(now / hour) * hour;
+    const to = bucket + hour - 1;
+    expect(paramsOf(calls[0]?.url ?? '').get('startTime')).toBe(String(to - 300 * hour));
+    expect(paramsOf(calls[0]?.url ?? '').get('endTime')).toBe(String(to));
 
     await feed.bars({ venue: 'binance', ticker: 'ETHUSDT', timeframe: 'D' });
     const day = 86_400_000;
-    const dayTo = Math.floor(now / day) * day;
+    const dayTo = Math.floor(now / day) * day + day - 1;
     expect(paramsOf(calls[1]?.url ?? '').get('startTime')).toBe(String(dayTo - 300 * day));
     expect(paramsOf(calls[1]?.url ?? '').get('endTime')).toBe(String(dayTo));
   });
@@ -491,6 +783,89 @@ describe('createHostFeed:参数校验与窗口', () => {
     expect(calls[0]?.url).toBe('https://example.test/bars');
     // 旧的 feed 不受影响。
     await expect(feed.bars(query({ venue: 'custom' }))).rejects.toMatchObject({ code: 'not-covered' });
+  });
+});
+
+describe('createHostFeed:落盘缓存', () => {
+  /** 一个只属于这个 describe 的缓存根,结束后删掉。 */
+  async function cacheRoot(): Promise<string> {
+    return await mkdtemp(join(tmpdir(), 'dsh-invest-feed-cache-'));
+  }
+
+  function feedWith(root: string, handler: (url: string) => Promise<{ status: number; body: unknown }>) {
+    const fetchJson: FetchJson = (url) => handler(url);
+    return createHostFeed({
+      fetchJson,
+      now: () => 1_700_000_000_000,
+      diskCache: createBarsDiskCache({ root }),
+    });
+  }
+
+  it('成功取数时把 K 线写进 <source>/<SYMBOL>/<SYMBOL>_1h.parquet', async () => {
+    const root = await cacheRoot();
+    try {
+      const feed = feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000, '2.5')] }));
+      await feed.bars(query());
+      const entry = await createBarsDiskCache({ root }).read({
+        source: 'binance',
+        symbol: 'BTCUSDT',
+        timeframe: '60',
+      });
+      expect(entry?.bars.map((bar) => bar.close)).toEqual([2.5]);
+      expect(await readdir(join(root, 'binance', 'BTCUSDT'))).toContain('BTCUSDT_1h.parquet');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('上游挂了回退到缓存,并带 stale 标记与缓存写入时刻', async () => {
+    const root = await cacheRoot();
+    try {
+      // 第一个实例把数据写进缓存(模拟"上次还能连上")。
+      await feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000, '2.5')] })).bars(query());
+      // 第二个实例是"进程重启后上游挂了":内存缓存是空的,只剩落盘缓存。
+      const offline = feedWith(root, async () => ({ status: 502, body: undefined }));
+      const result = await offline.bars(query());
+      expect(result.stale).toBe(true);
+      expect(result.bars.map((bar) => bar.close)).toEqual([2.5]);
+      // asOf 是缓存的写入时刻(第一实例的 now()),不是这次请求的时刻 —— 界面
+      // 据此显示"这份有多旧"。
+      expect(result.asOf).toBe(1_700_000_000_000);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('缓存里没有这个窗口的数据时报上游错误,而不是拿更早的 K 线填窗', async () => {
+    const root = await cacheRoot();
+    try {
+      // 缓存里只有一根很久以前的 bar(1_600_000_000_000),而请求窗口在它之后。
+      await feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000)] })).bars({
+        ...query(),
+        from: 1_700_000_000_000,
+        to: 1_700_100_000_000,
+      });
+      const offline = feedWith(root, async () => ({ status: 502, body: undefined }));
+      await expect(offline.bars({
+        ...query(),
+        from: 1_700_000_000_000,
+        to: 1_700_100_000_000,
+      })).rejects.toMatchObject({ code: 'upstream-error' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('not-covered 不回退:参数错误不该被旧数据伪装成成功', async () => {
+    const root = await cacheRoot();
+    try {
+      await feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000)] })).bars(query());
+      // Binance 的 notCoveredStatus 是 400(404 在 Coinbase 那边),映射成 not-covered。
+      const feed = feedWith(root, async () => ({ status: 400, body: undefined }));
+      await expect(feed.bars(query())).rejects.toMatchObject({ code: 'not-covered' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

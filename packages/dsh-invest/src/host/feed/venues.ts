@@ -18,7 +18,7 @@ import type {
   ExchangeSourceSettings,
   InvestSettings,
 } from '../../shared/settings.ts';
-import type { FeedBar } from './index.ts';
+import type { FeedBar, VenueSymbol } from './index.ts';
 
 /** 一次上游请求的初始化面(`fetch` 的子集)。 */
 export interface VenueInit {
@@ -66,6 +66,15 @@ export interface Venue {
   request(query: VenueQuery): { url: string; init?: VenueInit };
   /** 解析上游 JSON 成升序、去重的 K 线。 */
   parse(payload: unknown): FeedBar[];
+  /**
+   * 构造「列标的」的请求;**不实现 = 这个源不可枚举**(图表的选择器里搜不到它)。
+   *
+   * 枚举只服务搜索:取不到列表不等于取不到行情 —— 所以它失败时宿主只把这个源的
+   * 索引留空,用户仍然可以手写 `VENUE:TICKER`。
+   */
+  symbolsRequest?(): { url: string; init?: VenueInit };
+  /** 解析「列标的」的响应。`symbolsRequest` 实现了它就必须实现。 */
+  parseSymbols?(payload: unknown): VenueSymbol[];
 }
 
 /**
@@ -104,6 +113,68 @@ function recordOf(payload: unknown): Record<string, unknown> {
     throw new Error('上游响应的一根 K 线不是对象。');
   }
   return payload as Record<string, unknown>;
+}
+
+/** 上游响应必须是一个**对象**数组(Coinbase `/products`)。 */
+function recordsOf(payload: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(payload)) throw new Error('上游响应不是数组。');
+  return payload.map((item) => recordOf(item));
+}
+
+/** 上游响应必须是 `{ symbols: [...] }`(Binance 的 `exchangeInfo`)。 */
+function exchangeEntriesOf(payload: unknown): Record<string, unknown>[] {
+  if (typeof payload !== 'object' || payload === null) {
+    throw new Error('上游响应不是对象。');
+  }
+  const symbols = (payload as { symbols?: unknown }).symbols;
+  if (!Array.isArray(symbols)) throw new Error('上游响应缺 symbols 数组。');
+  return symbols.map((item) => recordOf(item));
+}
+
+/** 读一个对象但**不**报错:可选元数据(如 tick)读不动时只是缺席,不该毁掉整份列表。 */
+function softRecord(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+/** 交易所给的 tick 字符串/小数位数 → 有限正数。 */
+function positiveOf(value: unknown): number | undefined {
+  const parsed = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/** Binance 的 `PRICE_FILTER.tickSize`(missing = 不知道,由引擎兜底)。 */
+function binanceTickOf(entry: Record<string, unknown>): number | undefined {
+  const filters = entry['filters'];
+  if (!Array.isArray(filters)) return undefined;
+  for (const filter of filters) {
+    const row = softRecord(filter);
+    if (row?.['filterType'] === 'PRICE_FILTER') return positiveOf(row['tickSize']);
+  }
+  return undefined;
+}
+
+/** 标的列表里的必填字符串字段(缺了就是上游换了形状,整份列表作废)。 */
+function symbolText(value: unknown, where: string): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`${where} 不是非空字符串:${String(value)}`);
+  }
+  return value;
+}
+
+/**
+ * `BASE / QUOTE`。
+ *
+ * 缺一侧时退回 ticker 而不是拼出 `/ ` —— 一个只有半边的 description 比 ticker
+ * 本身更难读。
+ */
+function pairOf(base: unknown, quote: unknown, ticker: string): string {
+  if (typeof base !== 'string' || typeof quote !== 'string' || base === '' || quote === '') {
+    return ticker;
+  }
+  return `${base} / ${quote}`;
 }
 
 /**
@@ -163,6 +234,31 @@ const HYPERLIQUID_INTERVALS: Record<string, string> = {
 };
 
 /**
+ * Binance `exchangeInfo` → 标的列表。
+ *
+ * 只留 `TRADING` 的;永续再多一条 `contractType === 'PERPETUAL'` —— 交割合约在
+ * 同一个端点上,但它的 ticker 在现货/永续两个源之间没有对应关系,混进来会让用户
+ * 选中一个取不到 K 线的代码。
+ * @param payload - `exchangeInfo` 的响应。
+ * @param perpetual - 这是不是永续端点。
+ * @returns 标的列表(上游顺序)。
+ */
+function binanceSymbols(payload: unknown, perpetual: boolean): VenueSymbol[] {
+  return exchangeEntriesOf(payload)
+    .filter((entry) => entry['status'] === 'TRADING'
+      && (!perpetual || entry['contractType'] === 'PERPETUAL'))
+    .map((entry) => {
+      const ticker = symbolText(entry['symbol'], 'symbol');
+      const pair = pairOf(entry['baseAsset'], entry['quoteAsset'], ticker);
+      const mintick = binanceTickOf(entry);
+      const base = perpetual
+        ? { ticker, description: `${pair} Perpetual`, type: 'futures' }
+        : { ticker, description: pair, type: 'crypto' };
+      return mintick === undefined ? base : { ...base, mintick };
+    });
+}
+
+/**
  * Binance 现货 K 线。
  * @param baseUrl - 接口 origin(设置页可改,默认公共数据端点)。
  */
@@ -190,6 +286,14 @@ export function binanceVenue(baseUrl: string): Venue {
        * 由核心持有凭据。
        */
       return { url: `${baseUrl}/api/v3/klines?${params.toString()}` };
+    },
+
+    symbolsRequest() {
+      return { url: `${baseUrl}/api/v3/exchangeInfo` };
+    },
+
+    parseSymbols(payload) {
+      return binanceSymbols(payload, false);
     },
 
     parse(payload) {
@@ -250,6 +354,14 @@ export function binanceFuturesVenue(baseUrl: string): Venue {
       });
       return { url: `${baseUrl}/fapi/v1/klines?${params.toString()}` };
     },
+
+    symbolsRequest() {
+      return { url: `${baseUrl}/fapi/v1/exchangeInfo` };
+    },
+
+    parseSymbols(payload) {
+      return binanceSymbols(payload, true);
+    },
   };
 }
 
@@ -278,6 +390,27 @@ export function coinbaseVenue(baseUrl: string): Venue {
       return {
         url: `${baseUrl}/products/${encodeURIComponent(query.ticker)}/candles?${params.toString()}`,
       };
+    },
+
+    symbolsRequest() {
+      return { url: `${baseUrl}/products` };
+    },
+
+    parseSymbols(payload) {
+      return recordsOf(payload)
+        // `trading_disabled` 的 product 还能读历史,但下不了单/也未必有实时成交;
+        // 选择器里只放能真正用的。
+        .filter((entry) => entry['status'] === 'online' && entry['trading_disabled'] !== true)
+        .map((entry) => {
+          const ticker = symbolText(entry['id'], 'id');
+          const mintick = positiveOf(entry['quote_increment']);
+          const base = {
+            ticker,
+            description: pairOf(entry['base_currency'], entry['quote_currency'], ticker),
+            type: 'crypto',
+          };
+          return mintick === undefined ? base : { ...base, mintick };
+        });
     },
 
     parse(payload) {
@@ -347,11 +480,56 @@ export function hyperliquidVenue(baseUrl: string): Venue {
         };
       }));
     },
+
+    symbolsRequest() {
+      return {
+        url: `${baseUrl}/info`,
+        init: {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'meta' }),
+        },
+      };
+    },
+
+    parseSymbols(payload) {
+      if (typeof payload !== 'object' || payload === null) {
+        throw new Error('上游响应不是对象。');
+      }
+      const universe = (payload as { universe?: unknown }).universe;
+      if (!Array.isArray(universe)) throw new Error('上游响应缺 universe 数组。');
+      return universe
+        .map((item) => recordOf(item))
+        .filter((entry) => entry['isDelisted'] !== true)
+        .map((entry) => {
+          const ticker = symbolText(entry['name'], 'name');
+          const decimals = typeof entry['szDecimals'] === 'number' && Number.isFinite(entry['szDecimals'])
+            ? Math.max(0, 6 - entry['szDecimals'])
+            : undefined;
+          const base = { ticker, description: `${ticker} / USD Perpetual`, type: 'futures' };
+          return decimals === undefined ? base : { ...base, mintick: 10 ** -decimals };
+        });
+    },
   };
 }
 
 /** Hyperliquid 的出厂配置。 */
 export const HYPERLIQUID: Venue = hyperliquidVenue('https://api.hyperliquid.xyz');
+
+/**
+ * 交易所 Key 派生源的 id → 推送描述用的 base venue。
+ *
+ * 派生源(`binance_spot_<conn>` / `binance_perp_<conn>`)是**同一个**上游的多个身份,
+ * 而 `host/feed/streams.ts` 的频道表按 base venue 写(频道 URL 与产品无关)。取数仍然
+ * 用派生源自己的 id/代理,只有「拼频道」这一步用 base。认不出的 id 原样返回。
+ * @param venueId - venue id。
+ * @returns 推送描述查表用的 id。
+ */
+export function streamVenueOf(venueId: string): string {
+  if (venueId.startsWith('binance_spot_')) return 'binance';
+  if (venueId.startsWith('binance_perp_')) return 'binancefutures';
+  return venueId;
+}
 
 /** 默认注册的三个 venue(顺序即诊断输出顺序)。 */
 export const VENUES: readonly Venue[] = [BINANCE, COINBASE, HYPERLIQUID];

@@ -219,7 +219,10 @@ describe('epoch 门', () => {
 describe('/data 不碰图库', () => {
   test('带会话头只走行情路由', async () => {
     const charts = vi.fn(() => chartsOf());
-    const feed: HostFeed = { bars: async () => ({ bars: [], asOf: 1_700_000_000_000 }) };
+    const feed: HostFeed = {
+      bars: async () => ({ bars: [], asOf: 1_700_000_000_000 }),
+      symbols: async () => ({ symbols: [], asOf: 1_700_000_000_000 }),
+    };
     const handler = createInvestHandler(DEFAULT_PREFS, undefined, { feed, charts }) as unknown as Handler;
     const res = await invoke(handler, {
       url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60',

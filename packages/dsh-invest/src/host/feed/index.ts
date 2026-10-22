@@ -13,6 +13,10 @@
  *    请求带不同时间戳」的调用方永远命中不了;而窗口必须按周期取整 —— Vela 轮询
  *    `getBars(..., {limit:2})` 时不带 from/to,用原始 query 做键会让每次轮询都
  *    命中第一根 bar,图就冻在打开那一刻。
+ *    取整之后还有下一层:**含正在形成的那根**的窗口不能一直命中。那根 bar 每来一笔
+ *    成交都会改写,所以这类条目只新鲜一小会儿(`liveTtlMs`);已收盘的历史窗口则
+ *    永不重拉。少了这一条,轮询会在一整个周期里反复拿到同一份快照 —— 价格看起来
+ *    是"静态"的,而 `asOf` 还在前进。
  * 4. **错误是类型化的 `FeedError`,不是字符串。** 路由据此映射状态码,界面据此
  *    区分「这个源没有这只票」与「上游暂时挂了」——两者的重试对象不同。
  *
@@ -24,9 +28,17 @@
 
 import { describeError } from '../../shared/errors.ts';
 import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
+import type { BarsDiskCache } from './bars-cache.ts';
 import { createLru } from './lru.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
-import { createVenues, normalizeBars, VENUES, type ExchangeVenueFactory, type Venue } from './venues.ts';
+import {
+  createVenues,
+  normalizeBars,
+  VENUES,
+  type ExchangeVenueFactory,
+  type Venue,
+  type VenueInit,
+} from './venues.ts';
 import { hostProviderOf, providerProxyOf } from '../../shared/settings.ts';
 
 export { BINANCE, BINANCE_FUTURES, COINBASE, HYPERLIQUID, VENUES } from './venues.ts';
@@ -58,6 +70,13 @@ export interface FeedQuery {
 export interface FeedResult {
   bars: FeedBar[];
   asOf: number;
+  /**
+   * 这份数据来自落盘缓存的上游失败回退,不是这次打到的上游。
+   *
+   * `asOf` 同时是那份缓存的写入时刻。**带这个标记的价格不能喂给触发器/准入门**:
+   * 拿三小时前的收盘价冒充实时价,会让一次成交看起来"刚好穿过了阈值"。
+   */
+  stale?: boolean;
 }
 
 /** 失败码的封闭集合 —— 路由与客户端适配器都按它翻译。 */
@@ -199,6 +218,8 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
   readonly pluginVenues?: readonly Venue[];
   /** 交易所 Key 派生源的 venue 工厂;缺省只认核心 Binance。 */
   readonly exchangeVenueFor?: ExchangeVenueFactory;
+  /** 落盘缓存;不给则不碰磁盘(测试默认不碰)。 */
+  readonly diskCache?: BarsDiskCache;
 }
 
 /**
@@ -234,13 +255,57 @@ export function createHostFeedFor(
   return createHostFeed({
     fetchJsonForVenue: transportFor,
     venues,
+    ...(options.diskCache === undefined ? {} : { diskCache: options.diskCache }),
   });
+}
+
+/**
+ * 一个可枚举的标的。
+ *
+ * 这是宿主自己的形状,客户端再映射成 Vela 的 `SymbolDescriptor`(浏览器半不 import
+ * 宿主代码);字段刻意只留三个下游真的会用的。
+ */
+export interface VenueSymbol {
+  /** 上游认的写法(路由的 `ticker`)。 */
+  ticker: string;
+  /** 人类可读的一行,如 `BTC / USDT`。 */
+  description?: string;
+  /** 资产类别,如 `crypto` / `futures`。 */
+  type?: string;
+  /**
+   * 最小价格变动。只给 `getSymbolInfo` 用(价格轴的小数位靠它),`/symbols` 路由
+   * 会把这个字段剥掉 —— 枚举上千条时它只是噪音。
+   */
+  mintick?: number;
+}
+
+/** 一次标的枚举结果。`asOf` 是宿主**缓存**这份列表的时刻。 */
+export interface FeedSymbolsResult {
+  symbols: VenueSymbol[];
+  asOf: number;
 }
 
 /** 宿主行情缓存。 */
 export interface HostFeed {
   /** 读一段序列。失败以 `FeedError` reject。 */
   bars(query: FeedQuery): Promise<FeedResult>;
+  /**
+   * 列一个 venue 的标的(供图表的选择器搜索)。
+   *
+   * 失败以 `FeedError` reject:源不可枚举是 `not-covered`,上游挂了是
+   * `upstream-error` —— 两者在界面上是「这个源没有列表」与「稍后重试」的区别。
+   */
+  symbols(venue: string): Promise<FeedSymbolsResult>;
+  /**
+   * 一个标的的元数据(最小价格变动等),给引擎的 `syminfo.*` 与价格轴小数位用。
+   *
+   * 从**同一份**标的列表缓存里查,不额外打上游;列表里没有这个 ticker 时
+   * `not-covered`(约定:参数合法但源不认识它)。
+   *
+   * 可选:没有标的目录的宿主实现答不了这个问题,路由据此回 404 —— 与「源不认识
+   * 这个标的」同一个状态码,引擎在两种情况下都自己兜底。
+   */
+  symbolInfo?(venue: string, ticker: string): Promise<VenueSymbol>;
 }
 
 /** 构造参数。 */
@@ -255,6 +320,15 @@ export interface HostFeedOptions {
   readonly now?: () => number;
   /** LRU 容量(条序列),缺省 256。 */
   readonly capacity?: number;
+  /** 含形成中那根的窗口能复用多久(毫秒),缺省 {@link DEFAULT_LIVE_TTL_MS}。 */
+  readonly liveTtlMs?: number;
+  /** 标的列表能复用多久(毫秒),缺省 {@link DEFAULT_SYMBOLS_TTL_MS}。 */
+  readonly symbolsTtlMs?: number;
+  /**
+   * 落盘缓存(按源/标的/周期分文件)。给了就**成功时顺带写、上游失败时回退读**;
+   * 不给则完全不碰磁盘。缓存永远不是权威,所以它的失败只走 `warn`。
+   */
+  readonly diskCache?: BarsDiskCache;
 }
 
 /** `limit` 的缺省值与上限;路由也按上限校验。 */
@@ -263,6 +337,22 @@ export const DEFAULT_LIMIT = 300;
 export const MAX_LIMIT = 5000;
 /** 缺省 LRU 容量(条序列)。 */
 const DEFAULT_CAPACITY = 256;
+/**
+ * 含「正在形成的那根 K 线」的窗口能复用多久。
+ *
+ * 必须明显小于调用方的轮询间隔:Vela 在没有 `subscribe` 的 provider 上每 3 秒拉一次
+ * 尾巴,TTL 若覆盖整个周期,那 3 秒一次拿到的全是同一份快照。1 秒的意思是「同一秒
+ * 内多个消费方共享一次上游」,而不是「一分钟一次」。
+ */
+const DEFAULT_LIVE_TTL_MS = 1_000;
+/**
+ * 标的列表能复用多久。
+ *
+ * 交易所的标的清单是一天变几次的东西,而一次 `exchangeInfo` 是几 MB:每次图表挂载
+ * 都重拉既慢又容易被限速。一小时是「新上架的币最多一小时就能搜到」与请求量之间的
+ * 折中;失败不缓存,所以上游恢复后下一次查询立刻生效。
+ */
+const DEFAULT_SYMBOLS_TTL_MS = 60 * 60 * 1000;
 
 /** 一天/一周/一月的毫秒数。数字周期按分钟解释(Vela 的规范)。 */
 const UNIT_MS: Record<string, number> = {
@@ -309,6 +399,8 @@ interface NormalizedQuery {
   readonly from: number;
   readonly to: number;
   readonly limit: number;
+  /** `to` 所在那根 bar 的收盘时刻:判断这一份里有没有"还在形成中"的那根。 */
+  readonly barEnd: number;
   readonly cacheKey: string;
   readonly windowKey: string;
 }
@@ -348,7 +440,19 @@ function normalizeQuery(
   }
   const limit = normalizeLimit(query.limit, venue);
   const barMs = timeframeMs(query.timeframe);
-  const to = query.to ?? bucketOf(now(), barMs);
+  /*
+   * 缺省窗口的 `to` 是**当前这根 bar 的最后一毫秒**,不是它的开盘时间。
+   *
+   * 交易所把 `endTime` 恰好吃在开盘时刻上时**不含**那根(实测 Binance:endTime =
+   * 当前 bar 的 openTime 时,正在形成的那根不在响应里)—— 于是窗口里最新的永远是
+   * 上一根已收盘的 bar,图上没有形成中的蜡烛:最新价只在每根收盘时跳一次,看起来
+   * 就是"静态的"。`to` 取到 bar 末尾就把它包进来。
+   *
+   * 键仍然按 bar 稳定(同一个桶里 `to` 不变),一根之内的"它会变"由 `freshUntil`
+   * 表达(见文件头不变量 3)。
+   */
+  const bucket = bucketOf(now(), barMs);
+  const to = query.to ?? bucket + barMs - 1;
   if (!Number.isFinite(to)) {
     throw new FeedError('bad-args', 'to 必须是有限数。');
   }
@@ -368,6 +472,7 @@ function normalizeQuery(
     from,
     to,
     limit,
+    barEnd: bucketOf(to, barMs) + barMs,
     // 缓存键:**不含窗口**。窗口记在缓存值上(见文件头不变量 3)。
     cacheKey: [venue.id, ticker, query.timeframe].join('\u0000'),
     // 键用**生效窗口**:缺省窗口已按 bar 取整,显式窗口原样。limit 也进键,
@@ -381,11 +486,45 @@ function cloneBars(bars: readonly FeedBar[]): FeedBar[] {
   return bars.map((bar) => ({ ...bar }));
 }
 
+/**
+ * 把落盘缓存的全部内容裁成这次请求要的窗口。
+ *
+ * 缓存文件里是一整段滚动历史(可能几千根),直接回给「要最近 5 根」的轮询会让
+ * 图表多画一大截;裁窗口与 `normalizeQuery` 用的是同一组 from/to/limit,所以
+ * 回退结果与上游结果的形状一致 —— 调用方不需要为「这份是旧的」多写一条分支。
+ * @param bars - 缓存里的 K 线(按时间升序)。
+ * @param request - 已归一化的请求。
+ * @returns 落在窗口内的副本。
+ */
+function windowOf(bars: readonly FeedBar[], request: NormalizedQuery): FeedBar[] {
+  const inside = bars.filter((bar) => bar.time >= request.from && bar.time <= request.to);
+  const sliced = inside.length > request.limit ? inside.slice(inside.length - request.limit) : inside;
+  return cloneBars(sliced);
+}
+
 /** 缓存条目。`windowKey` 让「同 key 不同窗口」能被识别出来。 */
 interface CacheEntry {
   readonly bars: FeedBar[];
   readonly asOf: number;
   readonly windowKey: string;
+  /** 过了这个时刻就重拉;`Infinity` = 已收盘的窗口,永不重拉。 */
+  readonly freshUntil: number;
+}
+
+/**
+ * 这一份结果能复用多久。
+ *
+ * 窗口的 `barEnd` 还没到 = 里面那根**正在形成**,它会随成交改写,所以只新鲜到
+ * 「下次轮到它变化」为止。已收盘的窗口(`barEnd` 已经过去)一个字节都不会再变,
+ * 用 `Infinity` 让缓存对它们真正生效。
+ * @param request - 生效窗口与周期。
+ * @param asOf - 这次真正打到上游的时刻。
+ * @param liveTtlMs - 形成中窗口的复用上限。
+ * @returns 缓存条目的过期时刻。
+ */
+function freshUntilOf(request: NormalizedQuery, asOf: number, liveTtlMs: number): number {
+  if (request.barEnd <= asOf) return Number.POSITIVE_INFINITY;
+  return Math.min(asOf + liveTtlMs, request.barEnd);
 }
 
 /** 打一次上游并把一切失败折成 `FeedError`。 */
@@ -440,6 +579,85 @@ async function fetchBars(
   return { bars, asOf: now() };
 }
 
+/** 标的列表的缓存条目。 */
+interface SymbolCacheEntry {
+  readonly symbols: VenueSymbol[];
+  readonly asOf: number;
+  readonly expiresAt: number;
+}
+
+/** 复制标的列表:调用方改了返回值也不该污染缓存(与 `cloneBars` 同一个理由)。 */
+function cloneSymbols(symbols: readonly VenueSymbol[]): VenueSymbol[] {
+  return symbols.map((symbol) => ({ ...symbol }));
+}
+
+/**
+ * 一次列标的请求的身份:缓存与单飞都按它归一,而不是按 venue.id。
+ *
+ * 交易所 Key 派生源(`binance_spot_*` / `binance_perp_*`)是**同一个**上游的多个身份
+ * (同一个 baseUrl):按 id 缓存会让同一份 `exchangeInfo` 被每个派生源各拉一遍。
+ * 也不能按 provider 归——同一个 provider 可以配不同的 baseUrl。URL(+ 方法/请求体,
+ * Hyperliquid 的 `meta` 与 K 线共用同一个 URL)才是真正决定响应内容的东西。
+ * @param request - venue 构造出来的列标的请求。
+ * @returns 稳定的缓存键。
+ */
+function symbolKeyOf(request: { url: string; init?: VenueInit }): string {
+  return [request.url, request.init?.method ?? 'GET', request.init?.body ?? ''].join('\n');
+}
+
+/**
+ * 打一次上游,把一个 venue 的标的列表读回来。
+ *
+ * 失败映射与 K 线完全一致(429 → rate-limited、venue 的 4xx 集合 → not-covered、
+ * 其余 → upstream-error):同一套 `FeedErrorCode` 才能让路由只写一份状态码表。
+ * @param venue - 目标 venue(必须实现了 `symbolsRequest` / `parseSymbols`)。
+ * @param request - 已经构造好的列标的请求(缓存键也由它算)。
+ * @param fetchJson - 这个 venue 的出站读取面(与 K 线共用,代理设置因此一致)。
+ * @param now - 时钟。
+ * @returns 标的列表与缓存时刻。
+ */
+async function fetchSymbols(
+  venue: Venue,
+  request: { url: string; init?: VenueInit },
+  fetchJson: FetchJson,
+  now: () => number,
+): Promise<FeedSymbolsResult> {
+  if (venue.parseSymbols === undefined) {
+    throw new FeedError('not-covered', `${venue.id} 不提供标的列表。`);
+  }
+  let response: { status: number; body: unknown };
+  try {
+    response = await fetchJson(request.url, request.init);
+  } catch (error) {
+    throw new FeedError(
+      'upstream-error',
+      `${venue.id} 请求标的列表失败:${describeError(error)}`,
+    );
+  }
+  if (response.status === 429) {
+    throw new FeedError('rate-limited', `${venue.id} 上游限速(HTTP 429),请稍后再试。`);
+  }
+  if (venue.notCoveredStatus.includes(response.status)) {
+    throw new FeedError(
+      'not-covered',
+      `${venue.id} 没有标的列表(HTTP ${response.status})。`,
+    );
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw new FeedError('upstream-error', `${venue.id} 上游返回 HTTP ${response.status}。`);
+  }
+  let symbols: VenueSymbol[];
+  try {
+    symbols = venue.parseSymbols(response.body);
+  } catch (error) {
+    throw new FeedError(
+      'upstream-error',
+      `${venue.id} 标的列表解析失败:${describeError(error)}`,
+    );
+  }
+  return { symbols, asOf: now() };
+}
+
 /**
  * 造一个宿主行情缓存。
  * @param options - 上游读取面、venue 集合、时钟与容量。
@@ -452,34 +670,136 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       ?? (() => { throw new Error('HostFeed 没有配置上游读取面。'); }));
   const venues = options.venues ?? VENUES;
   const now = options.now ?? (() => Date.now());
+  const liveTtlMs = options.liveTtlMs ?? DEFAULT_LIVE_TTL_MS;
+  const symbolsTtlMs = options.symbolsTtlMs ?? DEFAULT_SYMBOLS_TTL_MS;
   const cache = createLru<string, CacheEntry>({ capacity: options.capacity ?? DEFAULT_CAPACITY });
   const flights = new Map<string, Promise<FeedResult>>();
+  /** 标的列表按 venue 各一份(不进 LRU:venue 就那么多,而列表体积不该挤掉 K 线)。 */
+  const symbolCache = new Map<string, SymbolCacheEntry>();
+  const symbolFlights = new Map<string, Promise<FeedSymbolsResult>>();
+
+  /**
+   * 列某个 venue 的标的(带缓存与单飞)。
+   *
+   * 写成局部函数而不是对象方法:`symbolInfo` 也要用它,而对象方法里的 `this`
+   * 一旦被解构调用就会丢(测试与路由都可能在解构后调用)。
+   * @param venueId - venue id。
+   * @returns 标的列表与缓存时刻。
+   */
+  const symbolsOf = async (venueId: string): Promise<FeedSymbolsResult> => {
+    const venue = venues.find((candidate) => candidate.id === venueId);
+    if (venue === undefined) {
+      throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
+    }
+    if (venue.symbolsRequest === undefined || venue.parseSymbols === undefined) {
+      throw new FeedError('not-covered', `${venue.id} 不提供标的列表。`);
+    }
+    const request = venue.symbolsRequest();
+    const key = symbolKeyOf(request);
+    const cached = symbolCache.get(key);
+    if (cached !== undefined && now() < cached.expiresAt) {
+      return { symbols: cloneSymbols(cached.symbols), asOf: cached.asOf };
+    }
+    const existing = symbolFlights.get(key);
+    if (existing !== undefined) return existing;
+    const flight = fetchSymbols(venue, request, fetchJsonFor(venue.id), now)
+      .then((result) => {
+        // 失败不进缓存:上游恢复后下一次查询就该拿到列表。
+        symbolCache.set(key, {
+          symbols: cloneSymbols(result.symbols),
+          asOf: result.asOf,
+          expiresAt: result.asOf + symbolsTtlMs,
+        });
+        return result;
+      })
+      .finally(() => {
+        symbolFlights.delete(key);
+      });
+    symbolFlights.set(key, flight);
+    return flight;
+  };
+
+  /**
+   * 一个标的的元数据:从标的列表缓存里查,不额外打上游。
+   * @param venueId - venue id。
+   * @param ticker - 上游写法(大小写不敏感)。
+   * @returns 该条目标(含 mintick,若上游给了)。
+   */
+  const symbolInfoOf = async (venueId: string, ticker: string): Promise<VenueSymbol> => {
+    const wanted = ticker.trim().toUpperCase();
+    if (wanted === '') throw new FeedError('bad-args', 'ticker 不能为空。');
+    const result = await symbolsOf(venueId);
+    const found = result.symbols.find((one) => one.ticker.toUpperCase() === wanted);
+    if (found === undefined) {
+      throw new FeedError('not-covered', `${venueId} 没有这个标的:${ticker}。`);
+    }
+    return { ...found };
+  };
 
   return {
     async bars(query) {
       const request = normalizeQuery(query, venues, now);
+      const at = now();
       const cached = cache.get(request.cacheKey);
-      if (cached !== undefined && cached.windowKey === request.windowKey) {
+      if (
+        cached !== undefined
+        && cached.windowKey === request.windowKey
+        && at <= cached.freshUntil
+      ) {
         return { bars: cloneBars(cached.bars), asOf: cached.asOf };
       }
       const flightKey = `${request.cacheKey}\u0000${request.windowKey}`;
       const existing = flights.get(flightKey);
       if (existing !== undefined) return existing;
+      const disk = options.diskCache;
+      const key = { source: request.venue.id, symbol: request.ticker, timeframe: request.timeframe };
       const flight = fetchBars(request, fetchJsonFor(request.venue.id), now)
-        .then((result) => {
+        .then(async (result) => {
           // 存副本:调用方拿到的数组与缓存里的是两份,改哪一份都不影响另一份。
           cache.set(request.cacheKey, {
             bars: cloneBars(result.bars),
             asOf: result.asOf,
             windowKey: request.windowKey,
+            freshUntil: freshUntilOf(request, result.asOf, liveTtlMs),
           });
+          /*
+           * 落盘是**旁路**:写失败由缓存自己折成 warn,这里的返回值与 `asOf` 不受
+           * 影响 —— 一次缓存写坏了不该让图表少一根 K 线。
+           */
+          if (disk !== undefined) await disk.write(key, result.bars, result.asOf);
           return result;
+        }, async (error: unknown) => {
+          /*
+           * 上游失败时只回退到**旧数据**,而且只对「上游暂时不可用」这一类回退:
+           * `not-covered` / `bad-args` 是调用方的错,拿旧数据回答会把参数错误
+           * 永久伪装成成功。回退结果带 `stale`,由路由决定能不能喂价。
+           */
+          if (disk === undefined) throw error;
+          if (!(error instanceof FeedError)) throw error;
+          if (error.code !== 'upstream-error' && error.code !== 'rate-limited') throw error;
+          const hit = await disk.read(key);
+          if (hit === undefined || hit.bars.length === 0) throw error;
+          const bars = windowOf(hit.bars, request);
+          /*
+           * 缓存里没有**这个窗口**的数据时仍然报上游错误:拿一段更早的 K 线填进
+           * 当前窗口,图上会是一段"看起来还在更新"的旧价格 —— 比空白更容易误导。
+           */
+          if (bars.length === 0) throw error;
+          return { bars, asOf: hit.updatedAt, stale: true };
         })
         .finally(() => {
           flights.delete(flightKey);
         });
       flights.set(flightKey, flight);
       return flight;
+    },
+
+    symbolInfo(venueId, ticker) {
+      return symbolInfoOf(venueId, ticker);
+    },
+
+    symbols(venueId) {
+      return symbolsOf(venueId);
     },
   };
 }

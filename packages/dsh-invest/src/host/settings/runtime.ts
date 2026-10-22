@@ -21,6 +21,7 @@ import type { InvestSettings } from '../../shared/settings.ts';
 import type { ExchangeVenueFactory, Venue } from '../feed/venues.ts';
 import type { FetchImpl, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
+import { createBarsDiskCache, type BarsDiskCache } from '../feed/bars-cache.ts';
 import { checkUpdate } from '../update/index.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import { createSettingsStore, type SettingsStore } from './store.ts';
@@ -43,6 +44,11 @@ export interface InvestRuntimeOptions {
   readonly exchangeVenueFor?: ExchangeVenueFactory;
   /** 注册表版本;它变了就必须重建 feed(插件可能比第一次取数晚注册)。 */
   readonly venueSignature?: () => string;
+  /**
+   * 按工作区根取落盘缓存实例。不给时这里按根自建一个 —— 但同一个根在进程里
+   * 只应有**一份**写队列,所以有多个消费者(行情、NAV、盯盘)时由装配侧注入。
+   */
+  readonly diskCacheFor?: (root: string) => BarsDiskCache;
 }
 
 /** 运行时面。 */
@@ -117,6 +123,15 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
         ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
         pluginVenues,
         ...(options.exchangeVenueFor === undefined ? {} : { exchangeVenueFor: options.exchangeVenueFor }),
+        /*
+         * 缓存按**根**造,和 feed 同生命周期:换设置会换 feed,但缓存文件是工作区
+         * 的资产,重建实例不该把它丢掉 —— 它只是个读写门面,不带内存状态。
+         *
+         * 注入优先:同一个根可能还有别的消费者(NAV 的 mark、盯盘的落盘),它们必须
+         * 共用**同一个**实例,否则两份写队列会同时 rename 同一份文件。
+         */
+        diskCache: options.diskCacheFor?.(root)
+          ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
         warn,
       });
       feeds.set(root, { signature, feed });

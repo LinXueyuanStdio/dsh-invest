@@ -252,6 +252,7 @@ interface ProviderDescriptor {
 | `~/.dsh/storages/dsh_invest.json`（或 sqlite） | 自选、持仓、成交、策略、布局、provider 配置 | ❌（用户数据） |
 | `~/.dsh/cache/dsh-invest/` | 原始响应缓存 | ✅ 随便删 |
 | `~/.dsh/invest/blocks/` | 行情段文件 | ⚠️ 可删但重建很贵（建议给"清理到最近 N 年"的显式操作） |
+| `<workspace>/.dsh-invest/cache/<source>/<SYMBOL>/` | 行情落盘缓存:`<SYMBOL>_<tf>.parquet` + `<SYMBOL>_info.json`(每文件滚动保留 20 000 根;NAV 的 mark 从这里推导) | ✅ 随便删(上游重拉) |
 
 容量是**要设计的**，不是"硬盘很大"：全市场分钟线按年增长是 GB 级。
 所以段文件必须支持**按时间窗独立删除**，并且默认只拉"用户 universe 覆盖到的标的"

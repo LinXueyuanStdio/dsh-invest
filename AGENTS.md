@@ -24,7 +24,8 @@
 界面目前会发四类请求:**图表库**(`/charts` 列/建/改名/删/切,**一份图一个目录**:
 `<workspace>/.dsh-invest/charts/{slug}/chart.json`;插件未发布,所以**不读也不迁移**旧的
 单数 `chart.json`)、**设置**(`/settings` 读写数据源与代理,存
-`<workspace>/.dsh-invest/settings.json`)、**行情**(`/data/:venue/bars`,经宿主缓存)与
+`<workspace>/.dsh-invest/settings.json`)、**行情**(`/data/:venue/{bars,symbols,symbol}`,经宿主缓存;实时推送走
+`/dsh-invest/market` 的 WS)与
 **自选**(`/watchlist*`);更新检查只在用户点「检查更新」时发。
 它仍不碰凭据、不执行外部命令、不写宿主 domain。
 但**这不是"刻意不做"**:数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,
@@ -108,6 +109,9 @@ src/host/update/          检查 GitHub release/tag,失败折成可读结果
 src/host/charts/          图库:slug 规则 / charts/index.json / 迁移 / ChartsStore
 src/host/cloud/           云端布局的**接口面**(v1 不实现,`/charts/explore` 回 503)
 src/host/feed/proxy.ts    出站 HTTP 代理(CONNECT 隧道;只支持 http://)
+src/host/feed/bars-cache.ts  行情落盘缓存:`cache/<source>/<SYMBOL>/<SYMBOL>_<tf>.parquet`
+                          + `_info.json`(hyparquet 读写、滚动上限 20k 根、上游失败时
+                          回退带 `stale`);NAV 的 mark 也从这里取
 src/host/service/         服务层:选源 + as-of 缓存 + 单飞 + 回声校验
 src/client/invest/        插件宿主(scope / service / geometry / window-layer)
 src/client/charts-api.ts  图库 HTTP 客户端(与 chart-page 的按 slug 文档客户端分开)

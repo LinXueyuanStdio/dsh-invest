@@ -79,6 +79,9 @@ function fakeFeed(result: FeedResult | Error): { feed: HostFeed; queries: FeedQu
         if (result instanceof Error) throw result;
         return result;
       },
+      async symbols() {
+        throw new FeedError('not-covered', '这个假 feed 没有标的列表。');
+      },
     },
   };
 }
@@ -115,6 +118,36 @@ async function throughHandler(
 }
 
 const BARS_PATH = `${ROUTE_PREFIX}/data/binance/bars?ticker=BTCUSDT&timeframe=60`;
+const SYMBOLS_PATH = `${ROUTE_PREFIX}/data/binance/symbols`;
+
+/** 一个既能回 K 线、也能回标的列表的真实 HostFeed(exchangeInfo 由 URL 区分)。 */
+function feedWithSymbols(): { feed: HostFeed; calls: string[] } {
+  const calls: string[] = [];
+  const feed = createHostFeed({
+    now: () => 1_700_000_000_000,
+    fetchJson: async (url) => {
+      calls.push(url);
+      if (url.endsWith('/exchangeInfo')) {
+        return {
+          status: 200,
+          body: {
+            symbols: [
+              {
+                symbol: 'BTCUSDT',
+                status: 'TRADING',
+                baseAsset: 'BTC',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01' }],
+              },
+            ],
+          },
+        };
+      }
+      return { status: 200, body: [kline(1_600_000_000_000)] };
+    },
+  });
+  return { feed, calls };
+}
 
 describe('handleBarsRoute:路径选择', () => {
   it('非 data 路径不接管', async () => {
@@ -127,6 +160,11 @@ describe('handleBarsRoute:路径选择', () => {
     expect((await bars({ url: '/data/binance/klines?ticker=BTCUSDT&timeframe=60' }, realFeed().feed)).handled)
       .toBe(false);
     expect((await bars({ url: '/data/binance' }, realFeed().feed)).handled).toBe(false);
+  });
+
+  it('斜杠之后不是 bars/symbols 的 data 路径不接管', async () => {
+    expect((await bars({ url: '/data/binance/symbols/extra' }, realFeed().feed)).handled).toBe(false);
+    expect((await bars({ url: '/data/binance/exchangeInfo' }, realFeed().feed)).handled).toBe(false);
   });
 
   it('非 GET/HEAD 不接管,交给方法门回 405', async () => {
@@ -186,6 +224,39 @@ describe('handleBarsRoute:成功响应', () => {
     expect(seen).toEqual([{ ticker: 'BTCUSDT', close: 1.5 }]);
   });
 
+  it('GET /symbols:200 {symbols, asOf},同样禁缓存', async () => {
+    const { handled, res } = await bars({ url: SYMBOLS_PATH }, feedWithSymbols().feed);
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    // `mintick` 只服务 `/symbol`,枚举响应里被剥掉(上千条时它是噪音)。
+    expect(json(res)).toEqual({
+      symbols: [{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' }],
+      asOf: 1_700_000_000_000,
+    });
+  });
+
+  it('GET /symbol?ticker=:200 带最小价格变动', async () => {
+    const { handled, res } = await bars({
+      url: `${ROUTE_PREFIX}/data/binance/symbol?ticker=BTCUSDT`,
+    }, feedWithSymbols().feed);
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toEqual({
+      ticker: 'BTCUSDT',
+      description: 'BTC / USDT',
+      type: 'crypto',
+      mintick: 0.01,
+    });
+  });
+
+  it('标的列表用紧凑 JSON(bars 仍保持可读的多行)', async () => {
+    const { res } = await bars({ url: SYMBOLS_PATH }, feedWithSymbols().feed);
+    expect(res.body).not.toContain('\n');
+    const barsRes = (await bars({ url: BARS_PATH }, feedWithSymbols().feed)).res;
+    expect(barsRes.body).toContain('\n');
+  });
+
   it('ticker 与 venue 都做 URL 解码', async () => {
     const { feed, queries } = fakeFeed({ bars: [], asOf: 1 });
     await bars({ url: '/data/binance/bars?ticker=BTC%2FUSD&timeframe=60' }, feed);
@@ -211,6 +282,45 @@ describe('handleBarsRoute:失败映射', () => {
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(400);
     expect(json(res).code).toBe('bad-args');
+  });
+
+  it('/symbol 缺 ticker → 400;源不认识它 → 404;没有 symbolInfo 的实现 → 404', async () => {
+    const noTicker = await bars({ url: `${ROUTE_PREFIX}/data/binance/symbol` }, feedWithSymbols().feed);
+    expect(noTicker.res.statusCode).toBe(400);
+    expect(json(noTicker.res).code).toBe('bad-args');
+
+    const unknown = await bars({
+      url: `${ROUTE_PREFIX}/data/binance/symbol?ticker=NOPE`,
+    }, feedWithSymbols().feed);
+    expect(unknown.res.statusCode).toBe(404);
+    expect(json(unknown.res).code).toBe('not-covered');
+
+    // 只有 bars/symbols 的宿主实现答不了元数据:同一个状态码,由引擎兜底。
+    const bare: HostFeed = {
+      bars: async () => ({ bars: [], asOf: 1 }),
+      symbols: async () => ({ symbols: [], asOf: 1 }),
+    };
+    const unsupported = await bars({
+      url: `${ROUTE_PREFIX}/data/binance/symbol?ticker=BTCUSDT`,
+    }, bare);
+    expect(unsupported.res.statusCode).toBe(404);
+    expect(json(unsupported.res).code).toBe('not-covered');
+  });
+
+  it('标的列表不可枚举的源 → 404 not-covered', async () => {
+    const feed: HostFeed = {
+      bars: async () => ({ bars: [], asOf: 1 }),
+      symbols: async () => { throw new FeedError('not-covered', '不提供标的列表'); },
+    };
+    const { res } = await bars({ url: SYMBOLS_PATH }, feed);
+    expect(res.statusCode).toBe(404);
+    expect(json(res).code).toBe('not-covered');
+  });
+
+  it('未知 venue 的标的列表 → 404 not-covered', async () => {
+    const { res } = await bars({ url: `${ROUTE_PREFIX}/data/kraken/symbols` }, realFeed().feed);
+    expect(res.statusCode).toBe(404);
+    expect(json(res).code).toBe('not-covered');
   });
 
   it('不支持的周期 → 404 not-covered', async () => {
@@ -320,6 +430,12 @@ describe('通过 createInvestHandler 的接线', () => {
     const res = await throughHandler({ url: BARS_PATH, feed: realFeed().feed });
     expect(res.statusCode).toBe(200);
     expect(typeof json(res).asOf).toBe('number');
+  });
+
+  it('标的列表也走同一条前缀路由:200', async () => {
+    const res = await throughHandler({ url: SYMBOLS_PATH, feed: feedWithSymbols().feed });
+    expect(res.statusCode).toBe(200);
+    expect(json(res).symbols).toEqual([{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' }]);
   });
 
   it('本机门在数据路由之前:非本机 403,且不打 feed', async () => {

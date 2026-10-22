@@ -282,7 +282,7 @@ account 切片同时给出两样东西：场所快照的持仓，和我方 `fill
 | HTTP | 策略正文 `GET/PUT /trading/strategies/:id/document`；文件表 `GET /trading/strategies/:id/files` |
 | HTTP | 挂载 `POST /trading/strategies/:id/attach|detach` |
 | 文件 | `strategies.json`（策略集合，CAS）；`accounts.json`（账户集合）；`allocations.json`（归因表） |
-| 文件 | `marks.jsonl`（mark 观测，每个标的最多一分钟一条；NAV 派生用） |
+| 文件 | 行情缓存 `cache/<source>/<SYMBOL>/<SYMBOL>_info.json` + `cache/<source>/<SYMBOL>/<SYMBOL>_<tf>.parquet`（OHLCV，按源/标的/周期分文件，每个文件滚动保留最近 20 000 根；NAV 的 mark 从这里的收盘价推导） |
 | 文件 | `strategies/<slug>/strategy.md`、`strategies/<slug>/runs/<run>/…` |
 | 动作 | `strategy.*`、`account.*`、`run.*`、`trade.*`、`trigger.*`、`protective.*`、`approval.list`（只读）、`portfolio.list|status`（只读）、`allocation.*`、`audit.list`、`settings.*`、`source.list|configure`、`network.egress_ip`、`backtest.engines|estimate`。**没有人类专属动作**；唯一不由 agent 决定的是风控要求的那次审批结论（见 mvp2 §10.4） |
 
@@ -346,8 +346,8 @@ interface PortfolioPosition {
 | 组合的 UI 页面 | 属于 [02 §2.5](./02-repo.md) 规划的 `dsh-invest-portfolio` 插件；本篇只给只读服务面 |
 | 组合构建（signal → 目标权重 → 订单） | 量化里这是一层独立能力；现在决策是「agent/人直接给订单意图」，先留位不实现 |
 | 多个 Run 并发共用一个账户 | 当前是单账本（每账户一本），并发会让两笔 run 各自以为拥有全部限额；这是**已知限制**，不是领域规则，等 allocation/sub-account 落地再放开 |
-| **account 切片的 NAV 序列** | strategy 切片的 NAV 已落地：`marks.jsonl` + 该策略各 Run 的成交 → `navSeries()`（`GET /strategies/:id/nav`），每个点都是「填到 t 的成交 + t 之前的 mark」重算出来的。account 切片仍缺**场地权益**的历史快照，拿我方成交冒充账户净值会把外部活动算丢，所以先不做 |
-| **NAV 的抽样频率** | mark 观测现在按「每标的每分钟」节流，曲线分辨率就是分钟级；更细需要行情侧配合，未做 |
+| **account 切片的 NAV 序列** | strategy 切片的 NAV 已落地：行情缓存里的收盘价 + 该策略各 Run 的成交 → `navSeries()`（`GET /strategies/:id/nav`），每个点都是「填到 t 的成交 + t 之前的 mark」重算出来的。account 切片仍缺**场地权益**的历史快照，拿我方成交冒充账户净值会把外部活动算丢，所以先不做 |
+| **NAV 的抽样频率** | 取决于缓存里最小的周期（盯盘按 1m 落盘），曲线分辨率就是分钟级；更细需要行情侧配合，未做 |
 | **多币种 / FX** | 见 §4.8：没有汇率来源就不合并，宁可 `equity` 留空 |
 | **allocation 接进 UI / portfolioViews** | 归因表本身已落地：`allocations.json` + 校验（份额 (0,1]、同标的份额和 ≤1、id 必须存在）+ `GET / PUT /allocations` + 纯函数 `buildAllocatedPortfolio()`。它**不进** `portfolioViews`（组合仍只有 account/strategy 两种切片），也没有编辑界面；消费方是将来的组合插件 |
 | provider 三处合并 | 归 17/05；本篇只禁止账户携带数据源 |
