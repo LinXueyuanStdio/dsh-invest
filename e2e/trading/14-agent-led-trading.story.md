@@ -316,7 +316,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 
 | | |
 |---|---|
-| 界面 | Run 日志页签出现 `signal` 与 `admission` 两条记录（`emitSignal` 同时写 events 与 audit） |
+| 界面 | Run 日志页签出现 `signal` 与 `admission` 两条记录（`emitSignal` 同时写 events 与 audit）；策略详情的文件卡头是 `[strategy.md] [signal.pine]` 页签，第二个页签显示脚本与「周期 / 取哪条线」 |
 | 证据 | `us14-7-wakeup.png` |
 
 ## 4. 断言清单

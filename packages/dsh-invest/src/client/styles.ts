@@ -6636,6 +6636,51 @@ const CSS = `
 }
 
 /*
+ * 文件卡头是页签栏:[strategy.md] [signal.pine]。与 Run 页签同一套视觉 ——
+ * 选中态用底色,不用下划线,窄面板里也不会多出一条会换行的线。
+ */
+.dsh-invest-strategy-doc-tabs {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-strategy-doc-tabs button {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.dsh-invest-strategy-doc-tabs button[aria-selected='true'] {
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-strategy-doc-panel {
+  min-width: 0;
+}
+
+.dsh-invest-strategy-signal-body {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.dsh-invest-strategy-signal-meta {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 9px;
+}
+
+/*
  * Runs 卡片沿用策略列表卡的几何:卡片头与表格拼成同一张卡,表格不再内嵌一层
  * 带边框/圆角的小卡。Runs 头部用的是同一套 .dsh-invest-strategy-list-head,
  * 所以标题与工具条的对齐、<=600px 的上下排都跟列表页一致。

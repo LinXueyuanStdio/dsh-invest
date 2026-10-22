@@ -195,6 +195,25 @@ it('posts account/strategy/run and reads the run back', async () => {
     await expect(apiWith({ files: [] }).api.readStrategyFiles?.('p1')).rejects.toThrow('策略文件响应形状不符');
   });
 
+  it('reads the strategy signal script; configured:false is a state, not a failure', async () => {
+    const script = {
+      configured: true,
+      path: 'strategies/main/signal.pine',
+      script: 'plot(close > open ? 1 : -1, title="signal")\n',
+      config: { timeframe: '5', plot: 'signal' },
+    };
+    const { api, calls } = apiWith(script);
+    await expect(api.readStrategySignal?.('p1')).resolves.toEqual(script);
+    expect(calls[0]?.url).toBe('/dsh-invest/trading/strategies/p1/signal');
+
+    await expect(apiWith({ configured: false }).api.readStrategySignal?.('p1'))
+      .resolves.toEqual({ configured: false });
+    await expect(apiWith({ configured: true, path: 'x' }).api.readStrategySignal?.('p1'))
+      .rejects.toThrow('策略信号脚本响应形状不符');
+    await expect(apiWith({}).api.readStrategySignal?.('p1'))
+      .rejects.toThrow('策略信号脚本响应形状不符');
+  });
+
   it('reads and writes the allocation table', async () => {
     const item = { strategyId: 's1', accountId: 'a1', instrumentId: 'BTC/USDT', share: 0.5 };
     const read = apiWith({ allocations: [item], revision: 2 });

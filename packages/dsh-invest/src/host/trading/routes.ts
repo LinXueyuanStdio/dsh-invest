@@ -722,6 +722,24 @@ export async function handleTradingRoute(
       return true;
     }
 
+    /*
+     * 策略的信号脚本。没有脚本时回 200 + `configured:false`:详情页要画的是
+     * 「还没有 signal.pine」这个正常状态,不是一次读取失败。
+     */
+    const strategySignalMatch = /^\/strategies\/([^/]+)\/signal$/.exec(path);
+    if (strategySignalMatch !== null) {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const strategyId = decodeURIComponent(strategySignalMatch[1] as string);
+      const script = await runtime.readSignalScript(strategyId);
+      send(res, 200, script === undefined
+        ? { configured: false }
+        : { configured: true, path: script.path, script: script.script, config: script.config });
+      return true;
+    }
+
     // 策略目录的真实清单:详情页文件表的唯一来源,不靠客户端猜两个文件名。
     const strategyFilesMatch = /^\/strategies\/([^/]+)\/files$/.exec(path);
     if (strategyFilesMatch !== null) {
