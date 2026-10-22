@@ -12,7 +12,7 @@
  * @module dsh-invest/client/components/strategy-detail
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import {
   ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
   Folder, FolderCog, RefreshCw, Search, SlidersHorizontal, Timer,
@@ -77,6 +77,18 @@ type DocumentState =
   | { readonly kind: 'ready'; readonly path: string; readonly markdown: string }
   | { readonly kind: 'error'; readonly message: string };
 
+/** 文件卡的两个页签。 */
+const DOC_TABS = ['document', 'signal'] as const;
+type DocTab = typeof DOC_TABS[number];
+
+/** `signal.pine` 的读取状态;`missing` 是「还没有脚本」,不是失败。 */
+type SignalState =
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'ready'; readonly path: string; readonly script: string; readonly config: { readonly timeframe: string; readonly plot: string } }
+  | { readonly kind: 'error'; readonly message: string };
+
 /** 详情入参。 */
 export interface StrategyDetailProps {
   readonly t: Translate;
@@ -136,6 +148,11 @@ export function StrategyDetail({
     () => api?.readStrategyFiles === undefined ? { kind: 'fallback' } : { kind: 'loading' },
   );
   const [filesAttempt, setFilesAttempt] = useState(0);
+  const [docTab, setDocTab] = useState<DocTab>('document');
+  const [signal, setSignal] = useState<SignalState>(
+    () => api?.readStrategySignal === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
+  );
+  const [signalAttempt, setSignalAttempt] = useState(0);
   const [runQuery, setRunQuery] = useState('');
   const [runStatus, setRunStatus] = useState<'all' | RunStatus>('all');
   const [runRange, setRunRange] = useState<RangeId>('all');
@@ -196,6 +213,44 @@ export function StrategyDetail({
     });
     return () => { cancelled = true; };
   }, [api, strategy.id, filesAttempt]);
+
+  /*
+   * 信号脚本与 strategy.md 各读各的:一份读不到不该把另一个页签也变成错误。
+   * 「还没有 signal.pine」是正常状态(configured:false),不是失败。
+   */
+  useEffect(() => {
+    const reader = api?.readStrategySignal;
+    if (reader === undefined) {
+      setSignal({ kind: 'unavailable' });
+      return undefined;
+    }
+    let cancelled = false;
+    setSignal((current) => current.kind === 'loading' ? current : { kind: 'loading' });
+    void reader.call(api, strategy.id).then((next) => {
+      if (cancelled) return;
+      setSignal(next.configured
+        ? { kind: 'ready', path: next.path, script: next.script, config: next.config }
+        : { kind: 'missing' });
+    }).catch((caught: unknown) => {
+      if (!cancelled) setSignal({ kind: 'error', message: caught instanceof Error ? caught.message : String(caught) });
+    });
+    return () => { cancelled = true; };
+  }, [api, strategy.id, signalAttempt]);
+
+  /** 页签键盘行为与其它 tablist 一致:左右箭头循环,Home/End 到头。 */
+  const moveDocTab = (event: KeyboardEvent<HTMLButtonElement>, current: DocTab): void => {
+    const index = DOC_TABS.indexOf(current);
+    const last = DOC_TABS.length - 1;
+    let target: number | undefined;
+    if (event.key === 'ArrowRight') target = index === last ? 0 : index + 1;
+    else if (event.key === 'ArrowLeft') target = index === 0 ? last : index - 1;
+    else if (event.key === 'Home') target = 0;
+    else if (event.key === 'End') target = last;
+    if (target === undefined) return;
+    event.preventDefault();
+    setDocTab(DOC_TABS[target]!);
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
+  };
 
   /*
    * 自动刷新只是一个**已经验明的开关**:它每隔一段时间请求页面重读一次,不自己
@@ -270,6 +325,10 @@ export function StrategyDetail({
       ]
       : [];
   const repoPath = files.kind === 'ready' ? files.path : `strategies/${strategy.slug}`;
+  /** 卡片头右侧显示的路径跟随当前页签:两个文件各有各的路径。 */
+  const activePath = docTab === 'document'
+    ? (strategyDocument.kind === 'ready' ? strategyDocument.path : undefined)
+    : (signal.kind === 'ready' ? signal.path : undefined);
   /*
    * About 的「Updated」是**文件**的最后修改时间,不是 Strategy 实体的 updatedAt:
    * 改了 strategy.md 正文但没动配置时,前者才会变。旧 host 没有目录清单时退回实体时间。
@@ -554,20 +613,59 @@ export function StrategyDetail({
           <section className="dsh-invest-strategy-card dsh-invest-strategy-flush-card dsh-invest-strategy-md-card">
             <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
               <FileText size={11} aria-hidden="true" />
-              <span className="dsh-invest-strategy-card-title">strategy.md</span>
-              {strategyDocument.kind === 'ready' ? <span className="dsh-invest-strategy-md-path" title={strategyDocument.path}>{strategyDocument.path}</span> : null}
+              <div className="dsh-invest-strategy-doc-tabs" role="tablist" aria-label={t('trading.signal.tabs')}>
+                <button
+                  type="button" role="tab" id="strategy-doc-tab-document" aria-controls="strategy-doc-panel-document"
+                  aria-selected={docTab === 'document'} tabIndex={docTab === 'document' ? 0 : -1}
+                  data-testid="strategy-doc-tab-document"
+                  onKeyDown={(event) => { moveDocTab(event, 'document'); }}
+                  onClick={() => { setDocTab('document'); }}
+                >strategy.md</button>
+                <button
+                  type="button" role="tab" id="strategy-doc-tab-signal" aria-controls="strategy-doc-panel-signal"
+                  aria-selected={docTab === 'signal'} tabIndex={docTab === 'signal' ? 0 : -1}
+                  data-testid="strategy-doc-tab-signal"
+                  onKeyDown={(event) => { moveDocTab(event, 'signal'); }}
+                  onClick={() => { setDocTab('signal'); }}
+                >signal.pine</button>
+              </div>
+              {activePath === undefined ? null : <span className="dsh-invest-strategy-md-path" title={activePath}>{activePath}</span>}
             </div>
-            {strategyDocument.kind === 'ready' ? (
-              <pre className="dsh-invest-strategy-markdown">{strategyDocument.markdown}</pre>
+            {docTab === 'document' ? (
+              <div role="tabpanel" id="strategy-doc-panel-document" aria-labelledby="strategy-doc-tab-document" className="dsh-invest-strategy-doc-panel">
+                {strategyDocument.kind === 'ready' ? (
+                  <pre className="dsh-invest-strategy-markdown">{strategyDocument.markdown}</pre>
+                ) : (
+                  <div className="dsh-invest-strategy-md-state">
+                    {strategyDocument.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</p>
+                      : strategyDocument.kind === 'error' ? (
+                        <div className="dsh-invest-strategy-error">
+                          <p className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: strategyDocument.message })}</p>
+                          <button type="button" className="dsh-invest-strategy-retry" onClick={() => { setAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
+                        </div>
+                      ) : <p className="dsh-invest-strategy-unavailable">{t('trading.files.unavailable')}</p>}
+                  </div>
+                )}
+              </div>
             ) : (
-              <div className="dsh-invest-strategy-md-state">
-                {strategyDocument.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</p>
-                  : strategyDocument.kind === 'error' ? (
-                    <div className="dsh-invest-strategy-error">
-                      <p className="dsh-invest-strategy-unavailable" role="alert">{t('trading.files.error', { message: strategyDocument.message })}</p>
-                      <button type="button" className="dsh-invest-strategy-retry" onClick={() => { setAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
-                    </div>
-                  ) : <p className="dsh-invest-strategy-unavailable">{t('trading.files.unavailable')}</p>}
+              <div role="tabpanel" id="strategy-doc-panel-signal" aria-labelledby="strategy-doc-tab-signal" className="dsh-invest-strategy-doc-panel">
+                {signal.kind === 'ready' ? (
+                  <div className="dsh-invest-strategy-signal-body">
+                    <p className="dsh-invest-strategy-signal-meta">{t('trading.signal.meta', { timeframe: signal.config.timeframe, plot: signal.config.plot })}</p>
+                    <pre className="dsh-invest-strategy-markdown">{signal.script}</pre>
+                  </div>
+                ) : (
+                  <div className="dsh-invest-strategy-md-state">
+                    {signal.kind === 'loading' ? <p className="dsh-invest-strategy-pending" role="status">{t('trading.files.loading')}</p>
+                      : signal.kind === 'error' ? (
+                        <div className="dsh-invest-strategy-error">
+                          <p className="dsh-invest-strategy-unavailable" role="alert">{t('trading.signal.error', { message: signal.message })}</p>
+                          <button type="button" className="dsh-invest-strategy-retry" data-testid="strategy-signal-retry" onClick={() => { setSignalAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
+                        </div>
+                      ) : signal.kind === 'missing' ? <p className="dsh-invest-strategy-unavailable">{t('trading.signal.empty')}</p>
+                        : <p className="dsh-invest-strategy-unavailable">{t('trading.signal.unavailable')}</p>}
+                  </div>
+                )}
               </div>
             )}
           </section>

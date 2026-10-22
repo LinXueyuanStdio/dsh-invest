@@ -623,3 +623,109 @@ describe('StrategyDetail / 导出与菜单焦点', () => {
     view.unmount();
   });
 });
+
+describe('StrategyDetail / 文件页签', () => {
+  test('同一张卡片的头是 [strategy.md] [signal.pine] 两个页签,路径跟着当前页签', async () => {
+    const api = {
+      async readStrategyDocument() {
+        return { path: 'strategies/main/strategy.md', markdown: '# Main plan\n' };
+      },
+      async readStrategySignal() {
+        return {
+          configured: true,
+          path: 'strategies/main/signal.pine',
+          script: 'plot(close > open ? 1 : -1, title="signal")\n',
+          config: { timeframe: '5', plot: 'signal' },
+        };
+      },
+    } as never;
+    const view = detail({ api });
+    await flush(() => {});
+
+    const tabs = view.queryAll('[role="tab"]').filter((tab) => tab.closest('.dsh-invest-strategy-md-card') !== null);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['strategy.md', 'signal.pine']);
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('false');
+    expect(view.query('.dsh-invest-strategy-markdown')?.textContent).toContain('# Main plan');
+    expect(view.query('.dsh-invest-strategy-md-path')?.textContent).toBe('strategies/main/strategy.md');
+
+    await flush(() => { (view.query('[data-testid="strategy-doc-tab-signal"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="strategy-doc-tab-signal"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(view.query('[data-testid="strategy-doc-tab-document"]')?.getAttribute('aria-selected')).toBe('false');
+    expect(view.query('.dsh-invest-strategy-markdown')?.textContent).toContain('plot(close > open');
+    expect(view.query('.dsh-invest-strategy-md-path')?.textContent).toBe('strategies/main/signal.pine');
+    expect(view.text()).toContain('trading.signal.meta|5:signal');
+    view.unmount();
+  });
+
+  test('还没有 signal.pine 时说清楚,不是读取失败', async () => {
+    const api = {
+      async readStrategyDocument() {
+        return { path: 'strategies/main/strategy.md', markdown: '# plan\n' };
+      },
+      async readStrategySignal() {
+        return { configured: false };
+      },
+    } as never;
+    const view = detail({ api });
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="strategy-doc-tab-signal"]') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('trading.signal.empty');
+    expect(view.query('.dsh-invest-strategy-retry')).toBeNull();
+    view.unmount();
+  });
+
+  test('信号脚本读取失败可重试,且不把 strategy.md 页签也变成错误', async () => {
+    let calls = 0;
+    const api = {
+      async readStrategyDocument() {
+        return { path: 'strategies/main/strategy.md', markdown: '# plan\n' };
+      },
+      async readStrategySignal() {
+        calls += 1;
+        if (calls === 1) throw new Error('signal down');
+        return {
+          configured: true,
+          path: 'strategies/main/signal.pine',
+          script: 'plot(open)\n',
+          config: { timeframe: '1', plot: 'signal' },
+        };
+      },
+    } as never;
+    const view = detail({ api });
+    await flush(() => {});
+    expect(view.query('.dsh-invest-strategy-markdown')?.textContent).toContain('# plan');
+
+    await flush(() => { (view.query('[data-testid="strategy-doc-tab-signal"]') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('signal down');
+    const retry = view.query('[data-testid="strategy-signal-retry"]') as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    await flush(() => { retry.click(); });
+    await flush(() => {});
+    expect(view.text()).not.toContain('signal down');
+    expect(view.query('.dsh-invest-strategy-markdown')?.textContent).toContain('plot(open)');
+    view.unmount();
+  });
+
+  test('旧 host 没有信号路由时如实说没有接口,不画空脚本', async () => {
+    const view = detail();
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="strategy-doc-tab-signal"]') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('trading.signal.unavailable');
+    expect(view.query('.dsh-invest-strategy-markdown')).toBeNull();
+    view.unmount();
+  });
+
+  test('左右箭头在页签间切换,Home/End 到头', async () => {
+    const view = detail();
+    await flush(() => {});
+    const documentTab = view.query('[data-testid="strategy-doc-tab-document"]') as HTMLButtonElement;
+    await flush(() => { documentTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    expect(view.query('[data-testid="strategy-doc-tab-signal"]')?.getAttribute('aria-selected')).toBe('true');
+    await flush(() => { (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })); });
+    expect(view.query('[data-testid="strategy-doc-tab-document"]')?.getAttribute('aria-selected')).toBe('true');
+    await flush(() => { (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })); });
+    expect(view.query('[data-testid="strategy-doc-tab-signal"]')?.getAttribute('aria-selected')).toBe('true');
+    view.unmount();
+  });
+});

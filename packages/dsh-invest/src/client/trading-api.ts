@@ -240,6 +240,16 @@ export interface PendingApproval {
   readonly expiresAt: number;
 }
 
+/** 策略信号脚本的读取结果:`configured:false` 是「还没有 signal.pine」,不是失败。 */
+export type StrategySignalView =
+  | { readonly configured: false }
+  | {
+    readonly configured: true;
+    readonly path: string;
+    readonly script: string;
+    readonly config: { readonly timeframe: string; readonly plot: string };
+  };
+
 /** Run 目录里的一个文件(host 侧契约的结构重述)。 */
 export interface RunFile {
   readonly name: string;
@@ -266,6 +276,13 @@ export interface TradingApi {
    * `strategyId` 就是策略 id(与 `readStrategyDocument` 同一个入参)。
    */
   readStrategyFiles?(strategyId: string): Promise<StrategyFiles>;
+  /**
+   * 策略的 Pine 信号脚本(`strategies/<slug>/signal.pine`)。
+   *
+   * 旧 host 没有这条路由时返回 undefined 的能力本身缺席,详情页据此说「当前宿主
+   * 没有读取信号脚本的接口」,而不是画一份空脚本。
+   */
+  readStrategySignal?(strategyId: string): Promise<StrategySignalView>;
   /** 交易所 Key 连接(旧 host 没有这组方法;界面按 undefined 降级)。 */
   listExchanges?(): Promise<ExchangeList>;
   /** 探针并建连接;失败时 Error 上带 `details.capabilities`。 */
@@ -641,6 +658,25 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return request(`/strategies/${encodeURIComponent(strategyId)}/document`, {
         method: 'PUT', body: JSON.stringify({ markdown }), headers: { 'content-type': 'application/json' },
       }) as Promise<{ path: string; markdown: string }>;
+    },
+
+    async readStrategySignal(strategyId) {
+      const body = await request(`/strategies/${encodeURIComponent(strategyId)}/signal`);
+      if (typeof body['configured'] !== 'boolean') throw new Error('策略信号脚本响应形状不符。');
+      if (!body['configured']) return { configured: false };
+      if (typeof body['path'] !== 'string' || typeof body['script'] !== 'string') {
+        throw new Error('策略信号脚本响应形状不符。');
+      }
+      const config = recordOf(body['config']);
+      return {
+        configured: true,
+        path: body['path'],
+        script: body['script'],
+        config: {
+          timeframe: typeof config?.['timeframe'] === 'string' ? config['timeframe'] : '1',
+          plot: typeof config?.['plot'] === 'string' ? config['plot'] : 'signal',
+        },
+      };
     },
 
     async readStrategyFiles(strategyId) {

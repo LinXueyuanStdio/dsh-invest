@@ -137,4 +137,25 @@ describe('strategies/:id/files route', () => {
     const write = await call('/trading/strategies/pf1/files', 'POST');
     expect(write.status).toBe(405);
   });
+
+  it('serves signal.pine and says configured:false when there is none', async () => {
+    await seedStrategy();
+    const empty = await call('/trading/strategies/pf1/signal');
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual({ configured: false });
+
+    await runtime.writeSignalScript('pf1', {
+      script: 'plot(close > open ? 1 : 0, title="signal")',
+      timeframe: '5',
+    });
+    const ready = await call('/trading/strategies/pf1/signal');
+    expect(ready.status).toBe(200);
+    expect(ready.body.configured).toBe(true);
+    expect(ready.body.path).toBe('strategies/main/signal.pine');
+    expect(ready.body.script).toContain('plot(close > open');
+    expect(ready.body.config).toEqual({ timeframe: '5', plot: 'signal' });
+
+    const write = await call('/trading/strategies/pf1/signal', 'POST');
+    expect(write.status).toBe(405);
+  });
 });
