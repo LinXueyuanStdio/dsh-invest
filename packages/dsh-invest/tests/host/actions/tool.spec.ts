@@ -410,15 +410,17 @@ describe('render', () => {
   const expectedText: Readonly<Record<ActionErrorCode, string>> = {
     'bad-args': '参数',
     'action-unknown': '动作',
-    'client-unavailable': '客户端',
+    'client-unavailable': '页面',
     'ui-not-ready': '页面',
     'unknown-path': '路径',
     timeout: '未知',
     'engine-missing': '引擎',
+    'data-unavailable': '行情',
     'script-error': '脚本',
     'strategy-in-use': '另一个会话',
     'stale-revision': '版本',
     superseded: '接管',
+    'blocked-session': '前台',
     'not-implemented': '尚未实现',
   };
 
@@ -453,6 +455,8 @@ describe('render', () => {
     expect(isRetryable('timeout')).toBe(false);
     expect(isRetryable('action-unknown')).toBe(false);
     expect(isRetryable('client-unavailable')).toBe(false);
+    // 行情取不到是「过一会儿可能好」,与「这个部署没有这个能力」不是一类。
+    expect(isRetryable('data-unavailable')).toBe(true);
     expect(failure('ui-not-ready', 'x')).toMatchObject({ retryable: true });
     expect(failure('timeout', 'x')).toMatchObject({ retryable: false });
   });

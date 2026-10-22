@@ -16,7 +16,6 @@ import {
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
-import { createInvestSettings } from '../../src/client/settings.ts';
 import { getShell, mountShell, type FetchResponseLike } from '../../src/client/shell.ts';
 import { createChannel, type Channel } from '../../src/host/channel/server.ts';
 import { createInvestHandler } from '../../src/index.ts';
@@ -200,7 +199,6 @@ describe('客户端的只读面(真 shell + 真 React)', () => {
     shell.setPage('chart', () => createElement('div', null, 'chart body'));
     const view = mount(createElement(InvestTab, {
       localeSource: createLocaleSource(),
-      settings: createInvestSettings(),
     }));
     expect(host.readyPath()).toBe('chart');
 

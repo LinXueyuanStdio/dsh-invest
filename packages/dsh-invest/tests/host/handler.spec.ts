@@ -100,12 +100,8 @@ describe('GET /health', () => {
   });
 
   test('生效偏好来自构造参数,而不是恒为默认值', () => {
-    const custom = createInvestHandler({ showArtifacts: 'hide', showPitfalls: 'show', density: 'compact' });
-    expect(json(call(custom, { url: '/health' })).prefs).toEqual({
-      showArtifacts: 'hide',
-      showPitfalls: 'show',
-      density: 'compact',
-    });
+    const custom = createInvestHandler({ panelSwitch: 'ask' });
+    expect(json(call(custom, { url: '/health' })).prefs).toEqual({ panelSwitch: 'ask' });
   });
 });
 
@@ -297,14 +293,14 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     expect(routes[0]?.kind).toBe('prefix');
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
-    // 交易动作、设置动作、回测动作各一条,加上最后那条清理链。
-    expect(cleanups).toHaveLength(4);
+    // 交易动作、设置动作、图表文档动作、回测动作各一条,加上最后那条清理链。
+    expect(cleanups).toHaveLength(5);
   });
 
   test('storageDomain 缺席:不登记存储 effect,但 health 里说得出"服务还没到"', () => {
     const { ctx, routes, cleanups } = makeCtx();
     apply(ctx);
-    expect(cleanups).toHaveLength(4);
+    expect(cleanups).toHaveLength(5);
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toEqual({
       state: 'uninitialized',
@@ -331,8 +327,8 @@ describe('apply 的接线', () => {
       },
     });
     apply(ctx);
-    // 交易动作 + 设置动作 + 回测动作 + 路由 + 存储;顺序是 apply 里的注册顺序。
-    expect(cleanups).toHaveLength(5);
+    // 交易动作 + 设置动作 + 图表文档动作 + 回测动作 + 路由 + 存储;顺序是 apply 里的注册顺序。
+    expect(cleanups).toHaveLength(6);
     // 打开是异步的(inject 回调是同步的,所以不等它 —— 等它会把激活链变成
     // 一个会 pending 的异步边界)。
     await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -343,8 +339,8 @@ describe('apply 的接线', () => {
       storageError: null,
       lastWriteError: null,
     });
-    // cleanups[0] 交易动作、[1] 设置动作、[2] 回测动作,存储才是 [3]。
-    cleanups[3]?.();
+    // cleanups[0] 交易动作、[1] 设置动作、[2] 图表文档动作、[3] 回测动作,存储才是 [4]。
+    cleanups[4]?.();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     expect(closed).toBe(1);
   });
@@ -353,7 +349,7 @@ describe('apply 的接线', () => {
     const { ctx, routes, cleanups } = makeCtx({ storageDomain: { open: 1 } });
     expect(() => apply(ctx)).not.toThrow();
     // 形状不符也算"服务在场"⇒ 回调跑了 ⇒ 存储 effect 登记了;打开会降级。
-    expect(cleanups).toHaveLength(5);
+    expect(cleanups).toHaveLength(6);
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toMatchObject({ state: 'unavailable' });
@@ -472,8 +468,8 @@ describe('apply 的接线', () => {
     };
     expect(() => apply(ctx as never)).not.toThrow();
     expect(routes).toHaveLength(1);
-    // 交易动作 + 设置动作 + 回测动作 + 路由清理链(存储那条线断了,没有它的 effect)。
-    expect(cleanups).toHaveLength(4);
+    // 交易动作 + 设置动作 + 图表文档动作 + 回测动作 + 路由清理链(存储那条线断了)。
+    expect(cleanups).toHaveLength(5);
   });
 
   test('skills 服务在场时 apply 注册交易 playbook', () => {
@@ -695,7 +691,10 @@ describe('行情到触发器的接线', () => {
       await runtime.startRun(run.id);
       await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;
-      const feed = { async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; } };
+      const feed = {
+        async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; },
+        async symbols() { throw new Error('不该走到这里'); },
+      };
       const handler = createInvestHandler(DEFAULT_PREFS, undefined, { feed, trading: () => runtime });
       const send = async (): Promise<void> => {
         await (handler as unknown as (req: unknown, res: unknown) => Promise<void>)({
@@ -738,7 +737,10 @@ describe('行情到触发器的接线', () => {
       await runtime.startRun(run.id);
       await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;
-      const feed = { async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; } };
+      const feed = {
+        async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; },
+        async symbols() { throw new Error('不该走到这里'); },
+      };
       const observed: number[] = [];
       const spy = {
         ...runtime,

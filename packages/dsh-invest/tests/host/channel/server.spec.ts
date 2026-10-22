@@ -36,6 +36,9 @@ const ACTION: InvestActionInfo = {
 
 const ENGINE: EngineInfo = { language: 'pine', side: 'client', incremental: true };
 
+/** 旧页面半在通道里的会话键:ready 不带 sessionId 时用它。 */
+const LEGACY_PAGE = '';
+
 /**
  * 通道眼里的 socket。
  *
@@ -197,6 +200,56 @@ describe('shellRequest(页面壳的请求)', () => {
     socket.receive(ready({ sessionId: 'session-a' }));
 
     expect(await channel.shellRequest('ui.ensure', {}, 50, 'session-b')).toMatchObject({
+      ok: false,
+      code: 'client-unavailable',
+    });
+    channel.dispose();
+  });
+
+  test('pageSessions:如实报出每条连接自报的会话(legacy 空串照原样报)', () => {
+    const channel = createChannel();
+    const bound = new FakeSocket();
+    const legacy = new FakeSocket();
+    channel.attach(bound);
+    channel.attach(legacy);
+    bound.receive(ready({ sessionId: 'session-a' }));
+    // 旧页面半的 ready 不带会话,内部钉在 legacy 键上;它不是一个候选会话。
+    legacy.receive(ready());
+
+    expect(channel.pageSessions()).toEqual(['session-a', LEGACY_PAGE]);
+    // 连接数与「属于某个会话」是两件事,不能靠 pageSessions 的长度代替。
+    expect(channel.clients()).toBe(2);
+    expect(channel.connected('session-b')).toBe(false); // 旧页面不会被真实会话选中
+    channel.dispose();
+  });
+
+  /*
+   * 视图操作(展开侧栏、开 tab)不属于会话,所以它要一条「不限会话」的落点。
+   * 落点选最近活跃的那页:人在用的窗口会有帧,闲置窗口没有 —— 按连接顺序取第一
+   * 条在多窗口下基本靠运气。
+   */
+  test('shellRequestAny:落到最近活跃的那一页,不看会话', async () => {
+    const channel = createChannel();
+    const older = new FakeSocket();
+    const newer = new FakeSocket();
+    channel.attach(older);
+    channel.attach(newer);
+    older.receive(ready({ sessionId: 'session-a' }));
+    // 后 attach、后 ready 的那条就是最近活跃的;时间戳相同也取后到的那条。
+    newer.receive(ready({ sessionId: 'session-b' }));
+
+    const pending = channel.shellRequestAny('ui.ensure', {}, 5000);
+    const [req] = newer.frames() as Array<Extract<HostFrame, { ch: 'req' }>>;
+    expect(req).toBeDefined();
+    expect(older.frames().filter((frame) => frame.ch === 'req')).toEqual([]);
+    newer.receive({ ch: 'res', id: req!.id, ok: true, result: { path: 'chart' } });
+    expect(await pending).toEqual({ ok: true, result: { path: 'chart' } });
+    channel.dispose();
+  });
+
+  test('shellRequestAny:一条连接都没有时回 client-unavailable', async () => {
+    const channel = createChannel();
+    expect(await channel.shellRequestAny('ui.ensure', {}, 50)).toMatchObject({
       ok: false,
       code: 'client-unavailable',
     });
@@ -695,6 +748,56 @@ describe('broadcast 与 navigate', () => {
     expect(() => channel.broadcast(frame)).not.toThrow();
     expect(alive.frames()).toEqual([frame]);
     expect(warn).toHaveBeenCalled();
+    channel.dispose();
+  });
+});
+
+describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
+  test('只发给自报过该会话的页面,别的会话与还没自报的都不收', () => {
+    const channel = createChannel();
+    const pageA = new FakeSocket();
+    const pageB = new FakeSocket();
+    const unbound = new FakeSocket();
+    channel.attach(pageA);
+    channel.attach(pageB);
+    channel.attach(unbound);
+    pageA.receive(ready({ sessionId: 'A' }));
+    pageB.receive(ready({ sessionId: 'B' }));
+
+    channel.notifyDisplay('A', 'chart.set_symbol');
+
+    expect(pageA.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
+    expect(pageB.frames()).toEqual([]);
+    // 还没自报的页面挂载时本来就会读到最新文档,不需要这条通知。
+    expect(unbound.frames()).toEqual([]);
+    channel.dispose();
+  });
+
+  test('同一会话的多条连接都收到(两个窗口画着同一会话)', () => {
+    const channel = createChannel();
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    channel.attach(first);
+    channel.attach(second);
+    first.receive(ready({ sessionId: 'A', epoch: 1 }));
+    second.receive(ready({ sessionId: 'A', epoch: 2 }));
+
+    channel.notifyDisplay('A', 'chart.apply_script');
+
+    // 第一条 ready 会被同一会话里更高的 epoch 接管(superseded),所以只看最后那条。
+    expect(first.frames().at(-1)).toEqual({ ch: 'evt', topic: 'display', action: 'chart.apply_script' });
+    expect(second.frames().at(-1)).toEqual({ ch: 'evt', topic: 'display', action: 'chart.apply_script' });
+    channel.dispose();
+  });
+
+  test('没有页面时静默;旧客户端的 legacy 连接按 undefined 会话收', () => {
+    const channel = createChannel();
+    expect(() => channel.notifyDisplay('A', 'chart.set_symbol')).not.toThrow();
+    const legacy = new FakeSocket();
+    channel.attach(legacy);
+    legacy.receive(ready());
+    channel.notifyDisplay(undefined, 'chart.set_symbol');
+    expect(legacy.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
     channel.dispose();
   });
 });

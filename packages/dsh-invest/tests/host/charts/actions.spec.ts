@@ -1,0 +1,454 @@
+/**
+ * 宿主侧 `chart.*` 动作:文档读写、脚本执行,以及**不需要页面**这件事。
+ *
+ * 用真的文档存储(临时目录 + 原子写 + CAS)而不是替身:这些动作的价值一半在
+ * 「状态确实落到 chart.json 里」—— 用一个永远成功的假存储测出来的只是调用次数。
+ * 行情与引擎是替身(它们连网络/子插件),这正是动作依赖面的两个端口。
+ *
+ * @module tests/host/charts/actions
+ */
+
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerChartDocumentActions, symbolParts } from '../../../src/host/charts/actions.ts';
+import { createDocumentStore, type DocumentStore } from '../../../src/host/document/index.ts';
+import { FeedError, type FeedQuery, type HostFeed } from '../../../src/host/feed/index.ts';
+import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
+import { createBroker } from '../../../src/host/actions/broker.ts';
+import { invoke } from '../../../src/host/actions/tool.ts';
+import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
+import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
+import { createEngineRegistry } from '../../../src/shared/engines/registry.ts';
+import { oneChartCharts } from '../helpers/charts.ts';
+
+/** 两根 bar:空 bars 上脚本动作会拒绝,所以成功路径必须有数据。 */
+const BARS: EngineBar[] = [
+  { time: 1000, open: 1, high: 2, low: 1, close: 2, volume: 10 },
+  { time: 2000, open: 2, high: 3, low: 2, close: 3, volume: 11 },
+];
+
+let dir: string;
+let store: DocumentStore;
+let file: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'dsh-invest-chart-actions-'));
+  file = join(dir, '.dsh-invest', 'chart.json');
+  store = createDocumentStore({ file });
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+/** 一个固定产出的行情面。 */
+function fakeFeed(
+  handler: (query: FeedQuery) => Promise<{ bars: EngineBar[]; asOf: number }> = async () => ({
+    bars: BARS,
+    asOf: 1,
+  }),
+): HostFeed & { calls: FeedQuery[] } {
+  const calls: FeedQuery[] = [];
+  return {
+    calls,
+    async bars(query) {
+      calls.push(query);
+      return handler(query);
+    },
+    // 脚本动作只用 bars;符号枚举是为了满足宿主行情面的形状。
+    async symbols() {
+      return { symbols: [], asOf: 1 };
+    },
+  };
+}
+
+/** 注册一张图的服务套件。 */
+function harness(options: {
+  feed?: HostFeed;
+  engine?: { run: (source: string, bars: readonly EngineBar[]) => Promise<EngineOutput> };
+  store?: DocumentStore;
+  withEngine?: boolean;
+} = {}) {
+  const registry = createActionRegistry();
+  const engines = createEngineRegistry();
+  const feed = options.feed ?? fakeFeed();
+  const target = options.store ?? store;
+  const output = options.engine;
+  if (options.withEngine !== false) {
+    engines.register({
+      language: 'pine',
+      side: 'host',
+      capabilities: { incremental: false, visibleRange: false, inputs: false },
+      run: async (source, bars) => {
+        if (output !== undefined) return output.run(source, bars);
+        return { plots: [{ title: 'EMA', values: [1, 2] }] };
+      },
+    });
+  }
+  const dispose = registerChartDocumentActions({
+    registry,
+    charts: async () => oneChartCharts(target),
+    feed: async () => feed as HostFeed,
+    engines,
+  });
+  const run = async (name: string, args: unknown = {}): Promise<unknown> => {
+    const action = registry.get(name);
+    if (action === undefined) throw new Error(`没有动作 ${name}`);
+    return action.run(args, {});
+  };
+  const failureOf = async (promise: Promise<unknown>): Promise<Error & { code: string }> => {
+    try {
+      await promise;
+    } catch (error) {
+      return error as Error & { code: string };
+    }
+    throw new Error('预期抛错,但成功返回了。');
+  };
+  return { registry, run, feed, failureOf, dispose };
+}
+
+describe('动作分类', () => {
+  it('读与脚本是 headless;改文档是 display(前端只是展示面)', () => {
+    const { registry } = harness();
+    const byName = new Map(registry.list().map((action) => [action.name, action]));
+    expect([...byName.keys()].sort()).toEqual([
+      'chart.apply_script',
+      'chart.get_state',
+      'chart.list',
+      'chart.run_script',
+      'chart.set_symbol',
+      'chart.set_timeframe',
+    ]);
+    for (const action of byName.values()) {
+      // 宿主侧动作**都不要求页面**:分成 display 只是「用户能看到结果」的建议。
+      expect(action.side).toBe('host');
+      expect(action.class).not.toBe('render');
+    }
+    for (const name of ['chart.set_symbol', 'chart.set_timeframe', 'chart.apply_script']) {
+      expect(byName.get(name)?.class).toBe('display');
+      expect(byName.get(name)?.displayAt).toBe('chart');
+    }
+    for (const name of ['chart.list', 'chart.get_state', 'chart.run_script']) {
+      expect(byName.get(name)?.class).toBe('headless');
+      expect(byName.get(name)?.displayAt).toBeUndefined();
+    }
+    expect(byName.get('chart.set_symbol')?.idempotency).toBe('mutable');
+    expect(byName.get('chart.run_script')?.idempotency).toBe('pure');
+  });
+});
+
+describe('chart.list / chart.get_state', () => {
+  it('列出图并指出当前图', async () => {
+    const { run } = harness();
+    await expect(run('chart.list')).resolves.toMatchObject({
+      active: 'main',
+      charts: [{ slug: 'main' }],
+      open: ['main'],
+    });
+  });
+
+  it('读文档:revision/source/sourceKind 与 HTTP 路由同形', async () => {
+    const { run } = harness();
+    await expect(run('chart.get_state')).resolves.toMatchObject({
+      chart: 'main',
+      revision: 0,
+      source: 'default',
+      sourceKind: 'direct',
+      document: { symbol: DEFAULT_CHART_DOCUMENT.symbol },
+    });
+  });
+
+  it('宿主适配器的标的是 host 来源(大小写不敏感)', async () => {
+    await store.commit({ symbol: 'binance.host:BTCUSDT' }, 0);
+    const { run } = harness();
+    await expect(run('chart.get_state')).resolves.toMatchObject({ sourceKind: 'host' });
+  });
+});
+
+describe('chart.set_symbol / chart.set_timeframe', () => {
+  it('提交到 chart.json 并推进 revision', async () => {
+    const { run } = harness();
+    const before = await store.load();
+    if (!before.ok) throw new Error('初始文档读不出来');
+
+    await expect(run('chart.set_symbol', { symbol: 'TENCENT.HOST:600519' }))
+      .resolves.toMatchObject({ chart: 'main', symbol: 'TENCENT.HOST:600519' });
+
+    const after = await store.load();
+    if (!after.ok) throw new Error('提交后文档读不出来');
+    expect(after.doc.symbol).toBe('TENCENT.HOST:600519');
+    expect(after.doc.revision).toBe(before.doc.revision + 1);
+
+    const written = JSON.parse(await readFile(file, 'utf8')) as { symbol: string };
+    expect(written.symbol).toBe('TENCENT.HOST:600519');
+  });
+
+  it('换周期:只改 timeframe,不动标的', async () => {
+    const { run } = harness();
+    await run('chart.set_timeframe', { timeframe: 'D' });
+    const after = await store.load();
+    if (!after.ok) throw new Error('提交后文档读不出来');
+    expect(after.doc.timeframe).toBe('D');
+    expect(after.doc.symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+  });
+
+  it('标的写法不认识 → bad-args,文档一个字节不动', async () => {
+    const { run, failureOf } = harness();
+    const failure = await failureOf(run('chart.set_symbol', { symbol: 'BTCUSDT' }));
+    expect(failure.code).toBe('bad-args');
+    expect(failure.message).toContain('VENUE:TICKER');
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    // 一次都没提交:revision 不动(load 会把默认文档落盘,所以看 revision 而不是文件是否存在)。
+    const written = JSON.parse(await readFile(file, 'utf8')) as { revision: number };
+    expect(written.revision).toBe(0);
+  });
+
+  it('不存在的图 → bad-args,并列出可用的 slug', async () => {
+    const { run, failureOf } = harness();
+    const failure = await failureOf(run('chart.set_symbol', { chart: 'nope', symbol: 'BINANCE:ETHUSDT' }));
+    expect(failure.code).toBe('bad-args');
+    expect(failure.message).toContain('nope');
+    expect(failure.message).toContain('main');
+  });
+
+  it('一张图都没有时说明该先建图', async () => {
+    // 空目录会被 list() 补一张默认图,所以这里用替身把「真的没有图」摆出来。
+    const emptyCharts = { ...oneChartCharts(store), list: async () => ({ charts: [], open: [], active: null }) };
+    const registry = createActionRegistry();
+    registerChartDocumentActions({
+      registry,
+      charts: async () => emptyCharts,
+      feed: async () => fakeFeed() as HostFeed,
+      engines: createEngineRegistry(),
+    });
+    const run = async (): Promise<unknown> => {
+      const action = registry.get('chart.get_state');
+      if (action === undefined) throw new Error('没有 chart.get_state');
+      return action.run({}, {});
+    };
+    await expect(run()).rejects.toMatchObject({ code: 'bad-args' });
+  });
+
+  it('撞车:换标的是整字段写入,重读重提一次就能成', async () => {
+    let raced = false;
+    // 第一次 commit 之前让另一个窗口先写一手,把这次提交的 baseRevision 变成旧值。
+    const racing: DocumentStore = {
+      load: () => store.load(),
+      replace: (doc, baseRevision) => store.replace(doc, baseRevision),
+      async commit(patch, baseRevision) {
+        if (!raced) {
+          raced = true;
+          const current = await store.load();
+          if (!current.ok) throw new Error('读不出文档');
+          await store.commit({ timeframe: 'D' }, current.doc.revision);
+        }
+        return store.commit(patch, baseRevision);
+      },
+    };
+    const { run } = harness({ store: racing });
+    await expect(run('chart.set_symbol', { symbol: 'BINANCE:ETHUSDT' }))
+      .resolves.toMatchObject({ symbol: 'BINANCE:ETHUSDT' });
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    // 两次写都在:另一个窗口的周期与本次的标的没有互相覆盖。
+    expect(after.doc.timeframe).toBe('D');
+    expect(after.doc.symbol).toBe('BINANCE:ETHUSDT');
+  });
+});
+
+describe('chart.run_script', () => {
+  it('用宿主行情跑脚本并投影', async () => {
+    const feed = fakeFeed();
+    const { run } = harness({ feed });
+    const result = await run('chart.run_script', { source: 'plot(ta.ema(close, 20))', last: 5 });
+    expect(result).toMatchObject({
+      chart: 'main',
+      symbol: DEFAULT_CHART_DOCUMENT.symbol,
+      bars: 2,
+      series: [{ title: 'EMA', tail: [1, 2] }],
+    });
+    expect(feed.calls[0]).toMatchObject({
+      venue: 'binance',
+      ticker: 'BTCUSDT',
+      timeframe: DEFAULT_CHART_DOCUMENT.timeframe,
+      limit: 500,
+    });
+  });
+
+  it('`.HOST:` 标的取同一个 venue(后缀只是路由标记)', async () => {
+    await store.commit({ symbol: 'TENCENT.HOST:600519' }, 0);
+    const feed = fakeFeed();
+    const { run } = harness({ feed });
+    await run('chart.run_script', { source: 'plot(close)' });
+    expect(feed.calls[0]).toMatchObject({ venue: 'tencent', ticker: '600519' });
+  });
+
+  it('没有 pine 引擎 → engine-missing(不是脚本错误)', async () => {
+    const { run, failureOf } = harness({ withEngine: false });
+    const failure = await failureOf(run('chart.run_script', { source: 'plot(close)' }));
+    expect(failure.code).toBe('engine-missing');
+  });
+
+  it('引擎抛错 → script-error,消息保留引擎的位置说明', async () => {
+    const { run, failureOf } = harness({
+      engine: { run: async () => { throw new Error('第 3 行:未声明变量'); } },
+    });
+    const failure = await failureOf(run('chart.run_script', { source: 'bad()' }));
+    expect(failure.code).toBe('script-error');
+    expect(failure.message).toContain('第 3 行');
+  });
+
+  it('这个源没有这只票 → bad-args(重试无益)', async () => {
+    const { run, failureOf } = harness({
+      feed: fakeFeed(async () => { throw new FeedError('not-covered', '上游不认识这个 ticker'); }),
+    });
+    const failure = await failureOf(run('chart.run_script', { source: 'plot(close)' }));
+    expect(failure.code).toBe('bad-args');
+    expect(failure.message).toContain('上游不认识这个 ticker');
+  });
+
+  it('上游故障 → data-unavailable(过一会儿可能好)', async () => {
+    const { run, failureOf } = harness({
+      feed: fakeFeed(async () => { throw new FeedError('upstream-error', '502'); }),
+    });
+    const failure = await failureOf(run('chart.run_script', { source: 'plot(close)' }));
+    expect(failure.code).toBe('data-unavailable');
+  });
+
+  it('空 bars → data-unavailable,不把「没数据」伪装成一次成功的空投影', async () => {
+    const { run, failureOf } = harness({ feed: fakeFeed(async () => ({ bars: [], asOf: 1 })) });
+    const failure = await failureOf(run('chart.run_script', { source: 'plot(close)' }));
+    expect(failure.code).toBe('data-unavailable');
+  });
+
+  it('last 越界由预校验/动作拒绝', async () => {
+    const { run, failureOf } = harness();
+    expect((await failureOf(run('chart.run_script', { source: 'x', last: 0 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.run_script', { source: 'x', last: 501 }))).code).toBe('bad-args');
+  });
+});
+
+describe('chart.apply_script', () => {
+  it('先跑再提交:studies 多一条、revision 推进', async () => {
+    const { run } = harness();
+    const before = await store.load();
+    if (!before.ok) throw new Error('初始文档读不出来');
+
+    const result = await run('chart.apply_script', {
+      source: 'plot(ta.ema(close, 20))',
+      title: 'EMA',
+    }) as { revision: number; study: string };
+
+    expect(result.revision).toBe(before.doc.revision + 1);
+    const after = await store.load();
+    if (!after.ok) throw new Error('提交后文档读不出来');
+    expect(after.doc.studies).toHaveLength(1);
+    expect(after.doc.studies[0]).toMatchObject({
+      id: result.study,
+      language: 'pine',
+      title: 'EMA',
+      source: 'plot(ta.ema(close, 20))',
+    });
+
+    const written = JSON.parse(await readFile(file, 'utf8')) as { studies: unknown[] };
+    expect(written.studies).toHaveLength(1);
+  });
+
+  it('引擎抛错时文档一个字节不动', async () => {
+    const { run, failureOf } = harness({
+      engine: { run: async () => { throw new Error('第 3 行:未声明变量'); } },
+    });
+    const failure = await failureOf(run('chart.apply_script', { source: 'bad()' }));
+    expect(failure.code).toBe('script-error');
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.studies).toHaveLength(0);
+    expect(after.doc.revision).toBe(0);
+  });
+
+  it('标题缺省取第一条 plot 的标题', async () => {
+    const { run } = harness();
+    await run('chart.apply_script', { source: 'plot(close)' });
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.studies[0]?.title).toBe('EMA');
+  });
+
+  it('撞车:回 stale-revision,不覆盖别人刚写进来的指标', async () => {
+    const other = {
+      id: 'other',
+      language: 'pine',
+      visible: true,
+      title: '别人的',
+      source: 'plot(close)',
+      inputs: {},
+    };
+    let raced = false;
+    /*
+     * 这一次的 patch 依赖读到的那一份 `studies`,所以动作**不能**重读重提:
+     * 重提会拿旧列表覆盖掉中间写进来的 `other`。正确行为是如实报撞车。
+     */
+    const racing: DocumentStore = {
+      load: () => store.load(),
+      replace: (doc, baseRevision) => store.replace(doc, baseRevision),
+      async commit(patch, baseRevision) {
+        if (!raced) {
+          raced = true;
+          const current = await store.load();
+          if (!current.ok) throw new Error('读不出文档');
+          await store.commit({ studies: [other] }, current.doc.revision);
+        }
+        return store.commit(patch, baseRevision);
+      },
+    };
+    const { run, failureOf } = harness({ store: racing });
+    const failure = await failureOf(run('chart.apply_script', { source: 'plot(ta.ema(close, 20))' }));
+    expect(failure.code).toBe('stale-revision');
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.studies.map((study) => study.id)).toEqual(['other']);
+  });
+});
+
+describe('后台执行不需要页面', () => {
+  it('broker 没有客户端面时 chart.set_symbol 照常落盘', async () => {
+    const registry = createActionRegistry();
+    registerChartDocumentActions({
+      registry,
+      charts: async () => oneChartCharts(store),
+      feed: async () => fakeFeed() as HostFeed,
+      engines: createEngineRegistry(),
+    });
+    // 刻意不给 client:这就是「会话 A 在后台、面板根本没开」的宿主视角。
+    const broker = createBroker({ hostActions: registry, clientActions: () => [] });
+
+    const result = await invoke(
+      broker,
+      { name: 'chart.set_symbol', args: { symbol: 'BINANCE:ETHUSDT' } },
+      { sessionId: 'session-a' },
+    );
+    expect(result.ok).toBe(true);
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.symbol).toBe('BINANCE:ETHUSDT');
+  });
+});
+
+describe('symbolParts', () => {
+  it('认直连与宿主适配器两种写法', () => {
+    expect(symbolParts('BINANCE:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(symbolParts('BINANCE.HOST:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(symbolParts('binance.host:btcusdt')).toEqual({ venue: 'binance', ticker: 'btcusdt' });
+  });
+
+  it('没有冒号/空段都拒绝', () => {
+    expect(symbolParts('BTCUSDT')).toBeUndefined();
+    expect(symbolParts(':BTCUSDT')).toBeUndefined();
+    expect(symbolParts('BINANCE:')).toBeUndefined();
+  });
+});

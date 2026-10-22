@@ -13,7 +13,12 @@ import { InvestTab } from '../../src/client/components/invest-tab.tsx';
 import { STRATEGY_TAB_ID, TAB_ID } from '../../src/client/constants.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
-import { createInvestSettings } from '../../src/client/settings.ts';
+import {
+  declineRequest,
+  getApproval,
+  requestApproval,
+  resetApproval,
+} from '../../src/client/invest/approval.ts';
 import {
   getSessionId,
   getShell,
@@ -29,10 +34,11 @@ import type { InvestEngine } from '../../src/shared/engines.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
 
-/** 已注册动作的元数据。 */
+/** 已注册动作的元数据。`class` 会被清单物化(客户端动作缺省 `render`)。 */
 const ACTION_INFO: InvestActionInfo = {
   name: 'chart.get_state',
   side: 'client',
+  class: 'render',
   title: '读取图表状态',
   args: { type: 'object' },
   autoOpen: 'chart',
@@ -110,7 +116,16 @@ async function ticks(): Promise<void> {
 /** 挂 shell(默认注入假 socket)。 */
 function mountTestShell(
   ctx: TestCtx = new TestCtx(),
-  options: { epoch?: number; fetchImpl?: FetchLike; url?: string; timeoutMs?: number; sidebarWaitMs?: number } = {},
+  options: {
+    epoch?: number;
+    fetchImpl?: FetchLike;
+    url?: string;
+    timeoutMs?: number;
+    sidebarWaitMs?: number;
+    panelSwitch?: () => 'switch' | 'ask';
+    openSession?: () => ((id: string) => void) | undefined;
+    screenFlipTimeoutMs?: number;
+  } = {},
 ): Shell {
   return mountShell(ctx, { WebSocketImpl: FakeSocket, ...options });
 }
@@ -131,7 +146,6 @@ interface TestSessionProps {
 function renderTab(props: TestSessionProps = {}): ReturnType<typeof mount> {
   return mount(createElement(InvestTab, {
     localeSource: createLocaleSource(),
-    settings: createInvestSettings(),
     ...props,
   }));
 }
@@ -266,6 +280,56 @@ describe('会话 id 的落点', () => {
     const view = renderTab({ sessionId: 42, useSession });
     expect(getSessionId()).toBeUndefined();
     view.unmount();
+  });
+});
+
+/*
+ * 身份跟着 tab 正文实例活着。
+ *
+ * 留在页面上的后果不是洁癖:宿主会把这条 ws 算成「别的会话的页面」而排除出候选,
+ * 于是那个会话连 `ui.ensure` 都发不过来 —— 面板还没开的时候最需要它可以开。
+ * 而「谁当前在位」这件事只有实例知道,所以撤销必须由实例自己发起。
+ */
+describe('会话身份的生命周期', () => {
+  test('tab 正文卸载即撤销:本页不再自称属于那个会话', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+
+    const view = renderTab({ sessionId: 'sess-a' });
+    expect(shell.getBinding()).toEqual({ sessionId: 'sess-a' });
+    expect(socket.frames().at(-1)).toMatchObject({ topic: 'ready', sessionId: 'sess-a' });
+
+    view.unmount();
+    expect(shell.getBinding()).toEqual({});
+  });
+
+  test('换会话再挂载:ready 带的是新会话,不是上一个', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+
+    renderTab({ sessionId: 'sess-a' }).unmount();
+    const view = renderTab({ sessionId: 'sess-b' });
+    const ready = socket.frames().filter((frame) => frame.topic === 'ready').at(-1);
+    expect(ready).toMatchObject({ topic: 'ready', sessionId: 'sess-b' });
+    view.unmount();
+  });
+
+  test('先退出的实例不把后登记的那位清掉', () => {
+    const shell = mountTestShell();
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+
+    const viewA = renderTab({ sessionId: 'sess-a' });
+    const viewB = renderTab({ sessionId: 'sess-b' });
+    expect(shell.getBinding()).toEqual({ sessionId: 'sess-b' });
+
+    viewA.unmount();
+    expect(shell.getBinding()).toEqual({ sessionId: 'sess-b' });
+    viewB.unmount();
+    expect(shell.getBinding()).toEqual({});
   });
 });
 
@@ -416,13 +480,11 @@ describe('会话绑定(P0a)', () => {
     socket.open();
     shell.setPage('chart', () => createElement('div', null, 'ready'));
     const localeSource = createLocaleSource();
-    const settings = createInvestSettings();
     const readies = (): Array<Record<string, unknown>> =>
       socket.frames().filter((frame) => frame.topic === 'ready');
 
     const view = mount(createElement(InvestTab, {
       localeSource,
-      settings,
       useSession: sessionHook('session-a'),
     }));
     expect(readies().at(-1)).toMatchObject({ sessionId: 'session-a', workspace: '/ws/session-a' });
@@ -430,7 +492,6 @@ describe('会话绑定(P0a)', () => {
     // 一个页面只有一个壳:绑定变了就重新自报,旧会话不再有执行体。
     view.rerender(createElement(InvestTab, {
       localeSource,
-      settings,
       useSession: sessionHook('session-b'),
     }));
     expect(readies()).toHaveLength(2);
@@ -561,6 +622,46 @@ describe('动作分发', () => {
     await ticks();
     expect(socket.frames().at(-1)).toMatchObject({ id: 'r6', ok: false, code: 'script-error' });
     view.unmount();
+  });
+});
+
+describe('display 动作的刷新通知', () => {
+  test('宿主推来的 display 帧分派给订阅者;退订后不再收', async () => {
+    const shell = mountTestShell();
+    lastSocket().open();
+    const seen: string[] = [];
+    const off = shell.onDisplayApplied((action) => seen.push(action));
+
+    await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }); });
+    expect(seen).toEqual(['chart.set_symbol']);
+
+    off();
+    await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'display', action: 'chart.apply_script' }); });
+    expect(seen).toEqual(['chart.set_symbol']);
+  });
+
+  test('单个订阅者抛错不连累其它订阅者', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    const shell = mountTestShell();
+    lastSocket().open();
+    const seen: string[] = [];
+    shell.onDisplayApplied(() => { throw new Error('页面自己的 bug'); });
+    shell.onDisplayApplied((action) => seen.push(action));
+
+    await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'display', action: 'chart.apply_script' }); });
+    expect(seen).toEqual(['chart.apply_script']);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test('dispose 之后不再回调(订阅者集合随壳清空)', async () => {
+    const shell = mountTestShell();
+    lastSocket().open();
+    const seen: string[] = [];
+    shell.onDisplayApplied((action) => seen.push(action));
+    shell.dispose();
+
+    await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'display', action: 'chart.apply_script' }); });
+    expect(seen).toEqual([]);
   });
 });
 
@@ -812,6 +913,188 @@ describe('ui.ensure(把面板摆到位)', () => {
     const reply = await ensureOn(socket, {});
     expect(openTab).not.toHaveBeenCalled();
     expect(reply).toMatchObject({ ok: true, result: { path: 'chart', kind: TAB_ID } });
+    shell.dispose();
+  });
+
+  /*
+   * 「面板开了」和「开在本会话里」是两件事。宿主自己在 ready 之前查不到后者,
+   * 所以回包必须带上本页当下的身份,否则它会对着一个画着别人会话的页面报成功。
+   */
+  test('回包里带上本页当下的会话身份', async () => {
+    const ctx = new TestCtx();
+    ctx.provide('sidebarRight', {
+      openTab: () => {},
+      isExpanded: () => true,
+      active: () => ({ kind: TAB_ID }),
+    });
+    const shell = mountTestShell(ctx);
+    shell.bindSession({ sessionId: 'sess-a' });
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, {});
+    expect(reply).toMatchObject({ ok: true, result: { sessionId: 'sess-a' } });
+    shell.dispose();
+  });
+
+  test('还没绑定会话时回包里没有 sessionId 这个键(缺席 ≠ 空串)', async () => {
+    const ctx = new TestCtx();
+    ctx.provide('sidebarRight', {
+      openTab: () => {},
+      isExpanded: () => true,
+      active: () => ({ kind: TAB_ID }),
+    });
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, {});
+    const result = (reply as { result: Record<string, unknown> }).result;
+    expect('sessionId' in result).toBe(false);
+    shell.dispose();
+  });
+
+  /*
+   * 「后台会话要面板」两条路。
+   *
+   * 判据是**在屏会话**(`screen()`),不是「哪条 ws 属于谁」:一个页面可以连着,
+   * 却正在画别人的会话 —— 那正是要在开 tab 之前拦住的现场。
+   */
+  test('switch(默认):在屏不是你 → 先切过去再开 tab', async () => {
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    let onScreen: string | undefined = 'sess-b';
+    const move = vi.fn((id: string) => { onScreen = id; });
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      isExpanded: () => false,
+      active: () => ({ kind: TAB_ID }),
+      screen: () => ({ sessionId: onScreen }),
+    });
+    const shell = mountTestShell(ctx, { openSession: () => move, screenFlipTimeoutMs: 50 });
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, { path: 'chart', sessionId: 'sess-a' });
+    expect(reply).toMatchObject({ ok: true });
+    expect(move).toHaveBeenCalledWith('sess-a');
+    expect(opened).toEqual([TAB_ID]);
+    shell.dispose();
+  });
+
+  test('switch:切不过去时不 openTab,回 blocked-session', async () => {
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    const move = vi.fn();
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      screen: () => ({ sessionId: 'sess-b' }),
+    });
+    const shell = mountTestShell(ctx, { openSession: () => move, screenFlipTimeoutMs: 20 });
+    const socket = lastSocket();
+    socket.open();
+
+    socket.deliver({ ch: 'req', id: 'e0', action: ENSURE_UI_ACTION, args: { path: 'chart', sessionId: 'sess-a' } });
+    // 切换超时要等一个真实的定时器,微任务批次不足以看到回包。
+    await new Promise((resolve) => { setTimeout(resolve, 80); });
+    const reply = socket.frames().at(-1) as Record<string, unknown>;
+    expect(reply).toMatchObject({ ok: false, code: 'blocked-session' });
+    expect(opened).toEqual([]);
+    shell.dispose();
+  });
+
+  test('switch:没有切会话的能力时同样拒绝,并说清是这个部署做不到', async () => {
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      screen: () => ({ sessionId: 'sess-b' }),
+    });
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, { path: 'chart', sessionId: 'sess-a' });
+    expect(reply).toMatchObject({ ok: false, code: 'blocked-session' });
+    expect(String((reply as { message?: string }).message)).toContain('自动切换没有生效');
+    expect(opened).toEqual([]);
+    shell.dispose();
+  });
+
+  test('ask:在屏不是你 → 不切不开,登记待批准并回 blocked-session', async () => {
+    resetApproval();
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    const move = vi.fn();
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      screen: () => ({ sessionId: 'sess-b' }),
+    });
+    const shell = mountTestShell(ctx, { panelSwitch: () => 'ask', openSession: () => move, screenFlipTimeoutMs: 20 });
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, { path: 'chart', sessionId: 'sess-a' });
+    expect(reply).toMatchObject({ ok: false, code: 'blocked-session' });
+    expect(move).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
+    expect(getApproval()).toMatchObject({ caller: 'sess-a', onScreen: 'sess-b', kind: TAB_ID });
+    resetApproval();
+    shell.dispose();
+  });
+
+  test('ask:在屏就是你 → 照常打开,不打扰人', async () => {
+    resetApproval();
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      screen: () => ({ sessionId: 'sess-a' }),
+    });
+    const shell = mountTestShell(ctx, { panelSwitch: () => 'ask' });
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, { path: 'chart', sessionId: 'sess-a' });
+    expect(reply).toMatchObject({ ok: true });
+    expect(opened).toEqual([TAB_ID]);
+    expect(getApproval()).toBeUndefined();
+    shell.dispose();
+  });
+
+  test('ask:刚被拒绝过的会话不再登记(冷却),回包里说清是「拒绝」而不是「等你批准」', async () => {
+    resetApproval();
+    const ctx = new TestCtx();
+    ctx.provide('sidebarRight', { openTab: () => {}, screen: () => ({ sessionId: 'sess-b' }) });
+    const shell = mountTestShell(ctx, { panelSwitch: () => 'ask', screenFlipTimeoutMs: 20 });
+    const socket = lastSocket();
+    socket.open();
+
+    requestApproval({ caller: 'sess-a', onScreen: 'sess-b', kind: TAB_ID });
+    declineRequest();
+    const reply = await ensureOn(socket, { path: 'chart', sessionId: 'sess-a' });
+    expect(reply).toMatchObject({ ok: false, code: 'blocked-session' });
+    expect(String((reply as { message?: string }).message)).toContain('拒绝');
+    expect(getApproval()).toBeUndefined();
+    resetApproval();
+    shell.dispose();
+  });
+
+  test('没有 screen 能力(旧宿主):照旧打开,不因为判不出来就锁死面板', async () => {
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      isExpanded: () => false,
+      active: () => ({ kind: TAB_ID }),
+    });
+    const shell = mountTestShell(ctx, { panelSwitch: () => 'ask' });
+    const socket = lastSocket();
+    socket.open();
+
+    const reply = await ensureOn(socket, { path: 'chart', sessionId: 'sess-a' });
+    expect(reply).toMatchObject({ ok: true });
+    expect(opened).toEqual([TAB_ID]);
     shell.dispose();
   });
 

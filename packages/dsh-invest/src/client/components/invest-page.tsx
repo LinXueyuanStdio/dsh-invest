@@ -17,7 +17,6 @@ import type { ReactElement } from 'react';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../shared/stages.ts';
 import type { LocalizedText } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
-import { useInvestSettings, type InvestSettingsStore } from '../settings.ts';
 
 /** 正文面板的入参。 */
 export interface InvestPageProps {
@@ -25,8 +24,6 @@ export interface InvestPageProps {
   t: Translate;
   /** 当前语言下的双语文本读取器(阶段文案走它)。 */
   text: (value: LocalizedText) => string;
-  /** 偏好 store。 */
-  settings: InvestSettingsStore;
 }
 
 /**
@@ -34,11 +31,9 @@ export interface InvestPageProps {
  * @param props - 见 {@link InvestPageProps}。
  * @returns 右侧栏面板内容。
  */
-export function InvestPage({ t, text, settings }: InvestPageProps): ReactElement {
-  const prefs = useInvestSettings(settings);
+export function InvestPage({ t, text }: InvestPageProps): ReactElement {
   return (
-    // 密度走数据属性而不是类名:一个属性的组合面是 2 个,类名组合面会随选项翻倍。
-    <div className="dsh-invest-root" data-density={prefs.density}>
+    <div className="dsh-invest-root">
       <header className="dsh-invest-header">
         <h2 className="dsh-invest-title">{text(INVEST_IDENTITY.tagline)}</h2>
         <span className="dsh-invest-chip">{t('page.chip', { v: INVEST_IDENTITY.version })}</span>
@@ -60,26 +55,22 @@ export function InvestPage({ t, text, settings }: InvestPageProps): ReactElement
               <span className="dsh-invest-stage-slug">{stage.slug}</span>
             </div>
             <p className="dsh-invest-stage-question">{text(stage.question)}</p>
-            {prefs.showArtifacts === 'show' ? (
-              <div className="dsh-invest-row">
-                <span className="dsh-invest-row-label">{t('page.artifacts')}</span>
-                <span className="dsh-invest-tags">
-                  {stage.artifacts.map((artifact) => (
-                    <span className="dsh-invest-tag" key={artifact.en}>{text(artifact)}</span>
-                  ))}
-                </span>
-              </div>
-            ) : null}
-            {prefs.showPitfalls === 'show' ? (
-              <div className="dsh-invest-row">
-                <span className="dsh-invest-row-label">{t('page.pitfalls')}</span>
-                <ul className="dsh-invest-pitfalls">
-                  {stage.pitfalls.map((pitfall) => (
-                    <li key={pitfall.en}>{text(pitfall)}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
+            <div className="dsh-invest-row">
+              <span className="dsh-invest-row-label">{t('page.artifacts')}</span>
+              <span className="dsh-invest-tags">
+                {stage.artifacts.map((artifact) => (
+                  <span className="dsh-invest-tag" key={artifact.en}>{text(artifact)}</span>
+                ))}
+              </span>
+            </div>
+            <div className="dsh-invest-row">
+              <span className="dsh-invest-row-label">{t('page.pitfalls')}</span>
+              <ul className="dsh-invest-pitfalls">
+                {stage.pitfalls.map((pitfall) => (
+                  <li key={pitfall.en}>{text(pitfall)}</li>
+                ))}
+              </ul>
+            </div>
           </li>
         ))}
       </ol>

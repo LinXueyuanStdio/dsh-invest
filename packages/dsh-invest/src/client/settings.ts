@@ -20,7 +20,7 @@ import { DEFAULT_PREFS, PREF_FIELDS, type InvestPrefs } from '../shared/prefs.ts
 import { asRecord } from './services.ts';
 import type { SettingsScopeLike } from './types.ts';
 
-export type { Density, SettingsField, ShowHide } from '../shared/prefs.ts';
+export type { PanelSwitch, SettingsField } from '../shared/prefs.ts';
 
 /** 界面读到的偏好快照。 */
 export interface InvestSettings extends InvestPrefs {
@@ -61,13 +61,9 @@ type Prefs = Partial<InvestPrefs>;
 export function prefsOf(value: unknown): Prefs {
   const record = asRecord(value);
   if (record === null) return {};
-  const showArtifacts = record.showArtifacts;
-  const showPitfalls = record.showPitfalls;
-  const density = record.density;
+  const panelSwitch = record.panelSwitch;
   return {
-    ...(showArtifacts === 'show' || showArtifacts === 'hide' ? { showArtifacts } : {}),
-    ...(showPitfalls === 'show' || showPitfalls === 'hide' ? { showPitfalls } : {}),
-    ...(density === 'comfortable' || density === 'compact' ? { density } : {}),
+    ...(panelSwitch === 'switch' || panelSwitch === 'ask' ? { panelSwitch } : {}),
   };
 }
 

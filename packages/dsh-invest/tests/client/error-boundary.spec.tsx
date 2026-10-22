@@ -89,30 +89,20 @@ describe('InvestErrorBoundary', () => {
 describe('tab 根确实把面板包在边界里', () => {
   test('面板渲染期抛错时给出兜底界面(接线不止是「写了 import」)', () => {
     /*
-     * 这里用**真的会抛的快照**触发异常,而不是断言组件树里出现了边界类型:
-     * 类型相等只能证明「写了这一层」,不能证明异常真的会被它接住。
-     *
-     * 快照必须是**同一引用**(useSyncExternalStore 的契约):每次返回新对象会让
-     * React 判定「快照未缓存」而自激重渲染,那样测的就不是我们要的东西了。
+     * 触发点用**真的会抛的页面组件**(投资策略 tab 就是走这条路渲染固定页),
+     * 而不是断言组件树里出现了边界类型:类型相等只能证明「写了这一层」,
+     * 不能证明异常真的会被它接住。
      */
     const spy = vi.spyOn(console, 'error').mockImplementation(() => { /* 静音 React 的重复上报 */ });
-    const hostile = new Proxy({}, {
-      get() {
-        throw new Error('hostile settings snapshot');
-      },
-    });
-    const settings = {
-      subscribe: () => () => { /* 无变化 */ },
-      getSnapshot: () => hostile as never,
-      attach: () => () => { /* 不绑定 */ },
-      set: () => { /* 不写 */ },
-    };
+    function HostilePage(): ReactElement {
+      throw new Error('hostile page');
+    }
     const localeSource = createLocaleSource();
 
-    const view = mount(<InvestTab localeSource={localeSource} settings={settings} />);
+    const view = mount(<InvestTab localeSource={localeSource} page={HostilePage} />);
     expect(view.query('[role="alert"]')).not.toBeNull();
     expect(view.text()).toContain(DICT_EN['error.title']);
-    expect(view.query('.dsh-invest-error-detail')?.textContent).toBe('hostile settings snapshot');
+    expect(view.query('.dsh-invest-error-detail')?.textContent).toBe('hostile page');
     spy.mockRestore();
     view.unmount();
   });

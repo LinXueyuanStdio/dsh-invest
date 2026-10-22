@@ -1,13 +1,18 @@
 /**
  * 动作代理:把 agent 的一次调用送到正确的一侧。
  *
- * 它只做四件事 —— 合并清单、按 `side` 路由、等结果、把失败翻译成码。**不解析业务**:
+ * 它只做四件事 —— 合并清单、按**注册表**路由、等结果、把失败翻译成码。**不解析业务**:
  * 不认识 Pine、不认识 K 线、不认识回测。所有真正的能力都在两侧的动作里。
+ *
+ * `side` **不参与**路由:名字先查宿主动作注册表,没有才轮到客户端自报的清单。
+ * 这条顺序同时是「同名时宿主赢」的规则 —— 旧页面半仍会自报 `chart.*`(它们现在
+ * 在宿主侧执行),宿主赢之后,后台会话调这些动作不再需要页面在场。
  *
  * @module dsh-invest/host/actions/broker
  */
 
 import {
+  actionClassOf,
   ENSURE_UI_ACTION,
   failure,
   isActionErrorCode,
@@ -48,6 +53,14 @@ export interface ClientFace {
   engines(sessionId?: string): readonly EngineInfo[];
   /** 该会话活动页面自报的会话/工作区;旧客户端或没 ready 时 undefined。 */
   binding?(sessionId?: string): ClientBinding | undefined;
+  /**
+   * 每条活连接自报的会话(`undefined` = 还没自报过);省略 = 不知道。
+   *
+   * 只为了把「为什么没有本会话的页面」说清:`connected(sessionId) === false`
+   * 既可能是「一台页面都没连着」,也可能是「有页面,但都属于别的会话」。两种
+   * 情况下该让用户做的事正好相反,合成一句就把人指到错的那件事上。
+   */
+  pageSessions?(): readonly (string | undefined)[];
   /** 发一条命令给该会话的活动页面并等回复。 */
   request(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
   /**
@@ -56,10 +69,24 @@ export interface ClientFace {
    * 旧页面半没有这个面 —— 那时 `ensurePage` 退回 `navigate` + `waitReady`。
    */
   shellRequest?(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
+  /**
+   * 发给**任意一页**页面壳的请求,落点由实现挑(最近活跃的那页)。
+   *
+   * 视图操作不属于会话:一页此刻画着 A,也仍然是「能把面板摆出来」的那一页。
+   * 省略时退回按会话挑选,即「必须已经有一页属于本会话」。
+   */
+  shellRequestAny?(action: string, args: unknown, timeoutMs?: number): Promise<ActionResult>;
   /** 让该会话的客户端导航到某个路径;宿主不等待响应,ready 由 `waitReady` 轮询。 */
   navigate(path: string, sessionId?: string): void;
   /** 等该会话的页面停在某个路径;超时返回 false,由调用方翻译成 `ui-not-ready`。 */
   waitReady(path: string, timeoutMs?: number, sessionId?: string): Promise<boolean>;
+  /**
+   * 告诉该会话的页面:一个 `display` 动作已经在宿主侧执行完,可以刷新了。
+   *
+   * 省略 = 这个部署没有前端。通知是**建议**:发失败/没人收都不影响动作结果,
+   * 所以代理不 await、也不把它的异常当成动作失败。
+   */
+  notifyDisplay?(sessionId: string | undefined, action: string): void;
 }
 
 /** 活动页面自报的会话归属;旧客户端没有这两项。 */
@@ -123,10 +150,43 @@ export interface Broker {
   ensurePage(path: string | undefined, context?: ActionRunContext): Promise<EnsurePageOutcome>;
 }
 
+/**
+ * 「面板没摆到位」的原因类别。
+ *
+ * 这个分类不是为了日志好看,而是决定 agent 该转告用户**哪件事**:让他打开面板、
+ * 让他切会话、还是什么都不用做只等一次。所以每一种都必须由**观察到的事实**决定,
+ * 不能靠猜(猜错的那句会让用户去做一件已经做过的事)。
+ */
+export type EnsurePageCause =
+  /** 只装了宿主半:没有任何客户端面。 */
+  | 'no-client'
+  /** 一台页面都没连着(面板没开、页面已关,或客户端半根本没加载)。 */
+  | 'no-page'
+  /** 有页面连着,但它们的会话身份都不是本会话 —— 面板在别人那儿。 */
+  | 'foreign-session'
+  /**
+   * 面板归**另一个会话的前台**:页面自己说了「这一页画的是别人」。
+   *
+   * 与 {@link EnsurePageCause.foreign-session} 的区别是**谁发现的**:那一个是宿主
+   * 事后从回包里认出来的,而这一条是页面在**开 tab 之前**就拒绝掉的 —— 所以那时
+   * 什么都还没画出来,用户不会被一个"开错地方的 tab"误导。
+   */
+  | 'foreground-elsewhere'
+  /** 请求发出去了,目标页面没在限期内为**本会话**就绪。 */
+  | 'not-ready'
+  /** 壳给了确定的拒绝:路径不存在、没有 sidebarRight、旧页面半…… 重试无益。 */
+  | 'shell-error';
+
 /** 一次「把面板摆到位」的结果。 */
 export type EnsurePageOutcome =
   | { readonly opened: true; readonly path?: string }
-  | { readonly opened: false; readonly reason: string };
+  | {
+    readonly opened: false;
+    readonly reason: string;
+    readonly cause: EnsurePageCause;
+    /** 页面上自报的会话(去重、不含本会话);用来把「画的是谁」写进提醒。 */
+    readonly sessions?: readonly string[];
+  };
 
 /** 代理的依赖。 */
 export interface BrokerDeps {
@@ -187,6 +247,14 @@ export function createBroker(deps: BrokerDeps): Broker {
       const sessionId = context?.sessionId;
       const readyPath = client?.readyPath(sessionId);
       const binding = client?.binding?.(sessionId);
+      /*
+       * 同名去重,宿主在前:一条动作只能有一个执行体,否则同一个名字在清单里出现
+       * 两次、agent 以为有两条路,而 `dispatch` 只会走宿主那一条。旧页面半仍会自报
+       * `chart.*`(它们已经搬到宿主),去重让「清单与派发说的是同一件事」。
+       */
+      const host = deps.hostActions.list();
+      const hostNames = new Set(host.map((action) => action.name));
+      const remote = deps.clientActions(sessionId).filter((action) => !hostNames.has(action.name));
       return {
         /*
          * 客户端/引擎放在 actions 之前:清单会被渲染层截断,把「现在有没有页面」
@@ -204,7 +272,7 @@ export function createBroker(deps: BrokerDeps): Broker {
         // 宿主引擎在左、客户端上报在右:同一语言两边都注册时,清单里两条都在,
         // 由调用方按 side 选,而不是在这里偷偷去重。
         engines: [...(deps.engines?.() ?? []), ...(client?.engines(sessionId) ?? [])],
-        actions: [...deps.hostActions.list(), ...deps.clientActions(sessionId)],
+        actions: [...host, ...remote],
       };
     },
 
@@ -251,7 +319,22 @@ export function createBroker(deps: BrokerDeps): Broker {
       if (invalid !== undefined) {
         return failure('bad-args', `${name}:${invalid}`);
       }
-      if (host !== undefined) return runHost(host, value, context ?? {});
+      if (host !== undefined) {
+        const result = await runHost(host, value, context ?? {});
+        /*
+         * `display` 动作的成功结果不能只留在返回值里:状态已经落盘,但用户眼前的
+         * 那张图还是旧的。所以顺手通知一声,让页面自己重读 —— 这是**建议**,
+         * 通知失败/没人收都不该把一次成功的动作改写成失败。
+         */
+        if (result.ok && actionClassOf(host) === 'display') {
+          try {
+            client?.notifyDisplay?.(sessionId, host.name);
+          } catch (error) {
+            console.warn(`[dsh-invest] 推送 ${host.name} 的刷新通知失败:${String(error)}`);
+          }
+        }
+        return result;
+      }
       // `action` 非空且不是宿主动作,只剩客户端动作这一种可能。
       return runClient(action as InvestActionInfo, value, client, sessionId);
     },
@@ -261,23 +344,39 @@ export function createBroker(deps: BrokerDeps): Broker {
     async ensurePage(path, context) {
       const sessionId = context?.sessionId;
       try {
-        if (client === undefined) return { opened: false, reason: '没有客户端连接(只装了宿主半)' };
-        if (!client.connected(sessionId)) {
-          return { opened: false, reason: '该会话没有页面连着(面板没开或页面已关)' };
+        if (client === undefined) {
+          return { opened: false, cause: 'no-client', reason: '没有客户端连接(只装了宿主半)' };
         }
+        /*
+         * 视图操作与执行体是两种资源。展开侧栏、打开 tab 属于**窗口**,不属于
+         * 某个会话;只有当「一条页面都连着」的时候才真的无处可开。
+         *
+         * 按会话一刀切会把死锁写进流程:面板关着 ⇒ 页面不重报身份 ⇒ 这条 ws
+         * 被算成别的会话的页面 ⇒ 连开面板的请求都发不出去 ⇒ 面板永远开不了。
+         */
+        const scoped = client.connected(sessionId);
+        if (!scoped && !canOpenAnywhere(client)) return noPageOutcome(client, sessionId);
 
         /*
          * 1) 请**页面壳**把面板摆出来。它不要求页面 ready —— 侧栏展开、tab 打开/
          *    切换都发生在页面组件挂载之前,这正是 `navigate` 做不到的那一步。
+         *
+         * 没有本会话的页面时改用不限会话的那条路(落点=最近活跃的一页)。它仍然
+         * 只发**视图**请求:动作执行那条路继续按会话严格过滤,不在这里放宽。
          */
+        /*
+         * 带上**调用方会话**:壳据此判断「这一页现在画的是不是我」。
+         * 不带的话壳只能盲开,而盲开正是要修的那个行为(把 tab 开进别人的面板)。
+         */
+        const askArgs = {
+          ...(path === undefined ? {} : { path }),
+          ...(sessionId === undefined ? {} : { sessionId }),
+        };
+        const reply = scoped
+          ? await client.shellRequest?.(ENSURE_UI_ACTION, askArgs, ensureTimeoutMs, sessionId)
+          : await client.shellRequestAny?.(ENSURE_UI_ACTION, askArgs, ensureTimeoutMs);
         let target = path;
-        if (client.shellRequest !== undefined) {
-          const reply = await client.shellRequest(
-            ENSURE_UI_ACTION,
-            path === undefined ? {} : { path },
-            ensureTimeoutMs,
-            sessionId,
-          );
+        if (reply !== undefined) {
           if (!reply.ok) {
             /*
              * 旧页面半不认这个保留名(`action-unknown`),或者页面还没就绪时它
@@ -290,13 +389,37 @@ export function createBroker(deps: BrokerDeps): Broker {
             const legacy = reply.code === 'action-unknown'
               || reply.code === 'ui-not-ready'
               || reply.code === 'timeout';
+            /*
+             * 页面明确说「这一页画的是别的会话」:那不是壳坏了,而是要不要把窗口
+             * 切过去还没被决定(或人拒绝了)。单列一个 cause,免得 agent 收到
+             * 「壳出错」这种它无从下手的话。
+             */
+            if (reply.code === 'blocked-session') {
+              return { opened: false, cause: 'foreground-elsewhere', reason: reply.message };
+            }
             if (!legacy || path === undefined) {
-              return { opened: false, reason: reply.message };
+              return { opened: false, cause: 'shell-error', reason: reply.message };
             }
             const navigated = openPath(path, context);
-            if (!navigated.ok) return { opened: false, reason: reply.message };
+            if (!navigated.ok) {
+              return { opened: false, cause: 'shell-error', reason: reply.message };
+            }
             target = path;
           } else {
+            /*
+             * 壳自报的会话就是「这一页现在画的是谁」。它不等于调用方会话时,面板
+             * 虽然在,本会话的客户端动作(截图)仍然没有执行体 —— 报成成功会让
+             * agent 立刻去截图,再撞一次 client-unavailable。所以这里如实说不成。
+             */
+            const pageSession = fieldText(reply.result, 'sessionId');
+            if (pageSession !== undefined && sessionId !== undefined && pageSession !== sessionId) {
+              return {
+                opened: false,
+                cause: 'foreign-session',
+                reason: `面板已打开,但它现在画的是会话 ${pageSession}`,
+                sessions: [pageSession],
+              };
+            }
             const reported = fieldText(reply.result, 'path');
             if (reported !== undefined) target = reported;
             /*
@@ -315,18 +438,20 @@ export function createBroker(deps: BrokerDeps): Broker {
           if (path === undefined) {
             const ready = client.readyPath(sessionId);
             return ready === undefined
-              ? { opened: false, reason: '页面半是旧版本,不支持自动打开面板,请让用户手动打开右侧栏' }
+              ? { opened: false, cause: 'shell-error', reason: '页面半是旧版本,不支持自动打开面板,请让用户手动打开右侧栏' }
               : { opened: true, path: ready };
           }
           const navigated = openPath(path, context);
-          if (!navigated.ok) return { opened: false, reason: navigated.message };
+          if (!navigated.ok) {
+            return { opened: false, cause: 'shell-error', reason: navigated.message };
+          }
         }
 
         // 2) 目标页面就绪了吗?只有 ready 之后客户端动作才会出现在清单里。
         if (target === undefined) {
           const ready = client.readyPath(sessionId);
           return ready === undefined
-            ? { opened: false, reason: '面板已展开,但没有就绪的页面' }
+            ? { opened: false, cause: 'not-ready', reason: '面板已展开,但没有就绪的页面' }
             : { opened: true, path: ready };
         }
         if (client.readyPath(sessionId) === target) return { opened: true, path: target };
@@ -334,14 +459,15 @@ export function createBroker(deps: BrokerDeps): Broker {
           ? await client.waitReady(target, openNoticeMs)
           : await client.waitReady(target, openNoticeMs, sessionId);
         if (ready) return { opened: true, path: target };
-        return {
-          opened: false,
-          reason: `已请求打开 ${target},但 ${openNoticeMs / 1000}s 内页面没有就绪`,
-        };
+        return notReadyOutcome(client, sessionId, target, openNoticeMs);
       } catch (error) {
         // 等不到就绪已经够糟了,再抛一次只会把「发现」也带崩。
         const message = error instanceof Error ? error.message : String(error);
-        return { opened: false, reason: `等待页面就绪时出错(${message})` };
+        return {
+          opened: false,
+          cause: 'shell-error',
+          reason: `等待页面就绪时出错(${message})`,
+        };
       }
     },
   };
@@ -368,6 +494,93 @@ const OPEN_NOTICE_MS = 5_000;
  * 一次本地往返,真正的等待在随后的 ready 轮询里。
  */
 const SHELL_ENSURE_TIMEOUT_MS = 4_000;
+
+/**
+ * 页面上自报的会话:去重、去空串、去掉调用方自己的。
+ * @param client - 客户端面。
+ * @param sessionId - 调用方会话。
+ * @returns 别的会话 id(按连接顺序)。
+ */
+function foreignSessions(client: ClientFace, sessionId: string | undefined): string[] {
+  const pages = client.pageSessions?.();
+  if (pages === undefined) return [];
+  const seen = new Set<string>();
+  for (const page of pages) {
+    if (page === undefined || page === '' || page === sessionId) continue;
+    seen.add(page);
+  }
+  return [...seen];
+}
+
+/**
+ * 有没有「随便哪一页」能把面板摆出来。
+ *
+ * 三个条件缺一不可:知道页数(否则判断不了是不是真没人)、确实还有页面连着、
+ * 并且对面支持不限会话的壳请求(老页面半只认按会话的那条路,放宽也无从下手)。
+ * @param client - 客户端面。
+ * @returns 能不能走不限会话的打开。
+ */
+function canOpenAnywhere(client: ClientFace): boolean {
+  const pages = client.pageSessions?.();
+  return pages !== undefined && pages.length > 0 && client.shellRequestAny !== undefined;
+}
+
+/**
+ * 「本会话没有可用页面」的那句回答。
+ *
+ * 三种事实、三句话。把「有页面,但自报的是别的会话」说成「面板没开」是**可观测的
+ * 谎**:用户明明开着面板,却被告知去打开它。反过来把「一台页面都没有」说成
+ * 「被别的会话占着」也一样坏 —— 用户会去找一个不存在的窗口。所以判断只依据
+ * `pageSessions()`,拿不到事实时才退回含糊的那句。
+ * @param client - 客户端面。
+ * @param sessionId - 调用方会话。
+ * @returns 带 `cause` 的失败。
+ */
+function noPageOutcome(client: ClientFace, sessionId: string | undefined): EnsurePageOutcome {
+  const pages = client.pageSessions?.();
+  const foreign = foreignSessions(client, sessionId);
+  if (pages === undefined || pages.length === 0) {
+    return { opened: false, cause: 'no-page', reason: '一台页面都没连着(面板没开或页面已关)' };
+  }
+  if (foreign.length === 0) {
+    // 有连接但都报不出会话:旧页面半,或者还没发过 ready。
+    return {
+      opened: false,
+      cause: 'no-page',
+      reason: `有 ${pages.length} 条页面连接,但都没有自报会话(旧页面半或还没就绪)`,
+    };
+  }
+  return {
+    opened: false,
+    cause: 'foreign-session',
+    reason: `有 ${pages.length} 条页面连接,但它们自报的是别的会话(不是本会话)`,
+    sessions: foreign,
+  };
+}
+
+/**
+ * 「请求发出去了,但本会话的页面没就绪」。
+ * @param client - 客户端面。
+ * @param sessionId - 调用方会话。
+ * @param target - 目标路径。
+ * @param waitMs - 已经等过的上限。
+ * @returns 带 `cause` 的失败;页面自报别的会话时一并写上。
+ */
+function notReadyOutcome(
+  client: ClientFace,
+  sessionId: string | undefined,
+  target: string,
+  waitMs: number,
+): EnsurePageOutcome {
+  const foreign = foreignSessions(client, sessionId);
+  const detail = foreign.length === 0 ? '' : `;页面上自报的是会话 ${foreign.join('/')}`;
+  return {
+    opened: false,
+    cause: 'not-ready',
+    reason: `已请求打开 ${target},但 ${waitMs / 1000}s 内页面没有就绪${detail}`,
+    ...(foreign.length === 0 ? {} : { sessions: foreign }),
+  };
+}
 
 /**
  * 目标路径是否「确定不存在」。
@@ -429,11 +642,14 @@ function clientFaceFailure(action: string, error: unknown): ActionResult {
 }
 
 /**
- * 把一个客户端动作送进浏览器。
+ * 把一个客户端动作(`class: 'render'`)送进浏览器。
  *
  * 顺序是合同的一部分:先判「有没有 socket」,再判「路径是否确定不存在」,然后才是
  * 导航 + 等 ready。反过来的话,一个没有执行体的宿主会在 `navigate` 上静默丢掉请求,
  * agent 只会看到一个迟到的超时。
+ *
+ * 这条路**只该**承载 `render` 动作:它们的结果是像素(截图),没有页面就没有结果。
+ * 其余能力都在宿主侧 —— 后台会话不该为了改一次文档去要求用户切窗口。
  * @param action - 客户端动作的元数据。
  * @param args - 已验证的参数。
  * @param client - 客户端面。
@@ -448,7 +664,11 @@ async function runClient(
 ): Promise<ActionResult> {
   try {
     if (client === undefined || !client.connected(sessionId)) {
-      return failure('client-unavailable', `${action.name}:没有客户端页面连接(先打开 dsh-invest 面板)`);
+      return failure(
+        'client-unavailable',
+        `${action.name}:这类动作只能在画着本会话的页面上执行(例如截图),后台无法复现;`
+        + '请让用户打开该会话的 dsh-invest 面板后再调一次(其余动作不需要页面)',
+      );
     }
     if (action.autoOpen !== undefined) {
       const missing = missingPath(client, action.autoOpen, sessionId);

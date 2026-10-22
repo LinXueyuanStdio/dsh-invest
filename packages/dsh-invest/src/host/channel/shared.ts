@@ -6,7 +6,7 @@
  * 同一个 DSH 进程里,插件可能被 apply 多次(会话切换/重载/多入口)。如果每次 apply
  * 都 `createChannel()`,就会出现两个互不相干的账本:WebSocket 升级只注册最后一条,
  * 页面把 ready 发给通道 B,而 agent 手里的 `invest_action` 工具属于通道 A ——
- * `list_actions` 永远看到 `paths: []`,所有 `chart.*` 动作都回 `ui-not-ready`,
+ * `list_actions` 永远看到 `paths: []`,客户端动作(截图)全部不可执行,
  * 而页面明明开着、画得好好的。
  *
  * 通道的语义本来就是「**这个 workspace 里哪个页面是活动页面**」,它必须与 apply

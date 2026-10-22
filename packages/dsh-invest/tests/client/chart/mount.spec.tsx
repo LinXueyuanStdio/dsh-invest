@@ -80,8 +80,19 @@ vi.mock('@luxalgo/vela/workspace', () => {
       };
     }
 
+    /** 与真实现一样:`setMarket` 同步把请求的深度写进 market 快照(`extendDepth` 读它)。 */
+    market = { symbol: 'BINANCE:BTCUSDT', timeframe: '60', bars: 1_000, offline: false };
+    /** `historyComplete()` 的落定点;用例不调用时保持 pending。 */
+    historyDone: (() => void) | undefined;
+
     async setMarket(next: unknown): Promise<void> {
       this.markets.push(next);
+      const bars = (next as { bars?: number } | undefined)?.bars;
+      if (bars !== undefined) this.market.bars = bars;
+    }
+
+    async historyComplete(): Promise<void> {
+      await new Promise<void>((resolve) => { this.historyDone = resolve; });
     }
 
     emit(event: string, payload?: unknown): void {
@@ -122,6 +133,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly handlers = new Map<string, Set<(payload?: unknown) => void>>();
     readonly layout = { id: '1', label: '1', rows: [1], cols: [1], cells: [{ id: 'c1' }] };
     readonly sync = { state: () => ({ symbol: true }), set: vi.fn() };
+    /** 回放状态:补历史在回放期间不参与(画布上的"左边界"不是真实深度)。 */
+    readonly replay = { state: { active: false } };
     readonly setLayout = vi.fn();
     readonly applyState = vi.fn();
     cells(): MockCell[] { return [this.cellObject]; }
@@ -218,6 +231,7 @@ interface MockWorkspaceLike {
   getState(): unknown;
   readonly layout: { id: string; label: string; rows: number[]; cols: number[]; cells: Array<{ id: string }> };
   readonly sync: { state(): Record<string, unknown>; set(kind: string, enabled: boolean): void };
+  readonly replay: { state: { active: boolean } };
   setLayout(id: string): void;
   applyState(state: unknown): void;
   cells(): MockWorkspaceLike['cellObject'][];
@@ -230,6 +244,9 @@ interface MockWorkspaceLike {
       indicators: string[];
       indicatorOptions: unknown[];
       markets: unknown[];
+      market: { symbol: string; timeframe: string; bars: number; offline: boolean };
+      historyDone: (() => void) | undefined;
+      historyComplete(): Promise<void>;
       handlers: Map<string, Array<(payload: unknown) => void>>;
       emit(event: string, payload?: unknown): void;
     };
@@ -595,6 +612,105 @@ describe('市场操作', () => {
     const { controller } = mounted();
     controller.retry();
     expect(workspace().cellObject.chart.markets).toEqual([{ data: [] }]);
+    controller.destroy();
+  });
+});
+
+describe('实时与历史深度', () => {
+  /** 等一次加深落定:setMarket → historyComplete → 进度判定都在微任务里。 */
+  async function flush(): Promise<void> {
+    for (let index = 0; index < 4; index += 1) await Promise.resolve();
+  }
+
+  it('交给 Vela 的选项里有 live:true 与首屏深度', () => {
+    const { controller } = mounted();
+    // Vela 的 `live` 缺省是 **false**:不传它既不订阅尾巴、指标也不跟 tick 重跑,
+    // 最新价就停在下发那一刻。
+    expect(workspace().options['live']).toBe(true);
+    expect(workspace().options['bars']).toBe(1_000);
+    controller.destroy();
+  });
+
+  it('视图贴到最老一根时把深度翻倍(往左翻历史)', async () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const { controller } = mounted();
+    const chart = workspace().cellObject.chart;
+
+    chart.emit('viewport:changed', { from: 1_000, to: 3_000 });
+    expect(chart.markets).toEqual([{ bars: 2_000 }]);
+
+    // 这一轮落定、更老的数据真的进来了:下一次拖动才会再加深。
+    await flush();
+    vela.storeGet.mockReturnValue([
+      { time: -1_000, open: 0, high: 1, low: 0, close: 1 },
+      ...BARS,
+    ]);
+    chart.historyDone?.();
+    await flush();
+
+    chart.emit('viewport:changed', { from: -1_000, to: 3_000 });
+    expect(chart.markets).toEqual([{ bars: 2_000 }, { bars: 4_000 }]);
+    controller.destroy();
+  });
+
+  it('视图离最老一根还远时不加深(正常浏览不该多打请求)', () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const { controller } = mounted();
+    const chart = workspace().cellObject.chart;
+
+    // 三根 bar 一根 1000ms:100_000 远在"最老一根 + 30 根"之外。
+    chart.emit('viewport:changed', { from: 100_000, to: 103_000 });
+    expect(chart.markets).toEqual([]);
+    controller.destroy();
+  });
+
+  it('同一次拖动只加深一次,且深度读到的是 Vela 的快照', async () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const { controller } = mounted();
+    const chart = workspace().cellObject.chart;
+
+    chart.emit('viewport:changed', { from: 1_000, to: 3_000 });
+    chart.emit('viewport:changed', { from: 1_000, to: 3_000 });
+    chart.emit('viewport:changed', { from: 1_000, to: 3_000 });
+    expect(chart.markets).toEqual([{ bars: 2_000 }]);
+
+    // 把这一轮收口(destroy 之后不再有兜底定时器留在后台)。
+    await flush();
+    chart.historyDone?.();
+    await flush();
+    controller.destroy();
+  });
+
+  it('到创世点之后不再反复加深(否则每拖一次就打一串必然为空的请求)', async () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const { controller } = mounted();
+    const chart = workspace().cellObject.chart;
+
+    chart.emit('viewport:changed', { from: 1_000, to: 3_000 });
+    await flush();
+    chart.historyDone?.();
+    await flush();
+    // 最老一根没动 = 再往前没有了。
+    chart.emit('viewport:changed', { from: 1_000, to: 3_000 });
+    expect(chart.markets).toEqual([{ bars: 2_000 }]);
+    controller.destroy();
+  });
+
+  it('仍然把视图变化上报给页面(补历史和"记住视图"是同一条订阅)', () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const report = vi.fn();
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      onViewportChange: report,
+    });
+    controller.mount(el);
+    workspace().cellObject.chart.emit('viewport:changed', { from: 1_500, to: 3_000 });
+    expect(report).toHaveBeenCalledWith(1_500, 3_000);
     controller.destroy();
   });
 });

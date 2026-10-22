@@ -209,25 +209,6 @@ const CSS = `
   font-size: 11.5px;
 }
 
-/* ---------- 密度 ---------- */
-
-.dsh-invest-root[data-density='compact'] {
-  gap: 10px;
-  padding: 12px 11px 20px;
-}
-
-.dsh-invest-root[data-density='compact'] .dsh-invest-stage {
-  padding: 8px 10px;
-}
-
-.dsh-invest-root[data-density='compact'] .dsh-invest-stages {
-  gap: 7px;
-}
-
-.dsh-invest-root[data-density='compact'] .dsh-invest-row {
-  margin-top: 5px;
-}
-
 /* ---------- 页面级外壳:只读提示与占位 ---------- */
 
 .dsh-invest-page-root {
@@ -9467,12 +9448,6 @@ const CSS = `
   font-size: 12.5px;
 }
 
-.dsh-invest-chart-tab-meta {
-  flex: none;
-  font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary, #6b7280);
-}
-
 .dsh-invest-chart-tab-dot {
   flex: none;
   width: 6px;
@@ -9498,12 +9473,6 @@ const CSS = `
 .dsh-invest-chart-tab-close:hover {
   opacity: 1;
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.18));
-}
-
-@container (max-width: 480px) {
-  .dsh-invest-chart-tab-meta {
-    display: none;
-  }
 }
 
 .dsh-invest-chart-tabs-page {
@@ -10777,6 +10746,76 @@ const CSS = `
   }
 }
 
+
+/* ---------- 后台会话要面板:批准框 ---------- */
+
+.dsh-invest-approval-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.dsh-invest-approval-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, 100%);
+  padding: 16px 18px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+}
+
+.dsh-invest-approval-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.dsh-invest-approval-body {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-approval-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-caption, var(--dsw-alias-label-tertiary, inherit));
+}
+
+.dsh-invest-approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dsh-invest-approval-dismiss {
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-approval-approve {
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--dsw-alias-brand-primary, #3a6ff8);
+  color: var(--dsw-alias-label-primary-foreground, #ffffff);
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

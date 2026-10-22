@@ -61,13 +61,16 @@ import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './hos
 import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { DIRECT_PREFIX } from './shared/settings.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
+import { registerChartDocumentActions } from './host/charts/actions.ts';
 import { registerInvestSkill } from './host/skill.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
 import { createMarketWatch } from './host/trading/market-watch.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
-import type { LiveSocket } from './host/feed/live.ts';
+import { createLiveBars, type LiveBars, type LiveSocket } from './host/feed/live.ts';
+import { createMarketStreams } from './host/feed/market-stream.ts';
+import { MARKET_STREAM_PATH } from './shared/market-stream.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -1447,7 +1450,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 通道是**进程级**的单例,不是 apply 级:它回答「同一 workspace 里哪个页面是活动
    * 页面」,而同一进程里 apply 可能跑不止一次(会话切换/重载)。每次 apply 各建一个
    * 会让「页面把 ready 发给通道 B、agent 的工具属于通道 A」——于是 list_actions 永远
-   * 看到空清单,chart.* 永远 ui-not-ready,而页面明明开着。引用计数保证最后一个
+   * 看到空清单,客户端动作(截图)全部不可执行,而页面明明开着。引用计数保证最后一个
    * apply 清理时才销毁。
    */
   const channelLease = acquireSharedChannel((message) => console.warn(`[dsh-invest] ${message}`));
@@ -1883,6 +1886,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   ctx.effect(() => registerSettingsActions(hostActions, runtime, {
     pluginSources: () => sourceRegistry.list(),
   }), 'dsh-invest: settings actions');
+  /*
+   * 图表文档/脚本动作也在宿主侧:它们读写的是工作区里的 chart.json,页面只是
+   * 展示面。留在浏览器半会让**后台会话**每改一次图都要求用户把窗口切过来。
+   *
+   * 三个依赖都是 apply 里已有的按根缓存:图库(与 HTTP 路由同一个实例)、
+   * 行情面(与图表状态行同一条流水线)、引擎注册表(与回测/信号脚本同一个 pine)。
+   */
+  ctx.effect(() => registerChartDocumentActions({
+    registry: hostActions,
+    charts: (context) => charts({
+      ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
+      ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+    }),
+    feed: (context) => runtime.feed({
+      ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
+      ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+    }),
+    engines: hostEngines,
+  }), 'dsh-invest: chart document actions');
   /*
    * 自选的行情来自宿主真实数据面:与图表共用 settings(activeProvider / 代理 /
    * 启用的 venue)和同一个按根缓存的 HostFeed。`cn:600519` 这类没有对应 venue 的

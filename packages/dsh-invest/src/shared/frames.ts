@@ -22,12 +22,17 @@ import type { EngineInfo } from './engines.ts';
  *
  * `navigate` 可以带 `sessionId`:它让**还没 ready** 的页面也能判断这条导航是不是
  * 给它的(宿主此时还不知道那条连接属于哪个会话,只能广播)。
+ *
+ * `display` 是「后台已经做完、前端顺手刷新一下」的通知:`action` 是刚跑完的
+ * `display` 类动作名(见 `shared/actions.ts` 的 `ActionClass`)。它**不带文档** ——
+ * 页面自己重读自己那张图,既不会认错图,也不会被一份过时的快照带偏。
  */
 export type HostFrame =
   | { ch: 'req'; id: string; action: string; args: unknown; deadlineMs?: number }
   | { ch: 'evt'; topic: 'doc'; revision: number; document: unknown }
   | { ch: 'evt'; topic: 'superseded' }
-  | { ch: 'evt'; topic: 'navigate'; path: string; sessionId?: string };
+  | { ch: 'evt'; topic: 'navigate'; path: string; sessionId?: string }
+  | { ch: 'evt'; topic: 'display'; action: string };
 
 /**
  * 客户端发给宿主的帧。
@@ -159,6 +164,10 @@ function parseHostEvent(value: Record<string, unknown>): HostFrame | undefined {
   if (value.topic === 'doc') {
     if (typeof value.revision !== 'number' || !Number.isFinite(value.revision)) return undefined;
     return { ch: 'evt', topic: 'doc', revision: value.revision, document: value.document };
+  }
+  if (value.topic === 'display') {
+    if (typeof value.action !== 'string' || value.action === '') return undefined;
+    return { ch: 'evt', topic: 'display', action: value.action };
   }
   return undefined;
 }

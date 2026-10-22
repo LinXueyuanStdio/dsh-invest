@@ -32,7 +32,7 @@
  * @module dsh-invest/client
  */
 
-import { createElement, type ReactElement } from 'react';
+import { createElement, Fragment, type ReactElement } from 'react';
 import { TrendingUp, Wallet } from 'lucide-react';
 import { BUILD_STAMP } from '../shared/about.ts';
 import type { LocaleId } from '../shared/locale.ts';
@@ -40,6 +40,7 @@ import { ChartTabsPage } from './components/chart-tabs-page.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab, type InvestTabProps } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
+import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { NAMESPACE, STRATEGY_TAB_ID, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
@@ -52,6 +53,7 @@ import { createLocaleSource, type LocaleSource } from './locale-source.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './services.ts';
 import { createInvestSettings } from './settings.ts';
 import { mountShell } from './shell.ts';
+import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SidebarRightTabsLike, TabSessionProps } from './types.ts';
 import { translateWith } from './viewkit.ts';
@@ -108,7 +110,12 @@ export function apply(ctx: ClientCtx): void {
    * 于是「tab 还没打开」不等于「没有客户端」—— 宿主的 navigate 才有落点。
    * 它同时提供 `investActions` / `investEngines` 两个客户端注册表。
    */
-  const shell = mountShell(ctx);
+  /*
+   * 偏好先建:壳要一个读「后台会话要面板时怎么办」的 getter。传值会把那一刻的
+   * 选择冻死 —— 用户可能在设置页里随时改。
+   */
+  const settings = createInvestSettings();
+  const shell = mountShell(ctx, { panelSwitch: () => settings.getSnapshot().panelSwitch });
   /*
    * 把 `chart` 的占位换成真页面。这一步必须在 `mountShell` 之后:`mountShell` 先
    * 登记路径、后填组件(见它的注释),所以这里拿到的是一个已知会被填上的占位。
@@ -121,7 +128,6 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
 
   const localeSource = createLocaleSource();
-  const settings = createInvestSettings();
   const invest = createInvestWorkbenchService({
     warn: (message) => { console.warn(`[dsh-invest] ${message}`); },
   });
@@ -170,15 +176,34 @@ export function apply(ctx: ClientCtx): void {
     if (entrySeated(ctx, 'shell.overlay', WINDOW_LAYER_ID)) return undefined;
     return slots.register(
       { name: 'shell.overlay', id: WINDOW_LAYER_ID, locale: NAMESPACE },
-      () => createElement(WindowLayer, {
-        ctx,
-        invest,
-        scope: globalScope(),
-        t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
-        scheduler: rafScheduler,
-      }),
+      () => createElement(Fragment, null,
+        createElement(WindowLayer, {
+          ctx,
+          invest,
+          scope: globalScope(),
+          t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
+          scheduler: rafScheduler,
+        }),
+        /*
+         * 批准框与窗口层同一个席位:它只在后台会话要面板、且用户选了「先问我」
+         * 时出现,所以常驻在这里没有代价。它自己 portal 到 body(见组件注释)。
+         */
+        createElement(SessionApprovalDialog, {
+          t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
+        }),
+      ),
     );
   }), 'dsh-invest: window layer');
+
+  /*
+   * 切会话(`uiWorkspace.openSession`):后台会话要面板时,要么把人切过去,要么
+   * 至少说出「这个部署做不到」。所以它必须是**可选**注入 —— 精简外壳没有这个
+   * 服务时,插件照常加载,只是那条路走 `blocked-session`。
+   */
+  ctx.inject(['uiWorkspace'], (injected) => {
+    setUiWorkspace(injected.get('uiWorkspace') as UiWorkspaceFace | undefined);
+    return () => setUiWorkspace(undefined);
+  });
 
   /*
    * 语言:注册字典 + 把服务面交给界面。两者都在延迟注入里,所以一个没装语言插件的
@@ -278,7 +303,6 @@ export function apply(ctx: ClientCtx): void {
         { name: BODY_SLOT, key: spec.id, locale: NAMESPACE },
         (props?: TabSessionProps) => createElement(InvestTab, {
           localeSource,
-          settings,
           sessionId: props?.sessionId,
           useSession: props?.useSession,
           ...(spec.page === undefined ? {} : { page: spec.page }),

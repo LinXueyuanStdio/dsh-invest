@@ -10,7 +10,7 @@
 import { describe, expect, test } from 'vitest';
 import z from '@deepseek-ai/schemastery';
 import { Config, resolvePrefs, volatileField } from '../../src/config.ts';
-import { DEFAULT_PREFS, DENSITIES, PREF_FIELDS, SHOW_HIDE } from '../../src/shared/prefs.ts';
+import { DEFAULT_PREFS, PANEL_SWITCH, PREF_FIELDS } from '../../src/shared/prefs.ts';
 
 /** schema 实例是**可调用**的,所以 typeof 是 'function' 而不是 'object'。 */
 const fields = (): Record<string, { meta?: Record<string, unknown> }> =>
@@ -44,9 +44,8 @@ describe('Config schema 的形态', () => {
     }
   });
 
-  test('二态字段的取值集合就是 SHOW_HIDE,密度字段就是 DENSITIES', () => {
-    expect(SHOW_HIDE).toEqual(['show', 'hide']);
-    expect(DENSITIES).toEqual(['comfortable', 'compact']);
+  test('取值集合就是共享的 PANEL_SWITCH', () => {
+    expect(PANEL_SWITCH).toEqual(['switch', 'ask']);
   });
 });
 
@@ -94,50 +93,31 @@ describe('resolvePrefs', () => {
     expect(resolvePrefs({})).toEqual(DEFAULT_PREFS);
   });
 
+  test('默认是 switch(不打断 agent 的链路)', () => {
+    expect(DEFAULT_PREFS.panelSwitch).toBe('switch');
+  });
+
   test('普通值(没有 .volatile() 的 schemastery)直接读', () => {
-    expect(resolvePrefs({ showArtifacts: 'hide', showPitfalls: 'show', density: 'compact' }))
-      .toEqual({ showArtifacts: 'hide', showPitfalls: 'show', density: 'compact' });
+    expect(resolvePrefs({ panelSwitch: 'ask' })).toEqual({ panelSwitch: 'ask' });
+    expect(resolvePrefs({ panelSwitch: 'switch' })).toEqual({ panelSwitch: 'switch' });
   });
 
   test('Volatile 引用要穿过 get() 才读得到值', () => {
     // 这是本文件最重要的一条:直接读引用会得到 {},于是配置被当成不认识的值降级成默认,
-    // 表现为「设置里选了隐藏,界面还是显示」。
-    const resolved = Config({ showArtifacts: 'hide', showPitfalls: 'show', density: 'compact' });
-    expect(typeof (resolved as { density: unknown }).density).toBe('object');
-    expect(resolvePrefs(resolved as never)).toEqual({
-      showArtifacts: 'hide',
-      showPitfalls: 'show',
-      density: 'compact',
-    });
-  });
-
-  test('每一项都能独立取到 hide(三个字段的判据都真的走到了)', () => {
-    expect(resolvePrefs(Config({ showPitfalls: 'hide' }) as never)).toEqual({
-      ...DEFAULT_PREFS,
-      showPitfalls: 'hide',
-    });
-    expect(resolvePrefs({ showPitfalls: 'hide' })).toEqual({
-      ...DEFAULT_PREFS,
-      showPitfalls: 'hide',
-    });
-  });
-
-  test('只配了一项时其余项仍是默认值', () => {
-    expect(resolvePrefs(Config({ density: 'compact' }) as never)).toEqual({
-      ...DEFAULT_PREFS,
-      density: 'compact',
-    });
+    // 表现为「设置里选了先问我,还是直接切」。
+    const resolved = Config({ panelSwitch: 'ask' });
+    expect(typeof (resolved as { panelSwitch: unknown }).panelSwitch).toBe('object');
+    expect(resolvePrefs(resolved as never)).toEqual({ panelSwitch: 'ask' });
   });
 
   test('过期/非法值降级为默认值(loose 生效)', () => {
     // 过期值是运行时输入,schema 的类型收窄看不到它 —— 断言要的正是「跑起来也不炸」。
-    expect(resolvePrefs(Config({ density: 'roomy', showArtifacts: 'bogus' } as never) as never))
-      .toEqual(DEFAULT_PREFS);
+    expect(resolvePrefs(Config({ panelSwitch: 'maybe' } as never) as never)).toEqual(DEFAULT_PREFS);
   });
 
   test('引用的 get() 抛错时不抛出,退回默认值', () => {
     expect(resolvePrefs({
-      density: {
+      panelSwitch: {
         get() {
           throw new Error('hostile');
         },
@@ -146,6 +126,6 @@ describe('resolvePrefs', () => {
   });
 
   test('值不是对象也不是字符串时退回默认值', () => {
-    expect(resolvePrefs({ density: 42, showArtifacts: null, showPitfalls: [] })).toEqual(DEFAULT_PREFS);
+    expect(resolvePrefs({ panelSwitch: 42 })).toEqual(DEFAULT_PREFS);
   });
 });

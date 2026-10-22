@@ -2,10 +2,9 @@
  * 场景一/三的首屏:框架先出、数据后到、画线防抖落盘、刷新恢复。
  *
  * 这一支与 `tests/client/chart/page.spec.tsx` 的分工:那边逐条钉页面的行为(状态行
- * 文案、动作注册、降级),这里把**整条链**串起来跑 —— 真 `mountShell`、真六个动作、
- * 真画线同步,只有 Vela 的端口是替身(`../chart/fake-vela.ts`)。于是「拖动 200 次
- * 只写一次盘」「apply_script 失败时文档一个字节不动」「卸载前先 flush」这些跨模块
- * 的性质才有地方断言。
+ * 文案、动作注册、降级),这里把**整条链**串起来跑 —— 真 `mountShell`、真的客户端
+ * 动作(只剩截图)、真画线同步,只有 Vela 的端口是替身(`../chart/fake-vela.ts`)。
+ * 于是「拖动 200 次只写一次盘」「卸载前先 flush」这些跨模块的性质才有地方断言。
  *
  * @module tests/client/scenarios/first-paint
  */
@@ -28,7 +27,6 @@ import {
 } from '../../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts';
-import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
 import { fake, lastController } from '../chart/fake-vela.ts';
@@ -51,12 +49,6 @@ class SilentSocket implements WebSocketLike {
     /* 不关心 */
   }
 }
-
-/** 一根 bar。 */
-const BARS: EngineBar[] = [
-  { time: 1000, open: 1, high: 2, low: 1, close: 2 },
-  { time: 2000, open: 2, high: 3, low: 2, close: 3 },
-];
 
 /** 一份含画线与指标的文档(刷新恢复用)。 */
 const RESTORABLE: ChartDocument = {
@@ -170,16 +162,6 @@ function mountServer(options: {
   return state;
 }
 
-/** 注册一个 pine 引擎(跑脚本用)。 */
-function registerPine(shell: Shell, run: () => Promise<EngineOutput>): void {
-  shell.engines.register({
-    language: 'pine',
-    side: 'client',
-    capabilities: { incremental: false, visibleRange: false, inputs: false },
-    run,
-  });
-}
-
 /** 等到页面把文档读完、控制器挂上、恢复铺完。 */
 async function settle(): Promise<void> {
   await flush(async () => {
@@ -256,43 +238,6 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
     expect(view.text()).toContain(DICT_ZH['chart.guide.unavailable']);
     expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
     expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
-    view.unmount();
-  });
-});
-
-describe('apply_script', () => {
-  it('成功:提交一次、studies 多一条、revision 变大', async () => {
-    fake.bars = BARS;
-    const server = mountServer();
-    registerPine(server.shell, async () => ({ plots: [{ title: 'EMA', values: [1, 2] }] }));
-    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
-    await settle();
-
-    const before = server.revision;
-    const result = await server.shell.actions.get('chart.apply_script')?.run({
-      source: 'plot(ta.ema(close, 20))',
-    }) as { revision: number };
-
-    expect(server.commits).toHaveLength(1);
-    expect(server.commits[0]?.patch['studies']).toHaveLength(1);
-    expect(result.revision).toBe(before + 1);
-    expect(server.document.studies).toHaveLength(1);
-    view.unmount();
-  });
-
-  it('失败(引擎抛错):文档一个字节不动', async () => {
-    fake.bars = BARS;
-    const server = mountServer();
-    registerPine(server.shell, async () => { throw new Error('第 3 行:未声明变量'); });
-    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
-    await settle();
-
-    const error = await server.shell.actions.get('chart.apply_script')
-      ?.run({ source: 'bad()' })
-      .catch((one: unknown) => one);
-    expect((error as { code: string }).code).toBe('script-error');
-    expect(server.commits).toHaveLength(0);
-    expect(server.document.studies).toHaveLength(0);
     view.unmount();
   });
 });
@@ -855,17 +800,20 @@ describe('顶栏换市场要落盘', () => {
     await microtasks();
   });
 
-  it('动作已经提交过市场 → 工具栏事件不再重复提交(读到的文档已是新值)', async () => {
+  it('文档已被别处提交过市场 → 工具栏事件不再重复提交(读到的文档已是新值)', async () => {
     const server = mountServer();
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     /*
-     * 动作是"先提交再动画布"的:文档已经是新值,而页面的 `documentState` 还是旧值
-     * (动作不经过 `onMarketChange`)。所以工具栏补发的这条事件必须**读到**文档后
-     * 放弃提交,而不是凭空多一个版本。
+     * 宿主侧动作(或另一个窗口)是"先提交、再展示"的:文档已经是新值,而页面的
+     * `documentState` 还是旧值(外部写入不经过 `onMarketChange`)。所以工具栏补发的
+     * 这条事件必须**读到**文档后放弃提交,而不是凭空多一个版本。
      */
-    await server.shell.actions.get('chart.set_symbol')?.run({ symbol: 'COINBASE:BTC-USD' });
+    const documents = server.shell.documentsFor('btc-1h');
+    const read = await documents.read();
+    const committed = await documents.commit({ symbol: 'COINBASE:BTC-USD' }, read.revision);
+    expect(committed.ok).toBe(true);
     expect(server.commits).toHaveLength(1);
 
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', '60'); });

@@ -19,19 +19,15 @@ describe('prefsOf', () => {
   test('认全 PREF_FIELDS 里的每一个字段(与 host schema 的运行时耦合)', () => {
     // 这条断言是「两边字段名一致」的客户端一侧。改名漏改一边时,这里或
     // tests/host/config.spec.ts 会红 —— 而不是线上表现成「点了没反应」。
-    const recognisable = {
-      showArtifacts: 'hide',
-      showPitfalls: 'hide',
-      density: 'compact',
-    } as const;
+    const recognisable = { panelSwitch: 'ask' } as const;
     expect(Object.keys(recognisable).sort()).toEqual([...PREF_FIELDS].sort());
     expect(prefsOf(recognisable)).toEqual(recognisable);
   });
 
   test('只认识合法取值', () => {
-    expect(prefsOf({ showArtifacts: 'show', showPitfalls: 'hide', density: 'compact' }))
-      .toEqual({ showArtifacts: 'show', showPitfalls: 'hide', density: 'compact' });
-    expect(prefsOf({ showArtifacts: 'yes', showPitfalls: 1, density: 'roomy' })).toEqual({});
+    expect(prefsOf({ panelSwitch: 'ask' })).toEqual({ panelSwitch: 'ask' });
+    expect(prefsOf({ panelSwitch: 'switch' })).toEqual({ panelSwitch: 'switch' });
+    expect(prefsOf({ panelSwitch: 'maybe' })).toEqual({});
   });
 
   test('非对象一律返回空(畸形分段不该抛错)', () => {
@@ -41,7 +37,7 @@ describe('prefsOf', () => {
   });
 
   test('未知字段被丢掉,已知字段留下', () => {
-    expect(prefsOf({ density: 'compact', somethingElse: 'x' })).toEqual({ density: 'compact' });
+    expect(prefsOf({ panelSwitch: 'ask', somethingElse: 'x' })).toEqual({ panelSwitch: 'ask' });
   });
 });
 
@@ -51,15 +47,17 @@ describe('createInvestSettings', () => {
     expect(store.getSnapshot()).toEqual({ ...DEFAULT_PREFS, status: 'loading', writable: false });
   });
 
+  test('默认是 switch:不打断 agent 的链路,代价是窗口会自己跳', () => {
+    expect(DEFAULT_PREFS.panelSwitch).toBe('switch');
+  });
+
   test('attach 后同步宿主分段', () => {
     const store = createInvestSettings();
     const scope = new TestScope();
-    scope.accept({ showArtifacts: 'hide', showPitfalls: 'show', density: 'compact' });
+    scope.accept({ panelSwitch: 'ask' });
     store.attach(scope);
     expect(store.getSnapshot()).toEqual({
-      showArtifacts: 'hide',
-      showPitfalls: 'show',
-      density: 'compact',
+      panelSwitch: 'ask',
       status: 'ready',
       writable: true,
     });
@@ -69,8 +67,8 @@ describe('createInvestSettings', () => {
     const store = createInvestSettings();
     const scope = new TestScope();
     store.attach(scope);
-    scope.accept({ density: 'compact' });
-    expect(store.getSnapshot().density).toBe('compact');
+    scope.accept({ panelSwitch: 'ask' });
+    expect(store.getSnapshot().panelSwitch).toBe('ask');
   });
 
   test('writable 跟着宿主走(只读连接上开关应禁用)', () => {
@@ -101,11 +99,10 @@ describe('createInvestSettings', () => {
     const store = createInvestSettings();
     const scope = new TestScope();
     store.attach(scope);
-    scope.accept({ density: 'compact' });
-    scope.accept({ density: 'nonsense', showArtifacts: 'bogus' });
-    // 上一次的 density 被保留(不是退回默认),因为「读不懂」不等于「要重置」。
-    expect(store.getSnapshot().density).toBe('compact');
-    expect(store.getSnapshot().showArtifacts).toBe(DEFAULT_PREFS.showArtifacts);
+    scope.accept({ panelSwitch: 'ask' });
+    scope.accept({ panelSwitch: 'nonsense' });
+    // 上一次的取值被保留(不是退回默认),因为「读不懂」不等于「要重置」。
+    expect(store.getSnapshot().panelSwitch).toBe('ask');
   });
 
   test('宿主快照本身抛错时不抛出,保留当前状态', () => {
@@ -129,9 +126,9 @@ describe('createInvestSettings', () => {
     store.attach(scope);
     let notifications = 0;
     store.subscribe(() => { notifications += 1; });
-    scope.accept({ density: 'compact' });
+    scope.accept({ panelSwitch: 'ask' });
     const after = notifications;
-    scope.accept({ density: 'compact' });
+    scope.accept({ panelSwitch: 'ask' });
     expect(notifications).toBe(after);
   });
 });
@@ -142,31 +139,31 @@ describe('set(乐观回显与回滚)', () => {
     const scope = new TestScope();
     scope.accept({});
     store.attach(scope);
-    store.set('density', 'compact');
+    store.set('panelSwitch', 'ask');
     // 回显是同步的:界面不该等到一次网络往返才动。
-    expect(store.getSnapshot().density).toBe('compact');
-    expect(scope.writes).toEqual([{ field: 'density', value: 'compact' }]);
+    expect(store.getSnapshot().panelSwitch).toBe('ask');
+    expect(scope.writes).toEqual([{ field: 'panelSwitch', value: 'ask' }]);
     await settle();
-    expect(store.getSnapshot().density).toBe('compact');
+    expect(store.getSnapshot().panelSwitch).toBe('ask');
   });
 
   test('写入被拒时回滚到宿主真值', async () => {
     const store = createInvestSettings();
     const scope = new TestScope();
-    scope.accept({ density: 'comfortable' });
+    scope.accept({ panelSwitch: 'switch' });
     store.attach(scope);
     scope.failWrites = true;
-    store.set('density', 'compact');
-    expect(store.getSnapshot().density).toBe('compact');
+    store.set('panelSwitch', 'ask');
+    expect(store.getSnapshot().panelSwitch).toBe('ask');
     await settle();
     // 传输失败不留一个只存在于屏幕上的假状态。
-    expect(store.getSnapshot().density).toBe('comfortable');
+    expect(store.getSnapshot().panelSwitch).toBe('switch');
   });
 
   test('没有绑定宿主时只做本地回显,不抛错', () => {
     const store = createInvestSettings();
-    expect(() => store.set('density', 'compact')).not.toThrow();
-    expect(store.getSnapshot().density).toBe('compact');
+    expect(() => store.set('panelSwitch', 'ask')).not.toThrow();
+    expect(store.getSnapshot().panelSwitch).toBe('ask');
   });
 
   test('解绑之后到达的写入不再落进已死的表单', async () => {
@@ -175,7 +172,7 @@ describe('set(乐观回显与回滚)', () => {
     store.attach(scope);
     const detach = store.attach(scope);
     detach();
-    store.set('density', 'compact');
+    store.set('panelSwitch', 'ask');
     await settle();
     expect(scope.writes).toEqual([]);
   });
@@ -185,11 +182,11 @@ describe('set(乐观回显与回滚)', () => {
     const scope = new TestScope();
     scope.accept({});
     store.attach(scope);
-    store.set('density', 'roomy');
-    expect(store.getSnapshot().density).toBe(DEFAULT_PREFS.density);
+    store.set('panelSwitch', 'maybe');
+    expect(store.getSnapshot().panelSwitch).toBe(DEFAULT_PREFS.panelSwitch);
     await settle();
     // 仍然会尝试写(由 Host 校验并拒绝),但本地状态没被污染。
-    expect(scope.writes).toEqual([{ field: 'density', value: 'roomy' }]);
-    expect(store.getSnapshot().density).toBe(DEFAULT_PREFS.density);
+    expect(scope.writes).toEqual([{ field: 'panelSwitch', value: 'maybe' }]);
+    expect(store.getSnapshot().panelSwitch).toBe(DEFAULT_PREFS.panelSwitch);
   });
 });

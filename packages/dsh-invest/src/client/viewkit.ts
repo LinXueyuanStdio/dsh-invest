@@ -17,7 +17,7 @@ import type { LocaleFace } from './types.ts';
  * 绑一个命名空间的翻译函数,并**兜住未命中的 key**。
  *
  * harness 的翻译在字典未注册或 key 不存在时**原样返回 key**。那是它文档化的
- * 「未命中」信号,但对界面来说「显示 `settings.showArtifacts`」是不可接受的观感 ——
+ * 「未命中」信号,但对界面来说「显示 `settings.panelSwitch`」是不可接受的观感 ——
  * 而这只会在别人抢注了同一个命名空间、或本插件漏了一条翻译时发生,正是最难在
  * 开发机上复现的两类情形。
  *
