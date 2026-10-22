@@ -238,7 +238,8 @@ node_modules/
 /.claude
 # 项目级 agent 技能(现在装的是 superpowers 的 skills)。DSH 读 `<项目>/.agents/skills`,
 # Codex / Gemini / Copilot 认同一个目录 —— 这部分是**装到本机的东西**,与 `/.claude`
-# 同样不进版本库;来源与版本记在 `.agents/.superpowers.json` 里,更新时整份覆盖即可。
+# 同样不进版本库;superpowers 那套的来源与版本记在 `.agents/.superpowers.json`,
+# 从 `references/deepseek-harness` 软链过来的插件开发 skill 记在 `.agents/.dsh-skills.json`。
 /.agents/
 # 注:这里曾经忽略 `/docs`。架构文档从 M0 起是**交付物**而非本地笔记 ——
 # 一份进不了版本库的设计文档等于不存在,所以这一行被删掉了。
@@ -248,3 +249,5 @@ node_modules/
 /.tmp/
 # E2E Playwright 截图/HTML 报告:派生证据,CI 以 artifact 上传。
 /artifacts/
+.dsh-invest/
+.tmp/
