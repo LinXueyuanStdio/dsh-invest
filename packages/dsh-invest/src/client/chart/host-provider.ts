@@ -1,10 +1,25 @@
 /**
- * 客户端 `DataProvider` 适配器:把宿主的 `/dsh-invest/data/:venue/bars` 接成
+ * 客户端 `DataProvider` 适配器:把宿主的 `/dsh-invest/data/:venue/*` 接成
  * Vela 的数据源。
  *
- * 它只做三件事:拼 URL、把 `{bars, asOf}` 映射成 Vela 的 `OHLCV[]`、把失败码
- * 折成一句可读的 reject。**不实现 `subscribe` / `listSymbols`**:第一版让 Vela
- * 轮询 `getBars`,而枚举符号需要一份宿主侧的标的目录(当前没有,也不该在这里编)。
+ * 它只做一件事:拼 URL、把宿主出的 JSON 映射成 Vela 的形状、把失败码折成一句可读
+ * 的 reject。数据源本身(代理、限速、缓存、上游目录)全部在宿主侧。
+ *
+ * 六个可选成员都在这里实现,取舍各不同:
+ *
+ *  - `subscribe`:走宿主的 WS 推送通道(`client/chart/market-stream.ts`)。**连不上时
+ *    自己回退轮询** `getBars({limit:2})` —— 宿主没有 `registerUpgrade`、WS 被中间层
+ *    拦掉时,图仍然会动,只是慢 3 秒;连上后自动停轮询。
+ *  - `listSymbols`:宿主的 `/data/:venue/symbols`。目录由宿主去交易所取(几 MB 的
+ *    `exchangeInfo` 之类)并缓存,浏览器只收精简列表;不可枚举的源只是不出行,
+ *    不影响手写 `VENUE:TICKER`。
+ *  - `getSymbolInfo`:宿主的 `/data/:venue/symbol`,字段来自**同一份**目录缓存
+ *    (最小价格变动在解析目录时就抓好了),不额外打上游。
+ *  - `getBarsProgressive`:按页从新到旧拉,每页 `onBatch` 一次 —— 冷标的先画出最新
+ *    一屏,再往里补历史。
+ *  - `getCalendar`:内置源全是 24×7,整段都算开市;接股票/期货源时这里换成交易所日历。
+ *  - `resolveSymbolIcon`:纯客户端的 Ledger CDN(与 Vela 内置 provider 同一家)。
+ *  - `configure`:空操作 —— 凭据/代理/限速都在宿主,客户端没有可配的东西。
  *
  * 对 `@luxalgo/vela` 的依赖是**纯类型**的(`import type`),所以这个文件既能被
  * 计划 04 的控制器 value-import,也能在 jsdom 测试里单独跑,而不会把图表库拉进
@@ -17,8 +32,16 @@
  * @module dsh-invest/client/chart/host-provider
  */
 
-import type { BarRange, DataProvider, OHLCV, ProviderInfo } from '@luxalgo/vela';
+import type {
+  BarRange,
+  DataProvider,
+  OHLCV,
+  ProviderInfo,
+  SymbolDescriptor,
+  SymbolInfo,
+} from '@luxalgo/vela';
 import { withSessionHeader } from '../session.ts';
+import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -43,12 +66,36 @@ export interface HostProvider extends DataProvider {
   info(): ProviderInfo;
   /** 最近一次**成功**响应的 `asOf`;还没成功过时 `undefined`。 */
   lastAsOf(): number | undefined;
+  /**
+   * 标的列表恒在(基类里是可选的)。
+   *
+   * 写成必需不是在撒谎:适配器**总是实现**它,某个 venue 到底有没有目录由宿主回答
+   * (不可枚举的源会 reject,于是 Vela 只把那个源的索引留空,手写 `VENUE:TICKER`
+   * 仍然可用)。
+   */
+  listSymbols(): Promise<SymbolDescriptor[]>;
 }
 
 /** 路由前缀(与 host 半同一个;该文件不 import host 代码)。 */
 const ROUTE_PREFIX = '/dsh-invest';
 /** 没给 `limit` 时的默认根数;与服务端的默认值一致。 */
 const DEFAULT_LIMIT = 300;
+/**
+ * 宿主路由的**传输层**上限(host/feed 的 `MAX_LIMIT`)。这里重写一份而不是 import:
+ * 客户端半不 import 宿主代码(见文件头),而这个数一旦漂移,表现是深处的历史整段
+ * 拉不出来 —— 所以两处都写死并由用例盯着。
+ *
+ * 必须夹:Vela 的向后补历史按 `CHUNK_BARS + 1`(= 10001)根一块请求,原样发出去会被
+ * 路由按 `bad-args` 拒掉(400),用户看到的就是「往左拖什么都不来」。夹到上限之后
+ * 每次拿到的是**紧邻 `to` 之前**的那一页,历史照样一块一块往回长。
+ */
+const MAX_TRANSPORT_LIMIT = 5000;
+/** `getBarsProgressive` 一页的根数:多数源的单页上限就在这个量级(宿主会再夹)。 */
+const PROGRESSIVE_PAGE_BARS = 1_000;
+/** 推送连不上时的轮询间隔;与 Vela 自己对无 `subscribe` 的 provider 用的节奏一致。 */
+const FALLBACK_POLL_MS = 3_000;
+/** 加密资产的图标 CDN(与 Vela 内置 provider 同一家;CORS 干净,不会污染导出画布)。 */
+const CRYPTO_ICON_BASE = 'https://crypto-icons.ledger.com';
 
 /** 各内置 venue 的规范周期。宿主侧是唯一真源,这里只声明「可被 Vela 展示」的那一份。 */
 const SUPPORTED_TIMEFRAMES: Record<string, readonly string[]> = {
@@ -110,6 +157,114 @@ function barOf(value: unknown, index: number): OHLCV {
   return bar;
 }
 
+/**
+ * 把宿主的一个标的映射成 Vela 的 `SymbolDescriptor`。
+ *
+ * `prefix` 刻意不填:对加密交易所来说 provider 名就是身份,Vela 会用它拼
+ * `PREFIX:TICKER`(宿主适配器因此写作 `BINANCE.HOST:BTCUSDT`)。填一个假的
+ * listing prefix 会让同一条序列出现两种写法。
+ * @param value - 宿主响应里的一条。
+ * @param index - 第几条(报错用)。
+ * @returns Vela 的标的描述。
+ */
+function symbolOf(value: unknown, index: number): SymbolDescriptor {
+  const row = asRecord(value);
+  if (row === null) {
+    throw new Error(`宿主标的列表形状不符:第 ${index} 项不是对象。`);
+  }
+  const ticker = row['ticker'];
+  if (typeof ticker !== 'string' || ticker.trim() === '') {
+    throw new Error(`宿主标的列表形状不符:第 ${index} 项缺 ticker。`);
+  }
+  const descriptor: SymbolDescriptor = { ticker };
+  const description = row['description'];
+  if (typeof description === 'string' && description !== '') descriptor.description = description;
+  const type = row['type'];
+  if (typeof type === 'string' && type !== '') descriptor.type = type;
+  return descriptor;
+}
+
+/** provider 的注册名(workspace 用 `<venue>.host` 注册,标的的前缀也用它)。 */
+export function providerNameOf(venueId: string): string {
+  return `${venueId}.host`;
+}
+
+/**
+ * 从描述/ticker 推基础资产。
+ *
+ * 与 Vela 内置 provider 的 `baseOf` 同一条规则:先看描述的第一段(去掉 `Perpetual`),
+ * 否则从 ticker 剥掉计价后缀。图标 CDN 与 `syminfo.basecurrency` 都读它。
+ * @param symbol - 一个标的描述。
+ * @returns 基础资产;推不出来时退回整个 ticker。
+ */
+export function baseAssetOf(symbol: Pick<SymbolDescriptor, 'ticker' | 'description'>): string {
+  const fromDescription = symbol.description?.split('/')[0]?.trim();
+  if (fromDescription !== undefined && fromDescription !== '') {
+    return fromDescription.replace(/\s+Perpetual$/i, '');
+  }
+  return symbol.ticker.replace(/[-_/]?(USDT|USDC|USD1|USDS|BUSD|USD|EUR|PERP)$/i, '') || symbol.ticker;
+}
+
+/** 从描述推计价资产(第二段);没有时空串。 */
+function quoteAssetOf(symbol: Pick<SymbolDescriptor, 'description'>): string {
+  const parts = symbol.description?.split('/') ?? [];
+  return (parts[1] ?? '').trim().replace(/\s+Perpetual$/i, '');
+}
+
+/**
+ * 把宿主的一条标的元数据映射成 Vela 的 `SymbolInfo`。
+ *
+ * 只填**知道**的键:引擎对缺席的键自己兜底,而填一个猜出来的价格精度会让价格轴
+ * 显示成错的位数(低价币尤其明显)。
+ * @param venueId - venue id(拼 `PREFIX:TICKER`)。
+ * @param ticker - 调用方给的 ticker。
+ * @param value - 宿主 `/symbol` 的响应体。
+ * @returns `syminfo.*` 的形状。
+ */
+function symbolInfoOf(venueId: string, ticker: string, value: unknown): SymbolInfo {
+  const row = asRecord(value);
+  if (row === null) throw new Error('宿主标的元数据形状不符:不是对象。');
+  const found = row['ticker'];
+  if (typeof found !== 'string' || found.trim() === '') {
+    throw new Error('宿主标的元数据形状不符:缺 ticker。');
+  }
+  // 标的的写法以**调用方给的**为准(与 Vela 自己的 provider 一致);宿主那条只用来
+  // 校验存在性与取描述。
+  const descriptor: SymbolDescriptor = { ticker };
+  const description = row['description'];
+  if (typeof description === 'string' && description !== '') descriptor.description = description;
+  const type = row['type'];
+  if (typeof type === 'string' && type !== '') descriptor.type = type;
+  const mintick = row['mintick'];
+
+  const prefix = providerNameOf(venueId);
+  const info: SymbolInfo = {
+    ticker,
+    // 与图表标题/持久化写法同一份:provider 名即前缀(不是交易所自己的品牌)。
+    tickerid: `${prefix}:${ticker}`,
+    prefix,
+    timezone: 'Etc/UTC',
+    session: '24x7',
+    basecurrency: baseAssetOf(descriptor),
+  };
+  if (descriptor.description !== undefined) info['description'] = descriptor.description;
+  if (descriptor.type !== undefined) info['type'] = descriptor.type;
+  const quote = quoteAssetOf(descriptor);
+  if (quote !== '') info['currency'] = quote;
+  if (typeof mintick === 'number' && Number.isFinite(mintick) && mintick > 0) {
+    info['mintick'] = mintick;
+    info['pricescale'] = Math.round(1 / mintick);
+  }
+  return info;
+}
+
+/** 把若干页 K 线合成一份升序、按 time 去重的数组(后到的页覆盖同 time 的旧值)。 */
+function mergePages(pages: readonly (readonly OHLCV[])[]): OHLCV[] {
+  const byTime = new Map<number, OHLCV>();
+  for (const page of pages) for (const bar of page) byTime.set(bar.time, bar);
+  return [...byTime.values()].sort((left, right) => left.time - right.time);
+}
+
 /** 读响应体;不是 JSON 对象时 null(由调用方按状态码决定怎么说)。 */
 async function bodyOf(response: FetchResponseLike): Promise<Record<string, unknown> | null> {
   try {
@@ -128,47 +283,213 @@ function errorText(body: Record<string, unknown> | null, status: number): string
 
 /**
  * 造一个指向宿主行情路由的 provider。
- * @param venueId - venue id(`binance` / `coinbase` / `hyperliquid`)。
+ * @param venueId - venue id(`binance` / `coinbase` / `hyperliquid`,以及派生/自定义源)。
  * @param fetchImpl - 注入的 fetch;缺省用全局 `fetch`。
+ * @param options - 注入的推送连接(测试用);缺省用页面级单例。
  * @returns 可注册进 Vela 的 provider。
  */
-export function createHostProvider(venueId: string, fetchImpl?: FetchLike): HostProvider {
+export function createHostProvider(
+  venueId: string,
+  fetchImpl?: FetchLike,
+  options: { readonly stream?: MarketStream } = {},
+): HostProvider {
   const doFetch: FetchLike = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+  const stream = options.stream;
   let last: number | undefined;
+  /*
+   * 标的列表在**这个适配器实例**上记一辈子(与 Vela 自己的 provider 一致:它们也
+   * 只取一次)。provider 是模块级单例,所以切 tab 重建 workspace 时不会再为同一份
+   * 目录打一轮请求;失败不记,下次还会重试。
+   *
+   * 代价:同一次页面会话里交易所新上架的标的要刷新后才出现 —— 宿主侧还有一小时的
+   * 缓存,两次刷新之间本来也不会变。
+   */
+  let symbols: SymbolDescriptor[] | undefined;
+  let symbolsInFlight: Promise<SymbolDescriptor[]> | undefined;
 
-  return {
-    async getBars(ticker, timeframe, range: BarRange): Promise<OHLCV[]> {
-      const params = new URLSearchParams({ ticker, timeframe });
-      // 只带真的给了的窗口参数:宿主会据此判定「同一个 key 的哪个窗口」。
-      if (range.from !== undefined) params.set('from', String(range.from));
-      if (range.to !== undefined) params.set('to', String(range.to));
-      params.set('limit', String(range.limit ?? DEFAULT_LIMIT));
-      const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${params.toString()}`;
+  /**
+   * 读一段 K 线。
+   *
+   * 写成局部函数而不是对象方法:`getBarsProgressive` 与 `subscribe` 的回退轮询都要
+   * 用它,而对象方法里的 `this` 一被解构调用就会丢。
+   */
+  const getBars = async (ticker: string, timeframe: string, range: BarRange): Promise<OHLCV[]> => {
+    const params = new URLSearchParams({ ticker, timeframe });
+    // 只带真的给了的窗口参数:宿主会据此判定「同一个 key 的哪个窗口」。
+    if (range.from !== undefined) params.set('from', String(range.from));
+    if (range.to !== undefined) params.set('to', String(range.to));
+    const requested = range.limit ?? DEFAULT_LIMIT;
+    params.set('limit', String(Math.min(MAX_TRANSPORT_LIMIT, Math.max(1, Math.floor(requested)))));
+    const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${params.toString()}`;
 
-      // provider 是模块级单例,会话 id 只能在这里(请求时)读;写成构造参数会让
-      // 页面切换会话后旧 id 一直用下去。
+    // provider 是模块级单例,会话 id 只能在这里(请求时)读;写成构造参数会让
+    // 页面切换会话后旧 id 一直用下去。
+    const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
+    const body = await bodyOf(response);
+    if (!response.ok) {
+      throw new Error(errorText(body, response.status));
+    }
+    if (body === null) {
+      throw new Error('宿主行情响应不是 JSON 对象。');
+    }
+    const bars = body['bars'];
+    if (!Array.isArray(bars)) {
+      throw new Error('宿主行情响应形状不符:缺 bars 数组。');
+    }
+    const asOf = body['asOf'];
+    if (typeof asOf !== 'number' || !Number.isFinite(asOf)) {
+      throw new Error('宿主行情响应形状不符:asOf 不是有限数。');
+    }
+    // 先映射再记录 asOf:一根坏 bar 会让整次读取失败,失败的响应不该推进
+    // 「宿主缓存 · asOf」—— 否则状态行会把一次坏响应说成新鲜数据。
+    const mapped = bars.map((bar, index) => barOf(bar, index));
+    last = asOf;
+    return mapped;
+  };
+
+  const listSymbols = async (): Promise<SymbolDescriptor[]> => {
+    if (symbols !== undefined) return symbols;
+    if (symbolsInFlight !== undefined) return symbolsInFlight;
+    const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbols`;
+    const flight = (async (): Promise<SymbolDescriptor[]> => {
       const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
       const body = await bodyOf(response);
       if (!response.ok) {
         throw new Error(errorText(body, response.status));
       }
       if (body === null) {
-        throw new Error('宿主行情响应不是 JSON 对象。');
+        throw new Error('宿主标的列表不是 JSON 对象。');
       }
-      const bars = body['bars'];
-      if (!Array.isArray(bars)) {
-        throw new Error('宿主行情响应形状不符:缺 bars 数组。');
+      const rows = body['symbols'];
+      if (!Array.isArray(rows)) {
+        throw new Error('宿主标的列表形状不符:缺 symbols 数组。');
       }
-      const asOf = body['asOf'];
-      if (typeof asOf !== 'number' || !Number.isFinite(asOf)) {
-        throw new Error('宿主行情响应形状不符:asOf 不是有限数。');
-      }
-      // 先映射再记录 asOf:一根坏 bar 会让整次读取失败,失败的响应不该推进
-      // 「宿主缓存 · asOf」—— 否则状态行会把一次坏响应说成新鲜数据。
-      const mapped = bars.map((bar, index) => barOf(bar, index));
-      last = asOf;
+      const mapped = rows.map((row, index) => symbolOf(row, index));
+      symbols = mapped;
       return mapped;
+    })();
+    symbolsInFlight = flight;
+    try {
+      return await flight;
+    } finally {
+      // 只清在飞的那一枪:成功时 `symbols` 已经填上,失败时下一次还能重试。
+      if (symbolsInFlight === flight) symbolsInFlight = undefined;
+    }
+  };
+
+  return {
+    getBars,
+
+    /**
+     * 逐页从新到旧拉,每页给一次**累计**快照。
+     *
+     * Vela 的契约要求每次 `onBatch` 都是"到目前为止的完整答案"(升序、不跳变),
+     * 所以这里自己按 time 去重合并,而不是把每页直接抛出去。`opts.signal` 一断就
+     * 用已确认的部分落定 —— 切走之后还继续拉会占满浏览器的同源连接池。
+     */
+    async getBarsProgressive(ticker, timeframe, range, onBatch, opts): Promise<OHLCV[]> {
+      const want = Math.max(1, Math.floor(range.limit ?? DEFAULT_LIMIT));
+      const pages: OHLCV[][] = [];
+      const painted = (): OHLCV[] => mergePages(pages);
+      let cursor = range.to;
+      while (painted().length < want) {
+        if (opts?.signal?.aborted === true) break;
+        const remaining = want - painted().length;
+        const page = await getBars(ticker, timeframe, {
+          ...(cursor === undefined ? {} : { to: cursor }),
+          limit: Math.min(PROGRESSIVE_PAGE_BARS, remaining),
+        });
+        if (page.length === 0) break;
+        pages.push(page);
+        onBatch(painted());
+        const oldest = page[0]!.time;
+        // 已经越过请求的下界,或者这一页没有更老(上游不再往回给):停。
+        if (range.from !== undefined && oldest <= range.from) break;
+        if (cursor !== undefined && oldest >= cursor) break;
+        cursor = oldest - 1;
+      }
+      return painted();
     },
+
+    listSymbols,
+
+    async getSymbolInfo(ticker: string): Promise<SymbolInfo | undefined> {
+      const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbol?ticker=${encodeURIComponent(ticker)}`;
+      const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
+      if (response.status === 404) return undefined; // 源不认识它:让引擎自己兜底
+      const body = await bodyOf(response);
+      if (!response.ok) throw new Error(errorText(body, response.status));
+      return symbolInfoOf(venueId, ticker, body);
+    },
+
+    resolveSymbolIcon(symbol: SymbolDescriptor): string | undefined {
+      const base = baseAssetOf(symbol).trim();
+      if (base === '') return undefined;
+      return `${CRYPTO_ICON_BASE}/${encodeURIComponent(base.toUpperCase())}.png`;
+    },
+
+    /**
+     * 实时推送:宿主 WS 优先,连不上就自己轮询。
+     *
+     * 回退是**状态**而不是一次性判断 —— 宿主没有 `registerUpgrade`、WS 被拦、断线
+     * 重连期间都会走轮询;连上的那一刻停掉。两条路给的都是同一根形成中的 K 线,
+     * Vela 的 `applyBar` 对相同时间戳是幂等的,所以短暂重叠不会画出花来。
+     */
+    subscribe(ticker, timeframe, onBar) {
+      const live = stream ?? sharedMarketStream();
+      let pollTimer: ReturnType<typeof setInterval> | undefined;
+      let stopped = false;
+      const poll = async (): Promise<void> => {
+        if (stopped) return;
+        try {
+          const bars = await getBars(ticker, timeframe, { limit: 2 });
+          if (stopped) return;
+          for (const bar of bars) onBar(bar);
+        } catch {
+          // 轮询失败保持沉默:下一拍再试(与 Vela 自己的 poll 一致)。
+        }
+      };
+      const startPolling = (): void => {
+        if (stopped || pollTimer !== undefined) return;
+        void poll();
+        pollTimer = setInterval(() => { void poll(); }, FALLBACK_POLL_MS);
+      };
+      const stopPolling = (): void => {
+        if (pollTimer === undefined) return;
+        clearInterval(pollTimer);
+        pollTimer = undefined;
+      };
+      // 连接状态会立刻回调一次:初始就是断开的话,轮询从这里开始。
+      const offStatus = live.onStatus((connected) => {
+        if (connected) stopPolling();
+        else startPolling();
+      });
+      const off = live.subscribe({ venue: venueId, ticker, timeframe }, (bar) => {
+        if (!stopped) onBar(bar);
+      }, () => {
+        // 宿主明确拒绝这条订阅(源不可用):先回退轮询,等下次重连再试推送。
+        startPolling();
+      });
+      return () => {
+        stopped = true;
+        off();
+        offStatus();
+        stopPolling();
+      };
+    },
+
+    /**
+     * 开市窗口。
+     *
+     * 内置源全是加密的 24×7:整段区间都是连续开市,连节假日都没有。接股票/期货源时
+     * 这里要换成交易所日历(否则时段阴影与"休市"标记会画错)。
+     */
+    async getCalendar(_ticker, range) {
+      return range.to > range.from ? [[range.from, range.to] as const] : [];
+    },
+
+    /** 凭据/代理/限速都在宿主侧:客户端没有可配的东西。 */
+    configure(_config: unknown): void {},
 
     info() {
       /*
@@ -185,7 +506,9 @@ export function createHostProvider(venueId: string, fetchImpl?: FetchLike): Host
           ?? (derived === undefined ? undefined : SUPPORTED_TIMEFRAMES[derived])
           ?? HOST_TIMEFRAMES.get(venueId)
           ?? [],
-        capabilities: { enumerate: false, stream: false, symbolInfo: false },
+        // 每一项都报"实现了这个方法":某个 venue 到底能不能枚举/取元数据由宿主回答
+        // (取不到时 Vela 只把那个源的索引/元数据留空,手写 `VENUE:TICKER` 仍然可用)。
+        capabilities: { enumerate: true, stream: true, symbolInfo: true },
       };
     },
 

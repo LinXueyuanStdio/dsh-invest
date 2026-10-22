@@ -1,0 +1,243 @@
+/**
+ * 浏览器侧的行情推送连接(一条 WS,多路复用)。
+ *
+ * 为什么不是每条订阅一个 WebSocket:HTTP/1.1 下同一 origin 的并发连接是有上限的,
+ * 一张 4 格布局就是 4 条订阅;多标签页更糟。所以这里**一个页面一条连接**,订阅
+ * 在帧里用 `id` 区分。
+ *
+ * 三条约束:
+ *  1. **连不上要能被上层看见**。宿主没有 `registerUpgrade`、WS 被中间层拦掉、
+ *     页面还没拿到会话 —— 这些都不是"永远等下去"的理由:provider 收到
+ *     `connected === false` 就回退自己的轮询,连上后再停。
+ *  2. **重连必须重订阅**。宿主侧的订阅是连接级的,断线即拆;重连后要按当前订阅集
+ *     重发一遍,否则图会安静地停在断线那一刻。
+ *  3. **会话在连接时读**,不在这里缓存:`hello` 帧里的会话 id 是宿主解析工作区的
+ *     唯一线索,而它可能在首次订阅之后才到(`session.ts` 的模块持有者)。
+ *
+ * @module dsh-invest/client/chart/market-stream
+ */
+
+import { parseMarketHostFrame, MARKET_STREAM_PATH } from '../../shared/market-stream.ts';
+import type { OHLCV } from '@luxalgo/vela';
+import { getSessionId } from '../session.ts';
+
+/** 浏览器 `WebSocket` 的最小面(测试注入替身)。 */
+export interface MarketSocketLike {
+  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
+  send(data: string): void;
+  close(): void;
+}
+
+/** 一次订阅的查询。 */
+export interface MarketStreamQuery {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly timeframe: string;
+}
+
+/** 客户端推送面。 */
+export interface MarketStream {
+  /**
+   * 订阅一条 `(venue, ticker, timeframe)`;返回退订。
+   * @param query - 标的与周期。
+   * @param onBar - 每根形成中/刚收盘的 K 线(北京时间与宿主一致,epoch ms)。
+   * @param onError - 宿主明确拒绝这条订阅时(源不可用/参数不合法)调用一次。
+   */
+  subscribe(
+    query: MarketStreamQuery,
+    onBar: (bar: OHLCV) => void,
+    onError?: (code: string, message: string) => void,
+  ): () => void;
+  /** 连接状态变化;立即回调一次当前值。 */
+  onStatus(callback: (connected: boolean) => void): () => void;
+  /** 此刻连接是否打开。 */
+  readonly connected: boolean;
+  /** 关连接并清所有定时器;之后不再重连。 */
+  dispose(): void;
+}
+
+/** 构造选项。 */
+export interface MarketStreamOptions {
+  /** 端点;**函数**形式是为了每次(重)连都读当时的会话 id。 */
+  readonly url: () => string;
+  /** 可注入的 socket 实现(测试用替身)。 */
+  readonly WebSocketImpl?: new (url: string) => MarketSocketLike;
+  /** 重连参数;缺省 500 ms → 30 s,±20% 抖动。 */
+  readonly reconnect?: { baseMs?: number; maxMs?: number; jitter?: number };
+}
+
+/** 一条内部订阅。 */
+interface Sub {
+  readonly query: MarketStreamQuery;
+  readonly onBar: (bar: OHLCV) => void;
+  readonly onError: ((code: string, message: string) => void) | undefined;
+}
+
+/** 订阅 id 的单调游标(同一页面内稳定)。 */
+let lastId = 0;
+
+/**
+ * 造一条浏览器推送连接。
+ * @param options - 端点、socket 实现与重连参数。
+ * @returns 推送面。
+ */
+export function createMarketStream(options: MarketStreamOptions): MarketStream {
+  const baseMs = options.reconnect?.baseMs ?? 500;
+  const maxMs = options.reconnect?.maxMs ?? 30_000;
+  const jitter = options.reconnect?.jitter ?? 0.2;
+  const Impl = options.WebSocketImpl
+    ?? (globalThis as { WebSocket?: new (url: string) => MarketSocketLike }).WebSocket;
+
+  const subs = new Map<string, Sub>();
+  const statusListeners = new Set<(connected: boolean) => void>();
+  let socket: MarketSocketLike | undefined;
+  let opened = false;
+  let disposed = false;
+  let attempts = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const notify = (): void => {
+    for (const listener of [...statusListeners]) listener(opened);
+  };
+
+  /** 重连退避:指数 + 抖动(与动作通道同一套,避免整页在同一秒重连)。 */
+  const scheduleReconnect = (): void => {
+    if (disposed || timer !== undefined || Impl === undefined) return;
+    const delay = Math.min(maxMs, baseMs * 2 ** attempts) * (1 + (Math.random() * 2 - 1) * jitter);
+    attempts += 1;
+    timer = setTimeout(() => {
+      timer = undefined;
+      connect();
+    }, delay);
+  };
+
+  /** 发一帧;连接没开就丢掉(重连后会重订)。 */
+  const sendFrame = (frame: unknown): void => {
+    if (!opened || socket === undefined) return;
+    try {
+      socket.send(JSON.stringify(frame));
+    } catch {
+      // 发送失败按断线处理:close 事件会把状态收口并触发重连。
+    }
+  };
+
+  /** 打开(或重开)连接。 */
+  const connect = (): void => {
+    if (disposed || socket !== undefined || Impl === undefined) return;
+    const url = options.url();
+    if (url === '') return;
+    let next: MarketSocketLike;
+    try {
+      next = new Impl(url);
+    } catch {
+      scheduleReconnect();
+      return;
+    }
+    socket = next;
+    next.addEventListener('open', () => {
+      if (disposed || socket !== next) return;
+      opened = true;
+      attempts = 0;
+      notify();
+      // 会话只在连接时给一次:宿主据此解析工作区(与动作通道的 ready 同一信任模型)。
+      const sessionId = getSessionId();
+      sendFrame(sessionId === undefined ? { topic: 'hello' } : { topic: 'hello', sessionId });
+      // 重连后按当前订阅集重发,否则断线期间订的那几条会永远安静。
+      for (const [id, sub] of subs) {
+        sendFrame({ topic: 'subscribe', id, ...sub.query });
+      }
+    });
+    next.addEventListener('message', (event) => {
+      if (disposed || socket !== next) return;
+      const frame = parseMarketHostFrame(event?.data);
+      if (frame === undefined) return;
+      const sub = subs.get(frame.id);
+      if (sub === undefined) return;
+      if (frame.topic === 'bar') {
+        const bar: OHLCV = { ...frame.bar };
+        sub.onBar(bar);
+        return;
+      }
+      if (frame.topic === 'error') {
+        sub.onError?.(frame.code, frame.message);
+      }
+    });
+    const drop = (): void => {
+      if (socket !== next) return;
+      socket = undefined;
+      opened = false;
+      notify();
+      scheduleReconnect();
+    };
+    next.addEventListener('close', drop);
+    next.addEventListener('error', drop);
+  };
+
+  /** 停止当前 socket(不触发重连)。 */
+  const closeSocket = (): void => {
+    const current = socket;
+    socket = undefined;
+    opened = false;
+    if (current === undefined) return;
+    try {
+      current.close();
+    } catch {
+      // 已经关掉的 socket 再关会抛;这里只关心它不再被使用。
+    }
+  };
+
+  return {
+    subscribe(query, onBar, onError) {
+      const id = `m${++lastId}`;
+      subs.set(id, { query, onBar, onError });
+      if (socket === undefined) connect();
+      else if (opened) sendFrame({ topic: 'subscribe', id, ...query });
+      return () => {
+        if (!subs.delete(id)) return;
+        sendFrame({ topic: 'unsubscribe', id });
+      };
+    },
+    onStatus(callback) {
+      statusListeners.add(callback);
+      callback(opened);
+      return () => { statusListeners.delete(callback); };
+    },
+    get connected() {
+      return opened;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      subs.clear();
+      statusListeners.clear();
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      closeSocket();
+    },
+  };
+}
+
+/** 默认端点:同源 `ws(s)://<host>/dsh-invest/market`;没有 `location` 时空串。 */
+export function marketStreamUrl(): string {
+  if (typeof location === 'undefined') return '';
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${scheme}//${location.host}${MARKET_STREAM_PATH}`;
+}
+
+/** 页面级单例(所有图表适配器共用一条连接)。 */
+let shared: MarketStream | undefined;
+
+/**
+ * 取页面级推送连接(懒建)。
+ * @returns 单例。
+ */
+export function sharedMarketStream(): MarketStream {
+  if (shared === undefined) shared = createMarketStream({ url: marketStreamUrl });
+  return shared;
+}
+
+/** 丢掉单例(测试用;生产不需要)。 */
+export function resetSharedMarketStream(): void {
+  shared?.dispose();
+  shared = undefined;
+}

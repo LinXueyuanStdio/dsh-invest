@@ -57,6 +57,34 @@ import { installVelaExtensions } from './extensions.ts';
 /** 单图模式的单元身份(`layout: false` 时第一个槽位就是 `c1`)。 */
 const CELL_ID = 'c1';
 
+/**
+ * 首屏深度(Vela 的 `bars`;不传时它的缺省是 500)。
+ *
+ * 一个请求最多拿到 venue 自己的单页上限(Binance 1000 / Coinbase 300),所以再大
+ * 也只是把同一个上限拆成多次请求;取 1000 与 Vela 设置面板里 `Bars to fetch` 的
+ * 缺省档一致,同时比 500 多给一屏历史。
+ */
+const INITIAL_BARS = 1_000;
+
+/**
+ * 距最老一根不到这么多根时,把深度翻倍再往左拉一段。
+ *
+ * Vela 0.8.4 **不会**因为用户平移就自己去取历史:深度是构造时定的,要更深只能再下发
+ * 一次 `setMarket({ bars })`。所以"往左翻"这件事必须由这一层接住。
+ */
+const DEEPEN_MARGIN_BARS = 30;
+
+/** 深度上限:与 Vela 设置面板里 `Bars to fetch` 的最大档一致。 */
+const MAX_DEPTH_BARS = 100_000;
+
+/**
+ * 一次加深的等待上限。
+ *
+ * `historyComplete()` 在失败/被取代时也会落定,这个超时只兜住它没落定的情况 ——
+ * 否则那条市场会被永久锁在"加深中",往左翻再也不触发。
+ */
+const DEEPEN_TIMEOUT_MS = 20_000;
+
 /** 画线没有颜色时的落笔色。与宿主主色接近,但不依赖主题令牌(画在 canvas 里)。 */
 const DEFAULT_DRAWING_COLOR = '#2962ff';
 
@@ -318,6 +346,95 @@ export function createVelaController(
   let destroyed = false;
   /** 已经交给 Vela 的 provider 键(小写,含 `.host` 后缀);避免重复注册。 */
   const registeredProviders = new Set<string>();
+  /** 正在加深深度的市场(`cell|symbol|timeframe`),防止连续拖动重复下发。 */
+  const deepening = new Set<string>();
+  /** 已经确认"再往左也没有了"的市场;不记住就会在创世点反复打空请求。 */
+  const exhausted = new Set<string>();
+
+  /**
+   * 某个单元已上屏的 bar。
+   *
+   * 读共享 bar 缓存而不是另取一份:缓存里就是图上正在画的那一份(文件头「bars 从
+   * 哪来」),所以"往左还有多远"与用户看到的完全一致。键必须用 `resolve()` 的结果,
+   * 理由同上。
+   * @param active - 当前单元。
+   * @returns bar 数组;解析不出标的或还没上屏时 undefined。
+   */
+  function cachedBarsOf(active: ChartCell): readonly { readonly time: number }[] | undefined {
+    const resolved = active.chart.data.resolve(active.symbol);
+    if (resolved === null) return undefined;
+    return sharedBarStore.get(seriesKey(resolved.provider, resolved.ticker, active.timeframe));
+  }
+
+  /** 一个市场的加深账本键:换标的/周期就是另一个市场,账本自然分开。 */
+  function depthKeyOf(active: ChartCell): string {
+    return `${active.id}|${active.symbol}|${active.timeframe}`;
+  }
+
+  /**
+   * 视图贴到最老一根时,把 Vela 的深度翻倍再拉一段(用户的"往左翻历史")。
+   *
+   * 只在**真的到边界**时触发,早了会在正常浏览时白白加深。`setMarket({bars})` 走
+   * Vela 的 depth-only 路径:不重载市场、不重跑指标、视图保持,它内部的
+   * `backfillHistory` 会把更老的数据按块 prepend 进来(每块最多一个 venue 单页)。
+   *
+   * 两次加深之间用 `deepening` 串起来:用户一次拖动会连发很多次 `viewport:changed`,
+   * 不串行会把同一个深度重复下发成好几条并行的 backfill 循环。
+   * @param active - 当前单元。
+   * @param from - 视图左边界(epoch ms)。
+   */
+  function maybeDeepen(active: ChartCell, from: number): void {
+    if (destroyed) return;
+    // 回放时画布上是被截断的历史:这时候的"左边界"与真实深度不是一回事。
+    if (workspace?.replay.state?.active === true) return;
+    const key = depthKeyOf(active);
+    if (deepening.has(key) || exhausted.has(key)) return;
+    const bars = cachedBarsOf(active);
+    if (bars === undefined || bars.length < 2) return;
+    const oldest = bars[0]!.time;
+    const newest = bars[bars.length - 1]!.time;
+    // 一根的宽度用整段的平均:有空档(周末/停牌)时会偏大,而判断"接近左边界"时
+    // 偏大是安全的那一侧(宁可早一点补,也不要在边界上卡住)。
+    const step = (newest - oldest) / (bars.length - 1);
+    if (!(step > 0)) return;
+    if (from > oldest + step * DEEPEN_MARGIN_BARS) return;
+    const current = active.chart.market.bars ?? INITIAL_BARS;
+    if (current >= MAX_DEPTH_BARS) return;
+    const next = Math.min(MAX_DEPTH_BARS, Math.max(current * 2, current + INITIAL_BARS));
+    deepening.add(key);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const guard = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, DEEPEN_TIMEOUT_MS);
+    });
+    const settle = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
+    const done = active.chart
+      .setMarket({ bars: next })
+      // 深度只加载到"第一屏"就落定,更老的还在背后补;`historyComplete()` 才是这一轮
+      // 加深真的结束。等它,才谈得上判断"往左还有没有"。
+      .then(() => active.chart.historyComplete());
+    void Promise.race([done, guard]).then(
+      () => {
+        settle();
+        deepening.delete(key);
+        // 这一步可能是 20 秒后的兜底定时器:图已经拆了就不再碰它。
+        if (destroyed) return;
+        const after = cachedBarsOf(active);
+        // 一根都没更老 = 已经到创世点(或这次加深没拿到数据)。记住它,别让用户每往
+        // 左拖一次就再打一串必然为空的请求。
+        if (after === undefined || after.length === 0 || (after[0]?.time ?? oldest) >= oldest) {
+          exhausted.add(key);
+        }
+      },
+      () => {
+        // 失败(超时/上游拒了)不弹错:图上仍是上一段完整历史,再拖一次就重试。
+        settle();
+        deepening.delete(key);
+      },
+    );
+  }
 
   /** 取当前单元;没挂载是调用点的错误,不是"空图"。 */
   function currentCell(): ChartCell {
@@ -495,6 +612,14 @@ export function createVelaController(
         symbol: options.symbol,
         timeframe: options.timeframe,
         theme: options.theme,
+        /*
+         * `live` 在 Vela 里**缺省是 false**:不传就不订阅尾巴,形成中的那根永远停在
+         * 首次加载的那一刻,指标也不会跟着 tick 重跑 —— 界面上就是"最新价是死的"。
+         * 宿主适配器没有 `subscribe`,于是这一路是 Vela 每 3 秒拉一次 `limit: 2`;
+         * 那条尾巴能真的变新,靠的是 host/feed 对"含形成中那根"的短 TTL。
+         */
+        live: true,
+        bars: INITIAL_BARS,
         providers: options.providers,
         engines: options.engines,
         ...(options.priceStyle === undefined ? {} : { priceStyle: options.priceStyle }),
@@ -530,6 +655,7 @@ export function createVelaController(
         unsubscribeActive = workspace.on('cell:active', ({ id }) => {
           cell = workspace?.cell(id) ?? cell;
           attachMarket();
+          attachViewport();
           attachStatus();
           emitStatus({ kind: 'loading' });
           reportActive();
@@ -554,7 +680,26 @@ export function createVelaController(
           report(symbol, timeframe);
         });
       }
+
+      /**
+       * 订阅 active cell 的视图变化:上报给页面,**并且**判断要不要往左补历史。
+       *
+       * 两件事共用一条订阅是刻意的:补历史只在"页面已经知道视图变了"的同一时刻有意义,
+       * 分成两条只会让两边对"当前左边界"各记一份。切 cell 时必须重挂 —— 旧订阅挂在
+       * 旧图表上,新单元的拖动它一个都收不到。
+       */
+      function attachViewport(): void {
+        unsubscribeViewport?.();
+        unsubscribeViewport = undefined;
+        if (cell === undefined) return;
+        const chart = cell.chart;
+        unsubscribeViewport = chart.on('viewport:changed', ({ from, to }) => {
+          options.onViewportChange?.(from, to);
+          if (cell !== undefined) maybeDeepen(cell, from);
+        });
+      }
       attachMarket();
+      attachViewport();
       if (statusListeners.size > 0) attachStatus();
       options.onActiveCellChange?.(cell.symbol, cell.timeframe);
       options.onWorkspaceChange?.(controller.workspaceInfo());
@@ -571,10 +716,6 @@ export function createVelaController(
       if (options.onPriceStyleChange !== undefined) {
         const report = options.onPriceStyleChange;
         unsubscribePriceStyle = cell.chart.on('priceStyle:change', ({ to }) => { report(to); });
-      }
-      if (options.onViewportChange !== undefined) {
-        const report = options.onViewportChange;
-        unsubscribeViewport = cell.chart.on('viewport:changed', ({ from, to }) => { report(from, to); });
       }
       if (options.onConfigChange !== undefined) {
         const report = options.onConfigChange;
