@@ -82,7 +82,7 @@ export function isBuiltInColumnId(id: string): boolean {
  * `view.columns`(显隐的唯一真源)。
  *
  * 资金费率同理,而且更彻底:它只存在于永续合约,现货/股票/A 股每一行都会是 `—`。
- * 想看的市场在列菜单里打开它(显式选择优先于自动裁列,见 grid.ts)。
+ * 想看的市场在列菜单里打开它(显隐只由这份视图决定,不按宽度自动裁)。
  */
 const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['chg', 'turnover', 'vr', 'funding']);
 
@@ -196,14 +196,6 @@ export interface ResolvedColumn {
   readonly width: number;
   readonly visible: boolean;
   readonly order: number;
-  /**
-   * 用户是否在 `view.columns` 里显式写过这一列。
-   *
-   * 宽度裁列(见 grid.ts)只自动隐藏**没有显式选择**的列:用户勾上的列即使在
-   * 窄表面也必须出现,横向滚动由表格视口承担。没有这一位的话,`fitColumnsToPriority`
-   * 会把显式勾上的成交额/换手/量比/涨跌额/分时永远裁掉,列菜单看起来是坏的。
-   */
-  readonly explicit: boolean;
 }
 
 /**
@@ -231,7 +223,6 @@ export function resolveColumns(
         width: clampWidth(entry?.width ?? contribution.width),
         visible: entry?.visible ?? visibleByDefault(contribution.id),
         order: entry?.order ?? 1000 + index,
-        explicit: entry !== undefined,
       };
     })
     .sort((a, b) => (a.order - b.order) || a.contribution.id.localeCompare(b.contribution.id));

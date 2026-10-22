@@ -504,21 +504,38 @@ export function GridTable(props: GridTableProps): ReactElement {
       }
       callbacksRef.current.onKeyDown?.(event, itemAt(rowsRef.current, index));
     };
-    const onScroll = (): void => {
+    /*
+     * Grid 的横向滚动在 tbody 上,表头靠 thead 的 `translateX(-scrollLeft)` 跟随。
+     * 平移之后 thead 里的 first-child 不再是滚动口里的 sticky —— 名称列的表头会
+     * 跟着滑走,而名称列的数据格还粘在左边。把同一个偏移写到变量上,让表头第一格
+     * 反向抵消,两边一起粘住。
+     *
+     * 监听挂在容器上并用捕获:滚动事件不冒泡,但捕获能收到;而直接挂在 tbody 上
+     * 会跟着 Grid 重建行/表体时换掉的节点失联(表现为变量一直是 0,表头不抵消)。
+     */
+    const syncStickyHeader = (event?: Event): void => {
+      const target = event?.target;
+      const body = target instanceof HTMLElement && target.tagName === 'TBODY'
+        ? target
+        : container.querySelector('tbody');
+      container.style.setProperty('--wl-sticky-x', `${body?.scrollLeft ?? 0}px`);
+    };
+    const onScroll = (event?: Event): void => {
+      syncStickyHeader(event);
       // 滚动会让新的行渲染进来:选中/排序指示器要跟着补上(下一帧合并成一次)。
       scheduleChrome();
       callbacksRef.current.onVisibleRange(
         visibleInstrumentIds(rowsRef.current, rangeOf(container)),
       );
     };
+    syncStickyHeader();
 
     container.addEventListener('click', onClick);
     // 捕获:见 onContext 的注释 —— tbody 上的同类监听器必须先被我们挡下。
     container.addEventListener('contextmenu', onContext, true);
     // 捕获:Grid 的 tbody 处理器会消费方向键,见 onKey 的注释。
     container.addEventListener('keydown', onKey, true);
-    const tbody = container.querySelector('tbody');
-    tbody?.addEventListener('scroll', onScroll, { passive: true });
+    container.addEventListener('scroll', onScroll, { capture: true, passive: true });
 
     /*
      * 首帧的可见窗口:DOM 刚建好时 clientHeight 可能还是 0,下一次宏任务再报一次。
@@ -537,7 +554,7 @@ export function GridTable(props: GridTableProps): ReactElement {
       if (chromeTimerRef.current !== undefined) clearTimeout(chromeTimerRef.current);
       chromeTimerRef.current = undefined;
       scrollTopRef.current = container.querySelector('tbody')?.scrollTop ?? scrollTopRef.current;
-      tbody?.removeEventListener('scroll', onScroll);
+      container.removeEventListener('scroll', onScroll, true);
       container.removeEventListener('click', onClick);
       container.removeEventListener('contextmenu', onContext, true);
       container.removeEventListener('keydown', onKey, true);
@@ -612,17 +629,15 @@ export function GridTable(props: GridTableProps): ReactElement {
   }
 
   /*
-   * 列宽之和就是表的最小宽度。给容器一个 min-width,窄面板上由外层 `overflow:
-   * auto` 出横向滚动条(首列 sticky),而不是让 Grid 的 `overflow: hidden` 把最后
-   * 一列裁成不可达。
+   * 不给容器写 min-width:横向溢出由 Grid 自己的 tbody 承担。它的滚动处理器会把
+   * 表头一起平移(`header.scrollHorizontally(tbody.scrollLeft)`),首列 sticky 也
+   * 是相对这同一个滚动口算的;改成外层 `.table` 滚动会绕过这两件事 —— 表头掉队、
+   * 名称列跟着滑走。
    */
-  const gridMinWidth = payload.columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
-
   return createElement('div', {
     ref: containerRef,
     className: `dsh-invest-watchlist-grid${props.density === 'compact' ? ' is-compact' : ''}`
       + presentationClass(presentation),
-    style: gridMinWidth > 0 ? { minWidth: `${gridMinWidth}px` } : undefined,
     'data-testid': 'watchlist-grid',
     role: 'table',
     'aria-label': props.t('tab.title'),

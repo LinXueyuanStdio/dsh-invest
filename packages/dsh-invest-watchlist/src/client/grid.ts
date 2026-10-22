@@ -435,13 +435,14 @@ export function formatCompact(value: unknown, locale?: string, suffix = ''): str
 /**
  * 每列的最小宽度:表头与 `81,491.04` 这样的数字都不被裁掉。
  *
- * 响应式裁列(见 {@link fitColumnsToWidth})之后,留在屏幕上的列必须真的放得下。
+ * 窄面板不再按宽度裁列:列宽之和超过视口时由表格视口横向滚动承担。这份下限
+ * 保证滑到哪一列,那一列都读得全。
  */
 export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
   /*
    * 这些是**内容**宽度,不是算术最小值:12px 等宽 + 8px 内边距下,`104,291.55`
    * 需要约 92、`-1,234.56` 约 84、`INTRADAY` 表头约 88、`BINANCE · 1000PEPEUSDT`
-   * 约 152。档位只裁列,所以每一档的加总必须小于该档的视口(见 maxPriorityForWidth)。
+   * 约 152。
    */
   name: 148,
   price: 92,
@@ -462,94 +463,6 @@ export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
  */
 export function columnMinWidth(id: string): number {
   return isBuiltInColumnId(id) ? (COLUMN_MIN_WIDTHS[columnKind(id)] ?? 0) : 0;
-}
-
-/**
- * 列在窄表面里的保留优先级:数字越小越先保留。
- *
- * `spark` 排在 `chg` 前面是有意的:分时的形状比一个可以省略的涨跌额更能说明
- * 「这只票今天怎么样」。注入列没有契约,与 `chg` 同级。
- */
-export const COLUMN_PRIORITY: Readonly<Record<string, number>> = {
-  name: 0,
-  price: 1,
-  spark: 2,
-  pct: 3,
-  amount: 4,
-  chg: 5,
-  status: 6,
-  turnover: 7,
-  vr: 8,
-  // 资金费率排最后:只有永续合约有,而默认隐藏(见 columns.ts 的 HIDDEN_BY_DEFAULT)。
-  funding: 9,
-};
-
-/** 注入列的默认优先级(与 `chg` 同级)。 */
-export const INJECTED_COLUMN_PRIORITY = 4;
-
-/**
- * 一列的保留优先级。注入列(哪怕短名撞上 `price`/`amount`)一律按注入列处理。
- * @param id - 贡献 id。
- * @returns 优先级。
- */
-export function columnPriority(id: string): number {
-  if (!isBuiltInColumnId(id)) return INJECTED_COLUMN_PRIORITY;
-  return COLUMN_PRIORITY[columnKind(id)] ?? INJECTED_COLUMN_PRIORITY;
-}
-
-/**
- * 宽度 → 保留到哪一级。档位由**内容宽度**决定,而不是「尽量多塞一列」:
- *
- *  · `<430`(最窄视口 ~360):name+price+pct = 324,其余交给详情/元信息行;
- *  · `<552`(默认表格视口 498):再加 spark+chg = 496,**不含** status;
- *  · `>=552`:加 status = 552,正好放得下 —— 552–559 这一段以前被 `560` 的档位
- *    误伤,明明放得下状态列却把它藏掉,只能靠名字格的小圆点看每行新鲜度。
- *
- * `0` 表示还没量到(首帧、或 `ResizeObserver` 缺席),此时**不隐藏任何列** ——
- * 宁可横向滚动,也不要因为测量缺失把列静默吞掉。
- * @param width - 表格视口宽度(px)。
- * @returns 允许显示的最大优先级;`Infinity` 表示全部。
- */
-export function maxPriorityForWidth(width: number): number {
-  if (!Number.isFinite(width) || width <= 0) return Number.POSITIVE_INFINITY;
-  if (width < 430) return 2;
-  if (width < 552) return 4;
-  return Number.POSITIVE_INFINITY;
-}
-
-/**
- * 按优先级裁列。
- *
- * 只裁**没有显式选择**的列:用户隐藏的列永远不回来;用户在 `view.columns` 里勾上
- * 的列即使优先级高于当前档位也保留 —— 列菜单里的勾选必须真的能看到结果,否则
- * 成交额/换手/量比/涨跌额/分时就是永远的 no-op。放不下时由表格视口的横向滚动
- * 承担(列宽之和已经写成 Grid 容器的 min-width)。
- * @param columns - 解析后的列。
- * @param maxPriority - 允许显示的最大优先级;`Infinity` 表示全部。
- * @returns 要交给 Grid 的列。
- */
-export function fitColumnsToPriority(
-  columns: readonly ResolvedColumn[],
-  maxPriority: number,
-): ResolvedColumn[] {
-  return columns.filter((column) => column.visible
-    && (column.explicit
-      || maxPriority === Number.POSITIVE_INFINITY
-      || columnPriority(column.contribution.id) <= maxPriority));
-}
-
-/**
- * 按宽度裁列。宽度只在跨档位时改变结果,调用方按 `maxPriorityForWidth(width)`
- * 做 memo 键,拖拽侧栏时才不会每像素重推一次数据。
- * @param columns - 解析后的列。
- * @param width - 表格视口宽度。
- * @returns 要交给 Grid 的列。
- */
-export function fitColumnsToWidth(
-  columns: readonly ResolvedColumn[],
-  width: number,
-): ResolvedColumn[] {
-  return fitColumnsToPriority(columns, maxPriorityForWidth(width));
 }
 
 /** 计价货币后缀(展示用;不改变 instrumentId)。 */

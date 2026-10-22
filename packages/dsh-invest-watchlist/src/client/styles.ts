@@ -79,7 +79,11 @@ const CSS = `
   min-height: 0;
   flex: none;
   background: transparent;
-  container-type: normal;
+  /*
+   * 容器查询的宽就是**工具栏拿到的宽**(面板宽减去标题与最大化/关闭按钮),
+   * 而不是面板宽。窄宽时的搜索折叠按这个宽度判断(见文件末尾)。
+   */
+  container-type: inline-size;
 }
 
 .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-toolbar {
@@ -108,6 +112,28 @@ const CSS = `
 .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-group-button {
   max-width: 118px;
   height: 24px;
+}
+
+/*
+ * 折叠(surface 按面板宽度判定,类挂在根上):工具栏只留分组/搜索/添加/更多。
+ * 筛选/行模式/列是整组挪进「更多」的锚点,所以这里只隐去它们原来的按钮;
+ * 设置与添加留在原位,直接隐去。入口在「更多」菜单里,不会丢功能。
+ */
+.dsh-invest-watchlist-root.is-toolbar-compact .is-settings-anchor,
+.dsh-invest-watchlist-root.is-toolbar-tiny .is-add-anchor {
+  display: none !important;
+}
+
+/* 被收进「更多」锚点的三个控件:触发按钮不画,弹层从「更多」下方朝左展开。 */
+.dsh-invest-watchlist-root .is-popover-host > .is-filter-anchor > .dsh-invest-watchlist-icon-button,
+.dsh-invest-watchlist-root .is-popover-host > .is-rowmode-anchor > .dsh-invest-watchlist-icon-button,
+.dsh-invest-watchlist-root .is-popover-host > .is-columns-anchor > .dsh-invest-watchlist-icon-button {
+  display: none !important;
+}
+
+.dsh-invest-watchlist-root .is-popover-host > .is-rowmode-anchor > .dsh-invest-watchlist-rowmode {
+  left: auto !important;
+  right: 0 !important;
 }
 
 /* 详情在 tab/窗口里贴在表格下方;Vela 面板把它交给图表,不再在 body 里挤一行。 */
@@ -761,17 +787,29 @@ const CSS = `
   scrollbar-color: var(--wl-border) transparent;
 }
 
-.dsh-invest-watchlist-table::-webkit-scrollbar {
+/*
+ * Grid 的横/纵滚动都在它自己的 tbody 上(见 grid-table.tsx 的注释),实际出现滚动条
+ * 的是这个元素,不是外面的 .table。两条都写同一套尺寸,别让其中一条退化回默认。
+ */
+.dsh-invest-watchlist-grid .hcg-table > tbody {
+  scrollbar-width: thin;
+  scrollbar-color: var(--wl-border) transparent;
+}
+
+.dsh-invest-watchlist-table::-webkit-scrollbar,
+.dsh-invest-watchlist-grid .hcg-table > tbody::-webkit-scrollbar {
   width: 9px;
   height: 9px;
 }
 
-.dsh-invest-watchlist-table::-webkit-scrollbar-thumb {
+.dsh-invest-watchlist-table::-webkit-scrollbar-thumb,
+.dsh-invest-watchlist-grid .hcg-table > tbody::-webkit-scrollbar-thumb {
   background: var(--wl-border);
   border-radius: 5px;
 }
 
-.dsh-invest-watchlist-table::-webkit-scrollbar-track {
+.dsh-invest-watchlist-table::-webkit-scrollbar-track,
+.dsh-invest-watchlist-grid .hcg-table > tbody::-webkit-scrollbar-track {
   background: transparent;
 }
 
@@ -1018,6 +1056,12 @@ const CSS = `
    * 用面板自己的底色(= 看起来和透明一样,面板换了主题也跟着换)。
    */
   background: var(--wl-surface) !important;
+  /*
+   * 表头整体被 Grid 用 translateX(-scrollLeft) 平移,平移之后这里的 sticky 就不再生效
+   * (thead 不是滚动口)。反向抵消同一个偏移,名称列的表头才和名称列的数据格一起粘住。
+   * 变量由 GridTable 在 tbody 的 scroll 上写。
+   */
+  transform: translateX(var(--wl-sticky-x, 0px));
 }
 
 .dsh-invest-watchlist-grid .hcg-table tbody tr:hover td {
@@ -1510,22 +1554,57 @@ const CSS = `
 /*
  * 更窄(< 400px):工具栏已经放不下「搜索代码 / 名称」这句话。占位文字让位给
  * 放大镜,下拉收窄 —— 搜索仍然是第一个可聚焦的控件,只是不再用一行字占地方。
+ *
+ * 这条只管 tab / 工作台窗口的工具栏(容器就是面板根)。Vela 侧栏的工具栏另有
+ * 自己的宽度(面板宽减去标题与右侧按钮),见文件末尾的 is-chrome 容器查询 ——
+ * 否则 520px 的面板会按 363px 的工具栏宽误判成「比 400 还窄」。
  */
 @container (max-width: 399px) {
-  .dsh-invest-watchlist-search-icon {
+  .dsh-invest-watchlist-root:not(.is-chrome) .dsh-invest-watchlist-search-icon {
     display: inline-flex;
   }
 
-  .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
+  .dsh-invest-watchlist-root:not(.is-chrome) .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
     flex: 1 1 40px;
   }
 
-  .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search::placeholder {
+  .dsh-invest-watchlist-root:not(.is-chrome) .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search::placeholder {
     color: transparent;
   }
 
   .dsh-invest-watchlist-group-select {
     max-width: 72px;
+  }
+}
+
+/*
+ * Vela 侧栏的工具栏宽度是「面板宽 - 面板标题 - 最大化/关闭按钮」,比面板本身窄
+ * 150px 左右。320px 的面板只剩约 160px:搜索退成「放大镜 + 36px 输入框」,
+ * 否则分组/搜索/更多三件都放不下,会盖住 Vela 自己的关闭按钮。
+ * 180px 而不是 240px:400px 的面板工具栏还有 239px,那里放得下 placeholder。
+ */
+@container (max-width: 180px) {
+  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-search {
+    flex: 1 1 36px;
+    min-width: 36px;
+    padding: 2px 4px;
+    box-sizing: border-box;
+  }
+
+  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-search-icon {
+    display: inline-flex;
+  }
+
+  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-search::placeholder {
+    color: transparent;
+  }
+
+  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-group-button {
+    max-width: 88px;
+  }
+
+  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-toolbar {
+    gap: 2px;
   }
 }
 

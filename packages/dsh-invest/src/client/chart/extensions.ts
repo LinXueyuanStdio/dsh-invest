@@ -844,7 +844,12 @@ export function installVelaExtensions(): void {
     title: copy('自选', 'Watchlist'),
     icon: 'dsh-watchlist',
     order: 10,
-    width: 520,
+    /*
+     * 默认 400:这个面板与图表左右分屏时,投资面板本身常常只有 600 出头,
+     * 520 会把图表挤到 100 多像素。400 仍放得下三列,表格自己横向滚动看其余列。
+     * 首开默认最大化(见 onOpen),宽度只影响用户恢复分屏后的那一档。
+     */
+    width: 400,
     minWidth: 320,
     maxWidth: 760,
     resizable: true,
