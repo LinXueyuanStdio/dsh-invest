@@ -36,6 +36,8 @@
 
 | **D-19** | ★ **`portfolio` 是投资组合 = 账本切片的派生视图，不是实体、不是策略的别名**。`strategy` 是决策者（不携带账户）；`account` 是资金/权限边界（不携带数据源、不反向引用策略/Run）；`run` 是唯一把「策略 + 执行目标 + 数据 + 风控快照」绑成一次尝试的记录，其执行目标是 tagged union（回测无账户）。组合只有两种切片：`account`（场所口径，含现金/权益/对账残差）与 `strategy`（成交归因，无现金）。**旧 `portfolios.json` 不迁移**（不考虑兼容）；`Strategy` 取代 `Portfolio` 成为 `strategies.json` 的实体。理由与迁移对照见 [18](./18-domain-relations.md) | 你的裁定（2026-10：「portfolio 是投资组合，是组合/账本视图，不是策略」）；[18 §2.4/§2.4b](./18-domain-relations.md) |
 
+| **D-20** | ★ **动作按「对前端的依赖」分三类，而不是二类**（`render` / `display` / `headless`）：`render` = 结果只存在于渲染里（截图），必须由画着本会话的页面执行；`display` = 后台就能执行、前端只是展示面（图表文档与 `apply_script`），状态落盘，用户打开界面即可看到；`headless` = 仅后台（账户/策略/Run/交易/设置）。判据只有一条：**结果的权威形态是不是像素**。★ 推论：`chart.*` 的文档与脚本动作**搬回宿主侧**（`chart.json` + 宿主行情 + 宿主引擎三件东西都不在浏览器里），客户端只留 `chart.screenshot`；**后台会话不再需要切到前台**，`list_actions` 打开面板只是展示建议。★ 前端**订阅**这三类：`display` 动作成功后宿主沿实时通道推一帧 `display`（只带动作名，不带文档），页面重读**自己那张图**再套用市场与脚本指标 —— 通知是建议，读失败只告警、不改写动作结果；没有页面时静默，下次挂载按文档补铺。⚠️ `run_script`/`apply_script` 的 bars 来自宿主行情面，不保证与屏幕上一段逐根相同（返回里带 `bars` 便于核对） | 你的裁定（2026-10-22：「除了截图这类依赖前台渲染的 action，其他 action 应该状态会存下来，等用户打开界面就能看到操作结果，在前端的操作渲染只是一种建议」）；[README「动作的三类」](../../packages/dsh-invest/README.md)、`packages/dsh-invest/src/shared/actions.ts` 的 `ActionClass` |
+
 ## 2 · 待你裁决
 
 格式：**问题 → 我的推荐 → 不决定的后果**。回「全按推荐」即可。

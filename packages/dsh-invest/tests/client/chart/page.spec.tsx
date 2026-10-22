@@ -53,18 +53,37 @@ async function openSettings(): Promise<void> {
 const t = (key: string, params?: Record<string, string | number>): string =>
   interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
 
-/** 一条永不主动开合的假 socket(页面用例不关心连接握手)。 */
+/**
+ * 一条假 socket:不主动开合(页面用例不关心握手),但能**收**宿主推来的帧
+ * (`display` 刷新通知就靠它)。
+ */
 class SilentSocket implements WebSocketLike {
-  addEventListener(): void {
-    /* 连接不是这一层的断言对象 */
+  static instances: SilentSocket[] = [];
+
+  private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+
+  constructor() {
+    SilentSocket.instances.push(this);
+  }
+
+  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
   }
 
   send(): void {
-    /* 同上 */
+    /* 页面用例不关心上行帧 */
   }
 
   close(): void {
     /* 同上 */
+  }
+
+  /** 模拟宿主推一帧。 */
+  deliver(frame: unknown): void {
+    const data = typeof frame === 'string' ? frame : JSON.stringify(frame);
+    for (const listener of this.listeners.get('message') ?? []) listener({ data });
   }
 }
 
@@ -98,13 +117,18 @@ function mountTestShell(
   settingsImpl?: (init?: FetchInitLike) => FetchResponseLike | Promise<FetchResponseLike>,
   sources: readonly unknown[] = [],
   sourcesFail = false,
+  /** 可变文档源:给了就按它取,不再按 responses 队列轮转。 */
+  documentSource?: () => FetchResponseLike,
 ): {
   shell: Shell;
   fetchCalls: number;
   settingsCalls: number;
+  /** 提交类请求(POST)带的 JSON body,按发生顺序。 */
+  writes: Array<Record<string, unknown>>;
 } {
   let calls = 0;
   let settingsCalls = 0;
+  const writes: Array<Record<string, unknown>> = [];
   const fetchImpl: FetchLike = async (input, init) => {
     if (input.includes('/settings')) {
       settingsCalls += 1;
@@ -115,7 +139,16 @@ function mountTestShell(
       if (sourcesFail) return { ok: false, status: 500, json: async () => ({ message: '注册表不可读' }) };
       return { ok: true, status: 200, json: async () => ({ sources }) };
     }
-    const response = responses[Math.min(calls, responses.length - 1)] ?? failed();
+    if (init?.body !== undefined) {
+      try {
+        writes.push(JSON.parse(init.body) as Record<string, unknown>);
+      } catch {
+        // 非 JSON body 与文档提交无关:不记,也不让替身抛错。
+      }
+    }
+    const response = documentSource !== undefined
+      ? documentSource()
+      : (responses[Math.min(calls, responses.length - 1)] ?? failed());
     calls += 1;
     return response;
   };
@@ -125,6 +158,7 @@ function mountTestShell(
   });
   return {
     shell,
+    writes,
     get fetchCalls() {
       return calls;
     },
@@ -150,6 +184,7 @@ async function settle(): Promise<void> {
 
 beforeEach(() => {
   fake.reset();
+  SilentSocket.instances = [];
 });
 
 afterEach(() => {
@@ -470,8 +505,198 @@ describe('第一行的状态与引导', () => {
   });
 });
 
+describe('恢复 workspace:文档里的市场优先', () => {
+  /** 从替身控制器上取交给 Vela 的存储适配器。 */
+  function workspaceStorageOf(): { get(): Promise<string | null> } {
+    return lastController().options['workspaceStorage'] as { get(): Promise<string | null> };
+  }
+
+  it('文档的 symbol/timeframe 盖到活动 cell 上,非活动 cell 保持原样', async () => {
+    /*
+     * Vela 恢复持久化状态时会用它自己那份市场覆盖构造参数;而宿主侧动作(后台会话)
+     * 只改 chart.json 顶层。不盖回去的话,用户打开看到的是旧标的,页面还会把旧标的
+     * 当成用户切市场写回文档。
+     */
+    const document: ChartDocument = {
+      ...DEFAULT_CHART_DOCUMENT,
+      symbol: 'COINBASE:BTC-USD',
+      timeframe: 'D',
+      workspace: {
+        version: 1,
+        activeCellId: 'c2',
+        charts: [
+          { id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+          { id: 'c2', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
+        ],
+      },
+    };
+    mountTestShell([okDocument(document)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    const restored = JSON.parse((await workspaceStorageOf().get()) ?? 'null') as {
+      activeCellId: string;
+      charts: Array<{ id: string; symbol: string; timeframe: string }>;
+    };
+    expect(restored.activeCellId).toBe('c2');
+    expect(restored.charts[1]).toMatchObject({ symbol: 'COINBASE:BTC-USD', timeframe: 'D' });
+    expect(restored.charts[0]).toMatchObject({ symbol: 'BINANCE:BTCUSDT', timeframe: '60' });
+    view.unmount();
+  });
+
+  it('没有 activeCellId 时盖到第一格;形状不认识时原样返回', async () => {
+    const document: ChartDocument = {
+      ...DEFAULT_CHART_DOCUMENT,
+      symbol: 'COINBASE:BTC-USD',
+      workspace: {
+        version: 1,
+        charts: [{ id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' }],
+      },
+    };
+    mountTestShell([okDocument(document)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    const restored = JSON.parse((await workspaceStorageOf().get()) ?? 'null') as {
+      charts: Array<{ symbol: string; timeframe: string }>;
+    };
+    expect(restored.charts[0]?.symbol).toBe('COINBASE:BTC-USD');
+    view.unmount();
+
+    // 形状不认识(没有 charts 数组):不猜、不抛,原样交回 Vela。
+    const opaque: ChartDocument = {
+      ...DEFAULT_CHART_DOCUMENT,
+      workspace: { version: 1, whatever: true },
+    };
+    mountTestShell([okDocument(opaque)]);
+    const second = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(JSON.parse((await workspaceStorageOf().get()) ?? 'null')).toEqual({
+      version: 1,
+      whatever: true,
+    });
+    second.unmount();
+  });
+});
+
+describe('display 动作:后台做完,前端跟上', () => {
+  /** 宿主推一帧(包在 act 里,状态更新才是批处理的)。 */
+  async function deliverDisplay(action: string): Promise<void> {
+    await flush(async () => {
+      SilentSocket.instances.at(-1)?.deliver({ ch: 'evt', topic: 'display', action });
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    });
+  }
+
+  const PUSHED: ChartDocument = {
+    ...DEFAULT_CHART_DOCUMENT,
+    symbol: 'COINBASE:BTC-USD',
+    timeframe: 'D',
+    studies: [{ id: 's_host', language: 'pine', visible: true, title: 'EMA', source: 'plot(1)' }],
+  };
+
+  it('收到 chart.* 的 display 通知后重读文档:市场与脚本指标都套上去', async () => {
+    // 挂载时读默认文档;宿主写完后再读就是 PUSHED。
+    let served = DEFAULT_CHART_DOCUMENT;
+    mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    served = PUSHED;
+    await deliverDisplay('chart.set_symbol');
+
+    expect(controller().getState().symbol).toBe('COINBASE:BTC-USD');
+    expect(controller().getState().timeframe).toBe('D');
+    // 按标题去重后再 addStudy:直连 addIndicator 的 handle id 与文档 id 对不上。
+    expect(controller().calls.addStudy.map((study) => study.id)).toContain('s_host');
+    view.unmount();
+  });
+
+  it('同一条指标重复通知不会画两遍', async () => {
+    let served = DEFAULT_CHART_DOCUMENT;
+    mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    served = PUSHED;
+    await deliverDisplay('chart.apply_script');
+    await deliverDisplay('chart.apply_script');
+
+    expect(controller().calls.addStudy.filter((study) => study.id === 's_host')).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('别的 display 动作(不是 chart.*)不碰这一页,也不多读一次文档', async () => {
+    let served = DEFAULT_CHART_DOCUMENT;
+    const server = mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    const before = controller().calls.addStudy.length;
+    const reads = server.fetchCalls;
+
+    served = PUSHED;
+    await deliverDisplay('account.create');
+
+    expect(controller().calls.addStudy).toHaveLength(before);
+    expect(controller().getState().symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    expect(server.fetchCalls).toBe(reads);
+    view.unmount();
+  });
+
+  it('重读失败只给一句可读告警,页面不消失', async () => {
+    let working = true;
+    mountTestShell([], undefined, undefined, [], false, () => (working ? okDocument(DEFAULT_CHART_DOCUMENT) : failed()));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    working = false;
+    await deliverDisplay('chart.set_symbol');
+
+    expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
+    expect(view.text()).toContain(DICT_ZH['chart.notice.restoreFailed'].replace('{reason}', ''));
+    view.unmount();
+  });
+});
+
+describe('workspace 模式也铺根文档里的脚本指标', () => {
+  const WORKSPACE_DOCUMENT: ChartDocument = {
+    ...DEFAULT_CHART_DOCUMENT,
+    workspace: { version: 1, activeCellId: 'c1', charts: [{ id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' }] },
+    studies: [
+      { id: 's_root', language: 'pine', visible: true, title: '宿主写的', source: 'plot(close)' },
+      // 原生指标由 workspace 的 native ledger 恢复:补一遍会多出一个。
+      { id: 's_native', language: 'native', visible: true, title: 'Volume', nativeType: 'volume' },
+    ],
+  };
+
+  it('挂载时补上根文档的脚本指标,跳过原生指标', async () => {
+    mountTestShell([okDocument(WORKSPACE_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    expect(controller().calls.addStudy.map((study) => study.id)).toEqual(['s_root']);
+    view.unmount();
+  });
+
+  it('用户删掉指标后文档也减掉(否则下次挂载会"复活")', async () => {
+    const server = mountTestShell([okDocument(WORKSPACE_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitStudies([]);
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    });
+
+    const patches = server.writes.map((body) => body['patch'] as Record<string, unknown> | undefined);
+    expect(patches.some((patch) => Array.isArray(patch?.['studies']) && patch['studies'].length === 0))
+      .toBe(true);
+    expect(view.text()).not.toContain(DICT_ZH['chart.notice.studiesFailed'].replace('{message}', ''));
+    view.unmount();
+  });
+});
+
 describe('动作的注册与注销', () => {
-  it('挂载时六个动作都在表里,卸载后一个都不留', async () => {
+  it('挂载时只注册截图这一个动作,卸载后一个都不留', async () => {
     // 设置请求永不结算:这条断言的是「动作同步注册」,设置晚到引发的重渲染不属于它,
     // 而让它在 act 之外发生只会刷一屏警告。
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, () => new Promise<FetchResponseLike>(() => {}));
@@ -479,22 +704,10 @@ describe('动作的注册与注销', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
 
     // 同步注册:还没等文档读完,动作就已经进了宿主看得见的那张表。
+    // 文档与脚本动作在**宿主侧**(不需要页面在场),不该出现在这张表里。
+    expect(shell.actions.get('chart.screenshot')).toBeDefined();
     for (const name of [
       'chart.get_state',
-      'chart.screenshot',
-      'chart.set_symbol',
-      'chart.set_timeframe',
-      'chart.run_script',
-      'chart.apply_script',
-    ]) {
-      expect(shell.actions.get(name), name).toBeDefined();
-    }
-
-    await settle();
-    view.unmount();
-    for (const name of [
-      'chart.get_state',
-      'chart.screenshot',
       'chart.set_symbol',
       'chart.set_timeframe',
       'chart.run_script',
@@ -502,20 +715,24 @@ describe('动作的注册与注销', () => {
     ]) {
       expect(shell.actions.get(name), name).toBeUndefined();
     }
+
+    await settle();
+    view.unmount();
+    expect(shell.actions.get('chart.screenshot')).toBeUndefined();
   });
 
-  it('动作读到的是当前控制器(挂载前 ui-not-ready,挂载后能读文档)', async () => {
+  it('截图读到的是当前控制器(挂载前 ui-not-ready,挂载后能截)', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, () => new Promise<FetchResponseLike>(() => {}));
     const shell = getShell()!;
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
 
     // 控制器还没造:动作给出可重试的 ui-not-ready,而不是空结果。
-    await expect(shell.actions.get('chart.get_state')?.run({}))
+    await expect(shell.actions.get('chart.screenshot')?.run({}))
       .rejects.toMatchObject({ code: 'ui-not-ready' });
 
     await settle();
-    const result = await shell.actions.get('chart.get_state')?.run({});
-    expect(result).toMatchObject({ revision: 3, source: 'file' });
+    const result = await shell.actions.get('chart.screenshot')?.run({});
+    expect(result).toMatchObject({ dataUrl: expect.stringMatching(/^data:image\/png;base64,/) });
     view.unmount();
   });
 });

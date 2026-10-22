@@ -118,6 +118,67 @@ function tickerOf(symbol: string): string {
 }
 
 /**
+ * 把文档顶层的标的/周期盖回持久化的 workspace 状态。
+ *
+ * 为什么需要它:Vela 恢复持久化状态时,**它自己那份市场信息优先于构造参数** ——
+ * 恢复出来的 cell 会覆盖 `symbol/timeframe` 种子。而 chart.json 顶层的
+ * `symbol/timeframe` 才是权威:宿主侧动作(后台会话)只改这一层,不改 workspace
+ * 快照。不盖回去会有两个后果:用户下次打开看到的还是旧标的;页面随后把旧标的
+ * 当成「用户切了市场」写回文档,把后台那次改动顶掉。
+ *
+ * 只动**活动 cell** 的市场(文档的 symbol 对应的就是它),其余 cell 各用各的。
+ * 形状不认识时原样返回 —— 这是展示层,不该成为恢复失败的原因。
+ * @param workspace - 持久化的 workspace 状态(`chart.json.workspace`)。
+ * @param symbol - 文档里的标的。
+ * @param timeframe - 文档里的周期。
+ * @returns 盖上文档市场的状态。
+ */
+function withDocumentMarket(workspace: unknown, symbol: string, timeframe: string): unknown {
+  if (typeof workspace !== 'object' || workspace === null || Array.isArray(workspace)) {
+    return workspace;
+  }
+  const record = workspace as { charts?: unknown; activeCellId?: unknown };
+  if (!Array.isArray(record.charts)) return workspace;
+  const charts = record.charts.map((cell) => (
+    typeof cell === 'object' && cell !== null ? { ...(cell as Record<string, unknown>) } : cell
+  ));
+  const activeId = typeof record.activeCellId === 'string' ? record.activeCellId : undefined;
+  const found = activeId === undefined
+    ? -1
+    : charts.findIndex((cell) => (cell as { id?: unknown } | null)?.id === activeId);
+  const index = found >= 0 ? found : 0;
+  const cell = charts[index];
+  if (typeof cell !== 'object' || cell === null) return workspace;
+  charts[index] = { ...(cell as Record<string, unknown>), symbol, timeframe };
+  return { ...record, charts };
+}
+
+/**
+ * 把根文档里的脚本指标补到图上。
+ *
+ * 为什么按**标题**去重而不是 id:直连 `chart.addIndicator` 的 handle id 是 Vela 自己
+ * 发的,文档里的 id 是宿主写的,两者从来对不上。标题+源码才是同一个指标的稳定身份,
+ * 而这里只关心「这条画了没有」。
+ *
+ * 跳过原生指标:它们由 workspace 的 native ledger 恢复,补一遍会多出一个。
+ * @param target - 当前控制器。
+ * @param studies - 文档里的指标清单。
+ */
+async function applyDocumentStudies(
+  target: ChartController,
+  studies: readonly Study[],
+): Promise<void> {
+  const present = new Set((target.getState().studies ?? []).map((study) => study.title));
+  for (const study of studies) {
+    if (study.nativeType !== undefined && study.nativeType !== '') continue;
+    if (study.source === undefined || study.source === '') continue;
+    if (present.has(study.title)) continue;
+    present.add(study.title);
+    await target.addStudy(study);
+  }
+}
+
+/**
  * 卸载时等画线落盘的上限。
  *
  * `flush()` 是一次真实的 POST:磁盘慢/网络挂住时它可能永远不 resolve,而卸载路径
@@ -468,7 +529,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           const current = await documents.read();
           return current.document.workspace === undefined
             ? null
-            : JSON.stringify(current.document.workspace);
+            : JSON.stringify(withDocumentMarket(
+              current.document.workspace,
+              current.document.symbol,
+              current.document.timeframe,
+            ));
         } catch {
           return null;
         }
@@ -520,11 +585,54 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      * `action-unknown`,而那是"这个插件没有这个能力"的意思。
      */
     props.registerFlush?.(flushAll);
+    /*
+     * 客户端只剩截图这一个动作:文档与脚本动作在宿主侧(不要求这一页在场)。
+     * 所以这里只交注册表与控制器入口;文档客户端仍是页面自己的同步面。
+     */
     const disposeActions = registerChartActions({
       actions,
-      engines,
       controller: () => controllerRef.current,
-      documents,
+    });
+
+    /**
+     * 宿主侧 `display` 动作落盘之后的刷新:重读文档,把画布跟上去。
+     *
+     * 只套用这类动作会写的两项 —— 市场与脚本指标。画线/布局/外观是用户自己的编辑,
+     * 宿主侧动作不写它们,也就没有理由在这里覆盖。
+     */
+    async function followDisplayAction(): Promise<void> {
+      const target = controllerRef.current;
+      if (disposed || target === undefined) return;
+      let read: ReadResult;
+      try {
+        read = await documents.read();
+      } catch (error) {
+        throw new Error(`重读图表文档失败:${describeError(error)}`);
+      }
+      const pushed = read.document;
+      const current = documentStateRef.current;
+      if (pushed.symbol !== current.symbol) await target.setSymbol(pushed.symbol);
+      if (pushed.timeframe !== current.timeframe) await target.setTimeframe(pushed.timeframe);
+      documentStateRef.current = {
+        ...documentStateRef.current,
+        symbol: pushed.symbol,
+        timeframe: pushed.timeframe,
+      };
+      setDocumentState(documentStateRef.current);
+      await applyDocumentStudies(target, pushed.studies);
+    }
+
+    /*
+     * 串成一条队列:两次 display 动作挨着到时,后一次的重读必须排在前一次套用之后,
+     * 否则 `setSymbol` 与 `setTimeframe` 会交错,画布停在半新半旧的市场。
+     */
+    let displayQueue: Promise<void> = Promise.resolve();
+    const unsubscribeDisplay = shell.onDisplayApplied((action) => {
+      // 只关心图表文档类的动作;别的 display 动作由别的页面订阅同一个事件。
+      if (!action.startsWith('chart.')) return;
+      displayQueue = displayQueue.then(followDisplayAction).catch((error: unknown) => {
+        setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
+      });
     });
 
     /** 把文档里的画线/指标铺回图上;失败只上报,不推翻已经画出来的图。 */
@@ -723,7 +831,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             scheduleConfig(config);
           },
           onStudiesChange: (studies) => {
-            if (workspaceReadyRef.current) return;
+            /*
+             * 两种模式都写回:根文档的 studies 是脚本指标唯一的持久记录(见挂载时
+             * `applyDocumentStudies` 的说明)。如果只在无 workspace 时写,用户在
+             * workspace 模式下删掉的指标在下次挂载时就会被文档"复活"。
+             */
             void persistStudies(studies);
           },
           onPriceStyleChange: (style) => {
@@ -871,6 +983,15 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
           }
         })();
+      } else {
+        /*
+         * workspace 的 indicator ledger 只记录"清单指标"与原生指标;脚本指标是直连
+         * `chart.addIndicator` 加的,不入账。所以根文档的 studies 是它们唯一的持久
+         * 记录 —— 后台(或旧版动作)加进来的指标,要靠这一步才画得出来。
+         */
+        void applyDocumentStudies(created, document.studies).catch((error: unknown) => {
+          setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
+        });
       }
     })();
 
@@ -882,6 +1003,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       viewTimer.current = undefined;
       configTimer.current = undefined;
       disposeActions();
+      unsubscribeDisplay();
       unsubscribeStatus?.();
       props.registerFlush?.(undefined);
       controllerRef.current = undefined;

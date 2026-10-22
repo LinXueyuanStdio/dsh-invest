@@ -50,7 +50,7 @@ one stage, and nothing from the merged stages was dropped.
 | Right-sidebar tab + static interface | ✅ |
 | Stage model (shared by the route and the interface) | ✅ |
 | Chinese / English UI (follows the DSH language setting) | ✅ |
-| Preferences on the Plugins page (artifacts / mistakes / density) | ✅ |
+| Preferences on the Plugins page (what a background session may do to the panel) | ✅ |
 | Quotes / positions / trade records | ❌ not wired up |
 | Persistence / credentials / external commands | ❌ deliberately out of scope (the preview touches no user data) |
 
@@ -148,8 +148,9 @@ will attach later.
 `invest_action` routes actions by **agent session**: the host reads
 `session.id` / `session.header.cwd` from the tool context, and the browser page reports its
 own `sessionId` / `workspace` (from `useSession`) in the `ready` frame. Client capabilities in
-`list_actions`, `chart.*` actions and the `/chart` epoch gate are all session-scoped — a page
-bound to session A never receives session B's actions.
+`list_actions`, the client-side screenshot action (`chart.screenshot`) and the `/chart` epoch
+gate are all session-scoped — a page bound to session A never receives session B's actions.
+Host-side actions, conversely, need no page at all (see the next section).
 
 **There is still exactly one page-level shell**: one browser page = one WebSocket = one
 `ready`. Therefore
@@ -162,6 +163,36 @@ bound to session A never receives session B's actions.
 
 The `/chart` epoch gate compares per session: a new page for session A only advances A's high
 water mark and cannot mark session B's write as stale.
+
+## The three action classes (what actually needs a frontend)
+
+An action's declared `class` answers "can it run with no page bound to this session?":
+
+| class | examples | with no page |
+|---|---|---|
+| `render` | `chart.screenshot` | fails (`client-unavailable`): the result only exists in rendered pixels |
+| `display` | `chart.set_symbol` / `set_timeframe` / `apply_script` | runs and persists; the UI is only its display surface, visible when the user opens the chart page |
+| `headless` | accounts / strategies / runs / trading / settings, `chart.get_state` / `list` / `run_script` | runs normally; there is no UI surface |
+
+So a **background session never needs to be brought to the foreground**: apart from
+screenshots, `invest_action` calls neither require the panel to be open nor require the
+window to be showing the calling session. `list_actions` still opens the panel as a
+convenience, but that is a display suggestion — failing to open it only adds a `reminder` and
+blocks nothing.
+
+The frontend **subscribes** to those actions: after a `display` action succeeds the host sends a
+`display` frame (action name only, no document) and the page re-reads **its own** chart,
+applying the market and script studies — so an already-open chart follows a background change
+live. With no page connected the notification is silently dropped and the state is still
+persisted; on the next mount the page re-seeds the active cell's market from the document and
+adds any script studies recorded at the document root.
+
+The `display` notification is a **suggestion**: if the page's re-read fails it only shows a
+readable notice and never turns a successful action into a failure.
+
+⚠️ `chart.run_script` / `apply_script` take bars from the **host market surface** (the same
+pipeline as the chart status line), which need not match the series on screen bar-for-bar;
+the returned `bars` field makes that checkable.
 
 ## Development
 

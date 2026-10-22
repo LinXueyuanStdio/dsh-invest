@@ -61,7 +61,7 @@ export function pluralKey(key: string, count: number): string {
  *
  * 为什么要有它:语言服务走延迟注入(见 `index.ts`),一个没有装
  * `@deepseek-ai/dsh-client-locale` 的部署仍然应该看到**英文界面**,而不是
- * 一堆 `settings.showArtifacts` 这样的 key。
+ * 一堆 `settings.panelSwitch` 这样的 key。
  * @param key - 字典 key。
  * @param params - 插值参数。
  * @returns 默认语言下的字符串;key 不存在时返回 key 本身。

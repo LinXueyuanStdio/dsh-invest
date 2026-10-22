@@ -80,8 +80,8 @@ spec 数只数 `*.spec.*`；用例数取 `vitest run` 的 `Tests N passed`（若
 **`Volatile` 引用必须 `get()` 读**的坑有专门用例钉住。
 客户端：[`settings.ts`](../packages/dsh-invest/src/client/settings.ts)（乐观回显、写被拒则回滚）、
 [`components/settings-card.tsx`](../packages/dsh-invest/src/client/components/settings-card.tsx)、
-延迟 `ctx.inject(['configForms'])`。当前**三个**偏好（`showArtifacts` / `showPitfalls` / `density`，
-真源是 `prefs.ts` 的 `PREF_FIELDS`），`verify.mjs` 会走**真 config**（含 `Volatile` 引用）解析一遍。
+延迟 `ctx.inject(['configForms'])`。当前**一个**行为偏好（`panelSwitch`：后台会话要面板时直接切 / 先问；
+真源是 `prefs.ts` 的 `PREF_FIELDS`；显示类那三条随阶段页退役），`verify.mjs` 会走**真 config**（含 `Volatile` 引用）解析一遍。
 第一版猜的「设置面板是 A1 的用户可见落点」也成立：语言选择行由语言插件自己注册。
 
 **A3 · 二次挂载守卫。** `entrySeated`（[`services.ts:43`](../packages/dsh-invest/src/client/services.ts)）
@@ -440,7 +440,7 @@ dsh-context 那边对应的资产是它的**兼容矩阵**与**运行时版本�
 | 全部 UI 文案硬编码中文（4 个文件、约 70 处） | 双语 + 编译期奇偶性；29 个字典 key + 双语 `stages.ts` |
 | `stages.ts` 兼作文案与 HTTP 契约，「必须在 A1 里一起决定」 | 已裁定：路由返回双语 `{zh,en}`，**不提供 `?locale=`**（`COMPATIBILITY §3`）。第一版给的两条出路**都没走** |
 | `package.json` 没有 `icon`；没有 `locale/en.json`；`dsh.client.inject` 是 `[]` | 三件都补上了。前两件有 `verify-plugin.mjs` 断言（`icon` 还有 ≤256 KiB 体积门），**`dsh.client.inject` 没有任何机器断言** |
-| 零配置面；客户端不碰 `configForms` | **三个** volatile 偏好（`showArtifacts` / `showPitfalls` / `density`）+ 设置卡片 + schema/字段名一致性用例 |
+| 零配置面；客户端不碰 `configForms` | **一个** volatile 行为偏好（`panelSwitch`）+ 设置卡片 + schema/字段名一致性用例 |
 | 二次挂载守卫「没有任何守卫」 | `entrySeated` **三处**调用（`index.ts:95/145/212`） |
 | 没有错误边界；没有数据态约定 | 边界已落地（含真重试）；数据态约定已成文，且**五态被重塑为「两种面」** |
 | `styles.ts` 里**没有一条** container query | 2 条 `@container`、0 条 `@media` |

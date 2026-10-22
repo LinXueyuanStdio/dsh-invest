@@ -122,8 +122,12 @@ describe('服务到达时序', () => {
     const ctx = new TestCtx();
     apply(ctx);
     expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(0);
-    // 三个界面延迟注入 + 页面级 shell 的 sidebarRight 注入(它只登记一次)。
-    expect(ctx.pendingCount()).toBe(4);
+    /*
+     * 四个界面延迟注入(locale / configForms / sidebarRightTabs / uiWorkspace)
+     * + 页面级 shell 的 sidebarRight 注入(它只登记一次)。
+     * 这些都必须是**可选**依赖:一个都没有时界面照常起得来。
+     */
+    expect(ctx.pendingCount()).toBe(5);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {
@@ -380,7 +384,7 @@ describe('设置卡片', () => {
     expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
   });
 
-  test('卡片渲染出三个下拉,并能把选择写回宿主', async () => {
+  test('卡片渲染出行为开关,并能把选择写回宿主', async () => {
     const ctx = new TestCtx();
     apply(ctx);
     ctx.provide('sidebarRightTabs', makeTabs());
@@ -391,16 +395,17 @@ describe('设置卡片', () => {
 
     const view = renderSeat(ctx, 'plugins.bundle.config');
     const selects = view?.queryAll('select') ?? [];
-    expect(selects).toHaveLength(3);
-    expect(view?.text()).toContain(DICT_EN['settings.hint']);
+    expect(selects).toHaveLength(1);
+    expect(view?.text()).toContain(DICT_EN['settings.groupBehavior']);
 
-    const density = selects[2] as HTMLSelectElement;
-    expect(density.value).toBe('comfortable');
+    // 默认就是默认值:直接切。用户打开"先问我"才算选择。
+    const panelSwitch = selects[0] as HTMLSelectElement;
+    expect(panelSwitch.value).toBe('switch');
     await flush(() => {
-      density.value = 'compact';
-      density.dispatchEvent(new Event('change', { bubbles: true }));
+      panelSwitch.value = 'ask';
+      panelSwitch.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(forms.get(NAMESPACE).writes).toEqual([{ field: 'density', value: 'compact' }]);
+    expect(forms.get(NAMESPACE).writes).toEqual([{ field: 'panelSwitch', value: 'ask' }]);
     view?.unmount();
   });
 
@@ -421,7 +426,7 @@ describe('设置卡片', () => {
     expect(view?.text()).toContain(DICT_EN['settings.loading']);
     // 值行整块不出现 —— 没有下拉,也就没有任何"当前设置"的暗示。
     expect(view?.queryAll('select')).toHaveLength(0);
-    expect(view?.text()).not.toContain(DICT_EN['settings.showPitfalls']);
+    expect(view?.text()).not.toContain(DICT_EN['settings.panelSwitch']);
     view?.unmount();
   });
 
@@ -436,10 +441,10 @@ describe('设置卡片', () => {
     const view = renderSeat(ctx, 'plugins.bundle.config');
     expect(view?.queryAll('select')).toHaveLength(0);
 
-    await flush(() => { forms.get(NAMESPACE).accept({ density: 'compact' }); });
-    expect(view?.queryAll('select')).toHaveLength(3);
+    await flush(() => { forms.get(NAMESPACE).accept({ panelSwitch: 'ask' }); });
+    expect(view?.queryAll('select')).toHaveLength(1);
     expect(view?.text()).not.toContain(DICT_EN['settings.loading']);
-    expect((view?.queryAll('select')[2] as HTMLSelectElement).value).toBe('compact');
+    expect((view?.queryAll('select')[0] as HTMLSelectElement).value).toBe('ask');
     view?.unmount();
   });
 
@@ -579,9 +584,9 @@ describe('卸载', () => {
 });
 
 describe('正文席位的组件形态', () => {
-  test('席位渲染的是 tab 根,并把语言面与偏好都传下去', () => {
+  test('席位渲染的是 tab 根,并把语言面传下去', () => {
     /*
-     * 这一层断言的是**接线**:席位 → `InvestTab`(带 localeSource + settings)。
+     * 这一层断言的是**接线**:席位 → `InvestTab`(带 localeSource)。
      * 「面板被错误边界包住」由 tests/client/error-boundary.spec.tsx 里对
      * `InvestTab` 直接渲染并触发异常的那条用例证明 —— 两处合起来才是一条完整链,
      * 单看任何一处都不足以说明「面板出问题时会显示兜底界面」。
@@ -593,9 +598,8 @@ describe('正文席位的组件形态', () => {
     const component = ctx.slots.componentOf<() => ReactElement>('sidebar.right.pane.tab');
     const outer = component!();
     expect(outer.type).toBe(InvestTab);
-    const props = outer.props as { localeSource: unknown; settings: unknown };
+    const props = outer.props as { localeSource: unknown };
     expect(props.localeSource).toBeDefined();
-    expect(typeof (props.settings as { getSnapshot?: unknown }).getSnapshot).toBe('function');
   });
 
   test('席位把宿主的会话 props 原样传给 tab 根', () => {

@@ -86,6 +86,14 @@ interface Entry {
    * 把它算作候选,一旦自报就只属于那一个会话。
    */
   sessionId?: string;
+  /**
+   * 最后一次收到这条连接的任何帧的时刻(`Date.now()`)。
+   *
+   * 只为一件事存在:**「最近活跃的那一页」**。视图操作(展开侧栏、开 tab)不属于
+   * 某个会话,只能挑一个落点;挑人正在用的那一页比挑「第一条」更可能落到对的地方。
+   * 没有它时退化为连接顺序,那在第二个窗口打开后就基本靠运气。
+   */
+  lastSeenAt?: number;
   /** 畸形的 ready 只警告一次:一条坏连接不该把日志刷爆。 */
   warnedMalformedReady?: boolean;
 }
@@ -135,10 +143,45 @@ export interface Channel {
    * 它属于哪个会话,而那正是最需要被指挥的那一页);已经自报成别的会话的连接不取。
    */
   shellRequest(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
+  /**
+   * 向**任意一页**的页面壳下发请求,落点取最近活跃的那条连接。
+   *
+   * 存在的理由:展开侧栏、打开 tab 是**窗口级**资源,不是某个会话的资源。一个
+   * 页面此刻画着会话 A,不代表它不能替会话 B 把面板摆出来 —— 只要那页是在屏的
+   * 那一页,`sidebarRight.openTab` 本来就落在在屏会话上。而按会话挑选的
+   * {@link shellRequest} 在这种情形下会一条都选不中,于是「面板没开」变成一道
+   * 谁也过不去的门。
+   *
+   * 只给视图操作用。动作执行仍然必须走 {@link request}:那条路要求页面确实画着
+   * 该会话,借错了页就是把动作跑进别人的界面。
+   */
+  shellRequestAny(action: string, args: unknown, timeoutMs?: number): Promise<ActionResult>;
   /** 向所有连接发一帧;死连接被容忍。 */
   broadcast(frame: HostFrame): void;
+  /**
+   * 告诉该会话的页面:一个 `display` 类动作已经在宿主侧执行完。
+   *
+   * 只发给**自报过这个会话**的连接 —— 别的会话的页面画的是别的图,推过去只会让
+   * 它白读一次;还没自报的页面挂载时本来就会读最新文档,也就不需要这条通知。
+   * 没有页面时静默:这是建议,不是动作成功的前提。
+   * @param sessionId - 调用方会话;省略 = 旧客户端的 legacy 连接。
+   * @param action - 刚执行完的动作名。
+   */
+  notifyDisplay(sessionId: string | undefined, action: string): void;
   /** 当前连着的 socket 数。 */
   clients(): number;
+  /**
+   * 每条活连接自报的会话;`undefined` = 还没自报过,`''` = 旧页面半(ready 不带会话)。
+   *
+   * 存在的理由是**诊断**:`connected(sessionId) === false` 有两种完全不同的原因
+   * —— 一条连接都没有,和「有页面但它们都属于别的会话」。前者该让用户打开面板,
+   * 后者该让用户把窗口切到本会话。合并成一句会把人指到错的那件事上。
+   *
+   * 空串照原样报出而不是折成「没自报」:它不是一个候选会话(内部钉在 legacy 键上,
+   * 永远不会被真实会话的请求选中),折成 `undefined` 会让诊断把旧页面说成「还没自报」。
+   * @returns 按连接顺序的会话;不泄漏 socket 本身。
+   */
+  pageSessions(): readonly (string | undefined)[];
   /** 至少有一条连接(不等于页面已就绪)。 */
   connected(sessionId?: string): boolean;
   /** 该会话活动页面自报的可用路径。 */
@@ -381,6 +424,8 @@ export function createChannel(options: ChannelOptions = {}): Channel {
 
   /** 处理一条入站帧。 */
   function handleMessage(entry: Entry, data: unknown): void {
+    // 任何入站帧都算「这一页还在被用」:视图落点靠它挑。
+    entry.lastSeenAt = Date.now();
     const text = decodePayload(data);
     if (text === undefined) {
       malformed += 1;
@@ -501,12 +546,45 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       return requestEntry(entry, action, args, timeoutMs ?? defaultTimeoutMs);
     },
 
+    async shellRequestAny(action, args, timeoutMs) {
+      if (entries.size === 0) {
+        return failure('client-unavailable', `${action}:没有客户端连接(先打开 dsh-invest 面板)`);
+      }
+      /*
+       * 落点:最近活跃的那一页。「最近」用任何入站帧刷新,因为人正在用的那一页
+       * 会有心跳与 ready,而闲置的窗口不会 —— 这比「按连接顺序取第一条」稳,
+       * 后者在多窗口下基本靠运气。
+       */
+      let entry: Entry | undefined;
+      for (const candidate of entries.values()) {
+        if (entry === undefined || (candidate.lastSeenAt ?? 0) >= (entry.lastSeenAt ?? 0)) {
+          entry = candidate;
+        }
+      }
+      if (entry === undefined) {
+        return failure('client-unavailable', `${action}:没有客户端连接(先打开 dsh-invest 面板)`);
+      }
+      return requestEntry(entry, action, args, timeoutMs ?? defaultTimeoutMs);
+    },
+
     broadcast(frame) {
       broadcastFrame(frame);
     },
 
+    notifyDisplay(sessionId, action) {
+      const key = sessionKey(sessionId);
+      const frame: HostFrame = { ch: 'evt', topic: 'display', action };
+      for (const entry of entries.values()) {
+        if (sessionKey(entry.sessionId) === key) send(entry, frame);
+      }
+    },
+
     clients() {
       return entries.size;
+    },
+
+    pageSessions() {
+      return [...entries.values()].map((entry) => entry.sessionId);
     },
 
     connected(sessionId) {

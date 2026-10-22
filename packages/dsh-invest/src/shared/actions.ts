@@ -13,6 +13,35 @@
 export type ActionSide = 'client' | 'host';
 
 /**
+ * 动作对**前端**的依赖类别 —— 也就是「没有画着本会话的页面时,它还能不能执行」。
+ *
+ * 分成三类而不是二类,是因为「在页面里执行」与「需要页面渲染」不是一回事:
+ * 图表文档动作写的是工作区里的 `chart.json`,页面只是它的展示面。把它们归成
+ * `client` 的后果,是**后台会话**调一次 `chart.set_symbol` 就要把用户的窗口从前台
+ * 会话切走 —— 而状态本来就能落盘,等用户打开页面再看也完全一样。
+ *
+ * 所以判据只有一条:**结果的权威形态是不是像素**。是 → `render`;不是 → 后台能做,
+ * 只是「做完看不看得见」的区别。
+ */
+export type ActionClass =
+  /**
+   * 必须由画着本会话的页面执行:结果只存在于渲染里(截图),后台无法复现。
+   *
+   * 这一类是唯一会因「会话在后台/面板在别的会话」而失败的;失败码如实说清,
+   * 不要重试到弹窗风暴。
+   */
+  | 'render'
+  /**
+   * 后台就能执行,前端只是它的展示面:状态已经落盘,用户打开页面就能看到。
+   *
+   * 前端展示是**建议**而不是条件 —— 没有页面、页面在后台、面板属于别的会话,
+   * 都不影响执行;执行完也不需要任何前台动作。
+   */
+  | 'display'
+  /** 仅后台执行:根本没有前端展示面(账户、策略、Run、下单、设置)。 */
+  | 'headless';
+
+/**
  * 失败码。封闭集合:两侧的实现都必须落在这几个里。
  *
  * 刻意区分「没有客户端」(`client-unavailable`)与「客户端在、但页面没就绪」
@@ -27,6 +56,11 @@ export type ActionErrorCode =
   | 'unknown-path'
   | 'timeout'
   | 'engine-missing'
+  /*
+   * 行情取不到(上游限速/临时故障)。与 `not-implemented` 分开:后者是「这个部署
+   * 没有这个能力」,再试也一样;而这里过一会儿就可能有。
+   */
+  | 'data-unavailable'
   | 'script-error'
   /*
    * 策略被另一个会话挂着。它**不是** `script-error`:后者告诉 agent「运行时炸了,
@@ -36,6 +70,13 @@ export type ActionErrorCode =
   | 'strategy-in-use'
   | 'stale-revision'
   | 'superseded'
+  /*
+   * 面板归**另一个会话的前台**所有,所以这一次没开、也不该等页面就绪。
+   * 它**不是** `ui-not-ready`:后者告诉 agent「等它准备好再试」,而这里的答案是
+   * 「等人」—— 人没批准就不会有任何东西变好。写成可重试只会让 agent 连环重试,
+   * 把人机批准刷成弹窗风暴。
+   */
+  | 'blocked-session'
   | 'not-implemented';
 
 /** 参数 schema。刻意不引入 JSON Schema 依赖:第一版只需要形状,由消费方解释。 */
@@ -78,12 +119,26 @@ export interface InvestActionInfo {
   readonly name: string;
   /** 在哪一侧执行。 */
   readonly side: ActionSide;
+  /**
+   * 对前端的依赖类别。声明时可省:客户端动作缺省 `render`、宿主动作缺省
+   * `headless`(见 {@link actionClassOf});「后台可执行、只是推荐在前端看」的那几条
+   * 必须显式写 `display`。
+   */
+  readonly class?: ActionClass;
   /** 一句话说明,进 `list_actions` 与工具描述。 */
   readonly title: string;
   /** 参数 schema,agent 靠它自检,宿主靠它预校验。 */
   readonly args: ActionArgsSchema;
-  /** 目的地路径。省略 = 任意页面都能执行;给出 = 需要那个页面在场。 */
+  /**
+   * 目的地路径。**只对 `render` 动作有意义**:那类动作需要这个页面在场,代理据此
+   * 导航并等 ready。
+   */
   readonly autoOpen?: string;
+  /**
+   * 结果在哪个页面能看见。**只对 `display` 动作有意义**,而且纯属建议:清单里用它
+   * 告诉 agent「做完之后用户可以去看哪里」,执行本身不等、不导航、不要求前台。
+   */
+  readonly displayAt?: string;
   /** `pure` 可任意重试;`mutable` 成功后推进 revision,撞车即 `stale-revision`。 */
   readonly idempotency: 'pure' | 'mutable';
   /** 超过这个时间就是 unknown,不是失败。 */
@@ -111,6 +166,28 @@ export type ActionResult =
     };
 
 /**
+ * 造一个带失败码的错误。
+ *
+ * 两侧的执行体都允许**抛**而不是返回结果:一条动作里有好几个可能失败的步骤,
+ * 在每个调用点判一次返回值一定会漏掉一处,而漏掉的那一处会以一个「成功」的
+ * undefined 回到 agent 手里。翻译成 {@link ActionResult} 只在代理里做一次。
+ * @param code - 封闭集合里的失败码。
+ * @param message - 给人看的一句话。
+ * @param revision - `stale-revision` 时带上撞见的当前 revision。
+ * @returns 带 `code` 的错误。
+ */
+export function codedError(
+  code: ActionErrorCode,
+  message: string,
+  revision?: number,
+): Error & { code: ActionErrorCode; revision?: number } {
+  const error = new Error(message) as Error & { code: ActionErrorCode; revision?: number };
+  error.code = code;
+  if (revision !== undefined) error.revision = revision;
+  return error;
+}
+
+/**
  * 哪些码值得重试。
  *
  * 由码推导而不是由调用方填:让每个调用点自己判断,结果是同一个码在两处有不同答案,
@@ -124,10 +201,12 @@ const RETRYABLE: Readonly<Record<ActionErrorCode, boolean>> = {
   'unknown-path': false,
   timeout: false,
   'engine-missing': false,
+  'data-unavailable': true,
   'script-error': false,
   'strategy-in-use': false,
   'stale-revision': false,
   superseded: false,
+  'blocked-session': false,
   'not-implemented': false,
 };
 
@@ -163,18 +242,35 @@ export function isActionErrorCode(value: unknown): value is ActionErrorCode {
 }
 
 /**
+ * 一个动作对前端的要求。没显式声明时按执行侧推:客户端动作必然需要页面
+ * (`render`),宿主动作**默认**不需要(`headless`)。
+ *
+ * 显式写 `display` 是本字段唯一能表达「后台能执行、但推荐在前端看」的方式 ——
+ * 靠 `side` 推不出来,所以那几条动作必须自己说。
+ * @param info - 动作的 `side` 与可选的 `class`(客户端自报的清单也走这里)。
+ * @returns 三类之一。
+ */
+export function actionClassOf(
+  info: Pick<InvestActionInfo, 'side' | 'class'>,
+): ActionClass {
+  return info.class ?? (info.side === 'client' ? 'render' : 'headless');
+}
+
+/**
  * 从动作里剥出可序列化的元数据。
  * @param action - 动作。
- * @returns 元数据(不含 `run`)。
+ * @returns 元数据(不含 `run`;`class` 一定已物化,agent 不必再推)。
  */
 export function actionInfo(action: InvestAction): InvestActionInfo {
   const info: InvestActionInfo = {
     name: action.name,
     side: action.side,
+    class: actionClassOf(action),
     title: action.title,
     args: action.args,
     idempotency: action.idempotency,
     ...(action.autoOpen === undefined ? {} : { autoOpen: action.autoOpen }),
+    ...(action.displayAt === undefined ? {} : { displayAt: action.displayAt }),
     ...(action.timeoutMs === undefined ? {} : { timeoutMs: action.timeoutMs }),
   };
   return info;

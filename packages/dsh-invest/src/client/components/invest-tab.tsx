@@ -2,7 +2,7 @@
  * 右侧栏 tab 的正文根:把环境能力组装进受错误边界保护的面板。
  *
  * 分成「tab 根」与「面板」两层的原因是**依赖方向**:面板只认识
- * {@link InvestPageProps} 那三个东西(翻译、双语读取、偏好),它完全不知道
+ * {@link InvestPageProps} 那两个东西(翻译、双语读取),它完全不知道
  * 宿主服务长什么样。宿主契约的知情面因此收窄到这一个文件。
  *
  * ## 有壳 / 没壳 / 固定页面
@@ -28,7 +28,6 @@ import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
 import type { LocaleSource } from '../locale-source.ts';
 import { setSessionId } from '../session.ts';
-import type { InvestSettingsStore } from '../settings.ts';
 import { getShell, type Shell } from '../shell.ts';
 import type { SessionSelectorLike, SessionSnapshotLike, TabSessionProps } from '../types.ts';
 import { useInvestKit } from '../viewkit.ts';
@@ -45,8 +44,6 @@ import { InvestPage } from './invest-page.tsx';
 export interface InvestTabProps extends TabSessionProps {
   /** 语言面持有者(语言服务可能晚到)。 */
   localeSource: LocaleSource;
-  /** 偏好 store。 */
-  settings: InvestSettingsStore;
   /**
    * 固定页面:给了就不走壳的路径路由。
    *
@@ -101,7 +98,6 @@ function selectedSession(useSession: SessionSelectorLike | undefined): SelectedS
  */
 export function InvestTab({
   localeSource,
-  settings,
   page,
   sessionId,
   useSession,
@@ -124,13 +120,25 @@ export function InvestTab({
    * 带着 sessionId/workspace。一个页面只有一个壳:同页出现第二个会话时后绑定者
    * 胜出(限制见 shell.ts 文件头)。
    */
-  shell?.bindSession({ sessionId: currentSessionId, workspace: selected.workspace });
+  const bound = { sessionId: currentSessionId, workspace: selected.workspace };
+  shell?.bindSession(bound);
+  /*
+   * 身份跟着**实例**活着:这个 tab 正文没了,本页就不该再自称是它的会话。
+   * 撤销必须由实例自己发起 —— 只有它知道刚才登记的是谁,而且壳在卸载之后再也
+   * 收不到任何关于这次登记的消息。留在页面上的后果不是洁癖问题:宿主会把这条
+   * ws 算成「别的会话的页面」,于是一个还没开面板的会话连 `ui.ensure` 都发不过来。
+   */
+  useEffect(() => {
+    if (shell === undefined) return undefined;
+    return () => shell.releaseSession(bound);
+    // bound 每次渲染都是新对象;身份由这两个值决定,不能拿对象身份当依赖。
+  }, [shell, currentSessionId, selected.workspace]);
   return (
     <InvestErrorBoundary t={kit.t}>
       {page !== undefined
         ? createElement(page, { t: kit.t, locale: kit.locale })
         : shell === undefined
-          ? <InvestPage t={kit.t} text={kit.text} settings={settings} />
+          ? <InvestPage t={kit.t} text={kit.text} />
           : <ShellBody shell={shell} t={kit.t} locale={kit.locale} />}
     </InvestErrorBoundary>
   );

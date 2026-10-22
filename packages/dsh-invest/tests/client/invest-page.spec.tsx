@@ -1,28 +1,20 @@
 /**
- * 正文面板的渲染:双语、偏好开关、密度。
+ * 兜底页(没有壳时 tab 正文画的那张静态阶段表)的渲染:双语与结构。
+ *
+ * 它只在 `getShell()` 为 undefined 时出现(fail open),正常打开 tab 时画的是图表页;
+ * 因此这里没有任何偏好 —— 曾经的产出物/常见错误/密度三个开关随阶段页一起退役。
  * @module tests/client/invest-page
  */
 
 import { describe, expect, test } from 'vitest';
 import { InvestPage } from '../../src/client/components/invest-page.tsx';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
-import { createInvestSettings, type InvestSettingsStore } from '../../src/client/settings.ts';
 import { resolveText, type LocaleId } from '../../src/shared/locale.ts';
 import { LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
-import { TestScope } from './helpers/harness.ts';
-import { flush, mount } from './helpers/kit.ts';
-
-/** 造一个已经绑定到给定偏好的 store。 */
-function makeSettings(prefs: Record<string, string> = {}): InvestSettingsStore {
-  const store = createInvestSettings();
-  const scope = new TestScope();
-  scope.accept(prefs);
-  store.attach(scope);
-  return store;
-}
+import { mount } from './helpers/kit.ts';
 
 /** 用给定语言渲染面板。 */
-function renderPage(locale: LocaleId, settings = makeSettings()) {
+function renderPage(locale: LocaleId) {
   const dict = locale === 'zh' ? DICT_ZH : DICT_EN;
   return mount(
     <InvestPage
@@ -34,7 +26,6 @@ function renderPage(locale: LocaleId, settings = makeSettings()) {
           (Object.hasOwn(params, name) ? String(params[name]) : match));
       }}
       text={(value) => resolveText(value, locale)}
-      settings={settings}
     />,
   );
 }
@@ -97,58 +88,20 @@ describe('数据态约定:展示面 fail open,不闪空白', () => {
      * 这里是纯展示:intro / banner / 三个阶段 / 页脚全是静态内容,没有理由为了
      * 一个尚未到达的偏好把整页压成空白 —— 那会让面板的打开过程看起来像坏了。
      */
-    const store = createInvestSettings();   // 不 attach:停在 loading
-    const view = renderPage('en', store);
+    const view = renderPage('en');
     expect(view.queryAll('.dsh-invest-stage')).toHaveLength(LIFECYCLE_STAGES.length);
     expect(view.text()).toContain(DICT_EN['page.intro']);
-    expect(view.query('.dsh-invest-root')?.getAttribute('data-density')).toBe('comfortable');
     view.unmount();
   });
 });
 
-describe('偏好开关', () => {
-  test('默认密度是宽松(不写 data-density 之外的类名)', () => {
+describe('结构不依赖任何偏好', () => {
+  test('每个阶段都画产出物与常见错误(没有开关可关)', () => {
     const view = renderPage('en');
-    expect(view.query('.dsh-invest-root')?.getAttribute('data-density')).toBe('comfortable');
-    view.unmount();
-  });
-
-  test('紧凑密度反映到 data-density(样式靠它切换)', () => {
-    const view = renderPage('en', makeSettings({ density: 'compact' }));
-    expect(view.query('.dsh-invest-root')?.getAttribute('data-density')).toBe('compact');
-    view.unmount();
-  });
-
-  test('关掉产出物后整行消失(不是留一个空标签)', () => {
-    const view = renderPage('en', makeSettings({ showArtifacts: 'hide' }));
-    expect(view.queryAll('.dsh-invest-tags')).toHaveLength(0);
-    expect(view.text()).not.toContain(DICT_EN['page.artifacts']);
-    // 常见错误不受影响。
-    expect(view.text()).toContain(DICT_EN['page.pitfalls']);
-    view.unmount();
-  });
-
-  test('关掉常见错误后整行消失', () => {
-    const view = renderPage('en', makeSettings({ showPitfalls: 'hide' }));
-    expect(view.queryAll('.dsh-invest-pitfalls')).toHaveLength(0);
-    expect(view.text()).not.toContain(DICT_EN['page.pitfalls']);
+    expect(view.queryAll('.dsh-invest-tags')).toHaveLength(LIFECYCLE_STAGES.length);
+    expect(view.queryAll('.dsh-invest-pitfalls')).toHaveLength(LIFECYCLE_STAGES.length);
     expect(view.text()).toContain(DICT_EN['page.artifacts']);
-    view.unmount();
-  });
-
-  test('两个都关掉时仍保留阶段标题与核心问题(不是空卡片)', () => {
-    const view = renderPage('en', makeSettings({ showArtifacts: 'hide', showPitfalls: 'hide' }));
-    expect(view.queryAll('.dsh-invest-stage')).toHaveLength(LIFECYCLE_STAGES.length);
-    expect(view.queryAll('.dsh-invest-stage-question')).toHaveLength(LIFECYCLE_STAGES.length);
-    view.unmount();
-  });
-
-  test('偏好变化会重渲染已挂载的面板', async () => {
-    const store = makeSettings();
-    const view = renderPage('en', store);
-    expect(view.queryAll('.dsh-invest-tags').length).toBeGreaterThan(0);
-    await flush(() => { store.set('showArtifacts', 'hide'); });
-    expect(view.queryAll('.dsh-invest-tags')).toHaveLength(0);
+    expect(view.text()).toContain(DICT_EN['page.pitfalls']);
     view.unmount();
   });
 });

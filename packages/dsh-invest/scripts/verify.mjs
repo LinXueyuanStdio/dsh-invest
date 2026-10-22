@@ -112,7 +112,7 @@ check(typeof host.Config === 'function', '导出 Config(宿主据此校验 confi
 check(host.Config?.type === 'object', 'Config 是对象 schema', String(host.Config?.type));
 const configFields = host.Config?.dict ?? {};
 check(
-  JSON.stringify(Object.keys(configFields)) === JSON.stringify(['showArtifacts', 'showPitfalls', 'density']),
+  JSON.stringify(Object.keys(configFields)) === JSON.stringify(['panelSwitch']),
   'Config 字段与客户端 SettingsField 一一对应',
   JSON.stringify(Object.keys(configFields)),
 );
@@ -131,7 +131,7 @@ check(
 
 // 路由表:handler 自身的行为。
 // 偏好由 apply 从 config 解析后传进来,这里直接给一份固定值 —— 它只影响 /health 的回显。
-const TEST_PREFS = { showArtifacts: 'hide', showPitfalls: 'show', density: 'compact' };
+const TEST_PREFS = { panelSwitch: 'ask' };
 const handler = host.createInvestHandler(TEST_PREFS);
 const health = call(handler, { url: '/health' });
 const healthBody = json(health);
@@ -331,7 +331,7 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
    * 而 resolvePrefs 必须穿过引用读到值。这条断言就是在真实产物上验证这层穿透 ——
    * 把配置读成 `{}` 的那次事故正是这里抓住的。
    */
-  host.apply(ctx, host.Config({ showArtifacts: 'hide', density: 'compact' }));
+  host.apply(ctx, host.Config({ panelSwitch: 'ask' }));
   check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
   check(requested.includes('investEngines'), 'apply 用 ctx.provide 提供 investEngines 服务');
   check(requested.includes('investExchanges'), 'apply 用 ctx.provide 提供 investExchanges 服务');
@@ -366,17 +366,15 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
   );
   const appliedHealth = json(call(registered[0].handler, { url: '/health' }));
   check(
-    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({
-      showArtifacts: 'hide', showPitfalls: 'show', density: 'compact',
-    }),
+    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ panelSwitch: 'ask' }),
     'apply 从真 config(Volatile 引用)解析出生效偏好',
     JSON.stringify(appliedHealth?.prefs),
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 四条 effect:交易动作、设置动作、回测动作、最后那条清理链。
-  check(cleanups.length === 4 && typeof cleanups[0] === 'function',
-    'apply 登记了清理函数(交易/设置/回测动作 + 路由内部 + 最后那条)', String(cleanups.length));
+  // 五条 effect:交易动作、设置动作、图表文档动作、回测动作、最后那条清理链。
+  check(cleanups.length === 5 && typeof cleanups[0] === 'function',
+    'apply 登记了清理函数(交易/设置/图表/回测动作 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
@@ -485,8 +483,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
       return { dispose() {} };
     },
   });
-  // 交易动作 + 设置动作 + 回测动作 + 存储 + 最后那条清理链。
-  check(cleanups.length === 5, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // 交易动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 最后那条清理链。
+  check(cleanups.length === 6, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
@@ -494,8 +492,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
     JSON.stringify(health?.storage));
   check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
     JSON.stringify(health?.storage));
-  // 顺序就是 apply 里的注册顺序:交易、设置、回测、**存储**,最后那条清理链。
-  cleanups[3]?.();
+  // 顺序就是 apply 里的注册顺序:交易、设置、图表文档、回测、**存储**,最后那条清理链。
+  cleanups[4]?.();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   check(closed === 1, '清理时关闭了 storage domain', String(closed));
 }
@@ -513,12 +511,10 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
       if (deps.every((dep) => services[dep] !== undefined)) fn({ get: (name) => services[name] });
       return { dispose() {} };
     },
-  }, host.Config({ density: 'roomy', showArtifacts: 'bogus' }));
+  }, host.Config({ panelSwitch: 'maybe' }));
   const badHealth = json(call(registered[0].handler, { url: '/health' }));
   check(
-    JSON.stringify(badHealth?.prefs) === JSON.stringify({
-      showArtifacts: 'show', showPitfalls: 'show', density: 'comfortable',
-    }),
+    JSON.stringify(badHealth?.prefs) === JSON.stringify({ panelSwitch: 'switch' }),
     '过期/非法配置值降级为默认值(loose 生效)',
     JSON.stringify(badHealth?.prefs),
   );

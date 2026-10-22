@@ -1,0 +1,542 @@
+/**
+ * 宿主侧 `chart.*` 动作 —— 图表文档与脚本。
+ *
+ * ## 为什么这些动作在宿主,而不是页面
+ *
+ * 它们的结果**不是像素**:读写的是工作区里的 `.dsh-invest/charts/<slug>/chart.json`,
+ * 脚本跑的是宿主行情 + 宿主引擎。页面只是这份状态的展示面 —— 所以页面的存在与否
+ * 不该是执行条件。留在客户端(浏览器半)时的后果是:后台会话的 agent 每改一次图,
+ * 都得先把用户的窗口切到它,或者干脆失败。
+ *
+ * ## 数据从哪来
+ *
+ * 文档来自图库(`ChartsStore`,与 HTTP 路由同一个实例,所以 CAS/revision 是同一份);
+ * bars 来自宿主行情面(`HostFeed`,与图表状态行同一条流水线);脚本引擎来自
+ * `investEngines`,与策略信号脚本、回测用的是同一个 `pine` 实现。
+ *
+ * ⚠️ 因此 `chart.run_script` 的 bars 是**宿主行情**,不保证与用户屏幕上那一段
+ * 逐根相同(页面可能用直连 provider,可视区间也由用户决定)。摘要里的 `bars` 字段
+ * 就是为了让这件事可核对。
+ *
+ * ## 目标图(`chart` 参数)
+ *
+ * 省略时取索引里的当前图 —— 也就是页面最后一次通过 `PUT /charts/active` 写进去的
+ * 那张。后台会话通常只有一张图,所以默认值就该是对的;多图时显式给 slug
+ * (`chart.list` 能列出来)。
+ *
+ * @module dsh-invest/host/charts/actions
+ */
+
+import {
+  codedError,
+  type ActionRunContext,
+  type InvestAction,
+} from '../../shared/actions.ts';
+import type { ActionRegistry } from '../../shared/actions/registry.ts';
+import { projectOutput, type ChartProjection } from '../../shared/chart-projection.ts';
+import type { ChartDocument, Study } from '../../shared/document.ts';
+import type { EngineBar, EngineOutput, InvestEngine } from '../../shared/engines.ts';
+import type { EngineRegistry } from '../../shared/engines/registry.ts';
+import { describeError } from '../../shared/errors.ts';
+import type { DocumentStore, LoadResult } from '../document/index.ts';
+import { FeedError, type HostFeed } from '../feed/index.ts';
+import type { ChartsStore } from './index.ts';
+
+/**
+ * 脚本动作一次取多少根 bars。
+ *
+ * 取 500 而不是 Vela 的首屏 300:指标(warmup)要的比「画出来的」多。刻意不取
+ * `MAX_LIMIT`(5000)—— 那不是精度,只是一次更慢的上游请求。
+ */
+const SCRIPT_BARS = 500;
+
+/** `chart` 参数的 schema(所有单图动作共用)。 */
+const CHART_ARG = {
+  type: 'string',
+  description: '图的 slug;省略 = 当前图(索引里的 active)',
+} as const;
+
+/** 动作依赖。 */
+export interface ChartActionDeps {
+  /** 宿主动作注册表。 */
+  readonly registry: ActionRegistry;
+  /** 调用方工作区的图库。 */
+  readonly charts: (context: ActionRunContext) => Promise<ChartsStore>;
+  /** 调用方工作区的行情面(脚本动作需要)。 */
+  readonly feed: (context: ActionRunContext) => Promise<HostFeed>;
+  /** 宿主侧引擎注册表。 */
+  readonly engines: EngineRegistry;
+}
+
+/** 一次解析出来的目标图。 */
+interface TargetChart {
+  readonly slug: string;
+  readonly store: DocumentStore;
+}
+
+/** 取参数里的可选字符串。 */
+function optionalText(args: unknown, key: string): string | undefined {
+  if (typeof args !== 'object' || args === null) return undefined;
+  const value = (args as Record<string, unknown>)[key];
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+/** 取参数里的必填字符串(空串按缺省处理:预校验只看类型)。 */
+function requiredText(args: unknown, key: string): string {
+  const value = optionalText(args, key);
+  if (value === undefined) throw codedError('bad-args', `参数 ${key} 必须是非空字符串`);
+  return value;
+}
+
+/**
+ * 取可选的正整数(与参数 schema 的范围一致)。
+ * @param args - 动作参数。
+ * @param key - 字段名。
+ * @param min - 下限。
+ * @param max - 上限。
+ * @returns 整数;缺省时 undefined。
+ */
+function optionalInteger(args: unknown, key: string, min: number, max: number): number | undefined {
+  if (typeof args !== 'object' || args === null) return undefined;
+  const value = (args as Record<string, unknown>)[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw codedError('bad-args', `参数 ${key} 必须是 ${min}..${max} 的整数`);
+  }
+  return value;
+}
+
+/**
+ * 列图;IO 故障折成 `not-implemented`。
+ *
+ * 不折的话,`runHost` 会把一个没有码的异常说成 `script-error` —— 那是在告诉 agent
+ * 「脚本炸了,照消息改脚本」,而它其实什么都没跑。`chart.*` 动作的读写故障一律用
+ * `not-implemented`(与 HTTP 路由的 500 同一个口径)。
+ * @param store - 图库。
+ * @returns 列表。
+ */
+async function listCharts(store: ChartsStore): Promise<Awaited<ReturnType<ChartsStore['list']>>> {
+  try {
+    return await store.list();
+  } catch (error) {
+    throw codedError('not-implemented', `读取图表列表失败:${describeError(error)}`);
+  }
+}
+
+/**
+ * 解析目标图。
+ * @param store - 图库。
+ * @param slug - 显式 slug;省略时取当前图。
+ * @returns 目标图;一张图都没有时 `bad-args`。
+ */
+async function targetOf(store: ChartsStore, slug: string | undefined): Promise<TargetChart> {
+  const list = await listCharts(store);
+  const target = slug ?? list.active ?? list.charts[0]?.slug;
+  if (target === undefined) {
+    throw codedError('bad-args', '这个工作区还没有任何一张图;先在界面上新建一张,或给出 chart 参数');
+  }
+  let documentStore: DocumentStore | undefined;
+  try {
+    documentStore = await store.open(target);
+  } catch (error) {
+    throw codedError('not-implemented', `打开图表文档失败:${describeError(error)}`);
+  }
+  if (documentStore === undefined) {
+    const available = list.charts.map((chart) => chart.slug);
+    throw codedError(
+      'bad-args',
+      `没有这张图:${target}(可用:${available.length === 0 ? '无' : available.join(', ')})`,
+    );
+  }
+  return { slug: target, store: documentStore };
+}
+
+/**
+ * 读文档;读不出来是 `not-implemented`(文档面没在正常工作,不是参数错)。
+ * @param store - 文档存储。
+ * @returns 读取结果(收窄成成功的那一支)。
+ */
+async function loadChart(store: DocumentStore): Promise<Extract<LoadResult, { ok: true }>> {
+  let loaded: LoadResult;
+  try {
+    loaded = await store.load();
+  } catch (error) {
+    throw codedError('not-implemented', `读取图表文档失败:${describeError(error)}`);
+  }
+  if (!loaded.ok) throw codedError(loaded.code, `读取图表文档失败:${loaded.message}`);
+  return loaded;
+}
+
+/**
+ * 按给定 revision 提交一次 patch —— **不重试**。
+ *
+ * 调用方已经读过文档、且 patch 依赖那一份内容(例如「追加一条指标」)时必须用这条:
+ * 重读重提会把中间别的窗口写进来的指标覆盖掉。撞车就如实回 `stale-revision`,
+ * 让调用方重读后重做。
+ * @param store - 文档存储。
+ * @param patch - 要提交的字段。
+ * @param baseRevision - 读取时看到的 revision。
+ * @returns 新 revision。
+ */
+async function commitOnce(
+  store: DocumentStore,
+  patch: Partial<ChartDocument>,
+  baseRevision: number,
+): Promise<number> {
+  let result: Awaited<ReturnType<DocumentStore['commit']>>;
+  try {
+    result = await store.commit(patch, baseRevision);
+  } catch (error) {
+    throw codedError('not-implemented', `写入图表文档失败:${describeError(error)}`);
+  }
+  if (result.ok) return result.revision;
+  if (result.code === 'stale-revision') {
+    throw codedError(
+      'stale-revision',
+      `文档已被其他窗口更新(revision ${String(result.revision)}),请重读后重做`,
+      result.revision,
+    );
+  }
+  throw codedError(result.code, `写入图表文档失败:${result.message}`);
+}
+
+/**
+ * 提交一个**与文档内容无关**的 patch,撞车时重读重提一次。
+ *
+ * 一次是因为另一个窗口可能刚好写一手:无限重试会让两个执行体互相顶掉对方。第二次
+ * 仍撞车就如实回 `stale-revision`。只给「换标的/换周期」这类整字段写入用。
+ * @param store - 文档存储。
+ * @param patch - 要提交的字段。
+ * @returns 新 revision。
+ */
+async function commitChart(
+  store: DocumentStore,
+  patch: Partial<ChartDocument>,
+): Promise<number> {
+  for (let attempt = 0; ; attempt += 1) {
+    const current = await loadChart(store);
+    try {
+      return await commitOnce(store, patch, current.doc.revision);
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code === 'stale-revision' && attempt === 0) continue;
+      throw error;
+    }
+  }
+}
+
+/**
+ * 把文档里的标的写成 `{ venue, ticker }`。
+ *
+ * 文档的写法有直连(`BINANCE:BTCUSDT`)与宿主适配器(`BINANCE.HOST:BTCUSDT`)两种;
+ * 两者对行情面是同一个 venue —— `.HOST` 只是「数据经宿主路由」的标记,而宿主自己
+ * 取数时本来就走路由。
+ * @param symbol - 文档里的标的。
+ * @returns venue(小写)与 ticker;写法不认识时 undefined。
+ */
+export function symbolParts(symbol: string): { venue: string; ticker: string } | undefined {
+  const at = symbol.indexOf(':');
+  if (at <= 0) return undefined;
+  const venue = symbol.slice(0, at).replace(/\.host$/i, '').trim().toLowerCase();
+  const ticker = symbol.slice(at + 1).trim();
+  if (venue === '' || ticker === '') return undefined;
+  return { venue, ticker };
+}
+
+/**
+ * 为脚本动作取 bars。
+ *
+ * 失败码刻意分开:`not-covered`(这个源没有这只票)是 `bad-args`,重试无益;
+ * 限速/上游故障是 `data-unavailable`(过一会儿就可能好)。
+ * @param deps - 动作依赖。
+ * @param context - 调用方上下文。
+ * @param doc - 图表文档(标的与周期)。
+ * @returns bars(与引擎的输入同形)。
+ */
+async function loadBars(
+  deps: ChartActionDeps,
+  context: ActionRunContext,
+  doc: ChartDocument,
+): Promise<{ bars: EngineBar[]; venue: string; ticker: string }> {
+  const parts = symbolParts(doc.symbol);
+  if (parts === undefined) {
+    throw codedError(
+      'bad-args',
+      `图表文档里的标的写法不认识:${doc.symbol}(应为 VENUE:TICKER,例如 BINANCE:BTCUSDT)`,
+    );
+  }
+  let feed: HostFeed;
+  try {
+    feed = await deps.feed(context);
+  } catch (error) {
+    throw codedError('data-unavailable', `行情面不可用:${describeError(error)}`);
+  }
+  try {
+    const result = await feed.bars({
+      venue: parts.venue,
+      ticker: parts.ticker,
+      timeframe: doc.timeframe,
+      limit: SCRIPT_BARS,
+    });
+    return {
+      venue: parts.venue,
+      ticker: parts.ticker,
+      bars: result.bars.map((bar) => ({
+        time: bar.time,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+        ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+      })),
+    };
+  } catch (error) {
+    if (error instanceof FeedError) {
+      if (error.code === 'not-covered' || error.code === 'bad-args') {
+        throw codedError(
+          'bad-args',
+          `行情源 ${parts.venue} 取不到 ${parts.ticker}(${doc.timeframe}):${error.message}`,
+        );
+      }
+      throw codedError(
+        'data-unavailable',
+        `行情源 ${parts.venue} 暂时取不到 ${parts.ticker}(${doc.timeframe}):${error.message}`,
+      );
+    }
+    throw codedError(
+      'data-unavailable',
+      `行情源 ${parts.venue} 暂时取不到 ${parts.ticker}(${doc.timeframe}):${describeError(error)}`,
+    );
+  }
+}
+
+/** 取 pine 引擎;没有就是 `engine-missing`(装子插件能解决,不是重试能解决的)。 */
+function requireEngine(deps: ChartActionDeps): InvestEngine {
+  const engine = deps.engines.get('pine');
+  if (engine === undefined) {
+    throw codedError('engine-missing', '没有注册 pine 引擎(安装 dsh-invest-pine 后重试)');
+  }
+  return engine;
+}
+
+/** 跑脚本;编译/运行失败统一是 `script-error`(说明里保留引擎给的行号)。 */
+async function runEngine(
+  engine: InvestEngine,
+  source: string,
+  bars: readonly EngineBar[],
+): Promise<EngineOutput> {
+  try {
+    return await engine.run(source, bars);
+  } catch (error) {
+    throw codedError('script-error', describeError(error));
+  }
+}
+
+/** 一条指标在文档里的标题:显式且非空 > 第一个 plot 的标题 > `Pine`。 */
+function studyTitle(title: string | undefined, output: EngineOutput): string {
+  if (title !== undefined && title.length > 0) return title;
+  return output.plots[0]?.title ?? 'Pine';
+}
+
+/**
+ * 注册宿主侧图表动作。
+ * @param deps - 动作依赖。
+ * @returns 幂等 disposer。
+ */
+export function registerChartDocumentActions(deps: ChartActionDeps): () => void {
+  const actions: InvestAction[] = [
+    {
+      name: 'chart.list',
+      side: 'host',
+      class: 'headless',
+      title: '列出这个工作区的所有图(含当前图与开着的标签)',
+      args: { type: 'object' },
+      idempotency: 'pure',
+      async run(_args, context) {
+        const store = await deps.charts(context ?? {});
+        const list = await listCharts(store);
+        return {
+          charts: list.charts.map((chart) => ({
+            slug: chart.slug,
+            name: chart.name,
+            symbol: chart.symbol,
+            timeframe: chart.timeframe,
+            revision: chart.revision,
+            ...(chart.broken === undefined ? {} : { broken: chart.broken }),
+          })),
+          active: list.active,
+          open: list.open,
+        };
+      },
+    },
+    {
+      name: 'chart.get_state',
+      side: 'host',
+      class: 'headless',
+      title: '读取图表状态(文档、revision、数据来源)',
+      args: { type: 'object', properties: { chart: CHART_ARG } },
+      idempotency: 'pure',
+      async run(args, context) {
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const loaded = await loadChart(target.store);
+        return {
+          chart: target.slug,
+          document: loaded.doc,
+          revision: loaded.doc.revision,
+          source: loaded.source,
+          // 宿主适配器的标的带 `.HOST:`(数据来自本地文件/宿主路由);大小写不敏感,
+          // 因为文档里可以是 `BINANCE.HOST:` 也可以是小写。
+          sourceKind: loaded.doc.symbol.toUpperCase().includes('.HOST:') ? 'host' : 'direct',
+        };
+      },
+    },
+    {
+      name: 'chart.set_symbol',
+      side: 'host',
+      class: 'display',
+      displayAt: 'chart',
+      title: '切换标的并保存(后台可执行;用户打开图表页即可看到)',
+      args: {
+        type: 'object',
+        required: ['symbol'],
+        properties: {
+          chart: CHART_ARG,
+          symbol: { type: 'string', description: 'VENUE:TICKER,例如 BINANCE:BTCUSDT 或 TENCENT.HOST:600519' },
+        },
+      },
+      idempotency: 'mutable',
+      async run(args, context) {
+        const symbol = requiredText(args, 'symbol');
+        if (symbolParts(symbol) === undefined) {
+          throw codedError('bad-args', `标的写法不认识:${symbol}(应为 VENUE:TICKER)`);
+        }
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const revision = await commitChart(target.store, { symbol });
+        return { chart: target.slug, revision, symbol };
+      },
+    },
+    {
+      name: 'chart.set_timeframe',
+      side: 'host',
+      class: 'display',
+      displayAt: 'chart',
+      title: '切换周期并保存(后台可执行;用户打开图表页即可看到)',
+      args: {
+        type: 'object',
+        required: ['timeframe'],
+        properties: {
+          chart: CHART_ARG,
+          timeframe: { type: 'string', description: 'Vela 规范周期:1/5/15/30/60/240/D/W/M' },
+        },
+      },
+      idempotency: 'mutable',
+      async run(args, context) {
+        const timeframe = requiredText(args, 'timeframe');
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const revision = await commitChart(target.store, { timeframe });
+        return { chart: target.slug, revision, timeframe };
+      },
+    },
+    {
+      name: 'chart.run_script',
+      side: 'host',
+      class: 'headless',
+      title: '在当前图上运行脚本并返回投影(用宿主行情与宿主引擎)',
+      args: {
+        type: 'object',
+        required: ['source'],
+        properties: {
+          chart: CHART_ARG,
+          source: { type: 'string' },
+          last: { type: 'integer', minimum: 1, maximum: 500 },
+        },
+      },
+      idempotency: 'pure',
+      timeoutMs: 30000,
+      async run(args, context) {
+        const source = requiredText(args, 'source');
+        const last = optionalInteger(args, 'last', 1, 500);
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const loaded = await loadChart(target.store);
+        const { bars, venue, ticker } = await loadBars(deps, context ?? {}, loaded.doc);
+        if (bars.length === 0) {
+          // 空 bars 上跑脚本得到的是"所有线都是 null",那会把「数据还没到」伪装成
+          // 一次成功的运行;重试(等数据)才是正确响应。
+          throw codedError('data-unavailable', `行情源 ${venue} 没有返回 ${ticker} 的 bars`);
+        }
+        const output = await runEngine(requireEngine(deps), source, bars);
+        const projection = projectOutput(output, bars, last === undefined ? {} : { last });
+        return {
+          chart: target.slug,
+          symbol: loaded.doc.symbol,
+          timeframe: loaded.doc.timeframe,
+          bars: bars.length,
+          ...projection,
+        };
+      },
+    },
+    {
+      name: 'chart.apply_script',
+      side: 'host',
+      class: 'display',
+      displayAt: 'chart',
+      title: '把脚本指标加到图上并保存(后台可执行;用户打开图表页即可看到)',
+      args: {
+        type: 'object',
+        required: ['source'],
+        properties: {
+          chart: CHART_ARG,
+          source: { type: 'string' },
+          title: { type: 'string' },
+        },
+      },
+      idempotency: 'mutable',
+      timeoutMs: 30000,
+      async run(args, context) {
+        const source = requiredText(args, 'source');
+        const title = optionalText(args, 'title');
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const loaded = await loadChart(target.store);
+        const { bars, venue, ticker } = await loadBars(deps, context ?? {}, loaded.doc);
+        if (bars.length === 0) {
+          throw codedError('data-unavailable', `行情源 ${venue} 没有返回 ${ticker} 的 bars`);
+        }
+        /*
+         * 先跑一遍再提交:编译失败时文档必须**一个字节都不动**,否则用户的
+         * chart.json 里会留下一条永远画不出来的指标。
+         */
+        const output = await runEngine(requireEngine(deps), source, bars);
+        const projection: ChartProjection = projectOutput(output, bars);
+        const studies = loaded.doc.studies;
+        const study: Study = {
+          id: `s_${loaded.doc.revision}_${studies.length}`,
+          language: 'pine',
+          visible: true,
+          title: studyTitle(title, output),
+          source,
+          inputs: {},
+        };
+        /*
+         * 这一条 patch 依赖刚才读到的那一份 `studies`,所以**不能**重读重提:
+         * 中间别的窗口若加了指标,重提会把它覆盖掉。撞车就回 `stale-revision`。
+         */
+        const revision = await commitOnce(
+          target.store,
+          { studies: [...studies, study] },
+          loaded.doc.revision,
+        );
+        return { chart: target.slug, revision, study: study.id, projection };
+      },
+    },
+  ];
+
+  const disposers = actions.map((action) => deps.registry.register(action));
+  return () => {
+    for (const dispose of disposers) dispose();
+  };
+}

@@ -83,6 +83,14 @@ export interface ClientChannelOptions {
   onSuperseded?(): void;
   /** 宿主发来一份新文档。 */
   onDocument?(revision: number, document: unknown): void;
+  /**
+   * 某个 `display` 类动作已经在**宿主侧**执行完(状态已落盘)。
+   *
+   * 页面据此重读自己那一份文档 —— 帧里只带动作名,不带文档:一张页面只该刷新
+   * 自己正在画的那张图。
+   * @param action - 刚执行完的动作名(例如 `chart.set_symbol`)。
+   */
+  onDisplay?(action: string): void;
   /** 可注入的 socket 实现(测试用替身)。 */
   WebSocketImpl?: new (url: string) => WebSocketLike;
   /** 重连参数;缺省 500 ms → 30 s,±20% 抖动。 */
@@ -98,7 +106,7 @@ let lastEpoch = 0;
  * @returns 通道。
  */
 export function createClientChannel(options: ClientChannelOptions): ClientChannel {
-  const { url, onRequest, onNavigate, onSuperseded, onDocument, WebSocketImpl } = options;
+  const { url, onRequest, onNavigate, onSuperseded, onDocument, onDisplay, WebSocketImpl } = options;
   const baseMs = options.reconnect?.baseMs ?? 500;
   const maxMs = options.reconnect?.maxMs ?? 30_000;
   const jitter = options.reconnect?.jitter ?? 0.2;
@@ -199,7 +207,13 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
       onSuperseded?.();
       return;
     }
-    onDocument?.(frame.revision, frame.document);
+    if (frame.topic === 'doc') {
+      onDocument?.(frame.revision, frame.document);
+      return;
+    }
+    if (frame.topic === 'display') {
+      onDisplay?.(frame.action);
+    }
   }
 
   /** 建连接。 */

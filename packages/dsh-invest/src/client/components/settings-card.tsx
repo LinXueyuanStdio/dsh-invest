@@ -8,7 +8,7 @@
  * **审查**本插件(它只审 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*` 这两族 peer),
  * 于是「装到哪个 dsh 上都能加载」这个当前成立的属性会当场消失。
  *
- * 为三个二态开关付这个代价不划算:原生控件不需要依赖、自带键盘与无障碍语义、
+ * 为一个二态开关付这个代价不划算:原生控件不需要依赖、自带键盘与无障碍语义、
  * 而且不会被宿主原语的版本演进打穿。样式仍然只用 `--dsw-*` 令牌,所以观感一致。
  * @module dsh-invest/client/components/settings-card
  */
@@ -93,53 +93,31 @@ export function makeSettingsCard(
     if (prefs.status !== 'ready') {
       return (
         <div className="dsh-invest-settings">
-          <p className="dsh-invest-settings-lede">{kit.t('settings.hint')}</p>
           <p className="dsh-invest-settings-note" role="status">{kit.t('settings.loading')}</p>
         </div>
       );
     }
     const disabled = !prefs.writable;
-    const showHide: PrefOption[] = [
-      { id: 'show', label: kit.t('settings.show') },
-      { id: 'hide', label: kit.t('settings.hide') },
-    ];
     const pick = (field: SettingsField) => (value: string): void => {
       settings.set(field, value);
     };
     return (
       <div className="dsh-invest-settings">
-        <p className="dsh-invest-settings-lede">{kit.t('settings.hint')}</p>
         {!prefs.writable ? (
           <p className="dsh-invest-settings-note" role="status">{kit.t('settings.unavailable')}</p>
         ) : null}
         <div className="dsh-invest-settings-group">
-          <span className="dsh-invest-settings-group-label">{kit.t('settings.groupDisplay')}</span>
+          <span className="dsh-invest-settings-group-label">{kit.t('settings.groupBehavior')}</span>
           <PrefRow
-            label={kit.t('settings.showArtifacts')}
-            hint={kit.t('settings.showArtifactsHint')}
-            value={prefs.showArtifacts}
-            options={showHide}
-            disabled={disabled}
-            onPick={pick('showArtifacts')}
-          />
-          <PrefRow
-            label={kit.t('settings.showPitfalls')}
-            hint={kit.t('settings.showPitfallsHint')}
-            value={prefs.showPitfalls}
-            options={showHide}
-            disabled={disabled}
-            onPick={pick('showPitfalls')}
-          />
-          <PrefRow
-            label={kit.t('settings.density')}
-            hint={kit.t('settings.densityHint')}
-            value={prefs.density}
+            label={kit.t('settings.panelSwitch')}
+            hint={kit.t('settings.panelSwitchHint')}
+            value={prefs.panelSwitch}
             options={[
-              { id: 'comfortable', label: kit.t('settings.densityComfortable') },
-              { id: 'compact', label: kit.t('settings.densityCompact') },
+              { id: 'switch', label: kit.t('settings.panelSwitchSwitch') },
+              { id: 'ask', label: kit.t('settings.panelSwitchAsk') },
             ]}
             disabled={disabled}
-            onPick={pick('density')}
+            onPick={pick('panelSwitch')}
           />
         </div>
       </div>

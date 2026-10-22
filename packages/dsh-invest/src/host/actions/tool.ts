@@ -15,7 +15,7 @@ import {
   type ActionResult,
   type ActionRunContext,
 } from '../../shared/actions.ts';
-import type { Broker } from './broker.ts';
+import type { Broker, EnsurePageOutcome } from './broker.ts';
 
 /** 工具渲染出的一段文本;形状对齐宿主的 content block。 */
 export interface ToolContentBlock {
@@ -104,21 +104,24 @@ export const TOOL_NAME = 'invest_action';
 
 /** 工具描述。写死「先 list_actions」,因为能力只能从清单里发现。 */
 export const TOOL_DESCRIPTION =
-  '调用 dsh-invest 的一个动作。先用 {"name":"list_actions"} 查看动作、参数 schema 与可用路径 —— 它会自动打开 dsh-invest 面板(可用 auto_open_path 指定停在哪个页面),再调用具体动作。';
+  '调用 dsh-invest 的一个动作。先用 {"name":"list_actions"} 查看动作、参数 schema 与可用路径 —— 它会自动打开 dsh-invest 面板(可用 auto_open_path 指定停在哪个页面),再调用具体动作。'
+  + '除截图这类必须在页面里渲染的动作外,其余动作都在后台执行,不需要把面板开到前台;结果的展示面只是建议,用户打开界面就能看到。';
 
 /** 每个失败码的一句人话。类型保证封闭集合里一个都不缺。 */
 const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
   'bad-args': '参数不合法,请按 list_actions 里的 args 修正后重试',
   'action-unknown': '没有这个动作,先调用 list_actions 看看有哪些',
-  'client-unavailable': '需要客户端页面,但现在没有页面连接;请先打开 dsh-invest 面板',
+  'client-unavailable': '这类动作只能在画着本会话的页面上渲染(截图这类),后台无法复现;请让用户打开该会话的面板,其余动作不需要页面',
   'ui-not-ready': '目标页面还没就绪',
   'unknown-path': '这个部署里没有该路径,请从 paths 里选一个',
   timeout: '动作超时,状态未知:可能已经生效,请先读 revision 确认,不要直接重试',
   'engine-missing': '没有注册这个语言的脚本引擎,请安装引擎或换一条路径',
+  'data-unavailable': '行情暂时取不到(限速或上游故障),过一会儿再试;或者先按消息修数据源/换标的',
   'script-error': '脚本/动作执行失败,请按消息里的位置修正',
   'strategy-in-use': '这条策略挂在另一个会话上,先按消息里的指引征得人同意再接管',
   'stale-revision': '要改的文档已经不是最新版本,请重读后在新版本上重做',
   superseded: '当前页面已被另一个标签页接管,请交给人工处理',
+  'blocked-session': '面板归另一个会话的前台所有;不要重试,把这件事交给用户',
   'not-implemented': '这个动作尚未实现,不要重试',
 };
 
@@ -128,19 +131,47 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
  * 只写三件事:哪一步没成、哪些能力仍然可用、下一步该做什么。刻意不提失败码 ——
  * 这次调用没有失败,写成失败会让 agent 去修一个并不存在的错误。
  *
- * 「请用户手动打开」放在**重试之后**:list_actions 自己会去开面板,一次没开成
+ * 从「动作分三类」之后,这句话的重心变了:面板没开**不等于**动作做不了。宿主动作
+ * (账户/策略/Run/图表文档/设置)完全不需要页面,而 `chart.*` 的文档与脚本动作也
+ * 已经在宿主侧。只有截图这类 `render` 动作真的需要一张画着本会话的页面。所以这里
+ * 绝不叫人为了「能调动作」去切窗口 —— 那会把一个可选的前端展示说成前置条件。
+ *
+ * 「请用户手动打开」仍然放在**重试之后**:list_actions 自己会去开面板,一次没开成
  * 多半是页面还在加载;让 agent 立刻把这句话转告用户,会把「正在开」说成「开不了」。
  * @param target - 请求停在哪个路径;省略 = 「面板可见就行」。
- * @param reason - 代理给的「为什么没开」。
+ * @param outcome - 代理给的失败原因(带类别,决定上面那句该说哪件)。
  * @returns 一句可读的提醒。
  */
-function autoOpenReminder(target: string | undefined, reason: string): string {
+function autoOpenReminder(target: string | undefined, outcome: EnsurePageOutcome): string {
   const where = target === undefined
     ? '右侧栏的 dsh-invest 面板没有打开'
     : `右侧栏的 dsh-invest 面板没有停在 ${target}`;
+  const available = '宿主动作(账户/策略/Run/图表文档与脚本/下单/设置/行情读取)照常可用;';
+  const renderOnly = '只有截图这类必须在页面里渲染的动作会失败(client-unavailable),'
+    + '其余动作都不要页面、也不要前台。';
+  if (outcome.opened === false && outcome.cause === 'foreground-elsewhere') {
+    return `${where}(${outcome.reason})。`
+      + available
+      + renderOnly
+      + '面板现在属于另一个会话的前台,但这**不是**你继续做事的条件:'
+      + '不要为了让面板开在本会话去动用户的窗口 —— 直接调宿主侧动作即可'
+      + '(它们会把状态落盘,用户打开界面就能看到)。'
+      + '要看图时让用户自己决定要不要切到本会话;不要连着重试 list_actions,'
+      + '也不要据此判断「这台机器不能交易」。';
+  }
+  if (outcome.opened === false && outcome.cause === 'foreign-session') {
+    const who = outcome.sessions?.join('/');
+    return `${where}(${outcome.reason})。`
+      + available
+      + renderOnly
+      + `现在的页面自报的是${who === undefined ? '另一个会话' : `会话 ${who}`}。`
+      + '不要为了这件事让用户切窗口:直接调宿主侧动作即可,'
+      + '需要看图时由用户自己打开本会话的面板。';
+  }
+  const reason = outcome.opened === false ? outcome.reason : '';
   return `${where}(${reason})。`
-    + '宿主动作(账户/策略/Run/下单/设置/行情读取)照常可用;只有要在页面里跑的动作'
-    + '(chart.* 这类客户端动作)会回 ui-not-ready。'
+    + available
+    + renderOnly
     + '请先重试一次 list_actions(可带同一个 auto_open_path);连续失败再请用户手动打开'
     + '右侧栏的 dsh-invest tab。不要据此判断「这台机器不能交易」。';
 }
@@ -193,7 +224,7 @@ export async function invoke(
      */
     return {
       ok: true,
-      result: { reminder: autoOpenReminder(target, ensured.reason), ...manifest },
+      result: { reminder: autoOpenReminder(target, ensured), ...manifest },
     };
   }
   return broker.dispatch(input.name, args ?? {}, context ?? {});

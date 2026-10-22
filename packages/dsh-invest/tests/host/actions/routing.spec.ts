@@ -208,6 +208,47 @@ describe('dispatch:宿主动作', () => {
     });
     expectCode(await broker.dispatch('backtest.run', {}), 'script-error');
   });
+
+  test('display 动作成功后推一条刷新通知;headless 动作不推', async () => {
+    const notifyDisplay = vi.fn();
+    const broker = makeBroker({
+      hostActions: [
+        hostAction('chart.set_symbol', { class: 'display' }),
+        hostAction('chart.get_state'),
+      ],
+      face: face({ notifyDisplay }),
+    });
+    expect(await broker.dispatch('chart.set_symbol', {}, { sessionId: 'A' })).toMatchObject({ ok: true });
+    expect(notifyDisplay).toHaveBeenCalledWith('A', 'chart.set_symbol');
+
+    // 读文档不需要前端跟:没有落盘就没有要刷的东西。
+    expect(await broker.dispatch('chart.get_state', {}, { sessionId: 'A' })).toMatchObject({ ok: true });
+    expect(notifyDisplay).toHaveBeenCalledTimes(1);
+  });
+
+  test('动作失败不推通知', async () => {
+    const notifyDisplay = vi.fn();
+    const broker = makeBroker({
+      hostActions: [hostAction('chart.set_symbol', {
+        class: 'display',
+        run: async () => { throw new Error('boom'); },
+      })],
+      face: face({ notifyDisplay }),
+    });
+    expectCode(await broker.dispatch('chart.set_symbol', {}), 'script-error');
+    expect(notifyDisplay).not.toHaveBeenCalled();
+  });
+
+  test('通知抛错不改写一次成功的动作(通知是建议)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    const broker = makeBroker({
+      hostActions: [hostAction('chart.set_symbol', { class: 'display' })],
+      face: face({ notifyDisplay: () => { throw new Error('socket gone'); } }),
+    });
+    await expect(broker.dispatch('chart.set_symbol', {})).resolves.toMatchObject({ ok: true });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
 });
 
 describe('dispatch:客户端动作已就绪', () => {
@@ -435,6 +476,24 @@ describe('manifest', () => {
     });
     expect(broker.manifest().engines).toEqual([...hostEngines, ...clientEngines]);
   });
+
+  /*
+   * 旧页面半仍会自报已经搬到宿主的 `chart.*`。清单若原样并列,agent 会看到一个
+   * 名字两条路;而 `dispatch` 只会走宿主那一条 —— 清单与派发必须说同一件事。
+   */
+  test('同名动作只出现一次,宿主在前(旧页面半的自报被去重)', () => {
+    const broker = makeBroker({
+      hostActions: [hostAction('chart.set_symbol')],
+      clientActions: [
+        clientAction('chart.set_symbol'),
+        clientAction('chart.screenshot'),
+      ],
+    });
+    const listed = broker.manifest().actions;
+    expect(listed.map((action) => action.name)).toEqual(['chart.set_symbol', 'chart.screenshot']);
+    expect(listed[0]?.side).toBe('host');
+    expect(listed[1]?.side).toBe('client');
+  });
 });
 
 describe('openPath(list_actions 的起手式)', () => {
@@ -513,7 +572,7 @@ describe('ensurePage(把面板摆到位的那一步)', () => {
       }),
     });
     const outcome = await broker.ensurePage('chart');
-    expect(outcome).toEqual({ opened: false, reason: '页面里没有 sidebarRight 服务' });
+    expect(outcome).toEqual({ opened: false, cause: 'shell-error', reason: '页面里没有 sidebarRight 服务' });
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -580,10 +639,146 @@ describe('ensurePage(把面板摆到位的那一步)', () => {
   });
 
   test('没有客户端/该会话没有页面时回 opened false,而不是抛', async () => {
-    await expect(makeBroker().ensurePage('chart')).resolves.toMatchObject({ opened: false });
+    await expect(makeBroker().ensurePage('chart')).resolves.toMatchObject({ opened: false, cause: 'no-client' });
     await expect(
       makeBroker({ face: face({ connected: () => false }) }).ensurePage('chart'),
-    ).resolves.toMatchObject({ opened: false, reason: expect.stringContaining('没有页面连着') });
+    ).resolves.toMatchObject({ opened: false, cause: 'no-page', reason: expect.stringContaining('一台页面都没连着') });
+  });
+
+  /*
+   * 「一台页面都没有」与「有页面,但都属于别的会话」是两件不同的事:
+   * 前者该让用户打开面板,后者该让用户切会话。写错一句,用户就会去做一件
+   * 已经做过的事(面板明明开着)。
+   */
+  test('有页面但都自报了别的会话:原因说清是谁的页面,不谎报「没打开」', async () => {
+    const broker = makeBroker({
+      face: face({ connected: () => false, pageSessions: () => ['sess-a', 'sess-a'] }),
+    });
+    await expect(broker.ensurePage('chart', { sessionId: 'sess-b' })).resolves.toMatchObject({
+      opened: false,
+      cause: 'foreign-session',
+      sessions: ['sess-a'],
+    });
+  });
+
+  /*
+   * 视图门与会话门分开:展开侧栏、打开 tab 是窗口级资源。只要还有页面连着,
+   * 就不该因为「这一页属于别的会话」而连请求都发不出去 —— 那正是死锁的样子:
+   * 面板关着 ⇒ 身份没重报 ⇒ 被当别人的页面 ⇒ 开不了面板。
+   */
+  test('有页面但都不是本会话:改走不限会话的壳请求(视图不受会话门限制)', async () => {
+    const shellRequestAny = vi.fn(async (): Promise<ActionResult> => ({
+      ok: true,
+      result: { path: 'chart', readyExpected: true, sessionId: 'sess-b' },
+    }));
+    const broker = makeBroker({
+      face: face({
+        connected: () => false,
+        pageSessions: () => ['sess-a'],
+        shellRequestAny,
+        readyPath: () => 'chart',
+      }),
+    });
+    await expect(broker.ensurePage('chart', { sessionId: 'sess-b' }))
+      .resolves.toEqual({ opened: true, path: 'chart' });
+    // 必须带调用方会话:壳靠它判断「这一页画的是不是我」。
+    expect(shellRequestAny).toHaveBeenCalledWith(
+      ENSURE_UI_ACTION,
+      { path: 'chart', sessionId: 'sess-b' },
+      expect.any(Number),
+    );
+  });
+
+  test('不限会话地打开了,但那一页画的是别的会话:仍然如实说不成', async () => {
+    const broker = makeBroker({
+      face: face({
+        connected: () => false,
+        pageSessions: () => ['sess-a'],
+        shellRequestAny: async () => ({
+          ok: true,
+          result: { path: 'chart', readyExpected: true, sessionId: 'sess-a' },
+        }),
+      }),
+    });
+    await expect(broker.ensurePage('chart', { sessionId: 'sess-b' })).resolves.toMatchObject({
+      opened: false,
+      cause: 'foreign-session',
+      sessions: ['sess-a'],
+    });
+  });
+
+  /*
+   * 页面自己拒绝(而不是宿主事后发现):这说明**它没开 tab**。宿主该把它翻成
+   * 「面板在别人的前台」而不是「壳出错」—— 前者能让人做对一件事,后者不能。
+   */
+  test('壳回 blocked-session:翻成 foreground-elsewhere,并说清是别人的前台', async () => {
+    const broker = makeBroker({
+      face: face({
+        connected: () => false,
+        pageSessions: () => ['sess-b'],
+        shellRequestAny: async () => failure('blocked-session', '这一页现在画的是会话 B,不是 A'),
+      }),
+    });
+    await expect(broker.ensurePage('chart', { sessionId: 'sess-a' })).resolves.toMatchObject({
+      opened: false,
+      cause: 'foreground-elsewhere',
+    });
+  });
+
+  test('blocked-session 的提醒:不叫人重试、不叫人手动打开,更不叫人为了调动作去切窗口', async () => {
+    const broker = makeBroker({
+      face: face({
+        connected: () => false,
+        pageSessions: () => ['sess-b'],
+        shellRequestAny: async () => failure('blocked-session', '这一页现在画的是会话 B,不是 A'),
+      }),
+    });
+    const result = await invoke(broker, { name: 'list_actions' }, { sessionId: 'sess-a' });
+    // 发现调用照常成功:清单是清单,提醒只是提醒。
+    expect(result.ok).toBe(true);
+    const reminder = (resultOf(result) as { reminder?: string }).reminder ?? '';
+    expect(reminder).toContain('前台');
+    // 除了截图这类 render 动作,其余都不需要前台 —— 提醒不能变成「先切窗口」。
+    expect(reminder).toContain('不要为了');
+    expect(reminder).not.toContain('请先重试');
+    expect(reminder).not.toContain('手动打开');
+  });
+
+  test('壳回包里自报的会话不是本会话:不报成功(否则 agent 立刻去调 chart.* 再撞一次)', async () => {
+    const broker = makeBroker({
+      face: face({
+        // 连接是候选(未自报),但这一页同时画着 sess-a。
+        shellRequest: async () => ({ ok: true, result: { path: 'chart', readyExpected: true, sessionId: 'sess-a' } }),
+      }),
+    });
+    await expect(broker.ensurePage('chart', { sessionId: 'sess-b' })).resolves.toMatchObject({
+      opened: false,
+      cause: 'foreign-session',
+      sessions: ['sess-a'],
+    });
+  });
+
+  test('壳自报的就是本会话:照常算打开', async () => {
+    const broker = makeBroker({
+      face: face({
+        shellRequest: async () => ({ ok: true, result: { path: 'chart', readyExpected: true, sessionId: 'sess-b' } }),
+      }),
+    });
+    await expect(broker.ensurePage('chart', { sessionId: 'sess-b' }))
+      .resolves.toEqual({ opened: true, path: 'chart' });
+  });
+
+  test('等不到就绪时把「页面上自报的是谁」写进原因', async () => {
+    const broker = makeBroker({
+      face: face({
+        readyPath: () => undefined,
+        waitReady: async () => false,
+        pageSessions: () => ['sess-a'],
+      }),
+    });
+    const outcome = await broker.ensurePage('chart', { sessionId: 'sess-b' });
+    expect(outcome).toMatchObject({ opened: false, cause: 'not-ready', sessions: ['sess-a'] });
+    expect((outcome as { reason: string }).reason).toContain('sess-a');
   });
 
   test('waitReady 抛错被折成 opened false:发现调用不该被它带崩', async () => {
@@ -622,6 +817,24 @@ describe('list_actions 的 auto_open_path', () => {
     expect((resultOf(result) as { actions: unknown[] }).actions).toEqual([]);
   });
 
+  /*
+   * 「面板被别的会话占着」不等于「面板没开」。这一条钉的是措辞的方向:
+   * 页面在别的会话上只影响**截图这类 render 动作**;为了让面板开在本会话而叫用户
+   * 切窗口,会把一个可选的前端展示说成所有动作的前置条件。
+   */
+  test('页面绑在别的会话上:提醒说清「不用切窗口也能调动作」', async () => {
+    const broker = makeBroker({
+      face: face({ connected: () => false, pageSessions: () => ['sess-a'] }),
+    });
+    const result = await invoke(broker, { name: 'list_actions' }, { sessionId: 'sess-b' });
+    const reminder = (resultOf(result) as { reminder?: string }).reminder ?? '';
+    expect(reminder).toContain('sess-a');
+    expect(reminder).toContain('切窗口');
+    expect(reminder).not.toContain('切到本会话');
+    expect(reminder).not.toContain('请先重试');
+    expect(reminder).not.toContain('手动打开');
+  });
+
   test('壳打不开时仍然返回清单:发现是发现,不因打开失败而失败', async () => {
     const broker = makeBroker({
       face: face({ shellRequest: async () => failure('unknown-path', '没有路径 chart') }),
@@ -644,7 +857,8 @@ describe('list_actions 的 auto_open_path', () => {
     const reminder = body.reminder ?? '';
     expect(reminder).toContain('右侧栏');
     expect(reminder).toContain('strategy');
-    expect(reminder).toContain('ui-not-ready');
+    // 受影响的只有 render 动作;这句话点名它,免得 agent 以为所有动作都要页面。
+    expect(reminder).toContain('client-unavailable');
     // 重试在「请用户手动打开」之前：一次没开成多半是页面还在加载。
     expect(reminder.indexOf('重试')).toBeLessThan(reminder.indexOf('手动打开'));
     // 提醒必须排在 actions **前面**：渲染层按 4000 字符截断，写在末尾等于没写。

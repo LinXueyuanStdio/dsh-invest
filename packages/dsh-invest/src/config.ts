@@ -15,7 +15,7 @@
  *    普通字段在改动时会重挂 entry,因为 fold 在 `apply` 时就读了它们)。本插件的
  *    字段全是偏好,所以全是 volatile。
  *  · `.loose()` 让一个**过期的持久化值降级为默认值**而不是让整个 entry 校验失败。
- *    用户上一次存的 `density: 'roomy'` 不该让插件加载不起来。
+ *    用户上一次存的 `panelSwitch: 'never'` 不该让插件加载不起来。
  *
  * 两个修饰符都是**特征探测**后再调(见 {@link volatileField}):这样同一份产物
  * 也能装在一个还没有 `.volatile()` 的 schemastery 上 —— 偏好退化为不可在线编辑,
@@ -33,14 +33,12 @@
 
 import z from '@deepseek-ai/schemastery';
 import {
-  DENSITIES,
   DEFAULT_PREFS,
-  PREF_FIELDS,
-  SHOW_HIDE,
+  PANEL_SWITCH,
   type InvestPrefs,
 } from './shared/prefs.ts';
 
-export type { Density, InvestPrefs, SettingsField, ShowHide } from './shared/prefs.ts';
+export type { InvestPrefs, PanelSwitch, SettingsField } from './shared/prefs.ts';
 
 /**
  * 在宿主真的提供 `.volatile()` 时标上它,否则原样返回。
@@ -64,15 +62,13 @@ export function volatileField<S extends z>(field: S): S {
  */
 export const Config = z.object({
   // `.loose()` 在 `.default()` 之后:先有默认值,再允许过期值降级到它。
-  showArtifacts: volatileField(z.union(SHOW_HIDE).default(DEFAULT_PREFS.showArtifacts).loose()),
-  showPitfalls: volatileField(z.union(SHOW_HIDE).default(DEFAULT_PREFS.showPitfalls).loose()),
-  density: volatileField(z.union(DENSITIES).default(DEFAULT_PREFS.density).loose()),
+  panelSwitch: volatileField(z.union(PANEL_SWITCH).default(DEFAULT_PREFS.panelSwitch).loose()),
 });
 
 /**
  * loader 行 `config:` 块传入的形状。
  *
- * 字段声明为 `unknown` 而不是 `ShowHide`:`.volatile()` 字段解析出来是
+ * 字段声明为 `unknown` 而不是 `PanelSwitch`:`.volatile()` 字段解析出来是
  * `Volatile` 引用,不是字符串 —— 由 {@link currentValue} 统一取当前值。
  */
 export type ConfigInput = Partial<Record<keyof InvestPrefs, unknown>>;
@@ -113,12 +109,8 @@ function currentValue(field: unknown): unknown {
  * @returns 解析后的偏好。
  */
 export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
-  const density = currentValue(config?.density);
-  const showArtifacts = currentValue(config?.showArtifacts);
-  const showPitfalls = currentValue(config?.showPitfalls);
+  const panelSwitch = currentValue(config?.panelSwitch);
   return {
-    showArtifacts: showArtifacts === 'hide' ? 'hide' : DEFAULT_PREFS.showArtifacts,
-    showPitfalls: showPitfalls === 'hide' ? 'hide' : DEFAULT_PREFS.showPitfalls,
-    density: density === 'compact' ? 'compact' : DEFAULT_PREFS.density,
+    panelSwitch: panelSwitch === 'ask' ? 'ask' : DEFAULT_PREFS.panelSwitch,
   };
 }

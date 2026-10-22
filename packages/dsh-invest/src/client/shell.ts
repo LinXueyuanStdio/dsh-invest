@@ -25,7 +25,11 @@
  *    互不干扰;
  *  · **同一个页面里**先后渲染两个会话的 tab(例如切会话但页面不整页刷新)是
  *    「后绑定者胜出」:壳只能有一条连接,绑定变了就重新自报,前一个会话在这个
- *    页面里不再有执行体。按会话拆壳是后续任务,不在 P0a 里做。
+ *    页面里不再有执行体。
+ *  · 身份跟着 tab 正文**实例**活着:{@link Shell.releaseSession} 由实例在卸载时
+ *    调用。不撤销就会留下一条永远自称属于旧会话的连接 —— 宿主把它排除出候选,
+ *    于是那个会话连「请把面板打开」都发不过来。
+ * 按会话拆壳仍是后续任务,不在 P0a 里做。
  *
  * ## 只读
  *
@@ -65,6 +69,9 @@ import { createChartsApi, type ChartsClient } from './charts-api.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
+import { getOpenSession } from './navigation.ts';
+import { isDeclined, requestApproval, resetApproval } from './invest/approval.ts';
+import type { PanelSwitch } from '../shared/prefs.ts';
 import type { ClientCtx } from './types.ts';
 
 /*
@@ -113,6 +120,24 @@ export interface ShellBinding {
 }
 
 /**
+ * 把外来的绑定形状收窄成「非空字符串或没有」。
+ * @param value - 宿主给的绑定(可能是旧形状或脏值)。
+ * @returns 干净的绑定;两个字段都缺席时是 `{}`。
+ */
+export function normalizeBinding(value: ShellBinding): ShellBinding {
+  const sessionId = typeof value.sessionId === 'string' && value.sessionId.trim() !== ''
+    ? value.sessionId
+    : undefined;
+  const workspace = typeof value.workspace === 'string' && value.workspace.trim() !== ''
+    ? value.workspace
+    : undefined;
+  return {
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(workspace === undefined ? {} : { workspace }),
+  };
+}
+
+/**
  * 右侧栏服务面。
  *
  * 只声明本文件用到的成员,而且每个都**可选**(`openTab` 除外):宿主的
@@ -126,6 +151,11 @@ interface SidebarRightFace {
   isExpanded?(): boolean;
   /** 当前活动 tab;没有 on-screen surface 时 undefined。 */
   active?(): { kind?: unknown } | undefined;
+  /**
+   * 窗口**此刻画着**的会话与它的 surface(宿主文档原话:*the on-screen Session*)
+   * —— 与「哪条 ws 属于谁」是两件事,这一条才是用户眼前的事实。旧宿主没有它。
+   */
+  screen?(): { sessionId?: unknown } | undefined;
 }
 
 /** 页面级外壳。 */
@@ -153,13 +183,37 @@ export interface Shell {
   /** 订阅路径/ready/只读的变化。 */
   subscribe(listener: () => void): () => void;
   /**
+   * 订阅「宿主侧 `display` 动作已经落盘」。
+   *
+   * 宿主在动作成功后顺手推一个动作名过来;页面自己决定要不要跟(图表页会重读文档,
+   * 把市场与脚本指标套上去)。这只是刷新建议:没页面、没订阅者都不影响动作本身。
+   * @param listener - 收到的动作名(例如 `chart.set_symbol`)。
+   * @returns 取消订阅。
+   */
+  onDisplayApplied(listener: (action: string) => void): () => void;
+  /**
    * 绑定本页所属的会话/工作区;ready 会带上它。
    *
    * 在 tab 正文的**渲染期**调用(早于子组件的 effect,第一次 ready 就带上了绑定)。
    * 已经 ready 的页面换绑定时会重新自报一次:一个页面只有一个壳,不能同时服务
    * 两个会话,后绑定者胜出。
+   *
+   * 谁绑定谁负责**撤销**({@link releaseSession}):身份跟着 tab 正文实例活着,
+   * 实例没了身份就该没了。
    */
   bindSession(binding: ShellBinding): void;
+  /**
+   * 撤销一次绑定:tab 正文实例卸载时调用。
+   *
+   * 只在**当前绑定就是这一次的会话**时才清,所以 A 的卸载不会把 B 刚写的抹掉
+   * (同一页里后登记的实例胜出,先退出的那个只是让位)。
+   *
+   * 不清的后果是可观测的:面板关掉后这条 ws 仍然自称是某个会话,宿主于是把
+   * 它算成「别的会话的页面」而排除在候选之外 —— 恰恰在需要自动打开面板的时候
+   * 把唯一能开面板的页面排除掉。清掉之后它回到「还没自报」,宿主才会把
+   * `ui.ensure` 发给它。
+   */
+  releaseSession(binding: ShellBinding): void;
   /** 装入/更新一个路径的页面组件(计划 04 用 `setPage('chart', ChartPage)`)。 */
   setPage(path: string, component: PageComponent): void;
   /** 取路径当前挂着的组件。 */
@@ -177,6 +231,23 @@ export interface Shell {
    * 切过去就把图表 tab 自己画成了交易页,而那个页面没有回图表的入口。
    */
   openTab(kind: string): void;
+  /**
+   * 把窗口切到某个会话,并等它真的翻过去。
+   *
+   * 批准框与 `ui.ensure` 共用这一条:能力缺席、或翻不过去,一律返回 `false` ——
+   * 调用方据此如实说「切换没生效」,而不是假装成功。
+   * @param sessionId - 目标会话。
+   * @returns 是否真的切过去了。
+   */
+  switchOnScreen(sessionId: string): Promise<boolean>;
+  /**
+   * 这个部署能不能切会话(`uiWorkspace` 在不在)。
+   *
+   * 与 {@link Shell.switchOnScreen} 分开:那个回答「切成了吗」,这个回答「有没有
+   * 这条路」。合成一个布尔,批准框就只能说「没生效」,而用户真正需要知道的是
+   * 「这里根本没有这个能力,你只能手动切」。
+   */
+  canSwitch(): boolean;
   /** 可用路径(注册顺序)。 */
   paths(): string[];
   /** 关连接、清订阅;若是当前单例则一并清掉(之后 InvestTab 回退静态页)。 */
@@ -219,6 +290,19 @@ const DEFAULT_DOCUMENT_TIMEOUT_MS = 10_000;
  */
 const SIDEBAR_WAIT_MS = 1_500;
 
+/**
+ * 切完会话后等在屏会话真的翻过去的上限。
+ *
+ * `openSession()` 同步返回,但在屏会话由一个**渲染期**写入的 snapshot store 决定
+ * (宿主侧 `onScreen`),所以这一刻读到的往往还是旧会话。不轮询就直接 `openTab`,
+ * 那个 tab 会开进旧会话的面板里 —— 正是这条链路要避免的事。2 秒足够一次 React
+ * 提交,又不至于把一次工具调用拖进超时。
+ */
+const SCREEN_FLIP_TIMEOUT_MS = 2_000;
+
+/** 轮询在屏会话的间隔。 */
+const SCREEN_POLL_MS = 50;
+
 /** `mountShell` 的可选依赖。 */
 export interface MountShellOptions {
   /** 覆盖通道端点;缺省由 `location` 推出。 */
@@ -237,6 +321,34 @@ export interface MountShellOptions {
    * 留成注入项只为了测试不必真的等 1.5 秒;产品里没有理由改它。
    */
   sidebarWaitMs?: number;
+  /**
+   * 读「后台会话要面板时怎么办」的当前偏好:省略时恒为 `switch`。
+   *
+   * 做成 getter 而不是值:壳是非 React 的模块级单例,偏好却可能在设置页在线改动
+   * —— 传值会把那一刻的选择冻死到下次挂载。
+   */
+  panelSwitch?: () => PanelSwitch;
+  /**
+   * 等「切会话之后在屏会话真的翻过去」的上限(毫秒)。省略时用
+   * {@link SCREEN_FLIP_TIMEOUT_MS}。留成注入项只为了测试不必真的等 2 秒。
+   */
+  screenFlipTimeoutMs?: number;
+  /**
+   * 取「切会话」能力;省略时读 {@link getOpenSession}(宿主 `uiWorkspace` 那条路)。
+   *
+   * 做成注入项只为了测试能把切换写成一条可断言的函数 —— 产品里没有任何理由
+   * 绕开宿主服务。
+   */
+  openSession?: () => ((sessionId: string) => void) | undefined;
+}
+
+/**
+ * 非空字符串收窄:空串/非字符串一律视为「没有」。
+ * @param value - 外来值。
+ * @returns 非空字符串,或 undefined。
+ */
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 
 /** 当前页面的壳;`undefined` 表示本页没有挂载(InvestTab 回退静态页)。 */
@@ -391,6 +503,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 同步块里被投递,不值得赌。
    */
   const sidebarWaitMs = options.sidebarWaitMs ?? SIDEBAR_WAIT_MS;
+  const screenFlipTimeoutMs = options.screenFlipTimeoutMs ?? SCREEN_FLIP_TIMEOUT_MS;
+  const readPanelSwitch = options.panelSwitch ?? (() => 'switch');
+  const readOpenSession = options.openSession ?? getOpenSession;
   // 先撤旧壳再提供新服务:真实 cordis 的 provide 对同名服务会抛,
   // 旧壳晚撤一步就会让「重新挂载」变成一次 provide 失败。
   currentShell?.dispose();
@@ -410,6 +525,14 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    */
   let binding: ShellBinding = {};
   const listeners = new Set<() => void>();
+
+  /**
+   * `display` 动作落盘的订阅者。
+   *
+   * 与 `listeners` 分开:那些是「快照变了」,这些是「某张图的数据变了」—— 只有关心
+   * 那一份文档的页面才该重读,别的页面不该因为它跟着重渲染。
+   */
+  const displayListeners = new Set<(action: string) => void>();
 
   /** 发布新快照;字段没变时保持引用(避免 useSyncExternalStore 自激重渲染)。 */
   function publish(next: ShellSnapshot, force = false): void {
@@ -551,6 +674,19 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         ...(typeof service.active === 'function'
           ? { active: () => asRecord((service.active as (this: unknown) => unknown).call(service)) ?? undefined }
           : {}),
+        /*
+         * 在屏会话必须原样透传:它是「这一页现在画的是谁」的唯一事实源,而下面
+         * 那个「后台会话要面板」的判定全部依赖它。包一层 `asRecord` 会把
+         * `{ sessionId }` 之外的东西一起带进来,这里只取我们要的那一个字段。
+         */
+        ...(typeof service.screen === 'function'
+          ? {
+              screen: () => {
+                const raw = asRecord((service.screen as (this: unknown) => unknown).call(service));
+                return raw === null || raw === undefined ? undefined : { sessionId: raw.sessionId };
+              },
+            }
+          : {}),
       };
       sidebarFace = face;
       flushPendingOpen();
@@ -590,11 +726,48 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   }
 
   /**
+   * 在屏会话;读不到就是 `undefined`(旧宿主没有 `screen`,或页面还没挂上)。
+   * @param face - 右侧栏服务面。
+   * @returns 会话 id。
+   */
+  function screenSessionOf(face: SidebarRightFace): string | undefined {
+    const reported = face.screen?.()?.sessionId;
+    return typeof reported === 'string' && reported !== '' ? reported : undefined;
+  }
+
+  /**
+   * 切到某个会话,并等**在屏会话真的翻过去**。
+   *
+   * 两个失败面都折成 `false`(能力缺席、翻不过去),由调用方翻译成一句人话:
+   * 假装成功会让调用方紧接着去开 tab,而那会把 tab 开进旧会话。
+   * @param sessionId - 目标会话。
+   * @returns 是否真的切过去了。
+   */
+  async function switchOnScreen(sessionId: string): Promise<boolean> {
+    const move = readOpenSession();
+    if (move === undefined) return false;
+    try {
+      move(sessionId);
+    } catch (error) {
+      warn(`切换会话失败:${describeError(error)}`);
+      return false;
+    }
+    const deadline = Date.now() + screenFlipTimeoutMs;
+    for (;;) {
+      const face = sidebarFace;
+      if (face !== undefined && screenSessionOf(face) === sessionId) return true;
+      if (Date.now() >= deadline) return false;
+      await new Promise((resolve) => { setTimeout(resolve, SCREEN_POLL_MS); });
+    }
+  }
+
+  /**
    * 处理壳级请求 `ui.ensure`:展开右侧栏、打开目标 tab 或切到已打开的那个。
    *
    * 它在**ready 之前**也会被调用 —— 这正是它存在的理由。返回的 `path` 是壳认为
    * 的目的地,`readyExpected` 告诉宿主「这个 tab 会不会回报 ready」(交易工作区是
-   * 固定页面 tab,永远不会,等它就是白等)。
+   * 固定页面 tab,永远不会,等它就是白等),`sessionId`(已绑定时才有)是本页
+   * 当下画着的会话 —— 宿主靠它分辨「面板开在谁的会话里」。
    * @param args - `{ path?: string }`。
    * @returns 结果;失败是返回值。
    */
@@ -612,6 +785,39 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
      */
     if (face === undefined) {
       return failure('not-implemented', '页面里没有 sidebarRight 服务,无法展开右侧栏');
+    }
+
+    /*
+     * 在屏会话是不是**调用方**。两者都知道且不等,说明面板归别人的前台所有:
+     * 这时绝不能打开 —— 在别人的面板里开一个自己的 tab,用户看到的是「B 多了
+     * 一个 Tab」,而调用方仍然没有执行体。
+     */
+    const caller = textOf(asRecord(args)?.sessionId);
+    const onScreen = screenSessionOf(face);
+    const elsewhere = caller !== undefined && onScreen !== undefined && caller !== onScreen;
+    if (elsewhere) {
+      // 批准框要开的 tab 与下面同一条规则;此刻的 own 属于别人的会话,不能拿来用。
+      const askKind = path === undefined ? TAB_ID : tabFor(path);
+      if (readPanelSwitch() === 'ask') {
+        // 刚被拒绝过就别再弹:重试不该变成弹窗风暴。
+        if (isDeclined(caller)) {
+          return failure(
+            'blocked-session',
+            `用户刚拒绝过把 ${caller} 提到前台;不要重复请求,直接问用户需要什么`,
+          );
+        }
+        requestApproval({ caller, ...(onScreen === undefined ? {} : { onScreen }), kind: askKind });
+        return failure(
+          'blocked-session',
+          `这一页现在画的是会话 ${onScreen},不是 ${caller};等用户批准把 ${caller} 提到前台`,
+        );
+      }
+      if (!(await switchOnScreen(caller))) {
+        return failure(
+          'blocked-session',
+          `这一页现在画的是会话 ${onScreen},不是 ${caller};自动切换没有生效(这个部署可能没有切会话的能力)`,
+        );
+      }
     }
 
     const own = activeOwnKind(face);
@@ -634,9 +840,27 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       // 同上:openTab 已经试过一次,再让宿主导航一次只会以同样的方式失败。
       if (problem !== undefined) return failure('not-implemented', `打开 ${kind} 失败:${problem}`);
     }
+    /*
+     * 回包里带上本页**当下**的会话身份。宿主靠它回答一个它自己查不到的问题:
+     * 「面板开了,但开在谁的会话里」。不报的话,宿主只能看到「面板开了」,于是
+     * 对着一个画着别人会话的页面报成功,agent 紧接着就会去截图再撞一次。
+     * 没绑定时省略该键(与 ready 帧同一约定:缺席 ≠ 空串)。
+     */
     return {
       ok: true,
-      result: { path: target, kind, readyExpected },
+      result: {
+        path: target,
+        kind,
+        readyExpected,
+        /*
+         * 只在**和调用方对得上**时才报会话:刚切过去的那一刻本页的绑定还没刷新,
+         * 把旧会话报上去会让宿主判成 foreign-session,于是一次成功的切换被说成
+         * 「开错了地方」。报不出来的话宿主自己会用 waitReady 问出答案。
+         */
+        ...(binding.sessionId === undefined || (caller !== undefined && binding.sessionId !== caller)
+          ? {}
+          : { sessionId: binding.sessionId }),
+      },
     };
   }
 
@@ -669,6 +893,19 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     onRequest: handleRequest,
     onNavigate: handleNavigate,
     onSuperseded: () => { publish({ ...snapshot, readonly: true }); },
+    /*
+     * 逐个通知,单个订阅者抛错不连累其它页面 —— 一条显示层异常不该把同一会话里
+     * 别的页面也停在旧数据上。
+     */
+    onDisplay: (action) => {
+      for (const listener of [...displayListeners]) {
+        try {
+          listener(action);
+        } catch (error) {
+          console.warn(`[dsh-invest] 处理 ${action} 的刷新通知失败:${String(error)}`);
+        }
+      }
+    },
   });
   channel.connect();
 
@@ -739,24 +976,34 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       return () => { listeners.delete(listener); };
     },
 
+    onDisplayApplied(listener) {
+      displayListeners.add(listener);
+      return () => { displayListeners.delete(listener); };
+    },
+
     bindSession(next) {
-      const sessionId = typeof next.sessionId === 'string' && next.sessionId.trim() !== ''
-        ? next.sessionId
-        : undefined;
-      const workspace = typeof next.workspace === 'string' && next.workspace.trim() !== ''
-        ? next.workspace
-        : undefined;
+      const clean = normalizeBinding(next);
       // 每次渲染都会调用:值没变就什么都不做,否则会对着 socket 反复自报。
-      if (sessionId === binding.sessionId && workspace === binding.workspace) return;
-      binding = {
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(workspace === undefined ? {} : { workspace }),
-      };
+      if (clean.sessionId === binding.sessionId && clean.workspace === binding.workspace) return;
+      binding = clean;
       /*
        * 一个页面只有一个壳:换会话只能「后绑定者胜出」。已经 ready 的页要立刻
        * 重新自报,否则宿主还把这个 socket 当成旧会话的执行体;没 ready 的页
        * 等下一次 pageReady 自然带上新绑定。
        */
+      if (snapshot.ready) sendReady();
+    },
+
+    releaseSession(next) {
+      const clean = normalizeBinding(next);
+      /*
+       * 只让**当前那位**下台。比较 sessionId 而不比工作区:工作区只是路由提示,
+       * 会话才是身份;拿工作区做判据会让「同一会话两个 workspace 提示」互相清不掉。
+       * 也因此 A 退出时不会把 B 刚登记的清掉 —— 那时 binding.sessionId 已经是 B。
+       */
+      if (clean.sessionId === undefined || clean.sessionId !== binding.sessionId) return;
+      binding = {};
+      // 与 bindSession 同理:已经 ready 的页要立刻改口,否则宿主还当它属于那个会话。
       if (snapshot.ready) sendReady();
     },
 
@@ -786,6 +1033,10 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
 
     openTab: activateTab,
 
+    switchOnScreen,
+
+    canSwitch: () => readOpenSession() !== undefined,
+
     paths: () => router.paths(),
 
     dispose() {
@@ -796,9 +1047,12 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       detachSidebarRight?.();
       detachSidebarRight = undefined;
       sidebarFace = undefined;
+      // 待批准属于这一页:壳没了,那个框也不能再留着等人点。
+      resetApproval();
       for (const off of unsubscribeRegistries) off();
       channel.dispose();
       listeners.clear();
+      displayListeners.clear();
       if (currentShell === shell) currentShell = undefined;
     },
   };
