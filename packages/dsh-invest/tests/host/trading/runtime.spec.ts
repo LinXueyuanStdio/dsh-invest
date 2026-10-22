@@ -508,42 +508,73 @@ describe('trading runtime', () => {
     })).resolves.toMatchObject({ ok: true });
   });
 
-  it('tolerates a corrupt run journal and malformed mark lines in the NAV series', async () => {
+  it('drops malformed marks instead of losing the whole NAV series', async () => {
+    // mark 源由装配侧注入(行情缓存);坏条目在这里被逐条丢掉,而不是让整条曲线消失。
+    const withMarks = createTradingRuntime({
+      root,
+      marks: async () => [
+        { at: Number.NaN, price: 1 },
+        { at: 1, price: 0 },
+        { at: 5, price: 100 },
+      ],
+    });
+    await seedInto(withMarks);
+    const run = await withMarks.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Nav', slug: 'nav' });
+    await withMarks.startRun(run.id);
+    await withMarks.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'nav-c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
+    });
+    const { points } = await withMarks.strategyNav('pf1');
+    // 坏 mark(NaN / 非正价)被丢掉,合法那条留下;成交点也还在(时间取真实时钟)。
+    expect(points).toHaveLength(2);
+    expect(points[0]).toMatchObject({ at: 5, net: 0, unrealizedPnl: 0 });
+  });
+
+  it('skips a run whose journal is corrupt instead of failing the whole series', async () => {
+    await seed();
+    const good = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Good', slug: 'good' });
+    await runtime.startRun(good.id);
+    await runtime.placeOrder({
+      runId: good.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'good-c1', runId: good.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
+    });
+    // 第二个账户上放一条**坏 journal** 的 Run:读取它会抛,序列只该丢这一条。
+    await runtime.accounts.create(account('a2'), 1);
+    const bad = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a2' }, name: 'Bad', slug: 'bad' });
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'transactions.jsonl'), '{"seq":1,"type":"fill","at":1}\n{ bad\n', 'utf8');
+    const { points } = await runtime.strategyNav('pf1');
+    expect(points.map((point) => point.at)).toEqual([1000]);
+    expect(bad.id).toBeTruthy();
+  });
+
+  it('no longer writes a marks.jsonl into the workspace', async () => {
+    await seed();
+    await expect(runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 })).resolves.toBeDefined();
+    // mark 历史归行情缓存(按源/标的/周期分文件的 parquet),工作区根目录不再多一个文件。
+    expect(existsSync(join(root, 'marks.jsonl'))).toBe(false);
+  });
+
+  it('degrades to a fill-only NAV series when the mark source throws', async () => {
     await seed();
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Nav', slug: 'nav' });
-    const dir = join(root, 'strategies', 'main', 'runs', 'nav');
-    // 中间坏行会让这条 Run 的 journal 读取抛错;序列只丢这一条,不整体失败。
-    await writeFile(join(dir, 'transactions.jsonl'), '{"seq":1,"type":"fill","at":1}\n{ bad\n', 'utf8');
-    await writeFile(join(root, 'marks.jsonl'), [
-      'not json',
-      'null',
-      '{"at":"x","instrumentId":"BTC/USDT","price":1}',
-      '{"at":1,"instrumentId":"","price":1}',
-      '{"at":1,"instrumentId":"BTC/USDT","price":0}',
-      '{"at":5,"instrumentId":"BTC/USDT","price":100}',
-      '',
-    ].join('\n'), 'utf8');
-    const { points } = await runtime.strategyNav('pf1');
-    // 只有最后一行是合法观测。
-    expect(points).toEqual([{ at: 5, net: 0, gross: 0, realizedPnl: 0, unrealizedPnl: 0 }]);
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'nav-fill', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
+    });
+    const warned: string[] = [];
+    const broken = createTradingRuntime({
+      root,
+      marks: async () => { throw new Error('cache-down'); },
+      warn: (message) => warned.push(message),
+    });
+    await broken.recover();
+    const { points } = await broken.strategyNav('pf1');
+    // 读不到 mark:只剩成交点,而不是让整条序列失败、也不是拿假价格补齐。
+    expect(points.map((point) => point.at)).toEqual([1000]);
+    expect(warned.join('\n')).toContain('cache-down');
     expect(run.id).toBeTruthy();
-  });
-
-  it('keeps observing prices when the mark log cannot be written', async () => {
-    await seed();
-    // 把 marks.jsonl 占成目录:追加失败只让这一段历史缺席,观测本身照常完成。
-    await mkdir(join(root, 'marks.jsonl'), { recursive: true });
-    await expect(runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 })).resolves.toBeDefined();
-    await rm(join(root, 'marks.jsonl'), { recursive: true, force: true });
-    // 失败时清掉了节流记录,于是下一次观测会重新尝试写。
-    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
-    await expect(readFile(join(root, 'marks.jsonl'), 'utf8')).resolves.toContain('"price":101');
-  });
-
-  it('propagates a non-ENOENT marks read error instead of returning an empty series', async () => {
-    await seed();
-    await mkdir(join(root, 'marks.jsonl'), { recursive: true });
-    await expect(runtime.strategyNav('pf1')).rejects.toThrow();
   });
 
   it('replaces the allocation table only when ids and shares are valid', async () => {
@@ -568,7 +599,8 @@ describe('trading runtime', () => {
 
   it('derives a strategy NAV series from fills and sampled marks', async () => {
     let clock = 1000;
-    const timed = createTradingRuntime({ root, now: () => clock });
+    const samples: { at: number; price: number }[] = [];
+    const timed = createTradingRuntime({ root, now: () => clock, marks: async () => samples });
     await timed.accounts.create(account(), 0);
     const parsed = parseStrategy({ id: 'pf1', name: 'NAV', slug: 'main', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!parsed.ok) throw new Error(parsed.message);
@@ -582,7 +614,8 @@ describe('trading runtime', () => {
       intent: { clientOrderId: 'nav-c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
     });
     clock = 20_000;
-    await timed.observePrice({ instrumentId: 'BTC/USDT', price: 110, at: 20_000 });
+    // mark 由行情缓存提供(这里直接给样本);运行时不再自己采样落盘。
+    samples.push({ at: 20_000, price: 110 });
     clock = 30_000;
     await timed.placeOrder({
       runId: run.id, approval: 'allowed-once',

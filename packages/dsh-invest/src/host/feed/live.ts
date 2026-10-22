@@ -97,6 +97,13 @@ export interface LiveBarsOptions {
   readonly reconnectMinMs?: number;
   /** 重连退避的上限,缺省 30 秒。 */
   readonly reconnectMaxMs?: number;
+  /**
+   * venue id → 推送描述查表用的 id。缺省原样。
+   *
+   * 交易所 Key 派生源(`binance_spot_*`)是同一个上游的多个身份,频道表按 base
+   * venue 写;取数仍用原 id(那决定代理与来源)。
+   */
+  readonly venueForStream?: (venue: string) => string;
   /** 诊断出口;每类失败只报一次。 */
   readonly warn?: (message: string) => void;
 }
@@ -133,7 +140,7 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
     query: StreamQuery & { readonly venue: string },
     onBar: (event: LiveBarEvent) => void,
   ): InternalSubscription {
-    const stream = streamOf(query.venue, streams);
+    const stream = streamOf((options.venueForStream ?? ((venue: string) => venue))(query.venue), streams);
     let stopped = false;
     let transport: LiveTransport = 'connecting';
     let socket: LiveSocket | undefined;

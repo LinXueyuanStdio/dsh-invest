@@ -52,6 +52,8 @@ import type { CommitResult, DocumentStore, LoadResult } from './host/document/in
 import { createEngineRegistry } from './host/engines/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
+import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
+import { tickerOf } from './host/feed/streams.ts';
 import { createInvestRuntime, type InvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
@@ -147,6 +149,7 @@ export type {
  */
 export type { FeedBar } from './host/feed/index.ts';
 export type { Venue, VenueInit, VenueQuery } from './host/feed/venues.ts';
+import { streamVenueOf } from './host/feed/venues.ts';
 export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
 export type {
   ExchangeDescriptor,
@@ -1063,6 +1066,9 @@ export function createInvestHandler(
       const observe = observesPrice(raw);
       if (await handleBarsRoute(req, res, feed, async (query, result) => {
         if (!observe) return;
+        // 回退的旧数据不能当实时价:它会让触发器在几小时前的价格上"穿越",并给
+        // 持仓打一个错误的 mark。要喂价就等上游恢复。
+        if (result.stale === true) return;
         if (query.from !== undefined || query.to !== undefined) return;
         const last = result.bars.at(-1);
         if (last === undefined || extras?.trading === undefined) return;
@@ -1609,10 +1615,65 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }) as unknown as LiveSocket;
   };
 
+  /*
+   * 浏览器推送:每个工作区一条实时源(`live.ts` 自己负责 WS→轮询回退与重连),
+   * 多路复用由 `market-stream.ts` 做。这里只把「工作区 → 设置/代理」接上 ——
+   * 与盯盘用的是同一套规则(代理按 provider 走,行情 HTTP 与 WS 一致)。
+   */
+  const liveBarsByRoot = new Map<string, LiveBars>();
+  const liveForRoot = (root: string): LiveBars => {
+    let live = liveBarsByRoot.get(root);
+    if (live === undefined) {
+      live = createLiveBars({
+        bars: async ({ venue, ticker, timeframe, limit }) => {
+          const settings = settingsRuntime;
+          if (settings === undefined) return [];
+          const feed = await settings.feed({ cwd: root });
+          return (await feed.bars({ venue, ticker, timeframe, limit })).bars;
+        },
+        connect: async (url, query) => {
+          const settings = settingsRuntime;
+          if (settings === undefined) return new WsWebSocket(url) as unknown as LiveSocket;
+          const current = await settings.read({ cwd: root });
+          const provider = hostProviderOf(current, query.venue);
+          return openLiveSocket(url, provider === undefined ? current.proxy : providerProxyOf(current, provider));
+        },
+        // 交易所 Key 派生源共用 base venue 的频道表(频道 URL 与产品无关)。
+        venueForStream: streamVenueOf,
+        warn: (message) => console.warn(`[dsh-invest] ${message}`),
+      });
+      liveBarsByRoot.set(root, live);
+    }
+    return live;
+  };
+  const marketStreams = createMarketStreams({
+    liveFor: liveForRoot,
+    resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
+
   /** `direct:binance` → `binance`；空串表示没有可用的行情源。 */
   const venueOfActive = (activeProvider: string): string | undefined => {
     const id = activeProvider.startsWith(DIRECT_PREFIX) ? activeProvider.slice(DIRECT_PREFIX.length) : activeProvider;
     return id.trim() === '' ? undefined : id.trim();
+  };
+
+  /**
+   * 按根缓存的行情落盘实例。
+   *
+   * 三个消费者(行情取数、NAV 的 mark、盯盘落盘)必须共用**同一个**实例:缓存
+   * 内部的写队列是按文件串行的,两份实例会各排一条队,于是同时对同一份 parquet
+   * 做 tmp + rename —— 后写的把先写的覆盖掉,丢一整段历史。
+   */
+  const barsCaches = new Map<string, BarsDiskCache>();
+  const barsCacheFor = (root: string): BarsDiskCache => {
+    const cacheRoot = join(root, '.dsh-invest', 'cache');
+    let cache = barsCaches.get(cacheRoot);
+    if (cache === undefined) {
+      cache = createBarsDiskCache({ root: cacheRoot, warn: (message) => console.warn(`[dsh-invest] ${message}`) });
+      barsCaches.set(cacheRoot, cache);
+    }
+    return cache;
   };
 
   const tradingRuntimeFor = (root: string): TradingRuntime => {
@@ -1625,6 +1686,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         executors: executorsForRoot(root),
         riskRules,
         egress: () => egressForRoot(root),
+        warn: (message) => console.warn(`[dsh-invest] ${message}`),
+        // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
+        marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
       });
       tradingRuntimes.set(path, runtime);
       // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。
@@ -1672,6 +1736,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           return selectSignalPlot(output, plot)?.values;
         },
         emit: (signal) => created.emitSignal(signal),
+        // 盯盘是唯一持续在收数据的生产者:不落盘的话缓存会停在"上次打开图表那一刻"。
+        persistBars: (query, bars) => {
+          void barsCacheFor(root).write(
+            { source: query.venue, symbol: query.ticker, timeframe: query.timeframe },
+            bars,
+          );
+        },
         warn: (message) => console.warn(`[dsh-invest] ${message}`),
       });
       marketWatchStops.set(path, watch.start());
@@ -1801,6 +1872,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     // 交易所派生源由适配器折成 venue;适配器增删也要让 feed 缓存失效。
     exchangeVenueFor: (source) => exchangeRegistry.venueFor(source),
     venueSignature: () => `${sourceRegistry.signature()}:${exchangeRegistry.signature()}`,
+    // 装配侧按根注入,保证行情、NAV、盯盘共用一份写队列。
+    diskCacheFor: barsCacheFor,
   });
   settingsRuntime = runtime;
   /*
@@ -1954,7 +2027,31 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           disposers.push(disposeUpgrade);
         }
         disposers.push(() => server.close());
-        console.info(`[dsh-invest] 已注册 ${ROUTE_PREFIX}/ws (WebSocket,仅本机)`);
+
+        /*
+         * 行情推送走**另一条** upgrade 路由:动作通道与会话/活动页面绑定,行情要的
+         * 是多工作区、多订阅的复用;混在一条连接上会让两种语义互相牵制。
+         */
+        const marketServer = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
+        const disposeMarket = webServer.registerUpgrade({
+          path: MARKET_STREAM_PATH,
+          handler: createUpgradeHandler({
+            channel: { attach: (socket) => marketStreams.attach(socket) },
+            server: marketServer,
+            isLoopback,
+            warn: (message) => console.warn(`[dsh-invest] ${message}`),
+          }),
+        });
+        if (typeof disposeMarket === 'function') {
+          disposers.push(disposeMarket);
+        }
+        disposers.push(() => marketServer.close());
+        disposers.push(() => {
+          marketStreams.stop();
+          for (const live of liveBarsByRoot.values()) live.stopAll();
+          liveBarsByRoot.clear();
+        });
+        console.info(`[dsh-invest] 已注册 ${ROUTE_PREFIX}/ws 与 ${MARKET_STREAM_PATH} (WebSocket,仅本机)`);
       } else {
         console.info('[dsh-invest] webServer 没有 registerUpgrade,/dsh-invest/ws 未注册(HTTP 路由不受影响)。');
       }

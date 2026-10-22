@@ -260,6 +260,15 @@ export interface TradingRuntimeOptions {
   readonly riskRules?: RiskRuleRegistry;
   /** 出口 IP 探测用的出站面；缺省全局 `fetch`(测试可注入,生产由宿主按代理设置给)。 */
   readonly egress?: () => Promise<EgressFetch>;
+  /**
+   * NAV 的 mark 来源:按标的给一串 `{ at, price }`。
+   *
+   * 由装配侧接到行情落盘缓存(见 `host/feed/bars-cache.ts`);不注入时 NAV 只剩
+   * 成交点 —— 那是**诚实的降级**,而不是拿某个假价格把曲线补齐。
+   */
+  readonly marks?: (instrumentId: string) => Promise<readonly { at: number; price: number }[]>;
+  /** 诊断出口(读 mark 失败等旁路故障);缺省静默。 */
+  readonly warn?: (message: string) => void;
 }
 
 /** Run 的 resume 元信息。 */
@@ -440,6 +449,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     await store.replace('approvals.json', `${JSON.stringify({ schemaVersion: 1, entries: approvals.snapshot() }, null, 2)}\n`);
   }
   const riskRules = options.riskRules ?? createRiskRuleRegistry();
+  const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
+  // 先收窄:`strategyNav` 的同名形参(options = 区间/降采样选项)会遮住构造参数。
+  const marksSource = options.marks;
   if (!riskRules.list().some((rule) => rule.id === 'full-access')) riskRules.register(createFullAccessRule());
   if (!riskRules.list().some((rule) => rule.id === 'human-approval')) riskRules.register(createHumanApprovalRule());
   const executors = options.executors ?? createExecutorRegistry();
@@ -455,10 +467,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const triggers = createTriggerEngine();
   const protective = createProtectiveOrderStore();
   const protectivePrevious = new Map<string, number>();
-  const MARK_LOG = 'marks.jsonl';
-  /** 每个标的最多一分钟一条 mark:足够画曲线,又不会把观测流水写爆。 */
-  const MARK_SAMPLE_MS = 60_000;
-  const lastMarkSample = new Map<string, number>();
+  /*
+   * 只留**当前** mark(权益、持仓估值、保护单要它);历史观测不再在这里落盘 ——
+   * 它属于行情缓存(按源/标的/周期分文件的 parquet),NAV 从那里取。
+   */
   const marks = new Map<string, number>();
   const killSwitches = new Set<string>();
   const admission = createAdmissionGate({
@@ -1599,22 +1611,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async observePrice(input) {
       marks.set(input.instrumentId, input.price);
-      const at = Number.isFinite(input.at) ? input.at : now();
-      if (Number.isFinite(input.price) && input.price > 0) {
-        const last = lastMarkSample.get(input.instrumentId);
-        if (last === undefined || at - last >= MARK_SAMPLE_MS) {
-          lastMarkSample.set(input.instrumentId, at);
-          /*
-           * mark 观测是**估值历史**,不是运行时状态:写失败只让曲线少一段,不该让
-           * 一次行情观测失败。所以这里等它写完(测试与顺序可复核),但吞掉失败。
-           */
-          try {
-            await store.append(MARK_LOG, `${JSON.stringify({ at, instrumentId: input.instrumentId, price: input.price })}\n`);
-          } catch {
-            lastMarkSample.delete(input.instrumentId);
-          }
-        }
-      }
       const acks: AdmissionAck[] = [];
       const previous = protectivePrevious.get(input.instrumentId);
       if (Number.isFinite(input.price) && input.price > 0) {
@@ -2083,30 +2079,30 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           fills.push({ ...fill, at });
         }
       }
-      let text = '';
-      try {
-        text = await store.readText(MARK_LOG);
-      } catch (error) {
-        if (errorCodeOf(error) !== 'ENOENT') throw error;
-      }
+      /*
+       * mark 来自行情落盘缓存(按标的的一组收盘价),不是这里落盘的观测流水:
+       * 历史在 `.dsh-invest/cache/<source>/<SYMBOL>/` 里,和 K 线是同一份事实。
+       *
+       * 读失败只让这一段曲线缺席(NAV 仍有成交点);**不折成空数据**去冒充
+       * "这段时间没有行情" —— 那会让曲线看起来像价格原地不动。
+       */
       const marksLog: NavMark[] = [];
-      for (const line of text.split('\n')) {
-        if (line.trim() === '') continue;
-        let raw: unknown;
-        try {
-          raw = JSON.parse(line);
-        } catch {
-          continue;
+      const source = marksSource;
+      if (source !== undefined) {
+        const instrumentIds = new Set(fills.map((fill) => fill.instrumentId));
+        for (const instrumentId of instrumentIds) {
+          let points: readonly { at: number; price: number }[] = [];
+          try {
+            points = await source(instrumentId);
+          } catch (error) {
+            warn(`读 ${instrumentId} 的 mark 失败:${String(error)}`);
+            continue;
+          }
+          for (const point of points) {
+            if (!Number.isFinite(point.at) || !Number.isFinite(point.price) || point.price <= 0) continue;
+            marksLog.push({ at: point.at, instrumentId, price: point.price });
+          }
         }
-        if (typeof raw !== 'object' || raw === null) continue;
-        const entry = raw as Record<string, unknown>;
-        const at = entry['at'];
-        const instrumentId = entry['instrumentId'];
-        const price = entry['price'];
-        if (typeof at !== 'number' || !Number.isFinite(at)) continue;
-        if (typeof instrumentId !== 'string' || instrumentId === '') continue;
-        if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) continue;
-        marksLog.push({ at, instrumentId, price });
       }
       return { strategyId, points: navSeries(fills, marksLog, options) };
     },

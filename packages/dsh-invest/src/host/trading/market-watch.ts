@@ -47,6 +47,8 @@ interface Watch {
   /** 已经看到过的最新 bar 时间。 */
   latest: number;
   lastObserveAt: number;
+  /** 上一次把缓冲写进行情缓存的时刻;落盘按分钟粒度就够,不必每 tick 都写。 */
+  lastPersistAt: number;
   /** 每个 Run 已经评估到哪个 bar 时间(只报它之后的切换)。 */
   readonly evaluated: Map<string, number>;
   /** 串行化评估:同一根 bar 的两次推送不能各算一遍并各发一条信号。 */
@@ -90,6 +92,17 @@ export interface MarketWatchDeps {
   ): Promise<readonly (number | null)[] | undefined>;
   /** 把算出来的信号交给准入门。 */
   emit(signal: Signal): Promise<unknown>;
+  /**
+   * 把盯到的收盘 K 线写进行情缓存(可选)。
+   *
+   * 没有它时缓存只会在别处读行情时被写入 —— 而盯盘是唯一**持续**在收数据的
+   * 生产者,不落盘就意味着长时间运行时缓存停在"上次打开图表那一刻"。
+   * 写失败由实现自己吞掉,这里不 await 返回值。
+   */
+  readonly persistBars?: (
+    query: { readonly venue: string; readonly ticker: string; readonly timeframe: string },
+    bars: readonly FeedBar[],
+  ) => void;
   /** 注入实时行情源(测试);缺省用 {@link createLiveBars}。 */
   readonly live?: LiveBars;
   /**
@@ -126,6 +139,8 @@ export interface MarketWatch {
 const DEFAULT_HISTORY = 200;
 /** 缺省一次 tick 的标的上限。 */
 const DEFAULT_MAX_INSTRUMENTS = 12;
+/** 把盯到的 K 线写进缓存的最小间隔。 */
+const PERSIST_INTERVAL_MS = 60_000;
 
 /** 造一个盯盘循环。 */
 export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
@@ -237,6 +252,19 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
      * 的一根(形成中的那根已经翻篇)。其余更新只喂价,不跑脚本。
      */
     if (!event.closed && !newer) return;
+    /*
+     * 落盘只在**收盘**后做:形成中的那根每来一笔成交都会改写,写它等于把半根 K 线
+     * 当历史(重开图表时会看到一根"再也长不大"的蜡烛)。节流到一分钟,因为 1m 是
+     * 这条链路能拿到的最细粒度。
+     */
+    if (deps.persistBars !== undefined && at - watch.lastPersistAt >= PERSIST_INTERVAL_MS) {
+      watch.lastPersistAt = at;
+      try {
+        deps.persistBars({ ...watch.query }, sortedBars(watch));
+      } catch (error) {
+        warnOnce(`persist:${watch.key}`, `写行情缓存失败(${watch.key}):${String(error)}`);
+      }
+    }
     const through = event.closed ? bar.time : bar.time - 1;
     for (const entry of [...watch.runs.values()]) {
       // 串行:评估里有 await(读脚本、跑引擎),并发会让同一段窗口被算两遍。
@@ -275,6 +303,7 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
       buffer: new Map(),
       latest: 0,
       lastObserveAt: 0,
+      lastPersistAt: 0,
       evaluated: new Map(),
       queue: Promise.resolve(),
       instruments: new Set(entries.map((entry) => entry.instrumentId)),

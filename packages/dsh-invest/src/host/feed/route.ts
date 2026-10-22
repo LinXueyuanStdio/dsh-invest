@@ -1,5 +1,9 @@
 /**
- * `GET /dsh-invest/data/:venue/bars` —— 行情路由。
+ * `GET /dsh-invest/data/:venue/bars` 与 `GET /dsh-invest/data/:venue/symbols` ——
+ * 行情路由。
+ *
+ * 两条路径:`bars` 读一段 K 线,`symbols` 列这个源的标的(图表选择器的搜索靠它,
+ * 见 host/feed/venues 的 `symbolsRequest`)。它们共用一条前缀处理器,理由见下。
  *
  * 为什么单独成文件、并由 `src/index.ts` 在方法门之前调用:宿主只允许注册**一条**
  * prefix 路由(`/dsh-invest`),所以新增路径只能在这条处理器内部按 pathname 分派。
@@ -40,13 +44,17 @@ export interface BarsResponse {
   end(body?: string): void;
 }
 
-/** 写 JSON 响应。与 `src/index.ts` 的 `sendJson` 同一套头。 */
-function sendJson(res: BarsResponse, status: number, body: unknown): void {
+/**
+ * 写 JSON 响应。与 `src/index.ts` 的 `sendJson` 同一套头。
+ * @param pretty - 是否两空格缩进。默认 true(手读/调试值);标的列表关掉它 ——
+ *   几千条按缩进输出体积几乎翻倍,而那份 JSON 只给机器看。
+ */
+function sendJson(res: BarsResponse, status: number, body: unknown, pretty = true): void {
   res.statusCode = status;
   res.setHeader('content-type', 'application/json; charset=utf-8');
   // 行情的新鲜度由响应里的 `asOf` 表达,不让任何中间层缓存。
   res.setHeader('cache-control', 'no-store');
-  res.end(JSON.stringify(body, null, 2));
+  res.end(pretty ? JSON.stringify(body, null, 2) : JSON.stringify(body));
 }
 
 /** 失败码 → HTTP 状态。 */
@@ -123,15 +131,43 @@ export async function handleBarsRoute(
   if (!path.startsWith(DATA_PREFIX)) return false;
   // 方法门在 `src/index.ts` 里;在这里直接放行会绕过它,所以不认识的动词一律不接管。
   if (method !== 'GET' && method !== 'HEAD') return false;
-  const match = /^\/data\/([^/]+)\/bars$/.exec(path);
-  if (match === null) return false;
+  const barsMatch = /^\/data\/([^/]+)\/bars$/.exec(path);
+  const symbolsMatch = /^\/data\/([^/]+)\/symbols$/.exec(path);
+  const symbolMatch = /^\/data\/([^/]+)\/symbol$/.exec(path);
+  if (barsMatch === null && symbolsMatch === null && symbolMatch === null) return false;
 
   try {
     let venue: string;
     try {
-      venue = decodeURIComponent(match[1] ?? '');
+      venue = decodeURIComponent((barsMatch ?? symbolsMatch ?? symbolMatch)![1] ?? '');
     } catch {
       throw new FeedError('bad-args', 'venue 不是合法的 URL 编码。');
+    }
+    /*
+     * 标的枚举/元数据与 K 线共用这一条路由:宿主只允许注册一条前缀路由,而它们是
+     * 同一份「按 venue 取数据」的形状 —— 分开注册只会让路径分派多出一份。
+     */
+    if (symbolsMatch !== null) {
+      const result = await feed.symbols(venue);
+      // 紧凑输出 + 剥掉只给元数据用的 `mintick`:一份现货目录上千条,缩进会翻倍。
+      sendJson(res, 200, {
+        asOf: result.asOf,
+        symbols: result.symbols.map((one) => ({
+          ticker: one.ticker,
+          ...(one.description === undefined ? {} : { description: one.description }),
+          ...(one.type === undefined ? {} : { type: one.type }),
+        })),
+      }, false);
+      return true;
+    }
+    if (symbolMatch !== null) {
+      const ticker = (url.searchParams.get('ticker') ?? '').trim();
+      if (ticker === '') throw new FeedError('bad-args', '缺少 ticker。');
+      if (feed.symbolInfo === undefined) {
+        throw new FeedError('not-covered', `${venue} 不提供标的元数据。`);
+      }
+      sendJson(res, 200, await feed.symbolInfo(venue, ticker));
+      return true;
     }
     const params = url.searchParams;
     const ticker = (params.get('ticker') ?? '').trim();

@@ -128,7 +128,10 @@ function handlerWith(
 
 /** 一个永远不该被用到的 feed。 */
 function brokenFeed(): HostFeed {
-  return { bars: async () => { throw new Error('不该走到这里'); } };
+  return {
+    bars: async () => { throw new Error('不该走到这里'); },
+    symbols: async () => { throw new Error('不该走到这里'); },
+  };
 }
 
 describe('GET /settings', () => {
