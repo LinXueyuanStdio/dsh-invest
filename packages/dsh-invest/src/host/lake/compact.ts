@@ -1,0 +1,108 @@
+/**
+ * 压实：tail → 不可变 part，再原子清空 tail。
+ *
+ * 顺序不能反：写 tmp → fsync → rename → 读回校验 → 清 tail。任何一步失败都**不清
+ * tail**，宁可下次重压，也不让一段行情消失。同名 part 已存在时直接跳过写入（幂等键 =
+ * tail 原始字节的哈希），但仍要校验并清空 tail。
+ *
+ * @module dsh-invest/host/lake/compact
+ */
+
+import { createHash } from 'node:crypto';
+import { open, readFile, rename, stat, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
+import { parquetWriteFile } from 'hyparquet-writer';
+import { instrumentKeyOf, partName, seriesDir, tailPath } from './paths.ts';
+import { clearTail, readTail } from './tail.ts';
+import { dataFor, type Bar, type SeriesKey } from './types.ts';
+
+/** 压实写盘的可注入面（测试制造失败用）。 */
+export interface CompactIO {
+  writeParquet(file: string, columnData: unknown): void;
+  syncFile(file: string): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+  unlink(file: string): Promise<void>;
+}
+
+const DEFAULT_IO: CompactIO = {
+  writeParquet: (file, columnData) => {
+    parquetWriteFile({ filename: file, columnData: columnData as never });
+  },
+  syncFile: async (file) => {
+    const handle = await open(file, 'r+');
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  },
+  rename,
+  unlink,
+};
+
+/** 阈值：2000 行 / 1 MB / 距上次压实 6h 且有新行。 */
+export function thresholdReached(
+  facts: { rows: number; bytes: number },
+  lastCompactedAt: number,
+  now: number,
+): boolean {
+  if (facts.rows <= 0) return false;
+  return facts.rows >= 2000 || facts.bytes >= 1_048_576 || now - lastCompactedAt > 21_600_000;
+}
+
+/** 压实一个序列；空 tail 返回 `null`。 */
+export async function compactSeries(
+  deps: { readonly root: string; readonly now?: () => number; readonly io?: CompactIO },
+  key: SeriesKey,
+): Promise<import('./paths.ts').PartFile | null> {
+  const io = deps.io ?? DEFAULT_IO;
+  const path = tailPath(deps.root, key);
+  const raw = await readFile(path).catch(() => undefined);
+  if (raw === undefined || raw.length === 0) return null;
+
+  const bars = dedupe(await readTail(path));
+  if (bars.length === 0) return null;
+
+  const id8 = createHash('sha256').update(raw).digest('hex').slice(0, 8);
+  const name = partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime, id8);
+  const dir = seriesDir(deps.root, key);
+  const final = join(dir, name);
+
+  if (await stat(final).then(() => true, () => false)) {
+    await verify(final, bars.length, bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);
+    await clearTail(path);
+    const info = await stat(final);
+    return { path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, id8, bytes: info.size };
+  }
+
+  const tmp = `${final}.tmp`;
+  try {
+    io.writeParquet(tmp, dataFor(key.kind, bars, instrumentKeyOf(key)));
+    await io.syncFile(tmp);
+    await io.rename(tmp, final);
+  } catch (error) {
+    await io.unlink(tmp).catch(() => undefined);
+    throw error;
+  }
+
+  await verify(final, bars.length, bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);
+  await clearTail(path);
+  const info = await stat(final);
+  return { path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, id8, bytes: info.size };
+}
+
+async function verify(file: string, rows: number, firstTs: number, lastTs: number): Promise<void> {
+  const read = await parquetReadObjects({ file: await asyncBufferFromFile(file), columns: ['eventTime'] });
+  if (read.length !== rows) throw new Error(`lake: 压实校验失败（行数 ${read.length} ≠ ${rows}）`);
+  const times = read.map((row) => Number(row['eventTime'])).sort((a, b) => a - b);
+  if (times[0] !== firstTs || times[times.length - 1] !== lastTs) {
+    throw new Error('lake: 压实校验失败（首尾时间不一致）');
+  }
+}
+
+function dedupe(bars: readonly Bar[]): Bar[] {
+  const byTime = new Map<number, Bar>();
+  for (const value of bars) byTime.set(value.eventTime, value);
+  return [...byTime.values()].sort((a, b) => a.eventTime - b.eventTime);
+}
