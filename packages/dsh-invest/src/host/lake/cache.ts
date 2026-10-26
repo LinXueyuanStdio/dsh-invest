@@ -1,0 +1,272 @@
+/**
+ * SQLite 缓存：热行、水位、指标。
+ *
+ * 只是缓存：损坏/版本不符/湖根不符时**改名保留旧文件再新建**，从不尝试修复。
+ * `INT64` 时间列在 SQLite 里是普通 INTEGER（JS number 足够，毫秒时间戳 < 2^53）。
+ *
+ * @module dsh-invest/host/lake/cache
+ */
+
+import { mkdir } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { bar, HOT_BARS, LAKE_SCHEMA_VERSION, type Bar, type LakeCache, type SeriesFacts, type SeriesState } from './types.ts';
+
+interface Options {
+  readonly path: string;
+  readonly lakeRoot: string;
+  readonly now: () => number;
+  readonly warn: (message: string) => void;
+}
+
+interface Row {
+  [key: string]: unknown;
+}
+
+function ddl(): string {
+  return `
+    CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS series_state(
+      series_id TEXT PRIMARY KEY, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL,
+      parts INTEGER NOT NULL DEFAULT 0, tail_rows INTEGER NOT NULL DEFAULT 0,
+      tail_bytes INTEGER NOT NULL DEFAULT 0, tail_mtime INTEGER NOT NULL DEFAULT 0,
+      hot_rows INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
+      last_compacted_at INTEGER NOT NULL DEFAULT 0, touched_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS series_state_last_ts ON series_state(last_ts);
+    CREATE TABLE IF NOT EXISTS hot_bars(
+      series_id TEXT NOT NULL, eventTime INTEGER NOT NULL,
+      open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL,
+      volume REAL, amount REAL, open_interest REAL, PRIMARY KEY(series_id, eventTime)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS indicator_cache(
+      key TEXT PRIMARY KEY, value BLOB NOT NULL,
+      computed_at INTEGER NOT NULL, watermark INTEGER NOT NULL, bytes INTEGER NOT NULL
+    ) WITHOUT ROWID;
+  `;
+}
+
+function bytesOf(database: DatabaseSync): number {
+  const page = database.prepare('PRAGMA page_count').get() as Row | undefined;
+  const size = database.prepare('PRAGMA page_size').get() as Row | undefined;
+  return Number(page?.['page_count'] ?? 0) * Number(size?.['page_size'] ?? 0);
+}
+
+function rowToBar(row: Row): Bar {
+  const num = (name: string): number | undefined => {
+    const value = row[name];
+    return typeof value === 'number' ? value : undefined;
+  };
+  return bar(
+    num('eventTime') ?? 0,
+    num('open') ?? 0,
+    num('high') ?? 0,
+    num('low') ?? 0,
+    num('close') ?? 0,
+    num('volume'),
+    num('amount'),
+    num('open_interest'),
+  );
+}
+
+function rowToState(row: Row): SeriesState {
+  return {
+    seriesId: String(row['series_id']),
+    firstTs: Number(row['first_ts']),
+    lastTs: Number(row['last_ts']),
+    parts: Number(row['parts']),
+    tailRows: Number(row['tail_rows']),
+    tailBytes: Number(row['tail_bytes']),
+    tailMtime: Number(row['tail_mtime']),
+    hotRows: Number(row['hot_rows']),
+    bytes: Number(row['bytes']),
+    lastCompactedAt: Number(row['last_compacted_at']),
+    touchedAt: Number(row['touched_at']),
+  };
+}
+
+/**
+ * 打开缓存。
+ */
+export function openLakeCache(options: Options): LakeCache {
+  const now = options.now;
+  let db = connect(options);
+  let warned = false;
+  const warnOnce = (message: string): void => {
+    if (warned) return;
+    warned = true;
+    options.warn(message);
+  };
+
+  function connect(opts: Options): DatabaseSync {
+    const database = new DatabaseSync(opts.path);
+    database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA auto_vacuum=INCREMENTAL;');
+    const version = Number((database.prepare('PRAGMA user_version').get() as Row | undefined)?.['user_version'] ?? 0);
+    if (version !== 0 && version !== LAKE_SCHEMA_VERSION) return reset(database, opts);
+    if (version === 0) {
+      database.exec(ddl());
+      database.exec(`PRAGMA user_version = ${LAKE_SCHEMA_VERSION}`);
+      const insert = database.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)');
+      insert.run('schema_version', String(LAKE_SCHEMA_VERSION));
+      insert.run('lake_root', opts.lakeRoot);
+      insert.run('built_at', String(opts.now()));
+    } else {
+      const root = (database.prepare("SELECT value FROM meta WHERE key='lake_root'").get() as Row | undefined)?.['value'];
+      if (root !== opts.lakeRoot) return reset(database, opts);
+    }
+    const check = database.prepare('PRAGMA quick_check').get() as Row | undefined;
+    if (String(check?.['quick_check'] ?? 'ok') !== 'ok') return reset(database, opts);
+    return database;
+  }
+
+  function reset(database: DatabaseSync, opts: Options): DatabaseSync {
+    database.close();
+    const target = `${opts.path}.corrupt-${opts.now()}`;
+    try { renameSync(opts.path, target); } catch { /* 旧文件可能已不在 */ }
+    const fresh = new DatabaseSync(opts.path);
+    fresh.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA auto_vacuum=INCREMENTAL;');
+    fresh.exec(ddl());
+    fresh.exec(`PRAGMA user_version = ${LAKE_SCHEMA_VERSION}`);
+    const insert = fresh.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)');
+    insert.run('schema_version', String(LAKE_SCHEMA_VERSION));
+    insert.run('lake_root', opts.lakeRoot);
+    insert.run('built_at', String(opts.now()));
+    return fresh;
+  }
+
+  const upsertBar = (): ReturnType<DatabaseSync['prepare']> => db.prepare(
+    'INSERT OR REPLACE INTO hot_bars(series_id, eventTime, open, high, low, close, volume, amount, open_interest) VALUES(?,?,?,?,?,?,?,?,?)',
+  );
+
+  return {
+    quickCheck(): boolean {
+      const row = db.prepare('PRAGMA quick_check').get() as Row | undefined;
+      return String(row?.['quick_check'] ?? 'ok') === 'ok';
+    },
+    meta(key: string): string | undefined {
+      const row = db.prepare('SELECT value FROM meta WHERE key=?').get(key) as Row | undefined;
+      return row === undefined ? undefined : String(row['value']);
+    },
+    dbBytes(): number {
+      return bytesOf(db);
+    },
+    seriesCount(): number {
+      const row = db.prepare('SELECT COUNT(*) AS n FROM series_state').get() as Row | undefined;
+      return Number(row?.['n'] ?? 0);
+    },
+    seriesState(seriesId: string): SeriesState | undefined {
+      const row = db.prepare('SELECT * FROM series_state WHERE series_id=?').get(seriesId) as Row | undefined;
+      return row === undefined ? undefined : rowToState(row);
+    },
+    allSeries(): SeriesState[] {
+      const rows = db.prepare('SELECT * FROM series_state ORDER BY series_id').all() as Row[];
+      return rows.map(rowToState);
+    },
+    setFacts(seriesId: string, facts: SeriesFacts): void {
+      db.prepare(`INSERT INTO series_state(series_id, first_ts, last_ts, parts, tail_rows, tail_bytes, tail_mtime, touched_at)
+        VALUES(?,?,?,?,?,?,?,?)
+        ON CONFLICT(series_id) DO UPDATE SET first_ts=excluded.first_ts, last_ts=excluded.last_ts,
+          parts=excluded.parts, tail_rows=excluded.tail_rows, tail_bytes=excluded.tail_bytes,
+          tail_mtime=excluded.tail_mtime, touched_at=excluded.touched_at`)
+        .run(seriesId, facts.firstTs, facts.lastTs, facts.parts, facts.tailRows, facts.tailBytes, facts.tailMtime, now());
+    },
+    recordBarsTx(seriesId: string, bars: readonly Bar[], facts: SeriesFacts): void {
+      try {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const statement = upsertBar();
+          for (const value of bars) {
+            statement.run(seriesId, value.eventTime, value.open, value.high, value.low, value.close,
+              value.volume ?? null, value.amount ?? null, value.openInterest ?? null);
+          }
+          db.prepare(`DELETE FROM hot_bars WHERE series_id=? AND eventTime < (
+            SELECT eventTime FROM hot_bars WHERE series_id=? ORDER BY eventTime DESC LIMIT 1 OFFSET ?)`)
+            .run(seriesId, seriesId, HOT_BARS - 1);
+          const count = db.prepare('SELECT COUNT(*) AS n FROM hot_bars WHERE series_id=?').get(seriesId) as Row | undefined;
+          db.prepare(`INSERT INTO series_state(series_id, first_ts, last_ts, parts, tail_rows, tail_bytes, tail_mtime, hot_rows, bytes, last_compacted_at, touched_at)
+            VALUES(?,?,?,?,?,?,?,?,?,COALESCE((SELECT last_compacted_at FROM series_state WHERE series_id=?), 0),?)
+            ON CONFLICT(series_id) DO UPDATE SET first_ts=excluded.first_ts, last_ts=excluded.last_ts,
+              parts=excluded.parts, tail_rows=excluded.tail_rows, tail_bytes=excluded.tail_bytes,
+              tail_mtime=excluded.tail_mtime, hot_rows=excluded.hot_rows, bytes=excluded.bytes, touched_at=excluded.touched_at`)
+            .run(seriesId, facts.firstTs, facts.lastTs, facts.parts, facts.tailRows, facts.tailBytes, facts.tailMtime,
+              Number(count?.['n'] ?? 0), facts.tailBytes, seriesId, now());
+          db.exec('COMMIT');
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
+      } catch (error) {
+        warnOnce(`[lake] 热缓存写入失败（tail 已是事实）: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
+    readBars(seriesId: string, range: { from?: number; to?: number; last?: number }): Bar[] {
+      if (range.last !== undefined) {
+        const rows = db.prepare('SELECT * FROM hot_bars WHERE series_id=? ORDER BY eventTime DESC LIMIT ?')
+          .all(seriesId, range.last) as Row[];
+        return rows.reverse().map(rowToBar);
+      }
+      const from = range.from ?? Number.MIN_SAFE_INTEGER;
+      const to = range.to ?? Number.MAX_SAFE_INTEGER;
+      const rows = db.prepare('SELECT * FROM hot_bars WHERE series_id=? AND eventTime BETWEEN ? AND ? ORDER BY eventTime')
+        .all(seriesId, from, to) as Row[];
+      return rows.map(rowToBar);
+    },
+    deleteSeries(seriesId: string): void {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('DELETE FROM hot_bars WHERE series_id=?').run(seriesId);
+        db.prepare('DELETE FROM series_state WHERE series_id=?').run(seriesId);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    markCompacted(seriesId: string, at: number): void {
+      db.prepare('UPDATE series_state SET last_compacted_at=? WHERE series_id=?').run(at, seriesId);
+    },
+    evict(limitBytes: number): number {
+      let count = 0;
+      while (bytesOf(db) > limitBytes) {
+        const row = db.prepare('SELECT series_id FROM series_state WHERE hot_rows > 0 ORDER BY touched_at ASC LIMIT 1').get() as Row | undefined;
+        if (row === undefined) break;
+        db.prepare('DELETE FROM hot_bars WHERE series_id=?').run(String(row['series_id']));
+        db.prepare('UPDATE series_state SET hot_rows=0 WHERE series_id=?').run(String(row['series_id']));
+        db.exec('PRAGMA incremental_vacuum');
+        count += 1;
+      }
+      return count;
+    },
+    indicatorGet(key: string) {
+      const row = db.prepare('SELECT value, watermark FROM indicator_cache WHERE key=?').get(key) as Row | undefined;
+      if (row === undefined) return undefined;
+      return { value: new Uint8Array(row['value'] as Uint8Array), watermark: Number(row['watermark']) };
+    },
+    indicatorPut(key: string, value: Uint8Array, watermark: number): void {
+      db.prepare('INSERT OR REPLACE INTO indicator_cache(key, value, computed_at, watermark, bytes) VALUES(?,?,?,?,?)')
+        .run(key, value, now(), watermark, value.byteLength);
+    },
+    indicatorEvict(limitBytes: number): number {
+      let count = 0;
+      for (;;) {
+        const total = db.prepare('SELECT COALESCE(SUM(bytes),0) AS n FROM indicator_cache').get() as Row | undefined;
+        if (Number(total?.['n'] ?? 0) <= limitBytes) break;
+        const row = db.prepare('SELECT key FROM indicator_cache ORDER BY computed_at ASC LIMIT 1').get() as Row | undefined;
+        if (row === undefined) break;
+        db.prepare('DELETE FROM indicator_cache WHERE key=?').run(String(row['key']));
+        count += 1;
+      }
+      return count;
+    },
+    close(): void {
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+        db.exec('PRAGMA optimize');
+      } catch {
+        // 关库时的维护失败不影响缓存语义
+      }
+      db.close();
+    },
+  } as LakeCache & { dbBytes(): number; db: DatabaseSync };
+}
