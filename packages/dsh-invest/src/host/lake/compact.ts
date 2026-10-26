@@ -13,9 +13,9 @@ import { open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
 import { parquetWriteFile } from 'hyparquet-writer';
-import { instrumentKeyOf, partName, seriesDir, tailPath } from './paths.ts';
+import { instrumentKeyOf, listParts, partName, seriesDir, tailPath, type PartFile } from './paths.ts';
 import { clearTail, readTail } from './tail.ts';
-import { dataFor, type Bar, type SeriesKey } from './types.ts';
+import { barFromJson, dataFor, type Bar, type SeriesKey } from './types.ts';
 
 /** 压实写盘的可注入面（测试制造失败用）。 */
 export interface CompactIO {
@@ -105,4 +105,75 @@ function dedupe(bars: readonly Bar[]): Bar[] {
   const byTime = new Map<number, Bar>();
   for (const value of bars) byTime.set(value.eventTime, value);
   return [...byTime.values()].sort((a, b) => a.eventTime - b.eventTime);
+}
+
+/** 读一个 part 的全部 bar（合并用）。 */
+export async function readPartBars(file: string): Promise<Bar[]> {
+  const rows = await parquetReadObjects({ file: await asyncBufferFromFile(file) });
+  const out: Bar[] = [];
+  for (const row of rows) {
+    const value = barFromJson({
+      eventTime: Number(row['eventTime']),
+      open: Number(row['open']),
+      high: Number(row['high']),
+      low: Number(row['low']),
+      close: Number(row['close']),
+      ...(Number.isNaN(Number(row['volume'])) ? {} : { volume: Number(row['volume']) }),
+      ...(Number.isNaN(Number(row['amount'])) ? {} : { amount: Number(row['amount']) }),
+      ...(Number.isNaN(Number(row['openInterest'])) ? {} : { openInterest: Number(row['openInterest']) }),
+    });
+    if (value !== undefined) out.push(value);
+  }
+  return out;
+}
+
+/**
+ * 合并相邻小 part：part 数超过 `maxParts` 时，取 bytes 之和最小的相邻对合并。
+ *
+ * 顺序：写 tmp → fsync → rename → 校验 → unlink 旧。校验失败保留旧文件。
+ */
+export async function mergeParts(
+  deps: { readonly root: string; readonly io?: CompactIO; readonly maxParts?: number },
+  key: SeriesKey,
+): Promise<readonly PartFile[]> {
+  const io = deps.io ?? DEFAULT_IO;
+  const maxParts = deps.maxParts ?? 12;
+  const dir = seriesDir(deps.root, key);
+  let parts: PartFile[] = [...(await listParts(dir))];
+  while (parts.length > maxParts) {
+    let bestIndex = 0;
+    let bestBytes = Number.POSITIVE_INFINITY;
+    for (let index = 0; index < parts.length - 1; index += 1) {
+      const sum = parts[index]!.bytes + parts[index + 1]!.bytes;
+      if (sum < bestBytes) {
+        bestBytes = sum;
+        bestIndex = index;
+      }
+    }
+    const left = parts[bestIndex]!;
+    const right = parts[bestIndex + 1]!;
+    const bars = dedupe([...(await readPartBars(left.path)), ...(await readPartBars(right.path))]);
+    const id8 = createHash('sha256')
+      .update(`${[left.name, right.name].sort().join('\0')}\0${seriesDir(deps.root, key)}`)
+      .digest('hex').slice(0, 8);
+    const name = partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime, id8);
+    const final = join(dir, name);
+    const tmp = `${final}.tmp`;
+    try {
+      io.writeParquet(tmp, dataFor(key.kind, bars, instrumentKeyOf(key)));
+      await io.syncFile(tmp);
+      await io.rename(tmp, final);
+      await verify(final, bars.length, bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);
+    } catch (error) {
+      await io.unlink(tmp).catch(() => undefined);
+      throw error;
+    }
+    await io.unlink(left.path);
+    await io.unlink(right.path);
+    const info = await stat(final);
+    parts = parts.filter((part) => part !== left && part !== right);
+    parts.push({ path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, id8, bytes: info.size });
+    parts.sort((a, b) => a.firstTs - b.firstTs);
+  }
+  return parts;
 }
