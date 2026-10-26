@@ -9,6 +9,7 @@
 
 import type { SeriesCoverage } from './coverage.ts';
 import { parseSeriesId, seriesIdOf } from './paths.ts';
+import { TF_MS } from './types.ts';
 import { planBackfill, expandScope, type PlannedSeries, type Universe } from './planner.ts';
 import { readScope, sinceToMs, type ScopeFile } from './scope.ts';
 import { recordBars } from './record.ts';
@@ -33,9 +34,9 @@ interface VenueState extends SyncStatus {
 
 interface QueueItem {
   readonly id: number;
-  readonly seriesIds: readonly string[];
-  readonly from: number;
+  readonly seriesId: string;
   readonly to: number;
+  nextFrom: number;
 }
 
 const DAY = 86_400_000;
@@ -44,7 +45,7 @@ const INSTRUMENT_TTL = DAY;
 /** 同步器依赖。 */
 export interface SyncerOptions {
   readonly root: string;
-  readonly cache: LakeCache;
+  readonly cache: LakeCache | (() => LakeCache);
   readonly registry: VenueRegistry;
   readonly warn: (message: string) => void;
   readonly now?: () => number;
@@ -64,6 +65,7 @@ export function createSyncer(options: SyncerOptions): {
   cancel(id: number): boolean;
   setReadOnly(readOnly: boolean): void;
 } {
+  const cacheOf = (): LakeCache => (typeof options.cache === 'function' ? options.cache() : options.cache);
   const now = options.now ?? Date.now;
   const record = options.record ?? recordBars;
   const perTick = options.perTick ?? 3;
@@ -135,10 +137,10 @@ export function createSyncer(options: SyncerOptions): {
         state.lastClosedBar = Math.max(state.lastClosedBar ?? 0, latest);
         state.lagMs = now() - state.lastClosedBar;
       }
-      await record({ root: options.root, cache: options.cache, warn: options.warn, now }, plan.key, page.records);
+      await record({ root: options.root, cache: cacheOf(), warn: options.warn, now }, plan.key, page.records);
       state.state = 'live';
       state.lastError = undefined;
-      return true;
+      return false;
     } catch (error) {
       const classified = driver.classifyError(error);
       state.state = 'error';
@@ -161,7 +163,7 @@ export function createSyncer(options: SyncerOptions): {
       for (const entry of scope.subscriptions) {
         const driver = options.registry.get(entry.venue, entry.marketType);
         const state = stateOf(entry.venue, entry.marketType);
-        if (pausedVenues.has(state.key)) { state.state = 'paused'; continue; }
+        if (pausedVenues.has(state.key) || pausedVenues.has(entry.venue)) { state.state = 'paused'; continue; }
         if (driver === undefined) {
           if (!warned.has(state.key)) {
             warned.add(state.key);
@@ -190,7 +192,7 @@ export function createSyncer(options: SyncerOptions): {
         const plans = await planBackfill({
           keys,
           coverage: async (key: SeriesKey): Promise<SeriesCoverage | undefined> => {
-            const stored = options.cache.seriesState(seriesIdOf(key));
+            const stored = cacheOf().seriesState(seriesIdOf(key));
             if (stored === undefined) return undefined;
             return {
               firstTs: stored.firstTs, lastTs: stored.lastTs, parts: stored.parts,
@@ -210,12 +212,13 @@ export function createSyncer(options: SyncerOptions): {
         }
       }
 
-      while (queue.length > 0) {
+      let processed = 0;
+      while (queue.length > 0 && processed < perTick) {
         const item = queue[0]!;
         if (cancelled.has(item.id)) { queue.shift(); continue; }
         let key: SeriesKey;
         try {
-          key = parseSeriesId(item.seriesIds[0] ?? '');
+          key = parseSeriesId(item.seriesId);
         } catch {
           queue.shift();
           continue;
@@ -223,9 +226,16 @@ export function createSyncer(options: SyncerOptions): {
         const driver = options.registry.get(key.venue, key.marketType);
         if (driver === undefined) { queue.shift(); continue; }
         const state = stateOf(key.venue, key.marketType);
-        const stopped = await runPlan(state, driver, { key, from: item.from, to: item.to, direction: 'backward' });
-        queue.shift();
+        if (state.rateLimitedUntil !== undefined && at < state.rateLimitedUntil) break;
+        const from = item.nextFrom;
+        const stopped = await runPlan(state, driver, { key, from, to: item.to, direction: 'backward' });
         if (stopped) break;
+        processed += 1;
+        const tfMs = TF_MS[key.tf];
+        const step = Math.min(1500, Math.max(1, Math.ceil((item.to - from) / tfMs)));
+        const next = from + step * tfMs;
+        if (next >= item.to) queue.shift();
+        else item.nextFrom = next;
       }
     },
     status(venue?: string, marketType?: string): SyncStatus {
@@ -241,7 +251,7 @@ export function createSyncer(options: SyncerOptions): {
             : all.some((state) => state.state === 'backfilling') ? 'backfilling' : 'live',
         readOnly,
         ...(latest === undefined ? {} : { lastClosedBar: latest, lagMs: now() - latest }),
-        pendingJobs: all.reduce((sum, state) => sum + state.pendingJobs, 0),
+        pendingJobs: all.reduce((sum, state) => sum + state.pendingJobs, 0) + queue.length,
         ...(all.find((state) => state.rateLimitedUntil !== undefined)?.rateLimitedUntil === undefined
           ? {} : { rateLimitedUntil: all.find((state) => state.rateLimitedUntil !== undefined)!.rateLimitedUntil }),
         ...(all.find((state) => state.lastError !== undefined)?.lastError === undefined
@@ -259,7 +269,9 @@ export function createSyncer(options: SyncerOptions): {
     enqueue(request): number {
       const id = nextQueueId;
       nextQueueId += 1;
-      queue.push({ id, ...request });
+      for (const seriesId of request.seriesIds) {
+        queue.push({ id, seriesId, to: request.to, nextFrom: request.from });
+      }
       return id;
     },
     cancel(id: number): boolean {

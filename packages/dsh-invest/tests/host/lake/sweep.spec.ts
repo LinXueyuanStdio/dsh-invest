@@ -73,3 +73,19 @@ describe('lake compaction sweep', () => {
     expect(warned.some((message) => message.includes('BTCUSDT'))).toBe(true);
   });
 });
+
+describe('lake sweep reentrancy', () => {
+  it('同一湖根同一时刻只跑一轮', async () => {
+    await seed(key, 2000);
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseGate = resolve; });
+    let calls = 0;
+    const slow = async (): Promise<null> => { calls += 1; await gate; return null; };
+    const first = sweepCompaction({ root, cache: fakeCache(), now: () => T0 + 10_000_000, warn: () => {}, force: true, compact: slow });
+    const second = await sweepCompaction({ root, cache: fakeCache(), now: () => T0 + 10_000_000, warn: () => {}, force: true, compact: slow });
+    expect(second).toEqual({ compacted: 0, merged: 0 });
+    releaseGate();
+    await first;
+    expect(calls).toBe(1);
+  });
+});

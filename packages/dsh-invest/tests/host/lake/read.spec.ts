@@ -7,6 +7,7 @@ import { LakeRangeError, readSeries } from '../../../src/host/lake/read.ts';
 import { partName, seriesDir, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { bar, dataFor, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { epochMs } from '../../../src/shared/market/time.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
 let root = '';
@@ -37,7 +38,7 @@ describe('lake read', () => {
   it('from/to 闭区间', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
     await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2), bar(T0 + 600_000, 3, 3, 3, 3)], 'aaaaaaaa');
-    const bars = await readSeries({ root }, key, { from: T0 + 300_000, to: T0 + 600_000 });
+    const bars = await readSeries({ root }, key, { from: epochMs(T0 + 300_000), to: epochMs(T0 + 600_000) });
     expect(bars.map((b) => b.eventTime)).toEqual([T0 + 300_000, T0 + 600_000]);
   });
 

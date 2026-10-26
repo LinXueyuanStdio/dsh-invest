@@ -13,6 +13,7 @@ import { mkdir } from 'node:fs/promises';
 import { seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { readSeries } from './read.ts';
 import { appendTail, tailFacts } from './tail.ts';
+import { withSeriesLock } from './serial.ts';
 import { validateBar, type LakeCache, type SeriesKey } from './types.ts';
 
 /** 写入依赖。 */
@@ -39,21 +40,23 @@ export async function recordBars(
   const list = [...byTime.values()].sort((a, b) => a.eventTime - b.eventTime);
   if (list.length === 0) return { accepted: 0 };
 
-  await mkdir(seriesDir(deps.root, key), { recursive: true });
-  await (deps.append ?? appendTail)(tailPath(deps.root, key), list);
+  await withSeriesLock(seriesIdOf(key), async () => {
+    await mkdir(seriesDir(deps.root, key), { recursive: true });
+    await (deps.append ?? appendTail)(tailPath(deps.root, key), list);
 
-  const coverage = await coverageOf(deps.root, key);
-  if (coverage !== undefined) {
-    const info = await tailFacts(tailPath(deps.root, key));
-    deps.cache.recordBarsTx(seriesIdOf(key), list, {
-      firstTs: coverage.firstTs,
-      lastTs: coverage.lastTs,
-      parts: coverage.parts,
-      tailRows: coverage.tailRows,
-      tailBytes: info?.bytes ?? 0,
-      tailMtime: info?.mtimeMs ?? 0,
-    });
-  }
+    const coverage = await coverageOf(deps.root, key);
+    if (coverage !== undefined) {
+      const info = await tailFacts(tailPath(deps.root, key));
+      deps.cache.recordBarsTx(seriesIdOf(key), list, {
+        firstTs: coverage.firstTs,
+        lastTs: coverage.lastTs,
+        parts: coverage.parts,
+        tailRows: coverage.tailRows,
+        tailBytes: info?.bytes ?? 0,
+        tailMtime: info?.mtimeMs ?? 0,
+      });
+    }
+  });
   return { accepted: list.length };
 }
 

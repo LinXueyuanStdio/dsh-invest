@@ -89,3 +89,45 @@ describe('lake sync', () => {
     expect(syncer.cancel(id)).toBe(false);
   });
 });
+
+describe('lake sync pause and queue', () => {
+  it('按 venue 暂停真的停', async () => {
+    await setup();
+    const fetchBars = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    const registry = createVenueRegistry();
+    registry.register(driver({
+      fetchBars,
+      listInstruments: async () => [{ schemaVersion: 1, instrumentId: 'binance:usdm:BTCUSDT', venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', status: 'TRADING', listings: [{ validFrom: 1 }] }],
+    }));
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0 + 3_600_000, record: vi.fn(async () => ({ accepted: 1 })) });
+    await syncer.tick();
+    const before = fetchBars.mock.calls.length;
+    syncer.pause('binance');
+    await syncer.tick();
+    expect(fetchBars.mock.calls.length).toBe(before);
+  });
+
+  it('队列展开所有 seriesId，429 时留在队里', async () => {
+    await setup();
+    const registry = createVenueRegistry();
+    const fetchBars = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    registry.register(driver({ fetchBars }));
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0, record: vi.fn(async () => ({ accepted: 0 })) });
+    syncer.enqueue({
+      seriesIds: ['binance:usdm:BTCUSDT:trade:5m', 'binance:usdm:ETHUSDT:trade:5m', 'binance:usdm:SOLUSDT:trade:5m'],
+      from: T0,
+      to: T0 + 3_600_000,
+    });
+    await syncer.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(3);
+    expect(syncer.status().pendingJobs).toBe(0);
+
+    const failing = createVenueRegistry();
+    failing.register(driver({ fetchBars: vi.fn(async () => { throw Object.assign(new Error('429'), { status: 429 }); }), classifyError: () => ({ kind: 'rate-limit', retryAfterMs: 60_000 }) }));
+    const blocked = createSyncer({ root, cache: fakeCache(), registry: failing, warn: () => {}, now: () => T0, record: vi.fn(async () => ({ accepted: 0 })) });
+    const id = blocked.enqueue({ seriesIds: ['binance:usdm:BTCUSDT:trade:5m'], from: T0, to: T0 + 3_600_000 });
+    await blocked.tick();
+    expect(blocked.status().pendingJobs).toBeGreaterThanOrEqual(1);
+    expect(blocked.cancel(id)).toBe(true);
+  });
+});
