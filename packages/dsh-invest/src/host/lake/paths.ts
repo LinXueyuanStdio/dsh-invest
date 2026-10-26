@@ -24,7 +24,8 @@ export interface PartFile {
 }
 
 const CONTROL = /\p{Cc}/u;
-const PART_PATTERN = /^part-(\d{8}T\d{4})_(\d{8}T\d{4})-([0-9a-f]{8})\.parquet$/;
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+const PART_PATTERN = /^part-(\d{8}T\d{9})_(\d{8}T\d{9})-([0-9a-f]{8})\.parquet$/;
 
 /** 湖根：`DSH_HOME`（缺省 `~/.dsh`）下的 `invest/lake`。 */
 export function lakeRoot(): string {
@@ -32,9 +33,24 @@ export function lakeRoot(): string {
   return join(home, 'invest', 'lake');
 }
 
+/**
+ * 一个路径段在目标平台上是否可移植。
+ *
+ * Windows 会把 `CON`/`NUL` 这类保留名与尾随空格/点规范化，`mkdir` 直接失败；
+ * 这类名字不该等到运行时才炸。
+ */
+export function isPortableSegment(value: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (value === '' || value === '.' || value === '..') return false;
+  if (value.includes('/') || value.includes('\\') || value.includes(':') || CONTROL.test(value)) return false;
+  if (platform === 'win32') {
+    if (WINDOWS_RESERVED.test(value)) return false;
+    if (/[ .]$/.test(value)) return false;
+  }
+  return true;
+}
+
 function assertSegment(value: string): string {
-  if (value === '' || value === '.' || value === '..'
-    || value.includes('/') || value.includes('\\') || CONTROL.test(value)) {
+  if (!isPortableSegment(value)) {
     throw new TypeError(`lake: 非法路径段 "${value}"`);
   }
   return value;
@@ -85,15 +101,16 @@ export function tailPath(root: string, key: SeriesKey): string {
   return join(seriesDir(root, key), 'tail.jsonl');
 }
 
+/** `YYYYMMDDTHHMMSSmmm`（UTC，毫秒精度）。 */
 function stamp(ts: number): string {
-  return new Date(ts).toISOString().slice(0, 16).replace(/[-:]/g, '');
+  return new Date(ts).toISOString().slice(0, 23).replace(/[-:.]/g, '');
 }
 
 function unstamp(value: string): number | undefined {
-  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})$/.exec(value);
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})$/.exec(value);
   if (match === null) return undefined;
-  const [, y, mo, d, h, mi] = match as unknown as [string, string, string, string, string, string];
-  const ts = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi));
+  const [, y, mo, d, h, mi, sec, ms] = match as unknown as [string, string, string, string, string, string, string, string];
+  const ts = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec), Number(ms));
   return Number.isFinite(ts) ? ts : undefined;
 }
 

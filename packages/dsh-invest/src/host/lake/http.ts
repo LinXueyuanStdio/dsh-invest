@@ -27,7 +27,7 @@ export async function readBody(req: HttpRequestLike, limitBytes: number): Promis
   if (req.on === undefined) return '';
   return new Promise<string | undefined>((resolve) => {
     let size = 0;
-    const chunks: string[] = [];
+    const chunks: Buffer[] = [];
     let done = false;
     const finish = (value: string | undefined): void => {
       if (done) return;
@@ -35,12 +35,14 @@ export async function readBody(req: HttpRequestLike, limitBytes: number): Promis
       resolve(value);
     };
     req.on?.('data', (chunk) => {
-      const text = String(chunk ?? '');
-      size += Buffer.byteLength(text);
+      // 按字节累积、最后一次性解码：多字节 UTF-8 被切在 chunk 边界时，
+      // 逐 chunk 的 String() 会把中文拆成两个替换字符。
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk ?? ''), 'utf8');
+      size += buffer.length;
       if (size > limitBytes) { finish(undefined); return; }
-      chunks.push(text);
+      chunks.push(buffer);
     });
-    req.on?.('end', () => finish(chunks.join('')));
+    req.on?.('end', () => finish(Buffer.concat(chunks).toString('utf8')));
     req.on?.('error', () => finish(''));
   });
 }

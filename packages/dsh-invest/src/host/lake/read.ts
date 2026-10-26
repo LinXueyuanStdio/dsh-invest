@@ -11,7 +11,7 @@ import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
 import type { Bar, RangeSpec } from '../../shared/market/series.ts';
 import { coverageOf } from './coverage.ts';
 import { listParts, seriesDir, seriesIdOf, tailPath } from './paths.ts';
-import { readTail } from './tail.ts';
+import { readTail, tailFacts } from './tail.ts';
 import { bar, TF_MS, type LakeCache, type SeriesKey } from './types.ts';
 
 /** 查询范围过大。 */
@@ -66,14 +66,15 @@ export async function readSeries(deps: ReadDeps, key: SeriesKey, range: RangeSpe
   const sliced = sliceRange(merged, range);
   if (deps.cache !== undefined && last !== undefined && sliced.length > 0) {
     const coverage = await coverageOf(deps.root, key);
+    const info = await tailFacts(tailPath(deps.root, key));
     if (coverage !== undefined) {
       deps.cache.recordBarsTx(seriesId, sliced, {
         firstTs: coverage.firstTs,
         lastTs: coverage.lastTs,
         parts: coverage.parts,
         tailRows: coverage.tailRows,
-        tailBytes: 0,
-        tailMtime: 0,
+        tailBytes: info?.bytes ?? 0,
+        tailMtime: info?.mtimeMs ?? 0,
       });
     }
   }

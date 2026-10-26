@@ -49,4 +49,13 @@ describe('lake init and lock', () => {
     await taken?.release();
     expect(DEFAULT_SCOPE.revision).toBe(1);
   });
+
+  it('同进程遗留的锁（pid 相同但没人持有）可接管', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-lock-'));
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, '.writer.lock'), JSON.stringify({ pid: process.pid, at: 1 }));
+    const lock = await acquireWriterLock(root);
+    expect(lock).toBeDefined();
+    await lock?.release();
+  });
 });
