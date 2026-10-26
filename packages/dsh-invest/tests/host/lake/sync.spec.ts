@@ -103,6 +103,7 @@ describe('lake sync pause and queue', () => {
     await syncer.tick();
     const before = fetchBars.mock.calls.length;
     syncer.pause('binance');
+    expect(syncer.status('binance', 'usdm').state).toBe('paused');
     await syncer.tick();
     expect(fetchBars.mock.calls.length).toBe(before);
   });

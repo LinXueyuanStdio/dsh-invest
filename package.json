@@ -17,7 +17,8 @@
     "dev:web": "pnpm --filter dsh-invest run dev:web",
     "dev:register": "pnpm --filter dsh-invest run dev:register",
     "e2e": "pnpm run build:all && node scripts/e2e.mjs",
-    "e2e:run": "node scripts/e2e.mjs"
+    "e2e:run": "node scripts/e2e.mjs",
+    "e2e:lake": "node scripts/e2e-lake.mjs"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0"

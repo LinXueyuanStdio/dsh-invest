@@ -240,7 +240,12 @@ export function createSyncer(options: SyncerOptions): {
     },
     status(venue?: string, marketType?: string): SyncStatus {
       if (venue !== undefined && marketType !== undefined) {
-        return { ...stateOf(venue, marketType), readOnly };
+        const state = stateOf(venue, marketType);
+        const paused = pausedAll || pausedVenues.has(venue) || pausedVenues.has(state.key);
+        return { ...state, readOnly, ...(paused ? { state: 'paused' as const } : {}) };
+      }
+      if (pausedAll) {
+        return { state: 'paused', readOnly, pendingJobs: queue.length };
       }
       const all = [...states.values()];
       const latest = all.reduce<number | undefined>((max, state) => (state.lastClosedBar === undefined
