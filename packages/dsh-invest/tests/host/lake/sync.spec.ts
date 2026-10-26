@@ -1,0 +1,91 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createSyncer } from '../../../src/host/lake/sync.ts';
+import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
+import type { BarSource } from '../../../src/host/lake/venues/types.ts';
+import { DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
+import { bar, type LakeCache } from '../../../src/host/lake/types.ts';
+
+const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
+let root = '';
+afterEach(async () => {
+  if (root !== '') await rm(root, { recursive: true, force: true });
+  root = '';
+});
+
+function fakeCache(): LakeCache {
+  return { seriesState: vi.fn(() => undefined) } as unknown as LakeCache;
+}
+
+function driver(overrides: Partial<BarSource> = {}): BarSource {
+  return {
+    id: 'binance',
+    marketTypes: ['usdm'],
+    kinds: ['trade'],
+    limits: { weightPerMinute: 2400, cost: () => 1 },
+    listInstruments: vi.fn(async () => []),
+    fetchBars: vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] })),
+    classifyError: () => ({ kind: 'fatal' }),
+    ...overrides,
+  };
+}
+
+async function setup(scope = DEFAULT_SCOPE): Promise<void> {
+  root = await mkdtemp(join(tmpdir(), 'lake-sync-'));
+  await mkdir(join(root, '_meta'), { recursive: true });
+  await writeFile(join(root, '_meta', 'subscriptions.json'), JSON.stringify(scope));
+}
+
+describe('lake sync', () => {
+  it('未知 venue 只 warn，不请求', async () => {
+    await setup();
+    const warn = vi.fn();
+    const registry = createVenueRegistry();
+    const record = vi.fn(async () => ({ accepted: 0 }));
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn, now: () => T0, record });
+    await syncer.tick();
+    expect(warn).toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('429 后只请求一次并记 rateLimitedUntil', async () => {
+    await setup();
+    const fetchBars = vi.fn(async () => { throw Object.assign(new Error('429'), { status: 429 }); });
+    const registry = createVenueRegistry();
+    registry.register(driver({
+      fetchBars,
+      listInstruments: async () => [{ schemaVersion: 1, instrumentId: 'binance:usdm:BTCUSDT', venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', status: 'TRADING', listings: [{ validFrom: 1 }] }],
+      classifyError: () => ({ kind: 'rate-limit', retryAfterMs: 60_000 }),
+    }));
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0, record: vi.fn(async () => ({ accepted: 1 })) });
+    await syncer.tick();
+    await syncer.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(syncer.status().rateLimitedUntil).toBeGreaterThan(T0);
+  });
+
+  it('成功一页后记录并进入 live', async () => {
+    await setup();
+    const registry = createVenueRegistry();
+    registry.register(driver({
+      listInstruments: async () => [{ schemaVersion: 1, instrumentId: 'binance:usdm:BTCUSDT', venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', status: 'TRADING', listings: [{ validFrom: 1 }] }],
+    }));
+    const record = vi.fn(async () => ({ accepted: 1 }));
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0 + 3_600_000, record });
+    await syncer.tick();
+    expect(record).toHaveBeenCalled();
+    expect(syncer.status().state).toBe('live');
+  });
+
+  it('回填队列可入队与取消', async () => {
+    await setup();
+    const registry = createVenueRegistry();
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0, record: vi.fn(async () => ({ accepted: 0 })) });
+    const id = syncer.enqueue({ seriesIds: ['binance:usdm:BTCUSDT:trade:5m'], from: T0 - 1000, to: T0 });
+    expect(id).toBeGreaterThan(0);
+    expect(syncer.cancel(id)).toBe(true);
+    expect(syncer.cancel(id)).toBe(false);
+  });
+});

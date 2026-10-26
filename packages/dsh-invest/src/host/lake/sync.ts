@@ -1,0 +1,276 @@
+/**
+ * 通用同步循环：订阅 → 计划 → 取数 → 落盘。
+ *
+ * 交易所细节全在 driver 里；这里只做调度、weight 令牌桶、状态与退避。
+ * 429 之后整轮停止（`rateLimitedUntil`），恢复后从覆盖断点续拉。
+ *
+ * @module dsh-invest/host/lake/sync
+ */
+
+import type { SeriesCoverage } from './coverage.ts';
+import { parseSeriesId, seriesIdOf } from './paths.ts';
+import { planBackfill, expandScope, type PlannedSeries, type Universe } from './planner.ts';
+import { readScope, sinceToMs, type ScopeFile } from './scope.ts';
+import { recordBars } from './record.ts';
+import type { Bar, LakeCache, SeriesKey } from './types.ts';
+import type { VenueRegistry } from './venues/registry.ts';
+import type { BarSource } from './venues/types.ts';
+
+/** 一个 venue 的状态。 */
+export interface SyncStatus {
+  state: 'idle' | 'backfilling' | 'live' | 'paused' | 'error';
+  readOnly: boolean;
+  lastClosedBar?: number;
+  lagMs?: number;
+  pendingJobs: number;
+  rateLimitedUntil?: number;
+  lastError?: string;
+}
+
+interface VenueState extends SyncStatus {
+  readonly key: string;
+}
+
+interface QueueItem {
+  readonly id: number;
+  readonly seriesIds: readonly string[];
+  readonly from: number;
+  readonly to: number;
+}
+
+const DAY = 86_400_000;
+const INSTRUMENT_TTL = DAY;
+
+/** 同步器依赖。 */
+export interface SyncerOptions {
+  readonly root: string;
+  readonly cache: LakeCache;
+  readonly registry: VenueRegistry;
+  readonly warn: (message: string) => void;
+  readonly now?: () => number;
+  readonly record?: typeof recordBars;
+  readonly perTick?: number;
+  readonly readOnly?: boolean;
+  readonly scopeReader?: () => Promise<ScopeFile>;
+}
+
+/** 同步器。 */
+export function createSyncer(options: SyncerOptions): {
+  tick(): Promise<void>;
+  status(venue?: string, marketType?: string): SyncStatus;
+  pause(venue?: string): void;
+  resume(venue?: string): void;
+  enqueue(request: { seriesIds: readonly string[]; from: number; to: number }): number;
+  cancel(id: number): boolean;
+  setReadOnly(readOnly: boolean): void;
+} {
+  const now = options.now ?? Date.now;
+  const record = options.record ?? recordBars;
+  const perTick = options.perTick ?? 3;
+  const states = new Map<string, VenueState>();
+  const buckets = new Map<string, { tokens: number; last: number }>();
+  const instruments = new Map<string, { at: number; symbols: string[] }>();
+  const warned = new Set<string>();
+  const pausedVenues = new Set<string>();
+  let pausedAll = false;
+  let readOnly = options.readOnly ?? false;
+  const queue: QueueItem[] = [];
+  const cancelled = new Set<number>();
+  let nextQueueId = 1;
+
+  const stateOf = (venue: string, marketType: string): VenueState => {
+    const key = `${venue}:${marketType}`;
+    let state = states.get(key);
+    if (state === undefined) {
+      state = { key, state: 'idle', readOnly, pendingJobs: 0 };
+      states.set(key, state);
+    }
+    return state;
+  };
+
+  function universeOf(instrumentsByDriver: Map<string, string[]>) {
+    return (venue: string, marketType: string): Universe | undefined => {
+      const driver = options.registry.get(venue, marketType);
+      if (driver === undefined) return undefined;
+      const symbols = instrumentsByDriver.get(`${venue}:${marketType}`) ?? [];
+      return { venue, marketType, symbols };
+    };
+  }
+
+  async function loadInstruments(driver: BarSource, at: number): Promise<string[]> {
+    const cached = instruments.get(driver.id);
+    if (cached !== undefined && at - cached.at < INSTRUMENT_TTL) return cached.symbols;
+    const files = await driver.listInstruments();
+    const symbols = files.map((file) => file.symbol);
+    instruments.set(driver.id, { at, symbols });
+    return symbols;
+  }
+
+  async function runPlan(state: VenueState, driver: BarSource, plan: PlannedSeries): Promise<boolean> {
+    const bucket = buckets.get(driver.id) ?? { tokens: driver.limits.weightPerMinute, last: now() };
+    const at = now();
+    bucket.tokens = Math.min(driver.limits.weightPerMinute, bucket.tokens + ((at - bucket.last) / 60_000) * driver.limits.weightPerMinute);
+    bucket.last = at;
+    buckets.set(driver.id, bucket);
+
+    const limit = Math.min(1500, Math.max(1, Math.ceil((plan.to - plan.from) / 60_000)));
+    const request = {
+      venue: plan.key.venue,
+      marketType: plan.key.marketType,
+      symbol: plan.key.symbol,
+      kind: plan.key.kind,
+      tf: plan.key.tf,
+      from: plan.from,
+      to: plan.to,
+      limit,
+    };
+    const cost = driver.limits.cost(request);
+    if (bucket.tokens < cost) return false;
+    bucket.tokens -= cost;
+
+    try {
+      const page = await driver.fetchBars(request);
+      if (page.records.length > 0) {
+        const latest = page.records[page.records.length - 1]!.eventTime;
+        state.lastClosedBar = Math.max(state.lastClosedBar ?? 0, latest);
+        state.lagMs = now() - state.lastClosedBar;
+      }
+      await record({ root: options.root, cache: options.cache, warn: options.warn, now }, plan.key, page.records);
+      state.state = 'live';
+      state.lastError = undefined;
+      return true;
+    } catch (error) {
+      const classified = driver.classifyError(error);
+      state.state = 'error';
+      state.lastError = error instanceof Error ? error.message : String(error);
+      if (classified.kind === 'rate-limit') {
+        state.rateLimitedUntil = now() + (classified.retryAfterMs ?? 60_000);
+      }
+      return classified.kind === 'rate-limit';
+    }
+  }
+
+  return {
+    async tick(): Promise<void> {
+      if (readOnly || pausedAll) return;
+      const at = now();
+      for (const state of states.values()) state.readOnly = readOnly;
+
+      const scope = await (options.scopeReader ?? (() => readScope(options.root)))();
+      const instrumentsByDriver = new Map<string, string[]>();
+      for (const entry of scope.subscriptions) {
+        const driver = options.registry.get(entry.venue, entry.marketType);
+        const state = stateOf(entry.venue, entry.marketType);
+        if (pausedVenues.has(state.key)) { state.state = 'paused'; continue; }
+        if (driver === undefined) {
+          if (!warned.has(state.key)) {
+            warned.add(state.key);
+            options.warn(`[lake] ${entry.venue}/${entry.marketType}: 没有注册 driver，已跳过`);
+          }
+          continue;
+        }
+        if (state.rateLimitedUntil !== undefined && at < state.rateLimitedUntil) continue;
+
+        let symbols: string[];
+        try {
+          symbols = await loadInstruments(driver, at);
+        } catch (error) {
+          state.state = 'error';
+          state.lastError = error instanceof Error ? error.message : String(error);
+          continue;
+        }
+        instrumentsByDriver.set(state.key, symbols);
+        const entryUniverse = universeOf(instrumentsByDriver);
+        const expanded = expandScope({ version: 1, revision: scope.revision, subscriptions: [entry] }, entryUniverse);
+        for (const warning of expanded.warnings) options.warn(`[lake] ${warning}`);
+        const keys = expanded.series.filter((key) => driver.kinds.includes(key.kind));
+        if (keys.length === 0) continue;
+
+        const sinceMs = sinceToMs(entry.since, at) ?? at - 90 * DAY;
+        const plans = await planBackfill({
+          keys,
+          coverage: async (key: SeriesKey): Promise<SeriesCoverage | undefined> => {
+            const stored = options.cache.seriesState(seriesIdOf(key));
+            if (stored === undefined) return undefined;
+            return {
+              firstTs: stored.firstTs, lastTs: stored.lastTs, parts: stored.parts,
+              tailRows: stored.tailRows, bytes: stored.bytes,
+            };
+          },
+          sinceMs,
+          now: at,
+        });
+        const actionable = plans;
+        state.pendingJobs = actionable.length;
+        state.state = actionable.length > 0 ? 'backfilling' : state.state;
+        for (const plan of actionable.slice(0, perTick)) {
+          const stopped = await runPlan(state, driver, plan);
+          if (stopped) break;
+          state.pendingJobs -= 1;
+        }
+      }
+
+      while (queue.length > 0) {
+        const item = queue[0]!;
+        if (cancelled.has(item.id)) { queue.shift(); continue; }
+        let key: SeriesKey;
+        try {
+          key = parseSeriesId(item.seriesIds[0] ?? '');
+        } catch {
+          queue.shift();
+          continue;
+        }
+        const driver = options.registry.get(key.venue, key.marketType);
+        if (driver === undefined) { queue.shift(); continue; }
+        const state = stateOf(key.venue, key.marketType);
+        const stopped = await runPlan(state, driver, { key, from: item.from, to: item.to, direction: 'backward' });
+        queue.shift();
+        if (stopped) break;
+      }
+    },
+    status(venue?: string, marketType?: string): SyncStatus {
+      if (venue !== undefined && marketType !== undefined) {
+        return { ...stateOf(venue, marketType), readOnly };
+      }
+      const all = [...states.values()];
+      const latest = all.reduce<number | undefined>((max, state) => (state.lastClosedBar === undefined
+        ? max : Math.max(max ?? 0, state.lastClosedBar)), undefined);
+      return {
+        state: all.some((state) => state.state === 'error') ? 'error'
+          : all.every((state) => state.state === 'idle') ? 'idle'
+            : all.some((state) => state.state === 'backfilling') ? 'backfilling' : 'live',
+        readOnly,
+        ...(latest === undefined ? {} : { lastClosedBar: latest, lagMs: now() - latest }),
+        pendingJobs: all.reduce((sum, state) => sum + state.pendingJobs, 0),
+        ...(all.find((state) => state.rateLimitedUntil !== undefined)?.rateLimitedUntil === undefined
+          ? {} : { rateLimitedUntil: all.find((state) => state.rateLimitedUntil !== undefined)!.rateLimitedUntil }),
+        ...(all.find((state) => state.lastError !== undefined)?.lastError === undefined
+          ? {} : { lastError: all.find((state) => state.lastError !== undefined)!.lastError }),
+      };
+    },
+    pause(venue?: string): void {
+      if (venue === undefined) { pausedAll = true; return; }
+      pausedVenues.add(venue);
+    },
+    resume(venue?: string): void {
+      if (venue === undefined) { pausedAll = false; pausedVenues.clear(); return; }
+      pausedVenues.delete(venue);
+    },
+    enqueue(request): number {
+      const id = nextQueueId;
+      nextQueueId += 1;
+      queue.push({ id, ...request });
+      return id;
+    },
+    cancel(id: number): boolean {
+      const index = queue.findIndex((item) => item.id === id);
+      if (index < 0) return false;
+      queue.splice(index, 1);
+      cancelled.add(id);
+      return true;
+    },
+    setReadOnly(value: boolean): void {
+      readOnly = value;
+    },
+  };
+}
