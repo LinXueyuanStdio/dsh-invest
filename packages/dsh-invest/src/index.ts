@@ -52,6 +52,9 @@ import type { CommitResult, DocumentStore, LoadResult } from './host/document/in
 import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
+import { createFetchJsonFor } from './host/feed/index.ts';
+import { createLakeRuntime } from './host/lake/index.ts';
+import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
 import { tickerOf } from './host/feed/streams.ts';
 import { createInvestRuntime, type InvestRuntime } from './host/settings/runtime.ts';
@@ -392,6 +395,8 @@ export interface InvestHandlerExtras {
    * 不能把 B 会话的合法写请求判成过期。
    */
   isCurrentEpoch?: (epoch: number, sessionId?: string) => boolean;
+  /** 行情湖（可缺席；缺席时 `/lake/*` 回 503）。 */
+  lake?: (hints: WorkspaceHints) => LakeRouteDeps | undefined | Promise<LakeRouteDeps | undefined>;
   /** 回测引擎注册表;缺席时回测路由回 503。 */
   backtestEngines?: import('./host/backtest/engines.ts').BacktestEngineRegistry;
   /**
@@ -1008,6 +1013,7 @@ function sendError(
 ): void {
   if (route === '/charts' || route.startsWith('/charts/')
     || route === '/settings' || route === '/update-check'
+    || route === '/lake' || route.startsWith('/lake/')
     || route === '/watchlist' || route.startsWith('/watchlist/')) {
     sendJson(res, status, { code, message });
     return;
@@ -1082,6 +1088,20 @@ export function createInvestHandler(
           at: Date.now(),
         });
       })) return;
+    }
+    if (route === '/lake' || route.startsWith('/lake/')) {
+      if (extras?.lake === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有行情湖。');
+        return;
+      }
+      const lakeDeps = await extras.lake(sessionHintOf(req));
+      if (lakeDeps === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有行情湖。');
+        return;
+      }
+      if (await handleLakeRoute(req, res, route, lakeDeps)) return;
+      sendError(res, route, 404, 'not-found', '未知的行情湖接口。');
+      return;
     }
     /*
      * 自选:前缀已经由本处理器接住,所以它不能再注册一条 `/watchlist` 前缀
@@ -1283,6 +1303,16 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/watchlist/quotes`,
           `GET ${ROUTE_PREFIX}/update-check`,
           `GET ${ROUTE_PREFIX}/data/:venue/bars`,
+          `GET ${ROUTE_PREFIX}/lake/status`,
+          `GET ${ROUTE_PREFIX}/lake/venues`,
+          `GET ${ROUTE_PREFIX}/lake/series`,
+          `GET ${ROUTE_PREFIX}/lake/subscriptions`,
+          `PUT ${ROUTE_PREFIX}/lake/subscriptions`,
+          `POST ${ROUTE_PREFIX}/lake/backfill`,
+          `POST ${ROUTE_PREFIX}/lake/backfill/cancel`,
+          `POST ${ROUTE_PREFIX}/lake/pause`,
+          `POST ${ROUTE_PREFIX}/lake/resume`,
+          `POST ${ROUTE_PREFIX}/lake/rebuild-cache`,
         ],
       },
     });
@@ -2009,12 +2039,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         console.info('[dsh-invest] webServer 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
         return;
       }
+      const lakeRuntime = createLakeRuntime({
+        http: async (url, init) => {
+          const settingsStore = await runtime.settings(undefined);
+          return createFetchJsonFor(await settingsStore.read(), { warn: console.warn })(url, init);
+        },
+        warn: console.warn,
+      });
+      // 测试进程不启动后台湖：apply 在单测里会被调用几十次，真的往 ~/.dsh 写会污染用户目录。
+      if (process.env['VITEST'] !== 'true') void lakeRuntime.start();
+      disposers.push(() => { void lakeRuntime.stop(); });
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
         handler: createInvestHandler(prefs, () => store.status, {
           charts,
           backtestEngines,
+          lake: async () => lakeRuntime.deps(),
         isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: (hints) => runtime.feed(hints),
           settings: (hints) => runtime.settings(hints),

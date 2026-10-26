@@ -243,6 +243,16 @@ describe('方法门与 404', () => {
       `GET ${ROUTE_PREFIX}/watchlist/quotes`,
       `GET ${ROUTE_PREFIX}/update-check`,
       `GET ${ROUTE_PREFIX}/data/:venue/bars`,
+      `GET ${ROUTE_PREFIX}/lake/status`,
+      `GET ${ROUTE_PREFIX}/lake/venues`,
+      `GET ${ROUTE_PREFIX}/lake/series`,
+      `GET ${ROUTE_PREFIX}/lake/subscriptions`,
+      `PUT ${ROUTE_PREFIX}/lake/subscriptions`,
+      `POST ${ROUTE_PREFIX}/lake/backfill`,
+      `POST ${ROUTE_PREFIX}/lake/backfill/cancel`,
+      `POST ${ROUTE_PREFIX}/lake/pause`,
+      `POST ${ROUTE_PREFIX}/lake/resume`,
+      `POST ${ROUTE_PREFIX}/lake/rebuild-cache`,
     ]);
   });
 });
