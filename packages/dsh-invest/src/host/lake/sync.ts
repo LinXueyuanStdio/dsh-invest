@@ -7,11 +7,15 @@
  * @module dsh-invest/host/lake/sync
  */
 
+import { readFile } from 'node:fs/promises';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { SeriesCoverage } from './coverage.ts';
 import { parseSeriesId, seriesIdOf } from './paths.ts';
 import { TF_MS } from './types.ts';
 import { planBackfill, expandScope, type PlannedSeries, type Universe } from './planner.ts';
 import { readScope, sinceToMs, type ScopeFile } from './scope.ts';
+import { writeIndex, writeInstrument } from './instrument.ts';
 import { recordBars } from './record.ts';
 import type { Bar, LakeCache, SeriesKey } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
@@ -30,6 +34,7 @@ export interface SyncStatus {
 
 interface VenueState extends SyncStatus {
   readonly key: string;
+  diskFullUntil?: number;
 }
 
 interface QueueItem {
@@ -53,6 +58,7 @@ export interface SyncerOptions {
   readonly perTick?: number;
   readonly readOnly?: boolean;
   readonly scopeReader?: () => Promise<ScopeFile>;
+  readonly queueFile?: string;
 }
 
 /** 同步器。 */
@@ -71,12 +77,46 @@ export function createSyncer(options: SyncerOptions): {
   const perTick = options.perTick ?? 3;
   const states = new Map<string, VenueState>();
   const buckets = new Map<string, { tokens: number; last: number }>();
-  const instruments = new Map<string, { at: number; symbols: string[] }>();
+  const instruments = new Map<string, { at: number; files: readonly import('./instrument.ts').InstrumentFile[] }>();
   const warned = new Set<string>();
   const pausedVenues = new Set<string>();
   let pausedAll = false;
   let readOnly = options.readOnly ?? false;
   const queue: QueueItem[] = [];
+  const queueFile = options.queueFile ?? join(options.root, '_meta', 'backfill.queue.json');
+  let queueLoaded = false;
+
+  async function loadQueue(): Promise<void> {
+    if (queueLoaded) return;
+    queueLoaded = true;
+    const raw = await readFile(queueFile, 'utf8').catch(() => undefined);
+    if (raw === undefined) return;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return;
+      for (const item of parsed) {
+        if (typeof item !== 'object' || item === null) continue;
+        const record = item as Record<string, unknown>;
+        if (typeof record['id'] !== 'number' || typeof record['seriesId'] !== 'string'
+          || typeof record['to'] !== 'number' || typeof record['nextFrom'] !== 'number') continue;
+        queue.push({ id: record['id'], seriesId: record['seriesId'], to: record['to'], nextFrom: record['nextFrom'] });
+        nextQueueId = Math.max(nextQueueId, record['id'] + 1);
+      }
+    } catch {
+      // 坏文件当空队列；下一次写入会覆盖它
+    }
+  }
+
+  function persistQueue(): void {
+    try {
+      mkdirSync(dirname(queueFile), { recursive: true });
+      const tmp = `${queueFile}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(queue, null, 2)}\n`, 'utf8');
+      renameSync(tmp, queueFile);
+    } catch (error) {
+      options.warn(`[lake] 回填队列落盘失败: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   const cancelled = new Set<number>();
   let nextQueueId = 1;
 
@@ -99,13 +139,14 @@ export function createSyncer(options: SyncerOptions): {
     };
   }
 
-  async function loadInstruments(driver: BarSource, at: number): Promise<string[]> {
+  async function loadInstruments(driver: BarSource, at: number): Promise<readonly import('./instrument.ts').InstrumentFile[]> {
     const cached = instruments.get(driver.id);
-    if (cached !== undefined && at - cached.at < INSTRUMENT_TTL) return cached.symbols;
+    if (cached !== undefined && at - cached.at < INSTRUMENT_TTL) return cached.files;
     const files = await driver.listInstruments();
-    const symbols = files.map((file) => file.symbol);
-    instruments.set(driver.id, { at, symbols });
-    return symbols;
+    instruments.set(driver.id, { at, files });
+    for (const file of files) await writeInstrument(options.root, file);
+    await writeIndex(options.root, { fetchedAt: at, instruments: files });
+    return files;
   }
 
   async function runPlan(state: VenueState, driver: BarSource, plan: PlannedSeries): Promise<boolean> {
@@ -142,6 +183,13 @@ export function createSyncer(options: SyncerOptions): {
       state.lastError = undefined;
       return false;
     } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOSPC') {
+        state.state = 'error';
+        state.lastError = '磁盘已满，采集暂停 60 秒';
+        state.diskFullUntil = now() + 60_000;
+        return true;
+      }
       const classified = driver.classifyError(error);
       state.state = 'error';
       state.lastError = error instanceof Error ? error.message : String(error);
@@ -155,8 +203,42 @@ export function createSyncer(options: SyncerOptions): {
   return {
     async tick(): Promise<void> {
       if (readOnly || pausedAll) return;
+      await loadQueue();
       const at = now();
+      for (const state of states.values()) {
+        if (state.rateLimitedUntil !== undefined && at >= state.rateLimitedUntil) delete state.rateLimitedUntil;
+        if (state.diskFullUntil !== undefined && at >= state.diskFullUntil) delete state.diskFullUntil;
+      }
       for (const state of states.values()) state.readOnly = readOnly;
+
+      let processed = 0;
+      while (queue.length > 0 && processed < perTick) {
+        const item = queue[0]!;
+        if (cancelled.has(item.id)) { queue.shift(); continue; }
+        let key: SeriesKey;
+        try {
+          key = parseSeriesId(item.seriesId);
+        } catch {
+          queue.shift();
+          continue;
+        }
+        const driver = options.registry.get(key.venue, key.marketType);
+        if (driver === undefined) { queue.shift(); continue; }
+        const state = stateOf(key.venue, key.marketType);
+        if (pausedAll || pausedVenues.has(key.venue) || pausedVenues.has(state.key)) break;
+        if (state.rateLimitedUntil !== undefined && at < state.rateLimitedUntil) break;
+        if (state.diskFullUntil !== undefined && at < state.diskFullUntil) break;
+        const from = item.nextFrom;
+        const stopped = await runPlan(state, driver, { key, from, to: item.to, direction: 'backward' });
+        if (stopped) break;
+        processed += 1;
+        const tfMs = TF_MS[key.tf];
+        const step = Math.min(1500, Math.max(1, Math.ceil((item.to - from) / tfMs)));
+        const next = from + step * tfMs;
+        if (next >= item.to) queue.shift();
+        else item.nextFrom = next;
+        persistQueue();
+      }
 
       const scope = await (options.scopeReader ?? (() => readScope(options.root)))();
       const instrumentsByDriver = new Map<string, string[]>();
@@ -171,17 +253,24 @@ export function createSyncer(options: SyncerOptions): {
           }
           continue;
         }
-        if (state.rateLimitedUntil !== undefined && at < state.rateLimitedUntil) continue;
+        if (state.rateLimitedUntil !== undefined) {
+          if (at < state.rateLimitedUntil) continue;
+          delete state.rateLimitedUntil;
+        }
+        if (state.diskFullUntil !== undefined) {
+          if (at < state.diskFullUntil) continue;
+          delete state.diskFullUntil;
+        }
 
-        let symbols: string[];
+        let files: readonly import('./instrument.ts').InstrumentFile[];
         try {
-          symbols = await loadInstruments(driver, at);
+          files = await loadInstruments(driver, at);
         } catch (error) {
           state.state = 'error';
           state.lastError = error instanceof Error ? error.message : String(error);
           continue;
         }
-        instrumentsByDriver.set(state.key, symbols);
+        instrumentsByDriver.set(state.key, files.map((file) => file.symbol));
         const entryUniverse = universeOf(instrumentsByDriver);
         const expanded = expandScope({ version: 1, revision: scope.revision, subscriptions: [entry] }, entryUniverse);
         for (const warning of expanded.warnings) options.warn(`[lake] ${warning}`);
@@ -210,32 +299,6 @@ export function createSyncer(options: SyncerOptions): {
           if (stopped) break;
           state.pendingJobs -= 1;
         }
-      }
-
-      let processed = 0;
-      while (queue.length > 0 && processed < perTick) {
-        const item = queue[0]!;
-        if (cancelled.has(item.id)) { queue.shift(); continue; }
-        let key: SeriesKey;
-        try {
-          key = parseSeriesId(item.seriesId);
-        } catch {
-          queue.shift();
-          continue;
-        }
-        const driver = options.registry.get(key.venue, key.marketType);
-        if (driver === undefined) { queue.shift(); continue; }
-        const state = stateOf(key.venue, key.marketType);
-        if (state.rateLimitedUntil !== undefined && at < state.rateLimitedUntil) break;
-        const from = item.nextFrom;
-        const stopped = await runPlan(state, driver, { key, from, to: item.to, direction: 'backward' });
-        if (stopped) break;
-        processed += 1;
-        const tfMs = TF_MS[key.tf];
-        const step = Math.min(1500, Math.max(1, Math.ceil((item.to - from) / tfMs)));
-        const next = from + step * tfMs;
-        if (next >= item.to) queue.shift();
-        else item.nextFrom = next;
       }
     },
     status(venue?: string, marketType?: string): SyncStatus {
@@ -274,9 +337,11 @@ export function createSyncer(options: SyncerOptions): {
     enqueue(request): number {
       const id = nextQueueId;
       nextQueueId += 1;
+      queueLoaded = true;
       for (const seriesId of request.seriesIds) {
         queue.push({ id, seriesId, to: request.to, nextFrom: request.from });
       }
+      persistQueue();
       return id;
     },
     cancel(id: number): boolean {
@@ -284,6 +349,7 @@ export function createSyncer(options: SyncerOptions): {
       if (index < 0) return false;
       queue.splice(index, 1);
       cancelled.add(id);
+      persistQueue();
       return true;
     },
     setReadOnly(value: boolean): void {

@@ -74,3 +74,26 @@ describe('lake runtime rebuild', () => {
     await runtime.stop();
   });
 });
+
+describe('lake read-only instance', () => {
+  it('只读实例也会对账，series 可见', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-ro-'));
+    const key = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade' as const, tf: '5m' as const };
+    const { mkdir: mk } = await import('node:fs/promises');
+    await mk(join(root, 'binance', 'usdm', 'BTCUSDT', 'trade', '5m'), { recursive: true });
+    const { appendTail } = await import('../../../src/host/lake/tail.ts');
+    await appendTail(join(root, 'binance', 'usdm', 'BTCUSDT', 'trade', '5m', 'tail.jsonl'), [bar(Date.UTC(2026, 9, 26), 1, 1, 1, 1)]);
+
+    const held = await acquireWriterLock(root);
+    expect(held).toBeDefined();
+    const runtime = createLakeRuntime({ root, http, warn: () => {} });
+    await runtime.start();
+    expect(runtime.status().readOnly).toBe(true);
+    const deps = runtime.deps();
+    expect(deps).toBeDefined();
+    expect(deps!.cache.seriesCount()).toBe(1);
+    expect(deps!.listSeries({})).resolves.toHaveLength(1);
+    await runtime.stop();
+    await held?.release();
+  });
+});

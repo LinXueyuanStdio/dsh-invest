@@ -132,3 +132,87 @@ describe('lake sync pause and queue', () => {
     expect(blocked.cancel(id)).toBe(true);
   });
 });
+
+describe('lake sync backfill queue hardening', () => {
+  it('暂停时队列不再请求，恢复后继续', async () => {
+    await setup();
+    const registry = createVenueRegistry();
+    const fetchBars = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    registry.register(driver({ fetchBars }));
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0, record: vi.fn(async () => ({ accepted: 0 })) });
+    syncer.pause('binance');
+    syncer.enqueue({ seriesIds: ['binance:usdm:BTCUSDT:trade:5m'], from: T0, to: T0 + 3_600_000 });
+    await syncer.tick();
+    expect(fetchBars).not.toHaveBeenCalled();
+    syncer.resume('binance');
+    await syncer.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+  });
+
+  it('队列持久化：新实例读到未完成的项', async () => {
+    await setup();
+    const registry = createVenueRegistry();
+    const first = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0, record: vi.fn(async () => ({ accepted: 0 })) });
+    first.enqueue({ seriesIds: ['binance:usdm:BTCUSDT:trade:5m'], from: T0, to: T0 + 3_600_000 });
+    await new Promise((resolveWait) => { setTimeout(resolveWait, 20); });
+
+    const secondRegistry = createVenueRegistry();
+    const fetchBars = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    secondRegistry.register(driver({ fetchBars }));
+    const second = createSyncer({ root, cache: fakeCache(), registry: secondRegistry, warn: () => {}, now: () => T0, record: vi.fn(async () => ({ accepted: 0 })) });
+    await second.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(second.status().pendingJobs).toBe(0);
+  });
+
+  it('ENOSPC 时暂停本轮，不在同一轮继续打', async () => {
+    await setup();
+    const registry = createVenueRegistry();
+    const fetchBars = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    registry.register(driver({ fetchBars }));
+    const record = vi.fn(async () => { throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); });
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0, record, perTick: 3 });
+    syncer.enqueue({
+      seriesIds: ['binance:usdm:BTCUSDT:trade:5m', 'binance:usdm:ETHUSDT:trade:5m', 'binance:usdm:SOLUSDT:trade:5m'],
+      from: T0, to: T0 + 3_600_000,
+    });
+    await syncer.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(syncer.status().lastError ?? '').toMatch(/no space|ENOSPC|磁盘/);
+  });
+
+  it('限流到期后清掉 rateLimitedUntil', async () => {
+    await setup();
+    const registry = createVenueRegistry();
+    registry.register(driver({ fetchBars: vi.fn(async () => { throw Object.assign(new Error('429'), { status: 429 }); }), classifyError: () => ({ kind: 'rate-limit', retryAfterMs: 1_000 }) }));
+    let at = T0;
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => at, record: vi.fn(async () => ({ accepted: 0 })) });
+    syncer.enqueue({ seriesIds: ['binance:usdm:BTCUSDT:trade:5m'], from: T0, to: T0 + 3_600_000 });
+    await syncer.tick();
+    expect(syncer.status().rateLimitedUntil).toBeGreaterThan(T0);
+    at = T0 + 5_000;
+    await syncer.tick();
+    const until = syncer.status().rateLimitedUntil;
+    expect(until === undefined || until > at).toBe(true);
+  });
+});
+
+describe('lake sync metadata', () => {
+  it('同步时落 instrument.json 与名录索引', async () => {
+    await setup();
+    const registry = createVenueRegistry();
+    registry.register(driver({
+      listInstruments: async () => [{
+        schemaVersion: 1, instrumentId: 'binance:usdm:BTCUSDT', venue: 'binance', marketType: 'usdm',
+        symbol: 'BTCUSDT', status: 'TRADING', listings: [{ validFrom: 1 }],
+      }],
+    }));
+    const syncer = createSyncer({ root, cache: fakeCache(), registry, warn: () => {}, now: () => T0 + 3_600_000, record: vi.fn(async () => ({ accepted: 1 })) });
+    await syncer.tick();
+
+    const { readInstrument, readIndex } = await import('../../../src/host/lake/instrument.ts');
+    const key = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade' as const, tf: '5m' as const };
+    expect((await readInstrument(root, key))?.symbol).toBe('BTCUSDT');
+    expect((await readIndex(root))?.instruments).toHaveLength(1);
+  });
+});

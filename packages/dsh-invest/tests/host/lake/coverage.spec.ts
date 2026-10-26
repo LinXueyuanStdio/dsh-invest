@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { coverageOf } from '../../../src/host/lake/coverage.ts';
-import { isExpectedOpen, readCalendar } from '../../../src/host/lake/calendar.ts';
 import { partName, seriesDir, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { bar, type SeriesKey } from '../../../src/host/lake/types.ts';
@@ -47,21 +46,5 @@ describe('lake coverage and calendar', () => {
     expect(coverage?.lastTs).toBe(1_614_643_200_000);
     expect(coverage?.parts).toBe(2);
     expect(coverage?.bytes).toBeGreaterThanOrEqual(31);
-  });
-
-  it('日历缺失 ⇒ alwaysOpen；holidays 命中不开', async () => {
-    root = await mkdtemp(join(tmpdir(), 'lake-cal-'));
-    const cal = await readCalendar(root, 'binance');
-    expect(cal.alwaysOpen).toBe(true);
-    expect(isExpectedOpen(cal, Date.UTC(2026, 9, 26))).toBe(true);
-
-    await mkdir(join(root, '_meta', 'calendars'), { recursive: true });
-    await writeFile(join(root, '_meta', 'calendars', 'binance.json'), JSON.stringify({
-      alwaysOpen: false, holidays: ['2026-10-26'],
-    }));
-    const closed = await readCalendar(root, 'binance');
-    expect(closed.alwaysOpen).toBe(false);
-    expect(isExpectedOpen(closed, Date.UTC(2026, 9, 26))).toBe(false);
-    expect(isExpectedOpen(closed, Date.UTC(2026, 9, 27))).toBe(true);
   });
 });

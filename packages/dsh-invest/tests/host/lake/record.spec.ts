@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 function fakeCache(): LakeCache {
-  return { recordBarsTx: vi.fn(), readBars: vi.fn(() => []) } as unknown as LakeCache;
+  return { recordBarsTx: vi.fn(), readBars: vi.fn(() => []), seriesState: vi.fn(() => undefined) } as unknown as LakeCache;
 }
 
 async function setup(): Promise<LakeCache> {
