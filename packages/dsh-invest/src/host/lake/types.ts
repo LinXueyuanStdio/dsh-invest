@@ -254,6 +254,7 @@ export interface LakeCache {
   recordBarsTx(seriesId: string, bars: readonly Bar[], facts: SeriesFacts): void;
   readBars(seriesId: string, range: { from?: number; to?: number; last?: number }): Bar[];
   deleteSeries(seriesId: string): void;
+  markCompacted(seriesId: string, at: number): void;
   evict(limitBytes: number): number;
   indicatorGet(key: string): { value: Uint8Array; watermark: number } | undefined;
   indicatorPut(key: string, value: Uint8Array, watermark: number): void;
