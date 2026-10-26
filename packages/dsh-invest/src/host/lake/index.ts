@@ -123,9 +123,10 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         syncer.setReadOnly(readOnly);
         if (readOnly) {
           warn('[lake] 另一个实例正在写这个湖，本实例只读');
-        } else {
-          await reconcileAll({ root, cache: ensureCache() as LakeCache, warn });
-          if (closed) return;
+        }
+        await reconcileAll({ root, cache: ensureCache() as LakeCache, warn });
+        if (closed) return;
+        if (!readOnly) {
           await sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now, force: true });
         }
         if (closed) return;

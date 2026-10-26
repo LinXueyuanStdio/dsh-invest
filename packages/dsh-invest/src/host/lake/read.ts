@@ -41,7 +41,9 @@ export async function readSeries(deps: ReadDeps, key: SeriesKey, range: RangeSpe
   const seriesId = seriesIdOf(key);
   if (deps.cache !== undefined && last !== undefined) {
     const hot = deps.cache.readBars(seriesId, { last });
-    if (hot.length >= last) {
+    const state = deps.cache.seriesState(seriesId);
+    const hotLast = hot.at(-1)?.eventTime;
+    if (hot.length >= last && state !== undefined && hotLast === state.lastTs) {
       return hot.slice(-last);
     }
   }

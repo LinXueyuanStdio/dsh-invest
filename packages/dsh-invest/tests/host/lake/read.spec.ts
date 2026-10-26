@@ -50,7 +50,7 @@ describe('lake read', () => {
   it('热表命中时不再读盘', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
     const cached = [bar(T0, 5, 5, 5, 5)];
-    const cache = { readBars: vi.fn(() => cached) } as unknown as LakeCache;
+    const cache = { readBars: vi.fn(() => cached), seriesState: vi.fn(() => ({ lastTs: T0 })) } as unknown as LakeCache;
     const bars = await readSeries({ root, cache }, key, { last: 1 });
     expect(bars).toEqual(cached);
     expect(cache.readBars).toHaveBeenCalled();
@@ -59,7 +59,7 @@ describe('lake read', () => {
   it('热表只有一部分时不当作命中', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
     await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2), bar(T0 + 600_000, 3, 3, 3, 3)], 'aaaaaaaa');
-    const cache = { readBars: vi.fn(() => [bar(T0, 5, 5, 5, 5)]), recordBarsTx: vi.fn() } as unknown as LakeCache;
+    const cache = { readBars: vi.fn(() => [bar(T0, 5, 5, 5, 5)]), seriesState: vi.fn(() => ({ lastTs: T0 })), recordBarsTx: vi.fn() } as unknown as LakeCache;
     const bars = await readSeries({ root, cache }, key, { last: 3 });
     expect(bars.map((b) => b.close)).toEqual([1, 2, 3]);
   });
@@ -67,5 +67,20 @@ describe('lake read', () => {
   it('last 上限 10001', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
     await expect(readSeries({ root }, key, { last: 10_002 })).rejects.toBeInstanceOf(LakeRangeError);
+  });
+});
+
+describe('lake read freshness', () => {
+  it('热行落后于水位时回落到读盘', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-read-'));
+    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2)], 'aaaaaaaa');
+    const stale = [bar(T0, 1, 1, 1, 1)];
+    const cache = {
+      readBars: vi.fn(() => stale),
+      seriesState: vi.fn(() => ({ lastTs: T0 + 300_000, tailBytes: 1, tailMtime: 1 })),
+      recordBarsTx: vi.fn(),
+    } as unknown as LakeCache;
+    const bars = await readSeries({ root, cache }, key, { last: 1 });
+    expect(bars.map((b) => b.eventTime)).toEqual([T0 + 300_000]);
   });
 });
