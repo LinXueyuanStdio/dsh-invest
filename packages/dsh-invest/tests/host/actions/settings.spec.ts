@@ -34,7 +34,7 @@ beforeEach(async () => {
       dynamicScreen: false, assetClass: 'equity', marketType: 'spot', order: 99,
     }],
   });
-  broker = createBroker({ hostActions: registry, clientActions: () => [], engines: () => [] });
+  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
 });
 
 afterEach(async () => {
@@ -116,7 +116,7 @@ describe('settings actions', () => {
   it('没有插件数据源时只列内置的，且缺字段不伪造', async () => {
     const local = createActionRegistry();
     const off = registerSettingsActions(local, runtime);
-    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       const listed = await localBroker.dispatch('source.list', {}, {});
       if (!listed.ok) throw new Error(listed.message);

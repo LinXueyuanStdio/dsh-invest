@@ -37,7 +37,7 @@ beforeEach(async () => {
   registry = createActionRegistry();
   alive = () => true;
   dispose = registerTradingActions(registry, () => runtime, { sessionAlive: (sessionId) => alive?.(sessionId) });
-  broker = createBroker({ hostActions: registry, clientActions: () => [], engines: () => [] });
+  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
 });
 
 afterEach(async () => {
@@ -253,7 +253,7 @@ describe('剩下的「只在 HTTP 里」的能力', () => {
         ? new Response(JSON.stringify({ ip: '203.0.113.9' }), { status: 200 })
         : new Response('nope', { status: 500 }))) as typeof fetch,
     });
-    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       await expect(localBroker.dispatch('network.egress_ip', {}, {})).resolves.toMatchObject({ ok: true, result: { ip: '203.0.113.9' } });
     } finally {
@@ -263,7 +263,7 @@ describe('剩下的「只在 HTTP 里」的能力', () => {
     const stop = registerTradingActions(dead, () => runtime, {
       fetchImpl: (async () => { throw new Error('offline'); }) as typeof fetch,
     });
-    const deadBroker = createBroker({ hostActions: dead, clientActions: () => [], engines: () => [] });
+    const deadBroker = createBroker({ hostActions: dead, clientActions: () => [], indicatorEngines: () => [] });
     try {
       await expect(deadBroker.dispatch('network.egress_ip', {}, {})).resolves.toMatchObject({ ok: false, code: 'script-error' });
     } finally {
@@ -349,7 +349,7 @@ describe('审批：唯一必须人做的事', () => {
     const off = registerTradingActions(local, () => runtime, {
       approve: async () => { asked += 1; return 'allowed-once'; },
     });
-    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       const id = await strategyOnSession();
       const created = await localBroker.dispatch('run.create', {
@@ -404,7 +404,7 @@ describe('live 自主启动：运行级的人类确认', () => {
     const off = registerTradingActions(local, () => runtime, {
       approve: async (request) => { asked.push(request); return 'allowed-once'; },
     });
-    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       await expect(localBroker.dispatch('run.start', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
       expect(asked[0]).toMatchObject({ kind: 'run-start', execution: 'live' });
@@ -442,7 +442,7 @@ describe('resume 与 start 同罪同罚', () => {
     const off = registerTradingActions(local, () => runtime, {
       approve: async (request) => { asked.push(request); return 'allowed-once'; },
     });
-    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       await expect(localBroker.dispatch('run.resume', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
       expect(asked[0]).toMatchObject({ kind: 'run-start' });

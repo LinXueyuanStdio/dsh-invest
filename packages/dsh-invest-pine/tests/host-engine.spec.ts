@@ -5,9 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import { createHostPineEngine } from '../src/host/engine.ts';
 import { runPine } from '../src/shared/run.ts';
-import type { EngineBar } from 'dsh-invest';
+import type { IndicatorBar } from 'dsh-invest';
 
-const BARS: EngineBar[] = Array.from({ length: 10 }, (_, index) => ({
+const BARS: IndicatorBar[] = Array.from({ length: 10 }, (_, index) => ({
   time: 1_700_000_000_000 + index * 60_000,
   open: 100 + index,
   high: 101 + index,
@@ -68,7 +68,7 @@ describe('createHostPineEngine', () => {
       .rejects.toMatchObject({ name: 'AbortError' });
   });
 
-  it('把 EngineBar 映射成 pinets 的 Kline(time → openTime,closeTime = time + 1)', async () => {
+  it('把 IndicatorBar 映射成 pinets 的 Kline(time → openTime,closeTime = time + 1)', async () => {
     const seen: unknown[] = [];
     await runPine(
       'x',

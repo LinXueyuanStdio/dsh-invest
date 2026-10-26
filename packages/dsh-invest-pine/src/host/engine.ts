@@ -7,14 +7,14 @@
  * @module dsh-invest-pine/host/engine
  */
 
-import type { InvestEngine } from 'dsh-invest';
+import type { IndicatorEngine } from 'dsh-invest';
 import { runPine } from '../shared/run.ts';
 
 /**
  * 造一个宿主 Pine 引擎。
- * @returns 注册进宿主 `investEngines` 的引擎。
+ * @returns 注册进宿主 `investIndicatorEngines` 的指标引擎。
  */
-export function createHostPineEngine(): InvestEngine {
+export function createHostPineEngine(): IndicatorEngine {
   return {
     language: 'pine',
     side: 'host',

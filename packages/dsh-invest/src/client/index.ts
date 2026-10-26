@@ -108,7 +108,7 @@ export function apply(ctx: ClientCtx): void {
   /*
    * 页面级外壳:连接、路径路由与 ready 握手都建在 `apply`(不是 tab 组件里),
    * 于是「tab 还没打开」不等于「没有客户端」—— 宿主的 navigate 才有落点。
-   * 它同时提供 `investActions` / `investEngines` 两个客户端注册表。
+   * 它同时提供 `investActions` / `investIndicatorEngines` 两个客户端注册表。
    */
   /*
    * 偏好先建:壳要一个读「后台会话要面板时怎么办」的 getter。传值会把那一刻的

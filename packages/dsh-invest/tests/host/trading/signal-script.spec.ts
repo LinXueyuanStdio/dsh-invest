@@ -16,7 +16,7 @@ import {
   signalTransitions,
   writeSignalScript,
 } from '../../../src/host/trading/signal-script.ts';
-import type { EngineBar } from '../../../src/shared/engines.ts';
+import type { IndicatorBar } from '../../../src/shared/indicator/engine.ts';
 import type { Strategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 /** 一根 bar。 */
-function bar(time: number, close = 100): EngineBar {
+function bar(time: number, close = 100): IndicatorBar {
   return { time, open: close, high: close, low: close, close };
 }
 

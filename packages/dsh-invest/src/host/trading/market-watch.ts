@@ -16,7 +16,7 @@
  * @module dsh-invest/host/trading/market-watch
  */
 
-import type { EngineBar } from '../../shared/engines.ts';
+import type { IndicatorBar } from '../../shared/indicator/engine.ts';
 import type { Signal, TradingRun } from '../../shared/trading/index.ts';
 import type { FeedBar } from '../feed/index.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket } from '../feed/live.ts';
@@ -80,14 +80,14 @@ export interface MarketWatchDeps {
   /** 读策略的信号脚本;没有脚本时 undefined(这条 Run 只喂价)。 */
   signalScript(strategyId: string): Promise<StrategySignalScript | undefined>;
   /**
-   * 用宿主引擎跑脚本并选出配置的那条线。
+   * 用宿主指标引擎跑脚本并选出配置的那条线。
    *
-   * 返回 undefined 表示「跑不了」(没注册引擎/脚本报错),调用方只警告、不把它
+   * 返回 undefined 表示「跑不了」(没注册指标引擎/脚本报错),调用方只警告、不把它
    * 当成空信号 —— 两者的区别是「脚本说平」与「脚本没跑」。
    */
   runScript(
     script: string,
-    bars: readonly EngineBar[],
+    bars: readonly IndicatorBar[],
     plot: string,
   ): Promise<readonly (number | null)[] | undefined>;
   /** 把算出来的信号交给准入门。 */

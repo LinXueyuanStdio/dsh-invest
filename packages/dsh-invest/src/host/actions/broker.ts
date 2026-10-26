@@ -22,7 +22,7 @@ import {
   type InvestAction,
   type InvestActionInfo,
 } from '../../shared/actions.ts';
-import type { EngineInfo } from '../../shared/engines.ts';
+import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
 import { validateArgs } from './args.ts';
 import type { ActionRegistry } from './registry.ts';
 
@@ -49,8 +49,8 @@ export interface ClientFace {
   readyPath(sessionId?: string): string | undefined;
   /** 该会话活动页面 self-report 的动作清单。 */
   actions(sessionId?: string): readonly InvestActionInfo[];
-  /** 该会话活动页面 self-report 的引擎清单。 */
-  engines(sessionId?: string): readonly EngineInfo[];
+  /** 该会话活动页面 self-report 的指标引擎清单。 */
+  indicatorEngines(sessionId?: string): readonly IndicatorEngineInfo[];
   /** 该会话活动页面自报的会话/工作区;旧客户端或没 ready 时 undefined。 */
   binding?(sessionId?: string): ClientBinding | undefined;
   /**
@@ -108,7 +108,7 @@ export interface ActionManifest {
     /** 活动页面声明的会话工作区;旧客户端/没 ready 时缺席。 */
     readonly workspace?: string;
   };
-  readonly engines: readonly EngineInfo[];
+  readonly indicatorEngines: readonly IndicatorEngineInfo[];
 }
 
 /** 代理。 */
@@ -196,8 +196,8 @@ export interface BrokerDeps {
   readonly clientActions: (sessionId?: string) => readonly InvestActionInfo[];
   /** 客户端连接面。省略 = 永远没有客户端。 */
   readonly client?: ClientFace;
-  /** 已注册引擎。 */
-  readonly engines?: () => readonly EngineInfo[];
+  /** 已注册的指标引擎。 */
+  readonly indicatorEngines?: () => readonly IndicatorEngineInfo[];
   /**
    * 发现调用里等页面就绪的上限（毫秒）。省略时用 {@link OPEN_NOTICE_MS}。
    *
@@ -269,9 +269,9 @@ export function createBroker(deps: BrokerDeps): Broker {
           ...(binding?.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
           ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
         },
-        // 宿主引擎在左、客户端上报在右:同一语言两边都注册时,清单里两条都在,
+        // 宿主指标引擎在左、客户端上报在右:同一语言两边都注册时,清单里两条都在,
         // 由调用方按 side 选,而不是在这里偷偷去重。
-        engines: [...(deps.engines?.() ?? []), ...(client?.engines(sessionId) ?? [])],
+        indicatorEngines: [...(deps.indicatorEngines?.() ?? []), ...(client?.indicatorEngines(sessionId) ?? [])],
         actions: [...host, ...remote],
       };
     },

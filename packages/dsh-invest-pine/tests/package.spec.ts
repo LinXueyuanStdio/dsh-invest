@@ -149,7 +149,7 @@ describe('许可证边界', () => {
       /\|\s*\[`packages\/dsh-invest-pine`\]\([^)]*\)\(Pine 引擎\)\s*\|\s*AGPL-3\.0-only\s*\|/,
     );
     // 连接方式是**服务面**,不是代码依赖 —— 这句话是「核心不认识 Pine」的对外说法。
-    expect(readme).toContain('investEngines');
+    expect(readme).toContain('investIndicatorEngines');
     expect(readme).toContain('dsh-invest-pine');
     // 第三方清单补全后,README 不能再说「只有 Vela」:MIT 依赖也要点名。
     expect(readme).toContain('@zag-js/*');

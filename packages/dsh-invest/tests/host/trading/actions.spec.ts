@@ -30,7 +30,7 @@ beforeEach(async () => {
   await runtime.strategies.create(strategy.value, 0);
   registry = createActionRegistry();
   dispose = registerTradingActions(registry, () => runtime);
-  broker = createBroker({ hostActions: registry, clientActions: () => [], engines: () => [] });
+  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
 });
 
 afterEach(async () => {
@@ -224,7 +224,7 @@ describe('trading actions', () => {
     const off = registerTradingActions(local, () => runtime, {
       approve: async (request) => { requests.push(request); return outcomes.shift() ?? 'unavailable'; },
     });
-    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       const created = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', riskRuleId: 'human-approval' }, {});
       if (!created.ok) throw new Error('create failed');
@@ -260,7 +260,7 @@ describe('trading actions', () => {
     const off = registerTradingActions(local, () => runtime, {
       approve: async () => { asked += 1; return 'allowed-once'; },
     });
-    const localBroker = createBroker({ hostActions: local, clientActions: () => [], engines: () => [] });
+    const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       const created = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'ask-run', slug: 'ask-run', riskRuleId: 'ask:test' }, {});
       if (!created.ok) throw new Error('create failed');

@@ -52,9 +52,9 @@ import {
 } from '../shared/actions/registry.ts';
 import type { ChartDocument } from '../shared/document.ts';
 import {
-  createEngineRegistry,
-  type EngineRegistry,
-} from '../shared/engines/registry.ts';
+  createIndicatorEngineRegistry,
+  type IndicatorEngineRegistry,
+} from '../shared/indicator/registry.ts';
 import { describeError } from '../shared/errors.ts';
 import {
   createClientChannel,
@@ -162,8 +162,8 @@ interface SidebarRightFace {
 export interface Shell {
   /** 客户端动作注册表(子插件/页面往里注册动作)。 */
   readonly actions: ActionRegistry;
-  /** 客户端引擎注册表。 */
-  readonly engines: EngineRegistry;
+  /** 客户端指标引擎注册表。 */
+  readonly indicatorEngines: IndicatorEngineRegistry;
   /** 某张图的文档客户端（同一 slug 只有一个实例）。 */
   documentsFor(slug: string): DocumentsClient;
   /** 图库客户端（列表/建图/改名/删除/当前 tab）。 */
@@ -510,9 +510,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   // 旧壳晚撤一步就会让「重新挂载」变成一次 provide 失败。
   currentShell?.dispose();
   const actions = createActionRegistry(warn);
-  const engines = createEngineRegistry(warn);
+  const indicatorEngines = createIndicatorEngineRegistry(warn);
   provideService(ctx, 'investActions', actions, warn);
-  provideService(ctx, 'investEngines', engines, warn);
+  provideService(ctx, 'investIndicatorEngines', indicatorEngines, warn);
 
   const router = createRouter();
   // 先登记路径、后填组件:宿主看到 `paths` 里有 chart,但页面还没就绪时动作会被拒。
@@ -914,7 +914,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     if (snapshot.readonly) return;
     channel.ready(snapshot.path, actions.list(), {
       paths: router.paths(),
-      engines: engines.list(),
+      indicatorEngines: indicatorEngines.list(),
       epoch,
       // 没绑定/拿不到会话时省略这两个键:帧与第一版逐字一致,宿主走 legacy 路由。
       ...(binding.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
@@ -955,7 +955,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
 
   const shell: Shell = {
     actions,
-    engines,
+    indicatorEngines,
     documentsFor,
     charts: createChartsApi({
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
@@ -1064,7 +1064,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    */
   const unsubscribeRegistries = [
     actions.subscribe(() => { if (snapshot.ready) sendReady(); }),
-    engines.subscribe(() => { if (snapshot.ready) sendReady(); }),
+    indicatorEngines.subscribe(() => { if (snapshot.ready) sendReady(); }),
   ];
 
   currentShell = shell;

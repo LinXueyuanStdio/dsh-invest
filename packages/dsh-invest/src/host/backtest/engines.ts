@@ -1,7 +1,7 @@
 /**
  * `ctx.investBacktestEngines` 的注册表。
  *
- * 与 `investEngines` 的纪律相同:同 id 注册抛错、disposer 身份检查、订阅者隔离。
+ * 与 `investIndicatorEngines` 的纪律相同:同 id 注册抛错、disposer 身份检查、订阅者隔离。
  * 额外提供 `find(sources)`:UI 和宿主都需要同一个「哪个引擎覆盖这组数据源」答案。
  *
  * @module dsh-invest/host/backtest/engines

@@ -1,6 +1,6 @@
 /**
  * Pine 批量执行的共享实现 —— host 半与 client 半都走这里,所以「怎么把
- * `EngineBar` 变成 pinets 的 K 线」「怎么把 `context.plots` 映射回契约」只有一份。
+ * `IndicatorBar` 变成 pinets 的 K 线」「怎么把 `context.plots` 映射回契约」只有一份。
  *
  * pinets 的 `context.plots` 除了指标线还带 `__labels__` / `__lines__` 之类的绘图
  * 容器(键以 `__` 开头),它们不是数值序列,必须跳过。
@@ -9,13 +9,13 @@
  */
 
 import type {
-  EngineBar,
-  EngineOutput,
-  EnginePlot,
-  EngineWarning,
+  IndicatorBar,
+  IndicatorOutput,
+  IndicatorPlot,
+  IndicatorWarning,
 } from 'dsh-invest';
 
-/** pinets 需要的 OHLCV 行(它自己的 `Kline`;比 `EngineBar` 多几个字段)。 */
+/** pinets 需要的 OHLCV 行(它自己的 `Kline`;比 `IndicatorBar` 多几个字段)。 */
 interface PineBar {
   openTime: number;
   closeTime: number;
@@ -39,7 +39,7 @@ export interface PineRunner {
 /** 构造 runner。默认是真 pinets;测试可以换掉。可以异步(懒加载 peer)。 */
 export type PineFactory = (bars: PineBar[]) => PineRunner | Promise<PineRunner>;
 
-/** 一次批量运行的选项(与 `InvestEngine.run` 的 opts 兼容)。 */
+/** 一次批量运行的选项(与 `IndicatorEngine.run` 的 opts 兼容)。 */
 export interface RunPineOptions {
   inputs?: Record<string, unknown>;
   signal?: AbortSignal;
@@ -64,14 +64,14 @@ interface PinePlotEntry {
 }
 
 /**
- * 把一个 `EngineBar` 映射成 pinets 的 K 线。
+ * 把一个 `IndicatorBar` 映射成 pinets 的 K 线。
  *
  * `closeTime` 取 `time + 1`:契约只有开盘时间,而 pinets 的 Kline 要求收盘时间存在;
  * 用 1ms 而不是 `time` 自己,是为了让「收盘时间严格晚于开盘时间」这条不变量成立。
  * @param bar - 契约 K 线。
  * @returns pinets 的 K 线。
  */
-function toPineBar(bar: EngineBar): PineBar {
+function toPineBar(bar: IndicatorBar): PineBar {
   return {
     openTime: bar.time,
     closeTime: bar.time + 1,
@@ -79,7 +79,7 @@ function toPineBar(bar: EngineBar): PineBar {
     high: bar.high,
     low: bar.low,
     close: bar.close,
-    // EngineBar.volume 可选;pinets 的 Kline 要求数字,缺失就是没有成交量。
+    // IndicatorBar.volume 可选;pinets 的 Kline 要求数字,缺失就是没有成交量。
     volume: bar.volume ?? 0,
     quoteAssetVolume: 0,
     numberOfTrades: 0,
@@ -183,9 +183,9 @@ function isCodedError(error: unknown): boolean {
  * @param barCount - 输入 bars 的根数(`values` 的目标长度)。
  * @returns 指标线数组。
  */
-function mapPlots(raw: unknown, barCount: number): EnginePlot[] {
+function mapPlots(raw: unknown, barCount: number): IndicatorPlot[] {
   if (typeof raw !== 'object' || raw === null) return [];
-  const plots: EnginePlot[] = [];
+  const plots: IndicatorPlot[] = [];
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     // 绘图容器(`__labels__` / `__lines__` / …)不是数值序列。
     if (key.startsWith('__')) continue;
@@ -217,9 +217,9 @@ function warningLine(entry: { line?: unknown; bar?: unknown }): number | undefin
  * @param raw - `context.warnings`(未经验证)。
  * @returns 告警数组;形状不对时是空数组。
  */
-function mapWarnings(raw: unknown): EngineWarning[] {
+function mapWarnings(raw: unknown): IndicatorWarning[] {
   if (!Array.isArray(raw)) return [];
-  const warnings: EngineWarning[] = [];
+  const warnings: IndicatorWarning[] = [];
   for (const entry of raw) {
     if (
       typeof entry === 'object'
@@ -281,9 +281,9 @@ async function defaultPine(bars: PineBar[]): Promise<PineRunner> {
  */
 export async function runPine(
   script: string,
-  bars: readonly EngineBar[],
+  bars: readonly IndicatorBar[],
   opts: RunPineOptions = {},
-): Promise<EngineOutput> {
+): Promise<IndicatorOutput> {
   assertNotAborted(opts.signal);
   const createPine = opts.createPine ?? defaultPine;
   try {

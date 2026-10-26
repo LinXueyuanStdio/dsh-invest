@@ -13,11 +13,11 @@ import type {
   ChartStatus,
 } from '../../../src/client/chart/controller.ts';
 import type { Drawing, Study } from '../../../src/shared/document.ts';
-import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
+import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
 import { createFakeController } from './fake.ts';
 
 /** 一根 bar。 */
-const BAR: EngineBar = { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5 };
+const BAR: IndicatorBar = { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5 };
 
 /** 一段画线。 */
 const DRAWING: Drawing = {
@@ -139,7 +139,7 @@ describe('ChartController 假实现', () => {
   });
 
   it('runScript 记录 source 与 opts,返回配置的产出', async () => {
-    const output: EngineOutput = { plots: [{ title: 'close', values: [1, 2] }] };
+    const output: IndicatorOutput = { plots: [{ title: 'close', values: [1, 2] }] };
     const controller = createFakeController({ output });
     const produced = await controller.runScript('plot(close)', { last: 5 });
     expect(produced).toBe(output);

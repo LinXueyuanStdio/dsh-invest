@@ -32,13 +32,13 @@ import {
   type InvestAction,
   type InvestActionInfo,
 } from '../../../src/shared/actions.ts';
-import type { EngineInfo } from '../../../src/shared/engines.ts';
+import type { IndicatorEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
 /** `list_actions` 返回的清单形状。 */
 interface Manifest {
   readonly actions: readonly InvestActionInfo[];
   readonly client: { readonly connected: boolean; readonly paths: readonly string[]; readonly path?: string };
-  readonly engines: readonly EngineInfo[];
+  readonly indicatorEngines: readonly IndicatorEngineInfo[];
 }
 
 /** 一个宿主动作;默认把收到的参数原样回显。 */
@@ -71,7 +71,7 @@ function makeBroker(options: {
   host?: readonly InvestAction[];
   client?: readonly InvestActionInfo[];
   face?: ClientFace;
-  engines?: () => readonly EngineInfo[];
+  indicatorEngines?: () => readonly IndicatorEngineInfo[];
 } = {}): ReturnType<typeof createBroker> {
   const registry = createActionRegistry();
   for (const action of options.host ?? []) registry.register(action);
@@ -79,7 +79,7 @@ function makeBroker(options: {
     hostActions: registry,
     clientActions: () => options.client ?? [],
     ...(options.face === undefined ? {} : { client: options.face }),
-    ...(options.engines === undefined ? {} : { engines: options.engines }),
+    ...(options.indicatorEngines === undefined ? {} : { indicatorEngines: options.indicatorEngines }),
   });
 }
 
@@ -108,7 +108,7 @@ describe('list_actions 与合并清单', () => {
     expect(manifest.actions.map((action) => action.name)).toEqual(['backtest.run', 'chart.get_state']);
     expect(manifest.actions[0]).not.toHaveProperty('run');
     expect(manifest.client).toEqual({ connected: false, paths: [] });
-    expect(manifest.engines).toEqual([]);
+    expect(manifest.indicatorEngines).toEqual([]);
   });
 
   test('有客户端面时带上 connected 与 paths', async () => {
@@ -117,7 +117,7 @@ describe('list_actions 与合并清单', () => {
       paths: () => ['chart'],
       readyPath: () => undefined,
       actions: () => [],
-      engines: () => [],
+      indicatorEngines: () => [],
       request: async () => failure('not-implemented', '未接入'),
       navigate: () => {},
       waitReady: async () => true,
@@ -126,14 +126,14 @@ describe('list_actions 与合并清单', () => {
     expect(broker.manifest().client).toEqual({ connected: true, paths: ['chart'] });
   });
 
-  test('引擎清单来自注入的 provider,缺省为空', async () => {
-    const engines = (): readonly EngineInfo[] => [
+  test('指标引擎清单来自注入的 provider,缺省为空', async () => {
+    const indicatorEngines = (): readonly IndicatorEngineInfo[] => [
       { language: 'pine', side: 'client', incremental: true },
     ];
-    expect(makeBroker({ engines }).manifest().engines).toEqual([
+    expect(makeBroker({ indicatorEngines }).manifest().indicatorEngines).toEqual([
       { language: 'pine', side: 'client', incremental: true },
     ]);
-    expect(makeBroker().manifest().engines).toEqual([]);
+    expect(makeBroker().manifest().indicatorEngines).toEqual([]);
   });
 });
 
@@ -330,7 +330,7 @@ describe('invoke(工具参数的形状)', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [],
-      engines: () => [],
+      indicatorEngines: () => [],
       request: async () => ({ ok: true, result: null }),
       navigate,
       waitReady: async () => true,
@@ -528,7 +528,7 @@ describe('registerInvestActionTool', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [clientAction('chart.screenshot')],
-      engines: () => [],
+      indicatorEngines: () => [],
       request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
       navigate: () => {},
       waitReady: async () => true,
@@ -564,7 +564,7 @@ describe('registerInvestActionTool', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [clientAction('chart.screenshot')],
-      engines: () => [],
+      indicatorEngines: () => [],
       request: async () => ({ ok: true, result: { dataUrl: 'data:image/jpeg;base64,AA' } }),
       navigate: () => {},
       waitReady: async () => true,
@@ -614,7 +614,7 @@ describe('registerInvestActionTool', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [clientAction('chart.screenshot')],
-      engines: () => [],
+      indicatorEngines: () => [],
       request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
       navigate: () => {},
       waitReady: async () => true,
@@ -650,7 +650,7 @@ describe('registerInvestActionTool', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [clientAction('chart.screenshot')],
-      engines: () => [],
+      indicatorEngines: () => [],
       request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
       navigate: () => {},
       waitReady: async () => true,
@@ -783,7 +783,7 @@ describe('apply 的接线', () => {
       'trade.open_orders', 'trade.history', 'trade.cancel', 'executor.list', 'risk.list', 'run.reconcile', 'backtest.run',
     ]));
     expect(manifest.client).toEqual({ connected: false, paths: [] });
-    expect(manifest.engines).toEqual([]);
+    expect(manifest.indicatorEngines).toEqual([]);
 
     // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
     host.cleanups.at(-1)?.();
@@ -825,7 +825,7 @@ describe('apply 的接线', () => {
     };
     apply(ctx as never);
     expect(provided.has('investRiskRules')).toBe(true);
-    expect(provided.has('investEngines')).toBe(true);
+    expect(provided.has('investIndicatorEngines')).toBe(true);
     expect(provided.has('investSources')).toBe(true);
     expect(provided.has('investExecutors')).toBe(true);
   });

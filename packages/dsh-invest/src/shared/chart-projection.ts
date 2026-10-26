@@ -9,7 +9,7 @@
  * @module dsh-invest/shared/chart-projection
  */
 
-import type { EngineBar, EngineOutput, EnginePlot, EngineWarning } from './engines.ts';
+import type { IndicatorBar, IndicatorOutput, IndicatorPlot, IndicatorWarning } from './indicator/engine.ts';
 
 /** 一条投影出来的指标线。 */
 export interface ChartProjectionSeries {
@@ -38,7 +38,7 @@ export interface ChartProjectionCrossing {
 export interface ChartProjection {
   series: ChartProjectionSeries[];
   crossings: ChartProjectionCrossing[];
-  warnings: EngineWarning[];
+  warnings: IndicatorWarning[];
 }
 
 /** 默认取最后 3 个值;上限 500 与参数 schema 的上限一致。 */
@@ -89,11 +89,11 @@ function summarize(finite: readonly number[]): Pick<ChartProjectionSeries, 'last
 
 /** 相邻两条线在每根 bar 上的符号翻转。 */
 function projectCrossings(
-  plots: readonly EnginePlot[],
-  bars: readonly EngineBar[],
+  plots: readonly IndicatorPlot[],
+  bars: readonly IndicatorBar[],
 ): ChartProjectionCrossing[] {
   const crossings: ChartProjectionCrossing[] = [];
-  let previous: EnginePlot | undefined;
+  let previous: IndicatorPlot | undefined;
   for (const plot of plots) {
     if (previous !== undefined) {
       const length = Math.min(previous.values.length, plot.values.length);
@@ -129,8 +129,8 @@ function projectCrossings(
  * @returns 投影。
  */
 export function projectOutput(
-  output: EngineOutput,
-  bars: readonly EngineBar[],
+  output: IndicatorOutput,
+  bars: readonly IndicatorBar[],
   opts: { last?: number } = {},
 ): ChartProjection {
   const tailLength = tailCount(opts.last);

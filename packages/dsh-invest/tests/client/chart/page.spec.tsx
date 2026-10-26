@@ -305,14 +305,14 @@ describe('首帧:框架先出来', () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const shell = getShell()!;
     const velaEngine = (): unknown => ({ language: 'pine' });
-    shell.engines.register({
+    shell.indicatorEngines.register({
       language: 'pine',
       side: 'client',
       capabilities: { incremental: false, visibleRange: false, inputs: false },
       run: async () => ({ plots: [] }),
       velaEngine,
     });
-    shell.engines.register({
+    shell.indicatorEngines.register({
       language: 'batchonly',
       side: 'host',
       capabilities: { incremental: false, visibleRange: false, inputs: false },

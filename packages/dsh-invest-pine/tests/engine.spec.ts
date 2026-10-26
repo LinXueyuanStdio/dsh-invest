@@ -9,7 +9,7 @@
 import { PineEngine, PineWorkerEngine } from '@luxalgo/vela-pinets';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPineEngine } from '../src/client/engine.ts';
-import type { EngineBar } from 'dsh-invest';
+import type { IndicatorBar } from 'dsh-invest';
 
 const pinets = vi.hoisted(() => ({ run: vi.fn() }));
 
@@ -28,7 +28,7 @@ vi.mock('pinets', () => ({
   Indicator: class {},
 }));
 
-const BARS: EngineBar[] = [
+const BARS: IndicatorBar[] = [
   { time: 1_700_000_000_000, open: 10, high: 11, low: 9, close: 10.5 },
   { time: 1_700_000_060_000, open: 10.5, high: 12, low: 10, close: 11.5 },
 ];

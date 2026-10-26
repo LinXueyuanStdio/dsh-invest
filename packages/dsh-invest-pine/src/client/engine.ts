@@ -1,5 +1,5 @@
 /**
- * 客户端引擎适配器:把 Pine 接到图表的 `ScriptingEngine` 端口,同时提供批处理
+ * 客户端指标引擎适配器:把 Pine 接到图表的 `ScriptingEngine` 端口,同时提供批处理
  * `run`(宿主动作与测试用同一条路径)。
  *
  * `velaEngine()` 的返回值是 `unknown`:契约刻意不让核心认识 Vela,核心只把它原样
@@ -8,19 +8,19 @@
  * @module dsh-invest-pine/client/engine
  */
 
-import type { EngineBar, EngineOutput, InvestEngine } from 'dsh-invest';
+import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from 'dsh-invest';
 import { assertNotAborted, runPine, type RunPineOptions } from '../shared/run.ts';
 
 /** 批处理执行体(默认 `runPine`;用例注入替身)。 */
 export interface PineRuntime {
   run(
     script: string,
-    bars: readonly EngineBar[],
+    bars: readonly IndicatorBar[],
     opts?: RunPineOptions,
-  ): Promise<EngineOutput>;
+  ): Promise<IndicatorOutput>;
 }
 
-/** 客户端引擎的构造选项。 */
+/** 客户端指标引擎的构造选项。 */
 export interface PineEngineOptions {
   /** `false` 跳过 Worker,直接用主线程实现。 */
   worker?: boolean;
@@ -128,9 +128,9 @@ function defaultVela(worker: boolean, load: (worker: boolean) => Promise<VelaEng
 /**
  * 造一个客户端 Pine 引擎。
  * @param options - 构造选项。
- * @returns 注册进 `investEngines` 的引擎。
+ * @returns 注册进 `investIndicatorEngines` 的指标引擎。
  */
-export function createPineEngine(options: PineEngineOptions = {}): InvestEngine {
+export function createPineEngine(options: PineEngineOptions = {}): IndicatorEngine {
   const runtime = options.runtime ?? { run: runPine };
   const createVela = options.vela ?? ((worker: boolean) => defaultVela(worker, options.load ?? defaultLoad));
   const workerAvailable = options.workerAvailable ?? defaultWorkerAvailable;
@@ -173,7 +173,7 @@ export function createPineEngine(options: PineEngineOptions = {}): InvestEngine 
       inputs: false,
     },
     // async:同步抛出的中止错误也要以 rejected promise 的形态出现 ——
-    // `InvestEngine.run` 的契约是 Promise,调用方不需要再包一层 try。
+    // `IndicatorEngine.run` 的契约是 Promise,调用方不需要再包一层 try。
     async run(script, bars, opts) {
       assertNotAborted(opts?.signal);
       return runtime.run(script, bars, opts);

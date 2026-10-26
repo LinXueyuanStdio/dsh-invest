@@ -8,7 +8,7 @@
  *  3. **报告追加的 CAS** —— 撞车重读重试一次,仍撞车就成功返回 `reportAppended:false`
  *     (`result.json` 已经写出,不该因为文档没追上就让整个回测失败)。
  *
- * 引擎是替身:回测的契约是 `InvestEngine`,pine 包有自己的测试。
+ * 引擎是替身:回测的契约是 `IndicatorEngine`,pine 包有自己的测试。
  * @module tests/host/backtest/backtest
  */
 
@@ -29,10 +29,10 @@ import {
   type DocumentStore,
   type LoadResult,
 } from '../../../src/host/document/store.ts';
-import { createEngineRegistry } from '../../../src/host/engines/registry.ts';
+import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { isActionErrorCode, type ActionResult } from '../../../src/shared/actions.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
-import type { EnginePlot, InvestEngine } from '../../../src/shared/engines.ts';
+import type { IndicatorPlot, IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
 
 let root: string;
 
@@ -129,7 +129,7 @@ async function writeRun(options: {
 }
 
 /** 信号 plot;值按 `SIGNAL`(不足补 0)。 */
-function signalPlot(count: number): EnginePlot {
+function signalPlot(count: number): IndicatorPlot {
   return {
     title: 'Signal',
     values: Array.from({ length: count }, (_, index) => SIGNAL[index] ?? 0),
@@ -138,9 +138,9 @@ function signalPlot(count: number): EnginePlot {
 
 /** 一个替身引擎:`plots` 或整个 `run` 都可以覆写。 */
 function fakeEngine(options: {
-  readonly plots?: (barCount: number) => EnginePlot[];
-  readonly run?: InvestEngine['run'];
-} = {}): InvestEngine {
+  readonly plots?: (barCount: number) => IndicatorPlot[];
+  readonly run?: IndicatorEngine['run'];
+} = {}): IndicatorEngine {
   const buildPlots = options.plots ?? ((count: number) => [signalPlot(count)]);
   return {
     language: 'pine',
@@ -152,16 +152,16 @@ function fakeEngine(options: {
 
 /** 造一个回测;引擎默认是「一个 Signal plot」。 */
 function makeBacktest(options: {
-  readonly engine?: InvestEngine | false;
+  readonly engine?: IndicatorEngine | false;
   readonly documents?: (slug?: string) => Promise<{ slug: string; store: DocumentStore } | undefined>;
 } = {}): Backtest {
-  const engines = createEngineRegistry();
+  const indicatorEngines = createIndicatorEngineRegistry();
   if (options.engine !== false) {
-    engines.register(options.engine ?? fakeEngine());
+    indicatorEngines.register(options.engine ?? fakeEngine());
   }
   return createBacktest({
     root,
-    engines,
+    indicatorEngines,
     documents: options.documents ?? (async () => ({
       slug: 'main',
       store: createDocumentStore({ file: join(root, '.dsh-invest', 'chart.json') }),
@@ -1005,7 +1005,7 @@ interface CapturedApply {
   readonly ctx: Parameters<typeof apply>[0];
   readonly tools: Array<{ execute(args: unknown, exec?: unknown): Promise<unknown> }>;
   readonly cleanups: Array<() => void>;
-  engines?: ReturnType<typeof createEngineRegistry>;
+  indicatorEngines?: ReturnType<typeof createIndicatorEngineRegistry>;
 }
 
 /**
@@ -1036,8 +1036,8 @@ function captureApply(): CapturedApply {
         return { dispose() { /* 单条撤销 */ } };
       },
       provide(name, value) {
-        if (name === 'investEngines') {
-          captured.engines = value as ReturnType<typeof createEngineRegistry>;
+        if (name === 'investIndicatorEngines') {
+          captured.indicatorEngines = value as ReturnType<typeof createIndicatorEngineRegistry>;
         }
       },
     },
@@ -1066,7 +1066,7 @@ describe('经 apply 注册的宿主动作', () => {
       const captured = captureApply();
       apply(captured.ctx);
       // 引擎在执行前注册进 apply 提供的那个注册表(回测只按引用取)。
-      captured.engines?.register(fakeEngine());
+      captured.indicatorEngines?.register(fakeEngine());
 
       const tool = captured.tools[0];
       if (tool === undefined) throw new Error('invest_action 没有注册');
@@ -1095,7 +1095,7 @@ describe('经 apply 注册的宿主动作', () => {
     try {
       const captured = captureApply();
       apply(captured.ctx);
-      captured.engines?.register(fakeEngine());
+      captured.indicatorEngines?.register(fakeEngine());
       const tool = captured.tools[0];
       if (tool === undefined) throw new Error('invest_action 没有注册');
 

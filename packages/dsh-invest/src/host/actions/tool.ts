@@ -115,7 +115,7 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
   'ui-not-ready': '目标页面还没就绪',
   'unknown-path': '这个部署里没有该路径,请从 paths 里选一个',
   timeout: '动作超时,状态未知:可能已经生效,请先读 revision 确认,不要直接重试',
-  'engine-missing': '没有注册这个语言的脚本引擎,请安装引擎或换一条路径',
+  'engine-missing': '没有注册这个语言的指标引擎,请安装指标引擎或换一条路径',
   'data-unavailable': '行情暂时取不到(限速或上游故障),过一会儿再试;或者先按消息修数据源/换标的',
   'script-error': '脚本/动作执行失败,请按消息里的位置修正',
   'strategy-in-use': '这条策略挂在另一个会话上,先按消息里的指引征得人同意再接管',

@@ -25,7 +25,7 @@ import {
   type InvestAction,
   type InvestActionInfo,
 } from '../../../src/shared/actions.ts';
-import type { EngineInfo } from '../../../src/shared/engines.ts';
+import type { IndicatorEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
 /** 客户端动作的元数据(执行体在浏览器)。 */
 function clientAction(name = 'chart.run_script', overrides: Partial<InvestActionInfo> = {}): InvestActionInfo {
@@ -60,7 +60,7 @@ function face(overrides: Partial<ClientFace> = {}): ClientFace {
     paths: () => ['chart'],
     readyPath: () => 'chart',
     actions: () => [],
-    engines: () => [],
+    indicatorEngines: () => [],
     request: async () => ({ ok: true, result: null }),
     // 壳级请求:默认「已经开在 chart 上,而且要等 ready」。
     shellRequest: async () => ({ ok: true, result: { path: 'chart', readyExpected: true } }),
@@ -75,7 +75,7 @@ function makeBroker(options: {
   readonly hostActions?: readonly InvestAction[];
   readonly clientActions?: readonly InvestActionInfo[];
   readonly face?: ClientFace;
-  readonly engines?: () => readonly EngineInfo[];
+  readonly indicatorEngines?: () => readonly IndicatorEngineInfo[];
 } = {}): Broker {
   const registry = createActionRegistry();
   for (const action of options.hostActions ?? []) registry.register(action);
@@ -83,7 +83,7 @@ function makeBroker(options: {
     hostActions: registry,
     clientActions: () => options.clientActions ?? [],
     ...(options.face === undefined ? {} : { client: options.face }),
-    ...(options.engines === undefined ? {} : { engines: options.engines }),
+    ...(options.indicatorEngines === undefined ? {} : { indicatorEngines: options.indicatorEngines }),
   });
 }
 
@@ -468,13 +468,13 @@ describe('manifest', () => {
   });
 
   test('引擎清单合并宿主引擎与客户端上报', () => {
-    const hostEngines: EngineInfo[] = [{ language: 'python', side: 'host' }];
-    const clientEngines: EngineInfo[] = [{ language: 'pine', side: 'client', incremental: true }];
+    const hostEngines: IndicatorEngineInfo[] = [{ language: 'python', side: 'host' }];
+    const clientEngines: IndicatorEngineInfo[] = [{ language: 'pine', side: 'client', incremental: true }];
     const broker = makeBroker({
-      engines: () => hostEngines,
-      face: face({ engines: () => clientEngines }),
+      indicatorEngines: () => hostEngines,
+      face: face({ indicatorEngines: () => clientEngines }),
     });
-    expect(broker.manifest().engines).toEqual([...hostEngines, ...clientEngines]);
+    expect(broker.manifest().indicatorEngines).toEqual([...hostEngines, ...clientEngines]);
   });
 
   /*
@@ -959,7 +959,7 @@ describe('真实通道 + 代理(integration)', () => {
       path: 'chart',
       paths: ['chart'],
       actions: [clientAction('chart.get_state')],
-      engines: [],
+      indicatorEngines: [],
       epoch: 1,
     });
 
@@ -987,7 +987,7 @@ describe('真实通道 + 代理(integration)', () => {
       path: 'chart',
       paths: ['chart'],
       actions: [clientAction('chart.get_state')],
-      engines: [],
+      indicatorEngines: [],
       epoch: 1,
     });
 
@@ -1204,7 +1204,7 @@ describe('按会话路由(P0a)', () => {
       path: 'chart',
       paths: ['chart'],
       actions: [clientAction('chart.get_state')],
-      engines: [],
+      indicatorEngines: [],
       epoch: 1,
       sessionId: 'A',
       workspace: '/ws/a',
@@ -1215,7 +1215,7 @@ describe('按会话路由(P0a)', () => {
       path: 'backtest/1',
       paths: ['backtest/1'],
       actions: [clientAction('chart.other')],
-      engines: [],
+      indicatorEngines: [],
       epoch: 1,
       sessionId: 'B',
       workspace: '/ws/b',
