@@ -58,6 +58,7 @@ describe('lake routes', () => {
     const res = fakeRes();
     expect(await handleLakeRoute(req('GET', '/lake/status'), res, '/lake/status', deps())).toBe(true);
     const body = JSON.parse(res.body);
+    expect(body.root).toBe('/lake');
     expect(body.readOnly).toBe(false);
     expect(body.venues[0].venue).toBe('binance');
     expect(body.cache.series).toBe(1);

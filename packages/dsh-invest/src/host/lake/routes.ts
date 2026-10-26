@@ -76,6 +76,7 @@ export async function handleLakeRoute(
       };
     }));
     sendJson(res, 200, {
+      root: deps.root,
       readOnly: global.readOnly,
       venues,
       cache: { bytes: deps.cache.dbBytes(), series: deps.cache.seriesCount() },

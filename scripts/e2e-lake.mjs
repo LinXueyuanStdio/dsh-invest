@@ -56,7 +56,7 @@ function runOptional(command, args, env) {
 function startDsh(home, workspace) {
   const child = spawn('dsh', ['web', '--no-open', '--port', '0'], {
     cwd: workspace,
-    env: { ...process.env, HOME: home, DSH_HOME: home },
+    env: { ...process.env, HOME: home, DSH_HOME: home, DSH_INVEST_WORKSPACE: workspace },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -136,6 +136,8 @@ async function main() {
 
   try {
     await mkdir(workspace, { recursive: true });
+    const workspaceLake = join(workspace, '.dsh', 'invest', 'lake');
+    await mkdir(workspaceLake, { recursive: true });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], env);
     run('dsh', ['plugin', '--profile', 'web', 'add', CORE_DIR], env);
     await writeFile(
@@ -161,6 +163,7 @@ async function main() {
       status = await api.call('/dsh-invest/lake/status', { headers: { authorization: `Bearer ${token}` } });
     }
     check(status.status === 200, 'GET /lake/status 200', `HTTP ${status.status} ${JSON.stringify(status.body).slice(0, 200)}`);
+    console.log('[e2e-lake] status.root =', status.body?.root);
     check(status.body?.readOnly === false, '写者拿到了锁（readOnly=false）');
     const venues = Array.isArray(status.body?.venues) ? status.body.venues : [];
     check(venues.some((v) => v.venue === 'binance' && v.marketType === 'usdm'), 'status 里有 binance/usdm', JSON.stringify(venues));
@@ -209,7 +212,7 @@ async function main() {
       check(series.length > 0, '回填后 /lake/series 出现序列', JSON.stringify(series).slice(0, 200));
       check((series[0]?.lastTs ?? 0) > 0, '序列有覆盖（lastTs > 0）', JSON.stringify(series[0]));
 
-      const seriesDir = join(home, 'invest', 'lake', 'binance', 'usdm', 'BTCUSDT', 'trade', '5m');
+      const seriesDir = join(workspaceLake, 'binance', 'usdm', 'BTCUSDT', 'trade', '5m');
       const files = await readdir(seriesDir).catch(() => []);
       check(files.some((name) => name === 'tail.jsonl' || name.endsWith('.parquet')),
         '磁盘上真的出现 tail/part', `${seriesDir}: ${JSON.stringify(files)}`);
@@ -231,7 +234,7 @@ async function main() {
     const resumedBinance = (resumed.body?.venues ?? []).find((v) => v.venue === 'binance' && v.marketType === 'usdm');
     check(resumedBinance?.state !== 'paused', '恢复后不再 paused', JSON.stringify(resumedBinance));
 
-    access(join(home, 'invest', 'lake', '_cache', 'lake.sqlite')).then(
+    access(join(workspaceLake, '_cache', 'lake.sqlite')).then(
       () => check(true, '缓存文件存在'),
       () => check(false, '缓存文件存在'),
     );

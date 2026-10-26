@@ -35,6 +35,8 @@ export interface LakeRuntimeOptions {
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
   readonly drivers?: readonly BarSource[];
+  /** 工作区根（存在 `.dsh/invest/lake` 时优先用它）。 */
+  readonly workspace?: () => string | undefined;
 }
 
 /** 运行时。 */
@@ -51,7 +53,7 @@ export interface LakeRuntime {
 export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   const now = options.now ?? Date.now;
   const warn = options.warn ?? ((message: string) => console.warn(message));
-  const root = options.root ?? lakeRoot();
+  const root = options.root ?? lakeRoot(options.workspace?.());
   const cachePath = join(root, '_cache', 'lake.sqlite');
 
   let cache: LakeCache | undefined;

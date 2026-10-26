@@ -97,3 +97,22 @@ describe('lake read-only instance', () => {
     await held?.release();
   });
 });
+
+describe('lake workspace root', () => {
+  it('工作区里已有湖时优先使用它', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'lake-ws-'));
+    const local = join(workspace, '.dsh', 'invest', 'lake');
+    await mkdir(join(local, 'binance', 'usdm', 'BTCUSDT', 'trade', '5m'), { recursive: true });
+    const { appendTail } = await import('../../../src/host/lake/tail.ts');
+    await appendTail(join(local, 'binance', 'usdm', 'BTCUSDT', 'trade', '5m', 'tail.jsonl'), [bar(Date.UTC(2026, 9, 26), 1, 1, 1, 1)]);
+
+    const runtime = createLakeRuntime({ workspace: () => workspace, http, warn: () => {} });
+    await runtime.start();
+    const deps = runtime.deps();
+    expect(deps).toBeDefined();
+    expect(deps!.root).toBe(local);
+    expect(deps!.cache.seriesCount()).toBe(1);
+    await runtime.stop();
+    await rm(workspace, { recursive: true, force: true });
+  });
+});

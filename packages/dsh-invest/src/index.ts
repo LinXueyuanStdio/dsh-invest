@@ -2040,6 +2040,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         return;
       }
       const lakeRuntime = createLakeRuntime({
+        workspace: () => process.env.DSH_INVEST_WORKSPACE ?? process.cwd(),
         http: async (url, init) => {
           const settingsStore = await runtime.settings(undefined);
           return createFetchJsonFor(await settingsStore.read(), { warn: console.warn })(url, init);
