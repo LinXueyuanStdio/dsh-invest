@@ -146,7 +146,7 @@ export interface SeriesKey {
 part-<firstTs>_<lastTs>-<id8>.parquet
 ```
 
-- `firstTs/lastTs` 是 `YYYYMMDDTHHMM`（UTC，闭区间）；`id8` 是内容哈希前 8 位。
+- `firstTs/lastTs` 是 `YYYYMMDDTHHMMSSmmm`（UTC，毫秒精度，闭区间）——分钟精度会把非分钟对齐的 venue 覆盖区间截断；`id8` 是内容哈希前 8 位。
 - 同一序列的 part 区间**两两不相交**（合并期间允许瞬时重叠）。
 - 只读文件名即可裁剪，不必打开 footer。
 
@@ -439,7 +439,7 @@ export interface BarSource {
 | GET | `/lake/series?venue&symbol` | `{series:[{seriesId,firstTs,lastTs,parts,tailRows,bytes}]}` |
 | GET | `/lake/subscriptions` | ScopeFile |
 | PUT | `/lake/subscriptions` | 带 `revision`；冲突 409 |
-| POST | `/lake/backfill` | `{seriesIds[], from, to}` → `202 {queued,id}` |
+| POST | `/lake/backfill` | `{seriesIds[], from, to}`（`from<to`、1–100 条）→ `202 {queued,id}`；队列落盘、重启续跑 |
 | POST | `/lake/backfill/cancel` | `{id}` → `200 {cancelled}` |
 | POST | `/lake/pause` / `/lake/resume` | `{venue?}` |
 | POST | `/lake/rebuild-cache` | `202` |
