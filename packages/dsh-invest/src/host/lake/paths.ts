@@ -8,6 +8,7 @@
  * @module dsh-invest/host/lake/paths
  */
 
+import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -27,8 +28,20 @@ const CONTROL = /\p{Cc}/u;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 const PART_PATTERN = /^part-(\d{8}T\d{9})_(\d{8}T\d{9})-([0-9a-f]{8})\.parquet$/;
 
-/** 湖根：`DSH_HOME`（缺省 `~/.dsh`）下的 `invest/lake`。 */
-export function lakeRoot(): string {
+/** 工作区内的湖根（存在则优先）。 */
+export const WORKSPACE_LAKE_SEGMENTS = ['.dsh', 'invest', 'lake'] as const;
+
+/**
+ * 湖根：工作区里的 `.dsh/invest/lake` **存在**时优先用它，否则用
+ * `DSH_HOME`（缺省 `~/.dsh`）下的 `invest/lake`。
+ *
+ * 「存在」= 目录已经在；不自动创建，避免一次只读打开就在用户仓库里造目录。
+ */
+export function lakeRoot(workspace?: string): string {
+  if (workspace !== undefined && workspace !== '') {
+    const local = join(workspace, ...WORKSPACE_LAKE_SEGMENTS);
+    if (existsSync(local)) return local;
+  }
   const home = process.env.DSH_HOME ?? join(homedir(), '.dsh');
   return join(home, 'invest', 'lake');
 }
