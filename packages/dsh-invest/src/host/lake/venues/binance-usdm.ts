@@ -1,0 +1,125 @@
+/**
+ * Binance USDT-M 永续驱动。
+ *
+ * 只做四件事：拼 URL、把 12 列 K 线翻成 `Bar`、把 `exchangeInfo` 翻成 `InstrumentFile`、
+ * 把 HTTP 错误翻成三分类。核心不知道这些字段名。
+ *
+ * @module dsh-invest/host/lake/venues/binance-usdm
+ */
+
+import type { FetchJson } from '../../feed/index.ts';
+import { instrumentFileOf } from '../instrument.ts';
+import { bar, TF_MS, type Bar, type DataKind, type Timeframe } from '../types.ts';
+import type { BarPage, BarRequest, BarSource, VenueErrorKind } from './types.ts';
+
+const BASE = 'https://fapi.binance.com';
+const MAX_LIMIT = 1500;
+
+/** K 线 URL。 */
+export function klinesUrl(symbol: string, tf: Timeframe, startTime: number, limit: number): string {
+  const capped = Math.max(1, Math.min(MAX_LIMIT, Math.floor(limit)));
+  return `${BASE}/fapi/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${tf}&startTime=${Math.floor(startTime)}&limit=${capped}`;
+}
+
+/** 12 列 K 线 → `Bar`；列数或数值不对返回 `undefined`。 */
+export function toBar(row: readonly unknown[]): Bar | undefined {
+  if (row.length !== 12) return undefined;
+  const nums = row.map((value) => Number(value));
+  if (nums.some((value, index) => index !== 6 && !Number.isFinite(value))) return undefined;
+  const [eventTime, open, high, low, close, volume, , quoteVolume] = nums as [
+    number, number, number, number, number, number, number, number, number, number, number, number,
+  ];
+  return bar(eventTime, open, high, low, close, volume, quoteVolume);
+}
+
+/** `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`。 */
+export function fromExchangeInfo(item: unknown): ReturnType<typeof instrumentFileOf> {
+  if (typeof item !== 'object' || item === null) return undefined;
+  const record = item as Record<string, unknown>;
+  if (record['contractType'] !== 'PERPETUAL' || record['quoteAsset'] !== 'USDT') return undefined;
+  const number = (name: string): number | undefined => {
+    const value = Number(record[name]);
+    return Number.isFinite(value) ? value : undefined;
+  };
+  const symbol = record['symbol'];
+  if (typeof symbol !== 'string' || symbol === '') return undefined;
+  const listedAt = number('onboardDate');
+  return instrumentFileOf({
+    schemaVersion: 1,
+    instrumentId: `binance:usdm:${symbol}`,
+    venue: 'binance',
+    marketType: 'usdm',
+    symbol,
+    status: typeof record['status'] === 'string' ? record['status'] : 'UNKNOWN',
+    ...(number('tickSize') === undefined ? {} : { tickSize: number('tickSize') }),
+    ...(number('stepSize') === undefined ? {} : { stepSize: number('stepSize') }),
+    ...(number('minQty') === undefined ? {} : { minQty: number('minQty') }),
+    ...(number('minNotional') === undefined ? {} : { minNotional: number('minNotional') }),
+    ...(number('pricePrecision') === undefined ? {} : { pricePrecision: number('pricePrecision') }),
+    ...(number('quantityPrecision') === undefined ? {} : { quantityPrecision: number('quantityPrecision') }),
+    ...(listedAt === undefined ? {} : { listedAt }),
+    listings: [{ validFrom: listedAt ?? 0 }],
+  });
+}
+
+/** HTTP 错误 → 三分类。 */
+export function classifyBinanceError(error: unknown): VenueErrorKind {
+  const status = typeof error === 'object' && error !== null ? (error as { status?: unknown }).status : undefined;
+  if (status === 429 || status === 418) return { kind: 'rate-limit', retryAfterMs: 60_000 };
+  if (typeof status === 'number' && status >= 500) return { kind: 'transient' };
+  if (error instanceof Error && /超时|timeout|ECONN|ENOTFOUND/i.test(error.message)) return { kind: 'transient' };
+  return { kind: 'fatal' };
+}
+
+/** weight 成本。 */
+function costOf(limit: number): number {
+  if (limit <= 100) return 1;
+  if (limit <= 500) return 2;
+  if (limit <= 1000) return 5;
+  return 10;
+}
+
+/** 造驱动。 */
+export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
+  return {
+    id: 'binance',
+    marketTypes: ['usdm'],
+    kinds: ['trade'],
+    limits: { weightPerMinute: 2400, cost: (request: BarRequest) => costOf(request.limit) },
+    async listInstruments() {
+      const response = await http(`${BASE}/fapi/v1/exchangeInfo`);
+      const body = response.body as { symbols?: unknown } | undefined;
+      const symbols = Array.isArray(body?.symbols) ? body!.symbols : [];
+      const out = [];
+      for (const item of symbols) {
+        const file = fromExchangeInfo(item);
+        if (file !== undefined) out.push(file);
+      }
+      return out;
+    },
+    async fetchBars(request: BarRequest): Promise<BarPage> {
+      if (request.kind !== 'trade') throw new TypeError('binance-usdm: 只支持 trade');
+      const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
+      const response = await http(klinesUrl(request.symbol, request.tf, request.from, limit));
+      const rows = Array.isArray(response.body) ? response.body : [];
+      const tfMs = TF_MS[request.tf];
+      const records: Bar[] = [];
+      for (const row of rows) {
+        if (!Array.isArray(row)) continue;
+        const value = toBar(row);
+        if (value === undefined) continue;
+        if (value.eventTime + tfMs > now()) continue;
+        if (value.eventTime < request.from || value.eventTime > request.to) continue;
+        records.push(value);
+      }
+      const last = records.at(-1);
+      return {
+        records,
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + tfMs }),
+      };
+    },
+    classifyError: classifyBinanceError,
+  };
+}
+
+export type { DataKind };
