@@ -1,0 +1,129 @@
+/**
+ * 湖的路径与 part 命名。
+ *
+ * 所有会进路径的字符串都在 {@link assertSegment} 一处做围栏（`../`、分隔符、控制字符），
+ * 于是「读到湖外」不可能在某个拼接点被忘掉。身份由 {@link SeriesKey} 的显式字段给出，
+ * `instrumentId` 只写不反解。
+ *
+ * @module dsh-invest/host/lake/paths
+ */
+
+import { readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { DATA_KINDS, TIMEFRAMES, type DataKind, type SeriesKey, type Timeframe } from './types.ts';
+
+/** 一个 part 文件。 */
+export interface PartFile {
+  readonly path: string;
+  readonly name: string;
+  readonly firstTs: number;
+  readonly lastTs: number;
+  readonly id8: string;
+  readonly bytes: number;
+}
+
+const CONTROL = /\p{Cc}/u;
+const PART_PATTERN = /^part-(\d{8}T\d{4})_(\d{8}T\d{4})-([0-9a-f]{8})\.parquet$/;
+
+/** 湖根：`DSH_HOME`（缺省 `~/.dsh`）下的 `invest/lake`。 */
+export function lakeRoot(): string {
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  return join(home, 'invest', 'lake');
+}
+
+function assertSegment(value: string): string {
+  if (value === '' || value === '.' || value === '..'
+    || value.includes('/') || value.includes('\\') || CONTROL.test(value)) {
+    throw new TypeError(`lake: 非法路径段 "${value}"`);
+  }
+  return value;
+}
+
+/** 5 段的序列 id。 */
+export function seriesIdOf(key: SeriesKey): string {
+  return [key.venue, key.marketType, key.symbol, key.kind, key.tf]
+    .map((part) => assertSegment(part))
+    .join(':');
+}
+
+/** 序列 id 的逆运算：恒 5 段，kind/tf 必须在白名单里。 */
+export function parseSeriesId(id: string): SeriesKey {
+  const parts = id.split(':');
+  if (parts.length !== 5) throw new TypeError(`lake: 非法 seriesId "${id}"`);
+  const [venue, marketType, symbol, kind, tf] = parts as [string, string, string, string, string];
+  if (!(DATA_KINDS as readonly string[]).includes(kind)) throw new TypeError(`lake: 未知 kind "${kind}"`);
+  if (!(TIMEFRAMES as readonly string[]).includes(tf)) throw new TypeError(`lake: 未知 tf "${tf}"`);
+  return {
+    venue: assertSegment(venue),
+    marketType: assertSegment(marketType),
+    symbol: assertSegment(symbol),
+    kind: kind as DataKind,
+    tf: tf as Timeframe,
+  };
+}
+
+/** 写进 part 列的不透明身份（**不**反解）。 */
+export function instrumentKeyOf(key: SeriesKey): string {
+  return [key.venue, key.marketType, key.symbol].map((part) => assertSegment(part)).join(':');
+}
+
+/** 序列目录。 */
+export function seriesDir(root: string, key: SeriesKey): string {
+  return join(
+    root,
+    assertSegment(key.venue),
+    assertSegment(key.marketType),
+    assertSegment(key.symbol),
+    assertSegment(key.kind),
+    assertSegment(key.tf),
+  );
+}
+
+/** 热尾路径。 */
+export function tailPath(root: string, key: SeriesKey): string {
+  return join(seriesDir(root, key), 'tail.jsonl');
+}
+
+function stamp(ts: number): string {
+  return new Date(ts).toISOString().slice(0, 16).replace(/[-:]/g, '');
+}
+
+function unstamp(value: string): number | undefined {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})$/.exec(value);
+  if (match === null) return undefined;
+  const [, y, mo, d, h, mi] = match as unknown as [string, string, string, string, string, string];
+  const ts = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi));
+  return Number.isFinite(ts) ? ts : undefined;
+}
+
+/** part 文件名。 */
+export function partName(firstTs: number, lastTs: number, id8: string): string {
+  return `part-${stamp(firstTs)}_${stamp(lastTs)}-${id8}.parquet`;
+}
+
+/** 解析 part 文件名；不合法或区间倒置返回 `undefined`。 */
+export function parsePartName(name: string): { firstTs: number; lastTs: number; id8: string } | undefined {
+  const match = PART_PATTERN.exec(name);
+  if (match === null) return undefined;
+  const firstTs = unstamp(match[1] as string);
+  const lastTs = unstamp(match[2] as string);
+  if (firstTs === undefined || lastTs === undefined || firstTs > lastTs) return undefined;
+  return { firstTs, lastTs, id8: match[3] as string };
+}
+
+/** 列出一个目录里的 part（只收普通文件，坏名静默跳过，按 `firstTs` 升序）。 */
+export async function listParts(dir: string): Promise<PartFile[]> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const parts: PartFile[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const parsed = parsePartName(entry.name);
+    if (parsed === undefined) continue;
+    const path = join(dir, entry.name);
+    const info = await stat(path).catch(() => undefined);
+    if (info === undefined) continue;
+    parts.push({ path, name: entry.name, ...parsed, bytes: info.size });
+  }
+  return parts.sort((a, b) => a.firstTs - b.firstTs);
+}
