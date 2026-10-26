@@ -434,7 +434,7 @@ export interface BarSource {
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/lake/status` | `{readOnly, venues:[{venue,marketType,state,lastClosedBar,lagMs,pendingJobs,diskBytes,rateLimitedUntil,lastError}], cache:{bytes,series}}` |
+| GET | `/lake/status` | `{root, readOnly, venues:[{venue,marketType,state,lastClosedBar,lagMs,pendingJobs,diskBytes,rateLimitedUntil,lastError}], cache:{bytes,series}}` |
 | GET | `/lake/venues` | `{drivers:[{id,marketTypes,kinds,weightPerMinute}]}` |
 | GET | `/lake/series?venue&symbol` | `{series:[{seriesId,firstTs,lastTs,parts,tailRows,bytes}]}` |
 | GET | `/lake/subscriptions` | ScopeFile |
