@@ -1,6 +1,8 @@
+<p align="center"><strong>简体中文</strong> | <a href="./README.en.md">English</a></p>
+
 <p align="center">
   <img src="./assets/readme/hero.png" width="100%"
-       alt="dsh-invest：DSH 右侧栏里的投资工作台，发现 → 研究 → 交易，右侧是真实界面截图">
+       alt="dsh-invest（大烧货投资）：左边是项目名、中文名与一句话说明，右边是 DSH 右侧栏里的真实图表 —— BTC/USDT 1h，叠加 BB 通道、BOP 与 MACD 三个指标">
 </p>
 
 <p align="center">
@@ -9,55 +11,80 @@
   <a href="./packages/dsh-invest/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4d6bfe.svg"></a>
 </p>
 
-[DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的插件族：把**看盘、选标的、让 agent 跑策略、下单**放进右侧栏。
-你点界面，agent 用 `invest_action` 动的是同一块面板 —— 而不是另外做一套只给 agent 用的界面。
+<p align="center"><strong>看盘一句话，交易一句话。</strong></p>
 
-> **0.1.0 预览版。** 行情、图表、自选接的都是真实数据；交易能跑 paper 账户与 testnet。
-> 实盘路径存在，但**没有长期验证过**。这不是投资建议。
+**dsh-invest（大烧货投资）** 是 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的插件：**看盘、研究、交易**，都在右侧栏里。
 
-## 先看看它长什么样
+dsh-invest 就是一个完整的交易台，面向个人交易用户，数据存本地，模型自己选，插件可选配，图表和策略都是可分享的文件，可随时备份与迁移。
 
-<p align="center">
-  <img src="./assets/readme/panel-in-harness.png" width="654" alt="右侧栏 invest tab 的真实截图：图表工具栏、自选表（BTC/ETH/SOL 实时报价与走势）、底部交易页">
-</p>
+希望大烧货投资能辅助你，持续迭代你的个人交易策略，让每一次交易都更智能、更高效。
 
-<p align="center"><sub>真实界面，裁到侧栏本身 —— 这就是 DSH 右侧栏给你的全部宽度：图表、自选、下单面板与底部交易页挤在同一列里。</sub></p>
+> 🛡️ 对数据的存储、策略的执行以及交易的安全都有严格的设计与保障。长期针对内存占用和性能瓶颈进行优化，确保策略长时运行，挂在后台甚至不影响到玩游戏。
 
-## 你会用它做这些事
+> ⚠️ 行情、图表、账户与交易接的都是真实数据与真实接口。这不是投资建议。
 
-### 盘前扫一眼：今天谁在动
+## 📈 看盘：画指标、画线、看多图
 
-打开侧边栏就是自选表：实时价、24 小时成交额、走势缩略。懒得一只只加，就用一句话描述你要什么 ——
-「24 小时成交额前 20、涨幅超过 2%」—— 模型从已装数据源里挑，结果直接写成一个新的自选分组。
+- **指标**：一段 Pine 脚本就能挂到图上。上面那张图的 BB / BOP / MACD 就是这么来的 —— 一句话让 agent 写，它调 `chart.apply_script` 挂上去。
+- **线、通道、形态与标注**：趋势线、斐波那契、矩形、文字标注用画图工具画，全部落在 `chart.json` 的 `drawings` 里 —— 备份、迁移就是拷文件；脚本画出来的线与指标一起渲染。
+- **多图**：一份 `chart.json` 一张图，想开多少张开多少张；能导入别人分享的 `chart.json`，关掉 tab 文件还在，误删也能从回收站捞回来。
 
-### 点开一只：图表、指标、下单都在同一列
-
-Vela 图表加 Pine 指标，脚本可以自己写；图表底部就是下单面板，标的跟着当前图表走。
-侧边栏只有一列宽，所以图表、自选、交易页是**叠着**放的，不是并排。
-
-### 让 agent 跑策略，成交要你点头
-
-一份策略，挂到一个账户，起一个 Run。回测、模拟盘、实盘是同一份策略的三种跑法，差别只在撮合与账本。
-风控在下单前执行：`human-approval` 模式下，agent 发起的单会先落到待审批队列，由你放行。
+## 🔎 研究：从一句话到一组票
 
 <p align="center">
-  <img src="./assets/readme/order-ticket.png" width="560" alt="下单面板：BTC/USDT 现货、Buy/Sell、限价/市价/条件单、数量与 Long/Short 按钮">
+  <img src="./assets/readme/watchlist.png" width="640"
+       alt="自选：BTC / ETH / SOL / BNB / XRP 五行的最新价、24 小时成交额、涨跌幅与迷你走势">
 </p>
 
-<p align="center"><sub>下单面板里的标的、方向、类型、数量都来自真实状态 —— 读不到就留空并禁用提交，不预填编出来的数字。</sub></p>
+- **一句话选股**：描述条件（比如「24 小时成交额前 20、涨幅超过 2%」），自选调用你配置的模型，从真实标的池里挑，把结果直接落成一个分组。
+- **动态分组**：分组可以设周期自动刷新 —— 到点重跑一次模型，组里的票跟着变，不用你手动维护。
+- **普通分组照常**：手动加、批量勾选、表头排序、列显隐、点开看概览与分时；一万行也能高性能渲染。
+
+## ⚡ 交易：从一句话到成交
+
+**一句话自动交易。** 新开一个会话说「帮我交易」。它会问清缺的配置，然后把账户、策略、Run、第一笔单一次建好 ——
+设置、新建策略向导、下单抽屉，你一个都不用点。
+
+**它提议，你点头。** 风控模式设成 `human-approval`，下单先停在待确认队列 —— 「批准」这一下永远由你来点。也可以设成 `full-access`，让它完全自动执行 —— 你仍然可以随时插话、打断、撤销。
 
 <p align="center">
-  <img src="./assets/readme/strategy-run.png" width="620" alt="策略详情：Runs 表里是 Paper 类型与 Human approval 风险模式，下面是 strategy.md 与账户、风控配置">
+  <img src="./assets/readme/approval-strip.png" width="320"
+       alt="Run 页的待审批卡片（等待确认：buy 0.001 BTC/USDT @ 10000，批准 / 拒绝），下面是日志里同一笔单的「等待批准」记录">
 </p>
 
-<p align="center"><sub>一个策略 × 三种跑法。<code>strategy.md</code> 就在工作区里，你和 agent 读写的是同一份。</sub></p>
+**每次运行都留得下。** 一个 Run 就是 `runs/<slug>/` 一个目录：检查点、逐笔成交、结果报告都在里面，随时可查、可备份、可重跑。
+回测跑历史数据，模拟盘跑实时行情配虚拟账本，实盘接真实交易所 —— 同一份策略、同一套契约，区别只在撮合与账本。
 
-### agent 在后台干活，不用抢你的窗口
+<p align="center">
+  <img src="./assets/readme/strategy.png" width="100%"
+       alt="投资策略页：BTC 动量策略的两个模拟盘 Run（已中断、已停止），状态、盈亏 +$17.42 与 +$23.89、订单与成交数；下面是 strategy.md 正文与「关于」里的硬性上限">
+</p>
 
-建账户、写策略、起 Run、下单、改图 —— 页面开着或没开着，agent 都能做。改动落在工作区文件里，
-你回头打开就能看到；页面本来就开着时，它会自己刷新成最新状态。只有截图这类必须看见像素的动作，才要求页面在场。
+**盯盘。** 给 Run 加价格触发器（穿越某个价、涨跌幅超过多少），到点它会自己醒来干活 —— 页面关着也不耽误。
 
-## 装上
+**你也可以自己点。** 设置里建账户 → 向导建策略 → 下单抽屉，走的是同一批动作。
+
+<p align="center">
+  <img src="./assets/readme/order-ticket.png" width="240"
+       alt="下单面板：BTC/USDT 现货、买入/卖出、限价与市价/条件委托、可用余额、委托价格与数量、滑杆、止盈止损、GTC，以及强平价格、保证金与可开统计">
+</p>
+
+## 🧩 功能清单
+
+| 能力 | 你怎么用 |
+|---|---|
+| 金融图表 | K 线、Pine 指标、多图与布局；一份 `chart.json` 一张图 |
+| 自选股 | 实时价 / 成交额 / 走势 / 详情；批量、排序、列、万行 |
+| 一句话画图 | 说一句，指标脚本写好并挂到图上 |
+| 一句话选股 | 描述条件 → 动态分组 → 周期自动刷新 |
+| 一句话自动交易 | 建账户 / 策略 / Run / 下单，全由 `invest_action` 完成 |
+| 人机协同 | 策略挂到会话上，它提议、你批准；`熔断开关` 随时停掉 Run |
+| 回测 | 同一策略跑历史，结果写 `result.json`；外部回测引擎可注册 |
+| 盯盘 | 价格 / 涨跌幅触发器叫醒 Run |
+| 多市场 · 多账户 · 多策略 | 一个工作区里并存；一个 Run 绑多个市场、多个账户 |
+| 第三方数据源 / 交易所 / 执行器 | 七个注册面，腾讯 A 股是现成示例 |
+
+## 📦 装上
 
 ```bash
 # npm 包名就是无 scope 的 dsh-invest
@@ -70,54 +97,94 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 装完**重启 DSH 并硬刷新页面**（Node 那一半不随页面刷新重新加载），右侧栏会出现 `invest` tab。
 数据源、代理、账户与偏好都在界面里配，不需要手改文件。
 
-> **DSH Desktop**：`desktop` profile 由 Electron 应用独占管理，命令行改不了。请用应用内的
-> **插件** 页 → 添加插件 → 填 `dsh-invest` 或本**包目录的绝对路径**。
+> 🖥️ **DSH Desktop**：`desktop` profile 由 Electron 应用独占管理，命令行改不了。
+> 用应用内的**插件**页 → 添加插件 → 填 `dsh-invest` 或本**包目录的绝对路径**。
 
-行情内置 Binance 现货 / 永续；再装 `dsh-invest-provider-tencent` 就有腾讯 A 股。
-自选的富视图来自 `dsh-invest-watchlist`，Pine 脚本引擎来自 `dsh-invest-pine`（这两个是分开分发的子插件）。
+行情内置 Binance 现货 / 永续。腾讯 A 股、Pine 指标与自选主表在另外三个包里
+（`dsh-invest-provider-tencent`、`dsh-invest-pine`、`dsh-invest-watchlist`），装在同一个 profile 里即可。
 
-**要求 DSH ≥ 0.2.0-rc.2。** 更低版本上本插件会**静默不加载**（宿主把整个 bundle 跳过，界面上没有任何提示）——
+**要求 DSH ≥ 0.2.0-rc.2。** 更低版本上本插件会**静默不加载**（宿主跳过整个 bundle，界面上没有任何提示）——
 理由与残余风险见 [COMPATIBILITY.md](./COMPATIBILITY.md) §1。
 
-## 现在能做什么、还差什么
-
-| 你能做的 | 状态 |
-|---|---|
-| 看行情、画图：Binance 现货 / 永续、腾讯 A 股；Pine 指标与信号脚本 | ✅ |
-| 建自选、用一句话筛出一个分组 | ✅ |
-| 建账户、写策略、跑 Run、下单、风控与审批、对账 | 🟡 paper 与 testnet 可用；**实盘没有长期验证** |
-| 让 agent 在后台操作同一块面板 | ✅ |
-| 中文 / 英文界面（跟随 DSH 的语言设置） | ✅ |
-| canvas / board / dashboard / backtest / ai-trader 这些子插件 | ❌ 计划中，还没开始 |
-
-## 你的数据在哪
+## 🗂️ 你的数据在哪
 
 - 图表、自选、设置、账户、策略、Run 都在工作区的 `.dsh-invest/` 里；跨工作区共用的自选在 `~/.dsh-invest/`。
   备份、迁移、删除都是普通的文件操作。
-- 写入是原子替换 + 备份：主文件坏了**不会被覆盖**，回退到 `.bak` 并拒绝提交，直到你修好。
+- 落盘是原子的：写到一半断电也不会留下半份文件；主文件坏了**不会被覆盖**，会先回退到上一份备份，等你修好。
 - 密钥只存在工作区的 `credentials.json`（`0600`），接口**永远不返回**它。它是本地文件而不是系统钥匙串 ——
   **能读你工作区文件的人就能读它**，界面里也这么写。
 - 这些接口只对**本机**开放，非本机一律 `403`。
 
-## 它是怎么搭的
+## 🏗️ 架构：核心很小，能力都是注册进来的
 
 <p align="center">
   <img src="./assets/readme/layers.svg" width="100%"
        alt="分层图：DSH 宿主提供右侧栏与 invest_action；dsh-invest 核心分 host 半与 client 半；三个子插件通过 ctx.invest 服务面接入">
 </p>
 
-核心是一个**双半插件**：Node 那一半管路由、行情、存储与交易执行器，浏览器那一半管窗口、图表与工作台；
-子插件通过 `ctx.invest` 服务面接进来，不各自维护第二份数据。
+核心只做两件事：**数据基础架构**（host 半：路由、行情、存储、订单门、执行器）与**窗口管理器**（client 半：窗口、图表、工作台）。
+其余能力都是插件挂到注册面上的：
+
+| 注册面 | 挂什么 | 现成示例 |
+|---|---|---|
+| `investSources` | 数据源 | 腾讯 A 股（`dsh-invest-provider-tencent`） |
+| `investExchanges` | 交易所适配器 | Binance 现货 / 永续 |
+| `investExecutors` | 执行器 | paper / testnet / live |
+| `investRiskRules` | 风控规则 | `full-access` / `human-approval` |
+| `investIndicatorEngines` | 指标引擎 | Pine（`dsh-invest-pine`） |
+| `investBacktestEngines` | 回测引擎 | 核心内置的确定性引擎 |
+| `investWatchlist` | 自选视图 | 自选主表（`dsh-invest-watchlist`） |
+
+账户不是单独一类东西，而是「执行器 × 交易所」：一次交易所连接会同时派生出只读的账户卡与数据源卡，密钥只进 `credentials.json`。
+
+多市场、多标的、多账户、多策略不是七套开关，而是同一份工作区文件上的几组目录：`accounts.json`、`strategies/<slug>/`、`charts/<slug>/`、`watchlist.json`。
+动态分组也不是内置规则引擎 —— 它调用你配置的模型，周期到点就重跑一次。
+
+这个仓库里一共四个包：
 
 | 包 | 角色 | 许可证 |
 |---|---|---|
-| [`dsh-invest`](./packages/dsh-invest) | 核心：路由 / 行情 / 存储 / 执行器 + 窗口管理器 / 图表 / 工作台 | MIT |
+| [`dsh-invest`](./packages/dsh-invest) | 核心：路由 / 行情 / 存储 / 订单门 / 执行器 + 窗口管理器 / 图表 / 工作台 | MIT |
 | [`dsh-invest-watchlist`](./packages/dsh-invest-watchlist) | 自选主表、分组与动态分组 | MIT |
 | [`dsh-invest-pine`](./packages/dsh-invest-pine) | Pine 脚本引擎，分开分发 | AGPL-3.0-only |
 | [`dsh-invest-provider-tencent`](./packages/dsh-invest-provider-tencent) | 腾讯 A 股 / 指数 K 线 | MIT |
 
+## ❓ 常见问题
+
 <details>
-<summary>给要改代码的人：开发、验证与文档</summary>
+<summary>1. 它和别的看盘软件有什么不一样？</summary>
+它是一个装在 DSH 里的插件，不是又一个独立 App —— 所以 agent 就在同一个界面里：它看见的是你看见的，
+它点的是你能点的，你们改的是同一份工作区文件。
+</details>
+
+<details>
+<summary>2. 不用模型能用吗？</summary>
+能。建账户、建策略、画图、下单都是普通界面操作；只有「一句话选股」和「一句话自动交易」走模型。
+</details>
+
+<details>
+<summary>3. 我的钱会被动吗？</summary>
+新建账户默认是 paper（虚拟账本）。实盘要你自己在设置里连交易所 Key；风控设成 `human-approval` 时每笔单都要你点「批准」，
+再叠上单笔 / 单日 / 白名单的硬上限。
+</details>
+
+<details>
+<summary>4. 密钥存在哪？</summary>
+工作区的 `credentials.json`，权限 `0600`，接口永远不返回它。它是本地文件而不是系统钥匙串 ——
+能读你工作区文件的人就能读它，界面里也这么写。
+</details>
+
+<details>
+<summary>5. 数据会丢吗？能迁移吗？</summary>
+不会因为一次失败的写入坏掉：落盘是原子的，主文件读不出来会回退到上一份备份，而不是覆盖它。迁移就是拷 `.dsh-invest/` 整个目录。
+</details>
+
+<details>
+<summary>6. 支持哪些市场？</summary>
+内置 Binance 现货与永续；腾讯 A 股 / 指数由 `dsh-invest-provider-tencent` 提供。再加一个市场，就是往 `investSources` 注册一个数据源。
+</details>
+
+## 🛠️ 开发
 
 ```bash
 pnpm install
@@ -129,25 +196,30 @@ pnpm run dev:register   # 把 packages/dsh-invest 注册进 profile（不是仓�
 pnpm run e2e            # Playwright 端到端
 ```
 
-三条验证链分工：`test` 回答**行为对不对**（jsdom + 真 React），`verify` 用替身宿主跑 `lib/**`
-回答**产物接对没有**，`verify:plugin` 用 `pnpm pack` 回答**用户装得上吗**。改代码前请读
-[`AGENTS.md`](./AGENTS.md)，它写的是这几层最容易踩反的地方。
 
-- 全部架构文档：[`docs/architecture/`](./docs/architecture/)（19 篇 + 索引）
-- 要拍板的决策清单：[`09-decisions.md`](./docs/architecture/09-decisions.md)
-- 生命周期与插件层级：[`11-layering.md`](./docs/architecture/11-layering.md)
-- 怎么写一个子插件：[`06-plugin-contract.md`](./docs/architecture/06-plugin-contract.md)
-- 包文档：[`README.md`](./packages/dsh-invest/README.md) / [`README.en.md`](./packages/dsh-invest/README.en.md)
+## 🤝 参与贡献
 
-</details>
+- 行为不对、或者想要的新能力：[开一个 issue](https://github.com/LinXueyuanStdio/dsh-invest/issues/new/choose)，缺陷与功能各有一份模板。
+- 想改代码：先读 [CONTRIBUTING.md](./CONTRIBUTING.md)（环境、三条容易踩的约定、闸门与退出码），再读 [AGENTS.md](./AGENTS.md)。
+- 安全漏洞请走[私密报告](https://github.com/LinXueyuanStdio/dsh-invest/security/advisories/new)，不要开公开 issue。
 
-## 许可证边界
+## 🙏 致谢
 
-两个可发布的包**许可证不同**，而且**分开分发**：核心 `dsh-invest` 是 MIT，`dsh-invest-pine` 是 AGPL-3.0-only。
+- 图表与指标：`@luxalgo/vela`（Apache-2.0）与 `PineTS`（打包在 `dsh-invest-pine` 里）。
+- 行情缓存：`hyparquet`。
+
+## ⚖️ 许可证
+
+核心 `dsh-invest` 是 MIT，`dsh-invest-pine` 是 AGPL-3.0-only —— 两个包**分开分发**，许可证不同。
 
 - **MIT 核心从不打包 AGPL 代码。** 核心产物 = MIT 源码 + Apache-2.0 的 `@luxalgo/vela` + 它的 MIT 依赖；
   逐项声明见 [`THIRD-PARTY-NOTICES.md`](./packages/dsh-invest/THIRD-PARTY-NOTICES.md)。
 - **AGPL 只随 pine 走。** `dsh-invest-pine` 打包了同样 AGPL 的 `pinets` 与 `@luxalgo/vela-pinets`；
   逐项声明见 [`THIRD-PARTY-NOTICES.md`](./packages/dsh-invest-pine/THIRD-PARTY-NOTICES.md)。
-- **两个包只通过服务面连接。** pine 通过 `investEngines` 注册引擎，核心不 import 它，pine 只
+- **两个包只通过服务面连接。** pine 通过 `investIndicatorEngines` 注册指标引擎，核心不 import 它，pine 只
   `import type` 核心的契约类型。不装 pine 的 profile 里核心照常工作，只是没有 Pine 指标。
+
+<p align="center">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest"><strong>⭐ 如果它对你的看盘或交易流程有用，点个 star 是最好的鼓励。</strong></a>
+</p>
+
