@@ -143,11 +143,16 @@ export async function* listSeriesDirs(root: string): AsyncGenerator<SeriesKey> {
   for (const venue of await readDirs(root)) {
     for (const marketType of await readDirs(join(root, venue))) {
       for (const symbol of await readDirs(join(root, venue, marketType))) {
+        const symbolDir = join(root, venue, marketType, symbol);
+        const children = await readdir(symbolDir, { withFileTypes: true }).catch(() => []);
+        const kindsPresent = new Set(children.filter((entry) => entry.isDirectory()).map((entry) => entry.name));
         for (const kind of DATA_KINDS) {
+          if (!kindsPresent.has(kind)) continue;
+          const tfEntries = await readdir(join(symbolDir, kind), { withFileTypes: true }).catch(() => []);
+          const tfs = new Set(tfEntries.filter((entry) => entry.isDirectory()).map((entry) => entry.name));
           for (const tf of TIMEFRAMES) {
-            const key: SeriesKey = { venue, marketType, symbol, kind, tf };
-            const entries = await readdir(seriesDir(root, key)).catch(() => undefined);
-            if (entries !== undefined) yield key;
+            if (!tfs.has(tf)) continue;
+            yield { venue, marketType, symbol, kind, tf };
           }
         }
       }

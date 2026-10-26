@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handleLakeRoute, type LakeRouteDeps, type LakeRequestLike, type LakeResponseLike } from '../../../src/host/lake/routes.ts';
+import { handleLakeRoute, type LakeRouteDeps } from '../../../src/host/lake/routes.ts';
+import type { HttpRequestLike as LakeRequestLike, HttpResponseLike as LakeResponseLike } from '../../../src/host/lake/http.ts';
 import { DEFAULT_SCOPE, ScopeConflictError } from '../../../src/host/lake/scope.ts';
 
 function fakeRes(): LakeResponseLike & { status: number; body: string } {

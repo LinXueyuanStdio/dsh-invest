@@ -13,7 +13,8 @@ import { open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
 import { parquetWriteFile } from 'hyparquet-writer';
-import { instrumentKeyOf, listParts, partName, seriesDir, tailPath, type PartFile } from './paths.ts';
+import { instrumentKeyOf, listParts, partName, seriesDir, seriesIdOf, tailPath, type PartFile } from './paths.ts';
+import { withSeriesLock } from './serial.ts';
 import { clearTail, readTail } from './tail.ts';
 import { barFromJson, dataFor, type Bar, type SeriesKey } from './types.ts';
 
@@ -56,6 +57,13 @@ export async function compactSeries(
   deps: { readonly root: string; readonly now?: () => number; readonly io?: CompactIO },
   key: SeriesKey,
 ): Promise<import('./paths.ts').PartFile | null> {
+  return withSeriesLock(seriesIdOf(key), () => compactUnlocked(deps, key));
+}
+
+async function compactUnlocked(
+  deps: { readonly root: string; readonly now?: () => number; readonly io?: CompactIO },
+  key: SeriesKey,
+): Promise<import('./paths.ts').PartFile | null> {
   const io = deps.io ?? DEFAULT_IO;
   const path = tailPath(deps.root, key);
   const raw = await readFile(path).catch(() => undefined);
@@ -64,21 +72,42 @@ export async function compactSeries(
   const bars = dedupe(await readTail(path));
   if (bars.length === 0) return null;
 
-  const id8 = createHash('sha256').update(raw).digest('hex').slice(0, 8);
-  const name = partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime, id8);
   const dir = seriesDir(deps.root, key);
+  const parts = await listParts(dir);
+  const min = bars[0]!.eventTime;
+  const max = bars[bars.length - 1]!.eventTime;
+  const overlapping = parts.filter((part) => part.firstTs <= max && part.lastTs >= min);
+
+  let mergedBars = bars;
+  let id8 = createHash('sha256').update(raw).digest('hex').slice(0, 8);
+  if (overlapping.length > 0) {
+    const oldBars: Bar[] = [];
+    for (const part of overlapping) oldBars.push(...(await readPartBars(part.path)));
+    mergedBars = dedupe([...oldBars, ...bars]);
+    if (mergedBars.length === oldBars.length) {
+      // tail 里的每一根都已在 part 中：只清 tail，不重写文件（重跑幂等）。
+      await clearTail(path);
+      const covered = overlapping[overlapping.length - 1]!;
+      return covered;
+    }
+    id8 = createHash('sha256')
+      .update(`${raw.toString('utf8')}\0${overlapping.map((part) => part.name).sort().join(',')}`)
+      .digest('hex').slice(0, 8);
+  }
+  const name = partName(mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime, id8);
   const final = join(dir, name);
 
   if (await stat(final).then(() => true, () => false)) {
-    await verify(final, bars.length, bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);
+    await verify(final, mergedBars.length, mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
     await clearTail(path);
+    for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
     const info = await stat(final);
-    return { path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, id8, bytes: info.size };
+    return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, id8, bytes: info.size };
   }
 
   const tmp = `${final}.tmp`;
   try {
-    io.writeParquet(tmp, dataFor(key.kind, bars, instrumentKeyOf(key)));
+    io.writeParquet(tmp, dataFor(key.kind, mergedBars, instrumentKeyOf(key)));
     await io.syncFile(tmp);
     await io.rename(tmp, final);
   } catch (error) {
@@ -86,10 +115,11 @@ export async function compactSeries(
     throw error;
   }
 
-  await verify(final, bars.length, bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);
+  await verify(final, mergedBars.length, mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
   await clearTail(path);
+  for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
   const info = await stat(final);
-  return { path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, id8, bytes: info.size };
+  return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, id8, bytes: info.size };
 }
 
 async function verify(file: string, rows: number, firstTs: number, lastTs: number): Promise<void> {
@@ -133,6 +163,13 @@ export async function readPartBars(file: string): Promise<Bar[]> {
  * 顺序：写 tmp → fsync → rename → 校验 → unlink 旧。校验失败保留旧文件。
  */
 export async function mergeParts(
+  deps: { readonly root: string; readonly io?: CompactIO; readonly maxParts?: number },
+  key: SeriesKey,
+): Promise<readonly PartFile[]> {
+  return withSeriesLock(seriesIdOf(key), () => mergeUnlocked(deps, key));
+}
+
+async function mergeUnlocked(
   deps: { readonly root: string; readonly io?: CompactIO; readonly maxParts?: number },
   key: SeriesKey,
 ): Promise<readonly PartFile[]> {

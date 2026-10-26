@@ -9,6 +9,7 @@
 
 import { compactSeries, mergeParts, thresholdReached, type CompactIO } from './compact.ts';
 import { coverageOf } from './coverage.ts';
+import { stat } from 'node:fs/promises';
 import { listParts, listSeriesDirs, seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { tailFacts } from './tail.ts';
 import type { LakeCache } from './types.ts';
@@ -27,16 +28,34 @@ export interface SweepDeps {
 }
 
 /** 扫一遍。 */
+const running = new Set<string>();
+
 export async function sweepCompaction(deps: SweepDeps): Promise<{ compacted: number; merged: number }> {
+  if (running.has(deps.root)) return { compacted: 0, merged: 0 };
+  running.add(deps.root);
+  try {
+    return await sweepOnce(deps);
+  } finally {
+    running.delete(deps.root);
+  }
+}
+
+async function sweepOnce(deps: SweepDeps): Promise<{ compacted: number; merged: number }> {
   const now = deps.now ?? Date.now;
   const compact = deps.compact ?? compactSeries;
   let compacted = 0;
   let merged = 0;
   for await (const key of listSeriesDirs(deps.root)) {
     try {
-      const facts = await tailFacts(tailPath(deps.root, key));
-      if (facts === undefined || facts.rows === 0) continue;
+      const tail = tailPath(deps.root, key);
+      const info = await stat(tail).catch(() => undefined);
+      if (info === undefined || info.size === 0) continue;
       const state = deps.cache.seriesState(seriesIdOf(key));
+      // 水位与文件一致时不再解析整份 tail（只判阈值）。
+      const facts = state !== undefined && state.tailBytes === info.size && state.tailMtime === info.mtimeMs
+        ? { rows: state.tailRows, bytes: info.size, first: state.firstTs, last: state.lastTs, mtimeMs: info.mtimeMs }
+        : await tailFacts(tail);
+      if (facts === undefined || facts.rows === 0) continue;
       const lastCompactedAt = state?.lastCompactedAt ?? 0;
       if (!deps.force && !thresholdReached({ rows: facts.rows, bytes: facts.bytes }, lastCompactedAt, now())) continue;
 
@@ -59,6 +78,7 @@ export async function sweepCompaction(deps: SweepDeps): Promise<{ compacted: num
       const countBefore = (await listParts(seriesDir(deps.root, key))).length;
       const parts = await mergeParts({ root: deps.root, ...(deps.io === undefined ? {} : { io: deps.io }) }, key);
       if (parts.length < countBefore) merged += 1;
+      await new Promise((resolve) => { setImmediate(resolve); });
     } catch (error) {
       deps.warn(`[lake] 压实失败 ${seriesIdOf(key)}: ${error instanceof Error ? error.message : String(error)}`);
     }

@@ -10,6 +10,7 @@
 import { join } from 'node:path';
 import type { FetchJson } from '../feed/index.ts';
 import { openLakeCache } from './cache.ts';
+import type { LakeCache } from './types.ts';
 import { ensureLake } from './init.ts';
 import { acquireWriterLock, type WriterLock } from './lock.ts';
 import { lakeRoot } from './paths.ts';
@@ -40,9 +41,10 @@ export interface LakeRuntimeOptions {
 export interface LakeRuntime {
   start(): Promise<void>;
   stop(): Promise<void>;
-  deps(): LakeRouteDeps;
+  deps(): LakeRouteDeps | undefined;
   handle(req: HttpRequestLike, res: HttpResponseLike, route: string): Promise<boolean>;
   status(): SyncStatus;
+  tick(): Promise<void>;
 }
 
 /** 造运行时（不启动）。 */
@@ -52,7 +54,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   const root = options.root ?? lakeRoot();
   const cachePath = join(root, '_cache', 'lake.sqlite');
 
-  let cache = openLakeCache({ path: cachePath, lakeRoot: root, now, warn });
+  let cache: LakeCache | undefined;
   const registry = createVenueRegistry();
   for (const driver of options.drivers ?? [createBinanceUsdmDriver(options.http, now)]) registry.register(driver);
 
@@ -64,26 +66,50 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
 
   const syncer = createSyncer({
     root,
-    cache,
+    cache: () => {
+      if (cache === undefined) throw new Error('lake: 缓存未打开');
+      return cache;
+    },
     registry,
     warn,
     now,
     scopeReader: () => readScope(root),
   });
 
-  const deps = (): LakeRouteDeps => ({
+  const ensureCache = (): LakeCache | undefined => {
+    if (cache !== undefined) return cache;
+    try {
+      cache = openLakeCache({ path: cachePath, lakeRoot: root, now, warn });
+      return cache;
+    } catch (error) {
+      warn(`[lake] 缓存不可用: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  };
+
+  const deps = (): LakeRouteDeps | undefined => {
+    const current = ensureCache();
+    if (current === undefined) return undefined;
+    return {
     root,
-    cache,
+    cache: current,
     registry,
     syncer,
     readScope: () => readScope(root),
     writeScope: (scope, expected) => writeScope(root, scope, expected),
     rebuildCache: async () => {
-      cache.close();
-      cache = await rebuildCacheDb({ root, cachePath, lakeRoot: root, now, warn });
+      const previous = cache;
+      previous?.close();
+      try {
+        cache = await rebuildCacheDb({ root, cachePath, lakeRoot: root, now, warn });
+      } catch (error) {
+        cache = openLakeCache({ path: cachePath, lakeRoot: root, now, warn });
+        throw error;
+      }
     },
-    listSeries: (query) => listSeries(cache, query),
-  });
+    listSeries: (query) => listSeries(ensureCache() as LakeCache, query),
+    };
+  };
 
   return {
     start(): Promise<void> {
@@ -91,25 +117,27 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       starting = (async (): Promise<void> => {
         await ensureLake(root);
         if (closed) return;
+        if (ensureCache() === undefined) { readOnly = true; return; }
         lock = await acquireWriterLock(root, now);
         readOnly = lock === undefined;
         syncer.setReadOnly(readOnly);
         if (readOnly) {
           warn('[lake] 另一个实例正在写这个湖，本实例只读');
         } else {
-          await reconcileAll({ root, cache, warn });
+          await reconcileAll({ root, cache: ensureCache() as LakeCache, warn });
           if (closed) return;
-          await sweepCompaction({ root, cache, warn, now, force: true });
+          await sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now, force: true });
         }
         if (closed) return;
-        const tick = setInterval(() => { void syncer.tick(); }, TICK_MS);
+        const tick = setInterval(() => { void syncer.tick().catch((error: unknown) => warn(`[lake] 同步失败: ${String(error)}`)); }, TICK_MS);
         const sweep = setInterval(() => {
           if (readOnly) return;
-          void sweepCompaction({ root, cache, warn, now });
+          void sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now }).catch((error: unknown) => warn(`[lake] 压实失败: ${String(error)}`));
         }, SWEEP_MS);
         const budget = setInterval(() => {
-          cache.evict(256 * 1024 * 1024);
-          cache.indicatorEvict(128 * 1024 * 1024);
+          const current = ensureCache();
+          current?.evict(256 * 1024 * 1024);
+          current?.indicatorEvict(128 * 1024 * 1024);
         }, BUDGET_MS);
         for (const timer of [tick, sweep, budget]) {
           timer.unref();
@@ -125,12 +153,17 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       await starting?.catch(() => undefined);
       for (const timer of timers) clearInterval(timer);
       timers.length = 0;
-      cache.close();
+      try { cache?.close(); } catch { /* 已关闭 */ }
       await lock?.release();
       lock = undefined;
     },
     deps,
-    handle: (req, res, route) => handleLakeRoute(req, res, route, deps()),
+    handle: async (req, res, route) => {
+      const current = deps();
+      if (current === undefined) return false;
+      return handleLakeRoute(req, res, route, current);
+    },
     status: () => syncer.status(),
+    tick: () => syncer.tick(),
   };
 }

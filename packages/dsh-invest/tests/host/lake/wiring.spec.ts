@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { bar } from '../../../src/host/lake/types.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -39,5 +40,37 @@ describe('lake runtime', () => {
     expect(runtime.status().readOnly).toBe(true);
     await runtime.stop();
     await held?.release();
+  });
+});
+
+describe('lake runtime rebuild', () => {
+  it('rebuild-cache 之后 syncer 用新库，不抛', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-rebuild-'));
+    await mkdir(join(root, '_meta'), { recursive: true });
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(join(root, '_meta', 'subscriptions.json'), JSON.stringify({
+      version: 1, revision: 1,
+      subscriptions: [{ venue: 'fake', marketType: 'spot', symbols: ['AAA'], kinds: ['trade'], tf: ['5m'], since: '-1d' }],
+    }));
+    const T = Date.UTC(2026, 9, 26);
+    const driver = {
+      id: 'fake', marketTypes: ['spot'], kinds: ['trade' as const],
+      limits: { weightPerMinute: 100, cost: () => 1 },
+      listInstruments: async () => [{
+        schemaVersion: 1 as const, instrumentId: 'fake:spot:AAA', venue: 'fake', marketType: 'spot',
+        symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: 0 }],
+      }],
+      fetchBars: async () => ({ records: [bar(T, 1, 1, 1, 1)] }),
+      classifyError: () => ({ kind: 'fatal' as const }),
+    };
+    const runtime = createLakeRuntime({ root, http, warn: () => {}, drivers: [driver], now: () => T + 3_600_000 });
+    await runtime.start();
+    await runtime.tick();
+    const before = runtime.deps();
+    expect(before).toBeDefined();
+    await before!.rebuildCache();
+    await expect(runtime.tick()).resolves.toBeUndefined();
+    expect(runtime.deps()?.cache.seriesCount()).toBeGreaterThanOrEqual(1);
+    await runtime.stop();
   });
 });
