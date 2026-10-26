@@ -1,0 +1,76 @@
+/**
+ * 热尾：一行一根的 JSONL，只追加。
+ *
+ * 三条硬约束：
+ * 1. **追加前截断半行** —— 崩溃留下的无换行尾行不清掉，下一次 append 会把它和新行
+ *    粘成一条坏 JSON，新写的那根 bar 就静默消失了。
+ * 2. **坏行只丢自己** —— `barFromJson` 失败不抛。
+ * 3. **写入 = 整批一次 write + fsync**；空批不建文件。
+ *
+ * @module dsh-invest/host/lake/tail
+ */
+
+import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import type { Bar } from '../../shared/market/series.ts';
+import { barFromJson } from './types.ts';
+
+/** 追加一批 bar（先截断半行）。 */
+export async function appendTail(path: string, bars: readonly Bar[]): Promise<void> {
+  if (bars.length === 0) return;
+  await truncateTornLine(path);
+  const text = bars.map((value) => `${JSON.stringify(value)}\n`).join('');
+  const handle = await open(path, 'a');
+  try {
+    await handle.write(text);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+/** 读全部可解析的 bar，按 `eventTime` 去重升序（同值后写优先）。 */
+export async function readTail(path: string): Promise<Bar[]> {
+  const raw = await readFile(path, 'utf8').catch(() => undefined);
+  if (raw === undefined || raw === '') return [];
+  const lines = raw.split('\n');
+  if (!raw.endsWith('\n')) lines.pop();
+  const byTime = new Map<number, Bar>();
+  for (const line of lines) {
+    if (line.trim() === '') continue;
+    const value = barFromJson(line);
+    if (value === undefined) continue;
+    byTime.set(value.eventTime, value);
+  }
+  return [...byTime.values()].sort((a, b) => a.eventTime - b.eventTime);
+}
+
+/** tail 的事实：首尾、行数、字节、mtime。 */
+export async function tailFacts(path: string): Promise<{ first: number; last: number; rows: number; bytes: number; mtimeMs: number } | undefined> {
+  const info = await stat(path).catch(() => undefined);
+  if (info === undefined) return undefined;
+  const bars = await readTail(path);
+  if (bars.length === 0) return { first: 0, last: 0, rows: 0, bytes: info.size, mtimeMs: info.mtimeMs };
+  return {
+    first: bars[0]!.eventTime,
+    last: bars[bars.length - 1]!.eventTime,
+    rows: bars.length,
+    bytes: info.size,
+    mtimeMs: info.mtimeMs,
+  };
+}
+
+/** 原子清空。 */
+export async function clearTail(path: string): Promise<void> {
+  const tmp = `${path}.tmp`;
+  await writeFile(tmp, '');
+  await rename(tmp, path);
+}
+
+async function truncateTornLine(path: string): Promise<void> {
+  const info = await stat(path).catch(() => undefined);
+  if (info === undefined || info.size === 0) return;
+  const raw = await readFile(path, 'utf8');
+  if (raw.endsWith('\n')) return;
+  const cut = raw.lastIndexOf('\n') + 1;
+  await writeFile(path, raw.slice(0, cut), 'utf8');
+}
