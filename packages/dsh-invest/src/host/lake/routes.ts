@@ -140,6 +140,10 @@ export async function handleLakeRoute(
     if (!Array.isArray(seriesIds) || typeof from !== 'number' || typeof to !== 'number') {
       sendError(res, 400, 'bad-request', '需要 {seriesIds, from, to}。'); return true;
     }
+    if (from >= to) { sendError(res, 400, 'bad-request', 'from 必须早于 to。'); return true; }
+    if (seriesIds.length === 0 || seriesIds.length > 100) {
+      sendError(res, 400, 'bad-request', 'seriesIds 需要 1 到 100 条。'); return true;
+    }
     const id = deps.syncer.enqueue({ seriesIds: seriesIds.filter((s): s is string => typeof s === 'string'), from, to });
     sendJson(res, 202, { queued: 1, id });
     return true;

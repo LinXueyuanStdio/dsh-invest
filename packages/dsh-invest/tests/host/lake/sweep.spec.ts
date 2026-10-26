@@ -42,6 +42,8 @@ describe('lake compaction sweep', () => {
     expect(result.compacted).toBe(1);
     expect(await readTail(tailPath(root, key))).toEqual([]);
     expect(cache.markCompacted).toHaveBeenCalled();
+    const facts = (cache.setFacts as unknown as { mock: { calls: [string, { tailMtime: number }][] } }).mock.calls.at(-1)?.[1];
+    expect(facts?.tailMtime).toBeGreaterThan(0);
   });
 
   it('未满阈值跳过；force 补压', async () => {

@@ -25,6 +25,9 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+/** 本进程当前持有的锁路径：同 pid 但不在这个集合里的锁，是上一个进程的遗留。 */
+const held = new Set<string>();
+
 function lockPath(root: string): string {
   return join(root, '.writer.lock');
 }
@@ -39,6 +42,7 @@ export async function acquireWriterLock(root: string, now: () => number = Date.n
     try {
       const handle = await open(path, 'wx');
       const pid = process.pid;
+      held.add(path);
       await handle.writeFile(JSON.stringify({ pid, at: now() }), 'utf8');
       await handle.close();
       return {
@@ -52,6 +56,7 @@ export async function acquireWriterLock(root: string, now: () => number = Date.n
             return;
           }
           await unlink(path).catch(() => undefined);
+          held.delete(path);
         },
       };
     } catch (error) {
@@ -65,7 +70,8 @@ export async function acquireWriterLock(root: string, now: () => number = Date.n
           holder = undefined;
         }
       }
-      if (holder === undefined || !pidAlive(holder)) {
+      const sameProcessButNotHeld = holder === process.pid && !held.has(path);
+      if (holder === undefined || !pidAlive(holder) || sameProcessButNotHeld) {
         await unlink(path).catch(() => undefined);
         continue;
       }

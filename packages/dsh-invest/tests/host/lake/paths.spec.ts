@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  instrumentKeyOf, lakeRoot, listParts, parsePartName, parseSeriesId, partName, seriesDir, seriesIdOf, tailPath,
+  instrumentKeyOf, isPortableSegment, lakeRoot, listParts, parsePartName, parseSeriesId, partName, seriesDir, seriesIdOf, tailPath,
 } from '../../../src/host/lake/paths.ts';
 import type { SeriesKey } from '../../../src/host/lake/types.ts';
 
@@ -17,9 +17,17 @@ afterEach(async () => {
 
 describe('lake paths', () => {
   it('拒绝会逃出湖根的路径段', () => {
-    for (const bad of ['..', '.', '', 'a/b', 'a\\b', 'a\u0000b']) {
+    for (const bad of ['..', '.', '', 'a/b', 'a\\b', 'a:b', 'a\u0000b']) {
       expect(() => seriesDir('/lake', { ...key, symbol: bad })).toThrow(/非法路径段/);
     }
+  });
+
+  it('Windows 保留名与尾随空格不可移植', () => {
+    expect(isPortableSegment('CON', 'win32')).toBe(false);
+    expect(isPortableSegment('nul.txt', 'win32')).toBe(false);
+    expect(isPortableSegment('abc ', 'win32')).toBe(false);
+    expect(isPortableSegment('CON', 'darwin')).toBe(true);
+    expect(isPortableSegment('BTCUSDT', 'win32')).toBe(true);
   });
 
   it('接受中文 venue', () => {
@@ -41,7 +49,7 @@ describe('lake paths', () => {
 
   it('part 名可往返', () => {
     const name = partName(1_577_836_800_000, 1_609_458_900_000, 'a1b2c3d4');
-    expect(name).toBe('part-20200101T0000_20201231T2355-a1b2c3d4.parquet');
+    expect(name).toBe('part-20200101T000000000_20201231T235500000-a1b2c3d4.parquet');
     expect(parsePartName(name)).toEqual({ firstTs: 1_577_836_800_000, lastTs: 1_609_458_900_000, id8: 'a1b2c3d4' });
     expect(parsePartName('part-2020-x.parquet')).toBeUndefined();
     expect(parsePartName('part-20201231T2355_20200101T0000-a1b2c3d4.parquet')).toBeUndefined();

@@ -21,7 +21,10 @@ export async function appendTail(path: string, bars: readonly Bar[]): Promise<vo
   const text = bars.map((value) => `${JSON.stringify(value)}\n`).join('');
   const handle = await open(path, 'a');
   try {
-    await handle.write(text);
+    const { bytesWritten } = await handle.write(text);
+    if (bytesWritten !== Buffer.byteLength(text)) {
+      throw new Error(`lake: tail 短写（写入 ${bytesWritten}/${Buffer.byteLength(text)} 字节）`);
+    }
     await handle.sync();
   } finally {
     await handle.close();
@@ -72,5 +75,12 @@ async function truncateTornLine(path: string): Promise<void> {
   const raw = await readFile(path, 'utf8');
   if (raw.endsWith('\n')) return;
   const cut = raw.lastIndexOf('\n') + 1;
-  await writeFile(path, raw.slice(0, cut), 'utf8');
+  // 不用「读全文 → O_TRUNC 重写」：那会在崩溃时丢掉整段 tail。
+  const handle = await open(path, 'r+');
+  try {
+    await handle.truncate(cut);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }

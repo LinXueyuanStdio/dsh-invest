@@ -111,3 +111,43 @@ describe('lake routes', () => {
     expect(big.status).toBe(413);
   });
 });
+
+describe('lake routes body decoding', () => {
+  it('多字节 UTF-8 跨 chunk 也能解析', async () => {
+    const scope = {
+      version: 1, revision: 1,
+      subscriptions: [{ venue: '上交所', marketType: '股票', symbols: ['600519'], kinds: ['trade'], tf: ['1d'], since: '-1y' }],
+    };
+    const raw = Buffer.from(JSON.stringify(scope), 'utf8');
+    // 在「上」的 UTF-8 字节中间切开。
+    const split = raw.indexOf(Buffer.from('上', 'utf8')) + 1;
+    const chunks = [raw.subarray(0, split), raw.subarray(split)];
+    const listeners: Record<string, ((chunk?: unknown) => void)[]> = {};
+    const request = {
+      method: 'PUT',
+      url: '/lake/subscriptions',
+      on(event: 'data' | 'end' | 'error', fn: (chunk?: unknown) => void) { (listeners[event] ??= []).push(fn); },
+    };
+    queueMicrotask(() => {
+      for (const chunk of chunks) for (const fn of listeners.data ?? []) fn(chunk);
+      for (const fn of listeners.end ?? []) fn();
+    });
+    const res = fakeRes();
+    await handleLakeRoute(request as never, res, '/lake/subscriptions', deps());
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).subscriptions[0].venue).toBe('上交所');
+  });
+});
+
+describe('lake routes backfill validation', () => {
+  it('from >= to 或条数超限返回 400', async () => {
+    const bad = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ seriesIds: ['a'], from: 10, to: 10 })), bad, '/lake/backfill', deps());
+    expect(bad.status).toBe(400);
+
+    const many = fakeRes();
+    const seriesIds = Array.from({ length: 101 }, (_, i) => `binance:usdm:S${i}:trade:5m`);
+    await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ seriesIds, from: 1, to: 10 })), many, '/lake/backfill', deps());
+    expect(many.status).toBe(400);
+  });
+});

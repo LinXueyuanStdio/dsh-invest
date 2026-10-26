@@ -63,21 +63,35 @@ async function sweepOnce(deps: SweepDeps): Promise<{ compacted: number; merged: 
       if (part === null) continue;
       compacted += 1;
       const coverage = await coverageOf(deps.root, key);
+      const afterTail = await tailFacts(tailPath(deps.root, key));
       if (coverage !== undefined) {
         deps.cache.setFacts(seriesIdOf(key), {
           firstTs: coverage.firstTs,
           lastTs: coverage.lastTs,
           parts: coverage.parts,
           tailRows: coverage.tailRows,
-          tailBytes: 0,
-          tailMtime: 0,
+          tailBytes: afterTail?.bytes ?? 0,
+          tailMtime: afterTail?.mtimeMs ?? 0,
         });
       }
       deps.cache.markCompacted(seriesIdOf(key), now());
 
       const countBefore = (await listParts(seriesDir(deps.root, key))).length;
       const parts = await mergeParts({ root: deps.root, ...(deps.io === undefined ? {} : { io: deps.io }) }, key);
-      if (parts.length < countBefore) merged += 1;
+      if (parts.length < countBefore) {
+        merged += 1;
+        const mergedCoverage = await coverageOf(deps.root, key);
+        if (mergedCoverage !== undefined) {
+          deps.cache.setFacts(seriesIdOf(key), {
+            firstTs: mergedCoverage.firstTs,
+            lastTs: mergedCoverage.lastTs,
+            parts: mergedCoverage.parts,
+            tailRows: mergedCoverage.tailRows,
+            tailBytes: afterTail?.bytes ?? 0,
+            tailMtime: afterTail?.mtimeMs ?? 0,
+          });
+        }
+      }
       await new Promise((resolve) => { setImmediate(resolve); });
     } catch (error) {
       deps.warn(`[lake] 压实失败 ${seriesIdOf(key)}: ${error instanceof Error ? error.message : String(error)}`);
