@@ -22,6 +22,13 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+/*
+ * 湖是机器级的：verify 必须把它关进临时 DSH_HOME，否则会往真实的
+ * ~/.dsh/invest/lake 写。必须在 apply 之前设置。
+ */
+const verifyHome = await mkdtemp(join(tmpdir(), 'dsh-invest-verify-home-'));
+process.env.DSH_HOME = verifyHome;
+
 /** 断言失败即退出码 1(收集全部失败再报,不要第一个错就停)。 */
 const failures = [];
 
@@ -222,8 +229,8 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 17,
-  '404 响应里列出可用路由(含 /charts、/settings、watchlist、update-check 与行情路由)',
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 27,
+  '404 响应里列出可用路由(含 /charts、/settings、watchlist、update-check、行情与 lake 路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -994,4 +1001,5 @@ if (failures.length > 0) {
   console.error(`\ndsh-invest: 验证失败 ${failures.length} 项。`);
   process.exit(1);
 }
+await rm(verifyHome, { recursive: true, force: true });
 console.log('\ndsh-invest: 两侧产物行为验证全部通过。');

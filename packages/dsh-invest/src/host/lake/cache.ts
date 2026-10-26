@@ -7,7 +7,7 @@
  * @module dsh-invest/host/lake/cache
  */
 
-import { mkdir } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
 import { renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -100,6 +100,7 @@ export function openLakeCache(options: Options): LakeCache {
   };
 
   function connect(opts: Options): DatabaseSync {
+    mkdirSync(dirname(opts.path), { recursive: true });
     const database = new DatabaseSync(opts.path);
     database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA auto_vacuum=INCREMENTAL;');
     const version = Number((database.prepare('PRAGMA user_version').get() as Row | undefined)?.['user_version'] ?? 0);
@@ -122,6 +123,7 @@ export function openLakeCache(options: Options): LakeCache {
 
   function reset(database: DatabaseSync, opts: Options): DatabaseSync {
     database.close();
+    mkdirSync(dirname(opts.path), { recursive: true });
     const target = `${opts.path}.corrupt-${opts.now()}`;
     try { renameSync(opts.path, target); } catch { /* 旧文件可能已不在 */ }
     const fresh = new DatabaseSync(opts.path);
