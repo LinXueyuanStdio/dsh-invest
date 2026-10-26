@@ -12,7 +12,7 @@ import type { Bar, RangeSpec } from '../../shared/market/series.ts';
 import { coverageOf } from './coverage.ts';
 import { listParts, seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { readTail } from './tail.ts';
-import { bar, type LakeCache, type SeriesKey } from './types.ts';
+import { bar, TF_MS, type LakeCache, type SeriesKey } from './types.ts';
 
 /** 查询范围过大。 */
 export class LakeRangeError extends Error {
@@ -48,7 +48,7 @@ export async function readSeries(deps: ReadDeps, key: SeriesKey, range: RangeSpe
 
   const started = Date.now();
   const parts = await listParts(seriesDir(deps.root, key));
-  const selected = selectParts(parts, range);
+  const selected = selectParts(parts, range, TF_MS[key.tf]);
   if (selected.length > MAX_PARTS) throw new LakeRangeError(`lake: 候选文件超过 ${MAX_PARTS}`);
 
   const collected: Bar[] = [];
@@ -97,10 +97,18 @@ function rowOf(row: Record<string, unknown>): Bar {
   );
 }
 
-function selectParts(parts: Awaited<ReturnType<typeof listParts>>, range: RangeSpec): typeof parts {
+function selectParts(parts: Awaited<ReturnType<typeof listParts>>, range: RangeSpec, tfMs: number): typeof parts {
   if (range.from === undefined && range.to === undefined) {
-    const take = range.last === undefined ? parts.length : Math.min(parts.length, 8);
-    return parts.slice(-take);
+    if (range.last === undefined) return parts;
+    const picked: typeof parts = [];
+    let estimate = 0;
+    for (let index = parts.length - 1; index >= 0; index -= 1) {
+      const part = parts[index]!;
+      picked.unshift(part);
+      estimate += Math.max(1, Math.floor((part.lastTs - part.firstTs) / tfMs) + 1);
+      if (estimate >= range.last) break;
+    }
+    return picked;
   }
   return parts.filter((part) => (range.to === undefined || part.firstTs <= range.to)
     && (range.from === undefined || part.lastTs >= range.from));
