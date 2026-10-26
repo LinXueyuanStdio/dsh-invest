@@ -127,3 +127,30 @@ export async function listParts(dir: string): Promise<PartFile[]> {
   }
   return parts.sort((a, b) => a.firstTs - b.firstTs);
 }
+
+/**
+ * 遍历湖里所有序列目录（跳过 `_meta` / `_cache` / 点开头）。
+ *
+ * 只认白名单里的 kind/tf；其它目录视为手误或未来版本，静默跳过。
+ */
+export async function* listSeriesDirs(root: string): AsyncGenerator<SeriesKey> {
+  const readDirs = async (path: string): Promise<string[]> => {
+    const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
+    return entries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_') && !entry.name.startsWith('.'))
+      .map((entry) => entry.name);
+  };
+  for (const venue of await readDirs(root)) {
+    for (const marketType of await readDirs(join(root, venue))) {
+      for (const symbol of await readDirs(join(root, venue, marketType))) {
+        for (const kind of DATA_KINDS) {
+          for (const tf of TIMEFRAMES) {
+            const key: SeriesKey = { venue, marketType, symbol, kind, tf };
+            const entries = await readdir(seriesDir(root, key)).catch(() => undefined);
+            if (entries !== undefined) yield key;
+          }
+        }
+      }
+    }
+  }
+}
