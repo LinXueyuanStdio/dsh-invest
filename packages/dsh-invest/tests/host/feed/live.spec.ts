@@ -1,3 +1,5 @@
+import net from 'node:net';
+import { WebSocket as WsWebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createLiveBars,
@@ -262,5 +264,91 @@ describe('停止与诊断', () => {
     socket.message({ close: 2 });
     socket.message({ close: 3 });
     expect(received).toEqual([2, 3]);
+  });
+});
+
+/**
+ * 一个「接受 TCP、但从不回握手」的本地端点。
+ *
+ * 用它把真实 `ws` 稳定停在 CONNECTING —— 只有这个状态下的 close() 会走
+ * abortHandshake,而 abort 错误是延迟到下一次 nextTick 才发到 'error' 事件上的。
+ */
+async function stallingEndpoint(): Promise<{ url: string; close(): Promise<void> }> {
+  const accepted = new Set<net.Socket>();
+  const server = net.createServer((socket) => {
+    accepted.add(socket);
+    socket.on('close', () => { accepted.delete(socket); });
+  });
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('stalling endpoint: no port');
+  return {
+    url: `ws://127.0.0.1:${address.port}`,
+    close: async () => {
+      for (const socket of accepted) socket.destroy();
+      await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
+    },
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, ms); });
+}
+
+/*
+ * 回归:桌面宿主把未捕获异常当致命错误(DSH Host 直接退出,整个窗口断连),
+ * 所以「握手还没完成就关掉 socket」必须在插件里把 abort 错误吃掉。
+ *
+ * 真实 ws 在 CONNECTING 上 close() 会把 "WebSocket was closed before the
+ * connection was established" 排进下一次 nextTick 的 'error' 事件 —— close()
+ * 外面的 try/catch 抓不到它,只有还留着一个 error 监听器才接得住。
+ */
+describe('握手阶段的关闭不该把宿主炸掉', () => {
+  it('stop() 关掉还在握手的 socket 时不产生未捕获错误', async () => {
+    const endpoint = await stallingEndpoint();
+    const uncaught: unknown[] = [];
+    const onUncaught = (error: unknown): void => { uncaught.push(error); };
+    process.on('uncaughtException', onUncaught);
+    try {
+      const live = createLiveBars({
+        bars: async () => [BAR],
+        streams: [stream],
+        connect: (url) => new WsWebSocket(url) as unknown as LiveSocket,
+        pollIntervalMs: 60_000,
+        connectTimeoutMs: 60_000,
+        warn: () => {},
+      });
+      live.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {}).stop();
+      await sleep(50);
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off('uncaughtException', onUncaught);
+      await endpoint.close();
+    }
+  });
+
+  it('connect 在 stop 之后才返回时，迟到的 socket 关掉也不抛', async () => {
+    const endpoint = await stallingEndpoint();
+    const uncaught: unknown[] = [];
+    const onUncaught = (error: unknown): void => { uncaught.push(error); };
+    process.on('uncaughtException', onUncaught);
+    try {
+      // 宿主侧 connect 是 async(要读工作区设置选代理):subscribe 返回时 socket
+      // 还没建好,stop() 会在 await 之后走「这一枪已作废」的关闭分支。
+      const live = createLiveBars({
+        bars: async () => [BAR],
+        streams: [stream],
+        connect: async (url) => new WsWebSocket(url) as unknown as LiveSocket,
+        pollIntervalMs: 60_000,
+        connectTimeoutMs: 60_000,
+        warn: () => {},
+      });
+      live.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {}).stop();
+      await sleep(80);
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off('uncaughtException', onUncaught);
+      await endpoint.close();
+    }
   });
 });
