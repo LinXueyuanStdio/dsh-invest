@@ -22,7 +22,7 @@ import {
 } from '../../../src/host/channel/frames.ts';
 import { apply, isLoopback } from '../../../src/index.ts';
 import type { InvestActionInfo } from '../../../src/shared/actions.ts';
-import type { EngineInfo } from '../../../src/shared/engines.ts';
+import type { IndicatorEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
 /** 一条 ready 帧的默认值;用例只覆写关心的字段。 */
 const ACTION: InvestActionInfo = {
@@ -34,7 +34,7 @@ const ACTION: InvestActionInfo = {
   idempotency: 'pure',
 };
 
-const ENGINE: EngineInfo = { language: 'pine', side: 'client', incremental: true };
+const ENGINE: IndicatorEngineInfo = { language: 'pine', side: 'client', incremental: true };
 
 /** 旧页面半在通道里的会话键:ready 不带 sessionId 时用它。 */
 const LEGACY_PAGE = '';
@@ -110,7 +110,7 @@ function ready(overrides: Partial<Extract<ClientFrame, { topic: 'ready' }>> = {}
     path: 'chart',
     paths: ['chart'],
     actions: [ACTION],
-    engines: [ENGINE],
+    indicatorEngines: [ENGINE],
     epoch: 1,
     ...overrides,
   };
@@ -258,7 +258,7 @@ describe('shellRequest(页面壳的请求)', () => {
 });
 
 describe('ready 与活动客户端', () => {
-  test('记录 path/paths/actions/engines', () => {
+  test('记录 path/paths/actions/indicatorEngines', () => {
     const channel = createChannel();
     const socket = new FakeSocket();
     channel.attach(socket);
@@ -269,15 +269,15 @@ describe('ready 与活动客户端', () => {
     expect(channel.readyPath()).toBe('chart');
     expect(channel.paths()).toEqual(['chart', 'backtest/1']);
     expect(channel.actions()).toEqual([ACTION]);
-    expect(channel.engines()).toEqual([ENGINE]);
+    expect(channel.indicatorEngines()).toEqual([ENGINE]);
     channel.dispose();
   });
 
-  test('没有 ready 时 paths/actions/engines 都为空', () => {
+  test('没有 ready 时 paths/actions/indicatorEngines 都为空', () => {
     const channel = createChannel();
     expect(channel.paths()).toEqual([]);
     expect(channel.actions()).toEqual([]);
-    expect(channel.engines()).toEqual([]);
+    expect(channel.indicatorEngines()).toEqual([]);
     expect(channel.readyPath()).toBeUndefined();
   });
 });
@@ -650,7 +650,7 @@ describe('not-ready(页面卸载但连接还在)', () => {
     expect(channel.readyPath()).toBeUndefined();
     expect(channel.paths()).toEqual([]);
     expect(channel.actions()).toEqual([]);
-    expect(channel.engines()).toEqual([]);
+    expect(channel.indicatorEngines()).toEqual([]);
     // 有 socket 但页面没就绪:这是 ui-not-ready,不是 client-unavailable。
     expect(await channel.request('chart.get_state', {})).toMatchObject({
       ok: false,
@@ -896,13 +896,13 @@ describe('frames 解析', () => {
       { ch: 'res', id: 'a', ok: false, code: 'timeout', message: 1 },
       { ch: 'evt', topic: 'doc', revision: 1, document: {} },
       { ch: 'evt', topic: 'ready' },
-      { ch: 'evt', topic: 'ready', path: '', paths: [], actions: [], engines: [], epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: 'chart', actions: [], engines: [], epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: ['chart', 1], actions: [], engines: [], epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: {}, engines: [], epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], engines: 'x', epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], engines: [], epoch: '1' },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], engines: [], epoch: 1.0 / 0 },
+      { ch: 'evt', topic: 'ready', path: '', paths: [], actions: [], indicatorEngines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: 'chart', actions: [], indicatorEngines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: ['chart', 1], actions: [], indicatorEngines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: {}, indicatorEngines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], indicatorEngines: 'x', epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], indicatorEngines: [], epoch: '1' },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], indicatorEngines: [], epoch: 1.0 / 0 },
     ];
     for (const value of broken) {
       expect(parseClientFrame(JSON.stringify(value) ?? 'null')).toBeUndefined();

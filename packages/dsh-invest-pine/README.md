@@ -2,18 +2,18 @@
 
 # dsh-invest-pine
 
-把 Pine Script 引擎注册进核心的 `investEngines` 服务:
+把 Pine Script 指标引擎注册进核心的 `investIndicatorEngines` 服务:
 
 | 半 | 引擎 | 执行方式 |
 |---|---|---|
 | host(`.`) | `createHostPineEngine()` | 用 [`pinets`](https://www.npmjs.com/package/pinets) 在 Node 里批量跑,`side: 'host'` |
 | client(`./client`) | `createPineEngine()` | 批量 `run` 走同一套 `PineTS`;`velaEngine()` 给图表一条 [Vela](https://www.npmjs.com/package/@luxalgo/vela) `ScriptingEngine`(优先 Worker,不可用时退回主线程) |
 
-核心**不认识** Pine,也不 import 本包。注册走宿主提供的 `ctx.investEngines` 服务:
+核心**不认识** Pine,也不 import 本包。注册走宿主提供的 `ctx.investIndicatorEngines` 服务:
 
 ```ts
-ctx.inject(['investEngines'], (injected) => {
-  const registry = injected.get('investEngines');
+ctx.inject(['investIndicatorEngines'], (injected) => {
+  const registry = injected.get('investIndicatorEngines');
   ctx.effect(() => registry.register(engine), 'pine:host');
 });
 ```
@@ -39,16 +39,16 @@ pnpm add dsh-invest-pine
 ## 契约
 
 ```ts
-interface InvestEngine {
+interface IndicatorEngine {
   language: 'pine';
   side: 'host' | 'client';
   capabilities: { incremental: true; visibleRange: true; inputs: true };
-  run(script, bars, opts?): Promise<EngineOutput>;
+  run(script, bars, opts?): Promise<IndicatorOutput>;
   velaEngine?(): unknown; // 只有 client 半有
 }
 ```
 
-`bars` 是 `EngineBar[]`(`time` 为 epoch 毫秒)。本包把它映射成 pinets 需要的
+`bars` 是 `IndicatorBar[]`(`time` 为 epoch 毫秒)。本包把它映射成 pinets 需要的
 `openTime` / `closeTime` / OHLCV。`plots` 的 `values` 与输入 bars 等长,缺失点是
 `null` 而不是 `NaN`。脚本错误带 `line N:` 前缀(拿得到行号时)。
 

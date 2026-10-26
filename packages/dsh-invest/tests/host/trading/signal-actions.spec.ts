@@ -31,7 +31,7 @@ beforeEach(async () => {
   runtime = createTradingRuntime({ root, now: () => 1000 });
   const registry = createActionRegistry();
   dispose = registerTradingActions(registry, () => runtime, {});
-  broker = createBroker({ hostActions: registry, clientActions: () => [], engines: () => [] });
+  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
 });
 
 afterEach(async () => {

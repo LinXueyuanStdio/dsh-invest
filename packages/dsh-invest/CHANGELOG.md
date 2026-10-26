@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **指标引擎注册面改名**（子插件需要同步）:服务 `investEngines` → `investIndicatorEngines`;
+  契约类型 `InvestEngine` → `IndicatorEngine`、`EngineInfo` → `IndicatorEngineInfo`、
+  `EngineCapabilities` → `IndicatorEngineCapabilities`;执行体 I/O `EngineBar/Plot/Marker/
+  Warning/Output` → `Indicator*`;broker 清单里的 `engines` 字段改为 `indicatorEngines`。
+  为什么叫指标引擎而不是因子引擎:这个注册面的输入是**单标的 bars**、输出是等长序列,
+  横截面（因子）要的是面板（标的 × 时间）,是另一个契约 —— 见
+  `docs/architecture/18-domain-relations.md` §5。
+
 ### Removed
 
 - 覆盖率门整条移除：`coverage` 脚本、vitest 的 `thresholds`、`@vitest/coverage-v8` 依赖与 CI 的那一步全部删除。行为测试改由 `pnpm run test` 承担（`check:all` 与 CI 里都是这一条），所以「测试照跑，只是不再报覆盖率」。

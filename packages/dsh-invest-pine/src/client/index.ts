@@ -1,5 +1,5 @@
 /**
- * 浏览器半入口:把客户端引擎注册进核心提供的 `investEngines`。
+ * 浏览器半入口:把客户端引擎注册进核心提供的 `investIndicatorEngines`。
  *
  * 引擎同时提供批处理 `run` 与 `velaEngine()`;Vela 引擎懒构造,所以「注册了但
  * 没打开图表」不会白起一个 Worker。

@@ -293,17 +293,17 @@ function pluginVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
  *
  * 只收有 `velaEngine` 的那些:一个纯批处理引擎(只有 `run`)塞进 `engines` 会让
  * 图表在加指标时拿到一个形状不符的对象,而失败点会离原因很远。
- * @param engines - 客户端引擎注册表。
+ * @param indicatorEngines - 客户端指标引擎注册表。
  * @returns 语言 → Vela 引擎工厂。
  */
-function engineFactories(engines: {
+function engineFactories(indicatorEngines: {
   list(): readonly { readonly language: string }[];
   get(language: string): { velaEngine?(): unknown } | undefined;
 }): Record<string, () => ScriptingEngine> {
   const factories: Record<string, () => ScriptingEngine> = {};
-  for (const info of engines.list()) {
+  for (const info of indicatorEngines.list()) {
     // list() 就是从同一张表投影出来的,所以 get 一定命中(命中不了说明注册表坏了)。
-    const engine = engines.get(info.language)!;
+    const engine = indicatorEngines.get(info.language)!;
     if (engine.velaEngine !== undefined) {
       const factory = engine.velaEngine.bind(engine);
       factories[info.language] = () => factory() as ScriptingEngine;
@@ -496,7 +496,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      * `shell !== undefined` 的窄化,而这三个 const 在声明处就已经是确定形状。
      */
     const actions = shell.actions;
-    const engines = shell.engines;
+    const indicatorEngines = shell.indicatorEngines;
     const documents = shell.documentsFor(props.slug);
 
     /** Vela 的 workspace 状态写入 chart.json.workspace;CAS 与 root 摘要共用文档客户端。 */
@@ -809,7 +809,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           theme: vela.readDocumentTheme(),
           // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>.HOST` 无人认领。
           providers: vela.createVelaProviders(providerIdsOf(settingsRef.current, pluginVenueIdsRef.current)),
-          engines: engineFactories(engines),
+          engines: engineFactories(indicatorEngines),
           initialLayout: '1',
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
           workspaceStorage,
@@ -843,7 +843,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             setDocumentState(documentStateRef.current);
             if (!workspaceReadyRef.current) void persistPriceStyle(style);
           },
-          engine: engines.get('pine'),
+          engine: indicatorEngines.get('pine'),
           onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
           onActiveCellChange: (symbol, timeframe) => {
             documentStateRef.current = { ...documentStateRef.current, symbol, timeframe };

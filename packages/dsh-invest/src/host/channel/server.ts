@@ -23,7 +23,7 @@
  */
 
 import { failure, type ActionResult, type InvestActionInfo } from '../../shared/actions.ts';
-import type { EngineInfo } from '../../shared/engines.ts';
+import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
 import {
   parseClientFrame,
   serializeHostFrame,
@@ -67,7 +67,7 @@ interface ReadyInfo {
   path: string;
   paths: string[];
   actions: InvestActionInfo[];
-  engines: EngineInfo[];
+  indicatorEngines: IndicatorEngineInfo[];
   epoch: number;
   /** 本页所属会话;旧客户端缺席。 */
   sessionId?: string;
@@ -190,8 +190,8 @@ export interface Channel {
   readyPath(sessionId?: string): string | undefined;
   /** 该会话活动页面的动作清单。 */
   actions(sessionId?: string): readonly InvestActionInfo[];
-  /** 该会话活动页面的引擎清单。 */
-  engines(sessionId?: string): readonly EngineInfo[];
+  /** 该会话活动页面的指标引擎清单。 */
+  indicatorEngines(sessionId?: string): readonly IndicatorEngineInfo[];
   /** 该会话活动页面自报的会话/工作区;旧客户端或没 ready 时 undefined。 */
   binding(sessionId?: string): SessionBindingInfo | undefined;
   /**
@@ -388,7 +388,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       path: frame.path,
       paths: [...frame.paths],
       actions: [...frame.actions],
-      engines: [...frame.engines],
+      indicatorEngines: [...frame.indicatorEngines],
       epoch: frame.epoch,
       ...(frame.sessionId === undefined ? {} : { sessionId: frame.sessionId }),
       ...(frame.workspace === undefined ? {} : { workspace: frame.workspace }),
@@ -606,9 +606,9 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       return ready === undefined ? [] : [...ready.actions];
     },
 
-    engines(sessionId) {
+    indicatorEngines(sessionId) {
       const ready = sessions.get(sessionKey(sessionId))?.active?.ready;
-      return ready === undefined ? [] : [...ready.engines];
+      return ready === undefined ? [] : [...ready.indicatorEngines];
     },
 
     binding(sessionId) {

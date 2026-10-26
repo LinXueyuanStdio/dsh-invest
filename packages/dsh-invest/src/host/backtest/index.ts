@@ -3,7 +3,7 @@
  *
  * 这一场要证明的是「**浏览器可以关着**」:回测只读工作区文件、只写工作区文件,
  * 走的是 `side: 'host'` 的动作,不碰通道、不碰客户端。所以这里没有 HTTP、没有 WS,
- * 依赖面只有三样:`{ root, engines, documents }`。
+ * 依赖面只有三样:`{ root, indicatorEngines, documents }`。
  *
  * ## 三个决定,每一个都对应一类真实损坏
  *
@@ -29,10 +29,10 @@ import { open, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ActionErrorCode } from '../../shared/actions.ts';
 import type { Report, ReportSource } from '../../shared/document.ts';
-import type { EngineOutput, EnginePlot, InvestEngine } from '../../shared/engines.ts';
+import type { IndicatorOutput, IndicatorPlot, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { CommitResult, DocumentStore, LoadResult } from '../document/index.ts';
-import type { EngineRegistry } from '../engines/registry.ts';
+import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
 
 /** 工作区里回测的根目录名(`<root>/backtest/<name>/`)。 */
 const BACKTEST_DIR = 'backtest';
@@ -146,8 +146,8 @@ export interface BacktestResult {
 export interface BacktestDeps {
   /** 工作区根(回测输入与输出都在它下面)。 */
   readonly root: string;
-  /** 宿主引擎注册表;`pine` 缺席就是 `engine-missing`。 */
-  readonly engines: EngineRegistry;
+  /** 宿主指标引擎注册表;`pine` 缺席就是 `engine-missing`。 */
+  readonly indicatorEngines: IndicatorEngineRegistry;
   /**
    * 解析「报告写进哪张图」。
    *
@@ -509,10 +509,10 @@ function sliceRange(bars: readonly Bar[], from: number | undefined, to: number |
 
 /** 调引擎;抛错折成 `script-error`,消息原样带出去(行号在里面)。 */
 async function runEngine(
-  engine: InvestEngine,
+  engine: IndicatorEngine,
   source: string,
   bars: readonly Bar[],
-): Promise<EngineOutput> {
+): Promise<IndicatorOutput> {
   try {
     return await engine.run(source, bars);
   } catch (error) {
@@ -526,7 +526,7 @@ async function runEngine(
  * 没有 plot 是脚本的产出问题(`script-error`);指名了一条不存在的线是参数问题
  * (`bad-args`)—— 前者要改脚本,后者要改 spec,重试都不解决问题但修的地方不同。
  */
-function selectPlot(plots: readonly EnginePlot[], wanted: string | undefined): EnginePlot {
+function selectPlot(plots: readonly IndicatorPlot[], wanted: string | undefined): IndicatorPlot {
   const first = plots[0];
   if (first === undefined) throw actionError('script-error', '脚本没有产出任何 plot,取不到信号');
   if (wanted === undefined) return first;
@@ -541,7 +541,7 @@ function selectPlot(plots: readonly EnginePlot[], wanted: string | undefined): E
 }
 
 /** 把 plot 对齐到 bar 数:`value > 0` 做多,缺失/非数一律空仓。 */
-function signalOf(plot: EnginePlot, length: number): boolean[] {
+function signalOf(plot: IndicatorPlot, length: number): boolean[] {
   return Array.from({ length }, (_, index) => {
     const value = plot.values[index];
     return typeof value === 'number' && value > 0;
@@ -766,7 +766,7 @@ async function appendReport(store: DocumentStore, report: Report): Promise<Appen
 
 /**
  * 造一个回测执行体。
- * @param deps - `{ root, engines, documents }`。
+ * @param deps - `{ root, indicatorEngines, documents }`。
  * @returns 回测。
  */
 export function createBacktest(deps: BacktestDeps): Backtest {
@@ -796,7 +796,7 @@ export function createBacktest(deps: BacktestDeps): Backtest {
       if (range.length === 0) {
         throw badArgs(`数据范围为空:过滤后没有 bar(from=${from ?? '起点'}, to=${to ?? '终点'})`);
       }
-      const engine = deps.engines.get('pine');
+      const engine = deps.indicatorEngines.get('pine');
       if (engine === undefined) {
         throw actionError('engine-missing', '没有注册 pine 引擎(安装 pine 引擎插件后重试)。');
       }

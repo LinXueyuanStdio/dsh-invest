@@ -264,12 +264,15 @@ account 切片同时给出两样东西：场所快照的持仓，和我方 `fill
 
 | 名字 | 是什么 | 输入 → 输出 | 归属 |
 |---|---|---|---|
-| **script engine** | 指标/脚本执行器（pine/vela） | 脚本 + bars → plots/markers | 图表侧，`InvestEngine` |
+| **indicator engine**（指标引擎） | 指标/信号脚本执行器（pine/vela），服务面 `investIndicatorEngines` | 脚本 + bars → plots/markers | 图表侧，`IndicatorEngine` |
 | **backtest engine** | 撮合与成本模型 | bars + 成本参数 → 成交与权益曲线 | 回测侧，`BacktestEngine` |
 | **execution adapter**（executor） | 真实/模拟下单通道 | 订单意图 → 成交/拒单 | 交易侧，`TradingExecutor` |
 
 「回测引擎插件」「AI 交易引擎」是**插件**的名字，不是实体的名字。契约面里不要再出现
 裸 `engine` 这个名字去指代三者之一。
+
+因子引擎**不在**这张表里：它要的是面板（标的 × 时间）与横截面排序，不是一根序列；
+把指标引擎改名成因子引擎只会让契约名不副实（见 [`shared/indicator/engine.ts`](../../packages/dsh-invest/src/shared/indicator/engine.ts) 的文件头）。
 
 ## 6 · 线上契约与文件（迁移后的形状）
 

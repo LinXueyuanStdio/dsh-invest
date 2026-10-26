@@ -215,7 +215,7 @@ import {
 } from '../../../src/client/chart/vela-controller.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
 import type { Drawing } from '../../../src/shared/document.ts';
-import type { EngineBar, EngineOutput, InvestEngine } from '../../../src/shared/engines.ts';
+import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
 import type { SerializedDrawing } from '@luxalgo/vela';
 
 /** workspace 替身的可断言面(与上面的工厂逐字段对应)。 */
@@ -278,7 +278,7 @@ function mounted(options: Parameters<typeof createVelaController>[1] = {
 }
 
 /** 三根 bar。 */
-const BARS: EngineBar[] = [
+const BARS: IndicatorBar[] = [
   { time: 1000, open: 1, high: 2, low: 1, close: 2 },
   { time: 2000, open: 2, high: 3, low: 2, close: 3 },
   { time: 3000, open: 3, high: 4, low: 3, close: 4 },
@@ -717,7 +717,7 @@ describe('实时与历史深度', () => {
 
 describe('runScript', () => {
   /** 一个固定产出的引擎。 */
-  function engine(output: EngineOutput): InvestEngine {
+  function engine(output: IndicatorOutput): IndicatorEngine {
     return {
       language: 'pine',
       side: 'client',
@@ -728,7 +728,7 @@ describe('runScript', () => {
 
   it('把当前 bars 交给批引擎并原样返回产出', async () => {
     vela.storeGet.mockReturnValue(BARS);
-    const output: EngineOutput = { plots: [{ title: 'EMA', values: [1, 2, 3] }] };
+    const output: IndicatorOutput = { plots: [{ title: 'EMA', values: [1, 2, 3] }] };
     const run = vi.fn(async () => output);
     const { controller } = mounted({
       theme: 'light',

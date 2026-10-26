@@ -22,11 +22,11 @@ import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { invoke } from '../../../src/host/actions/tool.ts';
 import type { HostFeed } from '../../../src/host/feed/index.ts';
-import type { EngineBar } from '../../../src/shared/engines.ts';
-import { createEngineRegistry } from '../../../src/shared/engines/registry.ts';
+import type { IndicatorBar } from '../../../src/shared/indicator/engine.ts';
+import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 
 /** 两根 K 线:空 bars 上脚本动作会拒绝(那会把「没数据」伪装成成功)。 */
-const BARS: EngineBar[] = [
+const BARS: IndicatorBar[] = [
   { time: 1000, open: 1, high: 2, low: 1, close: 2 },
   { time: 2000, open: 2, high: 3, low: 2, close: 3 },
 ];
@@ -59,9 +59,9 @@ describe('场景二全栈:关掉页面也能把指标写进 chart.json', () => {
     if (slug === undefined) throw new Error('图库没有给出当前图');
 
     const hostActions = createActionRegistry();
-    const engines = createEngineRegistry();
+    const indicatorEngines = createIndicatorEngineRegistry();
     // pine 引擎由子插件提供;这里替身它的产出(输入是文档的标的与周期)。
-    engines.register({
+    indicatorEngines.register({
       language: 'pine',
       side: 'host',
       capabilities: { incremental: false, visibleRange: false, inputs: false },
@@ -74,7 +74,7 @@ describe('场景二全栈:关掉页面也能把指标写进 chart.json', () => {
       registry: hostActions,
       charts: async () => charts,
       feed: async () => feed,
-      engines,
+      indicatorEngines,
     });
 
     /*

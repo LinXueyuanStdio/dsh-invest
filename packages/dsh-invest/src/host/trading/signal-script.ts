@@ -6,7 +6,7 @@
  * 与 revision 冲突,还会让里面的换行/引号在 JSON 里变得难读。目录归属沿用
  * {@link ./strategy-document.ts} 的规则。
  *
- * 脚本的**执行**不在这里:核心不认识 Pine,执行体由子插件注册到 `investEngines`
+ * 脚本的**执行**不在这里:核心不认识 Pine,执行体由子插件注册到 `investIndicatorEngines`
  * (见 `host/trading/market-watch.ts` 的注入面)。这里只负责「读什么、算什么信号」。
  *
  * 约定(写给 agent 看的那份在 skill 里):
@@ -18,7 +18,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { EngineBar, EngineOutput, EnginePlot } from '../../shared/engines.ts';
+import type { IndicatorBar, IndicatorOutput, IndicatorPlot } from '../../shared/indicator/engine.ts';
 import type { Signal, Strategy } from '../../shared/trading/index.ts';
 import type { FileStore } from './file-store.ts';
 import { strategyDirectory } from './strategy-document.ts';
@@ -188,7 +188,7 @@ export async function removeSignalScript(store: FileStore, strategy: Strategy): 
  * @param plot - 配置里的标题。
  * @returns 选中的线。
  */
-export function selectSignalPlot(output: EngineOutput, plot: string): EnginePlot | undefined {
+export function selectSignalPlot(output: IndicatorOutput, plot: string): IndicatorPlot | undefined {
   const wanted = plot.trim().toLowerCase();
   return output.plots.find((item) => item.title.toLowerCase() === wanted)
     ?? output.plots.find((item) => item.title.toLowerCase().includes('signal'))
@@ -215,7 +215,7 @@ function signalOf(input: {
   readonly instrumentId: string;
   readonly timeframe: string;
   readonly plot: string;
-  readonly bar: EngineBar;
+  readonly bar: IndicatorBar;
   readonly state: -1 | 0 | 1;
   readonly value: number;
 }): Signal {
@@ -243,7 +243,7 @@ export interface SignalTransitionInput {
   readonly instrumentId: string;
   readonly timeframe: string;
   readonly plot: string;
-  readonly bars: readonly EngineBar[];
+  readonly bars: readonly IndicatorBar[];
   readonly values: readonly (number | null)[];
   /** 只报这个时间之后的 bar(含 equal? 不含)。缺省报全部。 */
   readonly after?: number;

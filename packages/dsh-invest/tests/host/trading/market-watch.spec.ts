@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { EngineBar } from '../../../src/shared/engines.ts';
+import type { IndicatorBar } from '../../../src/shared/indicator/engine.ts';
 import type { FeedBar } from '../../../src/host/feed/index.ts';
 import type { LiveBars, LiveBarEvent, LiveSubscription } from '../../../src/host/feed/live.ts';
 import { createMarketWatch, type MarketWatchDeps } from '../../../src/host/trading/market-watch.ts';
@@ -66,7 +66,7 @@ function harness(options: {
 } = {}) {
   const observed: Array<{ instrumentId: string; price: number; at: number }> = [];
   const polled: Array<{ venue: string; ticker: string; timeframe: string; limit: number }> = [];
-  const scriptCalls: Array<{ script: string; bars: readonly EngineBar[]; plot: string }> = [];
+  const scriptCalls: Array<{ script: string; bars: readonly IndicatorBar[]; plot: string }> = [];
   const emitted: Signal[] = [];
   const warnings: string[] = [];
   const { live, subscriptions } = fakeLive();

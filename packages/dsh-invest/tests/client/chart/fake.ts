@@ -17,7 +17,7 @@ import type {
   ChartStatus,
 } from '../../../src/client/chart/controller.ts';
 import type { Drawing, Study } from '../../../src/shared/document.ts';
-import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
+import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
 
 /** 假实现记录下来的调用。 */
 export interface FakeControllerCalls {
@@ -37,13 +37,13 @@ export interface FakeControllerCalls {
 export interface FakeControllerOptions {
   symbol?: string;
   timeframe?: string;
-  bars?: EngineBar[];
+  bars?: IndicatorBar[];
   drawings?: Drawing[];
   studies?: Study[];
   /** `runScript` 的固定产出;缺省是空产出。 */
-  output?: EngineOutput;
+  output?: IndicatorOutput;
   /** 需要按脚本内容返回不同产出时覆盖 `runScript`。 */
-  onRun?: (source: string, opts?: { last?: number }) => EngineOutput | Promise<EngineOutput>;
+  onRun?: (source: string, opts?: { last?: number }) => IndicatorOutput | Promise<IndicatorOutput>;
   /** 让某个画布操作拒绝:被测动作的失败路径靠它。 */
   errors?: {
     setSymbol?: Error;
@@ -82,7 +82,7 @@ export interface FakeController extends ChartController {
   /** 模拟状态行变化。 */
   emitStatus(status: ChartStatus): void;
   /** 换一批 bars(数据源到达或刷新)。 */
-  setBars(bars: EngineBar[]): void;
+  setBars(bars: IndicatorBar[]): void;
 }
 
 /**

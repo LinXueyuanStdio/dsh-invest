@@ -49,7 +49,7 @@ import {
   type UpgradeSocketLike,
 } from './host/channel/server.ts';
 import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
-import { createEngineRegistry } from './host/engines/registry.ts';
+import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
@@ -127,21 +127,21 @@ export const ROUTE_PREFIX = '/dsh-invest';
 export { Config } from './config.ts';
 
 /**
- * 引擎契约的类型面,给子插件(`import type { InvestEngine } from 'dsh-invest'`)。
+ * 引擎契约的类型面,给子插件(`import type { IndicatorEngine } from 'dsh-invest'`)。
  *
  * 只导出类型,不导出任何实现:核心不 import 引擎。这也是许可证边界在类型层面的
  * 投影 —— AGPL 的运行时留在子插件里,核心只认识这份形状。
  */
 export type {
-  EngineBar,
-  EngineCapabilities,
-  EngineInfo,
-  EngineMarker,
-  EngineOutput,
-  EnginePlot,
-  EngineWarning,
-  InvestEngine,
-} from './shared/engines.ts';
+  IndicatorBar,
+  IndicatorEngineCapabilities,
+  IndicatorEngineInfo,
+  IndicatorMarker,
+  IndicatorOutput,
+  IndicatorPlot,
+  IndicatorWarning,
+  IndicatorEngine,
+} from './shared/indicator/engine.ts';
 
 /**
  * 数据源插件需要的类型面。
@@ -1358,23 +1358,23 @@ function provideBacktestEngines(ctx: HostCtx, engines: ReturnType<typeof createB
 }
 
 /**
- * 把引擎注册表作为 `investEngines` 服务提供出去。
+ * 把指标引擎注册表作为 `investIndicatorEngines` 服务提供出去。
  *
  * **不 import 任何引擎实现**:没有 Pine 包时清单里就没有 `pine`,而注册表本身照常
  * 可用。已有人提供同名服务时 cordis 的 `provide` 会抛 —— 那是正常路径(重装、多实例
  * 共用 scope),跳过并告警,绝不让它冒出去挡住整个插件。
  * @param ctx - 宿主插件上下文。
- * @param engines - 刚建好的注册表。
+ * @param indicatorEngines - 刚建好的注册表。
  */
-function provideEngines(ctx: HostCtx, engines: ReturnType<typeof createEngineRegistry>): void {
+function provideIndicatorEngines(ctx: HostCtx, indicatorEngines: ReturnType<typeof createIndicatorEngineRegistry>): void {
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investEngines 未提供(子插件无法发现引擎)。');
+    console.warn('[dsh-invest] ctx.provide 不可用,investIndicatorEngines 未提供(子插件无法发现引擎)。');
     return;
   }
   try {
-    ctx.provide('investEngines', engines);
+    ctx.provide('investIndicatorEngines', indicatorEngines);
   } catch (error) {
-    console.warn(`[dsh-invest] investEngines 未提供(可能已被提供):${describeError(error)}`);
+    console.warn(`[dsh-invest] investIndicatorEngines 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -1398,7 +1398,7 @@ function provideSources(ctx: HostCtx, sources: ReturnType<typeof createSourceReg
 /**
  * 把自选 host 服务提供出去。
  *
- * 与 `investEngines` / `investSources` 同一条纪律:已被提供时 cordis 会抛,
+ * 与 `investIndicatorEngines` / `investSources` 同一条纪律:已被提供时 cordis 会抛,
  * 那是重装/多实例共用的正常路径 —— 告警并跳过,绝不让它挡住界面。
  * @param ctx - 宿主上下文。
  * @param service - 自选服务。
@@ -1426,11 +1426,11 @@ function provideWatchlist(ctx: HostCtx, service: WatchlistService): void {
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const prefs = resolvePrefs(config);
   /*
-   * 引擎注册表先建、先提供:它不依赖 webServer/tools,所以即使注入面整个不可用,
-   * 子插件也能发现「宿主有哪些引擎」。执行体永远在子插件里,核心不 import 它。
+   * 指标引擎注册表先建、先提供:它不依赖 webServer/tools,所以即使注入面整个不可用,
+   * 子插件也能发现「宿主有哪些指标引擎」。执行体永远在子插件里,核心不 import 它。
    */
-  const hostEngines = createEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
-  provideEngines(ctx, hostEngines);
+  const hostIndicatorEngines = createIndicatorEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
+  provideIndicatorEngines(ctx, hostIndicatorEngines);
   const backtestEngines = createBacktestEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
   backtestEngines.register(createBuiltinBacktestEngine());
   provideBacktestEngines(ctx, backtestEngines);
@@ -1699,7 +1699,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       /*
        * 盯盘：WebSocket 优先（建不起来时由 feed/live 自己回退到 HTTP 轮询），把价格
        * 喂给运行时；每根新收盘的 K 线再跑一次策略的 Pine 信号脚本，状态切换时叫醒
-       * agent。引擎来自子插件注册的 `investEngines` —— 没装 Pine 插件时只剩喂价。
+       * agent。引擎来自子插件注册的 `investIndicatorEngines` —— 没装 Pine 插件时只剩喂价。
        */
       const watch = createMarketWatch({
         runs: () => created.listRuns(),
@@ -1727,7 +1727,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         },
         signalScript: (strategyId) => created.readSignalScript(strategyId),
         runScript: async (script, bars, plot) => {
-          const engine = hostEngines.get('pine');
+          const engine = hostIndicatorEngines.get('pine');
           if (engine === undefined) {
             if (!warnedNoPine) {
               warnedNoPine = true;
@@ -1891,7 +1891,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 展示面。留在浏览器半会让**后台会话**每改一次图都要求用户把窗口切过来。
    *
    * 三个依赖都是 apply 里已有的按根缓存:图库(与 HTTP 路由同一个实例)、
-   * 行情面(与图表状态行同一条流水线)、引擎注册表(与回测/信号脚本同一个 pine)。
+   * 行情面(与图表状态行同一条流水线)、指标引擎注册表(与回测/信号脚本同一个 pine)。
    */
   ctx.effect(() => registerChartDocumentActions({
     registry: hostActions,
@@ -1903,7 +1903,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
       ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
     }),
-    engines: hostEngines,
+    indicatorEngines: hostIndicatorEngines,
   }), 'dsh-invest: chart document actions');
   /*
    * 自选的行情来自宿主真实数据面:与图表共用 settings(activeProvider / 代理 /
@@ -1925,7 +1925,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (backtest === undefined) {
       backtest = createBacktest({
         root,
-        engines: hostEngines,
+        indicatorEngines: hostIndicatorEngines,
         documents: async (slug) => {
           const store = chartsStoreFor(root);
           /*
@@ -2131,9 +2131,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         hostActions,
         client: channel,
         clientActions: (sessionId) => channel.actions(sessionId),
-        // 宿主引擎来自本插件提供的 `investEngines` 注册表;客户端上报的在 broker 里
+        // 宿主指标引擎来自本插件提供的 `investIndicatorEngines` 注册表;客户端上报的在 broker 里
         // 追加在右侧,同一语言两边都有时两条都在(由调用方按 side 选)。
-        engines: () => hostEngines.list(),
+        indicatorEngines: () => hostIndicatorEngines.list(),
       });
       /*
        * 截图目录不再在 apply 时定死:它跟着**每次工具调用**的会话 cwd 走

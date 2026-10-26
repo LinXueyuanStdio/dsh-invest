@@ -333,7 +333,7 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
    */
   host.apply(ctx, host.Config({ panelSwitch: 'ask' }));
   check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
-  check(requested.includes('investEngines'), 'apply 用 ctx.provide 提供 investEngines 服务');
+  check(requested.includes('investIndicatorEngines'), 'apply 用 ctx.provide 提供 investIndicatorEngines 服务');
   check(requested.includes('investExchanges'), 'apply 用 ctx.provide 提供 investExchanges 服务');
   check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
   check(requested.includes('tools'), 'apply 也注入了 tools(agent 工具是可选接缝)');

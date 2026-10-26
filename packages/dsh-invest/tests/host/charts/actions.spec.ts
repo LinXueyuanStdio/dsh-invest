@@ -19,12 +19,12 @@ import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { invoke } from '../../../src/host/actions/tool.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
-import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
-import { createEngineRegistry } from '../../../src/shared/engines/registry.ts';
+import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
+import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { oneChartCharts } from '../helpers/charts.ts';
 
 /** 两根 bar:空 bars 上脚本动作会拒绝,所以成功路径必须有数据。 */
-const BARS: EngineBar[] = [
+const BARS: IndicatorBar[] = [
   { time: 1000, open: 1, high: 2, low: 1, close: 2, volume: 10 },
   { time: 2000, open: 2, high: 3, low: 2, close: 3, volume: 11 },
 ];
@@ -46,7 +46,7 @@ afterEach(async () => {
 
 /** 一个固定产出的行情面。 */
 function fakeFeed(
-  handler: (query: FeedQuery) => Promise<{ bars: EngineBar[]; asOf: number }> = async () => ({
+  handler: (query: FeedQuery) => Promise<{ bars: IndicatorBar[]; asOf: number }> = async () => ({
     bars: BARS,
     asOf: 1,
   }),
@@ -68,17 +68,17 @@ function fakeFeed(
 /** 注册一张图的服务套件。 */
 function harness(options: {
   feed?: HostFeed;
-  engine?: { run: (source: string, bars: readonly EngineBar[]) => Promise<EngineOutput> };
+  engine?: { run: (source: string, bars: readonly IndicatorBar[]) => Promise<IndicatorOutput> };
   store?: DocumentStore;
   withEngine?: boolean;
 } = {}) {
   const registry = createActionRegistry();
-  const engines = createEngineRegistry();
+  const indicatorEngines = createIndicatorEngineRegistry();
   const feed = options.feed ?? fakeFeed();
   const target = options.store ?? store;
   const output = options.engine;
   if (options.withEngine !== false) {
-    engines.register({
+    indicatorEngines.register({
       language: 'pine',
       side: 'host',
       capabilities: { incremental: false, visibleRange: false, inputs: false },
@@ -92,7 +92,7 @@ function harness(options: {
     registry,
     charts: async () => oneChartCharts(target),
     feed: async () => feed as HostFeed,
-    engines,
+    indicatorEngines,
   });
   const run = async (name: string, args: unknown = {}): Promise<unknown> => {
     const action = registry.get(name);
@@ -224,7 +224,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
       registry,
       charts: async () => emptyCharts,
       feed: async () => fakeFeed() as HostFeed,
-      engines: createEngineRegistry(),
+      indicatorEngines: createIndicatorEngineRegistry(),
     });
     const run = async (): Promise<unknown> => {
       const action = registry.get('chart.get_state');
@@ -422,7 +422,7 @@ describe('后台执行不需要页面', () => {
       registry,
       charts: async () => oneChartCharts(store),
       feed: async () => fakeFeed() as HostFeed,
-      engines: createEngineRegistry(),
+      indicatorEngines: createIndicatorEngineRegistry(),
     });
     // 刻意不给 client:这就是「会话 A 在后台、面板根本没开」的宿主视角。
     const broker = createBroker({ hostActions: registry, clientActions: () => [] });

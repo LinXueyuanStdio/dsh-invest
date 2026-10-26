@@ -1,5 +1,5 @@
 /**
- * 注册/卸载:两半都只通过 `ctx.inject(['investEngines'])` 接入。
+ * 注册/卸载:两半都只通过 `ctx.inject(['investIndicatorEngines'])` 接入。
  *
  * 这里用结构替身而不是真 cordis:要证明的是「服务缺席/形状不符时不抛错、只告警」
  * 这些装配期的失败形态 —— 它们坏掉时界面不会报错,只会静默地没有 pine 引擎。
@@ -9,12 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as host from '../src/index.ts';
 import * as client from '../src/client/index.ts';
 import { registerEngine } from '../src/shared/register.ts';
-import type { EngineInfo, InvestEngine } from 'dsh-invest';
+import type { IndicatorEngineInfo, IndicatorEngine } from 'dsh-invest';
 
 interface FakeRegistry {
-  register(engine: InvestEngine): () => void;
-  get(language: string): InvestEngine | undefined;
-  list(): readonly EngineInfo[];
+  register(engine: IndicatorEngine): () => void;
+  get(language: string): IndicatorEngine | undefined;
+  list(): readonly IndicatorEngineInfo[];
 }
 
 interface InjectedLike {
@@ -37,7 +37,7 @@ interface CtxOptions {
 }
 
 function createRegistry(): FakeRegistry {
-  const engines = new Map<string, InvestEngine>();
+  const engines = new Map<string, IndicatorEngine>();
   return {
     register(engine) {
       engines.set(engine.language, engine);
@@ -76,11 +76,11 @@ function setup(options: CtxOptions = {}) {
 
   const ctx: Record<string, unknown> = {};
   if (options.withGet !== false) {
-    ctx.get = (name: string): unknown => (name === 'investEngines' ? serviceAtApply : undefined);
+    ctx.get = (name: string): unknown => (name === 'investIndicatorEngines' ? serviceAtApply : undefined);
   }
   if (options.withInject !== false) {
     ctx.inject = (deps: readonly string[], fn: (injectedFace: InjectedLike) => void): void => {
-      expect(deps).toEqual(['investEngines']);
+      expect(deps).toEqual(['investIndicatorEngines']);
       if (options.defer === true) pending = fn;
       else fn(injected(serviceAtInject));
     };
@@ -182,7 +182,7 @@ describe.each([
 
     expect(() => half.apply(ctx as never)).not.toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain('investEngines 服务尚未就绪');
+    expect(String(warn.mock.calls[0]?.[0])).toContain('investIndicatorEngines 服务尚未就绪');
     expect(registry.get('pine')).toBeUndefined();
 
     // 服务晚到:同一个注入回调拿到真注册表后才注册。

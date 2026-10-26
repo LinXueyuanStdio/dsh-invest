@@ -1,5 +1,5 @@
 /**
- * 把引擎接进核心的 `investEngines` 服务(两半共用)。
+ * 把指标引擎接进核心的 `investIndicatorEngines` 服务(两半共用)。
  *
  * 三条纪律,少一条都会变成静默失效:
  *
@@ -18,11 +18,11 @@
  * @module dsh-invest-pine/shared/register
  */
 
-import type { InvestEngine } from 'dsh-invest';
+import type { IndicatorEngine } from 'dsh-invest';
 
 /** 注册表里我们真正用到的那一面。 */
-export interface EngineRegistryLike {
-  register(engine: InvestEngine): () => void;
+export interface IndicatorEngineRegistryLike {
+  register(engine: IndicatorEngine): () => void;
 }
 
 /** 注入回调收到的 context(只用 `get`/`effect`)。 */
@@ -52,13 +52,13 @@ export interface RegisterEngineOptions {
   /** effect 的 label(诊断用),例如 `pine:host`。 */
   label: string;
   /** 服务到位时才造引擎:服务不来就不构造(Worker 也不要白起)。 */
-  create: () => InvestEngine;
+  create: () => IndicatorEngine;
 }
 
 const PREFIX = '[dsh-invest-pine]';
 
 /** 服务对象的形状再证一次(cordis 的 get 返回 unknown)。 */
-function isRegistry(value: unknown): value is EngineRegistryLike {
+function isRegistry(value: unknown): value is IndicatorEngineRegistryLike {
   return typeof value === 'object'
     && value !== null
     && typeof (value as { register?: unknown }).register === 'function';
@@ -70,28 +70,28 @@ function describeError(error: unknown): string {
 }
 
 /**
- * 注册引擎。
+ * 注册指标引擎。
  * @param ctx - 宿主或客户端 context。
  * @param options - label 与引擎工厂。
  */
 export function registerEngine(ctx: CtxLike, options: RegisterEngineOptions): void {
   // 一次采样只用于诊断:服务还没到位是正常时序(核心半可能比本包晚挂载)。
-  if (typeof ctx.get === 'function' && ctx.get('investEngines') === undefined) {
-    console.warn(`${PREFIX} investEngines 服务尚未就绪,等待注入`);
+  if (typeof ctx.get === 'function' && ctx.get('investIndicatorEngines') === undefined) {
+    console.warn(`${PREFIX} investIndicatorEngines 服务尚未就绪,等待注入`);
   }
   if (typeof ctx.inject !== 'function') {
     console.warn(`${PREFIX} ctx.inject 不可用,引擎未注册`);
     return;
   }
 
-  ctx.inject(['investEngines'], (injected) => {
-    const registry = injected.get('investEngines');
+  ctx.inject(['investIndicatorEngines'], (injected) => {
+    const registry = injected.get('investIndicatorEngines');
     if (!isRegistry(registry)) {
-      console.warn(`${PREFIX} investEngines 形状不认识,引擎未注册`);
+      console.warn(`${PREFIX} investIndicatorEngines 形状不认识,引擎未注册`);
       return;
     }
 
-    let engine: InvestEngine;
+    let engine: IndicatorEngine;
     try {
       engine = options.create();
     } catch (error) {

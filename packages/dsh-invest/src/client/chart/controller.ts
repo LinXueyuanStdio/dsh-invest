@@ -16,7 +16,7 @@
  */
 
 import type { Drawing, Study } from '../../shared/document.ts';
-import type { EngineBar, EngineOutput } from '../../shared/engines.ts';
+import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engine.ts';
 
 /** 画布当前的状态快照。 */
 export interface ChartState {
@@ -25,7 +25,7 @@ export interface ChartState {
   /** 周期,例如 `60`。 */
   timeframe: string;
   /** 当前已上屏的 K 线;空数组表示「还没有数据」。 */
-  bars: EngineBar[];
+  bars: IndicatorBar[];
   /** 图上的画线(整块替换的持久形态)。 */
   drawings: Drawing[];
   /** 已挂到图上的脚本指标。 */
@@ -98,7 +98,7 @@ export interface ChartController {
   /** 换周期。 */
   setTimeframe(timeframe: string): Promise<void>;
   /** 在当前 bars 上跑脚本。 */
-  runScript(source: string, opts?: { last?: number }): Promise<EngineOutput>;
+  runScript(source: string, opts?: { last?: number }): Promise<IndicatorOutput>;
   /** 把脚本指标挂到图上。 */
   addStudy(study: Study): Promise<void>;
   /** 订阅画线变化;返回取消订阅。 */

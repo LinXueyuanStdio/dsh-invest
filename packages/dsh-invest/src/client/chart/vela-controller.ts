@@ -47,7 +47,7 @@ import { HyperliquidProvider } from '@luxalgo/vela/providers/hyperliquid';
 import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
 import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import type { Drawing, Study } from '../../shared/document.ts';
-import type { EngineBar, EngineOutput, InvestEngine } from '../../shared/engines.ts';
+import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import { actionError } from './actions.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
@@ -296,7 +296,7 @@ export interface VelaControllerOptions {
     set(key: string, value: string): void | Promise<void>;
   };
   /** 批引擎(`run_script` 用);缺席时 `runScript` 报 `engine-missing`。 */
-  readonly engine?: InvestEngine;
+  readonly engine?: IndicatorEngine;
   /** active cell 切换时上报(只更新 host header)。 */
   readonly onActiveCellChange?: (symbol: string, timeframe: string) => void;
 
@@ -777,7 +777,7 @@ export function createVelaController(
       const key = resolved === null
         ? undefined
         : seriesKey(resolved.provider, resolved.ticker, active.timeframe);
-      let bars: EngineBar[] = [];
+      let bars: IndicatorBar[] = [];
       if (key !== undefined) {
         const cached = sharedBarStore.get(key);
         // 拷贝一层:快照交出去之后调用方改一根 bar,不该改到缓存里的下一次运行。
@@ -817,7 +817,7 @@ export function createVelaController(
       }
     },
 
-    async runScript(source): Promise<EngineOutput> {
+    async runScript(source): Promise<IndicatorOutput> {
       const active = currentCell();
       // 空 bars 上跑脚本得到的是"所有线都是 null":那会把「数据还没到」伪装成一次
       // 成功的运行,而正确响应是等数据(ui-not-ready 可重试)。
@@ -825,9 +825,9 @@ export function createVelaController(
       const cached = resolved === null
         ? undefined
         : sharedBarStore.get(seriesKey(resolved.provider, resolved.ticker, active.timeframe));
-      const bars: EngineBar[] = cached === undefined ? [] : cached.map((bar) => ({ ...bar }));
+      const bars: IndicatorBar[] = cached === undefined ? [] : cached.map((bar) => ({ ...bar }));
       if (options.engine === undefined) {
-        throw actionError('engine-missing', '没有可用的脚本引擎(安装 pine 引擎插件后重试)。');
+        throw actionError('engine-missing', '没有可用的指标引擎(安装 pine 引擎插件后重试)。');
       }
       if (bars.length === 0) throw actionError('ui-not-ready', '图上还没有数据(bars 为空)。');
       try {

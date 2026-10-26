@@ -4,15 +4,15 @@
  * ## 为什么这些动作在宿主,而不是页面
  *
  * 它们的结果**不是像素**:读写的是工作区里的 `.dsh-invest/charts/<slug>/chart.json`,
- * 脚本跑的是宿主行情 + 宿主引擎。页面只是这份状态的展示面 —— 所以页面的存在与否
+ * 脚本跑的是宿主行情 + 宿主指标引擎。页面只是这份状态的展示面 —— 所以页面的存在与否
  * 不该是执行条件。留在客户端(浏览器半)时的后果是:后台会话的 agent 每改一次图,
  * 都得先把用户的窗口切到它,或者干脆失败。
  *
  * ## 数据从哪来
  *
  * 文档来自图库(`ChartsStore`,与 HTTP 路由同一个实例,所以 CAS/revision 是同一份);
- * bars 来自宿主行情面(`HostFeed`,与图表状态行同一条流水线);脚本引擎来自
- * `investEngines`,与策略信号脚本、回测用的是同一个 `pine` 实现。
+ * bars 来自宿主行情面(`HostFeed`,与图表状态行同一条流水线);指标引擎来自
+ * `investIndicatorEngines`,与策略信号脚本、回测用的是同一个 `pine` 实现。
  *
  * ⚠️ 因此 `chart.run_script` 的 bars 是**宿主行情**,不保证与用户屏幕上那一段
  * 逐根相同(页面可能用直连 provider,可视区间也由用户决定)。摘要里的 `bars` 字段
@@ -35,8 +35,8 @@ import {
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { projectOutput, type ChartProjection } from '../../shared/chart-projection.ts';
 import type { ChartDocument, Study } from '../../shared/document.ts';
-import type { EngineBar, EngineOutput, InvestEngine } from '../../shared/engines.ts';
-import type { EngineRegistry } from '../../shared/engines/registry.ts';
+import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
+import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { DocumentStore, LoadResult } from '../document/index.ts';
 import { FeedError, type HostFeed } from '../feed/index.ts';
@@ -64,8 +64,8 @@ export interface ChartActionDeps {
   readonly charts: (context: ActionRunContext) => Promise<ChartsStore>;
   /** 调用方工作区的行情面(脚本动作需要)。 */
   readonly feed: (context: ActionRunContext) => Promise<HostFeed>;
-  /** 宿主侧引擎注册表。 */
-  readonly engines: EngineRegistry;
+  /** 宿主侧指标引擎注册表。 */
+  readonly indicatorEngines: IndicatorEngineRegistry;
 }
 
 /** 一次解析出来的目标图。 */
@@ -257,7 +257,7 @@ async function loadBars(
   deps: ChartActionDeps,
   context: ActionRunContext,
   doc: ChartDocument,
-): Promise<{ bars: EngineBar[]; venue: string; ticker: string }> {
+): Promise<{ bars: IndicatorBar[]; venue: string; ticker: string }> {
   const parts = symbolParts(doc.symbol);
   if (parts === undefined) {
     throw codedError(
@@ -311,8 +311,8 @@ async function loadBars(
 }
 
 /** 取 pine 引擎;没有就是 `engine-missing`(装子插件能解决,不是重试能解决的)。 */
-function requireEngine(deps: ChartActionDeps): InvestEngine {
-  const engine = deps.engines.get('pine');
+function requireEngine(deps: ChartActionDeps): IndicatorEngine {
+  const engine = deps.indicatorEngines.get('pine');
   if (engine === undefined) {
     throw codedError('engine-missing', '没有注册 pine 引擎(安装 dsh-invest-pine 后重试)');
   }
@@ -321,10 +321,10 @@ function requireEngine(deps: ChartActionDeps): InvestEngine {
 
 /** 跑脚本;编译/运行失败统一是 `script-error`(说明里保留引擎给的行号)。 */
 async function runEngine(
-  engine: InvestEngine,
+  engine: IndicatorEngine,
   source: string,
-  bars: readonly EngineBar[],
-): Promise<EngineOutput> {
+  bars: readonly IndicatorBar[],
+): Promise<IndicatorOutput> {
   try {
     return await engine.run(source, bars);
   } catch (error) {
@@ -333,7 +333,7 @@ async function runEngine(
 }
 
 /** 一条指标在文档里的标题:显式且非空 > 第一个 plot 的标题 > `Pine`。 */
-function studyTitle(title: string | undefined, output: EngineOutput): string {
+function studyTitle(title: string | undefined, output: IndicatorOutput): string {
   if (title !== undefined && title.length > 0) return title;
   return output.plots[0]?.title ?? 'Pine';
 }
@@ -444,7 +444,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       name: 'chart.run_script',
       side: 'host',
       class: 'headless',
-      title: '在当前图上运行脚本并返回投影(用宿主行情与宿主引擎)',
+      title: '在当前图上运行脚本并返回投影(用宿主行情与指标引擎)',
       args: {
         type: 'object',
         required: ['source'],

@@ -18,7 +18,7 @@ import type {
   ChartStatus,
 } from '../../../src/client/chart/controller.ts';
 import type { Drawing, Study } from '../../../src/shared/document.ts';
-import type { EngineBar, EngineOutput } from '../../../src/shared/engines.ts';
+import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
 
 /** 替身记下来的调用。 */
 export interface FakeVelaCalls {
@@ -67,7 +67,7 @@ export const fake = {
   /** `hostProviders.*.lastAsOf()` 的返回值。 */
   asOf: undefined as number | undefined,
   /** `getState().bars` 的返回值;`run_script`/`apply_script` 需要非空。 */
-  bars: [] as EngineBar[],
+  bars: [] as IndicatorBar[],
   /** 让 `addStudy` 拒绝:验证"图上的内容没恢复"不会把整页弄挂。 */
   failAddStudy: false,
   /** 让工厂本身抛错:模拟 WebGL/Canvas 不可用或 CSP 拒绝。 */
@@ -166,7 +166,7 @@ function makeController(
       calls.ensureProviders.push([...providerIds]);
     },
 
-    async runScript(): Promise<EngineOutput> {
+    async runScript(): Promise<IndicatorOutput> {
       return { plots: [] };
     },
 
