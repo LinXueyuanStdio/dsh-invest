@@ -9,13 +9,15 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   getSessionId,
+  setRequestLocale,
   setSessionId,
   withSessionHeader,
 } from '../../src/client/session.ts';
-import { SESSION_HEADER } from '../../src/shared/session.ts';
+import { LOCALE_HEADER, SESSION_HEADER } from '../../src/shared/session.ts';
 
 afterEach(() => {
   setSessionId(undefined);
+  setRequestLocale(undefined);
 });
 
 describe('setSessionId / getSessionId', () => {
@@ -52,5 +54,25 @@ describe('withSessionHeader', () => {
       [SESSION_HEADER]: 'session-a',
     });
     expect(headers).toEqual({ 'x-dsh-invest-epoch': '3' });
+  });
+
+  test('语言也随请求带出去:Host 的审批面板靠它只出一种语言', () => {
+    setRequestLocale('zh-CN');
+    // 没有会话 id 也要带语言:审批可能发生在会话头还没到的第一帧。
+    expect(withSessionHeader()).toEqual({ [LOCALE_HEADER]: 'zh-CN' });
+    setSessionId('session-a');
+    expect(withSessionHeader()).toEqual({
+      [SESSION_HEADER]: 'session-a',
+      [LOCALE_HEADER]: 'zh-CN',
+    });
+    setRequestLocale(undefined);
+    expect(withSessionHeader()).toEqual({ [SESSION_HEADER]: 'session-a' });
+  });
+
+  test('空白/非字符串语言不写头', () => {
+    for (const value of [undefined, null, 1, {}, '', '   ']) {
+      setRequestLocale(value);
+      expect(withSessionHeader()).toEqual({});
+    }
   });
 });

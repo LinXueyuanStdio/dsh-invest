@@ -9,3 +9,12 @@
 
 /** 请求头名:页面所属的会话 id。 */
 export const SESSION_HEADER = 'x-dsh-invest-session';
+
+/**
+ * 请求头名:页面当前语言。
+ *
+ * 宿主的问题/审批面板由 Host 侧发起,那里没有 `ctx.locale`(语言是客户端服务)。
+ * 客户端在自己每一次请求上带一次语言,Host 记住最后一次,审批文案就能只出一种
+ * 语言,而不是把中英双语塞给用户。
+ */
+export const LOCALE_HEADER = 'x-dsh-invest-locale';

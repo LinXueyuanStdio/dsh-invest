@@ -11,7 +11,8 @@ import { randomUUID } from 'node:crypto';
 import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecution, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
 import type { TradingRuntime } from './runtime.ts';
-import { SESSION_HEADER } from '../../shared/session.ts';
+import { LOCALE_HEADER, SESSION_HEADER } from '../../shared/session.ts';
+import { setApprovalLocale } from './approval-locale.ts';
 import { probeEgressIp } from './egress.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 import { ExchangeError, type ExchangeService } from './exchanges.ts';
@@ -151,6 +152,12 @@ export async function handleTradingRoute(
   } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
+  /*
+   * 客户端每次请求都带语言;Host 侧没有 `ctx.locale`,审批问题面板要按人眼前
+   * 这一页的语言出文案。没有这个头时保留上一次;从没收到过就用默认语言。
+   */
+  const localeHeader = req.headers?.[LOCALE_HEADER];
+  setApprovalLocale(Array.isArray(localeHeader) ? localeHeader[0] : localeHeader);
   const method = (req.method ?? 'GET').toUpperCase();
   const path = (route.split('?')[0] ?? route).slice('/trading'.length) || '/';
 

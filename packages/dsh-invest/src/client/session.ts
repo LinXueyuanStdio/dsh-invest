@@ -14,10 +14,16 @@
  * @module dsh-invest/client/session
  */
 
-import { SESSION_HEADER } from '../shared/session.ts';
+import { LOCALE_HEADER, SESSION_HEADER } from '../shared/session.ts';
 
 /** 当前页面的会话 id;没有声明时 undefined。 */
 let currentSessionId: string | undefined;
+/**
+ * 当前页面语言(发给 Host 的审批文案用)。
+ *
+ * 它不是会话的一部分:切语言不需要重建连接,下一次请求带上新值就够了。
+ */
+let currentLocale: string | undefined;
 const listeners = new Set<() => void>();
 
 /**
@@ -46,6 +52,19 @@ export function getSessionId(): string | undefined {
 }
 
 /**
+ * 记录当前页面语言。空串/非字符串当作「不知道」,下一次请求不带这个头。
+ * @param value - 语言 id,例如 `zh` / `en`。
+ */
+export function setRequestLocale(value: unknown): void {
+  currentLocale = typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+/** 当前页面语言(测试与诊断用)。 */
+export function getRequestLocale(): string | undefined {
+  return currentLocale;
+}
+
+/**
  * 在给定请求头上补上会话头。
  *
  * 没有会话 id 时**原样返回**,连空头都不写:Host 因此能区分「这个客户端不声明
@@ -57,5 +76,11 @@ export function withSessionHeader(
   headers: Record<string, string> = {},
 ): Record<string, string> {
   const sessionId = getSessionId();
-  return sessionId === undefined ? headers : { ...headers, [SESSION_HEADER]: sessionId };
+  const locale = currentLocale;
+  if (sessionId === undefined && locale === undefined) return headers;
+  return {
+    ...headers,
+    ...(sessionId === undefined ? {} : { [SESSION_HEADER]: sessionId }),
+    ...(locale === undefined ? {} : { [LOCALE_HEADER]: locale }),
+  };
 }
