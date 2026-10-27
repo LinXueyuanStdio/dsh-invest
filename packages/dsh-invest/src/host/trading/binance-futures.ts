@@ -130,9 +130,10 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     account: TradingAccount,
     credentials: { readonly key: string; readonly secret: string },
     symbol: string,
+    requestedLeverage?: number,
   ): Promise<void> {
-    if (account.leverage === undefined && account.marginMode === undefined && account.positionMode === undefined) return;
-    const requested = account.leverage;
+    if (requestedLeverage === undefined && account.marginMode === undefined && account.positionMode === undefined) return;
+    const requested = requestedLeverage;
     const cap = requested === undefined ? undefined : await leverageCapOf(account, credentials, symbol);
     const leverage = requested === undefined ? undefined : Math.min(requested, cap ?? requested);
     const signature = `${leverage ?? ''}:${account.marginMode ?? ''}:${account.positionMode ?? ''}`;
@@ -207,7 +208,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (Number(quantity) <= 0) throw new Error('binance-order-too-small');
       if (minQty !== undefined && Number(quantity) < minQty) throw new Error('binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw new Error('binance-order-too-small');
-      await alignAccount(account, credentials, symbol);
+      // 杠杆：这张单自己带的（策略逐标的设置）优先，账户上的是建议值。
+      await alignAccount(account, credentials, symbol, intent.leverage ?? account.leverage);
       if (intent.type === 'market') {
         const [, quoteAsset = ''] = intent.instrumentId.split('/');
         if (quoteAsset === 'USDT') {

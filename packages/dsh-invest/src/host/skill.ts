@@ -186,6 +186,10 @@ invest_action { "name": "strategy.create",
   写不出来就回第 3 步问，不要留一份空模板当策略。
 - **它会自动挂到当前会话**（\`attach\` 默认 true）。挂载 = 这个会话有权操作它的 Run；
   不挂载的话订单会被 \`strategy-unattached\` 拒掉。
+- 逐标的杠杆写 \`symbolLeverage\`：\`{ "BTC/USDT": { "leverage": 20, "maxLeverage": 50 } }\`。
+  账户上的 \`leverage\` 只是**建议值** —— 策略没写的标的才用它；\`maxLeverage\` 是策略
+  自己设的硬上限（只压不抬）。执行器最后把结果收敛到交易所该标的的档位
+  （BTC 125 / DOGE 75），所以不必自己查上限。
 - \`riskRuleConfig\` 是**整份替换**：\`strategy.update\` 只写你给的那份，不会和旧值深合并；
   要保留 \`approval\` 之类的字段就一起带上。已经启动的 Run 用创建时冻结的快照，
   改配置只影响**下一个 Run**。

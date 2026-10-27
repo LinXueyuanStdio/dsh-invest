@@ -1126,6 +1126,45 @@ describe('trading runtime', () => {
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ clientOrderId: 'o1', filledQty: 0, status: 'venue' }]);
   });
 
+  it('策略的逐标的杠杆优先于账户建议值，并落到订单意图上', async () => {
+    const seen: Array<number | undefined> = [];
+    runtime.executors.register({
+      id: 'levsim', modes: ['testnet'], market: 'perp',
+      async place(intent) {
+        seen.push(intent.leverage);
+        return {
+          clientOrderId: intent.clientOrderId, accountId: intent.accountId, instrumentId: intent.instrumentId,
+          side: intent.side, qty: intent.qty, price: 60000, notional: intent.qty * 60000, at: 1000,
+        };
+      },
+    });
+    const perp = parseAccount({ ...account('lev1', 'testnet'), executorId: 'levsim', leverage: 10 });
+    if (!perp.ok) throw new Error(perp.message);
+    await runtime.accounts.create(perp.value, 0);
+    const strategy = parseStrategy({
+      id: 'pf-lev', name: 'lev', slug: 'lev', riskRuleId: 'full-access',
+      riskRuleConfig: { limits: { ...TEST_LIMITS, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } },
+      symbolLeverage: { 'BTC/USDT': { leverage: 20, maxLeverage: 30 }, 'ETH/USDT': { maxLeverage: 5 } },
+    });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await runtime.strategies.create(strategy.value, 0);
+    const run = await runtime.createRun({ strategyId: 'pf-lev', execution: { kind: 'testnet', accountId: 'lev1' }, name: 'lev', slug: 'lev-run' });
+    await runtime.startRun(run.id);
+
+    const order = { runId: run.id, accountId: 'lev1', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { ...order, clientOrderId: 'c1', instrumentId: 'BTC/USDT' },
+    })).resolves.toMatchObject({ ok: true });
+    await expect(runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { ...order, clientOrderId: 'c2', instrumentId: 'ETH/USDT' },
+    })).resolves.toMatchObject({ ok: true });
+
+    // BTC 用策略的 20（不是账户的 10）；ETH 只设了上限 5，把账户的 10 压到 5。
+    expect(seen).toEqual([20, 5]);
+  });
+
   it('prefers an executor-reported equity over cash plus notional (derivatives)', async () => {
     runtime.executors.register({
       id: 'simperp', modes: ['testnet'],

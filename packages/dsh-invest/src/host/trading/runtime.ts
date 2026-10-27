@@ -51,6 +51,7 @@ import {
   type ProtectiveOrder,
   type ProtectiveOrderInput,
   protectiveCrossed,
+  leverageFor,
 } from '../../shared/trading/index.ts';
 import type { BacktestBar, BacktestRunResult } from '../../shared/backtest/engines.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
@@ -1421,11 +1422,21 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const account = snapshot.items.find((item) => item.id === execution.accountId);
       if (account === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
       const risk = await riskSnapshot(run, account);
+      /*
+       * 杠杆在这里定：账户上的是**建议值**，策略的逐标的设置优先，再被策略自己的
+       * maxLeverage 压住。执行器只负责最后一步（收敛到交易所该标的的档位）。
+       */
+      const resolvedLeverage = input.intent.leverage
+        ?? leverageFor(strategy, input.intent.instrumentId, account.leverage);
+      const intent = {
+        ...input.intent,
+        ...(resolvedLeverage === undefined ? {} : { leverage: resolvedLeverage }),
+      };
       const result = await gate.place({
         account,
         run,
         config: riskConfigOf(run),
-        intent: input.intent,
+        intent,
         riskContext: {
           ...(input.approval === undefined ? {} : { approval: input.approval }),
           ...(input.approve === undefined ? {} : { approve: input.approve }),
