@@ -154,6 +154,12 @@ invest_action { "name": "account.create", "args": {
   凭据字段）+ \`credentials\`。建 live 账户前先 \`network.egress_ip\` 拿到出口 IP，
   让用户把它填进交易所的 API Key 白名单 —— 不填那一步，密钥第一次用就会被拒。
   ⚠️ 凭据会留在会话记录里 —— 先告诉用户这件事，再问要不要继续。
+- 衍生品账户（永续/合约）有三项执行设置，建账户时给全、之后用 \`account.update\` 改：
+  \`leverage\`（1–125）、\`marginMode\`（\`cross\`/\`isolated\`）、
+  \`positionMode\`（\`one-way\`/\`hedge\`）。\`leverage\` 会**按标的的杠杆档位自动收敛**
+  （BTC 能给 125、DOGE 只给 75），所以「最大杠杆」填 125 就行；
+  \`positionMode\` 决定下单带不带 \`positionSide\` —— 交易所是双向持仓时必须写
+  \`hedge\`，不写就会每张单被 \`-4061\` 拒（那个报错长得像下单参数错，其实是账户模式）。
 - 建完把 \`id\` 记下来：下一步的 Run 要用它。
 - 读账户状态时：只有 \`connected\` / \`read-only\` / \`unauthorized\` / \`unreachable\`，
   **没有「降级」这一档** —— 一把还能提现的 Key 交易照常可用，提现权限不参与判定。

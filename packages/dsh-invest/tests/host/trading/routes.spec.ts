@@ -318,6 +318,12 @@ describe('trading routes', () => {
 
     const updated = await call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'paper', baseRevision: revision, leverage: 10, marginMode: 'cross' } });
     expect(updated).toMatchObject({ status: 200, body: { value: { leverage: 10, marginMode: 'cross' } } });
+
+    // 持仓模式同属账户级执行设置：双向持仓要能存下来，拼错要拒。
+    await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'paper', baseRevision: updated.body.revision, positionMode: 'both' } }))
+      .resolves.toMatchObject({ status: 400 });
+    const hedged = await call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'paper', baseRevision: updated.body.revision, positionMode: 'hedge' } });
+    expect(hedged).toMatchObject({ status: 200, body: { value: { positionMode: 'hedge' } } });
   });
 
   it('reads the funding rate from a derivative executor', async () => {

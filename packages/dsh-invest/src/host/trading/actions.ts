@@ -223,6 +223,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         /** 省略时读当前集合的 revision：创建仍是 CAS，只是不必先读一遍。 */
         baseRevision: { type: 'number' },
         balance: { type: 'number' }, defaultRiskRuleId: { type: 'string' },
+        /* 衍生品账户的执行设置；创建时给全，之后用 account.update 改。 */
+        leverage: { type: 'number' }, marginMode: { type: 'string', enum: ['cross', 'isolated'] },
+        positionMode: { type: 'string', enum: ['one-way', 'hedge'] },
         /** 执行器声明的凭据字段。**值会留在会话记录里**，见 §15 的告知义务。 */
         credentials: { type: 'object' },
       },
@@ -870,6 +873,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         mode: { type: 'string', enum: ['paper', 'testnet', 'live'] }, executorId: { type: 'string' },
         defaultRiskRuleId: { type: 'string' },
         balance: { type: 'number' },
+        leverage: { type: 'number' }, marginMode: { type: 'string', enum: ['cross', 'isolated'] },
+        positionMode: { type: 'string', enum: ['one-way', 'hedge'] },
         credentials: { type: 'object' },
       },
     },
@@ -877,7 +882,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const value = args as Record<string, unknown>;
       const accountId = value.accountId as string;
       const patch: Record<string, unknown> = {};
-      for (const key of ['label', 'mode', 'executorId', 'defaultRiskRuleId', 'balance'] as const) {
+      for (const key of ['label', 'mode', 'executorId', 'defaultRiskRuleId', 'balance', 'leverage', 'marginMode', 'positionMode'] as const) {
         if (Object.hasOwn(value, key)) patch[key] = value[key];
       }
       if (Object.keys(patch).length === 0 && value.credentials === undefined) {

@@ -117,6 +117,14 @@ export interface TradingAccount {
   readonly leverage?: number;
   /** 衍生品账户的保证金模式；缺省沿用交易所现状。 */
   readonly marginMode?: 'cross' | 'isolated';
+  /**
+   * 衍生品账户的持仓模式；缺省沿用交易所现状。
+   *
+   * 双向(hedge)下多空是两条独立持仓，订单必须带 `positionSide`，而 `reduceOnly`
+   * 反而会被交易所拒。把它记在账户上而不是让执行器去猜：猜错的表现是每张单都被
+   * 拒（`-4061`）。
+   */
+  readonly positionMode?: 'one-way' | 'hedge';
   readonly balance?: number;
   readonly state?: AccountState;
   /**

@@ -176,6 +176,13 @@ describe('账户：建 / 改 / 删 / 测', () => {
     await expect(broker.dispatch('account.update', { accountId: 'a1', label: '改名', balance: 2000 }, {})).resolves.toMatchObject({
       ok: true, result: { value: { label: '改名', balance: 2000 } },
     });
+    // 杠杆/保证金/持仓模式是账户级执行设置：动作面必须能改，拼错要拒。
+    await expect(broker.dispatch('account.update', {
+      accountId: 'a1', leverage: 20, marginMode: 'isolated', positionMode: 'hedge',
+    }, {})).resolves.toMatchObject({
+      ok: true, result: { value: { leverage: 20, marginMode: 'isolated', positionMode: 'hedge' } },
+    });
+    await expect(broker.dispatch('account.update', { accountId: 'a1', positionMode: 'both' }, {})).resolves.toMatchObject({ ok: false });
     await expect(broker.dispatch('account.test', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: true, result: { ok: true, state: 'connected' } });
     await expect(broker.dispatch('account.positions', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: true, result: [] });
     await expect(broker.dispatch('account.summary', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: true });

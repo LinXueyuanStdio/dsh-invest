@@ -1452,7 +1452,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: run.id,
           instrumentId: input.intent.instrumentId, kind: 'order.rejected', at: now(),
           pointer: { fromSeq: 0, toSeq: 0 }, digest: `rejected ${input.intent.clientOrderId}: ${result.code}`,
-          dedupeKey: `rejected:${input.intent.clientOrderId}`, cooldownMs: 0, severity: 'attention',
+          /*
+           * 按「原因」而不是按订单去重：一次故障（杠杆不对、模式不对、白名单没开）
+           * 会让每一张重试单都失败，按 coid 去重等于每条都叫醒一次 —— 人看到的是
+           * 一串一模一样的通知。同一个标的同一个码在窗口内只吵一次。
+           */
+          dedupeKey: `rejected:${run.id}:${input.intent.instrumentId}:${result.code}`,
+          cooldownMs: 120_000, severity: 'attention',
         });
       }
       return result;
