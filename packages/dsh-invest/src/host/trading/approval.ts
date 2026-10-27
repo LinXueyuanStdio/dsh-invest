@@ -144,39 +144,40 @@ function textOf(value: string): string {
  * @returns Markdown 明细。
  */
 function detailOf(request: RiskApprovalRequest, zh: boolean): string {
-  const lines: string[] = [];
+  /*
+   * 每一行都做成列表项:宿主的 `detail` 容器只有 2px 外边距,裸段落/引用块会直接
+   * 贴到卡片左缘。Markdown 列表自带 18px 缩进,是插件在不碰宿主 CSS 的前提下
+   * 唯一能拿到的、稳定的左侧留白。
+   */
+  const items: string[] = [];
   if (request.kind === 'run-start') {
-    if (request.runName !== undefined && request.runName !== '') lines.push(`**${textOf(request.runName)}**  `);
-    const facts = [`**Run** ${inlineCode(request.runId)}`];
-    if (request.execution !== undefined) facts.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
-    if (request.riskRuleId !== undefined) facts.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
-    if (request.accountLabel !== undefined) facts.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
-    lines.push(facts.join('  \n'));
-    lines.push('', pick(zh,
+    if (request.runName !== undefined && request.runName !== '') items.push(`**${textOf(request.runName)}**`);
+    items.push(`**Run** ${inlineCode(request.runId)}`);
+    if (request.execution !== undefined) items.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
+    if (request.riskRuleId !== undefined) items.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
+    if (request.accountLabel !== undefined) items.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
+    items.push(pick(zh,
       '批准后这条 Run 会立即开始按策略执行;拒绝不会删除 Run。',
       'Approving starts it immediately; rejecting keeps it stopped.'));
-    return lines.join('\n');
+    return items.map((item) => `- ${item}`).join('\n');
   }
   const price = request.type === 'market'
     ? `${pick(zh, '市价', 'Market')} ~ ${moneyOf(request.referencePrice)}`
     : request.limitPrice === undefined ? '—' : `${pick(zh, '限价', 'Limit')} ${moneyOf(request.limitPrice)}`;
   const reference = request.type === 'market' ? request.referencePrice : request.limitPrice;
   const notional = request.qty === undefined || reference === undefined ? undefined : request.qty * reference;
-  lines.push(`**${sideLabel(request.side, zh)} · ${textOf(request.instrumentId ?? '—')}**  `);
-  const facts = [
-    `**${pick(zh, '数量', 'Qty')}** ${numberText(request.qty)}`,
-    `**${pick(zh, '价格', 'Price')}** ${price}`,
-  ];
-  if (notional !== undefined) facts.push(`**${pick(zh, '名义', 'Notional')}** ${moneyOf(notional)}`);
-  if (request.execution !== undefined) facts.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
-  if (request.runName !== undefined && request.runName !== '') facts.push(`**Run** ${textOf(request.runName)}`);
-  if (request.accountLabel !== undefined) facts.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
-  if (request.riskRuleId !== undefined) facts.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
-  lines.push(facts.join('  \n'));
-  lines.push('', pick(zh,
+  items.push(`**${sideLabel(request.side, zh)} · ${textOf(request.instrumentId ?? '—')}**`);
+  items.push(`**${pick(zh, '数量', 'Qty')}** ${numberText(request.qty)}`);
+  items.push(`**${pick(zh, '价格', 'Price')}** ${price}`);
+  if (notional !== undefined) items.push(`**${pick(zh, '名义', 'Notional')}** ${moneyOf(notional)}`);
+  if (request.execution !== undefined) items.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
+  if (request.runName !== undefined && request.runName !== '') items.push(`**Run** ${textOf(request.runName)}`);
+  if (request.accountLabel !== undefined) items.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
+  if (request.riskRuleId !== undefined) items.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
+  items.push(pick(zh,
     '批准只对这一次操作生效;拒绝不会下单。',
     'Approves this one action only; rejecting places nothing.'));
-  return lines.join('\n');
+  return items.map((item) => `- ${item}`).join('\n');
 }
 
 /**
