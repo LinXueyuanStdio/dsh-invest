@@ -44,6 +44,8 @@ export interface RiskInput {
     readonly name?: string;
     /** 冻结在这条 Run 上的规则 id;审批卡片用。 */
     readonly riskRuleId?: string;
+    /** 执行模式;审批卡片用。 */
+    readonly execution?: string;
   };
   readonly intent: OrderIntent;
   readonly exposure: {
@@ -249,6 +251,7 @@ export function createHumanApprovalRule(): RiskRule {
         ...(input.run.name === undefined ? {} : { runName: input.run.name }),
         ...(input.account.label === undefined ? {} : { accountLabel: input.account.label }),
         ...(input.run.riskRuleId === undefined ? {} : { riskRuleId: input.run.riskRuleId }),
+        ...(input.run.execution === undefined ? {} : { execution: input.run.execution }),
         instrumentId: input.intent.instrumentId,
         side: input.intent.side,
         qty: input.intent.qty,

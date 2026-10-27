@@ -118,7 +118,7 @@ export function createOrderGate(deps: OrderGateDeps) {
         state: input.account.state ?? 'connected',
         label: input.account.label,
       },
-      run: { id: input.run.id, status: input.run.status, name: input.run.name, riskRuleId: input.run.riskRuleId },
+      run: { id: input.run.id, status: input.run.status, name: input.run.name, riskRuleId: input.run.riskRuleId, execution: input.run.execution.kind },
       intent: input.intent,
       exposure: {
         positions: input.exposure?.positions ?? [],
