@@ -1115,14 +1115,15 @@ export async function handleTradingRoute(
         send(res, 403, { code: 'not-operator', message: 'only the operator session can arm protection' });
         return true;
       }
-      if (raw.side !== 'sell' || typeof raw.instrumentId !== 'string'
+      if ((raw.side !== 'sell' && raw.side !== 'buy') || typeof raw.instrumentId !== 'string'
         || typeof raw.qty !== 'number' || typeof raw.triggerPrice !== 'number'
         || (raw.direction !== 'above' && raw.direction !== 'below')) {
         send(res, 400, { code: 'bad-args', message: 'side/instrumentId/qty/triggerPrice/direction are required' });
         return true;
       }
       const order = await runtime.addProtectiveOrder({
-        runId, instrumentId: raw.instrumentId, side: 'sell', qty: raw.qty,
+        runId, instrumentId: raw.instrumentId,
+        side: raw.side, qty: raw.qty,
         triggerPrice: raw.triggerPrice, direction: raw.direction,
         ...(typeof raw.ocoGroup === 'string' ? { ocoGroup: raw.ocoGroup } : {}),
         ...(typeof raw.clientOrderId === 'string' ? { clientOrderId: raw.clientOrderId } : {}),

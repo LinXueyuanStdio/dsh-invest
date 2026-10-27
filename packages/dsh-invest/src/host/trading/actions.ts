@@ -1037,6 +1037,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       properties: {
         runId: { type: 'string' }, instrumentId: { type: 'string' }, qty: { type: 'number', minimum: 0 },
         triggerPrice: { type: 'number', minimum: 0 },
+        /** 保护多头的止损是 sell（缺省）；保护空头是 buy。 */
+        side: { type: 'string', enum: ['buy', 'sell'] },
         direction: { type: 'string', enum: ['above', 'below'] },
         ocoGroup: { type: 'string' }, clientOrderId: { type: 'string' },
       },
@@ -1044,13 +1046,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => {
       const value = args as {
         runId: string; instrumentId: string; qty: number; triggerPrice: number;
-        direction: 'above' | 'below'; ocoGroup?: string; clientOrderId?: string;
+        side?: 'buy' | 'sell'; direction: 'above' | 'below'; ocoGroup?: string; clientOrderId?: string;
       };
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.runId, context);
       if (denied !== undefined) return denied;
       return rt.addProtectiveOrder({
-        runId: value.runId, instrumentId: value.instrumentId, side: 'sell',
+        runId: value.runId, instrumentId: value.instrumentId, side: value.side ?? 'sell',
         qty: value.qty, triggerPrice: value.triggerPrice, direction: value.direction,
         ...(value.ocoGroup === undefined ? {} : { ocoGroup: value.ocoGroup }),
         ...(value.clientOrderId === undefined ? {} : { clientOrderId: value.clientOrderId }),
