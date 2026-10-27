@@ -34,10 +34,16 @@ export interface RiskInput {
   readonly account: {
     readonly id: string;
     readonly state: 'connected' | 'unauthorized' | 'unreachable' | 'read-only';
+    /** 人读的账户名;审批卡片用。旧调用方可以不给。 */
+    readonly label?: string;
   };
   readonly run: {
     readonly id: string;
     readonly status: RunStatus;
+    /** 人读的 Run 名;审批卡片用。旧调用方可以不给。 */
+    readonly name?: string;
+    /** 冻结在这条 Run 上的规则 id;审批卡片用。 */
+    readonly riskRuleId?: string;
   };
   readonly intent: OrderIntent;
   readonly exposure: {
@@ -240,6 +246,9 @@ export function createHumanApprovalRule(): RiskRule {
       const spec: RiskApprovalRequest = {
         kind: 'order',
         runId: input.run.id,
+        ...(input.run.name === undefined ? {} : { runName: input.run.name }),
+        ...(input.account.label === undefined ? {} : { accountLabel: input.account.label }),
+        ...(input.run.riskRuleId === undefined ? {} : { riskRuleId: input.run.riskRuleId }),
         instrumentId: input.intent.instrumentId,
         side: input.intent.side,
         qty: input.intent.qty,

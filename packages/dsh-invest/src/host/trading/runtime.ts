@@ -1538,12 +1538,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         await savePaper();
         // 平掉最后一手之后,这条 Run 还挂着的保护单已经没有保护对象了。
         await cancelProtectivesWhenFlat(run, account, input.intent.instrumentId);
-        await this.emitSignal({
-          id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: run.id,
-          instrumentId: input.intent.instrumentId, kind: 'order.fill', at: now(),
-          pointer: { fromSeq: 0, toSeq: 0 }, digest: `fill ${input.intent.clientOrderId}`,
-          dedupeKey: `fill:${input.intent.clientOrderId}`, cooldownMs: 0, severity: 'attention',
-        });
+        /*
+         * 只有真的成交才发 `order.fill`：`ok` 还包含「受理为挂单」(`order` 字段、
+         * filledQty 0)。把挂单当成交叫醒人，下一条消息就会让 agent 去查一个不存在
+         * 的持仓，然后再纠正一次 —— 一次下单换来两条自相矛盾的通知。
+         */
+        const filledQty = 'order' in result
+          ? (result.order.filledQty ?? 0)
+          : Number((result.fill as { filledQty?: number; qty?: number } | null)?.filledQty
+            ?? (result.fill as { qty?: number } | null)?.qty
+            ?? 0);
+        if ('fill' in result || filledQty > 0) {
+          await this.emitSignal({
+            id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: run.id,
+            instrumentId: input.intent.instrumentId, kind: 'order.fill', at: now(),
+            pointer: { fromSeq: 0, toSeq: 0 }, digest: `fill ${input.intent.clientOrderId}`,
+            dedupeKey: `fill:${input.intent.clientOrderId}`, cooldownMs: 0, severity: 'attention',
+          });
+        }
       }
       if (input.dryRun !== true) await refreshResult(run, account);
       if (input.dryRun !== true && !result.ok && result.code !== 'run-not-running') {
