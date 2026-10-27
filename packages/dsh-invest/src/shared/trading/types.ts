@@ -240,6 +240,12 @@ export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'unavailable';
 export interface RiskApprovalRequest {
   readonly kind: 'order' | 'run-start' | 'protective';
   readonly runId: string;
+  /** 人读的 Run 名;审批卡片的明细用它,不把内部 id 当标题。 */
+  readonly runName?: string;
+  /** 执行目标的人读名字;没有账户(回测)时缺席。 */
+  readonly accountLabel?: string;
+  /** 冻结在这条 Run 上的风控规则 id;审批卡片翻成人话。 */
+  readonly riskRuleId?: string;
   readonly instrumentId?: string;
   readonly side?: string;
   readonly qty?: number;

@@ -694,6 +694,38 @@ describe('trading runtime', () => {
     expect(kinds).toContain('order.rejected');
   });
 
+  it('挂单不冒充成交：受理为挂单不发 order.fill', async () => {
+    const delivered: string[] = [];
+    const rt = createTradingRuntime({
+      root, now: () => 1000,
+      wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { delivered.push(signal.kind); return true; } }),
+    });
+    rt.executors.register({
+      id: 'restsim', modes: ['testnet'], market: 'perp',
+      async place(intent) {
+        return {
+          resting: true, clientOrderId: intent.clientOrderId, accountId: intent.accountId,
+          instrumentId: intent.instrumentId, side: intent.side, type: 'limit' as const,
+          qty: intent.qty, price: 60000, filledQty: 0, createdAt: 1000,
+        };
+      },
+    });
+    const account = parseAccount({ ...external('r1', 'restsim'), defaultRiskRuleId: 'full-access' });
+    if (!account.ok) throw new Error(account.message);
+    await rt.accounts.create(account.value, 0);
+    const strategy = parseStrategy({ id: 'pf-rest', name: 'rest', slug: 'rest', riskRuleId: 'full-access', riskRuleConfig: { limits: TEST_LIMITS } });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await rt.strategies.create(strategy.value, 0);
+    const run = await rt.createRun({ strategyId: 'pf-rest', execution: { kind: 'testnet', accountId: 'r1' }, name: 'rest', slug: 'rest-run' });
+    await rt.startRun(run.id);
+
+    await expect(rt.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: true, order: { resting: true } });
+    expect(delivered).not.toContain('order.fill');
+  });
+
   it('同一原因反复被拒只叫醒一次（按原因合并，不按订单号）', async () => {
     await seed();
     const delivered: string[] = [];

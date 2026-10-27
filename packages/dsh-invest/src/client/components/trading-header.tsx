@@ -134,7 +134,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
               <Menu
                 open={open === 'run'}
                 selectedId={run.id}
-                align="end"
+                align="start"
                 portal
                 getAnchorRect={runAnchorRect}
                 listClassName="dsh-invest-workspace-menu-card"

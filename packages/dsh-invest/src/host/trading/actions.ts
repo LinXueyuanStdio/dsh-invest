@@ -24,6 +24,7 @@ import {
   type SignalKind,
   type SignalSeverity,
   type Strategy,
+  type TradingRun,
 } from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
@@ -72,6 +73,30 @@ export type RuntimeFor = (context?: ActionRunContext) => TradingRuntime | Promis
 /** 审批入口参数。 */
 /** 宿主审批桥：入参是这次要人确认的意图，出参是订单门认的结论。 */
 export type ApprovalRequest = RiskApprovalRequest;
+
+/**
+ * 造一条「启动 Run」的审批请求。
+ *
+ * 审批卡片要回答「哪条 Run、哪种模式、哪个账户、什么风控」，所以这里把账户名
+ * 一并读出来；读不到账户只少一行，不阻止审批（Run 本身仍然存在）。
+ * @param rt - 当前工作区运行时。
+ * @param run - 要启动的 Run。
+ * @returns 带人读字段的审批请求。
+ */
+async function startApprovalRequest(rt: TradingRuntime, run: TradingRun): Promise<RiskApprovalRequest> {
+  const execution = run.execution;
+  const account = execution.kind === 'backtest'
+    ? undefined
+    : (await rt.accounts.read()).items.find((item) => item.id === execution.accountId);
+  return {
+    kind: 'run-start',
+    runId: run.id,
+    runName: run.name,
+    riskRuleId: run.riskRuleId,
+    execution: execution.kind,
+    ...(account === undefined ? {} : { accountLabel: account.label }),
+  };
+}
 
 export type ApprovalBroker = (
   request: RiskApprovalRequest,
@@ -413,7 +438,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        */
       const startRule = rt.riskRules.list().find((rule) => rule.id === run.riskRuleId);
       if (run.execution.kind === 'live' && startRule?.requiresHuman === false) {
-        const approval = await options.approve?.({ kind: 'run-start', runId: run.id, execution: run.execution.kind }, context) ?? 'unavailable';
+        const approval = await options.approve?.(await startApprovalRequest(rt, run), context) ?? 'unavailable';
         return rt.startRun(value.runId, approval, value.riskRuleId, context?.sessionId);
       }
       return rt.startRun(value.runId, undefined, value.riskRuleId, context?.sessionId);
@@ -1117,7 +1142,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        */
       const resumeRule = rt.riskRules.list().find((rule) => rule.id === run.riskRuleId);
       if (run.execution.kind === 'live' && resumeRule?.requiresHuman === false) {
-        const approval = await options.approve?.({ kind: 'run-start', runId: run.id, execution: run.execution.kind }, context) ?? 'unavailable';
+        const approval = await options.approve?.(await startApprovalRequest(rt, run), context) ?? 'unavailable';
         return rt.startRun(value.runId, approval, value.riskRuleId, context?.sessionId);
       }
       return rt.startRun(value.runId, undefined, value.riskRuleId, context?.sessionId);
