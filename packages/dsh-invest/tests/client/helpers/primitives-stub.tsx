@@ -77,6 +77,7 @@ export function IconCloseOutlineRegular({ size = 16, className }: IconProps) {
 export interface StubMenuItem {
   readonly id: string;
   readonly label: ReactNode;
+  readonly icon?: ReactNode;
   readonly disabled?: boolean;
 }
 
@@ -84,23 +85,35 @@ export interface StubMenuItem {
  * 宿主 `Menu` 的最小替身。测试只断言「锚点存在、打开后出现 menuitem、点选回调」,
  * 不复制真身的光标/焦点逻辑;那部分由宿主自己的测试负责。
  */
-export function Menu({ open, anchor, items = [], onSelect, onClose, listClassName }: {
+export function Menu({
+  open, anchor, items = [], onSelect, onClose, listClassName, portal, align, selectedId,
+}: {
   readonly open: boolean;
   readonly anchor: ReactNode;
   readonly items?: readonly StubMenuItem[];
   readonly onSelect?: (id: string) => void;
   readonly onClose?: () => void;
   readonly listClassName?: string;
+  /** 真身用它决定是否 portal 到 body;替身只把选择暴露成 data 属性供断言。 */
+  readonly portal?: boolean;
+  readonly align?: 'start' | 'end';
+  readonly selectedId?: string | undefined;
 }) {
   // listClassName 是唯一能到达弹层卡片的样式钩子:替身把它挂到 role=menu 上,
   // 用例才能断言「菜单 max-width」这条约定真的接上了(真身把它挂在卡片上)。
-  return createElement('span', { className: 'stub-menu' }, anchor, open ? createElement('div', { role: 'menu', className: listClassName }, items.map((item) => createElement('button', {
+  return createElement('span', { className: 'stub-menu' }, anchor, open ? createElement('div', {
+    role: 'menu',
+    className: listClassName,
+    'data-portal': String(portal === true),
+    ...(align === undefined ? {} : { 'data-align': align }),
+  }, items.map((item) => createElement('button', {
     key: item.id,
     type: 'button',
     role: 'menuitem',
+    'data-selected': String(item.id === selectedId),
     disabled: item.disabled === true,
     onClick: () => { onSelect?.(item.id); onClose?.(); },
-  }, item.label))) : null);
+  }, item.icon === undefined ? item.label : createElement('span', { className: 'stub-menu-content' }, item.icon, item.label)))) : null);
 }
 
 

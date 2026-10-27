@@ -625,7 +625,9 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      send(res, 200, { summary: await runtime.accountSummary(decodeURIComponent(accountSummaryMatch[1]!)) });
+      // runId 是可选的 PnL 基线:同一账户在不同 Run 里的初始资金可以不同。
+      const runId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('runId') ?? undefined;
+      send(res, 200, { summary: await runtime.accountSummary(decodeURIComponent(accountSummaryMatch[1]!), runId) });
       return true;
     }
 
@@ -863,6 +865,22 @@ export async function handleTradingRoute(
       }
       const next = await runtime.resolveUnknownOrder(runId, clientOrderId);
       send(res, 200, { run: next });
+      return true;
+    }
+
+    /*
+     * Run 的账户权益曲线。GET 会按需追加一个采样点(`?sample=0` 可关闭):曲线是
+     * 「读到账户快照的时刻」的事实,客户端不该拿成交自己重算 —— 入金/出金/资金
+     * 费率都会让两者对不上。
+     */
+    const runEquityMatch = /^\/runs\/([^/]+)\/equity$/.exec(path);
+    if (runEquityMatch !== null) {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      const sample = new URL(req.url ?? '/', 'http://localhost').searchParams.get('sample') !== '0';
+      send(res, 200, await runtime.runEquity(decodeURIComponent(runEquityMatch[1] as string), { sample }));
       return true;
     }
 

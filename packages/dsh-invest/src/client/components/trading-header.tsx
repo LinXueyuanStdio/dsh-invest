@@ -7,8 +7,8 @@
  * @module dsh-invest/client/components/trading-header
  */
 
-import { useState, type ReactElement, type Ref } from 'react';
-import { Check, ChevronDown, Inbox, Pencil, Play, Plus } from 'lucide-react';
+import { useCallback, useRef, useState, type ReactElement, type Ref } from 'react';
+import { ChevronDown, Inbox, Pencil, Play, Plus } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { TradingRun } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
@@ -41,6 +41,16 @@ export interface TradingHeaderProps {
  */
 export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, onAction, manualOrderButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
   const [open, setOpen] = useState<'strategy' | 'run' | undefined>(undefined);
+  const strategySegment = useRef<HTMLButtonElement | null>(null);
+  const runSegment = useRef<HTMLButtonElement | null>(null);
+  /*
+   * portal 模式下弹层的锚点是**触发按钮的矩形**,不是包着它的 span。span 会被
+   * 面包屑的 flex 收缩规则改写宽度,量它会把弹层放到按钮左边或下面一截。
+   * 回调保持稳定:Menu 把它放进定位 effect 的依赖里,每次渲染换一个新函数会让
+   * 弹层在打开期间被反复重新定位。
+   */
+  const strategyAnchorRect = useCallback((): DOMRect | null => strategySegment.current?.getBoundingClientRect() ?? null, []);
+  const runAnchorRect = useCallback((): DOMRect | null => runSegment.current?.getBoundingClientRect() ?? null, []);
   const strategyName = strategy?.name ?? '—';
   /*
    * 徽标回答的是「**当前这个** agent session 能不能直接操作这个策略」。attach 在
@@ -75,6 +85,8 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
               <Menu
                 open={open === 'strategy'}
                 selectedId={strategy?.id}
+                portal
+                getAnchorRect={strategyAnchorRect}
                 listClassName="dsh-invest-workspace-menu-card"
                 onClose={() => { setOpen(undefined); }}
                 onSelect={(id) => {
@@ -83,10 +95,19 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 }}
                 items={strategies.map((item) => ({
                   id: item.id,
-                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {t(pluralKey('trading.runs.count', item.runs.length), { count: item.runs.length })}</small></span>{item.id === strategy?.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
+                  icon: <span className="dsh-invest-workspace-option-mark" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>,
+                  label: (
+                    <span className="dsh-invest-workspace-option" data-current={item.id === strategy?.id ? 'true' : undefined}>
+                      <span className="dsh-invest-workspace-option-copy">
+                        <strong>{item.name}</strong>
+                        <small>{item.slug} · {t(pluralKey('trading.runs.count', item.runs.length), { count: item.runs.length })}</small>
+                      </span>
+                    </span>
+                  ),
                 }))}
                 anchor={(
                   <button
+                    ref={strategySegment}
                     type="button"
                     className="dsh-invest-workspace-segment-button"
                     data-testid="trading-strategy-segment"
@@ -114,6 +135,8 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 open={open === 'run'}
                 selectedId={run.id}
                 align="end"
+                portal
+                getAnchorRect={runAnchorRect}
                 listClassName="dsh-invest-workspace-menu-card"
                 onClose={() => { setOpen(undefined); }}
                 onSelect={(id) => {
@@ -122,10 +145,19 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 }}
                 items={(strategy?.runs ?? []).map((item) => ({
                   id: item.id,
-                  label: <span className="dsh-invest-workspace-option"><span><strong>{item.name}</strong><small>{item.slug} · {t(`trading.run.status.${item.status}`)}</small></span>{item.id === run.id ? <Check size={11} aria-hidden="true" /> : null}</span>,
+                  icon: <span className="dsh-invest-workspace-option-dot" data-status={item.status} aria-hidden="true" />,
+                  label: (
+                    <span className="dsh-invest-workspace-option" data-current={item.id === run.id ? 'true' : undefined}>
+                      <span className="dsh-invest-workspace-option-copy">
+                        <strong>{item.name}</strong>
+                        <small>{item.slug} · {t(`trading.run.status.${item.status}`)}</small>
+                      </span>
+                    </span>
+                  ),
                 }))}
                 anchor={(
                   <button
+                    ref={runSegment}
                     type="button"
                     className="dsh-invest-workspace-segment-button"
                     data-testid="trading-run-segment"

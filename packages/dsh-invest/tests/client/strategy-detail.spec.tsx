@@ -518,7 +518,6 @@ describe('StrategyDetail / 工具条', () => {
 
   test('刷新/更多只在有入口时画,且每个按钮都真的做事', async () => {
     const absent = detail();
-    expect(absent.query('[data-testid="detail-auto"]')).toBeNull();
     expect(absent.query('[data-testid="detail-refresh"]')).toBeNull();
     expect(absent.query('[data-testid="detail-more"]')).toBeNull();
     absent.unmount();
@@ -529,12 +528,6 @@ describe('StrategyDetail / 工具条', () => {
     expect(view.query('[data-testid="detail-export"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="detail-refresh"]') as HTMLButtonElement).click(); });
     expect(onRefresh).toHaveBeenCalledTimes(1);
-
-    const auto = view.query('[data-testid="detail-auto"]') as HTMLButtonElement;
-    await flush(() => { auto.click(); });
-    expect(auto.getAttribute('aria-pressed')).toBe('true');
-    await flush(() => { auto.click(); });
-    expect(auto.getAttribute('aria-pressed')).toBe('false');
 
     await flush(() => { (view.query('[data-testid="detail-more"]') as HTMLButtonElement).click(); });
     expect(view.query('[data-testid="detail-manage-workspace"]')).not.toBeNull();

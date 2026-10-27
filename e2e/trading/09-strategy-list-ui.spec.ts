@@ -88,12 +88,8 @@ test.describe('US-7 策略列表版式', () => {
     await page.getByTestId('trading-export').click();
     expect((await downloadPromise).suggestedFilename()).toBe('strategies.csv');
 
-    // Auto: 是开关,不是装饰;Refresh: 重读后行仍在。
-    const auto = page.getByTestId('trading-auto');
-    await auto.click();
-    await expect(auto).toHaveAttribute('aria-pressed', 'true');
-    await auto.click();
-    await expect(auto).toHaveAttribute('aria-pressed', 'false');
+    // 自动刷新属于工作区页面(固定 10s),工具栏不再有第二个开关;Refresh 仍可手动触发。
+    await expect(page.getByTestId('trading-auto')).toHaveCount(0);
     await page.getByTestId('trading-refresh').click();
     await expect(page.getByTestId(`strategy-row-${strategy}`)).toBeVisible();
 

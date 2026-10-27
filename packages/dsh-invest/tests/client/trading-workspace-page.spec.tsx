@@ -60,6 +60,27 @@ function apiWithSummaries(options: { summaries?: Record<string, RunSummary>; fai
 }
 
 describe('TradingWorkspacePage', () => {
+  test('auto refreshes the strategy page every 10 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = api();
+      const readState = vi.spyOn(client, 'readState');
+      const view = mount(<TradingWorkspacePage t={t} api={client} />);
+      await flush(() => {});
+      expect(readState).toHaveBeenCalledTimes(1);
+      // 还没到 10 秒:不重读。
+      await flush(() => { vi.advanceTimersByTime(9_999); });
+      expect(readState).toHaveBeenCalledTimes(1);
+      await flush(() => { vi.advanceTimersByTime(1); });
+      expect(readState).toHaveBeenCalledTimes(2);
+      await flush(() => { vi.advanceTimersByTime(10_000); });
+      expect(readState).toHaveBeenCalledTimes(3);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('starts on the strategy list and opens detail, then run workspace', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});

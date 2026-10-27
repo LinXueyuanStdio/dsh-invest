@@ -1234,9 +1234,55 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim2', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true });
+    /*
+     * testnet/live 的初始资金是**启动时账户里真实的权益**(500 现金 + 100 持仓)，
+     * 不是账户配置的 1000，更不是凭空出现的 10_000。下单后权益仍是 600 → PnL 0。
+     */
     await expect(runtime.readSnapshot(run.id, 'result.json')).resolves.toMatchObject({
-      metrics: { equity: 600, pnl: -400, fees: 1, exposurePct: 100 / 600 * 100 },
+      metrics: { startingEquity: 600, equity: 600, pnl: 0, fees: 1, exposurePct: 100 / 600 * 100 },
     });
+  });
+
+  it('records account equity history and uses real funds as the run baseline', async () => {
+    let clock = 1000;
+    const rt = createTradingRuntime({ root, now: () => clock });
+    rt.executors.register({
+      id: 'simeq', modes: ['testnet'],
+      async place() { return {}; },
+      async snapshot() { return { cash: 500, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }; },
+    });
+    const external = parseAccount({ ...account(), id: 'eq1', executorId: 'simeq', mode: 'testnet', balance: 1000 });
+    if (!external.ok) throw new Error(external.message);
+    await rt.accounts.create(external.value, 0);
+    const strategy = parseStrategy({ id: 'pfeq', name: 'EQ', slug: 'eqs', riskRuleConfig: { limits: TEST_LIMITS } });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await rt.strategies.create(strategy.value, 0);
+    const run = await rt.createRun({ strategyId: 'pfeq', execution: { kind: 'testnet', accountId: 'eq1' }, name: 'eq', slug: 'eq-run' });
+    clock = 2000;
+    await rt.startRun(run.id);
+    clock = 3000;
+    const history = await rt.runEquity(run.id);
+    // 曲线从启动时的真实权益(500 现金 + 100 持仓)开始,不是账户配置的 1000。
+    expect(history.points[0]).toMatchObject({ at: 2000, equity: 600 });
+    expect(history.points.at(-1)).toMatchObject({ at: 3000, equity: 600, cash: 500, positionsValue: 100 });
+    expect(history.points.length).toBeGreaterThanOrEqual(2);
+    await expect(rt.accountSummary('eq1', run.id)).resolves.toMatchObject({
+      startingEquity: 600, equity: 600, pnl: 0,
+    });
+    // 纯读不追加采样点。
+    const before = history.points.length;
+    const again = await rt.runEquity(run.id, { sample: false });
+    expect(again.points).toHaveLength(before);
+    // 回测没有账户权益。
+    const backtest = await rt.createBacktestRun({
+      strategyId: 'pfeq', name: 'backtest-eq', initialCash: 1000, bars: [],
+      result: {
+        engineId: 'builtin:simple', initialCash: 1000, finalEquity: 1000, pnl: 0, pnlPct: 0,
+        maxDrawdownPct: 0, trades: [],
+        cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1 },
+      },
+    });
+    await expect(rt.runEquity(backtest.run.id)).resolves.toEqual({ runId: backtest.run.id, points: [] });
   });
 
   it('refuses to start a testnet run when reconciliation fails', async () => {

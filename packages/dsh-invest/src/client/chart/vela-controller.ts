@@ -53,6 +53,10 @@ import { actionError } from './actions.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, type HostProvider } from './host-provider.ts';
 import { installVelaExtensions } from './extensions.ts';
+import { readDocumentTheme, type VelaThemeName } from './theme.ts';
+
+// 兼容既有调用点(chart-page 通过 `vela.readDocumentTheme()` 取主题)。
+export { readDocumentTheme, type VelaThemeName } from './theme.ts';
 
 /** 单图模式的单元身份(`layout: false` 时第一个槽位就是 `c1`)。 */
 const CELL_ID = 'c1';
@@ -93,9 +97,6 @@ export const HOST_VENUES = ['binance', 'coinbase', 'hyperliquid'] as const;
 
 /** 一个宿主 venue。 */
 export type HostVenue = (typeof HOST_VENUES)[number];
-
-/** Vela 的明暗主题名。 */
-export type VelaThemeName = 'dark' | 'light';
 
 /**
  * 宿主适配器的**唯一实例**表(按 provider id)。
@@ -188,20 +189,6 @@ export function createVelaProviders(
  */
 export function seriesKey(provider: string, ticker: string, timeframe: string): string {
   return `${provider}|${ticker}|${timeframe}`;
-}
-
-/**
- * 读宿主的明暗主题。
- *
- * DSH 把深浅色写在 `document.body[data-ds-dark-theme]`(`ui-theme` 的启动代码),
- * 不是 `documentElement.dataset.theme`。后者只作旧部署兜底 —— 两者都读,是因为
- * 主题切换的观察者只盯 body,而首帧可能发生在 body 属性还没写上的时候。
- * @returns `'dark'` 或 `'light'`。
- */
-export function readDocumentTheme(): VelaThemeName {
-  if (typeof document === 'undefined') return 'light';
-  if (document.body.hasAttribute('data-ds-dark-theme')) return 'dark';
-  return document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
 }
 
 /** 标注的默认排版;`text.value` 是我们唯一映射的字段。 */

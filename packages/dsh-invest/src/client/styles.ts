@@ -4603,10 +4603,10 @@ const CSS = `
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-/* 六个 KPI 与设计稿一致:Equity / Cash / PnL / Today / Exposure / Fees。 */
+/* 七个 KPI:Starting capital / Equity / Cash / PnL / Today / Exposure / Fees。 */
 .dsh-invest-run-kpis {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -4650,6 +4650,56 @@ const CSS = `
 .dsh-invest-run-kpis [data-tone='down'],
 .dsh-invest-run-table [data-tone='down'] {
   color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+/*
+ * 账户市值曲线:标题行右侧是「最新值 + 区间变化」,下面是 Vela 的 canvas。
+ * 曲线用面积线,高度固定 —— Vela 需要容器有确定高度,否则第一帧量到 0。
+ */
+.dsh-invest-run-equity {
+  display: grid;
+  gap: 8px;
+}
+
+.dsh-invest-run-equity-latest {
+  margin-left: auto;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.dsh-invest-run-equity-delta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-run-equity-delta small {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9.5px;
+}
+
+.dsh-invest-run-equity-delta[data-tone='up'] {
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-run-equity-delta[data-tone='down'] {
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-run-equity-canvas {
+  width: 100%;
+  height: 210px;
+  min-width: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-2, transparent);
 }
 
 .dsh-invest-run-columns {
@@ -5215,10 +5265,10 @@ const CSS = `
   }
 }
 
-/* 六格在窄面板先降到 3 列(两行整齐),再降到 2 列;不是把数字挤没。 */
+/* 七格在窄面板先降到 4 列(两行 4+3,不留孤格),再降到 2 列;不是把数字挤没。 */
 @container dsh-invest-trade (max-width: 700px) {
   .dsh-invest-run-kpis {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   /* 四个明细页签在窄栏里换行,而不是让最后一个「成交」被裁掉。 */
@@ -5252,6 +5302,10 @@ const CSS = `
 }
 
 @container dsh-invest-trade (max-width: 460px) {
+  .dsh-invest-run-equity-canvas {
+    height: 170px;
+  }
+
   .dsh-invest-run-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -5962,7 +6016,14 @@ const CSS = `
 }
 
 .dsh-invest-workspace-menu-card {
+  /* portal 之后卡片按视口定位:宽度固定,窄视口再收一档,不让它顶出屏幕。 */
+  width: min(320px, calc(100vw - 24px));
   max-width: 320px;
+  padding: 5px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  box-shadow: var(--dsw-elevation-prominent, 0 12px 32px rgb(0 0 0 / 18%));
 }
 
 .dsh-invest-workspace-menu-label {
@@ -5973,29 +6034,25 @@ const CSS = `
   text-transform: uppercase;
 }
 
+/*
+ * 选项本体只负责排版:悬停/聚焦底色由宿主 Menu 的 item 画。以前这里也画一层
+ * 底色,叠在宿主底色上会变成两种灰,而且选中态的勾是宿主画的 —— 我们只补
+ * 前缀标记与两行文字,不再自己塞一个 Check(那会出现两个勾)。
+ */
 .dsh-invest-workspace-option {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 6px 7px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
+  min-width: 0;
   color: var(--dsw-alias-label-primary, inherit);
   text-align: left;
   font: inherit;
-  cursor: pointer;
 }
 
-.dsh-invest-workspace-option:hover {
-  background: var(--dsw-alias-bg-layer-2, rgb(127 127 127 / 10%));
-}
-
-.dsh-invest-workspace-option span {
+.dsh-invest-workspace-option-copy {
   display: grid;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 
@@ -6003,8 +6060,9 @@ const CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .dsh-invest-workspace-option small {
@@ -6013,6 +6071,49 @@ const CSS = `
   white-space: nowrap;
   color: var(--dsw-alias-label-tertiary, currentColor);
   font-size: 10px;
+  line-height: 1.35;
+}
+
+/* 当前项:文字用品牌色 + 宿主在右侧画勾,两处都指向同一条 Run/策略。 */
+.dsh-invest-workspace-option[data-current='true'] strong {
+  color: var(--dsw-alias-brand-primary, inherit);
+}
+
+/* 策略项的前缀首字母:与策略详情的 identity mark 同一套观感,但只占菜单高度。 */
+.dsh-invest-workspace-option-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-3, rgb(127 127 127 / 12%));
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 8.5px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+/* Run 项的状态点:颜色只是辅助,状态文字已经在第二行。 */
+.dsh-invest-workspace-option-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-tertiary, currentColor);
+}
+
+.dsh-invest-workspace-option-dot[data-status='running'] {
+  background: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-workspace-option-dot[data-status='paused'] {
+  background: var(--dsw-alias-state-warn-primary, #f0a020);
+}
+
+.dsh-invest-workspace-option-dot[data-status='interrupted'] {
+  background: var(--dsw-alias-state-error-primary, #b42318);
 }
 
 .dsh-invest-workspace-actions {
