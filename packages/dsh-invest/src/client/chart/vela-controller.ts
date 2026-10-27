@@ -54,6 +54,11 @@ import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, type HostProvider } from './host-provider.ts';
 import { installVelaExtensions } from './extensions.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
+import {
+  stripThemeEchoes,
+  stripWorkspaceThemeEchoes,
+  workspaceThemeNeutralJson,
+} from './config-theme.ts';
 
 // 兼容既有调用点(chart-page 通过 `vela.readDocumentTheme()` 取主题)。
 export { readDocumentTheme, type VelaThemeName } from './theme.ts';
@@ -97,6 +102,18 @@ export const HOST_VENUES = ['binance', 'coinbase', 'hyperliquid'] as const;
 
 /** 一个宿主 venue。 */
 export type HostVenue = (typeof HOST_VENUES)[number];
+
+/**
+ * 存储适配器的返回值可能是同步的(内存/localStorage)也可能是 Promise(chart.json)。
+ *
+ * 包装层必须保持同步性:Vela 只在 `get()` **同步**返回字符串时才在首帧前恢复,
+ * 一律改成 Promise 会让它先画一帧默认图再跳变。
+ * @param value - 可能是 Promise 的值。
+ * @returns 是不是 Promise(或其它 thenable)。
+ */
+function isThenable<T>(value: T | Promise<T>): value is Promise<T> {
+  return typeof (value as { then?: unknown } | null | undefined)?.then === 'function';
+}
 
 /**
  * 宿主适配器的**唯一实例**表(按 provider id)。
@@ -582,6 +599,32 @@ export function createVelaController(
       }
       installVelaExtensions();
       for (const definition of options.registerLayouts ?? []) registerLayout(definition);
+      /*
+       * 外观配置进出持久化时摘掉「主题快照」。
+       *
+       * Vela 的 `getConfig()` 把主题色解析成具体值再序列化,`applyConfig()` 又把它们
+       * 当成用户选择 —— 于是一份亮色时期的完整配置会把深色宿主里的图钉成白底
+       * (设置面板的 Theme 行仍是 dark,因为它读的是宿主表面色)。这一层不碰界面:
+       * 只在 chart.json 的读写边界让这些字段回到「继承主题」。
+       *
+       * 必须保持同步性(见 {@link isThenable}):chart.json 是异步的,但测试/其它宿主
+       * 可能传同步适配器,Vela 的首帧恢复依赖这一点。
+       */
+      const storageSource = options.workspaceStorage;
+      const storage = storageSource === undefined
+        ? undefined
+        : {
+          get(key: string): string | null | Promise<string | null> {
+            const raw = storageSource.get(key);
+            if (isThenable(raw)) {
+              return raw.then((value) => (value === null ? null : workspaceThemeNeutralJson(value)));
+            }
+            return raw === null ? null : workspaceThemeNeutralJson(raw);
+          },
+          set(key: string, value: string): void | Promise<void> {
+            return storageSource.set(key, workspaceThemeNeutralJson(value));
+          },
+        };
       workspace = new VelaWorkspace(element, {
         layout: options.initialLayout ?? '1',
         // 布局选择器/同步开关是这版多 cell 的核心入口;窄栏也保留 Vela desktop
@@ -593,9 +636,9 @@ export function createVelaController(
           left: ['symbol', 'timeframes', 'style', 'dsh-invest.layout', 'indicators', 'actions', 'undo-redo'],
           right: ['actions', 'alerts', 'panels', 'screenshot'],
         },
-        ...(options.workspaceStorage === undefined
+        ...(storage === undefined
           ? {}
-          : { persist: 'dsh-invest-workspace', storage: options.workspaceStorage }),
+          : { persist: 'dsh-invest-workspace', storage }),
         symbol: options.symbol,
         timeframe: options.timeframe,
         theme: options.theme,
@@ -624,7 +667,10 @@ export function createVelaController(
         // 与 `addStudy` 同一条纪律:语言来自文档,不是"最后注册的引擎"。
         for (const study of options.studies) addStudyTo(cell.chart, study);
       }
-      if (options.config !== undefined) cell.chart.renderer.applyConfig(options.config);
+      // 根文档的 `config` 同样可能来自另一个主题;先摘快照再交给 Vela(见 storage)。
+      if (options.config !== undefined) {
+        cell.chart.renderer.applyConfig(stripThemeEchoes(options.config));
+      }
       startThemeObserver();
       /*
        * 观察者只报**未来**变化。宿主可能在「页面读快照」与「观察者就位」之间完成
@@ -706,7 +752,10 @@ export function createVelaController(
       }
       if (options.onConfigChange !== undefined) {
         const report = options.onConfigChange;
-        unsubscribeConfig = cell.chart.renderer.onConfigChanged(() => { report(cell!.chart.renderer.getConfig()); });
+        unsubscribeConfig = cell.chart.renderer.onConfigChanged(() => {
+          // 写进根文档的配置同样不能带上主题快照,否则下次打开又会盖掉宿主主题。
+          report(stripThemeEchoes(cell!.chart.renderer.getConfig()));
+        });
       }
       if (options.onReplayChange !== undefined) {
         const report = options.onReplayChange;
@@ -894,7 +943,13 @@ export function createVelaController(
     },
 
     getWorkspaceState() {
-      return workspace?.getState();
+      const state = workspace?.getState();
+      /*
+       * 这个返回值有两条落盘路径:`storage.set`(被上面的包装层处理)与页面自己
+       * 直接写文档(升级旧单图文档、切 tab 前的 flush)。两条都必须拿到摘过快照的
+       * 状态,否则后一条会把旧主题的完整配置重新写回文件。
+       */
+      return state === undefined ? undefined : stripWorkspaceThemeEchoes(state);
     },
 
     workspaceInfo() {
@@ -922,7 +977,11 @@ export function createVelaController(
     },
 
     applyWorkspaceState(state) {
-      workspace?.applyState(state as Parameters<NonNullable<typeof workspace>['applyState']>[0]);
+      // 用方可能把自己刚 `getWorkspaceState()` 的结果传回来;入口同样要能接旧主题的
+      // 完整配置。
+      workspace?.applyState(
+        stripWorkspaceThemeEchoes(state) as Parameters<NonNullable<typeof workspace>['applyState']>[0],
+      );
     },
 
     setSync(kind, enabled) {
