@@ -308,7 +308,17 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
       const body = await request(account, 'GET', path, { symbol });
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const symbols = Array.isArray(record['symbols']) ? record['symbols'] : [];
-      const first = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+      /*
+       * 必须按 symbol 挑那一行:永续的 `exchangeInfo` **不认** `?symbol=`,无论请求
+       * 哪个标的都回整张表,而表是按字母/上架顺序排的,第一行永远是 BTCUSDT。
+       * 拿第一行当答案会让 DOGE 的步长(1)变成 BTC 的 0.001、价格被 0.1 的 tick
+       * 取整成 0,并且最小名义按 50 判 —— 除了 BTC 什么都下不出去,报错还是
+       * 误导性的 `binance-order-too-small`。现货会回单行,所以匹配不到时回退第一行。
+       */
+      const wanted = symbol.toUpperCase();
+      const matched = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null
+        && String(row['symbol'] ?? '').toUpperCase() === wanted);
+      const first = matched ?? symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
       const rows = first !== undefined && Array.isArray(first['filters']) ? first['filters'] : [];
       for (const row of rows) {
         if (typeof row !== 'object' || row === null) continue;
