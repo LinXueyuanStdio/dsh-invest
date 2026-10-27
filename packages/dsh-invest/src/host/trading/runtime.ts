@@ -35,6 +35,7 @@ import {
   type TradingAccount,
   type TradingRun,
   type AccountSummary,
+  type EquityPoint,
   type HoldingView,
   type TriggerSpec,
   type TriggerState,
@@ -233,7 +234,19 @@ export interface TradingRuntime {
   strategyNav(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
   /** 整表替换归因；校验账户/策略存在与份额之和。 */
   replaceAllocations(items: readonly Allocation[], baseRevision: number): Promise<{ readonly items: readonly Allocation[]; readonly revision: number }>;
-  accountSummary(accountId: string): Promise<AccountSummary>;
+  /**
+   * Run 的账户权益曲线。
+   *
+   * 读之前先按需采样一次(同一个 Run 在 `minIntervalMs` 内不重复写),所以打开
+   * 页面就能看到「启动时 → 现在」两段,而不是等下一个下单动作。回测不描述账户
+   * 现状:它的点来源于引擎成交重放,和账户权益不是同一个东西,这里返回空。
+   */
+  runEquity(runId: string, options?: { readonly sample?: boolean; readonly minIntervalMs?: number }): Promise<{ readonly runId: string; readonly points: readonly EquityPoint[] }>;
+  /**
+   * 账户聚合。带 `runId` 时 PnL 以那条 Run 的初始资金为基线;不带时只按账户
+   * 自己配置的起始现金算,读不到就报 `startingEquity` 缺失而不是编一个 10_000。
+   */
+  accountSummary(accountId: string, runId?: string): Promise<AccountSummary>;
   /** 读一个标的的资金费率；没有指定账户时用第一个声明了该能力的账户。 */
   funding(instrumentId: string, accountId?: string): Promise<FundingView>;
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrder>;
@@ -292,6 +305,11 @@ function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<
     stoppedAt: run.stoppedAt,
     lastSeq,
   };
+}
+
+/** 有限数才算有值;`0` 是真实值,不能当缺失。 */
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 /** 初始 result。 */
@@ -619,6 +637,52 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     await saveProtective();
   }
 
+  /** 读 result.json 里已经定下来的初始资金;旧/坏文件返回 undefined。 */
+  async function recordedStartingEquity(run: TradingRun): Promise<number | undefined> {
+    try {
+      const snapshot = await journalOf(run).readSnapshot('result.json');
+      const metrics = typeof snapshot === 'object' && snapshot !== null && !Array.isArray(snapshot)
+        ? (snapshot as Record<string, unknown>)['metrics']
+        : undefined;
+      const value = typeof metrics === 'object' && metrics !== null && !Array.isArray(metrics)
+        ? (metrics as Record<string, unknown>)['startingEquity']
+        : undefined;
+      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * 这条 Run 的初始资金。
+   *
+   * - paper:账户上配置的起始现金(没有就沿用 10_000 的纸面默认值);
+   * - testnet/live:**启动时账户里真实有的权益**;读不到才退回账户配置的 balance;
+   * - backtest:用户在启动器里填的 `initialCash`。
+   *
+   * 这里刻意不读 `account.balance ?? 10_000` 一把梭:live 账户没有纸面余额,
+   * 那样算出来的 PnL 会以凭空出现的 10_000 为基线。
+   */
+  async function startingEquityFor(run: TradingRun, account: TradingAccount): Promise<number> {
+    if (run.execution.kind === 'backtest') return run.execution.initialCash;
+    if (run.execution.kind === 'paper') {
+      return account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
+        ? account.balance
+        : 10_000;
+    }
+    try {
+      const snapshot = await snapshotOf(account);
+      const positionsValue = snapshot.positions.reduce((sum, position) => sum + position.notional, 0);
+      const equity = snapshot.equity ?? snapshot.cash + positionsValue;
+      if (Number.isFinite(equity) && equity >= 0) return equity;
+    } catch {
+      // 真实权益读不到时退回账户配置值;两者都没有就明说 0,不编 10_000。
+    }
+    return account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
+      ? account.balance
+      : 0;
+  }
+
   async function refreshResult(run: TradingRun, account: TradingAccount): Promise<void> {
     const journal = journalOf(run);
     const transactions = await journal.read('transactions');
@@ -632,9 +696,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const accountSnapshot = await snapshotOf(account);
     const cost = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
     const cash = accountSnapshot.cash;
-    const equity = cash + cost;
+    // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
+    const equity = accountSnapshot.equity ?? cash + cost;
     const stats = await accountStats(account);
-    const startingEquity = account.balance ?? 10_000;
+    /*
+     * 初始资金在创建/启动时已经定下来。这里重读它而不是每次重算 —— 账户在 Run
+     * 期间可能入金/出金,重算会让同一个 PnL 的基线随时间漂移。
+     */
+    const startingEquity = await recordedStartingEquity(run) ?? await startingEquityFor(run, account);
     const pnl = equity - startingEquity;
     await journal.replaceSnapshot('result.json', {
       schemaVersion: 1, runId: run.id, asOf: now(), lastTransactionSeq: transactions.lastSeq,
@@ -649,6 +718,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         exposurePct: equity === 0 ? 0 : (cost / equity) * 100,
       },
     });
+    /*
+     * positions.jsonl 是权益历史(设计 D-40):result.json 只是当前快照。点放在
+     * 这里追加,成交、启动、页面采样都走同一条写路径,曲线与 KPI 不可能各说各话。
+     */
+    await journal.append('positions', { type: 'equity', equity, cash, positionsValue: cost });
   }
 
   interface FillRow {
@@ -1072,7 +1146,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       // journal 先写：result 与 checkpoint 一旦可见，里面的绩效和成交数就必须已经对得上。
       if (seed.recordTransactions !== undefined) await seed.recordTransactions(run);
       const lastTransactionSeq = await journal.lastSeq('transactions');
-      const startingEquity = execution.kind === 'backtest' ? execution.initialCash : (account?.balance ?? 10_000);
+      /*
+       * 创建时就先把「这次 Run 的初始资金」定下来:live/testnet 读账户真实权益,
+       * paper 用配置的起始现金,回测用启动器里填的 initialCash。启动时还会再确认
+       * 一次(见 startRun)—— 创建与真正开始之间账户余额可能已经变了。
+       */
+      const startingEquity = execution.kind === 'backtest'
+        ? execution.initialCash
+        : account === undefined ? 0 : await startingEquityFor(run, account);
       await journal.replaceSnapshot('result.json', seed.resultOf === undefined ? emptyResult(run, startingEquity) : seed.resultOf(run, startingEquity, lastTransactionSeq));
       await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
       await journal.append('audit', { type: 'run.created', runId: run.id, book: account?.id ?? `sim:${run.id}` });
@@ -1350,6 +1431,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       runs.set(next.id, next);
       await save(next);
       const journal = journalOf(next);
+      /*
+       * 首次启动时重新确认初始资金:创建 Run 与真正开始之间账户可能已入金/出金。
+       * resume 不动它 —— 中途改基线会让同一段 PnL 前后不可比。
+       */
+      if (run.status === 'created') {
+        await journal.replaceSnapshot('result.json', emptyResult(next, await startingEquityFor(next, account)));
+      }
       const transactions = await journal.read('transactions');
       const orders = reduceOrderState(transactions.records);
       gates.set(next.id, createOrderGate({ rule, executor: boundExecutor, journal, now, orders }));
@@ -2180,7 +2268,54 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return executor.funding(account, instrumentId, await credentialsOf(account));
     },
 
-    async accountSummary(accountId) {
+    async runEquity(runId, options = {}) {
+      const run = runOrThrow(runId);
+      // 回测没有账户,也没有「账户市值」这回事;空序列比拿模拟账本冒充账户更诚实。
+      if (run.execution.kind === 'backtest') return { runId, points: [] };
+      const accountId = run.execution.accountId;
+      const snapshot = await accounts.read();
+      const account = snapshot.items.find((item) => item.id === accountId);
+      if (account === undefined) throw new Error('account-not-found');
+      const journal = journalOf(run);
+      const readPoints = async (): Promise<EquityPoint[]> => {
+        const records = (await journal.read('positions')).records;
+        const points: EquityPoint[] = [];
+        for (const record of records) {
+          if (record['type'] !== 'equity') continue;
+          const at = numberOrUndefined(record['at']);
+          const equity = numberOrUndefined(record['equity']);
+          const cash = numberOrUndefined(record['cash']);
+          const positionsValue = numberOrUndefined(record['positionsValue']);
+          if (at === undefined || equity === undefined || cash === undefined || positionsValue === undefined) continue;
+          points.push({ at, equity, cash, positionsValue });
+        }
+        return points.sort((left, right) => left.at - right.at);
+      };
+      let points = await readPoints();
+      /*
+       * 页面每 5 秒读一次;默认 2 秒内不重复采样,避免一次打开写两三条重复点。
+       * 采样失败不回滚已有曲线:读不到「现在」时,过去那段仍然是事实。
+       */
+      const minInterval = options.minIntervalMs ?? 2_000;
+      const lastAt = points.at(-1)?.at ?? 0;
+      if (options.sample !== false && (lastAt === 0 || now() - lastAt >= minInterval)) {
+        try {
+          await refreshResult(run, account);
+          points = await readPoints();
+        } catch (error) {
+          warn(`采样 ${run.id} 的账户权益失败:${String(error)}`);
+        }
+      }
+      const startAt = run.startedAt ?? run.createdAt;
+      if (points.length === 0 || points[0]!.at > startAt) {
+        const startingEquity = await recordedStartingEquity(run) ?? await startingEquityFor(run, account);
+        points.unshift({ at: startAt, equity: startingEquity, cash: startingEquity, positionsValue: 0 });
+      }
+      // 曲线只画最近的窗口;更早的点仍在文件里,由 agent 直接读 journal。
+      return { runId, points: points.slice(-5_000) };
+    },
+
+    async accountSummary(accountId, runId) {
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
@@ -2202,7 +2337,30 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         realizedPnl: 0,
       });
       const stats = await accountStats(account);
-      return { cash: view.cash ?? 0, positionsValue, equity: view.equity ?? equity, pnl: equity - (account.balance ?? 10_000), dayPnl: stats.pnl };
+      /*
+       * 带 runId 时用那条 Run 冻结的初始资金做 PnL 基线;不带时只有账户自己配置的
+       * 起始现金可作基线。两者都没有就不编 10_000 —— live 账户的真实权益就是它的
+       * 当前权益,PnL 只能报 0,`startingEquity` 留空让界面画 `—`。
+       */
+      const run = runId === undefined ? undefined : runs.get(runId);
+      let startingEquity = run === undefined || accountIdOf(run) !== account.id
+        ? undefined
+        : await recordedStartingEquity(run);
+      if (startingEquity === undefined) {
+        startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
+          ? account.balance
+          : account.mode === 'paper' ? 10_000 : undefined;
+      }
+      const renderedEquity = view.equity ?? equity;
+      const baseline = startingEquity ?? renderedEquity;
+      return {
+        cash: view.cash ?? 0,
+        positionsValue,
+        equity: renderedEquity,
+        pnl: renderedEquity - baseline,
+        dayPnl: stats.pnl,
+        ...(startingEquity === undefined ? {} : { startingEquity }),
+      };
     },
 
     async accountPositions(accountId) {

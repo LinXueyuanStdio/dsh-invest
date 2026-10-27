@@ -13,10 +13,10 @@
  * @module dsh-invest/client/components/strategy-list
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   ArrowUpDown, CalendarDays, ChevronDown, ChevronRight, Columns3, Download,
-  Ellipsis, FolderCog, Play, RefreshCw, Search, SlidersHorizontal, Timer,
+  Ellipsis, FolderCog, Play, RefreshCw, Search, SlidersHorizontal,
 } from 'lucide-react';
 import type { RunStatus, RunSummary } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
@@ -114,7 +114,6 @@ export function StrategyList({
   const [sortByActivity, setSortByActivity] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | RunStatus>('all');
   const [range, setRange] = useState<(typeof RANGES)[number]['id']>('all');
-  const [auto, setAuto] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<ColumnId>>(new Set());
@@ -134,16 +133,6 @@ export function StrategyList({
   }, []);
   useDismiss(columnsOpen, columnsPanel, columnsButton, closeColumns);
   useDismiss(moreOpen, morePanel, moreButton, closeMore);
-
-  /*
-   * 自动刷新只是一个**已经验明的开关**:它每隔一段时间请求页面重读一次,不自己
-   * 造数据。没有 onRefresh 时按钮不画 —— 画一个点了没反应的开关比不画更糟。
-   */
-  useEffect(() => {
-    if (!auto || onRefresh === undefined) return undefined;
-    const timer = setInterval(() => { onRefresh(); }, 15_000);
-    return () => { clearInterval(timer); };
-  }, [auto, onRefresh]);
 
   const visible = useMemo(() => {
     const since = range === 'all' ? 0 : Date.now() - (RANGES.find((item) => item.id === range)?.days ?? 0) * 24 * 60 * 60 * 1000;
@@ -259,17 +248,6 @@ export function StrategyList({
           </div>
           {onRefresh === undefined ? null : (
             <>
-              <button
-                type="button"
-                className="dsh-invest-strategy-tool is-labeled"
-                data-testid="trading-auto"
-                aria-label={t('trading.strategies.auto')}
-                aria-pressed={auto}
-                title={t('trading.strategies.auto')}
-                onClick={() => { setAuto((current) => !current); }}
-              >
-                <Timer size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.auto')}</span>
-              </button>
               <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="trading-refresh" aria-label={t('trading.refresh')} title={t('trading.refresh')} onClick={onRefresh}><RefreshCw size={12} aria-hidden="true" /></button>
             </>
           )}

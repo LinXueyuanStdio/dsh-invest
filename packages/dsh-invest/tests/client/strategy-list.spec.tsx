@@ -315,28 +315,6 @@ describe('StrategyList', () => {
     view.unmount();
   });
 
-  test('auto refresh is an honest switch: it only fires while it is on', async () => {
-    vi.useFakeTimers();
-    const onRefresh = vi.fn();
-    try {
-      const view = mount(<StrategyList {...props({ onRefresh })} />);
-      const auto = view.query('[data-testid="trading-auto"]') as HTMLButtonElement;
-      expect(auto.getAttribute('aria-pressed')).toBe('false');
-      vi.advanceTimersByTime(15_000);
-      expect(onRefresh).not.toHaveBeenCalled();
-      await flush(() => { auto.click(); });
-      expect(auto.getAttribute('aria-pressed')).toBe('true');
-      vi.advanceTimersByTime(15_000);
-      expect(onRefresh).toHaveBeenCalledTimes(1);
-      await flush(() => { auto.click(); });
-      vi.advanceTimersByTime(15_000);
-      expect(onRefresh).toHaveBeenCalledTimes(1);
-      view.unmount();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   test('export downloads the visible rows as CSV', async () => {
     const anchors: HTMLAnchorElement[] = [];
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function capture(this: HTMLAnchorElement) { anchors.push(this); });

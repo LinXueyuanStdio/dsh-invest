@@ -157,6 +157,21 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
 
   useEffect(() => { void load(); }, [load]);
 
+  /*
+   * 投资策略页每 10 秒自己重读一次。状态与审批计数是外部世界的事实(agent 可能在
+   * 另一个会话里启动/停止 Run),没有轮询时列表会一直停在打开那一刻。
+   *
+   * 只在这一页做:Run 页自己还有 5 秒一轮的账户事实刷新,两边叠在一起也只是
+   * 一次读状态 + 一次读账户快照。页面在后台时跳过,不为一个看不见的 tab 拉请求。
+   */
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void load();
+    }, 10_000);
+    return () => { window.clearInterval(timer); };
+  }, [load]);
+
   /** 把一份设置投影成向导第 3 步的数据源列表与名字。 */
   const applySettings = useCallback((value: InvestSettings): void => {
     const providers = [...value.builtins, ...value.custom, ...value.direct].filter((provider) => provider.enabled);

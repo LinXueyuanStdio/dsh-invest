@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
-import { accountIdOfRun, riskLimitsOf, type AccountSummary, type HoldingView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
+import { accountIdOfRun, riskLimitsOf, type AccountSummary, type EquityPoint, type HoldingView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
 import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
@@ -19,6 +19,7 @@ import { formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone } fr
 import { ManualOrderDrawer } from './manual-order-drawer.tsx';
 import { ManualOrderRiskDialog } from './manual-order-risk.tsx';
 import { RunContext } from './run-context.tsx';
+import { RunEquityChart } from './run-equity-chart.tsx';
 
 /** 页面入参。 */
 export interface RunWorkspaceProps {
@@ -578,6 +579,15 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [positions, setPositions] = useState<readonly HoldingView[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   /*
+   * 账户市值曲线由 host 采样(positions.jsonl)。这里只持有最近一帧;旧 host 没有
+   * 这条路由时画「没有这个能力」,不拿成交重算一条看起来像权益的线。
+   */
+  const [equityPoints, setEquityPoints] = useState<readonly EquityPoint[]>([]);
+  const [equityError, setEquityError] = useState<string | undefined>(undefined);
+  const [equityUnsupported, setEquityUnsupported] = useState(false);
+  const [equityLoading, setEquityLoading] = useState(false);
+  const [equityAttempt, setEquityAttempt] = useState(0);
+  /*
    * 账户事实(权益/持仓)的读取失败单独记:表与 KPI 是同一对请求的产物,失败时
    * 该画「读不到 + 重试」,而不是把空数组画成「这个账户没有持仓」。
    */
@@ -689,7 +699,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     setFactsError(undefined);
     void Promise.all([
       client.accountPositions(execution.accountId),
-      client.accountSummary(execution.accountId),
+      // 带 runId:live 的 PnL 基线是这条 Run 启动时账户里真实的权益,不是 10_000。
+      client.accountSummary(execution.accountId, run.id),
     ]).then(([nextPositions, nextSummary]) => {
       if (!cancelled) { setPositions(nextPositions); setSummary(nextSummary); }
     }).catch((caught: unknown) => {
@@ -708,6 +719,41 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
      * 显示成交前的权益与持仓。`factsAttempt` 只服务上面那条「重试」。
      */
   }, [client, run?.execution, runId, factsNonce, factsAttempt, refreshNonce, t]);
+
+  /*
+   * 账户市值曲线:与事实同一轮轮询(事实计数变化即重读)。host 的 GET 会按需追加
+   * 一个采样点,所以打开页面后的第一帧就有「启动时 → 现在」两段。
+   */
+  useEffect(() => {
+    if (client === undefined || run === undefined) return undefined;
+    if (run.execution.kind === 'backtest') {
+      // 回测没有账户;引擎账本不是账户权益,不画。
+      setEquityPoints([]);
+      setEquityUnsupported(false);
+      setEquityError(undefined);
+      setEquityLoading(false);
+      return undefined;
+    }
+    const read = client.readRunEquity;
+    if (read === undefined) {
+      setEquityUnsupported(true);
+      setEquityLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setEquityLoading(true);
+    void read.call(client, runId).then((next) => {
+      if (cancelled) return;
+      setEquityPoints(next.points);
+      setEquityError(undefined);
+      setEquityUnsupported(false);
+    }).catch((caught: unknown) => {
+      if (!cancelled) setEquityError(messageOf(caught, t));
+    }).finally(() => {
+      if (!cancelled) setEquityLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [client, run?.execution.kind, runId, factsNonce, refreshNonce, equityAttempt, t]);
 
   useEffect(() => {
     if (client === undefined) return undefined;
@@ -1123,6 +1169,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 </section>
               ) : (
                 <section className="dsh-invest-run-kpis" aria-label={t('trading.run.accountSummary')}>
+                  <div><span>{t('trading.metric.startingEquity')}</span><strong>{formatMoney(summary?.startingEquity)}</strong></div>
                   <div><span>{t('trading.metric.equity')}</span><strong>{formatMoney(summary?.equity)}</strong></div>
                   <div><span>{t('trading.account.cash')}</span><strong>{formatMoney(summary?.cash)}</strong></div>
                   <div>
@@ -1139,6 +1186,21 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               )}
 
               {/*
+                * 账户市值曲线:live/testnet/paper 才有账户。回测的账本是引擎模拟的,
+                * 不是账户权益,所以整张卡在回测 Run 上不出现。
+                */}
+              {isBacktest ? null : (
+                <RunEquityChart
+                  t={t}
+                  points={equityPoints}
+                  loading={equityLoading}
+                  unsupported={equityUnsupported}
+                  {...(equityError === undefined ? {} : { error: equityError })}
+                  onRetry={() => { setEquityAttempt((value) => value + 1); }}
+                />
+              )}
+
+              {/*
                 * 持仓属于**账户**现状,不属于回测。回测页画一张「Positions 0」的卡
                 * 会让人以为回测动过那个账户 —— 整张卡在回测 Run 上不出现。
                 */}
@@ -1147,7 +1209,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 <div className="dsh-invest-card-head dsh-invest-run-card-head">
                   <h3>{t('trading.positions')}</h3>
                   {/* 读失败时计数也是「不知道」,不能画成 0 条持仓。 */}
-                  <span className="dsh-invest-run-card-count">{factsError === undefined ? positions.length : MISSING}</span>
+                  <span className="dsh-invest-run-card-count" data-testid="positions-count">{factsError === undefined ? positions.length : MISSING}</span>
                   {positions.length === 0 ? null : (
                     <div className="dsh-invest-run-card-actions">
                       {/*

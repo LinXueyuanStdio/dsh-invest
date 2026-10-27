@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, ExecutionMode, FundingView, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, FundingView, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
 import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
@@ -294,7 +294,8 @@ export interface TradingApi {
   removeAccount(accountId: string): Promise<unknown>;
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
   accountPositions(accountId: string): Promise<readonly HoldingView[]>;
-  accountSummary(accountId: string): Promise<AccountSummary>;
+  /** 账户聚合;`runId` 让 PnL 以那条 Run 的初始资金为基线。 */
+  accountSummary(accountId: string, runId?: string): Promise<AccountSummary>;
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrderView>;
   listProtectiveOrders(runId?: string): Promise<readonly ProtectiveOrderView[]>;
   cancelProtectiveOrder(id: string): Promise<boolean>;
@@ -321,6 +322,8 @@ export interface TradingApi {
   writeAllocations?(allocations: readonly Allocation[], baseRevision: number): Promise<{ readonly allocations: readonly Allocation[]; readonly revision: number }>;
   /** 策略切片的 NAV/PnL 序列；旧 host 没有这条路由。 */
   readStrategyNav?(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
+  /** Run 的账户权益曲线(读时按需采样);旧 host 没有这条路由。 */
+  readRunEquity?(runId: string): Promise<{ readonly runId: string; readonly points: readonly EquityPoint[] }>;
   startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
   stopRun(runId: string): Promise<TradingRun>;
@@ -767,11 +770,26 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return body['cancelled'] === true;
     },
 
-    async accountSummary(accountId) {
-      const body = await request(`/accounts/${encodeURIComponent(accountId)}/summary`);
+    async accountSummary(accountId, runId) {
+      const query = runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`;
+      const body = await request(`/accounts/${encodeURIComponent(accountId)}/summary${query}`);
       const summary = recordOf(body['summary']);
       if (summary === null) throw new Error('账户汇总响应缺 summary。');
       return summary as unknown as AccountSummary;
+    },
+
+    async readRunEquity(runId) {
+      const body = await request(`/runs/${encodeURIComponent(runId)}/equity`);
+      if (typeof body['runId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('Run 权益曲线响应形状不符。');
+      const points = body['points'].filter((entry): entry is EquityPoint => {
+        const point = recordOf(entry);
+        return point !== null
+          && typeof point['at'] === 'number'
+          && typeof point['equity'] === 'number'
+          && typeof point['cash'] === 'number'
+          && typeof point['positionsValue'] === 'number';
+      });
+      return { runId: body['runId'], points };
     },
 
     async accountPositions(accountId) {

@@ -648,7 +648,7 @@ describe('RunWorkspace', () => {
     expect(positions).toHaveBeenCalledTimes(2);
     expect(summary).toHaveBeenCalledTimes(2);
     expect(view.text()).toContain('ETH/USDT');
-    expect(view.queryAll('.dsh-invest-run-kpis > div')[1]!.textContent).toContain('$900.00');
+    expect(view.queryAll('.dsh-invest-run-kpis > div')[2]!.textContent).toContain('$900.00');
     expect(drawerField('[data-testid="order-available"]').textContent).toContain('$900.00');
     // 只有 facts 变化才重读:多等几帧,次数不能自己往上涨(N+1 循环)。
     await flush(() => {});
@@ -758,14 +758,15 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('trading.account.factsError:account down');
     expect(view.text()).not.toContain('trading.positions.empty');
     expect(view.queryAll('.dsh-invest-run-kpis > div')[0]!.textContent).toContain('—');
-    expect(view.queryAll('.dsh-invest-run-kpis > div')[0]!.textContent).not.toContain('$0.00');
+    expect(view.queryAll('.dsh-invest-run-kpis > div')[1]!.textContent).toContain('—');
+    expect(view.queryAll('.dsh-invest-run-kpis > div')[1]!.textContent).not.toContain('$0.00');
     // 持仓计数同样是「不知道」,不是 0 条。
-    expect(view.query('.dsh-invest-run-card-count')?.textContent).toBe('—');
+    expect(view.query('[data-testid="positions-count"]')?.textContent).toBe('—');
     expect(view.query('[data-testid="run-facts-retry"]')).not.toBeNull();
     // 重试跟着失败点走:再读一次,成功就换成真实持仓。
     await flush(() => { (view.query('[data-testid="run-facts-retry"]') as HTMLButtonElement).click(); });
     expect(positions).toHaveBeenCalledTimes(2);
-    expect(view.query('.dsh-invest-run-card-count')?.textContent).toBe('1');
+    expect(view.query('[data-testid="positions-count"]')?.textContent).toBe('1');
     expect(view.text()).toContain('BTC/USDT');
     expect(view.text()).not.toContain('trading.account.factsError');
     expect(view.query('[data-testid="run-facts-error"]')).toBeNull();
@@ -817,9 +818,9 @@ describe('RunWorkspace', () => {
     missing.unmount();
   });
 
-  test('renders the run identity bar and the six KPIs', async () => {
+  test('renders the run identity bar and the seven KPIs', async () => {
     const view = mount(<RunWorkspace t={t} api={api({
-      async accountSummary() { return { cash: 1000, positionsValue: 110, equity: 1110, pnl: 110, dayPnl: 86.12 }; },
+      async accountSummary() { return { startingEquity: 1000, cash: 1000, positionsValue: 110, equity: 1110, pnl: 110, dayPnl: 86.12 }; },
       async readRunReport() { return { metrics: { returnPct: 2.48, exposurePct: 14.2, fees: 1.84, trades: 1 } }; },
     })} runId="r1" />);
     await flush(() => {});
@@ -834,18 +835,20 @@ describe('RunWorkspace', () => {
     // 实盘 Run 的引擎就是账户执行器:画人话名字,不画注册表 id。
     expect(context.textContent).toContain('trading.run.meta.engine:trading.provider.name.paper');
     const cells = view.queryAll('.dsh-invest-run-kpis > div');
-    expect(cells).toHaveLength(6);
-    expect(cells[0]!.textContent).toContain('trading.metric.equity');
-    expect(cells[0]!.textContent).toContain('$1,110.00');
-    expect(cells[1]!.textContent).toContain('trading.account.cash');
-    expect(cells[1]!.textContent).toContain('$1,000.00');
-    expect(cells[2]!.textContent).toContain('+$110.00');
-    expect(cells[2]!.textContent).toContain('+2.48%');
-    expect(cells[2]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up');
-    expect(cells[3]!.textContent).toContain('+$86.12');
+    expect(cells).toHaveLength(7);
+    expect(cells[0]!.textContent).toContain('trading.metric.startingEquity');
+    expect(cells[0]!.textContent).toContain('$1,000.00');
+    expect(cells[1]!.textContent).toContain('trading.metric.equity');
+    expect(cells[1]!.textContent).toContain('$1,110.00');
+    expect(cells[2]!.textContent).toContain('trading.account.cash');
+    expect(cells[2]!.textContent).toContain('$1,000.00');
+    expect(cells[3]!.textContent).toContain('+$110.00');
+    expect(cells[3]!.textContent).toContain('+2.48%');
     expect(cells[3]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up');
-    expect(cells[4]!.textContent).toContain('14.2%');
-    expect(cells[5]!.textContent).toContain('$1.84');
+    expect(cells[4]!.textContent).toContain('+$86.12');
+    expect(cells[4]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up');
+    expect(cells[5]!.textContent).toContain('14.2%');
+    expect(cells[6]!.textContent).toContain('$1.84');
     view.unmount();
   });
 
@@ -1023,9 +1026,19 @@ describe('RunWorkspace', () => {
       async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },
     })} runId="r1" />);
     await flush(() => {});
-    const pnl = view.queryAll('.dsh-invest-run-kpis > div')[2]!;
+    const pnl = view.queryAll('.dsh-invest-run-kpis > div')[3]!;
     expect(pnl.textContent).toContain('$0.00');
     expect(pnl.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('flat');
+    view.unmount();
+  });
+
+  test('reads the run equity series and explains when there are not two points yet', async () => {
+    const readRunEquity = vi.fn(async () => ({ runId: 'r1', points: [{ at: 1, equity: 1000, cash: 1000, positionsValue: 0 }] }));
+    const view = mount(<RunWorkspace t={t} api={api({ readRunEquity })} runId="r1" />);
+    await flush(() => {});
+    expect(readRunEquity).toHaveBeenCalledWith('r1');
+    expect(view.query('[data-testid="run-equity"]')).not.toBeNull();
+    expect(view.text()).toContain('trading.run.equity.empty');
     view.unmount();
   });
 
@@ -1088,10 +1101,11 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('trading.run.startedAt:—');
     const cells = view.queryAll('.dsh-invest-run-kpis > div');
     // 没有手续费这条数据时是 —,不能画成 $0.00。
+    expect(cells[6]!.textContent).toContain('—');
+    expect(cells[6]!.textContent).not.toContain('$0.00');
+    // Exposure 也没有数据:不能画成 0%。
     expect(cells[5]!.textContent).toContain('—');
-    expect(cells[5]!.textContent).not.toContain('$0.00');
-    expect(cells[4]!.textContent).toContain('—');
-    expect(cells[2]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('flat');
+    expect(cells[3]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('flat');
     view.unmount();
   });
 

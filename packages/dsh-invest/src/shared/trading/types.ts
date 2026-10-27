@@ -445,6 +445,31 @@ export interface AccountSummary {
   readonly pnl: number;
   /** 当日盈亏，按 UTC 日切。 */
   readonly dayPnl: number;
+  /**
+   * 这次 Run 的初始资金(权益口径)。
+   *
+   * live/testnet 用 Run 启动时账户里**真实**的权益,paper 用账户上配置的起始现金,
+   * 回测用 `execution.initialCash`。缺失(旧 host / 读不到)时界面画 `—`,
+   * 不拿 10_000 之类的常量冒充。
+   */
+  readonly startingEquity?: number;
+}
+
+/**
+ * Run 的账户权益曲线上的一个采样点。
+ *
+ * 权益是**账户**的事实,不是成交派生:场外转入/转出、资金费率、手续费都会让它
+ * 与「成交重放」对不上。所以点由 host 在读到账户快照时追加,不由客户端用成交算。
+ */
+export interface EquityPoint {
+  /** 采样时刻(epoch 毫秒)。 */
+  readonly at: number;
+  /** 账户权益:现货是现金 + 持仓市值,衍生品用执行器给出的权益。 */
+  readonly equity: number;
+  /** 当时的现金。 */
+  readonly cash: number;
+  /** 当时的持仓市值。 */
+  readonly positionsValue: number;
 }
 
 /**

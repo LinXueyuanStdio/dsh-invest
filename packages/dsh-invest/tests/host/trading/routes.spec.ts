@@ -377,6 +377,18 @@ describe('trading routes', () => {
     const summary = await call('/trading/accounts/a1/summary');
     expect(summary).toMatchObject({ status: 200, body: { summary: { cash: 400, equity: 1000, pnl: 0, dayPnl: 0 } } });
     await expect(call('/trading/accounts/a1/summary', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    // 带 runId 的汇总把初始资金一起带回来;paper 账户用配置的 1000 做基线。
+    await expect(call(`/trading/accounts/a1/summary?runId=${runId}`)).resolves.toMatchObject({
+      status: 200, body: { summary: { startingEquity: 1000, equity: 1000, pnl: 0 } },
+    });
+    // Run 权益曲线:GET 会追加一个采样点;`sample=0` 是纯读。
+    const equity = await call(`/trading/runs/${runId}/equity`);
+    expect(equity.status).toBe(200);
+    expect(equity.body.runId).toBe(runId);
+    expect(equity.body.points.length).toBeGreaterThanOrEqual(1);
+    expect(equity.body.points.at(-1)).toMatchObject({ equity: 1000, cash: 400, positionsValue: 600 });
+    await expect(call(`/trading/runs/${runId}/equity?sample=0`)).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/runs/${runId}/equity`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
     const positions = await call('/trading/accounts/a1/positions');
     expect(positions).toMatchObject({ status: 200, body: { positions: [{ instrumentId: 'BTC/USDT', qty: 0.01 }] } });
     await expect(call('/trading/accounts/a1/positions', { method: 'POST' })).resolves.toMatchObject({ status: 405 });

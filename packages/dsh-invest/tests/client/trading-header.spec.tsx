@@ -75,10 +75,19 @@ describe('TradingHeader', () => {
     view.unmount();
   });
 
-  test('menus get the overflow-safe list class', async () => {
+  test('menus portal out of the breadcrumb and keep the overflow-safe list class', async () => {
     const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={run} onNavigate={vi.fn()} onAction={vi.fn()} />);
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
-    expect(view.query('[role="menu"]')?.className).toBe('dsh-invest-workspace-menu-card');
+    const strategyMenu = view.query('[role="menu"]')!;
+    expect(strategyMenu.className).toBe('dsh-invest-workspace-menu-card');
+    // 面包屑在滚动容器里,弹层必须 portal 出去;否则会被 overflow 裁掉。
+    expect(strategyMenu.getAttribute('data-portal')).toBe('true');
+    // 策略段从按钮左缘展开;Run 段贴按钮右缘,免得在窄栏里顶出视口。
+    expect(strategyMenu.getAttribute('data-align')).toBeNull();
+    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    expect(view.query('[role="menu"]')?.getAttribute('data-align')).toBe('end');
+    // 当前项有 data-current,宿主在右侧画勾(我们不再自己塞第二个 Check)。
+    expect(view.query('.dsh-invest-workspace-option[data-current="true"]')).not.toBeNull();
     view.unmount();
   });
 
