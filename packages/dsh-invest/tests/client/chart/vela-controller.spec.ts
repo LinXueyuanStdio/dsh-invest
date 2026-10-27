@@ -44,7 +44,12 @@ vi.mock('@luxalgo/vela/workspace', () => {
   }
   return { VelaWorkspace: Workspace, registerLayout: vi.fn() };
 });
-vi.mock('@luxalgo/vela', () => ({ sharedBarStore: new Map() }));
+vi.mock('@luxalgo/vela', () => ({
+  sharedBarStore: new Map(),
+  // 控制器会在存储边界比较主题调色板;这里只需要两个形状正确的对象。
+  DARK_THEME: { background: '#151619', textColor: '#b2b5be', gridColor: '#20222c', borderColor: '#2a2b30' },
+  LIGHT_THEME: { background: '#ffffff', textColor: '#1e293b', gridColor: '#cccccc', borderColor: '#d4dae3' },
+}));
 vi.mock('@luxalgo/vela/providers/binance', () => ({ BinanceProvider: class {} }));
 vi.mock('@luxalgo/vela/providers/coinbase', () => ({ CoinbaseProvider: class {} }));
 vi.mock('@luxalgo/vela/providers/hyperliquid', () => ({ HyperliquidProvider: class {} }));

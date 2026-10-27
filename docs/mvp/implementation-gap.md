@@ -136,7 +136,7 @@
 | 能力 | 现状与证据 |
 |---|---|
 | Vela 画布 | `src/client/chart/vela-controller.ts`；Vela 在 effect 里动态 import，不阻塞插件激活 |
-| 主题跟随 | 读 `document.body[data-ds-dark-theme]` 并观察变化（`readDocumentTheme` + `startThemeObserver`） |
+| 主题跟随 | 读 `document.body[data-ds-dark-theme]` 并观察变化（`readDocumentTheme` + `startThemeObserver`）；持久化的外观配置在 chart.json 读写边界摘掉主题快照（`config-theme.ts`），旧主题不会把图钉在亮色 |
 | 先框架后数据 | `ChartPage` 同步画状态行/画布容器；文档到了才造控制器（`src/client/components/chart-page.tsx`） |
 | 文档读失败 | 用默认文档 + 降级标记；不把整页压成空白 |
 | 数据源不可用 | 0 根 bar → `unavailable` + 重试；重试真的重载 |

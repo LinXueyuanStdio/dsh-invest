@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **图表外观配置不再把宿主主题钉死**:`renderer.getConfig()` 会把主题颜色解析成具体
+  值,亮色时期写下的完整配置在深色宿主里恢复时,会把背景/文字/网格/边框/分隔线
+  全部盖回亮色 —— 而设置面板的 Theme 行仍显示 dark(它读的是宿主表面色)。现在
+  `chart.json` 的读写边界(workspace 状态、根文档 `config`、`getWorkspaceState()`)
+  会摘掉「逐字等于内置调色板」的主题快照(`src/client/chart/config-theme.ts`),让
+  这些字段回到 Vela 的「继承主题」;非调色板值的用户定制原样保留。
+
 ### Changed
 
 - **指标引擎注册面改名**（子插件需要同步）:服务 `investEngines` → `investIndicatorEngines`;

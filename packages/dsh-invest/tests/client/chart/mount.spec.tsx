@@ -36,6 +36,10 @@ vi.mock('@luxalgo/vela', () => ({
   sharedBarStore: {
     get: (key: string) => vela.storeGet(key) as unknown,
   },
+  // 「主题快照」的判定要读这两个调色板。值与真 Vela 一致这件事由
+  // config-theme.spec.ts 直接对 `@luxalgo/vela` 钉住。
+  DARK_THEME: { background: '#151619', textColor: '#b2b5be', gridColor: '#20222c', borderColor: '#2a2b30' },
+  LIGHT_THEME: { background: '#ffffff', textColor: '#1e293b', gridColor: '#cccccc', borderColor: '#d4dae3' },
 }));
 
 vi.mock('@luxalgo/vela/workspace', () => {
@@ -61,6 +65,24 @@ vi.mock('@luxalgo/vela/workspace', () => {
         this.fromJson = doc;
         this.serialized = doc.drawings;
         return this;
+      },
+    };
+
+    /** 外观配置端口:记下 applyConfig 收到的东西,并允许用例手动触发变化回调。 */
+    renderer = {
+      applied: [] as unknown[],
+      config: {} as Record<string, unknown>,
+      changed: undefined as (() => void) | undefined,
+      applyConfig(config: unknown): void {
+        this.applied.push(config);
+        this.config = config as Record<string, unknown>;
+      },
+      getConfig(): Record<string, unknown> {
+        return this.config;
+      },
+      onConfigChanged(callback: () => void): () => void {
+        this.changed = callback;
+        return () => { this.changed = undefined; };
       },
     };
 
@@ -130,6 +152,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
     cellArg: string | undefined;
     readonly cellObject: MockCell;
     active: MockCell;
+    /** `getState()` 的返回值;用例可以换成一份带 rendererConfig 的文档。 */
+    state: unknown = { version: 1, layout: '1', charts: [] };
     readonly handlers = new Map<string, Set<(payload?: unknown) => void>>();
     readonly layout = { id: '1', label: '1', rows: [1], cols: [1], cells: [{ id: 'c1' }] };
     readonly sync = { state: () => ({ symbol: true }), set: vi.fn() };
@@ -172,7 +196,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
     }
 
     getState(): unknown {
-      return { version: 1, layout: '1', charts: [] };
+      return this.state;
     }
 
     screenshot(): string | null {
@@ -226,6 +250,7 @@ interface MockWorkspaceLike {
   destroyed: number;
   cellArg: string | undefined;
   active: MockWorkspaceLike['cellObject'];
+  state: unknown;
   handlers: Map<string, Set<(payload?: unknown) => void>>;
   emit(event: string, payload?: unknown): void;
   getState(): unknown;
@@ -245,6 +270,14 @@ interface MockWorkspaceLike {
       indicatorOptions: unknown[];
       markets: unknown[];
       market: { symbol: string; timeframe: string; bars: number; offline: boolean };
+      renderer: {
+        applied: unknown[];
+        config: Record<string, unknown>;
+        changed: (() => void) | undefined;
+        applyConfig(config: unknown): void;
+        getConfig(): Record<string, unknown>;
+        onConfigChanged(callback: () => void): () => void;
+      };
       historyDone: (() => void) | undefined;
       historyComplete(): Promise<void>;
       handlers: Map<string, Array<(payload: unknown) => void>>;
@@ -354,7 +387,8 @@ describe('挂载', () => {
     controller.mount(container());
     const ws = workspace();
     expect(ws.options['persist']).toBe('dsh-invest-workspace');
-    expect(ws.options['storage']).toBe(storage);
+    // 存储被包装过(外观配置在进出边界时摘掉主题快照),原适配器仍然被调用。
+    expect(ws.options['storage']).not.toBe(storage);
     expect(controller.getWorkspaceState()).toEqual({ version: 1, layout: '1', charts: [] });
     expect(controller.workspaceInfo()).toMatchObject({ id: '1', rows: 1, cols: 1, cells: 1, sync: { symbol: true } });
     controller.applyWorkspaceState({ layout: '1' });
@@ -420,6 +454,137 @@ describe('挂载', () => {
     const { controller, el } = mounted();
     controller.destroy();
     expect(() => { controller.mount(el); }).toThrow('已销毁');
+  });
+});
+
+describe('外观配置持久化', () => {
+  /** 在亮色主题下由 Vela 写出的完整外观配置(与真实 chart.json 同形)。 */
+  const LIGHT_FULL = {
+    version: 1,
+    layout: { background: '#ffffff', textColor: '#1e293b', fontFamily: 'sans-serif', fontSize: 11 },
+    grid: {
+      vertLines: { visible: true, color: '#cccccc' },
+      horzLines: { visible: false, color: '#cccccc' },
+    },
+    priceScale: { borderColor: '#d4dae3', log: false },
+    panes: { separatorColor: '#d4dae3' },
+    candles: { upColor: '#089981' },
+  };
+
+  /** 一份只带一个单元、一个旧外观配置的 workspace 文档。 */
+  function stateWith(config: unknown): unknown {
+    return { version: 1, layout: '1', charts: [{ id: 'c1', rendererConfig: config }] };
+  }
+
+  /** 挂好的控制器 + 它交给 Vela 的存储包装层。 */
+  function withStorage(theme: 'dark' | 'light', storage: unknown) {
+    const controller = createVelaController(container(), {
+      theme,
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      workspaceStorage: storage as Parameters<typeof createVelaController>[1]['workspaceStorage'],
+    });
+    controller.mount(container());
+    const adapter = workspace().options['storage'] as {
+      get(key: string): string | null | Promise<string | null>;
+      set(key: string, value: string): void | Promise<void>;
+    };
+    return { controller, adapter };
+  }
+
+  it('读存储:旧主题的完整配置在进 Vela 前摘掉快照,且同步存储保持同步', () => {
+    const stored = JSON.stringify(stateWith(LIGHT_FULL));
+    const storage = { get: vi.fn(() => stored), set: vi.fn() };
+    const { controller, adapter } = withStorage('dark', storage);
+
+    const raw = adapter.get('dsh-invest-workspace');
+    expect(typeof raw).toBe('string');
+    const config = (JSON.parse(raw as string) as { charts: Array<{ rendererConfig: Record<string, unknown> }> })
+      .charts[0]!.rendererConfig;
+    expect((config['layout'] as Record<string, unknown>)['background']).toBeUndefined();
+    expect((config['layout'] as Record<string, unknown>)['fontSize']).toBe(11);
+    expect(config['grid']).toEqual({ vertLines: { visible: true }, horzLines: { visible: false } });
+    expect(config['candles']).toEqual({ upColor: '#089981' });
+    expect(storage.get).toHaveBeenCalledWith('dsh-invest-workspace');
+    controller.destroy();
+  });
+
+  it('写存储:完整配置不带主题快照落盘', () => {
+    const storage = { get: vi.fn(() => null), set: vi.fn() };
+    const { controller, adapter } = withStorage('dark', storage);
+
+    adapter.set('dsh-invest-workspace', JSON.stringify(stateWith(LIGHT_FULL)));
+    expect(storage.set).toHaveBeenCalledTimes(1);
+    const persisted = (storage.set.mock.calls[0]![1] as string);
+    const config = (JSON.parse(persisted) as { charts: Array<{ rendererConfig: Record<string, unknown> }> })
+      .charts[0]!.rendererConfig;
+    expect((config['layout'] as Record<string, unknown>)['background']).toBeUndefined();
+    controller.destroy();
+  });
+
+  it('异步适配器仍是异步的(首帧恢复依赖 get 的同步性判定)', async () => {
+    const storage = { get: vi.fn(async () => null), set: vi.fn(async () => {}) };
+    const { controller, adapter } = withStorage('dark', storage);
+
+    const raw = adapter.get('dsh-invest-workspace');
+    expect(raw).toBeInstanceOf(Promise);
+    await expect(raw).resolves.toBeNull();
+    await adapter.set('dsh-invest-workspace', JSON.stringify(stateWith(LIGHT_FULL)));
+    expect(storage.set).toHaveBeenCalledTimes(1);
+    controller.destroy();
+  });
+
+  it('根文档的 config 先摘快照再交给 Vela', () => {
+    const controller = createVelaController(container(), {
+      theme: 'dark',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      config: LIGHT_FULL,
+    });
+    controller.mount(container());
+    const applied = workspace().cellObject.chart.renderer.applied.at(-1) as Record<string, unknown>;
+    expect((applied['layout'] as Record<string, unknown>)['background']).toBeUndefined();
+    expect((applied['layout'] as Record<string, unknown>)['fontSize']).toBe(11);
+    controller.destroy();
+  });
+
+  it('onConfigChange 上报的配置不带主题快照', () => {
+    const changed = vi.fn();
+    const controller = createVelaController(container(), {
+      theme: 'dark',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      onConfigChange: changed,
+    });
+    controller.mount(container());
+    const chart = workspace().cellObject.chart;
+    chart.renderer.config = LIGHT_FULL;
+    chart.renderer.changed!();
+    const reported = changed.mock.calls[0]![0] as Record<string, unknown>;
+    expect((reported['layout'] as Record<string, unknown>)['background']).toBeUndefined();
+    controller.destroy();
+  });
+
+  it('直接落盘/回放的 workspace 状态同样不带主题快照', () => {
+    const { controller } = withStorage('dark', { get: () => null, set: () => {} });
+    const state = stateWith(LIGHT_FULL);
+    workspace().state = state;
+    const got = controller.getWorkspaceState() as {
+      charts: Array<{ rendererConfig: Record<string, unknown> }>;
+    };
+    expect((got.charts[0]!.rendererConfig['layout'] as Record<string, unknown>)['background']).toBeUndefined();
+
+    controller.applyWorkspaceState(state);
+    const applied = (workspace().applyState as unknown as { mock: { calls: unknown[][] } })
+      .mock.calls.at(-1)![0] as { charts: Array<{ rendererConfig: Record<string, unknown> }> };
+    expect((applied.charts[0]!.rendererConfig['layout'] as Record<string, unknown>)['background']).toBeUndefined();
+    controller.destroy();
   });
 });
 

@@ -24,7 +24,7 @@
 | 数据源 0 根 bar → `unavailable` + 重试;点重试真的重载 | `tests/client/chart/page.spec.tsx`「数据源不可用 → 出现重试…」;`tests/client/chart/mount.spec.tsx`「retry 用 `{data: []}` 强制重载…」 |
 | 控制器初始化失败 → 有文本的不可用状态,重试按钮不画成死按钮 | `first-paint.spec.tsx`「控制器初始化失败…」「mount 抛错…」;`tests/client/chart/page.spec.tsx`「init 失败…没有重试」 |
 | 窄屏(≤420px)告警不被 CSS 隐藏 | `first-paint.spec.tsx`「窄屏也会换行显示告警…」;`tests/client/styles.spec.ts` |
-| 主题跟随 `document.body[data-ds-dark-theme]` | `tests/client/chart/mount.spec.tsx` 主题用例 |
+| 主题跟随 `document.body[data-ds-dark-theme]`;持久化的旧主题外观配置不会盖掉宿主主题 | `tests/client/chart/mount.spec.tsx` 主题用例与「外观配置持久化」;根因证据见 `tests/client/chart/config-theme.spec.ts` |
 | 公共数据源 → 「直连」;`.HOST:` → 「宿主缓存」+ asOf | `tests/client/chart/page.spec.tsx` 四条例 |
 | 用户在 Vela 工具栏换市场会被持久化(stale 时重试一次,其余失败告警);重试的合成事件不会覆盖真文档 | `first-paint.spec.tsx`「market:changed → 提交…」「页面自己重试补发的同市场事件不写文档…」 |
 | 文档读失败时**不启动画线同步**,不会用默认文档覆盖磁盘上的画线 | `first-paint.spec.tsx`「第一次读失败 → 拖动画线不产生任何提交…」 |
