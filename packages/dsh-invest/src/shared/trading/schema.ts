@@ -12,6 +12,7 @@ import {
   type RiskLimits,
   type RunExecution,
   type RunStatus,
+  type SymbolLeverage,
   type TradingAccount,
   type TradingRun,
 } from './types.ts';
@@ -68,6 +69,43 @@ function normalizeRiskRuleConfig(value: unknown): import('./types.ts').RiskRuleC
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const raw = value as Record<string, unknown>;
   return { ...raw, limits: normalizeRiskLimits(raw.limits) };
+}
+
+/**
+ * 规整逐标的杠杆表。
+ *
+ * 任何一项不合法就整份拒绝，而不是丢掉那一项：杠杆是风险参数，静默降级成
+ * 「没有设置」会让人以为自己设的上限生效了。
+ */
+function parseSymbolLeverage(raw: unknown): { readonly ok: true; readonly value: Record<string, SymbolLeverage> } | { readonly ok: false; readonly message: string } {
+  if (raw === undefined) return { ok: true, value: {} };
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ok: false, message: 'strategy.symbolLeverage must be an object' };
+  }
+  const value: Record<string, SymbolLeverage> = {};
+  for (const [instrumentId, entry] of Object.entries(raw as Record<string, unknown>)) {
+    const key = instrumentId.trim();
+    if (key === '') return { ok: false, message: 'strategy.symbolLeverage key is empty' };
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      return { ok: false, message: `strategy.symbolLeverage.${key} must be an object` };
+    }
+    const row = entry as Record<string, unknown>;
+    const leverage = amount(row.leverage);
+    const maxLeverage = amount(row.maxLeverage);
+    for (const [name, number] of [['leverage', leverage], ['maxLeverage', maxLeverage]] as const) {
+      if (number !== undefined && (number < 1 || number > 125)) {
+        return { ok: false, message: `strategy.symbolLeverage.${key}.${name} must be between 1 and 125` };
+      }
+    }
+    if (leverage !== undefined && maxLeverage !== undefined && leverage > maxLeverage) {
+      return { ok: false, message: `strategy.symbolLeverage.${key}.leverage must not exceed maxLeverage` };
+    }
+    if (leverage === undefined && maxLeverage === undefined) {
+      return { ok: false, message: `strategy.symbolLeverage.${key} needs leverage or maxLeverage` };
+    }
+    value[key] = { ...(leverage === undefined ? {} : { leverage }), ...(maxLeverage === undefined ? {} : { maxLeverage }) };
+  }
+  return { ok: true, value };
 }
 
 /** 规整账户。 */
@@ -142,6 +180,8 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
   const riskRuleId = text(value.riskRuleId);
   // 只有真的写了对象才规整:缺省不该被默认配置「补全」成一份用户没填过的配置。
   const riskRuleConfig = normalizeRiskRuleConfig(value.riskRuleConfig);
+  const symbolLeverage = parseSymbolLeverage(value.symbolLeverage);
+  if (!symbolLeverage.ok) return { ok: false, message: symbolLeverage.message };
   return {
     ok: true,
     value: {
@@ -157,6 +197,7 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
       ...(sourceIds.length === 0 ? {} : { sourceIds }),
       ...(riskRuleId === undefined ? {} : { riskRuleId }),
       ...(riskRuleConfig === undefined ? {} : { riskRuleConfig }),
+      ...(Object.keys(symbolLeverage.value).length === 0 ? {} : { symbolLeverage: symbolLeverage.value }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),
     },
   };
@@ -259,6 +300,10 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (type === 'market' && (referencePrice === undefined || referencePrice <= 0)) {
     return { ok: false, message: 'intent.referencePrice must be positive' };
   }
+  const leverage = amount(value.leverage);
+  if (leverage !== undefined && (leverage < 1 || leverage > 125)) {
+    return { ok: false, message: 'intent.leverage must be between 1 and 125' };
+  }
   const common = {
     clientOrderId,
     runId,
@@ -268,6 +313,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     qty,
     basis: text(value.basis) ?? '',
     ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
+    ...(leverage === undefined ? {} : { leverage }),
   };
   return type === 'limit'
     ? { ok: true, value: { ...common, type, limitPrice: limitPrice as number } }

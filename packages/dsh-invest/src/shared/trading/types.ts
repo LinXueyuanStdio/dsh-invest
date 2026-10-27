@@ -140,6 +140,18 @@ export interface TradingAccount {
   readonly updatedAt: number;
 }
 
+/**
+ * 单个标的的执行杠杆。
+ *
+ * `leverage` 是期望值，`maxLeverage` 是这条策略自己设的硬上限 —— 两者都在
+ * 交易前收敛到交易所该标的允许的最高档位。分开记是因为「我想用 20x」与
+ * 「我最多接受 20x」在行情剧烈时不是同一句话：前者可以被降，后者不该被抬。
+ */
+export interface SymbolLeverage {
+  readonly leverage?: number;
+  readonly maxLeverage?: number;
+}
+
 /** 策略：可版本化的决策者，不知道自己会在哪种执行里跑。 */
 export interface Strategy {
   readonly id: string;
@@ -158,6 +170,12 @@ export interface Strategy {
   readonly riskRuleId?: string;
   /** 这条规则的配置：硬上限与规则自己的字段。Run 创建时冻结。 */
   readonly riskRuleConfig?: RiskRuleConfig;
+  /**
+   * 按标的的执行杠杆；键是 instrumentId（`BTC/USDT`）。
+   *
+   * 账户上的 `leverage` 只是**建议值**：这条映射优先，它没写的标的才回落到账户。
+   */
+  readonly symbolLeverage?: Readonly<Record<string, SymbolLeverage>>;
   /** 挂到哪个 agent 会话；这是工作区绑定，不是账户或 Run 的所有权。 */
   readonly attachedSessionId?: string;
   readonly createdAt: number;
@@ -273,6 +291,8 @@ export interface OrderIntentBase {
   readonly qty: number;
   readonly basis: string;
   readonly reduceOnly?: boolean;
+  /** 这张单实际用的杠杆（策略的逐标的设置已经解析并收敛过）。 */
+  readonly leverage?: number;
 }
 
 /** 订单意图：限价带限价，市价带参考价。 */
@@ -284,6 +304,30 @@ export type OrderIntent = OrderIntentBase & (
 /** 执行/风控使用的价格：限价取限价，市价取参考价。 */
 export function orderPrice(intent: OrderIntent): number {
   return intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+}
+
+/**
+ * 算出某个标的这次该用的杠杆。
+ *
+ * 优先级是「策略的逐标的设置 > 账户建议值」，再被策略的 `maxLeverage` 压住。
+ * 交易所该标的的档位在更下一层收敛（执行器读 `leverageBracket`），因为那需要
+ * 网络，而这里是纯函数。
+ * @param strategy - 当前策略。
+ * @param instrumentId - 下单标的。
+ * @param fallback - 策略没写这个标的时的杠杆（通常是账户上的）。
+ * @returns 要用的杠杆；三者都没有时 undefined（由执行器沿用交易所现状）。
+ */
+export function leverageFor(
+  strategy: Strategy,
+  instrumentId: string,
+  fallback?: number,
+): number | undefined {
+  const plan = strategy.symbolLeverage?.[instrumentId];
+  const desired = plan?.leverage ?? fallback;
+  const capped = plan?.maxLeverage === undefined || desired === undefined
+    ? desired
+    : Math.min(desired, plan.maxLeverage);
+  return capped;
 }
 
 /**

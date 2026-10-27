@@ -292,6 +292,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
         /** 单选的风控规则 id（内置或插件注册）。 */
         riskRuleId: { type: 'string' }, riskRuleConfig: { type: 'object' },
+        /** 逐标的杠杆：`{ "BTC/USDT": { "leverage": 20, "maxLeverage": 50 } }`。 */
+        symbolLeverage: { type: 'object' },
         /** 省略时读当前集合的 revision（创建仍是 CAS）。 */
         baseRevision: { type: 'number' },
         /** 策略正文（`strategies/<slug>/strategy.md`）。一次调用就写完，免得再补一次。 */
@@ -715,6 +717,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array' },
         sourceIds: { type: 'array' }, riskRuleId: { type: 'string' },
         riskRuleConfig: { type: 'object' },
+        /** 整份替换，不做深合并：删掉某个标的就把它从这份表里去掉。 */
+        symbolLeverage: { type: 'object' },
       },
     },
     run: async (args, context) => {
@@ -724,7 +728,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const current = snapshot.items.find((item) => item.id === value.strategyId);
       if (current === undefined) throw new Error('strategy-not-found');
       const patch: Record<string, unknown> = {};
-      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskRuleId', 'riskRuleConfig'] as const) {
+      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskRuleId', 'riskRuleConfig', 'symbolLeverage'] as const) {
         if (Object.hasOwn(value, key)) patch[key] = value[key];
       }
       const next = { ...current, ...patch };
