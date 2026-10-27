@@ -141,6 +141,46 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   });
 
+  it('按标的挑 exchangeInfo 里对应的那一行(永续回整张表,第一行永远是 BTC)', async () => {
+    // 真实形状:?symbol= 被忽略,936 个标的按上架顺序排,BTCUSDT 在最前。
+    const MULTI = {
+      symbols: [
+        {
+          symbol: 'BTCUSDT',
+          filters: [
+            { filterType: 'LOT_SIZE', stepSize: '0.001', minQty: '0.001' },
+            { filterType: 'PRICE_FILTER', tickSize: '0.1' },
+            { filterType: 'MIN_NOTIONAL', notional: '50' },
+          ],
+        },
+        {
+          symbol: 'DOGEUSDT',
+          filters: [
+            { filterType: 'LOT_SIZE', stepSize: '1', minQty: '1' },
+            { filterType: 'PRICE_FILTER', tickSize: '0.000010' },
+            { filterType: 'MIN_NOTIONAL', notional: '5' },
+          ],
+        },
+      ],
+    };
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(MULTI),
+      '/fapi/v1/order': () => reply({ orderId: 13, status: 'NEW', executedQty: '0', avgPrice: '0', cumQuote: '0' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 2 });
+    await executor.place(
+      { ...intent, instrumentId: 'DOGE/USDT', qty: 300.9, limitPrice: 0.078349 },
+      account('testnet'),
+    );
+
+    const post = calls.find((call) => call.init?.method === 'POST')!;
+    const query = new URL(post.url).searchParams;
+    expect(query.get('symbol')).toBe('DOGEUSDT');
+    // 用 BTC 那一行会得到 0.301 与 0.1(甚至 0.0),并把 23 USDT 的单判成太小。
+    expect(query.get('quantity')).toBe('300');
+    expect(query.get('price')).toBe('0.078340');
+  });
+
   it('ticker 读不到时市价单按参考价继续,不把行情故障当成拒单', async () => {
     const executor = createBinanceFuturesExecutor({
       env: creds, now: () => 1,
