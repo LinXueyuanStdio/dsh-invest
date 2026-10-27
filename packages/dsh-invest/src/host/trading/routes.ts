@@ -667,6 +667,7 @@ export async function handleTradingRoute(
         defaultRiskRuleId?: string;
         leverage?: number;
         marginMode?: TradingAccount['marginMode'];
+        positionMode?: TradingAccount['positionMode'];
       } = { label: raw.label };
       if (raw.leverage !== undefined) {
         const leverage = Number(raw.leverage);
@@ -682,6 +683,13 @@ export async function handleTradingRoute(
           return true;
         }
         patch.marginMode = raw.marginMode;
+      }
+      if (raw.positionMode !== undefined) {
+        if (raw.positionMode !== 'one-way' && raw.positionMode !== 'hedge') {
+          send(res, 400, { code: 'bad-args', message: 'positionMode 只能是 one-way 或 hedge。' });
+          return true;
+        }
+        patch.positionMode = raw.positionMode;
       }
       if (raw.mode === 'paper' || raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
       if (typeof raw.executorId === 'string' && raw.executorId.trim() !== '') patch.executorId = raw.executorId;

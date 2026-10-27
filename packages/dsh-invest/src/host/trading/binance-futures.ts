@@ -8,10 +8,12 @@
  *   · 市价单用 `MARKET_LOT_SIZE`,现货只有 `LOT_SIZE`。
  *
  * 刻意**不做**的事(核心契约今天表达不了,塞进去只会是半套):
- *   · 不切逐仓/全仓、不改杠杆倍数 —— 账户用它在 Binance 上的现有设置;
  *   · 不做一键全平、资金费率、强平价展示;
- *   · 不指定 `positionSide`:账户处于单向持仓(默认)时省略它;双向持仓模式需要
- *     `positionSide=LONG/SHORT`,那要求账户上有这个配置,而 `TradingAccount` 没有。
+ *   · 不猜持仓模式:账户上没写 `positionMode` 就沿用交易所现状,写了才对齐
+ *     (双向下必须带 `positionSide`,而 `reduceOnly` 会被拒 —— 见 {@link place})。
+ *
+ * 杠杆与保证金模式按账户设定对齐,**但杠杆要收敛到标的上限**(`leverageBracket`):
+ * 账户上只有一个倍数,而 BTC 能给 125、DOGE 只给 75,不收敛就必然被 `-4028` 拒。
  *
  * 凭据同样只从环境变量或账户存储读取,不进入 journal/审计/界面。
  *
@@ -89,20 +91,68 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
   });
 
   /*
-   * 杠杆/保证金只需在**变化时**对齐一次：每单都发两条 POST 会把延迟翻倍，而交易所
-   * 对「已经是这个设置」的请求会回 -4046，那不是错误。
+   * 杠杆/保证金/持仓模式只需在**变化时**对齐一次：每单都发三条 POST 会把延迟翻倍，
+   * 而交易所对「已经是这个设置」的请求会回 -4046 / -4059，那不是错误。
    */
   const applied = new Map<string, string>();
+  /*
+   * 每个标的允许的最高杠杆。账户上只存一个数，而交易所是按标的给档位的：
+   * BTC 能给 125、DOGE 只给 75。不收敛的话，设成 125 的账户在 DOGE 上每单都会被
+   * `-4028` 拒 —— 那看起来像「杠杆不支持」，其实是「这个标的上限更低」。
+   */
+  const leverageCaps = new Map<string, number | undefined>();
+
+  async function leverageCapOf(
+    account: TradingAccount,
+    credentials: { readonly key: string; readonly secret: string },
+    symbol: string,
+  ): Promise<number | undefined> {
+    const key = `${account.id}:${symbol}`;
+    if (leverageCaps.has(key)) return leverageCaps.get(key);
+    let cap: number | undefined;
+    try {
+      const body = await rest.request(account, 'GET', '/fapi/v1/leverageBracket', { symbol }, credentials);
+      const rows = Array.isArray(body) ? body : [];
+      const row = rows.find((item): item is Record<string, unknown> => typeof item === 'object' && item !== null
+        && String(item['symbol'] ?? '').toUpperCase() === symbol);
+      const brackets = Array.isArray(row?.['brackets']) ? row['brackets'] as unknown[] : [];
+      const first = brackets.find((item): item is Record<string, unknown> => typeof item === 'object' && item !== null);
+      cap = first === undefined ? undefined : rest.numberField(first, 'initialLeverage');
+    } catch {
+      // 读不到档位就按账户设定发，让交易所自己判 —— 不能因此阻断下单。
+      cap = undefined;
+    }
+    leverageCaps.set(key, cap);
+    return cap;
+  }
 
   async function alignAccount(
     account: TradingAccount,
     credentials: { readonly key: string; readonly secret: string },
     symbol: string,
   ): Promise<void> {
-    if (account.leverage === undefined && account.marginMode === undefined) return;
-    const signature = `${account.leverage ?? ''}:${account.marginMode ?? ''}`;
+    if (account.leverage === undefined && account.marginMode === undefined && account.positionMode === undefined) return;
+    const requested = account.leverage;
+    const cap = requested === undefined ? undefined : await leverageCapOf(account, credentials, symbol);
+    const leverage = requested === undefined ? undefined : Math.min(requested, cap ?? requested);
+    const signature = `${leverage ?? ''}:${account.marginMode ?? ''}:${account.positionMode ?? ''}`;
     const key = `${account.id}:${symbol}`;
     if (applied.get(key) === signature) return;
+    /*
+     * 持仓模式先对齐：它要求「没有持仓也没有挂单」，而切保证金模式/杠杆的失败原因
+     * 与它重叠，先做约束最强的那一步，报错才指向真正的问题。
+     */
+    if (account.positionMode !== undefined) {
+      try {
+        await rest.request(account, 'POST', '/fapi/v1/positionSide/dual', {
+          dualSidePosition: account.positionMode === 'hedge' ? 'true' : 'false',
+        }, credentials);
+      } catch (error) {
+        // -4059 = No need to change position side；-4046 = 已对齐同类设置。
+        const message = error instanceof Error ? error.message : '';
+        if (!message.includes('binance-error--4059') && !message.includes('binance-error--4046')) throw error;
+      }
+    }
     if (account.marginMode !== undefined) {
       try {
         await rest.request(account, 'POST', '/fapi/v1/marginType', {
@@ -115,10 +165,10 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         if (!message.includes('binance-error--4046')) throw error;
       }
     }
-    if (account.leverage !== undefined) {
+    if (leverage !== undefined) {
       await rest.request(account, 'POST', '/fapi/v1/leverage', {
         symbol,
-        leverage: String(account.leverage),
+        leverage: String(leverage),
       }, credentials);
     }
     applied.set(key, signature);
@@ -164,6 +214,16 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           const ticker = await tickerPrice(account, symbol);
         }
       }
+      /*
+       * 双向持仓下每张单必须说明它属于哪条腿。平仓不是靠 `reduceOnly` 表达的
+       * （双向模式里交易所会直接拒掉这个参数），而是「反方向 + 原本那条腿的
+       * positionSide」：卖 LONG 就是平多，买 SHORT 就是平空。
+       */
+      const positionSide = account.positionMode === 'hedge'
+        ? (intent.reduceOnly === true
+          ? (intent.side === 'sell' ? 'LONG' : 'SHORT')
+          : (intent.side === 'buy' ? 'LONG' : 'SHORT'))
+        : undefined;
       const common = {
         symbol,
         side: intent.side.toUpperCase(),
@@ -171,7 +231,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         newClientOrderId: intent.clientOrderId,
         // 永续只有 RESULT/ACK;ACK 不带成交价与成交额,核心认不出「成交」。
         newOrderRespType: 'RESULT',
-        ...(intent.reduceOnly === true ? { reduceOnly: 'true' } : {}),
+        ...(positionSide === undefined ? {} : { positionSide }),
+        ...(intent.reduceOnly === true && positionSide === undefined ? { reduceOnly: 'true' } : {}),
       };
       const body = await rest.request(account, 'POST', '/fapi/v1/order', intent.type === 'market'
         ? { ...common, type: 'MARKET' }

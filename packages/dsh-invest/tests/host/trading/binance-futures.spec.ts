@@ -587,6 +587,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
   it('下单前按账户设置对齐杠杆与保证金，并且只对齐一次', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/leverageBracket': () => reply([{ symbol: 'BTCUSDT', brackets: [{ initialLeverage: 20 }] }]),
       '/fapi/v1/marginType': () => reply({ code: 200, msg: 'success' }),
       '/fapi/v1/leverage': () => reply({ leverage: 5, maxNotionalValue: '1000000', symbol: 'BTCUSDT' }),
       '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' }),
@@ -597,18 +598,68 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     const methods = calls.map((call) => `${call.init?.method ?? 'GET'} ${new URL(call.url).pathname}`);
     expect(methods).toEqual([
       'GET /fapi/v1/exchangeInfo',
+      'GET /fapi/v1/leverageBracket',
       'POST /fapi/v1/marginType',
       'POST /fapi/v1/leverage',
       'POST /fapi/v1/order',
     ]);
-    const marginType = new URL(calls[1]!.url).searchParams;
+    const marginType = new URL(calls[2]!.url).searchParams;
     expect(marginType.get('marginType')).toBe('ISOLATED');
-    const leverage = new URL(calls[2]!.url).searchParams;
+    const leverage = new URL(calls[3]!.url).searchParams;
+    // 账户写 5、标的上限 20：取小的那个。
     expect(leverage.get('leverage')).toBe('5');
 
     // 第二单不再重复对齐；账户设置没变时交易所要的只是下单本身。
     await executor.place({ ...intent, clientOrderId: 'c2' }, configured);
     expect(calls.filter((call) => new URL(call.url).pathname === '/fapi/v1/leverage')).toHaveLength(1);
+  });
+
+  it('账户杠杆高于标的档位时按档位收敛，而不是让 -4028 打回', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/leverageBracket': () => reply([{ symbol: 'BTCUSDT', brackets: [{ initialLeverage: 75 }] }]),
+      '/fapi/v1/leverage': () => reply({ leverage: 75 }),
+      '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    await expect(executor.place(intent, { ...account('testnet'), leverage: 125 })).resolves.toMatchObject({ qty: 0.01 });
+    const leverage = calls.find((call) => new URL(call.url).pathname === '/fapi/v1/leverage')!;
+    expect(new URL(leverage.url).searchParams.get('leverage')).toBe('75');
+  });
+
+  it('双向持仓下带 positionSide，平仓用反向腿且不发 reduceOnly', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/positionSide/dual': () => reply({ code: 200, msg: 'success' }),
+      '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    const hedged = { ...account('testnet'), positionMode: 'hedge' as const };
+
+    await executor.place(intent, hedged);
+    const dual = calls.find((call) => new URL(call.url).pathname === '/fapi/v1/positionSide/dual')!;
+    expect(new URL(dual.url).searchParams.get('dualSidePosition')).toBe('true');
+    const open = new URL(calls.find((call) => new URL(call.url).pathname === '/fapi/v1/order')!.url).searchParams;
+    expect(open.get('side')).toBe('BUY');
+    expect(open.get('positionSide')).toBe('LONG');
+    expect(open.get('reduceOnly')).toBeNull();
+
+    // 平多 = 卖 + 同一条腿；双向模式里 reduceOnly 会被交易所拒，必须不带。
+    await executor.place({ ...intent, clientOrderId: 'c2', side: 'sell', reduceOnly: true }, hedged);
+    const close = new URL(calls.filter((call) => new URL(call.url).pathname === '/fapi/v1/order')[1]!.url).searchParams;
+    expect(close.get('side')).toBe('SELL');
+    expect(close.get('positionSide')).toBe('LONG');
+    expect(close.get('reduceOnly')).toBeNull();
+  });
+
+  it('仓位模式已是目标值时容忍 -4059', async () => {
+    const { fetch } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/positionSide/dual': () => reply({ code: -4059, msg: 'No need to change position side.' }, 400),
+      '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    await expect(executor.place(intent, { ...account('testnet'), positionMode: 'one-way' })).resolves.toMatchObject({ qty: 0.01 });
   });
 
   it('保证金已经是目标值时容忍 -4046，其它错误让下单失败', async () => {

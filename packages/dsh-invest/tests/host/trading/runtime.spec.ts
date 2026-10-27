@@ -694,6 +694,26 @@ describe('trading runtime', () => {
     expect(kinds).toContain('order.rejected');
   });
 
+  it('同一原因反复被拒只叫醒一次（按原因合并，不按订单号）', async () => {
+    await seed();
+    const delivered: string[] = [];
+    const rt = createTradingRuntime({
+      root, now: () => 1000,
+      wakeup: () => ({
+        status: () => 'idle',
+        async deliver(_sessionId, _route, signal) { delivered.push(signal.digest); return true; },
+      }),
+    });
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
+    await rt.attachStrategy('pf1', 's1');
+    await rt.startRun(run.id);
+    const order = { runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 10, limitPrice: 60000, basis: '' };
+    await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c1' }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
+    await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c2' }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
+    // 两次都是同一个原因（超额），窗口内只该有一条通知：按 coid 去重会让每条都叫一次。
+    expect(delivered.filter((digest) => digest.startsWith('rejected'))).toHaveLength(1);
+  });
+
   it('observes prices through triggers and only fires for running runs', async () => {
     await seed();
     const delivered: string[] = [];

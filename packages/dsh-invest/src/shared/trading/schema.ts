@@ -23,6 +23,7 @@ const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
 const RUN_STATUSES: readonly RunStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
 const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'unauthorized', 'unreachable', 'read-only'];
 const MARGIN_MODES: readonly TradingAccount['marginMode'][] = ['cross', 'isolated'];
+const POSITION_MODES: readonly TradingAccount['positionMode'][] = ['one-way', 'hedge'];
 
 /** 非空字符串。 */
 function text(value: unknown): string | undefined {
@@ -90,6 +91,7 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
     return { ok: false, message: 'account.leverage must be between 1 and 125' };
   }
   const marginMode = oneOf<'cross' | 'isolated'>(value.marginMode, MARGIN_MODES as readonly ('cross' | 'isolated')[]);
+  const positionMode = oneOf<'one-way' | 'hedge'>(value.positionMode, POSITION_MODES as readonly ('one-way' | 'hedge')[]);
   const connectionId = text(value.connectionId);
   // 市场由交易所适配器定义,核心不维护白名单;空的/非字符串按缺省处理。
   const market = text(value.market);
@@ -106,6 +108,7 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
       ...(typeof value.credentialRef === 'object' && value.credentialRef !== null ? { credentialRef: value.credentialRef as TradingAccount['credentialRef'] } : {}),
       ...(leverage === undefined ? {} : { leverage }),
       ...(marginMode === undefined ? {} : { marginMode }),
+      ...(positionMode === undefined ? {} : { positionMode }),
       ...(amount(value.balance) === undefined ? {} : { balance: amount(value.balance) }),
       ...(state === undefined ? {} : { state }),
       ...(connectionId === undefined ? {} : { connectionId }),
