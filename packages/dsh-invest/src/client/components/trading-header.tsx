@@ -51,6 +51,57 @@ export interface TradingHeaderProps {
   readonly pendingApprovals?: number;
 }
 
+/** 长列表下拉顶部的过滤框。 */
+function MenuSearch({ label, value, onChange }: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+}): ReactElement {
+  const input = useRef<HTMLInputElement | null>(null);
+  /*
+   * 打开菜单即聚焦。Menu 的 portal 首帧用 visibility:hidden 量尺寸,那一刻
+   * focus() 会落空,所以先试一次、再在随后几帧里重试,直到它真的拿到焦点。
+   * 方向键仍归 Menu 管(输入框不是 button);这里只负责把光标放进去。
+   */
+  useEffect(() => {
+    const focus = (): void => {
+      const element = input.current;
+      if (element === null) return;
+      element.focus();
+    };
+    focus();
+    if (typeof requestAnimationFrame !== 'function') return undefined;
+    let frame = 0;
+    let remaining = 4;
+    const retry = (): void => {
+      const element = input.current;
+      if (element === null) return;
+      if (document.activeElement !== element && remaining > 0) {
+        remaining -= 1;
+        element.focus();
+        frame = requestAnimationFrame(retry);
+      }
+    };
+    frame = requestAnimationFrame(retry);
+    return () => { cancelAnimationFrame(frame); };
+  }, []);
+  return (
+    <label className="dsh-invest-workspace-menu-search">
+      <Search size={13} aria-hidden="true" />
+      <input
+        ref={input}
+        type="search"
+        data-testid="trading-menu-search"
+        className="dsh-invest-workspace-menu-search-input"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(event) => { onChange(event.target.value); }}
+      />
+    </label>
+  );
+}
+
 /**
  * 交易 Header。
  * @param props - 见 {@link TradingHeaderProps}。
@@ -70,7 +121,6 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
   const runAnchorRect = useCallback((): DOMRect | null => runSegment.current?.getBoundingClientRect() ?? null, []);
   const [strategyQuery, setStrategyQuery] = useState('');
   const [runQuery, setRunQuery] = useState('');
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const runs = strategy?.runs ?? [];
   const strategiesSearchable = strategies.length > MENU_SEARCH_THRESHOLD;
   const runsSearchable = runs.length > MENU_SEARCH_THRESHOLD;
@@ -85,14 +135,6 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
     setRunQuery('');
     setOpen((current) => current === kind ? undefined : kind);
   };
-  /*
-   * 搜索框只在长列表里出现,打开菜单即聚焦。否则键盘用户从触发按钮按 Tab 会被
-   * Menu 直接送进第一行,而搜索框排在行后面 —— 他们永远到不了它。
-   * 依赖只写 open:列表数据在菜单打开期间增长时不能把焦点从正在走的方向键上抢走。
-   */
-  useEffect(() => {
-    searchInputRef.current?.focus();
-  }, [open]);
   const strategyNeedle = strategyQuery.trim().toLowerCase();
   const visibleStrategies = strategies.filter((item) => matchesMenuQuery(strategyNeedle, [item.name, item.slug]));
   const runNeedle = runQuery.trim().toLowerCase();
@@ -198,18 +240,11 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
               >
                 {strategiesSearchable ? (
                   <>
-                    <label className="dsh-invest-workspace-menu-search">
-                      <Search size={13} aria-hidden="true" />
-                      <input
-                        ref={searchInputRef}
-                        type="search"
-                        className="dsh-invest-workspace-menu-search-input"
-                        aria-label={t('trading.breadcrumb.searchStrategy')}
-                        placeholder={t('trading.breadcrumb.searchStrategy')}
-                        value={strategyQuery}
-                        onChange={(event) => { setStrategyQuery(event.target.value); }}
-                      />
-                    </label>
+                    <MenuSearch
+                      label={t('trading.breadcrumb.searchStrategy')}
+                      value={strategyQuery}
+                      onChange={setStrategyQuery}
+                    />
                     {visibleStrategies.map((item) => (
                       <MenuItemButton
                         key={item.id}
@@ -220,7 +255,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                       </MenuItemButton>
                     ))}
                     {visibleStrategies.length === 0 ? (
-                      <div className="dsh-invest-workspace-menu-empty">{t('trading.breadcrumb.noMatch')}</div>
+                      <div className="dsh-invest-workspace-menu-empty" data-testid="trading-menu-empty">{t('trading.breadcrumb.noMatch')}</div>
                     ) : null}
                   </>
                 ) : null}
@@ -267,18 +302,11 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
               >
                 {runsSearchable ? (
                   <>
-                    <label className="dsh-invest-workspace-menu-search">
-                      <Search size={13} aria-hidden="true" />
-                      <input
-                        ref={searchInputRef}
-                        type="search"
-                        className="dsh-invest-workspace-menu-search-input"
-                        aria-label={t('trading.breadcrumb.searchRun')}
-                        placeholder={t('trading.breadcrumb.searchRun')}
-                        value={runQuery}
-                        onChange={(event) => { setRunQuery(event.target.value); }}
-                      />
-                    </label>
+                    <MenuSearch
+                      label={t('trading.breadcrumb.searchRun')}
+                      value={runQuery}
+                      onChange={setRunQuery}
+                    />
                     {visibleRuns.map((item) => (
                       <MenuItemButton
                         key={item.id}
@@ -289,7 +317,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                       </MenuItemButton>
                     ))}
                     {visibleRuns.length === 0 ? (
-                      <div className="dsh-invest-workspace-menu-empty">{t('trading.breadcrumb.noMatch')}</div>
+                      <div className="dsh-invest-workspace-menu-empty" data-testid="trading-menu-empty">{t('trading.breadcrumb.noMatch')}</div>
                     ) : null}
                   </>
                 ) : null}
