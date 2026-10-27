@@ -5,13 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProtectiveOrderStore } from '../../../src/host/trading/protective.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, protectiveCrossed, protectiveOrderType, protectiveSellLimit, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, protectiveCrossed, protectiveLimitPrice, protectiveOrderType, protectiveSellLimit, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
 
 const order = {
   id: 'p1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell' as const,
   qty: 1, triggerPrice: 120, direction: 'above' as const, ocoGroup: 'g1',
   clientOrderId: 'c1', createdAt: 1, status: 'armed' as const,
 };
+
+describe('protectiveLimitPrice', () => {
+  it('卖单往下让、买单往上让，方向反了就是开仓而不是平仓', () => {
+    expect(protectiveLimitPrice(100, 'sell', 50)).toBeCloseTo(99.5, 6);
+    expect(protectiveLimitPrice(100, 'buy', 50)).toBeCloseTo(100.5, 6);
+    expect(protectiveLimitPrice(100, 'buy', 0)).toBe(100);
+    // 与旧助手保持一致：卖单仍然复用同一套限幅。
+    expect(protectiveLimitPrice(100, 'sell', 20_000)).toBeCloseTo(10, 6);
+    expect(protectiveLimitPrice(100, 'buy', 20_000)).toBeCloseTo(190, 6);
+  });
+});
 
 describe('protectiveSellLimit', () => {
   it('discounts by the slippage cap and keeps a floor', () => {
@@ -155,6 +166,39 @@ describe('runtime protective orders', () => {
       triggerPrice: 130, direction: 'above',
     })).rejects.toThrow('protective-qty-exceeds-position');
     expect(runtime.listProtectiveOrders(run.id)).toHaveLength(2);
+  });
+
+  it('空头的保护单是买单；方向写反直接拒（反向会变成开仓）', async () => {
+    runtime.executors.register({
+      id: 'shortsim', modes: ['testnet'], market: 'perp', orderTypes: ['limit', 'market'] as const,
+      async place() { return {}; },
+      async snapshot() {
+        return {
+          cash: 1000,
+          positions: [{ instrumentId: 'BTC/USDT', qty: -1, avgPrice: 60000, markPrice: 60000, notional: 60000 }],
+        };
+      },
+    });
+    const short = account({ id: 'sh1', executorId: 'shortsim', mode: 'testnet' });
+    await runtime.accounts.create(short, 0);
+    const strategy = parseStrategy({
+      id: 'pf-sh', name: 'Short', slug: 'short', riskRuleId: 'full-access',
+      riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } },
+    });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await runtime.strategies.create(strategy.value, 0);
+    const run = await runtime.createRun({ strategyId: 'pf-sh', execution: { kind: 'testnet', accountId: 'sh1' }, name: 'sh', slug: 'short-run' });
+    await runtime.startRun(run.id);
+
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 62000, direction: 'above',
+    })).rejects.toThrow('protective-side-mismatch');
+
+    await expect(runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.5,
+      triggerPrice: 62000, direction: 'above',
+    })).resolves.toMatchObject({ side: 'buy', status: 'armed' });
   });
 
   it('cancels armed protective orders once the fill leaves the position flat', async () => {

@@ -69,7 +69,7 @@ import { createTriggerEngine } from './triggers.ts';
 import { isOrderOpen, reduceOrderState, type OrderRecord } from './order-state.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
-import { protectiveOrderType, protectiveSellLimit } from '../../shared/trading/protective.ts';
+import { protectiveLimitPrice, protectiveOrderType } from '../../shared/trading/protective.ts';
 import { createProtectiveOrderStore } from './protective.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
@@ -1795,7 +1795,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
                 runId: order.runId,
                 accountId: order.accountId,
                 instrumentId: order.instrumentId,
-                side: 'sell' as const,
+                side: order.side,
                 qty: order.qty,
                 basis: 'protective',
                 reduceOnly: true,
@@ -1804,7 +1804,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
                 runId: order.runId,
                 approval: 'unavailable',
                 intent: live && protectiveAccount !== undefined
-                  ? { ...common, type: 'limit', limitPrice: protectiveSellLimit(input.price, riskConfigOf(activeRun).limits.maxSlippageBps) }
+                  ? { ...common, type: 'limit', limitPrice: protectiveLimitPrice(input.price, order.side, riskConfigOf(activeRun).limits.maxSlippageBps) }
                   : { ...common, type: 'market', referencePrice: input.price },
               });
               if (!result.ok) failureCode = result.code;
@@ -2017,15 +2017,23 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       const positions = await positionsOfAccount(account);
       const held = positions.find((position) => position.instrumentId === input.instrumentId);
-      if (held === undefined || held.qty <= 0) throw new Error('protective-position-required');
-      if (input.qty > held.qty) throw new Error('protective-qty-exceeds-position');
+      if (held === undefined || held.qty === 0) throw new Error('protective-position-required');
+      const side = input.side ?? 'sell';
+      /*
+       * 方向必须与持仓一致：多头的止损是卖，空头的止损是买。方向写反不是「保护小了」，
+       * 而是会在触发时**加倍开仓**（空头本来 -qty，再加一张买单就变平+反向）。
+       */
+      if ((side === 'sell' && held.qty < 0) || (side === 'buy' && held.qty > 0)) {
+        throw new Error('protective-side-mismatch');
+      }
+      if (input.qty > Math.abs(held.qty)) throw new Error('protective-qty-exceeds-position');
       const id = `prot_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
       const order: ProtectiveOrder = {
         id,
         runId: run.id,
         accountId: account.id,
         instrumentId: input.instrumentId,
-        side: 'sell',
+        side,
         qty: input.qty,
         triggerPrice: input.triggerPrice,
         direction: input.direction,

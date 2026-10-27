@@ -20,7 +20,8 @@ export interface ProtectiveOrder {
   readonly runId: string;
   readonly accountId: string;
   readonly instrumentId: string;
-  readonly side: 'sell';
+  /** 触发时发哪边的单：多头的止损是 sell，空头的止损是 buy。 */
+  readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly triggerPrice: number;
   readonly direction: ProtectiveDirection;
@@ -36,7 +37,8 @@ export interface ProtectiveOrder {
 export interface ProtectiveOrderInput {
   readonly runId: string;
   readonly instrumentId: string;
-  readonly side: 'sell';
+  /** 触发时发哪边的单：多头的止损是 sell，空头的止损是 buy。 */
+  readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly triggerPrice: number;
   readonly direction: ProtectiveDirection;
@@ -75,6 +77,21 @@ export function protectiveOrderType(
 export function protectiveSellLimit(price: number, slippageBps: number): number {
   const bps = Number.isFinite(slippageBps) && slippageBps > 0 ? Math.min(slippageBps, 9000) : 0;
   return price * (1 - bps / 10_000);
+}
+
+/**
+ * 保护单按方向让价：卖单往下让、买单往上让。
+ *
+ * 双向持仓里空头的止损是**买单**，方向反了会把止损单当成开仓单发出去。
+ * @param price - 触发时的观察价。
+ * @param side - 保护单方向。
+ * @param slippageBps - 允许的滑点（基点）。
+ * @returns 可成交限价。
+ */
+export function protectiveLimitPrice(price: number, side: 'buy' | 'sell', slippageBps: number): number {
+  if (side === 'sell') return protectiveSellLimit(price, slippageBps);
+  const bps = Number.isFinite(slippageBps) && slippageBps > 0 ? Math.min(slippageBps, 9000) : 0;
+  return price * (1 + bps / 10_000);
 }
 
 /**
