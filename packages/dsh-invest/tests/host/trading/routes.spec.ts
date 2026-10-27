@@ -6,6 +6,7 @@ import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from '../../../src/host/backtest/engines.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount } from '../../../src/shared/trading/index.ts';
+import { approvalLocale, resetApprovalLocaleForTests } from '../../../src/host/trading/approval-locale.ts';
 
 let root = '';
 let runtime: TradingRuntime;
@@ -65,6 +66,7 @@ afterEach(async () => {
    * 在里面建了文件。重试是这里唯一正确的处理 —— 断言已经跑完,不能因为清理竞态
    * 把一条通过的用例判红。
    */
+  resetApprovalLocaleForTests();
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
@@ -74,6 +76,18 @@ const account = {
 };
 
 /** 带凭据字段的 testnet 执行器；核心只内置 paper，所以由用例自己注册。 */
+describe('approval locale', () => {
+  it('remembers the last locale the client sent on a trading request', async () => {
+    await call('/trading/state', { headers: { 'x-dsh-invest-locale': 'zh-CN' } });
+    expect(approvalLocale()).toBe('zh');
+    await call('/trading/state', { headers: { 'x-dsh-invest-locale': 'en-US' } });
+    expect(approvalLocale()).toBe('en');
+    // 未知语言不覆盖上一次;下一次真正的语言请求再改。
+    await call('/trading/state', { headers: { 'x-dsh-invest-locale': 'xx-YY' } });
+    expect(approvalLocale()).toBe('en');
+  });
+});
+
 describe('egress IP', () => {
   it('returns the probed public IP', async () => {
     const result = await call('/trading/egress-ip', {

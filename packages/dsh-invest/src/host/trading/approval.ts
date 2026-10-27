@@ -15,6 +15,7 @@
 
 import type { ActionRunContext } from '../../shared/actions.ts';
 import type { RiskApprovalRequest } from '../../shared/trading/index.ts';
+import { approvalLocale } from './approval-locale.ts';
 import type { ApprovalBroker } from './actions.ts';
 
 /** approval 服务的最小面。 */
@@ -94,26 +95,31 @@ function numberText(value: number | undefined): string {
   return value === undefined || !Number.isFinite(value) ? '—' : NUMBER.format(value);
 }
 
-/** 执行模式的双语标签。 */
-function modeLabel(value: string): string {
-  if (value === 'paper') return '模拟盘 / Paper';
-  if (value === 'testnet') return '测试网 / Testnet';
-  if (value === 'live') return '实盘 / Live';
-  if (value === 'backtest') return '回测 / Backtest';
+/** 按宿主语言二选一。 */
+function pick(zh: boolean, zhText: string, enText: string): string {
+  return zh ? zhText : enText;
+}
+
+/** 执行模式的人读标签。 */
+function modeLabel(value: string, zh: boolean): string {
+  if (value === 'paper') return pick(zh, '模拟盘', 'Paper');
+  if (value === 'testnet') return pick(zh, '测试网', 'Testnet');
+  if (value === 'live') return pick(zh, '实盘', 'Live');
+  if (value === 'backtest') return pick(zh, '回测', 'Backtest');
   return value;
 }
 
-/** 风控规则的双语标签;未知插件 id 原样保留。 */
-function riskLabel(value: string): string {
-  if (value === 'human-approval') return '逐单审批 / Human approval';
-  if (value === 'full-access') return '完全权限 / Full access';
+/** 风控规则的人读标签;未知插件 id 原样保留。 */
+function riskLabel(value: string, zh: boolean): string {
+  if (value === 'human-approval') return pick(zh, '逐单审批', 'Human approval');
+  if (value === 'full-access') return pick(zh, '完全权限', 'Full access');
   return value;
 }
 
-/** 订单方向的双语标签。 */
-function sideLabel(value: string | undefined): string {
-  if (value === 'buy') return '买入 / Buy';
-  if (value === 'sell') return '卖出 / Sell';
+/** 订单方向的人读标签。 */
+function sideLabel(value: string | undefined, zh: boolean): string {
+  if (value === 'buy') return pick(zh, '买入', 'Buy');
+  if (value === 'sell') return pick(zh, '卖出', 'Sell');
   return value ?? '—';
 }
 
@@ -134,33 +140,42 @@ function textOf(value: string): string {
  * 内部日志:`start full-access live run run_xxx` 那种句子把人读的上下文(账户、
  * 模式、风控)全藏起来了。
  * @param request - 审批意图。
+ * @param zh - 是否用中文(由 {@link approvalLocale} 决定,不在这里混排)。
  * @returns Markdown 明细。
  */
-function detailOf(request: RiskApprovalRequest): string {
+function detailOf(request: RiskApprovalRequest, zh: boolean): string {
   const lines: string[] = [];
   if (request.kind === 'run-start') {
-    if (request.runName !== undefined && request.runName !== '') lines.push(`**${textOf(request.runName)}**`, '');
-    lines.push(`- Run: ${inlineCode(request.runId)}`);
-    if (request.execution !== undefined) lines.push(`- 模式 / Mode: ${modeLabel(request.execution)}`);
-    if (request.riskRuleId !== undefined) lines.push(`- 风控 / Risk: ${riskLabel(request.riskRuleId)}`);
-    if (request.accountLabel !== undefined) lines.push(`- 账户 / Account: ${textOf(request.accountLabel)}`);
-    lines.push('', '> 批准后这条 Run 会立即开始按策略执行;拒绝不会删除 Run。 / Approving starts it immediately; rejecting keeps it stopped.');
+    if (request.runName !== undefined && request.runName !== '') lines.push(`**${textOf(request.runName)}**  `);
+    const facts = [`**Run** ${inlineCode(request.runId)}`];
+    if (request.execution !== undefined) facts.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
+    if (request.riskRuleId !== undefined) facts.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
+    if (request.accountLabel !== undefined) facts.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
+    lines.push(facts.join('  \n'));
+    lines.push('', pick(zh,
+      '批准后这条 Run 会立即开始按策略执行;拒绝不会删除 Run。',
+      'Approving starts it immediately; rejecting keeps it stopped.'));
     return lines.join('\n');
   }
   const price = request.type === 'market'
-    ? `市价 / Market ~ ${moneyOf(request.referencePrice)}`
-    : request.limitPrice === undefined ? '—' : `限价 / Limit ${moneyOf(request.limitPrice)}`;
+    ? `${pick(zh, '市价', 'Market')} ~ ${moneyOf(request.referencePrice)}`
+    : request.limitPrice === undefined ? '—' : `${pick(zh, '限价', 'Limit')} ${moneyOf(request.limitPrice)}`;
   const reference = request.type === 'market' ? request.referencePrice : request.limitPrice;
   const notional = request.qty === undefined || reference === undefined ? undefined : request.qty * reference;
-  lines.push(`**${sideLabel(request.side)} · ${textOf(request.instrumentId ?? '—')}**`, '');
-  lines.push(`- 数量 / Qty: ${numberText(request.qty)}`);
-  lines.push(`- 价格 / Price: ${price}`);
-  if (notional !== undefined) lines.push(`- 名义 / Notional: ${moneyOf(notional)}`);
-  if (request.execution !== undefined) lines.push(`- 模式 / Mode: ${modeLabel(request.execution)}`);
-  if (request.runName !== undefined && request.runName !== '') lines.push(`- Run: ${textOf(request.runName)}`);
-  if (request.accountLabel !== undefined) lines.push(`- 账户 / Account: ${textOf(request.accountLabel)}`);
-  if (request.riskRuleId !== undefined) lines.push(`- 风控 / Risk: ${riskLabel(request.riskRuleId)}`);
-  lines.push('', '> 批准只对这一次操作生效;拒绝不会下单。 / Approves this one action only; rejecting places nothing.');
+  lines.push(`**${sideLabel(request.side, zh)} · ${textOf(request.instrumentId ?? '—')}**  `);
+  const facts = [
+    `**${pick(zh, '数量', 'Qty')}** ${numberText(request.qty)}`,
+    `**${pick(zh, '价格', 'Price')}** ${price}`,
+  ];
+  if (notional !== undefined) facts.push(`**${pick(zh, '名义', 'Notional')}** ${moneyOf(notional)}`);
+  if (request.execution !== undefined) facts.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
+  if (request.runName !== undefined && request.runName !== '') facts.push(`**Run** ${textOf(request.runName)}`);
+  if (request.accountLabel !== undefined) facts.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
+  if (request.riskRuleId !== undefined) facts.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
+  lines.push(facts.join('  \n'));
+  lines.push('', pick(zh,
+    '批准只对这一次操作生效;拒绝不会下单。',
+    'Approves this one action only; rejecting places nothing.'));
   return lines.join('\n');
 }
 
@@ -186,10 +201,11 @@ export function createHostApproval(
   return async (request, context?: ActionRunContext) => {
     /*
      * 问题/选项文案由规则给，桥只负责把它送到两条人机通道并归一化结论。
-     * 规则没说时用安全的中英默认值。
+     * 规则没说时按 Host 记住的页面语言只出一种文案 —— 不再把中英双语拼在一起。
      */
-    const approveLabel = request.approveLabel ?? '批准本次 / Approve once';
-    const rejectLabel = request.rejectLabel ?? '拒绝 / Reject';
+    const zh = approvalLocale() === 'zh';
+    const approveLabel = request.approveLabel ?? pick(zh, '批准本次', 'Approve once');
+    const rejectLabel = request.rejectLabel ?? pick(zh, '拒绝', 'Reject');
     /*
      * reason 给 `ctx.approval`(权限审批面,纯文本);detail 给问题面板(Markdown,
      * 有人读的字段列表)。两者不再共用一句内部日志。
@@ -202,15 +218,17 @@ export function createHostApproval(
           : `@ ${request.limitPrice ?? '?'}`;
         return `place ${request.side ?? ''} ${request.qty ?? ''} ${request.instrumentId ?? ''} ${priceText} on run ${request.runId}`;
       })());
-    const detail = request.detail ?? detailOf(request);
-    const header = request.header ?? (request.kind === 'run-start' ? '实盘 Run 审批 / Live run approval' : '订单审批 / Order approval');
+    const detail = request.detail ?? detailOf(request, zh);
+    const header = request.header ?? (request.kind === 'run-start'
+      ? pick(zh, '实盘 Run 审批', 'Live run approval')
+      : pick(zh, '订单审批', 'Order approval'));
     const question = request.question ?? (request.kind === 'run-start'
       ? request.execution === 'live'
-        ? '启动这条实盘 Run? / Start this live run?'
-        : '启动这条 Run? / Start this run?'
+        ? pick(zh, '启动这条实盘 Run?', 'Start this live run?')
+        : pick(zh, '启动这条 Run?', 'Start this run?')
       : request.kind === 'protective'
-        ? '批准这笔保护单? / Approve this protective order?'
-        : '批准这笔订单? / Approve this order?');
+        ? pick(zh, '批准这笔保护单?', 'Approve this protective order?')
+        : pick(zh, '批准这笔订单?', 'Approve this order?'));
     const sessionId = context?.sessionId;
     if (sessionId === undefined || typeof agents.get !== 'function') {
       return 'unavailable';
@@ -248,8 +266,8 @@ export function createHostApproval(
             question,
             detail,
             options: [
-              { label: approveLabel, description: '仅这一次放行,不会记住这个决定。 / Once only; no standing permission.' },
-              { label: rejectLabel, description: '这次操作不会执行。 / This action will not run.' },
+              { label: approveLabel, description: pick(zh, '仅这一次放行,不会记住这个决定。', 'Once only; no standing permission.') },
+              { label: rejectLabel, description: pick(zh, '这次操作不会执行。', 'This action will not run.') },
             ],
           }],
         });

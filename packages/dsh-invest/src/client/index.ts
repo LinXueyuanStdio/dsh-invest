@@ -50,6 +50,7 @@ import { setPageInvest } from './invest/page-link.ts';
 import { globalScope } from './invest/scope.ts';
 import { WindowLayer } from './invest/window-layer.tsx';
 import { createLocaleSource, type LocaleSource } from './locale-source.ts';
+import { setRequestLocale } from './session.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './services.ts';
 import { createInvestSettings } from './settings.ts';
 import { mountShell } from './shell.ts';
@@ -216,6 +217,15 @@ export function apply(ctx: ClientCtx): void {
       return;
     }
     localeSource.set(face);
+    /*
+     * Host 侧的问题面板没有 `ctx.locale`:把当前语言放进每次请求的头,Host 记住
+     * 最后一次,审批文案就只出一种语言。语言切换时订阅会把它换掉。
+     */
+    const syncRequestLocale = (): void => {
+      setRequestLocale(face.getSnapshot().active);
+    };
+    syncRequestLocale();
+    const disposeLocaleSubscription = face.subscribe(syncRequestLocale);
     let disposeDictionaries = (): void => { /* 未注册成功时无事可撤 */ };
     try {
       disposeDictionaries = face.register(NAMESPACE, { zh: DICT_ZH, en: DICT_EN });
@@ -225,6 +235,8 @@ export function apply(ctx: ClientCtx): void {
       console.warn(`[dsh-invest] 字典注册被拒(界面回退到默认语言):${String(error)}`);
     }
     return () => {
+      disposeLocaleSubscription();
+      setRequestLocale(undefined);
       localeSource.set(undefined);
       disposeDictionaries();
     };
