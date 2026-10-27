@@ -61,7 +61,7 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     await expect(equity.getByTestId('run-equity-canvas')).toBeVisible({ timeout: 15_000 });
 
     /*
-     * Run 面包屑下拉:锚点是触发按钮本身,弹层在按钮下方、右缘对齐且不超出视口。
+     * Run 面包屑下拉:锚点是触发按钮本身,弹层在按钮下方、左缘对齐且不超出视口。
      * 之前 portal/锚点走错时,弹层会跑到按钮左边或压住面包屑。
      */
     const runSegment = page.getByTestId('trading-run-segment');
@@ -73,6 +73,8 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     expect(segmentBox).not.toBeNull();
     expect(menuBox).not.toBeNull();
     expect(menuBox!.y).toBeGreaterThanOrEqual(segmentBox!.y + segmentBox!.height);
+    // align=start:左缘贴触发按钮;portal 的视口夹取只会在贴边时再往左推。
+    expect(menuBox!.x).toBeGreaterThanOrEqual(segmentBox!.x - 1);
     expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(1441);
     await page.screenshot({ path: testInfo.outputPath('us13-run-menu.png') });
     await page.keyboard.press('Escape');

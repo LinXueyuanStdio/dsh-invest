@@ -14,6 +14,7 @@
  */
 
 import type { ActionRunContext } from '../../shared/actions.ts';
+import type { RiskApprovalRequest } from '../../shared/trading/index.ts';
 import type { ApprovalBroker } from './actions.ts';
 
 /** approval 服务的最小面。 */
@@ -77,6 +78,92 @@ function answerOutcome(answer: QuestionAnswer | undefined, approve: string, reje
   return 'unavailable';
 }
 
+/** 人读金额;审批卡片不显示原始浮点。 */
+const MONEY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** 人读数量;币的最小单位很小,最多保留 8 位。 */
+const NUMBER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 });
+
+/** 金额。 */
+function moneyOf(value: number | undefined): string {
+  return value === undefined || !Number.isFinite(value) ? '—' : `$${MONEY.format(value)}`;
+}
+
+/** 数量。 */
+function numberText(value: number | undefined): string {
+  return value === undefined || !Number.isFinite(value) ? '—' : NUMBER.format(value);
+}
+
+/** 执行模式的双语标签。 */
+function modeLabel(value: string): string {
+  if (value === 'paper') return '模拟盘 / Paper';
+  if (value === 'testnet') return '测试网 / Testnet';
+  if (value === 'live') return '实盘 / Live';
+  if (value === 'backtest') return '回测 / Backtest';
+  return value;
+}
+
+/** 风控规则的双语标签;未知插件 id 原样保留。 */
+function riskLabel(value: string): string {
+  if (value === 'human-approval') return '逐单审批 / Human approval';
+  if (value === 'full-access') return '完全权限 / Full access';
+  return value;
+}
+
+/** 订单方向的双语标签。 */
+function sideLabel(value: string | undefined): string {
+  if (value === 'buy') return '买入 / Buy';
+  if (value === 'sell') return '卖出 / Sell';
+  return value ?? '—';
+}
+
+/** 行内代码;id 里出现反引号极罕见,但出现时不能把 Markdown 结构打断。 */
+function inlineCode(value: string): string {
+  return `\`${value.replaceAll('`', '\\`')}\``;
+}
+
+/** 用户填的名字可能带 Markdown 记号;当作纯文本显示。 */
+function textOf(value: string): string {
+  return value.replace(/[\\`*_{}\[\]()#+.!|>]/g, '\\$&');
+}
+
+/**
+ * 审批卡片的 Markdown 明细。
+ *
+ * 宿主的问题面板把 `detail` 当 Markdown 渲染,所以这里用**字段列表**而不是一段
+ * 内部日志:`start full-access live run run_xxx` 那种句子把人读的上下文(账户、
+ * 模式、风控)全藏起来了。
+ * @param request - 审批意图。
+ * @returns Markdown 明细。
+ */
+function detailOf(request: RiskApprovalRequest): string {
+  const lines: string[] = [];
+  if (request.kind === 'run-start') {
+    if (request.runName !== undefined && request.runName !== '') lines.push(`**${textOf(request.runName)}**`, '');
+    lines.push(`- Run: ${inlineCode(request.runId)}`);
+    if (request.execution !== undefined) lines.push(`- 模式 / Mode: ${modeLabel(request.execution)}`);
+    if (request.riskRuleId !== undefined) lines.push(`- 风控 / Risk: ${riskLabel(request.riskRuleId)}`);
+    if (request.accountLabel !== undefined) lines.push(`- 账户 / Account: ${textOf(request.accountLabel)}`);
+    lines.push('', '> 批准后这条 Run 会立即开始按策略执行;拒绝不会删除 Run。 / Approving starts it immediately; rejecting keeps it stopped.');
+    return lines.join('\n');
+  }
+  const price = request.type === 'market'
+    ? `市价 / Market ~ ${moneyOf(request.referencePrice)}`
+    : request.limitPrice === undefined ? '—' : `限价 / Limit ${moneyOf(request.limitPrice)}`;
+  const reference = request.type === 'market' ? request.referencePrice : request.limitPrice;
+  const notional = request.qty === undefined || reference === undefined ? undefined : request.qty * reference;
+  lines.push(`**${sideLabel(request.side)} · ${textOf(request.instrumentId ?? '—')}**`, '');
+  lines.push(`- 数量 / Qty: ${numberText(request.qty)}`);
+  lines.push(`- 价格 / Price: ${price}`);
+  if (notional !== undefined) lines.push(`- 名义 / Notional: ${moneyOf(notional)}`);
+  if (request.execution !== undefined) lines.push(`- 模式 / Mode: ${modeLabel(request.execution)}`);
+  if (request.runName !== undefined && request.runName !== '') lines.push(`- Run: ${textOf(request.runName)}`);
+  if (request.accountLabel !== undefined) lines.push(`- 账户 / Account: ${textOf(request.accountLabel)}`);
+  if (request.riskRuleId !== undefined) lines.push(`- 风控 / Risk: ${riskLabel(request.riskRuleId)}`);
+  lines.push('', '> 批准只对这一次操作生效;拒绝不会下单。 / Approves this one action only; rejecting places nothing.');
+  return lines.join('\n');
+}
+
 /**
  * 造一个宿主审批桥。
  * @param approvalService - `ctx.approval`。
@@ -101,20 +188,29 @@ export function createHostApproval(
      * 问题/选项文案由规则给，桥只负责把它送到两条人机通道并归一化结论。
      * 规则没说时用安全的中英默认值。
      */
-    const approveLabel = request.approveLabel ?? '批准 (Approve)';
-    const rejectLabel = request.rejectLabel ?? '拒绝 (Reject)';
+    const approveLabel = request.approveLabel ?? '批准本次 / Approve once';
+    const rejectLabel = request.rejectLabel ?? '拒绝 / Reject';
+    /*
+     * reason 给 `ctx.approval`(权限审批面,纯文本);detail 给问题面板(Markdown,
+     * 有人读的字段列表)。两者不再共用一句内部日志。
+     */
     const reason = request.detail ?? (request.kind === 'run-start'
-      ? `start full-access ${request.execution ?? 'live'} run ${request.runId}`
+      ? `start ${request.riskRuleId ?? 'full-access'} ${request.execution ?? 'live'} run ${request.runId}`
       : (() => {
         const priceText = request.type === 'market'
           ? `market ~${request.referencePrice ?? '?'}`
           : `@ ${request.limitPrice ?? '?'}`;
         return `place ${request.side ?? ''} ${request.qty ?? ''} ${request.instrumentId ?? ''} ${priceText} on run ${request.runId}`;
       })());
-    const header = request.header ?? '交易审批 / Trade approval';
+    const detail = request.detail ?? detailOf(request);
+    const header = request.header ?? (request.kind === 'run-start' ? '实盘 Run 审批 / Live run approval' : '订单审批 / Order approval');
     const question = request.question ?? (request.kind === 'run-start'
-      ? '要启动这条实盘 Run 吗? / Approve starting this live trading run?'
-      : '要批准这笔单吗? / Approve this order?');
+      ? request.execution === 'live'
+        ? '启动这条实盘 Run? / Start this live run?'
+        : '启动这条 Run? / Start this run?'
+      : request.kind === 'protective'
+        ? '批准这笔保护单? / Approve this protective order?'
+        : '批准这笔订单? / Approve this order?');
     const sessionId = context?.sessionId;
     if (sessionId === undefined || typeof agents.get !== 'function') {
       return 'unavailable';
@@ -150,10 +246,10 @@ export function createHostApproval(
             id: 'trade-approval',
             header,
             question,
-            detail: reason,
+            detail,
             options: [
-              { label: approveLabel, description: 'Approve once.' },
-              { label: rejectLabel, description: 'Do not approve.' },
+              { label: approveLabel, description: '仅这一次放行,不会记住这个决定。 / Once only; no standing permission.' },
+              { label: rejectLabel, description: '这次操作不会执行。 / This action will not run.' },
             ],
           }],
         });
