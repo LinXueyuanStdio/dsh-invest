@@ -308,6 +308,9 @@ invest_action { "name": "trade.place", "args": {
   会话没有人机通道，告诉用户打开会话再下，不要换个参数绕过。**不要自己用
   \`ask_user_question\` 去「征求同意」再下单**：那张卡不会替你批单。
 - 幂等靠 \`clientOrderId\`：同一张单只会有一次生命，重试请复用同一个 id。
+- **\`ok\` 不等于成交**：返回里带 \`resting: true\` / \`filledQty: 0\` 表示单子只是被受理、
+  还挂在盘口。这时不要说「已成交」，也不要按「有仓位」去做后续判断 —— 先
+  \`account.positions\` / \`trade.open_orders\` 确认。
 - 工具结果有两种写法，别混：
   - \`失败(码)\`：这次调用没跑成（参数错、没有会话、超时）。
   - \`未完成(码)\`：调用跑成了，但订单没过门。常见码：
@@ -325,6 +328,35 @@ invest_action { "name": "trade.place", "args": {
 
 收尾要报告事实，而不是「好了」：账户（id/mode）、策略（slug/正文位置）、Run（状态/成交数）、
 这笔单的结果（成交价/数量/被拒码），以及还能在哪看（Run 页、日志、\`strategies/<slug>/runs/\`）。
+
+## 11. 排障对照表（来自实战，按顺序查）
+
+被拒时**先读码，再回代码/文档看它到底在比什么** —— 下面这些码的名字都比实际原因更窄。
+
+| 码 / 现象 | 真正的原因 | 怎么修 |
+|---|---|---|
+| \`binance-order-too-small\`，可数量与名义都够 | 永续 \`exchangeInfo\` **不认** \`?symbol=\`，回整张表且首行是 BTCUSDT；执行器若取首行，所有标的都按 BTC 的 tick/步长/最小名义校验（DOGE 的 0.0775 会被 tick 0.1 取整成 0） | 检查执行器的过滤器是否**按 symbol 匹配那一行**。已修；诊断时先打 \`exchangeInfo\` 看返回是几行 |
+| \`binance-error--4061\` position side 不匹配 | 账户是**双向持仓**，订单必须带 \`positionSide\`，而 \`reduceOnly\` 在双向模式下会被交易所拒 | \`account.update { positionMode: "hedge" }\`；平仓用「反向 + 同一条腿」，不要发 reduceOnly |
+| \`binance-error--4028\` Leverage is not valid | 账户杠杆高于**该标的**的档位上限（BTC 125、DOGE 75） | 执行器会按 \`leverageBracket\` 自动收敛；逐标的期望值写 \`strategy.symbolLeverage\`，账户上的只是建议值 |
+| \`market-not-allowed-live\` | live 账户**只接受限价单** | 改 \`type: "limit"\` + \`limitPrice\` |
+| \`ok\` 但迟迟没有成交记录 | \`resting: true\`：单子挂着没成交 | 查 \`trade.open_orders\`；别把「受理」当「成交」 |
+| 改了 \`riskRuleConfig\` 但下单仍按旧上限判 | **Run 的风控快照在创建时冻结** | \`strategy.update\` 后**新建 Run**（旧 Run 需要先 stop） |
+| 通知里说成交，但 positions 是空的 | 旧版本把「受理为挂单」也发成 \`order.fill\` | 以 \`account.positions\` / journal 为准；该问题已修 |
+| 自建信号一直不触发 | 把**未收盘的当前 K 线**当信号：量比永远偏低、突破永不成立 | 指标一律算在已收盘序列上，最新价只用于限价与仓位 |
+
+三条与风控口径有关的常识，别搞混：
+
+1. **名义 ≠ 风险。** 风险 = 名义 × 止损距离%。125x 只影响占用保证金
+   （名义/125），不影响亏多少。所谓「高杠杆能开任意仓位」只对保证金成立。
+2. **放开上限 ≠ 应该开满。** 1250 名义在 10 USDT 权益下强平距离约 0.4%、
+   往返手续费约 12.5% 权益 —— 那不是在交易，是在付费归零。
+3. **止损是纪律，不是字段。** 风控规则里没有「必须挂止损」这一条，成交后
+   \`protective.add\` 要靠你自己做；做不了就立刻减仓平掉。
+
+图表文档的两个实现事实（建图时会踩）：指标存在
+\`workspace.charts[].indicators.natives\`（只有类型字符串、无参数），顶层
+\`studies\` 里的 native 会被客户端跳过；每格的市场写在 \`charts[].symbol\` 与
+\`charts[].provider\`，多格布局用 \`layout: "g2x3"\` 这类预设 id。
 
 ## 不要做
 
