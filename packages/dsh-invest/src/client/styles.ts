@@ -6019,11 +6019,67 @@ const CSS = `
   /* portal 之后卡片按视口定位:宽度固定,窄视口再收一档,不让它顶出屏幕。 */
   width: min(320px, calc(100vw - 24px));
   max-width: 320px;
+  /*
+   * 策略/Run 一多,菜单不能顶满整屏:420px 之后在卡片内部滚动。
+   * 宿主 Menu 的 .scrollable 已经给 viewport 开了 overflow-y,这里只收窄上限;
+   * 搜索框由下面的 sticky 规则贴在滚动区顶部。
+   */
+  max-height: min(420px, calc(100vh - 24px));
   padding: 5px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-1, #fff);
   box-shadow: var(--dsw-elevation-prominent, 0 12px 32px rgb(0 0 0 / 18%));
+}
+
+/*
+ * 长列表顶部的搜索框:只有超过 20 个选项时才渲染(见 trading-header 的
+ * MENU_SEARCH_THRESHOLD)。sticky 让它留在顶部,列表在它下面滚动。
+ */
+.dsh-invest-workspace-menu-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-bottom: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  cursor: text;
+}
+
+.dsh-invest-workspace-menu-search:focus-within {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-workspace-menu-search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  outline: none;
+}
+
+.dsh-invest-workspace-menu-search-input::placeholder {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+}
+
+/* 搜索没有命中:一行说明,不是一个空卡片。 */
+.dsh-invest-workspace-menu-empty {
+  padding: 10px 8px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 11px;
+  text-align: center;
 }
 
 .dsh-invest-workspace-menu-label {
@@ -6036,8 +6092,8 @@ const CSS = `
 
 /*
  * 选项本体只负责排版:悬停/聚焦底色由宿主 Menu 的 item 画。以前这里也画一层
- * 底色,叠在宿主底色上会变成两种灰,而且选中态的勾是宿主画的 —— 我们只补
- * 前缀标记与两行文字,不再自己塞一个 Check(那会出现两个勾)。
+ * 底色,叠在宿主底色上会变成两种灰。短列表的选中勾由宿主画;长列表走组件行
+ * (宿主不认 selectedId),这时才由我们自己补一个 .option-check。
  */
 .dsh-invest-workspace-option {
   display: flex;
@@ -6074,9 +6130,16 @@ const CSS = `
   line-height: 1.35;
 }
 
-/* 当前项:文字用品牌色 + 宿主在右侧画勾,两处都指向同一条 Run/策略。 */
+/* 当前项:文字用品牌色 + 右侧的对勾,两处都指向同一条 Run/策略。 */
 .dsh-invest-workspace-option[data-current='true'] strong {
   color: var(--dsw-alias-brand-primary, inherit);
+}
+
+/* 长列表的组件行没有宿主的 selectedId 勾,自己补一个。 */
+.dsh-invest-workspace-option-check {
+  flex: none;
+  margin-left: auto;
+  color: var(--dsw-alias-label-primary, inherit);
 }
 
 /* 策略项的前缀首字母:与策略详情的 identity mark 同一套观感,但只占菜单高度。 */

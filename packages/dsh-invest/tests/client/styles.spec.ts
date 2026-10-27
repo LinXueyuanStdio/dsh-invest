@@ -223,6 +223,12 @@ describe('交易页视觉与可访问性样式', () => {
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-menu-card\s*\{[^}]*max-width:\s*320px/);
   });
 
+  test('长菜单有高度上限、内部滚动,搜索框贴在滚动区顶部', () => {
+    // 策略/Run 再多也不能把 popover 拉满整屏;溢出交给宿主的 viewport 滚动。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-menu-card\s*\{[^}]*max-height:\s*min\(420px, calc\(100vh - 24px\)\)/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-menu-search\s*\{[^}]*position:\s*sticky/);
+  });
+
   test('决策流自己滚动,不让 21 行把侧栏撑成无限长', () => {
     const feed = /\.dsh-invest-decision-feed\s*\{([^}]*)\}/.exec(STYLE_TEXT)?.[1] ?? '';
     expect(feed).toMatch(/max-height:\s*\d+px/);
