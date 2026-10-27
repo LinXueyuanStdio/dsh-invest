@@ -86,11 +86,13 @@ export interface StubMenuItem {
  * 不复制真身的光标/焦点逻辑;那部分由宿主自己的测试负责。
  */
 export function Menu({
-  open, anchor, items = [], onSelect, onClose, listClassName, portal, align, selectedId,
+  open, anchor, items = [], children, onSelect, onClose, listClassName, portal, align, selectedId,
 }: {
   readonly open: boolean;
   readonly anchor: ReactNode;
   readonly items?: readonly StubMenuItem[];
+  /** 组件行(真身把它们排在同一张列表里、数据行之后);替身照排。 */
+  readonly children?: ReactNode;
   readonly onSelect?: (id: string) => void;
   readonly onClose?: () => void;
   readonly listClassName?: string;
@@ -106,14 +108,32 @@ export function Menu({
     className: listClassName,
     'data-portal': String(portal === true),
     ...(align === undefined ? {} : { 'data-align': align }),
-  }, items.map((item) => createElement('button', {
-    key: item.id,
+  }, [
+    ...items.map((item) => createElement('button', {
+      key: item.id,
+      type: 'button',
+      role: 'menuitem',
+      'data-selected': String(item.id === selectedId),
+      disabled: item.disabled === true,
+      onClick: () => { onSelect?.(item.id); onClose?.(); },
+    }, item.icon === undefined ? item.label : createElement('span', { className: 'stub-menu-content' }, item.icon, item.label))),
+    children,
+  ]) : null);
+}
+
+/** 组件行的替身:与真身同形(role=menuitem、点击即选中)。 */
+export function MenuItemButton({ children, icon, disabled, onSelect }: {
+  readonly children?: ReactNode;
+  readonly icon?: ReactNode;
+  readonly disabled?: boolean;
+  readonly onSelect: () => void;
+}) {
+  return createElement('button', {
     type: 'button',
     role: 'menuitem',
-    'data-selected': String(item.id === selectedId),
-    disabled: item.disabled === true,
-    onClick: () => { onSelect?.(item.id); onClose?.(); },
-  }, item.icon === undefined ? item.label : createElement('span', { className: 'stub-menu-content' }, item.icon, item.label)))) : null);
+    disabled,
+    onClick: onSelect,
+  }, icon === undefined ? children : createElement('span', { className: 'stub-menu-content' }, icon, children));
 }
 
 

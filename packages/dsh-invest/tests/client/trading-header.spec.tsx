@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TradingHeader } from '../../src/client/components/trading-header.tsx';
 import { setSessionId } from '../../src/client/shell.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
+import type { TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string): string => key;
@@ -13,6 +14,38 @@ const strategy = {
   ], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
 const run = strategy.runs[0]!;
+
+/** 造第 index 个策略;runs 用来把 Run 菜单也堆到阈值以上。 */
+function strategyAt(index: number, runs: TradingRun[] = []): StrategyView {
+  const id = `s${index}`;
+  const name = `Strategy ${index}`;
+  return {
+    ...strategy,
+    id,
+    slug: id,
+    name,
+    strategy: { ...strategy.strategy, id, slug: id, name },
+    runs,
+  };
+}
+
+/** 造第 index 条 Run。 */
+function runAt(index: number): TradingRun {
+  return { ...run, id: `r${index}`, slug: `r${index}`, name: `Run ${index}` };
+}
+
+/**
+ * 往搜索框里输入。
+ * @param view - 已挂载的 Header。
+ * @param value - 搜索词。
+ */
+async function search(view: ReturnType<typeof mount>, value: string): Promise<void> {
+  const input = view.query('.dsh-invest-workspace-menu-search-input') as HTMLInputElement;
+  await flush(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
 
 /* 会话是模块级持有者:一条用例设过之后必须清掉,否则后面的用例会「恰好」通过。 */
 afterEach(() => { setSessionId(undefined); });
@@ -88,6 +121,69 @@ describe('TradingHeader', () => {
     expect(view.query('[role="menu"]')?.getAttribute('data-align')).toBe('start');
     // 当前项有 data-current,宿主在右侧画勾(我们不再自己塞第二个 Check)。
     expect(view.query('.dsh-invest-workspace-option[data-current="true"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('exactly 20 strategies keep the plain menu: no search box until the list is longer', async () => {
+    const strategies = Array.from({ length: 20 }, (_, index) => strategyAt(index));
+    const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 's0' }} strategies={strategies} strategy={strategies[0]} onNavigate={vi.fn()} onAction={vi.fn()} />);
+    await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
+    expect(view.query('.dsh-invest-workspace-menu-search-input')).toBeNull();
+    expect(view.queryAll('[role="menuitem"]')).toHaveLength(20);
+    view.unmount();
+  });
+
+  test('21 strategies put a search box above the rows, and typing filters them', async () => {
+    const strategies = Array.from({ length: 21 }, (_, index) => strategyAt(index));
+    const onNavigate = vi.fn();
+    const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 's0' }} strategies={strategies} strategy={strategies[0]} onNavigate={onNavigate} onAction={vi.fn()} />);
+    await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
+
+    const input = view.query('.dsh-invest-workspace-menu-search-input') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    // 打开即聚焦:否则键盘用户按 Tab 会被 Menu 送进第一行,到不了搜索框。
+    expect(document.activeElement).toBe(input);
+    // 搜索框在列表顶部,不是排在 21 行之后:输入先于第一条 menuitem。
+    const firstRow = view.query('[role="menuitem"]')!;
+    expect(input.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await search(view, 'Strategy 20');
+    const rows = view.queryAll('[role="menuitem"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('Strategy 20');
+    await flush(() => { (rows[0] as HTMLButtonElement).click(); });
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'strategy', strategyId: 's20' });
+    // 下次打开是完整列表:搜索词不跨这一次打开存活。
+    await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
+    expect((view.query('.dsh-invest-workspace-menu-search-input') as HTMLInputElement).value).toBe('');
+    expect(view.queryAll('[role="menuitem"]')).toHaveLength(21);
+    view.unmount();
+  });
+
+  test('a search with no match says so instead of showing an empty card', async () => {
+    const strategies = Array.from({ length: 21 }, (_, index) => strategyAt(index));
+    const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 's0' }} strategies={strategies} strategy={strategies[0]} onNavigate={vi.fn()} onAction={vi.fn()} />);
+    await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
+    await search(view, 'no such strategy');
+    expect(view.queryAll('[role="menuitem"]')).toHaveLength(0);
+    expect(view.query('.dsh-invest-workspace-menu-empty')?.textContent).toBe('trading.breadcrumb.noMatch');
+    view.unmount();
+  });
+
+  test('more than 20 runs get the same search and match by slug or status text', async () => {
+    const runs = Array.from({ length: 21 }, (_, index) => runAt(index));
+    const owner = strategyAt(0, runs);
+    const onNavigate = vi.fn();
+    const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 's0', runId: 'r0' }} strategies={[owner]} strategy={owner} run={runs[0]} onNavigate={onNavigate} onAction={vi.fn()} />);
+    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    expect(view.query('.dsh-invest-workspace-menu-search-input')).not.toBeNull();
+
+    await search(view, 'r20');
+    const rows = view.queryAll('[role="menuitem"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('Run 20');
+    await flush(() => { (rows[0] as HTMLButtonElement).click(); });
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'run', strategyId: 's0', runId: 'r20' });
     view.unmount();
   });
 

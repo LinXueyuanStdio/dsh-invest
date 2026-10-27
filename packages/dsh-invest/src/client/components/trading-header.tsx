@@ -7,13 +7,30 @@
  * @module dsh-invest/client/components/trading-header
  */
 
-import { useCallback, useRef, useState, type ReactElement, type Ref } from 'react';
-import { ChevronDown, Inbox, Pencil, Play, Plus } from 'lucide-react';
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+import { Check, ChevronDown, Inbox, Pencil, Play, Plus, Search } from 'lucide-react';
+import { Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { TradingRun } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { getSessionId } from '../shell.ts';
 import type { StrategyView, TradingWorkspaceView } from '../trading-workspace.ts';
+
+/**
+ * 选项超过这个数量才在菜单顶部放搜索框。
+ *
+ * 低于它时整个列表一屏内可以扫完,搜索框只是把「点一下」变成「点一下再打字」。
+ */
+const MENU_SEARCH_THRESHOLD = 20;
+
+/**
+ * 按用户看得见的文字匹配。needle 已经 trim + 小写。
+ * @param needle - 小写搜索词;空串匹配全部。
+ * @param parts - 名称、标识、状态等可匹配字段。
+ * @returns 是否命中。
+ */
+function matchesMenuQuery(needle: string, parts: readonly string[]): boolean {
+  return needle === '' || parts.some((part) => part.toLowerCase().includes(needle));
+}
 
 /** Header 入参。 */
 export interface TradingHeaderProps {
@@ -51,6 +68,68 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
    */
   const strategyAnchorRect = useCallback((): DOMRect | null => strategySegment.current?.getBoundingClientRect() ?? null, []);
   const runAnchorRect = useCallback((): DOMRect | null => runSegment.current?.getBoundingClientRect() ?? null, []);
+  const [strategyQuery, setStrategyQuery] = useState('');
+  const [runQuery, setRunQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const runs = strategy?.runs ?? [];
+  const strategiesSearchable = strategies.length > MENU_SEARCH_THRESHOLD;
+  const runsSearchable = runs.length > MENU_SEARCH_THRESHOLD;
+  const closeMenus = useCallback(() => {
+    setOpen(undefined);
+    setStrategyQuery('');
+    setRunQuery('');
+  }, []);
+  const toggleMenu = (kind: 'strategy' | 'run'): void => {
+    // 每次切换都从完整列表开始:两个列表的搜索词互不相干,也不跨打开存活。
+    setStrategyQuery('');
+    setRunQuery('');
+    setOpen((current) => current === kind ? undefined : kind);
+  };
+  /*
+   * 搜索框只在长列表里出现,打开菜单即聚焦。否则键盘用户从触发按钮按 Tab 会被
+   * Menu 直接送进第一行,而搜索框排在行后面 —— 他们永远到不了它。
+   * 依赖只写 open:列表数据在菜单打开期间增长时不能把焦点从正在走的方向键上抢走。
+   */
+  useEffect(() => {
+    searchInputRef.current?.focus();
+  }, [open]);
+  const strategyNeedle = strategyQuery.trim().toLowerCase();
+  const visibleStrategies = strategies.filter((item) => matchesMenuQuery(strategyNeedle, [item.name, item.slug]));
+  const runNeedle = runQuery.trim().toLowerCase();
+  const visibleRuns = runs.filter((item) => matchesMenuQuery(runNeedle, [item.name, item.slug, t(`trading.run.status.${item.status}`)]));
+  const runStrategyId = view.kind === 'run' ? view.strategyId : undefined;
+  const navigateToStrategy = (id: string): void => {
+    closeMenus();
+    onNavigate({ kind: 'strategy', strategyId: id });
+  };
+  const navigateToRun = (id: string): void => {
+    if (runStrategyId === undefined) return;
+    closeMenus();
+    onNavigate({ kind: 'run', strategyId: runStrategyId, runId: id });
+  };
+  /**
+   * 一行策略的名字/标识。搜索打开时由我们画当前项的对勾 —— `MenuItemButton`
+   * 不参与 Menu 的 selectedId,而静默丢掉这个标记会让「现在在哪」消失。
+   */
+  const strategyOption = (item: StrategyView, withCheck: boolean): ReactNode => (
+    <span className="dsh-invest-workspace-option" data-current={item.id === strategy?.id ? 'true' : undefined}>
+      <span className="dsh-invest-workspace-option-copy">
+        <strong>{item.name}</strong>
+        <small>{item.slug} · {t(pluralKey('trading.runs.count', item.runs.length), { count: item.runs.length })}</small>
+      </span>
+      {withCheck && item.id === strategy?.id ? <Check size={12} className="dsh-invest-workspace-option-check" aria-hidden="true" /> : null}
+    </span>
+  );
+  /** 一行 Run 的名字/标识与状态;对勾同上。 */
+  const runOption = (item: TradingRun, withCheck: boolean): ReactNode => (
+    <span className="dsh-invest-workspace-option" data-current={item.id === run?.id ? 'true' : undefined}>
+      <span className="dsh-invest-workspace-option-copy">
+        <strong>{item.name}</strong>
+        <small>{item.slug} · {t(`trading.run.status.${item.status}`)}</small>
+      </span>
+      {withCheck && item.id === run?.id ? <Check size={12} className="dsh-invest-workspace-option-check" aria-hidden="true" /> : null}
+    </span>
+  );
   const strategyName = strategy?.name ?? '—';
   /*
    * 徽标回答的是「**当前这个** agent session 能不能直接操作这个策略」。attach 在
@@ -69,7 +148,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
           className="dsh-invest-workspace-root"
           data-testid="trading-breadcrumb-root"
           aria-current={view.kind === 'list' ? 'page' : undefined}
-          onClick={() => { setOpen(undefined); onNavigate({ kind: 'list' }); }}
+          onClick={() => { closeMenus(); onNavigate({ kind: 'list' }); }}
         >
           {t('trading.workspace.root')}
         </button>
@@ -88,22 +167,17 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 portal
                 getAnchorRect={strategyAnchorRect}
                 listClassName="dsh-invest-workspace-menu-card"
-                onClose={() => { setOpen(undefined); }}
-                onSelect={(id) => {
-                  setOpen(undefined);
-                  onNavigate({ kind: 'strategy', strategyId: id });
-                }}
-                items={strategies.map((item) => ({
+                onClose={closeMenus}
+                onSelect={navigateToStrategy}
+                /*
+                 * 长列表改用组件行(`children`)而不是 `items`:只有组件行能在列表
+                 * 顶部塞进一个非 menuitem 的搜索框。短列表保持宿主数据行,选中勾由
+                 * 宿主画。
+                 */
+                items={strategiesSearchable ? [] : strategies.map((item) => ({
                   id: item.id,
                   icon: <span className="dsh-invest-workspace-option-mark" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>,
-                  label: (
-                    <span className="dsh-invest-workspace-option" data-current={item.id === strategy?.id ? 'true' : undefined}>
-                      <span className="dsh-invest-workspace-option-copy">
-                        <strong>{item.name}</strong>
-                        <small>{item.slug} · {t(pluralKey('trading.runs.count', item.runs.length), { count: item.runs.length })}</small>
-                      </span>
-                    </span>
-                  ),
+                  label: strategyOption(item, false),
                 }))}
                 anchor={(
                   <button
@@ -115,13 +189,42 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                     aria-haspopup="menu"
                     aria-expanded={open === 'strategy'}
                     aria-current={view.kind === 'strategy' ? 'page' : undefined}
-                    onClick={() => { setOpen((current) => current === 'strategy' ? undefined : 'strategy'); }}
+                    onClick={() => { toggleMenu('strategy'); }}
                   >
                     <span className="dsh-invest-workspace-segment-label">{strategyName}</span>
                     <ChevronDown size={10} aria-hidden="true" />
                   </button>
                 )}
-              />
+              >
+                {strategiesSearchable ? (
+                  <>
+                    <label className="dsh-invest-workspace-menu-search">
+                      <Search size={13} aria-hidden="true" />
+                      <input
+                        ref={searchInputRef}
+                        type="search"
+                        className="dsh-invest-workspace-menu-search-input"
+                        aria-label={t('trading.breadcrumb.searchStrategy')}
+                        placeholder={t('trading.breadcrumb.searchStrategy')}
+                        value={strategyQuery}
+                        onChange={(event) => { setStrategyQuery(event.target.value); }}
+                      />
+                    </label>
+                    {visibleStrategies.map((item) => (
+                      <MenuItemButton
+                        key={item.id}
+                        icon={<span className="dsh-invest-workspace-option-mark" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>}
+                        onSelect={() => { navigateToStrategy(item.id); }}
+                      >
+                        {strategyOption(item, true)}
+                      </MenuItemButton>
+                    ))}
+                    {visibleStrategies.length === 0 ? (
+                      <div className="dsh-invest-workspace-menu-empty">{t('trading.breadcrumb.noMatch')}</div>
+                    ) : null}
+                  </>
+                ) : null}
+              </Menu>
             </div>
             </span>
           </>
@@ -138,22 +241,12 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 portal
                 getAnchorRect={runAnchorRect}
                 listClassName="dsh-invest-workspace-menu-card"
-                onClose={() => { setOpen(undefined); }}
-                onSelect={(id) => {
-                  setOpen(undefined);
-                  onNavigate({ kind: 'run', strategyId: view.strategyId, runId: id });
-                }}
-                items={(strategy?.runs ?? []).map((item) => ({
+                onClose={closeMenus}
+                onSelect={navigateToRun}
+                items={runsSearchable ? [] : runs.map((item) => ({
                   id: item.id,
                   icon: <span className="dsh-invest-workspace-option-dot" data-status={item.status} aria-hidden="true" />,
-                  label: (
-                    <span className="dsh-invest-workspace-option" data-current={item.id === run.id ? 'true' : undefined}>
-                      <span className="dsh-invest-workspace-option-copy">
-                        <strong>{item.name}</strong>
-                        <small>{item.slug} · {t(`trading.run.status.${item.status}`)}</small>
-                      </span>
-                    </span>
-                  ),
+                  label: runOption(item, false),
                 }))}
                 anchor={(
                   <button
@@ -165,13 +258,42 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                     aria-haspopup="menu"
                     aria-expanded={open === 'run'}
                     aria-current="page"
-                    onClick={() => { setOpen((current) => current === 'run' ? undefined : 'run'); }}
+                    onClick={() => { toggleMenu('run'); }}
                   >
                     <span className="dsh-invest-workspace-segment-label">{run.name}</span>
                     <ChevronDown size={10} aria-hidden="true" />
                   </button>
                 )}
-              />
+              >
+                {runsSearchable ? (
+                  <>
+                    <label className="dsh-invest-workspace-menu-search">
+                      <Search size={13} aria-hidden="true" />
+                      <input
+                        ref={searchInputRef}
+                        type="search"
+                        className="dsh-invest-workspace-menu-search-input"
+                        aria-label={t('trading.breadcrumb.searchRun')}
+                        placeholder={t('trading.breadcrumb.searchRun')}
+                        value={runQuery}
+                        onChange={(event) => { setRunQuery(event.target.value); }}
+                      />
+                    </label>
+                    {visibleRuns.map((item) => (
+                      <MenuItemButton
+                        key={item.id}
+                        icon={<span className="dsh-invest-workspace-option-dot" data-status={item.status} aria-hidden="true" />}
+                        onSelect={() => { navigateToRun(item.id); }}
+                      >
+                        {runOption(item, true)}
+                      </MenuItemButton>
+                    ))}
+                    {visibleRuns.length === 0 ? (
+                      <div className="dsh-invest-workspace-menu-empty">{t('trading.breadcrumb.noMatch')}</div>
+                    ) : null}
+                  </>
+                ) : null}
+              </Menu>
             </div>
             </span>
           </>
@@ -186,7 +308,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
           data-testid="trading-inbox"
           aria-label={inboxLabel}
           title={inboxLabel}
-          onClick={() => { setOpen(undefined); onAction('activity'); }}
+          onClick={() => { closeMenus(); onAction('activity'); }}
         >
           <Inbox size={13} aria-hidden="true" />
           {pendingApprovals > 0 ? <span className="dsh-invest-workspace-inbox-count" aria-hidden="true">{pendingApprovals}</span> : null}
