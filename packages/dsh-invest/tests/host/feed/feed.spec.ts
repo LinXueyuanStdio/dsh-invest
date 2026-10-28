@@ -225,8 +225,13 @@ describe('venue 标的枚举', () => {
         { symbol: 'BTCUSDT', contractType: 'PERPETUAL', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
         { symbol: 'BTCUSDT_240628', contractType: 'CURRENT_QUARTER', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
         { symbol: 'ETHUSDT', contractType: 'PERPETUAL', status: 'SETTLING', baseAsset: 'ETH', quoteAsset: 'USDT' },
+        // 2026 年上的 TradFi 永续(股票/ETF/商品):同一个 fapi 端点,必须能出现在标的表里。
+        { symbol: 'AAPLUSDT', contractType: 'TRADIFI_PERPETUAL', status: 'TRADING', baseAsset: 'AAPL', quoteAsset: 'USDT' },
       ],
-    })).toEqual([{ ticker: 'BTCUSDT', description: 'BTC / USDT Perpetual', type: 'futures' }]);
+    })).toEqual([
+      { ticker: 'BTCUSDT', description: 'BTC / USDT Perpetual', type: 'futures' },
+      { ticker: 'AAPLUSDT', description: 'AAPL / USDT Perpetual', type: 'futures' },
+    ]);
   });
 
   it('COINBASE:online 且未禁用,走 /products', () => {
