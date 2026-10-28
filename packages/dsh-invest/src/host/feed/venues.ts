@@ -236,9 +236,13 @@ const HYPERLIQUID_INTERVALS: Record<string, string> = {
 /**
  * Binance `exchangeInfo` → 标的列表。
  *
- * 只留 `TRADING` 的;永续再多一条 `contractType === 'PERPETUAL'` —— 交割合约在
+ * 只留 `TRADING` 的;永续再限定 `PERPETUAL` 或 `TRADIFI_PERPETUAL` —— 交割合约在
  * 同一个端点上,但它的 ticker 在现货/永续两个源之间没有对应关系,混进来会让用户
  * 选中一个取不到 K 线的代码。
+ *
+ * `TRADIFI_PERPETUAL` 是 2026 年上的股票/ETF/商品永续(AAPLUSDT、XAUUSDT 一类)。
+ * 它和加密永续共用同一个 `fapi` K 线端点,所以只排除交割合约、不排除它 ——
+ * 否则图表的标的搜索里永远搜不到这些票。
  * @param payload - `exchangeInfo` 的响应。
  * @param perpetual - 这是不是永续端点。
  * @returns 标的列表(上游顺序)。
@@ -246,7 +250,7 @@ const HYPERLIQUID_INTERVALS: Record<string, string> = {
 function binanceSymbols(payload: unknown, perpetual: boolean): VenueSymbol[] {
   return exchangeEntriesOf(payload)
     .filter((entry) => entry['status'] === 'TRADING'
-      && (!perpetual || entry['contractType'] === 'PERPETUAL'))
+      && (!perpetual || entry['contractType'] === 'PERPETUAL' || entry['contractType'] === 'TRADIFI_PERPETUAL'))
     .map((entry) => {
       const ticker = symbolText(entry['symbol'], 'symbol');
       const pair = pairOf(entry['baseAsset'], entry['quoteAsset'], ticker);
