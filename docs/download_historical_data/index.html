@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>历史数据下载 · UI 设计</title>
+<style>
+  :root{
+    --bg:#f6f6f3; --panel:#ffffff; --ink:#1b1c19; --muted:#6d6f68; --line:#e4e3dd;
+    --accent:#2f6f4f; --accent-ink:#ffffff; --accent-soft:#e9f2ec;
+    --warn:#8a5a12; --warn-soft:#fbf0df; --danger:#a33a2a; --danger-soft:#fbebe8;
+    --info:#305a8a; --info-soft:#eaf0f7;
+    --code:#f1f0ea; --radius:12px; --shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(0,0,0,.04);
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#141512; --panel:#1c1e1a; --ink:#e9e8e2; --muted:#9b9d94; --line:#31342c;
+      --accent:#84c7a1; --accent-ink:#10241a; --accent-soft:#1f2c24;
+      --warn:#e2ab6c; --warn-soft:#2c2419; --danger:#e08b7c; --danger-soft:#2d1e1b;
+      --info:#8db4e0; --info-soft:#1b2531; --code:#24261f;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.25); }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC",sans-serif;}
+  button{font:inherit;color:inherit;cursor:pointer}
+  .app{margin:0 auto;padding:20px 16px 64px;transition:max-width .2s ease}
+  body.panel .app{max-width:430px}
+  body.wide .app{max-width:1120px}
+  .screen{display:none}
+  .screen.active{display:block}
+  h1{font-size:19px;margin:0;letter-spacing:-.01em}
+  h2{font-size:15px;margin:0 0 2px}
+  p{margin:0}
+  .sub{color:var(--muted);font-size:12.5px}
+  .mono{font-family:var(--mono);font-size:12px}
+  .grow{flex:1;min-width:0}
+
+  /* header */
+  .page-head{display:flex;align-items:center;gap:10px;margin:6px 0 16px}
+  .page-head .back{padding:6px 9px}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+    font-size:12px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+  .pill.warn{background:var(--warn-soft);color:var(--warn)}
+  .pill.danger{background:var(--danger-soft);color:var(--danger)}
+  .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
+
+  /* buttons */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:9px;
+    border:1px solid var(--line);background:var(--panel);padding:7px 12px;font-size:13px;
+    transition:background .15s,border-color .15s;white-space:nowrap}
+  .btn:hover{border-color:var(--muted)}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .btn.primary:hover{filter:brightness(1.05)}
+  .btn.ghost{background:transparent}
+  .btn.danger{color:var(--danger);border-color:color-mix(in oklab,var(--danger) 35%,var(--line))}
+  .btn.small{padding:4px 9px;font-size:12px;border-radius:7px}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .iconbtn{width:30px;height:30px;padding:0;border-radius:8px}
+
+  /* summary */
+  .summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}
+  @media (min-width:900px){ .summary{grid-template-columns:repeat(4,minmax(0,1fr))} }
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:11px 13px;box-shadow:var(--shadow);min-width:0}
+  .card .k{color:var(--muted);font-size:12px}
+  .card .v{font-size:18px;font-weight:650;letter-spacing:-.01em;margin-top:1px;white-space:nowrap}
+  .card .v small{font-size:11px;font-weight:400;color:var(--muted);margin-left:2px}
+  .track{height:4px;border-radius:2px;background:var(--code);overflow:hidden;margin-top:8px}
+  .track > i{display:block;height:100%;background:var(--accent);width:0}
+
+  /* tabs */
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{background:none;border:0;border-bottom:2px solid transparent;padding:8px 10px;color:var(--muted);
+    font-size:13px;white-space:nowrap}
+  .tab[aria-selected="true"]{color:var(--ink);border-color:var(--accent);font-weight:600}
+
+  /* tasks */
+  .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+  .filter{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--muted)}
+  .chip[aria-pressed="true"]{background:var(--accent-soft);border-color:color-mix(in oklab,var(--accent) 40%,var(--line));color:var(--accent)}
+  .task{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:13px 14px;margin-bottom:10px;box-shadow:var(--shadow)}
+  .task-top{display:flex;gap:10px;align-items:flex-start}
+  .task-title{font-weight:640;font-size:13.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .tag{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--code);color:var(--muted)}
+  .state{font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .state.running{background:var(--accent-soft);color:var(--accent)}
+  .state.paused{background:var(--warn-soft);color:var(--warn)}
+  .state.failed{background:var(--danger-soft);color:var(--danger)}
+  .state.done{background:var(--info-soft);color:var(--info)}
+  .state.queued{background:var(--code);color:var(--muted)}
+  .task-meta{color:var(--muted);font-size:12px;margin-top:3px;display:flex;gap:10px;flex-wrap:wrap}
+  .task-progress{margin-top:10px}
+  .bar{height:8px;border-radius:5px;background:var(--code);overflow:hidden}
+  .bar > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),color-mix(in oklab,var(--accent) 70%,#8fd6b0));width:0;transition:width .4s ease}
+  .bar.paused > i{background:var(--warn)}
+  .task-foot{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .task-foot .pct{font-size:12px;color:var(--muted);min-width:88px}
+  .task-foot .actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+  .errline{margin-top:8px;background:var(--danger-soft);color:var(--danger);border-radius:8px;
+    padding:7px 10px;font-size:12px}
+  .empty{border:1px dashed var(--line);border-radius:var(--radius);padding:28px 18px;text-align:center;color:var(--muted);background:var(--panel)}
+
+  /* coverage */
+  .cov-row{display:grid;grid-template-columns:1fr;gap:6px;padding:11px 12px;border-bottom:1px solid var(--line);
+    background:var(--panel);cursor:pointer}
+  .cov-row:hover{background:var(--accent-soft)}
+  .cov-row:first-child{border-top-left-radius:var(--radius);border-top-right-radius:var(--radius)}
+  .cov-row:last-child{border-bottom:0;border-bottom-left-radius:var(--radius);border-bottom-right-radius:var(--radius)}
+  .cov-list{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+  .cov-head{display:flex;align-items:center;gap:8px;font-size:13px}
+  .cov-head .sym{font-weight:640;font-family:var(--mono);font-size:12.5px}
+  .cov-head .meta{color:var(--muted);font-size:11.5px;margin-left:auto;white-space:nowrap}
+  .segbar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--code);border:1px solid var(--line)}
+  .seg{height:100%}
+  .seg.covered{background:var(--accent)}
+  .seg.empty{background:repeating-linear-gradient(45deg,color-mix(in oklab,var(--muted) 25%,transparent),color-mix(in oklab,var(--muted) 25%,transparent) 3px,transparent 3px,transparent 7px)}
+  .seg.missing{background:var(--code)}
+  .legend{display:flex;gap:12px;margin-top:6px;color:var(--muted);font-size:11.5px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+
+  /* queue */
+  .venue-rate{display:flex;flex-direction:column;gap:8px}
+  .rate-row{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--radius);padding:11px 13px}
+  .rate-row .name{font-weight:640;font-size:13px;min-width:92px}
+  .rate-row .track{flex:1;margin:0;height:6px}
+  .rate-row .num{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .backoff{background:var(--warn-soft);border:1px solid color-mix(in oklab,var(--warn) 30%,var(--line));
+    border-radius:var(--radius);padding:11px 13px;display:flex;gap:10px;align-items:center;margin:10px 0}
+  .backoff b{color:var(--warn)}
+  .qitem{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px}
+  .qitem:last-child{border-bottom:0}
+  .qitem .pos{font-family:var(--mono);color:var(--muted);font-size:11.5px;min-width:22px}
+  .qitem .grow{min-width:0}
+  .qbox{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+
+  /* storage */
+  .kv{display:grid;grid-template-columns:120px 1fr;gap:8px 12px;font-size:13px}
+  .kv dt{color:var(--muted)}
+  .kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+  .tree{font-family:var(--mono);font-size:12px;line-height:1.75;color:var(--muted);
+    background:var(--code);border-radius:10px;padding:12px 14px;overflow:auto}
+  .tree b{color:var(--ink);font-weight:600}
+  .bar-usage{height:10px;border-radius:6px;background:var(--code);overflow:hidden;display:flex}
+  .bar-usage i{display:block;height:100%}
+  .bar-usage .a{background:var(--accent)}
+  .bar-usage .b{background:color-mix(in oklab,var(--accent) 45%,var(--panel))}
+
+  /* modal + drawer */
+  .overlay{position:fixed;inset:0;background:rgba(15,18,14,.42);display:flex;align-items:flex-end;
+    justify-content:center;z-index:40;backdrop-filter:blur(2px)}
+  .overlay[hidden]{display:none}
+  .sheet{background:var(--panel);width:100%;max-width:520px;max-height:90vh;overflow:auto;
+    border-radius:16px 16px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.2);padding:16px 16px 22px}
+  @media (min-width:640px){ .overlay{align-items:center} .sheet{border-radius:16px} }
+  .sheet-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .sheet-head h2{font-size:15px;margin:0}
+  .stepper{display:flex;gap:6px;margin:10px 0 14px}
+  .stepper span{height:3px;border-radius:2px;background:var(--code);flex:1}
+  .stepper span.on{background:var(--accent)}
+  .field{margin:12px 0}
+  .field > label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+  .choice-row{display:flex;gap:6px;flex-wrap:wrap}
+  .opt{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:8px 10px;font-size:12.5px;
+    display:flex;align-items:center;gap:6px}
+  .opt[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+  .opt[disabled]{opacity:.5;cursor:not-allowed}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .input{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 9px;font:inherit;color:inherit}
+  .input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .review{background:var(--code);border-radius:10px;padding:11px 12px;font-size:12.5px}
+  .review div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+  .review b{font-weight:650}
+  .drawer{position:fixed;inset:0 0 0 auto;width:min(420px,92vw);background:var(--panel);
+    border-left:1px solid var(--line);box-shadow:-12px 0 40px rgba(0,0,0,.18);z-index:50;
+    padding:16px;overflow:auto;transform:translateX(100%);transition:transform .22s ease}
+  .drawer.open{transform:none}
+  .drawer h2{font-size:16px;margin-bottom:2px;font-family:var(--mono)}
+  .close-x{position:absolute;top:12px;right:12px}
+
+  /* strategy screen */
+  .strategy-hero{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:14px;box-shadow:var(--shadow)}
+  .run-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin-top:10px}
+  .run-card .name{font-weight:640}
+  .stat3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .stat3 div{background:var(--code);border-radius:8px;padding:7px 9px}
+  .stat3 .k{font-size:11px;color:var(--muted)}
+  .stat3 .v{font-size:15px;font-weight:650}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px}
+
+  /* notes */
+  .notes{max-width:1120px;margin:32px auto 0;padding:0 16px;color:var(--muted);font-size:13px}
+  .notes details{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px;margin-bottom:10px}
+  .notes summary{cursor:pointer;color:var(--ink);font-weight:600}
+  .notes table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px}
+  .notes th,.notes td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  .notes th{color:var(--muted);font-weight:600}
+  .notes ul{margin:8px 0 0;padding-left:18px}
+  .notes li{margin:3px 0}
+  .toolbar-right{margin-left:auto;display:flex;gap:6px}
+</style>
+</head>
+<body class="panel">
+
+<div class="app">
+
+  <!-- ========== 入口：投资策略 tab ========== -->
+  <section class="screen active" id="screen-strategy">
+    <div class="page-head">
+      <div class="grow">
+        <h1>投资策略</h1>
+        <p class="sub">2 个策略 · 1 个运行中</p>
+      </div>
+      <button class="btn btn-ghost" id="open-downloads" title="下载历史数据">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg> 下载历史数据
+      </button>
+    </div>
+
+    <div class="strategy-hero">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="pill"><span class="dot"></span>运行中</span>
+        <span class="sub">BTC 趋势跟随 · 5m</span>
+      </div>
+      <div class="stat3">
+        <div><div class="k">今日收益</div><div class="v">+1.27%</div></div>
+        <div><div class="k">持仓</div><div class="v">2</div></div>
+        <div><div class="k">最近信号</div><div class="v">12m 前</div></div>
+      </div>
+      <p class="hint">策略需要的历史数据由「历史数据」页管理；下载失败或缺口会在这里提示。</p>
+    </div>
+
+    <div class="run-card">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="name">ETH 网格</span>
+        <span class="state paused">已暂停</span>
+      </div>
+      <p class="sub" style="margin-top:2px">ETHUSDT · 15m · paper</p>
+    </div>
+  </section>
+
+  <!-- ========== 历史数据管理 ========== -->
+  <section class="screen" id="screen-downloads">
+    <div class="page-head">
+      <button class="btn back" id="back-strategy" aria-label="返回投资策略">←</button>
+      <div class="grow">
+        <h1>历史数据</h1>
+        <p class="sub mono" id="lake-root">…</p>
+      </div>
+      <span class="pill" id="global-state"><span class="dot"></span>运行中</span>
+      <button class="btn small" id="global-pause">暂停全部</button>
+      <button class="btn small" id="toggle-width" title="切换预览宽度">宽屏</button>
+    </div>
+
+    <div class="summary" id="summary">
+      <div class="card"><div class="k">序列覆盖</div><div class="v" id="s-series">0<small>/ 0</small></div>
+        <div class="track"><i id="s-series-bar"></i></div></div>
+      <div class="card"><div class="k">队列</div><div class="v" id="s-queue">0</div>
+        <p class="sub" id="s-queue-sub">等待中</p></div>
+      <div class="card"><div class="k">磁盘占用</div><div class="v" id="s-disk">0<small>GB</small></div>
+        <p class="sub">part 不可变 · 只增</p></div>
+      <div class="card"><div class="k">上游额度</div><div class="v" id="s-weight">0<small>/ 2400</small></div>
+        <div class="track"><i id="s-weight-bar"></i></div></div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="历史数据视图">
+      <button class="tab" role="tab" aria-selected="true" data-tab="tasks">任务</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="coverage">覆盖</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="queue">队列与限速</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="storage">存储</button>
+    </nav>
+
+    <!-- 任务 -->
+    <div id="pane-tasks">
+      <div class="toolbar">
+        <button class="btn primary" id="new-task">＋ 新建下载</button>
+        <div class="filter" id="task-filter">
+          <button class="chip" aria-pressed="true" data-filter="all">全部</button>
+          <button class="chip" aria-pressed="false" data-filter="running">进行中</button>
+          <button class="chip" aria-pressed="false" data-filter="failed">失败</button>
+          <button class="chip" aria-pressed="false" data-filter="done">已完成</button>
+        </div>
+      </div>
+      <div id="task-list"></div>
+    </div>
+
+    <!-- 覆盖 -->
+    <div id="pane-coverage" hidden>
+      <div class="toolbar">
+        <span class="sub">点一行查看该序列的分片与尾部；覆盖来自文件名区间，不打开 parquet。</span>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>已覆盖</span>
+        <span><i style="background:repeating-linear-gradient(45deg,color-mix(in oklab,var(--muted) 25%,transparent),color-mix(in oklab,var(--muted) 25%,transparent) 3px,transparent 3px,transparent 7px)"></i>已确认空（上市前/节假日）</span>
+        <span><i style="border:1px solid var(--line)"></i>缺口</span>
+      </div>
+      <div class="cov-list" id="cov-list"></div>
+    </div>
+
+    <!-- 队列 -->
+    <div id="pane-queue" hidden>
+      <div class="venue-rate" id="rate-list"></div>
+      <div id="backoff"></div>
+      <div class="toolbar" style="margin-top:12px">
+        <span class="sub">队列按 weight 预算推进；429 时整轮停止，不丢队列项。</span>
+        <button class="btn small" id="simulate-429" style="margin-left:auto">模拟 429</button>
+      </div>
+      <div class="qbox" id="qbox"></div>
+      <p class="hint">回填队列落盘在 <code class="mono">_meta/backfill.queue.json</code>，重启后从断点续跑。</p>
+    </div>
+
+    <!-- 存储 -->
+    <div id="pane-storage" hidden>
+      <div class="card" style="margin-bottom:10px">
+        <h2>湖根</h2>
+        <p class="sub mono" id="root-path">…</p>
+        <p class="hint">工作区里存在 <code class="mono">&lt;workspace&gt;/.dsh/invest/lake</code> 时优先用它，否则用机器级目录。</p>
+        <div class="toolbar" style="margin-top:10px">
+          <button class="btn small">打开目录</button>
+          <button class="btn small" id="rebuild">重建缓存索引</button>
+          <button class="btn small" disabled title="v1 未实现">校验完整性</button>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <h2>磁盘</h2><span class="sub" id="disk-label">—</span>
+        </div>
+        <div class="bar-usage" style="margin-top:10px">
+          <i class="a" id="u-part" style="width:0"></i><i class="b" id="u-cache" style="width:0"></i>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--accent)"></i>part（行情）</span>
+          <span><i style="background:color-mix(in oklab,var(--accent) 45%,var(--panel))"></i>SQLite 缓存</span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>布局</h2>
+        <pre class="tree" id="tree"></pre>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- 新建下载 -->
+<div class="overlay" id="wizard" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
+    <div class="sheet-head">
+      <h2 id="wizard-title">新建下载</h2>
+      <span class="sub" id="wizard-step-label" style="margin-left:auto">1 / 3</span>
+      <button class="btn iconbtn" id="wizard-close" aria-label="关闭">✕</button>
+    </div>
+    <div class="stepper" id="stepper"><span class="on"></span><span></span><span></span></div>
+    <div id="wizard-body"></div>
+    <div class="toolbar" style="margin-top:16px">
+      <button class="btn" id="wizard-back" hidden>上一步</button>
+      <button class="btn primary" id="wizard-next" style="margin-left:auto">下一步</button>
+    </div>
+  </div>
+</div>
+
+<!-- 序列详情 -->
+<div class="drawer" id="drawer" aria-hidden="true">
+  <button class="btn iconbtn close-x" id="drawer-close" aria-label="关闭">✕</button>
+  <h2 id="d-title">—</h2>
+  <p class="sub" id="d-sub">—</p>
+  <div id="d-body" style="margin-top:14px"></div>
+</div>
+
+<section class="notes">
+  <details>
+    <summary>设计说明（给实现的约束）</summary>
+    <h3 style="margin:14px 0 4px;font-size:13px">信息架构</h3>
+    <ul>
+      <li><b>入口</b>：投资策略 tab 右上角「⤓ 下载历史数据」，切到全页管理视图；返回按钮保留策略页状态。</li>
+      <li><b>四个视图</b>：任务（默认）/ 覆盖 / 队列与限速 / 存储。窄面板（右侧栏 ~360–430px）单列；≥900px 时卡片与表格放宽。</li>
+      <li><b>任务 ≠ 下载文件</b>：一个任务 = 「市场 × 品种 × 周期 × 标的集合 × 时间区间」，进度按<b>已覆盖序列</b>计，不按字节。</li>
+    </ul>
+    <h3 style="margin:14px 0 4px;font-size:13px">断点续传与状态</h3>
+    <ul>
+      <li>断点 = 每个序列的 <code>series_state.first_ts / last_ts</code>；续跑从 <code>last_ts+1</code> 向前，历史缺口按 90 天窗口向后。</li>
+      <li>状态机：<code>queued → running → done</code>；可 <code>paused</code>；失败 <code>failed → retry</code>；限速时显示「等待 38s」。</li>
+      <li>已覆盖区间直接跳过；提交前显示「已存在 N 段覆盖，将跳过约 X%」。</li>
+      <li>覆盖条的三段语义：已覆盖 / 已确认空（上市前、休市）/ 缺口。它们来自 <code>part</code> 文件名区间、tail 首尾与 <code>instrument.listings</code>。</li>
+    </ul>
+    <h3 style="margin:14px 0 4px;font-size:13px">接口映射（现状）</h3>
+    <table>
+      <tr><th>UI 动作</th><th>现有接口</th><th>缺口</th></tr>
+      <tr><td>状态 / 总览</td><td><code>GET /lake/status</code></td><td>缺任务数组；队列只有 <code>pendingJobs</code> 数字</td></tr>
+      <tr><td>新建下载</td><td><code>PUT /lake/subscriptions</code> + <code>POST /lake/backfill</code></td><td>backfill 只接受 seriesIds/from/to，无「标的全集 + 频率」批量语义</td></tr>
+      <tr><td>暂停 / 恢复</td><td><code>POST /lake/pause|resume</code></td><td>只到 venue 粒度，无单任务</td></tr>
+      <tr><td>取消任务</td><td><code>POST /lake/backfill/cancel {id}</code></td><td>无「整任务」id；队列项 id 是内部计数</td></tr>
+      <tr><td>覆盖明细</td><td><code>GET /lake/series</code></td><td>无按 symbol 聚合、无 segment 数组</td></tr>
+      <tr><td>存储 / 重建</td><td><code>GET /lake/status</code> + <code>POST /lake/rebuild-cache</code></td><td>无分区磁盘明细、无校验</td></tr>
+    </table>
+    <p class="hint">建议新增：<code>GET /lake/tasks</code>、<code>POST /lake/tasks</code>、<code>POST /lake/tasks/:id/{pause,resume,cancel,retry}</code>、<code>GET /lake/coverage?symbol</code>（返回区间数组）。</p>
+    <h3 style="margin:14px 0 4px;font-size:13px">边界与空态</h3>
+    <ul>
+      <li>只读实例（另一个进程在写）：顶部黄条「本实例只读，写操作已禁用」，全部动作禁用。</li>
+      <li>不支持的市场/品种：选项置灰 + 原因（「v1 只支持 Binance USDT-M · trade」），可点「了解」。</li>
+      <li>磁盘满：任务标红「磁盘已满，已暂停」，提供「清理 / 换目录」。</li>
+      <li>无任务：空态给「下载最近 90 天」一键模板，而不是空白页。</li>
+    </ul>
+    <h3 style="margin:14px 0 4px;font-size:13px">可访问性</h3>
+    <ul>
+      <li>tablist/tab 用 <code>aria-selected</code>；进度条有 <code>role="progressbar"</code> 与数值文本；Esc 关弹层。</li>
+      <li>所有操作有文字结果（不是只改颜色）；失败必带可重试按钮。</li>
+    </ul>
+    <p class="hint" style="margin-top:10px">这是交互稿：数据为演示态，动作只在前端模拟。</p>
+  </details>
+</section>
+
+<script>
+(() => {
+  const rootPath = '~/.dsh/invest/lake';
+
+  const state = {
+    width: 'panel',
+    tab: 'tasks',
+    filter: 'all',
+    pausedAll: false,
+    limitedUntil: 0,
+    tasks: [
+      { id: 1, venue: 'binance', kind: 'trade', tf: '5m', scope: '全市场 533', range: '2024-10 → 2026-10', state: 'running',
+        done: 198, total: 533, rate: 12, current: 'ETHUSDT', est: '≈28 分钟', weight: 1860 },
+      { id: 2, venue: 'binance', kind: 'trade', tf: '1h', scope: '12 个标的', range: '2024-10 → 2026-10', state: 'paused',
+        done: 3, total: 12, rate: 0, current: '—', est: '已暂停', weight: 0 },
+      { id: 3, venue: 'binance', kind: 'markPrice', tf: '5m', scope: '24 个标的', range: '2025-01 → 2026-10', state: 'failed',
+        done: 0, total: 24, rate: 0, current: '—', est: '—', weight: 0,
+        error: '驱动未声明 markPrice：v1 只支持 trade。' },
+      { id: 4, venue: 'binance', kind: 'trade', tf: '1d', scope: '全市场 533', range: '2020-01 → 2026-10', state: 'done',
+        done: 533, total: 533, rate: 0, current: '—', est: '10-31 10:42 完成', weight: 0 },
+      { id: 5, venue: 'binance', kind: 'trade', tf: '5m', scope: '12 个标的', range: '最近 90 天', state: 'queued',
+        done: 0, total: 12, rate: 0, current: '—', est: '预计 6 分钟', weight: 0 },
+    ],
+    coverage: [
+      { id: 'binance:usdm:BTCUSDT:trade:5m', sym: 'BTCUSDT', tf: '5m', kind: 'trade', parts: 7, tail: 214, last: '10-31 02:05',
+        segs: [{ w: 55, k: 'covered', from: '2024-10', to: '2025-06' }, { w: 10, k: 'missing' }, { w: 25, k: 'covered', from: '2026-01', to: '2026-08' }, { w: 10, k: 'missing' }] },
+      { id: 'binance:usdm:ETHUSDT:trade:5m', sym: 'ETHUSDT', tf: '5m', kind: 'trade', parts: 5, tail: 180, last: '10-31 02:00',
+        segs: [{ w: 20, k: 'empty' }, { w: 55, k: 'covered', from: '2024-06', to: '2026-08' }, { w: 25, k: 'missing' }] },
+      { id: 'binance:usdm:SOLUSDT:trade:1h', sym: 'SOLUSDT', tf: '1h', kind: 'trade', parts: 3, tail: 42, last: '10-30 23:00',
+        segs: [{ w: 12, k: 'empty' }, { w: 88, k: 'covered', from: '2024-02', to: '2026-10' }] },
+      { id: 'binance:usdm:BNBUSDT:trade:1d', sym: 'BNBUSDT', tf: '1d', kind: 'trade', parts: 1, tail: 1, last: '10-30',
+        segs: [{ w: 8, k: 'empty' }, { w: 92, k: 'covered', from: '2020-01', to: '2026-10' }] },
+    ],
+    selected: { venue: 0, symbolsMode: 'all', kinds: new Set(['trade']), tfs: new Set(['5m', '1h']), range: '-90d' },
+    step: 0,
+  };
+
+  const VENUES = [
+    { id: 'binance', name: 'Binance', market: 'usdm', label: 'U 本位永续', symbols: 533, ok: true },
+    { id: 'okx', name: 'OKX', market: 'swap', label: '永续', symbols: 210, ok: false },
+    { id: '上交所', name: '上交所', market: '股票', label: 'A 股', symbols: 2274, ok: false },
+  ];
+  const KINDS = [
+    { id: 'trade', label: '成交价 OHLCV', ok: true },
+    { id: 'markPrice', label: '标记价', ok: false },
+    { id: 'indexPrice', label: '指数价', ok: false },
+    { id: 'premiumIndex', label: '溢价指数', ok: false },
+  ];
+  const TFS = ['1m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d'];
+  const RANGES = [
+    { id: '-90d', label: '最近 90 天' },
+    { id: '-2y', label: '最近 2 年' },
+    { id: 'all', label: '上市至今' },
+    { id: 'custom', label: '自定义' },
+  ];
+
+  const $ = (sel, el = document) => el.querySelector(sel);
+  const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function setWidth(w) {
+    state.width = w;
+    document.body.className = w;
+    $('#toggle-width').textContent = w === 'panel' ? '宽屏' : '面板';
+  }
+
+  function fmtNum(n) { return n >= 10000 ? (n / 10000).toFixed(1) + ' 万' : String(n); }
+
+  function renderSummary() {
+    const running = state.tasks.filter((t) => t.state === 'running' || t.state === 'paused').length;
+    const queued = state.tasks.filter((t) => t.state === 'queued').length;
+    const done = state.tasks.filter((t) => t.state === 'done').length;
+    const failed = state.tasks.filter((t) => t.state === 'failed').length;
+    const totalSeries = 23_452;
+    const coveredSeries = 9_180;
+    $('#s-series').innerHTML = `${fmtNum(coveredSeries)}<small>/ ${fmtNum(totalSeries)}</small>`;
+    $('#s-series-bar').style.width = (coveredSeries / totalSeries * 100).toFixed(1) + '%';
+    $('#s-queue').textContent = String(queued + (running ? 1 : 0));
+    $('#s-queue-sub').textContent = `${running} 进行 · ${failed} 失败 · ${done} 完成`;
+    $('#s-disk').innerHTML = `8.6<small>GB</small>`;
+    const weight = state.limitedUntil > Date.now() ? 0 : 1860;
+    $('#s-weight').innerHTML = `${weight}<small>/ 2400</small>`;
+    $('#s-weight-bar').style.width = (weight / 2400 * 100) + '%';
+    const gs = $('#global-state');
+    if (state.pausedAll) { gs.className = 'pill warn'; gs.innerHTML = '<span class="dot"></span>已全部暂停'; }
+    else if (state.limitedUntil > Date.now()) { gs.className = 'pill warn'; gs.innerHTML = '<span class="dot"></span>限速退避中'; }
+    else { gs.className = 'pill'; gs.innerHTML = '<span class="dot"></span>运行中'; }
+    $('#global-pause') && ($('#global-pause').textContent = state.pausedAll ? '继续全部' : '暂停全部');
+  }
+
+  function stateChip(stateName) {
+    const map = { running: '下载中', paused: '已暂停', failed: '失败', done: '已完成', queued: '排队中' };
+    return `<span class="state ${stateName}">${map[stateName] || stateName}</span>`;
+  }
+
+  function renderTasks() {
+    const list = $('#task-list');
+    const items = state.tasks.filter((t) => state.filter === 'all' ? true
+      : state.filter === 'running' ? (t.state === 'running' || t.state === 'paused')
+        : t.state === state.filter);
+    if (state.filter === 'all' && items.length === 0) {
+      list.innerHTML = `<div class="empty"><p><b>还没有下载任务</b></p><p class="sub">先下载最近 90 天，之后按需向前补历史。</p>
+        <p style="margin-top:10px"><button class="btn primary" onclick="document.getElementById('new-task').click()">下载最近 90 天</button></p></div>`;
+      return;
+    }
+    list.innerHTML = items.map((t) => {
+      const pct = t.total === 0 ? 0 : (t.done / t.total * 100);
+      const limited = state.limitedUntil > Date.now();
+      const s = state.pausedAll && t.state === 'running' ? 'paused' : t.state;
+      const eta = (s === 'running' && limited) ? '限速等待' : (s === 'running' ? `剩余 ${t.est}` : t.est);
+      return `
+      <article class="task" data-id="${t.id}">
+        <div class="task-top">
+          <div class="grow">
+            <div class="task-title">
+              ${esc(VENUES.find((v) => v.id === t.venue)?.name || t.venue)}
+              <span class="tag">${esc(t.kind)}</span>
+              <span class="tag">${esc(t.tf)}</span>
+              <span class="tag">${esc(t.scope)}</span>
+              ${stateChip(s)}
+            </div>
+            <div class="task-meta">
+              <span>${esc(t.range)}</span>
+              <span>${s === 'running' ? `当前 ${esc(t.current)}` : ''}</span>
+              <span>${eta}</span>
+            </div>
+          </div>
+        </div>
+        <div class="task-progress">
+          <div class="bar ${s === 'paused' ? 'paused' : ''}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
+            <i style="width:${pct.toFixed(1)}%"></i>
+          </div>
+          <div class="task-foot">
+            <span class="pct">${t.done} / ${t.total} 序列 · ${pct.toFixed(0)}%</span>
+            <div class="actions">
+              ${s === 'running' ? `<button class="btn small" data-act="pause" data-id="${t.id}">暂停</button>` : ''}
+              ${s === 'paused' ? `<button class="btn small" data-act="resume" data-id="${t.id}">继续</button>` : ''}
+              ${s === 'failed' ? `<button class="btn small" data-act="retry" data-id="${t.id}">重试</button>` : ''}
+              <button class="btn small" data-act="detail" data-id="${t.id}">明细</button>
+              ${(s === 'paused' || s === 'queued' || s === 'failed') ? `<button class="btn small danger" data-act="cancel" data-id="${t.id}">移除</button>` : ''}
+            </div>
+          </div>
+        </div>
+        ${t.error ? `<div class="errline">${esc(t.error)}</div>` : ''}
+      </article>`;
+    }).join('');
+  }
+
+  function renderCoverage() {
+    $('#cov-list').innerHTML = state.coverage.map((c) => `
+      <div class="cov-row" data-cov="${c.id}" role="button" tabindex="0" aria-label="查看 ${c.sym} ${c.tf} 覆盖明细">
+        <div class="cov-head">
+          <span class="sym">${esc(c.sym)}</span>
+          <span class="tag">${esc(c.tf)}</span>
+          <span class="tag">${esc(c.kind)}</span>
+          <span class="meta">${c.parts} 个 part · tail ${c.tail} 行 · 最新 ${esc(c.last)}</span>
+        </div>
+        <div class="segbar" aria-hidden="true">
+          ${c.segs.map((s) => `<i class="seg ${s.k}" style="width:${s.w}%"></i>`).join('')}
+        </div>
+      </div>`).join('');
+  }
+
+  function renderQueue() {
+    const limited = state.limitedUntil > Date.now();
+    const left = limited ? Math.ceil((state.limitedUntil - Date.now()) / 1000) : 0;
+    const weight = limited ? 0 : 1860;
+    $('#rate-list').innerHTML = `
+      <div class="rate-row">
+        <span class="name">Binance</span>
+        <div class="track"><i style="width:${(weight / 2400 * 100).toFixed(1)}%"></i></div>
+        <span class="num">${weight} / 2400 weight/min</span>
+      </div>`;
+    $('#backoff').innerHTML = limited
+      ? `<div class="backoff"><span class="dot" style="background:var(--warn)"></span>
+          <div class="grow"><b>上游限速（429）</b><div class="sub">本轮已停止；${left}s 后按断点继续，已覆盖区间不重拉。</div></div>
+          <span class="mono">${left}s</span></div>`
+      : '';
+    const queueItems = [
+      { pos: 1, sym: 'BTCUSDT', tf: '5m', note: '向历史 · 2024-10 → 2026-03 · 已覆盖 92%' },
+      { pos: 2, sym: 'ETHUSDT', tf: '5m', note: '向历史 · 2024-06 → 2026-08 · 已覆盖 71%' },
+      { pos: 3, sym: 'SOLUSDT', tf: '1h', note: '向前 · 2026-10-30 → 现在' },
+    ];
+    $('#qbox').innerHTML = queueItems.map((q) => `
+      <div class="qitem">
+        <span class="pos">${q.pos}</span>
+        <div class="grow"><b class="mono">${q.sym}</b> <span class="tag">${q.tf}</span><div class="sub">${q.note}</div></div>
+        <button class="btn small" data-q="${q.sym}">取消</button>
+      </div>`).join('');
+  }
+
+  function renderStorage() {
+    $('#root-path').textContent = rootPath;
+    $('#disk-label').textContent = '8.6 GB / 无上限（可配置）';
+    $('#u-part').style.width = '94%';
+    $('#u-cache').style.width = '3%';
+    $('#tree').innerHTML = `<b>${rootPath}</b>
+├── _meta/                    # 订阅、schemas、名录、回填队列
+├── _cache/lake.sqlite        # 热行 / 水位 / 指标
+└── binance/usdm/BTCUSDT/
+    └── trade/5m/
+        ├── part-2020…_2021…-a1b2c3d4.parquet   # 名 = 覆盖区间(ms) + 内容哈希
+        ├── part-2022…_2026…-7e8f9a0b.parquet
+        └── tail.jsonl           # 只追加，压实后清空`;
+  }
+
+  function renderDrawer(id) {
+    const c = state.coverage.find((x) => x.id === id);
+    if (!c) return;
+    $('#d-title').textContent = c.id;
+    $('#d-sub').textContent = `${c.kind} · ${c.tf} · 最新 ${c.last}`;
+    $('#d-body').innerHTML = `
+      <div class="segbar" style="height:18px">${c.segs.map((s) => `<i class="seg ${s.k}" style="width:${s.w}%"></i>`).join('')}</div>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>已覆盖</span>
+        <span><i style="background:repeating-linear-gradient(45deg,color-mix(in oklab,var(--muted) 25%,transparent),color-mix(in oklab,var(--muted) 25%,transparent) 3px,transparent 3px,transparent 7px)"></i>已确认空</span>
+        <span><i style="border:1px solid var(--line)"></i>缺口</span>
+      </div>
+      <dl class="kv" style="margin-top:16px">
+        <dt>part 数</dt><dd>${c.parts}（不可变，只增）</dd>
+        <dt>tail</dt><dd>${c.tail} 行 · 待压实</dd>
+        <dt>断点</dt><dd class="mono">last_ts = ${esc(c.last)}</dd>
+        <dt>下一段</dt><dd>向历史 · 90 天窗口</dd>
+      </dl>
+      <div class="toolbar" style="margin-top:16px">
+        <button class="btn primary small">补历史</button>
+        <button class="btn small">暂停此序列</button>
+        <button class="btn small danger">清空该序列</button>
+      </div>
+      <p class="hint">覆盖来自 part 文件名区间 + tail 首尾；「已确认空」由 listings/日历判定。</p>`;
+    $('#drawer').classList.add('open');
+    $('#drawer').setAttribute('aria-hidden', 'false');
+  }
+
+  function closeDrawer() {
+    $('#drawer').classList.remove('open');
+    $('#drawer').setAttribute('aria-hidden', 'true');
+  }
+
+  /* ---------- wizard ---------- */
+  function wizardSummary() {
+    const venue = VENUES[state.selected.venue];
+    const symbols = state.selected.symbolsMode === 'all' ? venue.symbols : state.selected.symbolsMode === 'top' ? 50 : 12;
+    const tfCount = state.selected.tfs.size;
+    const series = symbols * state.selected.kinds.size * tfCount;
+    const days = state.selected.range === '-90d' ? 90 : state.selected.range === '-2y' ? 730 : 2000;
+    const rows = series * Math.round(days * 6);
+    const size = rows * 50 / 1e9;
+    const sizeText = size < 1 ? `${Math.max(1, Math.round(size * 1000))} MB` : `${size.toFixed(1)} GB`;
+    return { venue, symbols, series, rows, sizeText };
+  }
+
+  function renderWizard() {
+    const s = state.selected;
+    const venue = VENUES[s.venue];
+    $('#wizard-step-label').textContent = `${state.step + 1} / 3`;
+    $$('#stepper span').forEach((el, i) => el.classList.toggle('on', i <= state.step));
+    $('#wizard-back').hidden = state.step === 0;
+    $('#wizard-next').textContent = state.step === 2 ? '加入队列并开始' : '下一步';
+
+    if (state.step === 0) {
+      $('#wizard-body').innerHTML = `
+        <div class="field"><label>市场</label>
+          <div class="choice-row">${VENUES.map((v, i) => `
+            <button class="opt" data-venue="${i}" aria-pressed="${i === s.venue}" ${v.ok ? '' : 'disabled'} title="${v.ok ? '' : 'v1 只支持 Binance USDT-M'}">
+              ${esc(v.name)} <span class="sub">${esc(v.market)}</span>${v.ok ? '' : ' · 即将支持'}
+            </button>`).join('')}</div>
+          <p class="hint">v1 只支持 Binance USDT-M 永续；其它市场会先出现在列表里，但不可选。</p>
+        </div>
+        <div class="field"><label>标的</label>
+          <div class="choice-row">
+            <button class="opt" data-symbols="all" aria-pressed="${s.symbolsMode === 'all'}">全市场 ${venue.symbols}</button>
+            <button class="opt" data-symbols="top" aria-pressed="${s.symbolsMode === 'top'}">成交量前 50</button>
+            <button class="opt" data-symbols="custom" aria-pressed="${s.symbolsMode === 'custom'}">自选 12</button>
+          </div>
+        </div>`;
+    } else if (state.step === 1) {
+      $('#wizard-body').innerHTML = `
+        <div class="field"><label>数据族</label>
+          <div class="choice-row">${KINDS.map((k) => `
+            <button class="opt" data-kind="${k.id}" aria-pressed="${s.kinds.has(k.id)}" ${k.ok ? '' : 'disabled'} title="${k.ok ? '' : '驱动未声明该数据族'}">
+              ${esc(k.label)}${k.ok ? '' : ' · 即将支持'}
+            </button>`).join('')}</div>
+        </div>
+        <div class="field"><label>周期（可多选）</label>
+          <div class="choice-row">${TFS.map((tf) => `
+            <button class="opt" data-tf="${tf}" aria-pressed="${s.tfs.has(tf)}">${tf}</button>`).join('')}</div>
+          <p class="hint">每个周期是一个独立序列；同一周期不同族也各算一条。</p>
+        </div>`;
+    } else {
+      const sum = wizardSummary();
+      $('#wizard-body').innerHTML = `
+        <div class="field"><label>时间范围</label>
+          <div class="choice-row">${RANGES.map((r) => `
+            <button class="opt" data-range="${r.id}" aria-pressed="${s.range === r.id}">${esc(r.label)}</button>`).join('')}</div>
+          ${s.range === 'custom' ? `<div class="grid2" style="margin-top:8px">
+            <input class="input" type="date" value="2024-10-28" aria-label="开始日期">
+            <input class="input" type="date" value="2026-10-31" aria-label="结束日期">
+          </div>` : ''}
+        </div>
+        <div class="review">
+          <div><span>市场</span><b>${esc(sum.venue.name)} · ${esc(sum.venue.market)}</b></div>
+          <div><span>标的 × 族 × 周期</span><b>${sum.symbols} × ${s.kinds.size} × ${s.tfs.size}</b></div>
+          <div><span>序列数</span><b>${sum.series.toLocaleString()}</b></div>
+          <div><span>预计行数</span><b>约 ${fmtNum(sum.rows)} 行</b></div>
+          <div><span>预计新增体积</span><b>约 ${sum.sizeText}</b></div>
+          <div><span>已存在覆盖</span><b>约 38% 的序列已有部分覆盖，将跳过已覆盖区间</b></div>
+        </div>
+        <p class="hint">下载会从每个序列的断点继续：向前补到「现在」，再按 90 天窗口向历史推进；已覆盖区间不重复拉取。</p>`;
+    }
+  }
+
+  function openWizard() {
+    state.step = 0;
+    $('#wizard').hidden = false;
+    renderWizard();
+  }
+  function closeWizard() { $('#wizard').hidden = true; }
+
+  function nextWizard() {
+    if (state.step < 2) { state.step += 1; renderWizard(); return; }
+    const sum = wizardSummary();
+    state.tasks.unshift({
+      id: Date.now(), venue: sum.venue.id, kind: 'trade', tf: [...state.selected.tfs].join(' '),
+      scope: state.selected.symbolsMode === 'all' ? `全市场 ${sum.symbols}` : state.selected.symbolsMode === 'top' ? '成交量前 50' : '自选 12',
+      range: RANGES.find((r) => r.id === state.selected.range)?.label || '最近 90 天',
+      state: 'running', done: 0, total: sum.series, rate: 12, current: 'BTCUSDT', est: '≈12 分钟', weight: 0,
+    });
+    closeWizard();
+    setTab('tasks');
+    renderTasks();
+    renderSummary();
+  }
+
+  /* ---------- tabs ---------- */
+  function setTab(name) {
+    state.tab = name;
+    $$('.tab').forEach((el) => el.setAttribute('aria-selected', String(el.dataset.tab === name)));
+    for (const pane of ['tasks', 'coverage', 'queue', 'storage']) {
+      $('#pane-' + pane).hidden = pane !== name;
+    }
+    if (name === 'coverage') renderCoverage();
+    if (name === 'queue') renderQueue();
+    if (name === 'storage') renderStorage();
+  }
+
+  /* ---------- events ---------- */
+  $('#open-downloads').addEventListener('click', () => {
+    $('#screen-strategy').classList.remove('active');
+    $('#screen-downloads').classList.add('active');
+    renderSummary(); renderTasks();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  $('#back-strategy').addEventListener('click', () => {
+    $('#screen-downloads').classList.remove('active');
+    $('#screen-strategy').classList.add('active');
+  });
+  $('#toggle-width').addEventListener('click', () => setWidth(state.width === 'panel' ? 'wide' : 'panel'));
+  $('#global-pause').addEventListener('click', () => {
+    state.pausedAll = !state.pausedAll;
+    renderSummary(); renderTasks();
+  });
+
+  $$('.tab').forEach((el) => el.addEventListener('click', () => setTab(el.dataset.tab)));
+  $$('#task-filter .chip').forEach((el) => el.addEventListener('click', () => {
+    $$('#task-filter .chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
+    el.setAttribute('aria-pressed', 'true');
+    state.filter = el.dataset.filter;
+    renderTasks();
+  }));
+
+  $('#new-task').addEventListener('click', openWizard);
+  $('#wizard-close').addEventListener('click', closeWizard);
+  $('#wizard-back').addEventListener('click', () => { state.step = Math.max(0, state.step - 1); renderWizard(); });
+  $('#wizard-next').addEventListener('click', nextWizard);
+  $('#wizard').addEventListener('click', (e) => { if (e.target === $('#wizard')) closeWizard(); });
+
+  $('#wizard-body').addEventListener('click', (e) => {
+    const b = e.target.closest('button.opt');
+    if (!b || b.disabled) return;
+    if (b.dataset.venue !== undefined) state.selected.venue = Number(b.dataset.venue);
+    if (b.dataset.symbols) state.selected.symbolsMode = b.dataset.symbols;
+    if (b.dataset.kind) {
+      const id = b.dataset.kind;
+      state.selected.kinds.has(id) ? state.selected.kinds.delete(id) : state.selected.kinds.add(id);
+      if (state.selected.kinds.size === 0) state.selected.kinds.add('trade');
+    }
+    if (b.dataset.tf) {
+      const tf = b.dataset.tf;
+      state.selected.tfs.has(tf) ? state.selected.tfs.delete(tf) : state.selected.tfs.add(tf);
+      if (state.selected.tfs.size === 0) state.selected.tfs.add('5m');
+    }
+    if (b.dataset.range) state.selected.range = b.dataset.range;
+    renderWizard();
+  });
+
+  $('#task-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const task = state.tasks.find((t) => t.id === Number(btn.dataset.id));
+    if (!task) return;
+    if (btn.dataset.act === 'pause') task.state = 'paused';
+    if (btn.dataset.act === 'resume') task.state = 'running';
+    if (btn.dataset.act === 'retry') { task.state = 'running'; task.error = ''; }
+    if (btn.dataset.act === 'cancel') state.tasks = state.tasks.filter((t) => t.id !== task.id);
+    if (btn.dataset.act === 'detail') {
+      const cov = state.coverage[0];
+      if (cov) renderDrawer(cov.id);
+    }
+    renderTasks(); renderSummary();
+  });
+
+  $('#cov-list').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-cov]');
+    if (row) renderDrawer(row.dataset.cov);
+  });
+  $('#cov-list').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest('[data-cov]');
+    if (row) { e.preventDefault(); renderDrawer(row.dataset.cov); }
+  });
+
+  $('#drawer-close').addEventListener('click', closeDrawer);
+  $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') closeDrawer(); });
+
+  $('#simulate-429').addEventListener('click', () => {
+    state.limitedUntil = Date.now() + 45_000;
+    renderSummary(); renderQueue(); renderTasks();
+  });
+  $('#rebuild').addEventListener('click', () => {
+    $('#rebuild').textContent = '重建中…';
+    setTimeout(() => { $('#rebuild').textContent = '重建缓存索引'; }, 1200);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('#wizard').hidden) closeWizard();
+    else closeDrawer();
+  });
+
+  /* ---------- tick ---------- */
+  setInterval(() => {
+    if (state.pausedAll) { renderSummary(); return; }
+    if (state.limitedUntil > Date.now()) { renderSummary(); renderQueue(); renderTasks(); return; }
+    let changed = false;
+    for (const t of state.tasks) {
+      if (t.state !== 'running') continue;
+      t.done = Math.min(t.total, t.done + Math.ceil(Math.random() * 3));
+      t.current = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'][Math.floor(Math.random() * 4)];
+      if (t.done >= t.total) t.state = 'done';
+      changed = true;
+    }
+    if (changed) { renderSummary(); renderTasks(); if (state.tab === 'queue') renderQueue(); }
+  }, 1600);
+
+  /* init */
+  setWidth('panel');
+  $('#lake-root').textContent = rootPath;
+  renderSummary(); renderTasks();
+  setInterval(() => { if (state.limitedUntil) renderSummary(); }, 1000);
+})();
+</script>
+</body>
+</html>
