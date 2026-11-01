@@ -8,7 +8,6 @@
  * @module dsh-invest/host/lake/compact
  */
 
-import { createHash } from 'node:crypto';
 import { open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
@@ -79,7 +78,6 @@ async function compactUnlocked(
   const overlapping = parts.filter((part) => part.firstTs <= max && part.lastTs >= min);
 
   let mergedBars = bars;
-  let id8 = createHash('sha256').update(raw).digest('hex').slice(0, 8);
   if (overlapping.length > 0) {
     const oldBars: Bar[] = [];
     for (const part of overlapping) oldBars.push(...(await readPartBars(part.path)));
@@ -90,19 +88,20 @@ async function compactUnlocked(
       const covered = overlapping[overlapping.length - 1]!;
       return covered;
     }
-    id8 = createHash('sha256')
-      .update(`${raw.toString('utf8')}\0${overlapping.map((part) => part.name).sort().join(',')}`)
-      .digest('hex').slice(0, 8);
   }
-  const name = partName(mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime, id8);
+  const name = partName(mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
   const final = join(dir, name);
 
   if (await stat(final).then(() => true, () => false)) {
-    await verify(final, mergedBars.length, mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
-    await clearTail(path);
-    for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
-    const info = await stat(final);
-    return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, id8, bytes: info.size };
+    const existing = await readPartBars(final);
+    if (sameBars(existing, mergedBars)) {
+      await verify(final, mergedBars.length, mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
+      await clearTail(path);
+      for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
+      const info = await stat(final);
+      return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, bytes: info.size };
+    }
+    // 同名但内容不同（tail 修正过同一区间）：覆盖写，不能跳过。
   }
 
   const tmp = `${final}.tmp`;
@@ -119,7 +118,19 @@ async function compactUnlocked(
   await clearTail(path);
   for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
   const info = await stat(final);
-  return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, id8, bytes: info.size };
+  return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, bytes: info.size };
+}
+
+function sameBars(left: Bar[], right: Bar[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((bar, index) => {
+    const other = right[index]!;
+    return bar.eventTime === other.eventTime
+      && bar.open === other.open && bar.high === other.high
+      && bar.low === other.low && bar.close === other.close
+      && (bar.volume ?? NaN) === (other.volume ?? NaN)
+      && (bar.amount ?? NaN) === (other.amount ?? NaN);
+  });
 }
 
 async function verify(file: string, rows: number, firstTs: number, lastTs: number): Promise<void> {
@@ -190,10 +201,7 @@ async function mergeUnlocked(
     const left = parts[bestIndex]!;
     const right = parts[bestIndex + 1]!;
     const bars = dedupe([...(await readPartBars(left.path)), ...(await readPartBars(right.path))]);
-    const id8 = createHash('sha256')
-      .update(`${[left.name, right.name].sort().join('\0')}\0${seriesDir(deps.root, key)}`)
-      .digest('hex').slice(0, 8);
-    const name = partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime, id8);
+    const name = partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);
     const final = join(dir, name);
     const tmp = `${final}.tmp`;
     try {
@@ -209,7 +217,7 @@ async function mergeUnlocked(
     await io.unlink(right.path);
     const info = await stat(final);
     parts = parts.filter((part) => part !== left && part !== right);
-    parts.push({ path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, id8, bytes: info.size });
+    parts.push({ path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, bytes: info.size });
     parts.sort((a, b) => a.firstTs - b.firstTs);
   }
   return parts;

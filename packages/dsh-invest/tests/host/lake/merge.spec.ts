@@ -22,7 +22,7 @@ async function seed(count: number): Promise<void> {
   await mkdir(dir, { recursive: true });
   for (let index = 0; index < count; index += 1) {
     const at = T0 + index * 300_000;
-    const name = partName(at, at, index.toString(16).padStart(8, '0'));
+    const name = partName(at, at);
     parquetWriteFile({ filename: join(dir, name), columnData: dataFor('trade', [bar(at, index, index, index, index)], 'binance:usdm:BTCUSDT') as never });
   }
 }

@@ -38,8 +38,8 @@ describe('lake coverage and calendar', () => {
   it('part 与 tail 合并，bytes 求和', async () => {
     await makeRoot();
     const dir = seriesDir(root, key);
-    await writeFile(join(dir, partName(1_577_836_800_000, 1_583_020_800_000, 'aaaaaaaa')), 'x'.repeat(10));
-    await writeFile(join(dir, partName(1_609_459_200_000, 1_614_556_800_000, 'bbbbbbbb')), 'x'.repeat(20));
+    await writeFile(join(dir, partName(1_577_836_800_000, 1_583_020_800_000)), 'x'.repeat(10));
+    await writeFile(join(dir, partName(1_609_459_200_000, 1_614_556_800_000)), 'x'.repeat(20));
     await appendTail(tailPath(root, key), [bar(1_614_643_200_000, 1, 1, 1, 1)]);
     const coverage = await coverageOf(root, key);
     expect(coverage?.firstTs).toBe(1_577_836_800_000);
