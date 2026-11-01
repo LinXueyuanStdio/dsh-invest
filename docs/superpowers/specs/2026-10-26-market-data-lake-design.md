@@ -103,12 +103,13 @@
 │   ├── subscriptions.json               # 订阅（含 revision）
 │   ├── schemas.json                     # 版本 + kind 列定义
 │   ├── instruments.index.json           # 标的名录缓存（可重建）
-│   ├── backfill.queue.json              # 回填队列（重启续跑）
-│   └── calendars/<venue>.json           # 缺口台账：缺失区间 + 原因 + 证据
+│   └── backfill.queue.json              # 回填队列（重启续跑）
 ├── _cache/                              # 缓存（可删；§9）
 │   └── lake.sqlite
 ├── binance/
 │   └── usdm/
+│       ├── calendar.csv                 # 交易日历（可缺省 = 7×24）
+│       ├── missing_data_checks.csv      # 缺口台账：缺失区间 + 原因 + 证据
 │       └── BTCUSDT/
 │           ├── instrument.json          # 合约规格 + listings
 │           ├── trade/
@@ -162,7 +163,8 @@ part-<firstTs>_<lastTs>-<id8>.parquet
 | `_meta/schemas.json` | 版本 + 列定义 | 否 |
 | `_meta/instruments.index.json` | 标的名录缓存（TTL 24h） | ✅ 可重建 |
 | `_meta/backfill.queue.json` | 回填队列（重启续跑） | ✅ 可重建（丢掉只影响未完成的回填） |
-| `_meta/calendars/<venue>.json` | 缺口台账：已核对的缺失区间、原因类型与证据 | 否（删了等于撤销断言，下次会重拉） |
+| `<venue>/<marketType>/calendar.csv` | 交易日历（可缺省 = 7×24） | ✅ 可缺省/可重建 |
+| `<venue>/<marketType>/missing_data_checks.csv` | 缺口台账：已核对的缺失区间、原因类型与证据 | 否（删了等于撤销断言，下次会重拉） |
 | `_cache/lake.sqlite` | 热行 / 水位 / 指标 | ✅ 删了从文件重建 |
 
 **没有水位文件**：覆盖 = 所有 part 文件名区间 ∪ tail 首尾。水位是它的 SQLite 副本。
@@ -255,8 +257,9 @@ v1 只有插件进程。采集、压实、对账都是 `apply` 里的定时任�
 
 - **上市前 / 退市后**：由 `instrument.listings` 自动判定，不需要台账。
 - **该有但确认没有**（交易所维护、品种不提供、历史归档缺失…）：写进
-  `_meta/calendars/<venue>.json` 的缺口台账，附 `reasonType`、`reason`、`verified`
-  与 `evidenceUrl`。
+  `<venue>/<marketType>/missing_data_checks.csv` 的缺口台账，附 `reasonType`、
+  `reason`、`verified` 与 `evidenceUrl`；交易日历在 `<venue>/<marketType>/calendar.csv`
+  （缺省 = 7×24）。
 
 只有 `verified: true` 且覆盖目标区间的记录才会被跳过；未验证的记录只是候选，不阻止
 重拉。既没有台账记录、也没有上市区间解释的空白仍按「缺口」处理——下次继续拉。
@@ -424,37 +427,26 @@ export interface BarSource {
 - `fetchBars` 收归一化请求，返回 `Bar[]`；交易所协议/列名只在 driver 里。
 - 限速按 **weight**：令牌桶容量 `weightPerMinute`，每次请求扣 `cost(request)`。
 
-### 11.2 元数据与缺口台账
+### 11.2 元数据、交易日历与缺口台账
 
 - `instrument.json`：`{schemaVersion, instrumentId, venue, marketType, symbol, status,
   tickSize?, stepSize?, minQty?, minNotional?, pricePrecision?, quantityPrecision?,
   listings:[{validFrom, validTo?}], adjustments?: []}`。
 - `adjustments` **只透传、不应用**（v1）。
-- `_meta/calendars/<venue>.json`：**缺口台账**（不是交易日历）。一个 venue 一个文件，
-  记录所有「该有但确认没有」的区间；字段固定为：
+- `<venue>/<marketType>/calendar.csv`：**交易日历**，一个市场一份。
+  `date,isOpen,openTime,closeTime,note`；缺失 = 7×24 恒开。完整交易时段/半日市建模
+  不在 v1（接入 A 股等市场时再写）。
+- `<venue>/<marketType>/missing_data_checks.csv`：**缺口台账**。记录「该有但确认没有」
+  的区间，一个市场一份；CSV 便于 diff 与人工审计：
 
-  ```json
-  {
-    "version": 1,
-    "venue": "binance",
-    "records": [{
-      "marketType": "usdm",
-      "symbol": "BTCUSDT",
-      "tf": "5m",
-      "from": "2024-10-02T00:00:00Z",
-      "to": "2024-10-02T04:00:00Z",
-      "reasonType": "exchange-outage",
-      "reason": "交易所维护",
-      "verified": true,
-      "evidenceUrl": "https://status.binance.com/incidents/…",
-      "seriesPath": "binance/usdm/BTCUSDT/trade/5m"
-    }]
-  }
+  ```csv
+  venue,marketType,symbol,timeframe,from,to,reasonType,reason,verified,evidenceUrl,seriesPath
+  binance,usdm,BTCUSDT,5m,2024-10-02T00:00:00Z,2024-10-02T04:00:00Z,exchange-outage,交易所维护,true,https://status.binance.com/incidents/…,binance/usdm/BTCUSDT/trade/5m
   ```
 
   `reasonType` 取值：`pre-listing` / `delisted` / `exchange-outage` / `holiday` /
-  `not-provided` / `collect-failed` / `other`。`verified=false` 只作候选，不参与跳过。
-- 完整的交易时段/半日市建模不在 v1（恒 7×24）。
+  `not-provided` / `collect-failed` / `other`。只有 `verified=true` 且覆盖目标区间的
+  记录才会被跳过；`verified=false` 只作候选。
 
 ## 12 · 自举、控制面与接缝
 
@@ -543,7 +535,7 @@ v1 **不退役** `.dsh-invest/cache/`，界面继续读它；湖不接图表/NAV
 
 **不在 v1**：界面切读、worker、`/lake/gc`、运行时派生、多写者、tick、第二个 venue。
 
-缺口台账（§7.5/§11.2）在 v1 只有**目录与字段约定**；运行时不写也不读，
+缺口台账（`<venue>/<marketType>/missing_data_checks.csv`，§7.5/§11.2）在 v1 只有**目录与字段约定**；运行时不写也不读，
 写入与「verified 才跳过」随后续缺失校验流程接入。
 
 ## 16 · 我代拍的

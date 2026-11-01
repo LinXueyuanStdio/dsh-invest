@@ -160,6 +160,12 @@
   .u-tail{background:#c79a45}
   .u-cache{background:var(--info)}
   .u-meta{background:var(--muted)}
+  .meta-list{display:flex;flex-direction:column}
+  .meta-row{display:grid;grid-template-columns:1fr auto;gap:1px 10px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .meta-row:last-child{border-bottom:0}
+  .meta-row .f{font-family:var(--mono);font-size:11.5px;overflow-wrap:anywhere}
+  .meta-row .s{grid-column:1;color:var(--muted);font-size:11.5px}
+  .meta-row .z{grid-row:1 / span 2;grid-column:2;align-self:center;font-family:var(--mono);font-size:11px;color:var(--muted)}
   .stat-row{display:flex;gap:24px}
   .stat-row .k{color:var(--muted);font-size:11.5px}
   .stat-row .v{font-size:20px;font-weight:650;letter-spacing:-.01em}
@@ -441,7 +447,7 @@
 
       <div class="card" style="margin-bottom:10px">
         <h2>元数据与缓存</h2>
-        <table class="mkt-table" id="meta-table"></table>
+        <div class="meta-list" id="meta-table"></div>
       </div>
 
       <details class="card">
@@ -957,25 +963,28 @@
       <tfoot><tr><td>合计</td><td class="num">${totalSeries.toLocaleString()}</td>
         <td class="num">${totalParts.toLocaleString()}</td><td class="num">${total.toFixed(2)} GB</td></tr></tfoot>`;
 
-    $('#meta-table').innerHTML = `
-      <thead><tr><th>文件</th><th>内容</th><th>大小</th></tr></thead>
-      <tbody>
-        <tr><td class="mono">subscriptions.json</td><td>revision 7 · 4 个市场</td><td class="num">1 KB</td></tr>
-        <tr><td class="mono">schemas.json</td><td>v1 · 4 个 kind</td><td class="num">1 KB</td></tr>
-        <tr><td class="mono">instruments.index.json</td><td>5,858 条 · TTL 24h</td><td class="num">0.4 MB</td></tr>
-        <tr><td class="mono">backfill.queue.json</td><td>3 项待续跑</td><td class="num">1 KB</td></tr>
-        <tr><td class="mono">calendars/binance.json</td><td>12 条缺口 · 9 已验证</td><td class="num">6 KB</td></tr>
-        <tr><td class="mono">_cache/lake.sqlite</td><td>热行 1.2M · 水位 12,301</td><td class="num">46 MB</td></tr>
-      </tbody>`;
+    const metaRows = [
+      ['subscriptions.json', '4 个市场 · revision 7', '1 KB'],
+      ['schemas.json', 'v1 · 4 个 kind', '1 KB'],
+      ['instruments.index.json', '5,858 条 · TTL 24h', '0.4 MB'],
+      ['backfill.queue.json', '3 项待续跑', '1 KB'],
+      ['binance/usdm/calendar.csv', '7×24 · 366 行', '8 KB'],
+      ['binance/usdm/missing_data_checks.csv', '12 条 · 9 已验证', '6 KB'],
+      ['_cache/lake.sqlite', '热行 1.2M · 水位 12,301', '46 MB'],
+    ];
+    $('#meta-table').innerHTML = metaRows.map(([file, desc, size]) => `
+      <div class="meta-row"><span class="f">${esc(file)}</span><span class="z">${esc(size)}</span>
+        <span class="s">${esc(desc)}</span></div>`).join('');
 
     $('#tree').innerHTML = `<b>${rootPath}</b>
 ├── _meta/
 │   ├── subscriptions.json
 │   ├── schemas.json
 │   ├── instruments.index.json
-│   ├── backfill.queue.json
-│   └── calendars/binance.json
+│   └── backfill.queue.json
 ├── _cache/lake.sqlite
+├── binance/usdm/calendar.csv
+├── binance/usdm/missing_data_checks.csv
 ├── binance/usdm/BTCUSDT/trade/5m/
 ├── binance/spot/BTCUSDT/trade/1d/
 ├── okx/swap/BTC-USDT-SWAP/trade/1h/

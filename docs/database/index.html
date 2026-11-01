@@ -158,11 +158,12 @@
 │   ├── subscriptions.json               # 订阅（revision）
 │   ├── schemas.json                     # 版本 + 列定义
 │   ├── instruments.index.json           # 名录缓存（TTL 24h，可重建）
-│   ├── backfill.queue.json              # 回填队列（重启续跑）
-│   └── calendars/&lt;venue&gt;.json           # 缺口台账（缺失区间 + 原因 + 证据）
+│   └── backfill.queue.json              # 回填队列（重启续跑）
 ├── _cache/lake.sqlite                   # 缓存，可删
 └── binance/
     └── usdm/
+        ├── calendar.csv                 # 交易日历（可缺省 = 7×24）
+        ├── missing_data_checks.csv      # 缺口台账（缺失区间 + 原因 + 证据）
         └── BTCUSDT/
             ├── instrument.json          # 规格 + listings
             └── trade/
@@ -171,8 +172,8 @@
                 │   └── tail.jsonl
                 └── 1h/ …</code></pre>
 <p style="color:var(--muted);font-size:12.5px;margin:8px 0 0">
-  <code>_meta/calendars/&lt;venue&gt;.json</code> 是<b>缺口台账</b>：已核对的缺失区间、原因类型、
-  证据链接与文件路径，用于缺失校验；不是交易日历。</p>
+  <code>&lt;venue&gt;/&lt;marketType&gt;/missing_data_checks.csv</code> 是<b>缺口台账</b>：已核对的
+  缺失区间、原因类型、证据链接与文件路径；<code>calendar.csv</code> 是交易日历（缺省 = 7×24）。</p>
 
 <h2 id="write">写路径</h2>
 <div class="cols">
