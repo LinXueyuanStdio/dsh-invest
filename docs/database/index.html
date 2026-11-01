@@ -153,12 +153,12 @@
 </table>
 
 <h2 id="tree">目录</h2>
-<pre><code>~/.dsh/invest/lake/                      # 机器一份
+<pre><code>~/.dsh/invest/lake/                      # 机器级；工作区存在 .dsh/invest/lake 时优先
 ├── _meta/
 │   ├── subscriptions.json               # 订阅（revision）
 │   ├── schemas.json                     # 版本 + 列定义
 │   ├── instruments.index.json           # 名录缓存（TTL 24h，可重建）
-│   └── calendars/&lt;venue&gt;.json           # 可选；缺失 = alwaysOpen
+│   └── backfill.queue.json              # 回填队列（重启续跑）
 ├── _cache/lake.sqlite                   # 缓存，可删
 └── binance/
     └── usdm/
@@ -166,7 +166,7 @@
             ├── instrument.json          # 规格 + listings
             └── trade/
                 ├── 5m/
-                │   ├── part-20200101T0000_20211231T2355-a1b2c3d4.parquet
+                │   ├── part-20200101T000000000_20211231T235500000-a1b2c3d4.parquet
                 │   └── tail.jsonl
                 └── 1h/ …</code></pre>
 

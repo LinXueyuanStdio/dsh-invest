@@ -98,12 +98,12 @@
 ### 4.1 树
 
 ```
-~/.dsh/invest/lake/                      # lakeRoot（机器一份；U-30）
+~/.dsh/invest/lake/                      # lakeRoot（机器级；工作区存在 .dsh/invest/lake 时优先）
 ├── _meta/                               # 全湖共享
 │   ├── subscriptions.json               # 订阅（含 revision）
 │   ├── schemas.json                     # 版本 + kind 列定义
 │   ├── instruments.index.json           # 标的名录缓存（可重建）
-│   └── calendars/<venue>.json           # 可选；缺失 = alwaysOpen
+│   └── backfill.queue.json              # 回填队列（重启续跑）
 ├── _cache/                              # 缓存（可删；§9）
 │   └── lake.sqlite
 ├── binance/
@@ -112,7 +112,7 @@
 │           ├── instrument.json          # 合约规格 + listings
 │           ├── trade/
 │           │   ├── 5m/
-│           │   │   ├── part-20200101T0000_20211231T2355-a1b2c3d4.parquet
+│           │   │   ├── part-20200101T000000000_20211231T235500000-a1b2c3d4.parquet
 │           │   │   └── tail.jsonl
 │           │   └── 1h/…
 │           ├── markPrice/5m/…
