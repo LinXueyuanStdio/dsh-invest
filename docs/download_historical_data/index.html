@@ -351,6 +351,7 @@
 
     <nav class="tabs" role="tablist" aria-label="历史数据视图">
       <button class="tab" role="tab" aria-selected="true" data-tab="tasks">任务</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="coverage">覆盖</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="queue">队列与限速</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="storage">存储</button>
     </nav>
@@ -367,6 +368,15 @@
       </div>
       <input class="input" id="task-search" placeholder="搜索标的" aria-label="搜索标的" style="margin-bottom:10px">
       <div id="task-list"></div>
+    </div>
+
+    <div id="pane-coverage" hidden>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>已覆盖</span>
+        <span><i style="background:repeating-linear-gradient(45deg,color-mix(in oklab,var(--muted) 28%,transparent),color-mix(in oklab,var(--muted) 28%,transparent) 3px,transparent 3px,transparent 7px)"></i>已确认空（上市前/休市）</span>
+        <span><i style="background:var(--code);border:1px solid var(--line)"></i>缺口</span>
+      </div>
+      <div id="cov-wrap" style="margin-top:10px"></div>
     </div>
 
     <div id="pane-queue" hidden>
@@ -413,16 +423,6 @@
       <div class="card" style="margin-bottom:10px">
         <h2>健康</h2>
         <dl class="kv" id="storage-health" style="margin-top:8px"></dl>
-      </div>
-
-      <div class="card">
-        <h2>覆盖</h2>
-        <div class="legend" style="margin-top:8px">
-          <span><i style="background:var(--accent)"></i>已覆盖</span>
-          <span><i style="background:repeating-linear-gradient(45deg,color-mix(in oklab,var(--muted) 28%,transparent),color-mix(in oklab,var(--muted) 28%,transparent) 3px,transparent 3px,transparent 7px)"></i>已确认空（上市前/休市）</span>
-          <span><i style="background:var(--code);border:1px solid var(--line)"></i>缺口</span>
-        </div>
-        <div id="cov-wrap" style="margin-top:10px"></div>
       </div>
 
     </div>
@@ -1148,9 +1148,10 @@
   function setTab(name) {
     state.tab = name;
     $$('.tab').forEach((el) => el.setAttribute('aria-selected', String(el.dataset.tab === name)));
-    for (const pane of ['tasks', 'queue', 'storage']) $('#pane-' + pane).hidden = pane !== name;
+    for (const pane of ['tasks', 'coverage', 'queue', 'storage']) $('#pane-' + pane).hidden = pane !== name;
+    if (name === 'coverage') renderCoverage();
     if (name === 'queue') renderQueue();
-    if (name === 'storage') { renderStorage(); renderCoverage(); }
+    if (name === 'storage') renderStorage();
   }
 
   $('#open-downloads').addEventListener('click', () => {
@@ -1173,8 +1174,9 @@
     if (!b) return;
     state.scope = b.dataset.scope;
     renderScope(); renderSummary(); renderTasks();
+    if (state.tab === 'coverage') renderCoverage();
     if (state.tab === 'queue') renderQueue();
-    if (state.tab === 'storage') { renderStorage(); renderCoverage(); }
+    if (state.tab === 'storage') renderStorage();
   });
 
   $$('.tab').forEach((el) => el.addEventListener('click', () => setTab(el.dataset.tab)));
