@@ -132,7 +132,7 @@ A3 的守卫靠它）与 `TestLocale`。
 结论另记于 [`COMPATIBILITY.md §7.6`](../COMPATIBILITY.md)。
 ⚠️ **第一版的建议（只补一个 husky pre-commit，因为它拦在提交前、不产生红徽章）没有被采纳，
 也没有被否决** —— 它现在是**没人认领的一个选择**。这是本文与实现之间唯一一处「建议落空」，
-也是最容易消失在缝隙里的一条：`09-decisions.md` 的已否决表里没有它，§2 待裁决里也没有它。
+也是最容易消失在缝隙里的一条：各篇的「不做」清单里没有它，待裁决清单里也没有它。
 （对照：dsh-context 真有一个 `.husky/pre-commit`，内容是一行 `pnpm run check`。）
 
 **B3 · 开发闭环 —— ✅ 已结清。** `scripts/watch.mjs` / `web.mjs` / `register.mjs` 都在。
@@ -150,7 +150,7 @@ A3 的守卫靠它）与 `TestLocale`。
   来触发 `declare module` 的类型合并，拿不到类型它就只能在 `(ctx as any).invest` 里瞎摸。
 - **两处不是矛盾，是「今天」与「目标」**；但目标那两件东西**都还不存在**。
   它真正承重的一刻是第一个子插件落地（M5）。**建议把它的定性从「已接受的限制」改成
-  「M5 的第一个阻塞项」** —— 因为 D-07 的「子插件只 `import type`」这条纪律，
+  「M5 的第一个阻塞项」** —— 因为 [D-07](./architecture/02-repo.md#d-07) 的「子插件只 `import type`」这条纪律，
   在没有类型产物时是**无法被验证的**。
 
 **B5 · 文档 —— ✅ 已结清。** `AGENTS.md` / `COMPATIBILITY.md` / `CONTRIBUTING.md` / `README.md`、
@@ -172,7 +172,7 @@ M0 起架构文档是**交付物**而非本地笔记）。
 两族，当时的 peer（`schemastery` + `react`/`react-dom`）**一个都不匹配**，所以无事可判；
 `engines.dsh` 刻意不声明，因为那是个没有读者的字段。第一版对机制的描述仍然成立。
 
-> ⚠️ **2026-10：这条决定被推翻了，请以 `09-decisions.md` 的 U-11 为准。**
+> ⚠️ **2026-10：这条决定被推翻了，请以 [U-11](../COMPATIBILITY.md#u-11) 为准。**
 > 它新增了一段取证更新并给出 **✅ 已定（方案 2）**：只声明**两个** peer ——
 > `@deepseek-ai/dsh-client-ui-primitives` + `@deepseek-ai/dsh-client-ui-dockkit`，
 > 范围 **`>=0.2.0-rc.2`（无上界）**、两条都 `optional: true`，两个包同时进本包自己的
@@ -198,7 +198,7 @@ M0 起架构文档是**交付物**而非本地笔记）。
 > [`window-layer.tsx:45`](../packages/dsh-invest/src/client/invest/window-layer.tsx)
 > 真实 value-import 了 `@deepseek-ai/dsh-client-ui-primitives` 的关闭图标
 > （源码注释自己就说这是「**真实 value import**，不是类型边」，并称它是 peer 声明的诚实来源）。
-> 也就是说：**代码比文档先走了一步**，而这恰好是 U-11 那条决定要的形态。
+> 也就是说：**代码比文档先走了一步**，而这恰好是 [U-11](../COMPATIBILITY.md#u-11) 那条决定要的形态。
 
 > **另一处措辞要纠正**：[`08-engineering.md §1.6`](./architecture/08-engineering.md) 写
 > 「今天我们一个 `@deepseek-ai/*` 依赖都没有」—— **这句是错的**：
@@ -218,7 +218,7 @@ M0 起架构文档是**交付物**而非本地笔记）。
 2. **承载与鉴权**：`03 §2.3` 写的「沿用现有 loopback 门、不引入 token 体系」
    **已被 [`08 §1.1`](./architecture/08-engineering.md) 推翻**（该走 `connection.fetch` 白拿宿主的
    信任围栏：Host 头 + `sec-fetch-site` + Origin 同源），且 08 声明「与前几篇冲突时以本篇为准」。
-   这一半升级成了待裁决项 **U-07**（见 §3 第 4 条）。
+   这一半升级成了待裁决项 **[U-07](./architecture/08-engineering.md#u-07)**（见 §3 第 4 条）。
 
 **C3 · 状态管理 —— 🟡 第一版的「全缺」已不成立。** 现在至少有：偏好 store（乐观 + 回滚）；
 client 侧插件宿主服务（三个注册表 + 每作用域窗口状态；**快照只在变更时换新**，
@@ -298,16 +298,16 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 
 ### 3.0 台账（✅ 本轮已修；留档以免重犯）
 
-复核开始时，`09-decisions.md` **不能**被当作决定真源 —— 它的编号本身是坏的。
+复核开始时，那份决策台账（现已并入各篇）**不能**被当作决定真源 —— 它的编号本身是坏的。
 下面每一条都已在本轮修掉，**记录下来是因为它们全是"看起来正常"的错**：
 
 | 当时的缺陷 | 现在 |
 |---|---|
-| **`D-12` 定义了两次**（生命周期三段 / 几何纪律），于是仓库里每一句「见 D-12」都是歧义的 | 几何那条改成 **`D-12b`**（按 `D-11b` 的后缀纪律，不重排），并在依据列注明补号原因 |
+| **`D-12` 定义了两次**（生命周期三段 / 几何纪律），于是仓库里每一句「见 [D-12](./architecture/11-layering.md#d-12)」都是歧义的 | 几何那条改成 **`D-12b`**（按 `D-11b` 的后缀纪律，不重排），并在依据列注明补号原因 |
 | **`01-scope.md:221` 引用了一个不存在的 `D-14`**，把 `U-01` 说成「已裁定」而台账里它还是待裁决 | `U-01` 标成 ✅ 已裁定并指向 `D-04`；`01-scope` 改引 `U-01`。**`D-14` 现在是真号**（见下一行），不再是幽灵 |
-| **三处把 U 号写成了 D 号**：`08:30`（应为 U-07）、`08:107`（应为 U-11）、`08:153`（应为 U-04） | 三处都改对 |
+| **三处把 U 号写成了 D 号**：`08:30`（应为 [U-07](./architecture/08-engineering.md#u-07)）、`08:107`（应为 [U-11](../COMPATIBILITY.md#u-11)）、`08:153`（应为 [U-04](./architecture/08-engineering.md#u-04)） | 三处都改对 |
 | **另有三处把「B+C 数据源」记成 `D-04`**（`D-04` 是"核心 = 包"，数据源是 `D-02`）：`02-repo.md:116`、`12-user-data.md:26`、`:55` | 三处都改成 `D-02` |
-| **八个开放问题没有并进 09**，只散在各篇的「待你裁决」段里 | 并进 09 §2.1 为 **`U-16`–`U-20`**（联动位默认值 / `home` 建议还是强制 / `paper`·`live` 归属 / 策略载体 / 订单意图+`unknown` 表）；`12` 的 tab 列表与 dashboard 状态那两条由 **`U-06`** 分流 —— 它在本轮**已被裁定**：**布局 + tab 列表进浏览器 `localStorage`，dashboard 等用户数据进 host storage domain**（注意这个结论**推翻了 U-06 自己的推荐**，台账已按裁定改写，`D-13` 也补了范围限定）。09 另加了编号纪律段：`D-xx` 只给已定、`U-xx` 只给待裁决、插入加后缀不重排 |
+| **八个开放问题没有并进 09**，只散在各篇的「待你裁决」段里 | 并入原台账 §2.1 为 **`U-16`–`U-20`**（联动位默认值 / `home` 建议还是强制 / `paper`·`live` 归属 / 策略载体 / 订单意图+`unknown` 表）；`12` 的 tab 列表与 dashboard 状态那两条由 **`U-06`** 分流 —— 它在本轮**已被裁定**：**布局 + tab 列表进浏览器 `localStorage`，dashboard 等用户数据进 host storage domain**（注意这个结论**推翻了 [U-06](./architecture/04-window-manager.md#u-06) 自己的推荐**，原台账已按裁定改写，`D-13` 也补了范围限定）。原台账另加了编号纪律段：`D-xx` 只给已定、`U-xx` 只给待裁决、插入加后缀不重排 |
 | **`07:123` 自相矛盾**：说 `open()`/读写/三态「未做」，紧接着的 `:124-127` 把它们标成 ✅，而 `src/index.ts` 确实回报 `storage` | 改成一句指向下一格的正常说法 |
 | **`COMPATIBILITY §1` 的标题与表格滞后于它自己的正文**（正文写了「2026-10 修正」，标题仍是「没有准入门禁」） | 标题改为**「有准入门禁(2026-10 起)」**，表格补上两个 `dsh-*` peer 与「被预检审查」列，并把 `skippedBundles` 那段提为小节重点 |
 
@@ -319,19 +319,19 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 | # | 缺口 | 性质 | 决定归属 |
 |---|---|---|---|
 | 1 | **数据路径没有接进插件**（providers/service 不被 `apply` import） | 库已写好、无接线 | 无待裁 |
-| 2 | **provider IO 端口的实现**（网络出站 + 本地文件读的围栏） | 契约已定义、实现为空 | 无待裁（**不是** U-07） |
+| 2 | **provider IO 端口的实现**（网络出站 + 本地文件读的围栏） | 契约已定义、实现为空 | 无待裁（**不是** [U-07](./architecture/08-engineering.md#u-07)） |
 | 3 | **出站 wire schema 校验 + 缓存语义**（C2） | 接真实用户数据前**必须**补 | 无待裁；M1 |
-| 4 | **首个真实数据源 `public-endpoint`** | 未做 | [`U-02`](./architecture/09-decisions.md)（覆盖哪个市场） |
-| 5 | **HTTP 面的承载与鉴权** | 待裁决 | [`U-07`](./architecture/09-decisions.md)（代价：前缀变 `/api/dsh-invest/*`，碰 D-08 身份） |
-| 6 | **「子插件永不 value-import 核心」的构建期纯度门不存在** | 决定 D-07 依赖它，机制缺席 | 无待裁；第一个子插件落地时立刻承重 |
+| 4 | **首个真实数据源 `public-endpoint`** | 未做 | [`U-02`](./architecture/01-scope.md#u-02)（覆盖哪个市场） |
+| 5 | **HTTP 面的承载与鉴权** | 待裁决 | [`U-07`](./architecture/08-engineering.md#u-07)（代价：前缀变 `/api/dsh-invest/*`，碰 [D-08](./architecture/02-repo.md#d-08) 身份） |
+| 6 | **「子插件永不 value-import 核心」的构建期纯度门不存在** | 决定 [D-07](./architecture/02-repo.md#d-07) 依赖它，机制缺席 | 无待裁；第一个子插件落地时立刻承重 |
 | 7 | **类型产物 + `check:consumer-types`**（B4） | 目标已定、实现缺席 | 等第一个子插件（M5） |
-| 8 | **时序存储的物理格式与双时间范围** | 纯待裁决 | [`U-03`](./architecture/09-decisions.md) / [`U-10`](./architecture/09-decisions.md) |
+| 8 | **时序存储的物理格式与双时间范围** | 纯待裁决 | [`U-03`](./architecture/01-scope.md#u-03) / [`U-10`](./architecture/05-data.md#u-10) |
 | 9 | **行情/持仓的数据态三态**（loading / 空 / 陈旧） | 契约已写、代码为空 | 与 #1/#3 同一批 |
 | 10 | **窗口层挂在 root 席位**（`04` 已裁定那是错的位置） | **已知错误的现行实现** | 无待裁（`07` M2 的 ⬜ 项） |
 | 11 | **缓存键没有工作区维度**（`05` 要求缓存绝不跨工作区命中） | 潜在设计缺口 | 无待裁（`05` 已要求，实现未跟上） |
-| 12 | **子插件族 / 类型契约面** | 未开始 | [`U-05`](./architecture/09-decisions.md) |
-| 13 | **门禁已开，但两个 peer 里有一个还没被用到**：`ui-primitives` 有真实 value import（关闭图标），而 `ui-dockkit` **在 `src`/`tests`/`scripts` 里一次都没被 import** | 决定与实现一致（U-11 明确要两个），但**收益目前只有一个图标** | 决定已下（[`U-11`](./architecture/09-decisions.md) ✅ 已定）；要收窄范围得先改决定 |
-| 14 | **布局落盘与会话作用域窗口层**：规格已写到"照着敲代码"的粒度（[04 §5.0](./architecture/04-window-manager.md) + [13](./architecture/13-layout-state.md)，落点已定为 `localStorage`），**实现未做** | 决定已下（U-06），代码未动 | 无待裁；`07` M2 的 ⬜ 项 |
+| 12 | **子插件族 / 类型契约面** | 未开始 | [`U-05`](./architecture/02-repo.md#u-05) |
+| 13 | **门禁已开，但两个 peer 里有一个还没被用到**：`ui-primitives` 有真实 value import（关闭图标），而 `ui-dockkit` **在 `src`/`tests`/`scripts` 里一次都没被 import** | 决定与实现一致（[U-11](../COMPATIBILITY.md#u-11) 明确要两个），但**收益目前只有一个图标** | 决定已下（[`U-11`](../COMPATIBILITY.md#u-11) ✅ 已定）；要收窄范围得先改决定 |
+| 14 | **布局落盘与会话作用域窗口层**：规格已写到"照着敲代码"的粒度（[04 §5.0](./architecture/04-window-manager.md) + [13](./architecture/13-layout-state.md)，落点已定为 `localStorage`），**实现未做** | 决定已下（[U-06](./architecture/04-window-manager.md#u-06)），代码未动 | 无待裁；`07` M2 的 ⬜ 项 |
 
 ### 3.2 几条要多说两句的
 
@@ -350,9 +350,9 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 `readTextFile` 只有一个消费者（`user-file.ts`），**`getJson` 连一个消费者都没有**。
 所以那些义务今天**是文档而不是代码**。
 ⚠️ **它不受任何决定阻塞** —— 没有任何 `U-xx` 提到它（`AGENTS.md` 与 `README.md` 把它和 HTTP 面
-一起归给 U-07，那是不准确的：U-07 只讲**入站** HTTP 面的定位与承载）。
+一起归给 [U-07](./architecture/08-engineering.md#u-07)，那是不准确的：[U-07](./architecture/08-engineering.md#u-07) 只讲**入站** HTTP 面的定位与承载）。
 
-**第 6 · 纯度门。** D-07 写的是「子插件永不 value-import 核心（只 `import type`）；
+**第 6 · 纯度门。** [D-07](./architecture/02-repo.md#d-07) 写的是「子插件永不 value-import 核心（只 `import type`）；
 **构建期纯度门守第一条**」。但 `scripts/build.mjs` 的预构建自检里**没有任何跨包 value-import 检查**，
 `tests/` 与 CI 里也没有。第一版没有这一条（当时没有子插件，问题不存在），
 但**决定已经写下、机制没有** —— 这种「决定先于机制」的缺口正是这份文档该抓的。
@@ -373,7 +373,7 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 缓存键是 `venue | … | range` 的形状。**今天不会出错（没人用），接线的第一天就会静默出错** ——
 这正是那种「不写下来就会被破坏」的约束，写下来了、但还没进代码。
 
-**第 13 · U-11 落地后还剩什么。** U-11 已裁定声明两个宿主 UI peer（见 C1），
+**第 13 · [U-11](../COMPATIBILITY.md#u-11) 落地后还剩什么。** [U-11](../COMPATIBILITY.md#u-11) 已裁定声明两个宿主 UI peer（见 C1），
 而这条决定**自己**列出了要一起做的三件事。复核结束时的状态是**前两件已做、第三件结构上做不到**：
 
 1. **测试替身 —— 已做**：jsdom 侧的最小替身已就位
@@ -392,8 +392,8 @@ host 侧服务层（选源 + as-of 缓存 + 单飞 + 回声校验）。
 **但遗留一条**（本轮**没有**改，因为它要先改决定）：两个 peer 里 `ui-dockkit`
 **至今在 `src`/`tests`/`scripts` 里一次都没被 import**，而 `window-layer.tsx` 自己的注释
 就写着「只声明 peer 而不使用，预检就会开始读我们却换不到任何东西」。
-U-11 的 ✅已定 明确要两个，所以实现是**照决定办事**；但按那条标准衡量，
-**今天开这道门换回来的只有一个关闭图标**。要收窄就回去改 U-11（见 §3 第 13 条）。
+[U-11](../COMPATIBILITY.md#u-11) 的 ✅已定 明确要两个，所以实现是**照决定办事**；但按那条标准衡量，
+**今天开这道门换回来的只有一个关闭图标**。要收窄就回去改 [U-11](../COMPATIBILITY.md#u-11)（见 §3 第 13 条）。
 
 **这一格是本文复核期间唯一「边查边变」的地方**（复核前半程 `package.json` 还是零 `dsh-*` 状态，
 复核中途决定落地、`COMPATIBILITY §1` 先加修正段而后补表格），
@@ -447,7 +447,7 @@ dsh-context 那边对应的资产是它的**兼容矩阵**与**运行时版本�
 | 0 个 spec；`verify.mjs` 手写调用函数组件（`:382`）伪造渲染 | 21 spec / 389 用例（含真 jsdom 渲染）；`verify.mjs` 不再手动调用组件，并把「渲染断言不在这里」写成显式分工 |
 | 没有 watch / web / register 三个脚本 | 三个都在，且 `watch` 会说明该重启还是刷新 |
 | 无 `AGENTS.md`、无 `docs/compatibility.md` | 都在（`COMPATIBILITY.md` / `CONTRIBUTING.md`）；`docs/architecture/` 13 篇 + 索引 |
-| `peerDependencies` 只有 react/react-dom，**没有任何** `@deepseek-ai/*` 范围 | 多了 `@deepseek-ai/schemastery`（不在 `dsh-*` 两族 ⇒ 仍然通过预检）。**但 C1 的结论在 2026-10 被翻转了**：U-11 已定要声明两个 `dsh-*` peer（见 C1） |
+| `peerDependencies` 只有 react/react-dom，**没有任何** `@deepseek-ai/*` 范围 | 多了 `@deepseek-ai/schemastery`（不在 `dsh-*` 两族 ⇒ 仍然通过预检）。**但 C1 的结论在 2026-10 被翻转了**：[U-11](../COMPATIBILITY.md#u-11) 已定要声明两个 `dsh-*` peer（见 C1） |
 | C5：「有了 A2 的设置面板后，更新提示的落点才存在」 | A2 已落地 ⇒ **落点存在了**；仍刻意不做，所以这条从「基建缺口」变成「产品决定」 |
 | C6：「只缺一个 release notes 模板」 | workflow 已取 `fetch-depth: 0`，自动 release notes 基本可用 —— **不再是缺口** |
 | 旧文说 dsh-context 的 `slots.register` 带 `locale: NS`「见 `services.ts:26-27`」 | 那两行只是**接口字段声明**；真正的实参在 8 个注册点（9 个注册里 1 个刻意不带） |
@@ -465,15 +465,15 @@ dsh-context 那边对应的资产是它的**兼容矩阵**与**运行时版本�
 | `README.md` 状态表：`6,575 行 / 388 用例` | ✅ 实测 **6,606 / 390** |
 | 参照项目数：`README.md` 与 `AGENTS.md` 说「四个」，`docs/architecture/README.md` 说「七个」 | ✅ 三处统一为 **8 个**（`references/` 下真实数量） |
 | `README.md` 说架构文档「11 篇 + 索引」 | ✅ **13 篇 + 索引**（复核期间又落了 `13-layout-state.md`） |
-| `README.md` 把「HTTP 面（只读路由 + 出站 schema）」整体记成 ❌ **未做**（卡在 U-07） | ✅ 改成 🟡：**只读路由已挂**（`/dsh-invest/health`、`/stages`），未做的是**出站 schema**与**承载方式**（后者才是 U-07） |
+| `README.md` 把「HTTP 面（只读路由 + 出站 schema）」整体记成 ❌ **未做**（卡在 [U-07](./architecture/08-engineering.md#u-07)） | ✅ 改成 🟡：**只读路由已挂**（`/dsh-invest/health`、`/stages`），未做的是**出站 schema**与**承载方式**（后者才是 [U-07](./architecture/08-engineering.md#u-07)） |
 | 「接上网络与**磁盘**的两段」把两件事混成一件 | ✅ 改成：**接进插件**（`apply` 不 import providers/service）与**给 provider 一个 IO 端口**；并点明存储那一半**已经接进 `apply`**，缺的只是出站 schema 与承载 |
-| IO 端口与 HTTP 面**都**归给 `U-07` | ✅ 改成：**只有 HTTP 面的承载**卡在 U-07；IO 端口不受任何决定阻塞 |
+| IO 端口与 HTTP 面**都**归给 `U-07` | ✅ 改成：**只有 HTTP 面的承载**卡在 [U-07](./architecture/08-engineering.md#u-07)；IO 端口不受任何决定阻塞 |
 | `AGENTS.md` 说二次挂载守卫「在两处调用」、`build` 跑「四条预构建自检」 | ✅ 改成**三处**（并列出 `shell.overlay` 那处）与**五条**（补上 JSX 标识符检查） |
-| `09-decisions.md` 的 `D-12` 重复、三处 U→D 写错、三处 `D-02`→`D-04` 写错 | ✅ 全部修掉，详见 §3.0 |
+| 原决策台账的 `D-12` 重复、三处 U→D 写错、三处 `D-02`→`D-04` 写错 | ✅ 全部修掉，详见 §3.0 |
 | `07:123` 与紧邻的 `:124-127` 自相矛盾 | ✅ 改成一句指向下一格的正常说法 |
-| **阶段数是三还是四，全仓不统一**（`11-layering` 定三段，而 `package.json` 描述、`locale/*.json`、包内 README 仍写四段含复盘） | ✅ **按 D-14 真删掉 `review`**：证号进 09、`stages.ts` 去掉第四段、`/dsh-invest/stages` 回三段、UI 渲染三段、6 处断言与 `build.mjs` 的 marker 同步改完（`check:all` 绿） |
+| **阶段数是三还是四，全仓不统一**（`11-layering` 定三段，而 `package.json` 描述、`locale/*.json`、包内 README 仍写四段含复盘） | ✅ **按 [D-14](./architecture/11-layering.md#d-14) 真删掉 `review`**：证号进 09、`stages.ts` 去掉第四段、`/dsh-invest/stages` 回三段、UI 渲染三段、6 处断言与 `build.mjs` 的 marker 同步改完（`check:all` 绿） |
 | `packages/dsh-invest/README*.md` 里的 `./AGENTS.md`、`./CONTRIBUTING.md`、`./COMPATIBILITY.md` 链接是坏的（那三个文件在仓库根） | ✅ 改成 `../../…`。注意 `verify-plugin.mjs` 刻意允许它们指向仓库根，所以原来坏的是**发布出去的包**里的链接 |
-| `08-engineering.md §1.6`「今天我们一个 `@deepseek-ai/*` 依赖都没有」 | ✅ 更正为「没有 **`dsh-*` 族**的 peer」（一直有 `schemastery`），并标注该结论已被 U-11 推翻 |
+| `08-engineering.md §1.6`「今天我们一个 `@deepseek-ai/*` 依赖都没有」 | ✅ 更正为「没有 **`dsh-*` 族**的 peer」（一直有 `schemastery`），并标注该结论已被 [U-11](../COMPATIBILITY.md#u-11) 推翻 |
 | `COMPATIBILITY.md §1` 的标题与表格滞后于它自己的正文 | ✅ 标题改「**有**准入门禁(2026-10 起)」、表格补两个 `dsh-*` peer 与「被预检审查」列；§2 的 `dsh.client.inject` 措辞改成"信息性字段，基线模块不列" |
 | `docs/architecture/README.md` 的文档地图只列 01–12，不提本文与三份仓库级文档 | ✅ 地图里加了**本文**一行（并注明"它是台账，不是真源"），另加一张「仓库级文档」小表列出 `AGENTS.md` / `COMPATIBILITY.md` / `CONTRIBUTING.md` |
 
@@ -485,7 +485,7 @@ dsh-context 那边对应的资产是它的**兼容矩阵**与**运行时版本�
 - **`dsh.client.inject` 与用法不完全一致**：客户端注入了 `sidebarRightTabs`，
   而提供它的是 `@deepseek-ai/dsh-client-ui-sidebar-right`，清单里只有 locale 与 ui-settings。
   按 `AGENTS.md` 新写的语义，该字段只影响 factory 预取 / prune 保留 / HMR 摘要，缺失是**静默**的。
-  ⚠️ 但这项**已经被决定了**：`09-decisions.md` 的 U-11「✅ 已定（方案 2）」末句写着
+  ⚠️ 但这项**已经被决定了**：[U-11](../COMPATIBILITY.md#u-11)「✅ 已定（方案 2）」末句写着
   「**不改** `dsh.client.inject`（基线模块隐式可用，加进去是噪音）」。
   所以真正的残余问题不是清单，而是 [`COMPATIBILITY.md §2`](../COMPATIBILITY.md) 的**措辞**
   —— 它说该字段声明「本插件会用到这两个包」，在新决定下这句话需要改成「基线模块不列」的表述。
@@ -509,7 +509,7 @@ cd references/dsh-context && git log -1 --format='%h %ad %s' --date=short
 grep -n "import " packages/dsh-invest/src/index.ts        # §3 第 1 条:数据路径没接线
 grep -rn "ProviderPorts" packages/dsh-invest/src packages/dsh-invest/tests   # §3 第 2 条
 grep -n "container:" packages/dsh-invest/src/client/styles.ts                # A5
-grep -nE "D-12b?|D-14|U-1[6-9]|U-20" docs/architecture/09-decisions.md        # §3.0 修完之后的编号
+grep -rnE "D-12b?|D-14|U-1[6-9]|U-20" docs/architecture/   # 台账已并入各篇，编号作为锚点保留
 grep -rn "ui-dockkit" packages/dsh-invest/src packages/dsh-invest/tests      # §3 第 13 条(预期:无命中)
 ```
 
@@ -522,7 +522,7 @@ grep -rn "ui-dockkit" packages/dsh-invest/src packages/dsh-invest/tests      # �
 
 - **§3.0 与 §5.2 是「已修」，不是待办** —— 它们记的是本轮修掉的东西；别把表格里的
   「当时…」当成现状。
-- **涉及 U-11 / peer / 阶段数**这三处的结论最易漂：U-11 在本轮中途落地，
+- **涉及 [U-11](../COMPATIBILITY.md#u-11) / peer / 阶段数**这三处的结论最易漂：[U-11](../COMPATIBILITY.md#u-11) 在本轮中途落地，
   `review` 阶段在本轮被删。**以文件当前内容为准**，不要以本文为准。
 - 本文引用的行号在文件被编辑后会漂，`file:line` 是**线索**而不是承诺。
 - 若要判断某条缺口是否还在，**先跑上面那几条命令**再读本文。

@@ -21,7 +21,7 @@
   接不进取数。照 [`docs/market/06-provider-plugin-contract.md`](../../market/06-provider-plugin-contract.md)
   的说法，这是「装上但没数据」的假成功。
 - 腾讯的公开行情端点是 B 类源（`credentials: 'none'`）：无需 API_KEY，不需要
-  [D-18](../../architecture/09-decisions.md) 的凭据面。它适合当第一个
+  [D-18](../../architecture/17-data-source-plugins.md#d-18) 的凭据面。它适合当第一个
   「一个源一个包」的真实样例。
 
 ⇒ 本设计**必须先补核心的 venue 注册缝**，再交付腾讯包。缝要窄：只加「插件自述一个

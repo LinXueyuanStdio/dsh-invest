@@ -14,7 +14,7 @@
  * 而那种结果无法被截断也无法被解释。行情按 `revision` 换代(复权因子修订 ⇒ revision +1),
  * 事件类数据(财报/更正)才需要逐条的知识时间,它们走 `Event` 而不是 `Bar`。
  *
- * 这条决定与它在路线图上的位置见 [07](../../../../docs/architecture/07-trust-and-roadmap.md) 的 U-03。
+ * 这条决定仍是待裁项（`U-03`）：见 `docs/architecture/05-data.md#u-03`（双时间范围）。
  * @module dsh-invest/shared/market/series
  */
 

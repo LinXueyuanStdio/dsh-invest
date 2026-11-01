@@ -7,8 +7,8 @@
 > 以及**宿主今天已经给出的凭据缝**（实测，不是设计愿景）。
 >
 > **裁定来源（2026-10）**：你的两条指示 —— *"我们会考虑通过插件化实现全市场数据供应"*、
-> *"允许插件声明需要 API_KEY 的数据源"* ⇒ 登记为 [D-18](./09-decisions.md)，
-> 由此派生的四个待裁项见 [U-34…U-37](./09-decisions.md)。
+> *"允许插件声明需要 API_KEY 的数据源"* ⇒ 登记为 [D-18](#d-18)，
+> 由此派生的四个待裁项见 [U-34…U-37](#u-37)。
 >
 > **核实时点与范围**：npm registry 元数据 + `npm pack` 读产物；宿主 = DSH `0.2.0-rc.2`
 > （`/Applications/DSH Desktop.app/Contents/Resources/app/node_modules/@deepseek-ai/`）。
@@ -29,7 +29,7 @@
 
 | 依据 | 逐字 / 要点 |
 |---|---|
-| [D-03](./09-decisions.md) + [`coverage.ts`](../../packages/dsh-invest/src/shared/market/coverage.ts) 文件头 | *"**全覆盖 ≠ 现在就握有全部数据**。全覆盖是**契约**的全覆盖，数据是一格一格被 provider 填上的"* |
+| [D-03](./01-scope.md#d-03) + [`coverage.ts`](../../packages/dsh-invest/src/shared/market/coverage.ts) 文件头 | *"**全覆盖 ≠ 现在就握有全部数据**。全覆盖是**契约**的全覆盖，数据是一格一格被 provider 填上的"* |
 | [`coverage.ts`](../../packages/dsh-invest/src/shared/market/coverage.ts) 文件头 | *"**新增一个市场/品种 = 新增一格能力，而不是修改任何分支**"* |
 | [02 §(数据源插件)](./02-repo.md) | *"**数据源也是插件** —— 这一条是 [06](./06-plugin-contract.md) 那个'留位'判据的试纸：一个新数据源如果只能靠改核心才能接进来，那核心就缺一个位置（是缺陷，不是非功能）"* |
 
@@ -135,6 +135,7 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 | 金额与币种 | dinero.js 2.0.2、currency.js 2.0.4、decimal.js 10.6.0 | 对应 05 §5 规则 2"一切金额带币种、跨币种显式换汇"与价格精度 |
 | 技术指标 | trading-signals 8.3.0、technicalindicators 3.1.0 | 属**渲染期**，不落盘（05 §5 规则 1：不落"复权后价格"） |
 
+<a id="d-18"></a><a id="u-34"></a>
 ## 4 · 一个 provider 一个包
 
 包形态 [02 §(四类包的共同约束)](./02-repo.md) 已经定死，这里只补**数据源特有的三条**：
@@ -143,7 +144,7 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
    抓取脆弱性**全是**每个源**的属性。合成"一个市场一个包"之后，
    "这个源坏了"与"这个市场没有源"在界面上变成同一句话 —— 而
    [`coverage.ts`](../../packages/dsh-invest/src/shared/market/coverage.ts) 的 `ProviderPlan`
-   刻意把这两件事分成 `serve` 与 `missing`。→ **U-34**
+   刻意把这两件事分成 `serve` 与 `missing`。→ **[U-34](#u-34)**
 2. **包名** `dsh-invest-provider-<slug>`；[02 §(数据源插件)](./02-repo.md) 已留两个位子
    （`dsh-invest-provider-ths/`、`dsh-invest-provider-tushare/`）。
 3. **`peerDependencies` 放核心、绝不放 `dependencies`** —— 02 §(四类包的共同约束) 逐字：
@@ -209,6 +210,7 @@ readonly credentials: 'none' | 'user-provided';
 是同一条纪律的两个来源 ⇒ **我们的 T2 故事只能说"集中存放 + 不进配置/界面/浏览器 + 不看就算了"**，
 不能说"加密"、不能说"隔离"。
 
+<a id="u-35"></a>
 ### 5.3 声明面：用 config 的 **role**，别自己造清单字段
 
 **先例实测**（`@deepseek-ai/dsh-web-search-deepseek` —— 一个"需要 API_KEY 的插件"，
@@ -242,8 +244,9 @@ readonly credentials: 'none' | 'user-provided';
 安装器**不强制检查**。所以"T2 授权"今天唯一的真实落点是
 **config 的 role + 用户在设置页填/选一个引用名这个动作本身**。
 ⇒ 要么接受这个落点（我倾向接受：**装这个插件 = 第一次授权，填这个 key = 第二次**），
-要么按 [D-11b](./09-decisions.md) 的判据承认"插件页 T2 授权"是核心缺的位子。→ **U-35**
+要么按 [D-11b](./01-scope.md#d-11b) 的判据承认"插件页 T2 授权"是核心缺的位子。→ **[U-35](#u-35)**
 
+<a id="u-36"></a><a id="u-37"></a>
 ### 5.4 值与出站的关系（真正要裁的一条）
 
 **关键事实：鉴权不只有"加一个头"。**
@@ -262,7 +265,7 @@ readonly credentials: 'none' | 'user-provided';
 | 形状 | 核心持有值，出站端口按 ref 拼好 header | provider 每次操作 `resolve(ref)` 拿明文，自己拼请求，仍经核心出站端口发出 |
 | provider 看得到明文？ | **否**（最强） | 是（内存里，一次操作） |
 | 覆盖 | **只对静态 header/query 类源成立** | 全部（含签名、POST、socket） |
-| 代价 | 核心要知道每个源的鉴权细节 ⇒ 每加一个源就要改核心（**正好违反 [D-11b](./09-decisions.md)**） | 明文进 provider 内存 |
+| 代价 | 核心要知道每个源的鉴权细节 ⇒ 每加一个源就要改核心（**正好违反 [D-11b](./01-scope.md#d-11b)**） | 明文进 provider 内存 |
 
 **推荐 ②，但配三条约束**（每条都有先例，不是我编的）：
 
@@ -273,7 +276,7 @@ readonly credentials: 'none' | 'user-provided';
 3. **缺值 = `*_CREDENTIAL_MISSING` 的可重试失败说明**，不是异常 —— 照 [AGENTS.md](../../AGENTS.md) 的数据态约定
    与先例 `:204`。
 
-⇒ **U-36**
+⇒ **[U-36](#u-36)**
 
 ### 5.5 授权 = T2 的那道闸，插件化让它更清楚
 
@@ -284,19 +287,19 @@ readonly credentials: 'none' | 'user-provided';
 - 用户**填/选引用名** = 第二次授权（不填就是 `*_CREDENTIAL_MISSING`，一条可重试的说明）；
 - 核心侧只有 `credentials: 'user-provided'` 这个**标记**，永远不碰值。
 
-**核心永不内建 key 源**（否则 T2 越了 [D-11](./09-decisions.md)）。B 类内建源应当**只要 `credentials: 'none'`**。
+**核心永不内建 key 源**（否则 T2 越了 [D-11](./07-trust-and-roadmap.md#d-11)）。B 类内建源应当**只要 `credentials: 'none'`**。
 
 ## 6 · 现状缺口（接线断在哪，逐条）
 
 | # | 缺口 | 状态 | 归属 |
 |---|---|---|---|
 | 1 | `apply` 不 import `host/providers/**` / `host/service/**` | 库已写好、无接线 | 无待裁 |
-| 2 | **出站端口的实现**（超时 / 并发 / 响应体上限 / 重定向 / 仅 http(s) / UA） | **空** | 无待裁（**不是** U-07） |
-| 3 | **出站端口的能力面**：`getJson(url)` **只有 GET**，没有 POST / header 注入 / 流 / WS | 未做 | ★ **U-37**（挡着 Tushare 类与全部签名/推送类源） |
-| 4 | 端口是否按用途分裂（provider 只读 / 文件存储读写） | 待裁 | [U-28](./09-decisions.md) |
-| 5 | HTTP 面的承载（`connection.fetch` + 前缀变更） | 待裁 | [U-07](./09-decisions.md) |
-| 6 | 第一个真实源 | **已落地一个窄版**：`dsh-invest-provider-tencent`（A 股/指数公开 K 线） | U-02 / U-34 |
-| 7 | **插件 venue 注册面** | `ctx.investSources.register({ …, venue })`：函数留 host 半，`/sources` 只投影 `{ id, timeframes, maxLimit }`；`createVenues` 合并、HostFeed 用注册表版本做缓存签名 | 2026-10-20 落地，见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-design.md` |
+| 2 | **出站端口的实现**（超时 / 并发 / 响应体上限 / 重定向 / 仅 http(s) / UA） | **空** | 无待裁（**不是** [U-07](./08-engineering.md#u-07)） |
+| 3 | **出站端口的能力面**：`getJson(url)` **只有 GET**，没有 POST / header 注入 / 流 / WS | 未做 | ★ **[U-37](#u-37)**（挡着 Tushare 类与全部签名/推送类源） |
+| 4 | 端口是否按用途分裂（provider 只读 / 文件存储读写） | 待裁 | [U-28](./15-cache-and-architecture.md#u-28) |
+| 5 | HTTP 面的承载（`connection.fetch` + 前缀变更） | 待裁 | [U-07](./08-engineering.md#u-07) |
+| 6 | 第一个真实源 | **已落地一个窄版**：`dsh-invest-provider-tencent-finance`（A 股/指数公开 K 线） | [U-02](./01-scope.md#u-02) / [U-34](#u-34) |
+| 7 | **插件 venue 注册面** | `ctx.investSources.register({ …, venue })`：函数留 host 半，`/sources` 只投影 `{ id, timeframes, maxLimit }`；`createVenues` 合并、HostFeed 用注册表版本做缓存签名 | 2026-10-20 落地，见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-finance-design.md` |
 
 > **2026-10-20 的边界**：缺口 1 的「接线」只解决了**第三方 K 线 venue**这一半。
 > `host/providers/**` 那套 `ProviderPorts` / coverage 契约仍然没有被 `apply` import；
@@ -305,11 +308,11 @@ readonly credentials: 'none' | 'user-provided';
 
 ## 7 · 建议的接入顺序
 
-1. **先定 U-02 与 U-34**（第一个市场、插件粒度）—— 这两条不定，下面全是空转。
+1. **先定 [U-02](./01-scope.md#u-02) 与 [U-34](#u-34)**（第一个市场、插件粒度）—— 这两条不定，下面全是空转。
 2. **出站端口实现 + 能力面**（缺口 2、3）：超时/限量/重定向/UA/限速/熔断**在核心实施一次**，
    并把 `getJson` 扩到"能带 header 与 POST"。（WS/socket 类源先不进第一个 provider。）
 3. **凭据只做两件事**：`credentials: 'user-provided'` 标记 + config 里的 `credential-ref` 名字字段；
-   值走宿主缝（U-35 / U-36 裁定后落）。
+   值走宿主缝（[U-35](#u-35) / [U-36](#u-36) 裁定后落）。
 4. **第一个 provider：A 股公开端点**（B 类、`credentials: 'none'`）—— 用 `stock-sdk` 的**形状**当参照
    （零依赖 + 可注入 transport + 自带限速/熔断/hostFallback），但不把它当契约。
 5. **第二个 provider：一个 key 源**（`credentials: 'user-provided'`）—— 目的是**证明

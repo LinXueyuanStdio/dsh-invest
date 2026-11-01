@@ -2,7 +2,7 @@
  * `chart.json` 的文档模型(双半共享)。
  *
  * 它是**用户数据的持久形态**:文件是权威,没有缓存层,也没有宿主 domain
- * (见 `docs/architecture/15-cache-and-architecture.md` D-17)。所以这里只有纯类型与
+ * (见 `docs/architecture/15-cache-and-architecture.md#d-17`)。所以这里只有纯类型与
  * 一份默认文档,校验在 host 侧的 `document/shape.ts` —— 浏览器半不需要重述校验,
  * 它拿到的是 Host 已经验过的文档。
  *

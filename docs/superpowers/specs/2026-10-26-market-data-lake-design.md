@@ -85,8 +85,8 @@
 
 | 约束 | 出处 |
 |---|---|
-| 文件唯一权威；缓存可删可重建 | D-17 / `15-cache-and-architecture.md` |
-| append = `resolve` 即已 fsync；一行一条 | 15 §A.4（U-26 按「保留」执行） |
+| 文件唯一权威；缓存可删可重建 | [D-17](../../architecture/15-cache-and-architecture.md#d-17) / `15-cache-and-architecture.md` |
+| append = `resolve` 即已 fsync；一行一条 | 15 §A.4（[U-26](../../architecture/15-cache-and-architecture.md#u-26) 按「保留」执行） |
 | 替换 = tmp + fsync + rename | 15 §A.4 |
 | 不 spawn 外部命令、不碰凭据 | `AGENTS.md` |
 | 测试 import `src/**`、不 import `lib/**` | `AGENTS.md` |

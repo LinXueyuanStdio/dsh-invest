@@ -4,6 +4,7 @@
 > host 半的 `ctx.invest`（数据）与 client 半的 `ctx.invest`（工作空间 + widget 注册表）。
 > 名字相同、分处两侧——这不是巧合，见 §1。
 
+<a id="d-04"></a><a id="d-06"></a>
 ## 1 · 核心是什么，以及一个必须先说清的边界
 
 **核心是**：一个 DSH 插件 + 两个开放给别的 DSH 插件的服务面。
@@ -85,6 +86,7 @@ interface InvestDataService {
 
 ## 3 · client 半：窗口管理器 + 插件宿主
 
+<a id="d-01"></a>
 ### 3.1 入口骨架
 
 ```
@@ -101,6 +103,10 @@ apply(ctx)
 **两个壳互斥**（Q1 裁定 = B 方案）：betterSidebar 在就注册进它，
 不在就退回现有 `sidebarRightTabs` + 席位路径。同一个页面组件，
 两个持久化适配器（`tab.meta` / `configForms` 偏好）。
+
+**不硬依赖 betterSidebar**：它是第三方插件、历史上真删过 API，而静态 `inject` 只有
+「必需」语义 —— 服务不来插件就永不激活。**也不做「双份总览」**：betterSidebar 注册本身
+会生成官方胶囊，同一页面会出现两次。
 
 ### 3.2 窗口管理器占宿主的哪些槽位
 

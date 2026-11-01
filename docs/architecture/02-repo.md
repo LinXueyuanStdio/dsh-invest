@@ -4,6 +4,7 @@
 > 这份文档定的是**边界**：谁可以 import 谁、每个包对宿主声明什么、门禁在哪一层跑。
 > 边界定错的代价是"两份核心同时在跑"，那是最难查的一类故障。
 
+<a id="d-08"></a>
 ## 1 · 一个硬约束（先写在最前面）
 
 > **npm 包名 `dsh-invest` 不变。**
@@ -124,10 +125,10 @@ packages/
 
 | 约束 | 内容 |
 |---|---|
-| **命名** | `dsh-invest-<slug>`，slug 用**短名**（`watchlist` 而不是 `watch-list`）。因为它同时是模块加载器 id、locale 命名空间、路由前缀；核心名 `dsh-invest` 不可变（[D-08](./09-decisions.md)） |
-| **依赖方向** | `子插件 →(peer,仅类型)→ 核心`；`ai-trader → backtest → 核心`。**禁止** `backtest → ai-trader`，**禁止**子插件之间互相值依赖（要协作就走核心的服务面 + 受限事件总线，[U-12](./09-decisions.md)） |
+| **命名** | `dsh-invest-<slug>`，slug 用**短名**（`watchlist` 而不是 `watch-list`）。因为它同时是模块加载器 id、locale 命名空间、路由前缀；核心名 `dsh-invest` 不可变（[D-08](#d-08)） |
+| **依赖方向** | `子插件 →(peer,仅类型)→ 核心`；`ai-trader → backtest → 核心`。**禁止** `backtest → ai-trader`，**禁止**子插件之间互相值依赖（要协作就走核心的服务面 + 受限事件总线，[U-12](./06-plugin-contract.md#u-12)） |
 | **package.json** | 核心放 **`peerDependencies`**（+ `devDependencies: workspace:*` 供类型），**绝不放 `dependencies`** —— 放进去包管理器会装出**第二份核心**，于是两份注册表、两套状态；症状是"插件注册成功了，但界面上什么都没有" |
-| **v1 发布** | 只发布核心；内置插件 workspace-only（[U-05](./09-decisions.md)）。**代价**：用户装核心不会自动得到自选表——见 §7 的待裁决 |
+| **v1 发布** | 只发布核心；内置插件 workspace-only（[U-05](#u-05)）。**代价**：用户装核心不会自动得到自选表——见 §7 的待裁决 |
 | **每个包自带** | `package.json` / `cordis.patch.yml` / `locale/*.json` / `icon.svg` / `src/{index.ts,client/index.ts}` / `tests/` —— 与核心同构，因为它是同一类东西 |
 
 ### 为什么 `portfolio` 与 `order` 分开
@@ -137,6 +138,7 @@ packages/
 一个不碰网络、一个要碰网络；一个可以在 T1 就发，一个必须等到 T3 且有审计。
 把两者塞进一个包，会导致"我只想看持仓"必须装上下单能力。
 
+<a id="d-07"></a>
 ## 3 · 依赖方向（三条铁律）
 
 ```
@@ -253,7 +255,7 @@ packages/
 
 ## 7 · 待你裁决
 
-1. **子插件是否各自发 npm**。我建议 **v1 先 workspace-only**（只在仓库内开发、用
+1. <a id="u-05"></a>**子插件是否各自发 npm**。我建议 **v1 先 workspace-only**（只在仓库内开发、用
    `link:` 装进 profile），等 §3 的服务面稳定后再逐个发布。理由：现在发布等于把
    一个随时会改的 `ctx.invest` 契约钉死成公共 API。
 2. **npm 包名前缀**。我用了无 scope 的 `dsh-invest-*`（与 `dsh-invest` 一致，

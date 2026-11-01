@@ -385,22 +385,22 @@ release 改用 `pnpm -C packages/dsh-invest publish --provenance --access public
 **靠人工的四类**，其中第一类我逐篇扫过：
 
 1. **决策 ID**。`docs/architecture/` 13 篇里：`D-12` 在
-   [`09-decisions.md:23`](./architecture/09-decisions.md) 与 `:24` **定义两次**
+   原决策台账的 `:23` 与 `:24` **定义两次**
    （一次是"生命周期是三段"，一次是"几何永远走 ref + 每帧批处理"）；
    [`01-scope.md:221`](./architecture/01-scope.md) 引用的 `D-14` **从未定义**；
    另有 4 处引用**指向存在、但不是那件事**的条目：
 
    | 引用 | 它想指的是 | 实际指到 |
    |---|---|---|
-   | [`08-engineering.md:30`](./architecture/08-engineering.md) | connection.fetch（= **U-07**） | D-12（生命周期三段） |
-   | [`08-engineering.md:107`](./architecture/08-engineering.md) | ui-primitives 兼容门（= **U-11**） | D-13（落盘走 storage domain） |
-   | [`08-engineering.md:153`](./architecture/08-engineering.md) | 覆盖率棘轮削弱（= **U-04**） | D-04（核心 = packages/dsh-invest） |
-   | [`02-repo.md:95`](./architecture/02-repo.md) | 数据源 = B + C（= **D-02**） | D-04 |
+   | [`08-engineering.md:30`](./architecture/08-engineering.md) | connection.fetch（= **[U-07](./architecture/08-engineering.md#u-07)**） | [D-12](./architecture/11-layering.md#d-12)（生命周期三段） |
+   | [`08-engineering.md:107`](./architecture/08-engineering.md) | ui-primitives 兼容门（= **[U-11](../COMPATIBILITY.md#u-11)**） | [D-13](./architecture/05-data.md#d-13)（落盘走 storage domain） |
+   | [`08-engineering.md:153`](./architecture/08-engineering.md) | 覆盖率棘轮削弱（= **[U-04](./architecture/08-engineering.md#u-04)**） | [D-04](./architecture/03-core-plugin.md#d-04)（核心 = packages/dsh-invest） |
+   | [`02-repo.md:95`](./architecture/02-repo.md) | 数据源 = B + C（= **[D-02](./architecture/05-data.md#d-02)**） | [D-04](./architecture/03-core-plugin.md#d-04) |
 
    前两类（重复定义、引用悬空）**能被机器抓**；第三类（ID 存在但错靶）只能靠把每个 ID 的
    标题一并打印出来，让 review 扫一眼。这 4 处里最贵的是 `08:30` 与 `08:107`：
-   它们分别指向两个**待裁决项**（U-07、U-11），而 08 的正文把这两条写成了"已定的决定"——
-   读者按 D-12/D-13 去台账查，会看到一个完全不同的话题。
+   它们分别指向两个**待裁决项**（[U-07](./architecture/08-engineering.md#u-07)、[U-11](../COMPATIBILITY.md#u-11)），而 08 的正文把这两条写成了"已定的决定"——
+   读者按 [D-12](./architecture/11-layering.md#d-12)/[D-13](./architecture/05-data.md#d-13) 去台账查，会看到一个完全不同的话题。
 
    > ⚠️ **2026-10 已修：本节列的这些 ID 缺陷全部改掉了**（`D-12` 撞号 → 几何那条改 `D-12b`；
    > `01-scope:221` 的悬空 `D-14` → 改引 `U-01`，且 `D-14` 现在**是真号**，就是"复盘不进阶段模型"；
@@ -427,7 +427,7 @@ release 改用 `pnpm -C packages/dsh-invest publish --provenance --access public
 
 ### B4 · ~~覆盖率 `perFile`~~（已作废）
 
-2026-10 起覆盖率门整条移除（[`09`](./architecture/09-decisions.md) 的 U-04 已裁定），
+2026-10 起覆盖率门整条移除（[U-04](./architecture/08-engineering.md#u-04) 已裁定），
 这条建议不再有落点。
 
 ### B5 · 静态检查与编辑器基线：`lint` / `format` / `.editorconfig` 一个都没有
@@ -583,7 +583,7 @@ ref 有一份 **112,260 字节**的接入文档，并且 [`AGENTS.md`](../refere
 一类是运维噪音"。
 
 **我们的形态不同**：`docs/architecture/` 13 篇（3,265 行）是**架构优先**的，
-[`09-decisions.md`](./architecture/09-decisions.md) 是台账（结论），
+各主题篇里的裁定（`D-xx` 锚点）是结论，
 而不是"某天为什么这么决定、落地时偏到哪去了"。这是一个**真实的形态差异**，
 但收益随规模走：我们现在有 13 篇 + 一份
 [`infrastructure-gaps-vs-dsh-context.md`](./infrastructure-gaps-vs-dsh-context.md)，
@@ -642,7 +642,7 @@ bundle id === plugin id），于是 ref 编了两份 client bundle，只差注�
 | 6 | **A5 单包 `install.sh`（60 行，先不随包发）** | 同时解决 A4②（幂等预写 `minimumReleaseAgeExclude`）与"用户装法是一段散文"。**不做** registry 通道（C6） | 低 | ⚡ |
 | 7 | **B2 `check-chain.mjs`**（`check:all` ↔ CI 步骤一致） | 与 #4 同类、可写在同一个脚本里。现在有三份清单且注释谎称一致；A1 落地后会变四份 | 低 | ⚡ |
 | 8 | **B5 `.editorconfig`** | 15 行、零风险（不进 CI 判据），而我们的 `.gitattributes` 已经比参照物严 | 极低 | ⚡ |
-| 9 | ~~**B4 覆盖率 `perFile`**~~（已作废：覆盖率门整条移除，见 `09` 的 U-04） | 不再需要 | — | — |
+| 9 | ~~**B4 覆盖率 `perFile`**~~（已作废：覆盖率门整条移除，见 `09` 的 [U-04](./architecture/08-engineering.md#u-04)） | 不再需要 | — | — |
 | 10 | **A2 真机挂载的最小版**（结构 + "装得上、起得来、路由在"，**不引入 playwright**） | 这是我们唯一整层缺失的验证层。同时让 B6 现状 3 那条**从来没跑过**的主题令牌检查真的生效（两者要的是同一个 DSH 安装）。先做骨架是因为它不依赖渲染断言 | 中（~200 行编排 + 1 个 job） | ⚡→⏳ |
 | 11 | **C1 第五条自检：跨包 value-import 纯度门** | 现在没有跨包导入可查，写了是恒真。触发条件是第二个包 | 低（~30 行 esbuild 插件） | ⏳ |
 | 12 | **A2 的 playwright 渲染层 + B6 现状 1/2 的参数化** | 边际收益随宿主交互面增长：现在只注册一个 tab，席位/DOM 行为变多之后才值得断言渲染 | 中 | ⏳ |
@@ -692,12 +692,12 @@ bundle id === plugin id），于是 ref 编了两份 client bundle，只差注�
    而且认为这是全仓库最贵的"一次性门"：[`08 §1.6`](./architecture/08-engineering.md) 说清了
    机理（预检只看 `peerDependencies` 里 `@deepseek-ai/dsh*` 的 semver range，`caret` 跨不过
    minor；不通过 → 该行 `disabled = true`、只在 stderr 留一行、插件**静默不加载**），
-   [`09`](./architecture/09-decisions.md) 的 U-11 已裁定"继续不引入"（自己写几十行 UI 原语）。
+   [U-11](../COMPATIBILITY.md#u-11) 已裁定"继续不引入"（自己写几十行 UI 原语）。
    代价是很实惠的：`AGENTS.md` 的"设置"一节已经登记了这一条的**具体表现**
    （偏好卡片用原生 `<select>` 而不是宿主的 `Menu`），所以它是**已经在付的**代价，不是将来的。
    > **勘误一行**：[`08-engineering.md:107`](./architecture/08-engineering.md) 把这条决定
-   > 引成了"`09` 的 **D-13**"，但 `D-13` 在 [`09`](./architecture/09-decisions.md) 里是
-   > "落盘走 storage domain"，这条其实是 **U-11**。我没有改那个文件（见文末说明）。
+   > 引成了"`09` 的 **[D-13](./architecture/05-data.md#d-13)**"，但 `D-13` 当初在台账里是
+   > "落盘走 storage domain"，这条其实是 **[U-11](../COMPATIBILITY.md#u-11)**。我没有改那个文件（见文末说明）。
 
 5. **不要抄 Windows lane。** 见 C2：它的成本由真 PowerShell/ConPTY、git 子进程、
    fd/ripgrep 解析、`.ps1` 安装脚本支付，而我们的代码里零 win32 分支、测试零文件系统依赖。
@@ -718,7 +718,7 @@ bundle id === plugin id），于是 ref 编了两份 client bundle，只差注�
 本文是一次**只读调研 + 一个新文件**的产物。调研期间因为仓库正在并行做 pnpm 迁移，
 `AGENTS.md`、`CONTRIBUTING.md`、`README.md`、两个 workflow、`pnpm-workspace.yaml`、
 `pnpm-lock.yaml`、`verify-plugin.mjs` 都在变动，所以正文里凡是会动的数字都注明了
-"写这份文档时测得"并给了复现命令。**上面第 4 条末尾那处勘误（`08:107` 的 D-13 → U-11）
+"写这份文档时测得"并给了复现命令。**上面第 4 条末尾那处勘误（`08:107` 的 [D-13](./architecture/05-data.md#d-13) → [U-11](../COMPATIBILITY.md#u-11)）
 以及 B3 表里的 5 处决策 ID 问题，我只报告、没有编辑任何既有文件。**
 
 > 迁移落地后，**B1 一节被重写过一次**（初稿量的是一份迁移中途的文件树，那组数字已作废，

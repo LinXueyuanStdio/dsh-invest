@@ -64,7 +64,7 @@ Instrument（可寻址实体，稳定 id，永不复用）
 | B | 每 `(instrument, resolution)` 一个文件 | 简单 | 小文件地狱（A 股 5000+ 标的 × 多分辨率） |
 | **C** | **分块段文件 + 块索引** | 大块顺序写、读只碰需要的块、可独立清理 | 要自己写格式与读写器 |
 
-**C 的具体形状**（作为 v1 的实现约定）：
+**C 的具体形状**（若最终选 C —— 选型本身见 [§9.1](#9--待你裁决)）：
 
 - 分块键：`(resolution, venue, 时间窗)`（日线按年，分钟线按月/周）。
   同一块内按 `(instrumentId, eventTime, knowledgeTime)` 排序。
@@ -131,6 +131,7 @@ Instrument（可寻址实体，稳定 id，永不复用）
 里列出的记录版本，**不在列表里的记录会被直接丢弃（不是报错）**。所以 bump `version`
 必须与 `compatibleVersions` 或迁移同时落地。
 
+<a id="d-02"></a>
 ## 4 · 采集层：Provider 契约
 
 ```ts
@@ -156,6 +157,8 @@ interface ProviderDescriptor {
   `descriptor.credentials` 只记标记、config 里放 `role('credential-ref')` 的**引用名**、
   值在**宿主凭据缝**里 —— 逐条见 [17 §5](./17-data-source-plugins.md)）。
 - **不内建券商交易通道**。下单属于 `broker` 类 provider，且永远是可选的第三方插件。
+- **不把唯一真源绑在某条内部链上**（例如带 Authorization 的同花顺 Pipeline）：那样插件
+  只在装了那条链的机器上活着。它只能做第二个 provider。
 
 ### 4.1 采集调度
 
@@ -286,7 +289,13 @@ interface ProviderDescriptor {
 
 所以「回测引擎是插件」**不等于**「数据层不用管回测」。数据层是这些保证的唯一落点。
 
+<a id="d-13"></a>
 ## 8 · 落盘位置与容量
+
+> ⚠️ **2026-10 口径变更**：用户数据**不再**进 `~/.dsh/storages/` 下的 storage domain ——
+> 权威改为**工作区目录 / 全局文件夹下的文件**（[15 §0.2](./15-cache-and-architecture.md) 与
+> [15 A.8](./15-cache-and-architecture.md#a8-investdomainspec-退役与它留下的四个洞)）。下表第一行是旧口径，
+> 保留作对照；其余三行（缓存/段文件路径）不变。
 
 | 路径 | 内容 | 可否删 |
 |---|---|---|
@@ -301,17 +310,23 @@ interface ProviderDescriptor {
 
 ## 9 · 待你裁决
 
-1. **段文件格式**：自研紧凑二进制 vs Parquet（要引入依赖）vs sqlite 分片。
+1. <a id="u-10"></a>**段文件格式**：自研紧凑二进制 vs Parquet（要引入依赖）vs sqlite 分片。
    我推荐**先 sqlite 分片**（如果宿主后端可用）：不用自己写格式，SQL 就能做
    区间查询与增量，等性能真的顶不住再换列式。**这条会显著影响 v1 的工期。**
+   - **不在 v1 就上自研列式段文件**：先要证明 sqlite 真的顶不住；自研格式会吞掉
+     M1 的全部预算。它只作为"性能顶不住之后"的后备。
 2. **双时间的范围**（与 [01 §5.3](./01-scope.md) 同一个问题，这里给实现视角）：
    对行情 bar，双时间意味着"复权因子修订后整段历史重写版本链"。
    我建议 **v1 对行情只做单时间 + 全局 `revision` 号**，
    对**事件类数据**（财报/分红/成分）做真双时间。请确认。
-3. **汇率与多币种是否进 v1**。如果 v1 只做 A 股 + 港股 + 美股，
+3. <a id="u-15"></a>**汇率与多币种是否进 v1**。如果 v1 只做 A 股 + 港股 + 美股，
    跨币种组合的净值计算就会立刻需要它——我建议**进**，但只做日频。
 
 ## 10 · 按工作区分区（2026-10 修正）
+
+> ⚠️ 本节写于 storage-domain 时代；用户数据改存文件后，「按工作区分区」的**结论仍成立**
+> （目录/记录键都按工作区分），但载体从 domain 变成了工作区目录（[15 §0.2](./15-cache-and-architecture.md)、
+> [A.8](./15-cache-and-architecture.md#a8-investdomainspec-退役与它留下的四个洞)）。
 
 > 你的裁定：**每个工作区可以有独立的数据源、dashboard 状态等等。**
 > 这不是"多一个字段"，它把数据面从"一层"变成"两轴"：**工作区（数据边界）× 作用域（视图）**。
@@ -349,6 +364,10 @@ A 工作区的自建源可能指向 `~/a/bars.csv`，B 工作区指向 `~/b/bars
 两个工作区的表结构**不能各自演进**。
 
 ### 10.2 缺失的槽位：`global` 记录
+
+> ⚠️ **2026-10 已作废**：`INVEST_DOMAIN` 整体退役、用户数据改存文件，所以「补 `global` 槽位」
+> **不再需要**。理由见 [15 A.8.3](./15-cache-and-architecture.md#a83--对-05-102-的处置那条补-global-槽位已作废)；
+> 下面保留原文作对照。
 
 宿主的 `defineDomain` **支持 `global`**（`storage/storage-domain/src/spec.ts:34-72` 的 `DomainSpec.global`），
 宿主自己的工作区 domain 就是"**一个 global 单例 + 每工作区一条表记录**"：

@@ -1333,7 +1333,7 @@ agent 能看见市场发生的事，能在你设定的边界内提出订单，�
       由 <code>fill</code> + 持仓 + 价格派生，按 <code>account</code> / <code>strategy</code> 两种切片，不落盘、不可写、没有 <code>accountIds</code>。
       实体是 <b>Strategy</b>（决策者，不携带账户），<code>Run</code> 是唯一把「策略 + 执行目标 + 数据 + 风控快照」绑成一次尝试的记录；
       账户不反向引用策略。<code>portfolios.json</code> / <code>portfolioId</code> / active 账户一概不做。
-      裁定与迁移对照见 <a href="../architecture/18-domain-relations.md">18 领域关系</a>（另见 <a href="../architecture/09-decisions.md">09</a> D-19）。</li>
+      裁定与迁移对照见 <a href="../architecture/18-domain-relations.md">18 领域关系</a>（另见 <a href="../architecture/18-domain-relations.md#d-19">D-19</a>）。</li>
     <li><b>执行器是 Binance，不是 Hyperliquid。</b>今天内置的执行器是
       <code>paper</code>、<code>binance</code>（现货，testnet/live）、<code>binancefutures</code>（永续，testnet/live）；
       Hyperliquid 只是行情 provider 之一，<b>没有</b> Hyperliquid 执行器。本文里的执行器示例已改成 Binance。</li>
@@ -2817,7 +2817,7 @@ Run 与 agent session <b>同进程</b>运行：没有子进程、没有 IPC、�
 <p>
 先给结论：<b>不能直接复用 DSH 的 JSONL 会话后端，也不该在核心再写一套 fs。</b>
 格式可以借（一行一个 JSON、单调 <code>seq</code>、header/version、坏尾行容忍），
-但落字节必须走既有的 <code>FileStore</code> 端口（<a href="../architecture/09-decisions.md">09 D-15</a>、
+但落字节必须走既有的 <code>FileStore</code> 端口（<a href="../architecture/15-cache-and-architecture.md#d-15">D-15</a>、
 <a href="../architecture/15-cache-and-architecture.md">15 §A.4/A.9/A.10</a>）：
 <code>append</code> 在 resolve 前完成 fsync，<code>replace</code> 是 tmp+fsync+rename。
 <code>RunJournal</code> 只是它上面的<b>窄 profile</b>：选文件、序列化、调 <code>FileStore</code>。
@@ -2837,7 +2837,7 @@ Run 与 agent session <b>同进程</b>运行：没有子进程、没有 IPC、�
     <tr><td><code>dsh-invest FileStore</code>（D-15，P1 实现）</td>
       <td>工作区文件端口：<code>append</code> = 追加 + fsync；<code>replace</code> = tmp + fsync + rename；<code>read/list/remove</code></td>
       <td><b>采用。</b>唯一 fs 围栏；<code>RunJournal</code> 在它之上做 JSONL profile；append resolve 即已 fsync</td>
-      <td><a href="../architecture/09-decisions.md">09 D-15</a>；<a href="../architecture/15-cache-and-architecture.md">15 §A.4/A.9/A.10</a></td></tr>
+      <td><a href="../architecture/15-cache-and-architecture.md#d-15">D-15</a>；<a href="../architecture/15-cache-and-architecture.md">15 §A.4/A.9/A.10</a></td></tr>
     <tr><td><code>@deepseek-ai/dsh-atomic-write</code></td>
       <td>零依赖原子替换 + 跨进程文件锁</td>
       <td><b>不作为 journal 屏障。</b>逐字写 <i>“Crash durability (fsync) is out of scope.”</i>；锁的语义不进入 v2 的 Run 路径</td>
@@ -5862,7 +5862,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
     <tr><td><code>docs/mvp/phase2-full-duplex.md</code></td><td>paper-first、P0 是 session 绑定</td><td><b>删除</b>；本文取代</td><td>P0 已完成；账户成为一等对象；live 默认可用</td></tr>
     <tr><td><a href="../architecture/11-layering.md">11-layering</a></td><td>回测引擎是交易环节的地基</td><td>执行器/账本契约进核心；回测变成执行器</td><td>账本与订单门不能有两份实现；live 不该依赖 backtest 包（D-20）</td></tr>
     <tr><td><a href="../architecture/07-trust-and-roadmap.md">07-trust</a></td><td>核心停 T0/T1，T2/T3 只能插件</td><td><b>不变</b>；核心仍不碰凭据、不直接下单、不 spawn</td><td>订单门是路由与策略，执行器才是 T3；Run 与 session 同进程</td></tr>
-    <tr><td><a href="../architecture/09-decisions.md">09-decisions</a> D-13/D-16</td><td>文件是权威；storage domain 退役</td><td>沿用；新增 <code>accounts.json</code> / <code>strategies.json</code> / <code>strategies/&lt;slug&gt;/runs/</code></td><td>账户与流水是文件，不是 domain</td></tr>
+    <tr><td><a href="../architecture/15-cache-and-architecture.md#d-16">D-16</a> / <a href="../architecture/05-data.md#d-13">D-13</a></td><td>文件是权威；storage domain 退役</td><td>沿用；新增 <code>accounts.json</code> / <code>strategies.json</code> / <code>strategies/&lt;slug&gt;/runs/</code></td><td>账户与流水是文件，不是 domain</td></tr>
     <tr><td>v1 <code>chart.json</code></td><td>画布共享状态</td><td>不变；新增 <code>accounts.json</code> / <code>strategies.json</code> / <code>strategies/&lt;slug&gt;/runs/</code></td><td>画布与交易是两份状态，不混</td></tr>
     <tr><td>v1 的 <code>journal/</code> + <code>state/</code></td><td>按工作区一份流水 + 账本快照</td><td>改为 <code>strategies/&lt;strategy&gt;/runs/&lt;run&gt;/</code>：一次交易一个目录，checkpoint + 四类 journal + result + log + README</td><td>恢复/绩效/审计的单位是 Run，不是整个工作区</td></tr>
     <tr><td>DSH 的 JSONL 会话后端</td><td>会话日志专用</td><td>不 import；<code>RunJournal</code> 是 <code>FileStore</code>（D-15）上的 profile，借 JSONL 格式</td><td>Run 比会话活得久；订单需要 fsync 屏障（见 §08.3）</td></tr>
@@ -5939,7 +5939,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
     <tr><td>凭据先例</td><td><code>packages/web/web-search-deepseek/src/index.ts:116-117</code>（<code>ctx.get('credentials')</code> + 环境降级）</td></tr>
     <tr><td>会话 cwd 校验</td><td><code>packages/core/session/src/index.ts:115</code>（必须是绝对路径）</td></tr>
     <tr><td>宿主 webServer 服务名</td><td><code>packages/host/webserver/src/index.ts:319</code>（<code>super(ctx, 'webServer')</code>）</td></tr>
-    <tr><td>FileStore（D-15）</td><td><code>docs/architecture/09-decisions.md</code> D-15；<code>docs/architecture/15-cache-and-architecture.md</code> §A.4/A.9/A.10（append+fsync / replace；不许第二套 fs 访问）</td></tr>
+    <tr><td>FileStore（D-15）</td><td><code>docs/architecture/15-cache-and-architecture.md</code> §A.4/A.9/A.10（D-15）（append+fsync / replace；不许第二套 fs 访问）</td></tr>
     <tr><td>nautilus 的 <code>Submitted</code> 语义</td><td><code>crates/model/src/enums.rs:1471-1474</code>、<code>:1506-1510</code></td></tr>
     <tr><td>nautilus 的重复 submit 跳过</td><td><code>crates/execution/src/engine/mod.rs:2191</code></td></tr>
     <tr><td>「先写日志再发单」没有先例</td><td><code>docs/architecture/11-layering.md:82</code>、<code>:84-89</code>（nautilus 的捕获是异步的）</td></tr>

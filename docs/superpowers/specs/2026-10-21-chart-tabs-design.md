@@ -214,7 +214,7 @@ charts/                    目录树：每个子目录 = 一张图
 - `updatedAt` 取 `chart.json` 的 mtime（不往文档里写时间戳：读不该产生写）。
 - 列表实现 = 扫 `charts/` 下每个子目录（点开头跳过）→ 每个目录一次 `load()`。
   N 张图 = N 次小文件读，本地盘可接受；**不要**为它加缓存层（缓存会引入「列表与文件不一致」
-  这一类新 bug，而它正是 D-17 否决 cache 的理由）。
+  这一类新 bug，而它正是 [D-17](../../architecture/15-cache-and-architecture.md#d-17) 否决 cache 的理由）。
 
 `GET/POST /chart` **整条删除**（2026-10-21 复决）：不做兼容，就不留别名。客户端只走
 `/charts/{slug}`；`extras.documents`、`shell.documents` 同步删除。

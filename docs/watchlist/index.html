@@ -2076,7 +2076,7 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
       <p>
         <code>D-17</code> 已经把四张表移出 domain：<code>watchlist</code> 落<b>全局文件夹下的一个文件</b>，
         与工作区文件同一套 <code>FileStore</code> 端口、同一套围栏与错误语义，只是根不在某个工作区。
-        <span class="ev ev-doc">文档</span> <span class="small">（<code>docs/architecture/09-decisions.md:33</code>、<code>15-cache-and-architecture.md:688</code>）</span>
+        <span class="ev ev-doc">文档</span> <span class="small">（<code>docs/architecture/15-cache-and-architecture.md</code> §A.7 / §A.15）</span>
       </p>
       <pre><code>// watchlist.json（形状，不是最终 schema）
 {
@@ -2093,7 +2093,7 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
       <ul>
         <li><b>写</b>：整份序列化 → tmp → fsync → rename；不做增量、不做内存镜像。</li>
         <li><b>读</b>：读失败<b>必须报错</b>，不能返回空数组。空数组是一个合法状态（用户真的清空了），
-        与“读不到”必须区分——这正是 <code>09-decisions.md:355</code> 记录的实证教训。</li>
+        与“读不到”必须区分——这正是 <code>15-cache-and-architecture.md</code> §A.15（三档失败语义）记录的实证教训。</li>
         <li><b>版本</b>：不认识的 <code>version</code> 要<b>报错并保留原文件</b>，不能像 domain 那样静默丢弃。</li>
         <li><b>迁移</b>：schema 演进时先备份 <code>watchlist.json.bak</code>，再写新版本；失败可回滚。</li>
       </ul>
@@ -2213,7 +2213,7 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
         <b class="t">universe 不是用户数据</b>
         <p>universe 是“世界的状态”（可丢、可重建、随行情变化），self-select 是“用户的意图”（要持久化、要原子写）。
         把这两者混在一个文件里，会让“全市场快照”变成第二个真源，而且每次行情更新都要写盘。
-        这正是 <code>09-decisions D-17</code> 把用户数据与行情分开的理由。</p>
+        这正是 <a href="../architecture/15-cache-and-architecture.md#d-17">D-17</a> 把用户数据与行情分开的理由。</p>
       </div>
 
 
@@ -2709,7 +2709,7 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
         <li id="r14">Highcharts 许可<span class="u"><a href="https://www.highcharts.com/license" target="_blank" rel="noopener noreferrer">https://www.highcharts.com/license</a></span></li>
         <li id="r15">Binance Spot API · WebSocket Streams<span class="u"><a href="https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md" target="_blank" rel="noopener noreferrer">https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md</a> · 行号见正文</span></li>
         <li id="r16">AWS Architecture Blog · Exponential Backoff And Jitter<span class="u"><a href="https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/" target="_blank" rel="noopener noreferrer">https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/</a></span></li>
-        <li id="r17">本仓决策 D-17（四张表离开 domain，watchlist → 全局文件）<span class="u">docs/architecture/09-decisions.md:33</span></li>
+        <li id="r17">本仓决策 D-17（四张表离开 domain，watchlist → 全局文件）<span class="u">docs/architecture/15-cache-and-architecture.md#d-17</span></li>
         <li id="r18">本仓 §A.7 watchlist 的落点与“不需要 cache”的确切含义<span class="u">docs/architecture/15-cache-and-architecture.md:688</span></li>
         <li id="r19">MDN · WebSocket / TextDecoder<span class="u"><a href="https://developer.mozilla.org/docs/Web/API/WebSocket" target="_blank" rel="noopener noreferrer">https://developer.mozilla.org/docs/Web/API/WebSocket</a> · <a href="https://developer.mozilla.org/docs/Web/API/TextDecoder" target="_blank" rel="noopener noreferrer">https://developer.mozilla.org/docs/Web/API/TextDecoder</a></span></li>
         <li id="r20">AG Grid · Sparklines Overview（<code>enterprise: true</code>，<code>agSparklineCellRenderer</code>）<span class="u"><a href="https://www.ag-grid.com/javascript-data-grid/sparklines-overview/" target="_blank" rel="noopener noreferrer">https://www.ag-grid.com/javascript-data-grid/sparklines-overview/</a></span></li>

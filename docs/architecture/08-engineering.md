@@ -8,6 +8,7 @@
 
 ## 1 · 六处勘误
 
+<a id="u-07"></a>
 ### 1.1 host 半的 HTTP：应该走 `connection.fetch`，不是裸 `webServer`
 
 我先前（[03 §2.3](./03-core-plugin.md)、沿用仓库既有的 C2 分析）把"走裸 `webServer` + 自建 loopback 门"
@@ -27,7 +28,7 @@
 
 **代价**：路径前缀要从 `/dsh-invest/*` 变成 `/api/dsh-invest/*`。
 这是一个**对外可见的身份变更**（[02 §1](./02-repo.md) 把它列为不可动的四个身份之一），
-所以它必须是一次**写下来的决定**，而不是顺手改掉。→ 见 [09 决策台账](./09-decisions.md) 的 **U-07**。
+所以它必须是一次**写下来的决定**，而不是顺手改掉。这条**仍待裁定**（`U-07`，见本节）。
 
 ### 1.2 `dsh.client.inject` 是**信息性**的到达顺序，不是注入
 
@@ -103,19 +104,19 @@ dsh-git 之所以内联 spec、不 import，是因为它在 profile 里是软链
   这是有意的一致选择（[`COMPATIBILITY.md`](../../COMPATIBILITY.md) 的 C1），**继续保持**。~~
   ⚠️ **这句有两处错，2026-10 更正**：① 我们**一直**有 `@deepseek-ai/schemastery`
   （它不匹配 `dsh` / `dsh-*` 两族，所以确实不被审查 —— 准确说法是"**没有 `dsh-*` 族的 peer**"，
-  不是"没有 `@deepseek-ai/*` 依赖"）；② "继续保持"已经**不成立**：U-11 已定声明两个 `dsh-*` peer
+  不是"没有 `@deepseek-ai/*` 依赖"）；② "继续保持"已经**不成立**：[U-11](../../COMPATIBILITY.md#u-11) 已定声明两个 `dsh-*` peer
   并已落进 `package.json`，预检**现在会读我们**。见 [COMPATIBILITY §1](../../COMPATIBILITY.md)。
 - 一旦我们为了让子插件用宿主的 UI 原语（`SegmentedControl`、`RiskConfirmation`…）
   而把 `@deepseek-ai/dsh-client-ui-primitives` 写进 peer，我们就**开始被预检审查**，
   并且必须接受它的 semver 语义。**这是一次性的门，跨过去就回不来。**
-  → [09](./09-decisions.md) 的 **U-11**。
+  → `U-11` 的最终结论见 [COMPATIBILITY §1](../../COMPATIBILITY.md#u-11)。
 
-  > ⚠️ **2026-10：这道门已经跨过去了。** U-11 取证后**已定（方案 2）**：声明
+  > ⚠️ **2026-10：这道门已经跨过去了。** [U-11](../../COMPATIBILITY.md#u-11) 取证后**已定（方案 2）**：声明
   > `@deepseek-ai/dsh-client-ui-primitives` + `@deepseek-ai/dsh-client-ui-dockkit`
   > 两个 peer（`>=0.2.0-rc.2`、`optional`），并且已落进 `package.json`。
   > 取证推翻了本节这一段的旧前提 —— **真风险不是"被审查"，是 peer 不满足时
   > `skippedBundles` 让 patch 层永不加载（代码一次都不跑，且宿主不打印任何东西）**。
-  > 结论以 [09 U-11](./09-decisions.md) 与 [COMPATIBILITY §1](../../COMPATIBILITY.md) 为准。
+  > 结论以 [U-11](../../COMPATIBILITY.md#u-11) 与 [COMPATIBILITY §1](../../COMPATIBILITY.md) 为准。
 
 ## 2 · 四个参照项目：抄什么，不抄什么
 
@@ -128,6 +129,7 @@ dsh-git 之所以内联 spec、不 import，是因为它在 profile 里是软链
 
 ## 3 · 门禁链
 
+<a id="u-04"></a>
 ### 3.1 逐包跑，根目录一条命令
 
 ```
@@ -140,6 +142,10 @@ pnpm run check:all
 ├─ verify:plugin    逐包 pnpm pack + 清单自洽
 └─ test             行为测试（逐包，vitest）
 ```
+
+**没有覆盖率门**：`coverage` 脚本、vitest 的 `thresholds`、`@vitest/coverage-v8` 与 CI 的那一步
+整条移除 —— 阈值一旦从「新代码必须有用例」变成「每一行都必须被执行」，剩下的只有为达标
+写的测试，而代价是每次提交多跑一条最贵的命令。行为测试仍跑 `pnpm run test`。
 
 **五条静态自检**（前四条是现有的，第五条来自 harness 的纯度门）：
 

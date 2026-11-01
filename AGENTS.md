@@ -31,13 +31,13 @@
 但**这不是"刻意不做"**:数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,
 缺的是**把它接进插件**(`apply` 目前既不 import `host/providers/**` 也不 import
 `host/service/**`)与**给 provider 一个 IO 端口**(HTTP 出站 + 本地文件读的围栏)。
-⚠️ **存储路线已改（2026-10，见 [15](docs/architecture/15-cache-and-architecture.md) D-17）**：
+⚠️ **存储路线已改（2026-10，见 [15](docs/architecture/15-cache-and-architecture.md) [D-17](./docs/architecture/15-cache-and-architecture.md#d-17)）**：
 原先"接进 `apply` 的 `storageDomain`"那条路**已退役** —— 用户数据改存
 **工作区文件夹 + 全局文件夹下的本地文件**（权威是文件，不引入 cache 层、不用宿主 domain）。
 所以现在**存储与出站 wire schema 都还没接**：`/health` 仍回报三态，但它将来回报的是
 **文件存储**的状态（目录不存在／不可写／格式不认），不是 domain 的状态。
 而 IO 端口**不受任何决定阻塞**(没有哪个 `U-xx` 提到它),`HTTP 面`的承载才卡在
-[09 U-07](docs/architecture/09-decisions.md)。
+[08 §1.1 的 U-07](docs/architecture/08-engineering.md#u-07)。
 
 ## 仓库结构(M0 起)
 
@@ -48,7 +48,8 @@ pnpm-workspace.yaml        workspace 成员声明(唯一事实源;根 package.js
                            `workspaces` 字段)+ pnpm 的供应链策略(allowBuilds,
                            以及 minimumReleaseAge 为什么不设豁免)
 pnpm-lock.yaml             唯一的锁文件(npm 的 package-lock.json 已删)
-docs/architecture/         架构文档 —— **动手前先读 09-decisions 与 08-engineering**
+docs/architecture/         架构文档 —— **动手前先读 08-engineering 与对应主题篇**
+                           (`D-xx` / `U-xx` 是跨篇锚点:裁定与待裁项就落在各自主题篇里)
 AGENTS.md / COMPATIBILITY.md / CONTRIBUTING.md
                            仓库级文档,不进 npm 包
 packages/dsh-invest/       ★ 核心包(npm 包名仍是 dsh-invest)

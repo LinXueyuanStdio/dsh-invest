@@ -66,7 +66,6 @@
 | 06 | [子插件契约](06-plugin-contract.md) | 三个注册面、描述符、数据声明、六条红线、最小示例 |
 | 07 | [信任与路线图](07-trust-and-roadmap.md) | T0–T3 信任等级、凭据、审计、版本策略、M0–M7 里程碑 |
 | 08 | [工程约定](08-engineering.md) | 从参照项目**抄什么、不抄什么**，以及门禁链与反模式清单 |
-| 09 | [决策台账](09-decisions.md) | 已定决策与未决清单（**要你批的就是这一份**） |
 | 10 | [参照项目评审](10-reference-review.md) | 第二轮：OpenTerminal / stock-research-system / dsh-quant / nautilus_trader |
 | 11 | [层级与架构](11-layering.md) | **三段生命周期**、交易的「一套策略 × 三种执行器」、**三级插件层级** |
 | 12 | [用户数据](12-user-data.md) | **四张表的依据**（按"谁说的 / 能不能被推翻"分类，不是按界面切）、**还缺哪几张** |
@@ -79,6 +78,11 @@
 | ★ | [基础设施缺口分析 · 对照 `dsh-context`](../infrastructure-gaps-vs-dsh-context.md) | **逐条结清账**：哪些旧缺口已结清、今天真正开着的是哪几条、每条的决定归属在哪 |
 | ★ | [基础设施缺口分析 · 对照 `DSH-better-sidebar`](../infrastructure-gaps-vs-dsh-better-sidebar.md) | **工具链与工程基础设施**：类型产物、真机挂载车道、发布链策略、命令面、门禁链顺序 |
 | ★ | [新增市场实现指南](../market/README.md) | **市场/venue 的落地手册**：数据层、图表接线、自选、测试、批量子 agent 任务拆分 |
+
+> 跨篇引用的 `D-xx` / `U-xx` 是**稳定锚点**，不是单独的一份台账：裁定与待裁项就写在
+> 自己的主题篇里（例如 `15-cache-and-architecture.md#d-17`、`08-engineering.md#u-07`）。
+> 新增引用时直接链到那一节，不再维护编号总表。（原来的 `09-decisions.md` 已按此原则并入各篇。）
+
 
 这两份**是台账，不是真源**（真源是 01–17 + [`COMPATIBILITY.md`](../../COMPATIBILITY.md)）；
 它们回答的是「我们相对某个成熟插件还差什么」，结论会随两边版本漂，读时注意各自文首的复核时间。

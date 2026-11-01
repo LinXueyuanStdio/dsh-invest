@@ -76,7 +76,7 @@
 
 1. **布局丢了不致命，重建很便宜。** 布局描述的是"我这次怎么看"：重开几个 tab 就回来了。
    而自选与持仓丢了**不可恢复**，所以它们必须进宿主、必须跨浏览器、必须进备份。
-2. **布局从 [U-07](./09-decisions.md) 上解绑。** 放进宿主 domain 会把"窗口摆哪儿"绑在
+2. **布局从 [U-07](./08-engineering.md#u-07) 上解绑。** 放进宿主 domain 会把"窗口摆哪儿"绑在
    那条还没通的 client→host 通道上；放进 `localStorage`（同步）今天就能落地。
 3. **反面对照是 dsh-git**：它把所有东西塞进一个宿主单文档，自己实测 96 KB、每次写重写全文，
    作者已在设计文档里判定要改成 `per-record`（[04 §5.1](./04-window-manager.md) 引）。
@@ -98,7 +98,7 @@
 | 4 | **隐私模式/被禁用时不可用** | 访问 `localStorage` **本身**就可能抛（`SecurityError`）；连 `getItem` 都不安全 | `getItem` / `setItem` / `removeItem` **三处**都要 `try/catch`（参照实现逐处包住：`state.ts:674-680`、`:682-694`、`:1127-1132`）；不可用时视为 `persistent: false`，等价于"这台机器不记布局"（[§6](#6-落盘机制)） |
 | 5 | **同步 API：写盘会阻塞主线程**（推断） | 一份 12 窗口的布局 JSON 大概几十 KB；`setItem` 是同步的，拖动分隔条时若每帧都写就是每帧一次主线程阻塞 | 与"几何不进 React state / 松手才提交"同一条纪律（[04 §4](./04-window-manager.md)）：**拖动期间一次盘都不写**，提交后才进 200ms 去抖（[§6](#6-落盘机制)）。推断理由：参照实现把"零 react state + 松手提交"和"200ms 去抖"叠在一起用（`split-pane.tsx:36-48`、`state.ts:1117-1132`） |
 | 6 | **它没有 schema、没有版本机制** | 它只是一串字符串。写进去什么就是什么；坏数据不会被介质拒绝 | `version` 必须我们自己写在 payload 里，兼容策略也全在我们（[§10](#10-版本与迁移)）。对照：宿主 storage domain 是**按记录**做版本检查的，不在列表里的记录**直接丢弃**（`domains.ts:22-27`） |
-| 7 | **它不参与"单用户本地优先"叙事** | [09 U-06](./09-decisions.md) 当初的推荐是"布局进宿主 domain"，理由之一正是这条 | **U-06 已被 [04 §5.0](./04-window-manager.md) 推翻**（"那条作废"）。差异清单见 [§16](#16--与既有文档的差异) |
+| 7 | **它不参与"单用户本地优先"叙事** | [U-06](./04-window-manager.md#u-06) 当初的推荐是"布局进宿主 domain"，理由之一正是这条 | **[U-06](./04-window-manager.md#u-06) 已被 [04 §5.0](./04-window-manager.md) 推翻**（"那条作废"）。差异清单见 [§16](#16--与既有文档的差异) |
 
 ---
 
@@ -423,7 +423,7 @@ jsdom 里被断言）：`storage?: Pick<Storage, 'getItem' | 'setItem' | 'remove
 | 12 | `moveFloat(layout, floatId, dx, dy)` | 移动浮窗 | ① 逐次钳制到帧内（至少保住标题栏）；② **同值短路**：算出来的几何与现值相同 ⇒ 同引用（否则一次"点一下标题栏"就写一次盘）；③ 同时**置顶**（`free-window.md:48` 的 `moveFloat` 与 `raiseFloat` 是两个函数，但真机手势是"移动即置顶"） | `free-window.md:48`（`no-op 返回原引用避免持久化搅动` 逐字）；[04 §2.1](./04-window-manager.md) 的 `clampOrigin` |
 | 13 | `resizeFloat(layout, floatId, geometry)` | 缩放浮窗 | ① 最小尺寸（我们自己的常量；dockkit 用 `FLOAT_MIN_SIZE = {220,140}`，`dock-constraints.ts:18-19`）；② 锚定左上角；③ 钳进帧；④ 同值短路 | `free-window.md:33`（SE 角缩放、≥320×200、锚定左上角、钳入视口） |
 | 14 | `minimizeFloat` / `restoreFloat` | 改 `state` | ① 最小化 = **收成标题栏**（不写高度、不丢 tab）；② `visible` 由 `state` 推出（`service.ts:227-229` 的 `visible: state !== 'minimized'`），而 [04 §7](./04-window-manager.md) 要求 `visible === false` 时必须停轮询/动画（[06 §2.3](./06-plugin-contract.md) 是契约）；③ 已在该状态 ⇒ 同引用 | 我们已有的语义与用例：`tests/client/window-layer.spec.tsx:193`「最小化 = 收成标题栏(不写高度),而不是消失」 |
-| 15 | `maximizeFloat` / `unmaximizeFloat` | 改 `state` | 最大化在**我们的承载面内**铺满，它不是"脱离承载面铺满整帧"（[04 §2.2](./04-window-manager.md) 与 [09 U-09](./09-decisions.md) ③） | [04 §2.2](./04-window-manager.md) |
+| 15 | `maximizeFloat` / `unmaximizeFloat` | 改 `state` | 最大化在**我们的承载面内**铺满，它不是"脱离承载面铺满整帧"（[04 §2.2](./04-window-manager.md) 与 [U-09](./04-window-manager.md#u-09) ③） | [04 §2.2](./04-window-manager.md) |
 | 16 | `closeFloat(layout, floatId)` | 关掉浮窗**并丢弃它的 tab** | ① 浮窗拥有 tab ⇒ 关窗 = 关 tab；② 必须触发 tab 的生命周期回调（`onClose`）—— 所以 reducer 是纯的，**回调由 `reduce` 的外层包装发**（reducer 里不许有副作用）；③ 释放该 tab 的内容资源（`dock-types.ts:152-153` 的 `closeTab`：`Destroy a tab and its content state; a floating host pane goes with it`） | `free-window.md:35`（走 `closeTab` 正常流程：触发 `onClose`、释放终端 pty） |
 | 17 | `raiseFloat(layout, floatId)` | 置顶一个浮窗 | 移到数组末位；**已在末位 ⇒ 同引用**（幂等） | `free-window.md:48` |
 | 18 | `patchTab(layout, tabId, patch)` | 改 tab 的显示字段（`title` / `meta`） | ① 必须搜**树与浮窗两处**；② 未命中 ⇒ 同引用；③ 只覆盖 patch 里**显式给了**的字段 | `state.ts:383-413`；它的注释 `:386-387` 逐字写着 `The tab may live in either tree or a free window` —— [04 §0](./04-window-manager.md) 的"新增一个容器，所有既有查找路径必须同时扩展" |
@@ -622,7 +622,7 @@ try {
 | `tab.path` 之类**我们不要**的字段 | — | 丢弃（白名单） | `state.ts:834-836`（`pin` 的退役） |
 | `floating` | `[]` | 非数组 ⇒ `[]`（**降级，不拒整份**） | `free-window.md:52` 逐字：`floats 缺省 → []`；它是装饰，不该拖垮主结构 |
 | 单条浮窗：`id` / `tab` / `geometry` / `state` | **丢这一条** | `id` 非串 ⇒ 丢；`tab` 非法 ⇒ 丢；几何非有限 ⇒ 丢；`state` 非枚举 ⇒ 当作 `'normal'`；**id 重复 ⇒ 换新 id**（见下行） | `free-window.md:52`（逐条宽容校验 + 几何非有限或重复 id → 丢弃该条，不动整体布局）。**我们改了一处**：重复 id **换新**而不是丢弃（[§7.2](#72-结构性错--整份回落默认的判据清单) 第 7 条） |
-| `floating[*].geometry` 越出帧 | 保留 | **不在载入期改写**：渲染期 clamp | [04 §2.1](./04-window-manager.md) 的"帧尺寸变化时几何不重算"与 [09 U-09](./09-decisions.md) ②。**与 `free-window.md:52` 的"几何钳入视口"冲突，以 04 为准**（[§16](#16--与既有文档的差异) 第 4 条） |
+| `floating[*].geometry` 越出帧 | 保留 | **不在载入期改写**：渲染期 clamp | [04 §2.1](./04-window-manager.md) 的"帧尺寸变化时几何不重算"与 [U-09](./04-window-manager.md#u-09) ②。**与 `free-window.md:52` 的"几何钳入视口"冲突，以 04 为准**（[§16](#16--与既有文档的差异) 第 4 条） |
 | `unread` | `[]` | 非数组 ⇒ `[]`；非串元素**过滤掉** | `state.ts:719-724` 逐字理由：这些字段只在更晚的构建里出现，"更老的 payload 上缺失"必须降级成"没有未读"而不是拒绝整份 |
 | `counters` | **从持久化的结构里重新播种**（`maxCounterId`），**绝不退化成 1** | 非对象/字段非法 ⇒ 同上逐字段重播种 | 参照实现把 counter 非法降级成 **1**（`state.ts:710-716`），因为它的 counter 只管**浏览器 tab** 的一个序号，撞了最坏是复用空闲 id。**我们的 counters 管 pane/split/float 的**结构 id**，撞了的后果是"一次打开落进两个 pane"，所以必须重播种** —— [§16](#16--与既有文档的差异) 第 5 条 |
 | `activePane` | `null` → 载入末尾回落 `firstLeaf` | 非串非 `null` ⇒ 整份默认；指向不存在的 pane ⇒ **回落 `firstLeaf`**（不作废）；指向被 re-id 过的 pane ⇒ **跟随改名映射** | `state.ts:717`、`:746-753` |
@@ -1276,12 +1276,11 @@ LayoutStore（真源：ScopeLayout，落 localStorage）
     没有说"参数在场期间要不要写"。参照实现的语义是**破坏性**的（默认布局会在 200ms 后被写回），
     而"我加个参数看一眼"是逃生口的**次要用法**，不该毁掉布局。⇒ 我把 04 的口径**细化**（不是改动）。
 
-13. **09 U-06 已经作废但文本还在。** [09 §2](./09-decisions.md) 的 **U-06** 推荐
-    "客户端布局状态落 host 的 storage domain"，而 [04 §5.0](./04-window-manager.md) 明确
-    "那条作废"。**我的处理**：不碰 09（本次只允许改两个指针），但在本文里指明 U-06 作废。
-    **建议**：把 U-06 从"待你裁决"移进 09 §3「已否决」，理由一句"被 [04 §5.0] 推翻"。
+13. **[U-06](./04-window-manager.md#u-06) 的旧推荐（布局进 host storage domain）已作废。** 现在的裁定在
+    [04 §5.0](./04-window-manager.md#u-06)：布局与 tab 列表进浏览器 `localStorage`，
+    用户数据才进宿主。本文按新口径写，旧推荐不再保留。
 
-14. **09 U-11 的一条残余描述需要更新**：它说"`dockkit` 不在运行时 `node_modules` 里…
+14. **[U-11](../../COMPATIBILITY.md#u-11) 的一条残余描述需要更新**：它说"`dockkit` 不在运行时 `node_modules` 里…
     它由 shell 的模块表提供"，这**不影响**本文；
     但本文 [§13](#13--与-docksurface-的接缝) 给出的新事实（DockSurface 受控 + 浮窗存在但坐标系冲突 + `DockLayout` 限制两栏）
     **应当回写 04 §2.6.9**，因为那一节有两处"动手前必须问清"的前置已被本文回答

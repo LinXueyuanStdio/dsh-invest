@@ -90,6 +90,7 @@ type RunExecution =
 账户**不拥有** Run。Run 引用账户，账户不反向引用 Run（否则「账户里有什么」就是第二份
 权威状态，正是 [08 §5](./08-engineering.md) 那条反模式）。
 
+<a id="d-19"></a>
 ### 2.4 Portfolio（投资组合）：账本的一个切片
 
 | 项 | 内容 |

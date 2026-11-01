@@ -40,7 +40,7 @@ harness 的插件兼容预检只审查 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-
 
 > **在这之前**（0.1.0 的前半程）本插件**没有任何 `dsh-*` 族的 peer**，所以预检无事可判、在任何
 > dsh 版本上都放行。那次选择的理由是"不 value-import 任何 `dsh-*` 包、服务面全靠结构性重述"；
-> 它被 2026-10 的取证推翻了（[09 · U-11](docs/architecture/09-decisions.md)）——
+> 它被 2026-10 的取证推翻了（`U-11`，本节）——
 > 我们**确实**有一个真实 value import，而"不声明 peer"并不能让那个 import 消失，
 > 只会让它在宿主升版后静默失效。
 
@@ -85,7 +85,7 @@ HMR 摘要;匹配方式是 `graphRows.get(包名)` **精确查表**,匹配不到
 ⚠️ **所以列在里面的门槛是"值得预取",不是"用到了"**:两个包都是 DSH 客户端基线的一部分
 (本来就会被加载),因此按 2026-10 的决定**不**为了"用到"而往这里加东西 ——
 `@deepseek-ai/dsh-client-ui-sidebar-right`(提供我们用到的 `sidebarRightTabs`)
-甚至那两个 UI 包都**不列**,加进去是噪音([09 · U-11](docs/architecture/09-decisions.md))。
+甚至那两个 UI 包都**不列**,加进去是噪音(`U-11` 的结论,见 §1)。
 
 **但没有 locale / configForms 这两个服务时本插件也完整可用**:两者都走延迟 `ctx.inject`,
 缺席时界面退化为英文 + 默认偏好(证据:`src/client/index.ts` 的三处 `ctx.inject`;测试

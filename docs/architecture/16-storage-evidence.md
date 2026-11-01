@@ -3,7 +3,7 @@
 > **状态：4 份调研全部完成；裁决已写入 [15 §8](./15-cache-and-architecture.md)。** 本文先**只记证据**，不写"我们的结论"——
 > 上一轮的教训是：我先编了一套"四类数据"的分类，再去找依据。这次反过来。
 >
-> 引用纪律见 [`AGENTS.md`](../AGENTS.md)：每条必须 `路径:行号` + 逐字原文，且**写明版本**。
+> 引用纪律见 [`AGENTS.md`](../../AGENTS.md)：每条必须 `路径:行号` + 逐字原文，且**写明版本**。
 
 ## 0 · 已完成与待完成的调研
 
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | 1 | `stock-research-system` | ✅ | 假设全错：**零 SQL**，15 个 JSON/JSONL 文件 + 原子 rename |
 | 2 | 插件族四家（dsh-git / better-sidebar / dsh-context / OpenTerminal） | ✅ | **四家都没有"按项目分片"的先例** |
-| — | **结论已定稿** | ✅ | 见 [15](./15-cache-and-architecture.md)（1924 行；D-15/16/17 + U-21…U-33） |
+| — | **结论已定稿** | ✅ | 见 [15](./15-cache-and-architecture.md)（1924 行；[D-15](./15-cache-and-architecture.md#d-15)/16/17 + [U-21](./15-cache-and-architecture.md#u-21)…[U-33](./15-cache-and-architecture.md#u-33)） |
 | 3 | `nautilus_trader` v2.0.0rc7 | ✅ | 见 §3.5（Cache/后端、event store、Parquet catalog + 决策表） |
 | 4 | `deepseek-harness` 自身 @`d743267` | ✅ | `~/.dsh` 布局、`projectKey`/`encodeSegment` **两段式路径编码**、四份独立原子写、**唯一 gitignore 先例=创建者自忽略** | `~/.dsh` 布局、`projectKey(cwd)`、往项目目录写东西的先例 |
 
