@@ -194,6 +194,9 @@
   .cell.no{opacity:.45;cursor:not-allowed;text-decoration:line-through}
   .review{background:var(--code);border-radius:10px;padding:10px 12px;font-size:12.5px}
   .review div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+  .cov-modal{width:min(520px,100%);max-height:90vh;overflow:auto;background:var(--panel);
+    border:1px solid var(--line);border-radius:14px;box-shadow:0 30px 90px rgba(0,0,0,.35);padding:16px}
+  .cov-modal .sheet-head h2{font-family:var(--mono);font-size:13.5px}
   .cal{width:min(330px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.35)}
   .cal-head{display:flex;align-items:center;gap:8px;padding:12px}
   .cal-head strong{flex:1;text-align:center;font-size:13.5px}
@@ -483,6 +486,17 @@
       <button class="btn small" id="picker-cancel">取消</button>
       <button class="btn primary small" id="picker-apply" style="margin-left:auto">确定</button>
     </footer>
+  </div>
+</div>
+
+<div class="picker-backdrop" id="cov-modal" hidden>
+  <div class="cov-modal" role="dialog" aria-modal="true" aria-labelledby="cov-title">
+    <div class="sheet-head">
+      <h2 id="cov-title" style="flex:1;word-break:break-all"></h2>
+      <button class="btn iconbtn" id="cov-close" aria-label="关闭">✕</button>
+    </div>
+    <p class="sub" id="cov-sub"></p>
+    <div id="cov-body" style="margin-top:14px"></div>
   </div>
 </div>
 
@@ -920,13 +934,13 @@
       <dt>缺口台账</dt><dd>12 条 · 9 条已验证</dd>`;
   }
 
-  function renderDrawer(id) {
+  function renderCovModal(id) {
     const c = state.coverage.find((x) => x.id === id);
     if (!c) return;
     const m = marketOf(c.mkt);
-    $('#d-title').textContent = c.id;
-    $('#d-sub').textContent = `${m.venue} · ${m.short} · ${c.kind} · ${c.tf} · ${m.calendar}`;
-    $('#d-body').innerHTML = `
+    $('#cov-title').textContent = c.id;
+    $('#cov-sub').textContent = `${m.venue} · ${m.short} · ${c.kind} · ${c.tf} · ${m.calendar}`;
+    $('#cov-body').innerHTML = `
       <div class="segbar" style="height:18px">${c.segs.map((s) => `<i class="seg ${s.k}" style="width:${s.w}%"></i>`).join('')}</div>
       <div class="legend">
         <span><i style="background:var(--accent)"></i>已覆盖</span>
@@ -947,9 +961,9 @@
         <button class="btn small danger">清空该序列</button>
       </div>
 `;
-    $('#drawer').classList.add('open');
-    $('#drawer').setAttribute('aria-hidden', 'false');
+    $('#cov-modal').hidden = false;
   }
+  function closeCovModal() { $('#cov-modal').hidden = true; }
   function closeDrawer() {
     $('#drawer').classList.remove('open');
     $('#drawer').setAttribute('aria-hidden', 'true');
@@ -1320,20 +1334,23 @@
 
   $('#cov-wrap').addEventListener('click', (e) => {
     const row = e.target.closest('[data-cov]');
-    if (row) renderDrawer(row.dataset.cov);
+    if (row) renderCovModal(row.dataset.cov);
   });
   $('#cov-wrap').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const row = e.target.closest('[data-cov]');
-    if (row) { e.preventDefault(); renderDrawer(row.dataset.cov); }
+    if (row) { e.preventDefault(); renderCovModal(row.dataset.cov); }
   });
 
+  $('#cov-close').addEventListener('click', closeCovModal);
+  $('#cov-modal').addEventListener('click', (e) => { if (e.target === $('#cov-modal')) closeCovModal(); });
   $('#drawer-close').addEventListener('click', closeDrawer);
   $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') closeDrawer(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!$('#datepicker').hidden) closeDatePicker();
     else if (!$('#picker').hidden) { closePicker(); renderWizard(); }
+    else if (!$('#cov-modal').hidden) closeCovModal();
     else if (!$('#wizard').hidden) closeWizard();
     else closeDrawer();
   });
