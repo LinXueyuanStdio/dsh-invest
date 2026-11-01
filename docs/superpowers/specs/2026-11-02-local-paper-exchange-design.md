@@ -100,7 +100,8 @@ ReplaySession（一个 from/to、一个 timeframe、一个 cursor、一个 now�
 | **PD-07** | **一个 session 一个 state 文件**（含各市场切片），`advance` 原子写。 | 共享时钟的一次推进不能出现“spot 已走、perp 没走”的半帧。 |
 | **PD-08** | **投影是只读视图**：合成账户 + 只读 executor + 投影 Run；`place/cancel` 直接抛 `replay-order-entry`。 | 满足 Run/Portfolio 可见，又不把统一订单入口带回来。 |
 | **PD-09** | **core 只加三个接缝**：`investActions`、`investLake`、`investRunProjection`。 | 动作注册、读湖、Run/Portfolio 投影。 |
-| **PD-10** | **共享的只有纯函数**：`ReplayClock` / `MarketWindow` / `Matching` / `Fees` / `Filters`；账户数学在 `SpotAccount` / `PerpAccount` 两个模块。 | 复用撮合，不揉账户。 |
+| **PD-10** | **共享的只有纯函数**：`ReplayClock` / `MarketWindow` / `Matching` / `Filters`；账户数学在 `SpotAccount` / `PerpAccount` 两个模块。 | 复用撮合与窗口，不揉账户。 |
+| **PD-11** | **手续费不是共享的**：spot 与 perp 各有自己的 `FeeModel` / `FeeConfig` / `FeeResult`，扣费资产、取整、返佣、最低费都可以不同；共享层不出现 `makerBps/takerBps` 这种“通用手续费”类型。 | 不同品种的手续费算法差别很大；一个共享的 bps 模型会逼着两边互相将就。 |
 
 ## 4 · 总体结构
 
@@ -202,8 +203,9 @@ interface SpotAccountView {
 }
 ```
 
-- 买：`cash -= notional + fee`；`baseQty += qty`；加权均价。
-- 卖：`baseQty >= qty`；`cash += notional - fee`；`baseQty -= qty`；减到 0 从 `positions` 删除。
+- 买/卖的扣费由 `SpotFeeModel` 决定（§5.5）：`feeAsset === 'quote'` 时改 `cash`；`'base'` 时改 `baseQty`。成交价/数量更新不变。
+- 买：`baseQty += qty`（base 费再减 `feeQty`）；加权均价。
+- 卖：`baseQty >= qty`（base 费要额外扣 `feeQty`）；`baseQty -= qty`；减到 0 从 `positions` 删除。
 - `reduceOnly`：只允许卖出减仓；买入 reduce-only 拒绝。
 - **没有** `leverage/marginMode/positionMode/available/marginUsed/liquidationPrice/funding/liquidated`。
 - 手续费默认 10/10 bps；可覆盖。
@@ -239,7 +241,7 @@ interface PerpAccountView {
 | `available` | `equity - initialMargin - openOrderMargin` |
 | `liquidationPrice` | 单持仓时给；多持仓不给聚合值 |
 
-- 开/加：`notional = orderQty*fillPrice`；`fee`；成交后 `available >= 0` 且 `wallet >= fee`；`wallet -= fee`；均价更新。
+- 开/加：`notional = orderQty*fillPrice`；`fee` 来自 `PerpFeeModel`（§5.5）；成交后 `available >= 0` 且 `wallet >= fee`；`wallet -= fee`；均价更新。
 - 减/平：`closed = min(abs(qty), orderQty)`；`realized = closed*(fillPrice-entry)*sign(qty)`；`wallet += realized - fee`；`qty -= closed*sign(qty)`。
 - 反向：手续费按整张单 `notional` 计一次；已实现只算平掉部分；剩余按新方向开仓。
 - 强平：`equity <= maintenance` → 按 mark 全平；`wallet = max(0, equity - liquidationFee)`；`liquidated = true`；后续 `order` 一律 `liquidated`。
@@ -247,12 +249,94 @@ interface PerpAccountView {
 - `marginMode`: `cross` only；`positionMode`: `one-way` only。
 - `funding`：固定 `fundingBps8h`，默认 0；跨 00/08/16 UTC 次数 `n`；`n*qty*mark*rate`；`warnings` 写 `funding-approximated`。
 
-### 5.5 手续费与精度
+### 5.5 手续费：两个品种两套模型（不共享）
 
-- `feeNotional = round(notional * bps / 10000, quotePrecision)`；币种固定 USDT。
+> 不同品种的手续费算法差别很大：spot 可以是计价币/基础币/BNB 抵扣/阶梯/VIP、还有最低费；perp 有 maker/taker、资金费、强平费、返佣。**不做一个共享的 `FeeSchedule`**。
+
+**spot**（`src/host/paper/spot-fee.ts`）：
+
+```ts
+interface SpotFeeConfig {
+  readonly makerBps: number;
+  readonly takerBps: number;
+  readonly feeAsset?: 'quote' | 'base';   // 默认 quote
+  readonly quotePrecision?: number;        // 默认 8
+  readonly basePrecision?: number;         // feeAsset=base 时用
+  readonly minFee?: number;
+  readonly bnbDiscountBps?: number;        // 可选；v1 可不用
+  readonly tiers?: readonly { readonly from: number; readonly makerBps: number; readonly takerBps: number }[];
+}
+
+interface SpotFeeInput {
+  readonly side: 'buy' | 'sell';
+  readonly qty: number;
+  readonly price: number;
+  readonly notional: number;
+  readonly liquidity: 'maker' | 'taker';
+}
+
+interface SpotFeeResult {
+  readonly feeAsset: 'quote' | 'base';
+  readonly feeQty: number;        // 在 feeAsset 上的数量
+  readonly feeNotional: number;   // 折成计价币；OrderFill.feeNotional / 投影用
+  readonly feeBps: number;
+}
+
+interface SpotFeeModel {
+  compute(input: SpotFeeInput): SpotFeeResult;
+}
+```
+
+spot 账户按 `feeAsset` 扣费：
+
+- `quote`：买 `cash -= notional + feeNotional`；卖 `cash += notional - feeNotional`；
+- `base`：买 `baseQty += qty - feeQty`；卖 `baseQty -= qty + feeQty`（fee 也要从持仓里出）；
+- `feeNotional` 始终折成计价币，供 `OrderFill`/投影/统计使用；原始 `feeAsset/feeQty` 进 `PaperOrderView` 与 `events.jsonl`。
+
+**perp**（`src/host/paper/perp-fee.ts`）：
+
+```ts
+interface PerpFeeConfig {
+  readonly makerBps: number;
+  readonly takerBps: number;
+  readonly quotePrecision?: number;
+  readonly minFee?: number;
+  readonly liquidationFeeBps?: number;
+  readonly rebateBps?: number;     // 可选；负费/返佣
+  readonly tiers?: readonly { readonly from: number; readonly makerBps: number; readonly takerBps: number }[];
+}
+
+interface PerpFeeInput {
+  readonly side: 'buy' | 'sell';
+  readonly qty: number;
+  readonly price: number;
+  readonly notional: number;
+  readonly liquidity: 'maker' | 'taker';
+  readonly kind: 'trade' | 'liquidation';
+}
+
+interface PerpFeeResult {
+  readonly feeNotional: number;   // USDT
+  readonly feeBps: number;
+}
+
+interface PerpFeeModel {
+  compute(input: PerpFeeInput): PerpFeeResult;
+}
+```
+
+- perp 的交易费/强平费都走 `PerpFeeModel`；资金费是**另一条**现金流，不进 `fee`（`funding` 单独累计）。
+- 两个模型各自读自己的 config；`MarketConfig` 里没有共享的 `fee` 类型：
+  - `SpotMarketConfig.fee?: SpotFeeConfig`；
+  - `PerpMarketConfig.fee?: PerpFeeConfig`。
+- 两个模型都必须是**确定性纯函数**；不得读时钟/账户余额做费率（阶梯用 config 里的 `from` 或调用方传入的 tier；v1 先不接账户 VIP）。
+- 复杂费率（VIP、BNB 抵扣、返佣、基础币费）在各自模型里加；**不要在共享层加 `makerBps/takerBps`**。
+
+**精度**（这部分是 instrument 级的，不是手续费级的）：
+
 - `tickSize/stepSize/minQty/minNotional` 从湖的 `instrument.json` 读（[`instrument.ts:22-32`](../../../packages/dsh-invest/src/host/lake/instrument.ts)）；没有 → `instrument-missing`。
 - 价格 `roundTo(tick)`；数量 `floorTo(step)`；`qty <= 0` 或 `notional < minNotional` → `order-too-small`。
-- 金额每次 round 到 8 位；数量按 `stepSize` 精度。
+- 金额每次 round 到 8 位；数量按 `stepSize` 精度；手续费的 round 用各自 `FeeConfig` 的 precision。
 
 ### 5.6 不变量
 
@@ -290,7 +374,7 @@ export interface SpotMarketConfig {
   readonly marketType: 'spot';
   readonly symbols: readonly string[];
   readonly initialCash: number;
-  readonly fee?: { makerBps?: number; takerBps?: number; quotePrecision?: number };
+  readonly fee?: SpotFeeConfig;          // spot 自己的模型，不是共享 FeeSchedule
   readonly slippageBps?: number;
 }
 
@@ -298,7 +382,7 @@ export interface PerpMarketConfig {
   readonly marketType: 'usdm';
   readonly symbols: readonly string[];
   readonly initialCash: number;
-  readonly fee?: { makerBps?: number; takerBps?: number; quotePrecision?: number };
+  readonly fee?: PerpFeeConfig;          // perp 自己的模型
   readonly slippageBps?: number;
   readonly leverage?: number;
   readonly marginMode?: 'cross';
@@ -421,21 +505,22 @@ export interface PaperMarket<C extends MarketConfig, A extends MarketAccount> {
 ```
 
 - `ReplaySession` 持有 `clock`、`frames`、`markets`、`state`；`advance` 遍历所有 market 的 `onAdvance`，然后一次性写 `state.json`。
-- 每个 market 只实现自己的账户/订单/positions；共享 `Matching`/`Fees`/`Filters`。
+- 每个 market 只实现自己的账户/订单/positions/`FeeModel`；共享 `Matching`/`Filters`。
 - `MarketScope = { root: string; lake: LakeReader; now: () => number }`；`root` 来自动作的 `context.cwd`；`lake` 来自 `investLake`；`now` 只写 `events.loggedAt`。
 - 两个 market 实例在 provider 启动时创建，**不共享可变状态**；只在 `ReplaySession` 的 `advance` 里被同一个时钟驱动。
+- 每个 market 持有自己的 `feeModel`（`SpotFeeModel` / `PerpFeeModel`），在 `order` / `onAdvance` / 强平里调用；`PaperMarket` 的共享接口不暴露费率类型。spot 的 base 费会改 base 持仓，perp 的费改 `wallet`，两条路径不共用实现。
 
 ### 6.3 持久化：一个 session 一个状态文件
 
 ```
 <workspace>/.dsh-invest/paper/replays/<replayId>/
-  session.json     # session 配置 + resolved from/to/frames/warmup + markets 列表
+  session.json     # session 配置 + resolved from/to/frames/warmup + 每个 market 的 config（含 FeeModel 配置）
   state.json       # { clock, markets: { binance-spot-paper: SpotMarketState, ... } }（一次原子写）
   events.jsonl     # { market, type, at, ... }
 ```
 
 - **一个 state 文件**是 PD-07 的落地：`advance` 先构造所有 market 的 `next`，一次写 `state.json`；不会出现“spot 已走、perp 没走”的半帧。
-- `session.json` 存不可变配置与解析后的窗口；`state.json` 是可变账本；`events.jsonl` 是审计与自动化输入。
+- `session.json` 存不可变配置（含各市场 `fee` 配置）与解析后的窗口；`state.json` 是可变账本；`events.jsonl` 是审计与自动化输入。
 - 每个 market 的 `state`/`positions` 只投影自己那一片；两个市场在 JSON 里是不同键，**不共享对象**。
 - copy-on-write + `fsync` + rename；写失败 → 内存不变、动作抛错。
 - `dataFingerprint` 在 `connect` 时写；恢复/`reset` 时比对；不一致 → `data-changed`。
@@ -631,7 +716,7 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 
 | 文件 | 内容 |
 |---|---|
-| `paper/replays/<replayId>/session.json` | 共享配置 + resolved 窗口 + markets 列表 |
+| `paper/replays/<replayId>/session.json` | 共享配置 + resolved 窗口 + 各市场 config（含 fee） |
 | `paper/replays/<replayId>/state.json` | `{ clock, markets: { ... } }`（一次原子写） |
 | `paper/replays/<replayId>/events.jsonl` | `{ market, type, at, ... }`（advance/order/fill/cancel/liquidation/reset） |
 
@@ -647,7 +732,8 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 |---|---|
 | 时间 | 市场状态用 `clock.now` / `frame.eventTime + tf`；墙钟只进 `events.loggedAt`。 |
 | 顺序 | 帧按 `eventTime` 升序；同帧同市场订单按 `seq`；市场按加入顺序。 |
-| 取整 | `roundTo(tick)` / `floorTo(step)` / `roundTo(1e-8)` 共用。 |
+| 取整 | 价格/数量取整共用；**手续费取整走各自 `FeeModel` 的 precision**，不共用。 |
+| 手续费 | `SpotFeeModel` / `PerpFeeModel` 的 config（含 tier/feeAsset）进 `state.json`；同一成交序列费用逐字节相同。 |
 | id | `venueOrderId = '<marketId>-' + seq`；`fillId = clientOrderId + ':' + fillSeq`。 |
 | 数据 | `connect` 冻结窗口 + 指纹；恢复/`reset` 不一致就拒绝/接受（显式）。 |
 | 测试 | 同一配置 + 同一动作序列跑两遍，`state.json` 除 `replayId`/`loggedAt` 外逐字节相同。 |
@@ -687,7 +773,9 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 - `tests/paper/spot-account.spec.ts`：买/卖/加权均价/卖出超仓/现金不足/0 仓不返回/无 perp 字段。
 - `tests/paper/perp-account.spec.ts`：开/加/减/平/翻仓/手续费/realized/equity/available/强平/liquidationPrice/funding。
 - `tests/paper/filters.spec.ts`：tick/step/minQty/minNotional/精度/order-too-small。
-- `tests/paper/session.spec.ts`：两个市场共享时钟；`advance` 同时更新；`state.json` 原子；第一个 advance 后加市场拒绝；两市场状态目录/切片隔离。
+- `tests/paper/spot-fee.spec.ts`：quote/base 费、minFee、tier、BNB 折扣（如启用）、取整；**不 import perp 的 fee**。
+- `tests/paper/perp-fee.spec.ts`：maker/taker、强平费、rebate、minFee、tier；funding 不进 fee；**不 import spot 的 fee**。
+- `tests/paper/session.spec.ts`：两个市场共享时钟；`advance` 同时更新；`state.json` 原子；`connect` 后加市场拒绝；两市场状态目录/切片隔离。
 - `tests/paper/market.spec.ts`：spot/perp 的 create/state/order/cancel/positions；两个 `order` 互不影响；重复 clientOrderId；spot 配置拒绝 perp 字段。
 - `tests/paper/types.spec.ts`（类型级）：`SpotMarketConfig` 拒绝 `leverage`；`SpotAccountView` 无 `marginUsed/liquidationPrice`；`PerpMarketConfig` 接受杠杆。
 - `tests/paper/store.spec.ts`：原子写、copy-on-write、恢复、session 扫描。
@@ -716,7 +804,7 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 |---|---|---|
 | **P0** | core：`investActions`；`investLake`（开放）；`LakeReader` 类型公开 | 插件动作能注册/派发；`LakeReader` 单测；旧路径不受影响 |
 | **P0.5** | provider：`binance-spot-lake.ts` 湖驱动 | fixture 测 spot 解析；`binance-spot-paper.catalog` 可见 |
-| **P1** | provider 纯函数：`replay-clock` / `filters` / `fees` / `matching` / `spot-account` / `perp-account` | 单测覆盖 §11 |
+| **P1** | provider 纯函数：`replay-clock` / `filters` / `matching` / `spot-account` + `spot-fee` / `perp-account` + `perp-fee`（两个 fee 模型分开） | 单测覆盖 §11；spot/perp fee 互不 import |
 | **P2** | `ReplaySession` + 两个市场状态机 + `store`（一个 state 文件、原子写、指纹、`ensure`） | 共享时钟/两市场/缺段/回填单测；确定性 |
 | **P3** | 动作注册：`replay.*` + 两个市场的 `create/state/order/cancel/positions` | `list_actions` 16 个；两市场互不影响；spot 拒绝 perp 字段 |
 | **P4** | 投影：只读 executor + `investRunProjection` + 合成账户/Run | `run.list`/`portfolio.list` 可见；`trade.place` 失败；投影与市场一致 |
@@ -742,7 +830,7 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 | **Q-01** | 一个 ReplaySession 一个 `state.json`（含各市场切片），`advance` 原子写 | 共享时钟不能出现半帧；市场切片仍是独立对象/动作 |
 | **Q-02** | 加入市场必须在 `replay.connect` 之前 | 避免半场加入破坏共享帧集合；v1 简化 |
 | **Q-03** | `replay.connect` 后才可下单；`create` 阶段只读 | 与“连接本地交易所”流程一致 |
-| **Q-04** | spot/perp 共享 `Matching/Fees/Filters`，账户模块分开 | 复用撮合，不揉账户 |
+| **Q-04** | spot/perp 共享 `Matching/Filters`，账户与 `FeeModel` 分开 | 复用撮合，不揉账户/手续费。 |
 | **Q-05** | 投影 Run 的 `trade.place` 抛 `replay-order-entry` | 视图不是订单入口；防止统一入口复辟 |
 | **Q-06** | 投影默认开（`project: true`），可关 | 用户要求可见；纯模拟可关 |
 | **Q-07** | spot 10/10 bps，perp 2/5 bps | Binance 常见档位 |
@@ -760,6 +848,7 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 | **Q-14** | 无 `webServer` 的部署要不要支持？ | v1 假定 Web/Desktop；headless 要先把湖运行时移出 `webServer` 回调。 |
 | **Q-15** | 投影写 Run 的时机：每次 `order`/`advance` 同步写，还是只在 `advance` 批量写？ | 每次状态变化都 `sync`（幂等）；保证 UI 及时。 |
 | **Q-16** | 新建的投影 Run 如何进入当前 runtime 的 `run.list`（runtime 启动时已扫描）？ | `investRunProjection.ensure` 写盘后调用 runtime 的刷新/`recover`；这是 P4 的实现细节。 |
+| **Q-17** | v1 的手续费模型要做到多细？ | **先做“各自 config 驱动的 bps + feeAsset + minFee + 可选 tiers”**；spot/perp 分开。VIP/BNB/返佣的账户级规则留给各自模型的扩展，不塞进共享层。如果你现在就要接真实 VIP 档位，需要先定“tier 从哪来”（账户/配置/外部）。 |
 
 ## 14 · 证据索引
 
@@ -781,4 +870,4 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 
 ## 15 · 一句话验收
 
-> 给一份本地的 `binance:spot` 与 `binance:usdm` 湖，agent 建一个 ReplaySession，把两个市场加入同一个共享时钟；各自用自己的 `*.order` 下单，`replay.advance` 一帧后两个市场在同一帧成交，但 `state`/`positions` 各是各的（spot 只回有仓的 base，perp 回有符号持仓+保证金）；core 的 `run.list`/`portfolio.list` 能看到两个投影 Run/账户，而对合成账户调 `trade.place` 会得到 `replay-order-entry`。spot 的 config 带 `leverage` 被 `bad-config` 拒绝；缺数据默认 `data-incomplete`；同样的动作再跑一遍，`state.json` 逐字节相同。
+> 给一份本地的 `binance:spot` 与 `binance:usdm` 湖，agent 建一个 ReplaySession，把两个市场加入同一个共享时钟；各自用自己的 `*.order` 下单，`replay.advance` 一帧后两个市场在同一帧成交，但 `state`/`positions` 各是各的（spot 只回有仓的 base，perp 回有符号持仓+保证金），手续费分别由 `SpotFeeModel` / `PerpFeeModel` 算（spot 可以是 base 费，perp 是 USDT 费，互不 import）；core 的 `run.list`/`portfolio.list` 能看到两个投影 Run/账户，而对合成账户调 `trade.place` 会得到 `replay-order-entry`。spot 的 config 带 `leverage` 被 `bad-config` 拒绝；缺数据默认 `data-incomplete`；同样的动作再跑一遍，`state.json` 逐字节相同。
