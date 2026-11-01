@@ -1,0 +1,165 @@
+/**
+ * 行情湖驱动:只回填日线,只存已收线的 bar,目录与图表同一份。
+ * @module tests/lake
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { BarRequest, FetchJson } from 'dsh-invest';
+import { BASE_URL } from '../src/shared/descriptor.ts';
+import { createTencentStockDriver, tencentDailyUrl } from '../src/host/lake.ts';
+
+/** 一根日线:腾讯顺序是 [date, open, close, high, low, volume]。 */
+function day(date: string, open = '10.00', close = '11.00', high = '12.00', low = '9.00', volume = '100'): string[] {
+  return [date, open, close, high, low, volume];
+}
+
+/** 包一层腾讯信封。 */
+function envelope(symbol: string, rows: unknown[]): unknown {
+  return { code: 0, data: { [symbol]: { qfqday: rows } } };
+}
+
+/** 一次日线请求。 */
+const request: BarRequest = {
+  venue: 'tencent',
+  marketType: 'stock',
+  symbol: '600519',
+  kind: 'trade',
+  tf: '1d',
+  from: Date.parse('2026-10-18T00:00:00Z'),
+  to: Date.parse('2026-10-21T00:00:00Z'),
+  limit: 100,
+};
+
+/** 一个只会回一页目录的假出站面。 */
+function catalogHttp(): FetchJson {
+  return async () => ({
+    status: 200,
+    body: {
+      code: 0,
+      data: {
+        total: 2,
+        rank_list: [
+          { code: 'sh600519', name: '贵州茅台', stock_type: 'GP-A' },
+          { code: 'sz000001', name: '平安银行', stock_type: 'GP-A' },
+        ],
+      },
+    },
+  });
+}
+
+describe('createTencentStockDriver', () => {
+  it('声明 tencent / stock / trade,权重保守', () => {
+    const driver = createTencentStockDriver(catalogHttp());
+    expect(driver.id).toBe('tencent');
+    expect(driver.marketTypes).toEqual(['stock']);
+    expect(driver.kinds).toEqual(['trade']);
+    expect(driver.limits.weightPerMinute).toBe(60);
+    expect(driver.limits.cost(request)).toBe(1);
+  });
+
+  it('目录 → instrument.json,标的是裸代码', async () => {
+    const driver = createTencentStockDriver(catalogHttp());
+    expect(await driver.listInstruments()).toEqual([
+      {
+        schemaVersion: 1,
+        instrumentId: 'tencent:stock:600519',
+        venue: 'tencent',
+        marketType: 'stock',
+        symbol: '600519',
+        status: 'TRADING',
+        tickSize: 0.01,
+        listings: [{ validFrom: 0 }],
+      },
+      {
+        schemaVersion: 1,
+        instrumentId: 'tencent:stock:000001',
+        venue: 'tencent',
+        marketType: 'stock',
+        symbol: '000001',
+        status: 'TRADING',
+        tickSize: 0.01,
+        listings: [{ validFrom: 0 }],
+      },
+    ]);
+  });
+
+  it('目录请求失败时抛出可分类的错误', async () => {
+    const driver = createTencentStockDriver(async () => ({ status: 503, body: undefined }));
+    await expect(driver.listInstruments()).rejects.toSatisfy((error: unknown) => (
+      (error as { status?: number }).status === 503
+    ));
+  });
+});
+
+describe('fetchBars', () => {
+  it('只发日线请求,并把响应映射成 Bar', async () => {
+    const urls: string[] = [];
+    const driver = createTencentStockDriver(async (url) => {
+      urls.push(url);
+      return {
+        status: 200,
+        body: envelope('sh600519', [
+          day('2026-10-19', '1322.50', '1324.97', '1348.60', '1321.00', '39729'),
+          day('2026-10-20', '1321.01', '1331.88', '1335.00', '1316.14', '34136'),
+        ]),
+      };
+    }, () => Date.parse('2026-10-21T00:00:00Z'));
+
+    const page = await driver.fetchBars(request);
+    expect(urls).toEqual([tencentDailyUrl('sh600519', request.from, request.to, 100)]);
+    expect(urls[0]).toContain('param=sh600519,day,2026-10-18,2026-10-21,100,qfq');
+    expect(page.records).toHaveLength(2);
+    expect(page.records[0]).toMatchObject({ open: 1322.5, high: 1348.6, low: 1321, close: 1324.97, volume: 39729 });
+    expect(page.records[0]?.eventTime).toBe(Date.parse('2026-10-19T00:00:00Z'));
+    expect(page.records[0]?.amount).toBeCloseTo(39729 * 100 * 1324.97);
+    expect(page.nextFrom).toBe(Date.parse('2026-10-21T00:00:00Z'));
+  });
+
+  it('当天未收盘的 bar 不进湖;15:00 收盘后进', async () => {
+    const body = envelope('sh600519', [
+      day('2026-10-19', '1', '2'),
+      day('2026-10-20', '1', '3'),
+    ]);
+    const http: FetchJson = async () => ({ status: 200, body });
+    const before = createTencentStockDriver(http, () => Date.parse('2026-10-20T06:00:00Z'));
+    const after = createTencentStockDriver(http, () => Date.parse('2026-10-20T07:00:00Z'));
+    expect((await before.fetchBars(request)).records.map((one) => one.close)).toEqual([2]);
+    expect((await after.fetchBars(request)).records.map((one) => one.close)).toEqual([2, 3]);
+  });
+
+  it('只保留请求区间内的 bar(上游 count 只是提示)', async () => {
+    const driver = createTencentStockDriver(async () => ({
+      status: 200,
+      body: envelope('sh600519', [
+        day('2026-10-16', '1', '1'),
+        day('2026-10-19', '1', '2'),
+        day('2026-10-22', '1', '9'),
+      ]),
+    }), () => Date.parse('2026-10-23T00:00:00Z'));
+    const page = await driver.fetchBars(request);
+    expect(page.records.map((one) => one.close)).toEqual([2]);
+  });
+
+  it('分钟周期直接报错,不安静地拉最新一段', async () => {
+    const driver = createTencentStockDriver(catalogHttp());
+    await expect(driver.fetchBars({ ...request, tf: '5m' })).rejects.toThrow(/只支持日线/);
+    await expect(driver.fetchBars({ ...request, kind: 'markPrice' })).rejects.toThrow(/只支持 trade/);
+    await expect(driver.fetchBars({ ...request, symbol: 'BTCUSDT' })).rejects.toThrow(/不是 A 股/);
+  });
+
+  it('空数组是可读失败,不是空页', async () => {
+    const driver = createTencentStockDriver(async () => ({ status: 200, body: envelope('sh600519', []) }), () => 0);
+    await expect(driver.fetchBars(request)).rejects.toThrow(/代码可能不存在/);
+  });
+});
+
+describe('classifyTencentLakeError', () => {
+  it('429 → rate-limit,5xx/超时 → transient,其余 fatal', () => {
+    const driver = createTencentStockDriver(catalogHttp());
+    expect(driver.classifyError(Object.assign(new Error('x'), { status: 429 })))
+      .toEqual({ kind: 'rate-limit', retryAfterMs: 60_000 });
+    expect(driver.classifyError(Object.assign(new Error('x'), { status: 503 }))).toEqual({ kind: 'transient' });
+    expect(driver.classifyError(new Error('上游请求超时(10000ms)'))).toEqual({ kind: 'transient' });
+    expect(driver.classifyError(new Error('坏形状'))).toEqual({ kind: 'fatal' });
+  });
+});

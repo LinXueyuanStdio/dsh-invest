@@ -1,10 +1,15 @@
 /**
- * 把腾讯 venue 接进核心的 `investSources` 服务。
+ * 把腾讯的数据面接进核心的注册表。
+ *
+ * 本包注册两个面:
+ *
+ *  · `investSources`    —— 公开 K 线 venue(图表 / 自选 / 目录)
+ *  · `investLakeVenues` —— 行情湖驱动(日线历史采集)
  *
  * 三条纪律,少一条都会变成静默失效:
  *
- * 1. **动态 `ctx.inject`**:核心的 host 半 `provide` 这个服务,但到位时机不由本包
- *    决定。静态 inject 会挡住整条启动链,`ctx.get` 采样一次又会永远错过晚到的服务。
+ * 1. **每条服务单独 `ctx.inject`**:两个服务到位时机不同,合成一次会让「晚到的
+ *    那一个」把另一个也一起挡住。
  * 2. **服务缺席/形状不符只告警**:装错 profile 的症状应该是一行日志,而不是让宿主
  *    起不来。
  * 3. **注册包在 `effect` 里**:卸载插件时必须撤掉注册表里的条目,否则旧 venue 会挡住
@@ -12,10 +17,10 @@
  *
  * 这一层是装配期代码:任何一步失败都只告警,`apply` 绝不抛出去。
  *
- * @module dsh-invest-provider-tencent/shared/register
+ * @module dsh-invest-provider-tencent-finance/shared/register
  */
 
-import type { PluginSourceInfo, Venue } from 'dsh-invest';
+import type { LakeDriverFactory, PluginSourceInfo, Venue } from 'dsh-invest';
 
 /** 注册一条源的形状(与核心 `SourceRegistration` 结构一致)。 */
 export type SourceRegistrationLike = Omit<PluginSourceInfo, 'venue'> & {
@@ -23,8 +28,8 @@ export type SourceRegistrationLike = Omit<PluginSourceInfo, 'venue'> & {
 };
 
 /** 注册表里我们真正用到的那一面。 */
-export interface SourceRegistryLike {
-  register(source: SourceRegistrationLike): () => void;
+export interface DisposableRegistry<T> {
+  register(entry: T): () => void;
 }
 
 /** 注入回调收到的 context(只用 `get`/`effect`)。 */
@@ -33,7 +38,7 @@ export interface InjectedCtxLike {
   effect?(fn: () => (() => void) | void, label?: string): unknown;
 }
 
-/** 宿主/客户端 context 的最小结构切面;三项都可能缺失。 */
+/** 宿主/client context 的最小结构切面;三项都可能缺失。 */
 export interface CtxLike {
   get?(name: string): unknown;
   inject?(
@@ -43,10 +48,16 @@ export interface CtxLike {
   effect?(fn: () => (() => void) | void, label?: string): unknown;
 }
 
-const PREFIX = '[dsh-invest-provider-tencent]';
+/** 一次 `apply` 要注册的全部东西。 */
+export interface Registrations {
+  readonly sources?: readonly SourceRegistrationLike[];
+  readonly lakeDrivers?: readonly LakeDriverFactory[];
+}
+
+const PREFIX = '[dsh-invest-provider-tencent-finance]';
 
 /** 服务对象的形状再证一次(cordis 的 get 返回 unknown)。 */
-function isRegistry(value: unknown): value is SourceRegistryLike {
+function isRegistry<T>(value: unknown): value is DisposableRegistry<T> {
   return typeof value === 'object'
     && value !== null
     && typeof (value as { register?: unknown }).register === 'function';
@@ -58,24 +69,34 @@ function describeError(error: unknown): string {
 }
 
 /**
- * 注册腾讯源。
- * @param ctx - 宿主插件 context。
- * @param source - 展示信息 + venue。
+ * 一条服务的接线:动态注入 → 形状再证 → 在 effect 里注册。
+ * @param ctx - 宿主 context。
+ * @param service - 服务名。
+ * @param label - 诊断用的短名。
+ * @param entries - 要注册的条目(每条一个 disposer)。
+ * @param probe - 是否在注入前采样一次做诊断(只给 sources 用,保持旧日志)。
  */
-export function registerSource(ctx: CtxLike, source: SourceRegistrationLike): void {
+function wire<T>(
+  ctx: CtxLike,
+  service: string,
+  label: string,
+  entries: readonly T[],
+  probe = false,
+): void {
+  if (entries.length === 0) return;
   // 一次采样只用于诊断:服务还没到位是正常时序。
-  if (typeof ctx.get === 'function' && ctx.get('investSources') === undefined) {
-    console.warn(`${PREFIX} investSources 服务尚未就绪,等待注入`);
+  if (probe && typeof ctx.get === 'function' && ctx.get(service) === undefined) {
+    console.warn(`${PREFIX} ${service} 服务尚未就绪,等待注入`);
   }
   if (typeof ctx.inject !== 'function') {
-    console.warn(`${PREFIX} ctx.inject 不可用,数据源未注册`);
+    console.warn(`${PREFIX} ctx.inject 不可用,${label}未注册`);
     return;
   }
 
-  ctx.inject(['investSources'], (injected) => {
-    const registry = injected.get('investSources');
-    if (!isRegistry(registry)) {
-      console.warn(`${PREFIX} investSources 形状不认识,数据源未注册`);
+  ctx.inject([service], (injected) => {
+    const registry = injected.get(service);
+    if (!isRegistry<T>(registry)) {
+      console.warn(`${PREFIX} ${service} 形状不认识,${label}未注册`);
       return;
     }
 
@@ -85,23 +106,43 @@ export function registerSource(ctx: CtxLike, source: SourceRegistrationLike): vo
     /** 注册表对重复 id 会抛;那是一次可解释的拒绝,不是本插件的崩溃。 */
     const register = (): (() => void) | undefined => {
       try {
-        return registry.register(source);
+        const disposers = entries.map((entry) => registry.register(entry));
+        return () => { for (const dispose of disposers) dispose(); };
       } catch (error) {
-        console.warn(`${PREFIX} 数据源注册失败(可能同 id 已注册):${describeError(error)}`);
+        console.warn(`${PREFIX} ${label}注册失败(可能同 id 已注册):${describeError(error)}`);
         return undefined;
       }
     };
 
     if (typeof effect !== 'function') {
       // 没有 effect 就没有卸载钩子。注册仍然比不注册好,但必须把话说出来。
-      console.warn(`${PREFIX} ctx.effect 不可用,数据源注册不会随卸载撤销`);
+      console.warn(`${PREFIX} ctx.effect 不可用,${label}注册不会随卸载撤销`);
       register();
       return;
     }
     try {
-      effect(() => register(), `${source.id}:host`);
+      effect(() => register(), `${label}:host`);
     } catch (error) {
-      console.warn(`${PREFIX} 数据源注册失败(可能同 id 已注册):${describeError(error)}`);
+      console.warn(`${PREFIX} ${label}注册失败(可能同 id 已注册):${describeError(error)}`);
     }
   });
+}
+
+/**
+ * 注册全部数据面。
+ * @param ctx - 宿主 context。
+ * @param registrations - 各面的条目。
+ */
+export function registerAll(ctx: CtxLike, registrations: Registrations): void {
+  wire(ctx, 'investSources', '数据源', registrations.sources ?? [], true);
+  wire(ctx, 'investLakeVenues', '行情湖驱动', registrations.lakeDrivers ?? []);
+}
+
+/**
+ * 只注册一条数据源(保留的单面入口;内部走 {@link registerAll})。
+ * @param ctx - 宿主 context。
+ * @param source - 展示信息 + venue。
+ */
+export function registerSource(ctx: CtxLike, source: SourceRegistrationLike): void {
+  registerAll(ctx, { sources: [source] });
 }

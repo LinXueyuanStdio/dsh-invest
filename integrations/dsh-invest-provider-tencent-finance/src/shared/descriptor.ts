@@ -4,7 +4,7 @@
  * 这些字符串同时出现在三处:注册表 id、`/data/:venue/bars` 的 venue、
  * 图表标的 `TENCENT.HOST` 的前半段。只留一份字面量。
  *
- * @module dsh-invest-provider-tencent/shared/descriptor
+ * @module dsh-invest-provider-tencent-finance/shared/descriptor
  */
 
 /** 注册表 / venue id。不能带连字符:Vela 的 provider 段只认 `[A-Za-z0-9_.]`。 */
