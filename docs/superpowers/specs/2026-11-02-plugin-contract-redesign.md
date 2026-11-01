@@ -404,7 +404,6 @@ export interface SourceEndpoint {
   readonly maxLimit: number;
   readonly settlement?: Settlement;
   readonly defaultInstrument?: InstrumentKey;
-  readonly ticker?: TickerCodec;
 }
 
 export interface SourceDescriptor
@@ -457,6 +456,8 @@ export interface StreamPlane {
 export interface SourceContribution {
   readonly descriptor: SourceDescriptor;
   readonly data: SourceDataPlane;
+  /** 标的代码编解码是**行为**，不放进描述符。 */
+  readonly ticker?: TickerCodec;
   readonly symbols?: SymbolPlane;
   readonly stream?: StreamPlane;
 }
@@ -631,13 +632,17 @@ export interface ScopeEntry {
   readonly order?: 'amount' | 'volume' | 'none';
 }
 
+export interface LakeLimits extends ProviderLimits {
+  readonly weightPerMinute: number;
+}
+
 export interface LakeDescriptor
   extends Identified<'venue'>, Owned, Presentable, Ordered {
   readonly assetClass: AssetClass;
   readonly marketType: MarketType;
   readonly settlement?: Settlement;
   readonly kinds: readonly DataKind[];
-  readonly limits: ProviderLimits & { readonly weightPerMinute: number };
+  readonly limits: LakeLimits;
   readonly defaultScope?: ScopeEntry;
 }
 
