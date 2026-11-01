@@ -1,5 +1,5 @@
 /**
- * dsh-invest-provider-tencent 的 host 单入口构建。
+ * dsh-invest-provider-tencent-finance 的 host 单入口构建。
  *
  * 本包没有浏览器半:产物只有 `lib/index.js`,由宿主进程加载。
  * 自检拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误:
@@ -30,8 +30,8 @@ const indexJs = await readFile(new URL('../lib/index.js', import.meta.url), 'utf
 const problems = [];
 
 if (indexJs.trim() === '') problems.push('lib/index.js 为空');
-if (pkg.name !== 'dsh-invest-provider-tencent') {
-  problems.push(`包名是 ${pkg.name},不是 dsh-invest-provider-tencent`);
+if (pkg.name !== 'dsh-invest-provider-tencent-finance') {
+  problems.push(`包名是 ${pkg.name},不是 dsh-invest-provider-tencent-finance`);
 }
 if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
   problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包');
@@ -48,9 +48,9 @@ for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES',
   if (indexJs.includes(marker)) problems.push(`lib/index.js 里出现了核心源码标记「${marker}」`);
 }
 
-// 入口必须真的带上了 venue 实现;否则构建成功、装上没数据。
-for (const marker of ['ifzq.gtimg.cn', 'fqkline', 'mkline']) {
-  if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有「${marker}」—— venue 没被打包。`);
+// 入口必须真的带上了三个数据面;否则构建成功、装上没数据/搜不到/湖里没有。
+for (const marker of ['ifzq.gtimg.cn', 'fqkline', 'mkline', 'proxy.finance.qq.com', 'getBoardRankList', 'rank_list', 'stock']) {
+  if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有「${marker}」—— 某个面没被打包。`);
 }
 
 if (problems.length > 0) {

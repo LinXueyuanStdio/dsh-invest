@@ -7,7 +7,7 @@
  * `000001` 因此是平安银行(`sz000001`),不是上证指数 —— 指数必须写全
  * `sh000001`。把 `000001` 猜成指数会让自选里一只股票显示成一条指数曲线。
  *
- * @module dsh-invest-provider-tencent/host/symbol
+ * @module dsh-invest-provider-tencent-finance/host/symbol
  */
 
 /** 已经是腾讯写法(大小写不敏感)。 */

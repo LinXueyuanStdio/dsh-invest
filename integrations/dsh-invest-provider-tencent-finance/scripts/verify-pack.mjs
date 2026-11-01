@@ -21,11 +21,11 @@ const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url
 const norm = (one) => one.replace(/^\.\//, '');
 
 console.log('清单:');
-check(pkg.name === 'dsh-invest-provider-tencent', `包名是 dsh-invest-provider-tencent(${pkg.name})`);
+check(pkg.name === 'dsh-invest-provider-tencent-finance', `包名是 dsh-invest-provider-tencent-finance(${pkg.name})`);
 check(pkg.dsh?.bundle?.patch === './cordis.patch.yml', 'dsh.bundle.patch 指向 cordis.patch.yml');
 check(pkg.exports?.['.'] === './lib/index.js', 'exports["."] 指向 host 产物');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
-check(patch.includes('dsh-invest-provider-tencent'), 'cordis.patch.yml 里的 insert 用完整包名');
+check(patch.includes('dsh-invest-provider-tencent-finance'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
 check(pkg.dependencies === undefined, '没有运行期 dependencies');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);

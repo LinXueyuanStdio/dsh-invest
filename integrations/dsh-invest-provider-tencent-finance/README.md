@@ -1,21 +1,23 @@
-# dsh-invest-provider-tencent
+# dsh-invest-provider-tencent-finance
 
-把**腾讯 A 股 / 指数公开 K 线**注册进核心 `dsh-invest` 的 `investSources` 服务。
+把**腾讯 A 股 / 指数公开行情**注册进核心 `dsh-invest` 的微内核。
 
-装上它，核心就多一个 venue `tencent`：
+装上它，核心就多出三样东西：
 
 ```text
 图表:  TENCENT.HOST:600519       (或 TENCENT.HOST:sh600519)
 自选:  tencent:600519
+搜索:  A 股目录（约 5500 只，中文名 + 裸 6 位代码）
+行情湖: tencent / stock / trade / 1d
 ```
 
 卸掉它，图表里就没有 `TENCENT.HOST`，自选里 `tencent:600519` 只会得到一条明确的
-失败说明 —— 不会留下一个永远空白的价。
+失败说明，湖里也没有 `tencent/stock` 这一格 —— 不会留下一个永远空白的价。
 
 ## 安装
 
 ```bash
-pnpm add dsh-invest-provider-tencent
+pnpm add dsh-invest-provider-tencent-finance
 ```
 
 然后把下面的 patch 插进 profile（包内 `cordis.patch.yml` 就是它，`dsh.bundle.patch`
@@ -23,32 +25,48 @@ pnpm add dsh-invest-provider-tencent
 
 ```yaml
 - insert:
-    - id: dsh-invest-provider-tencent
-      name: dsh-invest-provider-tencent
+    - id: dsh-invest-provider-tencent-finance
+      name: dsh-invest-provider-tencent-finance
 ```
 
 本包只有 **host** 半：不带浏览器界面，不注册 tab，也不需要 React。
 
 ## 契约
 
+两条注册面，各自动态注入、各自失败开放：
+
 ```ts
+// 行情 / 目录
 interface Venue {
-  id: 'tencent';
-  provider: 'tencent';
+  id: 'tencent'; provider: 'tencent';
   timeframes: ['1', '5', '15', '30', '60', 'D', 'W', 'M'];
   maxLimit: 320;
   accepts(ticker): boolean;
   request(query): { url: string };
   parse(payload): FeedBar[];
+  symbols?(ports): Promise<VenueSymbol[]>;   // 分页读 A 股目录
+  classifyError?(error): 'rate-limited' | 'upstream-error' | undefined;
+}
+
+// 行情湖（历史）
+interface BarSource {
+  id: 'tencent'; marketTypes: ['stock']; kinds: ['trade'];
+  listInstruments(): Promise<InstrumentFile[]>;
+  fetchBars(request): Promise<BarPage>;      // 只承诺 1d
 }
 ```
 
-插件通过核心的 `investSources` 注册表登记它：
+插件通过核心的注册表登记它们：
 
 ```ts
 ctx.inject(['investSources'], (injected) => {
   const registry = injected.get('investSources');
-  ctx.effect(() => registry.register(source), 'tencent:host');
+  ctx.effect(() => registry.register({ ..., venue }), '数据源:host');
+});
+
+ctx.inject(['investLakeVenues'], (injected) => {
+  const registry = injected.get('investLakeVenues');
+  ctx.effect(() => registry.register((http) => createTencentStockDriver(http)), '行情湖驱动:host');
 });
 ```
 
@@ -66,7 +84,39 @@ ctx.inject(['investSources'], (injected) => {
 | `sh000001` | `sh000001` | 显式前缀 → **上证指数**（与 `000001` 不同） |
 | `BTCUSDT` | 拒绝 | 不是 6 位 A 股代码，路由回 `not-covered` |
 
-`000001` 永远不会被猜成上证指数：指数的代码必须写全 `sh000001`。
+`000001` 永远不会被猜成上证指数：指数的代码必须写全 `sh000001`。目录里股票用裸
+6 位代码，所以搜索出来的标的直接就是 `TENCENT.HOST:600519`。
+
+## 标的目录
+
+`Venue.symbols` 走腾讯的排行榜端点，**逐页**读完 A 股（一页最多 200 条）：
+
+```text
+GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
+    ?_appver=11.17.0&board_code=aStock&sort_type=price&direct=down&offset=0&count=200
+```
+
+- 响应 `data.rank_list[]` 的 `code` 是 `sh600519` / `sz000001` / `bj430047`，`name`
+  是中文名，`stock_type` 区分 `GP-A` / `GP-A-KCB` 等。
+- 只有 `stock_type` 以 `GP-A` 开头的行才折成裸 6 位；其它标的保留交易所前缀
+  （否则 `sh000001` 会和 `000001` 撞成同一只票）。
+- 单行形状不对只丢那一行；分页游标按**原始行数**推进，不会因为丢行漏页。
+- 宿主把目录缓存一小时；一次图表搜索触发约 28 个串行请求。目录只服务搜索，
+  取不到时用户仍然可以手写 `TENCENT.HOST:600519`。
+
+## 行情湖
+
+湖是历史存储，按 `[from, to]` 一页页回填，要求驱动给出确定区间内的已收线 K 线。
+
+- **只做日线**（`1d`）。日/周/月端点支持日期区间，分钟端点只给「最近 N 根」，
+  拿不到一段历史；订阅分钟周期会得到一句明确的 `只支持日线(1d)`，而不是安静地
+  反复拉同一段最新分钟线。
+- 驱动 id 是 `tencent`，市场类型是 `stock`，目录来自上面的 A 股列表；湖里的
+  symbol 是裸 6 位代码（`600519`）。
+- `eventTime` 仍是该交易日的 `00:00 UTC`；驱动按「收盘 15:00 CST（07:00 UTC）」
+  判断当天这根是否已收线，所以收盘后当天日线就能入库，不必等第二天 UTC 零点。
+- `volume` 保留上游单位（手）；`amount` 用 `volume × 100 × close` 近似
+  （与图表侧的 `quoteVolume` 同一份近似，不是逐笔成交额）。
 
 ## 数据事实（2026-10-20 实测）
 
@@ -82,22 +132,30 @@ ctx.inject(['investSources'], (injected) => {
   `quoteVolume = volume × 100 × close`，让自选的「成交额」不差 100 倍（近似值，
   不是逐笔均价）。
 - 上游数字全是**字符串**；解析接受非空数字字符串，空串 / `"-"` / 缺列抛错。
+- **目录**：`https://proxy.finance.qq.com`，与 K 线是两个主机；一页 200 条，
+  `data.total` 是总数。实测 A 股约 5577 只。
 
 ## 已知限制
 
 - 这是**借用的公开端点**：没有 SLA，不保证实时，也不保证腾讯不改形状。上游 429
   由核心折成 `rate-limited`。
+- 目录只覆盖 A 股榜单；**指数 / ETF / 基金不在目录里**，靠手写 `sh000001` 一类
+  显式代码加入。
+- 目录的 ticker 是裸 6 位。显式写 `sh600519` 仍然能取 K 线，但宿主的
+  `/symbol` 元数据按目录里的裸代码查；查不到时图表退化成默认精度，不影响 K 线。
 - 不做逐笔、盘口、分时均价、财务、板块、资金流。
 - 不做 A 股交易日历 / 集合竞价 / 半日市模型；非交易日显示最后一根日线，自选标 stale。
 - 不做交易通道。腾讯没有 A 股交易 API。
-- 不做自选目录搜索；A 股标的靠手动输入或 TradingView 导入（`SSE:600519`）加入。
+- 湖只回填日线；分钟线的历史窗口腾讯不提供。
+- 不做自选目录搜索的客户端适配器；A 股标的靠在图表「搜索全部标的」里选，或手动
+  输入 / TradingView 导入（`SSE:600519`）加入。
 
 ## 开发
 
 ```bash
-pnpm --filter dsh-invest-provider-tencent test        # vitest，import src/**
-pnpm --filter dsh-invest-provider-tencent build       # lib/index.js
-pnpm --filter dsh-invest-provider-tencent check:all   # build → typecheck → verify:pack → test
+pnpm --filter dsh-invest-provider-tencent-finance test        # vitest，import src/**
+pnpm --filter dsh-invest-provider-tencent-finance build       # lib/index.js
+pnpm --filter dsh-invest-provider-tencent-finance check:all   # build → typecheck → verify:pack → test
 ```
 
 真实端点核对（一次性，不进测试套件）：
@@ -105,4 +163,5 @@ pnpm --filter dsh-invest-provider-tencent check:all   # build → typecheck → 
 ```bash
 curl -sS 'https://ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh600519,day,,,5,qfq'
 curl -sS 'https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=sh600519,m5,,5'
+curl -sS 'https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList?_appver=11.17.0&board_code=aStock&sort_type=price&direct=down&offset=0&count=3'
 ```

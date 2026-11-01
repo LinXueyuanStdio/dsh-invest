@@ -12,7 +12,7 @@
  * 日线的时间戳固定为该交易日的 `00:00 UTC`:核心的 HostFeed / 自选把日界对齐到
  * UTC,用上海零点会让每个交易日都被自选判成「缺少今日」。
  *
- * @module dsh-invest-provider-tencent/host/parse
+ * @module dsh-invest-provider-tencent-finance/host/parse
  */
 
 import type { FeedBar } from 'dsh-invest';
@@ -108,6 +108,17 @@ function rowsOf(
     if (!Array.isArray(row)) throw new Error(`腾讯第 ${index} 行不是数组。`);
     return row;
   });
+}
+
+/**
+ * epoch 毫秒 → `YYYY-MM-DD`(UTC 日界)。
+ *
+ * 日线请求与湖驱动共用这一条:两处各写一次 `toISOString()` 迟早会漂。
+ * @param time - epoch 毫秒。
+ * @returns 日期串。
+ */
+export function utcDateOfTime(time: number): string {
+  return new Date(time).toISOString().slice(0, 10);
 }
 
 /** `YYYY-MM-DD` → 该日 00:00 UTC。 */

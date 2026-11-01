@@ -9,8 +9,9 @@
 
 ## 数据来源
 
-数据来自腾讯的公开行情端点（`ifzq.gtimg.cn` 的 `fqkline` / `mkline`）。本包与腾讯
-没有隶属或合作关系，也不代表腾讯认可本项目。
+数据来自腾讯的公开端点：`ifzq.gtimg.cn` 的 `fqkline` / `mkline`（K 线）与
+`proxy.finance.qq.com` 的 `getBoardRankList`（A 股目录）。本包与腾讯没有隶属或合作
+关系，也不代表腾讯认可本项目。
 
 这些端点属于**借用的公开接口**：
 
