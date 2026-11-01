@@ -251,7 +251,6 @@
         <div><div class="k">持仓</div><div class="v">2</div></div>
         <div><div class="k">最近信号</div><div class="v">12m 前</div></div>
       </div>
-      <p class="hint">策略需要的历史数据由「历史数据」页管理；下载失败或缺口会在这里提示。</p>
     </div>
 
     <div class="run-card">
@@ -312,7 +311,6 @@
     </div>
 
     <div id="pane-coverage" hidden>
-      <div class="toolbar"><span class="sub">按市场分组；点一行看分片、尾部与断点。覆盖来自 part 文件名区间 + tail 首尾。</span></div>
       <div class="legend">
         <span><i style="background:var(--accent)"></i>已覆盖</span>
         <span><i style="background:repeating-linear-gradient(45deg,color-mix(in oklab,var(--muted) 28%,transparent),color-mix(in oklab,var(--muted) 28%,transparent) 3px,transparent 3px,transparent 7px)"></i>已确认空（上市前/休市）</span>
@@ -325,18 +323,15 @@
       <div class="venue-rate" id="rate-list"></div>
       <div id="backoff"></div>
       <div class="toolbar" style="margin-top:12px">
-        <span class="sub">每个市场独立 weight 预算；429 只停该市场的本轮。</span>
         <button class="btn small" id="simulate-429" style="margin-left:auto">模拟 OKX 429</button>
       </div>
       <div class="qbox" id="qbox"></div>
-      <p class="hint">队列落盘 <code class="mono">_meta/backfill.queue.json</code>；重启后续跑，已覆盖区间不重拉。</p>
     </div>
 
     <div id="pane-storage" hidden>
       <div class="card" style="margin-bottom:10px">
         <h2>湖根</h2>
         <p class="sub mono" id="root-path">…</p>
-        <p class="hint">工作区里存在 <code class="mono">&lt;workspace&gt;/.dsh/invest/lake</code> 时优先，否则用机器级目录。</p>
         <div class="toolbar" style="margin-top:10px">
           <button class="btn small">打开目录</button>
           <button class="btn small" id="rebuild">重建缓存索引</button>
@@ -403,9 +398,10 @@
     <h3>新建下载：一页填完，不要向导</h3>
     <p>下载不是装软件，没有必要把用户关进四步流程。所有决定同屏可见：</p>
     <ul>
-      <li><b>市场</b>：多选 venue × marketType，行内显示标的数、日历、数据族数量；选中后原地出现该市场的标的范围（全部 / 前 50 / 自选）。</li>
+      <li><b>市场</b>：多选 venue × marketType，行内显示标的数、日历；标的范围统一放在「开始时间」下面。</li>
       <li><b>数据族不可选</b>：下载什么由驱动决定（v1 只有成交价）；市场提供的标记价/资金费等，接通后自动出现。</li>
-      <li><b>周期可多选</b>：带全选/清空；每个周期各自成序列。</li>
+      <li><b>周期可多选</b>：带全选/清空。</li>
+      <li><b>标的多选</b>：全部 / 成交额前 50 / 自选；自选按市场分组，可逐个勾选。</li>
       <li><b>只选起点</b>：终点始终补到最新，没有「仅补缺口」这类开关——补缺口就是默认行为。</li>
       <li><b>底栏实时汇总</b>：市场数 · 序列 · 行数 · 体积 · 预计耗时，随每次勾选即时变化；「按市场预估」按需展开。</li>
     </ul>
@@ -449,16 +445,16 @@
 
   const MARKETS = [
     { key: 'binance/usdm', venue: 'binance', type: 'usdm', label: 'Binance · U 本位永续', short: 'U 本位永续',
-      symbols: 533, currency: 'USDT', calendar: '7×24', tz: 'UTC', ok: true, rate: 2400, used: 1860, driverKinds: ['trade'],
+      symbols: 533, currency: 'USDT', calendar: '7×24', tz: 'UTC', ok: true, rate: 2400, used: 1860, driverKinds: ['trade'], sample: ['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT'],
       kinds: ['trade', 'markPrice', 'indexPrice', 'premiumIndex', 'fundingRate', 'metrics'] },
     { key: 'binance/spot', venue: 'binance', type: 'spot', label: 'Binance · 现货', short: '现货',
-      symbols: 2841, currency: 'USDT', calendar: '7×24', tz: 'UTC', ok: false, rate: 6000, used: 0, driverKinds: ['trade'],
+      symbols: 2841, currency: 'USDT', calendar: '7×24', tz: 'UTC', ok: false, rate: 6000, used: 0, driverKinds: ['trade'], sample: ['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','AVAXUSDT'],
       kinds: ['trade'] },
     { key: 'okx/swap', venue: 'okx', type: 'swap', label: 'OKX · 永续', short: '永续',
-      symbols: 210, currency: 'USDT', calendar: '7×24', tz: 'UTC', ok: false, rate: 2000, used: 0, driverKinds: ['trade'],
+      symbols: 210, currency: 'USDT', calendar: '7×24', tz: 'UTC', ok: false, rate: 2000, used: 0, driverKinds: ['trade'], sample: ['BTC-USDT-SWAP','ETH-USDT-SWAP','SOL-USDT-SWAP','DOGE-USDT-SWAP'],
       kinds: ['trade', 'markPrice', 'indexPrice', 'fundingRate'] },
     { key: '上交所/股票', venue: '上交所', type: '股票', label: '上交所 · A 股', short: 'A 股',
-      symbols: 2274, currency: 'CNY', calendar: '09:30–15:00 · 交易日', tz: 'Asia/Shanghai', ok: false, rate: 0, used: 0, driverKinds: ['trade'],
+      symbols: 2274, currency: 'CNY', calendar: '09:30–15:00 · 交易日', tz: 'Asia/Shanghai', ok: false, rate: 0, used: 0, driverKinds: ['trade'], sample: ['600519','000001','300750','601318','600036'],
       kinds: ['trade'] },
   ];
   const KIND_LABEL = {
@@ -507,7 +503,7 @@
     ],
     wiz: {
       step: 0, markets: new Set(['binance/usdm']),
-      modes: { 'binance/usdm': 'all' },
+      symbolMode: 'all', picked: {},
       tfs: new Set(['5m', '1h']), range: '-90d',
     },
   };
@@ -729,7 +725,7 @@
         <button class="btn small">暂停此序列</button>
         <button class="btn small danger">清空该序列</button>
       </div>
-      <p class="hint">覆盖来自 part 文件名区间 + tail 首尾；「已确认空」由 listings 与交易日历判定。</p>`;
+`;
     $('#drawer').classList.add('open');
     $('#drawer').setAttribute('aria-hidden', 'false');
   }
@@ -750,8 +746,9 @@
     const days = (RANGES.find((r) => r.id === wiz.range) || RANGES[0]).days;
     const rows = [];
     for (const m of selectedMarkets()) {
-      const mode = wiz.modes[m.key] ?? 'all';
-      const symbols = mode === 'all' ? m.symbols : mode === 'top' ? 50 : 12;
+      const symbols = wiz.symbolMode === 'all' ? m.symbols
+        : wiz.symbolMode === 'top' ? 50
+          : (wiz.picked[m.key] ? wiz.picked[m.key].size : 0);
       const barKinds = m.driverKinds.filter((k) => ['trade', 'markPrice', 'indexPrice', 'premiumIndex'].includes(k));
       const extras = m.driverKinds.filter((k) => ['fundingRate', 'metrics'].includes(k));
       let series = 0; let barRows = 0;
@@ -778,8 +775,7 @@
     const minutes = Math.max(1, Math.round(totals.requests * 5 / weight));
     const kinds = [...new Set(mks.flatMap((m) => m.driverKinds))];
 
-    $('#wizard-step-label').textContent = '';
-    $('#wizard-start').disabled = mks.length === 0;
+    $('#wizard-start').disabled = mks.length === 0 || totals.series === 0;
     $('#wiz-sum').innerHTML = mks.length === 0
       ? '选一个市场开始'
       : `<b>${mks.length}</b> 市场 · <b>${totals.series}</b> 序列 · <b>${fmt(totals.rows)}</b> 行 · <b>${(totals.bytes / 1e9).toFixed(2)} GB</b> · 约 ${minutes} 分钟`;
@@ -795,10 +791,6 @@
             <div class="grow">
               <div class="name">${esc(m.label)}${m.ok ? '' : '<span class="tag">未启用</span>'}</div>
               <div class="facts">${m.symbols.toLocaleString()} 标的 · ${esc(m.calendar)}</div>
-              ${on ? `<div class="scope-row">${['all', 'top', 'custom'].map((mode) => `
-                <button class="mini" data-mode="${mode}" data-mkt="${esc(m.key)}" aria-pressed="${(wiz.modes[m.key] ?? 'all') === mode}">
-                  ${mode === 'all' ? '全部' : mode === 'top' ? '成交额前 50' : '自选'}
-                </button>`).join('')}</div>` : ''}
             </div>
           </div>`;
         }).join('')}</div>
@@ -808,7 +800,6 @@
         <div class="choice-row">${kinds.length === 0
           ? '<span class="sub">选市场后显示</span>'
           : kinds.map((k) => `<span class="tag">${esc(KIND_LABEL[k])}</span>`).join('')}</div>
-        <p class="hint">不能自选：下载什么由驱动决定。v1 只有成交价；市场提供的标记价/资金费等，接通驱动后会自动出现。</p>
       </div>
 
       <div class="field"><label><span class="grow">周期（可多选）</span>
@@ -819,9 +810,22 @@
           </button>`).join('')}</div>
       </div>
 
-      <div class="field"><label>起点</label>
+      <div class="field"><label>开始时间</label>
         <div class="choice-row">${RANGES.map((r) => `<button class="opt" data-range="${r.id}" aria-pressed="${wiz.range === r.id}">${esc(r.label)}</button>`).join('')}</div>
-        <p class="hint">只选起点，终点始终补到最新；已覆盖区间跳过，不用单独选「仅补缺口」。</p>
+      </div>
+
+      <div class="field"><label>标的</label>
+        <div class="choice-row">
+          ${[['all', '全部'], ['top', '成交额前 50'], ['custom', '自选']].map(([mode, label]) => `
+            <button class="opt" data-symbol-mode="${mode}" aria-pressed="${wiz.symbolMode === mode}">${label}</button>`).join('')}
+        </div>
+        ${wiz.symbolMode !== 'custom' ? '' : `<div class="sym-pick">${mks.map((m) => {
+          const picked = wiz.picked[m.key] ?? new Set();
+          return `<div class="pm-row"><span class="pm-name">${esc(m.venue)} · ${esc(m.short)}</span>
+            <span class="sub">${picked.size} / ${m.symbols.toLocaleString()}</span></div>
+            <div class="choice-row" style="margin-bottom:6px">${m.sample.map((sym) => `
+              <button class="mini" data-sym="${esc(sym)}" data-mkt="${esc(m.key)}" aria-pressed="${picked.has(sym)}">${esc(sym)}</button>`).join('')}</div>`;
+        }).join('')}</div>`}
       </div>
 
       ${mks.length === 0 ? '' : `<details class="est"><summary>按市场预估</summary>
@@ -847,7 +851,7 @@
       state.tasks.unshift({
         id: Date.now() + Math.random(), mkt: m.key, kind: m.driverKinds[0] || 'trade',
         tf: [...wiz.tfs].join(' '),
-        scope: wiz.modes[m.key] === 'all' ? `全市场 ${m.symbols}` : wiz.modes[m.key] === 'top' ? '成交额前 50' : '自选',
+        scope: wiz.symbolMode === 'all' ? `全市场 ${m.symbols}` : wiz.symbolMode === 'top' ? '成交额前 50' : `自选 ${(wiz.picked[m.key] ?? new Set()).size}`,
         range: `${(RANGES.find((x) => x.id === wiz.range) || RANGES[0]).label} → 最新`,
         state: m.ok ? 'running' : 'queued', done: 0, total: r.series || m.symbols,
         rate: 12, current: 'BTCUSDT', est: `≈${Math.max(1, Math.round(r.requests * 5 / (m.ok ? m.rate : 2400)))} 分钟`,
@@ -905,13 +909,29 @@
 
   $('#wizard-body').addEventListener('click', (e) => {
     const t = e.target;
-    const mode = t.closest('[data-mode]');
-    if (mode) { wiz.modes[mode.dataset.mkt] = mode.dataset.mode; renderWizard(); return; }
+    const symMode = t.closest('[data-symbol-mode]');
+    if (symMode) {
+      wiz.symbolMode = symMode.dataset.symbolMode;
+      if (wiz.symbolMode === 'custom') {
+        for (const m of selectedMarkets()) {
+          if (wiz.picked[m.key] === undefined) wiz.picked[m.key] = new Set(m.sample.slice(0, 3));
+        }
+      }
+      renderWizard(); return;
+    }
+    const sym = t.closest('[data-sym]');
+    if (sym) {
+      const key = sym.dataset.mkt;
+      const set = wiz.picked[key] ?? (wiz.picked[key] = new Set());
+      const v = sym.dataset.sym;
+      if (set.has(v)) set.delete(v); else set.add(v);
+      renderWizard(); return;
+    }
     const mktCard = t.closest('[data-market]');
     if (mktCard) {
       const m = marketOf(mktCard.dataset.market);
-      if (wiz.markets.has(m.key)) wiz.markets.delete(m.key);
-      else { wiz.markets.add(m.key); if (wiz.modes[m.key] === undefined) wiz.modes[m.key] = 'all'; }
+      if (wiz.markets.has(m.key)) wiz.markets.delete(m.key); else wiz.markets.add(m.key);
+      if (wiz.symbolMode === 'custom' && wiz.picked[m.key] === undefined) wiz.picked[m.key] = new Set(m.sample.slice(0, 3));
       renderWizard(); return;
     }
     const tfAll = t.closest('[data-tf-all]');
