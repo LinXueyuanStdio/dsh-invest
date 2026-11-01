@@ -48,9 +48,10 @@ export interface LifecycleStage {
  * 复盘不是一个能被「进入」的阶段,而是**用户自己的一类任务**:他要复盘时,
  * 用的仍是发现/研究/交易这三段的动作与产出物。把它做成并列的第四段会暗示
  * 「换一个阶段就可以重新决定一次」,而回测/模拟/实盘都只是**交易环节的执行方式**
- * (见 docs/architecture/11-layering.md 与 09 的 D-12)。归因记录这类产出物
+ * (见 docs/architecture/11-layering.md#d-12)。归因记录这类产出物
  * 将来由复盘类的**窗口/插件**承载,不占阶段的位子 —— 这也是契约层的一次变更:
- * 0.1.0 预览版曾把 `review` 作为第四段发出去,现已按 D-14 收回(D-12 定的是三段)。
+ * 0.1.0 预览版曾把 `review` 作为第四段发出去,现已按
+ * `docs/architecture/11-layering.md#d-14` 收回(三段见 `#d-12`)。
  */
 export const LIFECYCLE_STAGES: readonly LifecycleStage[] = [
   {
