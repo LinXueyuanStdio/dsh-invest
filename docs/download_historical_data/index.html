@@ -156,6 +156,14 @@
   .tree b{color:var(--ink);font-weight:600}
   .bar-usage{height:10px;border-radius:6px;background:var(--code);overflow:hidden;display:flex}
   .bar-usage i{display:block;height:100%}
+  .u-part{background:var(--accent)}
+  .u-tail{background:#c79a45}
+  .u-cache{background:var(--info)}
+  .u-meta{background:var(--muted)}
+  .stat-row{display:flex;gap:24px}
+  .stat-row .k{color:var(--muted);font-size:11.5px}
+  .stat-row .v{font-size:20px;font-weight:650;letter-spacing:-.01em}
+  .stat-row .v small{font-size:11px;font-weight:400;color:var(--muted);margin-left:2px}
   table.mkt-table{width:100%;border-collapse:collapse;font-size:12.5px}
   table.mkt-table th,table.mkt-table td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
   table.mkt-table th{color:var(--muted);font-weight:600;font-size:11.5px}
@@ -391,27 +399,55 @@
 
     <div id="pane-storage" hidden>
       <div class="card" style="margin-bottom:10px">
-        <h2>湖根</h2>
-        <p class="sub mono" id="root-path">…</p>
+        <div style="display:flex;align-items:center;gap:8px">
+          <h2 style="flex:1">湖根</h2>
+          <span class="pill" id="root-mode">工作区</span>
+          <span class="pill" id="root-write">可写</span>
+        </div>
+        <p class="sub mono" id="root-path" style="margin-top:4px">…</p>
         <div class="toolbar" style="margin-top:10px">
           <button class="btn small">打开目录</button>
           <button class="btn small" id="rebuild">重建缓存索引</button>
           <button class="btn small" disabled title="v1 未实现">校验完整性</button>
         </div>
       </div>
+
       <div class="card" style="margin-bottom:10px">
-        <div style="display:flex;justify-content:space-between;align-items:baseline"><h2>按市场</h2><span class="sub">8.6 GB 合计</span></div>
+        <div class="stat-row">
+          <div><div class="k">总占用</div><div class="v">8.59 <small>GB</small></div></div>
+          <div><div class="k">磁盘剩余</div><div class="v">412 <small>GB</small></div></div>
+        </div>
+        <div class="bar-usage" style="margin-top:10px">
+          <i class="u-part" style="width:95.6%"></i><i class="u-tail" style="width:3.6%"></i>
+          <i class="u-cache" style="width:0.5%"></i><i class="u-meta" style="width:0.02%"></i>
+        </div>
+        <div class="legend" style="margin-top:8px">
+          <span><i class="u-part"></i>part 8.21 GB</span>
+          <span><i class="u-tail"></i>tail 0.31 GB</span>
+          <span><i class="u-cache"></i>cache 46 MB</span>
+          <span><i class="u-meta"></i>meta 2 MB</span>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:10px">
+        <h2>健康</h2>
+        <dl class="kv" id="storage-health" style="margin-top:8px"></dl>
+      </div>
+
+      <div class="card" style="margin-bottom:10px">
+        <h2>按市场</h2>
         <table class="mkt-table" id="disk-table"></table>
       </div>
+
       <div class="card" style="margin-bottom:10px">
-        <h2>磁盘构成</h2>
-        <div class="bar-usage" style="margin-top:10px"><i style="width:94%;background:var(--accent)"></i><i style="width:3%;background:color-mix(in oklab,var(--accent) 45%,var(--panel))"></i></div>
-        <div class="legend"><span><i style="background:var(--accent)"></i>part（行情）</span><span><i style="background:color-mix(in oklab,var(--accent) 45%,var(--panel))"></i>SQLite 缓存</span></div>
+        <h2>元数据与缓存</h2>
+        <table class="mkt-table" id="meta-table"></table>
       </div>
-      <div class="card">
-        <h2>布局</h2>
-        <pre class="tree" id="tree"></pre>
-      </div>
+
+      <details class="card">
+        <summary style="cursor:pointer;font-weight:600;font-size:15px">目录布局</summary>
+        <pre class="tree" id="tree" style="margin-top:10px"></pre>
+      </details>
     </div>
   </section>
 </div>
@@ -900,19 +936,48 @@
       bytes: m.key === 'binance/usdm' ? 8.2 : m.key === 'binance/spot' ? 0.29 : m.key === 'okx/swap' ? 0.1 : 0,
     }));
     const total = rows.reduce((n, r) => n + r.bytes, 0);
+    const totalSeries = rows.reduce((n, r) => n + r.series, 0);
+    const totalParts = rows.reduce((n, r) => n + r.parts, 0);
+
+    $('#storage-health').innerHTML = `
+      <dt>序列</dt><dd>${totalSeries.toLocaleString()}</dd>
+      <dt>part</dt><dd>${totalParts.toLocaleString()} 个（不可变）</dd>
+      <dt>待压实</dt><dd>12,840 行 / 0.31 GB</dd>
+      <dt>最近写入</dt><dd>2 分钟前</dd>
+      <dt>写锁</dt><dd>本实例（可写）</dd>
+      <dt>缺口台账</dt><dd>12 条 · 9 条已验证</dd>`;
+
     $('#disk-table').innerHTML = `
       <thead><tr><th>市场</th><th>序列</th><th>part</th><th>占用</th></tr></thead>
       <tbody>${rows.map((r) => `<tr>
-        <td>${esc(r.m.venue)} · ${esc(r.m.short)}</td>
+        <td>${esc(r.m.venue)} · ${esc(r.m.short)}<div class="sub">${esc(r.m.calendar)}</div></td>
         <td class="num">${r.series.toLocaleString()}</td>
         <td class="num">${r.parts.toLocaleString()}</td>
-        <td class="num">${r.bytes.toFixed(2)} GB</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>合计</td><td class="num">—</td><td class="num">—</td><td class="num">${total.toFixed(2)} GB</td></tr></tfoot>`;
+        <td class="num">${r.bytes === 0 ? '—' : `${r.bytes.toFixed(2)} GB`}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>合计</td><td class="num">${totalSeries.toLocaleString()}</td>
+        <td class="num">${totalParts.toLocaleString()}</td><td class="num">${total.toFixed(2)} GB</td></tr></tfoot>`;
+
+    $('#meta-table').innerHTML = `
+      <thead><tr><th>文件</th><th>内容</th><th>大小</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">subscriptions.json</td><td>revision 7 · 4 个市场</td><td class="num">1 KB</td></tr>
+        <tr><td class="mono">schemas.json</td><td>v1 · 4 个 kind</td><td class="num">1 KB</td></tr>
+        <tr><td class="mono">instruments.index.json</td><td>5,858 条 · TTL 24h</td><td class="num">0.4 MB</td></tr>
+        <tr><td class="mono">backfill.queue.json</td><td>3 项待续跑</td><td class="num">1 KB</td></tr>
+        <tr><td class="mono">calendars/binance.json</td><td>12 条缺口 · 9 已验证</td><td class="num">6 KB</td></tr>
+        <tr><td class="mono">_cache/lake.sqlite</td><td>热行 1.2M · 水位 12,301</td><td class="num">46 MB</td></tr>
+      </tbody>`;
+
     $('#tree').innerHTML = `<b>${rootPath}</b>
-├── _meta/                      # 订阅、schemas、名录、回填队列、缺口台账
-├── _cache/lake.sqlite          # 热行 / 水位 / 指标
-├── binance/usdm/BTCUSDT/trade/5m/{part, tail}
-├── binance/spot/BTCUSDT/trade/1d/{part, tail}
+├── _meta/
+│   ├── subscriptions.json
+│   ├── schemas.json
+│   ├── instruments.index.json
+│   ├── backfill.queue.json
+│   └── calendars/binance.json
+├── _cache/lake.sqlite
+├── binance/usdm/BTCUSDT/trade/5m/
+├── binance/spot/BTCUSDT/trade/1d/
 ├── okx/swap/BTC-USDT-SWAP/trade/1h/
 └── 上交所/股票/600519/trade/1d/`;
   }
