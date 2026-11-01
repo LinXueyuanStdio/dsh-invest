@@ -96,6 +96,11 @@
   .state.queued{background:var(--code);color:var(--muted)}
   .task-meta{color:var(--muted);font-size:12px;margin-top:3px;display:flex;gap:8px;flex-wrap:wrap}
   .task-top{display:flex;align-items:flex-start;gap:10px}
+  .task-title .sym{font-family:var(--mono);font-size:13px;font-weight:700}
+  .ser{display:flex;align-items:center;gap:8px;margin-top:6px}
+  .ser .bar{flex:1;margin:0;height:6px}
+  .ser-tf{width:34px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .ser-pct{width:36px;text-align:right;font-family:var(--mono);font-size:11px}
   .task-pct{font-size:18px;font-weight:650;letter-spacing:-.01em;line-height:1.1;white-space:nowrap}
   .task-pct small{font-size:11px;font-weight:400;color:var(--muted)}
   .task-foot .pct{font-size:11.5px}
@@ -107,6 +112,9 @@
   .task-foot .pct{font-size:12px;color:var(--muted);min-width:86px}
   .task-foot .actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
   .errline{margin-top:7px;background:var(--danger-soft);color:var(--danger);border-radius:8px;padding:7px 10px;font-size:12px}
+  .more{display:block;width:100%;margin:2px 0 6px;padding:8px;border:1px dashed var(--line);
+    background:transparent;border-radius:9px;color:var(--muted);font-size:12px}
+  .more:hover{border-color:var(--accent);color:var(--accent)}
   .empty{border:1px dashed var(--line);border-radius:var(--radius);padding:28px 18px;text-align:center;color:var(--muted);background:var(--panel)}
 
   .cov-list{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
@@ -334,7 +342,7 @@
     <div class="summary" id="summary">
       <div class="card"><div class="k">序列覆盖</div><div class="v" id="s-series">0<small>/ 0</small></div>
         <div class="track"><i id="s-series-bar"></i></div></div>
-      <div class="card"><div class="k">任务</div><div class="v" id="s-tasks">0</div>
+      <div class="card"><div class="k">标的</div><div class="v" id="s-tasks">0</div>
         <p class="sub" id="s-tasks-sub">—</p></div>
       <div class="card"><div class="k">磁盘占用</div><div class="v" id="s-disk">0<small>GB</small></div>
         </div>
@@ -359,6 +367,7 @@
           <button class="chip" aria-pressed="false" data-filter="done">已完成</button>
         </div>
       </div>
+      <input class="input" id="task-search" placeholder="搜索标的" aria-label="搜索标的" style="margin-bottom:10px">
       <div id="task-list"></div>
     </div>
 
@@ -504,6 +513,7 @@
       <li>断点是<b>每个序列</b>的 <code>last_ts</code>，不是整个任务的一个百分比位置。</li>
       <li>任务进度 = 已完成的序列数 / 序列总数；单序列内部再显示区间覆盖率。</li>
       <li>「已覆盖」跳过；「已确认空」不重试；「缺口」才下载。</li>
+      <li><b>任务列表按标的</b>：一行一个 symbol，进度取该标的各序列覆盖的平均值；详情里逐序列列出 kind / tf、last_ts、part / tail。同市场同标的再次下载只合并新周期，不新建卡片。</li>
       <li>暂停/恢复按市场或按任务；429 只影响该市场的本轮。</li>
     </ul>
 
@@ -603,21 +613,29 @@
   const TF_MIN = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '6h': 360, '8h': 480, '12h': 720, '1d': 1440 };
 
   const state = {
-    width: 'panel', tab: 'tasks', filter: 'all', scope: 'all', collapsed: new Set(),
+    width: 'panel', tab: 'tasks', filter: 'all', scope: 'all', collapsed: new Set(), showAll: new Set(),
     pausedAll: false, limited: '',
-    tasks: [
-      { id: 1, mkt: 'binance/usdm', kind: 'trade', tf: '5m', scope: '全市场 533', range: '2024-10 → 2026-10',
-        state: 'running', done: 198, total: 533, rate: 12, current: 'ETHUSDT', est: '≈28 分钟', error: '' },
-      { id: 2, mkt: 'binance/usdm', kind: 'trade', tf: '1h', scope: '12 个标的', range: '2024-10 → 2026-10',
-        state: 'paused', done: 3, total: 12, rate: 0, current: '—', est: '已暂停', error: '' },
-      { id: 3, mkt: 'binance/usdm', kind: 'markPrice', tf: '5m', scope: '24 个标的', range: '2025-01 → 2026-10',
-        state: 'failed', done: 0, total: 24, rate: 0, current: '—', est: '—', error: '驱动未声明 markPrice：v1 只支持 trade。' },
-      { id: 4, mkt: 'binance/spot', kind: 'trade', tf: '1d', scope: '全市场 2,841', range: '2020-01 → 2026-10',
-        state: 'queued', done: 0, total: 2841, rate: 0, current: '—', est: '预计 1.5 小时', error: '' },
-      { id: 5, mkt: 'okx/swap', kind: 'trade', tf: '1h', scope: '永续 210', range: '2024-10 → 2026-10',
-        state: 'queued', done: 0, total: 210, rate: 0, current: '—', est: '等待市场启用', error: '' },
-      { id: 6, mkt: '上交所/股票', kind: 'trade', tf: '1d', scope: 'A 股 2,274', range: '2020-01 → 2026-10',
-        state: 'queued', done: 0, total: 2274, rate: 0, current: '—', est: '等待市场启用', error: '' },
+    search: '',
+    jobs: [
+      { id: 1, mkt: 'binance/usdm', sym: 'BTCUSDT', range: '2024-10 → 最新', state: 'running', current: '5m', est: '≈2 分钟', error: '',
+        series: [{ kind: 'trade', tf: '5m', pct: 86, last: '10-31 02:05', parts: 7, tail: 214 }, { kind: 'trade', tf: '1h', pct: 100, last: '10-31 02:00', parts: 3, tail: 12 }] },
+      { id: 2, mkt: 'binance/usdm', sym: 'ETHUSDT', range: '2024-10 → 最新', state: 'running', current: '5m', est: '≈9 分钟', error: '',
+        series: [{ kind: 'trade', tf: '5m', pct: 62, last: '10-31 02:00', parts: 5, tail: 180 }, { kind: 'trade', tf: '1h', pct: 18, last: '10-30 23:00', parts: 2, tail: 20 }] },
+      { id: 3, mkt: 'binance/usdm', sym: 'SOLUSDT', range: '2024-10 → 最新', state: 'paused', current: '5m', est: '已暂停', error: '',
+        series: [{ kind: 'trade', tf: '5m', pct: 40, last: '10-30 18:00', parts: 4, tail: 60 }, { kind: 'trade', tf: '1h', pct: 0, last: '—', parts: 0, tail: 0 }] },
+      { id: 4, mkt: 'binance/usdm', sym: 'BNBUSDT', range: '2025-01 → 最新', state: 'failed', current: '—', est: '—',
+        error: '驱动未声明 markPrice：v1 只支持 trade。',
+        series: [{ kind: 'markPrice', tf: '5m', pct: 0, last: '—', parts: 0, tail: 0 }] },
+      { id: 5, mkt: 'binance/usdm', sym: 'XRPUSDT', range: '2024-10 → 最新', state: 'done', current: '—', est: '10-31 01:20 完成', error: '',
+        series: [{ kind: 'trade', tf: '5m', pct: 100, last: '10-31 01:20', parts: 6, tail: 40 }, { kind: 'trade', tf: '1h', pct: 100, last: '10-31 01:00', parts: 3, tail: 8 }] },
+      { id: 6, mkt: 'binance/usdm', sym: 'DOGEUSDT', range: '最近 90 天 → 最新', state: 'queued', current: '—', est: '预计 3 分钟', error: '',
+        series: [{ kind: 'trade', tf: '5m', pct: 0, last: '—', parts: 0, tail: 0 }, { kind: 'trade', tf: '1h', pct: 0, last: '—', parts: 0, tail: 0 }] },
+      { id: 7, mkt: 'binance/spot', sym: 'BTCUSDT', range: '2020-01 → 最新', state: 'queued', current: '—', est: '等待市场启用', error: '',
+        series: [{ kind: 'trade', tf: '1d', pct: 0, last: '—', parts: 0, tail: 0 }] },
+      { id: 8, mkt: 'okx/swap', sym: 'BTC-USDT-SWAP', range: '2024-10 → 最新', state: 'queued', current: '—', est: '等待市场启用', error: '',
+        series: [{ kind: 'trade', tf: '1h', pct: 0, last: '—', parts: 0, tail: 0 }] },
+      { id: 9, mkt: '上交所/股票', sym: '600519', range: '2020-01 → 最新', state: 'queued', current: '—', est: '等待市场启用', error: '',
+        series: [{ kind: 'trade', tf: '1d', pct: 0, last: '—', parts: 0, tail: 0 }] },
     ],
     coverage: [
       { id: 'binance/usdm:BTCUSDT:trade:5m', mkt: 'binance/usdm', sym: 'BTCUSDT', tf: '5m', kind: 'trade',
@@ -658,9 +676,9 @@
   }
 
   function renderScope() {
-    const counts = (key) => state.tasks.filter((t) => t.mkt === key).length;
+    const counts = (key) => state.jobs.filter((j) => j.mkt === key).length;
     $('#scope-bar').innerHTML = [
-      `<button class="chip" data-scope="all" aria-pressed="${state.scope === 'all'}">全部市场 <span class="count">${state.tasks.length}</span></button>`,
+      `<button class="chip" data-scope="all" aria-pressed="${state.scope === 'all'}">全部市场 <span class="count">${state.jobs.length}</span></button>`,
       ...MARKETS.map((m) => `<button class="chip" data-scope="${esc(m.key)}" aria-pressed="${state.scope === m.key}">
         ${esc(m.venue)} · ${esc(m.short)} <span class="count">${counts(m.key)}</span></button>`),
     ].join('');
@@ -668,17 +686,18 @@
 
   function renderSummary() {
     const ms = visibleMarkets();
-    const tasks = state.tasks.filter((t) => state.scope === 'all' || t.mkt === state.scope);
-    const running = tasks.filter((t) => t.state === 'running' || t.state === 'paused').length;
-    const queued = tasks.filter((t) => t.state === 'queued').length;
-    const done = tasks.filter((t) => t.state === 'done').length;
-    const failed = tasks.filter((t) => t.state === 'failed').length;
+    const jobs = state.jobs.filter((j) => state.scope === 'all' || j.mkt === state.scope);
+    const running = jobs.filter((j) => j.state === 'running').length;
+    const paused = jobs.filter((j) => j.state === 'paused').length;
+    const queued = jobs.filter((j) => j.state === 'queued').length;
+    const done = jobs.filter((j) => j.state === 'done').length;
+    const failed = jobs.filter((j) => j.state === 'failed').length;
     const totalSeries = ms.reduce((n, m) => n + m.symbols, 0);
     const coveredSeries = Math.round(totalSeries * 0.39);
     $('#s-series').innerHTML = `${fmt(coveredSeries)}<small>/ ${fmt(totalSeries)}</small>`;
     $('#s-series-bar').style.width = totalSeries === 0 ? '0' : (coveredSeries / totalSeries * 100).toFixed(1) + '%';
-    $('#s-tasks').textContent = String(tasks.length);
-    $('#s-tasks-sub').textContent = [`${running} 进行`, `${queued} 排队`, failed ? `${failed} 失败` : '', done ? `${done} 完成` : ''].filter(Boolean).join(' · ');
+    $('#s-tasks').textContent = String(jobs.length);
+    $('#s-tasks-sub').textContent = [`${running} 下载中`, paused ? `${paused} 暂停` : '', `${queued} 排队`, failed ? `${failed} 失败` : ''].filter(Boolean).join(' · ');
     $('#s-disk').innerHTML = '8.6<small>GB</small>';
     const active = ms.filter((m) => m.ok);
     const weightUsed = active.reduce((n, m) => n + m.used, 0);
@@ -692,11 +711,6 @@
     $('#global-pause').textContent = state.pausedAll ? '继续全部' : '暂停全部';
   }
 
-  const tfLabel = (value) => {
-    const list = String(value).split(' ').filter(Boolean);
-    return list.length > 3 ? `${list.length} 个周期` : value;
-  };
-
   function stateChip(s) {
     const map = { running: '下载中', paused: '已暂停', failed: '失败', done: '已完成', queued: '排队中' };
     return `<span class="state ${s}">${map[s] || s}</span>`;
@@ -704,54 +718,69 @@
 
   const STATE_ORDER = { running: 0, paused: 1, failed: 2, queued: 3, done: 4 };
 
+  const seriesPct = (job) => {
+    if (job.series.length === 0) return 0;
+    return job.series.reduce((n, s) => n + s.pct, 0) / job.series.length;
+  };
+  const seriesDone = (job) => job.series.filter((s) => s.pct >= 100).length;
+
   function renderTasks() {
+    $('#task-search').value = state.search;
     const list = $('#task-list');
-    const tasks = state.tasks.filter((t) => {
-      if (state.scope !== 'all' && t.mkt !== state.scope) return false;
-      if (state.filter === 'running') return t.state === 'running' || t.state === 'paused';
+    const q = state.search.trim().toLowerCase();
+    const jobs = state.jobs.filter((j) => {
+      if (state.scope !== 'all' && j.mkt !== state.scope) return false;
+      if (q !== '' && !j.sym.toLowerCase().includes(q)) return false;
+      if (state.filter === 'running') return j.state === 'running' || j.state === 'paused';
       if (state.filter === 'all') return true;
-      return t.state === state.filter;
+      return j.state === state.filter;
     });
-    if (tasks.length === 0) {
-      list.innerHTML = `<div class="empty"><p><b>这个作用域还没有任务</b></p>
-        <p class="sub">先下载最近 90 天，日后再向前补历史。</p>
+    if (jobs.length === 0) {
+      list.innerHTML = `<div class="empty"><p><b>没有匹配的标的</b></p>
+        <p class="sub">换个筛选，或新建下载。</p>
         <p style="margin-top:10px"><button class="btn primary" id="empty-new">新建下载</button></p></div>`;
       $('#empty-new')?.addEventListener('click', openWizard);
       return;
     }
     const groups = new Map();
-    for (const t of tasks) {
-      if (!groups.has(t.mkt)) groups.set(t.mkt, []);
-      groups.get(t.mkt).push(t);
+    for (const j of jobs) {
+      if (!groups.has(j.mkt)) groups.set(j.mkt, []);
+      groups.get(j.mkt).push(j);
     }
     list.innerHTML = [...groups.entries()].map(([mktKey, items]) => {
       const m = marketOf(mktKey);
-      items.sort((a, b) => (STATE_ORDER[a.state] - STATE_ORDER[b.state]) || (b.id - a.id));
-      const running = items.filter((t) => t.state === 'running' || t.state === 'paused').length;
+      items.sort((a, b) => (STATE_ORDER[a.state] - STATE_ORDER[b.state]) || a.sym.localeCompare(b.sym));
+      const running = items.filter((j) => j.state === 'running' || j.state === 'paused').length;
       const collapsed = state.collapsed.has(mktKey);
+      const LIMIT = 6;
+      const expanded = state.showAll.has(mktKey);
+      const shown = expanded ? items : items.slice(0, LIMIT);
+      const hidden = items.length - shown.length;
       return `
         <button class="group-head" data-group="${esc(mktKey)}" aria-expanded="${!collapsed}">
           <span class="caret">${collapsed ? '▸' : '▾'}</span>
           <span class="mkt">${esc(m.venue)} · ${esc(m.short)}</span>
           <span class="tag mkt">${esc(m.type)}</span>
-          <span class="sub">${items.length} 任务 · ${running} 进行</span>
+          <span class="sub">${items.length} 标的 · ${running} 下载中</span>
           <span class="count">${m.ok ? `${m.used} / ${m.rate}` : '未启用'}</span>
         </button>
-        ${collapsed ? '' : items.map((t) => {
-          const pct = t.total === 0 ? 0 : t.done / t.total * 100;
-          const s2 = state.pausedAll && t.state === 'running' ? 'paused' : t.state;
-          const limited = state.limited === t.mkt;
-          const eta = (s2 === 'running' && limited) ? '限速等待' : (s2 === 'running' ? `剩余 ${t.est}` : t.est);
+        ${collapsed ? '' : shown.map((j) => {
+          const pct = seriesPct(j);
+          const s2 = state.pausedAll && j.state === 'running' ? 'paused' : j.state;
+          const limited = state.limited === j.mkt;
+          const eta = (s2 === 'running' && limited) ? '限速等待' : (s2 === 'running' ? `剩余 ${j.est}` : j.est);
           const primary = s2 === 'running' ? 'pause' : s2 === 'paused' ? 'resume' : s2 === 'failed' ? 'retry' : '';
+          const tfs = job_tfs(j);
           return `
           <article class="task">
             <div class="task-top">
               <div class="grow">
-                <div class="task-title">${esc(t.kind)} <span class="tag">${esc(tfLabel(t.tf))}</span>
-                  <span class="tag">${esc(t.scope)}</span> ${stateChip(s2)}</div>
+                <div class="task-title"><span class="sym">${esc(j.sym)}</span>
+                  <span class="tag">${esc(tfs)}</span> ${stateChip(s2)}</div>
                 <div class="task-meta">
-                  <span>${esc(t.range)}</span>
-                  ${s2 === 'running' ? `<span>当前 ${esc(t.current)}</span>` : ''}
+                  <span>${esc(m.venue)} · ${esc(m.short)}</span>
+                  <span>${esc(j.range)}</span>
+                  ${s2 === 'running' ? `<span>当前 ${esc(j.current)}</span>` : ''}
                   <span>${eta}</span>
                 </div>
               </div>
@@ -759,48 +788,58 @@
             </div>
             <div class="bar ${s2 === 'paused' ? 'paused' : ''}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct.toFixed(1)}%"></i></div>
             <div class="task-foot">
-              <span class="pct">${t.done.toLocaleString()} / ${t.total.toLocaleString()} 序列${s2 === 'running' && t.rate > 0 ? ` · ${t.rate} 序列/分` : ''}</span>
+              <span class="pct">${seriesDone(j)} / ${j.series.length} 序列完成</span>
               <div class="actions">
-                ${primary === 'pause' ? `<button class="btn small" data-act="pause" data-id="${t.id}">暂停</button>` : ''}
-                ${primary === 'resume' ? `<button class="btn small" data-act="resume" data-id="${t.id}">继续</button>` : ''}
-                ${primary === 'retry' ? `<button class="btn small" data-act="retry" data-id="${t.id}">重试</button>` : ''}
-                <button class="btn small" data-act="detail" data-id="${t.id}">详情</button>
+                ${primary === 'pause' ? `<button class="btn small" data-act="pause" data-id="${j.id}">暂停</button>` : ''}
+                ${primary === 'resume' ? `<button class="btn small" data-act="resume" data-id="${j.id}">继续</button>` : ''}
+                ${primary === 'retry' ? `<button class="btn small" data-act="retry" data-id="${j.id}">重试</button>` : ''}
+                <button class="btn small" data-act="detail" data-id="${j.id}">详情</button>
               </div>
             </div>
-            ${t.error ? `<div class="errline">${esc(t.error)}</div>` : ''}
+            ${j.error ? `<div class="errline">${esc(j.error)}</div>` : ''}
           </article>`;
-        }).join('')}`;
+        }).join('')}
+        ${collapsed || hidden <= 0 ? '' : `<button class="more" data-more="${esc(mktKey)}">还有 ${hidden} 个标的</button>`}`;
     }).join('');
   }
 
+  const job_tfs = (job) => [...new Set(job.series.map((s) => s.tf))].join(' · ');
+
   function renderTaskDrawer(id) {
-    const t = state.tasks.find((x) => x.id === Number(id));
-    if (!t) return;
-    const m = marketOf(t.mkt);
-    const pct = t.total === 0 ? 0 : t.done / t.total * 100;
-    const s2 = state.pausedAll && t.state === 'running' ? 'paused' : t.state;
+    const j = state.jobs.find((x) => x.id === Number(id));
+    if (!j) return;
+    const m = marketOf(j.mkt);
+    const pct = seriesPct(j);
+    const s2 = state.pausedAll && j.state === 'running' ? 'paused' : j.state;
     const primary = s2 === 'running' ? 'pause' : s2 === 'paused' ? 'resume' : s2 === 'failed' ? 'retry' : '';
-    $('#d-title').textContent = t.kind;
-    $('#d-sub').textContent = `${m.venue} · ${m.short} · ${tfLabel(t.tf)}`;
+    $('#d-title').textContent = j.sym;
+    $('#d-sub').textContent = `${m.venue} · ${m.short} · ${job_tfs(j)}`;
     $('#d-body').innerHTML = `
       <dl class="kv">
         <dt>状态</dt><dd>${stateChip(s2)}</dd>
-        <dt>进度</dt><dd>${t.done.toLocaleString()} / ${t.total.toLocaleString()} 序列（${pct.toFixed(1)}%）</dd>
-        <dt>区间</dt><dd>${esc(t.range)}</dd>
-        <dt>标的</dt><dd>${esc(t.scope)}</dd>
-        <dt>当前</dt><dd>${s2 === 'running' ? esc(t.current) : '—'}</dd>
-        <dt>预计</dt><dd>${esc(t.est)}</dd>
-        ${t.error ? `<dt>错误</dt><dd>${esc(t.error)}</dd>` : ''}
+        <dt>覆盖</dt><dd>${pct.toFixed(1)}% · ${seriesDone(j)} / ${j.series.length} 序列完成</dd>
+        <dt>区间</dt><dd>${esc(j.range)}</dd>
+        <dt>当前</dt><dd>${s2 === 'running' ? esc(j.current) : '—'}</dd>
+        <dt>预计</dt><dd>${esc(j.est)}</dd>
+        ${j.error ? `<dt>错误</dt><dd>${esc(j.error)}</dd>` : ''}
       </dl>
+      <h2 style="font-family:inherit;font-size:13px;margin:18px 0 8px">序列</h2>
+      ${j.series.map((s) => `
+        <div class="ser">
+          <span class="ser-tf">${esc(s.tf)}</span>
+          <div class="bar"><i style="width:${s.pct}%"></i></div>
+          <span class="ser-pct">${s.pct}%</span>
+        </div>
+        <div class="sub" style="margin:-2px 0 8px 44px">${esc(s.kind)} · 最新 ${esc(s.last)} · ${s.parts} part · tail ${s.tail}</div>`).join('')}
       <div class="toolbar" style="margin-top:16px">
         ${primary === 'pause' ? `<button class="btn primary small" data-task-act="pause">暂停</button>` : ''}
         ${primary === 'resume' ? `<button class="btn primary small" data-task-act="resume">继续</button>` : ''}
         ${primary === 'retry' ? `<button class="btn primary small" data-task-act="retry">重试</button>` : ''}
-        <button class="btn small danger" style="margin-left:auto" data-task-act="remove">移除任务</button>
+        <button class="btn small danger" style="margin-left:auto" data-task-act="remove">移除</button>
       </div>`;
     $('#drawer').classList.add('open');
     $('#drawer').setAttribute('aria-hidden', 'false');
-    $('#drawer').dataset.taskId = String(t.id);
+    $('#drawer').dataset.taskId = String(j.id);
   }
 
   function renderCoverage() {
@@ -1068,20 +1107,38 @@
   function closeWizard() { closePicker(); closeDatePicker(); $('#wizard').hidden = true; }
 
   function addTasks() {
-    const rows = estimate();
     const m = currentMarket();
     if (m === undefined) return;
-    const r = rows[0];
     const picked = wiz.picked[m.key] ?? new Set();
-    state.tasks.unshift({
-      id: Date.now() + Math.random(), mkt: m.key, kind: m.driverKinds[0] || 'trade',
-      tf: [...wiz.tfs].join(' '),
-      scope: wiz.symbolMode === 'all' ? `全市场 ${m.symbols}` : wiz.symbolMode === 'top' ? '成交额前 50' : `自选 ${picked.size}`,
-      range: wiz.range === 'custom' ? `${wiz.customDate} → 最新` : `${(RANGES.find((x) => x.id === wiz.range) || RANGES[0]).label} → 最新`,
-      state: m.ok ? 'running' : 'queued', done: 0, total: r.series,
-      rate: 12, current: 'BTCUSDT', est: `≈${Math.max(1, Math.round(r.requests * 5 / (m.ok ? m.rate : 2400)))} 分钟`,
-      error: m.ok ? '' : '该市场尚未启用，任务已排队。',
-    });
+    const all = catalogOf(m).map((x) => x.sym);
+    const symbols = wiz.symbolMode === 'all' ? all
+      : wiz.symbolMode === 'top' ? all.slice(0, 10)
+        : [...picked];
+    const tfs = [...wiz.tfs];
+    const range = wiz.range === 'custom'
+      ? `${wiz.customDate} → 最新`
+      : `${(RANGES.find((x) => x.id === wiz.range) || RANGES[0]).label} → 最新`;
+    for (const sym of symbols) {
+      const existing = state.jobs.find((j) => j.mkt === m.key && j.sym === sym);
+      if (existing !== undefined) {
+        for (const tf of tfs) {
+          if (!existing.series.some((x) => x.tf === tf)) {
+            existing.series.push({ kind: m.driverKinds[0] || 'trade', tf, pct: 0, last: '—', parts: 0, tail: 0 });
+          }
+        }
+        existing.range = range;
+        if (m.ok && existing.state !== 'failed') { existing.state = 'running'; existing.error = ''; }
+        continue;
+      }
+      state.jobs.unshift({
+        id: Date.now() + Math.random(), mkt: m.key, sym, range,
+        state: m.ok ? 'running' : 'queued', current: tfs[0] ?? '5m',
+        est: m.ok ? '≈2 分钟' : '等待市场启用',
+        error: m.ok ? '' : '该市场尚未启用，任务已排队。',
+        series: tfs.map((tf) => ({ kind: m.driverKinds[0] || 'trade', tf, pct: 0, last: '—', parts: 0, tail: 0 })),
+      });
+    }
+    state.search = '';
     closeWizard(); setTab('tasks'); renderScope(); renderSummary(); renderTasks();
   }
 
@@ -1126,6 +1183,7 @@
     state.filter = el.dataset.filter; renderTasks();
   }));
 
+  $('#task-search').addEventListener('input', (e) => { state.search = e.target.value; renderTasks(); });
   $('#new-task').addEventListener('click', openWizard);
   $('#wizard-close').addEventListener('click', closeWizard);
   $('#wizard-start').addEventListener('click', addTasks);
@@ -1225,6 +1283,8 @@
   $('#picker').addEventListener('click', (e) => { if (e.target === $('#picker')) { closePicker(); renderWizard(); } });
 
   $('#task-list').addEventListener('click', (e) => {
+    const more = e.target.closest('[data-more]');
+    if (more) { state.showAll.add(more.dataset.more); renderTasks(); return; }
     const group = e.target.closest('[data-group]');
     if (group) {
       const key = group.dataset.group;
@@ -1233,26 +1293,26 @@
     }
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
-    const task = state.tasks.find((t) => t.id === Number(btn.dataset.id));
-    if (!task) return;
-    if (btn.dataset.act === 'pause') task.state = 'paused';
-    if (btn.dataset.act === 'resume') task.state = 'running';
-    if (btn.dataset.act === 'retry') { task.state = 'running'; task.error = ''; }
-    if (btn.dataset.act === 'detail') renderTaskDrawer(task.id);
+    const job = state.jobs.find((j) => j.id === Number(btn.dataset.id));
+    if (!job) return;
+    if (btn.dataset.act === 'pause') job.state = 'paused';
+    if (btn.dataset.act === 'resume') job.state = 'running';
+    if (btn.dataset.act === 'retry') { job.state = 'running'; job.error = ''; }
+    if (btn.dataset.act === 'detail') renderTaskDrawer(job.id);
     renderTasks(); renderSummary();
   });
 
   $('#drawer').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-task-act]');
     if (!btn) return;
-    const task = state.tasks.find((t) => t.id === Number($('#drawer').dataset.taskId));
-    if (!task) return;
-    if (btn.dataset.taskAct === 'pause') task.state = 'paused';
-    if (btn.dataset.taskAct === 'resume') task.state = 'running';
-    if (btn.dataset.taskAct === 'retry') { task.state = 'running'; task.error = ''; }
-    if (btn.dataset.taskAct === 'remove') { state.tasks = state.tasks.filter((t) => t.id !== task.id); closeDrawer(); }
+    const job = state.jobs.find((j) => j.id === Number($('#drawer').dataset.taskId));
+    if (!job) return;
+    if (btn.dataset.taskAct === 'pause') job.state = 'paused';
+    if (btn.dataset.taskAct === 'resume') job.state = 'running';
+    if (btn.dataset.taskAct === 'retry') { job.state = 'running'; job.error = ''; }
+    if (btn.dataset.taskAct === 'remove') { state.jobs = state.jobs.filter((j) => j.id !== job.id); closeDrawer(); }
     renderTasks(); renderSummary();
-    if (btn.dataset.taskAct !== 'remove') renderTaskDrawer(task.id);
+    if (btn.dataset.taskAct !== 'remove') renderTaskDrawer(job.id);
   });
 
   $('#cov-wrap').addEventListener('click', (e) => {
@@ -1288,11 +1348,13 @@
   setInterval(() => {
     if (state.pausedAll) { renderSummary(); return; }
     let changed = false;
-    for (const t of state.tasks) {
-      if (t.state !== 'running') continue;
-      t.done = Math.min(t.total, t.done + Math.ceil(Math.random() * 3));
-      t.current = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'][Math.floor(Math.random() * 4)];
-      if (t.done >= t.total) t.state = 'done';
+    for (const j of state.jobs) {
+      if (j.state !== 'running') continue;
+      const s = j.series.find((x) => x.pct < 100);
+      if (s === undefined) { j.state = 'done'; continue; }
+      s.pct = Math.min(100, s.pct + Math.round((0.5 + Math.random() * 2) * 10) / 10);
+      j.current = s.tf;
+      if (j.series.every((x) => x.pct >= 100)) j.state = 'done';
       changed = true;
     }
     if (changed) { renderSummary(); renderTasks(); if (state.tab === 'queue') renderQueue(); }
