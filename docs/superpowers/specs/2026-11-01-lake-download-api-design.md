@@ -1,6 +1,6 @@
 # 行情湖离线数据管理 · 架构设计 v4
 
-- 状态：草案 v4（按严格架构评审重做）
+- 状态：草案 v4.1（按严格架构评审重做；不引入任何 part 旁文件）
 - 日期：2026-11-02
 - 关联：`2026-10-26-market-data-lake-design.md`、`docs/download_historical_data/index.html`
 
@@ -97,24 +97,25 @@ interface Intent {
 
 ## 4 · 覆盖事实
 
-### 4.1 part 级 sidecar（不是 series manifest）
+### 4.1 part 就是 parquet，没有旁文件
 
 ```
 <series>/part-<first>_<last>.parquet
-<series>/part-<first>_<last>.meta.json   # { version, segments: [[from,to],…], rows, bytes }
+<series>/tail.jsonl
 ```
 
-- sidecar 属于 part，随 part 一起 rename；**一个 part 内可以有多段**（洞是合法的）。
-- 写完 part tmp + sidecar tmp → fsync → rename part → rename sidecar。
-  崩溃在两次 rename 之间：part 存在、sidecar 缺失 → 覆盖**未知**，按需读 parquet 的 `eventTime` 补 sidecar。
-- 合并可以跨洞；sidecar 只是把真实段合并。
+- **不允许** `part-*.meta.json`、series manifest、coverage 旁文件；湖里每一份文件都必须是数据本身。
+- part 内的真实覆盖段（一个 part 可以有多段）不写进湖，只进 SQLite 派生索引。
+- 写 part：tmp → fsync → rename；随后在同一进程里把 segments/rows/bytes 写进 `series_part`。
+  崩溃在 rename 与索引之间：part 存在但索引没有 → `unknown`，按需读 parquet 的 `eventTime` 补索引。
+- 合并可以跨洞；合并后的 segments 由输入 part 的索引取并集（输入未索引则先补扫）。
 - 文件名里的区间只给人看，**不参与判定**。
 
 ### 4.2 派生索引
 
 SQLite（可重建）：
 
-- `series_part(series_id, file, segments_json, rows, bytes, indexed_at)`
+- `series_part(series_id, file, segments_json, rows, bytes, indexed_at)`——**唯一**的 part 覆盖索引；没有它就没有旁文件。
 - `series_tail(series_id, segments_json, rows, bytes, mtime)`
 - `series_state` 保留（首尾/part 数/字节，用于列表）。
 
@@ -133,7 +134,7 @@ resolveCoverage(seriesKey, range, facts): Segment[]
 优先级（唯一实现，API 与调度器共用）：
 
 1. `unknown`：该区间有未索引的 part（不知道，不等于连续）。
-2. `covered`：sidecar/tail 的段（有数据优先于任何“应当为空”的断言）。
+2. `covered`：`series_part` / `series_tail` 的段（有数据优先于任何“应当为空”的断言）。
 3. `verified-empty`：`missing_data_checks.csv` 中 `verified=true` 且覆盖该区间。
 4. `closed`：`calendar` 的 sessions/holidays 判定休市。
 5. `missing`。
@@ -176,7 +177,7 @@ Projections（纯函数）◄─ IntentStore + CoverageResolver + Suppression
 
 - **IntentStore**：只追加/删除 Intent，CAS。
 - **Suppression** / **Completion** / **AttemptLog**：各自小而独立的写入口。
-- **CoverageResolver**：唯一覆盖规则；读 sidecar 索引 + tail + CSV + calendar。
+- **CoverageResolver**：唯一覆盖规则；读 `series_part` / `series_tail` + CSV + calendar。
 - **WorkPlanner**：每 tick 从 Intent × 覆盖 × Attempt 派生，不落盘。
 - **Scheduler**：weight 桶、公平、执行；无持久状态。
 - **Projections**：纯函数，供 API 与测试。
@@ -306,7 +307,7 @@ projectTasks(intents, seriesBySymbol, suppressions): TaskView[]
 2. 每个 Intent 目标：range→`to`；latest→Completion.resolvedTo ?? `lastClosedBar`；follow→`lastClosedBar`。
 3. `resolveCoverage` → `missing` 段；减去「当前 retry 后已 empty×3 / fatal」的窗口；切 ≤90 天。
 4. weight 桶按市场执行；同市场 newest first；Intent 间轮转。
-5. 成功 → `recordBars`（tail + SQLite + tail segment）；压实写 part+sidecar+index。
+5. 成功 → `recordBars`（tail + SQLite + tail segment）；压实写 part，并把 segments 写进 `series_part`。
 6. 每 tick 末：latest 若 `missing=0` → 写 Completion；state 只是投影，不写。
 7. RateMeter 更新；429 整市场退避；ENOSPC 整市场暂停 60s。
 
@@ -314,8 +315,8 @@ projectTasks(intents, seriesBySymbol, suppressions): TaskView[]
 
 - 单写者；只读实例所有写 `409 lake-read-only`；读响应带 `readOnly/writerPid`。
 - Intents/Suppression/Completion：各自 CAS + 进程内互斥链；Attempt 追加。
-- part+sidecar 崩溃窗口：part 无 sidecar → `unknown`，按需补；不丢数据。
-- 索引与 sidecar 冲突：sidecar 优先，重建索引。
+- part 写完但未入索引：覆盖 `unknown`，按需读 parquet 补索引；不丢数据，也不伪造连续。
+- 索引丢失/损坏：`unknown`，按需重扫 parquet 重建；`rebuild-cache` 后由后台索引器推进。
 - 取消/重试：无队列残留；work 下一 tick 自然消失/重建。
 - 覆盖回退（删 verification、补对账洞）：state 自动回 `running`，不靠写回。
 
@@ -323,7 +324,7 @@ projectTasks(intents, seriesBySymbol, suppressions): TaskView[]
 
 1. `subscriptions.json` → `Intent{target:{kind:'follow'}, selector:{kind:'all'|'list',frozen:false}}`。
 2. `backfill.queue.json` → 丢弃（日志提示），用户按需重建 Intent。
-3. 不做启动全湖扫描：`series_part` 为空时覆盖为 `unknown`，首次查询/派生时按需补索引；
+3. 不做启动全湖扫描：`series_part` 为空时覆盖为 `unknown`，首次查询/派生时按需读 parquet 补索引；
    `POST /lake/reindex` 可后台分片推进（可中断，记录 `indexed_at`）。
 4. `series_state` 保留；新增 `series_part` / `series_tail`。
 
@@ -331,7 +332,7 @@ projectTasks(intents, seriesBySymbol, suppressions): TaskView[]
 
 | 阶段 | 内容 |
 |---|---|
-| P0 | part sidecar + `series_part`/`series_tail` + `resolveCoverage` + 按需索引 |
+| P0 | `series_part`/`series_tail` 索引 + `resolveCoverage` + 按需扫 parquet |
 | P1 | IntentStore / Suppression / Completion / AttemptLog + 三个入口 + WorkPlanner + Scheduler |
 | P2 | Market 归一化 + `/intents` `/series` `/markets` + `projectIntent`/`projectTasks` |
 | P3 | CSV 缺失核对 + calendar sessions + `closed/verified-empty` 接入 |
@@ -342,7 +343,7 @@ projectTasks(intents, seriesBySymbol, suppressions): TaskView[]
 
 - **Intent 不可变**：暂停、完成、重试都是独立事实；调度器不写意图。
 - **没有持久队列**：work 每 tick 派生；只有「试过什么」被持久化。
-- **没有 series manifest**：part 级 sidecar + 可重建索引；未知即补扫。
+- **没有旁文件**：覆盖索引只在 SQLite；丢了就按需扫 parquet，未知即补扫。
 - **没有服务端任务状态**：`/intents` 与 `/series` 是事实读；卡片是客户端纯投影。
 - **没有 `/tasks` 资源**：和策略 tab 一样，投影有名字、有测试、有 tie-break。
 - **Market 在注册边界补齐**：调用点无 `Partial`。
