@@ -157,19 +157,6 @@
   .u-tail{background:#c79a45}
   .u-cache{background:var(--info)}
   .u-meta{background:var(--muted)}
-  .fs-root{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--line)}
-  .fs-root .mono{font-size:12px;font-weight:600;overflow-wrap:anywhere}
-  .fs-root .sub{margin-left:auto;white-space:nowrap}
-  .fs-row{display:grid;grid-template-columns:12px 1fr auto;gap:1px 8px;padding:7px 0;
-    border-bottom:1px solid var(--line);background:none;border-top:0;border-left:0;border-right:0;
-    text-align:left;width:100%;font:inherit;color:inherit}
-  .fs-row:last-child{border-bottom:0}
-  .fs-row.dir{cursor:pointer}
-  .fs-row.dir:hover{background:var(--accent-soft)}
-  .fs-row .caret{color:var(--muted);font-size:10px;line-height:1.7}
-  .fs-row .name{font-family:var(--mono);font-size:11.5px;overflow-wrap:anywhere}
-  .fs-row .size{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
-  .fs-row .desc{grid-column:2 / span 2;color:var(--muted);font-size:11px}
   .stat-row{display:flex;gap:24px}
   .stat-row .k{color:var(--muted);font-size:11.5px}
   .stat-row .v{font-size:20px;font-weight:650;letter-spacing:-.01em}
@@ -438,13 +425,6 @@
         <dl class="kv" id="storage-health" style="margin-top:8px"></dl>
       </div>
 
-      <div class="card">
-        <div class="fs-root">
-          <b style="font-size:14px">文件与缓存</b>
-          <span class="sub">8.59 GB · 剩余 412 GB</span>
-        </div>
-        <div class="fs" id="fs-list"></div>
-      </div>
     </div>
   </section>
 
@@ -647,7 +627,7 @@
   const TF_MIN = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '6h': 360, '8h': 480, '12h': 720, '1d': 1440 };
 
   const state = {
-    width: 'panel', tab: 'tasks', filter: 'all', scope: 'all', collapsed: new Set(), showAll: new Set(), fsOpen: new Set(['meta', 'binance/usdm']),
+    width: 'panel', tab: 'tasks', filter: 'all', scope: 'all', collapsed: new Set(), showAll: new Set(),
     pausedAll: false, limited: '',
     search: '',
     jobs: [
@@ -929,15 +909,8 @@
 
   function renderStorage() {
     $('#root-path').textContent = rootPath;
-    const open = state.fsOpen;
-    const markets = visibleMarkets().map((m) => ({
-      key: m.key, label: `${m.venue} · ${m.short}`,
-      series: Math.round(m.symbols * 2.1), parts: Math.round(m.symbols * 2.4),
-      bytes: m.key === 'binance/usdm' ? 8.2 : m.key === 'binance/spot' ? 0.29 : m.key === 'okx/swap' ? 0.1 : 0,
-    }));
-    const rows = [];
-    const totalSeries = markets.reduce((n, m) => n + m.series, 0);
-    const totalParts = markets.reduce((n, m) => n + m.parts, 0);
+    const totalSeries = MARKETS.reduce((n, m) => n + Math.round(m.symbols * 2.1), 0);
+    const totalParts = MARKETS.reduce((n, m) => n + Math.round(m.symbols * 2.4), 0);
     $('#storage-health').innerHTML = `
       <dt>序列</dt><dd>${totalSeries.toLocaleString()}</dd>
       <dt>part</dt><dd>${totalParts.toLocaleString()} 个（不可变）</dd>
@@ -945,43 +918,6 @@
       <dt>最近写入</dt><dd>2 分钟前</dd>
       <dt>写锁</dt><dd>本实例（可写）</dd>
       <dt>缺口台账</dt><dd>12 条 · 9 条已验证</dd>`;
-
-    const dir = (key, depth, name, desc, size) => rows.push(
-      `<button class="fs-row dir" data-fs="${esc(key)}" aria-expanded="${open.has(key)}" style="padding-left:${depth * 14}px">
-        <span class="caret">${open.has(key) ? '▾' : '▸'}</span>
-        <span class="name">${esc(name)}</span><span class="size">${esc(size)}</span>
-        <span class="desc">${esc(desc)}</span></button>`);
-    const file = (depth, name, desc, size) => rows.push(
-      `<div class="fs-row" style="padding-left:${depth * 14}px">
-        <span class="caret"></span><span class="name">${esc(name)}</span>
-        <span class="size">${esc(size)}</span><span class="desc">${esc(desc)}</span></div>`);
-
-    dir('meta', 0, '_meta/', '4 个文件', '0.4 MB');
-    if (open.has('meta')) {
-      file(1, 'subscriptions.json', '4 个市场 · revision 7', '1 KB');
-      file(1, 'schemas.json', 'v1 · 4 个 kind', '1 KB');
-      file(1, 'instruments.index.json', '5,858 条 · TTL 24h', '0.4 MB');
-      file(1, 'backfill.queue.json', '3 项待续跑', '1 KB');
-    }
-    file(0, '_cache/lake.sqlite', '热行 1.2M · 水位 12,301', '46 MB');
-
-    for (const m of markets) {
-      dir(m.key, 0, `${esc(m.key)}/`, `${m.series.toLocaleString()} 序列 · ${m.parts.toLocaleString()} part`,
-        m.bytes === 0 ? '—' : `${m.bytes.toFixed(2)} GB`);
-      if (!open.has(m.key)) continue;
-      if (m.key === 'binance/usdm') {
-        file(1, 'calendar.csv', '7×24 · 366 行', '8 KB');
-        file(1, 'missing_data_checks.csv', '12 条 · 9 已验证', '6 KB');
-        file(1, 'BTCUSDT/trade/5m/', '7 part · tail 214 行', '—');
-      } else if (m.key === 'binance/spot') {
-        file(1, 'calendar.csv', '7×24 · 366 行', '8 KB');
-        file(1, 'BTCUSDT/trade/1d/', '1 part · tail 1 行', '—');
-      } else {
-        file(1, 'calendar.csv', '交易日历', '—');
-        file(1, 'missing_data_checks.csv', '缺口台账', '—');
-      }
-    }
-    $('#fs-list').innerHTML = rows.join('');
   }
 
   function renderDrawer(id) {
@@ -1400,14 +1336,6 @@
     else if (!$('#picker').hidden) { closePicker(); renderWizard(); }
     else if (!$('#wizard').hidden) closeWizard();
     else closeDrawer();
-  });
-
-  $('#fs-list').addEventListener('click', (e) => {
-    const row = e.target.closest('[data-fs]');
-    if (!row) return;
-    const key = row.dataset.fs;
-    if (state.fsOpen.has(key)) state.fsOpen.delete(key); else state.fsOpen.add(key);
-    renderStorage();
   });
 
   $('#simulate-429').addEventListener('click', () => {
