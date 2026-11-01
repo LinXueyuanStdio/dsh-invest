@@ -180,6 +180,36 @@
   .cell.no{opacity:.45;cursor:not-allowed;text-decoration:line-through}
   .review{background:var(--code);border-radius:10px;padding:10px 12px;font-size:12.5px}
   .review div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+  .picker-backdrop{position:fixed;inset:0;background:rgba(15,18,14,.5);display:flex;align-items:center;
+    justify-content:center;z-index:60;padding:14px;backdrop-filter:blur(2px)}
+  .picker-backdrop[hidden]{display:none}
+  .picker{width:min(720px,100%);max-height:min(660px,92vh);display:flex;flex-direction:column;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    box-shadow:0 30px 90px rgba(0,0,0,.35)}
+  .picker-head{display:flex;align-items:center;gap:10px;flex:none;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .picker-head .search-icon{color:var(--muted);font-size:18px}
+  .picker-head input{flex:1;min-width:0;border:0;background:transparent;color:inherit;font:inherit;font-size:15px;outline:none}
+  .picker-count{flex:none;color:var(--muted);font-size:12px}
+  .picker-tabs{display:flex;gap:4px;flex:none;padding:7px 12px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+  .picker-tabs::-webkit-scrollbar{display:none}
+  .picker-tab{border:0;background:transparent;color:var(--muted);font-size:12px;padding:5px 10px;border-radius:6px;white-space:nowrap}
+  .picker-tab[aria-selected="true"]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .picker-body{display:flex;flex:1;min-height:0}
+  .picker-list{flex:1;min-width:0;overflow:auto}
+  .picker-row{display:flex;align-items:center;gap:10px;padding:9px 14px;cursor:pointer;border-bottom:1px solid var(--line)}
+  .picker-row:hover{background:var(--accent-soft)}
+  .picker-row .box{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--line);flex:none;
+    display:grid;place-items:center;font-size:10px;color:var(--accent-ink)}
+  .picker-row.on .box{background:var(--accent);border-color:var(--accent)}
+  .picker-row .sym{font-family:var(--mono);font-size:12.5px;font-weight:640}
+  .picker-row .nm{color:var(--muted);font-size:11.5px}
+  .picker-row .px{margin-left:auto;text-align:right;font-family:var(--mono);font-size:12px}
+  .picker-row .pct{display:block;font-size:11px}
+  .up{color:var(--accent)} .down{color:var(--danger)}
+  .picker-side{width:190px;flex:none;padding:12px;overflow:auto;border-left:1px solid var(--line)}
+  .picker-side .chip{margin:0 4px 4px 0}
+  .picker-foot{display:flex;align-items:center;gap:8px;flex:none;padding:10px 14px;border-top:1px solid var(--line)}
+  @media (max-width:640px){ .picker-side{display:none} }
   .sheet-foot{position:sticky;bottom:-22px;margin:16px -16px -22px;padding:11px 16px;background:var(--panel);
     border-top:1px solid var(--line);display:flex;gap:10px;align-items:center}
   .foot-sum{flex:1;min-width:0;font-size:12px;color:var(--muted);line-height:1.5}
@@ -370,6 +400,31 @@
   </div>
 </div>
 
+<div class="picker-backdrop" id="picker" hidden>
+  <div class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <header class="picker-head">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input id="picker-search" placeholder="搜索标的" aria-label="搜索标的">
+      <span class="picker-count" id="picker-count"></span>
+      <button class="btn iconbtn" id="picker-close" aria-label="关闭">✕</button>
+    </header>
+    <div class="picker-tabs" id="picker-tabs" role="tablist"></div>
+    <div class="picker-body">
+      <div class="picker-list" id="picker-list"></div>
+      <aside class="picker-side">
+        <h2 id="picker-title" style="font-size:13px">已选</h2>
+        <p class="sub" id="picker-selected-count">0 个</p>
+        <div id="picker-selected" style="margin-top:8px"></div>
+      </aside>
+    </div>
+    <footer class="picker-foot">
+      <button class="btn small" id="picker-reset">重置</button>
+      <button class="btn small" id="picker-cancel">取消</button>
+      <button class="btn primary small" id="picker-apply" style="margin-left:auto">确定</button>
+    </footer>
+  </div>
+</div>
+
 <div class="drawer" id="drawer" aria-hidden="true">
   <button class="btn iconbtn close-x" id="drawer-close" aria-label="关闭">✕</button>
   <h2 id="d-title">—</h2>
@@ -398,10 +453,10 @@
     <h3>新建下载：一页填完，不要向导</h3>
     <p>下载不是装软件，没有必要把用户关进四步流程。所有决定同屏可见：</p>
     <ul>
-      <li><b>市场</b>：多选 venue × marketType，行内显示标的数、日历；标的范围统一放在「开始时间」下面。</li>
+      <li><b>市场</b>：单选 venue × marketType，行内显示标的数、日历；标的范围统一放在「开始时间」下面。</li>
       <li><b>数据族不可选</b>：下载什么由驱动决定（v1 只有成交价）；市场提供的标记价/资金费等，接通后自动出现。</li>
       <li><b>周期可多选</b>：带全选/清空。</li>
-      <li><b>标的多选</b>：全部 / 成交额前 50 / 自选；自选按市场分组，可逐个勾选。</li>
+      <li><b>标的</b>：全部 / 成交额前 50 / 自选；点「自选」弹出多选弹窗（搜索 + 分类 + 列表 + 底部确定），版式参考创建自选股弹窗。</li>
       <li><b>只选起点</b>：终点始终补到最新，没有「仅补缺口」这类开关——补缺口就是默认行为。</li>
       <li><b>底栏实时汇总</b>：市场数 · 序列 · 行数 · 体积 · 预计耗时，随每次勾选即时变化；「按市场预估」按需展开。</li>
     </ul>
@@ -468,6 +523,44 @@
     { id: 'all', label: '上市至今', days: 2200 },
     { id: 'custom', label: '自定义', days: 120 },
   ];
+  const ASSETS = [
+    { base: 'BTC', name: 'Bitcoin', price: 68420, pct: 1.2, cat: 'major' },
+    { base: 'ETH', name: 'Ethereum', price: 3280, pct: 0.8, cat: 'major' },
+    { base: 'SOL', name: 'Solana', price: 168, pct: -1.4, cat: 'major' },
+    { base: 'BNB', name: 'BNB', price: 592, pct: 0.3, cat: 'major' },
+    { base: 'XRP', name: 'XRP', price: 0.52, pct: 2.1, cat: 'major' },
+    { base: 'DOGE', name: 'Dogecoin', price: 0.12, pct: -0.6, cat: 'meme' },
+    { base: 'ADA', name: 'Cardano', price: 0.38, pct: 0.9, cat: 'major' },
+    { base: 'AVAX', name: 'Avalanche', price: 28.4, pct: -1.1, cat: 'major' },
+    { base: 'LINK', name: 'Chainlink', price: 14.2, pct: 0.4, cat: 'defi' },
+    { base: 'DOT', name: 'Polkadot', price: 4.3, pct: -0.2, cat: 'defi' },
+    { base: 'LTC', name: 'Litecoin', price: 72, pct: 0.7, cat: 'major' },
+    { base: 'TON', name: 'Toncoin', price: 5.1, pct: 1.5, cat: 'major' },
+    { base: 'SUI', name: 'Sui', price: 1.8, pct: 3.2, cat: 'defi' },
+    { base: 'APT', name: 'Aptos', price: 8.6, pct: -0.8, cat: 'defi' },
+    { base: 'UNI', name: 'Uniswap', price: 7.4, pct: 1.1, cat: 'defi' },
+    { base: 'PEPE', name: 'Pepe', price: 0.000008, pct: 4.6, cat: 'meme' },
+    { base: 'SHIB', name: 'Shiba Inu', price: 0.000017, pct: -2.3, cat: 'meme' },
+  ];
+  const STOCKS = [
+    { t: '600519', name: '贵州茅台', price: 1682, pct: 0.6, cat: '沪市' },
+    { t: '000001', name: '平安银行', price: 11.24, pct: -0.4, cat: '深市' },
+    { t: '300750', name: '宁德时代', price: 185.3, pct: 1.8, cat: '深市' },
+    { t: '601318', name: '中国平安', price: 46.2, pct: 0.2, cat: '沪市' },
+    { t: '600036', name: '招商银行', price: 35.1, pct: -0.3, cat: '沪市' },
+    { t: '000858', name: '五粮液', price: 140.5, pct: 0.9, cat: '深市' },
+    { t: '601899', name: '紫金矿业', price: 17.2, pct: 2.4, cat: '沪市' },
+    { t: '002594', name: '比亚迪', price: 240.8, pct: -1.2, cat: '深市' },
+  ];
+
+  const catalogOf = (m) => {
+    if (m.type === '股票') return STOCKS.map((x) => ({ sym: x.t, name: x.name, price: x.price, pct: x.pct, cat: x.cat }));
+    return ASSETS.map((a) => ({
+      sym: m.venue === 'okx' ? `${a.base}-USDT-SWAP` : `${a.base}USDT`,
+      name: a.name, price: a.price, pct: a.pct, cat: a.cat,
+    }));
+  };
+
   const TF_MIN = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '6h': 360, '8h': 480, '12h': 720, '1d': 1440 };
 
   const state = {
@@ -502,7 +595,7 @@
         segs: [{ w: 60, k: 'covered' }, { w: 8, k: 'empty' }, { w: 32, k: 'missing' }] },
     ],
     wiz: {
-      step: 0, markets: new Set(['binance/usdm']),
+      market: 'binance/usdm',
       symbolMode: 'all', picked: {},
       tfs: new Set(['5m', '1h']), range: '-90d',
     },
@@ -512,6 +605,7 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const marketOf = (key) => MARKETS.find((m) => m.key === key);
+  const sizeOf = (bytes) => bytes < 1e8 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
   const fmt = (n) => n >= 10000 ? (n / 10000).toFixed(1) + ' 万' : String(n);
 
   function setWidth(w) {
@@ -735,7 +829,11 @@
   }
 
   const wiz = state.wiz;
-  const selectedMarkets = () => [...wiz.markets].map(marketOf);
+  let pickerTemp = new Set();
+  let pickerQuery = '';
+  let pickerTab = 'all';
+
+  const currentMarket = () => marketOf(wiz.market);
 
   function barsPerDay(m, tfMin) {
     if (m.type === '股票') return Math.round((4 * 60) / tfMin);
@@ -743,71 +841,64 @@
   }
 
   function estimate() {
+    const m = currentMarket();
+    if (m === undefined) return [];
     const days = (RANGES.find((r) => r.id === wiz.range) || RANGES[0]).days;
-    const rows = [];
-    for (const m of selectedMarkets()) {
-      const symbols = wiz.symbolMode === 'all' ? m.symbols
-        : wiz.symbolMode === 'top' ? 50
-          : (wiz.picked[m.key] ? wiz.picked[m.key].size : 0);
-      const barKinds = m.driverKinds.filter((k) => ['trade', 'markPrice', 'indexPrice', 'premiumIndex'].includes(k));
-      const extras = m.driverKinds.filter((k) => ['fundingRate', 'metrics'].includes(k));
-      let series = 0; let barRows = 0;
-      for (const kind of barKinds) for (const tf of wiz.tfs) {
-        series += symbols;
-        barRows += symbols * days * barsPerDay(m, TF_MIN[tf]);
-      }
-      for (const kind of extras) {
-        series += symbols;
-        barRows += symbols * (kind === 'fundingRate' ? days * 3 : days * 288);
-      }
-      rows.push({ m, symbols, series, rows: barRows, bytes: barRows * 55, requests: Math.ceil(barRows / 1500) });
+    const picked = wiz.picked[m.key] ?? new Set();
+    const symbols = wiz.symbolMode === 'all' ? m.symbols : wiz.symbolMode === 'top' ? 50 : picked.size;
+    const barKinds = m.driverKinds.filter((k) => ['trade', 'markPrice', 'indexPrice', 'premiumIndex'].includes(k));
+    const extras = m.driverKinds.filter((k) => ['fundingRate', 'metrics'].includes(k));
+    let series = 0; let barRows = 0;
+    for (const kind of barKinds) for (const tf of wiz.tfs) {
+      series += symbols;
+      barRows += symbols * days * barsPerDay(m, TF_MIN[tf]);
     }
-    return rows;
+    for (const kind of extras) {
+      series += symbols;
+      barRows += symbols * (kind === 'fundingRate' ? days * 3 : days * 288);
+    }
+    return [{ m, symbols, series, rows: barRows, bytes: barRows * 55, requests: Math.ceil(barRows / 1500) }];
+  }
+
+  function totalsOf(rows) {
+    return rows.reduce((a, r) => ({
+      series: a.series + r.series, rows: a.rows + r.rows, bytes: a.bytes + r.bytes, requests: a.requests + r.requests,
+    }), { series: 0, rows: 0, bytes: 0, requests: 0 });
   }
 
   function renderWizard() {
-    const mks = selectedMarkets();
+    const m = currentMarket();
     const rows = estimate();
-    const totals = rows.reduce((a, r) => ({
-      series: a.series + r.series, rows: a.rows + r.rows, bytes: a.bytes + r.bytes, requests: a.requests + r.requests,
-    }), { series: 0, rows: 0, bytes: 0, requests: 0 });
-    const weight = rows.reduce((n, r) => n + (r.m.ok ? r.m.rate : 0), 0) || 2400;
-    const minutes = Math.max(1, Math.round(totals.requests * 5 / weight));
-    const kinds = [...new Set(mks.flatMap((m) => m.driverKinds))];
+    const totals = totalsOf(rows);
+    const minutes = Math.max(1, Math.round(totals.requests * 5 / Math.max(1, m.ok ? m.rate : 2400)));
+    const picked = wiz.picked[wiz.market] ?? new Set();
 
-    $('#wizard-start').disabled = mks.length === 0 || totals.series === 0;
-    $('#wiz-sum').innerHTML = mks.length === 0
+    $('#wizard-start').disabled = m === undefined || totals.series === 0;
+    $('#wiz-sum').innerHTML = m === undefined
       ? '选一个市场开始'
-      : `<b>${mks.length}</b> 市场 · <b>${totals.series}</b> 序列 · <b>${fmt(totals.rows)}</b> 行 · <b>${(totals.bytes / 1e9).toFixed(2)} GB</b> · 约 ${minutes} 分钟`;
+      : `<b>${esc(m.venue)} · ${esc(m.short)}</b> · <b>${totals.series.toLocaleString()}</b> 序列 · <b>${sizeOf(totals.bytes)}</b> · 约 ${minutes} 分钟`;
 
     $('#wizard-body').innerHTML = `
       <div class="field">
-        <label>市场（可多选）</label>
-        <div class="mkt-list">${MARKETS.map((m) => {
-          const on = wiz.markets.has(m.key);
-          return `<div class="mkt-row ${on ? 'on' : ''}" data-market="${esc(m.key)}" role="checkbox" tabindex="0"
+        <label>市场</label>
+        <div class="mkt-list">${MARKETS.map((x) => {
+          const on = x.key === wiz.market;
+          return `<div class="mkt-row ${on ? 'on' : ''}" data-market="${esc(x.key)}" role="radio" tabindex="0"
                        aria-checked="${on}" aria-pressed="${on}">
             <span class="box">${on ? '✓' : ''}</span>
             <div class="grow">
-              <div class="name">${esc(m.label)}${m.ok ? '' : '<span class="tag">未启用</span>'}</div>
-              <div class="facts">${m.symbols.toLocaleString()} 标的 · ${esc(m.calendar)}</div>
+              <div class="name">${esc(x.label)}${x.ok ? '' : '<span class="tag">未启用</span>'}</div>
+              <div class="facts">${x.symbols.toLocaleString()} 标的 · ${esc(x.calendar)}</div>
             </div>
           </div>`;
         }).join('')}</div>
       </div>
 
-      <div class="field"><label>数据族</label>
-        <div class="choice-row">${kinds.length === 0
-          ? '<span class="sub">选市场后显示</span>'
-          : kinds.map((k) => `<span class="tag">${esc(KIND_LABEL[k])}</span>`).join('')}</div>
-      </div>
 
       <div class="field"><label><span class="grow">周期（可多选）</span>
         <button class="mini" data-tf-all="1">全选</button><button class="mini" data-tf-all="0">清空</button></label>
         <div class="choice-row">${TFS.map((tf) => `
-          <button class="opt" data-tf="${tf}" aria-pressed="${wiz.tfs.has(tf)}">
-            ${wiz.tfs.has(tf) ? '✓ ' : ''}${tf}
-          </button>`).join('')}</div>
+          <button class="opt" data-tf="${tf}" aria-pressed="${wiz.tfs.has(tf)}">${wiz.tfs.has(tf) ? '✓ ' : ''}${tf}</button>`).join('')}</div>
       </div>
 
       <div class="field"><label>开始时间</label>
@@ -816,48 +907,77 @@
 
       <div class="field"><label>标的</label>
         <div class="choice-row">
-          ${[['all', '全部'], ['top', '成交额前 50'], ['custom', '自选']].map(([mode, label]) => `
-            <button class="opt" data-symbol-mode="${mode}" aria-pressed="${wiz.symbolMode === mode}">${label}</button>`).join('')}
+          <button class="opt" data-symbol-mode="all" aria-pressed="${wiz.symbolMode === 'all'}">全部</button>
+          <button class="opt" data-symbol-mode="top" aria-pressed="${wiz.symbolMode === 'top'}">成交额前 50</button>
+          <button class="opt" data-symbol-mode="custom" aria-pressed="${wiz.symbolMode === 'custom'}">自选${picked.size > 0 ? ` ${picked.size}` : ''}</button>
         </div>
-        ${wiz.symbolMode !== 'custom' ? '' : `<div class="sym-pick">${mks.map((m) => {
-          const picked = wiz.picked[m.key] ?? new Set();
-          return `<div class="pm-row"><span class="pm-name">${esc(m.venue)} · ${esc(m.short)}</span>
-            <span class="sub">${picked.size} / ${m.symbols.toLocaleString()}</span></div>
-            <div class="choice-row" style="margin-bottom:6px">${m.sample.map((sym) => `
-              <button class="mini" data-sym="${esc(sym)}" data-mkt="${esc(m.key)}" aria-pressed="${picked.has(sym)}">${esc(sym)}</button>`).join('')}</div>`;
-        }).join('')}</div>`}
       </div>
 
-      ${mks.length === 0 ? '' : `<details class="est"><summary>按市场预估</summary>
+      ${m === undefined ? '' : `<details class="est"><summary>按市场预估</summary>
         <table class="mkt-table">
-          <thead><tr><th>市场</th><th>序列</th><th>行数</th><th>体积</th><th>请求</th></tr></thead>
+          <thead><tr><th>市场</th><th>标的</th><th>序列</th><th>行数</th><th>体积</th></tr></thead>
           <tbody>${rows.map((r) => `<tr>
             <td>${esc(r.m.venue)} · ${esc(r.m.short)}</td>
+            <td class="num">${r.symbols.toLocaleString()}</td>
             <td class="num">${r.series.toLocaleString()}</td>
             <td class="num">${fmt(r.rows)}</td>
-            <td class="num">${(r.bytes / 1e9).toFixed(2)} GB</td>
-            <td class="num">${fmt(r.requests)}</td></tr>`).join('')}</tbody>
+            <td class="num">${sizeOf(r.bytes)}</td></tr>`).join('')}</tbody>
         </table>
       </details>`}`;
   }
 
+  function renderPicker() {
+    const m = currentMarket();
+    if (m === undefined) return;
+    const all = catalogOf(m);
+    const tabs = m.type === '股票' ? [['all', '全部'], ['沪市', '沪市'], ['深市', '深市']]
+      : [['all', '全部'], ['major', '主流'], ['defi', 'DeFi'], ['meme', 'Meme']];
+    const list = all.filter((x) => (pickerTab === 'all' || x.cat === pickerTab)
+      && (pickerQuery === '' || x.sym.toLowerCase().includes(pickerQuery.toLowerCase()) || x.name.toLowerCase().includes(pickerQuery.toLowerCase())));
+    $('#picker-count').textContent = `${list.length} 个结果`;
+    $('#picker-tabs').innerHTML = tabs.map(([id, label]) => `
+      <button class="picker-tab" role="tab" aria-selected="${pickerTab === id}" data-pick-tab="${id}">${label}</button>`).join('');
+    $('#picker-list').innerHTML = list.map((x) => `
+      <div class="picker-row ${pickerTemp.has(x.sym) ? 'on' : ''}" data-pick="${esc(x.sym)}" role="checkbox" aria-checked="${pickerTemp.has(x.sym)}" tabindex="0">
+        <span class="box">${pickerTemp.has(x.sym) ? '✓' : ''}</span>
+        <div><div class="sym">${esc(x.sym)}</div><div class="nm">${esc(x.name)}</div></div>
+        <div class="px">${x.price} <span class="pct ${x.pct >= 0 ? 'up' : 'down'}">${x.pct >= 0 ? '+' : ''}${x.pct}%</span></div>
+      </div>`).join('');
+    $('#picker-selected-count').textContent = `${pickerTemp.size} 个`;
+    $('#picker-selected').innerHTML = [...pickerTemp].map((sym) => `<span class="chip" style="font-family:var(--mono);font-size:11px">${esc(sym)}</span>`).join('');
+    $('#picker-apply').textContent = `确定${pickerTemp.size > 0 ? `（${pickerTemp.size}）` : ''}`;
+  }
+
+  function openPicker() {
+    const m = currentMarket();
+    pickerTemp = new Set(wiz.picked[wiz.market] ?? (m !== undefined && m.type === '股票' ? [] : []));
+    pickerQuery = '';
+    pickerTab = 'all';
+    $('#picker-search').value = '';
+    $('#picker').hidden = false;
+    renderPicker();
+    $('#picker-search').focus();
+  }
+  function closePicker() { $('#picker').hidden = true; }
+
   function openWizard() { $('#wizard').hidden = false; renderWizard(); }
-  function closeWizard() { $('#wizard').hidden = true; }
+  function closeWizard() { closePicker(); $('#wizard').hidden = true; }
 
   function addTasks() {
     const rows = estimate();
-    for (const r of rows) {
-      const m = r.m;
-      state.tasks.unshift({
-        id: Date.now() + Math.random(), mkt: m.key, kind: m.driverKinds[0] || 'trade',
-        tf: [...wiz.tfs].join(' '),
-        scope: wiz.symbolMode === 'all' ? `全市场 ${m.symbols}` : wiz.symbolMode === 'top' ? '成交额前 50' : `自选 ${(wiz.picked[m.key] ?? new Set()).size}`,
-        range: `${(RANGES.find((x) => x.id === wiz.range) || RANGES[0]).label} → 最新`,
-        state: m.ok ? 'running' : 'queued', done: 0, total: r.series || m.symbols,
-        rate: 12, current: 'BTCUSDT', est: `≈${Math.max(1, Math.round(r.requests * 5 / (m.ok ? m.rate : 2400)))} 分钟`,
-        error: m.ok ? '' : '该市场尚未启用，任务已排队。',
-      });
-    }
+    const m = currentMarket();
+    if (m === undefined) return;
+    const r = rows[0];
+    const picked = wiz.picked[m.key] ?? new Set();
+    state.tasks.unshift({
+      id: Date.now() + Math.random(), mkt: m.key, kind: m.driverKinds[0] || 'trade',
+      tf: [...wiz.tfs].join(' '),
+      scope: wiz.symbolMode === 'all' ? `全市场 ${m.symbols}` : wiz.symbolMode === 'top' ? '成交额前 50' : `自选 ${picked.size}`,
+      range: `${(RANGES.find((x) => x.id === wiz.range) || RANGES[0]).label} → 最新`,
+      state: m.ok ? 'running' : 'queued', done: 0, total: r.series,
+      rate: 12, current: 'BTCUSDT', est: `≈${Math.max(1, Math.round(r.requests * 5 / (m.ok ? m.rate : 2400)))} 分钟`,
+      error: m.ok ? '' : '该市场尚未启用，任务已排队。',
+    });
     closeWizard(); setTab('tasks'); renderScope(); renderSummary(); renderTasks();
   }
 
@@ -911,27 +1031,14 @@
     const t = e.target;
     const symMode = t.closest('[data-symbol-mode]');
     if (symMode) {
-      wiz.symbolMode = symMode.dataset.symbolMode;
-      if (wiz.symbolMode === 'custom') {
-        for (const m of selectedMarkets()) {
-          if (wiz.picked[m.key] === undefined) wiz.picked[m.key] = new Set(m.sample.slice(0, 3));
-        }
-      }
-      renderWizard(); return;
-    }
-    const sym = t.closest('[data-sym]');
-    if (sym) {
-      const key = sym.dataset.mkt;
-      const set = wiz.picked[key] ?? (wiz.picked[key] = new Set());
-      const v = sym.dataset.sym;
-      if (set.has(v)) set.delete(v); else set.add(v);
-      renderWizard(); return;
+      if (symMode.dataset.symbolMode === 'custom') openPicker();
+      else { wiz.symbolMode = symMode.dataset.symbolMode; renderWizard(); }
+      return;
     }
     const mktCard = t.closest('[data-market]');
     if (mktCard) {
       const m = marketOf(mktCard.dataset.market);
-      if (wiz.markets.has(m.key)) wiz.markets.delete(m.key); else wiz.markets.add(m.key);
-      if (wiz.symbolMode === 'custom' && wiz.picked[m.key] === undefined) wiz.picked[m.key] = new Set(m.sample.slice(0, 3));
+      if (m.key !== wiz.market) { wiz.market = m.key; wiz.symbolMode = 'all'; }
       renderWizard(); return;
     }
     const tfAll = t.closest('[data-tf-all]');
@@ -948,7 +1055,6 @@
     }
     const range = t.closest('[data-range]');
     if (range) { wiz.range = range.dataset.range; renderWizard(); return; }
-
   });
 
   $('#wizard-body').addEventListener('keydown', (e) => {
@@ -957,9 +1063,43 @@
     if (!card) return;
     e.preventDefault();
     const m = marketOf(card.dataset.market);
-    if (wiz.markets.has(m.key)) wiz.markets.delete(m.key); else wiz.markets.add(m.key);
+    if (m.key !== wiz.market) { wiz.market = m.key; wiz.symbolMode = 'all'; }
     renderWizard();
   });
+
+  $('#picker-search').addEventListener('input', (e) => { pickerQuery = e.target.value; renderPicker(); });
+  $('#picker-tabs').addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-pick-tab]');
+    if (!tab) return;
+    pickerTab = tab.dataset.pickTab;
+    renderPicker();
+  });
+  $('#picker-list').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-pick]');
+    if (!row) return;
+    const sym = row.dataset.pick;
+    if (pickerTemp.has(sym)) pickerTemp.delete(sym); else pickerTemp.add(sym);
+    renderPicker();
+  });
+  $('#picker-list').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest('[data-pick]');
+    if (!row) return;
+    e.preventDefault();
+    const sym = row.dataset.pick;
+    if (pickerTemp.has(sym)) pickerTemp.delete(sym); else pickerTemp.add(sym);
+    renderPicker();
+  });
+  $('#picker-reset').addEventListener('click', () => { pickerTemp.clear(); renderPicker(); });
+  $('#picker-cancel').addEventListener('click', () => { closePicker(); renderWizard(); });
+  $('#picker-close').addEventListener('click', () => { closePicker(); renderWizard(); });
+  $('#picker-apply').addEventListener('click', () => {
+    wiz.picked[wiz.market] = new Set(pickerTemp);
+    wiz.symbolMode = 'custom';
+    closePicker();
+    renderWizard();
+  });
+  $('#picker').addEventListener('click', (e) => { if (e.target === $('#picker')) { closePicker(); renderWizard(); } });
 
   $('#task-list').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-act]');
@@ -991,7 +1131,9 @@
   $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') closeDrawer(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!$('#wizard').hidden) closeWizard(); else closeDrawer();
+    if (!$('#picker').hidden) { closePicker(); renderWizard(); }
+    else if (!$('#wizard').hidden) closeWizard();
+    else closeDrawer();
   });
 
   $('#simulate-429').addEventListener('click', () => {
