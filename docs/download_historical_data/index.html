@@ -180,6 +180,17 @@
   .cell.no{opacity:.45;cursor:not-allowed;text-decoration:line-through}
   .review{background:var(--code);border-radius:10px;padding:10px 12px;font-size:12.5px}
   .review div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+  .cal{width:min(330px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.35)}
+  .cal-head{display:flex;align-items:center;gap:8px;padding:12px}
+  .cal-head strong{flex:1;text-align:center;font-size:13.5px}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;padding:0 10px 10px}
+  .cal-dow{text-align:center;font-size:11px;color:var(--muted);padding:4px 0}
+  .cal-day{border:0;background:transparent;border-radius:7px;height:34px;font:inherit;font-size:12.5px;color:inherit}
+  .cal-day:hover{background:var(--accent-soft)}
+  .cal-day.on{background:var(--accent);color:var(--accent-ink);font-weight:600}
+  .cal-day.today{outline:1px solid var(--accent);outline-offset:-1px}
+  .cal-day:disabled{opacity:.3;cursor:not-allowed}
+  .cal-foot{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
   .picker-backdrop{position:fixed;inset:0;background:rgba(15,18,14,.5);display:flex;align-items:center;
     justify-content:center;z-index:60;padding:14px;backdrop-filter:blur(2px)}
   .picker-backdrop[hidden]{display:none}
@@ -234,9 +245,6 @@
   .field > label .mini{margin-left:4px}
   .mini{border:1px solid var(--line);background:transparent;border-radius:6px;padding:2px 7px;font-size:11px;color:var(--muted)}
   .mini[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-  details.est{margin-top:10px}
-  details.est summary{cursor:pointer;font-size:12px;color:var(--muted)}
-  details.est .mkt-table{margin-top:6px}
   .drawer{position:fixed;inset:0 0 0 auto;width:min(420px,92vw);background:var(--panel);
     border-left:1px solid var(--line);box-shadow:-12px 0 40px rgba(0,0,0,.18);z-index:50;
     padding:16px;overflow:auto;transform:translateX(100%);transition:transform .22s ease}
@@ -407,6 +415,22 @@
   </div>
 </div>
 
+<div class="picker-backdrop" id="datepicker" hidden>
+  <div class="cal" role="dialog" aria-modal="true" aria-labelledby="cal-title">
+    <header class="cal-head">
+      <button class="btn iconbtn" id="cal-prev" aria-label="上个月">‹</button>
+      <strong id="cal-title"></strong>
+      <button class="btn iconbtn" id="cal-next" aria-label="下个月">›</button>
+    </header>
+    <div class="cal-grid" id="cal-grid"></div>
+    <footer class="cal-foot">
+      <span class="sub" id="cal-selected"></span>
+      <button class="btn small" id="cal-cancel" style="margin-left:auto">取消</button>
+      <button class="btn primary small" id="cal-apply">确定</button>
+    </footer>
+  </div>
+</div>
+
 <div class="picker-backdrop" id="picker" hidden>
   <div class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
     <header class="picker-head">
@@ -465,7 +489,7 @@
       <li><b>周期可多选</b>：带全选/清空。</li>
       <li><b>标的</b>：全部 / 成交额前 50 / 自选；点「自选」弹出多选弹窗（搜索 + 分类 + 列表 + 底部确定），版式参考创建自选股弹窗。</li>
       <li><b>只选起点</b>：终点始终补到最新，没有「仅补缺口」这类开关——补缺口就是默认行为。</li>
-      <li><b>底栏实时汇总</b>：市场数 · 序列 · 行数 · 体积 · 预计耗时，随每次勾选即时变化；「按市场预估」按需展开。</li>
+      <li><b>底栏实时汇总</b>：市场数 · 序列 · 行数 · 体积 · 预计耗时，随每次勾选即时变化。</li>
     </ul>
 
     <h3>断点续传的语义（UI 必须如实表达）</h3>
@@ -568,6 +592,7 @@
     }));
   };
 
+  const TODAY = Date.UTC(2026, 10, 1);
   const TF_MIN = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '6h': 360, '8h': 480, '12h': 720, '1d': 1440 };
 
   const state = {
@@ -604,7 +629,7 @@
     wiz: {
       market: 'binance/usdm',
       symbolMode: 'all', picked: {},
-      tfs: new Set(['5m', '1h']), range: '-90d',
+      tfs: new Set(['5m', '1h']), range: '-90d', customDate: '2025-11-01',
     },
   };
 
@@ -850,7 +875,9 @@
   function estimate() {
     const m = currentMarket();
     if (m === undefined) return [];
-    const days = (RANGES.find((r) => r.id === wiz.range) || RANGES[0]).days;
+    const days = wiz.range === 'custom'
+      ? Math.max(1, Math.ceil((TODAY - Date.parse(`${wiz.customDate}T00:00:00Z`)) / 86400000))
+      : (RANGES.find((r) => r.id === wiz.range) || RANGES[0]).days;
     const picked = wiz.picked[m.key] ?? new Set();
     const symbols = wiz.symbolMode === 'all' ? m.symbols : wiz.symbolMode === 'top' ? 50 : picked.size;
     const barKinds = m.driverKinds.filter((k) => ['trade', 'markPrice', 'indexPrice', 'premiumIndex'].includes(k));
@@ -901,7 +928,7 @@
       </div>
 
       <div class="field"><label>开始时间</label>
-        <div class="choice-row">${RANGES.map((r) => `<button class="opt" data-range="${r.id}" aria-pressed="${wiz.range === r.id}">${esc(r.label)}</button>`).join('')}</div>
+        <div class="choice-row">${RANGES.map((r) => `<button class="opt" data-range="${r.id}" aria-pressed="${wiz.range === r.id}">${esc(r.id === 'custom' && wiz.range === 'custom' ? wiz.customDate : r.label)}</button>`).join('')}</div>
       </div>
 
       <div class="field"><label>标的</label>
@@ -911,18 +938,7 @@
           <button class="opt" data-symbol-mode="custom" aria-pressed="${wiz.symbolMode === 'custom'}">自选${picked.size > 0 ? ` ${picked.size}` : ''}</button>
         </div>
       </div>
-
-      ${m === undefined ? '' : `<details class="est"><summary>按市场预估</summary>
-        <table class="mkt-table">
-          <thead><tr><th>市场</th><th>标的</th><th>序列</th><th>行数</th><th>体积</th></tr></thead>
-          <tbody>${rows.map((r) => `<tr>
-            <td>${esc(r.m.venue)} · ${esc(r.m.short)}</td>
-            <td class="num">${r.symbols.toLocaleString()}</td>
-            <td class="num">${r.series.toLocaleString()}</td>
-            <td class="num">${fmt(r.rows)}</td>
-            <td class="num">${sizeOf(r.bytes)}</td></tr>`).join('')}</tbody>
-        </table>
-      </details>`}`;
+`;
   }
 
   function renderPicker() {
@@ -959,8 +975,44 @@
   }
   function closePicker() { $('#picker').hidden = true; }
 
+  let calMonth = new Date(Date.UTC(2026, 9, 1));
+  let calDraft = '2025-11-01';
+  const isoDay = (ts) => new Date(ts).toISOString().slice(0, 10);
+
+  function openDatePicker() {
+    calDraft = wiz.customDate;
+    const d = new Date(`${calDraft}T00:00:00Z`);
+    calMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+    $('#datepicker').hidden = false;
+    renderCal();
+  }
+  function closeDatePicker() { $('#datepicker').hidden = true; }
+
+  function renderCal() {
+    const y = calMonth.getUTCFullYear();
+    const mo = calMonth.getUTCMonth();
+    const today = new Date(TODAY);
+    $('#cal-title').textContent = `${y} 年 ${mo + 1} 月`;
+    const startDow = (new Date(Date.UTC(y, mo, 1)).getUTCDay() + 6) % 7;
+    const daysInMonth = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+    const cells = [];
+    for (let i = 0; i < startDow; i += 1) cells.push('<span></span>');
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const ts = Date.UTC(y, mo, d);
+      const key = isoDay(ts);
+      cells.push(`<button class="cal-day ${key === calDraft ? 'on' : ''} ${key === isoDay(TODAY) ? 'today' : ''}"
+        data-day="${key}" ${ts > TODAY ? 'disabled' : ''}>${d}</button>`);
+    }
+    $('#cal-grid').innerHTML = ['一', '二', '三', '四', '五', '六', '日']
+      .map((d) => `<span class="cal-dow">${d}</span>`).join('') + cells.join('');
+    $('#cal-selected').textContent = calDraft;
+    $('#cal-apply').disabled = calDraft === '' || Date.parse(`${calDraft}T00:00:00Z`) > TODAY;
+    $('#cal-next').disabled = y > today.getUTCFullYear()
+      || (y === today.getUTCFullYear() && mo >= today.getUTCMonth());
+  }
+
   function openWizard() { $('#wizard').hidden = false; renderWizard(); }
-  function closeWizard() { closePicker(); $('#wizard').hidden = true; }
+  function closeWizard() { closePicker(); closeDatePicker(); $('#wizard').hidden = true; }
 
   function addTasks() {
     const rows = estimate();
@@ -972,7 +1024,7 @@
       id: Date.now() + Math.random(), mkt: m.key, kind: m.driverKinds[0] || 'trade',
       tf: [...wiz.tfs].join(' '),
       scope: wiz.symbolMode === 'all' ? `全市场 ${m.symbols}` : wiz.symbolMode === 'top' ? '成交额前 50' : `自选 ${picked.size}`,
-      range: `${(RANGES.find((x) => x.id === wiz.range) || RANGES[0]).label} → 最新`,
+      range: wiz.range === 'custom' ? `${wiz.customDate} → 最新` : `${(RANGES.find((x) => x.id === wiz.range) || RANGES[0]).label} → 最新`,
       state: m.ok ? 'running' : 'queued', done: 0, total: r.series,
       rate: 12, current: 'BTCUSDT', est: `≈${Math.max(1, Math.round(r.requests * 5 / (m.ok ? m.rate : 2400)))} 分钟`,
       error: m.ok ? '' : '该市场尚未启用，任务已排队。',
@@ -1047,7 +1099,11 @@
       renderWizard(); return;
     }
     const range = t.closest('[data-range]');
-    if (range) { wiz.range = range.dataset.range; renderWizard(); return; }
+    if (range) {
+      if (range.dataset.range === 'custom') openDatePicker();
+      else { wiz.range = range.dataset.range; renderWizard(); }
+      return;
+    }
   });
 
   $('#wizard-body').addEventListener('change', (e) => {
@@ -1057,6 +1113,29 @@
     wiz.symbolMode = 'all';
     renderWizard();
   });
+
+  $('#cal-prev').addEventListener('click', () => {
+    calMonth = new Date(Date.UTC(calMonth.getUTCFullYear(), calMonth.getUTCMonth() - 1, 1));
+    renderCal();
+  });
+  $('#cal-next').addEventListener('click', () => {
+    calMonth = new Date(Date.UTC(calMonth.getUTCFullYear(), calMonth.getUTCMonth() + 1, 1));
+    renderCal();
+  });
+  $('#cal-grid').addEventListener('click', (e) => {
+    const day = e.target.closest('[data-day]');
+    if (!day || day.disabled) return;
+    calDraft = day.dataset.day;
+    renderCal();
+  });
+  $('#cal-cancel').addEventListener('click', closeDatePicker);
+  $('#cal-apply').addEventListener('click', () => {
+    wiz.customDate = calDraft;
+    wiz.range = 'custom';
+    closeDatePicker();
+    renderWizard();
+  });
+  $('#datepicker').addEventListener('click', (e) => { if (e.target === $('#datepicker')) closeDatePicker(); });
 
   $('#picker-search').addEventListener('input', (e) => { pickerQuery = e.target.value; renderPicker(); });
   $('#picker-tabs').addEventListener('click', (e) => {
@@ -1122,7 +1201,8 @@
   $('#drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') closeDrawer(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!$('#picker').hidden) { closePicker(); renderWizard(); }
+    if (!$('#datepicker').hidden) closeDatePicker();
+    else if (!$('#picker').hidden) { closePicker(); renderWizard(); }
     else if (!$('#wizard').hidden) closeWizard();
     else closeDrawer();
   });
