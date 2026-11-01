@@ -623,9 +623,9 @@
         series: [{ kind: 'trade', tf: '5m', pct: 62, last: '10-31 02:00', parts: 5, tail: 180 }, { kind: 'trade', tf: '1h', pct: 18, last: '10-30 23:00', parts: 2, tail: 20 }] },
       { id: 3, mkt: 'binance/usdm', sym: 'SOLUSDT', range: '2024-10 → 最新', state: 'paused', current: '5m', est: '已暂停', error: '',
         series: [{ kind: 'trade', tf: '5m', pct: 40, last: '10-30 18:00', parts: 4, tail: 60 }, { kind: 'trade', tf: '1h', pct: 0, last: '—', parts: 0, tail: 0 }] },
-      { id: 4, mkt: 'binance/usdm', sym: 'BNBUSDT', range: '2025-01 → 最新', state: 'failed', current: '—', est: '—',
-        error: '驱动未声明 markPrice：v1 只支持 trade。',
-        series: [{ kind: 'markPrice', tf: '5m', pct: 0, last: '—', parts: 0, tail: 0 }] },
+      { id: 4, mkt: 'binance/usdm', sym: 'LUNAUSDT', range: '2024-01 → 最新', state: 'failed', current: '—', est: '—',
+        error: '交易对已下架（-1121 Invalid symbol），请移除任务。',
+        series: [{ kind: 'trade', tf: '5m', pct: 0, last: '2022-05-12 07:00', parts: 4, tail: 0 }] },
       { id: 5, mkt: 'binance/usdm', sym: 'XRPUSDT', range: '2024-10 → 最新', state: 'done', current: '—', est: '10-31 01:20 完成', error: '',
         series: [{ kind: 'trade', tf: '5m', pct: 100, last: '10-31 01:20', parts: 6, tail: 40 }, { kind: 'trade', tf: '1h', pct: 100, last: '10-31 01:00', parts: 3, tail: 8 }] },
       { id: 6, mkt: 'binance/usdm', sym: 'DOGEUSDT', range: '最近 90 天 → 最新', state: 'queued', current: '—', est: '预计 3 分钟', error: '',
@@ -761,7 +761,7 @@
           <span class="caret">${collapsed ? '▸' : '▾'}</span>
           <span class="mkt">${esc(m.venue)} · ${esc(m.short)}</span>
           <span class="tag mkt">${esc(m.type)}</span>
-          <span class="sub">${items.length} 标的 · ${running} 下载中</span>
+          <span class="sub">${items.length} 标的 · ${running} 进行</span>
           <span class="count">${m.ok ? `${m.used} / ${m.rate}` : '未启用'}</span>
         </button>
         ${collapsed ? '' : shown.map((j) => {
