@@ -158,7 +158,8 @@
 │   ├── subscriptions.json               # 订阅（revision）
 │   ├── schemas.json                     # 版本 + 列定义
 │   ├── instruments.index.json           # 名录缓存（TTL 24h，可重建）
-│   └── backfill.queue.json              # 回填队列（重启续跑）
+│   ├── backfill.queue.json              # 回填队列（重启续跑）
+│   └── calendars/&lt;venue&gt;.json           # 缺口台账（缺失区间 + 原因 + 证据）
 ├── _cache/lake.sqlite                   # 缓存，可删
 └── binance/
     └── usdm/
@@ -169,6 +170,9 @@
                 │   ├── part-20200101T000000000_20211231T235500000-a1b2c3d4.parquet
                 │   └── tail.jsonl
                 └── 1h/ …</code></pre>
+<p style="color:var(--muted);font-size:12.5px;margin:8px 0 0">
+  <code>_meta/calendars/&lt;venue&gt;.json</code> 是<b>缺口台账</b>：已核对的缺失区间、原因类型、
+  证据链接与文件路径，用于缺失校验；不是交易日历。</p>
 
 <h2 id="write">写路径</h2>
 <div class="cols">

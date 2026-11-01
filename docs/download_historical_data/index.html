@@ -77,9 +77,11 @@
   .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
   .filter{display:flex;gap:6px;flex-wrap:wrap}
 
-  .group-head{display:flex;align-items:center;gap:8px;margin:16px 0 8px;color:var(--muted);font-size:12px;flex-wrap:wrap}
+  .group-head{display:flex;align-items:center;gap:7px;width:100%;margin:16px 0 8px;padding:0;border:0;background:none;
+    color:var(--muted);font-size:12px;flex-wrap:wrap;text-align:left}
+  .group-head .caret{color:var(--muted);font-size:10px;width:10px}
   .group-head .mkt{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:650;font-size:12.5px}
-  .group-head .tag{margin-left:auto;font-family:var(--mono);font-size:11px}
+  .group-head .count{margin-left:auto;font-family:var(--mono);font-size:11px}
 
   .task{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
     padding:12px 13px;margin-bottom:9px;box-shadow:var(--shadow)}
@@ -92,7 +94,12 @@
   .state.failed{background:var(--danger-soft);color:var(--danger)}
   .state.done{background:var(--info-soft);color:var(--info)}
   .state.queued{background:var(--code);color:var(--muted)}
-  .task-meta{color:var(--muted);font-size:12px;margin-top:3px;display:flex;gap:10px;flex-wrap:wrap}
+  .task-meta{color:var(--muted);font-size:12px;margin-top:3px;display:flex;gap:8px;flex-wrap:wrap}
+  .task-top{display:flex;align-items:flex-start;gap:10px}
+  .task-pct{font-size:18px;font-weight:650;letter-spacing:-.01em;line-height:1.1;white-space:nowrap}
+  .task-pct small{font-size:11px;font-weight:400;color:var(--muted)}
+  .task-foot .pct{font-size:11.5px}
+  .task .errline{margin-top:8px}
   .bar{height:8px;border-radius:5px;background:var(--code);overflow:hidden;margin-top:9px}
   .bar > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),color-mix(in oklab,var(--accent) 70%,#8fd6b0));width:0;transition:width .4s ease}
   .bar.paused > i{background:var(--warn)}
@@ -330,7 +337,7 @@
       <div class="card"><div class="k">任务</div><div class="v" id="s-tasks">0</div>
         <p class="sub" id="s-tasks-sub">—</p></div>
       <div class="card"><div class="k">磁盘占用</div><div class="v" id="s-disk">0<small>GB</small></div>
-        <p class="sub">part 不可变 · 只增</p></div>
+        </div>
       <div class="card"><div class="k">上游额度</div><div class="v" id="s-weight">0<small>weight/min</small></div>
         <div class="track"><i id="s-weight-bar"></i></div></div>
     </div>
@@ -596,7 +603,7 @@
   const TF_MIN = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '6h': 360, '8h': 480, '12h': 720, '1d': 1440 };
 
   const state = {
-    width: 'panel', tab: 'tasks', filter: 'all', scope: 'all',
+    width: 'panel', tab: 'tasks', filter: 'all', scope: 'all', collapsed: new Set(),
     pausedAll: false, limited: '',
     tasks: [
       { id: 1, mkt: 'binance/usdm', kind: 'trade', tf: '5m', scope: '全市场 533', range: '2024-10 → 2026-10',
@@ -695,6 +702,8 @@
     return `<span class="state ${s}">${map[s] || s}</span>`;
   }
 
+  const STATE_ORDER = { running: 0, paused: 1, failed: 2, queued: 3, done: 4 };
+
   function renderTasks() {
     const list = $('#task-list');
     const tasks = state.tasks.filter((t) => {
@@ -717,37 +726,81 @@
     }
     list.innerHTML = [...groups.entries()].map(([mktKey, items]) => {
       const m = marketOf(mktKey);
+      items.sort((a, b) => (STATE_ORDER[a.state] - STATE_ORDER[b.state]) || (b.id - a.id));
+      const running = items.filter((t) => t.state === 'running' || t.state === 'paused').length;
+      const collapsed = state.collapsed.has(mktKey);
       return `
-        <div class="group-head">
-          <span class="mkt">${esc(m.venue)} · ${esc(m.short)} <span class="tag mkt">${esc(m.type)}</span></span>
-          <span class="sub">${items.filter((t) => t.state === 'running' || t.state === 'paused').length} 进行 · ${items.length} 任务</span>
-          <span class="tag">${m.calendar} · ${m.currency}</span>
-        </div>
-        ${items.map((t) => {
+        <button class="group-head" data-group="${esc(mktKey)}" aria-expanded="${!collapsed}">
+          <span class="caret">${collapsed ? '▸' : '▾'}</span>
+          <span class="mkt">${esc(m.venue)} · ${esc(m.short)}</span>
+          <span class="tag mkt">${esc(m.type)}</span>
+          <span class="sub">${items.length} 任务 · ${running} 进行</span>
+          <span class="count">${m.ok ? `${m.used} / ${m.rate}` : '未启用'}</span>
+        </button>
+        ${collapsed ? '' : items.map((t) => {
           const pct = t.total === 0 ? 0 : t.done / t.total * 100;
-          const s = state.pausedAll && t.state === 'running' ? 'paused' : t.state;
+          const s2 = state.pausedAll && t.state === 'running' ? 'paused' : t.state;
           const limited = state.limited === t.mkt;
-          const eta = (s === 'running' && limited) ? '限速等待' : (s === 'running' ? `剩余 ${t.est}` : t.est);
+          const eta = (s2 === 'running' && limited) ? '限速等待' : (s2 === 'running' ? `剩余 ${t.est}` : t.est);
+          const primary = s2 === 'running' ? 'pause' : s2 === 'paused' ? 'resume' : s2 === 'failed' ? 'retry' : '';
           return `
           <article class="task">
-            <div class="task-title">${esc(t.kind)} <span class="tag">${esc(tfLabel(t.tf))}</span>
-              <span class="tag">${esc(t.scope)}</span> ${stateChip(s)}</div>
-            <div class="task-meta"><span>${esc(t.range)}</span>${s === 'running' ? `<span>当前 ${esc(t.current)}</span>` : ''}<span>${eta}</span></div>
-            <div class="bar ${s === 'paused' ? 'paused' : ''}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct.toFixed(1)}%"></i></div>
+            <div class="task-top">
+              <div class="grow">
+                <div class="task-title">${esc(t.kind)} <span class="tag">${esc(tfLabel(t.tf))}</span>
+                  <span class="tag">${esc(t.scope)}</span> ${stateChip(s2)}</div>
+                <div class="task-meta">
+                  <span>${esc(t.range)}</span>
+                  ${s2 === 'running' ? `<span>当前 ${esc(t.current)}</span>` : ''}
+                  <span>${eta}</span>
+                </div>
+              </div>
+              <div class="task-pct">${pct.toFixed(0)}<small>%</small></div>
+            </div>
+            <div class="bar ${s2 === 'paused' ? 'paused' : ''}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct.toFixed(1)}%"></i></div>
             <div class="task-foot">
-              <span class="pct">${t.done} / ${t.total} 序列 · ${pct.toFixed(0)}%</span>
+              <span class="pct">${t.done.toLocaleString()} / ${t.total.toLocaleString()} 序列${s2 === 'running' && t.rate > 0 ? ` · ${t.rate} 序列/分` : ''}</span>
               <div class="actions">
-                ${s === 'running' ? `<button class="btn small" data-act="pause" data-id="${t.id}">暂停</button>` : ''}
-                ${s === 'paused' ? `<button class="btn small" data-act="resume" data-id="${t.id}">继续</button>` : ''}
-                ${s === 'failed' ? `<button class="btn small" data-act="retry" data-id="${t.id}">重试</button>` : ''}
-                <button class="btn small" data-act="detail" data-id="${t.id}">明细</button>
-                ${(s === 'paused' || s === 'queued' || s === 'failed') ? `<button class="btn small danger" data-act="cancel" data-id="${t.id}">移除</button>` : ''}
+                ${primary === 'pause' ? `<button class="btn small" data-act="pause" data-id="${t.id}">暂停</button>` : ''}
+                ${primary === 'resume' ? `<button class="btn small" data-act="resume" data-id="${t.id}">继续</button>` : ''}
+                ${primary === 'retry' ? `<button class="btn small" data-act="retry" data-id="${t.id}">重试</button>` : ''}
+                <button class="btn small" data-act="detail" data-id="${t.id}">详情</button>
               </div>
             </div>
             ${t.error ? `<div class="errline">${esc(t.error)}</div>` : ''}
           </article>`;
         }).join('')}`;
     }).join('');
+  }
+
+  function renderTaskDrawer(id) {
+    const t = state.tasks.find((x) => x.id === Number(id));
+    if (!t) return;
+    const m = marketOf(t.mkt);
+    const pct = t.total === 0 ? 0 : t.done / t.total * 100;
+    const s2 = state.pausedAll && t.state === 'running' ? 'paused' : t.state;
+    const primary = s2 === 'running' ? 'pause' : s2 === 'paused' ? 'resume' : s2 === 'failed' ? 'retry' : '';
+    $('#d-title').textContent = t.kind;
+    $('#d-sub').textContent = `${m.venue} · ${m.short} · ${tfLabel(t.tf)}`;
+    $('#d-body').innerHTML = `
+      <dl class="kv">
+        <dt>状态</dt><dd>${stateChip(s2)}</dd>
+        <dt>进度</dt><dd>${t.done.toLocaleString()} / ${t.total.toLocaleString()} 序列（${pct.toFixed(1)}%）</dd>
+        <dt>区间</dt><dd>${esc(t.range)}</dd>
+        <dt>标的</dt><dd>${esc(t.scope)}</dd>
+        <dt>当前</dt><dd>${s2 === 'running' ? esc(t.current) : '—'}</dd>
+        <dt>预计</dt><dd>${esc(t.est)}</dd>
+        ${t.error ? `<dt>错误</dt><dd>${esc(t.error)}</dd>` : ''}
+      </dl>
+      <div class="toolbar" style="margin-top:16px">
+        ${primary === 'pause' ? `<button class="btn primary small" data-task-act="pause">暂停</button>` : ''}
+        ${primary === 'resume' ? `<button class="btn primary small" data-task-act="resume">继续</button>` : ''}
+        ${primary === 'retry' ? `<button class="btn primary small" data-task-act="retry">重试</button>` : ''}
+        <button class="btn small danger" style="margin-left:auto" data-task-act="remove">移除任务</button>
+      </div>`;
+    $('#drawer').classList.add('open');
+    $('#drawer').setAttribute('aria-hidden', 'false');
+    $('#drawer').dataset.taskId = String(t.id);
   }
 
   function renderCoverage() {
@@ -817,7 +870,7 @@
         <td class="num">${r.bytes.toFixed(2)} GB</td></tr>`).join('')}</tbody>
       <tfoot><tr><td>合计</td><td class="num">—</td><td class="num">—</td><td class="num">${total.toFixed(2)} GB</td></tr></tfoot>`;
     $('#tree').innerHTML = `<b>${rootPath}</b>
-├── _meta/                      # 订阅、schemas、名录、回填队列
+├── _meta/                      # 订阅、schemas、名录、回填队列、缺口台账
 ├── _cache/lake.sqlite          # 热行 / 水位 / 指标
 ├── binance/usdm/BTCUSDT/trade/5m/{part, tail}
 ├── binance/spot/BTCUSDT/trade/1d/{part, tail}
@@ -1172,6 +1225,12 @@
   $('#picker').addEventListener('click', (e) => { if (e.target === $('#picker')) { closePicker(); renderWizard(); } });
 
   $('#task-list').addEventListener('click', (e) => {
+    const group = e.target.closest('[data-group]');
+    if (group) {
+      const key = group.dataset.group;
+      if (state.collapsed.has(key)) state.collapsed.delete(key); else state.collapsed.add(key);
+      renderTasks(); return;
+    }
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
     const task = state.tasks.find((t) => t.id === Number(btn.dataset.id));
@@ -1179,12 +1238,21 @@
     if (btn.dataset.act === 'pause') task.state = 'paused';
     if (btn.dataset.act === 'resume') task.state = 'running';
     if (btn.dataset.act === 'retry') { task.state = 'running'; task.error = ''; }
-    if (btn.dataset.act === 'cancel') state.tasks = state.tasks.filter((t) => t.id !== task.id);
-    if (btn.dataset.act === 'detail') {
-      const cov = state.coverage.find((c) => c.mkt === task.mkt);
-      if (cov) renderDrawer(cov.id);
-    }
+    if (btn.dataset.act === 'detail') renderTaskDrawer(task.id);
     renderTasks(); renderSummary();
+  });
+
+  $('#drawer').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-task-act]');
+    if (!btn) return;
+    const task = state.tasks.find((t) => t.id === Number($('#drawer').dataset.taskId));
+    if (!task) return;
+    if (btn.dataset.taskAct === 'pause') task.state = 'paused';
+    if (btn.dataset.taskAct === 'resume') task.state = 'running';
+    if (btn.dataset.taskAct === 'retry') { task.state = 'running'; task.error = ''; }
+    if (btn.dataset.taskAct === 'remove') { state.tasks = state.tasks.filter((t) => t.id !== task.id); closeDrawer(); }
+    renderTasks(); renderSummary();
+    if (btn.dataset.taskAct !== 'remove') renderTaskDrawer(task.id);
   });
 
   $('#cov-wrap').addEventListener('click', (e) => {
