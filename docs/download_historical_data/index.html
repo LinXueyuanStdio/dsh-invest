@@ -223,6 +223,13 @@
   .mkt-row .name{font-weight:640;font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .mkt-row .facts{font-size:11px;color:var(--muted);margin-top:1px}
   .scope-row{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+  .input{display:block;width:100%;border:1px solid var(--line);background:var(--panel);border-radius:9px;
+    padding:8px 10px;font:inherit;color:inherit;outline:none}
+  .input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  select.input{appearance:none;padding-right:30px;cursor:pointer;
+    background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+    background-position:calc(100% - 16px) 15px,calc(100% - 11px) 15px;
+    background-size:5px 5px,5px 5px;background-repeat:no-repeat}
   .opt.static{background:var(--code);border-color:transparent;cursor:default;font-size:11.5px;padding:4px 9px}
   .field > label .mini{margin-left:4px}
   .mini{border:1px solid var(--line);background:transparent;border-radius:6px;padding:2px 7px;font-size:11px;color:var(--muted)}
@@ -453,7 +460,7 @@
     <h3>新建下载：一页填完，不要向导</h3>
     <p>下载不是装软件，没有必要把用户关进四步流程。所有决定同屏可见：</p>
     <ul>
-      <li><b>市场</b>：单选 venue × marketType，行内显示标的数、日历；标的范围统一放在「开始时间」下面。</li>
+      <li><b>市场</b>：下拉单选 venue × marketType，下面显示标的数与日历；标的范围统一放在「开始时间」下面。</li>
       <li><b>数据族不可选</b>：下载什么由驱动决定（v1 只有成交价）；市场提供的标记价/资金费等，接通后自动出现。</li>
       <li><b>周期可多选</b>：带全选/清空。</li>
       <li><b>标的</b>：全部 / 成交额前 50 / 自选；点「自选」弹出多选弹窗（搜索 + 分类 + 列表 + 底部确定），版式参考创建自选股弹窗。</li>
@@ -881,19 +888,11 @@
     $('#wizard-body').innerHTML = `
       <div class="field">
         <label>市场</label>
-        <div class="mkt-list">${MARKETS.map((x) => {
-          const on = x.key === wiz.market;
-          return `<div class="mkt-row ${on ? 'on' : ''}" data-market="${esc(x.key)}" role="radio" tabindex="0"
-                       aria-checked="${on}" aria-pressed="${on}">
-            <span class="box">${on ? '✓' : ''}</span>
-            <div class="grow">
-              <div class="name">${esc(x.label)}${x.ok ? '' : '<span class="tag">未启用</span>'}</div>
-              <div class="facts">${x.symbols.toLocaleString()} 标的 · ${esc(x.calendar)}</div>
-            </div>
-          </div>`;
-        }).join('')}</div>
+        <select class="input" data-market-select aria-label="市场">
+          ${MARKETS.map((x) => `<option value="${esc(x.key)}" ${x.key === wiz.market ? 'selected' : ''}>${esc(x.label)}${x.ok ? '' : '（未启用）'}</option>`).join('')}
+        </select>
+        ${m === undefined ? '' : `<div class="facts" style="margin-top:6px">${m.symbols.toLocaleString()} 标的 · ${esc(m.calendar)}</div>`}
       </div>
-
 
       <div class="field"><label><span class="grow">周期（可多选）</span>
         <button class="mini" data-tf-all="1">全选</button><button class="mini" data-tf-all="0">清空</button></label>
@@ -1035,12 +1034,6 @@
       else { wiz.symbolMode = symMode.dataset.symbolMode; renderWizard(); }
       return;
     }
-    const mktCard = t.closest('[data-market]');
-    if (mktCard) {
-      const m = marketOf(mktCard.dataset.market);
-      if (m.key !== wiz.market) { wiz.market = m.key; wiz.symbolMode = 'all'; }
-      renderWizard(); return;
-    }
     const tfAll = t.closest('[data-tf-all]');
     if (tfAll) {
       wiz.tfs = tfAll.dataset.tfAll === '1' ? new Set(TFS) : new Set(['5m']);
@@ -1057,13 +1050,11 @@
     if (range) { wiz.range = range.dataset.range; renderWizard(); return; }
   });
 
-  $('#wizard-body').addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    const card = e.target.closest('[data-market]');
-    if (!card) return;
-    e.preventDefault();
-    const m = marketOf(card.dataset.market);
-    if (m.key !== wiz.market) { wiz.market = m.key; wiz.symbolMode = 'all'; }
+  $('#wizard-body').addEventListener('change', (e) => {
+    const select = e.target.closest('[data-market-select]');
+    if (!select) return;
+    wiz.market = select.value;
+    wiz.symbolMode = 'all';
     renderWizard();
   });
 
