@@ -21,6 +21,7 @@
  */
 
 import type { LocalizedText } from '../locale.ts';
+import { idOf, type ProviderName, type Ticker, type VenueId } from '../ids.ts';
 import type { EpochMs } from './time.ts';
 
 declare const INSTRUMENT_ID: unique symbol;
@@ -187,4 +188,89 @@ export function listingAt(
   return instrument.listings.find((listing) => listing.venue === venue
     && listing.validFrom <= at
     && (listing.validTo === undefined || at < listing.validTo));
+}
+
+/**
+ * 插件面的标的身份：**端点 + 代码**。
+ *
+ * 与 {@link InstrumentId} 的分工：后者是实体层的不可读身份，前者是「这次从哪个
+ * 端点、拿哪个代码」的可读引用。插件、路由、图表、湖目录都用它；需要实体身份时
+ * 只经 {@link instrumentIdOf} 单向转换，插件永远不解析 `InstrumentId`。
+ */
+export interface InstrumentKey {
+  readonly venue: VenueId;
+  readonly ticker: Ticker;
+}
+
+/**
+ * 造一个标的引用。
+ * @param venue - 端点 id。
+ * @param ticker - 上游认的代码。
+ * @returns 标的引用。
+ */
+export function instrumentKey(venue: VenueId, ticker: string): InstrumentKey {
+  return { venue, ticker: idOf('ticker', ticker) };
+}
+
+/**
+ * 标的引用 → 实体 id。**单向**：没有反函数，避免「解析 id」成为隐式契约。
+ * @param key - 标的引用。
+ * @returns 实体 id。
+ */
+export function instrumentIdOf(key: InstrumentKey): InstrumentId {
+  return instrumentId(`${key.venue}:${key.ticker}`);
+}
+
+/**
+ * 把一个标的引用折成字符串。
+ *
+ * `chart` / `vela` 需要 **provider 段**，而不是 venue id：venue id 允许连字符，
+ * 而 Vela 的 provider 段只认 `[A-Za-z0-9_.]`。两者不是一回事（见
+ * `docs/superpowers/specs/2026-11-02-plugin-contract-redesign.md` §4.1）。
+ * @param key - 标的引用。
+ * @param style - `route` / `chart` / `vela`。
+ * @param provider - provider 段；`chart` / `vela` 必填。
+ * @returns 对应的字符串。
+ */
+export function formatInstrument(key: InstrumentKey, style: 'route'): string;
+export function formatInstrument(key: InstrumentKey, style: 'chart' | 'vela', provider: ProviderName): string;
+export function formatInstrument(
+  key: InstrumentKey,
+  style: 'route' | 'chart' | 'vela',
+  provider?: ProviderName,
+): string {
+  if (style === 'route') return `${key.venue}:${key.ticker}`;
+  if (provider === undefined) {
+    throw new TypeError(`formatInstrument: ${style} 需要 provider 段（venue 可能带连字符，不能直接当 Vela 段）`);
+  }
+  const name = provider.toUpperCase();
+  return style === 'chart' ? `${name}.HOST:${key.ticker}` : `${name}:${key.ticker}`;
+}
+
+/**
+ * 解析一个带端点/provider 的标的写法。
+ *
+ * 接受 `VENUE:TICKER` 与 `VENUE.HOST:TICKER`；**不接受** `BTC/USDT` —— 没有端点
+ * 的代码不是标的，猜一个全局默认只会在别处设置变化时静默指向另一个交易所。
+ * 给了 `providers` 时先按 provider 段映射回 venue id（`BINANCEFUTURES.HOST` →
+ * `binance-futures-usdm-perp`），否则把前缀小写当 venue id（迁移期）。
+ * @param text - 标的写法。
+ * @param providers - 可选的 provider → venue 映射。
+ * @returns 标的引用；写法不认识时 undefined。
+ */
+export function parseInstrument(
+  text: string,
+  providers?: { readonly byName: (name: ProviderName) => VenueId | undefined },
+): InstrumentKey | undefined {
+  const raw = text.trim();
+  const colon = raw.indexOf(':');
+  if (colon <= 0) return undefined;
+  const ticker = raw.slice(colon + 1).trim();
+  if (ticker === '') return undefined;
+  const head = raw.slice(0, colon).trim().replace(/\.host$/i, '');
+  if (head === '') return undefined;
+  const providerName = idOf('provider-name', head.toLowerCase());
+  const mapped = providers?.byName(providerName)
+    ?? idOf('venue', head.toLowerCase());
+  return { venue: mapped, ticker: idOf('ticker', ticker) };
 }
