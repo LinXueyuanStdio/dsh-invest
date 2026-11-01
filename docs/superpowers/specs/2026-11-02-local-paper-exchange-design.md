@@ -7,11 +7,17 @@
   - [`2026-10-26-market-data-lake-design.md`](./2026-10-26-market-data-lake-design.md)（湖的目录、读取、`BarStore` 接缝）
   - [`docs/architecture/11-layering.md`](../../architecture/11-layering.md)（一套策略 × 三种执行器）
   - [`docs/architecture/14-backtest.md`](../../architecture/14-backtest.md)（撮合、成本、防前视）
+  - [`e2e/autotrading/README.md`](../../../e2e/autotrading/README.md)（市场抽象、回放模拟、湖管理、自动化任务监听日志）
   - `U-18`（`paper` / `live` 由谁实现）、`BU-3`（backtest 与 sandbox 共用撮合）
 
 ## 0 · 一句话
 
-在 Binance 集成包里实现一个**只读本地行情湖、账户与撮合都在进程内、由 agent 显式逐帧推进**的本地交易所；再把它包成一个 `TradingExecutor`（`id: binance-paper`，`mode: paper`），使 `trade.place` 仍然经过订单门/风控/journal，而“下一帧”由 `paper.advance` 手动播放。
+在 Binance 集成包里实现一个**只读本地行情湖、账户与撮合都在进程内、由 agent 显式逐帧推进**的本地交易所；再用同一套核心包成**两个** `TradingExecutor`：
+
+- `binance-spot-paper` —— 现货账户模型（quote cash + base 持仓，不允许做空）；
+- `binance-futures-usdm-perp-paper` —— USDⓈ-M 永续账户模型（钱包 + 有符号持仓 + 杠杆/保证金/强平）。
+
+两者都是 `mode: paper`，`trade.place` 仍然经过订单门/风控/journal，而“下一帧”由 `paper.advance` 手动播放。
 
 ## 1 · 为什么现有 paper 不够
 
@@ -31,7 +37,16 @@
 
 这需要四样现有 paper 没有的东西：**本地行情、可注入的时钟、撮合规则、成本模型**。湖已经把前三样的原材料备齐了：`Bar` 按 `(venue, marketType, symbol, kind, tf)` 存在本地（[`types.ts:28-34`](../../../packages/dsh-invest/src/host/lake/types.ts)、[`types.ts:59`](../../../packages/dsh-invest/src/host/lake/types.ts)），读服务会把热表、part、tail 合成有序序列（[`read.ts:37`](../../../packages/dsh-invest/src/host/lake/read.ts)），合约元数据里有 `tickSize` / `stepSize` / `minQty` / `minNotional`（[`instrument.ts:22-32`](../../../packages/dsh-invest/src/host/lake/instrument.ts)）。
 
-**一个关键的现实约束**：湖的 v1 只注册了 Binance USDⓈ-M 永续驱动（`venue: 'binance'`、`marketTypes: ['usdm']`、`kinds: ['trade']`，[`binance-usdm.ts:81-85`](../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm.ts)），`instrumentId` 形如 `binance:usdm:BTCUSDT`（[`:47`](../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm.ts)）。现货湖驱动还没有。所以 **v1 的本地交易所先只做 `binance:usdm` 永续**；现货账户模型留在设计里，等湖有现货序列再落地。
+**一个关键的现实约束**：湖的 v1 只注册了 Binance USDⓈ-M 永续驱动（`venue: 'binance'`、`marketTypes: ['usdm']`、`kinds: ['trade']`，[`binance-usdm.ts:81-85`](../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm.ts)），`instrumentId` 形如 `binance:usdm:BTCUSDT`（[`:47`](../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm.ts)）。现货湖驱动还没有。
+
+两个 paper 执行器都需要**本地序列**：
+
+| 执行器 | 湖里的序列 | v1 现状 |
+|---|---|---|
+| `binance-spot-paper` | `binance:spot:<SYMBOL>:trade:<tf>` | **缺 spot 驱动**，P0 要补 |
+| `binance-futures-usdm-perp-paper` | `binance:usdm:<SYMBOL>:trade:<tf>` | 已有 `binance-usdm.ts` |
+
+所以 provider 的 P0 里要加一个 `binance-spot-lake.ts` 湖驱动（镜像 `binance-usdm.ts` 的 `BarSource` 形状：`id: 'binance'`、`marketTypes: ['spot']`、`kinds: ['trade']`、`/api/v3/klines` + `/api/v3/exchangeInfo`、`instrumentId: 'binance:spot:<symbol>'`）。没有它，`binance-spot-paper` 只能诚实地报 `paper-no-series`，不能偷偷走网络。
 
 ## 2 · 目标 / 非目标 / 反目标
 
@@ -49,10 +64,11 @@
 - 不做 tick / L2 / 订单簿队列位置；帧就是一根 `Bar`。
 - 不做成交量分配的部分成交；v1 全成或不成。
 - 不做资金费率的历史序列（湖的 `DATA_KINDS` 没有 fundingRate）；只允许一个固定 `fundingBps8h` 配置，默认 0。
-- 不做逐仓、双向持仓、组合保证金；v1 只做全仓单向。
+- 不做逐仓、双向持仓、组合保证金；永续 v1 只做全仓单向。现货不做融资/融券，因此**不允许做空**（卖出不得超过持仓）。
 - 不做多账户净额/跨账户撮合；一个会话一个账户。
 - 不做现货（湖没有现货序列时）。接口留位，不写死。
 - 不做网页 UI；v1 是 agent 动作面 + 账户页已有的通用展示。
+- **不做“实时跟随”的 paper**：这两个执行器是**冻结窗口的回放**，不会因为湖追加了新 bar 就自动推进。`e2e/autotrading/README.md` 里“线上数据 → 湖 → 本地模拟账户”的实时 paper 是另一种使用方式；同一个 `LocalExchange` 将来可以加 `follow` 模式（按湖的 tail 自动前进），但不是 v1（Q-20）。
 
 ### 反目标
 
@@ -73,7 +89,7 @@
 | **PD-05** | **数据窗口在 `paper.create` 时冻结并写指纹**；`connect` 只做会话绑定；恢复时指纹不一致就拒绝继续。 | 湖会压实、追加；冻结窗口 + 指纹才能说“这次回放用的是哪一代数据”。 |
 | **PD-06** | **交易所只预热 bar；指标预热留在策略/指标引擎。** | 仓库已经有一条 Pine 指标链；再实现第二份指标就是第二个真相。交易所把 warmup 窗口通过 `history` 交出去即可。 |
 | **PD-07** | **订单唯一入口是 `trade.place`（Run + 订单门 + 风控 + journal）。** | 绕过它的“本地交易所直连下单”会让账户状态和 journal 分叉。交易所内部的 `submit` 只给 executor 用。 |
-| **PD-08** | **v1 只实现 `binance:usdm` 永续（all-cross、one-way）。** | 湖目前只有这一个驱动；现货账户模型先不写死。 |
+| **PD-08** | **v1 实现两个执行器：`binance-spot-paper`（现货）与 `binance-futures-usdm-perp-paper`（USDM 永续，all-cross、one-way）。** 两者共用 `LocalExchange` 核心，账户模型按 `marketType` 切换。 | 用户明确要两个；现货需要 provider 补一个 `binance:spot` 湖驱动。 |
 | **PD-09** | **交易所状态是账户事实；journal 是决策/订单日志；`snapshot` 是投影。** | 与 core 的 `fills → positions` 关系一致；不新增第二套账本。 |
 | **PD-10** | **executor 按工作区常驻，session 按账户绑定，状态落盘。** | 与 `ExecutorFactory` / `ExecutorScope` 的现有形状一致；插件卸载/宿主重启后能恢复。 |
 | **PD-11** | **核心只加“通用回放能力”和“湖只读面”，不加任何 Binance 知识。** | 微内核纪律：交易所协议只出现在 `integrations/dsh-invest-provider-*`。 |
@@ -189,14 +205,38 @@ for each symbol:
 - `warmupBars` 默认 200，上限 5000；不足时 `warnings: ['warmup-short']`，`requireWarmup: true` 才拒绝；
 - 候选 part / 行数超过湖的护栏（`readSeries` 的 `MAX_LAST` / `MAX_PARTS` / 30s 预算）时，把 `LakeRangeError` 折成 `paper-window-too-large`，不截断；
 - 窗口帧数超过 `maxFrames`（默认 100000）或 symbol 数超过 20 → `paper-window-too-large`；这是内存护栏，不是湖的护栏。1m × 90 天 ≈ 129600 帧，用 5m 或缩短窗口；
+- **缺段先由 `LakeReader.ensure` 检查**：`dataPolicy: 'require-complete'` 直接 `paper-data-incomplete`；`'backfill'` 排队/等待；任何情况下都不在 `paper.create` 里偷偷出网；
 - 加载是**一次性的显式 IO**（`paper.create`），按 symbol 顺序读，失败整体失败；`advance` / `place` 里绝不再读湖；
 - **冻结**：`create` 加载完就不再读湖；之后湖再追加/压实都不影响这次回放。`dataFingerprint` 存在 `state.json`，恢复/`reset` 时重算比对。
 
 `recentBars` 默认 20、上限 500；它只包含 `cursor` 之前的 bar（含 warmup）。
 
-### 5.4 账户（v1：USDT-M 永续，全仓、单向）
+### 5.4 账户（spot / usdm 两套）
 
-v1 的账户模型是**钱包 + 一张有符号持仓**，不是现货的“现金 + 资产”：
+两个执行器共用 `LocalExchange`，但 `marketType` 决定账户模型：
+
+| | `spot` | `usdm`（perp） |
+|---|---|---|
+| 现金 | `quoteCash`（USDT） | `wallet`（USDT） |
+| 持仓 | 每个 base 一笔 `qty >= 0`（不可做空） | 每个 symbol 一笔有符号 `qty`（可多可空） |
+| 权益 | `quoteCash + Σ qty*mark` | `wallet + Σ qty*(mark-entry)` |
+| 杠杆/保证金 | 无（1x） | `leverage` / 初始保证金 / 维持保证金 |
+| 强平 | 无 | 有（简化，按 mark 全平） |
+| 资金费 | 无 | 可选固定 `fundingBps8h`，默认 0 |
+| `reduceOnly` | 只允许“卖出减仓”；买入 reduce-only 拒绝 | 会增仓/翻仓就拒绝/撤单 |
+
+**`spot`（`binance-spot-paper`）**：
+
+- 买：`quoteCash -= notional + fee`；`baseQty += qty`；按加权平均更新 `avgPrice`；
+- 卖：`baseQty >= qty` 才允许；`quoteCash += notional - fee`；`baseQty -= qty`；减到 0 删掉该持仓；
+- `equity = quoteCash + Σ baseQty*mark`；`snapshot.cash = quoteCash`；`snapshot.equity` 也给（与现货口径相同，但显式给，避免 runtime 猜）；
+- `leverage` / `marginMode` / `positionMode` 对现货不适用：`paper.create` 不写这些字段；如果账户上带了非默认值，`paper.create`/`place` 返回 `paper-unsupported-leverage`（或忽略并写 `leverage-ignored` 警告——Q-18）；
+- 手续费默认 **maker 10 bps / taker 10 bps**（Binance 现货标准档），可覆盖；费用始终按计价币计；
+- `funding` 不实现（`funding-unsupported`）；`liquidationPrice` 永远缺席。
+
+**`usdm`（`binance-futures-usdm-perp-paper`）**：
+
+- 钱包 + 一张有符号持仓，不是现货的“现金 + 资产”：
 
 | 概念 | 定义 |
 |---|---|
@@ -244,13 +284,12 @@ if equity <= maintenance:
   account.liquidated = true；后续 order 一律 paper-liquidated
 ```
 
-- `leverage`：优先用订单上的 `intent.leverage`，否则账户 `leverage`，再否则 1；上限 125。会话内改变杠杆时，若已有持仓则拒绝（`paper-leverage-locked`），空仓时可以改。
-- `marginMode`：v1 只接受 `cross`；`isolated` → `paper-unsupported-margin-mode`。
-- `positionMode`：v1 只接受 `one-way`；`hedge` → `paper-unsupported-position-mode`。
-- `reduceOnly`：如果订单会增加 `|qty|` 或反向翻仓，拒绝 `paper-reduce-only-would-increase`；在成交时再检查一次，若不满足则撤单。
-- `liquidationPrice`：单持仓时按公式算（多：`(qty*entry - wallet)/(qty*(1-mmr))`；空：`(qty*entry - wallet)/(qty*(1+mmr))`），作为 `HoldingView.liquidationPrice` 输出；多持仓 v1 只给 `undefined`（不发明一个假的聚合强平价）。
-- `funding`：可选 `fundingBps8h`，默认 0。每帧统计 `(frameStart, frameClose]` 里跨过的 00:00 / 08:00 / 16:00 UTC 次数 `n`（1d 帧会是 3 次），结算 `n * qty * mark * rate`；正费率多头付、空头收。湖没有真实费率，这是配置近似，`state.warnings` 要写 `funding-approximated`。
-- **现货模型留位**：`marketType === 'spot'` 时走“quote cash + base 持仓、卖出不得超过持仓、equity = cash + Σ notional”；v1 不实现，配置到 spot 且湖没有序列时直接 `paper-no-series`。
+- **仅 usdm**：`leverage` 优先用订单上的 `intent.leverage`，否则账户 `leverage`，再否则 1；上限 125。会话内改变杠杆时，若已有持仓则拒绝（`paper-leverage-locked`），空仓时可以改。
+- **仅 usdm**：`marginMode` 只接受 `cross`；`isolated` → `paper-unsupported-margin-mode`。
+- **仅 usdm**：`positionMode` 只接受 `one-way`；`hedge` → `paper-unsupported-position-mode`。
+- `reduceOnly`：如果订单会增加绝对持仓或反向翻仓，拒绝 `paper-reduce-only-would-increase`；在成交时再检查一次，若不满足则撤单。现货只允许“卖出减仓”，买入 reduce-only 直接拒绝。
+- **仅 usdm**：`liquidationPrice` 单持仓时按公式算（多：`(qty*entry - wallet)/(qty*(1-mmr))`；空：`(qty*entry - wallet)/(qty*(1+mmr))`），作为 `HoldingView.liquidationPrice` 输出；多持仓 v1 只给 `undefined`（不发明一个假的聚合强平价）。
+- **仅 usdm**：`funding` 可选 `fundingBps8h`，默认 0。每帧统计 `(frameStart, frameClose]` 里跨过的 00:00 / 08:00 / 16:00 UTC 次数 `n`（1d 帧会是 3 次），结算 `n * qty * mark * rate`；正费率多头付、空头收。湖没有真实费率，这是配置近似，`state.warnings` 要写 `funding-approximated`。
 
 ### 5.5 撮合
 
@@ -264,7 +303,8 @@ v1 的撮合是**逐帧、逐 symbol、确定性**的：
 | 止损限价（未触发） | 某帧 `advance` 触发，**下一帧起**才按限价撮合 | 触发帧不成交（避免同一根 bar 内“先触发还是先穿价”的路径假设） | maker |
 | 止损限价（已触发） | 同限价挂单 | 同限价挂单 | maker |
 
-- **成交顺序**：同一帧同一 symbol 的挂单按 `seq` 升序处理；先处理先产生的订单。账户更新是顺序的，后成交的单如果保证金不够就撤单（`paper-insufficient-margin`），不是静默跳过。
+- **spot 与 usdm 共用这张撮合表**；区别只在账户模型：spot 卖出不得超过持仓、无杠杆/强平/资金费。
+- **成交顺序**：同一帧同一 symbol 的挂单按 `seq` 升序处理；先处理先产生的订单。账户更新是顺序的，后成交的单如果保证金/现金不够就撤单（`paper-insufficient-margin` / `paper-insufficient-cash`），不是静默跳过。
 - **全成或不成**：v1 不做部分成交；`filledQty` 只有 0 或 `qty`。
 - **止损触发**：买止损 `bar.high >= stopPrice`；卖止损 `bar.low <= stopPrice`。下单时已经穿越的止损，标记为 `triggered`，下一帧起生效（不立即成交）。
 - **reduceOnly**：成交前再检查；会增仓/翻仓就撤单，写 `order-closed`（`canceled`）与原因。
@@ -328,6 +368,7 @@ export interface LocalExchange {
 
 - `ExchangeOrder` 是 `TradingExecutor.place` 的 `OrderIntent` 去掉 runId/basis 后的核心字段（`clientOrderId/instrumentId/side/qty/type/limitPrice/stopPrice/reduceOnly/leverage`）；`ExchangeAck` 是 `{ fill: OrderFill } | { order: RestingOrder }`。
 - `ExchangeState` 是 `ReplaySessionView` 的内部超集（多 `config/resolved`），executor 只做投影与 `snapshot` 折算；不把 `TradingAccount` 传进交易所。
+- **`marketType` 在构造时固定**（`spot` 或 `usdm`），账户模型按它选；两个 executor 各 new 一个 `LocalExchange`，不共享可变状态。
 - 交易所不 import core 的实现，只用 `import type`（`Bar` / `OrderFill` / `RestingOrder` / `HoldingView` / `Timeframe` / `InstrumentFile`）。
 
 ## 6 · Executor 设计
@@ -363,7 +404,7 @@ interface TradingExecutor {
 **这不是 `11-layering.md` §6 说的“实时模拟盘”，也不裁决 `U-18`。** 它新增的是一个 **replay paper** 执行器：
 
 - core 的 `paper`（即时成交、无行情）继续存在；
-- 同一个 `mode: 'paper'` 下现在有两个执行器，靠账户的 `executorId` 区分（`paper` vs `binance-paper`）；
+- 同一个 `mode: 'paper'` 下现在有**三个**执行器：core `paper`、`binance-spot-paper`、`binance-futures-usdm-perp-paper`，靠账户的 `executorId` 区分；
 - `RunExecution.kind` 仍是 `'paper'`，没有新枚举。若产品上要把“回放”做成一等的、和实时模拟盘分开的模式，需要另加字段/模式（Q-15）；本设计不擅自改 `ExecutionMode`；
 - `U-18`（paper/live 由谁实现）仍然待裁决：本设计只是 provider 的一个实现，不声称“回测引擎不该带 paper”。将来回测引擎若要带 paper，应复用 `matching.ts`，不要写第二套撮合。
 
@@ -443,6 +484,9 @@ export interface ReplayCatalogEntry {
   readonly kind: string;
   readonly timeframe: string;
   readonly symbols: readonly string[];
+  /** 本地覆盖范围：`firstTs = max(各 symbol 首根)`、`lastTs = min(各 symbol 末根)`，是公共可回放窗口。 */
+  readonly firstTs: number;
+  readonly lastTs: number;
 }
 
 export interface SimulationControl {
@@ -450,6 +494,7 @@ export interface SimulationControl {
   /** 这个账户当前的模拟时间；不是 simulation 账户/没有 session 时 undefined。§8.6 用。 */
   now(accountId: string): number | undefined;
   /** 只读湖的名录；不需要 session。 */
+  /** 按执行器的 market 过滤：spot 执行器只列 spot，perp 只列 usdm。 */
   catalog(input?: { venue?: string; marketType?: string; symbol?: string }): Promise<readonly ReplayCatalogEntry[]>;
   create(input: { accountId: string; operatorSessionId?: string; config: Readonly<Record<string, unknown>> }): Promise<ReplaySessionView>;
   connect(sessionId: string): Promise<ReplaySessionView>;
@@ -478,7 +523,7 @@ export interface SimulationControl {
 | `cancel(account, clientOrderId)` | 仅 `connected` 可撤；已成交/`created`/`closed` 返回 `false`；撤单后释放挂单保证金，写盘。 |
 | `reconcile(account)` | `connected` → `{ok:true}`；`created` → `{ok:false, message:'paper-not-connected'}`；`closed` → `{ok:true}`（已归档）。paper 的 runtime 本来也跳过 reconcile（[`runtime.ts:1377`](../../../packages/dsh-invest/src/host/trading/runtime.ts)），这里只是给 `account.test`/诊断用。 |
 | `probe(account)` | 有连接中的 session → `{state:'connected'}`；`created` → `{state:'unreachable', message:'paper-not-connected'}`；`closed` → `{state:'unreachable', message:'paper-session-closed'}`。 |
-| `funding(account, instrumentId)` | 返回配置的固定费率 + mark；没配置 → 抛 `funding-unsupported`。 |
+| `funding(account, instrumentId)` | **仅 usdm**：返回配置的固定费率 + mark；没配置 → 抛 `funding-unsupported`。spot 永远抛 `funding-unsupported`（UI 不画这一行）。 |
 
 **读取方法一律不因生命周期抛错**：`snapshot` / `openOrders` / `probe` / `reconcile` 在 `created` / `closed` 也要给出一个可用的答案。只有 `place` / `advance` 会因未连接/已关闭而失败。这条是为了让 `accountSummary`、`riskSnapshot`、`refreshResult` 在 agent 还没 `paper.connect` 时也能工作。
 
@@ -486,23 +531,33 @@ export interface SimulationControl {
 
 - **一个账户最多一个未关闭的 session**；`paper.create` 发现账户已有 session → `paper-account-bound`。
 - session 目录名是 `sessionId`（`paper_<12 hex>`），`state.json` 里带 `accountId`；executor 首次访问时扫描目录、按 `accountId` 建内存映射（没有单独的 index 文件，少一个会坏的第二真相）。
-- `paper.create` 接收 `accountId`：校验 `account.mode === 'paper'`、`account.executorId === executorId`；把 `config.initialCash` 写回 `account.balance`，并把 `config.leverage / marginMode / positionMode` 写回账户（见 §7.1），保证 runtime 的 `startingEquityFor`（[`runtime.ts:687-689`](../../../packages/dsh-invest/src/host/trading/runtime.ts)）与 `placeOrder` 解析出的 `intent.leverage` 和交易所的钱包/杠杆一致。账户上已有 `running` Run 时 `paper.create` 也返回 `paper-run-active`。
-- `paper.connect` 再校验一次账户，并把 `balance / leverage / marginMode / positionMode` 对齐到 session 配置（防止 create 与 connect 之间被 `account.update` 改掉）；账户上已有 `running` Run 时返回 `paper-run-active`。
-- `ExecutorFactory`：
+- `paper.create` 接收 `accountId`：校验 `account.mode === 'paper'`、`account.executorId === executorId`；把 `config.initialCash` 写回 `account.balance`。**只有 usdm** 再写 `config.leverage / marginMode / positionMode`（见 §7.1），保证 runtime 的 `startingEquityFor`（[`runtime.ts:687-689`](../../../packages/dsh-invest/src/host/trading/runtime.ts)）与 `placeOrder` 解析出的 `intent.leverage` 和交易所的钱包/杠杆一致。账户上已有 `running` Run 时 `paper.create` 也返回 `paper-run-active`。
+- `paper.connect` 再校验一次账户，并把 `balance`（usdm 还有 `leverage / marginMode / positionMode`）对齐到 session 配置（防止 create 与 connect 之间被 `account.update` 改掉）；账户上已有 `running` Run 时返回 `paper-run-active`。
+- **两个 `ExecutorFactory`，共用 `LocalExchange` 核心**：
 
 ```ts
 {
-  id: 'binance-paper',
+  id: 'binance-spot-paper',
   // 刻意不声明 venue：回放 Run 不该订阅实时行情
-  create: (scope) => createBinancePaperExecutor({
-    root: scope.root,
-    lake: scope.lake,
-    now: scope.now,
+  create: (scope) => createBinanceSpotPaperExecutor({
+    root: scope.root, lake: scope.lake, now: scope.now,
+  }),
+}
+{
+  id: 'binance-futures-usdm-perp-paper',
+  create: (scope) => createBinanceFuturesUsdmPerpPaperExecutor({
+    root: scope.root, lake: scope.lake, now: scope.now,
   }),
 }
 ```
 
-- `TradingExecutor` 声明：`id: 'binance-paper'`、`modes: ['paper']`、`market: 'perp'`、`orderTypes: ['limit','market']`、`credentialFields: []`。
+| 执行器 | `market` | `marketType` | 账户模型 | `funding` |
+|---|---|---|---|---|
+| `binance-spot-paper` | `'spot'` | `'spot'` | quote cash + base 多头 | 不实现 |
+| `binance-futures-usdm-perp-paper` | `'perp'` | `'usdm'` | wallet + 有符号持仓 + 保证金 | 固定 `fundingBps8h`，默认 0 |
+
+- 两者都声明 `modes: ['paper']`、`orderTypes: ['limit','market']`、`credentialFields: []`；`id` 与工厂 id 一致。
+- `paper.create` 的 `config.marketType` 必须与执行器一致（spot 执行器只接 `spot`，perp 执行器只接 `usdm`）；不一致 → `paper-market-mismatch`。
 
 ### 6.5 持久化
 
@@ -531,6 +586,10 @@ export interface SimulationControl {
 | 缺 `instrument.json` | `paper-instrument-missing` |
 | 窗口超过湖护栏 | `paper-window-too-large` |
 | 窗口为空 | `paper-empty-window` |
+| 本地缺段、`dataPolicy: require-complete` | `paper-data-incomplete`（带 `missing` 区间） |
+| 已排队回填 | `paper-backfill-queued`（带 `jobId` / `missing`；不是失败） |
+| 回填等待超时 | `paper-backfill-timeout` |
+| 执行器与 `config.marketType` 不匹配 | `paper-market-mismatch` |
 | 未连接 | `paper-not-connected` |
 | session 不存在 | `paper-session-missing` |
 | 已关闭 | `paper-session-closed` |
@@ -539,8 +598,10 @@ export interface SimulationControl {
 | 还没有价格（无 warmup 时下市价） | `paper-no-price` |
 | 精度/最小名义 | `paper-order-too-small` |
 | 保证金不足 | `paper-insufficient-margin` |
+| 现货现金不足 | `paper-insufficient-cash` |
 | reduceOnly 会增仓 | `paper-reduce-only-would-increase` |
 | 不支持的保证金/持仓 | `paper-unsupported-margin-mode` / `paper-unsupported-position-mode` |
+| 现货账户被设了杠杆/保证金 | `paper-unsupported-leverage`（或按 Q-18 忽略并警告） |
 | 有持仓时改杠杆 | `paper-leverage-locked` |
 | 账户已绑定别的 session | `paper-account-bound` |
 | 账户不存在 | `paper-account-missing` |
@@ -598,7 +659,7 @@ export interface SimulationControl {
 **规则（v1）：session 的冻结配置是钱包/杠杆/保证金模式的唯一真相；账户是它的投影。**
 
 - `paper.create` / `paper.connect` / `paper.reset` 把账户对齐到 session 配置（§8.3）；
-- `place` 入口检查：`account.mode === 'paper'`、`account.executorId === 'binance-paper'`、`account.balance === session.initialCash`、`account.marginMode / positionMode` 与 session 一致；不一致 → `paper-account-mismatch`（不静默按哪一个算）；
+- `place` 入口检查：`account.mode === 'paper'`、`account.executorId === session.executorId`、`account.balance === session.initialCash`；usdm 还要 `account.marginMode / positionMode` 与 session 一致。不一致 → `paper-account-mismatch`（不静默按哪一个算）；spot 的 `leverage/marginMode/positionMode` 不参与，带了非默认值见 Q-18；
 - `snapshot` / `paper.state` 不因不一致而抛错（账户页不能崩），但在 `warnings` 里写 `account-mismatch`，并给出“用 `paper.reset` 或 `account.update` 对齐”的提示；
 - **杠杆**：`effective = intent.leverage ?? session.leverage`。空仓时接受 1..125 并把 session 的杠杆更新为 `effective`（写盘）；有持仓时 `effective` 必须等于该持仓的杠杆，否则 `paper-leverage-locked`。账户上的 `leverage` 只是投影/默认值，不单独决定保证金；
 - **余额**：账户余额被改过时，`startingEquityFor` 会对**新 Run** 用新值，而 session 钱包还是旧的——所以 `place` 必须拒绝，直到 `paper.reset` 把两边对齐。旧 Run 的 `result.json` 已有 `startingEquity`，不受影响。
@@ -614,8 +675,8 @@ export interface SimulationControl {
 | 动作 | 参数 | 语义 |
 |---|---|---|
 | `paper.list` | `{ executorId? }` | 列出会话摘要（`sessionId/accountId/status/clock/symbols`）。 |
-| `paper.catalog` | `{ executorId?, venue?, marketType?, symbol? }` | 列湖里可回放的 `(venue, marketType, kind, timeframe, symbols)`；agent 据此填 `paper.create`。 |
-| `paper.create` | `{ executorId, accountId, config }` | 建会话目录、校验配置、读湖并冻结窗口、初始化本地账户/时钟/warmup、写指纹、绑定账户；状态 `created`。 |
+| `paper.catalog` | `{ executorId?, venue?, marketType?, symbol? }` | 列湖里可回放的 `(venue, marketType, kind, timeframe, symbols, firstTs, lastTs)`；agent 据此填 `paper.create` 的 `from/to/dataPolicy`。 |
+| `paper.create` | `{ executorId, accountId, config }` | 建会话目录、校验配置、按 `config.dataPolicy` 检查/回填、读湖并冻结窗口、初始化本地账户/时钟/warmup、写指纹、绑定账户；状态 `created`。`executorId` 决定 spot 还是 usdm perp。 |
 | `paper.connect` | `{ executorId, sessionId }` | 绑定调用方会话（`operatorSessionId`）、标记 `connected`、把初始 mark 喂给 runtime；状态 `connected`。 |
 | `paper.state` | `{ executorId, sessionId, recentBars? }` | 只读状态；含 `market/account/orders/fills/clock`。 |
 | `paper.advance` | `{ executorId, sessionId, frames? }` | 推进 1..N 帧（默认 1，单次上限 10000），并执行 §6.7 的编排。 |
@@ -627,7 +688,7 @@ export interface SimulationControl {
 ```ts
 interface PaperCreateConfig {
   venue?: string;          // 默认 'binance'
-  marketType?: string;     // 默认 'usdm'
+  marketType?: string;     // 按执行器：spot → 'spot'，perp → 'usdm'；不匹配 → paper-market-mismatch
   symbols: readonly string[]; // 'BTC/USDT' 或 'BTCUSDT'；1..20 个，v1 要求以 USDT 结尾
   timeframe: Timeframe;
   from?: number;           // epoch ms；缺省由所有 symbol 的公共窗口推（见 §5.3）
@@ -638,34 +699,42 @@ interface PaperCreateConfig {
   leverage?: number;       // 缺省 account.leverage ?? 1；上限 125
   marginMode?: 'cross';    // 默认 cross
   positionMode?: 'one-way';// 默认 one-way
-  fee?: { makerBps?: number; takerBps?: number; quotePrecision?: number };
+  fee?: { makerBps?: number; takerBps?: number; quotePrecision?: number }; // spot 10/10，perp 2/5
   slippageBps?: number;    // 默认 0
   fundingBps8h?: number;   // 默认 0
   maintenanceMarginBps?: number; // 默认 50
   maxAdvanceFrames?: number;     // 默认 10000（单次动作）
   maxFrames?: number;            // 默认 100000（整个窗口；内存护栏）
+  dataPolicy?: 'require-complete' | 'backfill'; // 默认 require-complete
+  waitMs?: number;               // backfill 后最多等多久（默认 0 = 不等待）
 }
 ```
 
 - `symbols` 接受 Binance 写法（`BTCUSDT`）或交易写法（`BTC/USDT`）；内部统一成 `symbol = 'BTCUSDT'` + `instrumentId = 'BTC/USDT'`。前者用于湖键，后者用于 `OrderIntent` / `HoldingView` / UI。
+- `leverage / marginMode / positionMode / fundingBps8h / maintenanceMarginBps` 只对 perp 执行器有效；spot 执行器收到它们 → `paper-unsupported-leverage` / `paper-unsupported-margin-mode`（Q-18）。`fee` 的默认值按执行器不同：spot 10/10 bps，perp 2/5 bps。
+- `dataPolicy` / `waitMs` 是**回放引擎管理湖**的入口（README：“回放引擎可以对 lake 进行管理，确保数据 backfill 完成”）：
+  - `require-complete`（默认）：`ensure` 发现缺段 → `paper-data-incomplete`，返回 `missing` 区间；不偷偷下网络。
+  - `backfill`：把缺段 `syncer.enqueue` 排队，返回 `paper-backfill-queued` + `jobId`/`missing`；`waitMs > 0` 时轮询 `coverage` 到齐或超时（`paper-backfill-timeout`）。`waitMs = 0` 时 agent 稍后重试 `paper.create`（先看 `paper.catalog` 的 `firstTs/lastTs`）。
 - `config.initialCash` 与 `account.balance` 的关系：`paper.create` 以 config 为准写回账户（缺省用账户的），返回值里带 `account.cash`，所以只有一个真相。
-- **`paper.create` 不会隐式创建账户**：账户是资金与风控的边界，仍由 `account.create` 建（`mode: 'paper'`、`executorId: 'binance-paper'`，且不带 `connectionId`）。`paper.create` 负责校验它、读湖初始化、并把它绑定到 session。
+- **`paper.create` 不会隐式创建账户**：账户是资金与风控的边界，仍由 `account.create` 建（`mode: 'paper'`、`executorId: 'binance-spot-paper'` 或 `'binance-futures-usdm-perp-paper'`，且不带 `connectionId`）。`paper.create` 负责校验它、读湖初始化、并把它绑定到 session。
 - **会话操作者**：`paper.create` 记下调用方会话 id（`ActionRunContext.sessionId`）。`paper.advance` / `paper.reset` / `paper.close` 默认要求同一会话；创建者会话已经消失（`sessionAlive` 返回 `false`）时允许领养，与 `run.resume` 的处置一致。`paper.state` / `paper.list` 只读，不设操作者门。
 - **有运行中的 Run 时不做破坏性操作**：`paper.reset` / `paper.close` 在该账户还有 `running` Run 时返回 `paper-run-active`，先 `run.stop` / `run.pause`；否则重置保证金基线会让 running Run 的 PnL 失去意义。
 - **`reset` / `close` 先把 journal 的挂单收干净**：对每个非 running Run 先 `rt.syncRun(runId)`（把交易所已经成交/过期/撤掉的单写成 `order-closed`），再对仍然 open 的单 `rt.cancelOrder(runId, clientOrderId)`，最后才 `simulation.reset/close`。顺序不能反：直接 cancel 一个已经 `expired` 的单会返回 `false`、不写 journal，随后 reset 清掉本地订单，journal 里的 `resting` 就永远悬着。
 
 ### 7.2 三步流程（用户给的那条）
 
+先 `paper.catalog` 看本地有哪些 `binance:spot` / `binance:usdm` 序列与 `firstTs/lastTs`；选 `executorId`（spot 还是 perp）与窗口。
+
 ```jsonc
 // 1. 创建本地交易所实例（先有 paper 账户；账户是资金/风控边界）
 {"name":"account.create","args":{
-  "label":"BTC 本地回放","mode":"paper","executorId":"binance-paper",
+  "label":"BTC 本地回放","mode":"paper","executorId":"binance-futures-usdm-perp-paper",
   "balance":10000,"leverage":3,"marginMode":"cross","positionMode":"one-way"
 }}
 // → { "value": { "id":"acct_btc-paper", ... } }
 
 {"name":"paper.create","args":{
-  "executorId":"binance-paper","accountId":"acct_btc-paper",
+  "executorId":"binance-futures-usdm-perp-paper","accountId":"acct_btc-paper",
   "config":{
     "symbols":["BTC/USDT"],"timeframe":"5m",
     "from":1735689600000,"to":1738368000000,
@@ -679,17 +748,33 @@ interface PaperCreateConfig {
 //     "account":{"cash":10000,"equity":10000,...}, "warnings":[] }
 
 // 2. 连接（绑定 agent 会话；行情/账户/时钟在 create 时已经初始化）
-{"name":"paper.connect","args":{"executorId":"binance-paper","sessionId":"paper_ab12cd34ef56"}}
+{"name":"paper.connect","args":{"executorId":"binance-futures-usdm-perp-paper","sessionId":"paper_ab12cd34ef56"}}
 // → { "status":"connected", "market":[...], "clock":{...}, "account":{...} }
 
 // 3. 读状态 → 下单 → 手动播放
-{"name":"paper.state","args":{"executorId":"binance-paper","sessionId":"paper_ab12cd34ef56","recentBars":30}}
+{"name":"paper.state","args":{"executorId":"binance-futures-usdm-perp-paper","sessionId":"paper_ab12cd34ef56","recentBars":30}}
 {"name":"trade.place","args":{
   "runId":"run_...","instrumentId":"BTC/USDT","side":"buy","type":"limit",
   "qty":0.01,"limitPrice":95000,"basis":"回放第 0 帧挂单","reduceOnly":false
 }}
-{"name":"paper.advance","args":{"executorId":"binance-paper","sessionId":"paper_ab12cd34ef56","frames":1}}
+{"name":"paper.advance","args":{"executorId":"binance-futures-usdm-perp-paper","sessionId":"paper_ab12cd34ef56","frames":1}}
 // → { "advanced":1, "fills":[...], "state":{...} }
+```
+
+现货回放只是换 id 与账户字段；**不要**给 spot 账户传 `leverage` / `marginMode` / `positionMode`：
+
+```jsonc
+{"name":"account.create","args":{
+  "label":"BTC 现货回放","mode":"paper","executorId":"binance-spot-paper","balance":10000
+}}
+{"name":"paper.create","args":{
+  "executorId":"binance-spot-paper","accountId":"acct_btc-spot-paper",
+  "config":{
+    "marketType":"spot","symbols":["BTC/USDT"],"timeframe":"5m",
+    "warmupBars":200,"initialCash":10000,
+    "fee":{"makerBps":10,"takerBps":10},"slippageBps":2
+  }
+}}
 ```
 
 - 在 `paper.connect` 之后、第一次 `advance` 之前，`trade.place` 就能下；限价单会挂在 warmup 之后的第一个帧上，等 `advance` 撮合。
@@ -710,7 +795,7 @@ interface PaperCreateConfig {
 
 - `paper.*` 是 `side: 'host'`；`paper.catalog / state / list` 是 `headless`（`catalog` / `state` / `list` 的 `idempotency: 'pure'`），`paper.create / connect / advance / reset / close` 是 `display`（账户/持仓变了，通知页面重读）；没有页面也能跑。
 - `paper.create` 的 `args` schema 只声明 `executorId/accountId/config`，`config` 是开放对象（与 `riskRuleConfig` 同一种做法）；provider 负责逐字段校验并把可读错误写进 message。
-- `executor.list` 会列出 `binance-paper`（`modes: ['paper']`、`market: 'perp'`、`credentialFields: []`），agent 不必猜 id；建议同时带上 `simulation: 'replay'`（当 `executor.simulation` 存在时），让 agent 一眼看出这个执行器支持 `paper.*`。
+- `executor.list` 会列出 `binance-spot-paper`（`market: 'spot'`）与 `binance-futures-usdm-perp-paper`（`market: 'perp'`），`modes: ['paper']`、`credentialFields: []`；建议同时带上 `simulation: 'replay'`（当 `executor.simulation` 存在时），让 agent 一眼看出这两个执行器支持 `paper.*`。
 
 ## 8 · 核心需要的接缝
 
@@ -727,6 +812,15 @@ export interface LakeReader {
   readSeries(key: SeriesKey, range: RangeSpec): Promise<readonly Bar[]>;
   readInstrument(key: Pick<SeriesKey, 'venue' | 'marketType' | 'symbol'>): Promise<InstrumentFile | undefined>;
   coverage(key: SeriesKey): Promise<SeriesCoverage | undefined>;
+  /**
+   * 回放前置：这段区间是否已在本地。缺段用 `backfill: true` 时调 `syncer.enqueue`
+   * 排队（不阻塞），返回 jobId 与缺失段；由 agent 稍后重试 create / catalog 看覆盖。
+   */
+  ensure(key: SeriesKey, range: { from: number; to: number }, options?: { backfill?: boolean }): Promise<{
+    readonly complete: boolean;
+    readonly missing: readonly { readonly from: number; readonly to: number }[];
+    readonly jobId?: number;
+  }>;
 }
 
 export interface ExecutorScope {
@@ -735,13 +829,14 @@ export interface ExecutorScope {
   readonly now: () => number;
   /**
    * 湖只读面。湖运行时在 webServer 注入回调里才建好；未就绪时返回 undefined。
-   * 调用方（`binance-paper`）必须在真正读的时候调用，不能在建 executor 时定死。
+   * 调用方（两个 paper 执行器）必须在真正读的时候调用，不能在建 executor 时定死。
    */
   readonly lake?: () => LakeReader | undefined;
 }
 ```
 
-- core 在 `executorsForRoot` 里传 `lake: () => lakeReader`；`lakeReader` 由 `lakeRuntime.deps()` 包出来（`readSeries` 用 `deps.root` + `deps.cache`；`readInstrument` 用 `deps.root`；`listSeries` 用 `deps.listSeries`；`coverage` 用 `coverageOf`）。
+- core 在 `executorsForRoot` 里传 `lake: () => lakeReader`；`lakeReader` 由 `lakeRuntime.deps()` 包出来（`readSeries` 用 `deps.root` + `deps.cache`；`readInstrument` 用 `deps.root`；`listSeries` 用 `deps.listSeries`；`coverage` 用 `coverageOf`；`ensure` 用 `coverageOf` + `deps.syncer.enqueue`）。
+- `ensure` 是**回放引擎管理湖**的那个接缝（`e2e/autotrading/README.md`：“回放引擎可以对 lake 进行管理，确保数据 backfill 完成”）：`paper.create` 先用它检查窗口，缺段按 `dataPolicy` 报错或排队；`paper.catalog` 把 `firstTs/lastTs` 显示给 agent，让它知道本地有什么。
 - 晚绑定与 `egress` 同一条纪律：湖运行时没起来时报 `paper-lake-unavailable`，不静默换数据源。
 - 不新开 `ctx.provide('investLakeRead')`：v1 的消费者只有这个执行器；等第二个插件需要时再抽服务面，避免提前造一张没人用的表。
 - 核心的公开类型面要补：`LakeReader`、`SeriesKey`、`SeriesSummary`、`SeriesCoverage`、`RangeSpec`、`SimulationControl`、`ReplaySessionView`、`ReplaySessionSummary`、`PaperOrderView`（`src/index.ts` 的 `export type` 区）。provider 只用 `import type`，产物里不出现核心。
@@ -754,7 +849,7 @@ export interface ExecutorScope {
 
 在 `registerTradingActions` 里新增 §7.1 的 7 个动作，全部通过 `rt.executors.list()` / `executors.get(executorId)` 找 `simulation`；不出现任何 Binance 字段。
 
-- `paper.create` 需要写账户的 `balance / leverage / marginMode / positionMode`：用 `rt.updateAccount(accountId, patch)`；如果已经相等则跳过写。**顺序**：先找执行器并确认 `simulation` 存在（没有就 `not-implemented`，不写账户），再校验并 `updateAccount`（幂等），最后 `simulation.create`（读湖）。create 失败时账户只是换了初始值、没有 session，可直接重试；反过来先 create 再写账户，写失败会留下一个账户不一致的 session。
+- `paper.create` 需要写账户的 `balance`（**仅 `executor.market === 'perp'`** 还有 `leverage / marginMode / positionMode`）：用 `rt.updateAccount(accountId, patch)`；如果已经相等则跳过写。spot 不写杠杆/保证金/持仓模式。**顺序**：先找执行器并确认 `simulation` 存在（没有就 `not-implemented`，不写账户），再校验并 `updateAccount`（幂等），最后 `simulation.create`（读湖）。create 失败时账户只是换了初始值、没有 session，可直接重试；反过来先 create 再写账户，写失败会留下一个账户不一致的 session。
 - `paper.advance` 需要 `rt.syncRun` / `rt.observePrice`；这两个都是现有运行时方法。
 - 账户归属校验：`paper.create` 要求 `account.mode === 'paper' && account.executorId === executorId`；`paper.connect` 再确认一次（账户可能被改过）。
 - Run 的归属：`paper.advance` 只碰 `execution.accountId === session.accountId` 的 Run（任何状态，只要它有挂单/挂单历史），不碰别的账户/回测 Run。同步是**任何状态的 Run**，不是只有 running（见 §6.7 第 2 步）。
@@ -879,7 +974,7 @@ v1 的取舍（**推荐**，向后兼容）：
 
 ```
 <workspace>/.dsh-invest/
-  accounts.json                    # 账户（含 executorId: 'binance-paper'）
+  accounts.json                    # 账户（含 executorId: 'binance-spot-paper' 或 'binance-futures-usdm-perp-paper'）
   strategies/<slug>/runs/<run>/    # Run / journal / result.json（现有）
   paper/sessions/<sessionId>/
     config.json
@@ -896,7 +991,7 @@ v1 的取舍（**推荐**，向后兼容）：
   "schemaVersion": 1,
   "sessionId": "paper_ab12cd34ef56",
   "accountId": "acct_btc-paper",
-  "executorId": "binance-paper",
+  "executorId": "binance-futures-usdm-perp-paper",
   "status": "connected",
   "config": { /* 冻结的 PaperCreateConfig */ },
   "resolved": { "from": 1735689600000, "to": 1738368000000, "frames": 8000, "warmup": 200 },
@@ -934,6 +1029,25 @@ v1 的取舍（**推荐**，向后兼容）：
 
 **已知崩溃窗口（刻意接受）**：`place` / `advance` 先写交易所的 `state.json`，订单门/`syncRun` 随后写 journal。若进程恰好在两者之间崩溃，交易所已有一笔成交、journal 没有。v1 以交易所状态为账户事实（PD-09）：`paper.state` 会显示这笔成交，Run 的 `result.json` 可能少一笔；`paper.reset` 是唯一干净的恢复方式。这与 live 的“先写日志再发单”不是同一类要求 —— paper 是模拟，不承诺跨进程 exactly-once；若将来要 journal 也做权威，需要订单门给执行器一个“先落 journal 再返回”的回调，v1 不做。
 
+### 9.4 日志与自动化任务
+
+`e2e/autotrading/README.md` 的约定是：**引擎自动写 run 里的日志文件，自动化任务监听这些文件，把数据和指标推给 agent，agent 再往引擎里发布交易动作。** 本设计不新增推送通道，日志就是接口：
+
+| 文件 | 谁写 | 内容 |
+|---|---|---|
+| `strategies/<slug>/runs/<run>/transactions.csv` | runtime（订单门/`syncRun`） | intent / fill / order-accepted / order-closed / unknown |
+| `strategies/<slug>/runs/<run>/audit.csv` | runtime | 风控/审批/拒绝/对账 |
+| `strategies/<slug>/runs/<run>/events.csv` | runtime | 信号/准入门 |
+| `strategies/<slug>/runs/<run>/result.json` | runtime | 权益/PnL/fees/orders/trades（`refreshResult`） |
+| `strategies/<slug>/runs/<run>/position.csv` | runtime | 持仓历史采样 |
+| `paper/sessions/<sessionId>/events.jsonl` | 本地交易所 | advance / order / fill / cancel / triggers / liquidation / reset（含模拟 `at`） |
+| `paper/sessions/<sessionId>/state.json` | 本地交易所 | 当前账户/时钟/订单/指纹 |
+
+- **自动化任务读 Run journal / result 就够了**：agent 下单和 `paper.advance` 都会写进去；交易所的 `events.jsonl` 是更细的补充（例如“这一帧触发了止损”）。
+- **引擎不按墙钟自动推进**：`paper.advance` 只能由 agent/自动化任务调用；这是“回放”与“实时”的分界。
+- **回放引擎管理湖**：`paper.catalog` 给出本地 `firstTs/lastTs`，`paper.create` 的 `dataPolicy: 'backfill'` 通过 `LakeReader.ensure` 排队回填；不另造回放队列。
+- **图表**：`strategies/<slug>/chart.json` / `runs/<slug>/chart.json` 是既有图表面，本引擎不写它；需要看图就读 `result.json` / `position.csv` 的现有视图。统一的“本地回放数据管理界面”属于湖控制面（`/lake/*`），不在本 executor 的范围。
+
 ## 10 · 失败模式
 
 | 故障 | 表现 | 恢复 |
@@ -943,12 +1057,15 @@ v1 的取舍（**推荐**，向后兼容）：
 | 缺 `instrument.json` | `paper-instrument-missing` | 触发一次名录同步，或 `allowMissingFilters`（v1 不提供） |
 | 窗口超过护栏 | `paper-window-too-large` | 缩小 `from/to` 或换更大 `tf` |
 | 窗口为空 | `paper-empty-window` | 放宽 `from/to` 或先把该序列下到本地 |
+| 本地缺段 | `paper-data-incomplete`（`missing`） | 用 `dataPolicy: 'backfill'` 排队，或先手动 backfill；不要偷偷走网络 |
+| 回填排队/等待超时 | `paper-backfill-queued` / `paper-backfill-timeout` | 看 `paper.catalog.firstTs/lastTs`，稍后重试 `paper.create` |
 | 恢复时数据变了 | `paper-data-changed` | `paper.reset`（显式接受新数据）或换一份湖 |
 | `state.json` 损坏 | `paper-state-corrupt` | `paper.reset`；不猜 |
 | 写盘失败（磁盘满） | 动作抛错，内存不变 | 释放空间后重试；不静默丢状态 |
 | `created` 时下单 | `paper-not-connected` | 先 `paper.connect` |
 | 帧到尾 | `advance` 返回 `advanced:0, atEnd:true`；挂单在最后一帧后 `expired` | `paper.reset` 或新 session |
 | 保证金不足 | `paper-insufficient-margin` | 减仓/降杠杆/入金（`reset`） |
+| 现货现金/持仓不足 | `paper-insufficient-cash` / `paper-insufficient-position` | 减小数量或先卖出；现货不能做空 |
 | 强平 | `account.liquidated=true`；后续订单 `paper-liquidated` | `paper.reset` |
 | 账户已被别的 session 绑定 | `paper-account-bound` | 先 `paper.close` 旧 session |
 | 账户被删 / 找不到 | `paper-account-missing` | 重建账户；旧 session 留在磁盘上供审计 |
@@ -961,10 +1078,11 @@ v1 的取舍（**推荐**，向后兼容）：
 
 - `tests/paper/clock.spec.ts`：`cursor=-1` 初始、`advance(0)`、`advance(1)`、`advance(n)` 截断、`atEnd`、warmup 边界、多 symbol 缺帧、recentBars 不含未来。
 - `tests/paper/matching.spec.ts`：市价买卖 ± 滑点、穿越限价、挂单买/卖的价格改善、止损触发保守规则、reduceOnly、同帧多单 `seq` 顺序、末尾过期。
-- `tests/paper/account.spec.ts`：开/加/减/平/翻仓、手续费、realized/unrealized、equity、available、强平、liquidationPrice。
-- `tests/paper/filters.spec.ts`：tick/step/minQty/minNotional、买不起手续费、精度取整、`paper-order-too-small`。
-- `tests/paper/exchange.spec.ts`：create/connect/state/place/cancel/advance/reset/close；`catalog` 分组；重复 `clientOrderId`；`orderStatus` 累计值；状态损坏/指纹不一致。
-- `tests/paper/executor.spec.ts`：`TradingExecutor` 契约（mode/orderTypes/market/snapshot 带 equity/openOrders/cancel/probe/funding）；`place` 市价返回 fill、挂单返回 `RestingOrder`；重复提交幂等。
+- `tests/paper/account-spot.spec.ts`：买入/卖出、`quoteCash`、加权均价、卖出超仓、`paper-insufficient-cash`、无杠杆/保证金/强平、`equity`、reduce-only 买拒绝。
+- `tests/paper/account-perp.spec.ts`：开/加/减/平/翻仓、手续费、realized/unrealized、equity、available、强平、liquidationPrice、funding。
+- `tests/paper/filters.spec.ts`：tick/step/minQty/minNotional、买不起手续费、精度取整、`paper-order-too-small`；spot 与 perp 的 `instrument.json` 过滤器都用同一套。
+- `tests/paper/exchange.spec.ts`：spot / usdm 两种 `marketType` 的 create/connect/state/place/cancel/advance/reset/close；`catalog` 分组；重复 `clientOrderId`；`orderStatus` 累计值；状态损坏/指纹不一致；`dataPolicy` 缺段/回填。
+- `tests/paper/executor.spec.ts`：两个执行器的 `TradingExecutor` 契约（mode/orderTypes/market/snapshot 带 equity/openOrders/cancel/probe/funding）；spot 的 `funding` 抛 `funding-unsupported`；`place` 市价返回 fill、挂单返回 `RestingOrder`；重复提交幂等。
 - `tests/paper/store.spec.ts`：原子写、copy-on-write、恢复、session 扫描、账户绑定冲突。
 
 ### 11.2 core 测试
@@ -977,14 +1095,23 @@ v1 的取舍（**推荐**，向后兼容）：
 
 ### 11.3 e2e（脚本化模型）
 
-一条 `e2e/trading/19-paper-replay.spec.ts`：
+`e2e/trading/19-paper-replay.spec.ts` 覆盖两条：
 
-1. `account.create`（`executorId: 'binance-paper'`，balance/leverage）
-2. `paper.create` + `paper.connect`
+**A. usdm 永续**：
+
+1. `account.create`（`executorId: 'binance-futures-usdm-perp-paper'`，balance/leverage）
+2. `paper.create` + `paper.connect`（`dataPolicy: 'require-complete'`，本地 fixture 已覆盖）
 3. `strategy.create` + `run.create` + `run.start`
 4. `trade.place` 限价（远离 mark，确保挂单）
 5. `paper.advance` 到穿越帧
-6. 断言：`paper.state.orders` 有成交、`trade.history` / journal 有同一笔 `fill`、`result.json` 的 `fees` > 0、账户权益变化与成交价一致。
+6. 断言：`paper.state.orders` 有成交、`trade.history` / journal 有同一笔 `fill`、`result.json` 的 `fees` > 0、`equity` 与成交价一致、保证金/强平价存在。
+
+**B. spot**：
+
+1. `account.create`（`executorId: 'binance-spot-paper'`，balance；**不传** leverage/margin）
+2. `paper.create` + `paper.connect`（`marketType: 'spot'`）
+3. 同样的 strategy/run/`trade.place` / `paper.advance`
+4. 断言：买入后 `quoteCash` 减少、base 持仓增加；再卖出一部分后 `quoteCash` 增加；卖出超过持仓 → `paper-insufficient-position`；`HoldingView` 没有 `leverage/liquidationPrice`。
 
 ### 11.4 确定性
 
@@ -996,11 +1123,12 @@ v1 的取舍（**推荐**，向后兼容）：
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| **P0** | core：`ExecutorScope.lake` + `LakeReader`；`TradingExecutor.simulation` 类型；`paper.*` 动作骨架；`venueForRun` 跳过 simulation；**账户级 `observePrice`**；**按账户的 `clockFor`**；`RestingOrder`/`OpenOrderView`/`OrderStatusView` 的可选止损/成交时间字段 | 现有测试全绿；假 executor 能跑通 `paper.*`；`LakeReader`、账户级观察、`clockFor` 单测；旧执行器不受影响 |
-| **P1** | provider 纯函数层：`filters` / `fees` / `matching` / `account` / `clock` | 单测覆盖 §11.1 的纯函数；不动 IO |
-| **P2** | `LocalExchange` 状态机 + `store`（config/state/events、原子写、指纹、session 扫描） | create/connect/place/advance/cancel/reset/close 单测；确定性测试 |
-| **P3** | `binance-paper` executor 适配器 + `SimulationControl` + 注册进 `index.ts` | `TradingExecutor` 契约测试；`executor.list` 能看到；账户页 summary 正确 |
-| **P4** | 动作编排接 runtime（syncRun/observePrice）+ e2e + 文档 | e2e 绿；`paper.advance` 后 journal/result 与交易所状态一致 |
+| **P0** | core：`ExecutorScope.lake` + `LakeReader`（含 `ensure`）；`TradingExecutor.simulation` 类型；`paper.*` 动作骨架；`venueForRun` 跳过 simulation；**账户级 `observePrice`**；**按账户的 `clockFor`**；`RestingOrder`/`OpenOrderView`/`OrderStatusView` 的可选止损/成交时间字段 | 现有测试全绿；假 executor 能跑通 `paper.*`；`LakeReader`、账户级观察、`clockFor` 单测；旧执行器不受影响 |
+| **P0.5** | provider：`binance-spot-lake.ts` 湖驱动（`marketTypes: ['spot']`、`/api/v3/klines` + `exchangeInfo`、filters），注册进 `lakeDrivers`；`paper.catalog` 能看到 `binance:spot` | 用 fixture 测 spot 驱动解析；`binance-spot-paper` 能读到 spot 序列 |
+| **P1** | provider 纯函数层：`filters` / `fees` / `matching` / `account`（spot + usdm）/ `clock` | 单测覆盖 §11.1 的纯函数；不动 IO |
+| **P2** | `LocalExchange` 状态机 + `store`（config/state/events、原子写、指纹、session 扫描）+ `ensure` 接线 | create/connect/place/advance/cancel/reset/close 单测；确定性测试；缺段/回填测试 |
+| **P3** | 两个 executor 适配器（`binance-spot-paper` / `binance-futures-usdm-perp-paper`）+ `SimulationControl` + 注册进 `index.ts` | `TradingExecutor` 契约测试；`executor.list` 能看到两个；账户页 summary 正确 |
+| **P4** | 动作编排接 runtime（syncRun/observePrice/clockFor）+ e2e + 文档 | e2e 绿；`paper.advance` 后 journal/result 与交易所状态一致 |
 
 每一步只跑本包/本层测试，不跑全量（AGENTS.md 的测试纪律）。
 
@@ -1008,7 +1136,7 @@ v1 的取舍（**推荐**，向后兼容）：
 
 | # | 决定 / 问题 | 我的建议 | 备选 |
 |---|---|---|---|
-| **Q-01** | v1 只做 `binance:usdm` 永续？ | **是**。湖目前只有这个驱动；现货等湖有现货序列再做。 | 现在就把现货账户模型也写进 v1（会多一套没有数据验证的模型） |
+| **Q-01** | v1 做 `binance-spot-paper` + `binance-futures-usdm-perp-paper` 两个？ | **是**（用户明确要求）。代价是 provider 要补 `binance-spot-lake.ts` 湖驱动；没有 spot 驱动时 spot 执行器只能 `paper-no-series`。 | 只做 perp（少一个驱动，但不满足用户的两个执行器要求） |
 | **Q-02** | 市价单立即按当前 mark 成交（PD-04），还是改成“挂到下一帧开盘”并扩 `RestingOrder.type`？ | **立即成交**。不改共享类型，符合现有契约；代价是零延迟的理想化。 | 扩 `RestingOrder` 允许 `type: 'market'`，下一帧 open 成交；更真实，但动 core 契约 |
 | **Q-03** | 撮合要全成/不成，还是按 bar volume 做部分成交？ | **v1 全成/不成**；部分成交留 `fillModel` 扩展点。 | 现在就做 `volume * participationRate`；需要定义同帧多单的分配，复杂度高 |
 | **Q-04** | 指标预热放哪？ | **交易所只预热 bar**，指标由策略/Pine 引擎算（PD-06）。 | 交易所内置 SMA/EMA/ATR —— 会出现第二份指标实现，不建议 |
@@ -1025,6 +1153,9 @@ v1 的取舍（**推荐**，向后兼容）：
 | **Q-15** | replay 要不要成为一等的执行模式（而不是 `mode:'paper'` + executorId）？ | **v1 不加**。账户的 `executorId` 足够区分；`RunExecution.kind` 不动。 | 加 `replay` 模式/字段，UI 与 Run 列表分开显示；要改 `ExecutionMode`、路由、界面与 e2e，范围大 |
 | **Q-16** | 账户 vs session 配置谁赢？ | **session 赢**（§6.8）：账户是投影，不一致时 `place` 拒绝、`paper.state` 警告，`paper.reset` 对齐。 | **账户赢**：`place` 时把 session 重设为账户值；更符合“账户是唯一入口”的直觉，但 `state.json` 的可复现性会被外部编辑破坏 |
 | **Q-17** | 止损信息要不要进 runtime 的挂单类型？ | **进**（§8.8）：`RestingOrder` / `OpenOrderView` 加可选 `stopPrice` / `triggeredAt`，`OrderStatusView` 加可选 `filledAt`；向后兼容。 | 只放在 `paper.state`；`trade.open_orders`/账户页看不到“这是止损/已触发”，agent 得另读 `paper.state` |
+| **Q-18** | spot 账户上带了 `leverage/marginMode/positionMode` 怎么办？ | **`paper.create` 拒绝**（`paper-unsupported-leverage`），让 agent 知道 spot 是 1x；不静默四舍五入成 1x。 | 忽略并写 `leverage-ignored` 警告；更宽容，但用户以为自己设的杠杆生效了 |
+| **Q-19** | 回放前缺数据：报错还是排队回填？ | **默认 `require-complete`**（报 `paper-data-incomplete`，不偷偷出网）；需要时 `dataPolicy: 'backfill'` + `waitMs`。 | 默认自动回填并等待；更省事，但一次动作可能阻塞很久，且会把“本地数据”变成隐式网络操作 |
+| **Q-20** | 这两个执行器只做“回放”，还是也要“实时跟随湖”？ | **v1 只做回放**（冻结窗口、手动 `advance`）。实时跟随是另一种执行方式，需要 `follow` 模式 + 自动推进策略。 | 现在就做 `follow`：湖 tail 追加时自动推进（但“agent 手动播放”的语义会变，且自动化任务/时钟要重新设计） |
 
 ## 14 · 证据索引
 
@@ -1043,8 +1174,9 @@ v1 的取舍（**推荐**，向后兼容）：
 | 湖读服务（热表 → part + tail、护栏） | [`packages/dsh-invest/src/host/lake/read.ts:31-65`](../../../packages/dsh-invest/src/host/lake/read.ts) |
 | 湖的合约元数据（tick/step/min） | [`packages/dsh-invest/src/host/lake/instrument.ts:22-32`](../../../packages/dsh-invest/src/host/lake/instrument.ts) |
 | 湖的 `BarStore` 接缝 | [`packages/dsh-invest/src/host/lake/record.ts:64`](../../../packages/dsh-invest/src/host/lake/record.ts) |
-| Binance 湖驱动只覆盖 `usdm` / `trade` | [`integrations/.../binance-usdm.ts:81-85`](../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm.ts) |
+| Binance 湖驱动只覆盖 `usdm` / `trade`（spot 驱动是 P0.5 要补的） | [`integrations/.../binance-usdm.ts:81-85`](../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm.ts) |
 | 湖驱动的 `instrumentId` 形状 | 同文件 `:47` |
+| 回放引擎要管理湖/写 run 日志、自动化任务监听日志 | [`e2e/autotrading/README.md`](../../../e2e/autotrading/README.md) |
 | provider 当前注册的四个面 | [`integrations/.../src/index.ts:113-126`](../../../integrations/dsh-invest-provider-binance/src/index.ts) |
 | `Bar.eventTime` 是起始时刻 | [`packages/dsh-invest/src/shared/market/series.ts`](../../../packages/dsh-invest/src/shared/market/series.ts) 的 `Bar` 注释 |
 | 动作错误码封闭集合 | [`packages/dsh-invest/src/shared/actions.ts:51`](../../../packages/dsh-invest/src/shared/actions.ts)；broker 在 `broker.ts:742` 折 `script-error` |
@@ -1060,4 +1192,4 @@ v1 的取舍（**推荐**，向后兼容）：
 
 ## 15 · 一句话验收
 
-> 给一份本地的 `binance:usdm` 湖和一段 `[from, to]`，agent 能创建并连接本地交易所，看到预热后的 mark 与账户；下一条限价单，`paper.advance` 一帧后它按该帧 OHLC 成交，手续费、保证金、权益与 journal/result 全部一致；把同样的动作再跑一遍，`state.json` 逐字节相同。
+> 给一份本地的 `binance:spot` 和 `binance:usdm` 湖和一段 `[from, to]`，agent 能分别创建并连接 `binance-spot-paper` 与 `binance-futures-usdm-perp-paper`：现货看到 quote cash + base 持仓、卖出不得超仓；永续看到钱包/保证金/强平价。两者各下一条限价单，`paper.advance` 一帧后按该帧 OHLC 成交，手续费、权益与 journal/result 一致；把同样的动作再跑一遍，`state.json` 逐字节相同。缺段时 `paper.create` 不偷偷出网，而是报 `paper-data-incomplete` 或按 `dataPolicy: 'backfill'` 排队。
