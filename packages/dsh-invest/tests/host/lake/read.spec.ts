@@ -18,17 +18,17 @@ afterEach(async () => {
 
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
 
-async function writePart(bars: ReturnType<typeof bar>[], id8: string): Promise<void> {
+async function writePart(bars: ReturnType<typeof bar>[]): Promise<void> {
   const dir = seriesDir(root, key);
   await mkdir(dir, { recursive: true });
-  const name = partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime, id8);
+  const name = partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime);
   parquetWriteFile({ filename: join(dir, name), columnData: dataFor('trade', bars, 'binance:usdm:BTCUSDT') as never });
 }
 
 describe('lake read', () => {
   it('last 跨 part 与 tail 合并去重', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
-    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2)], 'aaaaaaaa');
+    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2)]);
     await appendTail(tailPath(root, key), [bar(T0 + 300_000, 9, 9, 9, 9), bar(T0 + 600_000, 3, 3, 3, 3)]);
     const bars = await readSeries({ root }, key, { last: 3 });
     expect(bars.map((b) => b.close)).toEqual([1, 9, 3]);
@@ -37,7 +37,7 @@ describe('lake read', () => {
 
   it('from/to 闭区间', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
-    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2), bar(T0 + 600_000, 3, 3, 3, 3)], 'aaaaaaaa');
+    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2), bar(T0 + 600_000, 3, 3, 3, 3)]);
     const bars = await readSeries({ root }, key, { from: epochMs(T0 + 300_000), to: epochMs(T0 + 600_000) });
     expect(bars.map((b) => b.eventTime)).toEqual([T0 + 300_000, T0 + 600_000]);
   });
@@ -58,7 +58,7 @@ describe('lake read', () => {
 
   it('热表只有一部分时不当作命中', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
-    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2), bar(T0 + 600_000, 3, 3, 3, 3)], 'aaaaaaaa');
+    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2), bar(T0 + 600_000, 3, 3, 3, 3)]);
     const cache = { readBars: vi.fn(() => [bar(T0, 5, 5, 5, 5)]), seriesState: vi.fn(() => ({ lastTs: T0 })), recordBarsTx: vi.fn() } as unknown as LakeCache;
     const bars = await readSeries({ root, cache }, key, { last: 3 });
     expect(bars.map((b) => b.close)).toEqual([1, 2, 3]);
@@ -73,7 +73,7 @@ describe('lake read', () => {
 describe('lake read freshness', () => {
   it('热行落后于水位时回落到读盘', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
-    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2)], 'aaaaaaaa');
+    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2)]);
     const stale = [bar(T0, 1, 1, 1, 1)];
     const cache = {
       readBars: vi.fn(() => stale),

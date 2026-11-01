@@ -168,7 +168,7 @@
             ├── instrument.json          # 规格 + listings
             └── trade/
                 ├── 5m/
-                │   ├── part-20200101T000000000_20211231T235500000-a1b2c3d4.parquet
+                │   ├── part-20200101T000000000_20211231T235500000.parquet
                 │   └── tail.jsonl
                 └── 1h/ …</code></pre>
 <p style="color:var(--muted);font-size:12.5px;margin:8px 0 0">
@@ -212,7 +212,7 @@
     <tr><td>补压</td><td>启动时扫所有非空 tail</td><td>崩溃留下的碎尾不能永久滞留</td></tr>
     <tr><td>合并</td><td>part 数 &gt; 12 ⇒ 合并最小的相邻对</td><td>LSM 式成对合并，每字节 O(log n) 次重写</td></tr>
     <tr><td>压缩</td><td>SNAPPY（<code>parquetWriteFile</code> 默认）</td><td>纯 JS 写/读都只稳这一个</td></tr>
-    <tr><td>幂等</td><td><code>id8 = sha256(tail bytes)</code></td><td>重跑同名跳过，不写第二份</td></tr>
+    <tr><td>幂等</td><td>覆盖区间 = part 文件名</td><td>重跑同名跳过，不写第二份</td></tr>
   </tbody>
 </table>
 <p class="warn"><b>崩溃顺序：</b>写 tmp → fsync → rename → 读回校验 → 清 tail。任何一步中断都只会留下「新旧都在」或「tail 还在」，读侧去重，不丢数据。</p>

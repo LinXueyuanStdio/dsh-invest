@@ -20,13 +20,12 @@ export interface PartFile {
   readonly name: string;
   readonly firstTs: number;
   readonly lastTs: number;
-  readonly id8: string;
   readonly bytes: number;
 }
 
 const CONTROL = /\p{Cc}/u;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-const PART_PATTERN = /^part-(\d{8}T\d{9})_(\d{8}T\d{9})-([0-9a-f]{8})\.parquet$/;
+const PART_PATTERN = /^part-(\d{8}T\d{9})_(\d{8}T\d{9})\.parquet$/;
 
 /** 工作区内的湖根（存在则优先）。 */
 export const WORKSPACE_LAKE_SEGMENTS = ['.dsh', 'invest', 'lake'] as const;
@@ -127,19 +126,19 @@ function unstamp(value: string): number | undefined {
   return Number.isFinite(ts) ? ts : undefined;
 }
 
-/** part 文件名。 */
-export function partName(firstTs: number, lastTs: number, id8: string): string {
-  return `part-${stamp(firstTs)}_${stamp(lastTs)}-${id8}.parquet`;
+/** part 文件名：覆盖区间唯一标识一个 part。 */
+export function partName(firstTs: number, lastTs: number): string {
+  return `part-${stamp(firstTs)}_${stamp(lastTs)}.parquet`;
 }
 
 /** 解析 part 文件名；不合法或区间倒置返回 `undefined`。 */
-export function parsePartName(name: string): { firstTs: number; lastTs: number; id8: string } | undefined {
+export function parsePartName(name: string): { firstTs: number; lastTs: number } | undefined {
   const match = PART_PATTERN.exec(name);
   if (match === null) return undefined;
   const firstTs = unstamp(match[1] as string);
   const lastTs = unstamp(match[2] as string);
   if (firstTs === undefined || lastTs === undefined || firstTs > lastTs) return undefined;
-  return { firstTs, lastTs, id8: match[3] as string };
+  return { firstTs, lastTs };
 }
 
 /** 列出一个目录里的 part（只收普通文件，坏名静默跳过，按 `firstTs` 升序）。 */

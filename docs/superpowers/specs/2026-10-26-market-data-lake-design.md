@@ -114,7 +114,7 @@
 │           ├── instrument.json          # 合约规格 + listings
 │           ├── trade/
 │           │   ├── 5m/
-│           │   │   ├── part-20200101T000000000_20211231T235500000-a1b2c3d4.parquet
+│           │   │   ├── part-20200101T000000000_20211231T235500000.parquet
 │           │   │   └── tail.jsonl
 │           │   └── 1h/…
 │           ├── markPrice/5m/…
@@ -145,10 +145,10 @@ export interface SeriesKey {
 ### 4.3 part 命名
 
 ```
-part-<firstTs>_<lastTs>-<id8>.parquet
+part-<firstTs>_<lastTs>.parquet
 ```
 
-- `firstTs/lastTs` 是 `YYYYMMDDTHHMMSSmmm`（UTC，毫秒精度，闭区间）——分钟精度会把非分钟对齐的 venue 覆盖区间截断；`id8` 是内容哈希前 8 位。
+- `firstTs/lastTs` 是 `YYYYMMDDTHHMMSSmmm`（UTC，毫秒精度，闭区间）——分钟精度会把非分钟对齐的 venue 覆盖区间截断。区间本身就是 part 的唯一标识与幂等键。
 - 同一序列的 part 区间**两两不相交**（合并期间允许瞬时重叠）。
 - 只读文件名即可裁剪，不必打开 footer。
 
@@ -229,7 +229,7 @@ v1 只有插件进程。采集、压实、对账都是 `apply` 里的定时任�
 ### 7.2 压实
 
 1. 读 tail，丢弃坏行，按 `eventTime` 排序去重。
-2. `id8 = sha256(tail 原始字节) 前 8 位`；`partName(min,max,id8)`。
+2. `partName(min,max)`：目标名只由覆盖区间决定。
 3. `parquetWriteFile(tmp, columnData)`（SNAPPY 默认）→ 打开 tmp `fsync` → `rename`。
 4. 读回校验（行数、首尾 `eventTime`）。
 5. `clearTail`（写空 tmp → rename）。
@@ -242,14 +242,13 @@ v1 只有插件进程。采集、压实、对账都是 `apply` 里的定时任�
 ### 7.3 合并
 
 `count > 12` 时取 **bytes 之和最小的相邻对** → 读两段 → 去重 → 写新 part
-（`id8 = sha256(两个文件名按字典序 + "\0" + seriesId)`）→ 校验行数 = 并集 → unlink 旧的。
+（新名 = 并集区间）→ 校验行数 = 并集 → unlink 旧的。
 顺序：写 tmp → fsync → rename → 校验 → unlink。
 
 ### 7.4 幂等键
 
-- 压实：`sha256(tail bytes)`。
-- 合并：`sha256(输入文件名排序后拼接)`。
-- 重跑得到同名文件 ⇒ 跳过写；`final` 已存在也跳过。
+- 压实：目标 part 名 = tail 首尾区间；同名且内容一致 ⇒ 校验后跳过写，不一致（tail 修正）⇒ 覆盖写。
+- 合并：新 part 名 = 两段并集区间；重跑得到同名 ⇒ 覆盖写，结果一致。
 
 ### 7.5 空与洞
 
@@ -498,7 +497,7 @@ v1 **不退役** `.dsh-invest/cache/`，界面继续读它；湖不接图表/NAV
 | 故障 | 恢复 |
 |---|---|
 | 追加时崩溃留下半行 | 追加前截断到最后一个 `\n`；读取也丢弃半行 |
-| 压实中断 | 重跑同名 part 跳过；tail 未清则再压 |
+| 压实中断 | 重跑同名 part：内容一致跳过、不一致覆盖；tail 未清则再压 |
 | 压实后、清 tail 前崩溃 | 读侧按 `eventTime` 去重；下次压实跳过同名 part |
 | SQLite 损坏 | `quick_check` 失败 → 改名 `.corrupt-*` → 重建 |
 | 两个实例 | 抢锁失败 ⇒ 只读 + `lastError` 说明 |

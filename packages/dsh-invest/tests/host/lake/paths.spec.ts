@@ -48,9 +48,9 @@ describe('lake paths', () => {
   });
 
   it('part 名可往返', () => {
-    const name = partName(1_577_836_800_000, 1_609_458_900_000, 'a1b2c3d4');
-    expect(name).toBe('part-20200101T000000000_20201231T235500000-a1b2c3d4.parquet');
-    expect(parsePartName(name)).toEqual({ firstTs: 1_577_836_800_000, lastTs: 1_609_458_900_000, id8: 'a1b2c3d4' });
+    const name = partName(1_577_836_800_000, 1_609_458_900_000);
+    expect(name).toBe('part-20200101T000000000_20201231T235500000.parquet');
+    expect(parsePartName(name)).toEqual({ firstTs: 1_577_836_800_000, lastTs: 1_609_458_900_000 });
     expect(parsePartName('part-2020-x.parquet')).toBeUndefined();
     expect(parsePartName('part-20201231T2355_20200101T0000-a1b2c3d4.parquet')).toBeUndefined();
   });
@@ -59,8 +59,8 @@ describe('lake paths', () => {
     root = await mkdtemp(join(tmpdir(), 'lake-paths-'));
     const dir = join(root, 'series');
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, partName(1_609_459_200_000, 1_614_556_800_000, 'aaaaaaaa')), '');
-    await writeFile(join(dir, partName(1_577_836_800_000, 1_583_020_800_000, 'bbbbbbbb')), '');
+    await writeFile(join(dir, partName(1_609_459_200_000, 1_614_556_800_000)), '');
+    await writeFile(join(dir, partName(1_577_836_800_000, 1_583_020_800_000)), '');
     await writeFile(join(dir, 'not-a-part.parquet'), '');
     const parts = await listParts(dir);
     expect(parts.map((p) => p.firstTs)).toEqual([1_577_836_800_000, 1_609_459_200_000]);
